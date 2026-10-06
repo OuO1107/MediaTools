@@ -1,0 +1,26 @@
+# ============================================================
+# 素材工作台 · Git 忽略规则
+# 主题层单轨化（T1）建立版本控制时一并落地。
+# 为什么要忽略 bin/obj：本仓库整体备份已存在于 MediaTools.baseline-backup，
+# 编译产物没有历史价值，且 obj 下有大量 BAML 中间文件会淹没真实 diff。
+# ============================================================
+
+# 编译产物
+[Bb]in/
+[Oo]bj/
+dist/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# 构建日志（build.ps1 每次生成，内容是时间戳，不进历史）
+build.log
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.DotSettings.user
+
+# 运行时产物：设置、日志、报告都写在 AppData，这里只防误提交
+*.log
