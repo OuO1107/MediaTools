@@ -66,6 +66,8 @@ namespace MediaTools.Modules.Resolve
 
             if (log != null) log("启动转换：" + python.Path + " " + args);
 
+            StringBuilder lastJsonEvent = new StringBuilder();
+
             RunningProcess process = ExternalProcessRunner.RunStreaming(
                 python.Path, args.ToString(), null,
                 delegate(string line)
@@ -74,6 +76,13 @@ namespace MediaTools.Modules.Resolve
                     if (line.StartsWith("PROGRESS:", StringComparison.Ordinal))
                     {
                         if (progress != null) progress(ParseProgress(line.Substring(9)));
+                    }
+                    else if (line.StartsWith("JSON:", StringComparison.Ordinal))
+                    {
+                        // 脚本的完成/错误事件走JSON: 前缀（与 PROGRESS 并存）。
+                        // 只记下来给失败时定位用，不当进度用 ——
+                        // 它的字段里没有 percent，当进度会让进度条乱跳。
+                        if (line.Length > 5) lastJsonEvent.Append(line.Substring(5));
                     }
                     else if (log != null)
                     {
@@ -96,11 +105,29 @@ namespace MediaTools.Modules.Resolve
                 System.Threading.Thread.Sleep(200);
             }
 
+            // 必须等异步输出流排空，否则尾部几行 PROGRESS 会丢，
+            // 转换进度条会卡在中途不走到 100%。详见 RunningProcess.WaitForExit 注释。
+            process.WaitForExit();
+
             result.Success = process.ExitCode == 0;
             result.OutputDirectory = output;
+            if (result.Success && progress != null)
+            {
+                // 收尾补一个 100%，防止脚本最后一步没emit 到 100 时进度条停在 90%。
+                progress(new ConvertProgress { Percent = 100, Message = "转换完成" });
+            }
             result.Message = result.Success
                 ? "转换完成：" + output
                 : "Python 退出码 " + process.ExitCode + "，请查看日志与报告。";
+
+            // 失败时把脚本的 JSON 事件带进消息，省得用户去翻日志
+            if (!result.Success && lastJsonEvent.Length > 0)
+            {
+                string extra = lastJsonEvent.ToString();
+                if (extra.Length > 300) extra = extra.Substring(0, 300) + "...";
+                result.Message += " 详情：" + extra;
+            }
+
             AppLog.Info(ModuleName, result.Message);
             return result;
         }
@@ -115,8 +142,24 @@ namespace MediaTools.Modules.Resolve
                 {
                     int start = json.IndexOf(':', percentIndex) + 1;
                     int end = json.IndexOfAny(new char[] { ',', '}' }, start);
-                    int value;
-                    if (int.TryParse(json.Substring(start, end - start).Trim(), out value)) p.Percent = value;
+                    if (end > start)
+                    {
+                        // percent 可能是小数（脚本 round(x, 1)），
+                        // 只用 int.TryParse 会解析失败 → 进度恒为 0。
+                        // 与 SorterService.ParseProgressLine 同一个坑。
+                        string raw = json.Substring(start, end - start).Trim();
+                        double d;
+                        int v;
+                        if (double.TryParse(raw, System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out d))
+                        {
+                            p.Percent = (int)Math.Round(d);
+                        }
+                        else if (int.TryParse(raw, out v))
+                        {
+                            p.Percent = v;
+                        }
+                    }
                 }
                 int messageIndex = json.IndexOf("\"message\"", StringComparison.Ordinal);
                 if (messageIndex >= 0)
