@@ -466,7 +466,14 @@ def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None 
             category = "unknown"
         if visual_error:
             error = f"{error}; {visual_error}".strip("; ")
-        category_name = f"{group_name}{CATEGORY_NAMES[category]}"
+        # 分类目录名只能是分类名本身，不能拼上分组名。
+        #
+        # 曾经的 bug：这里写的是 f"{group_name}{CATEGORY_NAMES[category]}"，
+        # 与 C# 版 SorterService.BuildDestination 同一个毛病。
+        # group_name 在「根目录自身是日期」「整个选中目录一组」两种模式下等于根目录名，
+        # 于是产出 `素材库横版素材` / `work_accurate横版素材` 这种带前缀的怪目录。
+        # 分组信息已经由 group_folder 承载，分类目录只需表达分类。
+        category_name = CATEGORY_NAMES[category]
         destination = group_folder / category_name / relative_inside_group
         status = "planned"
         if category == "review" and args.execute and args.delete_originals_after_verify:

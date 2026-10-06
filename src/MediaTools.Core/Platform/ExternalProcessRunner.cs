@@ -156,10 +156,32 @@ namespace MediaTools.Core.Platform
             }
         }
 
+        /// <summary>
+        /// 等进程真正结束，并确保 stdout/stderr 的异步回调已全部派发完。
+        ///
+        /// 背景（实测踩到）：`Process.HasExited` 变true 时，OutputDataReceived
+        /// 的最后若干行仍排在 .NET 的异步读取队列里没派发。
+        /// 调用方典型写法是「while (!HasExited) Sleep(200);」然后立刻读 ExitCode，
+        /// 于是尾部几行 PROGRESS 永远收不到 ——
+        /// 表现为素材整理进度条卡在 60% 不动、最后一步没有完成提示，
+        /// 但日志与报告其实都正常生成，极难定位。
+        ///
+        /// 实测：Python 脚本输出 34 行，HasExited 后立刻读只有 31行，
+        /// 等 500ms 才是 34 行。
+        ///
+        /// Process.WaitForExit() 的无参重载在 .NET Framework 4.0+ / .NET Core 上
+        /// 都会等异步流读完，所以直接用它即可，不需要手工sleep。
+        /// </summary>
         public void WaitForExit()
         {
-            try { _process.WaitForExit(); }
-            catch { }
+            try
+            {
+                // 无参重载：等进程退出 + 等异步输出流排空（带超时重载反而会提前放弃）
+                _process.WaitForExit();
+            }
+            catch
+            {
+            }
         }
 
         public void Kill()

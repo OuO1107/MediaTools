@@ -296,6 +296,10 @@ namespace MediaTools.Modules.Sorter
                 Thread.Sleep(200);
             }
 
+            // 关键：必须调 WaitForExit()，它会等 stdout/stderr 的异步回调全部派发完。
+            // 只等 HasExited 的话，尾部几行 PROGRESS 会丢，UI 进度条卡在中途不动。
+            process.WaitForExit();
+
             result.Success = process.ExitCode == 0;
             result.ReportPath = FindLatestReport(root);
             // 准确模式的明细在 CSV 报告里，这里直接统计，避免进度 JSON 字段不确定时瞎猜
@@ -308,7 +312,10 @@ namespace MediaTools.Modules.Sorter
 
         private static void ParseProgressLine(string json, Action<SortProgress> progress, Action<string> log)
         {
-            // 脚本输出形如 PROGRESS:{"percent": 42, "message": "..."}
+            // 脚本输出形如 PROGRESS:{"percent": 5.3, "message": "..."}
+            // 注意 percent 是**小数**（脚本里是 round(x, 1)），
+            // 曾经用 int.TryParse 解析 "5.3" 直接失败 → Percent 恒为 0
+            // → 界面进度条从头到尾不动，但任务其实正常跑完了。极易误判成「卡死」。
             try
             {
                 int percentIndex = json.IndexOf("\"percent\"", StringComparison.Ordinal);
@@ -318,8 +325,22 @@ namespace MediaTools.Modules.Sorter
                 {
                     int start = json.IndexOf(':', percentIndex) + 1;
                     int end = json.IndexOfAny(new char[] { ',', '}' }, start);
-                    int value;
-                    if (int.TryParse(json.Substring(start, end - start).Trim(), out value)) p.Percent = value;
+                    if (end > start)
+                    {
+                        // 先按double 解析（覆盖 "5.3"），失败再退回 int（覆盖 "5"）
+                        double d;
+                        int v;
+                        string raw = json.Substring(start, end - start).Trim();
+                        if (double.TryParse(raw, System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out d))
+                        {
+                            p.Percent = (int)Math.Round(d);
+                        }
+                        else if (int.TryParse(raw, out v))
+                        {
+                            p.Percent = v;
+                        }
+                    }
                 }
                 if (messageIndex >= 0)
                 {
@@ -417,6 +438,23 @@ namespace MediaTools.Modules.Sorter
             {
                 if (name.EndsWith(skip, StringComparison.OrdinalIgnoreCase)) return true;
             }
+
+            // 图片是按扩展名分子目录的（jpg / png / cr3 / nef ...），
+            // 这些目录同样是自己上一次的产物，必须一起跳过。
+            //
+            // 曾经的 bug：跳过列表只有中文分类名，于是二次执行时
+            // `素材库\jpg\横版图1.jpg` 被当成新输入复制到
+            // `素材库\jpg\jpg\横版图1.jpg`，每跑一次多套一层，目录越滚越深。
+            //
+            // 判定方式：目录名恰好等于一个已知图片扩展名（不含点）。
+            // 只比对扩展名表，不做「短字符串即分类目录」的猜测 ——
+            // 否则用户自建的 assets / export 之类目录会被误判而整个跳过。
+            string lower = name.ToLowerInvariant();
+            if (lower.Length > 0 && lower.IndexOf('.') < 0
+                && Array.IndexOf(ImageExtensions, "." + lower) >= 0)
+            {
+                return true;
+            }
             return false;
         }
 
@@ -474,7 +512,17 @@ namespace MediaTools.Modules.Sorter
                 categoryName = Path.GetExtension(file.Path).TrimStart('.').ToLowerInvariant();
                 if (string.IsNullOrEmpty(categoryName)) categoryName = "img";
             }
-            string folder = Path.Combine(file.GroupFolder, file.Group + categoryName);
+
+            // 分类目录名只能是分类名本身。
+            //
+            // 曾经的 bug：这里写的是 file.Group + categoryName。
+            // Group 在「根目录自身是日期」「整个选中目录一组」两种模式下都等于根目录名，
+            // 于是产出目录变成 `素材库横版素材` / `work横版素材` 这种带前缀的怪名字，
+            // 而且 GroupFolder 此时已等于 root，拼出来的是 root\root横版素材\... —— 双重前缀。
+            // 日期分组模式（Group=2026-10-01）下 Group 与分类名不重复，才恰好没暴露。
+            //
+            // 分组信息由外层目录承载（GroupFolder 已经是分组目录），分类目录只需表达分类。
+            string folder = Path.Combine(file.GroupFolder, categoryName);
             if (string.IsNullOrEmpty(file.RelativePath)) return Path.Combine(folder, Path.GetFileName(file.Path));
             return Path.Combine(folder, file.RelativePath);
         }
