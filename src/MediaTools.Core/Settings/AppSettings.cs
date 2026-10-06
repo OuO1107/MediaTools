@@ -18,6 +18,7 @@ namespace MediaTools.Core.Settings
         [DataMember] public SorterOptions Sorter { get; set; }
         [DataMember] public ResolveOptions Resolve { get; set; }
         [DataMember] public WindowStateSettings WindowState { get; set; }
+        [DataMember] public BossKeyGuardOptions BossKeyGuard { get; set; }
         [DataMember] public string BossKeyRaw { get; set; }
 
         public const int CurrentVersion = 1;
@@ -31,6 +32,7 @@ namespace MediaTools.Core.Settings
             Sorter = new SorterOptions();
             Resolve = new ResolveOptions();
             WindowState = new WindowStateSettings();
+            BossKeyGuard = new BossKeyGuardOptions();
             BossKeyRaw = string.Empty;
         }
 
@@ -42,8 +44,50 @@ namespace MediaTools.Core.Settings
             if (Sorter == null) Sorter = new SorterOptions();
             if (Resolve == null) Resolve = new ResolveOptions();
             if (WindowState == null) WindowState = new WindowStateSettings();
+            if (BossKeyGuard == null) BossKeyGuard = new BossKeyGuardOptions();
             if (BossKeyRaw == null) BossKeyRaw = string.Empty;
             if (SettingsVersion < CurrentVersion) SettingsVersion = CurrentVersion;
+        }
+    }
+
+    /// <summary>
+    /// 老板键的三个「退出保护」开关。
+    ///
+    /// 这三项以前在 BossKeyView 里各建了一个 CheckBox 放进容器就完事 ——
+    /// 没有 Click 事件、不读初值、不写任何设置字段，纯装饰（Bug 2）。
+    /// 现在它们是真开关：读写本对象、落盘、重启保持。
+    ///
+    /// 放这里而不是 BossKey 模块内部，是因为 AppSettings 是 Core 的统一设置，
+    /// 而 BossKey 模块通过 BossKeyRaw 挂自己的 JSON 串 —— 两者刻意解耦。
+    /// </summary>
+    [DataContract]
+    public class BossKeyGuardOptions
+    {
+        /// <summary>
+        /// 退出时（关窗口 / 托盘退出 / 系统注销 / 进程被杀）自动恢复所有隐藏的窗口。
+        /// 默认开：否则一次异常退出就会让用户找不到原来开着的窗口。
+        /// </summary>
+        [DataMember] public bool RestoreOnExit { get; set; }
+
+        /// <summary>
+        /// 隐藏绑定窗口时同时隐藏本程序自己的窗口（含托盘图标）。
+        /// 默认关：把「救命工具」自己也藏掉的话，用户按第二次快捷键找不到东西。
+        /// </summary>
+        [DataMember] public bool HideSelf { get; set; }
+
+        /// <summary>
+        /// 隐藏其他程序的托盘图标。
+        /// 默认关（DESIGN-SPEC §3.3）：依赖 Explorer 的内部结构，
+        /// Win11 24H2 起可能失效，杀软也常误报。主程序已经整体提权，
+        /// 所以权限不是问题，稳定性才是。
+        /// </summary>
+        [DataMember] public bool HideTray { get; set; }
+
+        public BossKeyGuardOptions()
+        {
+            RestoreOnExit = true;
+            HideSelf = false;
+            HideTray = false;
         }
     }
 

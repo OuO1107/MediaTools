@@ -8,7 +8,7 @@ using MediaTools.Core.Theme;
 namespace MediaTools.App
 {
     /// <summary>
-    /// Themes/*.xaml 的加载与主题切换。设计规范 5.1 的落地入口。
+    /// Themes/*.xaml 的加载与主题切换。<b>主题层单轨化的唯一入口</b>。
     ///
     /// 合并顺序不可颠倒：
     ///     0  Tokens.xaml     字体 / 字号 / 间距 / 圆角 / 尺寸 / 动效（主题无关）
@@ -19,9 +19,11 @@ namespace MediaTools.App
     /// 切主题只替换索引 1 的那一个字典，其余三个引用原封不动 ——
     /// 所以已经创建的元素靠 DynamicResource 自动刷新，不需要重建视觉树。
     ///
-    /// 注意：这里的隐式样式会被 Fluent.EnsureStyles(useXamlLayer: true) 让位，
-    /// 但 Fluent 自己写入 Application.Resources 的具名样式（AppBackgroundBrush 等）
-    /// 仍然有效，两套 Key 互不冲突。
+    /// <b>职责切分（与 ThemeManager）</b>：
+    /// ThemeManager 只回答「深浅 / 强调色是什么」并设置窗口属性；
+    /// <b>写</b>资源字典这件事只有本类做。改造前 ThemeManager 还会往
+    /// Application.Resources 写一整套 ThemeKeys.* 画笔，与本类挂载的
+    /// Light/Dark 构成两套并行的颜色真相 —— 那半边已删除。
     /// </summary>
     public static class ThemeLoader
     {
@@ -77,18 +79,28 @@ namespace MediaTools.App
         }
 
         /// <summary>
-        /// 按系统强调色重算 XAML 层的强调色令牌。
+        /// 重算轨 A 里的强调色系令牌（Light/Dark 字典里那批带 ▲ 标记的 Key）。
         ///
-        /// 为什么要「重建画笔」而不是只改 Color：渐变的 GradientStop 用的是 StaticResource，
-        /// 改 Color 不会传播到已经建好的 LinearGradientBrush。规范 5.4 已经点明这一点。
-        /// 已经创建的 ProgressBar 扫描渐变（Color 用的是 DynamicResource）也会跟着更新。
+        /// <b>强调色来源（Bug 1 的修复点）</b>：
+        /// 这里用 <see cref="ThemeManager.AccentColor"/>，也就是 ThemeManager 已经
+        /// 按「跟随系统 / 用户自定义」解析并做过对比度校正的结果。
+        /// 改造前本方法直接调 <c>ThemeManager.ReadAccentColor(IsDark)</c>，
+        /// 绕过了 ThemeManager.Apply 里的 FollowAccentColor 判断 ——
+        /// 于是设置页写入的 CustomAccentColor 永远没人读，点色块界面一点不变。
+        /// 现在「谁来决定强调色」只有 ThemeManager 一个答案，本类只负责把答案
+        /// 落成令牌，所以自定义色与系统色走的是同一条路径。
+        ///
+        /// 为什么要「重建画笔」而不是只改 Color：渐变的 GradientStop 用的是
+        /// StaticResource，改 Color 不会传播到已经建好的 LinearGradientBrush。
+        /// 规范 5.4 已经点明这一点。已经创建的进度条扫描渐变
+        /// （Color 用的是 DynamicResource）也会跟着更新。
         /// </summary>
         public static void ApplySystemAccent()
         {
             if (!IsAttached) return;
 
             ResourceDictionary theme = Application.Current.Resources.MergedDictionaries[IndexTheme];
-            Color accent = ThemeManager.ReadAccentColor(IsDark);
+            Color accent = ThemeManager.AccentColor;
             Color tint14 = Mix(accent, 0.14);   // 渐变起点：调亮 14%
             Color shade6 = Shade(accent, 0.06);  // 渐变终点：压暗 6%
             Color tint20 = Mix(accent, 0.20);   // 进度条起点：调亮 20%
@@ -165,7 +177,9 @@ namespace MediaTools.App
             };
             theme["Shadow.Accent"] = glow;
 
-            AppLog.Info(ModuleName, "强调色已应用：" + accent + (IsDark ? "（深色，文字反转为深色）" : ""));
+            AppLog.Info(ModuleName, "强调色已应用：" + accent
+                + (IsDark ? "（深色，文字反转为深色）" : "")
+                + (ThemeManager.FollowAccentColor ? "（跟随系统）" : "（用户自定义）"));
         }
 
         /// <summary>字典索引，供诊断与测试用。</summary>

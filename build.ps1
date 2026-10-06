@@ -1,97 +1,148 @@
-﻿# 素材工作台构建脚本
-# 本机没有 .NET SDK / Visual Studio，因此沿用与三个旧仓库相同的方式：
-# 直接调用 .NET Framework 4.x 的 csc.exe 编译全部源码，不依赖 NuGet、不依赖 MSBuild。
+﻿# ==============================================================
+# 素材工作台构建脚本
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File .\build.ps1
+#   powershell -ExecutionPolicy Bypass -File .\build.ps1 -Configuration Debug
 #
 # 产物：
-#   dist\素材工作台.exe
-#   dist\scripts\*.py
-#   dist\VERSION.txt
+#   dist\素材工作台.exe      单文件应用（framework-dependent）
+#   dist\scripts\*.py       三个 Python 脚本（准确模式 / 剪映转换用）
+#   dist\VERSION.txt         版本、SHA256、构建时间
+#   dist\build-report.txt    本次构建的关键校验结果
+#
+# ------------------------------------------------------------------
+# 为什么换掉旧实现（决策 C）
+#
+# 旧脚本走 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe，
+# 也就是 .NET Framework 4.x 的 C# 5 编译器。它不是「过时」，是<b>有害</b>：
+#   · 它完全不处理 XAML。Themes/*.xaml 不会被编译成 BAML，
+#     产物里一个 .baml 都没有。
+#   · 而 ThemeLoader.NewDictionary() 用
+#     pack://application:,,,/{程序集名};component/Themes/{file}
+#     加载主题字典 —— 找不到 BAML 就启动即崩。
+# 换句话说旧脚本「能编译通过」这件事本身就是假阳性。
+# 旧实现已归档到 tools\archive\legacy-csharp-compiler.ps1.txt（改成 .txt 是为了
+# 防止有人误执行；内容一字未改，只是加了这几行说明）。
+# ==============================================================
+
+[CmdletBinding()]
+param(
+    # 默认 Release：产物是发布用的
+    [ValidateSet('Debug', 'Release')]
+    [string]$Configuration = 'Release',
+
+    # 跳过主题 Key 校验（仅调试时用；CI 与正式构建都不要跳）
+    [switch]$SkipThemeKeyCheck
+)
 
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = (Resolve-Path -LiteralPath $root).ProviderPath
-$srcRoot = Join-Path $root 'src'
 $dist = Join-Path $root 'dist'
-$manifest = Join-Path $root 'src\MediaTools.App\app.manifest'
-$icon = Join-Path $root 'assets\app.ico'
+$project = Join-Path $root 'src\MediaTools.App\MediaTools.App.csproj'
+$solution = Join-Path $root 'MediaTools.sln'
 $scriptSource = Join-Path $root 'src\MediaTools.Modules\Scripts'
-$outCompile = Join-Path $dist 'MediaTools.build.exe'
-$outName = (-join ([char[]](0x7D20, 0x6750, 0x5DE5, 0x4F5C, 0x53F0))) + '.exe'
-$out = Join-Path $dist $outName
+$verifyScript = Join-Path $root 'tools\verify-theme-keys.ps1'
 
-$windowsDir = $env:WINDIR
-if ([string]::IsNullOrWhiteSpace($windowsDir)) { $windowsDir = $env:SystemRoot }
-if ([string]::IsNullOrWhiteSpace($windowsDir)) { $windowsDir = 'C:\Windows' }
-$framework = Join-Path $windowsDir 'Microsoft.NET\Framework64\v4.0.30319'
-$wpf = Join-Path $framework 'WPF'
-$csc = Join-Path $framework 'csc.exe'
+# ==============================================================
+#  0. 前置检查
+# ==============================================================
 
-if (-not (Test-Path -LiteralPath $csc)) {
-    throw "找不到 C# 编译器：$csc`n此脚本需要 .NET Framework 4.x。若你已安装 .NET 10 SDK，也可改用 dotnet build MediaTools.sln。"
+$dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
+if ($null -eq $dotnet) {
+    throw @"
+找不到 dotnet 命令。本脚本需要 .NET 10 SDK。
+
+安装：
+  winget install Microsoft.DotNet.SDK.10
+
+装完确认：
+  dotnet --version        # 应输出 10.0.x
+  dotnet build MediaTools.sln -c Release
+
+旧版脚本（tools\archive\legacy-csharp-compiler.ps1.txt）已停用 ——
+它不处理 XAML，产物没有 BAML，启动时会因主题字典加载失败而崩溃。
+"@
 }
 
-# 收集全部源码：Core -> Modules -> App
-$sources = @()
-foreach ($project in @('MediaTools.Core', 'MediaTools.Modules', 'MediaTools.App')) {
-    $dir = Join-Path $srcRoot $project
-    if (Test-Path -LiteralPath $dir) {
-        $sources += @(Get-ChildItem -LiteralPath $dir -Filter '*.cs' -File -Recurse |
-            Sort-Object FullName |
-            ForEach-Object { $_.FullName })
+if (-not (Test-Path -LiteralPath $project)) { throw "找不到项目文件：$project" }
+
+$version = (& dotnet --version).Trim()
+Write-Host "使用 .NET SDK $version" -ForegroundColor Cyan
+$major = [int]($version.Split('.')[0])
+if ($major -lt 10) {
+    throw "需要 .NET 10 SDK，当前是 $version。目标框架是 net10.0-windows，SDK 10 以下无法构建。"
+}
+
+# ==============================================================
+#  1. 编译
+# ==============================================================
+
+Write-Host ""
+Write-Host "[1/4] 编译（$Configuration）…" -ForegroundColor Cyan
+
+# --nologo + 最小日志；警告不隐藏，末尾统一汇报
+& dotnet build $solution -c $Configuration --nologo -v minimal
+if ($LASTEXITCODE -ne 0) {
+    throw "编译失败，退出码 $LASTEXITCODE。请查看上面的错误信息。"
+}
+
+# ==============================================================
+#  2. 主题 Key 校验（架构决策 B）
+#
+#  必须在编译之后跑：它校验的是 Themes/Light.xaml 与 Dark.xaml 的
+#  x:Key 集合是否一一对应。这个前提一旦破了，切主题后某些资源会
+#  静默解析不到 —— 不报错，只是界面局部变回 WPF 默认外观。
+# ==============================================================
+
+Write-Host ""
+if ($SkipThemeKeyCheck) {
+    Write-Host "[2/4] 主题 Key 校验：已跳过（-SkipThemeKeyCheck）" -ForegroundColor Yellow
+    $themeCheckResult = 'SKIPPED (-SkipThemeKeyCheck)'
+} else {
+    Write-Host "[2/4] 主题 Key 校验…" -ForegroundColor Cyan
+    & powershell -ExecutionPolicy Bypass -File $verifyScript
+    $checkExit = $LASTEXITCODE
+    if ($null -eq $checkExit) { $checkExit = 0 }
+    if ($checkExit -ne 0) {
+        throw "主题 Key 校验失败（退出码 $checkExit）。Light / Dark 的 Key 集合必须严格一致 —— 详见上面的明细。"
     }
+    $themeCheckResult = 'PASSED'
 }
 
-if ($sources.Count -eq 0) { throw "没有找到任何 .cs 源文件。" }
-Write-Host "编译 $($sources.Count) 个源文件…" -ForegroundColor Cyan
+# ==============================================================
+#  3. 发布单文件
+#
+#  PublishSingleFile + SelfContained=false：
+#  · 单文件：用户桌面上只有一个 exe，不用解释「哪个才是主程序」
+#  · SelfContained=false：不捆绑 70MB 运行时。前提是目标机器装了
+#    .NET 10 Desktop Runtime —— 对内部工具是可接受的，且本程序整体提权，
+#    用户本来就是技术人员。
+# ==============================================================
+
+Write-Host ""
+Write-Host "[3/4] 发布单文件到 dist\…" -ForegroundColor Cyan
 
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-Remove-Item -LiteralPath $outCompile -Force -ErrorAction SilentlyContinue
 
-$compilerArgs = @(
-    '/nologo',
-    '/target:winexe',
-    '/platform:x64',
-    '/optimize+',
-    '/codepage:65001',
-    ('/win32manifest:' + $manifest),
-    ('/out:' + $outCompile),
-    '/reference:System.dll',
-    '/reference:System.Core.dll',
-    '/reference:System.Drawing.dll',
-    '/reference:System.Runtime.Serialization.dll',
-    '/reference:System.Windows.Forms.dll',
-    ('/reference:' + (Join-Path $framework 'System.Xaml.dll')),
-    ('/reference:' + (Join-Path $wpf 'WindowsBase.dll')),
-    ('/reference:' + (Join-Path $wpf 'PresentationCore.dll')),
-    ('/reference:' + (Join-Path $wpf 'PresentationFramework.dll'))
+$publishArgs = @(
+    'publish', $project,
+    '-c', $Configuration,
+    '-r', 'win-x64',
+    '--self-contained', 'false',
+    '-p:PublishSingleFile=true',
+    # 调试符号单独输出，不塞进单文件里 —— 用户不需要，体积省 30%
+    '-p:DebugType=none',
+    '-p:PublishTrimmed=false',
+    '-o', $dist,
+    '--nologo', '-v', 'minimal'
 )
-if (Test-Path -LiteralPath $icon) {
-    $compilerArgs += ('/win32icon:' + $icon)
+& dotnet @publishArgs
+if ($LASTEXITCODE -ne 0) {
+    throw "发布失败，退出码 $LASTEXITCODE。"
 }
-$compilerArgs += $sources
-
-& $csc @compilerArgs
-$exit = $LASTEXITCODE
-if ($null -eq $exit) { $exit = 0 }
-if ($exit -ne 0 -or -not (Test-Path -LiteralPath $outCompile)) {
-    throw "编译失败，退出码 $exit。请查看上面的错误信息。"
-}
-
-$packageOut = $out
-try {
-    Copy-Item -LiteralPath $outCompile -Destination $out -Force -ErrorAction Stop
-}
-catch {
-    $fallback = 'MediaTools.new.exe'
-    $packageOut = Join-Path $dist $fallback
-    Copy-Item -LiteralPath $outCompile -Destination $packageOut -Force
-    Write-Warning "主程序正在运行，无法覆盖。已生成 $fallback，退出程序后手动替换。"
-}
-Remove-Item -LiteralPath $outCompile -Force -ErrorAction SilentlyContinue
 
 # 随程序分发 Python 脚本
 $scriptTarget = Join-Path $dist 'scripts'
@@ -102,15 +153,52 @@ if (Test-Path -LiteralPath $scriptSource) {
     Write-Host "已复制 $((Get-ChildItem -Path $scriptTarget -Filter '*.py').Count) 个 Python 脚本。" -ForegroundColor Cyan
 }
 
-$hash = (Get-FileHash -LiteralPath $packageOut -Algorithm SHA256).Hash
+# 主程序名固定为中文，但 publish 产物名跟随 AssemblyName，直接找 exe 即可
+$exe = Get-ChildItem -LiteralPath $dist -Filter '*.exe' -File |
+    Where-Object { $_.Name -notlike '*.publishing*' } |
+    Select-Object -First 1
+if ($null -eq $exe) {
+    throw "发布成功但 dist 里没有 exe，请检查 publish 输出。"
+}
+
+# ==============================================================
+#  4. 产物清单与校验
+# ==============================================================
+
+Write-Host ""
+Write-Host "[4/4] 生成产物清单…" -ForegroundColor Cyan
+
+$hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
+$sizeMb = [math]::Round($exe.Length / 1MB, 2)
+
 Set-Content -LiteralPath (Join-Path $dist 'VERSION.txt') -Encoding UTF8 -Value @(
     "素材工作台 1.0.0",
-    ("Built: " + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')),
-    ("File: " + (Split-Path -Leaf $packageOut)),
-    "SHA256: $hash"
+    ("Built:   " + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')),
+    ("SDK:     .NET " + $version),
+    ("Config:  " + $Configuration),
+    ("File:    " + $exe.Name),
+    ("Size:    " + $sizeMb + " MB"),
+    ("SHA256:  " + $hash)
+)
+
+# 构建报告：把关键校验结果落到文件里，出问题时不用复现就能看到当时的状态
+Set-Content -LiteralPath (Join-Path $dist 'build-report.txt') -Encoding UTF8 -Value @(
+    ("Built:          " + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')),
+    ("SDK:            .NET " + $version),
+    ("Configuration:  " + $Configuration),
+    ("Target:         net10.0-windows (win-x64)"),
+    ("SelfContained:  false（需要目标机器装 .NET 10 Desktop Runtime）"),
+    ("PublishSingleFile: true"),
+    ("UAC:            requireAdministrator（整体提权，未改动）"),
+    ("ThemeKeyCheck:  " + $themeCheckResult),
+    ("Artifact:       " + $exe.Name + "  (" + $sizeMb + " MB)"),
+    ("SHA256:         " + $hash)
 )
 
 Write-Host ""
-Write-Host "构建完成：$packageOut" -ForegroundColor Green
-Write-Host "脚本目录：$scriptTarget" -ForegroundColor Green
-Write-Host "（准确模式与剪映转换需要 Python，请把 python.exe 加入 PATH 或在设置页指定。）"
+Write-Host "构建完成。" -ForegroundColor Green
+Write-Host "  主程序：$($exe.FullName)" -ForegroundColor Green
+Write-Host "  脚本：  $scriptTarget" -ForegroundColor Green
+Write-Host "  报告：  $(Join-Path $dist 'build-report.txt')" -ForegroundColor Green
+Write-Host ""
+Write-Host "提示：准确模式与剪映转换需要 Python，请把 python.exe 加入 PATH 或在设置页指定。" -ForegroundColor DarkGray
