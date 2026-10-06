@@ -31,6 +31,21 @@ def emit(event, **data):
     print("JSON:" + json.dumps(payload, ensure_ascii=False), flush=True)
 
 
+def progress(percent, message):
+    """输出 PROGRESS 行，供 C# 侧 ResolveConversionService 解析成界面进度条。
+
+    曾经的 bug：本脚本只 emit("JSON:...") 事件，从不输出 PROGRESS，
+    而 C# 侧只认PROGRESS: 前缀 —— 于是剪映转换全程进度条停在 0%，
+    转换其实正常完成（XML 有产出），极易被当成卡死。
+    与 sort_selected_folder_by_orientation.py 的 ProgressReporter 保持同一协议。
+    percent 用小数（round(x,1)）也没问题，C# 侧按 double 解析。
+    """
+    print(
+        "PROGRESS:" + json.dumps({"percent": percent, "message": message}, ensure_ascii=False),
+        flush=True,
+    )
+
+
 def is_json_file(path):
     try:
         text = Path(path).read_text(encoding="utf-8-sig")
@@ -384,11 +399,13 @@ def convert_project(input_path, output_dir, output_types=None):
     output_dir.mkdir(parents=True, exist_ok=True)
 
     working_json = output_dir / f"{draft_name}_draft_content.decrypted.json"
+    progress(5, "读取草稿...")
     if is_json_file(draft_json):
         working_json = draft_json
         log("草稿是明文 JSON。")
     else:
         log("草稿已加密，开始自动解密...")
+        progress(20, "解密草稿（需要剪映 videoeditor.dll）...")
         decrypt_draft(draft_json, working_json)
         log(f"已写出明文草稿：{working_json}")
 
@@ -405,17 +422,21 @@ def convert_project(input_path, output_dir, output_types=None):
         tmp_dir = Path(tmp)
         needs_audio_xml = "audio_df" in output_types or "audio_comp" in output_types
         if needs_audio_xml:
+            progress(35, "生成基础 XML...")
             base_xml = tmp_dir / f"{draft_name}_resolve_base.xml"
             run_converter(converter, working_json, base_xml, report, include_audio=True)
             log("修正带音频 XML 的达芬奇媒体路径、音视频声明和相机 DF 时间码...")
             if "audio_df" in output_types:
+                progress(55, "写入达芬奇媒体路径与 DF 时间码...")
                 final_xml = output_dir / f"{draft_name}_resolve_带音频_DF最终版.xml"
                 final_stats = patch_xml(base_xml, final_xml, ffprobe, mode="df")
             if "audio_comp" in output_types:
+                progress(70, "生成偏移补偿备用 XML...")
                 backup_xml = output_dir / f"{draft_name}_resolve_带音频_偏移补偿备用.xml"
                 backup_stats = patch_xml(base_xml, backup_xml, ffprobe, mode="comp")
 
         if "video_df" in output_types:
+            progress(80, "生成纯视频 XML...")
             base_video = tmp_dir / f"{draft_name}_resolve_video_base.xml"
             video_report = output_dir / f"{draft_name}_resolve_video.report.txt"
             run_converter(converter, working_json, base_video, video_report, include_audio=False)
@@ -425,6 +446,7 @@ def convert_project(input_path, output_dir, output_types=None):
             if not needs_audio_xml:
                 report = video_report
 
+    progress(90, "写出转换摘要...")
     summary = {
         "draft": str(draft_json),
         "decrypted": str(working_json),
