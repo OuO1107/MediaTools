@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <AssemblyName>MediaTools.Core</AssemblyName>
+    <RootNamespace>MediaTools.Core</RootNamespace>
+  </PropertyGroup>
+
+  <!-- 说明：本机当前没有 .NET SDK / Visual Studio，日常构建走仓库根目录的 build.ps1
+       （直接调用 .NET Framework 4.x 的 csc.exe，与三个旧仓库一致）。
+       安装 .NET 10 SDK 后可改用 dotnet build MediaTools.sln，这些 csproj 即生效。 -->
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+  </ItemGroup>
+
+</Project>
