@@ -326,6 +326,137 @@
         </Setter>
     </Style>
 
+    <!-- ===================================================================== -->
+    <!--  Border 版外壳：CardShell / StatShell / HotkeyKeyShell                -->
+    <!--                                                                       -->
+    <!--  为什么需要这三个（决策 A）：                                          -->
+    <!--  上面的 Card / StatCard / HotkeyKey 都是 TargetType={x:Type            -->
+    <!--  ContentControl}，因为要 hover 抬升，必须把 RenderTransform 写进     -->
+    <!--  ControlTemplate 内部（约定 5）。而代码侧的 Fluent.Card / Stat /       -->
+    <!--  KeyCap 返回的是 Border —— ContentControl 的样式套不到 Border 上，     -->
+    <!--  强行套会抛「样式 TargetType 与目标类型不兼容」。                       -->
+    <!--                                                                       -->
+    <!--  所以这里按同一套规格再写一份 Border 宿主版本。所有值都引用同一批     -->
+    <!--  {DynamicResource} 令牌，不构成第二套真相，只是同一规格的两种宿主。   -->
+    <!--  修改卡片外观时两个样式要一起改。                                      -->
+    <!--                                                                       -->
+    <!--  实现差异：Border 没有模板，抬升只能写进 Style.Setter —— 这与约定 5  -->
+    <!--  冲突，但这里必须这么写。用Setter 切换 Transform 有两个硬约束：      -->
+    <!--    · <b>不能写 x:Shared="False"</b>。x: 命名空间的特性只在已编译的     -->
+    <!--      资源字典顶层有效，写在 Style.Setter 内部会抛「命名空间中的共享    -->
+    <!--      特性只能在已编译的资源字典中使用」，整个字典加载失败（实测踩过）。-->
+    <!--    · 也<b>不能用 Storyboard 动画</b>它。Setter 里的 Freezable 是所有    -->
+    <!--      实例共享的同一份，动画会同时作用到页面上每一个同类元素。          -->
+    <!--  所以只在两个「静止的」TranslateTransform 之间切换 —— 静止对象不共享 -->
+    <!--  可变状态，因此不存在串扰。视觉结果与 Card / StatCard 一致            -->
+    <!--  （-2px + 强调色描边 + 更强投影），只是少了那段 300ms 缓动。          -->
+    <!-- ===================================================================== -->
+
+    <!-- 标准卡片（Border 版）：视觉等价于 Card，hover 抬升 -2px -->
+    <Style x:Key="CardShell" TargetType="{x:Type Border}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Background" Value="{DynamicResource Grad.Card}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.Card}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.Card}"/>
+        <Setter Property="Effect" Value="{DynamicResource Shadow.Card}"/>
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+        <Setter Property="Margin" Value="0,0,0,16"/>
+        <!-- 两个静止的 Transform 之间切换；不能用 x:Shared（见上方说明） -->
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <TranslateTransform/>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card.Hover}"/>
+                <Setter Property="Effect" Value="{DynamicResource Shadow.Lift}"/>
+                <Setter Property="RenderTransform">
+                    <Setter.Value>
+                        <TranslateTransform Y="-2"/>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 统计块（Border 版）：视觉等价于 StatCard，padding 更紧、渐变角度略偏 -->
+    <Style x:Key="StatShell" TargetType="{x:Type Border}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Background" Value="{DynamicResource Grad.Stat}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.Card}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.Stat}"/>
+        <Setter Property="Effect" Value="{DynamicResource Shadow.Card}"/>
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <TranslateTransform/>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card.Hover}"/>
+                <Setter Property="Effect" Value="{DynamicResource Shadow.Lift}"/>
+                <Setter Property="RenderTransform">
+                    <Setter.Value>
+                        <TranslateTransform Y="-2"/>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 键帽（Border 版）：视觉等价于 HotkeyKey，34px 方块 / 2px 下边框 -->
+    <Style x:Key="HotkeyKeyShell" TargetType="{x:Type Border}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="MinWidth" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="Height" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="Background" Value="{DynamicResource Grad.Key}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Control}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Key}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.Control}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.Key}"/>
+        <Setter Property="Effect" Value="{DynamicResource Shadow.Card}"/>
+        <Setter Property="TextElement.FontFamily" Value="{DynamicResource Font.Display}"/>
+        <Setter Property="TextElement.FontSize" Value="{DynamicResource FontSize.Key}"/>
+        <Setter Property="TextElement.FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+    </Style>
+
+    <!-- 占位键（Border 版，未录制时）：虚线描边、无底无阴影 -->
+    <Style x:Key="HotkeyKeyGhostShell" TargetType="{x:Type Border}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="MinWidth" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="Height" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Text.Tertiary}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.Control}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.Key}"/>
+        <Setter Property="TextElement.FontFamily" Value="{DynamicResource Font.Display}"/>
+        <Setter Property="TextElement.FontSize" Value="{DynamicResource FontSize.Key}"/>
+        <Setter Property="TextElement.FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Text.Tertiary}"/>
+    </Style>
+
     <!-- 导航徽标（老板键未恢复窗口数）—— 全局唯一的「推送式」提示 -->
     <Style x:Key="NavBadge" TargetType="{x:Type Border}">
         <Setter Property="Focusable" Value="False"/>
@@ -662,6 +793,32 @@
         <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
     </Style>
 
+    <!-- ===================================================================== -->
+    <!--  表格单元格模板：给 GridViewColumn.CellTemplate 用                        -->
+    <!--                                                                       -->
+    <!--  为什么放在 XAML 而不是 C#：GridViewCell 是 WPF 内部类型（无法作为      -->
+    <!--  Style 的 TargetType，实测 MC3066），所以「数据单元格右对齐」这件事    -->
+    <!--  没法用样式做，只能给每列一个 CellTemplate。既然是模板，就属于轨 A     -->
+    <!--  的职责，不该在视图里用 FrameworkElementFactory 手搓一份。              -->
+    <!--                                                                       -->
+    <!--  用法：new GridViewColumn { CellTemplate = (DataTemplate)资源["TableCellNumTemplate"] } -->
+    <!--  DataTemplate 里用 {Binding Path} 占位，具体属性名由列自己填。          -->
+    <!-- ===================================================================== -->
+
+    <DataTemplate x:Key="TableCellTemplate">
+        <TextBlock Style="{StaticResource TableCell}"
+                   TextWrapping="Wrap"
+                   Text="{Binding}"/>
+    </DataTemplate>
+
+    <DataTemplate x:Key="TableCellNumTemplate">
+        <TextBlock Style="{StaticResource TableCellNum}" Text="{Binding}"/>
+    </DataTemplate>
+
+    <DataTemplate x:Key="TableCellMutedTemplate">
+        <TextBlock Style="{StaticResource TableCellMuted}" Text="{Binding}"/>
+    </DataTemplate>
+
     <!-- 次级列：路径 / 进程名 -->
     <Style x:Key="TableCellMuted" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TableCell}">
         <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}"/>
@@ -939,6 +1096,57 @@
                                       VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"
                                       HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"/>
                     </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- TextBox 版日志区：素材整理与时间线转换两页的运行日志用这个。
+     与 LogView 的区别只有宿主类型 —— 外观完全一致（等宽 / 卡片底 / 1px 描边 /
+     圆角 8 / 12px 内边距）。这两页的日志不需要按级别着色，用 TextBox 的
+     AppendText / ScrollToEnd 更省事，不必上 RichTextBox。
+     不能直接套 LogView：它的 TargetType 是 RichTextBox，ContentControl 型
+     样式套到 TextBox 上会抛「TargetType 不兼容」。 -->
+    <Style x:Key="LogBox" TargetType="{x:Type TextBox}">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="IsReadOnly" Value="True"/>
+        <Setter Property="IsTabStop" Value="True"/>
+        <Setter Property="AcceptsReturn" Value="True"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="VerticalContentAlignment" Value="Top"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.Bg.CardAlt}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Mono}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.Log}"/>
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type TextBox}">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{DynamicResource Radius.Card}"
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                      Padding="0"
+                                      VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"
+                                      HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Disabled}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

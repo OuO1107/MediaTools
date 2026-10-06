@@ -70,7 +70,7 @@ namespace MediaTools.App.Views
             // 草稿根目录 + 列表
             Button browse = Fluent.Button("浏览…", false, false, true);
             browse.Click += OnBrowse;
-            _rootText = Fluent.Caption(string.Empty);
+            _rootText = Fluent.Mono(string.Empty);
             StackPanel scanBody = new StackPanel();
             StackPanel rootLine = new StackPanel();
             rootLine.Orientation = Orientation.Horizontal;
@@ -78,6 +78,7 @@ namespace MediaTools.App.Views
             scanBody.Children.Add(Fluent.Row("草稿根目录", "最大扫描深度 4 层", browse));
             scanBody.Children.Add(rootLine);
             _drafts = new ListView();
+            Fluent.Style(_drafts, Fluent.StyleTableList);
             _drafts.Height = 240;
             _drafts.Margin = new Thickness(0, 12, 0, 0);
             _drafts.SelectionChanged += delegate { UpdateActions(); };
@@ -101,7 +102,7 @@ namespace MediaTools.App.Views
                 if (_context.Save != null) _context.Save();
             };
             output.Children.Add(Fluent.Row("时间码模式", "相机 59.94 素材选第一项，达芬奇不会整体偏移", _timecode));
-            _outputText = Fluent.Caption(string.Empty);
+            _outputText = Fluent.Mono(string.Empty);
             output.Children.Add(_outputText);
             _openAfter = new CheckBox();
             _openAfter.IsChecked = _context.Settings.Resolve.OpenOutputAfterConvert;
@@ -133,15 +134,17 @@ namespace MediaTools.App.Views
             _progress.Margin = new Thickness(0, 16, 0, 6);
             root.Children.Add(_progress);
             _progressText = Fluent.Caption("就绪");
+            Fluent.Style(_progressText, Fluent.StyleProgressStatus);
             root.Children.Add(_progressText);
 
+            // 转换日志：套轨 A 的 LogBox（TextBox 版日志区）
             _log = new TextBox();
+            Fluent.Style(_log, Fluent.StyleLogBox);
             _log.IsReadOnly = true;
             _log.AcceptsReturn = true;
             _log.Height = 132;
             _log.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            _log.FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas");
-            _log.FontSize = 12;
+            _log.TextWrapping = TextWrapping.Wrap;
             _log.Text = "等待任务…";
             root.Children.Add(Fluent.Card("转换日志", string.Empty, _log));
 

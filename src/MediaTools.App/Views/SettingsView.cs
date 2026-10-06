@@ -24,6 +24,7 @@ namespace MediaTools.App.Views
         private readonly TextBlock _pythonStatus;
         private readonly TextBlock _ffprobeStatus;
         private readonly TextBlock _ffmpegStatus;
+        private Button _customSwatch;
 
         public SettingsView(AppContext context)
         {
@@ -49,8 +50,9 @@ namespace MediaTools.App.Views
             {
                 string mode = _theme.SelectedIndex == 1 ? "Light" : _theme.SelectedIndex == 2 ? "Dark" : "System";
                 _context.Settings.Appearance.ThemeMode = mode;
-                ThemeManager.Apply(mode);
-                if (_context.Save != null) _context.Save();
+                // 主题与强调色一起交给 ThemeManager 解析，它会发 ThemeChanged，
+                // 由 ThemeLoader 统一切字典 + 重算强调色令牌。
+                ApplyTheme();
             };
 
             _followAccent = new CheckBox();
@@ -58,18 +60,26 @@ namespace MediaTools.App.Views
             _followAccent.Click += delegate
             {
                 _context.Settings.Appearance.FollowAccentColor = _followAccent.IsChecked == true;
-                ThemeManager.Apply(_context.Settings.Appearance.ThemeMode);
-                if (_context.Save != null) _context.Save();
+                ApplyTheme();
             };
 
             StackPanel accents = new StackPanel();
             accents.Orientation = Orientation.Horizontal;
+            accents.VerticalAlignment = VerticalAlignment.Center;
+            // 三个预设强调色是产品有意选定的常量（约定 10 的唯一例外），
+            // 不是主题违规 —— 主题令牌管的是「跟随主题的那一套」，
+            // 而这里恰恰是要脱离系统、钉死一个具体颜色。
             _swatch1 = BuildSwatch("#0067C0");
             _swatch2 = BuildSwatch("#0F7B6C");
             _swatch3 = BuildSwatch("#8E562E");
             accents.Children.Add(_swatch1);
             accents.Children.Add(_swatch2);
             accents.Children.Add(_swatch3);
+            if (!string.IsNullOrEmpty(_context.Settings.Appearance.CustomAccentColor))
+            {
+                _customSwatch = BuildSwatch(_context.Settings.Appearance.CustomAccentColor);
+                accents.Children.Add(_customSwatch);
+            }
 
             StackPanel appearance = new StackPanel();
             appearance.Children.Add(Fluent.Row("主题", "跟随 Windows 个性化设置", _theme));
@@ -108,9 +118,9 @@ namespace MediaTools.App.Views
             root.Children.Add(Fluent.Card("启动行为", string.Empty, startup));
 
             // 外部工具
-            _pythonStatus = Fluent.Caption(string.Empty);
-            _ffprobeStatus = Fluent.Caption(string.Empty);
-            _ffmpegStatus = Fluent.Caption(string.Empty);
+            _pythonStatus = BuildToolStatus();
+            _ffprobeStatus = BuildToolStatus();
+            _ffmpegStatus = BuildToolStatus();
 
             StackPanel tools = new StackPanel();
             tools.Children.Add(BuildToolRow("Python", _context.Python, _pythonStatus, delegate(string path)
@@ -150,25 +160,64 @@ namespace MediaTools.App.Views
             return 0;
         }
 
+        /// <summary>
+        /// 强调色色块。套轨 A 的 ButtonSwatch（32×32、圆角 4、1px 描边）。
+        ///
+        /// <b>这是 Bug 1 的修复点</b>：改造前这里写完
+        /// CustomAccentColor + FollowAccentColor=false 就调 ThemeManager.Apply(mode)，
+        /// 而 ThemeManager.ReadAccentColor 只读注册表、Apply 里的 AccentColor 也无视
+        /// FollowAccentColor —— 于是点色块、保存了、开关也关了，界面颜色一点不变。
+        /// 现在 ApplyTheme 把三个值一起交给 ThemeManager，由它决定读系统还是读自定义色。
+        /// </summary>
         private Button BuildSwatch(string hex)
         {
             Button swatch = new Button();
-            swatch.Width = 32;
-            swatch.Height = 32;
-            swatch.MinWidth = 32;
-            swatch.Padding = new Thickness(0);
+            Fluent.Style(swatch, "ButtonSwatch");
             swatch.Margin = new Thickness(0, 0, 8, 0);
             swatch.Background = ThemeManager.FromHex(hex);
             swatch.BorderBrush = ThemeManager.FromHex(hex);
+            // 无障碍：色块只有颜色没有文字，读屏软件必须靠 Name 才知道这是什么（约定 11）
+            System.Windows.Automation.AutomationProperties.SetName(swatch, "强调色 " + hex);
             swatch.Click += delegate
             {
                 _context.Settings.Appearance.CustomAccentColor = hex;
                 _context.Settings.Appearance.FollowAccentColor = false;
                 _followAccent.IsChecked = false;
-                ThemeManager.Apply(_context.Settings.Appearance.ThemeMode);
-                if (_context.Save != null) _context.Save();
+                _context.Settings.Appearance.ThemeMode =
+                    _theme.SelectedIndex == 1 ? "Light" : _theme.SelectedIndex == 2 ? "Dark" : "System";
+                ApplyTheme();
             };
             return swatch;
+        }
+
+        /// <summary>
+        /// 重新解析主题并落盘。改主题模式、开关跟随系统、点预设色块 —— 三件事
+        /// 都收敛到这里，保证「设置写入 → 状态解析 → 令牌重算 → 保存」是一条路径，
+        /// 不会出现某一条漏了 ThemeManager.Apply 的情况（那正是 Bug 1 的成因）。
+        /// </summary>
+        private void ApplyTheme()
+        {
+            ThemeManager.Apply(
+                _context.Settings.Appearance.ThemeMode,
+                _context.Settings.Appearance.FollowAccentColor,
+                _context.Settings.Appearance.CustomAccentColor);
+            if (_context.Save != null) _context.Save();
+        }
+
+        /// <summary>
+        /// 工具状态行里的状态标签。
+        ///
+        /// 改造前这里存了三个 TextBlock 字段，RefreshToolStatus 把它们清空却从不填内容，
+        /// 是三个死字段（BuildToolRow 的副说明里已经带了状态文字，标签位就空了）。
+        /// 现在只留一个字段，由 RefreshToolStatus 按探测结果填「已就绪 / 缺失 / 未探测」，
+        /// 挂在 pill 旁边做颜色之外的第二重提示 —— 颜色不是唯一的信息载体（可访问性）。
+        /// </summary>
+        private static TextBlock BuildToolStatus()
+        {
+            TextBlock status = Fluent.Caption(string.Empty);
+            status.FontSize = 11;
+            status.TextWrapping = TextWrapping.NoWrap;
+            return status;
         }
 
         private UIElement BuildToolRow(string name, ToolStatus status, TextBlock statusText, Action<string> onPicked)
@@ -208,9 +257,17 @@ namespace MediaTools.App.Views
             Border pill = status == null || !status.Found
                 ? Fluent.Pill("缺失", "warn")
                 : Fluent.Pill("已就绪", "ok");
-            pill.Margin = new Thickness(12, 0, 12, 0);
+            pill.Margin = new Thickness(12, 0, 8, 0);
             Grid.SetColumn(pill, 1);
             grid.Children.Add(pill);
+
+            // 状态文字紧跟 pill，缺依赖时明确说「缺了会怎样」而不是只给一个色块
+            if (statusText != null)
+            {
+                statusText.Margin = new Thickness(0, 0, 12, 0);
+                statusText.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(statusText, 1);
+            }
 
             Grid.SetColumn(pick, 2);
             grid.Children.Add(pick);
@@ -218,16 +275,40 @@ namespace MediaTools.App.Views
             Border wrap = new Border();
             wrap.Padding = new Thickness(0, 12, 0, 12);
             wrap.BorderThickness = new Thickness(0, 0, 0, 1);
-            wrap.SetResourceReference(Border.BorderBrushProperty, ThemeKeys.DividerStroke);
+            wrap.SetResourceReference(Border.BorderBrushProperty, "Brush.Stroke.Divider");
             wrap.Child = grid;
             return wrap;
         }
 
+        /// <summary>
+        /// 刷新三个工具的状态文字。
+        /// 改造前这里是三行 <c>_xxxStatus.Text = string.Empty</c> —— 清空但从不填内容，
+        /// 三个字段因此完全是死的。现在按实际探测结果填，缺失时把影响写出来。
+        /// </summary>
         private void RefreshToolStatus()
         {
-            _pythonStatus.Text = string.Empty;
-            _ffprobeStatus.Text = string.Empty;
-            _ffmpegStatus.Text = string.Empty;
+            SetToolStatus(_pythonStatus, _context.Python);
+            SetToolStatus(_ffprobeStatus, _context.Ffprobe);
+            SetToolStatus(_ffmpegStatus, _context.Ffmpeg);
+        }
+
+        private static void SetToolStatus(TextBlock target, ToolStatus status)
+        {
+            if (target == null) return;
+            if (status == null)
+            {
+                target.Text = "未探测";
+                target.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Tertiary");
+                return;
+            }
+            if (status.Found)
+            {
+                target.Text = string.IsNullOrEmpty(status.Version) ? "可用" : status.Version;
+                target.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Success");
+                return;
+            }
+            target.Text = "缺失 · 缺了会降级";
+            target.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Warning");
         }
 
         private static void TryOpen(string target)

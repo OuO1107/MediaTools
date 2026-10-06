@@ -16,7 +16,7 @@ namespace MediaTools.App.Views
     {
         private readonly AppContext _context;
         private readonly TextBlock _pathText;
-        private readonly Border _drop;
+        private readonly ContentControl _drop;
         private readonly TextBlock _statTotal;
         private readonly TextBlock _statReview;
         private readonly TextBlock _statGroups;
@@ -69,7 +69,7 @@ namespace MediaTools.App.Views
             // 拖放区
             _drop = BuildDropArea();
             root.Children.Add(_drop);
-            _pathText = Fluent.Caption(string.Empty);
+            _pathText = Fluent.Mono(string.Empty);
             _pathText.Margin = new Thickness(0, 8, 0, 0);
             root.Children.Add(_pathText);
 
@@ -142,17 +142,20 @@ namespace MediaTools.App.Views
             _progress.Maximum = 100;
             tableBody.Children.Add(_progress);
             _progressText = Fluent.Caption("就绪");
+            Fluent.Style(_progressText, Fluent.StyleProgressStatus);
             tableBody.Children.Add(_progressText);
             root.Children.Add(Fluent.Card("扫描结果", "按分组统计", tableBody));
 
-            // 日志
+            // 日志区：套轨 A 的 LogView（等宽、卡片描边、圆角、Auto 滚动）。
+            // 保留 TextBox 而不是换 RichTextBox —— 这一页的日志不需要按级别着色，
+            // TextBox 的 AppendText/ScrollToEnd 更省事。
             _log = new TextBox();
+            Fluent.Style(_log, Fluent.StyleLogBox);
             _log.IsReadOnly = true;
             _log.AcceptsReturn = true;
             _log.Height = 132;
             _log.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            _log.FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas");
-            _log.FontSize = 12;
+            _log.TextWrapping = TextWrapping.Wrap;
             _log.Text = "等待任务…";
             root.Children.Add(Fluent.Card("运行日志", "同时写入 CSV 报告", _log));
 
@@ -162,16 +165,25 @@ namespace MediaTools.App.Views
             LoadSettings();
         }
 
-        private Border BuildDropArea()
+        /// <summary>
+        /// 拖放区。套轨 A 的 DropZone 样式（TargetType=ContentControl）：
+        /// 虚线 1.5px 描边、hover 描边变强调色并抬升 -2px、拖入时切到
+        /// DropZoneDragOver（抬升 -3px + 强调色投影）。
+        ///
+        /// <b>为什么用 ContentControl 而不是 Border</b>（Bug 3 的修复点）：
+        /// 改造前这里是手写的 Border，描边色硬编码 Color.FromRgb(0xD1,0xD1,0xD1)
+        /// —— 那是浅色主题的控制描边值，深色主题下会变成一条突兀的浅灰亮线。
+        /// 而且 WPF 的 Border 根本不支持虚线描边（只有实线），轨 A 的 DropZone
+        /// 是用 Rectangle 的 StrokeDashArray 实现的，手写 Border 用不上。
+        /// WPF 没有 :dragover 伪类，拖入态由视图在 DragEnter / DragLeave 时
+        /// 主动切换 Style 实现。
+        /// </summary>
+        private ContentControl BuildDropArea()
         {
-            Border drop = new Border();
-            drop.CornerRadius = new CornerRadius(Fluent.RadiusCard);
-            drop.BorderThickness = new Thickness(1.5);
-            drop.BorderBrush = new System.Windows.Media.SolidColorBrush(
-                System.Windows.Media.Color.FromRgb(0xD1, 0xD1, 0xD1));
-            drop.Padding = new Thickness(24, 32, 24, 32);
+            ContentControl drop = new ContentControl();
+            Fluent.Style(drop, Fluent.StyleDropZone);
             drop.AllowDrop = true;
-            drop.Cursor = System.Windows.Input.Cursors.Hand;
+            drop.Visibility = Visibility.Visible;
 
             StackPanel content = new StackPanel();
             TextBlock main = Fluent.Text("把素材文件夹拖到这里", 14, false, true);
@@ -180,18 +192,24 @@ namespace MediaTools.App.Views
             sub.HorizontalAlignment = HorizontalAlignment.Center;
             content.Children.Add(main);
             content.Children.Add(sub);
-            drop.Child = content;
+            drop.Content = content;
 
             drop.MouseLeftButtonUp += delegate { BrowseFolder(); };
             drop.DragEnter += delegate(object sender, DragEventArgs e)
             {
-                e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
-                drop.SetResourceReference(Border.BorderBrushProperty, ThemeKeys.AccentFillSolid);
+                bool hasFiles = e.Data.GetDataPresent(DataFormats.FileDrop);
+                e.Effects = hasFiles ? DragDropEffects.Copy : DragDropEffects.None;
+                // 只在真的拖着文件进来时才切拖入态：拖一个文本进来也变橙是噪声
+                if (hasFiles) SetDropDragOver(drop, true);
                 e.Handled = true;
+            };
+            drop.DragLeave += delegate(object sender, DragEventArgs e)
+            {
+                SetDropDragOver(drop, false);
             };
             drop.Drop += delegate(object sender, DragEventArgs e)
             {
-                drop.SetResourceReference(Border.BorderBrushProperty, ThemeKeys.ControlStroke);
+                SetDropDragOver(drop, false);
                 if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
                 string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
                 if (files == null || files.Length == 0) return;
@@ -203,6 +221,14 @@ namespace MediaTools.App.Views
             return drop;
         }
 
+        /// <summary>切换拖放区的拖入态样式。拖入时用 DropZoneDragOver，离开恢复 DropZone。</summary>
+        private static void SetDropDragOver(ContentControl drop, bool active)
+        {
+            string key = active ? Fluent.StyleDropZoneDragOver : Fluent.StyleDropZone;
+            Style style = Fluent.LookupStyle(key);
+            if (style != null) drop.Style = style;
+        }
+
         private static ComboBox BuildCombo(string[] items)
         {
             ComboBox combo = new ComboBox();
@@ -212,21 +238,51 @@ namespace MediaTools.App.Views
             return combo;
         }
 
+        /// <summary>
+        /// 分组统计表。套轨 A 的 TableList + TableGridView + TableHeaderCell。
+        ///
+        /// 列宽全部写死（不用 GridView 的 Auto 列宽）：分组名长度不可控，
+        /// 自动列宽会随数据跳动，表格在刷新时左右晃。DESIGN-SPEC §4 要求
+        /// 表头 12px 次级色、行 hover 只换背景、数字右对齐 —— 前两项由样式负责，
+        /// 数字右对齐靠每列各自的 HeaderStyle（TableHeaderCellNum）。
+        /// </summary>
         private static ListView BuildTable()
         {
             ListView list = new ListView();
+            Fluent.Style(list, Fluent.StyleTableList);
+
             GridView view = new GridView();
-            view.Columns.Add(new GridViewColumn { Header = "分组", Width = 140, DisplayMemberBinding = new System.Windows.Data.Binding("Name") });
-            view.Columns.Add(new GridViewColumn { Header = "视频", Width = 60, DisplayMemberBinding = new System.Windows.Data.Binding("VideoCount") });
-            view.Columns.Add(new GridViewColumn { Header = "横版", Width = 60, DisplayMemberBinding = new System.Windows.Data.Binding("Horizontal") });
-            view.Columns.Add(new GridViewColumn { Header = "竖版", Width = 60, DisplayMemberBinding = new System.Windows.Data.Binding("Vertical") });
-            view.Columns.Add(new GridViewColumn { Header = "方版", Width = 60, DisplayMemberBinding = new System.Windows.Data.Binding("Square") });
-            view.Columns.Add(new GridViewColumn { Header = "图片", Width = 60, DisplayMemberBinding = new System.Windows.Data.Binding("ImageCount") });
-            view.Columns.Add(new GridViewColumn { Header = "无法识别", Width = 80, DisplayMemberBinding = new System.Windows.Data.Binding("Unknown") });
-            view.Columns.Add(new GridViewColumn { Header = "状态", Width = 100, DisplayMemberBinding = new System.Windows.Data.Binding("Status") });
+            // GridView 只能接 ColumnHeaderContainerStyle（它不是 FrameworkElement），
+            // 表头视觉由 Controls.xaml 的 TableHeaderCell 负责。
+            Fluent.StyleGridView(view, Fluent.StyleTableHeaderCell);
+            view.Columns.Add(Column("分组", 140, "Name", false));
+            view.Columns.Add(Column("视频", 60, "VideoCount", true));
+            view.Columns.Add(Column("横版", 60, "Horizontal", true));
+            view.Columns.Add(Column("竖版", 60, "Vertical", true));
+            view.Columns.Add(Column("方版", 60, "Square", true));
+            view.Columns.Add(Column("图片", 60, "ImageCount", true));
+            view.Columns.Add(Column("无法识别", 80, "Unknown", true));
+            view.Columns.Add(Column("状态", 100, "Status", false));
             list.View = view;
             list.Height = 180;
             return list;
+        }
+
+        /// <summary>建一列。numeric=true 时用轨 A 的数字单元格模板（右对齐 + 等宽数字）。</summary>
+        private static GridViewColumn Column(string header, double width, string path, bool numeric)
+        {
+            return new GridViewColumn
+            {
+                Header = header,
+                Width = width,
+                DisplayMemberBinding = new System.Windows.Data.Binding(path),
+                // 单元格模板取自轨 A（Layout.xaml 的 TableCellNumTemplate / TableCellTemplate）。
+                // GridViewCell 是 WPF 内部类型没法写样式，所以「数字右对齐」只能靠模板实现 ——
+                // 但模板本身属于轨 A 的职责，视图只负责挑一个，不在这里手搓。
+                CellTemplate = Fluent.LookupDataTemplate(numeric
+                    ? Fluent.StyleTableCellNumTemplate
+                    : Fluent.StyleTableCellTemplate)
+            };
         }
 
         private void LoadSettings()
