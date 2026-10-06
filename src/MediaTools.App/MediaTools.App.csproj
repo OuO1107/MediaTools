@@ -22,9 +22,10 @@
          PerMonitorV2：拖到不同缩放的显示器上时窗口与控件按新 DPI 重排，
          而不是被系统位图拉伸。缩放通知由 MainWindow.WndProc 处理 WM_DPICHANGED。 -->
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <!-- 本轮目标之一是 0 警告：把警告当错误对待，防止新警告混进来 -->
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <WarningLevel>4</WarningLevel>
+    <!-- 刻意不开 TreatWarningsAsErrors：WFO0003 这类警告只在**全量重建**时出现，
+         增量构建会漏掉，一旦开启 TreatWarningsAsErrors 会导致开发者频繁撞到
+         "明明刚编译过却突然报错"。查警告请用全量重建（build.ps1 走的就是全量）。 -->
   </PropertyGroup>
 
   <ItemGroup>
