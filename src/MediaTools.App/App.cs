@@ -69,24 +69,37 @@ namespace MediaTools.App
             _context.RefreshTools = RefreshTools;
             RefreshTools();
 
-            // 主题资源字典：Tokens → Light|Dark → Controls → Layout。
-            // 必须最先执行 —— 后面的 ThemeManager / Fluent 都要往同一个资源字典里写东西。
+            // 主题层单轨化之后的启动顺序（三步，顺序不可颠倒）：
+//   1. ThemeLoader.Attach        把 Tokens → Light|Dark → Controls → Layout 四个字典
+//                                挂进 Application.Resources.MergedDictionaries。
+//                                必须在创建任何窗口/控件之前 —— 控件构造时就要
+//                                按 Key 查样式，字典没挂上会直接抛。
+//   2. ThemeManager.Apply        只解析「深浅 + 强调色」这两个状态值并发 ThemeChanged，
+//                                不写任何资源字典。
+//   3. 下面的 ThemeChanged 回调  由 ThemeLoader 落地：切字典 + 重算强调色令牌。
+// 订阅必须早于第一次 Apply，否则启动时那一次 ThemeChanged 没人接，
+// 强调色令牌会停留在 Light/Dark 里的写死默认值（表现为「第一次启动颜色不对，
+// 进设置页动一下才对」）。
+// 主题字典：Tokens → Light|Dark → Controls → Layout。
             ThemeLoader.Attach(settings.Appearance.ThemeMode);
-            ThemeLoader.ApplySystemAccent();
 
-            ThemeManager.Apply(settings.Appearance.ThemeMode);
-            // useXamlLayer: true = Button / TextBox / CheckBox / ComboBox / ProgressBar
-            // 的隐式样式交给 Themes/Controls.xaml，Fluent 只补它独有的具名样式。
-            // 四个 View 目前还是纯代码构造，不能只留一套，所以是「让位」不是「替换」。
-            Fluent.EnsureStyles(true);
-
-            // 设置页改主题 / 改强调色时，ThemeManager 会先发 ThemeChanged，
-            // 这里把 XAML 层同步过去，避免两套主题各说各话。
+            // 先订阅，再解析 —— 顺序反了会漏掉启动时的第一次主题落地。
             ThemeManager.ThemeChanged += delegate
             {
                 ThemeLoader.SetTheme(ThemeManager.CurrentMode);
                 ThemeLoader.ApplySystemAccent();
             };
+
+            // 解析主题状态（含强调色：跟随系统 or 用户自定义），并发 ThemeChanged。
+            ThemeManager.Apply(
+                settings.Appearance.ThemeMode,
+                settings.Appearance.FollowAccentColor,
+                settings.Appearance.CustomAccentColor);
+
+            // 轨 A 是样式的唯一来源：Fluent 只做自检，不再注册任何样式。
+            // 隐式样式（Button / TextBox / CheckBox / ComboBox / ProgressBar / ScrollBar）
+            // 全部来自 Controls.xaml，具名样式来自 Layout.xaml。
+            Fluent.EnsureStyles(true);
 
             // 启动清理：上次异常退出遗留的隐藏窗口，进来就恢复
             _context.BossKey.ReleaseAll("startup cleanup");

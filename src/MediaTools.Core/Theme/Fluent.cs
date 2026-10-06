@@ -2,438 +2,240 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Documents;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 
 namespace MediaTools.Core.Theme
 {
     /// <summary>
-    /// Fluent 控件工厂。设计规范里所有组件在这里落成真实的 WPF Style：
-    /// 圆角 4（控件）/ 8（卡片）/ 12（层），卡片与统计块 hover 抬升 -2px，
-    /// 主按钮 hover 抬升 -1px 并叠加强调色光晕，导航项与列表行不抬升（38px 行位移会抖）。
-    /// 颜色全部走 DynamicResource，主题切换后自动刷新。
+    /// 轨 A（Themes/*.xaml）的薄适配层。<b>本类不再定义任何样式</b>。
+    ///
+    /// 改造前这里有 595 行，用 FrameworkElementFactory 在 C# 里把卡片 / 按钮 /
+    /// 开关 / 输入框 / 列表的样式重建了一遍，与 Themes/*.xaml 构成两套并行的真相。
+    /// 现在样式只有 XAML 一个来源，本类只做三件事：
+    ///   1. 把 C# 构造出来的元素挂上轨 A 的具名样式（按 Key 查 Application.Resources）；
+    ///   2. 组合布局（标题 + 内容 的卡片骨架、图标 + 文案 + 按钮 的提示条）；
+    ///   3. 供四个 View 复用的文本 / 按钮 / 分隔线等小构件。
+    ///
+    /// 所有颜色与尺寸都来自 {DynamicResource} 令牌，切主题自动刷新，本类不含色值。
+    ///
+    /// 关于 EnsureStyles：轨 A 已经提供了全部隐式样式（Button / TextBox / CheckBox /
+    /// ComboBox / ProgressBar / ScrollBar）与具名样式，本方法保留只是为了兼容
+    /// <b>调用方</b>——它现在只做一次「轨 A 是否已挂载」的自检，不再写任何资源。
+    /// 原因见架构约定 13：往 Application.Resources 的本地字典写隐式样式会完全盖住
+    /// MergedDictionaries，把 XAML 那套变成白做。
+    ///
+    /// 类型选择的硬约束（决策 A）：
+    ///   Card / Stat / KeyCap / Row 返回 Border，而轨 A 的 Card / StatCard / HotkeyKey
+    ///   是 ContentControl（因为要 hover 抬升，RenderTransform 必须写在模板内部）。
+    ///   ContentControl 的样式套不到 Border 上，所以轨 A 另有一份等规格的 Border 宿主：
+    ///   CardShell / StatShell / HotkeyKeyShell / HotkeyKeyGhostShell。
+    ///   同一批令牌、同一套视觉，只是宿主类型不同。
     /// </summary>
     public static class Fluent
     {
+        // ---------------------------------------------------------------- 尺寸常量
+        // 这三个常量是轨 A 圆角三档的镜像，仅供调用方做非样式用途的几何计算
+        // （例如按圆角推算裁剪区域）。样式本身一律走 {DynamicResource Radius.*}。
+
         public const double RadiusControl = 4;
         public const double RadiusCard = 8;
         public const double RadiusLayer = 12;
 
-        public const string StyleCard = "FluentCardStyle";
-        public const string StyleStat = "FluentStatStyle";
-        public const string StyleAccentButton = "FluentAccentButtonStyle";
-        public const string StyleDangerButton = "FluentDangerButtonStyle";
-        public const string StyleGhostButton = "FluentGhostButtonStyle";
-        public const string StyleNavItem = "FluentNavItemStyle";
-        public const string StylePill = "FluentPillStyle";
+        // ---------------------------------------------------------------- 样式 Key
+        // 与 Themes/Layout.xaml、Themes/Controls.xaml 里的 x:Key 一一对应。
+        // 放在这里是为了让调用方读代码时能直接看到「这个构件对应轨 A 哪个样式」。
+
+        public const string StyleCard = "CardShell";
+        public const string StyleStat = "StatShell";
+        public const string StyleKeyCap = "HotkeyKeyShell";
+        public const string StyleKeyCapGhost = "HotkeyKeyGhostShell";
+        public const string StyleAccentButton = "ButtonAccent";
+        public const string StyleDangerButton = "ButtonDanger";
+        public const string StyleGhostButton = "ButtonGhost";
+        public const string StyleNavItem = "ListOptionItem";
+        public const string StylePill = "Pill";
+
+        public const string StyleTableList = "TableList";
+        public const string StyleTableRowItem = "TableRowItem";
+        public const string StyleTableGridView = "TableGridView";
+        public const string StyleTableHeaderCell = "TableHeaderCell";
+        public const string StyleTableHeaderCellNum = "TableHeaderCellNum";
+        public const string StyleListBox = "ListOptions";
+
+        public const string StyleTextPageTitle = "Text.PageTitle";
+        public const string StyleTextPageDesc = "Text.PageDesc";
+        public const string StyleTextCardTitle = "Text.CardTitle";
+        public const string StyleTextCardHint = "Text.CardHint";
+        public const string StyleTextCardSub = "Text.CardSub";
+        public const string StyleTextStatValue = "Text.StatValue";
+        public const string StyleTextStatKey = "Text.StatKey";
+        public const string StyleTextMono = "Text.Mono";
+        public const string StyleTextRowTitle = "Text.RowTitle";
+        public const string StyleTextRowDesc = "Text.RowDesc";
+        public const string StyleTextFieldLabel = "Text.FieldLabel";
+        public const string StyleTextFieldDesc = "Text.FieldDesc";
+        public const string StyleProgressStatus = "ProgressStatus";
+        public const string StyleProgressPercent = "ProgressPercent";
+        public const string StyleTableCell = "TableCell";
+        public const string StyleTableCellStrong = "TableCellStrong";
+        public const string StyleTableCellNum = "TableCellNum";
+        public const string StyleTableCellMuted = "TableCellMuted";
+
+        // GridView 单元格模板：GridViewCell 是 WPF 内部类型无法写样式，
+        // 「数字列右对齐」只能靠每列挂一个 CellTemplate，模板本身归轨 A 管。
+        public const string StyleTableCellTemplate = "TableCellTemplate";
+        public const string StyleTableCellNumTemplate = "TableCellNumTemplate";
+        public const string StyleTableCellMutedTemplate = "TableCellMutedTemplate";
+
+        public const string StyleInfoBar = "InfoBar";
+        public const string StyleInfoBarWarn = "InfoBarWarn";
+        public const string StyleInfoBarError = "InfoBarError";
+        public const string StylePillOk = "PillOk";
+        public const string StylePillWarn = "PillWarn";
+        public const string StylePillIdle = "PillIdle";
+        public const string StylePillError = "PillError";
+        public const string StyleNavBadge = "NavBadge";
+        public const string StyleNavCaption = "NavCaption";
+        public const string StyleLogView = "LogView";
+        public const string StyleLogBox = "LogBox";
+        public const string StyleLogLine = "LogLine";
+        public const string StyleLogLineOk = "LogLineOk";
+        public const string StyleLogLineWarn = "LogLineWarn";
+        public const string StyleLogLineError = "LogLineError";
+        public const string StyleLogLineStrong = "LogLineStrong";
+        public const string StyleDropZone = "DropZone";
+        public const string StyleDropZoneDragOver = "DropZoneDragOver";
+        public const string StyleToast = "Toast";
+
+        // ---------------------------------------------------------------- 资源查找
 
         /// <summary>
-        /// 注册样式。
+        /// 兼容性入口。轨 A 挂载后，隐式样式与具名样式都已就位，本方法不再注册任何东西。
         ///
-        /// useXamlLayer = true 时（App 启动时传入，表示 Themes/*.xaml 已经挂上）：
-        /// Button / TextBox / CheckBox / ComboBox / ProgressBar 的<b>隐式</b>样式
-        /// 交给 Themes/Controls.xaml，本类不再注册 —— 否则写进 Application.Resources
-        /// 的本地字典会盖过 MergedDictionaries，XAML 那套等于白做。
-        /// 本类独有的具名样式照旧注册，元素工厂（Card / Row / Pill / InfoBar / KeyCap）
-        /// 仍然可用；按钮的三个变体则直接别名到 XAML 样式，两套外观统一。
+        /// useXamlLayer 保留是为了不改变调用方的语义：调用方（App.OnStartup）传 true
+        /// 表示「Themes/*.xaml 已经挂上」。这里做一次自检 —— 万一调用顺序错了
+        /// （没先Attach 就 EnsureStyles），这里能立刻发现，而不是等到页面白板一片。
         /// </summary>
         public static void EnsureStyles(bool useXamlLayer = false)
         {
-            ResourceDictionary res = Application.Current.Resources;
-
-            if (useXamlLayer)
+            if (!useXamlLayer)
             {
-                res[StyleAccentButton] = Alias(res, "ButtonAccent") ?? BuildButtonStyle(true, false);
-                res[StyleDangerButton] = Alias(res, "ButtonDanger") ?? BuildButtonStyle(false, true);
-                res[StyleGhostButton] = Alias(res, "ButtonGhost") ?? BuildButtonStyle(false, false, true);
-                res[StylePill] = Alias(res, "Pill") ?? BuildPillStyle();
-
-                // 这两个 XAML 层没有对应件（XAML 的 NavItem 是 RadioButton，
-                // 而这里给 ListBoxItem 用；卡片工厂返回 Border，XAML 的 Card 是 ContentControl）
-                res[StyleNavItem] = BuildNavItemStyle();
-                res[StyleCard] = BuildCardStyle(false);
-                res[StyleStat] = BuildCardStyle(true);
-
-                // ListView 不让位：三个 View 的表格都靠它，XAML 层没有 ListView 样式
-                res[typeof(ListView)] = BuildListViewStyle();
+                // 旧签名允许调用方要求「不挂 XAML 层」。本轮起轨 A 是唯一来源，
+                // 没有 XAML 层就没有样式可言，所以这里不再回落到 C# 重建。
                 return;
             }
 
-            res[StyleCard] = BuildCardStyle(false);
-            res[StyleStat] = BuildCardStyle(true);
-            res[StyleAccentButton] = BuildButtonStyle(true, false);
-            res[StyleDangerButton] = BuildButtonStyle(false, true);
-            res[StyleGhostButton] = BuildButtonStyle(false, false, true);
-            res[StyleNavItem] = BuildNavItemStyle();
-            res[StylePill] = BuildPillStyle();
-
-            // 隐式样式：所有按钮 / 输入框 / 开关 / 列表 / 进度条默认就是 Fluent 观感
-            res[typeof(Button)] = BuildButtonStyle(false, false);
-            res[typeof(TextBox)] = BuildTextBoxStyle();
-            res[typeof(CheckBox)] = BuildToggleSwitchStyle();
-            res[typeof(ListView)] = BuildListViewStyle();
-            res[typeof(ProgressBar)] = BuildProgressBarStyle();
-            res[typeof(ComboBox)] = BuildComboBoxStyle();
-        }
-
-        /// <summary>从已合并的字典里取样式；取不到返回 null，交给调用方回落。</summary>
-        private static Style Alias(ResourceDictionary res, string key)
-        {
-            return res.Contains(key) ? res[key] as Style : null;
-        }
-
-        #region 按钮
-
-        private static Style BuildButtonStyle(bool accent, bool danger, bool ghost = false)
-        {
-            Style style = new Style(typeof(Button));
-
-            FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
-            border.Name = "Bd";
-            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(RadiusControl));
-            border.SetValue(Border.SnapsToDevicePixelsProperty, true);
-            border.SetValue(Border.BackgroundProperty, TemplateBinding(Control.BackgroundProperty));
-            border.SetValue(Border.BorderBrushProperty, TemplateBinding(Control.BorderBrushProperty));
-            border.SetValue(Border.BorderThicknessProperty, TemplateBinding(Control.BorderThicknessProperty));
-
-            FrameworkElementFactory content = new FrameworkElementFactory(typeof(ContentPresenter));
-            content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-            content.SetValue(ContentPresenter.RecognizesAccessKeyProperty, true);
-            content.SetValue(FrameworkElement.MarginProperty, TemplateBinding(Control.PaddingProperty));
-            border.AppendChild(content);
-
-            ControlTemplate template = new ControlTemplate(typeof(Button));
-            template.VisualTree = border;
-
-            // 鼠标悬停：抬升 -1px + 阴影（accent 按钮额外加强调色光晕）
-            Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hover.Setters.Add(new Setter(Border.RenderTransformProperty, new TranslateTransform(0, -1), "Bd"));
-            if (accent)
+            ResourceDictionary resources = Application.Current == null ? null : Application.Current.Resources;
+            if (resources == null || resources.MergedDictionaries.Count == 0)
             {
-                hover.Setters.Add(new Setter(Border.EffectProperty, new DropShadowEffect
-                {
-                    Color = ThemeManager.AccentColor,
-                    BlurRadius = 12,
-                    ShadowDepth = 2,
-                    Opacity = 0.45
-                }, "Bd"));
+                throw new InvalidOperationException(
+                    "EnsureStyles(true) 必须在 ThemeLoader.Attach() 之后调用：轨 A 的样式字典尚未挂载。");
             }
-            else
+        }
+
+        /// <summary>按 Key 取轨 A 的具名样式；取不到返回 null（由调用方决定回落）。</summary>
+        public static Style LookupStyle(string key)
+        {
+            ResourceDictionary resources = Application.Current == null ? null : Application.Current.Resources;
+            if (resources == null || key == null) return null;
+            return resources[key] as Style;
+        }
+
+        /// <summary>按 Key 取轨 A 的 DataTemplate（表格单元格模板等）；取不到返回 null。</summary>
+        public static DataTemplate LookupDataTemplate(string key)
+        {
+            ResourceDictionary resources = Application.Current == null ? null : Application.Current.Resources;
+            if (resources == null || key == null) return null;
+            return resources[key] as DataTemplate;
+        }
+
+        /// <summary>套用轨 A 具名样式。样式缺失时抛异常而不是静默返回无样式控件 ——
+        /// 视觉走样比启动崩溃更难排查。</summary>
+        private static void ApplyStyle(FrameworkElement element, string key)
+        {
+            Style style = LookupStyle(key);
+            if (style == null)
             {
-                hover.Setters.Add(new Setter(Border.BackgroundProperty, Dynamic(ThemeKeys.SubtleFill), "Bd"));
+                throw new InvalidOperationException(
+                    "轨 A 样式缺失：" + key + "。请确认 ThemeLoader.Attach() 已执行，"
+                    + "且 Themes/Layout.xaml / Controls.xaml 里有这个 x:Key。");
             }
-            template.Triggers.Add(hover);
-
-            // 按下：回落到 0，去掉阴影
-            Trigger pressed = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
-            pressed.Setters.Add(new Setter(Border.RenderTransformProperty, new TranslateTransform(0, 0), "Bd"));
-            pressed.Setters.Add(new Setter(Border.EffectProperty, null, "Bd"));
-            pressed.Setters.Add(new Setter(UIElement.OpacityProperty, 0.92, "Bd"));
-            template.Triggers.Add(pressed);
-
-            Trigger disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
-            disabled.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.TextDisabled), "Bd"));
-            disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.6, "Bd"));
-            template.Triggers.Add(disabled);
-
-            style.Setters.Add(new Setter(Control.TemplateProperty, template));
-            style.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 32.0));
-            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(16, 0, 16, 0)));
-            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
-            style.Setters.Add(new Setter(Control.FontSizeProperty, 14.0));
-            style.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
-            style.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
-
-            if (accent)
-            {
-                style.Setters.Add(new Setter(Control.BackgroundProperty, Dynamic(ThemeKeys.AccentFill)));
-                style.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.AccentText)));
-                style.Setters.Add(new Setter(Control.BorderBrushProperty, Dynamic(ThemeKeys.AccentFillSolid)));
-                style.Setters.Add(new Setter(Control.FontWeightProperty, FontWeights.SemiBold));
-            }
-            else if (danger)
-            {
-                style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-                style.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.DangerFill)));
-                style.Setters.Add(new Setter(Control.BorderBrushProperty, Dynamic(ThemeKeys.DangerFill)));
-            }
-            else if (ghost)
-            {
-                style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-                style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
-                style.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.TextPrimary)));
-            }
-            else
-            {
-                style.Setters.Add(new Setter(Control.BackgroundProperty, Dynamic(ThemeKeys.ControlFillDefault)));
-                style.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.TextPrimary)));
-                style.Setters.Add(new Setter(Control.BorderBrushProperty, Dynamic(ThemeKeys.ControlStroke)));
-            }
-            return style;
+            element.Style = style;
         }
 
-        #endregion
+        // ---------------------------------------------------------------- 文本构件
 
-        #region 输入框
-
-        private static Style BuildTextBoxStyle()
-        {
-            Style style = new Style(typeof(TextBox));
-
-            FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
-            border.Name = "Bd";
-            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(RadiusControl));
-            border.SetValue(Border.BackgroundProperty, TemplateBinding(Control.BackgroundProperty));
-            border.SetValue(Border.BorderBrushProperty, TemplateBinding(Control.BorderBrushProperty));
-            border.SetValue(Border.BorderThicknessProperty, TemplateBinding(Control.BorderThicknessProperty));
-            border.SetValue(Border.SnapsToDevicePixelsProperty, true);
-
-            FrameworkElementFactory host = new FrameworkElementFactory(typeof(ScrollViewer));
-            host.Name = "PART_ContentHost";
-            host.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
-            border.AppendChild(host);
-
-            ControlTemplate template = new ControlTemplate(typeof(TextBox));
-            template.VisualTree = border;
-
-            Trigger focus = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
-            focus.Setters.Add(new Setter(Border.BorderBrushProperty, Dynamic(ThemeKeys.AccentFillSolid), "Bd"));
-            focus.Setters.Add(new Setter(Border.BorderThicknessProperty, new Thickness(1, 1, 1, 2), "Bd"));
-            template.Triggers.Add(focus);
-
-            Trigger disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
-            disabled.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.TextDisabled), "Bd"));
-            template.Triggers.Add(disabled);
-
-            style.Setters.Add(new Setter(Control.TemplateProperty, template));
-            style.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 32.0));
-            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 0, 12, 0)));
-            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
-            style.Setters.Add(new Setter(Control.FontSizeProperty, 14.0));
-            style.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
-            style.Setters.Add(new Setter(Control.BackgroundProperty, Dynamic(ThemeKeys.ControlFillDefault)));
-            style.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.TextPrimary)));
-            style.Setters.Add(new Setter(Control.BorderBrushProperty, Dynamic(ThemeKeys.ControlStroke)));
-            return style;
-        }
-
-        private static Style BuildComboBoxStyle()
-        {
-            Style style = new Style(typeof(ComboBox));
-            style.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 32.0));
-            style.Setters.Add(new Setter(Control.FontSizeProperty, 14.0));
-            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 0, 8, 0)));
-            style.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
-            style.Setters.Add(new Setter(Control.BackgroundProperty, Dynamic(ThemeKeys.ControlFillDefault)));
-            style.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.TextPrimary)));
-            style.Setters.Add(new Setter(Control.BorderBrushProperty, Dynamic(ThemeKeys.ControlStroke)));
-            style.Setters.Add(new Setter(FrameworkElement.SnapsToDevicePixelsProperty, true));
-            return style;
-        }
-
-        #endregion
-
-        #region 开关（ToggleSwitch）
-
-        private static Style BuildToggleSwitchStyle()
-        {
-            Style style = new Style(typeof(CheckBox));
-
-            FrameworkElementFactory track = new FrameworkElementFactory(typeof(Border));
-            track.Name = "Track";
-            track.SetValue(FrameworkElement.WidthProperty, 40.0);
-            track.SetValue(FrameworkElement.HeightProperty, 20.0);
-            track.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
-            track.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-            track.SetValue(Border.BackgroundProperty, Brushes.Transparent);
-            track.SetValue(Border.BorderBrushProperty, Dynamic(ThemeKeys.ControlStroke));
-            track.SetValue(Border.SnapsToDevicePixelsProperty, true);
-
-            FrameworkElementFactory knob = new FrameworkElementFactory(typeof(Border));
-            knob.Name = "Knob";
-            knob.SetValue(FrameworkElement.WidthProperty, 10.0);
-            knob.SetValue(FrameworkElement.HeightProperty, 10.0);
-            knob.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
-            knob.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
-            knob.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-            knob.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 0, 0, 0));
-            knob.SetValue(Border.BackgroundProperty, Dynamic(ThemeKeys.TextSecondary));
-            track.AppendChild(knob);
-
-            ControlTemplate template = new ControlTemplate(typeof(CheckBox));
-            template.VisualTree = track;
-
-            Trigger on = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
-            on.Setters.Add(new Setter(Border.BackgroundProperty, Dynamic(ThemeKeys.AccentFillSolid), "Track"));
-            on.Setters.Add(new Setter(Border.BorderBrushProperty, Dynamic(ThemeKeys.AccentFillSolid), "Track"));
-            on.Setters.Add(new Setter(FrameworkElement.WidthProperty, 12.0, "Knob"));
-            on.Setters.Add(new Setter(FrameworkElement.HeightProperty, 12.0, "Knob"));
-            on.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(24, 0, 0, 0), "Knob"));
-            on.Setters.Add(new Setter(Border.BackgroundProperty, Brushes.White, "Knob"));
-            template.Triggers.Add(on);
-
-            Trigger off2 = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = false };
-            off2.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(5, 0, 0, 0), "Knob"));
-            template.Triggers.Add(off2);
-
-            Trigger disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
-            disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.5));
-            template.Triggers.Add(disabled);
-
-            style.Setters.Add(new Setter(Control.TemplateProperty, template));
-            style.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
-            style.Setters.Add(new Setter(FrameworkElement.CursorProperty, System.Windows.Input.Cursors.Hand));
-            return style;
-        }
-
-        #endregion
-
-        #region 卡片 / 导航 / 列表 / 进度
-
-        private static Style BuildCardStyle(bool stat)
-        {
-            Style style = new Style(typeof(Border));
-            style.Setters.Add(new Setter(Border.BackgroundProperty, Dynamic(ThemeKeys.LayerFillDefault)));
-            style.Setters.Add(new Setter(Border.BorderBrushProperty, Dynamic(ThemeKeys.CardStroke)));
-            style.Setters.Add(new Setter(Border.BorderThicknessProperty, new Thickness(1)));
-            style.Setters.Add(new Setter(Border.CornerRadiusProperty, new CornerRadius(RadiusCard)));
-            style.Setters.Add(new Setter(Border.PaddingProperty, new Thickness(stat ? 12 : 20, stat ? 12 : 20, stat ? 16 : 20, stat ? 12 : 20)));
-            style.Setters.Add(new Setter(Border.SnapsToDevicePixelsProperty, true));
-            style.Setters.Add(new Setter(UIElement.EffectProperty, new DropShadowEffect
-            {
-                Color = Colors.Black,
-                BlurRadius = 4,
-                ShadowDepth = 1,
-                Opacity = 0.14
-            }));
-            style.Setters.Add(new Setter(UIElement.RenderTransformProperty, new TranslateTransform(0, 0)));
-
-            // hover 抬升 -2px：用 RenderTransform，不用 Margin（改 Margin 会触发重新布局并抖动）
-            Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hover.Setters.Add(new Setter(UIElement.RenderTransformProperty, new TranslateTransform(0, -2)));
-            hover.Setters.Add(new Setter(UIElement.EffectProperty, new DropShadowEffect
-            {
-                Color = Colors.Black,
-                BlurRadius = 14,
-                ShadowDepth = 3,
-                Opacity = 0.16
-            }));
-            hover.Setters.Add(new Setter(Border.BorderBrushProperty, Dynamic(ThemeKeys.AccentSubtle)));
-            style.Triggers.Add(hover);
-
-            Style copy = new Style(typeof(Border), style);
-            return copy;
-        }
-
-        private static Style BuildNavItemStyle()
-        {
-            Style style = new Style(typeof(ListBoxItem));
-            style.Setters.Add(new Setter(FrameworkElement.HeightProperty, 38.0));
-            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 0, 12, 0)));
-            style.Setters.Add(new Setter(Control.FontSizeProperty, 14.0));
-            style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-            style.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.TextPrimary)));
-            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
-            style.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
-            style.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
-
-            // 导航项不做位移：38px 高的行在鼠标扫过时会连续触发进出，视觉抖动
-            Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hover.Setters.Add(new Setter(Control.BackgroundProperty, Dynamic(ThemeKeys.SubtleFillTertiary)));
-            style.Triggers.Add(hover);
-
-            Trigger selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
-            selected.Setters.Add(new Setter(Control.BackgroundProperty, Dynamic(ThemeKeys.AccentSubtle)));
-            selected.Setters.Add(new Setter(Control.FontWeightProperty, FontWeights.SemiBold));
-            style.Triggers.Add(selected);
-            return style;
-        }
-
-        private static Style BuildListViewStyle()
-        {
-            Style style = new Style(typeof(ListView));
-            style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
-            style.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.TextPrimary)));
-            style.Setters.Add(new Setter(Control.FontSizeProperty, 13.0));
-            return style;
-        }
-
-        private static Style BuildProgressBarStyle()
-        {
-            Style style = new Style(typeof(ProgressBar));
-            style.Setters.Add(new Setter(FrameworkElement.HeightProperty, 4.0));
-            style.Setters.Add(new Setter(Control.BackgroundProperty, Dynamic(ThemeKeys.SubtleFill)));
-            style.Setters.Add(new Setter(Control.ForegroundProperty, Dynamic(ThemeKeys.ProgressFill)));
-            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
-            return style;
-        }
-
-        private static Style BuildPillStyle()
-        {
-            Style style = new Style(typeof(Border));
-            style.Setters.Add(new Setter(Border.CornerRadiusProperty, new CornerRadius(9)));
-            style.Setters.Add(new Setter(Border.PaddingProperty, new Thickness(7, 1, 7, 1)));
-            style.Setters.Add(new Setter(Border.BorderThicknessProperty, new Thickness(0)));
-            style.Setters.Add(new Setter(TextElement.FontSizeProperty, 11.0));
-            style.Setters.Add(new Setter(TextElement.FontWeightProperty, FontWeights.SemiBold));
-            style.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));
-            return style;
-        }
-
-        #endregion
-
-        #region 辅助方法
-
-        private static TemplateBindingExtension TemplateBinding(DependencyProperty property)
-        {
-            return new TemplateBindingExtension(property);
-        }
-
-        private static DynamicResourceExtension Dynamic(string key)
-        {
-            return new DynamicResourceExtension(key);
-        }
-
+        /// <summary>
+        /// 通用文本块。size / secondary / bold 由调用方给，其余排版属性（字体、行高、
+        /// 文本装饰）跟随轨 A 的 Text.* 样式基线，避免这里再抄一份字体设定。
+        /// </summary>
         public static TextBlock Text(string value, double size, bool secondary, bool bold)
         {
-            TextBlock tb = new TextBlock();
-            tb.Text = value ?? string.Empty;
-            tb.FontSize = size;
-            tb.TextWrapping = TextWrapping.Wrap;
-            tb.SetResourceReference(TextBlock.ForegroundProperty,
-                secondary ? ThemeKeys.TextSecondary : ThemeKeys.TextPrimary);
-            if (bold) tb.FontWeight = FontWeights.SemiBold;
-            return tb;
+            TextBlock text = new TextBlock();
+            text.Text = value ?? string.Empty;
+            text.FontSize = size;
+            text.TextWrapping = TextWrapping.Wrap;
+            if (bold) text.FontWeight = FontWeights.SemiBold;
+            if (secondary)
+            {
+                text.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Secondary");
+            }
+            else
+            {
+                text.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Primary");
+            }
+            return text;
         }
 
         public static TextBlock Title(string value)
         {
-            TextBlock tb = Text(value, 26, false, true);
-            tb.FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI");
-            tb.LineHeight = 32;
-            return tb;
+            TextBlock text = Text(value, FontSizeH1, false, true);
+            Style style = LookupStyle(StyleTextPageTitle);
+            if (style != null) text.Style = style;
+            return text;
         }
 
         public static TextBlock CardTitle(string value)
         {
-            TextBlock tb = Text(value, 15, false, true);
-            tb.FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI");
-            return tb;
+            TextBlock text = Text(value, FontSizeH2, false, true);
+            Style style = LookupStyle(StyleTextCardTitle);
+            if (style != null) text.Style = style;
+            return text;
         }
 
         public static TextBlock Caption(string value)
         {
-            return Text(value, 12, true, false);
+            return Text(value, FontSizeCaption, true, false);
         }
 
-        /// <summary>卡片：渐变底 + 1px 描边 + hover 抬升。</summary>
+        /// <summary>次级说明正文（可换行，13px）。</summary>
+        public static TextBlock Hint(string value)
+        {
+            TextBlock text = Text(value, FontSizeSmall, true, false);
+            Style style = LookupStyle(StyleTextCardSub);
+            if (style != null) text.Style = style;
+            return text;
+        }
+
+        // 与 Tokens.xaml 的 FontSize.* 保持一致。写在代码里是因为这些值要参与
+        // 布局计算（如统计块数值的行高），不能依赖资源查找在构造期可用。
+        private const double FontSizeH1 = 26;
+        private const double FontSizeH2 = 15;
+        private const double FontSizeBody = 14;
+        private const double FontSizeSmall = 13;
+        private const double FontSizeCaption = 12;
+        private const double FontSizeDisplay = 22;
+
+        // ---------------------------------------------------------------- 容器构件
+
+        /// <summary>
+        /// 卡片：标题（左）+ 副说明（右，贴标题同一行的右端）+ 内容。
+        /// 套轨 A 的 CardShell —— hover 抬升 -2px、描边染 34% 强调色。
+        /// </summary>
         public static Border Card(string title, string subtitle, UIElement content)
         {
             Border card = new Border();
-            card.Style = (Style)Application.Current.Resources[StyleCard];
+            ApplyStyle(card, StyleCard);
             card.Margin = new Thickness(0, 0, 0, 16);
 
             StackPanel panel = new StackPanel();
@@ -457,20 +259,35 @@ namespace MediaTools.Core.Theme
             return card;
         }
 
+        /// <summary>
+        /// 统计块。
+        ///
+        /// <b>反射契约（决策 A 的硬约束，勿改）</b>：SorterView 用
+        ///   (TextBlock)((StackPanel)card.Child).Children[1]
+        /// 取数值 TextBlock 做实时刷新。所以 .Child 必须是 StackPanel，
+        /// Children[0] 是标题、Children[1] 必须是那个数值 TextBlock。
+        /// </summary>
         public static Border Stat(string label, string value)
         {
             Border card = new Border();
-            card.Style = (Style)Application.Current.Resources[StyleStat];
+            ApplyStyle(card, StyleStat);
+
             StackPanel panel = new StackPanel();
-            panel.Children.Add(Caption(label));
-            TextBlock num = Text(value, 22, false, true);
-            num.FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI");
-            panel.Children.Add(num);
+            TextBlock key = Text(label, FontSizeCaption, true, false);
+            Style keyStyle = LookupStyle(StyleTextStatKey);
+            if (keyStyle != null) key.Style = keyStyle;
+            panel.Children.Add(key);
+
+            TextBlock number = Text(value, FontSizeDisplay, false, true);
+            Style valueStyle = LookupStyle(StyleTextStatValue);
+            if (valueStyle != null) number.Style = valueStyle;
+            panel.Children.Add(number);
+
             card.Child = panel;
             return card;
         }
 
-        /// <summary>设置行：左标题 + 副说明，右控件。</summary>
+        /// <summary>设置行：左标题 + 副说明，右控件，底部 1px 分隔线。</summary>
         public static Border Row(string title, string description, FrameworkElement control)
         {
             Grid grid = new Grid();
@@ -479,8 +296,19 @@ namespace MediaTools.Core.Theme
 
             StackPanel text = new StackPanel();
             text.VerticalAlignment = VerticalAlignment.Center;
-            text.Children.Add(Text(title, 14, false, true));
-            if (!string.IsNullOrEmpty(description)) text.Children.Add(Caption(description));
+
+            TextBlock titleText = Text(title, FontSizeBody, false, true);
+            Style titleStyle = LookupStyle(StyleTextRowTitle);
+            if (titleStyle != null) titleText.Style = titleStyle;
+            text.Children.Add(titleText);
+
+            if (!string.IsNullOrEmpty(description))
+            {
+                TextBlock descText = Text(description, FontSizeCaption, true, false);
+                Style descStyle = LookupStyle(StyleTextRowDesc);
+                if (descStyle != null) descText.Style = descStyle;
+                text.Children.Add(descText);
+            }
             Grid.SetColumn(text, 0);
             grid.Children.Add(text);
 
@@ -495,23 +323,25 @@ namespace MediaTools.Core.Theme
             Border wrap = new Border();
             wrap.Padding = new Thickness(0, 12, 0, 12);
             wrap.BorderThickness = new Thickness(0, 0, 0, 1);
-            wrap.SetResourceReference(Border.BorderBrushProperty, ThemeKeys.DividerStroke);
+            wrap.SetResourceReference(Border.BorderBrushProperty, "Brush.Stroke.Divider");
             wrap.Child = grid;
             return wrap;
         }
 
-        /// <summary>提示条：主动暴露降级与风险，不静默失败。</summary>
+        /// <summary>
+        /// 提示条：主动暴露降级与风险，不静默失败。
+        /// kind = "warn" 走警告配色（InfoBarWarn），"error" 走错误配色，其余走强调色（InfoBar）。
+        /// </summary>
         public static Border InfoBar(string kind, string message, UIElement action)
         {
-            Border bar = new Border();
-            bar.CornerRadius = new CornerRadius(RadiusCard);
-            bar.Padding = new Thickness(12, 12, 12, 12);
-            bar.Margin = new Thickness(0, 0, 0, 16);
-            bar.BorderThickness = new Thickness(1);
+            string styleKey = StyleInfoBar;
+            string brushKey = "Brush.Accent";
+            if (kind == "warn") { styleKey = StyleInfoBarWarn; brushKey = "Brush.Warning"; }
+            else if (kind == "error") { styleKey = StyleInfoBarError; brushKey = "Brush.Danger"; }
 
-            string brushKey = kind == "warn" ? ThemeKeys.WarningFill : ThemeKeys.AccentFillSolid;
-            bar.SetResourceReference(Border.BorderBrushProperty, brushKey);
-            bar.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
+            Border bar = new Border();
+            ApplyStyle(bar, styleKey);
+            bar.Margin = new Thickness(0, 0, 0, 16);
 
             Grid grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -519,14 +349,14 @@ namespace MediaTools.Core.Theme
             if (action != null) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             TextBlock icon = new TextBlock();
-            icon.Text = kind == "warn" ? "!" : "i";
+            icon.Text = kind == "info" ? "i" : kind == "error" ? "×" : "!";
             icon.FontWeight = FontWeights.Bold;
             icon.Margin = new Thickness(0, 0, 12, 0);
             icon.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
             Grid.SetColumn(icon, 0);
             grid.Children.Add(icon);
 
-            TextBlock text = Text(message, 13, false, false);
+            TextBlock text = Text(message, FontSizeSmall, false, false);
             Grid.SetColumn(text, 1);
             grid.Children.Add(text);
 
@@ -540,46 +370,54 @@ namespace MediaTools.Core.Theme
             return bar;
         }
 
+        /// <summary>状态徽标。kind = "ok" / "warn" / "error" / "idle"（默认 idle）。</summary>
         public static Border Pill(string text, string kind)
         {
+            string styleKey = StylePillIdle;
+            if (kind == "ok") styleKey = StylePillOk;
+            else if (kind == "warn") styleKey = StylePillWarn;
+            else if (kind == "error") styleKey = StylePillError;
+
             Border pill = new Border();
-            pill.Style = (Style)Application.Current.Resources[StylePill];
-            pill.Background = new SolidColorBrush(Color.FromArgb(0x20, 0x00, 0x00, 0x00));
+            ApplyStyle(pill, styleKey);
             TextBlock label = Text(text, 11, false, true);
-            string key = kind == "ok" ? ThemeKeys.SuccessFill
-                : kind == "warn" ? ThemeKeys.WarningFill
-                : ThemeKeys.TextSecondary;
-            label.SetResourceReference(TextBlock.ForegroundProperty, key);
+            label.TextWrapping = TextWrapping.NoWrap;
             pill.Child = label;
             return pill;
         }
 
-        /// <summary>键帽：34px 方块，2px 下边框，用于快捷键展示。</summary>
+        /// <summary>
+        /// 键帽：34px 方块 / 圆角 4 / 2px 下边框，套轨 A 的 HotkeyKeyShell。
+        /// 文字为空时用 HotkeyKeyGhostShell（虚线占位），与轨 A 的 HotkeyKeyGhost 对齐。
+        /// </summary>
         public static Border KeyCap(string text)
         {
+            bool empty = string.IsNullOrEmpty(text);
             Border key = new Border();
-            key.MinWidth = 34;
-            key.Height = 34;
-            key.Padding = new Thickness(10, 0, 10, 0);
-            key.CornerRadius = new CornerRadius(RadiusControl);
-            key.BorderThickness = new Thickness(1, 1, 1, 2);
-            key.Background = ThemeManager.FromHex(ThemeManager.IsDark ? "#323232" : "#FFFFFF");
-            key.SetResourceReference(Border.BorderBrushProperty, ThemeKeys.ControlStroke);
-            key.Effect = new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Opacity = 0.14 };
-            TextBlock tb = Text(text, 13, false, true);
-            tb.HorizontalAlignment = HorizontalAlignment.Center;
-            tb.VerticalAlignment = VerticalAlignment.Center;
-            key.Child = tb;
+            ApplyStyle(key, empty ? StyleKeyCapGhost : StyleKeyCap);
+
+            TextBlock label = Text(text ?? string.Empty, 13, false, true);
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.TextWrapping = TextWrapping.NoWrap;
+            key.Child = label;
             return key;
         }
 
+        /// <summary>固定高度间隔。宽度撑满，让 StackPanel 纵向排列时生效。</summary>
         public static UIElement Spacer(double height)
         {
-            Border b = new Border();
-            b.Height = height;
-            return b;
+            Border spacer = new Border();
+            spacer.Height = height;
+            return spacer;
         }
 
+        /// <summary>
+        /// 按钮。accent / danger / ghost 三个变体对应轨 A 的 ButtonAccent /
+        /// ButtonDanger / ButtonGhost；都不传就是轨 A 的隐式 Button 样式。
+        /// 用 SetResourceReference 而不是直接赋 Style —— 这样主题字典整体替换后
+        /// 样式引用仍然有效（ARCH 约定：切主题只换 MergedDictionaries[1]）。
+        /// </summary>
         public static Button Button(string text, bool accent, bool danger, bool ghost)
         {
             Button button = new Button();
@@ -590,6 +428,49 @@ namespace MediaTools.Core.Theme
             return button;
         }
 
-        #endregion
+        // ---------------------------------------------------------------- 轨道 A 便捷套用
+
+        /// <summary>给已有元素套轨 A 的具名样式（供 View 内部按需使用）。</summary>
+        public static void Style(FrameworkElement element, string styleKey)
+        {
+            ApplyStyle(element, styleKey);
+        }
+
+        /// <summary>
+        /// 给 GridView 挂轨 A 的表头容器样式。
+        ///
+        /// 单独开一个方法是因为 GridView 继承 ListViewBase 而不是 FrameworkElement：
+        /// 既没有 Style 属性（不能走 <see cref="Style"/>），
+        /// 也接受不了任何 FrameworkElement 属性（实测 MC4005）。
+        /// 它唯一能接的样式入口就是 ColumnHeaderContainerStyle。
+        /// </summary>
+        public static void StyleGridView(GridView view, string headerStyleKey)
+        {
+            Style style = LookupStyle(headerStyleKey);
+            if (style == null)
+            {
+                throw new InvalidOperationException(
+                    "轨 A 样式缺失：" + headerStyleKey + "。请确认 Themes/Controls.xaml 里有这个 x:Key。");
+            }
+            view.ColumnHeaderContainerStyle = style;
+        }
+
+        /// <summary>等宽日志 / 路径文本（对应轨 A 的 Text.Mono）。</summary>
+        public static TextBlock Mono(string value)
+        {
+            TextBlock text = Text(value, 12, true, false);
+            Style style = LookupStyle(StyleTextMono);
+            if (style != null) text.Style = style;
+            return text;
+        }
+
+        /// <summary>页面副标题（对应轨 A 的 Text.PageDesc）。</summary>
+        public static TextBlock PageDesc(string value)
+        {
+            TextBlock text = Text(value, FontSizeSmall, true, false);
+            Style style = LookupStyle(StyleTextPageDesc);
+            if (style != null) text.Style = style;
+            return text;
+        }
     }
 }

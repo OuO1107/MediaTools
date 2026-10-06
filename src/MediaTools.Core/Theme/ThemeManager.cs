@@ -1,5 +1,5 @@
 using System;
-using System.Windows;
+using System.Globalization;
 using System.Windows.Media;
 using MediaTools.Core.Logging;
 using Microsoft.Win32;
@@ -7,9 +7,22 @@ using Microsoft.Win32;
 namespace MediaTools.Core.Theme
 {
     /// <summary>
-    /// 主题与强调色。设计规范的落地：强调色默认跟随 Windows 个性化设置，
-    /// 深色主题下按钮文字必须反转为深色（亮蓝底配白字对比度不足 3:1）。
-    /// 所有颜色通过 DynamicResource 下发，切换主题时只替换画笔对象，控件自动刷新。
+    /// 主题状态的<b>读取方</b>：只负责回答「现在是深色还是浅色」「强调色是什么」
+    /// 以及把深色标题栏 / Mica / 圆角应用到窗口。
+    ///
+    /// <b>职责边界（本轮单轨化的关键）</b>：
+    /// 改造前本类还往 Application.Resources 写一整套 ThemeKeys.* 画笔字典
+    /// （AppBackgroundBrush / TextPrimaryBrush / AccentFillBrush …），与
+    /// Themes/Light.xaml / Dark.xaml 构成两套并行的颜色真相。现在那半边已删除：
+    /// 颜色令牌只存在于 Themes/*.xaml，<b>写</b>由 ThemeLoader（App 层）负责。
+    ///
+    /// 所以本类现在<b>不持有任何 Brush</b>，只剩 Color 值与窗口属性设置。
+    /// ThemeKeys 常量类已随之删除 —— 调用方一律直接用轨 A 的 Key 字符串
+    /// （Brush.Text.Primary / Grad.Accent / Brush.Accent …）。
+    ///
+    /// 强调色契约：默认跟随 Windows 个性化设置（HKCU\...\DWM\AccentColor）；
+    /// 用户在设置页关掉「跟随系统强调色」并挑了预设色，则用 CustomAccentColor。
+    /// 无论走哪条路，得到的 Color 都会做一次对比度校正再交给 ThemeLoader 派生令牌。
     /// </summary>
     public static class ThemeManager
     {
@@ -19,57 +32,63 @@ namespace MediaTools.Core.Theme
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
 
+        /// <summary>当前是否深色。四个资源字典里的深浅分支都依赖它。</summary>
         public static bool IsDark { get; private set; }
+
+        /// <summary>
+        /// 当前生效的强调色。已经过对比度校正，可以直接用于画笔与投影。
+        /// 派生令牌（Grad.Accent / Shadow.Accent 等）由 ThemeLoader.ApplySystemAccent 完成。
+        /// </summary>
         public static Color AccentColor { get; private set; }
 
+        /// <summary>主题状态变化事件。App 层订阅它来驱动 ThemeLoader 切字典。</summary>
         public static event EventHandler ThemeChanged;
 
-        /// <summary>当前生效的主题模式：System / Light / Dark</summary>
+        /// <summary>当前生效的主题模式：System / Light / Dark。</summary>
         public static string CurrentMode { get; private set; }
 
+        /// <summary>
+        /// 用户是否选择跟随系统强调色。为 false 时用 <see cref="AppearanceOptions.CustomAccentColor"/>。
+        /// 由 <see cref="Apply(string, bool, string)"/> 写入。
+        /// </summary>
+        public static bool FollowAccentColor { get; private set; }
+
+        /// <summary>
+        /// 解析主题模式并确定深浅色，然后广播 <see cref="ThemeChanged"/>。
+        /// <b>不写任何资源字典</b> —— 由 ThemeLoader 监听事件去做。
+        ///
+        /// 保留这个单参重载是为了不改动四处调用点里「只关心主题模式」的语义；
+        /// 需要连强调色一起刷新的调用方（设置页）用三参重载。
+        /// </summary>
         public static void Apply(string mode)
         {
+            Apply(mode, FollowAccentColor, null);
+        }
+
+        /// <summary>
+        /// 解析主题模式 + 强调色偏好，然后广播 <see cref="ThemeChanged"/>。
+        ///
+        /// customAccentHex 传 null 表示「沿用上一次的自定义色」。
+        /// 这是设置页唯一需要的入口：改主题模式、改跟随开关、点预设色块都走这里，
+        /// 三件事一次广播，ThemeLoader 那边只需重算一次令牌。
+        /// </summary>
+        public static void Apply(string mode, bool followAccentColor, string customAccentHex)
+        {
             CurrentMode = string.IsNullOrEmpty(mode) ? "System" : mode;
+            FollowAccentColor = followAccentColor;
+
             bool dark;
             if (CurrentMode == "Light") dark = false;
             else if (CurrentMode == "Dark") dark = true;
             else dark = !SystemUsesLightTheme();
 
             IsDark = dark;
-            AccentColor = ReadAccentColor(dark);
+            AccentColor = ResolveAccentColor(dark, customAccentHex);
 
-            ResourceDictionary resources = Application.Current.Resources;
-            SetBrush(resources, ThemeKeys.AppBackground, dark ? FromHex("#202020") : FromHex("#F3F3F3"));
-            SetBrush(resources, ThemeKeys.MicaBackground, dark ? FromHex("#1C1C1C") : FromHex("#EFEFEF"));
-            SetBrush(resources, ThemeKeys.LayerFillDefault, dark ? FromHex("#2B2B2B") : FromHex("#FFFFFF"));
-            SetBrush(resources, ThemeKeys.LayerFillAlt, dark ? FromHex("#323232") : FromHex("#FAFAFA"));
-            SetBrush(resources, ThemeKeys.CardStroke, dark ? FromHex("#3B3B3B") : FromHex("#E5E5E5"));
-            SetBrush(resources, ThemeKeys.ControlStroke, dark ? FromHex("#4A4A4A") : FromHex("#D1D1D1"));
-            SetBrush(resources, ThemeKeys.ControlFillDefault, dark ? FromHex("#323232") : FromHex("#FFFFFF"));
-            SetBrush(resources, ThemeKeys.TextPrimary, dark ? FromHex("#FFFFFF") : FromHex("#1B1B1B"));
-            SetBrush(resources, ThemeKeys.TextSecondary, dark ? FromHex("#C7C7C7") : FromHex("#5B5B5B"));
-            SetBrush(resources, ThemeKeys.TextTertiary, dark ? FromHex("#9A9A9A") : FromHex("#8A8A8A"));
-            SetBrush(resources, ThemeKeys.TextDisabled, dark ? FromHex("#6E6E6E") : FromHex("#BDBDBD"));
-            SetBrush(resources, ThemeKeys.SubtleFill, dark ? FromHex("#33FFFFFF") : FromHex("#0F000000"));
-            SetBrush(resources, ThemeKeys.SubtleFillTertiary, dark ? FromHex("#18FFFFFF") : FromHex("#0A000000"));
-            SetBrush(resources, ThemeKeys.DividerStroke, dark ? FromHex("#17FFFFFF") : FromHex("#14000000"));
+            AppLog.Info(ModuleName, "主题已解析：" + CurrentMode + " / 深色=" + dark
+                + " / 强调色=" + AccentColor
+                + (FollowAccentColor ? "（跟随系统）" : "（自定义）"));
 
-            // 强调色系：渐变底 + 文字色 + 次级底（选中态 / 光晕）
-            Color accent = AccentColor;
-            Color accentLight = Adjust(accent, 0.18);
-            Color accentDark = Adjust(accent, -0.08);
-            SetBrush(resources, ThemeKeys.AccentFill, new LinearGradientBrush(accentLight, accentDark, new Point(0, 0), new Point(1, 1)));
-            SetBrush(resources, ThemeKeys.AccentFillSolid, new SolidColorBrush(accent));
-            SetBrush(resources, ThemeKeys.AccentText, new SolidColorBrush(dark ? FromHex("#1B1B1B").Color : FromHex("#FFFFFF").Color));
-            SetBrush(resources, ThemeKeys.AccentSubtle, new SolidColorBrush(
-                Color.FromArgb((byte)(dark ? 0x28 : 0x1E), accent.R, accent.G, accent.B)));
-            SetBrush(resources, ThemeKeys.ProgressFill, new LinearGradientBrush(Adjust(accent, 0.25), accent, new Point(0, 0), new Point(1, 0)));
-
-            SetBrush(resources, ThemeKeys.SuccessFill, new SolidColorBrush(dark ? FromHex("#6CCB6C").Color : FromHex("#0F7B0F").Color));
-            SetBrush(resources, ThemeKeys.WarningFill, new SolidColorBrush(dark ? FromHex("#FCE100").Color : FromHex("#9A6700").Color));
-            SetBrush(resources, ThemeKeys.DangerFill, new SolidColorBrush(dark ? FromHex("#FF99A4").Color : FromHex("#C42B1C").Color));
-
-            AppLog.Info(ModuleName, "主题已应用：" + CurrentMode + " / 深色=" + dark + " / 强调色=" + accent.ToString());
             if (ThemeChanged != null) ThemeChanged(null, EventArgs.Empty);
         }
 
@@ -88,49 +107,62 @@ namespace MediaTools.Core.Theme
             }
         }
 
-        private static void SetBrush(ResourceDictionary resources, string key, Brush brush)
-        {
-            if (brush != null && brush.CanFreeze) brush.Freeze();
-            resources[key] = brush;
-        }
+        // ---------------------------------------------------------------- 强调色
 
-        public static SolidColorBrush FromHex(string hex)
+        /// <summary>
+        /// 决定用哪个强调色：跟随系统就读注册表，否则用用户指定的值。
+        /// 自定义色非法（空 / 格式错）时回落到系统色，并写日志 ——
+        /// 静默失败会让用户以为「我选的色没生效」而不去查设置文件。
+        /// </summary>
+        private static Color ResolveAccentColor(bool dark, string customAccentHex)
         {
-            Color color = (Color)ColorConverter.ConvertFromString(hex);
-            return new SolidColorBrush(color);
-        }
-
-        /// <summary>明度调整：amount &gt; 0 变亮，&lt; 0 变暗。</summary>
-        public static Color Adjust(Color color, double amount)
-        {
-            Func<byte, byte> mix = delegate(byte channel)
+            if (!FollowAccentColor && !string.IsNullOrEmpty(customAccentHex))
             {
-                double value = channel;
-                value = amount >= 0 ? value + (255 - value) * amount : value * (1 + amount);
-                if (value < 0) value = 0;
-                if (value > 255) value = 255;
-                return (byte)Math.Round(value);
-            };
-            return Color.FromRgb(mix(color.R), mix(color.G), mix(color.B));
-        }
-
-        public static bool SystemUsesLightTheme()
-        {
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(
-                    @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                Color custom;
+                if (TryParseHex(customAccentHex, out custom))
                 {
-                    if (key != null)
-                    {
-                        object value = key.GetValue("AppsUseLightTheme");
-                        if (value is int) return ((int)value) != 0;
-                    }
+                    return EnsureContrast(custom, dark);
                 }
+                AppLog.Warn(ModuleName,
+                    "自定义强调色格式非法（" + customAccentHex + "），已回退到系统强调色。");
             }
-            catch
+            return ReadAccentColor(dark);
+        }
+
+        /// <summary>
+        /// 解析 #RRGGBB / #AARRGGBB / RRGGBB。
+        /// 不用 ColorConverter 是因为它对无 '#' 前缀的字符串会抛，
+        /// 而设置文件是人手可编辑的，容错要宽一些。
+        /// </summary>
+        public static bool TryParseHex(string hex, out Color color)
+        {
+            color = Colors.Transparent;
+            if (string.IsNullOrEmpty(hex)) return false;
+
+            string text = hex.Trim();
+            if (text.StartsWith("#", StringComparison.Ordinal)) text = text.Substring(1);
+
+            // 八位按 AARRGGBB 解释（与 XAML 的 #AARRGGBB 一致）
+            if (text.Length == 8)
             {
+                byte a, r, g, b;
+                if (byte.TryParse(text.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out a)
+                    && byte.TryParse(text.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out r)
+                    && byte.TryParse(text.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out g)
+                    && byte.TryParse(text.Substring(6, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b))
+                {
+                    color = Color.FromArgb(a, r, g, b);
+                    return true;
+                }
+                return false;
             }
+
+            if (text.Length != 6) return false;
+            byte r6, g6, b6;
+            if (!byte.TryParse(text.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out r6)) return false;
+            if (!byte.TryParse(text.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out g6)) return false;
+            if (!byte.TryParse(text.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b6)) return false;
+            color = Color.FromRgb(r6, g6, b6);
             return true;
         }
 
@@ -165,13 +197,65 @@ namespace MediaTools.Core.Theme
             return fallback;
         }
 
-        /// <summary>系统强调色可能过暗或过亮，拉到可用区间。</summary>
+        /// <summary>
+        /// 强调色可能过暗或过亮，拉到可用区间。
+        /// 深色主题下强调色要够亮（深底 + 亮色按钮才看得清）；
+        /// 浅色主题下太亮会跟白底糊在一起。
+        /// </summary>
         private static Color EnsureContrast(Color color, bool dark)
         {
             double luminance = 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
             if (dark && luminance < 150) return Adjust(color, 0.35);
             if (!dark && luminance > 170) return Adjust(color, -0.25);
             return color;
+        }
+
+        // ---------------------------------------------------------------- 颜色工具
+
+        public static SolidColorBrush FromHex(string hex)
+        {
+            Color color;
+            if (!TryParseHex(hex, out color))
+            {
+                throw new FormatException("无法解析颜色：" + hex);
+            }
+            return new SolidColorBrush(color);
+        }
+
+        /// <summary>明度调整：amount &gt; 0 变亮（按通道线性混白），&lt; 0 变暗（按比例压暗）。</summary>
+        public static Color Adjust(Color color, double amount)
+        {
+            Func<byte, byte> mix = delegate(byte channel)
+            {
+                double value = channel;
+                value = amount >= 0 ? value + (255 - value) * amount : value * (1 + amount);
+                if (value < 0) value = 0;
+                if (value > 255) value = 255;
+                return (byte)Math.Round(value);
+            };
+            return Color.FromRgb(mix(color.R), mix(color.G), mix(color.B));
+        }
+
+        /// <summary>系统是否用浅色主题（读 AppsUseLightTheme）。</summary>
+        public static bool SystemUsesLightTheme()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    if (key != null)
+                    {
+                        object value = key.GetValue("AppsUseLightTheme");
+                        if (value is int) return ((int)value) != 0;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn(ModuleName, "读取系统深浅主题失败，按浅色处理。", ex);
+            }
+            return true;
         }
 
         [System.Runtime.InteropServices.DllImport("dwmapi.dll", PreserveSig = false)]
@@ -182,32 +266,5 @@ namespace MediaTools.Core.Theme
             int v = value;
             DwmSetWindowAttribute(hwnd, attr, ref v, sizeof(int));
         }
-    }
-
-    /// <summary>资源键。所有画笔都通过 DynamicResource 引用这些键，切换主题时整体替换。</summary>
-    public static class ThemeKeys
-    {
-        public const string AppBackground = "AppBackgroundBrush";
-        public const string MicaBackground = "MicaBackgroundBrush";
-        public const string LayerFillDefault = "LayerFillDefaultBrush";
-        public const string LayerFillAlt = "LayerFillAltBrush";
-        public const string CardStroke = "CardStrokeBrush";
-        public const string ControlStroke = "ControlStrokeBrush";
-        public const string ControlFillDefault = "ControlFillDefaultBrush";
-        public const string TextPrimary = "TextPrimaryBrush";
-        public const string TextSecondary = "TextSecondaryBrush";
-        public const string TextTertiary = "TextTertiaryBrush";
-        public const string TextDisabled = "TextDisabledBrush";
-        public const string SubtleFill = "SubtleFillBrush";
-        public const string SubtleFillTertiary = "SubtleFillTertiaryBrush";
-        public const string DividerStroke = "DividerStrokeBrush";
-        public const string AccentFill = "AccentFillBrush";
-        public const string AccentFillSolid = "AccentFillSolidBrush";
-        public const string AccentText = "AccentTextBrush";
-        public const string AccentSubtle = "AccentSubtleBrush";
-        public const string ProgressFill = "ProgressFillBrush";
-        public const string SuccessFill = "SuccessFillBrush";
-        public const string WarningFill = "WarningFillBrush";
-        public const string DangerFill = "DangerFillBrush";
     }
 }
