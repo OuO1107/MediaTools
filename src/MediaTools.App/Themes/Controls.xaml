@@ -1001,6 +1001,27 @@
     <!--  ListBox：窗口选择弹层与设置项分组用（区别于 Segmented 的横向单选）    -->
     <!-- ===================================================================== -->
 
+    <!-- ListBox 项。三个用户：主窗口左侧导航（_nav / appNav）、老板键选窗弹层。
+
+         选中态的 3px 强调色竖条是规范硬要求，不是装饰 ——
+         DESIGN-SPEC §2「导航规则」原文：
+             「左侧 248px 单级导航，选中项用 3px 强调色竖条 + 半透明底
+               （不用边框、不用填充色块）」
+         上一轮遗漏了竖条：选中态只换了背景 + 加粗字重，用户一眼能看出缺东西。
+         本次补齐，几何与轨道 A 的 NavItem（Layout.xaml，TargetType=RadioButton）
+         逐项对齐：Size.NavBarWidth × Size.NavBarHeight（3×16）、Radius 1.5、
+         Fill=Brush.Accent、水平靠左垂直居中、静止态 Opacity=0。
+
+         为什么竖条用 Opacity=0 而不是 Visibility=Collapsed：
+         与 NavItem 保持一致（它也用 Opacity）。两者视觉等价，但 Opacity 不会让
+         元素离开布局树，切换时不会出现一帧的重新排版。
+
+         选中底同步改成 Grad.NavSelected（强调色 18%→5% 的半透明渐变），
+         对应规范里「半透明底」那半句；原先用的 Brush.Bg.Subtle 是中性灰
+         5.78% 黑，属于规范明确不接受的「填充色块」。
+
+         竖条不抬升（约定 6）：导航项 32px 高，位移会在项间移动时连续触发。
+    -->
     <Style x:Key="ListOptionItem" TargetType="{x:Type ListBoxItem}">
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
@@ -1016,19 +1037,28 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ListBoxItem}">
-                    <Border x:Name="Bd" Background="Transparent"
-                            CornerRadius="{DynamicResource Radius.Control}"
-                            Padding="{TemplateBinding Padding}"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                    <Grid x:Name="Root" Background="Transparent" SnapsToDevicePixels="True">
+                        <!-- 底衬：hover / 选中只改它，文字与竖条不受影响 -->
+                        <Border x:Name="Bd" Background="Transparent"
+                                CornerRadius="{DynamicResource Radius.Control}"/>
+                        <!-- 3px 强调色竖条，静止态不可见 -->
+                        <Rectangle x:Name="Bar" IsHitTestVisible="False" Opacity="0"
+                                   Width="{DynamicResource Size.NavBarWidth}"
+                                   Height="{DynamicResource Size.NavBarHeight}"
+                                   RadiusX="1.5" RadiusY="1.5"
+                                   Fill="{DynamicResource Brush.Accent}"
+                                   HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-                    </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Subtle}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Grad.NavSelected}"/>
+                            <Setter TargetName="Bar" Property="Opacity" Value="1"/>
                             <Setter Property="FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
