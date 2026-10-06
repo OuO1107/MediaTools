@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
@@ -114,57 +114,63 @@ namespace MediaTools.App
                 ? Color.FromRgb(0x1B, 0x1B, 0x1B)
                 : Colors.White;
 
-            theme["Brush.Accent"] = Frozen(new SolidColorBrush(accent));
-            theme["Brush.Accent.Fg"] = Frozen(new SolidColorBrush((Color)theme["Color.Accent.Fg"]));
-            theme["Brush.Accent.Badge"] = Frozen(new SolidColorBrush(Alpha(accent, 0.14)));
-            theme["Brush.Info.Bg"] = Frozen(new SolidColorBrush(Alpha(accent, 0.08)));
-            theme["Brush.Info.Border"] = Frozen(new SolidColorBrush(Alpha(accent, 0.30)));
+            // 这几支画笔会被 Controls.xaml / Layout.xaml 里的 {DynamicResource} 引用
+            // （导航竖条、主按钮、进度条、InfoBar描边、卡片 hover 描边等），
+            // 所以**绝对不能 Freeze** —— 冻结后 WPF 会把它当静态值缓存，
+            // 再替换字典项也不会刷新已创建的元素，表现为「导航竖条渲染成全透明」。
+            // 代价是这七支画笔不能跨线程共享，但主题切换只在 UI 线程发生，实际无影响。
+            // 渐变（Grad.*）同理，见下方说明。
+            theme["Brush.Accent"] = new SolidColorBrush(accent);
+            theme["Brush.Accent.Fg"] = new SolidColorBrush((Color)theme["Color.Accent.Fg"]);
+            theme["Brush.Accent.Badge"] = new SolidColorBrush(Alpha(accent, 0.14));
+            theme["Brush.Info.Bg"] = new SolidColorBrush(Alpha(accent, 0.08));
+            theme["Brush.Info.Border"] = new SolidColorBrush(Alpha(accent, 0.30));
 
             // hover 描边：强调色 34% 混卡片描边色，跟着主题走
             Color strokeCard = (Color)theme["Color.Stroke.Card"];
             theme["Color.Stroke.Card.Hover"] = Mix(strokeCard, accent, 0.34);
-            theme["Brush.Stroke.Card.Hover"] = Frozen(new SolidColorBrush((Color)theme["Color.Stroke.Card.Hover"]));
+            theme["Brush.Stroke.Card.Hover"] = new SolidColorBrush((Color)theme["Color.Stroke.Card.Hover"]);
 
-            theme["Grad.Accent"] = Frozen(new LinearGradientBrush(
+            theme["Grad.Accent"] = new LinearGradientBrush(
                 new GradientStopCollection
                 {
                     new GradientStop(tint14, 0.0),
                     new GradientStop(shade6, 1.0)
                 },
-                new Point(0, 0), new Point(1, 1)));
+                new Point(0, 0), new Point(1, 1));
 
-            theme["Grad.Progress"] = Frozen(new LinearGradientBrush(
+            theme["Grad.Progress"] = new LinearGradientBrush(
                 new GradientStopCollection
                 {
                     new GradientStop(tint20, 0.0),
                     new GradientStop(accent, 1.0)
                 },
-                new Point(0, 0), new Point(1, 0)));
+                new Point(0, 0), new Point(1, 0));
 
             // 导航选中 / 拖放区薄层：用带 alpha 的强调色，换色时不必重新预乘底色
-            theme["Grad.NavSelected"] = Frozen(new LinearGradientBrush(
+            theme["Grad.NavSelected"] = new LinearGradientBrush(
                 new GradientStopCollection
                 {
                     new GradientStop(Alpha(accent, 0.18), 0.0),
                     new GradientStop(Alpha(accent, 0.05), 1.0)
                 },
-                new Point(0, 0), new Point(1, 0)));
+                new Point(0, 0), new Point(1, 0));
 
-            theme["Grad.DropHover"] = Frozen(new LinearGradientBrush(
+            theme["Grad.DropHover"] = new LinearGradientBrush(
                 new GradientStopCollection
                 {
                     new GradientStop(Alpha(accent, 0.07), 0.0),
                     new GradientStop(Alpha(accent, 0.12), 1.0)
                 },
-                new Point(0, 0), new Point(0, 1)));
+                new Point(0, 0), new Point(0, 1));
 
-            theme["Grad.DropDragOver"] = Frozen(new LinearGradientBrush(
+            theme["Grad.DropDragOver"] = new LinearGradientBrush(
                 new GradientStopCollection
                 {
                     new GradientStop(Alpha(accent, 0.14), 0.0),
                     new GradientStop(Alpha(accent, 0.20), 1.0)
                 },
-                new Point(0, 0), new Point(0, 1)));
+                new Point(0, 0), new Point(0, 1));
 
             // 强调色投影：只给主按钮 hover 与拖放区拖入用
             DropShadowEffect glow = new DropShadowEffect
