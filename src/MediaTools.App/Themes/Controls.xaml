@@ -951,12 +951,10 @@
         </Setter>
     </Style>
 
-    <!-- GridView 列容器：表头样式挂在这里。注意 GridView 继承 ListViewBase，
-         不是 FrameworkElement，所以除 ColumnHeaderContainerStyle 外
-         不能设任何 FrameworkElement 属性（MC4005）。 -->
-    <Style x:Key="TableGridView" TargetType="{x:Type GridView}">
-        <Setter Property="ColumnHeaderContainerStyle" Value="{StaticResource TableHeaderCell}"/>
-    </Style>
+    <!-- GridView 的表头样式不能做成 Style：GridView 继承 ListViewBase，不是
+         FrameworkElement，WPF 硬禁止在它上面定义 Style（抛"类型必须从
+         FrameworkElement 派生"）。需要表头样式时，把 ColumnHeaderContainerStyle
+         直接赋给 GridView 实例即可。见 SorterView.BuildTable()。 -->
 
     <!-- 无表头的列表（设置页的窗口列表、老板键绑定列表走这个） -->
     <Style x:Key="TableListItem" TargetType="{x:Type ListViewItem}"

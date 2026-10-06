@@ -71,7 +71,11 @@ namespace MediaTools.App
             // 注意轨 A 的 NavItem 是 RadioButton + 导航组，这里是单选列表语义，
             // 用同一批令牌（Padding.NavItem / Radius.NavItem / Brush.Accent.Badge）的
             // ListOptionItem 承载，视觉与 NavItem 一致。
-            _nav.SetResourceReference(FrameworkElement.StyleProperty, Fluent.StyleNavItem);
+            //
+            // 只能用 ItemContainerStyle 承载：ListOptionItem 的 TargetType 是
+            // ListBoxItem，SetResourceReference(StyleProperty) 会把它套到 ListBox 上，
+            // WPF 抛 InvalidOperationException（TargetType 不匹配）且编译期无感 ——
+            // 字符串 Key 不参与编译期类型检查。
             _nav.ItemContainerStyle = Fluent.LookupStyle(Fluent.StyleNavItem);
             _nav.Background = Brushes.Transparent;
             _nav.BorderThickness = new Thickness(0);

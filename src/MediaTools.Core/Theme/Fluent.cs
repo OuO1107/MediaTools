@@ -57,7 +57,8 @@ namespace MediaTools.Core.Theme
 
         public const string StyleTableList = "TableList";
         public const string StyleTableRowItem = "TableRowItem";
-        public const string StyleTableGridView = "TableGridView";
+        // 没有 StyleTableGridView：GridView 不是 FrameworkElement，WPF 硬禁止在它上面
+        // 定义 Style。表头样式通过给 GridView 实例赋 ColumnHeaderContainerStyle 实现。
         public const string StyleTableHeaderCell = "TableHeaderCell";
         public const string StyleTableHeaderCellNum = "TableHeaderCellNum";
         public const string StyleListBox = "ListOptions";
