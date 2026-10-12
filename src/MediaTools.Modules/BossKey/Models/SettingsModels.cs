@@ -138,63 +138,96 @@ namespace MediaTools.Modules.BossKey
     }
 
     [DataContract]
+    /// <summary>
+    /// 已绑定的窗口记录。
+    ///
+    /// <b>成员必须是属性，不能用字段</b>（历史 bug）：
+    /// 本类原本全是 <c>[DataMember] public string Title;</c> 这样的<b>公有字段</b>，
+    /// 而 WPF 的绑定引擎（ListView 的 DisplayMemberPath、ItemTemplate 里的
+    /// <c>{Binding Title}</c>）<b>只走属性反射、不读字段</b>。
+    /// 路径解析失败<b>不抛异常也不写日志</b>，只是安静地生成一个空 TextBlock ——
+    /// 表现是「已绑定窗口」列表里只有一条什么都没有的灰带，
+    /// 而 ListViewItem 高度、行数全都正常（44px），肉眼很难判断是绑定失败还是没数据。
+    ///
+    /// 改成 auto 属性后<b>序列化完全兼容</b>：SettingsStore 用的是
+    /// <c>DataContractJsonSerializer</c>，它认的是 <see cref="DataMemberAttribute"/> 标记，
+    /// 与成员是字段还是属性无关。已落盘的 settings.json 能正常反序列化。
+    /// </summary>
     public class WindowRecord
     {
         [DataMember]
-        public long Hwnd;
+        public long Hwnd { get; set; }
 
         [DataMember]
-        public string Title;
+        public string Title { get; set; }
 
         [DataMember]
-        public string ProcessName;
+        public string ProcessName { get; set; }
 
         [DataMember]
-        public int ProcessId;
+        public int ProcessId { get; set; }
 
         [DataMember]
-        public long ProcessStartTimeUtcTicks;
+        public long ProcessStartTimeUtcTicks { get; set; }
 
         [DataMember]
-        public string ProcessPath;
+        public string ProcessPath { get; set; }
 
         [DataMember]
-        public string ClassName;
+        public string ClassName { get; set; }
 
         [DataMember]
-        public string BoundAtLocal;
+        public string BoundAtLocal { get; set; }
 
         [DataMember]
-        public string HiddenAtLocal;
+        public string HiddenAtLocal { get; set; }
 
         [DataMember]
-        public string LastAction;
+        public string LastAction { get; set; }
 
         [DataMember]
-        public bool HasPreHideState;
+        public bool HasPreHideState { get; set; }
 
         [DataMember]
-        public bool WasVisibleBeforeHide;
+        public bool WasVisibleBeforeHide { get; set; }
 
         [DataMember]
-        public bool WasMinimizedBeforeHide;
+        public bool WasMinimizedBeforeHide { get; set; }
 
         [DataMember]
-        public bool WasForegroundBeforeHide;
+        public bool WasForegroundBeforeHide { get; set; }
 
         [DataMember]
-        public bool WasInTaskbarBeforeHide;
+        public bool WasInTaskbarBeforeHide { get; set; }
 
         [DataMember]
-        public bool WasTrayOnlyBeforeHide;
+        public bool WasTrayOnlyBeforeHide { get; set; }
 
         [DataMember]
-        public List<TrayIconRecord> HiddenTrayIcons;
+        public List<TrayIconRecord> HiddenTrayIcons { get; set; }
 
         [DataMember]
-        public List<AudioMuteRecord> HiddenAudioSessions;
+        public List<AudioMuteRecord> HiddenAudioSessions { get; set; }
 
         public string HandleText { get { return FormatHandle(Hwnd); } }
+
+        /// <summary>
+        /// 兜底显示文本。
+        ///
+        /// <b>为什么必须显式写 ToString</b>：本类的成员是<b>公有字段</b>（带
+        /// <see cref="DataMemberAttribute"/>，改属性会破坏已落盘的 JSON 兼容），
+        /// 而 WPF 的绑定引擎<b>只走属性、不读字段</b>。
+        /// 于是 ListView 的 <c>DisplayMemberPath = "Title"</c> 解析失败，
+        /// 静默回退到 <c>Object.ToString()</c> —— 默认实现返回
+        /// "MediaTools.Modules.BossKey.WindowRecord"，界面上就是一串类型名。
+        ///
+        /// 类比：同目录的 WindowSnapshot 已经改成 auto 属性解决同类问题；
+        /// 这里因为序列化契约不能改，只能靠 ToString 兜底。
+        /// </summary>
+        public override string ToString()
+        {
+            return string.IsNullOrEmpty(Title) ? "(无标题)" : Title;
+        }
 
         public WindowRecord Clone()
         {

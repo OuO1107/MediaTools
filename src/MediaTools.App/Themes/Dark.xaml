@@ -73,6 +73,10 @@
     <SolidColorBrush x:Key="Brush.Bg.Press"   Color="{StaticResource Color.Bg.Press}"/>
     <SolidColorBrush x:Key="Brush.Bg.Subtle"  Color="{StaticResource Color.Bg.Subtle}"/>
     <SolidColorBrush x:Key="Brush.Bg.Mica"    Color="{StaticResource Color.Bg.Mica}"/>
+    <!-- 侧栏薄层：半透明，让 DWM Mica 背板能透过来（规范 §5.5「窗口背景设半透明」）。
+         不支持 Mica 时 MainWindow 会改用不透明的 Brush.Bg.App，这一层不参与。 -->
+    <SolidColorBrush x:Key="Brush.Bg.NavOverlay"    Color="#8A000000"/>   <!-- 黑 54% -->
+    <SolidColorBrush x:Key="Brush.Bg.ContentOverlay" Color="#4D000000"/>   <!-- 黑 30% -->
 
     <SolidColorBrush x:Key="Brush.Stroke.Card"       Color="{StaticResource Color.Stroke.Card}"/>
     <SolidColorBrush x:Key="Brush.Stroke.Control"    Color="{StaticResource Color.Stroke.Control}"/>

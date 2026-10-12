@@ -33,6 +33,7 @@ namespace MediaTools.App
         private const int IndexTheme = 1;
         private const int IndexControls = 2;
         private const int IndexLayout = 3;
+        private const int IndexIcons = 4;
 
         /// <summary>四个字典是否已挂上。没挂上时任何切主题调用都是空操作。</summary>
         public static bool IsAttached { get; private set; }
@@ -55,9 +56,10 @@ namespace MediaTools.App
             res.MergedDictionaries.Add(NewDictionary(IsDark ? "Dark.xaml" : "Light.xaml"));
             res.MergedDictionaries.Add(NewDictionary("Controls.xaml"));
             res.MergedDictionaries.Add(NewDictionary("Layout.xaml"));
+            res.MergedDictionaries.Add(NewDictionary("Icons.xaml"));
 
             IsAttached = true;
-            AppLog.Info(ModuleName, "主题字典已挂载：Tokens → " + (IsDark ? "Dark" : "Light") + " → Controls → Layout");
+            AppLog.Info(ModuleName, "主题字典已挂载：Tokens → " + (IsDark ? "Dark" : "Light") + " → Controls → Layout → Icons");
         }
 
         /// <summary>
