@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using MediaTools.Core.Logging;
 using MediaTools.Core.Settings;
 
@@ -175,6 +176,9 @@ namespace MediaTools.Modules.BossKey
                 record.ClassName = snapshot.ClassName;
                 record.ProcessPath = snapshot.ProcessPath;
                 record.BoundAtLocal = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                // 刚绑定的窗口此刻一定存在，直接记为「已匹配」，
+                // 免得僵尸判定拿不到时间基准
+                record.LastMatchedLocal = record.BoundAtLocal;
                 try
                 {
                     record.ProcessStartTimeUtcTicks =
@@ -195,6 +199,154 @@ namespace MediaTools.Modules.BossKey
             IntPtr foreground = Win32.GetForegroundWindow();
             if (foreground == IntPtr.Zero || foreground == _ownHandle) return false;
             return BindSnapshot(Win32.GetWindowSnapshot(foreground));
+        }
+
+        /// <summary>连续这么久都没能按规则认领回来的绑定，视为僵尸并移除。</summary>
+        public const int RuleZombieDays = 30;
+
+        /// <summary>
+        /// 按进程规则重新认领所有绑定窗口。
+        ///
+        /// 背景：Hwnd 是「本次会话的快捷方式」，进程一重启就变，所以配置里存的
+        /// Hwnd 隔天基本全部失效。真正的身份是「进程名 + 类名 + 进程路径」三元组，
+        /// 它跨重启稳定。这里把每条记录按三元组认回来，拿到新 Hwnd 写回。
+        /// 认不回来的（进程还没启动）保留等下一轮，
+        /// 连续 RuleZombieDays 天认不回来的按僵尸清理。
+        ///
+        /// 返回是否有变化，调用方据此决定是否落盘 + 刷新界面。
+        /// </summary>
+        public void RebindByRule(string reason, out int rebound, out int dropped)
+        {
+            rebound = 0;
+            dropped = 0;
+
+            lock (_sync)
+            {
+                if (_state.BoundWindows == null || _state.BoundWindows.Count == 0)
+                {
+                    return;
+                }
+
+                int already = 0;
+                int pending = 0;
+                List<WindowRecord> zombies = new List<WindowRecord>();
+                string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+
+                foreach (WindowRecord record in _state.BoundWindows)
+                {
+                    if (record == null)
+                    {
+                        continue;
+                    }
+
+                    // 1) 存的 Hwnd 还活着，且确实是同一个窗口 —— 不用动
+                    if (record.Hwnd != 0 && Win32.IsWindow(new IntPtr(record.Hwnd)))
+                    {
+                        WindowSnapshot current = Win32.GetWindowSnapshot(new IntPtr(record.Hwnd), false);
+                        if (Win32.IsLikelySameWindow(record, current))
+                        {
+                            record.LastMatchedLocal = stamp;
+                            record.RuleMissCount = 0;
+                            already++;
+                            continue;
+                        }
+                    }
+
+                    // 2) 按三元组重新认领
+                    if (record.HasUsableRule)
+                    {
+                        WindowSnapshot match = Win32.FindWindowByRule(record, _ownHandle);
+                        if (match != null)
+                        {
+                            long oldHwnd = record.Hwnd;
+                            Win32.UpdateRecordFromSnapshot(record, match);
+                            record.LastMatchedLocal = stamp;
+                            record.RuleMissCount = 0;
+                            rebound++;
+                            AppLog.Info(ModuleName, "按规则重新绑定窗口。OldHwnd=" + WindowRecord.FormatHandle(oldHwnd)
+                                + ", NewHwnd=" + record.HandleText
+                                + ", Rule=" + record.RuleKey
+                                + ", Title=" + record.Title);
+                            continue;
+                        }
+                    }
+
+                    // 3) 认不回来：进程多半还没启动，先留着
+                    record.RuleMissCount++;
+                    pending++;
+                    if (IsZombieRecord(record))
+                    {
+                        zombies.Add(record);
+                    }
+                }
+
+                foreach (WindowRecord zombie in zombies)
+                {
+                    _state.BoundWindows.Remove(zombie);
+                    dropped++;
+                    AppLog.Warn(ModuleName, "移除僵尸绑定。Rule=" + zombie.RuleKey
+                        + ", Title=" + zombie.Title
+                        + ", MissCount=" + zombie.RuleMissCount);
+                }
+
+                if (rebound > 0 || dropped > 0 || pending > 0)
+                {
+                    AppLog.Info(ModuleName, "规则重绑完成。Reason=" + reason
+                        + ", Valid=" + already
+                        + ", Rebound=" + rebound
+                        + ", Pending=" + pending
+                        + ", Dropped=" + dropped);
+                }
+            }
+
+            if (rebound > 0 || dropped > 0)
+            {
+                RaiseChanged();
+            }
+        }
+
+        public static bool IsZombieRecord(WindowRecord record)
+        {
+            // 以「上次成功匹配」为准；从没匹配成功过的退回「绑定时间」
+            string anchor = string.IsNullOrEmpty(record.LastMatchedLocal)
+                ? record.BoundAtLocal
+                : record.LastMatchedLocal;
+            if (string.IsNullOrEmpty(anchor))
+            {
+                return false;
+            }
+
+            DateTime parsed;
+            if (!DateTime.TryParse(anchor, CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
+            {
+                return false;
+            }
+
+            return (DateTime.Now - parsed).TotalDays >= RuleZombieDays;
+        }
+
+        /// <summary>是否还有没认领回来的绑定记录（决定定时器要不要真跑）。</summary>
+        public bool HasPendingBoundRecord()
+        {
+            lock (_sync)
+            {
+                if (_state.BoundWindows == null)
+                {
+                    return false;
+                }
+                foreach (WindowRecord record in _state.BoundWindows)
+                {
+                    if (record == null)
+                    {
+                        continue;
+                    }
+                    if (record.Hwnd == 0 || !Win32.IsWindow(new IntPtr(record.Hwnd)))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         public void RemoveBound(WindowRecord record)
