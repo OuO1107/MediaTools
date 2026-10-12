@@ -37,6 +37,9 @@ namespace MediaTools.App.Views
             StackPanel root = new StackPanel();
 
             DockPanel header = new DockPanel();
+            // LastChildFill=false 才能让 Dock.Right 生效，否则最后一个子元素
+            // （actions）会填满整行，按钮贴不到窗口右边。详见 SorterView 同处注释。
+            header.LastChildFill = false;
             header.Margin = new Thickness(0, 16, 0, 20);
             StackPanel titles = new StackPanel();
             titles.Children.Add(Fluent.Title("时间线转换"));

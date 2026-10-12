@@ -32,6 +32,27 @@ namespace MediaTools.Core.Theme
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
 
+        /// <summary>
+        /// Mica / Acrylic 需要 Win11 22621（22H2）及以上，且用户开了透明效果。
+        /// 低于这个版本 <c>DWMWA_SYSTEMBACKDROP_TYPE</c> 会被忽略，
+        /// 此时窗口必须有不透明底色，否则会透出桌面 —— 所以调用方要先问这个。
+        /// </summary>
+        public static bool SupportsMica
+        {
+            get
+            {
+                try
+                {
+                    Version v = Environment.OSVersion.Version;
+                    return v.Major >= 10 && v.Minor >= 0 && v.Build >= 22621;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+
         /// <summary>当前是否深色。四个资源字典里的深浅分支都依赖它。</summary>
         public static bool IsDark { get; private set; }
 
@@ -99,11 +120,16 @@ namespace MediaTools.Core.Theme
             {
                 SetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, IsDark ? 1 : 0);
                 SetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, 2);
-                SetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, 2);
+                // 只有支持 Mica 的系统才去开背板：低版本会静默忽略这个属性，
+                // 而窗口背景此时已被 MainWindow 改成透明，会直接透出桌面。
+                if (SupportsMica)
+                {
+                    SetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, 2);
+                }
             }
             catch (Exception ex)
             {
-                AppLog.Warn(ModuleName, "窗口 DWM 外观设置失败（低于 Win11 22523 时 Mica 不可用）。", ex);
+                AppLog.Warn(ModuleName, "窗口 DWM 外观设置失败（低于 Win11 22621 时 Mica 不可用）。", ex);
             }
         }
 

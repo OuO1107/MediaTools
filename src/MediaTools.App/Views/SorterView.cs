@@ -20,7 +20,7 @@ namespace MediaTools.App.Views
         private readonly TextBlock _statTotal;
         private readonly TextBlock _statReview;
         private readonly TextBlock _statGroups;
-        private readonly ComboBox _mode;
+        private readonly ListBox _mode;
         private readonly ComboBox _groupMode;
         private readonly TextBox _workers;
         private readonly ComboBox _samples;
@@ -44,7 +44,15 @@ namespace MediaTools.App.Views
             StackPanel root = new StackPanel();
 
             // 页头：标题 + 说明 + 三个操作（主按钮只有一个）
+            // 页头：标题 + 说明 + 三个操作（主按钮只有一个）
+            //
+            // LastChildFill 必须显式设 false。DockPanel 默认是 true，
+            // 含义是「最后一个子元素填满剩余空间」—— 它会**覆盖** Dock 属性。
+            // 这里 actions 是最后一个子元素，所以 DockPanel.SetDock(actions, Dock.Right)
+            // 被静默忽略，actions 铺满整行，按钮就贴在了标题右边而不是窗口右边
+            // （截图里按钮离右边缘还有一大段空白就是这个原因）。
             DockPanel header = new DockPanel();
+            header.LastChildFill = false;
             header.Margin = new Thickness(0, 16, 0, 20);
             StackPanel titles = new StackPanel();
             titles.Children.Add(Fluent.Title("素材整理"));
@@ -75,7 +83,10 @@ namespace MediaTools.App.Views
 
             // 统计
             Grid stats = new Grid();
-            stats.Margin = new Thickness(0, 16, 0, 0);
+            // 上下都留 16：下方必须有，否则统计卡会紧贴下一张卡片
+            //（StatShell 自身无 Margin，而 CardShell 只有 Margin="0,0,0,16"，
+            //  两者的下边距都不作用在这一段上，卡片之间会贴成 0 间距）。
+            stats.Margin = new Thickness(0, 16, 0, 16);
             for (int i = 0; i < 3; i++)
             {
                 stats.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -102,7 +113,11 @@ namespace MediaTools.App.Views
             options.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             StackPanel left = new StackPanel();
             left.Margin = new Thickness(0, 0, 16, 0);
-            _mode = BuildCombo(new string[] { "快速（元数据）", "准确（抽帧）" });
+            // 识别模式只有两个互斥选项且都很短 —— 用分段控件（轨 A 的 Segmented），
+            // 不用下拉：原型就是这么画的，且平铺比下拉少一次点击、当前值一眼可见。
+            // 样式（Segmented / SegmentItem）在 Controls.xaml 里本来就定义好了，
+            // 之前这里是 new ComboBox()，等于这套样式一直没人用。
+            _mode = Fluent.SegmentedListBox(new string[] { "快速（元数据）", "准确（抽帧）" }, 1);
             _mode.SelectionChanged += OnOptionChanged;
             left.Children.Add(Fluent.Row("识别模式", "准确模式需要 Python + OpenCV，未就绪时自动回退快速模式", _mode));
             _workers = new TextBox();
@@ -186,6 +201,14 @@ namespace MediaTools.App.Views
             drop.Visibility = Visibility.Visible;
 
             StackPanel content = new StackPanel();
+            // 上传箭头（原型 .drop svg，28px 三级色）。几何叠两层：主箭头 + 底部托盘。
+            Grid iconBox = new Grid();
+            iconBox.HorizontalAlignment = HorizontalAlignment.Center;
+            iconBox.Margin = new Thickness(0, 0, 0, 8);
+            iconBox.Children.Add(Fluent.Icon("Geo.Icon.Upload", Fluent.StyleIconLarge));
+            iconBox.Children.Add(Fluent.Icon("Geo.Icon.UploadTray", Fluent.StyleIconLarge));
+            content.Children.Add(iconBox);
+
             TextBlock main = Fluent.Text("把素材文件夹拖到这里", 14, false, true);
             main.HorizontalAlignment = HorizontalAlignment.Center;
             TextBlock sub = Fluent.Caption("或点击选择目录 · 支持视频与 20 种图片 / RAW 格式");
@@ -384,6 +407,7 @@ namespace MediaTools.App.Views
                         : summary.Message;
                     AppendLog("扫描完成：" + summary.TotalFiles + " 个文件，" + summary.Groups.Count + " 个分组。");
                     SetBusy(false);
+                    MainWindow.Instance.ShowToast("扫描完成 · " + summary.TotalFiles + " 个文件");
                 }));
             });
         }
@@ -426,8 +450,19 @@ namespace MediaTools.App.Views
                     if (!string.IsNullOrEmpty(result.ReportPath)) AppendLog("报告：" + result.ReportPath);
                     _progressText.Text = result.Message;
                     SetBusy(false);
+                    // Toast 宽度有限（Size.ToastMinWidth 260 / MaxWidth 420），
+                    // 完整结果已经在进度文案和日志里，这里只给一句结论
+                    MainWindow.Instance.ShowToast(ToastBrief(result.Message, 28));
                 }));
             });
+        }
+
+        /// <summary>Toast 文案截断。完整结果在进度文案与日志里，Toast 只给一句结论。</summary>
+        private static string ToastBrief(string message, int maxLength)
+        {
+            if (string.IsNullOrEmpty(message)) return "完成";
+            string oneLine = message.Replace("\r", " ").Replace("\n", " ").Trim();
+            return oneLine.Length <= maxLength ? oneLine : oneLine.Substring(0, maxLength) + "…";
         }
 
         private void SetBusy(bool busy)

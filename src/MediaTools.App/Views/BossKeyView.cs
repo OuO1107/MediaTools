@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using MediaTools.Core.Logging;
@@ -35,6 +36,9 @@ namespace MediaTools.App.Views
             StackPanel root = new StackPanel();
 
             DockPanel header = new DockPanel();
+            // LastChildFill=false 才能让 Dock.Right 生效，否则最后一个子元素
+            // （actions）会填满整行，按钮贴不到窗口右边。详见 SorterView 同处注释。
+            header.LastChildFill = false;
             header.Margin = new Thickness(0, 16, 0, 20);
             StackPanel titles = new StackPanel();
             titles.Children.Add(Fluent.Title("老板键"));
@@ -82,7 +86,10 @@ namespace MediaTools.App.Views
             _bound = new ListView();
             Fluent.Style(_bound, Fluent.StyleTableList);
             _bound.Height = 160;
-            _bound.DisplayMemberPath = "Title";
+            // 不用 DisplayMemberPath：它生成隐式 Binding，路径解析失败时
+            // 静默变成空 TextBlock（这个坑本类已经踩过一次，见 WindowRecord 注释）。
+            // 显式 ItemTemplate 把路径写死，解析不了当场就能看出来。
+            _bound.ItemTemplate = BuildBoundRowTemplate();
             StackPanel bindBody = new StackPanel();
             bindBody.Children.Add(_bound);
             bindBody.Children.Add(Fluent.Spacer(12));
@@ -255,12 +262,13 @@ namespace MediaTools.App.Views
         private void OnPickWindow(object sender, RoutedEventArgs e)
         {
             System.Collections.Generic.List<WindowSnapshot> windows = _context.BossKey.GetTopLevelWindows();
-            // 选窗弹层本身也要跟主题：改造前这个 Window 全是 WPF 默认外观，
-            // 在深色主题里会弹出一个亮白框。ListBox 套轨 A 的 ListOptions。
+
             Window picker = new Window();
             picker.Title = "选择要绑定的窗口";
-            picker.Width = 640;
-            picker.Height = 420;
+            picker.Width = 720;
+            picker.Height = 520;
+            picker.MinWidth = 520;
+            picker.MinHeight = 360;
             picker.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             picker.Owner = MainWindow.Instance;
             picker.SetResourceReference(BackgroundProperty, "Brush.Bg.App");
@@ -269,29 +277,206 @@ namespace MediaTools.App.Views
 
             ListBox list = new ListBox();
             Fluent.Style(list, Fluent.StyleListBox);
-            list.Margin = new Thickness(16);
             foreach (WindowSnapshot snapshot in windows)
             {
-                list.Items.Add(snapshot);
+                // 直接塞构造好的 UIElement，而不是塞对象 + ItemTemplate。
+                // 原因见 BuildPickerRow 的注释（历史上这里踩过坑）。
+                list.Items.Add(BuildPickerRow(snapshot));
             }
-            list.DisplayMemberPath = "Title";
+            list.SelectedIndex = windows.Count > 0 ? 0 : -1;   // 默认选第一项，回车即可确认
 
-            Button ok = Fluent.Button("绑定", true, false, false);
-            ok.Margin = new Thickness(16, 0, 16, 16);
-            ok.HorizontalAlignment = HorizontalAlignment.Right;
-            ok.Click += delegate
+            // 没有任何窗口时给出明确提示，而不是留一个空列表让人对着空白发呆。
+            TextBlock emptyHint = Fluent.Caption("没有枚举到可绑定的窗口。请确认目标窗口已打开，且未最小化到任务栏。");
+            emptyHint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Tertiary");
+            emptyHint.HorizontalAlignment = HorizontalAlignment.Center;
+            emptyHint.Visibility = windows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            TextBlock hint = Fluent.Caption("双击一行或按回车即可绑定");
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Tertiary");
+            hint.Margin = new Thickness(16, 10, 16, 0);
+            hint.Visibility = windows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+            // 确认动作抽成方法：按钮点击、双击、回车三条路径共用一套逻辑。
+            Action commit = delegate
             {
-                WindowSnapshot selected = list.SelectedItem as WindowSnapshot;
-                if (selected != null) _context.BossKey.BindSnapshot(selected);
+                Grid row = list.SelectedItem as Grid;
+                if (row == null || !(row.Tag is WindowSnapshot)) return;
+                WindowSnapshot target = (WindowSnapshot)row.Tag;
+                _context.BossKey.BindSnapshot(target);
+                AppLog.Info("BossKey", "已绑定窗口：" + target.Title
+                    + "（pid=" + target.ProcessId + " " + target.ProcessName + "）");
                 picker.Close();
                 RefreshBound();
             };
 
-            StackPanel panel = new StackPanel();
+            Button ok = Fluent.Button("绑定选中窗口", true, false, false);
+            ok.IsEnabled = windows.Count > 0;
+            ok.Click += delegate { commit(); };
+
+            Button cancel = Fluent.Button("取消", false, false, true);
+            cancel.Margin = new Thickness(0, 0, 8, 0);
+            cancel.Click += delegate { picker.Close(); };
+
+            // 双击确认：ListBox 的 MouseDoubleClick 冒泡到行容器上，
+            // 这里统一处理而不是给每行挂事件（行是构造出来的 UIElement，不是控件）。
+            list.MouseDoubleClick += delegate
+            {
+                if (list.SelectedItem != null) commit();
+            };
+
+            StackPanel actions = new StackPanel();
+            actions.Orientation = Orientation.Horizontal;
+            actions.HorizontalAlignment = HorizontalAlignment.Right;
+            actions.Children.Add(cancel);
+            actions.Children.Add(ok);
+
+            // 布局用 Grid 而不是 StackPanel：StackPanel 会让 ListBox 按内容撑开
+            // （15 项 × 32px = 480px），把底部按钮直接顶出可视区 ——
+            // 表现是「整窗都是列表，根本找不到确认按钮」。
+            // Grid 的行高 Star/Star/Auto 让列表吃掉剩余空间、按钮始终贴在底部。
+            Grid panel = new Grid();
+            panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            Grid.SetRow(emptyHint, 0);
+            emptyHint.Margin = new Thickness(16, 24, 16, 0);
+            panel.Children.Add(emptyHint);
+
+            Grid.SetRow(hint, 1);
+            panel.Children.Add(hint);
+
+            Grid.SetRow(list, 2);
+            list.Margin = new Thickness(16, 8, 16, 0);
             panel.Children.Add(list);
-            panel.Children.Add(ok);
+
+            Grid.SetRow(actions, 3);
+            actions.Margin = new Thickness(16, 12, 16, 16);
+            panel.Children.Add(actions);
+
             picker.Content = panel;
+
+            // 回车 = 确认，Esc = 取消。
+            // 焦点先给列表：ShowDialog 之后焦点在按钮上，
+            // 按键事件挂在 picker 上靠冒泡收到，但列表需要先拿到焦点才有键盘导航。
+            picker.ContentRendered += delegate
+            {
+                list.Focus();
+                picker.KeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e2)
+                {
+                    if (e2.Key == Key.Enter)
+                    {
+                        e2.Handled = true;
+                        if (list.SelectedItem != null) commit();
+                    }
+                    else if (e2.Key == Key.Escape)
+                    {
+                        e2.Handled = true;
+                        picker.Close();
+                    }
+                };
+            };
+
             picker.ShowDialog();
+        }
+
+        /// <summary>
+        /// 构造选窗列表的一行：左标题 + 右「进程名 / 状态」两行。
+        /// 两列都有内容才有诊断价值 —— 只显示标题时，
+        /// 多个同名窗口（比如三个 JianyingPro）根本分不清是哪个。
+        ///
+        /// <b>为什么不用 ItemTemplate + Binding</b>（历史 bug 的根）：
+        /// 原实现是 <c>list.DisplayMemberPath = "Title"</c> + 塞 WindowSnapshot 对象。
+        /// DisplayMemberPath 背后生成的是隐式 Binding，而 <b>WPF 的绑定引擎
+        /// 只走属性反射、不读公有字段</b>；当时的 WindowSnapshot 七项全是
+        /// <c>public string Title;</c> 这样的字段，路径解析失败后
+        /// <b>静默回退到 ToString()</b>，列表里每行显示的都是
+        /// "MediaTools.Modules.BossKey.WindowSnapshot" —— 浅色主题下与卡片底色
+        /// 几乎同色，看起来就是「一条灰带，什么都看不到」。
+        ///
+        /// 现在直接把构造好的 UIElement 塞进 Items，绑定环节整个消失，
+        /// 不依赖任何反射。快照本身挂在行的 <c>Tag</c> 上供回取。
+        /// </summary>
+        private static Grid BuildPickerRow(WindowSnapshot snapshot)
+        {
+            Grid row = new Grid();
+            row.Tag = snapshot;
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock title = Fluent.Text(
+                string.IsNullOrEmpty(snapshot.Title) ? "(无标题)" : snapshot.Title, 14, false, false);
+            title.VerticalAlignment = VerticalAlignment.Center;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            Grid.SetColumn(title, 0);
+            row.Children.Add(title);
+
+            StackPanel meta = new StackPanel();
+            meta.Orientation = Orientation.Vertical;
+            meta.HorizontalAlignment = HorizontalAlignment.Right;
+            meta.VerticalAlignment = VerticalAlignment.Center;
+            meta.Margin = new Thickness(12, 0, 0, 0);
+
+            TextBlock proc = Fluent.Text(snapshot.ProcessName, 13, true, false);
+            proc.HorizontalAlignment = HorizontalAlignment.Right;
+            meta.Children.Add(proc);
+
+            TextBlock status = Fluent.Text(snapshot.Status, 12, true, false);
+            status.HorizontalAlignment = HorizontalAlignment.Right;
+            status.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Tertiary");
+            meta.Children.Add(status);
+
+            Grid.SetColumn(meta, 1);
+            row.Children.Add(meta);
+            return row;
+        }
+
+        /// <summary>
+        /// 已绑定窗口列表的行模板：左「标题 + 进程名」，右「句柄 + 绑定时间」。
+        ///
+        /// 用 XAML 字符串而不是 FrameworkElementFactory：后者在 .NET Core 里
+        /// 已废弃（Attach 事件移除、Grid.ColumnDefinitions 不是依赖属性），
+        /// 且取不到 DynamicResource，拿不到切主题自动刷新的能力。
+        ///
+        /// 颜色一律用 <c>{DynamicResource}</c>，跟主题走。
+        /// </summary>
+        private static DataTemplate BuildBoundRowTemplate()
+        {
+            const string xaml =
+                "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
+                "  <Grid>" +
+                "    <Grid.ColumnDefinitions>" +
+                "      <ColumnDefinition Width='*'/>" +
+                "      <ColumnDefinition Width='Auto'/>" +
+                "    </Grid.ColumnDefinitions>" +
+                "    <Grid Margin='0,6,0,6'>" +
+                "      <Grid.ColumnDefinitions>" +
+                "        <ColumnDefinition Width='*'/>" +
+                "        <ColumnDefinition Width='Auto'/>" +
+                "      </Grid.ColumnDefinitions>" +
+                "      <StackPanel Grid.Column='0' VerticalAlignment='Center'>" +
+                "        <TextBlock Text='{Binding Title}' FontSize='14'" +
+                "                   Foreground='{DynamicResource Brush.Text.Primary}'" +
+                "                   TextTrimming='CharacterEllipsis'/>" +
+                "        <TextBlock Text='{Binding ProcessName}' FontSize='12'" +
+                "                   Foreground='{DynamicResource Brush.Text.Tertiary}'/>" +
+                "      </StackPanel>" +
+                "      <StackPanel Grid.Column='1' VerticalAlignment='Center'" +
+                "                  HorizontalAlignment='Right' Margin='12,0,0,0'>" +
+                "        <TextBlock Text='{Binding HandleText}' FontSize='12'" +
+                "                   FontFamily='{DynamicResource Font.Mono}'" +
+                "                   Foreground='{DynamicResource Brush.Text.Secondary}'" +
+                "                   HorizontalAlignment='Right'/>" +
+                "        <TextBlock Text='{Binding BoundAtLocal}' FontSize='12'" +
+                "                   Foreground='{DynamicResource Brush.Text.Tertiary}'" +
+                "                   HorizontalAlignment='Right'/>" +
+                "      </StackPanel>" +
+                "    </Grid>" +
+                "  </Grid>" +
+                "</DataTemplate>";
+
+            return (DataTemplate)System.Windows.Markup.XamlReader.Parse(xaml);
         }
 
         private void RefreshBound()
