@@ -1,0 +1,568 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using MediaTools.Core;
+using MediaTools.Core.Logging;
+using MediaTools.Core.Platform;
+using MediaTools.Core.Settings;
+
+namespace MediaTools.Modules.Sorter
+{
+    /// <summary>
+    /// 素材整理。合并了两套旧实现：
+    /// - 快速模式走内置 C# 实现（不依赖 Python，且独有 20 种图片 / RAW 后缀分类）
+    /// - 准确模式调用 Python 脚本（OpenCV 人脸 / 人体方向检测，判定质量更高）
+    /// 缺失 OpenCV / Python 时不禁用入口，只降级到快速模式并明确提示。
+    /// </summary>
+    public class SorterService
+    {
+        private const string ModuleName = "Sorter";
+
+        private static readonly string[] VideoExtensions =
+        {
+            ".mp4", ".mov", ".mkv", ".avi", ".webm", ".mts", ".m2ts", ".wmv",
+            ".mpg", ".mpeg", ".flv", ".ts", ".vob", ".rm", ".rmvb", ".3gp", ".m4v"
+        };
+
+        private static readonly string[] ImageExtensions =
+        {
+            ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff",
+            ".heic", ".heif", ".dng", ".arw", ".cr2", ".cr3", ".nef", ".orf",
+            ".rw2", ".raf", ".srw", ".pef"
+        };
+
+        private static readonly string[] SkipFolderNames =
+        {
+            "横版素材", "竖版素材", "方版素材", "无法识别", "需人工确认", "其他"
+        };
+
+        public ScanSummary Scan(string root, SorterOptions options, ToolStatus ffprobe, Action<string> log)
+        {
+            ScanSummary summary = new ScanSummary();
+            summary.FfprobeAvailable = ffprobe != null && ffprobe.Found;
+
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+            {
+                summary.Message = "目录不存在：" + root;
+                return summary;
+            }
+
+            List<MediaFile> files = Enumerate(root, log);
+            summary.TotalFiles = files.Count;
+
+            Dictionary<string, GroupSummary> map = new Dictionary<string, GroupSummary>();
+            for (int i = 0; i < files.Count; i++)
+            {
+                GroupSummary group;
+                if (!map.TryGetValue(files[i].Group, out group))
+                {
+                    group = new GroupSummary();
+                    group.Name = files[i].Group;
+                    group.Folder = files[i].GroupFolder;
+                    map[files[i].Group] = group;
+                }
+                if (files[i].IsVideo) group.VideoCount++;
+                else group.ImageCount++;
+            }
+
+            if (summary.FfprobeAvailable)
+            {
+                Parallel.For(0, files.Count,
+                    new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(options.Workers, 32)) },
+                    delegate(int index)
+                    {
+                        MediaFile file = files[index];
+                        if (!file.IsVideo) return;
+                        Probe(file, ffprobe.Path);
+                        lock (map)
+                        {
+                            GroupSummary group = map[file.Group];
+                            switch (file.Category)
+                            {
+                                case MediaCategory.Horizontal: group.Horizontal++; break;
+                                case MediaCategory.Vertical: group.Vertical++; break;
+                                case MediaCategory.Square: group.Square++; break;
+                                default: group.Unknown++; break;
+                            }
+                        }
+                    });
+            }
+            else
+            {
+                foreach (MediaFile file in files)
+                {
+                    if (!file.IsVideo) continue;
+                    file.Category = MediaCategory.Unknown;
+                    map[file.Group].Unknown++;
+                }
+                summary.Message = "ffprobe 不可用，视频全部列入无法识别。可在设置里手动指定 ffprobe。";
+            }
+
+            summary.Groups.AddRange(map.Values);
+            if (log != null)
+            {
+                log("扫描完成：" + files.Count + " 个文件，" + map.Count + " 个分组。");
+            }
+            return summary;
+        }
+
+        /// <summary>
+        /// 执行整理。deleteOriginals 只做大小校验的老问题这里收紧为：
+        /// 校验失败立即取消删除，且只在用户显式开启时才执行。
+        /// </summary>
+        public SortResult Run(
+            string root,
+            SorterOptions options,
+            ToolStatus python,
+            ToolStatus ffprobe,
+            Action<SortProgress> progress,
+            Action<string> log,
+            Func<bool> isCancelled)
+        {
+            if (options.OrientationMode == 1 && python != null && python.Found)
+            {
+                return RunAccurate(root, options, python, ffprobe, progress, log, isCancelled);
+            }
+            if (options.OrientationMode == 1 && log != null)
+            {
+                log("准确模式需要 Python + OpenCV，当前不可用，已回退到快速（元数据）模式。");
+            }
+            return RunNative(root, options, ffprobe, progress, log, isCancelled);
+        }
+
+        #region 内置实现（快速模式 + 图片分类）
+
+        private SortResult RunNative(
+            string root,
+            SorterOptions options,
+            ToolStatus ffprobe,
+            Action<SortProgress> progress,
+            Action<string> log,
+            Func<bool> isCancelled)
+        {
+            SortResult result = new SortResult();
+            List<MediaFile> files = Enumerate(root, log);
+            if (files.Count == 0)
+            {
+                result.Message = "没有找到可整理的文件。";
+                return result;
+            }
+
+            bool probe = ffprobe != null && ffprobe.Found;
+            int done = 0;
+            for (int i = 0; i < files.Count; i++)
+            {
+                if (isCancelled != null && isCancelled())
+                {
+                    result.Message = "已取消。";
+                    return result;
+                }
+
+                MediaFile file = files[i];
+                if (file.IsVideo && probe) Probe(file, ffprobe.Path);
+
+                string target = BuildDestination(file);
+                if (string.IsNullOrEmpty(target))
+                {
+                    result.Review++;
+                }
+                else
+                {
+                    try
+                    {
+                        string directory = Path.GetDirectoryName(target);
+                        if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
+
+                        if (File.Exists(target))
+                        {
+                            long a = new FileInfo(file.Path).Length;
+                            long b = new FileInfo(target).Length;
+                            if (a == b)
+                            {
+                                result.Skipped++;
+                            }
+                            else if (options.DeleteOriginalsAfterVerify)
+                            {
+                                // 大小不一致时不覆盖、不删除，交给人处理
+                                result.Review++;
+                                if (log != null) log("已存在但大小不同，跳过：" + file.Path);
+                            }
+                            else
+                            {
+                                result.Skipped++;
+                            }
+                        }
+                        else
+                        {
+                            File.Copy(file.Path, target, false);
+                            result.Copied++;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        if (log != null) log("复制失败：" + file.Path + " -> " + ex.Message);
+                        AppLog.Error(ModuleName, "复制失败：" + file.Path, ex);
+                    }
+                }
+
+                done++;
+                if (progress != null && (done % 5 == 0 || done == files.Count))
+                {
+                    SortProgress p = new SortProgress();
+                    p.Percent = (int)Math.Round(done * 100.0 / files.Count);
+                    p.Message = "处理 " + done + " / " + files.Count;
+                    progress(p);
+                }
+            }
+
+            result.ReportPath = WriteReport(root, files);
+            result.Success = true;
+            result.Message = "完成：复制 " + result.Copied + "，跳过 " + result.Skipped
+                + "，需人工确认 " + result.Review;
+            return result;
+        }
+
+        #endregion
+
+        #region 准确模式（Python + OpenCV）
+
+        private SortResult RunAccurate(
+            string root,
+            SorterOptions options,
+            ToolStatus python,
+            ToolStatus ffprobe,
+            Action<SortProgress> progress,
+            Action<string> log,
+            Func<bool> isCancelled)
+        {
+            SortResult result = new SortResult();
+            string script = AppPaths.FindScript("sort_selected_folder_by_orientation.py");
+            if (script == null)
+            {
+                result.Message = "未找到 sort_selected_folder_by_orientation.py，已回退到快速模式。";
+                if (log != null) log(result.Message);
+                return RunNative(root, options, ffprobe, progress, log, isCancelled);
+            }
+
+            StringBuilder args = new StringBuilder();
+            args.Append("\"").Append(script).Append("\" ");
+            args.Append("\"").Append(root).Append("\" ");
+            args.Append("--execute --group-mode ").Append(GroupModeName(options.GroupMode)).Append(" ");
+            args.Append("--orientation-mode accurate --accurate-samples ").Append(options.AccurateSamples).Append(" ");
+            args.Append("--workers ").Append(options.Workers).Append(" ");
+            if (ffprobe != null && ffprobe.Found)
+            {
+                args.Append("--ffprobe \"").Append(ffprobe.Path).Append("\" ");
+            }
+            if (options.DeleteOriginalsAfterVerify)
+            {
+                args.Append("--delete-originals-after-verify ");
+            }
+
+            if (log != null) log("启动 Python 准确模式：" + python.Path + " " + args);
+
+            RunningProcess process = ExternalProcessRunner.RunStreaming(
+                python.Path, args.ToString(), null,
+                delegate(string line)
+                {
+                    if (line == null) return;
+                    if (line.StartsWith("PROGRESS:", StringComparison.Ordinal))
+                    {
+                        ParseProgressLine(line.Substring(9), progress, log);
+                    }
+                    else if (log != null)
+                    {
+                        log(line);
+                    }
+                },
+                delegate(string line)
+                {
+                    if (log != null && line != null) log(line);
+                });
+
+            while (!process.HasExited)
+            {
+                if (isCancelled != null && isCancelled())
+                {
+                    process.Kill();
+                    result.Message = "已取消。";
+                    return result;
+                }
+                Thread.Sleep(200);
+            }
+
+            result.Success = process.ExitCode == 0;
+            result.ReportPath = FindLatestReport(root);
+            // 准确模式的明细在 CSV 报告里，这里直接统计，避免进度 JSON 字段不确定时瞎猜
+            CountReport(result);
+            result.Message = result.Success
+                ? "准确模式整理完成：复制 " + result.Copied + "，需人工确认 " + result.Review
+                : "Python 退出码 " + process.ExitCode + "，请查看日志。";
+            return result;
+        }
+
+        private static void ParseProgressLine(string json, Action<SortProgress> progress, Action<string> log)
+        {
+            // 脚本输出形如 PROGRESS:{"percent": 42, "message": "..."}
+            try
+            {
+                int percentIndex = json.IndexOf("\"percent\"", StringComparison.Ordinal);
+                int messageIndex = json.IndexOf("\"message\"", StringComparison.Ordinal);
+                SortProgress p = new SortProgress();
+                if (percentIndex >= 0)
+                {
+                    int start = json.IndexOf(':', percentIndex) + 1;
+                    int end = json.IndexOfAny(new char[] { ',', '}' }, start);
+                    int value;
+                    if (int.TryParse(json.Substring(start, end - start).Trim(), out value)) p.Percent = value;
+                }
+                if (messageIndex >= 0)
+                {
+                    int start = json.IndexOf(':', messageIndex) + 1;
+                    int end = json.LastIndexOf('"');
+                    if (end > start) p.Message = json.Substring(start, end - start).Trim(' ', '"', '}');
+                }
+                if (progress != null) progress(p);
+            }
+            catch
+            {
+                if (log != null) log(json);
+            }
+        }
+
+        #endregion
+
+        #region 扫描与分类
+
+        private static List<MediaFile> Enumerate(string root, Action<string> log)
+        {
+            List<MediaFile> files = new List<MediaFile>();
+            string rootName = new DirectoryInfo(root).Name;
+            Regex dateRegex = new Regex("^\\d{4,5}$");
+
+            Stack<string> pending = new Stack<string>();
+            pending.Push(root);
+            while (pending.Count > 0)
+            {
+                string dir = pending.Pop();
+                string[] children;
+                try { children = Directory.GetDirectories(dir); }
+                catch { children = new string[0]; }
+
+                foreach (string child in children)
+                {
+                    string name = Path.GetFileName(child);
+                    if (!IsCategoryFolder(name)) pending.Push(child);
+                }
+
+                string[] entries;
+                try { entries = Directory.GetFiles(dir); }
+                catch { entries = new string[0]; }
+
+                foreach (string entry in entries)
+                {
+                    string extension = Path.GetExtension(entry).ToLowerInvariant();
+                    bool isVideo = Array.IndexOf(VideoExtensions, extension) >= 0;
+                    bool isImage = Array.IndexOf(ImageExtensions, extension) >= 0;
+                    if (!isVideo && !isImage) continue;
+
+                    MediaFile file = new MediaFile();
+                    file.Path = entry;
+                    file.IsVideo = isVideo;
+                    file.Category = isImage ? MediaCategory.Image : MediaCategory.Unknown;
+                    ResolveGroup(file, root, rootName, dateRegex);
+                    files.Add(file);
+                }
+            }
+
+            if (log != null) log("枚举到 " + files.Count + " 个素材文件。");
+            return files;
+        }
+
+        private static void ResolveGroup(MediaFile file, string root, string rootName, Regex dateRegex)
+        {
+            string relative = file.Path.Substring(root.Length).TrimStart('\\', '/');
+            if (dateRegex.IsMatch(rootName))
+            {
+                file.Group = rootName;
+                file.GroupFolder = root;
+                file.RelativePath = relative;
+                return;
+            }
+
+            int separator = relative.IndexOf('\\');
+            string first = separator > 0 ? relative.Substring(0, separator) : relative;
+            if (dateRegex.IsMatch(first))
+            {
+                file.Group = first;
+                file.GroupFolder = Path.Combine(root, first);
+                file.RelativePath = separator > 0 ? relative.Substring(separator + 1) : string.Empty;
+                return;
+            }
+
+            file.Group = rootName;
+            file.GroupFolder = root;
+            file.RelativePath = relative;
+        }
+
+        private static bool IsCategoryFolder(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            foreach (string skip in SkipFolderNames)
+            {
+                if (name.EndsWith(skip, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        private static void Probe(MediaFile file, string ffprobe)
+        {
+            string arguments = "-v error -select_streams v:0 -show_entries "
+                + "stream=width,height:stream_tags=rotate:stream_side_data=rotation "
+                + "-of default=noprint_wrappers=1 \"" + file.Path + "\"";
+            ProcessResult result = ExternalProcessRunner.Run(ffprobe, arguments, null, 15000);
+            string text = result.Stdout + Environment.NewLine + result.Stderr;
+            file.Width = ReadValue(text, "width=");
+            file.Height = ReadValue(text, "height=");
+            file.Rotation = ReadValue(text, "TAG:rotate=", "rotation=");
+            if (file.Rotation == 0) file.Rotation = ReadValue(text, "rotation=");
+
+            int width = file.Width, height = file.Height;
+            if (Math.Abs(file.Rotation) % 180 == 90)
+            {
+                int swap = width; width = height; height = swap;
+            }
+            if (width <= 0 || height <= 0) file.Category = MediaCategory.Unknown;
+            else if (width > height) file.Category = MediaCategory.Horizontal;
+            else if (height > width) file.Category = MediaCategory.Vertical;
+            else file.Category = MediaCategory.Square;
+        }
+
+        private static int ReadValue(string text, params string[] keys)
+        {
+            string[] lines = text.Split(new char[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string line in lines)
+            {
+                foreach (string key in keys)
+                {
+                    if (line.StartsWith(key, StringComparison.OrdinalIgnoreCase))
+                    {
+                        int value;
+                        if (int.TryParse(line.Substring(key.Length).Trim(), out value)) return value;
+                    }
+                }
+            }
+            return 0;
+        }
+
+        private static string BuildDestination(MediaFile file)
+        {
+            if (file.Category == MediaCategory.Review) return string.Empty;
+            string categoryName;
+            if (file.IsVideo)
+            {
+                if (file.Category == MediaCategory.Unknown) categoryName = "无法识别";
+                else categoryName = MediaCategory.Suffix(file.Category);
+            }
+            else
+            {
+                categoryName = Path.GetExtension(file.Path).TrimStart('.').ToLowerInvariant();
+                if (string.IsNullOrEmpty(categoryName)) categoryName = "img";
+            }
+            string folder = Path.Combine(file.GroupFolder, file.Group + categoryName);
+            if (string.IsNullOrEmpty(file.RelativePath)) return Path.Combine(folder, Path.GetFileName(file.Path));
+            return Path.Combine(folder, file.RelativePath);
+        }
+
+        #endregion
+
+        #region 报告
+
+        private static string WriteReport(string root, List<MediaFile> files)
+        {
+            try
+            {
+                string dir = Path.Combine(root, "_orientation_sort_reports");
+                Directory.CreateDirectory(dir);
+                string path = Path.Combine(dir,
+                    "orientation_sort_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv");
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("分组,分类,原文件,目标文件,宽,高,旋转");
+                foreach (MediaFile file in files)
+                {
+                    sb.Append(Csv(file.Group)).Append(',')
+                      .Append(Csv(file.Category)).Append(',')
+                      .Append(Csv(file.Path)).Append(',')
+                      .Append(Csv(BuildDestination(file))).Append(',')
+                      .Append(file.Width).Append(',')
+                      .Append(file.Height).Append(',')
+                      .Append(file.Rotation).AppendLine();
+                }
+                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+                return path;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error(ModuleName, "写入整理报告失败。", ex);
+                return string.Empty;
+            }
+        }
+
+        private static string Csv(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            if (value.IndexOfAny(new char[] { ',', '"', '\n' }) < 0) return value;
+            return "\"" + value.Replace("\"", "\"\"") + "\"";
+        }
+
+        private static void CountReport(SortResult result)
+        {
+            if (string.IsNullOrEmpty(result.ReportPath) || !File.Exists(result.ReportPath)) return;
+            try
+            {
+                string[] lines = File.ReadAllLines(result.ReportPath, Encoding.UTF8);
+                for (int i = 1; i < lines.Length; i++)
+                {
+                    if (lines[i].Length == 0) continue;
+                    if (lines[i].IndexOf("需人工确认", StringComparison.Ordinal) >= 0) result.Review++;
+                    else result.Copied++;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn(ModuleName, "统计整理报告失败。", ex);
+            }
+        }
+
+        private static string FindLatestReport(string root)
+        {
+            try
+            {
+                string dir = Path.Combine(root, "_orientation_sort_reports");
+                if (!Directory.Exists(dir)) return string.Empty;
+                string[] files = Directory.GetFiles(dir, "orientation_sort_*.csv");
+                if (files.Length == 0) return string.Empty;
+                Array.Sort(files);
+                return files[files.Length - 1];
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        #endregion
+
+        private static string GroupModeName(int groupMode)
+        {
+            if (groupMode == 1) return "selected";
+            if (groupMode == 2) return "date";
+            return "auto";
+        }
+    }
+}
