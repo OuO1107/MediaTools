@@ -29,6 +29,7 @@ namespace MediaTools.App
         private AppContext _context;
         private System.Windows.Forms.NotifyIcon _tray;
         private bool _trayHintShown;
+        private DispatcherTimer _bossKeyRebindTimer;
 
         [STAThread]
         public static void Main(string[] args)
@@ -64,7 +65,7 @@ namespace MediaTools.App
             _context.Resolve = new ResolveConversionService();
             _context.BossKey = new BossKeyService();
             _context.BossKey.Load(settings);
-            _context.Save = delegate { SettingsStore.Save(_context.Settings); };
+            _context.Save = delegate { SaveAll(); };
             _context.Notify = delegate(string message) { AppLog.Info("App", message); };
             _context.RefreshTools = RefreshTools;
             RefreshTools();
@@ -108,6 +109,25 @@ namespace MediaTools.App
             MainWindow = window;
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+            // 绑定记录里的 Hwnd 隔天基本全部失效（进程重启句柄就变了），
+            // 需要按「进程名 + 类名 + 进程路径」把窗口重新认回来。
+            //
+            // 必须等 SourceInitialized 之后：模块要拿自己的窗口句柄去
+            // 过滤掉「自己」，而 _ownHandle 是在 MainWindow 的
+            // SourceInitialized 里（RegisterHotkey）才赋上的。
+            // 这里排在 MainWindow 的处理器之后注册，所以时机是安全的。
+            window.SourceInitialized += delegate
+            {
+                int rebound;
+                int dropped;
+                _context.BossKey.RebindByRule("startup", out rebound, out dropped);
+                if (rebound > 0 || dropped > 0)
+                {
+                    SaveAll();
+                }
+                StartBossKeyRebindTimer();
+            };
+
             BuildTray();
             StartupService.Apply(settings.Startup.StartWithWindows, true);
 
@@ -115,7 +135,7 @@ namespace MediaTools.App
             {
                 IsExiting = true;
                 _context.BossKey.ReleaseAll("Windows logoff/shutdown");
-                SettingsStore.Save(_context.Settings);
+                SaveAll();
             };
 
             // 旧实现缺这一条：进程被杀时隐藏窗口无法释放
@@ -147,6 +167,24 @@ namespace MediaTools.App
             AppLog.Info("App", "启动完成。主题=" + ThemeManager.CurrentMode + "，提权=" + _context.BossKey.IsElevated);
         }
 
+        /// <summary>
+        /// 统一的落盘入口。
+        ///
+        /// 直接调 SettingsStore.Save 是不够的：老板键模块的状态（快捷键 + 绑定窗口）
+        /// 并不在 AppSettings 的普通字段里，而是由 BossKeyService.Save 序列化成
+        /// JSON 字符串挂到 settings.BossKeyRaw 上（Core 不反向依赖 Modules，
+        /// 所以 Core 自己拿不到这份状态）。
+        ///
+        /// 以前 Save 委托只调 SettingsStore.Save，BossKeyService.Save 全代码库
+        /// 没有任何调用点 —— 结果 BossKeyRaw 恒为空串，每次启动老板键的
+        /// 快捷键和绑定窗口全部归零。所有落盘路径都必须走这里。
+        /// </summary>
+        private void SaveAll()
+        {
+            _context.BossKey.Save(_context.Settings);
+            SettingsStore.Save(_context.Settings);
+        }
+
         private void RefreshTools()
         {
             _context.Python = ToolLocator.LocatePython(_context.Settings.Tools);
@@ -154,6 +192,40 @@ namespace MediaTools.App
             _context.Ffmpeg = ToolLocator.LocateFfmpeg(_context.Settings.Tools);
             AppLog.Info("App", "Python=" + (_context.Python.Found ? _context.Python.Path : "未找到")
                 + "；ffprobe=" + (_context.Ffprobe.Found ? _context.Ffprobe.Path : "未找到"));
+        }
+
+        /// <summary>
+        /// 周期性地再试一次未认领的老板键绑定。
+        ///
+        /// 启动时目标程序还没打开（比如 MuMu、洛克王国还没启动），那轮必然认不回来；
+        /// 等用户把程序打开后，靠这个定时器自动接管，不用手工重绑。
+        /// 只有确实存在失效记录时才真正枚举窗口，空闲时几乎零开销。
+        /// </summary>
+        private void StartBossKeyRebindTimer()
+        {
+            if (_bossKeyRebindTimer != null)
+            {
+                return;
+            }
+
+            _bossKeyRebindTimer = new DispatcherTimer();
+            _bossKeyRebindTimer.Interval = TimeSpan.FromSeconds(30);
+            _bossKeyRebindTimer.Tick += delegate
+            {
+                if (!_context.BossKey.HasPendingBoundRecord())
+                {
+                    return;
+                }
+
+                int rebound;
+                int dropped;
+                _context.BossKey.RebindByRule("timer", out rebound, out dropped);
+                if (rebound > 0 || dropped > 0)
+                {
+                    SaveAll();
+                }
+            };
+            _bossKeyRebindTimer.Start();
         }
 
         private void BuildTray()
@@ -205,7 +277,7 @@ namespace MediaTools.App
             {
                 Core.Shell.WindowStateService.Capture(MainWindow, _context.Settings.WindowState);
                 _context.BossKey.ReleaseAll("application exit");
-                SettingsStore.Save(_context.Settings);
+                SaveAll();
                 if (_tray != null)
                 {
                     _tray.Visible = false;
