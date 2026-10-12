@@ -82,6 +82,22 @@ namespace MediaTools.Modules.BossKey
         [DllImport("user32.dll")]
         private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc enumFunc, IntPtr lParam);
 
+        // 进程路径读取。用 QueryFullProcessImageName 而不是 Process.MainModule：
+        // MainModule 在跨位数（32 位读 64 位）或权限不足时会抛 Win32Exception，
+        // 以前被 catch 吞掉返回空串，导致绑定记录的 ProcessPath 一直是 ""、
+        // 三元组里权重最高的判据缺失。QueryFullProcessImageName 只需要
+        // PROCESS_QUERY_LIMITED_INFORMATION，对提权进程基本不会失败。
+        private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, int processId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool QueryFullProcessImageName(IntPtr hProcess, uint flags, StringBuilder buffer, ref uint size);
+
         [DllImport("user32.dll")]
         public static extern bool IsWindow(IntPtr hWnd);
 
@@ -1005,12 +1021,39 @@ namespace MediaTools.Modules.BossKey
 
         private static string ReadProcessPath(int processId)
         {
+            if (processId <= 0)
+            {
+                return "";
+            }
+
+            IntPtr handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+            if (handle != IntPtr.Zero)
+            {
+                try
+                {
+                    uint size = 1024;
+                    StringBuilder buffer = new StringBuilder((int)size);
+                    if (QueryFullProcessImageName(handle, 0, buffer, ref size))
+                    {
+                        string path = buffer.ToString();
+                        if (!string.IsNullOrEmpty(path))
+                        {
+                            return path;
+                        }
+                    }
+                }
+                catch
+                {
+                }
+                finally
+                {
+                    CloseHandle(handle);
+                }
+            }
+
+            // 回退：QueryFullProcessImageName 在受保护进程上不可用
             try
             {
-                if (processId <= 0)
-                {
-                    return "";
-                }
                 using (Process process = Process.GetProcessById(processId))
                 {
                     return process.MainModule.FileName;
@@ -1021,5 +1064,109 @@ namespace MediaTools.Modules.BossKey
                 return "";
             }
         }
+
+        #region 进程规则匹配（ProcessName + ClassName + ProcessPath）
+
+        /// <summary>
+        /// 规则键：三元组拼成的字符串，用于日志与去重判断。
+        /// </summary>
+        public static string GetRuleKey(WindowRecord record)
+        {
+            if (record == null)
+            {
+                return "";
+            }
+            return NormalizeProcessName(record.ProcessName) + "|" +
+                (record.ClassName ?? "") + "|" +
+                (record.ProcessPath ?? "");
+        }
+
+        /// <summary>
+        /// 三元组判定：进程名与类名必须一致，路径在双方都有值时也必须一致。
+        ///
+        /// 与 ScoreWindowMatch 的区别：那个是模糊打分（用于「猜」），
+        /// 这个是硬判定（用于「认」）—— 规则匹配宁可漏，不可错，
+        /// 认错窗口会导致把无关程序藏起来。
+        /// </summary>
+        public static bool RuleMatches(WindowRecord record, WindowSnapshot snapshot)
+        {
+            if (record == null || snapshot == null)
+            {
+                return false;
+            }
+
+            // 至少要有一个稳定锚点，只有标题的记录不允许走规则匹配
+            if (string.IsNullOrEmpty(record.ProcessName) && string.IsNullOrEmpty(record.ProcessPath))
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(record.ProcessName) && !string.IsNullOrEmpty(snapshot.ProcessName))
+            {
+                if (!string.Equals(NormalizeProcessName(record.ProcessName),
+                    NormalizeProcessName(snapshot.ProcessName), StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(record.ClassName) && !string.IsNullOrEmpty(snapshot.ClassName))
+            {
+                if (!string.Equals(record.ClassName, snapshot.ClassName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(record.ProcessPath) && !string.IsNullOrEmpty(snapshot.ProcessPath))
+            {
+                if (!string.Equals(record.ProcessPath, snapshot.ProcessPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 按三元组在顶级窗口里找目标。找不到返回 null（进程可能还没启动）。
+        /// 多个候选时用 ScoreWindowMatch 打分取最优（比如 MuMu 有多个 Qt 子窗口）。
+        /// </summary>
+        public static WindowSnapshot FindWindowByRule(WindowRecord record, IntPtr ownHandle)
+        {
+            if (record == null)
+            {
+                return null;
+            }
+
+            // 记录带路径时才去读候选的进程路径，省掉大量 OpenProcess 开销
+            bool needPath = !string.IsNullOrEmpty(record.ProcessPath);
+            List<WindowSnapshot> candidates = GetTopLevelWindowSnapshots(ownHandle, true, false, needPath);
+            if (candidates.Count == 0)
+            {
+                return null;
+            }
+
+            WindowSnapshot best = null;
+            int bestScore = 0;
+            foreach (WindowSnapshot candidate in candidates)
+            {
+                if (!RuleMatches(record, candidate))
+                {
+                    continue;
+                }
+                int score = ScoreWindowMatch(record, candidate);
+                if (best == null || score > bestScore)
+                {
+                    bestScore = score;
+                    best = candidate;
+                }
+            }
+
+            return best;
+        }
+
+        #endregion
     }
 }

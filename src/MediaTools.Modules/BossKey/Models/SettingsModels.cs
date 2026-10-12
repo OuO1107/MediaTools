@@ -209,7 +209,37 @@ namespace MediaTools.Modules.BossKey
         [DataMember]
         public List<AudioMuteRecord> HiddenAudioSessions { get; set; }
 
+        /// <summary>
+        /// 上次按规则成功匹配到真实窗口的本地时间。
+        /// 用于判断这条绑定是不是已经变成僵尸（程序卸了 / 窗口类名改了）。
+        /// 旧配置迁移上来时是 null，首次重绑成功会补上。
+        /// </summary>
+        [DataMember]
+        public string LastMatchedLocal { get; set; }
+
+        /// <summary>
+        /// 连续重绑失败的次数。进程没启动是正常情况（不算失效），
+        /// 只有长时间一直匹配不上才会累加到这里并触发清理。
+        /// </summary>
+        [DataMember]
+        public int RuleMissCount { get; set; }
+
         public string HandleText { get { return FormatHandle(Hwnd); } }
+
+        /// <summary>
+        /// 绑定规则（进程名 + 类名 + 进程路径）。这是跨重启识别窗口的依据，
+        /// Hwnd 只是「本次会话的快捷方式」，每次进程重启都会变。
+        /// </summary>
+        public string RuleKey { get { return Win32.GetRuleKey(this); } }
+
+        /// <summary>规则是否完整到足以跨重启重新认出窗口。</summary>
+        public bool HasUsableRule
+        {
+            get
+            {
+                return !string.IsNullOrEmpty(ProcessName) || !string.IsNullOrEmpty(ProcessPath);
+            }
+        }
 
         /// <summary>
         /// 兜底显示文本。

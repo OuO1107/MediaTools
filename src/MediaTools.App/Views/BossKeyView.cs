@@ -98,7 +98,11 @@ namespace MediaTools.App.Views
             Button bindForeground = Fluent.Button("绑定当前前台窗口", false, false, false);
             bindForeground.Click += delegate
             {
-                if (service.BindForegroundWindow()) RefreshBound();
+                if (service.BindForegroundWindow())
+                {
+                    SaveBossKeyState();
+                    RefreshBound();
+                }
             };
             Button bindList = Fluent.Button("从窗口列表选择", false, false, false);
             bindList.Click += OnPickWindow;
@@ -106,7 +110,11 @@ namespace MediaTools.App.Views
             remove.Click += delegate
             {
                 WindowRecord record = _bound.SelectedItem as WindowRecord;
-                if (record != null) service.RemoveBound(record);
+                if (record != null)
+                {
+                    service.RemoveBound(record);
+                    SaveBossKeyState();
+                }
                 RefreshBound();
             };
             bindActions.Children.Add(bindForeground);
@@ -209,7 +217,7 @@ namespace MediaTools.App.Views
 
             if (_recording) OnRecord(null, null);
             _context.BossKey.SetHotkey(win32Modifiers, vk, display, MainWindow.Instance.WindowHandle);
-            _context.Save();
+            SaveBossKeyState();
             RenderKeys();
             AppLog.Info("BossKey", "快捷键已更新：" + display);
         }
@@ -303,6 +311,7 @@ namespace MediaTools.App.Views
                 if (row == null || !(row.Tag is WindowSnapshot)) return;
                 WindowSnapshot target = (WindowSnapshot)row.Tag;
                 _context.BossKey.BindSnapshot(target);
+                SaveBossKeyState();
                 AppLog.Info("BossKey", "已绑定窗口：" + target.Title
                     + "（pid=" + target.ProcessId + " " + target.ProcessName + "）");
                 picker.Close();
@@ -483,6 +492,19 @@ namespace MediaTools.App.Views
         {
             _bound.ItemsSource = null;
             _bound.ItemsSource = _context.BossKey.State.BoundWindows;
+        }
+
+        /// <summary>
+        /// 落盘老板键状态。
+        ///
+        /// 所有改动老板键状态的地方（绑定、移除绑定、改快捷键）都必须调一次，
+        /// 否则改动只存在于内存里，重启就没了。
+        /// 走 _context.Save()（App.SaveAll）：它会先把 BossKeyService 的状态
+        /// 序列化进 settings.BossKeyRaw，再写 settings.json。
+        /// </summary>
+        private void SaveBossKeyState()
+        {
+            if (_context.Save != null) _context.Save();
         }
 
         private void RefreshState()
