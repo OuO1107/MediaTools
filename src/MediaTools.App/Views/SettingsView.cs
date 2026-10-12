@@ -13,7 +13,7 @@ namespace MediaTools.App.Views
     public class SettingsView : UserControl
     {
         private readonly AppContext _context;
-        private readonly ComboBox _theme;
+        private readonly ListBox _theme;
         private readonly CheckBox _followAccent;
         private readonly Button _swatch1;
         private readonly Button _swatch2;
@@ -40,12 +40,12 @@ namespace MediaTools.App.Views
             root.Children.Add(Fluent.Spacer(8));
 
             // 外观
-            _theme = new ComboBox();
-            _theme.MinWidth = 140;
-            _theme.Items.Add("跟随系统");
-            _theme.Items.Add("浅色");
-            _theme.Items.Add("深色");
-            _theme.SelectedIndex = ThemeIndex(_context.Settings.Appearance.ThemeMode);
+            // 主题三选一 → 轨 A 的 Segmented（原型用的就是分段控件）。
+            // 不用下拉的原因同 SorterView 的识别模式：三个选项都很短，
+            // 平铺比下拉少一次点击，且当前生效的主题一眼可见。
+            _theme = Fluent.SegmentedListBox(
+                new string[] { "跟随系统", "浅色", "深色" },
+                ThemeIndex(_context.Settings.Appearance.ThemeMode));
             _theme.SelectionChanged += delegate
             {
                 string mode = _theme.SelectedIndex == 1 ? "Light" : _theme.SelectedIndex == 2 ? "Dark" : "System";

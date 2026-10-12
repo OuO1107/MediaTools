@@ -49,6 +49,8 @@ namespace MediaTools.Core.Theme
         public const string StyleStat = "StatShell";
         public const string StyleKeyCap = "HotkeyKeyShell";
         public const string StyleKeyCapGhost = "HotkeyKeyGhostShell";
+        public const string StyleSegmented = "Segmented";
+        public const string StyleSegmentItem = "SegmentItem";
         public const string StyleAccentButton = "ButtonAccent";
         public const string StyleDangerButton = "ButtonDanger";
         public const string StyleGhostButton = "ButtonGhost";
@@ -107,6 +109,11 @@ namespace MediaTools.Core.Theme
         public const string StyleDropZone = "DropZone";
         public const string StyleDropZoneDragOver = "DropZoneDragOver";
         public const string StyleToast = "Toast";
+
+        // 图标（外观在 Controls.xaml，几何在 Icons.xaml）
+        public const string StyleIcon = "Icon";
+        public const string StyleIconNav = "NavItemIcon";
+        public const string StyleIconLarge = "IconLarge";
 
         // ---------------------------------------------------------------- 资源查找
 
@@ -427,6 +434,111 @@ namespace MediaTools.Core.Theme
             else if (danger) button.SetResourceReference(FrameworkElement.StyleProperty, StyleDangerButton);
             else if (ghost) button.SetResourceReference(FrameworkElement.StyleProperty, StyleGhostButton);
             return button;
+        }
+
+        /// <summary>
+        /// 分段控件（轨 A 的 Segmented + SegmentItem）。用于「二选一/三选一」这类
+        /// 选项少、不需要下拉的场景 —— 原型里的「识别模式」「主题」都是它。
+        ///
+        /// 为什么不用 ComboBox：下拉把当前值藏起来，用户得点开才知道选了什么；
+        /// 分段把所有选项平铺，选中态一目了然，且两个选项时比下拉少一次点击。
+        ///
+        /// 返回 ListBox 而非自定义控件：轨 A 的 Segmented 样式本身就是
+        /// ListBox + 横向 StackPanel 的模板，套上样式即可，不需要额外类型。
+        /// 调用方通过 <see cref="SegmentedListBox.SelectedIndex"/> 读写当前值。
+        /// </summary>
+        public static ListBox SegmentedListBox(string[] items, int selectedIndex)
+        {
+            ListBox box = new ListBox();
+            box.SetResourceReference(FrameworkElement.StyleProperty, StyleSegmented);
+            foreach (string item in items) box.Items.Add(item);
+            if (selectedIndex >= 0 && selectedIndex < items.Length)
+            {
+                box.SelectedIndex = selectedIndex;
+            }
+            else if (items.Length > 0)
+            {
+                box.SelectedIndex = 0;
+            }
+            return box;
+        }
+
+        /// <summary>
+        /// 侧栏徽标（轨 A 的 NavBadge）：强调色底 + 强调色字 + 胶囊圆角。
+        /// 宽度自适应内容，垂直居中（原型里是 margin-left:auto 靠右）。
+        ///
+        /// 这里<b>不能</b>复用 Text()：它会无条件写 FontSize，而 FontSize 的合法
+        /// 下限是 1，传 0 / 传 double.NaN 都会抛 ArgumentException
+        /// （"不是属性 FontSize 的有效值"），ClearValue 也救不回来 ——
+        /// 异常在赋值那一刻就抛了。所以直接建 TextBlock，字号由
+        /// NavBadge 样式的 TextElement.FontSize（11px）经继承链下发。
+        /// </summary>
+        public static Border NavBadge(string text)
+        {
+            Border badge = new Border();
+            ApplyStyle(badge, StyleNavBadge);
+            TextBlock label = new TextBlock();
+            label.Text = text ?? string.Empty;
+            label.FontWeight = FontWeights.SemiBold;
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Accent");
+            badge.Child = label;
+            return badge;
+        }
+
+        /// <summary>
+        /// 轻提示（轨 A 的 Toast 样式）。返回的元素需要挂到一个浮层容器里，
+        /// 容器建议是覆盖整个窗口的 Grid（MainWindow.ToastLayer 就是）。
+        /// 3.2s 后自动淡出并自行移除，调用方只管 Show。
+        /// </summary>
+        public static ContentControl Toast(string message)
+        {
+            ContentControl toast = new ContentControl();
+            ApplyStyle(toast, StyleToast);
+
+            StackPanel panel = new StackPanel();
+            panel.Orientation = Orientation.Horizontal;
+            panel.Children.Add(Icon("Geo.Icon.Check", StyleIcon));
+            panel.Children.Add(Text(message, FontSizeSmall, false, false));
+            toast.Content = panel;
+            return toast;
+        }
+
+        // ---------------------------------------------------------------- 图标
+
+        /// <summary>
+        /// 矢量图标。geometryKey 传 Themes/Icons.xaml 里的 x:Key（如 "Geo.Icon.Sorter"）。
+        ///
+        /// 用法：<c>Fluent.Icon("Geo.Icon.Sorter", Fluent.StyleIconNav)</c>。
+        /// 几何资源与主题无关（纯 PathGeometry，不含颜色），
+        /// 所以切主题时图标不需要重建，只有 Stroke 会跟着 DynamicResource 变。
+        ///
+        /// 返回类型写 System.Windows.Shapes.Path 全名：这个文件所在工程引用了
+        /// System.IO，写裸 Path 会命中 System.IO.Path 而报 CS0246。
+        /// </summary>
+        public static System.Windows.Shapes.Path Icon(string geometryKey, string styleKey)
+        {
+            System.Windows.Shapes.Path path = new System.Windows.Shapes.Path();
+            Style style = LookupStyle(styleKey);
+            if (style != null) path.Style = style;
+
+            Geometry geometry = LookupResource(geometryKey) as Geometry;
+            if (geometry == null)
+            {
+                throw new InvalidOperationException(
+                    "图标几何缺失：" + geometryKey + "。请确认 Themes/Icons.xaml 里有这个 x:Key。");
+            }
+            path.Data = geometry;
+            return path;
+        }
+
+        /// <summary>从 Application 资源里按 Key 取对象，取不到返回 null（不抛）。</summary>
+        private static object LookupResource(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            ResourceDictionary resources = Application.Current != null
+                ? Application.Current.Resources
+                : null;
+            return resources != null ? resources[key] : null;
         }
 
         // ---------------------------------------------------------------- 轨道 A 便捷套用
