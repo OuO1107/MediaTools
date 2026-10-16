@@ -1,0 +1,242 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ==========================================================================
+         素材工作台 · 版式组件层（Layout）· Card
+         ==========================================================================
+         职责：卡片四件套 —— ContentControl 版 Card / StatCard（设计资产，
+         为 View 迁 XAML 预留）与 Border 版 CardShell / StatShell（当前在用）。
+         文件级「类型选择理由」「动画字面值」等约定见聚合入口 Layout.xaml 头部。
+         ================================================================= -->
+
+    <!-- ===================================================================== -->
+    <!--  Card                                                                 -->
+    <!-- ===================================================================== -->
+
+    <!-- 标准卡片：静态挂 Shadow.Card；hover 抬升 -2px（= Tokens.xaml 的 Lift.Card，
+         写在 Storyboard 的 To 上故为字面值）+ Shadow.Lift + 描边染 34% 强调色 -->
+    <Style x:Key="Card" TargetType="{x:Type ContentControl}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Margin" Value="0,0,0,16"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContentControl}">
+                    <Border x:Name="Root"
+                            Background="{DynamicResource Grad.Card}"
+                            BorderBrush="{DynamicResource Brush.Stroke.Card}"
+                            BorderThickness="{DynamicResource Thickness.Stroke}"
+                            CornerRadius="{DynamicResource Radius.Card}"
+                            Padding="{DynamicResource Padding.Card}"
+                            Effect="{DynamicResource Shadow.Card}"
+                            RenderTransformOrigin="0.5,0.5"
+                            SnapsToDevicePixels="True">
+                        <Border.RenderTransform>
+                            <TranslateTransform/>
+                        </Border.RenderTransform>
+                        <ContentPresenter/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Root" Property="Effect" Value="{DynamicResource Shadow.Lift}"/>
+                            <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card.Hover}"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="-2"
+                                                         Duration="0:0:0.3">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="0"
+                                                         Duration="0:0:0.3">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 统计块：数值 22px tabular-nums，hover 与卡片同规则 -->
+    <Style x:Key="StatCard" TargetType="{x:Type ContentControl}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContentControl}">
+                    <Border x:Name="Root"
+                            Background="{DynamicResource Grad.Stat}"
+                            BorderBrush="{DynamicResource Brush.Stroke.Card}"
+                            BorderThickness="{DynamicResource Thickness.Stroke}"
+                            CornerRadius="{DynamicResource Radius.Card}"
+                            Padding="{DynamicResource Padding.Stat}"
+                            Effect="{DynamicResource Shadow.Card}"
+                            RenderTransformOrigin="0.5,0.5"
+                            SnapsToDevicePixels="True">
+                        <Border.RenderTransform>
+                            <TranslateTransform/>
+                        </Border.RenderTransform>
+                        <ContentPresenter/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Root" Property="Effect" Value="{DynamicResource Shadow.Lift}"/>
+                            <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card.Hover}"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="-2"
+                                                         Duration="0:0:0.3">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="0"
+                                                         Duration="0:0:0.3">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ===================================================================== -->
+    <!--  Border 版外壳：CardShell / StatShell（键帽外壳在 HotkeyKey.xaml）      -->
+    <!--                                                                       -->
+    <!--  为什么需要这组 Border 版（决策 A）：                                  -->
+    <!--  上面的 Card / StatCard 是 TargetType={x:Type ContentControl}，        -->
+    <!--  因为要 hover 抬升，必须把 RenderTransform 写进 ControlTemplate        -->
+    <!--  内部（文件头约定 5）。而代码侧的 Fluent.Card / Stat 返回的是           -->
+    <!--  Border —— ContentControl 的样式套不到 Border 上，强行套会抛          -->
+    <!--  「样式 TargetType 与目标类型不兼容」。                                -->
+    <!--                                                                       -->
+    <!--  所以这里按同一套规格再写一份 Border 宿主版本（HotkeyKeyShell 同此      -->
+    <!--  理，连同完整说明一起放在 HotkeyKey.xaml）。所有值都引用同一批         -->
+    <!--  {DynamicResource} 令牌，不构成第二套真相，只是同一规格的两种宿主。     -->
+    <!--  修改卡片外观时两个样式要一起改。                                      -->
+    <!--                                                                       -->
+    <!--  实现差异：Border 没有模板，抬升只能写进 Style.Setter —— 这与约定 5    -->
+    <!--  冲突，但这里必须这么写。用 Setter 切换 Transform 有两个硬约束：        -->
+    <!--    · <b>不能写 x:Shared="False"</b>。x: 命名空间的特性只在已编译的      -->
+    <!--      资源字典顶层有效，写在 Style.Setter 内部会抛「命名空间中的共享     -->
+    <!--      特性只能在已编译的资源字典中使用」，整个字典加载失败（实测踩过）。 -->
+    <!--    · 也<b>不能用 Storyboard 动画</b>它。Setter 里的 Freezable 是所有    -->
+    <!--      实例共享的同一份，动画会同时作用到页面上每一个同类元素。          -->
+    <!--  所以只在两个「静止的」TranslateTransform 之间切换 —— 静止对象不共享   -->
+    <!--  可变状态，因此不存在串扰。视觉结果与 Card / StatCard 一致             -->
+    <!--  （Lift.Card + 强调色描边 + 更强投影），只是少了那段 300ms 缓动。       -->
+    <!--                                                                       -->
+    <!--  抬升值引用 {DynamicResource Lift.Card}（不是字面值）：这里不是         -->
+    <!--  Storyboard，Setter 里的 TranslateTransform 可以被赋一个资源引用表达式， -->
+    <!--  不受「时间线树必须可冻结」的限制。                                    -->
+    <!-- ===================================================================== -->
+
+    <!-- 标准卡片（Border 版）：视觉等价于 Card，hover 抬升 {DynamicResource Lift.Card} -->
+    <Style x:Key="CardShell" TargetType="{x:Type Border}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Background" Value="{DynamicResource Grad.Card}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.Card}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.Card}"/>
+        <Setter Property="Effect" Value="{DynamicResource Shadow.Card}"/>
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+        <Setter Property="Margin" Value="0,0,0,16"/>
+        <!-- 两个静止的 Transform 之间切换；不能用 x:Shared（见上方说明） -->
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <TranslateTransform/>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card.Hover}"/>
+                <Setter Property="Effect" Value="{DynamicResource Shadow.Lift}"/>
+                <Setter Property="RenderTransform">
+                    <Setter.Value>
+                        <TranslateTransform Y="{DynamicResource Lift.Card}"/>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 统计块（Border 版）：视觉等价于 StatCard，padding 更紧、渐变角度略偏，
+         hover 抬升同样用 {DynamicResource Lift.Card}（与 CardShell 一致） -->
+    <Style x:Key="StatShell" TargetType="{x:Type Border}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Background" Value="{DynamicResource Grad.Stat}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.Card}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.Stat}"/>
+        <Setter Property="Effect" Value="{DynamicResource Shadow.Card}"/>
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <TranslateTransform/>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card.Hover}"/>
+                <Setter Property="Effect" Value="{DynamicResource Shadow.Lift}"/>
+                <Setter Property="RenderTransform">
+                    <Setter.Value>
+                        <TranslateTransform Y="{DynamicResource Lift.Card}"/>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+</ResourceDictionary>

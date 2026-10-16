@@ -1,0 +1,162 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ==========================================================================
+         素材工作台 · 版式组件层（Layout）· DropZone
+         ==========================================================================
+         职责：虚线框拖放区（常态 + 拖入态）。两个样式各自完整定义，
+         抬升动画在 Storyboard 上，To 为字面值（时间线树必须可冻结）。
+         ================================================================= -->
+
+    <!-- ===================================================================== -->
+    <!--  DropZone：虚线框拖放区                                                 -->
+    <!--  hover 抬升 -2px（= Tokens.xaml 的 Lift.Drop）、拖入 -3px               -->
+    <!--  （= Lift.DropDrag）。WPF 没有 :focus-visible，也没有 dragover 伪类，   -->
+    <!--  键盘焦点用 IsKeyboardFocused，拖入状态由视图切换到 DropZoneDragOver    -->
+    <!--  样式（见下）。                                                         -->
+    <!--  抬升写在 Storyboard 的 To 上，不能用资源引用（时间线树必须可冻结），   -->
+    <!--  所以这里是字面值 —— 改令牌要同步改下面两处 To。                        -->
+    <!-- ===================================================================== -->
+
+    <Style x:Key="DropZone" TargetType="{x:Type ContentControl}">
+        <Setter Property="Focusable" Value="True"/>
+        <Setter Property="IsTabStop" Value="True"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContentControl}">
+                    <Grid x:Name="Root" SnapsToDevicePixels="True" RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <TranslateTransform/>
+                        </Grid.RenderTransform>
+                        <!-- Border 不支持虚线描边，虚线一律用 Rectangle -->
+                        <Rectangle RadiusX="8" RadiusY="8" Fill="{DynamicResource Grad.Card}"/>
+                        <Rectangle x:Name="Tint" RadiusX="8" RadiusY="8" Opacity="0"
+                                   Fill="{DynamicResource Grad.DropHover}"/>
+                        <Rectangle x:Name="Dash" RadiusX="8" RadiusY="8"
+                                   Stroke="{DynamicResource Brush.Stroke.Control}"
+                                   StrokeThickness="1.5" StrokeDashArray="4,3"/>
+                        <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
+                                Margin="3" CornerRadius="8"
+                                BorderBrush="{DynamicResource Brush.Accent}"
+                                BorderThickness="{DynamicResource Thickness.Focus}"/>
+                        <ContentPresenter Margin="{DynamicResource Padding.Drop}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Dash" Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
+                            <Setter TargetName="Tint" Property="Opacity" Value="1"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="-2" Duration="0:0:0.3">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="0" Duration="0:0:0.3">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Cursor" Value="Arrow"/>
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 拖入态：视图在 DragEnter 时切到这个样式，DragLeave 时切回 DropZone。
+         必须写成独立样式而不是 BasedOn —— Style.Triggers 里的 Setter 不允许带 TargetName，
+         而 Tint / Root 都是模板内部的元素，只有 ControlTemplate.Triggers 才能改它们。
+         抬升字面值：进入 To="-3" = Lift.DropDrag，退出 To="-2" = Lift.Drop；
+         同上，Storyboard 不能引用资源，改令牌时同步改这两处。 -->
+    <Style x:Key="DropZoneDragOver" TargetType="{x:Type ContentControl}">
+        <Setter Property="Focusable" Value="True"/>
+        <Setter Property="IsTabStop" Value="True"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContentControl}">
+                    <Grid x:Name="Root" SnapsToDevicePixels="True" RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <TranslateTransform/>
+                        </Grid.RenderTransform>
+                        <Rectangle RadiusX="8" RadiusY="8" Fill="{DynamicResource Grad.Card}"/>
+                        <Rectangle RadiusX="8" RadiusY="8" Opacity="1"
+                                   Fill="{DynamicResource Grad.DropDragOver}"/>
+                        <Rectangle x:Name="Dash" RadiusX="8" RadiusY="8"
+                                   Stroke="{DynamicResource Brush.Accent}"
+                                   StrokeThickness="1.5" StrokeDashArray="4,3"/>
+                        <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
+                                Margin="3" CornerRadius="8"
+                                BorderBrush="{DynamicResource Brush.Accent}"
+                                BorderThickness="{DynamicResource Thickness.Focus}"/>
+                        <ContentPresenter Margin="{DynamicResource Padding.Drop}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Root" Property="Effect" Value="{DynamicResource Shadow.Accent}"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="-3" Duration="0:0:0.3">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="-2" Duration="0:0:0.3">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

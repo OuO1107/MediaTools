@@ -1,0 +1,151 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ==========================================================================
+         素材工作台 · 控件样式层（Controls）· ToggleSwitch
+         ==========================================================================
+         职责：40×20 开关样式，以及全系统唯一的隐式复选框（BasedOn 本样式）。
+         文件末尾的 Brush.KeyOnFg 只在本文件被 {StaticResource} 引用，故随本文件。
+         ========================================================================== -->
+
+    <!-- 选中态滑块用前景白；只在本文件被 ToggleSwitch 的 IsChecked 触发器
+         {StaticResource} 引用，故随本文件拆分。 -->
+    <SolidColorBrush x:Key="Brush.KeyOnFg" Color="#FFFFFFFF"/>
+
+    <!-- ===================================================================== -->
+    <!--  ToggleSwitch（40×20）                                                -->
+    <!--  TargetType 是 CheckBox，显式 x:Key，不污染普通复选框。               -->
+    <!-- ===================================================================== -->
+
+    <Style x:Key="ToggleSwitch" TargetType="{x:Type CheckBox}">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Width" Value="{DynamicResource Size.SwitchWidth}"/>
+        <Setter Property="Height" Value="{DynamicResource Size.SwitchHeight}"/>
+        <Setter Property="Margin" Value="0"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type CheckBox}">
+                    <Grid x:Name="Root" SnapsToDevicePixels="True">
+                        <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
+                                Margin="-3" CornerRadius="13"
+                                BorderBrush="{DynamicResource Brush.Accent}"
+                                BorderThickness="{DynamicResource Thickness.Focus}"/>
+                        <Border x:Name="Track"
+                                Width="{DynamicResource Size.SwitchWidth}"
+                                Height="{DynamicResource Size.SwitchHeight}"
+                                CornerRadius="{DynamicResource Radius.Switch}"
+                                Background="Transparent"
+                                BorderBrush="{DynamicResource Brush.Stroke.Control}"
+                                BorderThickness="{DynamicResource Thickness.Stroke}"
+                                SnapsToDevicePixels="True"/>
+                        <!-- 滑块基准 12×12 位于 (4,3)；关闭时缩放 0.8333 再左移 1px → 10×10 @ (4,4)
+                             TransformGroup 里 Translate 写在前面 = 先缩放后平移（世界坐标） -->
+                        <Border x:Name="Knob"
+                                Width="12" Height="12" CornerRadius="6"
+                                HorizontalAlignment="Left" VerticalAlignment="Top"
+                                Margin="4,3,0,0"
+                                Background="{DynamicResource Brush.Text.Secondary}"
+                                SnapsToDevicePixels="True">
+                            <Border.RenderTransform>
+                                <TransformGroup>
+                                    <TranslateTransform X="-1"/>
+                                    <ScaleTransform ScaleX="0.8333" ScaleY="0.8333" CenterX="6" CenterY="6"/>
+                                </TransformGroup>
+                            </Border.RenderTransform>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                            <Setter TargetName="Knob" Property="Background" Value="{StaticResource Brush.KeyOnFg}"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Knob"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(TranslateTransform.X)"
+                                                         To="20"
+                                                         Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="Knob"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(ScaleTransform.ScaleX)"
+                                                         To="1"
+                                                         Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="Knob"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(ScaleTransform.ScaleY)"
+                                                         To="1"
+                                                         Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Knob"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(TranslateTransform.X)"
+                                                         To="-1"
+                                                         Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="Knob"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(ScaleTransform.ScaleX)"
+                                                         To="0.8333"
+                                                         Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="Knob"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(ScaleTransform.ScaleY)"
+                                                         To="0.8333"
+                                                         Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
+                        </Trigger>
+
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Track" Property="Background" Value="Transparent"/>
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
+                            <Setter TargetName="Knob" Property="Background" Value="{DynamicResource Brush.Text.Disabled}"/>
+                            <Setter Property="Cursor" Value="Arrow"/>
+                        </Trigger>
+
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 本设计系统没有「普通复选框」——所有勾选语义都用开关表达，
+         所以 CheckBox 的隐式样式直接就是 ToggleSwitch（设置页的开关不需要写 Style）。
+         必须与 ToggleSwitch 同字典（{StaticResource}），故从 Segmented 之后移到此处。 -->
+    <Style TargetType="{x:Type CheckBox}" BasedOn="{StaticResource ToggleSwitch}"/>
+
+</ResourceDictionary>

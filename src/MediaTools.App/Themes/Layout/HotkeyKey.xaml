@@ -1,0 +1,131 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ==========================================================================
+         素材工作台 · 版式组件层（Layout）· HotkeyKey
+         ==========================================================================
+         职责：键帽三组 —— ContentControl 版 HotkeyKey / Ghost / Join（设计资产，
+         为 View 迁 XAML 预留）与当前在用的 Border 版 HotkeyKeyShell /
+         HotkeyKeyGhostShell。Border 版存在的原因（决策 A）见 Card.xaml 的同名
+         说明块，改卡片外壳规格时两处一起改。
+         ================================================================= -->
+
+    <!-- ===================================================================== -->
+    <!--  Border 版键帽外壳（决策 A：ContentControl 样式套不到 Border 上，       -->
+    <!--  完整说明见 Card.xaml「Border 版外壳」注释块）                          -->
+    <!-- ===================================================================== -->
+
+    <!-- 键帽（Border 版）：视觉等价于 HotkeyKey，34px 方块 / 2px 下边框 -->
+    <Style x:Key="HotkeyKeyShell" TargetType="{x:Type Border}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="MinWidth" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="Height" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="Background" Value="{DynamicResource Grad.Key}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Control}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Key}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.Control}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.Key}"/>
+        <Setter Property="Effect" Value="{DynamicResource Shadow.Card}"/>
+        <Setter Property="TextElement.FontFamily" Value="{DynamicResource Font.Display}"/>
+        <Setter Property="TextElement.FontSize" Value="{DynamicResource FontSize.Key}"/>
+        <Setter Property="TextElement.FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+    </Style>
+
+    <!-- 占位键（Border 版，未录制时）：虚线描边、无底无阴影 -->
+    <Style x:Key="HotkeyKeyGhostShell" TargetType="{x:Type Border}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="MinWidth" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="Height" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Text.Tertiary}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.Control}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.Key}"/>
+        <Setter Property="TextElement.FontFamily" Value="{DynamicResource Font.Display}"/>
+        <Setter Property="TextElement.FontSize" Value="{DynamicResource FontSize.Key}"/>
+        <Setter Property="TextElement.FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Text.Tertiary}"/>
+    </Style>
+
+    <!-- ===================================================================== -->
+    <!--  HotkeyKey：34px 方块 / 2px 下边框模拟键帽                            -->
+    <!-- ===================================================================== -->
+
+    <Style x:Key="HotkeyKey" TargetType="{x:Type ContentControl}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="MinWidth" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="Height" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Display}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Key}"/>
+        <Setter Property="FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContentControl}">
+                    <Border Background="{DynamicResource Grad.Key}"
+                            BorderBrush="{DynamicResource Brush.Stroke.Control}"
+                            BorderThickness="{DynamicResource Thickness.Key}"
+                            CornerRadius="{DynamicResource Radius.Control}"
+                            Padding="{DynamicResource Padding.Key}"
+                            Effect="{DynamicResource Shadow.Card}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 占位键（未录制时）：虚线描边、无底无阴影 -->
+    <Style x:Key="HotkeyKeyGhost" TargetType="{x:Type ContentControl}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="MinWidth" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="Height" Value="{DynamicResource Size.KeyCap}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Display}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Key}"/>
+        <Setter Property="FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Tertiary}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContentControl}">
+                    <Grid SnapsToDevicePixels="True">
+                        <!-- WPF 的 Border 不支持虚线描边，只能用 Rectangle 画 -->
+                        <Rectangle RadiusX="{DynamicResource Radius.Scalar.Control}"
+                                   RadiusY="{DynamicResource Radius.Scalar.Control}"
+                                   Stroke="{DynamicResource Brush.Text.Tertiary}"
+                                   StrokeThickness="1" StrokeDashArray="3,2"
+                                   SnapsToDevicePixels="True"/>
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 组合键之间的「+」分隔符 -->
+    <Style x:Key="HotkeyKeyJoin" TargetType="{x:Type ContentControl}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Body}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContentControl}">
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

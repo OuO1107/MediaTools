@@ -12,7 +12,7 @@
 | 用户 | 单人视频创作者，Windows 11 中文环境，长时间处理素材，工具常驻后台 |
 | 场景 | ① 拖入素材目录 → 扫描 → 按方向归类 ② 选剪映草稿 → 转达芬奇 XML ③ 快捷键一键隐藏窗口 ④ 改设置 |
 | 性格 | 安静、可靠、不抢戏。像「设置」和「文件资源管理器」一样无需学习 |
-| 约束 | WPF / net48 实现，无第三方 UI 库，需支持浅色与深色，需跟随系统强调色 |
+| 约束 | WPF / **net10.0-windows** 实现（构建链 `dotnet publish`），无第三方 UI 库，需支持浅色与深色，需跟随系统强调色 |
 
 **设计主张**：功能密度优先，装饰降到最低。所有"个性"让给系统主题——强调色来自 Windows，圆角与阴影遵循 Fluent 2，动效只服务状态变化。
 
@@ -79,6 +79,13 @@
 | `--shadow-pop` | `0 8px 16px rgba(0,0,0,.14)` | `.36 / .16` |
 | `--shadow-lift` | `0 6px 14px rgba(0,0,0,.10), 0 1px 3px rgba(0,0,0,.10)` | `0 8px 18px rgba(0,0,0,.40)` |
 | `--shadow-accent` | `0 4px 12px`，强调色 38% 透明 | 45% 透明 |
+
+> **2026-10-17 更新（WPF 侧落地）**：上表是 CSS 原型的写法。WPF 实现
+> （`Themes/Light.xaml` / `Dark.xaml` / `HighContrast.xaml` 的 `Shadow.Card`）
+> 用的是**单层** `DropShadowEffect`（BlurRadius 3 / ShadowDepth 1 / Opacity 0.20，
+> x:Shared="False"），不是两层叠加 —— WPF 的 DropShadowEffect 每多挂一层就是
+> 一次全卡片 CPU 位图，与 §5.2「只在 hover 的元素上挂」的约束冲突。两层阴影的
+> 视觉效果由「单层小模糊」近似，不再逐层对应。
 
 **抬升规则**（hover 时才发生，位移极小）：
 
@@ -180,20 +187,27 @@
 
 ---
 
-## 5. WPF 落地映射（net48）
+## 5. WPF 落地映射（net10.0-windows）
 
 ### 5.1 资源字典结构
 
+> 2026-10-17 更新：落地实现已从本节的 5 个文件扩为 **7 个文件、运行时合并 5 个字典**
+> （新增 `Icons.xaml` 与 `HighContrast.xaml`）。以下为当前实现的结构：
+
 ```
-Themes/
-├─ Tokens.xaml        颜色 / 字号 / 圆角 / 间距（SolidColorBrush + x:Double）
-├─ Light.xaml         浅色值
-├─ Dark.xaml          深色值（同 Key，切换时整体替换 MergedDictionaries）
-├─ Controls.xaml      Button / TextBox / ComboBox / ToggleSwitch / ProgressBar Style
-└─ Layout.xaml        Card / InfoBar / Pill / NavItem / HotkeyKey
+Themes/                        （合并顺序不可颠倒，索引即 MergedDictionaries 下标）
+├─ Tokens.xaml        索引 0   颜色 / 字号 / 圆角 / 间距 / 尺寸 / 动效（SolidColorBrush + x:Double，不含颜色）
+├─ Light.xaml         索引 1   浅色值（与 Dark / HighContrast 各 72 个 x:Key，严格一一对应）
+├─ Dark.xaml                   深色值（同 Key，切换时整体替换 MergedDictionaries[1]）
+├─ HighContrast.xaml           高对比度值（系统启用高对比度时替换索引 1，优先于 Light/Dark）
+├─ Controls.xaml       索引 2  Button / TextBox / ComboBox / ToggleSwitch / ProgressBar Style
+├─ Layout.xaml         索引 3  Card / InfoBar / Pill / NavItem / HotkeyKey
+└─ Icons.xaml          索引 4  Geo.Icon.* 几何资源（与深浅色无关，排最后）
 ```
 
-切换主题：`Application.Current.Resources.MergedDictionaries[n] = 新 Source`，再重设窗口 `DwmSetWindowAttribute(20, 深色=1)`。
+切换主题：系统高对比度开启时索引 1 挂 `HighContrast.xaml`，否则在
+`Light.xaml` / `Dark.xaml` 之间整体替换 `Application.Current.Resources.MergedDictionaries[1]`，
+再重设窗口 `DwmSetWindowAttribute(20, 深色=1)`。挂载点为 `ThemeLoader.Attach()`。
 
 ### 5.2 关键实现点
 
