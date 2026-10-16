@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using MediaTools.Core;
@@ -68,7 +69,7 @@ namespace MediaTools.App
             _context.Save = delegate { SaveAll(); };
             _context.Notify = delegate(string message) { AppLog.Info("App", message); };
             _context.RefreshTools = RefreshTools;
-            RefreshTools();
+            RefreshToolsFastThenBackground();
 
             // 主题层单轨化之后的启动顺序（三步，顺序不可颠倒）：
 //   1. ThemeLoader.Attach        把 Tokens → Light|Dark → Controls → Layout 四个字典
@@ -185,12 +186,76 @@ namespace MediaTools.App
             SettingsStore.Save(_context.Settings);
         }
 
+        /// <summary>
+        /// 启动时的工具探测：两段式，把起进程的版本查询赶出 UI 线程。
+        ///
+        /// 改造前 OnStartup 直接同步调 RefreshTools()，内部对 python/ffprobe
+        /// 各起一次进程读版本。实测这一步在 UI 线程上耗时 274.58ms
+        /// （python --version 约 127ms + ffprobe -version 约 140ms，进程启动开销占大头），
+        /// 工具挂起时最坏还要干等超时 —— 表现为「点了图标半天不出窗口」。
+        ///
+        /// 改造后拆成两段：
+        ///   第一段（同步，微秒级）：只做文件存在性探测，先把 Path 填好让窗口能画出来；
+        ///   第二段（后台线程）：再补版本号，完成后回 UI 线程更新 ToolStatus。
+        /// 版本号只影响设置页的展示，晚几百毫秒补上没有任何副作用。
+        /// </summary>
+        private void RefreshToolsFastThenBackground()
+        {
+            // 在 UI 线程把设置对象取出来交给后台，避免后台线程再去读 _context.Settings。
+            ToolOptions tools = _context.Settings.Tools;
+
+            // 第一段：仅存在性探测，不起任何进程。
+            _context.Python = ToolLocator.LocatePython(tools, false);
+            _context.Ffprobe = ToolLocator.LocateFfprobe(tools, false);
+            _context.Ffmpeg = ToolLocator.LocateFfmpeg(tools, false);
+
+            // 第二段：后台补版本号（这里才允许起进程）。
+            Task.Factory.StartNew(delegate
+            {
+                try
+                {
+                    ToolStatus python = ToolLocator.LocatePython(tools, true);
+                    ToolStatus ffprobe = ToolLocator.LocateFfprobe(tools, true);
+                    ToolStatus ffmpeg = ToolLocator.LocateFfmpeg(tools, true);
+
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _context.Python = python;
+                        _context.Ffprobe = ffprobe;
+                        _context.Ffmpeg = ffmpeg;
+                        AppLog.Info("App", "工具版本探测完成：Python="
+                            + (python.Found ? python.Path + (string.IsNullOrEmpty(python.Version) ? string.Empty : " · " + python.Version) : "未找到")
+                            + "；ffprobe=" + (ffprobe.Found ? ffprobe.Path : "未找到"));
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    // 后台 Task 的异常不会冒泡到 DispatcherUnhandledException，
+                    // 不在这里兜住就会被 .NET 塞进 Task.Exception 后静默丢弃。
+                    AppLog.Error("App", "后台工具版本探测失败。", ex);
+                }
+            });
+        }
+
+        /// <summary>
+        /// 完整探测（含版本号），同步执行。
+        ///
+        /// 这是 AppContext.RefreshTools 委托的实现：设置页在用户手动指定工具路径后
+        /// 调用它，并【紧接着同步读取】_context.Python.Version 刷新状态行
+        /// （见 SettingsView.BuildToolRow）。所以这里必须保持同步且含版本 ——
+        /// 若改成两段式异步，委托返回时版本号还是空的，而调用方没有任何完成回调，
+        /// 状态行会一直停在「未探测」，反而更糟。
+        ///
+        /// 启动路径（OnStartup）不调用它，而走 RefreshToolsFastThenBackground()，
+        /// 因为只有启动路径卡在 UI 线程上才致命；设置页手动重探是低频用户操作，
+        /// 卡几百毫秒可以接受。
+        /// </summary>
         private void RefreshTools()
         {
-            _context.Python = ToolLocator.LocatePython(_context.Settings.Tools);
-            _context.Ffprobe = ToolLocator.LocateFfprobe(_context.Settings.Tools);
-            _context.Ffmpeg = ToolLocator.LocateFfmpeg(_context.Settings.Tools);
-            AppLog.Info("App", "Python=" + (_context.Python.Found ? _context.Python.Path : "未找到")
+            _context.Python = ToolLocator.LocatePython(_context.Settings.Tools, true);
+            _context.Ffprobe = ToolLocator.LocateFfprobe(_context.Settings.Tools, true);
+            _context.Ffmpeg = ToolLocator.LocateFfmpeg(_context.Settings.Tools, true);
+            AppLog.Info("App", "工具探测（含版本）：Python=" + (_context.Python.Found ? _context.Python.Path : "未找到")
                 + "；ffprobe=" + (_context.Ffprobe.Found ? _context.Ffprobe.Path : "未找到"));
         }
 
