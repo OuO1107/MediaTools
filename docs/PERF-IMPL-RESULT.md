@@ -249,3 +249,114 @@ Remove-Item -Recurse src/MediaTools.Modules/Sorter/Probing
 2. **第 2 批「拆弹」**（约 3 天）：删 761 行死代码 + 39 行冗余 using + 令牌接线 + 11 项 P2 + 6 处 `CA2101`
 3. **第 3 批「装修」**：拆分 + `MediaTools.UI` 剥离 + UI 合规 14 项（优先 **F-02 侧栏与表格行缺焦点环** —— 审计判定为「不修就等于没有键盘导航」）
 4. 每次改动前后各跑一次 `tools/perf-baseline`，用同轮对照守住「不得退化」
+
+---
+
+# 追加 · 拆弹批与拆分批结果（2026-10-17）
+
+> 本节追加在原文之后，记录方案 A 之后继续推进的两批工作。
+> 提交：`4f3e0e9`（拆弹批）、`9c109eb`（拆分批）。
+
+## 一、本轮新增的两个「报告里没有」的真实缺陷
+
+### 缺陷 4 · 空 payload 盒子让所有 MP4 解析失败（我在方案 A 引入）
+
+**现象**：改造后第一次实测，进程内探测覆盖率 **0/20（0%）** —— 所有 MP4 与 MOV 全部回落，而 MKV/AVI/WebM 正常。
+
+**根因**：我写的防御性守卫是错的：
+```csharp
+if (box.End <= box.PayloadStart) return false;   // ← 错
+```
+`free` / `skip` 这类盒子的 payload 可以为空（size 恰好等于头部长度 8），此时 `box.End == box.PayloadStart`。而 ffmpeg 默认把 `moov` 放在 `mdat` **之后**、文件开头恰好有 `free` 盒子 —— 于是每个 MP4 都在第一个 `free` 上就退出，`moov` 永远找不到。
+
+**修复**：`<=` → `<`（空 payload 合法）。进度由「头部长度 > 0」保证，每轮至少前移 8 字节，不会死循环。同一个错误在 EBML 与 AVI 遍历里也各有一处，一并修正。
+
+**定位**：`ContainerHeaderProbe.cs` 的 `TryReadBox` 与 6 处循环守卫。
+
+### 缺陷 5 · 修完缺陷 4 后覆盖率仍然是 0/20
+
+**根因**：`ReadHandlerType` 把 `mdia` 盒子的 payload 头 12 字节当成 `hdlr` 直接读：
+```csharp
+// 错：mdia 的第一个子盒子是 mdhd（媒体头），不是 hdlr
+byte[] buffer = new byte[12];
+TryReadExact(stream, mdiaPayloadStart, buffer, 12);
+return Encoding.ASCII.GetString(buffer, 8, 4);
+```
+真实文件 dump 出来的结构：
+```
+mdia  @91448 size=575 payload=91456..92023
+  mdhd  @91456 size=32      ← mdia 的第一个子盒子是它
+  hdlr  @91488 size=45      ← handler_type 在 hdlr 的 payload 偏移 8
+```
+所以取到的 4 字节是 `mdhd` 的 version+flags（全 0），永远不等于 `"vide"` → 每条轨道都被判定为「不是视频轨」→ 100% 回落。
+
+**修复**：`ReadHandlerType` 改为在 `mdia` 内部遍历子盒子找到 `hdlr`，再从 `hdlr` 的 payload 偏移 8 取 handler_type。
+
+### 🔑 方法论收获（这条比两个 bug 本身更值钱）
+
+缺陷 4、5 的共同特征是：**它们不会让结果变错，只会让优化完全失效** —— 回落路径照样给出正确的宽高与旋转。所以「与 ffprobe 双跑比一致率」这项检查会 **100% 通过**（因为所有文件都走了 ffprobe）。
+
+真正抓到它们的是**覆盖率测量**。这就是为什么基线工具必须同时输出三样东西：**覆盖率 + 一致率 + 双路径耗时**。只有一致率，这两个 bug 会一直躺到生产环境。
+
+## 二、一个额外发现：旧路径的有效并行度只有约 3×
+
+20.43 s / 500 文件 = 40.86 ms/文件。而单文件 ffprobe 是 131 ms。
+500 × 131 ms / 32 并发理论应是 2.05 s，实测却要 20.43 s。
+
+**结论**：旧路径不但单次慢，**还吃不满多核**。原因是 `CreateProcess` 在 Windows 上会争抢内核对象与句柄表锁，32 个线程同时起进程时互相排队。
+
+这解释了为什么端到端倍数（约 4,460×）远大于单文件倍数（约 177×）—— 消除进程边界同时解决了「单次慢」和「无法并行」两个问题。
+
+## 三、拆弹批（提交 `4f3e0e9`）
+
+删掉的死代码（全部 grep 复核 0 引用，共约 1,300 行）：整文件 `WindowItems.cs`（231 行）、`KeyboardHookManager.cs`（253 行）；`Win32.cs` 7 个死方法及其连带失效的 `SendMediaPauseOne`、`SendInput`/`INPUT`/`KEYBDINPUT` 整条链路与 11 个私有常量；Themes 下 18 个 0 引用死样式；`Fluent.cs` 8 个悬空常量；33+ 行冗余 using。
+
+结构收敛：抽 `Interop/WindowMatchPolicy.cs`（权重与阈值从散落 5 处收敛为单点）；`BossKeyState.EnsureDefaults()` 接线（改造前被 `Load` 里的三行 null 检查绕过，那四段 `SettingsVersion` 迁移是**假的**）；`TrayIconManager.RestoreIcons` 接到 `HideTray`（改造前这个开关勾了没反应）；`RaiseChanged()` 移出 `lock`。
+
+健壮性：`KillTree` 改 `Kill(entireProcessTree: true)`；`Run` 超时路径不再读 `ExitCode`；`ProcessResult` 增加 `ProcessFailureReason`；`RunSchtasks` 改走 `ExternalProcessRunner`（原手写 `ProcessStartInfo` 设了重定向却从不读取，输出超 4KB 会死锁）；`TryIsolateCorrupt` 改 `File.Move`（原用 Copy，「隔离」没真的移走，每次启动都多一份 corrupt 备份）；6 处 `CA2101` 补 `CharSet.Unicode`。
+
+四个待决策缺陷已按此前给出口径实施：**B04**（口径：探测失败/宽高为 0/Unknown 计入需人工确认）、**B05**（口径：不删按钮，「扫描」只读统计、「预览」出 CSV 但不复制文件）、**B07**（口径：加取消按钮，`volatile` 保证可见性）、**B19**（`MediaCategory` 的 `const string` 改真 `enum MediaOrientation`）。
+
+其余：`PythonProgress` 两份拷贝收敛为一份并改 `System.Text.Json`（原用 `IndexOf`/`Substring` 手抠，`end = LastIndexOf('"')` 假设 message 是最后一个字段）；Toast 时长读令牌 + 补淡出 + 修定时器泄漏；`WM_HOTKEY` 常量统一；Tab 顺序（侧栏 100 / 内容区 0）；固定高度改 `MinHeight`；高对比度（新建 `HighContrast.xaml`，72 Key 与 Light/Dark 逐项一致，已接进 ThemeLoader 且高对比度优先于深浅色）。
+
+**验证**：0 错误 / **0 警告**（从基线 60 一路归零）。
+
+## 四、拆分批（提交 `9c109eb`）
+
+4 个并行子代理完成，每个都做了「纯搬家」的自证：
+
+| 文件 | 拆分前行数 | 拆分后 |
+|---|---|---|
+| `Interop/Win32.cs` | **1,210** | 门面 194 + 7 个文件（最大 237） |
+| `Core/Theme/Fluent.cs` | **588** | 门面 65 + 10 个文件（最大 100） |
+| `Themes/Controls.xaml` | **1,268** | 入口 74 + 10 个文件（最大 263） |
+| `Themes/Layout.xaml` | **1,194** | 入口 95 + 11 个文件（最大 242） |
+
+两个方案选择及其理由：
+- **Win32 用 facade 而非 partial**：公开 API 收敛在一个文件可逐条审计，新类为 `internal`，职责边界由编译器强制，「Win32 只剩转发」语义最清晰。
+- **Fluent 用 partial class**：零调用点改动最稳，私有成员（`ApplyStyle`/`LookupResource`/字号常量）可跨文件直接共享，无转发样板。与 HEAD 原文件做清洗后排序 diff：**299:299 代码行完全一致** —— 纯搬家坐实。
+
+XAML 拆分用「聚合入口」：`Controls.xaml` / `Layout.xaml` 保留但只含 `ResourceDictionary.MergedDictionaries`，**索引 2/3 不变**，所以 `ThemeLoader.Attach` 挂载机制零改动。顺序保证（WPF 按序解析、`BasedOn`/`StaticResource` 只向前找、顺序错即启动崩溃）已写入入口注释。
+
+**注释保全**：这是纯搬家任务最容易失败的地方。三个代理都做了 grep 验证，必迁注释全部落位 —— 包括 `Stat` 的「反射契约（决策 A 硬约束，勿改）」、`NavBadge` 的「FontSize 传 0/NaN 会抛且 ClearValue 救不回来」、`Button` 的「为什么用 `SetResourceReference` 而不是赋 Style」、`Icon` 的「为什么写 `System.Windows.Shapes.Path` 全名（否则命中 `System.IO.Path` 报 CS0246）」、`QueryFullProcessImageName` 的两段说明等。Win32 侧 43 行原注释零丢失，57 个实现体与 HEAD 逐字一致。
+
+另外收尾了两个未闭合项：**Icon 16px**（`Icon` 改读 `Size.Icon`、`NavItemIcon` 显式 `Size.Icon.Nav`，导航图标视觉不变、只有 InfoBar 变 16px）；**UI-04**（BossKeyView 补「以管理员重启」按钮，先落盘 → `ReleaseAll` → `runas` 拉起新进程 → 才 `Shutdown`，UAC 被取消只记 WARN 不弹第二个对话框）。
+
+文档漂移同步 9 处，逐条核对代码后修正（以代码为准），其中 **QA 文档里列为遗留项的 m1（导航 3px 竖条）早已由 `dc39dfa` 修复**，正式关闭。
+
+## 五、最终状态
+
+| 指标 | 改造前（`f6db349`） | 现在 |
+|---|---|---|
+| 全量构建 | 0 错误 / 60 警告（增量会假绿报 0） | **0 错误 / 0 警告** |
+| 主题 Key 校验 | 72 : 72 | 72 : 72（HighContrast 同） |
+| 最大源文件 | `Controls.xaml` 1,268 / `Win32.cs` 1,210 | **263 行** |
+| C#/XAML 文件数 | 38 | **52**（+ 14 个拆分产物） |
+| 端到端扫描 500 视频 | 20,050 ms | **4.5 ms（约 4,460×）** |
+| 单文件探测 | 131 ms | **0.80 ms（165×）** |
+| 探测覆盖率 / 一致率 | — | 8/8 · 8/8（门槛 99.5%） |
+| 单次探测分配 | — | 5,109 字节 |
+| 产物 exe | 665,720 B | 706,680 B（+6.2%） |
+| 提交数 | — | **6 个逻辑提交** |
+
+*注：产物 +6.2% 不是回归，而是新增代码的真实体积 —— 进程内探测层、高对比度字典、`WindowMatchPolicy`，以及拆分产生的 14 个新小类型与各自的字符串常量。*
