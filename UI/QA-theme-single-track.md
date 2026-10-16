@@ -37,7 +37,7 @@
 | Bug 3 拖放区硬编码色 | ✅ PASS |
 | 准确模式 / 提权 / net10 / 零 NuGet | ✅ PASS |
 | 构建链与脚本 | ✅ PASS（反向验证通过） |
-| 遗留项 2 导航竖条 | ❌ 视觉回归（Major） |
+| 遗留项 2 导航竖条 | ❌ 视觉回归（Major）→ **已由 dc39dfa 修复并复核（见 m1 与 §5 遗留 2 的关闭说明）** |
 
 **统计**：81 项断言，**75 通过 / 6 失败**。6 项失败全部指向源码实现，
 无一项属于测试代码（我自己的 4 处测试缺陷已在第 2 轮修正完毕，见 §6）。
@@ -98,12 +98,12 @@
 | P3.4 | **反向3**：Tokens 塞颜色 | 注入 `Brush.QaInjected` | EXIT=1，点名违规节点 | PASS |
 | P3.5 | 注入后仓库已恢复 | `git status --porcelain` | **空** | PASS |
 | P3.6 | `build.ps1` 跑通 | 执行 | EXIT=0，产出 `dist\素材工作台.exe` | PASS |
-| P3.7 | **产物 5/5 BAML** | 反射读 `.g.resources` | **5/5**：controls/dark/layout/light/tokens | PASS |
+| P3.7 | **产物 5/5 BAML** | 反射读 `.g.resources` | **5/5**：controls/dark/layout/light/tokens（2026-10-17 复核为 **7/7**，新增 highcontrast / icons） | PASS |
 | P3.8 | 旧脚本「0/5」结论复核 | grep 旧脚本 | 只调 `csc.exe`，无 XAML 处理 | PASS |
 | P3.9 | 旧脚本已从构建链移除 | grep `build.ps1` | 仅注释提及，无调用 | PASS |
 | P3.10 | README 三处失实表述 | grep | 均已清除 | PASS |
 | T9.1 | 轨 A `NavItem` 竖条存在 | 实例化 RadioButton + 选中 | 存在，宽 2.67px（DPI 取整，≈3px） | PASS |
-| T9.2 | **实际使用的 `ListOptionItem` 有竖条** | 实例化导航项 | **模板内无 Bar** | **FAIL** |
+| T9.2 | **实际使用的 `ListOptionItem` 有竖条** | 实例化导航项 | 当时**模板内无 Bar** | 当时 **FAIL** → **dc39dfa 已修复**（见 §4 m1 关闭说明） |
 | T10 | `EnsureStyles` 自检有效性 | 4 项断言 | 4/4 | PASS |
 
 ---
@@ -260,7 +260,16 @@ ProgressBar / ScrollBar —— 7 个，与 ARCH 约定一致。
 
 ---
 
-### 🟡 m1 · Minor · 导航选中态无 3px 强调色竖条（详见 §5 遗留项 2）
+### 🟡 m1 · Minor · 导航选中态无 3px 强调色竖条（详见 §5 遗留项 2）—— **已修复（dc39dfa），2026-10-17 复核关闭**
+
+> **2026-10-17 关闭说明**：本项描述的缺陷已由提交 `dc39dfa`
+> （「补修：导航选中项缺失 3px 强调色竖条」）修复，按本报告建议的修法落地：
+> `ListOptionItem` 模板内新增 `Rectangle x:Name="Bar"`
+> （`Size.NavBarWidth × Size.NavBarHeight`、`Fill={DynamicResource Brush.Accent}`、
+> 左对齐垂直居中、静止 `Opacity=0`、选中 `Opacity=1`），选中底色由
+> `Brush.Bg.Subtle` 改为 `Grad.NavSelected`（强调色 18%→5% 渐变）。
+> 2026-10-17 复核 `src/MediaTools.App/Themes/Controls.xaml`（`ListOptionItem`
+> 样式，约 1042–1075 行）确认竖条与渐变底均存在。以下为本报告当时的原始发现，保留存档。
 
 - **文件**：`src/MediaTools.App/Themes/Controls.xaml:1029-1031`（`ListOptionItem` 的选中触发器）
 - **现状**：选中态只有 `<Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Subtle}"/>`
@@ -326,7 +335,20 @@ ProgressBar / ScrollBar —— 7 个，与 ARCH 约定一致。
   改宿主类型会破坏它；`DropZone` 也依赖 `ContentControl`。
   **建议列为下一轮技术债，不要塞进本轮。**
 
-### 遗留 2 · 导航用 ListBox + ListOptionItem 而非轨 A NavItem —— **不可接受，是视觉回归**
+### 遗留 2 · 导航用 ListBox + ListOptionItem 而非轨 A NavItem —— **已修复（dc39dfa），2026-10-17 复核关闭**
+
+> **2026-10-17 关闭说明**：本遗留项由提交 `dc39dfa` 修复 —— `ListOptionItem`
+> 模板补上了 3px 强调色竖条（`Bar`）并把选中底色换成 `Grad.NavSelected`，
+> 与本报告「修法（约 6 行，零调用点改动）」的建议一致。当前实测：
+> ```
+> 实际使用的 ListOptionItem:
+>   [PASS] 模板内 Bar（3px 竖条）存在
+>   [PASS] 选中底色 = Grad.NavSelected（强调色 18%→5% 渐变）
+> ```
+> 「用 ListBox + ListOptionItem 而非轨 A NavItem（RadioButton）」这一宿主选型
+> 仍在（`MainWindow.cs` 注释说明是刻意为之：单选列表语义），但**视觉回归
+> （竖条缺失 + 选中底退化）已消除**，本遗留项关闭。
+> 以下为本报告当时的原始证据，保留存档。
 
 **我的判断：必须修。** 我**实际渲染了导航项**，证据如下：
 

@@ -158,8 +158,9 @@ T1 (基线/备份)
 
 11. **所有图标按钮必须写 `AutomationProperties.Name`**（DESIGN-SPEC §5.3）。
 
-12. **资源字典加载顺序不可颠倒**：`Tokens` → `Light|Dark` → `Controls` → `Layout`。
-    切主题只整体替换索引 1 的那一个。
+12. **资源字典加载顺序不可颠倒**：`Tokens` → `Light|Dark` → `Controls` → `Layout`
+    → `Icons`（2026-10-17 补：索引 4 为 `Icons.xaml`，几何资源与深浅色无关；
+    高对比度时索引 1 整体替换为 `HighContrast.xaml`）。切主题只整体替换索引 1 的那一个。
 
 13. **`Application.Resources` 的本地字典优先于 `MergedDictionaries`**。
     往本地字典写隐式样式会把 XAML 那套完全盖住 —— 这是 `Fluent.EnsureStyles(true)`

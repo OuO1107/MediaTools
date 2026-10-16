@@ -1,0 +1,66 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ==========================================================================
+         素材工作台 · 版式组件层（Layout）· LogView
+         ==========================================================================
+         职责：运行日志区。当前仅存 LogBox（TextBox 宿主）；RichTextBox 版的
+         LogView 与按级别着色的 LogLine* 已在本轮拆弹批删除（见下）。
+         ================================================================= -->
+
+    <!-- ===================================================================== -->
+    <!--  LogBox：等宽日志区（TextBox 宿主）                                     -->
+    <!--  素材整理与时间线转换两页的运行日志用这个。等宽 / 卡片底 / 1px 描边 /    -->
+    <!--  圆角 8 / 12px 内边距。这两页的日志不需要按级别着色，用 TextBox 的      -->
+    <!--  AppendText / ScrollToEnd 更省事。                                      -->
+    <!--                                                                       -->
+    <!--  已删除（本轮拆弹批，复核 0 引用）：LogView（RichTextBox 宿主）、       -->
+    <!--  LogLine / LogLineOk / LogLineWarn / LogLineError / LogLineStrong ——   -->
+    <!--  日志改级别着色由 View 直接给 Run 上色，不再走这些 TextBlock 样式。      -->
+    <!-- ===================================================================== -->
+    <Style x:Key="LogBox" TargetType="{x:Type TextBox}">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="IsReadOnly" Value="True"/>
+        <Setter Property="IsTabStop" Value="True"/>
+        <Setter Property="AcceptsReturn" Value="True"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="VerticalContentAlignment" Value="Top"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.Bg.CardAlt}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Mono}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.Log}"/>
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type TextBox}">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{DynamicResource Radius.Card}"
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                      Padding="0"
+                                      VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"
+                                      HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Disabled}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

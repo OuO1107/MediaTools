@@ -1,0 +1,73 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ==========================================================================
+         素材工作台 · 控件样式层（Controls）· Icon
+         ==========================================================================
+         职责：Path 矢量图标外观（描边宽度 / 线帽 / 尺寸）。几何在 Icons.xaml。
+         Icon / NavItemIcon / IconLarge 三者 BasedOn 同类，Icon 必须先定义。
+         ================================================================= -->
+
+    <!-- ===================================================================== -->
+    <!--  Icon：矢量图标                                                    -->
+    <!-- ===================================================================== -->
+    <!--  图标是纯描边（无填充），几何在 Themes/Icons.xaml。这里只定外观：
+         1.6px 描边 + 圆头圆角，与 prototype.html 的 inline SVG 一致。
+
+         为什么不用 PathIcon：PathIcon 自带 Viewbox 缩放，缩放会把描边一起改小。
+         这里用 Stretch=Uniform：几何按自身包围盒等比缩放并**居中**到图标框里。
+
+         尺寸走令牌而非字面值：DESIGN-SPEC §4 要求 InfoBar 图标 16px
+         （= Size.Icon），导航图标 18px（= Size.Icon.Nav）。基础样式统一取
+         16，需要 18 的宿主（NavItemIcon）显式覆盖为 Size.Icon.Nav，
+         这样改规范只需要动 Tokens.xaml 一处。
+
+         包围盒最大的 BossKey（20×12）是 0.9 倍，描边 1.6→1.44，肉眼几乎看不出；
+         其余几个接近 1:1，描边基本原样保留。
+
+         曾经试过 Stretch=None（想着描边绝对精确），但那样几何会按原始坐标
+         从 (0,0) 起画 —— 而这些几何的坐标是 24×24 视口里的（起点 3,6 之类），
+         结果图标整体偏右下，看起来是「没对齐」。所以必须用 Uniform 居中。 -->
+    <Style x:Key="Icon" TargetType="{x:Type Path}">
+        <Setter Property="Stretch" Value="Uniform"/>
+        <Setter Property="Width" Value="{DynamicResource Size.Icon}"/>
+        <Setter Property="Height" Value="{DynamicResource Size.Icon}"/>
+        <Setter Property="Fill" Value="{x:Null}"/>
+        <Setter Property="StrokeThickness" Value="1.6"/>
+        <Setter Property="StrokeStartLineCap" Value="Round"/>
+        <Setter Property="StrokeEndLineCap" Value="Round"/>
+        <Setter Property="StrokeLineJoin" Value="Round"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Stroke" Value="{DynamicResource Brush.Text.Secondary}"/>
+    </Style>
+
+    <!-- 导航项里的图标：不可选中、不吃鼠标，尺寸固定 18px（显式覆盖基础样式的
+         16，避免 InfoBar 改 16 时把导航图标一起缩小）。
+         Stroke 显式给 Brush.Text.Secondary（与原型 .navitem svg 的 text-2 变量一致），
+         选中态切强调色由下面的 DataTrigger 负责。 -->
+    <Style x:Key="NavItemIcon" TargetType="{x:Type Path}" BasedOn="{StaticResource Icon}">
+        <Setter Property="Width" Value="{DynamicResource Size.Icon.Nav}"/>
+        <Setter Property="Height" Value="{DynamicResource Size.Icon.Nav}"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="Stroke" Value="{DynamicResource Brush.Text.Secondary}"/>
+        <Style.Triggers>
+            <!-- 祖先 ListBoxItem 选中 → 图标染强调色（原型 .navitem[aria-selected=true] svg） -->
+            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}" Value="True">
+                <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 拖放区的大图标（28px = Size.Icon.Drop，三级色） -->
+    <Style x:Key="IconLarge" TargetType="{x:Type Path}" BasedOn="{StaticResource Icon}">
+        <Setter Property="Width" Value="28"/>
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="Stroke" Value="{DynamicResource Brush.Text.Tertiary}"/>
+    </Style>
+
+</ResourceDictionary>
