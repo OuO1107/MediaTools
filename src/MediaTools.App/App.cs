@@ -54,6 +54,20 @@ namespace MediaTools.App
             base.OnStartup(e);
             Instance = this;
 
+            // 兜底订阅必须放在最前面 —— 早于创建任何窗口/View。
+            // MainWindow 的构造过程会创建 4 个 View，其中 SettingsView 会读用户可编辑的
+            // settings.json（CustomAccentColor 等）。改造前这个订阅排在 MainWindow 创建
+            // 之后，一旦读设置/建控件时抛异常，此刻还没有兜底，异常逃逸 → 进程直接终止，
+            // 表现为「UAC 之后闪退、无窗口、无日志」——这正是 B02 的闪退机制。
+            DispatcherUnhandledException += delegate(object sender, DispatcherUnhandledExceptionEventArgs args2)
+            {
+                AppLog.Error("App", "未处理的 UI 异常。", args2.Exception);
+                args2.Handled = true;
+                System.Windows.MessageBox.Show(
+                    "发生未预期的错误，详情已写入日志目录：\n" + AppPaths.LogFolder,
+                    "素材工作台", MessageBoxButton.OK, MessageBoxImage.Error);
+            };
+
             string[] args = Environment.GetCommandLineArgs();
             bool startMinimized = Array.IndexOf(args, "--minimized") >= 0
                 || Array.IndexOf(args, "--startup") >= 0;
@@ -143,15 +157,6 @@ namespace MediaTools.App
             AppDomain.CurrentDomain.ProcessExit += delegate
             {
                 _context.BossKey.ReleaseAll("process exit");
-            };
-
-            DispatcherUnhandledException += delegate(object sender, DispatcherUnhandledExceptionEventArgs args2)
-            {
-                AppLog.Error("App", "未处理的 UI 异常。", args2.Exception);
-                args2.Handled = true;
-                System.Windows.MessageBox.Show(
-                    "发生未预期的错误，详情已写入日志目录：\n" + AppPaths.LogFolder,
-                    "素材工作台", MessageBoxButton.OK, MessageBoxImage.Error);
             };
 
             if (startMinimized || settings.Startup.StartMinimized)

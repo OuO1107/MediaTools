@@ -167,25 +167,55 @@ namespace MediaTools.App.Views
             Content = scroll;
 
             service.Changed += delegate { Dispatcher.BeginInvoke(new Action(RefreshState)); };
+
+            // 页面常驻模型下切页只改 Visibility，不会触发 Unloaded，
+            // 所以必须用 IsVisibleChanged 来兜住「录制中切页」这条路径（缺陷 B08）。
+            // 不这么兜的话：录制态会把 OnCaptureKey 挂在 MainWindow.PreviewKeyDown 上，
+            // 而它第一行就是 e.Handled = true —— 切页后没人解除订阅，
+            // 主窗口层从此吞掉所有按键（Enter / Tab / 空格），用户会以为键盘坏了。
+            //
+            // 只处理「变为不可见」这一个方向：变回可见不需要做任何事，
+            // 而且不能在变可见时误调 StopRecording（那会把正常的录制态清掉）。
+            IsVisibleChanged += delegate(object s, DependencyPropertyChangedEventArgs e2)
+            {
+                if (e2.NewValue is bool && !(bool)e2.NewValue) StopRecording();
+            };
+
             RenderKeys();
             RefreshBound();
             RefreshState();
         }
 
+        /// <summary>
+        /// 结束录制并解除键盘捕获。点按钮、按 Esc、切页/隐藏 三条路径共用。
+        ///
+        /// 为什么必须收敛成一处：录制态会在 MainWindow 层挂一个
+        /// PreviewKeyDown 处理器，而它的第一行是 e.Handled = true —— 只要忘了解除，
+        /// 之后所有按键（Enter / Tab / 空格）都会被主窗口吞掉，用户会以为键盘坏了。
+        /// 以前只有「再次点按钮」会解除，切页这条路没人管，于是就有了 B08。
+        /// </summary>
+        private void StopRecording()
+        {
+            if (!_recording) return;
+            _recording = false;
+            _recordButton.Content = "录制快捷键";
+            _recordHint.Text = "点击后按下新组合键，Esc 取消";
+            MainWindow.Instance.PreviewKeyDown -= OnCaptureKey;
+        }
+
         private void OnRecord(object sender, RoutedEventArgs e)
         {
-            _recording = !_recording;
-            _recordButton.Content = _recording ? "停止录制" : "录制快捷键";
-            _recordHint.Text = _recording ? "按下新组合键，Esc 取消" : "点击后按下新组合键，Esc 取消";
             if (_recording)
             {
-                MainWindow.Instance.PreviewKeyDown += OnCaptureKey;
-                MainWindow.Instance.Focus();
+                StopRecording();
+                return;
             }
-            else
-            {
-                MainWindow.Instance.PreviewKeyDown -= OnCaptureKey;
-            }
+
+            _recording = true;
+            _recordButton.Content = "停止录制";
+            _recordHint.Text = "按下新组合键，Esc 取消";
+            MainWindow.Instance.PreviewKeyDown += OnCaptureKey;
+            MainWindow.Instance.Focus();
         }
 
         private void OnCaptureKey(object sender, KeyEventArgs e)
@@ -193,7 +223,7 @@ namespace MediaTools.App.Views
             e.Handled = true;
             if (e.Key == Key.Escape)
             {
-                if (_recording) OnRecord(null, null);
+                StopRecording();
                 return;
             }
             if (e.Key == Key.System || e.Key == Key.LeftCtrl || e.Key == Key.RightCtrl ||
@@ -215,7 +245,7 @@ namespace MediaTools.App.Views
             uint vk = (uint)KeyInterop.VirtualKeyFromKey(e.Key);
             string display = BuildDisplay(modifiers, e.Key);
 
-            if (_recording) OnRecord(null, null);
+            if (_recording) StopRecording();
             _context.BossKey.SetHotkey(win32Modifiers, vk, display, MainWindow.Instance.WindowHandle);
             SaveBossKeyState();
             RenderKeys();
