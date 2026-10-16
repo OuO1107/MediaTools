@@ -137,7 +137,6 @@ namespace MediaTools.Modules.BossKey
         }
     }
 
-    [DataContract]
     /// <summary>
     /// 已绑定的窗口记录。
     ///
@@ -153,6 +152,7 @@ namespace MediaTools.Modules.BossKey
     /// <c>DataContractJsonSerializer</c>，它认的是 <see cref="DataMemberAttribute"/> 标记，
     /// 与成员是字段还是属性无关。已落盘的 settings.json 能正常反序列化。
     /// </summary>
+    [DataContract]
     public class WindowRecord
     {
         [DataMember]

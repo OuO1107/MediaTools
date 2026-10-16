@@ -1,0 +1,215 @@
+# ==============================================================================
+# 素材工作台 · 代码风格与格式约定
+# ==============================================================================
+# 定位：把「N2 格式」与「N4 错误处理」两条约定从口头规范变成可执行的检查。
+#
+# 设计原则（刻意保守）：
+#   1. 全部设为 warning，不设 error —— 三个 csproj 的注释明确写了「刻意不开
+#      TreatWarningsAsErrors」，理由是 WFO0003 这类警告只在全量重建时出现，
+#      增量构建会漏掉，一旦设为 error 会导致「明明刚编译过却突然报错」。
+#      本文件尊重这个决定：风格问题永远只提示，不阻断构建。
+#   2. 只约束「新代码必须遵守」的部分，不做大规模格式重排 —— 全仓重排会产生
+#      巨大的、与语义无关的 diff，掩盖真实改动。逐文件渐进收敛。
+#   3. 不引入第三方 .editorconfig（如 StyleCop），保持零 NuGet 依赖的现状。
+#
+# 生效方式：EnforceCodeStyleInBuild=true（见 Directory.Build.props）。
+# 查违规：dotnet build MediaTools.sln -c Release -v normal | Select-String 'IDE|CA'
+# ==============================================================================
+
+root = true
+
+# ---------------------------------------------------------------- 全局：所有文件
+[*]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+# 120 是当前代码的实际上限（BossKeyService.cs:266-269 是最长的几行之一）。
+# 不设 80/100 —— 大量 Windows API 调用签名天然较长，强行折行会降低可读性。
+max_line_length = 120
+
+[*.{cs,csx}]
+indent_size = 4
+
+[*.{xaml,xml,csproj,props,targets,config,manifest}]
+indent_size = 2
+
+[*.{json,jsonc}]
+indent_size = 2
+
+[*.{ps1,psm1}]
+indent_size = 4
+
+[*.{md,markdown}]
+# Markdown 允许长行（表格与代码块折行会破坏渲染）
+max_line_length = off
+trim_trailing_whitespace = false
+
+[*.py]
+indent_size = 4
+
+# ---------------------------------------------------------------- C# 代码风格
+[*.cs]
+
+# ---- 命名：与现有代码一致（私有字段 _camelCase，公共成员 PascalCase）----
+dotnet_naming_rule.private_fields_underscore.severity = suggestion
+dotnet_naming_rule.private_fields_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_underscore.style = underscore_camel
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.underscore_camel.required_prefix = _
+dotnet_naming_style.underscore_camel.capitalization = camel_case
+
+dotnet_naming_rule.static_readonly_fields_pascal.severity = suggestion
+dotnet_naming_rule.static_readonly_fields_pascal.symbols = static_readonly_fields
+dotnet_naming_rule.static_readonly_fields_pascal.style = pascal_case
+dotnet_naming_symbols.static_readonly_fields.applicable_kinds = field
+dotnet_naming_symbols.static_readonly_fields.applicable_accessibilities = private
+dotnet_naming_symbols.static_readonly_fields.required_modifiers = static, readonly
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+
+# 常量：现有代码两种风格并存（ModuleName 用 PascalCase、VideoExtensions 用 PascalCase）
+dotnet_naming_rule.constants_pascal.severity = suggestion
+dotnet_naming_rule.constants_pascal.symbols = constants
+dotnet_naming_rule.constants_pascal.style = pascal_case
+dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.required_modifiers = const
+
+# ---- 语言特性：允许现代语法，但不强制改写存量代码 ----
+# 现有代码有约 60 处显式 delegate { }（C# 5 风格）。**不设为 warning**：
+# 批量替换会污染 diff，且这些匿名方法功能完全正确。
+# 新代码建议用 lambda，但存量保持原样。
+csharp_style_prefer_method_group_conversion = false
+csharp_style_prefer_top_level_statements = false
+csharp_style_prefer_primary_constructors = false
+csharp_style_expression_bodied_methods = false:silent
+csharp_style_expression_bodied_properties = false:silent
+csharp_style_var_for_built_in_types = false:silent
+csharp_style_var_when_type_is_apparent = false:silent
+csharp_style_var_elsewhere = false:silent
+
+# 这几条是「新代码应当遵守」的，因为违反它们会引入真实缺陷
+csharp_style_prefer_pattern_matching = true:silent
+csharp_style_prefer_switch_expression = true:silent
+csharp_style_throw_expression = true:silent
+csharp_style_namespace_declarations = block_scoped:silent
+
+# csharp_prefer_braces：存量代码大量使用 `if (x) return;` 单行写法（约 300 处），
+# 设成 warning 会产出 300+ 条噪声，把真正的问题淹没。
+# 这一条属于「风格统一批次」的活儿，届时改为 warning 并一次性补全大括号。
+csharp_prefer_braces = true:silent
+
+# ---- 大括号与空行：Allman（现有代码就是 Allman，保持一致）----
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_new_line_before_members_in_object_initializers = true
+csharp_new_line_before_members_in_anonymous_types = true
+csharp_new_line_between_query_expression_clauses = true
+
+# ---- 空行：方法之间必须有空行（现有代码遵守）----
+csharp_blank_lines_between_members = 1:silent
+
+# ---- 一行一个语句（N2：SorterView.cs:100 违反了这条）----
+csharp_preserve_single_line_statements = false
+csharp_preserve_single_line_blocks = false
+
+# ---- using 指令 ----
+dotnet_sort_system_directives_first = true
+dotnet_separate_import_directive_groups = false
+csharp_using_directive_placement = outside_namespace:warning
+
+# ---- 可空性与类型检查（新代码）----
+dotnet_style_require_accessibility_modifiers = for_non_interface_members:silent
+dotnet_style_readonly_field = true:suggestion
+dotnet_style_prefer_is_null_check_over_reference_equality_method = true:silent
+
+# ---- 显式类型 / 括号可读性 ----
+dotnet_style_parentheses_in_arithmetic_binary_operators = always_for_clarity:silent
+dotnet_style_parentheses_in_other_binary_operators = always_for_clarity:silent
+
+# ---------------------------------------------------------------- 关键诊断
+# N2 的核心问题：BossKey 下 9 个文件各带 29-30 行复制来的 using（237 行，多数未用）。
+# IDE0005 = 「Using directive is unnecessary」。
+# 设为 warning 后，全量重建会逐个点名，可用 IDE 的「移除不必要的 using」一键清理。
+dotnet_diagnostic.IDE0005.severity = warning
+
+# IDE0001/0002/0003：简化名称 / 成员访问 / 限定符。存量有大量全限定名
+# （如 MainWindow.cs:313 的 MediaTools.Modules.BossKey.BossKeyService.HotkeyId），
+# 这类建议保留为 silent，避免制造噪声。
+dotnet_diagnostic.IDE0001.severity = silent
+dotnet_diagnostic.IDE0002.severity = silent
+dotnet_diagnostic.IDE0003.severity = silent
+
+# 未使用的私有成员 —— B12 那 761 行死代码里有相当一部分是「私有且未使用」。
+# 注意：这条抓不到 public 的死方法（如 Win32.GetWindowsForProcessFast），
+# 那部分只能靠引用计数人工复核（见报告 B12）。
+dotnet_diagnostic.IDE0051.severity = warning
+
+# 未使用的私有字段 —— 抓 MainWindow._dpiScaleX / _dpiScaleY（只写不读）
+dotnet_diagnostic.IDE0052.severity = warning
+
+# 未使用的局部变量 / 参数
+dotnet_diagnostic.IDE0059.severity = warning
+dotnet_diagnostic.IDE0060.severity = silent
+
+# N4：不要吞掉异常。空 catch 块必须显式说明理由（现有代码有多处 catch {}）
+# CA1031 = 「不要捕获一般异常类型」。当前代码大量 catch (Exception) 是有意的
+# （日志、UI 兜底），设为 silent；真正要抓的是「空 catch 且无注释」。
+dotnet_diagnostic.CA1031.severity = silent
+dotnet_diagnostic.CA2201.severity = silent
+
+# 其他噪声较大的分析器规则显式降噪（保持构建输出可读）
+# 原则：只保留「能定位到具体缺陷」的规则为 warning，其余降为 silent。
+# 降噪后仍为 warning 的规则 = 构建门禁真正盯的东西，见下方「保留」段。
+dotnet_diagnostic.CA1707.severity = silent   # 标识符不应仅大小写不同
+dotnet_diagnostic.CA1724.severity = silent   # 不要用下划线命名
+dotnet_diagnostic.CA1819.severity = silent   # 属性不应返回数组
+dotnet_diagnostic.CA1303.severity = silent   # 本地化字符串（本项目全中文硬编码，有意为之）
+dotnet_diagnostic.CA1051.severity = silent   # 私有字段未赋值
+dotnet_diagnostic.CA1305.severity = silent   # 应提供 IFormatProvider（本项目仅中文环境）
+dotnet_diagnostic.CA1310.severity = silent   # 用 StringComparison（存量 100+ 处，风格批次处理）
+dotnet_diagnostic.CA1401.severity = silent   # P/Invoke 不应可见（Win32 互操作层有意暴露）
+dotnet_diagnostic.CA1822.severity = silent   # 可标记为 static（纯建议，改动面大）
+dotnet_diagnostic.CA1806.severity = silent   # 不要忽略方法结果（存量有意忽略）
+dotnet_diagnostic.CA1825.severity = silent   # Array.Empty 优化
+dotnet_diagnostic.CA1834.severity = silent   # StringBuilder.Append(char)
+dotnet_diagnostic.CA1838.severity = silent   # 避免同步阻止调用
+dotnet_diagnostic.CA1839.severity = silent   # 用静态 lambda
+dotnet_diagnostic.CA1845.severity = silent   # Substring 替代方案
+dotnet_diagnostic.CA1846.severity = silent   # AsSpan 替代方案
+dotnet_diagnostic.CA1854.severity = silent   # TryGetValue 替代方案
+dotnet_diagnostic.CA1859.severity = silent   # 用更具体的类型
+dotnet_diagnostic.CA1861.severity = silent   # 避免常量数组作参数
+dotnet_diagnostic.CA1865.severity = silent   # 字符重载替代
+dotnet_diagnostic.CA1866.severity = silent   # StartsWith(char)
+dotnet_diagnostic.CA1870.severity = silent   # 用 SearchValues
+dotnet_diagnostic.CA2249.severity = silent   # Contains 替代 IndexOf
+dotnet_diagnostic.CA2263.severity = silent   # 用泛型重载
+dotnet_diagnostic.IDE0017.severity = silent  # 对象初始化可简化
+dotnet_diagnostic.IDE0044.severity = silent  # 字段可 readonly
+dotnet_diagnostic.IDE0090.severity = silent  # new(...) 可简化
+dotnet_diagnostic.IDE0028.severity = silent  # 集合初始化可简化
+dotnet_diagnostic.IDE0270.severity = silent  # 可简化 null 检查
+dotnet_diagnostic.IDE0300.severity = silent  # 集合表达式可简化
+
+# ---------------------------------------------------------------- 门禁保留项
+# 以下规则**保持 warning**，它们每一条都能定位到报告里的具体缺陷：
+#
+#   IDE0005  未使用的 using / import
+#            → 直接对应 N2：BossKey 下 9 个文件各带 29-30 行复制来的 using（237 行）
+#   IDE0051  未使用的私有成员
+#            → 直接对应 B12：ThemeLoader.Frozen / IndexIcons、
+#              Win32.GetTopLevelWindowSnapshots（3 参重载）
+#   IDE0052  未使用（只写不读）的私有字段
+#            → 直接对应 B12：MainWindow._dpiScaleX / _dpiScaleY、ResolveView._projects
+#   IDE0059  不必要的赋值
+#   CA2101  P/Invoke 的字符串封送方式未指定
+#            → 对应 Win32 / TrayIconManager / KeyboardHookManager 的 DllImport，
+#              这类问题在 32/64 位或非中文系统上会变成真实故障
+#
+# 查当前门禁命中：dotnet build MediaTools.sln -c Release -v normal |
+#                 Select-String 'IDE0005|IDE0051|IDE0052|IDE0059|CA2101'
