@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ==========================================================================
+       性能基线采集器（独立于 MediaTools.sln，不参与主构建）
+       ==========================================================================
+       用途：在**任何**改造之前、之后各跑一次，用同一把尺子量同一批场景，
+             得到可对比的数字。这是「重写后验证性能提升」的基准工具。
+
+       为什么单独建工程而不是放进 sln：
+         · 它不随产品发布，不需要出现在 build.ps1 的产物里；
+         · 它引用 MediaTools.Core / MediaTools.Modules 以测量**真实代码路径**
+           （而不是等价重写的近似实现），所以必须能单独编译运行；
+         · 不加入 sln ⇒ `dotnet build MediaTools.sln` 完全不受影响。
+
+       运行（在仓库根目录）：
+         dotnet run 加 project 参数指向 tools\perf-baseline，配置 Release。
+       可选参数（均以双连字符开头，此处受 XML 注释语法限制不直接书写）：
+         videos 参数：真实视频目录（默认用内置生成器造 20 个 1080p 测试片）
+         tree   参数：目录枚举基准用的合成目录树
+       ========================================================================== -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>PerfBaseline</AssemblyName>
+    <RootNamespace>PerfBaseline</RootNamespace>
+    <!-- 控制台程序不需要 WPF/WinForms 运行时（Directory.Build.props 默认开了，这里关掉） -->
+    <UseWPF>false</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CA2101</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 引用真实业务程序集：要测的是 SorterService / ToolLocator / AppLog 的真实开销 -->
+    <ProjectReference Include="..\..\src\MediaTools.Core\MediaTools.Core.csproj" />
+    <ProjectReference Include="..\..\src\MediaTools.Modules\MediaTools.Modules.csproj" />
+  </ItemGroup>
+
+</Project>
