@@ -931,16 +931,40 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ListViewItem}">
-                    <Border x:Name="Bd" Background="Transparent"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter/>
-                    </Border>
+                    <!-- 键盘焦点环需要一个叠加层，故把原来的 Bd 收进一层 Grid 根
+                         （Bd 本身与它的背景触发器原样保留，未做任何改动）。 -->
+                    <Grid x:Name="Root" SnapsToDevicePixels="True">
+                        <Border x:Name="Bd" Background="Transparent"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter/>
+                        </Border>
+                        <!-- 键盘焦点环（审计 F-02）。改造前本样式的 FocusVisualStyle={x:Null}
+                             而模板里没有任何补位焦点元素，键盘用户 Tab 到表格行上时完全看不到
+                             焦点在哪。此处补一个 2px 强调色外侧描边，规格与同文件 SegmentItem /
+                             Button 的 FocusRing 一致（Brush.Accent + Thickness.Focus=2 + 负
+                             Margin 落到控件外侧 + 静止 Opacity=0 + IsHitTestVisible=False）。
+                             IsKeyboardFocused 只在键盘导航时成立，鼠标点击不会触发，符合
+                             Win11「焦点环只在键盘导航时出现」的约定。
+                             圆角用 Radius.Control：行底衬 Bd 是直角（未设 CornerRadius），
+                             取系统里最小的圆角令牌给描边一个收敛的圆角，不额外硬编码尺寸。
+                             TableListItem 基于本样式派生（BasedOn），会自动继承这个焦点环，
+                             无需单独修改。
+                             放在 ContentPresenter 之后：描边只在行外沿，不遮挡行内文字。 -->
+                        <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
+                                Margin="-3" CornerRadius="{DynamicResource Radius.Control}"
+                                BorderBrush="{DynamicResource Brush.Accent}"
+                                BorderThickness="{DynamicResource Thickness.Focus}"/>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Subtle}"/>
+                        </Trigger>
+                        <!-- 仅键盘导航时点亮焦点环（审计 F-02）；鼠标点击不触发 -->
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.5"/>
@@ -1046,6 +1070,20 @@
                                    RadiusX="1.5" RadiusY="1.5"
                                    Fill="{DynamicResource Brush.Accent}"
                                    HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        <!-- 键盘焦点环（审计 F-02）。改造前本样式的 FocusVisualStyle={x:Null}
+                             而模板里没有任何补位焦点元素，键盘用户 Tab 到侧栏导航项上时
+                             完全看不到焦点在哪，等于没有键盘导航。此处补一个 2px 强调色外侧描边，
+                             规格与同文件 SegmentItem / Button 的 FocusRing 一致（Brush.Accent +
+                             Thickness.Focus=2 + 负 Margin 落到控件外侧 + 静止 Opacity=0 +
+                             IsHitTestVisible=False）。IsKeyboardFocused 只在键盘导航时成立，
+                             鼠标点击不会触发，符合 Win11「焦点环只在键盘导航时出现」的约定。
+                             放在 ContentPresenter 之前，让描边位于内容下层、不影响文字命中。
+                             Margin=-3：本项 MinHeight=32、Padding=12,6，模板根 Grid 不裁剪，
+                             描边落在项外侧 3px，不与内容或竖条争位。 -->
+                        <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
+                                Margin="-3" CornerRadius="{DynamicResource Radius.NavItem}"
+                                BorderBrush="{DynamicResource Brush.Accent}"
+                                BorderThickness="{DynamicResource Thickness.Focus}"/>
                         <ContentPresenter Margin="{TemplateBinding Padding}"
                                           HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
@@ -1058,6 +1096,10 @@
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Grad.NavSelected}"/>
                             <Setter TargetName="Bar" Property="Opacity" Value="1"/>
                             <Setter Property="FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
+                        </Trigger>
+                        <!-- 仅键盘导航时点亮焦点环（审计 F-02）；鼠标点击不触发 -->
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Disabled}"/>

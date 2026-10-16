@@ -2,7 +2,9 @@ using System;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using MediaTools.Core;
+using MediaTools.Core.Logging;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
 using MediaTools.Core.Theme;
@@ -174,8 +176,20 @@ namespace MediaTools.App.Views
             Button swatch = new Button();
             Fluent.Style(swatch, "ButtonSwatch");
             swatch.Margin = new Thickness(0, 0, 8, 0);
-            swatch.Background = ThemeManager.FromHex(hex);
-            swatch.BorderBrush = ThemeManager.FromHex(hex);
+            // 改造前这里直接调 ThemeManager.FromHex(hex)，而 FromHex 解析失败会 throw
+            // FormatException。settings.json 按设计是人手可编辑的（ThemeManager 的注释
+            // 亲口要求「容错要宽一些」），一旦 CustomAccentColor 被写成 "red" / "#12"
+            // / "#0067C0 "（带空格）这类非法值，异常会在 MainWindow 构造期间抛出 ——
+            // 那时 DispatcherUnhandledException 还没订阅，异常直接逃逸、进程闪退。
+            // 现在改走容错路径：解析失败回落到当前生效的强调色并写日志，永不抛。
+            Color color;
+            if (!ThemeManager.TryParseHex(hex, out color))
+            {
+                color = ThemeManager.AccentColor;   // 回落当前生效的强调色
+                AppLog.Warn("Settings", "强调色格式非法（" + hex + "），色块已回落到当前强调色。");
+            }
+            swatch.Background = new SolidColorBrush(color);
+            swatch.BorderBrush = new SolidColorBrush(color);
             // 无障碍：色块只有颜色没有文字，读屏软件必须靠 Name 才知道这是什么（约定 11）
             System.Windows.Automation.AutomationProperties.SetName(swatch, "强调色 " + hex);
             swatch.Click += delegate
@@ -247,8 +261,15 @@ namespace MediaTools.App.Views
             desc.MaxWidth = 520;
             text.Children.Add(desc);
 
+            // 改造前这里只声明了 3 列，且 pill 与 statusText 都被 Grid.SetColumn(..., 1)，
+            // 即使补上 Add 也会重叠。现在扩成 4 列并各归其位：
+            //   0 = 左侧 Star 文本块（占满剩余宽度）
+            //   1 = 状态 pill（已就绪 / 缺失）
+            //   2 = statusText（颜色之外的第二重文字提示）
+            //   3 = 「指定」按钮
             Grid grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Grid.SetColumn(text, 0);
@@ -261,15 +282,19 @@ namespace MediaTools.App.Views
             Grid.SetColumn(pill, 1);
             grid.Children.Add(pill);
 
-            // 状态文字紧跟 pill，缺依赖时明确说「缺了会怎样」而不是只给一个色块
+            // 状态文字紧跟 pill，缺依赖时明确说「缺了会怎样」而不是只给一个色块。
+            // 改造前漏了 grid.Children.Add(statusText)：这个 TextBlock 从未进入视觉树，
+            // 所以 RefreshToolStatus 再勤快地写 Text、写 Foreground 也不显示 ——
+            // 这类缺陷代码审查看不出来（SetColumn 看着像已经挂上了），只有目视才能发现。
             if (statusText != null)
             {
                 statusText.Margin = new Thickness(0, 0, 12, 0);
                 statusText.VerticalAlignment = VerticalAlignment.Center;
-                Grid.SetColumn(statusText, 1);
+                Grid.SetColumn(statusText, 2);
+                grid.Children.Add(statusText);
             }
 
-            Grid.SetColumn(pick, 2);
+            Grid.SetColumn(pick, 3);
             grid.Children.Add(pick);
 
             Border wrap = new Border();
