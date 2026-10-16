@@ -350,6 +350,25 @@ namespace PerfBaseline
 
             Report("probe.inprocess.perfile.ms", fast);
             Report("probe.ffprobe.perfile.ms", slow);
+
+            // 分配量：快路径若分配重，1 万文件仍会产生可观 GC 压力 ——
+            // 所以「快」必须同时是「分配轻」，否则批量扫描时会被 GC 抵消掉一部分收益。
+            // 用 GC.GetAllocatedBytesForCurrentThread 量单次探测的托管分配。
+            if (samples.Count > 0)
+            {
+                const int allocRounds = 200;
+                MediaProbeResult ignored;
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < allocRounds; i++)
+                {
+                    ContainerHeaderProbe.TryProbe(samples[i % samples.Count], out ignored);
+                }
+                long after = GC.GetAllocatedBytesForCurrentThread();
+                ReportRaw("mem.allocPerInProcessProbe.bytes",
+                    (after - before) / (double)allocRounds, "bytes");
+            }
         }
 
         /// <summary>端到端：直接跑 SorterService.Scan，这是用户真正感知的数字。</summary>
@@ -518,6 +537,14 @@ namespace PerfBaseline
             string line = key + "=" + ms.ToString("F3");
             Results.Add(line);
             Console.WriteLine("  " + line.PadRight(46) + " (" + Describe(ms) + ")");
+        }
+
+        /// <summary>非时间量（如字节数）的报表项 —— 不要用 Describe 的时间格式去套它。</summary>
+        private static void ReportRaw(string key, double value, string unit)
+        {
+            string line = key + "=" + value.ToString("F3");
+            Results.Add(line);
+            Console.WriteLine("  " + line.PadRight(46) + " (" + value.ToString("N0") + " " + unit + ")");
         }
 
         private static string Describe(double ms)

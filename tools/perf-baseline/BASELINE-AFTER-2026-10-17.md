@@ -34,9 +34,22 @@ window.EnumTopLevel.once.ms=1.075
 window.EnumTopLevel.x10records.ms=15.988
 probe.inprocess.perfile.ms=1.004
 probe.ffprobe.perfile.ms=130.055
+mem.allocPerInProcessProbe.bytes=5109.120
 e2e.Scan.500videos.ms=6.192
 e2e.ScanLegacy.500videos.ms=20430.962
 ```
+
+**可复现性核对**（同一份代码、同一批文件、隔几分钟再跑一次）：
+
+| 指标 | 第一次 | 第二次 | 偏差 |
+|---|---|---|---|
+| `e2e.Scan.500videos.ms` | 6.192 | 4.847 | −22% |
+| `e2e.ScanLegacy.500videos.ms` | 20,430.962 | 22,322.799 | +9% |
+| `probe.inprocess.perfile.ms` | 1.004 | 1.15 | +15% |
+| `probe.ffprobe.perfile.ms` | 130.055 | 137.39 | +6% |
+
+倍数级结论（3300× / 129×）在两次运行间稳定；绝对值有 10–20% 的正常波动 ——
+这也是本文件把「同轮对照」与「跨轮对照」分开的原因。
 
 进程内探测覆盖率与正确性（8 个多容器样本）：
 
@@ -60,6 +73,28 @@ sample.webm   1920x1080 rot0  ↔  1920x1080 rot0  一致
 | **端到端扫描 500 个视频** | `e2e.Scan` **6.192 ms** | `e2e.ScanLegacy` **20,430.962 ms** | **3,299.6×** |
 | 扩展名判定 100 万次 | `lookup.HashSet` 11.478 ms | `lookup.ArrayIndexOf` 90.405 ms | **7.9×** |
 | 目录枚举 1 万文件 | `enum.onePass` 15.431 ms | `enum.twoPass` 21.998 ms | **1.43×** |
+
+### 分配量（为什么「快」必须同时是「分配轻」）
+
+```
+mem.allocPerInProcessProbe.bytes = 5109.120   （5,109 字节 / 次探测）
+```
+
+单次进程内探测分配约 **5 KB** 托管内存。这个数字重要，因为**快路径若分配重，
+1 万文件仍会产生可观 GC 压力，把省下的时间又赔回去**。
+5 KB × 10,000 文件 = 约 51 MB 的瞬时分配，对 .NET 的 GC 而言很轻。
+
+作为对照：旧路径每文件要创建 `Process` + `ProcessStartInfo` + 两个 `StringBuilder`
+（收 stdout/stderr）+ 若干中间字符串，分配量高出一个量级，且真正的代价是内核态进程创建。
+
+> **本轮没有测到的指标（如实说明）**
+> 原目标指标表里列过 `mem.Idle.mb` / `mem.Scanning.mb`。**这两个数字本工具测不了** ——
+> 它是控制台程序，不是 WPF 应用，测出来的只是它自己的内存，与「页面常驻对应用内存的影响」
+> 无关。方案 A 的 A7 把 4 个页面改成常驻（`Collapsed` 不参与布局渲染，但实例与数据一直在），
+> 这项风险目前只有定性判断，**没有数字**。
+>
+> 要拿到数字只能在真实应用里测（例如启动后读一次 `Process.PrivateMemorySize64`，
+> 扫描 1 万素材时再读一次）。建议在真机冒烟测试时顺手采集。
 
 **端到端那一行是本轮改造的结论性证据**：同一批 500 个文件、同一并发度（32）、同一轮采集，
 改造前 20.43 秒，改造后 6.19 毫秒。
