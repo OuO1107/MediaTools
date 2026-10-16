@@ -2,11 +2,11 @@ using System;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using MediaTools.Core;
 using MediaTools.Core.Logging;
 using MediaTools.Core.Platform;
-using MediaTools.Core.Settings;
 using MediaTools.Core.Theme;
 
 namespace MediaTools.App.Views
@@ -34,7 +34,10 @@ namespace MediaTools.App.Views
 
             ScrollViewer scroll = new ScrollViewer();
             scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            scroll.Padding = new Thickness(0, 0, 24, 32);
+            // 页面左右留白读轨 A 的 Padding.Page 令牌：改造前这里写死 Thickness(0, 0, 24, 32)，
+            // 而 Tokens.xaml 里的 Padding.Page 是另一个值 —— 同一件事两处定义，
+            // 「令牌是唯一来源」只对 XAML 成立。现在两边读同一份值（取不到才回落）。
+            scroll.Padding = Fluent.TokenThickness("Padding.Page", new Thickness(0, 0, 24, 32));
             StackPanel root = new StackPanel();
             root.Children.Add(Fluent.Spacer(16));
             root.Children.Add(Fluent.Title("设置"));
@@ -48,6 +51,8 @@ namespace MediaTools.App.Views
             _theme = Fluent.SegmentedListBox(
                 new string[] { "跟随系统", "浅色", "深色" },
                 ThemeIndex(_context.Settings.Appearance.ThemeMode));
+            // 无障碍：分段控件没有可见 label，读屏软件只能靠 Name 识别（UI-08）。
+            System.Windows.Automation.AutomationProperties.SetName(_theme, "主题");
             _theme.SelectionChanged += delegate
             {
                 string mode = _theme.SelectedIndex == 1 ? "Light" : _theme.SelectedIndex == 2 ? "Dark" : "System";
@@ -58,6 +63,7 @@ namespace MediaTools.App.Views
             };
 
             _followAccent = new CheckBox();
+            System.Windows.Automation.AutomationProperties.SetName(_followAccent, "跟随系统强调色");
             _followAccent.IsChecked = _context.Settings.Appearance.FollowAccentColor;
             _followAccent.Click += delegate
             {
@@ -83,22 +89,81 @@ namespace MediaTools.App.Views
                 accents.Children.Add(_customSwatch);
             }
 
+            // UI-02：改造前「强调色」的副说明写着「或在下方输入 #RRGGBB」，但界面里
+            // 根本没有任何输入框 —— 文案承诺了一个不存在的控件。这里补上真正的输入框，
+            // 让「自定义强调色」第一次真正可用（否则用户只能从三个预设里挑）。
+            TextBox accentInput = new TextBox();
+            accentInput.Width = 120;
+            accentInput.Text = _context.Settings.Appearance.FollowAccentColor
+                ? string.Empty
+                : (_context.Settings.Appearance.CustomAccentColor ?? string.Empty);
+            // 无障碍：输入框没有可见 label 与之关联，读屏软件只能靠 Name 识别（UI-08）。
+            System.Windows.Automation.AutomationProperties.SetName(accentInput, "自定义强调色");
+
+            Action<bool> commitAccent = delegate(bool showError)
+            {
+                string raw = (accentInput.Text ?? string.Empty).Trim();
+                Color parsed;
+                if (ThemeManager.TryParseHex(raw, out parsed))
+                {
+                    accentInput.ClearValue(Control.BorderBrushProperty);
+                    _context.Settings.Appearance.CustomAccentColor = raw;
+                    _context.Settings.Appearance.FollowAccentColor = false;
+                    _followAccent.IsChecked = false;
+                    _context.Settings.Appearance.ThemeMode =
+                        _theme.SelectedIndex == 1 ? "Light" : _theme.SelectedIndex == 2 ? "Dark" : "System";
+                    ApplyTheme();
+                    return;
+                }
+                // 非法值：不写设置，强调色回落到当前生效值。
+                // 只在「回车 / 失焦」时把描边染成危险色；打字过程中不报错 ——
+                // 否则输到一半（如 "#00"）就被判非法，体验很糟。
+                if (showError && raw.Length > 0)
+                {
+                    // Fluent.cs 没有暴露 TextBoxError 常量，按约定不擅自新增，直接用资源引用。
+                    // 注意用 Control.BorderBrushProperty（TextBox 模板渲染的是它），
+                    // 而不是 Border.BorderBrushProperty —— 后者是 Border 自己的 DP，设在 TextBox 上不会显示。
+                    accentInput.SetResourceReference(Control.BorderBrushProperty, "Brush.Danger");
+                }
+                else
+                {
+                    accentInput.ClearValue(Control.BorderBrushProperty);
+                }
+            };
+            // 内容变化时即时解析（合法就立刻生效，做所见即所得的预览）。
+            accentInput.TextChanged += delegate { commitAccent(false); };
+            accentInput.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Enter)
+                {
+                    commitAccent(true);
+                    e.Handled = true;
+                }
+            };
+            accentInput.LostFocus += delegate { commitAccent(true); };
+
             StackPanel appearance = new StackPanel();
             appearance.Children.Add(Fluent.Row("主题", "跟随 Windows 个性化设置", _theme));
             appearance.Children.Add(Fluent.Row("跟随系统强调色", "关闭后可指定固定强调色", _followAccent));
             appearance.Children.Add(Fluent.Row("强调色", "选择预设，或在下方输入 #RRGGBB", accents));
+            appearance.Children.Add(Fluent.Row("自定义强调色", "输入 #RRGGBB 后按回车生效；非法值会回落到当前强调色", accentInput));
             root.Children.Add(Fluent.Card("外观", string.Empty, appearance));
 
             // 启动行为
             _startWithWindows = new CheckBox();
+            System.Windows.Automation.AutomationProperties.SetName(_startWithWindows, "开机自启");
             _startWithWindows.IsChecked = _context.Settings.Startup.StartWithWindows;
             _startWithWindows.Click += delegate
             {
                 _context.Settings.Startup.StartWithWindows = _startWithWindows.IsChecked == true;
-                MediaTools.Core.Shell.StartupService.Apply(_startWithWindows.IsChecked == true, true);
+                // 同 App.cs：elevated 传真实提权状态，不再写死 true。
+                // 写死 true 时若将来改为按需提权（普通权限启动），自启会错误地走计划任务分支
+                // 而创建失败，表现为「勾了自启但不生效」。
+                MediaTools.Core.Shell.StartupService.Apply(_startWithWindows.IsChecked == true, _context.BossKey.IsElevated);
                 if (_context.Save != null) _context.Save();
             };
             _startMinimized = new CheckBox();
+            System.Windows.Automation.AutomationProperties.SetName(_startMinimized, "启动后最小化到托盘");
             _startMinimized.IsChecked = _context.Settings.Startup.StartMinimized;
             _startMinimized.Click += delegate
             {
@@ -106,6 +171,7 @@ namespace MediaTools.App.Views
                 if (_context.Save != null) _context.Save();
             };
             _minimizeToTray = new CheckBox();
+            System.Windows.Automation.AutomationProperties.SetName(_minimizeToTray, "关闭窗口时退到托盘");
             _minimizeToTray.IsChecked = _context.Settings.Startup.MinimizeToTrayOnClose;
             _minimizeToTray.Click += delegate
             {
@@ -141,8 +207,10 @@ namespace MediaTools.App.Views
 
             // 关于
             Button openLog = Fluent.Button("打开日志目录", false, false, true);
+            System.Windows.Automation.AutomationProperties.SetName(openLog, "打开日志目录");
             openLog.Click += delegate { TryOpen(AppPaths.LogFolder); };
             Button openSettings = Fluent.Button("打开", false, false, true);
+            System.Windows.Automation.AutomationProperties.SetName(openSettings, "打开设置文件");
             openSettings.Click += delegate { TryOpen(AppPaths.SettingsPath); };
             StackPanel about = new StackPanel();
             about.Children.Add(Fluent.Row("版本", "1.0.0 · " + AppPaths.DisplayName, openLog));
@@ -237,6 +305,9 @@ namespace MediaTools.App.Views
         private UIElement BuildToolRow(string name, ToolStatus status, TextBlock statusText, Action<string> onPicked)
         {
             Button pick = Fluent.Button("指定", false, false, true);
+            // 无障碍：三个工具行的按钮文字都是「指定」，读屏软件无法区分（UI-08），
+            // 用工具名把它唯一化。
+            System.Windows.Automation.AutomationProperties.SetName(pick, "指定 " + name + " 路径");
             pick.Click += delegate
             {
                 Microsoft.Win32.OpenFileDialog dialog = new Microsoft.Win32.OpenFileDialog();

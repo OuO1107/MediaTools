@@ -1,32 +1,7 @@
-using Microsoft.Win32;
+// 只保留 System：本文件仅定义 WindowSnapshot 与 MediaPauseResult，
+// 用到的 IntPtr / string / int / bool 全部来自 System 命名空间。
+// 改造前这里是约 30 行从类文件整块复制来的 using（其中 20+ 行未使用）。
 using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Runtime.Serialization;
-using System.Runtime.Serialization.Json;
-using System.Security.Principal;
-using System.Text;
-using System.Threading;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Data;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Effects;
-using System.Windows.Threading;
-using WinForms = System.Windows.Forms;
-using WpfApplication = System.Windows.Application;
-using WpfMessageBox = System.Windows.MessageBox;
-using Drawing = System.Drawing;
 
 namespace MediaTools.Modules.BossKey
 {

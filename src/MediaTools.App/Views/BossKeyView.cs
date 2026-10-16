@@ -1,9 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Input;
-using System.Windows.Interop;
 using MediaTools.Core.Logging;
 using MediaTools.Core.Theme;
 using MediaTools.Modules.BossKey;
@@ -32,7 +30,10 @@ namespace MediaTools.App.Views
 
             ScrollViewer scroll = new ScrollViewer();
             scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            scroll.Padding = new Thickness(0, 0, 24, 32);
+            // 页面左右留白读轨 A 的 Padding.Page 令牌：改造前这里写死 Thickness(0, 0, 24, 32)，
+            // 而 Tokens.xaml 里的 Padding.Page 是另一个值 —— 同一件事两处定义，
+            // 「令牌是唯一来源」只对 XAML 成立。现在两边读同一份值（取不到才回落）。
+            scroll.Padding = Fluent.TokenThickness("Padding.Page", new Thickness(0, 0, 24, 32));
             StackPanel root = new StackPanel();
 
             DockPanel header = new DockPanel();

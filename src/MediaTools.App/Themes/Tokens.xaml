@@ -27,7 +27,10 @@
     <FontFamily x:Key="Font.Text">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
     <FontFamily x:Key="Font.Mono">Cascadia Mono, Consolas, Sarasa Mono SC, Microsoft YaHei Mono</FontFamily>
 
-    <!-- 字重：WPF 的 SemiBold 对应 Segoe UI Variable 的 600 -->
+    <!-- 字重：WPF 的 SemiBold 对应 Segoe UI Variable 的 600。
+         Weight.Medium / Weight.Bold 目前全仓无引用（只用 Regular / SemiBold）——
+         保留是因为它们是字重阶梯里缺一不可的档位，删掉后新代码想用「Medium」时
+         只能手写字面值，反而重新制造「两套真相」。 -->
     <FontWeight x:Key="Weight.Regular">Regular</FontWeight>
     <FontWeight x:Key="Weight.Medium">Medium</FontWeight>
     <FontWeight x:Key="Weight.SemiBold">SemiBold</FontWeight>
@@ -73,7 +76,11 @@
     <!-- ============================ 4. 内边距（Thickness） ============================ -->
     <!-- 统一在这里定义，避免各处手写 Margin 造成 4px 网格漂移。 -->
 
-    <Thickness x:Key="Padding.Page">24,8,24,32</Thickness>        <!-- 内容区：上 8 / 左右 24 / 下 32 -->
+    <!-- 内容区：左右 24 / 下 32。顶部为 0，页头留白由 Fluent.Spacer(16) 承担。
+         这里以代码为准对齐四个 View 里实际在用的 new Thickness(0,0,24,32)：
+         令牌原值 24,8,24,32 与代码不一致，正是「令牌不是唯一来源」的破口。
+         若保留令牌里的 8，会和 Spacer(16) 叠加成 24，页头凭空多一段空白。 -->
+    <Thickness x:Key="Padding.Page">0,0,24,32</Thickness>
     <Thickness x:Key="Padding.Card">20</Thickness>
     <Thickness x:Key="Padding.Stat">16,12</Thickness>
     <Thickness x:Key="Padding.Row">0,12</Thickness>               <!-- 设置页「行」：左右由容器控制 -->
@@ -83,7 +90,10 @@
     <Thickness x:Key="Padding.Log">12</Thickness>
     <Thickness x:Key="Padding.InfoBar">16,12</Thickness>
     <Thickness x:Key="Padding.Toast">16,12</Thickness>
-    <Thickness x:Key="Padding.NavItem">12,0</Thickness>
+    <!-- 尺寸对齐到 ListOptionItem 的实际值（32 / 12,6），而不是设计稿的 38 / 12,0 ——
+         因为改视觉要重新目视全部页面，而本轮的目标是消除「两套真相」，不是改观感。
+         若将来要对齐设计稿，改令牌一处即可生效。 -->
+    <Thickness x:Key="Padding.NavItem">12,6</Thickness>
     <Thickness x:Key="Padding.Key">10,0</Thickness>
     <Thickness x:Key="Padding.Drop">24,32</Thickness>
     <Thickness x:Key="Padding.Hotkey">16</Thickness>
@@ -98,7 +108,7 @@
     <CornerRadius x:Key="Radius.NavItem">6</CornerRadius>
     <CornerRadius x:Key="Radius.Pill">9</CornerRadius>
     <CornerRadius x:Key="Radius.Progress">2</CornerRadius>
-    <CornerRadius x:Key="Radius.SegmentedInner">3</CornerRadius>
+    <CornerRadius x:Key="Radius.SegmentedInner">3</CornerRadius>  <!-- 分段控件内块：Controls.xaml 的 SegmentItem 本轮已从硬编码 3 改用本令牌 -->
     <CornerRadius x:Key="Radius.Switch">10</CornerRadius>
     <CornerRadius x:Key="Radius.Mark">5</CornerRadius>            <!-- 标题栏品牌 mark -->
 
@@ -114,7 +124,8 @@
 
     <!-- 结构 -->
     <sys:Double x:Key="Size.NavWidth">248</sys:Double>
-    <sys:Double x:Key="Size.NavItemHeight">38</sys:Double>
+    <!-- 同上：对齐 ListOptionItem 的 MinHeight=32，而不是设计稿的 38。 -->
+    <sys:Double x:Key="Size.NavItemHeight">32</sys:Double>
     <sys:Double x:Key="Size.TitleBarHeight">48</sys:Double>
     <sys:Double x:Key="Size.RowHeight">44</sys:Double>            <!-- 设置页「行」最小高度 -->
     <sys:Double x:Key="Size.LogHeight">132</sys:Double>
@@ -130,7 +141,11 @@
     <sys:Double x:Key="Size.AccentSwatch">32</sys:Double>
     <sys:Double x:Key="Size.ToastMinWidth">260</sys:Double>
 
-    <!-- 图标按钮（标题栏：44×40，命中区 ≥ 44） -->
+    <!-- 图标按钮（标题栏：44×40，命中区 ≥ 44）。
+         注意：本轮删掉了唯一的引用者 Controls.xaml 的 ButtonIcon / ButtonClose（0 引用死样式），
+         现在这两个令牌无引用 —— 标题栏按钮目前在 MainWindow 里手写 44/40。
+         保留令牌是为了让 MainWindow 改用它（见交接清单），删掉反而会让那两个数字
+         彻底没有出处。 -->
     <sys:Double x:Key="Size.IconButtonWidth">44</sys:Double>
     <sys:Double x:Key="Size.IconButtonHeight">40</sys:Double>
 
@@ -144,7 +159,9 @@
     <sys:Double x:Key="Size.NavBarWidth">3</sys:Double>
     <sys:Double x:Key="Size.NavBarHeight">16</sys:Double>
 
-    <!-- 命中区：桌面端最小 32×32，密集区不低于 28×28 -->
+    <!-- 命中区：桌面端最小 32×32，密集区不低于 28×28。
+         Size.HitMinDense 供密集区（表格行内小按钮、下拉项内联操作）使用，当前无引用 ——
+         保留而不是删除：一旦将来有密集控件需要它，手写 28 就又是一处硬编码。 -->
     <sys:Double x:Key="Size.HitMin">32</sys:Double>
     <sys:Double x:Key="Size.HitMinDense">28</sys:Double>
 
@@ -187,15 +204,23 @@
     <CubicEase x:Key="Motion.Ease.Normal" x:Shared="False" EasingMode="EaseOut"/>
 
     <!-- 抬升位移（规范 1.5）：负值 = 向上。
-         列表项（导航项 38px、表格行）一律用 Lift.None —— 只换背景，不位移。 -->
+         列表项（导航项 32px、表格行）一律用 Lift.None —— 只换背景，不位移。
+
+         接线现状（本轮）：Layout.xaml 的 CardShell / StatShell（Border 版卡片）的
+         hover 已改用 {DynamicResource Lift.Card}。Ct.Button.Filled / DropZone /
+         DropZoneDragOver 的抬升写在 Storyboard 的 To 上，那里**不能**用资源引用
+         （时间线树必须可冻结，详见 Controls.xaml / Layout.xaml 文件头），
+         只能保留字面值并在原地加注释指向本组令牌 —— 改这里要同步改那三处。 -->
     <sys:Double x:Key="Lift.None">0</sys:Double>
     <sys:Double x:Key="Lift.Card">-2</sys:Double>
     <sys:Double x:Key="Lift.Button">-1</sys:Double>
     <sys:Double x:Key="Lift.Drop">-2</sys:Double>
     <sys:Double x:Key="Lift.DropDrag">-3</sys:Double>
 
-    <!-- 减少动效：读 SystemParameters.ClientAreaAnimation == false 时，
-         把上面四个 Lift 置 0、Duration 置 0，或直接清空 RenderTransform。 -->
+    <!-- 减少动效由 App.OnStartup 读取 SystemParameters.ClientAreaAnimation 后写入
+         Application.Current.Resources["Motion.Enabled"]（bool）；本文件只声明令牌，
+         不负责探测。消费方可用 {DynamicResource Motion.Enabled} + DataTrigger
+         关闭抬升与时长。 -->
 
     <!-- ============================ 9. 排版约定（非资源，备忘） ============================
          1) 数字列必须 tabular-nums：<TextBlock Typography.NumeralAlignment="Tabular"/>

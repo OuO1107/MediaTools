@@ -21,6 +21,13 @@ namespace MediaTools.Modules.BossKey
         private IntPtr _ownHandle;
         private bool _registered;
 
+        // 「退出保护」选项（含 HideTray）的引用。HideBoundWindows / RestoreLastHidden
+        // 只在 HandleHotkey 链路里被调用，拿不到 AppSettings；最小改动是在 Load 时
+        // 把这个对象本身的引用存下来。AppSettings 是应用级单例（App.cs 的 Load/Save
+        // 传的是同一个 _context.Settings），BossKeyGuard 也已被 AppSettings.EnsureDefaults
+        // 保证非 null，所以这个引用在进程生命周期内稳定有效，不需要深拷贝。
+        private BossKeyGuardOptions _guard;
+
         /// <summary>状态变化（绑定列表、隐藏数量）时通知 UI 刷新。</summary>
         public event Action Changed;
         /// <summary>需要提示用户的一句话（如快捷键被占用）。</summary>
@@ -54,9 +61,11 @@ namespace MediaTools.Modules.BossKey
             {
                 BossKeyState loaded = SettingsStore.FromJson<BossKeyState>(settings.BossKeyRaw);
                 _state = loaded ?? new BossKeyState();
-                if (_state.Hotkey == null) _state.Hotkey = new HotkeySettings();
-                if (_state.BoundWindows == null) _state.BoundWindows = new List<WindowRecord>();
-                if (_state.LastHiddenWindows == null) _state.LastHiddenWindows = new List<WindowRecord>();
+                // 让版本迁移真的生效：改造前这里自己写了三行 null 检查，
+                // 把 BossKeyState.EnsureDefaults 里的 SettingsVersion 2/3/4/5 迁移逻辑绕过去了，
+                // 于是那四段迁移是「死代码」—— 将来真要迁移旧配置时会以为已经处理好了。
+                _state.EnsureDefaults();
+                _guard = settings.BossKeyGuard;
             }
         }
 
@@ -129,11 +138,17 @@ namespace MediaTools.Modules.BossKey
         /// <summary>宿主在 WndProc 里收到 WM_HOTKEY 时调用。</summary>
         public void HandleHotkey()
         {
+            bool changed;
             lock (_sync)
             {
-                if (HiddenCount > 0) RestoreLastHidden();
-                else HideBoundWindows();
+                if (HiddenCount > 0) changed = RestoreLastHidden();
+                else changed = HideBoundWindows();
             }
+
+            // RaiseChanged 会回调 UI 订阅者（MainWindow.SetBadge / BossKeyView 刷新），
+            // 必须在锁外发：改造前它在 lock 内被调用，等于「持服务锁跑 UI 代码」，
+            // 而 30 秒重绑定时器要抢同一把锁，会被 UI 线程拖住甚至形成死锁。
+            if (changed) RaiseChanged();
         }
 
         #endregion
@@ -422,7 +437,10 @@ namespace MediaTools.Modules.BossKey
 
         #region 隐藏 / 恢复
 
-        private void HideBoundWindows()
+        /// <summary>
+        /// 隐藏所有绑定窗口。返回值表示状态已变化（调用方据此在锁外发 RaiseChanged）。
+        /// </summary>
+        private bool HideBoundWindows()
         {
             List<WindowRecord> hidden = new List<WindowRecord>();
             foreach (WindowRecord record in _state.BoundWindows)
@@ -444,20 +462,45 @@ namespace MediaTools.Modules.BossKey
 
                 PauseMedia(record, hwnd);
                 Win32.HideWindowBestEffort(hwnd);
+
+                // HideTray（默认关）：连其他程序的托盘图标一起藏。
+                // 默认关的原因写在 BossKeyGuardOptions.HideTray 的注释里：这条链路依赖
+                // Explorer 的内部结构（跨进程读写 ToolbarWindow32），Win11 24H2 起可能失效、
+                // 杀软也常误报，所以必须容错 —— TrayIconManager 内部已全包 try/catch，
+                // 这里只把「改了哪些图标」记进记录供恢复用，成功与否都不影响隐藏主流程。
+                if (_guard != null && _guard.HideTray)
+                {
+                    record.HiddenTrayIcons = TrayIconManager.SetProcessIconsHidden(record.ProcessId, true);
+                }
+                else
+                {
+                    // 清掉上一轮遗留的图标记录：恢复阶段只清理 LastHiddenWindows 里的克隆，
+                    // 绑定记录上的字段会一直留着。不清的话，下次隐藏会把「早已恢复」的图标
+                    // 当成新藏的再克隆进去，恢复时白跑一趟并刷出误导性日志。
+                    record.HiddenTrayIcons = null;
+                }
+
                 hidden.Add(record.Clone());
             }
 
             _state.LastHiddenWindows = hidden;
             _state.HiddenSession = hidden.Count > 0;
             AppLog.Info(ModuleName, "已隐藏 " + hidden.Count + " 个窗口。");
-            RaiseChanged();
+            return true;
         }
 
-        private void RestoreLastHidden()
+        /// <summary>
+        /// 恢复上次隐藏的窗口。返回值表示状态已变化（调用方据此在锁外发 RaiseChanged）。
+        /// </summary>
+        private bool RestoreLastHidden()
         {
             int restored = 0;
             foreach (WindowRecord record in _state.LastHiddenWindows)
             {
+                // 先恢复托盘图标：即使窗口句柄已失效（下面 ResolveHandle 返回 0 会 continue），
+                // 被藏起来的图标也必须还原，否则进程还在、图标却永远消失，只能重启 Explorer。
+                RestoreTrayIcons(record);
+
                 IntPtr hwnd = ResolveHandle(record);
                 if (hwnd == IntPtr.Zero) continue;
                 Win32.RestoreWindowAsyncBestEffort(
@@ -473,7 +516,7 @@ namespace MediaTools.Modules.BossKey
             }
             ClearHidden();
             AppLog.Info(ModuleName, "已恢复 " + restored + " 个窗口。");
-            RaiseChanged();
+            return true;
         }
 
         /// <summary>
@@ -489,6 +532,10 @@ namespace MediaTools.Modules.BossKey
                     AppLog.Info(ModuleName, reason + "：释放 " + _state.LastHiddenWindows.Count + " 个隐藏窗口。");
                     foreach (WindowRecord record in _state.LastHiddenWindows)
                     {
+                        // 托盘图标先于窗口句柄恢复，理由同 RestoreLastHidden：
+                        // 句柄失效时也不能把托盘图标留在隐藏状态。
+                        RestoreTrayIcons(record);
+
                         IntPtr hwnd = ResolveHandle(record);
                         if (hwnd != IntPtr.Zero)
                         {
@@ -573,6 +620,34 @@ namespace MediaTools.Modules.BossKey
             catch (Exception ex)
             {
                 AppLog.Warn(ModuleName, "恢复静音失败。", ex);
+            }
+        }
+
+        /// <summary>
+        /// 恢复被 HideTray 藏起来的托盘图标。
+        /// TrayIconManager 内部已全包 try/catch，这里再兜一层 —— 这个开关默认关闭，
+        /// 且依赖 Explorer 内部结构（Win11 24H2 起可能失效、杀软常误报），
+        /// 绝不能让它打断隐藏/恢复的主流程。
+        /// </summary>
+        private void RestoreTrayIcons(WindowRecord record)
+        {
+            if (record == null || record.HiddenTrayIcons == null || record.HiddenTrayIcons.Count == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                TrayIconManager.RestoreIcons(record);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn(ModuleName, "恢复托盘图标失败。", ex);
+            }
+            finally
+            {
+                // 与 RestoreAudio 一致：无论成功与否都清空，避免重复恢复。
+                record.HiddenTrayIcons = new List<TrayIconRecord>();
             }
         }
 

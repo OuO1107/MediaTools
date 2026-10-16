@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -10,6 +9,7 @@ using MediaTools.Core;
 using MediaTools.Core.Logging;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
+using MediaTools.Modules.Scripting;
 using MediaTools.Modules.Sorter.Probing;
 
 namespace MediaTools.Modules.Sorter
@@ -95,11 +95,18 @@ namespace MediaTools.Modules.Sorter
                             GroupSummary group = map[file.Group];
                             switch (file.Category)
                             {
-                                case MediaCategory.Horizontal: group.Horizontal++; break;
-                                case MediaCategory.Vertical: group.Vertical++; break;
-                                case MediaCategory.Square: group.Square++; break;
+                                case MediaOrientation.Horizontal: group.Horizontal++; break;
+                                case MediaOrientation.Vertical: group.Vertical++; break;
+                                case MediaOrientation.Square: group.Square++; break;
                                 default: group.Unknown++; break;
                             }
+                            // 「需人工确认」在分组统计里同步累加。
+                            // 改造前 ScanSummary.ReviewCount 只有声明与读取、GroupSummary.Review
+                            // 也从未自增 —— 全代码库没有任何赋值点，所以素材整理页统计条
+                            // 第二格永远是 0。口径（已确认）：视频探测失败 / 宽高为 0 /
+                            // 分类为 Unknown 的算「需人工确认」，这里正是这条口径的落点
+                            // （Probe 在探测失败或宽高 <= 0 时会把 Category 置为 Unknown）。
+                            if (file.Category == MediaOrientation.Unknown) group.Review++;
                         }
                     });
 
@@ -110,11 +117,19 @@ namespace MediaTools.Modules.Sorter
                 foreach (MediaFile file in files)
                 {
                     if (!file.IsVideo) continue;
-                    file.Category = MediaCategory.Unknown;
+                    file.Category = MediaOrientation.Unknown;
                     map[file.Group].Unknown++;
+                    // ffprobe 不可用 = 视频全部「探测失败」，按同一口径计入需人工确认。
+                    map[file.Group].Review++;
                 }
                 summary.Message = "ffprobe 不可用，视频全部列入无法识别。可在设置里手动指定 ffprobe。";
             }
+
+            // 汇总「需人工确认」。改造前这里是空的，所以统计条第二格恒为 0；
+            // 口径：探测失败 / 宽高为 0 / 分类为 Unknown。
+            int reviewTotal = 0;
+            foreach (GroupSummary group in map.Values) reviewTotal += group.Review;
+            summary.ReviewCount = reviewTotal;
 
             summary.Groups.AddRange(map.Values);
             if (log != null)
@@ -146,6 +161,110 @@ namespace MediaTools.Modules.Sorter
                 log("准确模式需要 Python + OpenCV，当前不可用，已回退到快速（元数据）模式。");
             }
             return RunNative(root, options, ffprobe, progress, log, isCancelled);
+        }
+
+        /// <summary>
+        /// 预览：枚举 + 探测 + 生成 CSV 报告，但<b>不复制任何文件</b>。
+        /// 用途是让用户在执行前看到「哪个文件会被归到哪个目录」，避免跑完 1 万个文件
+        /// 才发现分组方式选错了（分组方式是三选一，选错代价很大）。
+        /// 与 RunNative 的差别只有一处：不做 File.Copy —— 其余分支（目标为空算 Review、
+        /// 目标已存在且大小相同算 Skipped、大小不同且开了删除原件算 Review）与
+        /// RunNative 逐条对齐，保证预览统计与真正执行的结果一致。
+        ///
+        /// 注意：全程不创建任何分类输出目录（不调 Directory.CreateDirectory）。
+        /// 唯一的目录创建发生在 WriteReport 内部 —— 那是报告目录 _orientation_sort_reports，
+        /// 与「分类输出目录」无关，是写报告的必然前提。
+        /// </summary>
+        public SortResult Preview(
+            string root,
+            SorterOptions options,
+            ToolStatus ffprobe,
+            Action<SortProgress> progress,
+            Action<string> log,
+            Func<bool> isCancelled)
+        {
+            SortResult result = new SortResult();
+            List<MediaFile> files = Enumerate(root, log);
+            if (files.Count == 0)
+            {
+                result.Message = "没有找到可整理的文件。";
+                return result;
+            }
+
+            bool probe = ffprobe != null && ffprobe.Found;
+            int done = 0;
+            int willAdd = 0;
+            for (int i = 0; i < files.Count; i++)
+            {
+                if (isCancelled != null && isCancelled())
+                {
+                    result.Message = "已取消。";
+                    return result;
+                }
+
+                MediaFile file = files[i];
+                if (file.IsVideo && probe) Probe(file, ffprobe.Path);
+
+                string target = BuildDestination(file);
+                if (string.IsNullOrEmpty(target))
+                {
+                    result.Review++;
+                }
+                else
+                {
+                    try
+                    {
+                        if (File.Exists(target))
+                        {
+                            long a = new FileInfo(file.Path).Length;
+                            long b = new FileInfo(target).Length;
+                            if (a == b)
+                            {
+                                result.Skipped++;
+                            }
+                            else if (options.DeleteOriginalsAfterVerify)
+                            {
+                                // 与 RunNative 一致：大小不一致时不覆盖、不删除，交给人处理
+                                result.Review++;
+                                if (log != null) log("已存在但大小不同，跳过：" + file.Path);
+                            }
+                            else
+                            {
+                                result.Skipped++;
+                            }
+                        }
+                        else
+                        {
+                            // 与 RunNative 唯一的差别：这里不 File.Copy，只累计「将新增」。
+                            willAdd++;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        // 只读探测长度也可能失败（文件被占用 / 枚举中被删），
+                        // 与 RunNative 一样记日志后继续，不中断整轮预览。
+                        if (log != null) log("预览失败：" + file.Path + " -> " + ex.Message);
+                        AppLog.Error(ModuleName, "预览失败：" + file.Path, ex);
+                    }
+                }
+
+                done++;
+                if (progress != null && (done % 5 == 0 || done == files.Count))
+                {
+                    SortProgress p = new SortProgress();
+                    p.Percent = (int)Math.Round(done * 100.0 / files.Count);
+                    p.Message = "预览 " + done + " / " + files.Count;
+                    progress(p);
+                }
+            }
+
+            // 预览不复制任何文件，Copied 恒为 0（显式写出，避免被误读成「统计遗漏」）。
+            result.Copied = 0;
+            result.ReportPath = WriteReport(root, files);
+            result.Success = true;
+            result.Message = "预览：将新增 " + willAdd + "，跳过 " + result.Skipped
+                + "，需人工确认 " + result.Review + "（未复制任何文件）";
+            return result;
         }
 
         #region 内置实现（快速模式 + 图片分类）
@@ -286,7 +405,25 @@ namespace MediaTools.Modules.Sorter
                     if (line == null) return;
                     if (line.StartsWith("PROGRESS:", StringComparison.Ordinal))
                     {
-                        ParseProgressLine(line.Substring(9), progress, log);
+                        // 解析统一走 Shared.PythonProgressParser（改造前本类自带一份
+                        // ParseProgressLine 拷贝，与 ResolveConversionService 重复）。
+                        string json = line.Substring(9);
+                        PythonProgress parsed;
+                        if (PythonProgressParser.TryParse(json, out parsed))
+                        {
+                            if (progress != null)
+                            {
+                                SortProgress p = new SortProgress();
+                                p.Percent = parsed.Percent;
+                                p.Message = parsed.Message;
+                                progress(p);
+                            }
+                        }
+                        else if (log != null)
+                        {
+                            // 错误处理统一为「解析失败时把原始行写进日志」。
+                            log(json);
+                        }
                     }
                     else if (log != null)
                     {
@@ -321,52 +458,6 @@ namespace MediaTools.Modules.Sorter
                 ? "准确模式整理完成：复制 " + result.Copied + "，需人工确认 " + result.Review
                 : "Python 退出码 " + process.ExitCode + "，请查看日志。";
             return result;
-        }
-
-        private static void ParseProgressLine(string json, Action<SortProgress> progress, Action<string> log)
-        {
-            // 脚本输出形如 PROGRESS:{"percent": 5.3, "message": "..."}
-            // 注意 percent 是**小数**（脚本里是 round(x, 1)），
-            // 曾经用 int.TryParse 解析 "5.3" 直接失败 → Percent 恒为 0
-            // → 界面进度条从头到尾不动，但任务其实正常跑完了。极易误判成「卡死」。
-            try
-            {
-                int percentIndex = json.IndexOf("\"percent\"", StringComparison.Ordinal);
-                int messageIndex = json.IndexOf("\"message\"", StringComparison.Ordinal);
-                SortProgress p = new SortProgress();
-                if (percentIndex >= 0)
-                {
-                    int start = json.IndexOf(':', percentIndex) + 1;
-                    int end = json.IndexOfAny(new char[] { ',', '}' }, start);
-                    if (end > start)
-                    {
-                        // 先按double 解析（覆盖 "5.3"），失败再退回 int（覆盖 "5"）
-                        double d;
-                        int v;
-                        string raw = json.Substring(start, end - start).Trim();
-                        if (double.TryParse(raw, System.Globalization.NumberStyles.Float,
-                                System.Globalization.CultureInfo.InvariantCulture, out d))
-                        {
-                            p.Percent = (int)Math.Round(d);
-                        }
-                        else if (int.TryParse(raw, out v))
-                        {
-                            p.Percent = v;
-                        }
-                    }
-                }
-                if (messageIndex >= 0)
-                {
-                    int start = json.IndexOf(':', messageIndex) + 1;
-                    int end = json.LastIndexOf('"');
-                    if (end > start) p.Message = json.Substring(start, end - start).Trim(' ', '"', '}');
-                }
-                if (progress != null) progress(p);
-            }
-            catch
-            {
-                if (log != null) log(json);
-            }
         }
 
         #endregion
@@ -413,7 +504,7 @@ namespace MediaTools.Modules.Sorter
                         MediaFile file = new MediaFile();
                         file.Path = entry.FullName;
                         file.IsVideo = isVideo;
-                        file.Category = isImage ? MediaCategory.Image : MediaCategory.Unknown;
+                        file.Category = isImage ? MediaOrientation.Image : MediaOrientation.Unknown;
                         ResolveGroup(file, root, rootName, dateRegex);
                         files.Add(file);
                     }
@@ -513,10 +604,10 @@ namespace MediaTools.Modules.Sorter
             {
                 int swap = width; width = height; height = swap;
             }
-            if (width <= 0 || height <= 0) file.Category = MediaCategory.Unknown;
-            else if (width > height) file.Category = MediaCategory.Horizontal;
-            else if (height > width) file.Category = MediaCategory.Vertical;
-            else file.Category = MediaCategory.Square;
+            if (width <= 0 || height <= 0) file.Category = MediaOrientation.Unknown;
+            else if (width > height) file.Category = MediaOrientation.Horizontal;
+            else if (height > width) file.Category = MediaOrientation.Vertical;
+            else file.Category = MediaOrientation.Square;
         }
 
         /// <summary>
@@ -556,12 +647,12 @@ namespace MediaTools.Modules.Sorter
 
         private static string BuildDestination(MediaFile file)
         {
-            if (file.Category == MediaCategory.Review) return string.Empty;
+            if (file.Category == MediaOrientation.Review) return string.Empty;
             string categoryName;
             if (file.IsVideo)
             {
-                if (file.Category == MediaCategory.Unknown) categoryName = "无法识别";
-                else categoryName = MediaCategory.Suffix(file.Category);
+                // Unknown → 「无法识别」由映射表给出（与改造前显式分支等价）。
+                categoryName = MediaOrientationText.FolderName(file.Category);
             }
             else
             {
@@ -600,7 +691,10 @@ namespace MediaTools.Modules.Sorter
                 foreach (MediaFile file in files)
                 {
                     sb.Append(Csv(file.Group)).Append(',')
-                      .Append(Csv(file.Category)).Append(',')
+                      // Category 改成枚举后这里显式取名字（改造前写的是小写常量字符串，
+                      // 现在是枚举名 Horizontal / Vertical / Unknown / Image / Review，
+                      // 语义一致，只是大小写随枚举命名）。
+                      .Append(Csv(file.Category.ToString())).Append(',')
                       .Append(Csv(file.Path)).Append(',')
                       .Append(Csv(BuildDestination(file))).Append(',')
                       .Append(file.Width).Append(',')

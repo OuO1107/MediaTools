@@ -1,8 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using MediaTools.Core.Logging;
@@ -27,14 +27,20 @@ namespace MediaTools.App.Views
         private readonly ComboBox _samples;
         private readonly CheckBox _deleteOriginals;
         private readonly ListView _table;
+        private readonly TextBlock _emptyHint;
+        private readonly TextBlock _modeHint;
         private readonly ProgressBar _progress;
         private readonly TextBlock _progressText;
         private readonly TextBox _log;
         private readonly Button _runButton;
         private readonly Button _scanButton;
+        private readonly Button _cancelButton;
         private readonly DispatcherTimer _saveDebounce;
         private bool _busy;
-        private bool _cancelRequested;
+        // 取消标志：UI 线程写、后台线程读，跨线程可见性靠 volatile。
+        // 改造前这个字段只有 `= false` 赋值，从未被置 true —— 服务层的取消链路
+        // （轮询 isCancelled + process.Kill()）完整却整条不可达，界面上也没有取消按钮。
+        private volatile bool _cancelRequested;
 
         public SorterView(AppContext context)
         {
@@ -42,7 +48,10 @@ namespace MediaTools.App.Views
 
             ScrollViewer scroll = new ScrollViewer();
             scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            scroll.Padding = new Thickness(0, 0, 24, 32);
+            // 页面左右留白读轨 A 的 Padding.Page 令牌：改造前这里写死 Thickness(0, 0, 24, 32)，
+            // 而 Tokens.xaml 里的 Padding.Page 是另一个值 —— 同一件事两处定义，
+            // 「令牌是唯一来源」只对 XAML 成立。现在两边读同一份值（取不到才回落）。
+            scroll.Padding = Fluent.TokenThickness("Padding.Page", new Thickness(0, 0, 24, 32));
             StackPanel root = new StackPanel();
 
             // 页头：标题 + 说明 + 三个操作（主按钮只有一个）
@@ -64,20 +73,36 @@ namespace MediaTools.App.Views
             StackPanel actions = new StackPanel();
             actions.Orientation = Orientation.Horizontal;
             DockPanel.SetDock(actions, Dock.Right);
+            // 三个按钮的语义必须分离（B05）：改造前「扫描」的实现体只有一行
+            // OnPreview(sender, e)，与「预览」完全等价 —— 两个按钮做同一件事。
+            // 现在：扫描 = 只读枚举 + 分组统计（不写任何文件）；预览 = 扫描 + 生成 CSV
+            // 报告（让用户看到「将要复制到哪里」），但不复制任何文件。
             _scanButton = Fluent.Button("扫描", false, false, false);
             _scanButton.Click += OnScan;
+            AutomationProperties.SetName(_scanButton, "扫描素材目录");
             Button previewButton = Fluent.Button("预览", false, false, false);
-            previewButton.Click += OnPreview;
+            previewButton.Click += OnPreviewClick;
+            AutomationProperties.SetName(previewButton, "预览分组结果");
             _runButton = Fluent.Button("开始整理", true, false, false);
             _runButton.Click += OnRun;
+            AutomationProperties.SetName(_runButton, "开始整理素材");
+            // 取消按钮：服务层的取消链路本来就是完整的（RunAccurate / Preview 轮询
+            // isCancelled，RunNative 逐文件轮询），缺的只是 UI 侧从来没把
+            // _cancelRequested 置 true，也没有入口。初始禁用，SetBusy(true) 时启用。
+            _cancelButton = Fluent.Button("取消", false, true, false);
+            _cancelButton.IsEnabled = false;
+            _cancelButton.Click += OnCancel;
+            AutomationProperties.SetName(_cancelButton, "取消当前任务");
             actions.Children.Add(_scanButton);
             actions.Children.Add(previewButton);
             actions.Children.Add(_runButton);
+            actions.Children.Add(_cancelButton);
             header.Children.Add(actions);
             root.Children.Add(header);
 
             // 拖放区
             _drop = BuildDropArea();
+            AutomationProperties.SetName(_drop, "选择或拖入素材目录");
             root.Children.Add(_drop);
             _pathText = Fluent.Mono(string.Empty);
             _pathText.Margin = new Thickness(0, 8, 0, 0);
@@ -121,19 +146,31 @@ namespace MediaTools.App.Views
             // 之前这里是 new ComboBox()，等于这套样式一直没人用。
             _mode = Fluent.SegmentedListBox(new string[] { "快速（元数据）", "准确（抽帧）" }, 1);
             _mode.SelectionChanged += OnOptionChanged;
-            left.Children.Add(Fluent.Row("识别模式", "准确模式需要 Python + OpenCV，未就绪时自动回退快速模式", _mode));
+            AutomationProperties.SetName(_mode, "识别模式");
+            // 说明行文案必须随探测结果变化（DESIGN-SPEC §3.1）：准确模式缺 OpenCV 时，
+            // 选中后要提示「未安装 OpenCV，已回退快速模式」，且不禁用控件、不弹窗。
+            // 改造前这里是写死的静态字符串，永远说「未就绪时自动回退」，与实际探测结果无关。
+            // Fluent.Row 的说明只收字符串，所以按与 Fluent.Stat 相同的结构化契约取出
+            // 它内部的说明 TextBlock（Border.Child = Grid，Grid.Children[0] = 文本 StackPanel，
+            // Children[1] = 说明 TextBlock），在 LoadSettings 里按探测结果改写文案。
+            Border modeRow = Fluent.Row("识别模式", "准确模式需要 Python + OpenCV，未就绪时自动回退快速模式", _mode);
+            _modeHint = (TextBlock)((StackPanel)((Grid)modeRow.Child).Children[0]).Children[1];
+            left.Children.Add(modeRow);
             _workers = new TextBox();
             _workers.Width = 80;
             _workers.TextChanged += OnWorkersChanged;
+            AutomationProperties.SetName(_workers, "并发数");
             left.Children.Add(Fluent.Row("并发数", "固态硬盘建议 16–32，机械硬盘建议 4–8", _workers));
 
             StackPanel right = new StackPanel();
             right.Margin = new Thickness(16, 0, 0, 0);
             _groupMode = BuildCombo(new string[] { "自动识别日期文件夹", "整个选中目录一组", "按日期分组" });
             _groupMode.SelectionChanged += OnOptionChanged;
+            AutomationProperties.SetName(_groupMode, "分组方式");
             right.Children.Add(Fluent.Row("分组方式", "输出目录形如 2667横版素材，导入剪辑软件更好认", _groupMode));
             _samples = BuildCombo(new string[] { "3 帧", "5 帧", "8 帧", "10 帧" });
             _samples.SelectionChanged += OnOptionChanged;
+            AutomationProperties.SetName(_samples, "抽帧数");
             right.Children.Add(Fluent.Row("抽帧数", "仅准确模式生效", _samples));
 
             Grid.SetColumn(left, 0);
@@ -145,14 +182,26 @@ namespace MediaTools.App.Views
             optionBody.Children.Add(options);
             _deleteOriginals = new CheckBox();
             _deleteOriginals.Click += OnOptionChanged;
+            AutomationProperties.SetName(_deleteOriginals, "整理后删除原位置素材");
             optionBody.Children.Add(Fluent.Row("整理后删除原位置素材",
                 "先复制并校验通过后才删除，且只作用於视频；图片原片不会被删除", _deleteOriginals));
             root.Children.Add(Fluent.Card("整理选项", "修改后立即生效", optionBody));
 
             // 结果表
             _table = BuildTable();
+            // 空状态（DESIGN-SPEC §3.1）：表格区在没有数据时不能是一片空白，
+            // 要显示「尚未扫描。选择目录后点击「扫描」」，且不使用插画。
+            // 做法是把表格与空态文案叠在同一个 Grid 里，设置 ItemsSource 的地方
+            // 同步切换可见性（见 UpdateEmptyState）。
+            _emptyHint = Fluent.Caption("尚未扫描。选择目录后点击「扫描」");
+            _emptyHint.HorizontalAlignment = HorizontalAlignment.Center;
+            _emptyHint.VerticalAlignment = VerticalAlignment.Center;
+            _emptyHint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Tertiary");
+            Grid tableArea = new Grid();
+            tableArea.Children.Add(_table);
+            tableArea.Children.Add(_emptyHint);
             StackPanel tableBody = new StackPanel();
-            tableBody.Children.Add(_table);
+            tableBody.Children.Add(tableArea);
             _progress = new ProgressBar();
             _progress.Margin = new Thickness(0, 12, 0, 6);
             _progress.Height = 4;
@@ -170,10 +219,14 @@ namespace MediaTools.App.Views
             Fluent.Style(_log, Fluent.StyleLogBox);
             _log.IsReadOnly = true;
             _log.AcceptsReturn = true;
-            _log.Height = 132;
+            // 用 MinHeight 而不是固定 Height（DESIGN-SPEC §5.3：文本缩放到 200% 不截断，
+            // 禁固定高度）。132 是 Tokens.xaml 里 Size.LogHeight 令牌的字面值 ——
+            // 令牌本身归别的代理维护，这里只用字面值并保持数值一致。
+            _log.MinHeight = 132;
             _log.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _log.TextWrapping = TextWrapping.Wrap;
             _log.Text = "等待任务…";
+            AutomationProperties.SetName(_log, "运行日志");
             root.Children.Add(Fluent.Card("运行日志", "同时写入 CSV 报告", _log));
 
             scroll.Content = root;
@@ -191,6 +244,8 @@ namespace MediaTools.App.Views
             Unloaded += OnUnloaded;
 
             LoadSettings();
+            // 初始无数据，表格区显示空态文案。
+            UpdateEmptyState();
         }
 
         /// <summary>
@@ -300,7 +355,9 @@ namespace MediaTools.App.Views
             view.Columns.Add(Column("无法识别", 80, "Unknown", true));
             view.Columns.Add(Column("状态", 100, "Status", false));
             list.View = view;
-            list.Height = 180;
+            // MinHeight 而非固定 Height（DESIGN-SPEC §5.3：文本缩放到 200% 不截断，禁固定高度）。
+            // 固定 180 在大字号下会把表格内容裁掉。
+            list.MinHeight = 180;
             return list;
         }
 
@@ -330,6 +387,31 @@ namespace MediaTools.App.Views
             _samples.SelectedIndex = options.AccurateSamples == 3 ? 0 : options.AccurateSamples == 8 ? 2 : options.AccurateSamples == 10 ? 3 : 1;
             _deleteOriginals.IsChecked = options.DeleteOriginalsAfterVerify;
             SetRoot(options.LastRoot);
+
+            // 识别模式说明行随实际探测结果变化（DESIGN-SPEC §3.1）。
+            // 改造前这行是静态字符串「…未就绪时自动回退快速模式」，与实际探测结果无关。
+            // 规范明确要求：缺 OpenCV 时只在说明行提示，不禁用控件、不弹窗 ——
+            // 用户仍可切到准确模式，服务层运行时会回退快速模式并在日志里说明。
+            bool pythonReady = _context.Python != null && _context.Python.Found;
+            if (pythonReady)
+            {
+                _modeHint.Text = "准确模式需要 Python + OpenCV；已检测到 Python，可切换到准确模式";
+            }
+            else
+            {
+                _modeHint.Text = "未检测到 Python，将使用快速（元数据）模式";
+                _modeHint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Warning");
+            }
+        }
+
+        /// <summary>
+        /// 按当前表格数据切换空态文案的可见性（DESIGN-SPEC §3.1）。
+        /// ItemsSource 为空或没有行时显示「尚未扫描…」，否则折叠。
+        /// </summary>
+        private void UpdateEmptyState()
+        {
+            bool empty = _table.Items.Count == 0;
+            _emptyHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void SaveOptions()
@@ -411,12 +493,12 @@ namespace MediaTools.App.Views
             if (_context.Save != null) _context.Save();
         }
 
+        /// <summary>
+        /// 扫描：只读枚举 + 分组统计，<b>不写任何文件</b>（就是 SorterService.Scan）。
+        /// 改造前它与「预览」是同一个实现体（OnScan 只有一行 OnPreview(sender, e)），
+        /// 两个按钮行为完全一致；现在按语义分开。
+        /// </summary>
         private void OnScan(object sender, RoutedEventArgs e)
-        {
-            OnPreview(sender, e);
-        }
-
-        private void OnPreview(object sender, RoutedEventArgs e)
         {
             string root = _context.Settings.Sorter.LastRoot;
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
@@ -428,8 +510,14 @@ namespace MediaTools.App.Views
 
             SetBusy(true);
             _cancelRequested = false;
-            SorterOptions options = _context.Settings.Sorter;
+            SorterOptions options = Snapshot(_context.Settings.Sorter);
             var ffprobe = _context.Ffprobe;
+
+            // 不确定态：模板（Controls.xaml 的 ProgressBar）早就有这个能力
+            // —— IsIndeterminate=True 时切到 Scan 层播三档 GradientStop 动画，
+            // 只是视图从未启用过，扫描阶段一直显示停在 0% 的确定态进度条。
+            // 扫描是枚举 + 探测，没有可预估的总量，所以用不确定态。
+            _progress.IsIndeterminate = true;
 
             Task.Factory.StartNew(delegate
             {
@@ -443,9 +531,11 @@ namespace MediaTools.App.Views
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         _table.ItemsSource = summary.Groups;
+                        UpdateEmptyState();
                         _statTotal.Text = summary.TotalFiles.ToString();
                         _statReview.Text = summary.ReviewCount.ToString();
                         _statGroups.Text = summary.Groups.Count.ToString();
+                        _progress.IsIndeterminate = false;
                         _progress.Value = 0;
                         _progressText.Text = string.IsNullOrEmpty(summary.Message)
                             ? "扫描完成：" + summary.TotalFiles + " 个文件"
@@ -460,6 +550,7 @@ namespace MediaTools.App.Views
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         AppendLog("扫描失败：" + ex.Message);
+                        _progress.IsIndeterminate = false;
                         _progressText.Text = "扫描失败";
                     }));
                 }
@@ -467,6 +558,84 @@ namespace MediaTools.App.Views
                 {
                     // 无条件恢复 UI：成功、失败、取消三条路径都要经过这里。
                     // 改造前 SetBusy(false) 只写在成功回调里，异常时按钮就永久灰掉了。
+                    Dispatcher.BeginInvoke(new Action(delegate { SetBusy(false); }));
+                }
+            });
+        }
+
+        /// <summary>
+        /// 预览：扫描 + 生成 CSV 报告（让用户在执行前看到「将要复制到哪里」），
+        /// 但<b>不复制任何文件</b>。与「扫描」的区别就是多了这份报告。
+        /// </summary>
+        private void OnPreviewClick(object sender, RoutedEventArgs e)
+        {
+            string root = _context.Settings.Sorter.LastRoot;
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+            {
+                AppendLog("请先选择素材目录。");
+                return;
+            }
+            if (_busy) return;
+
+            SetBusy(true);
+            _cancelRequested = false;
+            SorterOptions options = Snapshot(_context.Settings.Sorter);
+            var ffprobe = _context.Ffprobe;
+
+            // 与扫描同理：预览也是枚举 + 探测，没有可预估的总量，用不确定态。
+            _progress.IsIndeterminate = true;
+
+            Task.Factory.StartNew(delegate
+            {
+                // 与 OnScan 同理：委托体必须自带 try/catch，否则异常会让 SetBusy(false)
+                // 永远执行不到，按钮永久灰掉且日志里没有任何线索。
+                try
+                {
+                    SortResult result = _context.Sorter.Preview(
+                        root, options, ffprobe,
+                        delegate(SortProgress p)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                _progress.Value = p.Percent;
+                                if (!string.IsNullOrEmpty(p.Message)) _progressText.Text = p.Message;
+                            }));
+                        },
+                        delegate(string line)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate { AppendLog(line); }));
+                        },
+                        delegate { return _cancelRequested; });
+
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _progress.IsIndeterminate = false;
+                        _progress.Value = 0;
+                        _progressText.Text = result.Message;
+                        AppendLog(result.Message);
+                        if (!string.IsNullOrEmpty(result.ReportPath))
+                        {
+                            AppendLog("报告：" + result.ReportPath);
+                            MainWindow.Instance.ShowToast("预览完成 · 报告：" + result.ReportPath);
+                        }
+                        else
+                        {
+                            MainWindow.Instance.ShowToast("预览完成");
+                        }
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Sorter", "预览失败。", ex);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        AppendLog("预览失败：" + ex.Message);
+                        _progress.IsIndeterminate = false;
+                        _progressText.Text = "预览失败";
+                    }));
+                }
+                finally
+                {
                     Dispatcher.BeginInvoke(new Action(delegate { SetBusy(false); }));
                 }
             });
@@ -484,7 +653,10 @@ namespace MediaTools.App.Views
 
             SetBusy(true);
             _cancelRequested = false;
-            SorterOptions options = _context.Settings.Sorter;
+            SorterOptions options = Snapshot(_context.Settings.Sorter);
+
+            // 整理有明确的总文件数，用确定态进度条（与扫描/预览的不确定态相对）。
+            _progress.IsIndeterminate = false;
 
             Task.Factory.StartNew(delegate
             {
@@ -492,7 +664,7 @@ namespace MediaTools.App.Views
                 // try/catch 的话，Run 一旦抛（复制 / 校验 / 删除原件时的文件 IO 异常、
                 // Directory.CreateDirectory、Parallel.For 的 AggregateException 等），
                 // SetBusy(false) 就永远执行不到 —— 按钮永久灰掉，日志里一个字都不会有。
-                // 必须在这里兜住（注意：这里是「整理」，与 OnPreview 的扫描是两处独立的任务）。
+                // 必须在这里兜住（注意：这里是「整理」，与扫描/预览是两处独立的任务）。
                 try
                 {
                     SortResult result = _context.Sorter.Run(
@@ -539,6 +711,40 @@ namespace MediaTools.App.Views
             });
         }
 
+        /// <summary>
+        /// 取消当前任务。改造前服务层的取消链路是完整的（RunAccurate / Preview 轮询
+        /// isCancelled 并 process.Kill()，RunNative 逐文件轮询），但 UI 层从未把
+        /// _cancelRequested 置 true，也没有入口 —— 整条链路不可达。这里补上入口：
+        /// 服务层返回 Message = "已取消。"，finally 里照常恢复 UI（B06），无需额外处理。
+        /// </summary>
+        private void OnCancel(object sender, RoutedEventArgs e)
+        {
+            // UI 线程写、后台线程读。字段是 volatile，保证后台能立刻看到这次写入。
+            _cancelRequested = true;
+            _progressText.Text = "正在取消…";
+            AppendLog("已请求取消，等待当前文件处理结束…");
+        }
+
+        /// <summary>
+        /// 进后台前做值快照：options 是 _context.Settings.Sorter 的引用，
+        /// 而 UI 线程仍可能在后台任务运行期间改它（OnOptionChanged / OnWorkersChanged），
+        /// 那样后台会读到半新半旧的配置。
+        ///
+        /// SorterOptions 定义在 Core\Settings\AppSettings.cs（不属于本页），
+        /// 不能给它加 Clone()，所以在这里逐字段拷一份新的。
+        /// </summary>
+        private static SorterOptions Snapshot(SorterOptions options)
+        {
+            SorterOptions snapshot = new SorterOptions();
+            snapshot.OrientationMode = options.OrientationMode;
+            snapshot.GroupMode = options.GroupMode;
+            snapshot.Workers = options.Workers;
+            snapshot.AccurateSamples = options.AccurateSamples;
+            snapshot.DeleteOriginalsAfterVerify = options.DeleteOriginalsAfterVerify;
+            snapshot.LastRoot = options.LastRoot;
+            return snapshot;
+        }
+
         /// <summary>Toast 文案截断。完整结果在进度文案与日志里，Toast 只给一句结论。</summary>
         private static string ToastBrief(string message, int maxLength)
         {
@@ -552,6 +758,10 @@ namespace MediaTools.App.Views
             _busy = busy;
             _runButton.IsEnabled = !busy;
             _scanButton.IsEnabled = !busy;
+            // 忙碌时启用取消；空闲时禁用并复位取消标志，避免上一轮的取消请求
+            // 泄漏到下一次任务（否则新一轮一启动就会被立刻取消）。
+            _cancelButton.IsEnabled = busy;
+            if (!busy) _cancelRequested = false;
         }
 
         private void AppendLog(string line)
