@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using MediaTools.Core.Logging;
 using MediaTools.Core.Theme;
 using MediaTools.Modules.Resolve;
 
@@ -181,30 +182,62 @@ namespace MediaTools.App.Views
         {
             string root = _context.Settings.Resolve.DraftRoot;
             if (string.IsNullOrEmpty(root)) return;
+            // 补 _busy 保护：改造前这里没有守卫，快速连点「重新扫描」会并发启动多个扫描任务，
+            // 它们各自回写同一批 UI 并并发替换 _projects —— 先启动的旧任务若后返回，
+            // 会用过期结果覆盖新结果。OnConvert 一直有同样的守卫，这里补齐保持一致。
+            if (_busy) return;
             _busy = true;
             _scanButton.IsEnabled = false;
             Task.Factory.StartNew(delegate
             {
-                List<ProjectEntry> projects = _context.DraftDiscovery.Scan(root);
-                Dispatcher.BeginInvoke(new Action(delegate
+                // 未观察的 Task 异常不会冒泡到 DispatcherUnhandledException：委托体里不套
+                // try/catch 的话，Scan 一旦抛（目录被删 / 无权限时 new DirectoryInfo(root).Name、
+                // Parallel.For 的 AggregateException 等），恢复 UI 的代码就永远执行不到 ——
+                // 按钮永久灰掉、进度条停在原地，而日志里一个字都不会有。必须在这里兜住。
+                try
                 {
-                    _projects = projects;
-                    List<DraftEntry> flat = new List<DraftEntry>();
-                    foreach (ProjectEntry project in projects)
+                    List<ProjectEntry> projects = _context.DraftDiscovery.Scan(root);
+                    Dispatcher.BeginInvoke(new Action(delegate
                     {
-                        foreach (DraftEntry draft in project.Drafts)
+                        _projects = projects;
+                        List<DraftEntry> flat = new List<DraftEntry>();
+                        foreach (ProjectEntry project in projects)
                         {
-                            if (draft.IsSubTimeline) draft.Title = "  └ " + draft.Title;
-                            flat.Add(draft);
+                            foreach (DraftEntry draft in project.Drafts)
+                            {
+                                // 改造前这里写的是 draft.Title = "  └ " + draft.Title —— 在渲染时
+                                // 原地改领域对象，而 _projects 在多轮扫描间复用同一批 DraftEntry 实例，
+                                // 于是每扫一次就多叠一层「  └ 」。现在只负责收平，缩进前缀交给
+                                // DraftEntry.DisplayTitle 在展示层派生，扫多少次都只加一层。
+                                flat.Add(draft);
+                            }
                         }
-                    }
-                    _drafts.ItemsSource = flat;
-                    _drafts.DisplayMemberPath = "Title";
-                    _progressText.Text = "发现 " + projects.Count + " 个工程";
-                    _busy = false;
-                    _scanButton.IsEnabled = true;
-                    UpdateActions();
-                }));
+                        _drafts.ItemsSource = flat;
+                        _drafts.DisplayMemberPath = "DisplayTitle";
+                        _progressText.Text = "发现 " + projects.Count + " 个工程";
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Resolve", "重新扫描失败。", ex);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        AppendLog("扫描失败：" + ex.Message);
+                        _progressText.Text = "扫描失败";
+                    }));
+                }
+                finally
+                {
+                    // 无条件恢复 UI：成功、失败、取消三条路径都要经过这里。
+                    // 恢复动作放在 finally 而不是成功回调里，是本次修复的关键 ——
+                    // 放成功回调里意味着只有成功才解锁，异常时按钮就永久灰掉了。
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _busy = false;
+                        _scanButton.IsEnabled = true;
+                        UpdateActions();
+                    }));
+                }
             });
         }
 
@@ -223,36 +256,62 @@ namespace MediaTools.App.Views
 
             Task.Factory.StartNew(delegate
             {
-                ConvertResult result = _context.Resolve.Convert(
-                    draft, _context.Settings.Resolve, _context.Python,
-                    delegate(ConvertProgress p)
-                    {
-                        Dispatcher.BeginInvoke(new Action(delegate
-                        {
-                            _progress.Value = p.Percent;
-                            if (!string.IsNullOrEmpty(p.Message)) _progressText.Text = p.Message;
-                        }));
-                    },
-                    delegate(string line)
-                    {
-                        Dispatcher.BeginInvoke(new Action(delegate { AppendLog(line); }));
-                    },
-                    delegate { return _cancelRequested; });
-
-                Dispatcher.BeginInvoke(new Action(delegate
+                // 未观察的 Task 异常不会冒泡到 DispatcherUnhandledException：委托体里不套
+                // try/catch 的话，Convert 一旦抛（Python 进程启动失败、Directory.CreateDirectory、
+                // 输出目录不可写等文件 IO 异常），恢复 UI 的代码就永远执行不到 ——
+                // 「转换所选时间线」按钮永久灰掉，日志里也一个字都不会有。必须在这里兜住。
+                try
                 {
-                    AppendLog(result.Message);
-                    _progressText.Text = result.Message;
-                    _outputText.Text = result.OutputDirectory;
-                    _busy = false;
-                    _convertButton.IsEnabled = true;
-                    if (result.Success && _context.Settings.Resolve.OpenOutputAfterConvert &&
-                        !string.IsNullOrEmpty(result.OutputDirectory) && Directory.Exists(result.OutputDirectory))
+                    ConvertResult result = _context.Resolve.Convert(
+                        draft, _context.Settings.Resolve, _context.Python,
+                        delegate(ConvertProgress p)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                _progress.Value = p.Percent;
+                                if (!string.IsNullOrEmpty(p.Message)) _progressText.Text = p.Message;
+                            }));
+                        },
+                        delegate(string line)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate { AppendLog(line); }));
+                        },
+                        delegate { return _cancelRequested; });
+
+                    Dispatcher.BeginInvoke(new Action(delegate
                     {
-                        try { System.Diagnostics.Process.Start("explorer.exe", result.OutputDirectory); }
-                        catch { }
-                    }
-                }));
+                        AppendLog(result.Message);
+                        _progressText.Text = result.Message;
+                        _outputText.Text = result.OutputDirectory;
+                        if (result.Success && _context.Settings.Resolve.OpenOutputAfterConvert &&
+                            !string.IsNullOrEmpty(result.OutputDirectory) && Directory.Exists(result.OutputDirectory))
+                        {
+                            try { System.Diagnostics.Process.Start("explorer.exe", result.OutputDirectory); }
+                            catch { }
+                        }
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Resolve", "转换失败。", ex);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        AppendLog("转换失败：" + ex.Message);
+                        _progressText.Text = "转换失败";
+                    }));
+                }
+                finally
+                {
+                    // 无条件恢复 UI：成功、失败、取消三条路径都要经过这里。
+                    // 改造前 _busy=false / _convertButton.IsEnabled=true 只写在成功回调里，
+                    // 异常时根本走不到，按钮就永久灰掉。放 finally 才能保证三条路径都解锁。
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _busy = false;
+                        _convertButton.IsEnabled = true;
+                        UpdateActions();
+                    }));
+                }
             });
         }
 

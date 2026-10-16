@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using MediaTools.Core.Logging;
 using MediaTools.Core.Theme;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Sorter;
@@ -432,21 +433,42 @@ namespace MediaTools.App.Views
 
             Task.Factory.StartNew(delegate
             {
-                ScanSummary summary = _context.Sorter.Scan(root, options, ffprobe, null);
-                Dispatcher.BeginInvoke(new Action(delegate
+                // 未观察的 Task 异常不会冒泡到 DispatcherUnhandledException：委托体里不套
+                // try/catch 的话，Scan 一旦抛（目录被删 / 无权限、Parallel.For 的
+                // AggregateException、文件枚举 IO 异常等），SetBusy(false) 就永远执行不到 ——
+                // 「扫描 / 开始整理」按钮永久灰掉，而日志里一个字都不会有。必须在这里兜住。
+                try
                 {
-                    _table.ItemsSource = summary.Groups;
-                    _statTotal.Text = summary.TotalFiles.ToString();
-                    _statReview.Text = summary.ReviewCount.ToString();
-                    _statGroups.Text = summary.Groups.Count.ToString();
-                    _progress.Value = 0;
-                    _progressText.Text = string.IsNullOrEmpty(summary.Message)
-                        ? "扫描完成：" + summary.TotalFiles + " 个文件"
-                        : summary.Message;
-                    AppendLog("扫描完成：" + summary.TotalFiles + " 个文件，" + summary.Groups.Count + " 个分组。");
-                    SetBusy(false);
-                    MainWindow.Instance.ShowToast("扫描完成 · " + summary.TotalFiles + " 个文件");
-                }));
+                    ScanSummary summary = _context.Sorter.Scan(root, options, ffprobe, null);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _table.ItemsSource = summary.Groups;
+                        _statTotal.Text = summary.TotalFiles.ToString();
+                        _statReview.Text = summary.ReviewCount.ToString();
+                        _statGroups.Text = summary.Groups.Count.ToString();
+                        _progress.Value = 0;
+                        _progressText.Text = string.IsNullOrEmpty(summary.Message)
+                            ? "扫描完成：" + summary.TotalFiles + " 个文件"
+                            : summary.Message;
+                        AppendLog("扫描完成：" + summary.TotalFiles + " 个文件，" + summary.Groups.Count + " 个分组。");
+                        MainWindow.Instance.ShowToast("扫描完成 · " + summary.TotalFiles + " 个文件");
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Sorter", "扫描失败。", ex);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        AppendLog("扫描失败：" + ex.Message);
+                        _progressText.Text = "扫描失败";
+                    }));
+                }
+                finally
+                {
+                    // 无条件恢复 UI：成功、失败、取消三条路径都要经过这里。
+                    // 改造前 SetBusy(false) 只写在成功回调里，异常时按钮就永久灰掉了。
+                    Dispatcher.BeginInvoke(new Action(delegate { SetBusy(false); }));
+                }
             });
         }
 
@@ -466,32 +488,54 @@ namespace MediaTools.App.Views
 
             Task.Factory.StartNew(delegate
             {
-                SortResult result = _context.Sorter.Run(
-                    root, options, _context.Python, _context.Ffprobe,
-                    delegate(SortProgress p)
-                    {
-                        Dispatcher.BeginInvoke(new Action(delegate
-                        {
-                            _progress.Value = p.Percent;
-                            if (!string.IsNullOrEmpty(p.Message)) _progressText.Text = p.Message;
-                        }));
-                    },
-                    delegate(string line)
-                    {
-                        Dispatcher.BeginInvoke(new Action(delegate { AppendLog(line); }));
-                    },
-                    delegate { return _cancelRequested; });
-
-                Dispatcher.BeginInvoke(new Action(delegate
+                // 未观察的 Task 异常不会冒泡到 DispatcherUnhandledException：委托体里不套
+                // try/catch 的话，Run 一旦抛（复制 / 校验 / 删除原件时的文件 IO 异常、
+                // Directory.CreateDirectory、Parallel.For 的 AggregateException 等），
+                // SetBusy(false) 就永远执行不到 —— 按钮永久灰掉，日志里一个字都不会有。
+                // 必须在这里兜住（注意：这里是「整理」，与 OnPreview 的扫描是两处独立的任务）。
+                try
                 {
-                    AppendLog(result.Message);
-                    if (!string.IsNullOrEmpty(result.ReportPath)) AppendLog("报告：" + result.ReportPath);
-                    _progressText.Text = result.Message;
-                    SetBusy(false);
-                    // Toast 宽度有限（Size.ToastMinWidth 260 / MaxWidth 420），
-                    // 完整结果已经在进度文案和日志里，这里只给一句结论
-                    MainWindow.Instance.ShowToast(ToastBrief(result.Message, 28));
-                }));
+                    SortResult result = _context.Sorter.Run(
+                        root, options, _context.Python, _context.Ffprobe,
+                        delegate(SortProgress p)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                _progress.Value = p.Percent;
+                                if (!string.IsNullOrEmpty(p.Message)) _progressText.Text = p.Message;
+                            }));
+                        },
+                        delegate(string line)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate { AppendLog(line); }));
+                        },
+                        delegate { return _cancelRequested; });
+
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        AppendLog(result.Message);
+                        if (!string.IsNullOrEmpty(result.ReportPath)) AppendLog("报告：" + result.ReportPath);
+                        _progressText.Text = result.Message;
+                        // Toast 宽度有限（Size.ToastMinWidth 260 / MaxWidth 420），
+                        // 完整结果已经在进度文案和日志里，这里只给一句结论
+                        MainWindow.Instance.ShowToast(ToastBrief(result.Message, 28));
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Sorter", "整理失败。", ex);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        AppendLog("整理失败：" + ex.Message);
+                        _progressText.Text = "整理失败";
+                    }));
+                }
+                finally
+                {
+                    // 无条件恢复 UI：成功、失败、取消三条路径都要经过这里。
+                    // 改造前 SetBusy(false) 只写在成功回调里，异常时按钮就永久灰掉了。
+                    Dispatcher.BeginInvoke(new Action(delegate { SetBusy(false); }));
+                }
             });
         }
 
