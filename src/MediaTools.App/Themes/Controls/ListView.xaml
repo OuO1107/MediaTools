@@ -1,0 +1,167 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ==========================================================================
+         素材工作台 · 控件样式层（Controls）· ListView（表格）
+         ==========================================================================
+         职责：ListView + GridView 表格三件套（表头 / 行 / 列表本体）。
+         TableList {StaticResource} 引用 TableRowItem、TableHeaderCellNum 基于
+         TableHeaderCell，均须同文件且被引用方先定义。
+         ================================================================= -->
+
+    <!-- ===================================================================== -->
+    <!--  ListView / GridView：表格                                           -->
+    <!--                                                                       -->
+    <!--  规范 §4 Table 的落地：表头 12px 次级色、行 hover 只换背景不位移、     -->
+    <!--  数字列右对齐 + 等宽数字。                                             -->
+    <!--                                                                       -->
+    <!--  为什么不用 DataGrid：行高与内边距要精确受控，且 DataGrid 自带的       -->
+    <!--  选择与编辑行为会跟卡片的 hover 抬升打架。ListView + GridView 的显式   -->
+    <!--  控制足够，且 ScrollBar 样式本层已经定义好了。                         -->
+    <!--                                                                       -->
+    <!--  注意：列表项一律不抬升（约定 6）—— 表格行连续触发进出，位移会抖。     -->
+    <!-- ===================================================================== -->
+
+    <!-- 表头单元格：12px 次级色 + 底部 1px 分隔线 -->
+    <Style x:Key="TableHeaderCell" TargetType="{x:Type GridViewColumnHeader}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Caption}"/>
+        <Setter Property="FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type GridViewColumnHeader}">
+                    <Border x:Name="Bd"
+                            Padding="{DynamicResource Padding.TableCell}"
+                            Background="Transparent"
+                            BorderBrush="{DynamicResource Brush.Stroke.Divider}"
+                            BorderThickness="0,0,0,1"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          RecognizesAccessKey="True"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 数字列表头：右对齐，与 TableCellNum 的数据列对齐 -->
+    <Style x:Key="TableHeaderCellNum" TargetType="{x:Type GridViewColumnHeader}"
+           BasedOn="{StaticResource TableHeaderCell}">
+        <Setter Property="HorizontalContentAlignment" Value="Right"/>
+    </Style>
+
+    <!-- 表格数据单元格的字体不在这里设：GridViewCell 是 WPF 内部类型，
+         没法写成 TargetType。它的字号 / 颜色由 TableList 的 ListView 级
+         FontFamily / FontSize / Foreground 沿视觉树继承给每行的 ContentPresenter，
+         再叠加各列 TableHeaderCell 的对齐即可。 -->
+
+    <!-- 列表项：hover 只换背景，不抬升 -->
+    <Style x:Key="TableRowItem" TargetType="{x:Type ListViewItem}">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="MinHeight" Value="{DynamicResource Size.RowHeight}"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Margin" Value="0"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ListViewItem}">
+                    <!-- 键盘焦点环需要一个叠加层，故把原来的 Bd 收进一层 Grid 根
+                         （Bd 本身与它的背景触发器原样保留，未做任何改动）。 -->
+                    <Grid x:Name="Root" SnapsToDevicePixels="True">
+                        <Border x:Name="Bd" Background="Transparent"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter/>
+                        </Border>
+                        <!-- 键盘焦点环（审计 F-02）。改造前本样式的 FocusVisualStyle={x:Null}
+                             而模板里没有任何补位焦点元素，键盘用户 Tab 到表格行上时完全看不到
+                             焦点在哪。此处补一个 2px 强调色外侧描边，规格与同层 SegmentItem /
+                             Button 的 FocusRing 一致（Brush.Accent + Thickness.Focus=2 + 负
+                             Margin 落到控件外侧 + 静止 Opacity=0 + IsHitTestVisible=False）。
+                             IsKeyboardFocused 只在键盘导航时成立，鼠标点击不会触发，符合
+                             Win11「焦点环只在键盘导航时出现」的约定。
+                             圆角用 Radius.Control：行底衬 Bd 是直角（未设 CornerRadius），
+                             取系统里最小的圆角令牌给描边一个收敛的圆角，不额外硬编码尺寸。
+                             （基于本样式派生的 TableListItem 已在本轮删除，焦点环随之一并消失，
+                              故不再提它。）
+                             放在 ContentPresenter 之后：描边只在行外沿，不遮挡行内文字。 -->
+                        <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
+                                Margin="-3" CornerRadius="{DynamicResource Radius.Control}"
+                                BorderBrush="{DynamicResource Brush.Accent}"
+                                BorderThickness="{DynamicResource Thickness.Focus}"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Subtle}"/>
+                        </Trigger>
+                        <!-- 仅键盘导航时点亮焦点环（审计 F-02）；鼠标点击不触发 -->
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- GridView 的表头样式不能做成 Style：GridView 继承 ListViewBase，不是
+         FrameworkElement，WPF 硬禁止在它上面定义 Style（抛"类型必须从
+         FrameworkElement 派生"）。需要表头样式时，把 ColumnHeaderContainerStyle
+         直接赋给 GridView 实例即可。见 SorterView.BuildTable()。 -->
+
+    <!-- 列表本体：透明底、无描边，滚动交给本层 ScrollBar 样式 -->
+    <Style x:Key="TableList" TargetType="{x:Type ListView}">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Small}"/>
+        <Setter Property="ItemContainerStyle" Value="{StaticResource TableRowItem}"/>
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ListView}">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            SnapsToDevicePixels="True">
+                        <ScrollViewer x:Name="PART_ScrollViewer"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                      VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                            <ItemsPresenter/>
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

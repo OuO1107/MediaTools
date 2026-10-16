@@ -59,8 +59,23 @@ namespace MediaTools.App.Views
 
             if (!service.IsElevated)
             {
-                root.Children.Add(Fluent.InfoBar("info",
-                    "当前以标准权限运行，无法隐藏管理员级窗口，也无法隐藏其他程序的托盘图标。", null));
+                // UI-04（Win11 Fluent 审计 🔴 项）：规范 §3.3 要求「不静默降级」——
+                // 提示条右侧必须带「以管理员重启」操作，而不是只告诉用户「你权限不够」。
+                // 改造前第三个参数传 null，用户除了读一段文字之外无事可做。
+                StackPanel elevateActions = new StackPanel();
+                elevateActions.Orientation = Orientation.Horizontal;
+
+                Button restartElevated = Fluent.Button("以管理员重启", false, false, false);
+                restartElevated.MinWidth = 96;
+                restartElevated.MinHeight = 28;
+                System.Windows.Automation.AutomationProperties.SetName(
+                    restartElevated, "以管理员权限重启本程序");
+                restartElevated.Click += OnRestartElevatedClick;
+                elevateActions.Children.Add(restartElevated);
+
+                root.Children.Add(Fluent.InfoBar("warn",
+                    "当前以标准权限运行，无法隐藏管理员级窗口，也无法隐藏其他程序的托盘图标。",
+                    elevateActions));
             }
 
             // 快捷键
@@ -185,6 +200,49 @@ namespace MediaTools.App.Views
             RenderKeys();
             RefreshBound();
             RefreshState();
+        }
+
+        /// <summary>
+        /// UI-04：以管理员身份重启本程序。
+        ///
+        /// 为什么要重启而不是「就地提权」：进程的完整性级别在创建时就定了，
+        /// 运行中无法提升（Windows 没有这个 API）。所以正确做法就是带
+        /// <c>runas</c> verb 拉一个新的自己，再退出当前实例。
+        ///
+        /// 三个不能省的步骤：① 先保存设置（否则这次改的主题/选项会丢）；
+        /// ② 先释放隐藏窗口（否则新实例起来后，原先被隐藏的窗口仍然是隐藏的）；
+        /// ③ 再启动新进程并退出。
+        /// </summary>
+        private void OnRestartElevatedClick(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                // 1) 把当前改动落盘：重启是用户主动触发的，「顺带丢设置」最招骂
+                if (_context.Save != null) _context.Save();
+
+                // 2) 释放所有被隐藏的窗口。若跳过这一步，隐藏的窗口会一直藏着，
+                //    而用户看到的是「重启后窗口全没了」。
+                if (_context.BossKey != null) _context.BossKey.ReleaseAll("elevating restart");
+
+                // 3) 用 runas verb 拉起新的自己。UseShellExecute 必须为 true
+                //    （runas 走的是 ShellExecute 通道，UseShellExecute=false 会抛
+                //    Win32Exception：拒绝访问）。
+                string exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+                System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo(exe);
+                psi.UseShellExecute = true;
+                psi.Verb = "runas";
+                System.Diagnostics.Process.Start(psi);
+
+                // 4) 只有新进程成功拉起后才退出自己 —— 否则用户会发现程序直接没了
+                //    （UAC 被取消是常见情况）。
+                System.Windows.Application.Current.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                // 最常见的一种：用户在 UAC 弹窗上点了「否」。这不是错误，
+                // 给它一条日志就够了，不要弹第二个对话框叠加在 UAC 之上。
+                AppLog.Warn("BossKey", "以管理员重启未完成（多半是 UAC 被取消）。", ex);
+            }
         }
 
         /// <summary>
