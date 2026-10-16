@@ -84,7 +84,15 @@ Write-Host ""
 Write-Host "[1/4] 编译（$Configuration）…" -ForegroundColor Cyan
 
 # --nologo + 最小日志；警告不隐藏，末尾统一汇报
-& dotnet build $solution -c $Configuration --nologo -v minimal
+#
+# --no-incremental 是**必须**的，不是优化选项：
+#   · 分析器与 IDE 风格规则的诊断只在「真正编译」时产出；
+#   · 增量构建遇到「输出比输入新」会整段跳过 CSC，于是汇报「0 个警告」——
+#     明明代码里有 60 条（39 条 IDE0005 冗余 using + 6 条 CA2101 封送 + 15 条死成员）；
+#   · MediaTools.App.csproj 的注释里写着「查警告请用全量重建（build.ps1 走的就是全量）」，
+#     但本脚本此前并未传这个开关 —— 注释与实现不符，这里补上。
+# 代价：构建时间从约 1s 涨到约 5s。作为门禁值得。
+& dotnet build $solution -c $Configuration --nologo -v minimal --no-incremental
 if ($LASTEXITCODE -ne 0) {
     throw "编译失败，退出码 $LASTEXITCODE。请查看上面的错误信息。"
 }
@@ -136,6 +144,10 @@ $publishArgs = @(
     # 调试符号单独输出，不塞进单文件里 —— 用户不需要，体积省 30%
     '-p:DebugType=none',
     '-p:PublishTrimmed=false',
+    # 关掉 XML 文档生成：Directory.Build.props 里为了启用 IDE0005（冗余 using 检查）
+    # 打开了 GenerateDocumentationFile，那会让 publish 顺带把 MediaTools.*.xml
+    # 一起丢进 dist\。产物清单要保持「一个 exe + scripts\」，所以发布时显式关掉。
+    '-p:GenerateDocumentationFile=false',
     '-o', $dist,
     '--nologo', '-v', 'minimal'
 )

@@ -445,7 +445,7 @@ namespace MediaTools.Core.Theme
         ///
         /// 返回 ListBox 而非自定义控件：轨 A 的 Segmented 样式本身就是
         /// ListBox + 横向 StackPanel 的模板，套上样式即可，不需要额外类型。
-        /// 调用方通过 <see cref="SegmentedListBox.SelectedIndex"/> 读写当前值。
+        /// 调用方通过 <c>ListBox.SelectedIndex</c> 读写当前值。
         /// </summary>
         public static ListBox SegmentedListBox(string[] items, int selectedIndex)
         {

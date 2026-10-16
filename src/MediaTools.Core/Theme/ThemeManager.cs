@@ -69,7 +69,8 @@ namespace MediaTools.Core.Theme
         public static string CurrentMode { get; private set; }
 
         /// <summary>
-        /// 用户是否选择跟随系统强调色。为 false 时用 <see cref="AppearanceOptions.CustomAccentColor"/>。
+        /// 用户是否选择跟随系统强调色。为 false 时用
+        /// <see cref="MediaTools.Core.Settings.AppearanceOptions.CustomAccentColor"/>。
         /// 由 <see cref="Apply(string, bool, string)"/> 写入。
         /// </summary>
         public static bool FollowAccentColor { get; private set; }

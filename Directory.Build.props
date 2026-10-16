@@ -1,0 +1,92 @@
+<Project>
+
+  <!-- ==========================================================================
+       素材工作台 · 全解决方案统一的编译期约定
+       ==========================================================================
+       放在仓库根，三个 csproj 自动继承（MSBuild 会向上查找 Directory.Build.props）。
+
+       为什么需要它：三个 csproj 各自复制了 10 行完全相同的 PropertyGroup
+       （TargetFramework / UseWPF / UseWindowsForms / Nullable / ImplicitUsings /
+       LangVersion / Platforms / RuntimeIdentifier / SelfContained）。任何一项要改
+       都得改三处，漏改一处就会出现「某个程序集目标框架不一致」这类难查的问题。
+       本文件把「三份相同的」上提到一处；「各自不同的」（AssemblyName /
+       RootNamespace / OutputType / ApplicationManifest 等）仍留在各自 csproj。
+
+       重要：本文件**不改动任何运行时行为**，只影响编译期的诊断输出与默认值。
+       ========================================================================== -->
+
+  <PropertyGroup>
+    <!-- 框架与语言：与现有三个 csproj 完全一致，只是上提到一处 -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+
+    <!-- Nullable：保持 disable。
+         存量代码大量依赖「null 表示缺省」（如 ToolStatus.Path = string.Empty、
+         BossKeyState.BoundWindows 可能为 null）。一次性打开会产出上千条警告，
+         反而淹没真正的问题。迁移策略见 docs/ACTION-PLAN.md：
+         逐文件在文件头加 #nullable enable，从 MediaTools.Core 开始。 -->
+    <Nullable>disable</Nullable>
+
+    <!-- 警告级别：与 MediaTools.App.csproj 现有设置一致 -->
+    <WarningLevel>4</WarningLevel>
+
+    <!-- 刻意不设 TreatWarningsAsErrors。
+         理由见 MediaTools.App.csproj 的原始注释：WFO0003（高 DPI 双声明）这类警告
+         只在全量重建时出现，增量构建会漏掉；一旦设为 error，开发者会频繁撞到
+         「明明刚编译过却突然报错」。风格与分析器问题永远只提示，不阻断构建。
+         真正的门禁放在 build.ps1（编译 + 主题 Key 校验 + 单元测试）。 -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- ==========================================================================
+       代码分析器与代码风格
+       ==========================================================================
+       EnableNETAnalyzers：SDK 自带的 Roslyn 分析器（CAxxxx 规则）。
+       AnalysisMode=Recommended：约 200 条规则，是「值得修且误报少」的那一档。
+         不用 All（会引入大量风格噪声，且部分规则对本项目的 Win32 互操作代码
+         会误报）；不用 Default（太少，抓不到 B12 那类死代码）。
+       EnforceCodeStyleInBuild：让 .editorconfig 里的 IDE 规则在**构建时**生效，
+         而不只在 IDE 里提示 —— 这是 IDE0005（未使用的 using）能自动点名
+         那 237 行冗余 using 的前提。
+       ========================================================================== -->
+
+  <PropertyGroup>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!-- GenerateDocumentationFile：**必须开启，否则 IDE0005 不生效**。
+         Roslyn 只在「生成 XML 文档」时才做「using 是否被使用」的全量分析
+         （https://github.com/dotnet/roslyn/issues/41640）。不开的话，
+         IDE0005 只会输出一条 EnableGenerateDocumentationFile 提示，
+         不会点名那 237 行冗余 using。
+         代价：会产生 CS1591（公共成员缺少 XML 注释）—— 用 NoWarn 压掉，
+         因为本项目的 XML 文档覆盖率是「分批补」而不是「一次性补齐」。
+         另：publish 时会多出 *.xml 文档文件，build.ps1 的 publish 步骤
+         已显式关闭它，产物清单不变。 -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- ==========================================================================
+       生成的代码不做检查
+       ==========================================================================
+       obj/ 下的 AssemblyInfo / AssemblyAttributes 等由 SDK 生成，
+       对它们报风格违规没有意义，而且会随构建次数变化导致输出不稳定。
+       ========================================================================== -->
+
+  <ItemGroup>
+    <Compile Update="**/obj/**/*.cs">
+      <ExcludeFromCodeCoverage>true</ExcludeFromCodeCoverage>
+      <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    </Compile>
+  </ItemGroup>
+
+</Project>
