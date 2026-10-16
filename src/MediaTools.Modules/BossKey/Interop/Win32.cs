@@ -841,7 +841,9 @@ namespace MediaTools.Modules.BossKey
             record.ClassName = string.IsNullOrEmpty(snapshot.ClassName) ? record.ClassName : snapshot.ClassName;
         }
 
-        private static int ScoreWindowMatch(WindowRecord record, WindowSnapshot snapshot)
+        // 改为 public：BossKeyService 对复用同一份快照列表的匹配需要打分。
+        // 打分权重与阈值语义不变，仅供「挑最优候选」使用。
+        public static int ScoreWindowMatch(WindowRecord record, WindowSnapshot snapshot)
         {
             if (record == null || snapshot == null)
             {
@@ -888,7 +890,9 @@ namespace MediaTools.Modules.BossKey
             return GetTopLevelWindowSnapshots(ownHandle, includeHidden, requireTitle, true);
         }
 
-        private static List<WindowSnapshot> GetTopLevelWindowSnapshots(IntPtr ownHandle, bool includeHidden, bool requireTitle, bool includeProcessPath)
+        // 改为 public：BossKeyService 需要「枚举一次 + 内存匹配」，
+        // 自己拿快照列表后对多条记录复用，避免每条记录各枚举一次。
+        public static List<WindowSnapshot> GetTopLevelWindowSnapshots(IntPtr ownHandle, bool includeHidden, bool requireTitle, bool includeProcessPath)
         {
             return GetTopLevelWindowSnapshots(ownHandle, includeHidden, requireTitle, includeProcessPath, false);
         }
@@ -1144,6 +1148,40 @@ namespace MediaTools.Modules.BossKey
             bool needPath = !string.IsNullOrEmpty(record.ProcessPath);
             List<WindowSnapshot> candidates = GetTopLevelWindowSnapshots(ownHandle, true, false, needPath);
             if (candidates.Count == 0)
+            {
+                return null;
+            }
+
+            WindowSnapshot best = null;
+            int bestScore = 0;
+            foreach (WindowSnapshot candidate in candidates)
+            {
+                if (!RuleMatches(record, candidate))
+                {
+                    continue;
+                }
+                int score = ScoreWindowMatch(record, candidate);
+                if (best == null || score > bestScore)
+                {
+                    bestScore = score;
+                    best = candidate;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>
+        /// 在调用方给定的候选快照列表里按三元组找最佳匹配。找不到返回 null。
+        ///
+        /// 与 FindWindowByRule 的区别：本方法不自己枚举窗口，候选由调用方提供，
+        /// 因此多条记录可以复用同一份快照（枚举一次 + 内存匹配），
+        /// 避免 O(记录数 × 窗口数)。挑选逻辑与 FindWindowByRule 完全一致：
+        /// RuleMatches 硬过滤后按 ScoreWindowMatch 取最高分，不引入阈值/权重变化。
+        /// </summary>
+        public static WindowSnapshot FindBestInCandidates(WindowRecord record, List<WindowSnapshot> candidates)
+        {
+            if (record == null || candidates == null || candidates.Count == 0)
             {
                 return null;
             }
