@@ -50,33 +50,6 @@ namespace MediaTools.Core.Logging
             Write("WARN", module, message + Environment.NewLine + FormatException(ex));
         }
 
-        // 兼容从老板键仓库整搬过来的调用方式（AppLog.Error(message, ex)）
-        public static void Error(string message, Exception ex)
-        {
-            Write("ERROR", "BossKey", message + Environment.NewLine + FormatException(ex));
-        }
-
-        public static void Warn(string message, Exception ex)
-        {
-            Write("WARN", "BossKey", message + Environment.NewLine + FormatException(ex));
-        }
-
-        // 兼容从老板键仓库整搬过来的调用方式（AppLog.Info / Warn / Error 单参数）
-        public static void Info(string message)
-        {
-            Write("INFO", "BossKey", message);
-        }
-
-        public static void Warn(string message)
-        {
-            Write("WARN", "BossKey", message);
-        }
-
-        public static void Error(string message)
-        {
-            Write("ERROR", "BossKey", message);
-        }
-
         private static string FormatException(Exception ex)
         {
             if (ex == null) return string.Empty;

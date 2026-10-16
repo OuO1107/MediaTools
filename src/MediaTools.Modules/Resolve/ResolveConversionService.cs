@@ -5,6 +5,7 @@ using MediaTools.Core;
 using MediaTools.Core.Logging;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
+using MediaTools.Modules.Scripting;
 
 namespace MediaTools.Modules.Resolve
 {
@@ -75,7 +76,23 @@ namespace MediaTools.Modules.Resolve
                     if (line == null) return;
                     if (line.StartsWith("PROGRESS:", StringComparison.Ordinal))
                     {
-                        if (progress != null) progress(ParseProgress(line.Substring(9)));
+                        // 解析统一走 Shared.PythonProgressParser（改造前本类自带一份
+                        // ParseProgress 拷贝，与 SorterService 重复且静默吞掉解析失败）。
+                        string json = line.Substring(9);
+                        PythonProgress parsed;
+                        if (PythonProgressParser.TryParse(json, out parsed))
+                        {
+                            if (progress != null)
+                            {
+                                progress(new ConvertProgress { Percent = parsed.Percent, Message = parsed.Message });
+                            }
+                        }
+                        else if (log != null)
+                        {
+                            // 错误处理与 SorterService 统一：解析失败把原始行记进日志，
+                            // 不再像改造前那样静默吞掉。
+                            log(json);
+                        }
                     }
                     else if (line.StartsWith("JSON:", StringComparison.Ordinal))
                     {
@@ -132,47 +149,5 @@ namespace MediaTools.Modules.Resolve
             return result;
         }
 
-        private static ConvertProgress ParseProgress(string json)
-        {
-            ConvertProgress p = new ConvertProgress();
-            try
-            {
-                int percentIndex = json.IndexOf("\"percent\"", StringComparison.Ordinal);
-                if (percentIndex >= 0)
-                {
-                    int start = json.IndexOf(':', percentIndex) + 1;
-                    int end = json.IndexOfAny(new char[] { ',', '}' }, start);
-                    if (end > start)
-                    {
-                        // percent 可能是小数（脚本 round(x, 1)），
-                        // 只用 int.TryParse 会解析失败 → 进度恒为 0。
-                        // 与 SorterService.ParseProgressLine 同一个坑。
-                        string raw = json.Substring(start, end - start).Trim();
-                        double d;
-                        int v;
-                        if (double.TryParse(raw, System.Globalization.NumberStyles.Float,
-                                System.Globalization.CultureInfo.InvariantCulture, out d))
-                        {
-                            p.Percent = (int)Math.Round(d);
-                        }
-                        else if (int.TryParse(raw, out v))
-                        {
-                            p.Percent = v;
-                        }
-                    }
-                }
-                int messageIndex = json.IndexOf("\"message\"", StringComparison.Ordinal);
-                if (messageIndex >= 0)
-                {
-                    int start = json.IndexOf(':', messageIndex) + 1;
-                    int end = json.LastIndexOf('"');
-                    if (end > start) p.Message = json.Substring(start, end - start).Trim(' ', '"', '}');
-                }
-            }
-            catch
-            {
-            }
-            return p;
-        }
     }
 }

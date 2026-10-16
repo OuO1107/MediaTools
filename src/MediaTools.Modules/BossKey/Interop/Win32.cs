@@ -1,32 +1,10 @@
-using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Runtime.Serialization;
-using System.Runtime.Serialization.Json;
-using System.Security.Principal;
 using System.Text;
-using System.Threading;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Data;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Effects;
-using System.Windows.Threading;
-using WinForms = System.Windows.Forms;
-using WpfApplication = System.Windows.Application;
-using WpfMessageBox = System.Windows.MessageBox;
-using Drawing = System.Drawing;
 
 using MediaTools.Core.Logging;
 
@@ -45,12 +23,9 @@ namespace MediaTools.Modules.BossKey
         public const int SW_SHOWDEFAULT = 10;
         private const uint WM_GETTEXT = 0x000D;
         private const uint WM_GETTEXTLENGTH = 0x000E;
-        private const uint WM_KEYDOWN = 0x0100;
-        private const uint WM_KEYUP = 0x0101;
         private const uint WM_APPCOMMAND = 0x0319;
         private const uint SMTO_ABORTIFHUNG = 0x0002;
         private const int APPCOMMAND_MEDIA_PAUSE = 47;
-        private const int VK_MEDIA_PLAY_PAUSE = 0xB3;
 
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
@@ -59,14 +34,6 @@ namespace MediaTools.Modules.BossKey
         private const uint SWP_SHOWWINDOW = 0x0040;
         private const uint SWP_HIDEWINDOW = 0x0080;
         private const uint SWP_ASYNCWINDOWPOS = 0x4000;
-        private const uint INPUT_KEYBOARD = 1;
-        private const uint KEYEVENTF_KEYUP = 0x0002;
-        private const int GWL_EXSTYLE = -20;
-        private const long WS_EX_TOOLWINDOW = 0x00000080L;
-        private const long WS_EX_APPWINDOW = 0x00040000L;
-        private const long WS_EX_NOACTIVATE = 0x08000000L;
-        private const uint GA_ROOTOWNER = 3;
-        private const int DWMWA_CLOAKED = 14;
 
         public const uint MOD_ALT = 0x0001;
         public const uint MOD_CONTROL = 0x0002;
@@ -128,10 +95,15 @@ namespace MediaTools.Modules.BossKey
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
-        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        // CA2101：带 string / StringBuilder 参数的 P/Invoke 必须显式声明封送方式。
+        // CharSet.Auto 在 NT 上虽然解析成 W 变体，但分析器不认它是「显式」，
+        // 而且一旦在 32/64 位混用、或系统 ANSI 代码页不是 UTF-8 的环境里按 ANSI 封送，
+        // 中文窗口标题 / 消息名会乱码或在中途被截断（真实故障，不是纯告警）。
+        // user32 的 W 变体在 NT 上始终存在，显式写 Unicode 行为不变。
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         public static extern int RegisterWindowMessage(string message);
 
-        [DllImport("user32.dll", SetLastError = true)]
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -140,16 +112,14 @@ namespace MediaTools.Modules.BossKey
         [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         private static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
 
-        [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam, uint flags, uint timeout, out IntPtr result);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
-        [DllImport("user32.dll", SetLastError = true)]
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
         [DllImport("user32.dll")]
@@ -263,118 +233,6 @@ namespace MediaTools.Modules.BossKey
             }
         }
 
-        public static bool IsSameWindowInstance(WindowRecord record, IntPtr hWnd)
-        {
-            if (record == null || hWnd == IntPtr.Zero || !IsWindow(hWnd) || !IsSameProcessInstance(record))
-            {
-                return false;
-            }
-            if ((int)GetProcessId(hWnd) != record.ProcessId)
-            {
-                return false;
-            }
-
-            string currentClass = ReadClassName(hWnd);
-            if (!string.IsNullOrEmpty(record.ClassName) &&
-                !string.Equals(record.ClassName, currentClass, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            if (record.ProcessStartTimeUtcTicks <= 0)
-            {
-                string currentTitle = ReadWindowText(hWnd);
-                if (string.IsNullOrEmpty(record.Title) ||
-                    string.IsNullOrEmpty(currentTitle) ||
-                    !string.Equals(record.Title.Trim(), currentTitle.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        public static bool IsLikelyUserFacingWindow(IntPtr hWnd, string knownTitle)
-        {
-            return IsSafeWindowCandidate(hWnd, knownTitle, true);
-        }
-
-        public static bool IsSafeSessionRestoreWindow(IntPtr hWnd)
-        {
-            return IsSafeWindowCandidate(hWnd, null, false);
-        }
-
-        private static bool IsSafeWindowCandidate(IntPtr hWnd, string knownTitle, bool requireLastActivePopup)
-        {
-            if (hWnd == IntPtr.Zero || !IsWindow(hWnd))
-            {
-                return false;
-            }
-
-            string currentTitle = ReadWindowText(hWnd);
-            string title = string.IsNullOrWhiteSpace(currentTitle)
-                ? (knownTitle == null ? "" : knownTitle.Trim())
-                : currentTitle.Trim();
-            if (string.IsNullOrWhiteSpace(title))
-            {
-                return false;
-            }
-
-            Guid internalId;
-            if (Guid.TryParse(title.Trim().Trim('{', '}'), out internalId))
-            {
-                return false;
-            }
-
-            string className = ReadClassName(hWnd);
-            if (string.Equals(title, "Default IME", StringComparison.OrdinalIgnoreCase) ||
-                (!string.IsNullOrEmpty(className) &&
-                 (className.IndexOf("IME", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                  className.IndexOf("InputSink", StringComparison.OrdinalIgnoreCase) >= 0)))
-            {
-                return false;
-            }
-
-            long exStyle = GetWindowLongPtr(hWnd, GWL_EXSTYLE).ToInt64();
-            bool appWindow = (exStyle & WS_EX_APPWINDOW) != 0;
-            if (!appWindow && ((exStyle & WS_EX_TOOLWINDOW) != 0 || (exStyle & WS_EX_NOACTIVATE) != 0))
-            {
-                return false;
-            }
-
-            try
-            {
-                int cloaked;
-                if (DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out cloaked, Marshal.SizeOf(typeof(int))) == 0 && cloaked != 0)
-                {
-                    return false;
-                }
-            }
-            catch
-            {
-            }
-
-            RECT rect;
-            if (GetWindowRect(hWnd, out rect) && (rect.Right - rect.Left < 32 || rect.Bottom - rect.Top < 32))
-            {
-                return false;
-            }
-
-            if (requireLastActivePopup && !appWindow)
-            {
-                IntPtr rootOwner = GetAncestor(hWnd, GA_ROOTOWNER);
-                if (rootOwner != IntPtr.Zero)
-                {
-                    IntPtr lastPopup = GetLastActivePopup(rootOwner);
-                    if (lastPopup != IntPtr.Zero && lastPopup != hWnd)
-                    {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
-
         public static MediaPauseResult SendMediaPauseToWindowTree(IntPtr hWnd)
         {
             MediaPauseResult result = new MediaPauseResult();
@@ -426,36 +284,6 @@ namespace MediaTools.Modules.BossKey
             return result;
         }
 
-        public static MediaPauseResult SendMediaPlayPauseToWindowTree(IntPtr hWnd)
-        {
-            MediaPauseResult result = new MediaPauseResult();
-            if (hWnd == IntPtr.Zero || !IsWindow(hWnd))
-            {
-                return result;
-            }
-
-            HashSet<long> handled = new HashSet<long>();
-            SendMediaPlayPauseOne(hWnd, handled, result);
-            EnumChildWindows(hWnd, delegate(IntPtr child, IntPtr lParam)
-            {
-                SendMediaPlayPauseOne(child, handled, result);
-                return true;
-            }, IntPtr.Zero);
-            return result;
-        }
-
-        public static bool SendMediaPlayPauseKey()
-        {
-            INPUT[] inputs = new INPUT[2];
-            inputs[0].type = INPUT_KEYBOARD;
-            inputs[0].ki.wVk = VK_MEDIA_PLAY_PAUSE;
-            inputs[1].type = INPUT_KEYBOARD;
-            inputs[1].ki.wVk = VK_MEDIA_PLAY_PAUSE;
-            inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
-            uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
-            return sent == inputs.Length;
-        }
-
         private static void SendMediaPauseOne(IntPtr hWnd, HashSet<long> handled, MediaPauseResult result)
         {
             if (hWnd == IntPtr.Zero || !IsWindow(hWnd))
@@ -475,45 +303,6 @@ namespace MediaTools.Modules.BossKey
 
             IntPtr command = new IntPtr(APPCOMMAND_MEDIA_PAUSE << 16);
             result.AddAttempt(PostMessage(hWnd, WM_APPCOMMAND, hWnd, command));
-        }
-
-        private static void SendMediaPlayPauseOne(IntPtr hWnd, HashSet<long> handled, MediaPauseResult result)
-        {
-            if (hWnd == IntPtr.Zero || !IsWindow(hWnd))
-            {
-                return;
-            }
-
-            long value = hWnd.ToInt64();
-            if (handled != null && handled.Contains(value))
-            {
-                return;
-            }
-            if (handled != null)
-            {
-                handled.Add(value);
-            }
-
-            bool down = PostMessage(hWnd, WM_KEYDOWN, new IntPtr(VK_MEDIA_PLAY_PAUSE), IntPtr.Zero);
-            bool up = PostMessage(hWnd, WM_KEYUP, new IntPtr(VK_MEDIA_PLAY_PAUSE), IntPtr.Zero);
-            result.AddAttempt(down || up);
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct INPUT
-        {
-            public uint type;
-            public KEYBDINPUT ki;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct KEYBDINPUT
-        {
-            public ushort wVk;
-            public ushort wScan;
-            public uint dwFlags;
-            public uint time;
-            public IntPtr dwExtraInfo;
         }
 
         public static bool HideWindowBestEffort(IntPtr hWnd)
@@ -595,53 +384,6 @@ namespace MediaTools.Modules.BossKey
                 .ToList();
         }
 
-        public static List<WindowSnapshot> GetWindowsForProcess(int processId, IntPtr ownHandle)
-        {
-            if (processId <= 0)
-            {
-                return new List<WindowSnapshot>();
-            }
-
-            return GetTopLevelWindowSnapshots(ownHandle, false, false, false)
-                .Where(x => x.ProcessId == processId)
-                .ToList();
-        }
-
-        public static List<WindowSnapshot> GetWindowsForProcessFast(int processId, IntPtr ownHandle)
-        {
-            List<WindowSnapshot> results = new List<WindowSnapshot>();
-            if (processId <= 0)
-            {
-                return results;
-            }
-
-            IntPtr shell = GetShellWindow();
-            EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
-            {
-                if (hWnd == shell || hWnd == ownHandle || !IsWindowVisible(hWnd))
-                {
-                    return true;
-                }
-
-                if ((int)GetProcessId(hWnd) != processId)
-                {
-                    return true;
-                }
-
-                WindowSnapshot snapshot = new WindowSnapshot();
-                snapshot.Hwnd = hWnd;
-                snapshot.Title = ReadWindowText(hWnd);
-                snapshot.ClassName = ReadClassName(hWnd);
-                snapshot.ProcessId = processId;
-                snapshot.ProcessName = ReadProcessName(hWnd);
-                snapshot.Status = IsIconic(hWnd) ? "已最小化" : "可见";
-                results.Add(snapshot);
-                return true;
-            }, IntPtr.Zero);
-
-            return results;
-        }
-
         public static List<WindowSnapshot> GetWindowsForRecord(WindowRecord record, IntPtr ownHandle, bool includeHidden)
         {
             List<WindowSnapshot> results = new List<WindowSnapshot>();
@@ -653,7 +395,7 @@ namespace MediaTools.Modules.BossKey
             HashSet<int> candidateProcessIds = GetCandidateProcessIds(record);
             if (candidateProcessIds.Count == 0)
             {
-                AppLog.Info("GetWindowsForRecord skipped because target process is not running. ProcessId=" + record.ProcessId.ToString() +
+                AppLog.Info("BossKey", "GetWindowsForRecord skipped because target process is not running. ProcessId=" + record.ProcessId.ToString() +
                     ", ProcessName=" + record.ProcessName);
                 return results;
             }
@@ -682,7 +424,7 @@ namespace MediaTools.Modules.BossKey
                 }
 
                 WindowSnapshot snapshot = GetWindowSnapshot(hWnd, false);
-                if (ScoreWindowMatch(record, snapshot) >= 25 ||
+                if (WindowMatchPolicy.Score(record, snapshot) >= WindowMatchPolicy.ThresholdWeak ||
                     (record.ProcessId > 0 && snapshot.ProcessId == record.ProcessId))
                 {
                     results.Add(snapshot);
@@ -786,7 +528,7 @@ namespace MediaTools.Modules.BossKey
                 }
             }
 
-            return bestScore >= 45 ? best : null;
+            return bestScore >= WindowMatchPolicy.ThresholdStrong ? best : null;
         }
 
         public static WindowSnapshot FindBestWindowMatchByProcess(WindowRecord record, IntPtr ownHandle, bool includeHidden)
@@ -818,12 +560,12 @@ namespace MediaTools.Modules.BossKey
                 }
             }
 
-            return bestScore >= 25 ? best : candidates[0];
+            return bestScore >= WindowMatchPolicy.ThresholdWeak ? best : candidates[0];
         }
 
         public static bool IsLikelySameWindow(WindowRecord record, WindowSnapshot snapshot)
         {
-            return ScoreWindowMatch(record, snapshot) >= 45;
+            return WindowMatchPolicy.IsSame(record, snapshot);
         }
 
         public static void UpdateRecordFromSnapshot(WindowRecord record, WindowSnapshot snapshot)
@@ -843,51 +585,13 @@ namespace MediaTools.Modules.BossKey
 
         // 改为 public：BossKeyService 对复用同一份快照列表的匹配需要打分。
         // 打分权重与阈值语义不变，仅供「挑最优候选」使用。
+        //
+        // 权重与阈值已搬到 WindowMatchPolicy（原先硬编码在本方法体里），
+        // 这里只做转发：既消除了散落各处的阈值，又保留这个 public 入口，
+        // 不破坏既有调用点（FindBestInCandidates 等）。
         public static int ScoreWindowMatch(WindowRecord record, WindowSnapshot snapshot)
         {
-            if (record == null || snapshot == null)
-            {
-                return 0;
-            }
-
-            int score = 0;
-            if (!string.IsNullOrEmpty(record.ProcessPath) &&
-                !string.IsNullOrEmpty(snapshot.ProcessPath) &&
-                string.Equals(record.ProcessPath, snapshot.ProcessPath, StringComparison.OrdinalIgnoreCase))
-            {
-                score += 80;
-            }
-            if (!string.IsNullOrEmpty(record.ProcessName) &&
-                !string.IsNullOrEmpty(snapshot.ProcessName) &&
-                string.Equals(record.ProcessName, snapshot.ProcessName, StringComparison.OrdinalIgnoreCase))
-            {
-                score += 45;
-            }
-            if (!string.IsNullOrEmpty(record.ClassName) &&
-                !string.IsNullOrEmpty(snapshot.ClassName) &&
-                string.Equals(record.ClassName, snapshot.ClassName, StringComparison.OrdinalIgnoreCase))
-            {
-                score += 25;
-            }
-            if (!string.IsNullOrEmpty(record.Title) &&
-                !string.IsNullOrEmpty(snapshot.Title))
-            {
-                if (string.Equals(record.Title, snapshot.Title, StringComparison.OrdinalIgnoreCase))
-                {
-                    score += 20;
-                }
-                else if (record.Title.IndexOf(snapshot.Title, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         snapshot.Title.IndexOf(record.Title, StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    score += 10;
-                }
-            }
-            return score;
-        }
-
-        private static List<WindowSnapshot> GetTopLevelWindowSnapshots(IntPtr ownHandle, bool includeHidden, bool requireTitle)
-        {
-            return GetTopLevelWindowSnapshots(ownHandle, includeHidden, requireTitle, true);
+            return WindowMatchPolicy.Score(record, snapshot);
         }
 
         // 改为 public：BossKeyService 需要「枚举一次 + 内存匹配」，

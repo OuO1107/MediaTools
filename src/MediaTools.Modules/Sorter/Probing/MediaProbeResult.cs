@@ -1,4 +1,3 @@
-using System;
 
 namespace MediaTools.Modules.Sorter.Probing
 {

@@ -33,6 +33,9 @@ namespace MediaTools.App
         private const int IndexTheme = 1;
         private const int IndexControls = 2;
         private const int IndexLayout = 3;
+        // 索引 4 是 Icons.xaml（几何资源）。本常量不参与任何内部逻辑，
+        // 保留它是为了和下面四个索引属性对称（缺一个反而不一致），
+        // 由 IndexOfIconsDictionary 对外暴露，供诊断用。
         private const int IndexIcons = 4;
 
         /// <summary>四个字典是否已挂上。没挂上时任何切主题调用都是空操作。</summary>
@@ -40,6 +43,9 @@ namespace MediaTools.App
 
         /// <summary>当前生效的深浅色。XAML 层的 Brush.Accent.Fg 依赖它。</summary>
         public static bool IsDark { get; private set; }
+
+        /// <summary>当前是否处于高对比度模式。为 true 时索引 1 挂的是 HighContrast.xaml。</summary>
+        public static bool IsHighContrast { get; private set; }
 
         /// <summary>
         /// 挂载四个资源字典。必须在 Application 启动后、创建任何窗口之前调用。
@@ -51,15 +57,23 @@ namespace MediaTools.App
 
             ResourceDictionary res = Application.Current.Resources;
             IsDark = ResolveDark(themeMode);
+            _lastIsDark = IsDark;
+            // 高对比度优先于深浅色：Light/Dark 里那批不透明硬编码色
+            // （#E5E5E5 / #D1D1D1 / #FFFFFF / #1B1B1B …）会把 WPF 的系统高对比度
+            // 回退完全覆盖掉，所以高对比度下必须换用 HighContrast.xaml。
+            // 该字典与 Light/Dark 的 Key 严格一一对应（各 72 个），
+            // 因为它同样挂在索引 1、靠整体替换工作。
+            IsHighContrast = Fluent.HighContrastEnabled;
 
             res.MergedDictionaries.Add(NewDictionary("Tokens.xaml"));
-            res.MergedDictionaries.Add(NewDictionary(IsDark ? "Dark.xaml" : "Light.xaml"));
+            res.MergedDictionaries.Add(NewDictionary(ThemeDictionaryFile()));
             res.MergedDictionaries.Add(NewDictionary("Controls.xaml"));
             res.MergedDictionaries.Add(NewDictionary("Layout.xaml"));
             res.MergedDictionaries.Add(NewDictionary("Icons.xaml"));
 
             IsAttached = true;
-            AppLog.Info(ModuleName, "主题字典已挂载：Tokens → " + (IsDark ? "Dark" : "Light") + " → Controls → Layout → Icons");
+            AppLog.Info(ModuleName, "主题字典已挂载：Tokens → " + ThemeDictionaryFile()
+                + " → Controls → Layout → Icons" + (IsHighContrast ? "（高对比度）" : ""));
         }
 
         /// <summary>
@@ -70,15 +84,29 @@ namespace MediaTools.App
         {
             bool dark = ResolveDark(themeMode);
             IsDark = dark;
+            _lastIsDark = dark;
             if (!IsAttached) return;
 
             ResourceDictionary res = Application.Current.Resources;
             if (res.MergedDictionaries.Count <= IndexTheme) return;
 
-            string file = dark ? "Dark.xaml" : "Light.xaml";
+            string file = ThemeDictionaryFile();
             res.MergedDictionaries[IndexTheme] = NewDictionary(file);
             AppLog.Info(ModuleName, "主题字典已切换：" + file);
         }
+
+        /// <summary>
+        /// 索引 1 应该挂哪个文件。<b>高对比度优先于深浅色</b> ——
+        /// 用户在系统里开了高对比度时，深浅色偏好应当让位。
+        /// </summary>
+        private static string ThemeDictionaryFile()
+        {
+            if (Fluent.HighContrastEnabled) return "HighContrast.xaml";
+            return _lastIsDark ? "Dark.xaml" : "Light.xaml";
+        }
+
+        /// <summary>最近一次解析出的深浅色，供 <see cref="ThemeDictionaryFile"/> 使用。</summary>
+        private static bool _lastIsDark;
 
         /// <summary>
         /// 重算轨 A 里的强调色系令牌（Light/Dark 字典里那批带 ▲ 标记的 Key）。
@@ -100,6 +128,16 @@ namespace MediaTools.App
         public static void ApplySystemAccent()
         {
             if (!IsAttached) return;
+
+            // 高对比度下必须跳过：HighContrast.xaml 里的强调色系令牌全部填的是
+            // 系统高亮色（HighlightColor），而这里会按「用户自定义 / 系统强调色」
+            // 重算并覆盖它们 —— 那等于把高对比度用户选的高亮色又换掉，
+            // 破坏高对比度的核心目的（用系统色保证可读性）。
+            if (Fluent.HighContrastEnabled)
+            {
+                AppLog.Info(ModuleName, "高对比度模式：跳过强调色令牌重算，沿用系统高亮色。");
+                return;
+            }
 
             ResourceDictionary theme = Application.Current.Resources.MergedDictionaries[IndexTheme];
             Color accent = ThemeManager.AccentColor;
@@ -200,6 +238,7 @@ namespace MediaTools.App
         public static int IndexOfControlsDictionary { get { return IndexControls; } }
         public static int IndexOfLayoutDictionary { get { return IndexLayout; } }
         public static int IndexOfTokensDictionary { get { return IndexTokens; } }
+        public static int IndexOfIconsDictionary { get { return IndexIcons; } }
 
         #region 私有
 
@@ -257,12 +296,6 @@ namespace MediaTools.App
         {
             byte a = (byte)Math.Round(Math.Max(0, Math.Min(255, 255 * ratio)));
             return Color.FromArgb(a, color.R, color.G, color.B);
-        }
-
-        private static T Frozen<T>(T freezable) where T : Freezable
-        {
-            if (freezable.CanFreeze) freezable.Freeze();
-            return freezable;
         }
 
         #endregion
