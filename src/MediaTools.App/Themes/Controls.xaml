@@ -25,6 +25,9 @@
             字典合并进 Application.Resources 时就会抛
             「无法冻结此 Storyboard 时间线树供跨线程使用」。
             改时长请与 Tokens.xaml 的 Motion.Duration.* / Lift.* 同步。
+            本文件唯一的抬升动画是 Ct.Button.Filled 的 To="-1"，对应 Lift.Button。
+            对照：Layout.xaml 的 CardShell / StatShell 抬升走 Style.Setter 里的静止
+            TranslateTransform（不是 Storyboard），那里才可以用 {DynamicResource Lift.Card}。
          ========================================================================== -->
 
     <!-- 局部共用：按下时的压暗薄层（6% 黑，对应 CSS filter:brightness(.94)） -->
@@ -126,7 +129,9 @@
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
-    <!-- 填充按钮（accent）：hover 抬升 -1px + 强调色投影；按下回落 0 并压暗 6% -->
+    <!-- 填充按钮（accent）：hover 抬升 -1px（= Tokens.xaml 的 Lift.Button）+ 强调色投影；
+         按下回落 0 并压暗 6%。抬升值写在 Storyboard 的 To 上，不能用资源引用
+         （时间线树必须可冻结），所以保留字面值 —— 改令牌要同步改下面这个 To。 -->
     <ControlTemplate x:Key="Ct.Button.Filled" TargetType="{x:Type ButtonBase}">
         <Grid x:Name="Root" SnapsToDevicePixels="True">
             <Border x:Name="Bd"
@@ -263,27 +268,6 @@
         <Setter Property="BorderBrush" Value="Transparent"/>
     </Style>
 
-    <!-- 标题栏图标按钮 44×40 -->
-    <Style x:Key="ButtonIcon" TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Width" Value="{DynamicResource Size.IconButtonWidth}"/>
-        <Setter Property="Height" Value="{DynamicResource Size.IconButtonHeight}"/>
-        <Setter Property="MinHeight" Value="0"/>
-        <Setter Property="Padding" Value="0"/>
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="BorderBrush" Value="Transparent"/>
-        <Setter Property="BorderThickness" Value="0"/>
-    </Style>
-
-    <!-- 标题栏关闭按钮：hover 转危险色 + 白字 -->
-    <Style x:Key="ButtonClose" TargetType="{x:Type Button}" BasedOn="{StaticResource ButtonIcon}">
-        <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{DynamicResource Brush.Danger}"/>
-                <Setter Property="Foreground" Value="{StaticResource Brush.KeyOnFg}"/>
-            </Trigger>
-        </Style.Triggers>
-    </Style>
-
     <!-- 强调色色块 32×32（设置页），Background 由调用方直接给具体色值 -->
     <Style x:Key="ButtonSwatch" TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Width" Value="{DynamicResource Size.AccentSwatch}"/>
@@ -354,17 +338,6 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
-    </Style>
-
-    <!-- 校验失败态 -->
-    <Style x:Key="TextBoxError" TargetType="{x:Type TextBox}" BasedOn="{StaticResource {x:Type TextBox}}">
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Danger}"/>
-    </Style>
-
-    <!-- 只读态（路径展示） -->
-    <Style x:Key="TextBoxReadOnly" TargetType="{x:Type TextBox}" BasedOn="{StaticResource {x:Type TextBox}}">
-        <Setter Property="IsReadOnly" Value="True"/>
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
     </Style>
 
     <!-- ===================================================================== -->
@@ -784,11 +757,13 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ListBoxItem}">
                     <Grid SnapsToDevicePixels="True">
-                        <Border x:Name="Bd" Background="Transparent" CornerRadius="3" Padding="{TemplateBinding Padding}"/>
+                        <!-- 圆角走 Radius.SegmentedInner(3)：与外层 Segmented 的 Radius.Control(4)
+                             形成「槽 4 / 内块 3」的嵌套关系，改一处即可整体对齐。 -->
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="{DynamicResource Radius.SegmentedInner}" Padding="{TemplateBinding Padding}"/>
                         <Border x:Name="HoverLayer" IsHitTestVisible="False" Opacity="0"
-                                Background="{DynamicResource Brush.Bg.Hover}" CornerRadius="3"/>
+                                Background="{DynamicResource Brush.Bg.Hover}" CornerRadius="{DynamicResource Radius.SegmentedInner}"/>
                         <Border x:Name="SelLayer" IsHitTestVisible="False" Opacity="0"
-                                Background="{DynamicResource Brush.Bg.Card}" CornerRadius="3"
+                                Background="{DynamicResource Brush.Bg.Card}" CornerRadius="{DynamicResource Radius.SegmentedInner}"
                                 Effect="{DynamicResource Shadow.Card}"/>
                         <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
                                 Margin="-2" CornerRadius="5"
@@ -947,8 +922,8 @@
                              Win11「焦点环只在键盘导航时出现」的约定。
                              圆角用 Radius.Control：行底衬 Bd 是直角（未设 CornerRadius），
                              取系统里最小的圆角令牌给描边一个收敛的圆角，不额外硬编码尺寸。
-                             TableListItem 基于本样式派生（BasedOn），会自动继承这个焦点环，
-                             无需单独修改。
+                             （基于本样式派生的 TableListItem 已在本轮删除，焦点环随之一并消失，
+                              故不再提它。）
                              放在 ContentPresenter 之后：描边只在行外沿，不遮挡行内文字。 -->
                         <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
                                 Margin="-3" CornerRadius="{DynamicResource Radius.Control}"
@@ -979,10 +954,6 @@
          FrameworkElement，WPF 硬禁止在它上面定义 Style（抛"类型必须从
          FrameworkElement 派生"）。需要表头样式时，把 ColumnHeaderContainerStyle
          直接赋给 GridView 实例即可。见 SorterView.BuildTable()。 -->
-
-    <!-- 无表头的列表（设置页的窗口列表、老板键绑定列表走这个） -->
-    <Style x:Key="TableListItem" TargetType="{x:Type ListViewItem}"
-           BasedOn="{StaticResource TableRowItem}"/>
 
     <!-- 列表本体：透明底、无描边，滚动交给本文件的 ScrollBar 样式 -->
     <Style x:Key="TableList" TargetType="{x:Type ListView}">
@@ -1048,8 +1019,11 @@
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
-        <Setter Property="MinHeight" Value="32"/>
-        <Setter Property="Padding" Value="12,6"/>
+        <!-- 高度 / 内边距改用令牌（本轮接线）。令牌值已对齐到这里实际在用的 32 / 12,6，
+             所以视觉零变化 —— 目的是让 Layout.xaml 的 NavItem 与本样式共用同一批值，
+             不再是「令牌写 38/12,0、代码写 32/12,6」两套真相。 -->
+        <Setter Property="MinHeight" Value="{DynamicResource Size.NavItemHeight}"/>
+        <Setter Property="Padding" Value="{DynamicResource Padding.NavItem}"/>
         <Setter Property="Margin" Value="0"/>
         <Setter Property="HorizontalContentAlignment" Value="Left"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>

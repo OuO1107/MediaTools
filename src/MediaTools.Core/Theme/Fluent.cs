@@ -1,7 +1,6 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
 namespace MediaTools.Core.Theme
@@ -68,15 +67,12 @@ namespace MediaTools.Core.Theme
         public const string StyleTextPageTitle = "Text.PageTitle";
         public const string StyleTextPageDesc = "Text.PageDesc";
         public const string StyleTextCardTitle = "Text.CardTitle";
-        public const string StyleTextCardHint = "Text.CardHint";
         public const string StyleTextCardSub = "Text.CardSub";
         public const string StyleTextStatValue = "Text.StatValue";
         public const string StyleTextStatKey = "Text.StatKey";
         public const string StyleTextMono = "Text.Mono";
         public const string StyleTextRowTitle = "Text.RowTitle";
         public const string StyleTextRowDesc = "Text.RowDesc";
-        public const string StyleTextFieldLabel = "Text.FieldLabel";
-        public const string StyleTextFieldDesc = "Text.FieldDesc";
         public const string StyleProgressStatus = "ProgressStatus";
         public const string StyleProgressPercent = "ProgressPercent";
         public const string StyleTableCell = "TableCell";
@@ -99,13 +95,11 @@ namespace MediaTools.Core.Theme
         public const string StylePillError = "PillError";
         public const string StyleNavBadge = "NavBadge";
         public const string StyleNavCaption = "NavCaption";
-        public const string StyleLogView = "LogView";
+        // 说明：StyleLogView / StyleLogLine* 与 StyleTextCardHint / StyleTextFieldDesc /
+        // StyleTextFieldLabel 这 8 个常量已随其指向的样式一起删除 —— 那些样式在
+        // Themes/Layout.xaml 里被判定为 0 引用并清理掉了。保留悬空常量是陷阱：
+        // 调用方拿到常量、LookupStyle 返回 null、ApplyStyle 抛异常或静默无样式。
         public const string StyleLogBox = "LogBox";
-        public const string StyleLogLine = "LogLine";
-        public const string StyleLogLineOk = "LogLineOk";
-        public const string StyleLogLineWarn = "LogLineWarn";
-        public const string StyleLogLineError = "LogLineError";
-        public const string StyleLogLineStrong = "LogLineStrong";
         public const string StyleDropZone = "DropZone";
         public const string StyleDropZoneDragOver = "DropZoneDragOver";
         public const string StyleToast = "Toast";
@@ -116,6 +110,26 @@ namespace MediaTools.Core.Theme
         public const string StyleIconLarge = "IconLarge";
 
         // ---------------------------------------------------------------- 资源查找
+
+        /// <summary>
+        /// 系统是否启用了高对比度。高对比度下必须换用 Themes/HighContrast.xaml，
+        /// 因为 Light/Dark 里的不透明硬编码色会完全覆盖 WPF 的系统高对比度回退。
+        ///
+        /// <b>交接点（留给编排者，本批不改 ThemeLoader.cs）</b>：
+        ///   ThemeLoader.Attach 需要改为 —— 若 <see cref="HighContrastEnabled"/> 为 true，
+        ///   索引 1 挂 Themes/HighContrast.xaml 而不是 Light|Dark.xaml；
+        ///   ThemeLoader.SetTheme 也要相应处理：高对比度优先于深浅色，
+        ///   即高对比度生效期间 SetTheme 不应把索引 1 换成 Light/Dark。
+        ///   ThemeLoader.ApplySystemAccent 同理要跳过 —— 它会往索引 1 写强调色令牌，
+        ///   而 HighContrast.xaml 的强调色必须保持系统高亮色，不能被系统强调色覆盖。
+        ///
+        /// 本属性只做只读探测，不写任何资源；XAML 侧读不到 SystemParameters
+        /// （它是 CLR 静态属性，不是依赖属性），所以探测只能由 C# 提供。
+        /// </summary>
+        public static bool HighContrastEnabled
+        {
+            get { return SystemParameters.HighContrast; }
+        }
 
         /// <summary>
         /// 兼容性入口。轨 A 挂载后，隐式样式与具名样式都已就位，本方法不再注册任何东西。
@@ -339,13 +353,15 @@ namespace MediaTools.Core.Theme
         /// <summary>
         /// 提示条：主动暴露降级与风险，不静默失败。
         /// kind = "warn" 走警告配色（InfoBarWarn），"error" 走错误配色，其余走强调色（InfoBar）。
+        /// 左侧图标是矢量几何（见方法内的 UI-07 说明），不是文字符号。
         /// </summary>
         public static Border InfoBar(string kind, string message, UIElement action)
         {
             string styleKey = StyleInfoBar;
             string brushKey = "Brush.Accent";
-            if (kind == "warn") { styleKey = StyleInfoBarWarn; brushKey = "Brush.Warning"; }
-            else if (kind == "error") { styleKey = StyleInfoBarError; brushKey = "Brush.Danger"; }
+            string iconKey = "Geo.Icon.Info";
+            if (kind == "warn") { styleKey = StyleInfoBarWarn; brushKey = "Brush.Warning"; iconKey = "Geo.Icon.Warn"; }
+            else if (kind == "error") { styleKey = StyleInfoBarError; brushKey = "Brush.Danger"; iconKey = "Geo.Icon.Warn"; }
 
             Border bar = new Border();
             ApplyStyle(bar, styleKey);
@@ -356,11 +372,15 @@ namespace MediaTools.Core.Theme
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             if (action != null) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            TextBlock icon = new TextBlock();
-            icon.Text = kind == "info" ? "i" : kind == "error" ? "×" : "!";
-            icon.FontWeight = FontWeights.Bold;
+            // 左侧图标用矢量几何（审计 UI-07）。改造前这里是一个 TextBlock，内容按类型取
+            // "i" / "!" / "×" —— 文字符号的基线与字重随字体和 DPI 漂移，不同机器上「浮」的
+            // 位置不一致，且与导航栏那套 24×24 / 1.6px 描边的图标不是同一套规格。
+            // 换成 Icons.xaml 的几何后：warn / error 共用 Geo.Icon.Warn，靠 Stroke 颜色
+            // （Warning / Danger）区分语义；info 用本批新增的 Geo.Icon.Info（圆 + 竖线 + 点）。
+            // 外观样式仍走 StyleIcon，描边粗细 / 线帽 / 对齐与其它图标一致。
+            System.Windows.Shapes.Path icon = Icon(iconKey, StyleIcon);
             icon.Margin = new Thickness(0, 0, 12, 0);
-            icon.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+            icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, brushKey);
             Grid.SetColumn(icon, 0);
             grid.Children.Add(icon);
 
@@ -539,6 +559,36 @@ namespace MediaTools.Core.Theme
                 ? Application.Current.Resources
                 : null;
             return resources != null ? resources[key] : null;
+        }
+
+        // ---------------------------------------------------------------- 令牌读取（C# 侧）
+
+        /// <summary>
+        /// 读轨 A 的 <see cref="Thickness"/> 令牌（如 <c>Padding.Page</c>）。
+        ///
+        /// <b>为什么需要它</b>：改造前 C# 侧完全绕开了令牌 —— 四个 View 各自写
+        /// <c>new Thickness(0, 0, 24, 32)</c>，而 Tokens.xaml 里的 <c>Padding.Page</c>
+        /// 写的是另一个值，于是「令牌是唯一来源」这句话只对 XAML 部分成立。
+        /// 有了这个入口，C# 与 XAML 读的是同一份值。
+        ///
+        /// 取不到时回落 fallback 而不是抛异常：令牌缺失不该让页面构造失败
+        /// （与 <see cref="ApplyStyle"/> 的「样式缺失要抛」不同 —— 那是设计期契约，
+        /// 而这里的 fallback 让「令牌还没挂上」也能跑起来）。
+        /// </summary>
+        public static Thickness TokenThickness(string key, Thickness fallback)
+        {
+            object value = LookupResource(key);
+            return value is Thickness ? (Thickness)value : fallback;
+        }
+
+        /// <summary>读轨 A 的 double 令牌（如 <c>Size.NavWidth</c>）。取不到时回落 fallback。</summary>
+        public static double TokenDouble(string key, double fallback)
+        {
+            object value = LookupResource(key);
+            if (value is double) return (double)value;
+            // XAML 里用 <sys:Double> 声明，加载后就是 double；这里兼容一下 int 声明的情况
+            if (value is int) return (int)value;
+            return fallback;
         }
 
         // ---------------------------------------------------------------- 轨道 A 便捷套用

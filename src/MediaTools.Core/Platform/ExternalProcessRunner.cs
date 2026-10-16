@@ -5,6 +5,26 @@ using MediaTools.Core.Logging;
 
 namespace MediaTools.Core.Platform
 {
+    /// <summary>
+    /// 失败原因分类。
+    ///
+    /// 为什么需要它：改造前调用方只能靠 <see cref="ProcessResult.TimedOut"/> 与
+    /// <see cref="ProcessResult.ExitCode"/> 猜发生了什么 —— 而「启动进程失败」被写进
+    /// Stderr 冒充「进程自己的 stderr」，于是「超时」和「根本起不来」在调用方眼里
+    /// 长得一模一样，无法区分。这里把三种失败显式建模出来。
+    /// </summary>
+    public enum ProcessFailureReason
+    {
+        /// <summary>正常退出且 ExitCode == 0。</summary>
+        None,
+        /// <summary>进程根本没起来（文件不存在、权限不足等），异常信息在 LaunchError。</summary>
+        LaunchFailed,
+        /// <summary>超时，已被 KillTree 终止。</summary>
+        TimedOut,
+        /// <summary>进程正常退出但退出码非 0。</summary>
+        NonZeroExit
+    }
+
     public class ProcessResult
     {
         public int ExitCode { get; set; }
@@ -12,18 +32,35 @@ namespace MediaTools.Core.Platform
         public string Stderr { get; set; }
         public bool TimedOut { get; set; }
 
+        /// <summary>失败原因分类，正常结束为 None。</summary>
+        public ProcessFailureReason Failure { get; set; }
+
+        /// <summary>
+        /// 拉起进程本身的异常信息（与进程的 stderr 无关）。
+        ///
+        /// 改造前异常信息被塞进 Stderr，而 SorterService / ToolLocator 会把
+        /// Stdout + Stderr 拼起来当工具输出解析 —— 于是「进程没起来」被当成
+        /// 「工具输出了这段文字」。拆成独立属性后，Stderr 只承载进程真实输出。
+        /// </summary>
+        public string LaunchError { get; set; }
+
         public ProcessResult()
         {
             ExitCode = -1;
             Stdout = string.Empty;
             Stderr = string.Empty;
             TimedOut = false;
+            Failure = ProcessFailureReason.None;
+            LaunchError = string.Empty;
         }
     }
 
     /// <summary>
     /// 统一的外部进程拉起。三个旧仓库各自写了一遍 ProcessStartInfo，
     /// 而且停止时只 Kill 主进程（孙子进程会残留），这里统一 UTF-8、超时与取消。
+    ///
+    /// 说明：上面那句「只 Kill 主进程」是旧实现的病根，本轮已修 —— <see cref="KillTree"/>
+    /// 现在用 Kill(entireProcessTree: true) 真正结束整棵进程树。
     /// </summary>
     public static class ExternalProcessRunner
     {
@@ -55,19 +92,48 @@ namespace MediaTools.Core.Platform
 
                     if (!process.HasExited)
                     {
+                        // 超时路径。
+                        //
+                        // 改造前这里紧接着无条件读 process.ExitCode，若 KillTree 之后进程仍未退出
+                        // （WaitForExit(3000) 返回 false），ExitCode 会抛 InvalidOperationException，
+                        // 被外层 catch 接住并写成 result.Stderr = ex.Message —— 于是「超时」被
+                        // 呈现成「启动进程失败」，调用方再也分不清到底发生了什么。
+                        // 改造后：超时是超时（Failure = TimedOut），读不到退出码就明确写出来，
+                        // 绝不假装成启动失败。
                         result.TimedOut = true;
+                        result.Failure = ProcessFailureReason.TimedOut;
                         KillTree(process);
                         process.WaitForExit(3000);
+
+                        result.Stdout = output.ToString();
+                        result.Stderr = error.ToString();
+                        if (!process.HasExited)
+                        {
+                            // 已经杀过仍没退出：不读 ExitCode（会抛），补一句人能看懂的原因。
+                            result.Stderr = result.Stderr + Environment.NewLine
+                                + "已超时并终止（未能确认进程是否完全退出）";
+                            return result;
+                        }
+
+                        // 杀完确认已退出，这时读 ExitCode 是安全的。
+                        result.ExitCode = process.ExitCode;
+                        return result;
                     }
 
                     result.ExitCode = process.ExitCode;
                     result.Stdout = output.ToString();
                     result.Stderr = error.ToString();
+                    if (result.ExitCode != 0)
+                    {
+                        result.Failure = ProcessFailureReason.NonZeroExit;
+                    }
                 }
             }
             catch (Exception ex)
             {
-                result.Stderr = ex.Message;
+                // 拉起失败：异常信息进 LaunchError 而不是 Stderr（见 ProcessResult.LaunchError 注释）。
+                result.Failure = ProcessFailureReason.LaunchFailed;
+                result.LaunchError = ex.Message;
                 AppLog.Error(ModuleName, "启动进程失败：" + fileName + " " + arguments, ex);
             }
             return result;
@@ -118,7 +184,22 @@ namespace MediaTools.Core.Platform
             try
             {
                 if (process == null || process.HasExited) return;
-                process.Kill();
+                // 改造前：process.Kill() 只结束主进程，孙子进程（ffmpeg 派生的编码器、
+                // python 拉起的子进程等）会残留 —— 类注释声称「杀进程树」，实现却从没做到。
+                // .NET 5+ 提供 Kill(entireProcessTree: true) 真正结束整棵树。
+                process.Kill(entireProcessTree: true);
+            }
+            catch (PlatformNotSupportedException)
+            {
+                // 极老平台不支持整树结束，降级为只杀主进程（聊胜于无，至少不留主进程）。
+                try
+                {
+                    if (!process.HasExited) process.Kill();
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn(ModuleName, "结束进程失败。", ex);
+                }
             }
             catch (Exception ex)
             {

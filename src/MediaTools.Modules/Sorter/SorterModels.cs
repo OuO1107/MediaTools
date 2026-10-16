@@ -1,28 +1,48 @@
-using System;
 using System.Collections.Generic;
 
 namespace MediaTools.Modules.Sorter
 {
-    /// <summary>素材分类。视频按画面方向，图片按后缀。</summary>
-    public static class MediaCategory
+    /// <summary>
+    /// 素材分类。视频按画面方向，图片按后缀。
+    ///
+    /// 改造前这里是 <c>static class MediaCategory</c> + 6 个 <c>const string</c>，
+    /// <see cref="MediaFile.Category"/> 也是 <c>string</c>，SorterService 用
+    /// <c>switch (file.Category)</c> 配字符串常量作 case 标签 —— 拼错一个字符
+    /// 编译期完全无感（case 标签仍是合法字符串），运行期静默走 default。
+    /// 改成枚举后拼错 = 编译错误。
+    ///
+    /// 值语义一一对应旧常量：Unknown 是默认值（0），对应原来的 "unknown"。
+    /// </summary>
+    public enum MediaOrientation
     {
-        public const string Horizontal = "horizontal";
-        public const string Vertical = "vertical";
-        public const string Square = "square";
-        public const string Unknown = "unknown";
-        public const string Image = "image";
+        /// <summary>尚未判定（视频还没探测时）。也是枚举默认值，对应旧 "unknown"。</summary>
+        Unknown = 0,
+        Horizontal,
+        Vertical,
+        Square,
+        /// <summary>图片：按后缀分类，不判方向。</summary>
+        Image,
         /// <summary>视觉判断与元数据冲突，留在原地等人工确认。</summary>
-        public const string Review = "review";
+        Review
+    }
 
-        public static string Suffix(string category)
+    /// <summary>分类 → 输出目录名的中文映射。与枚举分离：枚举是逻辑，这里是展示文案。</summary>
+    public static class MediaOrientationText
+    {
+        /// <summary>
+        /// 目录名后缀。与改造前的 <c>MediaCategory.Suffix</c> 逐项对应：
+        /// Unknown → 无法识别、Review → 需人工确认，Image 不在表内（图片走扩展名分子目录），
+        /// default 仍返回「其他」。
+        /// </summary>
+        public static string FolderName(MediaOrientation value)
         {
-            switch (category)
+            switch (value)
             {
-                case Horizontal: return "横版素材";
-                case Vertical: return "竖版素材";
-                case Square: return "方版素材";
-                case Unknown: return "无法识别";
-                case Review: return "需人工确认";
+                case MediaOrientation.Horizontal: return "横版素材";
+                case MediaOrientation.Vertical: return "竖版素材";
+                case MediaOrientation.Square: return "方版素材";
+                case MediaOrientation.Unknown: return "无法识别";
+                case MediaOrientation.Review: return "需人工确认";
                 default: return "其他";
             }
         }
@@ -101,7 +121,7 @@ namespace MediaTools.Modules.Sorter
         public int Width { get; set; }
         public int Height { get; set; }
         public int Rotation { get; set; }
-        public string Category { get; set; }
+        public MediaOrientation Category { get; set; }
         public string Error { get; set; }
     }
 }

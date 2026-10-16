@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using MediaTools.Core.Theme;
 using MediaTools.App.Views;
 
@@ -34,13 +36,17 @@ namespace MediaTools.App
         private readonly Border _contentHost;
         private readonly Border _bossBadge;
         private readonly StackPanel _toastLayer;
+        // 每条 toast 的定时器：用来在「超过 3 条、提前移除最旧 toast」时同步 Stop 掉它的 timer。
+        // 改造前 timer 只在 Tick 里 Stop，被提前挤出视觉树的那条 timer 会一直跑到到期，
+        // 再对一个已经不在树上的元素空转回调。
+        private readonly Dictionary<ContentControl, System.Windows.Threading.DispatcherTimer> _toastTimers =
+            new Dictionary<ContentControl, System.Windows.Threading.DispatcherTimer>();
+        // 系统「减少动效」开关：设计规范 §4 要求尊重它，开启时才做 Toast 淡出。
+        // 只读一次（会话内系统设置基本不变），避免每条 toast 都查一次 SystemParameters。
+        private static readonly bool AnimationsEnabled = SystemParameters.ClientAreaAnimation;
         private bool _syncing;
         private IntPtr _windowHandle;
         private HwndSource _source;
-
-        /// <summary>当前 DPI 缩放（1.0 = 96dpi）。WM_DPICHANGED 时更新，供需要按 DPI 换算的代码使用。</summary>
-        private static double _dpiScaleX = 1.0;
-        private static double _dpiScaleY = 1.0;
 
         public IntPtr WindowHandle
         {
@@ -90,7 +96,11 @@ namespace MediaTools.App
             SnapsToDevicePixels = true;
 
             Grid shell = new Grid();
-            shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(248) });
+            // 导航宽度读轨 A 的 Size.NavWidth 令牌（改造前写死 248，与令牌重复定义）
+            shell.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(Fluent.TokenDouble("Size.NavWidth", 248))
+            });
             shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             // Mica 可用时两块区域都改用半透明薄层（Brush.Bg.*Overlay），
@@ -160,11 +170,18 @@ namespace MediaTools.App
             navBorder.Child = navHost;
             Grid.SetColumn(navBorder, 0);
             shell.Children.Add(navBorder);
+            // Tab 顺序（UI-09）：视觉顺序是侧栏在左，但设计规范 §5.3 要求
+            // 「页头操作 → 主内容 → 侧栏」，即先主内容后侧栏。
+            // WPF 默认按视觉树顺序给 Tab，而侧栏先于内容区加入 shell.Children，
+            // 所以显式给侧栏一个更大的 TabIndex，把内容区排到前面。
+            // 不改 shell.Children 顺序 —— 那会影响左右布局。
+            KeyboardNavigation.SetTabIndex(navBorder, 100);
 
             _contentHost = new Border();
             _contentHost.SetResourceReference(BackgroundProperty, contentBrush);
             Grid.SetColumn(_contentHost, 1);
             shell.Children.Add(_contentHost);
+            KeyboardNavigation.SetTabIndex(_contentHost, 0);
 
             // 内容宿主里放一个 Grid 承载所有页面（叠放），_contentHost 本身仍是背景/边框宿主，
             // contentBrush 逻辑不受影响。页面在这里被一次性挂上树后就永不摘除，
@@ -184,6 +201,9 @@ namespace MediaTools.App
             _toastLayer.VerticalAlignment = VerticalAlignment.Bottom;
             _toastLayer.Margin = new Thickness(0, 0, 24, 24);
             _toastLayer.IsHitTestVisible = false;   // 不挡下面的按钮
+            // Toast 浮层纯展示，不该进 Tab 序列（UI-09）。
+            KeyboardNavigation.SetIsTabStop(_toastLayer, false);
+            _toastLayer.Focusable = false;
             shell.Children.Add(_toastLayer);
 
             Content = shell;
@@ -209,7 +229,7 @@ namespace MediaTools.App
         }
 
         /// <summary>
-        /// 在右下角弹一条轻提示，3.2 秒后自动淡出移除。
+        /// 在右下角弹一条轻提示，令牌时长（Motion.Ms.ToastHold，2.6s）后淡出移除。
         /// 供各 View 在长任务完成时调用（扫描完成、整理完成、转换完成）。
         /// </summary>
         public void ShowToast(string message)
@@ -219,21 +239,82 @@ namespace MediaTools.App
             ContentControl toast = Fluent.Toast(message);
             _toastLayer.Children.Add(toast);
 
-            // 只保留最近 3 条，多的从最旧的开始移除，避免连续操作时堆成一面墙
-            while (_toastLayer.Children.Count > 3)
-            {
-                _toastLayer.Children.RemoveAt(0);
-            }
+            // 时长改为读令牌，不再硬编码：设计规范 §4 要求 2.6s，Tokens.xaml 的
+            // Motion.Ms.ToastHold 正是这个值（改造前它是 0 引用的死令牌，代码里硬编码 3200ms）。
+            // 令牌缺失时回落 2600，保证行为不因资源缺失而退化。
+            double holdMs = ReadResourceDouble("Motion.Ms.ToastHold", 2600);
 
             System.Windows.Threading.DispatcherTimer timer =
                 new System.Windows.Threading.DispatcherTimer();
-            timer.Interval = TimeSpan.FromMilliseconds(3200);
+            timer.Interval = TimeSpan.FromMilliseconds(holdMs);
             timer.Tick += delegate
             {
                 timer.Stop();
-                if (toast.Parent is Panel panel) panel.Children.Remove(toast);
+                FadeOutAndRemoveToast(toast);
             };
+            _toastTimers[toast] = timer;
             timer.Start();
+
+            // 只保留最近 3 条，多的从最旧的开始移除，避免连续操作时堆成一面墙。
+            // 移除时必须同步 Stop 掉那条 toast 的 timer —— 改造前只 Remove 不 Stop，
+            // 被挤出视觉树的 toast 的 timer 仍在跑，到期还会去动一个已不在树上的元素。
+            while (_toastLayer.Children.Count > 3)
+            {
+                ContentControl oldest = _toastLayer.Children[0] as ContentControl;
+                if (oldest == null)
+                {
+                    _toastLayer.Children.RemoveAt(0);
+                    continue;
+                }
+                RemoveToast(oldest);
+            }
+        }
+
+        /// <summary>停掉 toast 的定时器并从浮层里摘除。幂等：已摘除的再调用无副作用。</summary>
+        private void RemoveToast(ContentControl toast)
+        {
+            System.Windows.Threading.DispatcherTimer timer;
+            if (_toastTimers.TryGetValue(toast, out timer))
+            {
+                timer.Stop();
+                _toastTimers.Remove(toast);
+            }
+            Panel panel = toast.Parent as Panel;
+            if (panel != null) panel.Children.Remove(toast);
+        }
+
+        /// <summary>
+        /// 到期淡出：把 Opacity 从 1 动画到 0，动画结束后再从视觉树移除。
+        /// 改造前是直接 Remove，没有淡出（设计规范 §4 要求 Toast 有淡出）。
+        /// </summary>
+        private void FadeOutAndRemoveToast(ContentControl toast)
+        {
+            // 尊重系统「减少动效」：关闭时跳过动画，直接移除。
+            if (!AnimationsEnabled)
+            {
+                RemoveToast(toast);
+                return;
+            }
+
+            // 时长读令牌 Motion.Duration.Toast（Duration），读不到回落 300ms。
+            Duration duration = ReadResourceDuration("Motion.Duration.Toast", TimeSpan.FromMilliseconds(300));
+            DoubleAnimation fade = new DoubleAnimation(1.0, 0.0, duration);
+            fade.Completed += delegate { RemoveToast(toast); };
+            toast.BeginAnimation(UIElement.OpacityProperty, fade);
+        }
+
+        /// <summary>读应用资源里的 double 令牌；缺失或类型不符时回落。</summary>
+        private static double ReadResourceDouble(string key, double fallback)
+        {
+            object value = Application.Current == null ? null : Application.Current.Resources[key];
+            return value is double ? (double)value : fallback;
+        }
+
+        /// <summary>读应用资源里的 Duration 令牌；缺失或类型不符时回落。</summary>
+        private static Duration ReadResourceDuration(string key, Duration fallback)
+        {
+            object value = Application.Current == null ? null : Application.Current.Resources[key];
+            return value is Duration ? (Duration)value : fallback;
         }
 
         private void AddNavItem(string text, string tag, string iconKey, string iconOverlayKey)
@@ -329,7 +410,10 @@ namespace MediaTools.App
         /// <summary>全局快捷键、托盘重建与 DPI 变更都在这里收口。</summary>
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            const int WM_HOTKEY = 0x0312;
+            // WM_HOTKEY 改引用 BossKey 模块 Win32 的常量，避免 0x0312 在本类与
+            // Modules\BossKey\Interop\Win32.cs 各定义一次（B21：消息常量重复）。
+            // WM_DPICHANGED 是 DWM/窗口消息，与 BossKey 的 Win32 无关，故仍在本类定义。
+            const int WM_HOTKEY = MediaTools.Modules.BossKey.Win32.WM_HOTKEY;
             const int WM_DPICHANGED = 0x02E0;
 
             if (msg == WM_HOTKEY && wParam.ToInt32() == MediaTools.Modules.BossKey.BossKeyService.HotkeyId)
@@ -362,11 +446,10 @@ namespace MediaTools.App
         {
             try
             {
-                uint dpiX = (uint)(wParam.ToInt64() & 0xFFFF);
-                uint dpiY = (uint)((wParam.ToInt64() >> 16) & 0xFFFF);
-                _dpiScaleX = dpiX == 0 ? 1.0 : dpiX / 96.0;
-                _dpiScaleY = dpiY == 0 ? 1.0 : dpiY / 96.0;
-
+                // 改造前这里还从 wParam 解析新 DPI 存进 _dpiScaleX/_dpiScaleY，但两个字段
+                // 全仓只写不读（构建门禁点名的死成员），故连同字段一起删除 —— 留一个
+                // 无人消费的字段只会制造「有这接口」的假象。PerMonitorV2 下窗口的落点
+                // 完全由 lParam 的 RECT 决定（见方法注释），DPI 系数并非必需。
                 RECT suggested = Marshal.PtrToStructure<RECT>(lParam);
                 SetWindowPos(hwnd, IntPtr.Zero,
                     suggested.Left, suggested.Top,

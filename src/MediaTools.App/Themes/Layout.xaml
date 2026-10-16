@@ -19,16 +19,35 @@
 
          禁止卡片套卡片 —— 内嵌信息区请用 InfoBar 或 Bg.CardAlt + 1px 描边，不再叠加阴影。
 
-         注意：所有动画的 Duration / EasingFunction / To 都用字面值，不能用 DynamicResource ——
+         ── 无引用但刻意保留的一组样式（拆弹批复核结论，勿当成残留误删）──────────
+         Card / StatCard / NavItem / HotkeyKey / HotkeyKeyGhost / HotkeyKeyJoin /
+         Row / RowLast 这八个样式当前没有任何调用点。它们不是残留，是**设计资产**：
+         它们是 ContentControl（NavItem 是 RadioButton）版，与 Border 版的
+         CardShell / StatShell / HotkeyKeyShell / HotkeyKeyGhostShell 一一对应。
+         View 层目前用 C# 手搓视觉树、返回的是 Border，所以走 Border 版；
+         将来 View 迁到 XAML 时，直接套这八个即可。要清理请先确认 View 层不再需要。
+
+         注意：NavItem 与 Controls.xaml 的 ListOptionItem 是同一套导航视觉的两种宿主
+         （前者 TargetType=RadioButton，后者 TargetType=ListBoxItem）。改其中一个
+         必须同步另一个 —— 具体差异见 NavItem 上方的注释。
+
+         ── 动画值为什么是字面值 ──────────────────────────────────────────────
+         所有 Storyboard 的 Duration / EasingFunction / To 都用字面值，不能用 DynamicResource ——
          WPF 会冻结资源字典里的 Storyboard 时间线树，DynamicResource 无法被冻结，
          会导致整个字典加载失败。改时长请与 Tokens.xaml 的 Motion.Duration.* / Lift.* 同步。
+
+         例外：CardShell / StatShell 的 hover 抬升走的是 **Style.Setter 里的静止
+         TranslateTransform**（不是 Storyboard），所以能安全地用
+         {DynamicResource Lift.Card}。DropZone / DropZoneDragOver 的抬升在 Storyboard 上，
+         仍为字面值，注释里已标明对应令牌。
          ========================================================================== -->
 
     <!-- ===================================================================== -->
     <!--  Card                                                                 -->
     <!-- ===================================================================== -->
 
-    <!-- 标准卡片：静态挂 Shadow.Card；hover 抬升 -2px + Shadow.Lift + 描边染 34% 强调色 -->
+    <!-- 标准卡片：静态挂 Shadow.Card；hover 抬升 -2px（= Tokens.xaml 的 Lift.Card，
+         写在 Storyboard 的 To 上故为字面值）+ Shadow.Lift + 描边染 34% 强调色 -->
     <Style x:Key="Card" TargetType="{x:Type ContentControl}">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="IsTabStop" Value="False"/>
@@ -86,31 +105,6 @@
                             </Trigger.ExitActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- 静态卡片：不抬升、不挂投影。
-         页面卡片超过 10 张、或卡片里放表格 / 长列表时改用这个 ——
-         DropShadowEffect 是 CPU 位图效果，几十张同时挂会掉帧（规范 5.4 第 2 条）。 -->
-    <Style x:Key="CardFlat" TargetType="{x:Type ContentControl}">
-        <Setter Property="Focusable" Value="False"/>
-        <Setter Property="IsTabStop" Value="False"/>
-        <Setter Property="SnapsToDevicePixels" Value="True"/>
-        <Setter Property="UseLayoutRounding" Value="True"/>
-        <Setter Property="Margin" Value="0,0,0,16"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="{x:Type ContentControl}">
-                    <Border Background="{DynamicResource Grad.Card}"
-                            BorderBrush="{DynamicResource Brush.Stroke.Card}"
-                            BorderThickness="{DynamicResource Thickness.Stroke}"
-                            CornerRadius="{DynamicResource Radius.Card}"
-                            Padding="{DynamicResource Padding.Card}"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter/>
-                    </Border>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -252,8 +246,18 @@
     </Style>
 
     <!-- ===================================================================== -->
-    <!--  NavItem：38px 高、圆角 6、选中态 3px 强调色竖条 + 半透明底           -->
-    <!--  注意：不抬升 —— 38px 的行做位移会在项间移动时连续触发进出，视觉抖。   -->
+    <!--  NavItem：32px 高、圆角 6、选中态 3px 强调色竖条 + 半透明底           -->
+    <!--  注意：不抬升 —— 32px 的行做位移会在项间移动时连续触发进出，视觉抖。   -->
+    <!--                                                                       -->
+    <!--  当前无调用点（见文件头的「刻意保留」说明）。本样式与 Controls.xaml 的  -->
+    <!--  ListOptionItem 是**同一套导航视觉的两种宿主**：前者 RadioButton +     -->
+    <!--  ContentControl 切页，后者 ListBoxItem。改其中一个要同步另一个。       -->
+    <!--  已知差异（同步时注意）：                                              -->
+    <!--    · 底衬圆角：本样式用 Radius.NavItem(6)，ListOptionItem 用           -->
+    <!--      Radius.Control(4)；                                                -->
+    <!--    · 本样式有独立 PressLayer（按下压暗），ListOptionItem 没有；         -->
+    <!--    · 其余（高度 32 / 内边距 12,6 / 竖条 3×16 / Grad.NavSelected /       -->
+    <!--      FocusRing 规格）已通过共用令牌对齐，值不再各写一份。               -->
     <!-- ===================================================================== -->
 
     <Style x:Key="NavItem" TargetType="{x:Type RadioButton}">
@@ -349,10 +353,14 @@
     <!--      实例共享的同一份，动画会同时作用到页面上每一个同类元素。          -->
     <!--  所以只在两个「静止的」TranslateTransform 之间切换 —— 静止对象不共享 -->
     <!--  可变状态，因此不存在串扰。视觉结果与 Card / StatCard 一致            -->
-    <!--  （-2px + 强调色描边 + 更强投影），只是少了那段 300ms 缓动。          -->
+    <!--  （Lift.Card + 强调色描边 + 更强投影），只是少了那段 300ms 缓动。      -->
+    <!--                                                                       -->
+    <!--  抬升值引用 {DynamicResource Lift.Card}（不是字面值）：这里不是        -->
+    <!--  Storyboard，Setter 里的 TranslateTransform 可以被赋一个资源引用表达式， -->
+    <!--  不受「时间线树必须可冻结」的限制。                                    -->
     <!-- ===================================================================== -->
 
-    <!-- 标准卡片（Border 版）：视觉等价于 Card，hover 抬升 -2px -->
+    <!-- 标准卡片（Border 版）：视觉等价于 Card，hover 抬升 {DynamicResource Lift.Card} -->
     <Style x:Key="CardShell" TargetType="{x:Type Border}">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
@@ -377,7 +385,7 @@
                 <Setter Property="Effect" Value="{DynamicResource Shadow.Lift}"/>
                 <Setter Property="RenderTransform">
                     <Setter.Value>
-                        <TranslateTransform Y="-2"/>
+                        <TranslateTransform Y="{DynamicResource Lift.Card}"/>
                     </Setter.Value>
                 </Setter>
             </Trigger>
@@ -387,7 +395,8 @@
         </Style.Triggers>
     </Style>
 
-    <!-- 统计块（Border 版）：视觉等价于 StatCard，padding 更紧、渐变角度略偏 -->
+    <!-- 统计块（Border 版）：视觉等价于 StatCard，padding 更紧、渐变角度略偏，
+         hover 抬升同样用 {DynamicResource Lift.Card}（与 CardShell 一致） -->
     <Style x:Key="StatShell" TargetType="{x:Type Border}">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
@@ -410,7 +419,7 @@
                 <Setter Property="Effect" Value="{DynamicResource Shadow.Lift}"/>
                 <Setter Property="RenderTransform">
                     <Setter.Value>
-                        <TranslateTransform Y="-2"/>
+                        <TranslateTransform Y="{DynamicResource Lift.Card}"/>
                     </Setter.Value>
                 </Setter>
             </Trigger>
@@ -584,12 +593,6 @@
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
     </Style>
 
-    <Style x:Key="Text.CardHint" TargetType="{x:Type TextBlock}">
-        <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSize.Caption}"/>
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Tertiary}"/>
-    </Style>
-
     <Style x:Key="Text.CardSub" TargetType="{x:Type TextBlock}">
         <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Caption}"/>
@@ -603,14 +606,6 @@
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Small}"/>
         <Setter Property="FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
-    </Style>
-
-    <Style x:Key="Text.FieldDesc" TargetType="{x:Type TextBlock}">
-        <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSize.Caption}"/>
-        <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Caption}"/>
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Tertiary}"/>
-        <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
 
     <!-- 统计数值：等宽数字，避免刷新时左右跳动 -->
@@ -636,13 +631,6 @@
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Mono}"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
         <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
-    </Style>
-
-    <Style x:Key="Text.TableHeader" TargetType="{x:Type TextBlock}">
-        <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSize.Caption}"/>
-        <Setter Property="FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
     </Style>
 
     <!-- 设置页「行」：左标题 + 右副说明 -->
@@ -696,83 +684,16 @@
     </Style>
 
     <!-- ===================================================================== -->
-    <!--  Table：表头 12px 次级色，行 hover 37‰ 黑，数字右对齐                   -->
-    <!--  用法：外层 Grid 设 Grid.IsSharedSizeScope="True"，表头行与数据行对应列  -->
-    <!--        都写 SharedSizeGroup="Col1"，列宽自动对齐。                      -->
-    <!--        不套 DataGrid —— 行高与内边距要精确受控，且 DataGrid 自带滚动与  -->
-    <!--        选择行为会跟卡片的 hover 抬升打架。                              -->
+    <!--  Table：单元格文字样式 + GridView 单元格模板                            -->
+    <!--  实际在用的表格是 ListView + GridView（行样式在 Controls.xaml 的         -->
+    <!--  TableRowItem / TableList，表头在 Controls.xaml 的 TableHeaderCell），   -->
+    <!--  本文件只提供单元格文字与 CellTemplate。                                -->
+    <!--  不套 DataGrid —— 行高与内边距要精确受控，且 DataGrid 自带滚动与选择    -->
+    <!--  行为会跟卡片的 hover 抬升打架。                                        -->
+    <!--                                                                       -->
+    <!--  已删除（本轮拆弹批，复核 0 引用）：TableHeaderRow / TableRow /          -->
+    <!--  TableRowLast —— 它们是 ContentControl 版行容器，与 TableRowItem 重复。  -->
     <!-- ===================================================================== -->
-
-    <Style x:Key="TableHeaderRow" TargetType="{x:Type ContentControl}">
-        <Setter Property="Focusable" Value="False"/>
-        <Setter Property="IsTabStop" Value="False"/>
-        <Setter Property="SnapsToDevicePixels" Value="True"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="{x:Type ContentControl}">
-                    <Border Padding="{DynamicResource Padding.TableCell}"
-                            BorderBrush="{DynamicResource Brush.Stroke.Divider}"
-                            BorderThickness="0,0,0,1"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter VerticalAlignment="Center"/>
-                    </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="TableRow" TargetType="{x:Type ContentControl}">
-        <Setter Property="Focusable" Value="False"/>
-        <Setter Property="IsTabStop" Value="False"/>
-        <Setter Property="SnapsToDevicePixels" Value="True"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="{x:Type ContentControl}">
-                    <Grid SnapsToDevicePixels="True">
-                        <Border x:Name="Root" Background="Transparent"
-                                Padding="{DynamicResource Padding.TableCell}"
-                                BorderBrush="{DynamicResource Brush.Stroke.Divider}"
-                                BorderThickness="{DynamicResource Thickness.Divider}"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter VerticalAlignment="Center"/>
-                        </Border>
-                        <Border x:Name="HoverLayer" IsHitTestVisible="False" Opacity="0"
-                                Background="{DynamicResource Brush.Bg.Hover}"/>
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <!-- 不抬升：表格行连续触发进出，位移会抖 -->
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="HoverLayer" Property="Opacity" Value="1"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- 最后一行不画分隔线 -->
-    <Style x:Key="TableRowLast" TargetType="{x:Type ContentControl}" BasedOn="{StaticResource TableRow}">
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="{x:Type ContentControl}">
-                    <Grid SnapsToDevicePixels="True">
-                        <Border x:Name="Root" Background="Transparent"
-                                Padding="{DynamicResource Padding.TableCell}"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter VerticalAlignment="Center"/>
-                        </Border>
-                        <Border x:Name="HoverLayer" IsHitTestVisible="False" Opacity="0"
-                                Background="{DynamicResource Brush.Bg.Hover}"/>
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="HoverLayer" Property="Opacity" Value="1"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
 
     <Style x:Key="TableCell" TargetType="{x:Type TextBlock}">
         <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
@@ -837,9 +758,12 @@
 
     <!-- ===================================================================== -->
     <!--  DropZone：虚线框拖放区                                                 -->
-    <!--  hover 抬升 -2px、拖入 -3px。WPF 没有 :focus-visible，也没有 dragover   -->
-    <!--  伪类，键盘焦点用 IsKeyboardFocused，拖入状态由视图切换到              -->
-    <!--  DropZoneDragOver 样式（见下）。                                        -->
+    <!--  hover 抬升 -2px（= Tokens.xaml 的 Lift.Drop）、拖入 -3px               -->
+    <!--  （= Lift.DropDrag）。WPF 没有 :focus-visible，也没有 dragover 伪类，   -->
+    <!--  键盘焦点用 IsKeyboardFocused，拖入状态由视图切换到 DropZoneDragOver    -->
+    <!--  样式（见下）。                                                         -->
+    <!--  抬升写在 Storyboard 的 To 上，不能用资源引用（时间线树必须可冻结），   -->
+    <!--  所以这里是字面值 —— 改令牌要同步改下面两处 To。                        -->
     <!-- ===================================================================== -->
 
     <Style x:Key="DropZone" TargetType="{x:Type ContentControl}">
@@ -915,7 +839,9 @@
 
     <!-- 拖入态：视图在 DragEnter 时切到这个样式，DragLeave 时切回 DropZone。
          必须写成独立样式而不是 BasedOn —— Style.Triggers 里的 Setter 不允许带 TargetName，
-         而 Tint / Root 都是模板内部的元素，只有 ControlTemplate.Triggers 才能改它们。 -->
+         而 Tint / Root 都是模板内部的元素，只有 ControlTemplate.Triggers 才能改它们。
+         抬升字面值：进入 To="-3" = Lift.DropDrag，退出 To="-2" = Lift.Drop；
+         同上，Storyboard 不能引用资源，改令牌时同步改这两处。 -->
     <Style x:Key="DropZoneDragOver" TargetType="{x:Type ContentControl}">
         <Setter Property="Focusable" Value="True"/>
         <Setter Property="IsTabStop" Value="True"/>
@@ -1060,53 +986,15 @@
     </Style>
 
     <!-- ===================================================================== -->
-    <!--  LogView：等宽日志区                                                   -->
-    <!--  用 RichTextBox 而不是 TextBox：日志要按级别着色（成功绿 / 警告黄），    -->
-    <!--  TextBox 无法给单段落上色。IsReadOnly 仍可选中、可 Ctrl+C（规范 5.3）。   -->
+    <!--  LogBox：等宽日志区（TextBox 宿主）                                     -->
+    <!--  素材整理与时间线转换两页的运行日志用这个。等宽 / 卡片底 / 1px 描边 /    -->
+    <!--  圆角 8 / 12px 内边距。这两页的日志不需要按级别着色，用 TextBox 的      -->
+    <!--  AppendText / ScrollToEnd 更省事。                                      -->
+    <!--                                                                       -->
+    <!--  已删除（本轮拆弹批，复核 0 引用）：LogView（RichTextBox 宿主）、       -->
+    <!--  LogLine / LogLineOk / LogLineWarn / LogLineError / LogLineStrong ——   -->
+    <!--  日志改级别着色由 View 直接给 Run 上色，不再走这些 TextBlock 样式。      -->
     <!-- ===================================================================== -->
-
-    <Style x:Key="LogView" TargetType="{x:Type RichTextBox}">
-        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-        <Setter Property="OverridesDefaultStyle" Value="True"/>
-        <Setter Property="SnapsToDevicePixels" Value="True"/>
-        <Setter Property="IsReadOnly" Value="True"/>
-        <Setter Property="IsTabStop" Value="True"/>
-        <Setter Property="AcceptsReturn" Value="True"/>
-        <Setter Property="Background" Value="{DynamicResource Brush.Bg.CardAlt}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
-        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
-        <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSize.Mono}"/>
-        <!-- RichTextBox 没有 LineHeight（那是 TextBlock 的属性），
-             行距要按段设置：new Paragraph { LineHeight = 20, LineStackingStrategy = BlockLineHeight } -->
-        <Setter Property="Padding" Value="0"/>
-        <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
-        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="{x:Type RichTextBox}">
-                    <Border Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{DynamicResource Radius.Card}"
-                            Padding="{DynamicResource Padding.Log}"
-                            SnapsToDevicePixels="True">
-                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
-                                      VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"
-                                      HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"/>
-                    </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- TextBox 版日志区：素材整理与时间线转换两页的运行日志用这个。
-     与 LogView 的区别只有宿主类型 —— 外观完全一致（等宽 / 卡片底 / 1px 描边 /
-     圆角 8 / 12px 内边距）。这两页的日志不需要按级别着色，用 TextBox 的
-     AppendText / ScrollToEnd 更省事，不必上 RichTextBox。
-     不能直接套 LogView：它的 TargetType 是 RichTextBox，ContentControl 型
-     样式套到 TextBox 上会抛「TargetType 不兼容」。 -->
     <Style x:Key="LogBox" TargetType="{x:Type TextBox}">
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
@@ -1150,32 +1038,6 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
-    </Style>
-
-    <!-- 日志行（ItemsControl 版日志用；RichTextBox 版由代码给 Run 上色） -->
-    <Style x:Key="LogLine" TargetType="{x:Type TextBlock}">
-        <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSize.Mono}"/>
-        <Setter Property="LineHeight" Value="20"/>
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
-        <Setter Property="TextWrapping" Value="Wrap"/>
-    </Style>
-
-    <Style x:Key="LogLineOk" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource LogLine}">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Success}"/>
-    </Style>
-
-    <Style x:Key="LogLineWarn" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource LogLine}">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Warning}"/>
-    </Style>
-
-    <Style x:Key="LogLineError" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource LogLine}">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/>
-    </Style>
-
-    <Style x:Key="LogLineStrong" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource LogLine}">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
-        <Setter Property="FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
     </Style>
 
     <!-- 进度下方的状态行：左消息、右百分比 -->

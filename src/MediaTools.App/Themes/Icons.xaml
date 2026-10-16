@@ -60,4 +60,10 @@
 
     <PathGeometry x:Key="Geo.Icon.Warn"
         Figures="M12,9 L12,14 M12,17.5 L12,18"/>
+
+    <!-- 信息（InfoBar 的 info 态）。圆圈 + 竖线 + 点，与上面两个同规格。
+         点用 0.5 长的线段而不是零长路径：几何是描边（Fill=null）且圆头线帽，
+         短线段渲染出来就是一个圆点；零长路径在部分驱动上会整段丢掉。 -->
+    <PathGeometry x:Key="Geo.Icon.Info"
+        Figures="M12,20.5 A8.5,8.5 0 1 1 12,3.5 A8.5,8.5 0 1 1 12,20.5 Z M12,11.5 L12,16.5 M12,8 L12,8.5"/>
 </ResourceDictionary>

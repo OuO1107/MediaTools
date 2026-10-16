@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -19,16 +20,46 @@ namespace MediaTools.App
     /// 应用入口与生命周期。合并后只有这里拥有：单实例、托盘、开机自启、
     /// 隐藏窗口释放、全局异常处理。模块一律不得再各自注册这些。
     /// </summary>
+    // CA1001 本地抑制：_tray 是 WinForms NotifyIcon（IDisposable），而本类继承 WPF
+    // Application —— WPF 的 Application 不能实现 IDisposable（它的生命周期由 Dispatcher
+    // 托管，提前 Dispose 会导致启动崩溃）。
+    //
+    // 真实释放路径是 ExitApplication()：那里对 _tray 做了 Visible=false + Dispose。
+    // 所以这不是「忘了释放」，而是「WPF 框架下没有合适的订阅点」。
+    // 其余兜底（SessionEnding / ProcessExit）只做 ReleaseAll 与落盘，刻意不碰托盘 ——
+    // 进程都要退出了，托盘图标交给 OS 回收更安全。
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Reliability", "CA1001:具有可释放字段的类型本身应是可释放的",
+        Justification = "NotifyIcon 在 ExitApplication() 中显式释放；WPF Application 无法实现 IDisposable")]
     public class App : Application
     {
         public static App Instance { get; private set; }
         public static bool IsExiting { get; private set; }
 
+        /// <summary>
+        /// 系统「减少动效」开关的当前值（SystemParameters.ClientAreaAnimation）。
+        ///
+        /// F-01：全仓此前零读取这个系统设置，只有 Tokens.xaml / Controls.xaml 各留了一条
+        /// 「应该做但没做」的注释 —— 前庭敏感用户或明确关掉动画的用户，仍会看到卡片 hover
+        /// 抬升、主按钮位移、拖放区抬升、开关滑块滑动等全部动效。
+        ///
+        /// 这里同时把值写进 Application.Resources["Motion.Enabled"]（bool），
+        /// 因为 XAML 无法直接读 SystemParameters（它是 CLR 静态属性，不是依赖属性）。
+        /// XAML 侧用 {DynamicResource Motion.Enabled} 查询，代码侧查本属性，二者同源不漂移。
+        ///
+        /// 交接点（下一批次）：Themes/Controls.xaml 与 Themes/Layout.xaml 里给
+        /// 卡片 / 主按钮 / 拖放区 / 开关的动效加 DataTrigger，Motion.Enabled == False 时
+        /// 把 Lift.* 与 Duration 置 0（本轮不改 XAML，只把值准备好）。
+        /// </summary>
+        public static bool AnimationsEnabled { get; private set; }
+
+        /// <summary>动效开关在资源字典里的 Key，供 XAML 以 DynamicResource 查询。</summary>
+        public const string MotionEnabledKey = "Motion.Enabled";
+
         private const string MutexName = "Local\\MediaTools-SingleInstance";
         private static Mutex _mutex;
 
-        private AppContext _context;
-        private System.Windows.Forms.NotifyIcon _tray;
+        private AppContext _context;        private System.Windows.Forms.NotifyIcon _tray;
         private bool _trayHintShown;
         private DispatcherTimer _bossKeyRebindTimer;
 
@@ -99,6 +130,10 @@ namespace MediaTools.App
 // 主题字典：Tokens → Light|Dark → Controls → Layout。
             ThemeLoader.Attach(settings.Appearance.ThemeMode);
 
+            // F-01：把系统「减少动效」偏好准备好（值 + 资源 + 变更订阅）。
+            // 放在主题字典挂载之后，保证 Application.Resources 已经可用。
+            ApplyMotionPreference();
+
             // 先订阅，再解析 —— 顺序反了会漏掉启动时的第一次主题落地。
             ThemeManager.ThemeChanged += delegate
             {
@@ -144,7 +179,11 @@ namespace MediaTools.App
             };
 
             BuildTray();
-            StartupService.Apply(settings.Startup.StartWithWindows, true);
+            // elevated 必须传真实提权状态，不能写死 true：
+            // 当前 manifest 是 requireAdministrator，写死 true 碰巧正确；一旦将来改成按需提权
+            // （可能以普通权限启动），写死 true 会让自启错误地走「静默写计划任务」分支 ——
+            // 而未提权时创建 /RL HIGHEST 任务会失败，用户看到「勾了自启但不生效」却查不到原因。
+            StartupService.Apply(settings.Startup.StartWithWindows, _context.BossKey.IsElevated);
 
             SessionEnding += delegate(object sender, SessionEndingCancelEventArgs args2)
             {
@@ -171,6 +210,33 @@ namespace MediaTools.App
             }
 
             AppLog.Info("App", "启动完成。主题=" + ThemeManager.CurrentMode + "，提权=" + _context.BossKey.IsElevated);
+        }
+
+        /// <summary>
+        /// 读取系统「减少动效」偏好并广播给 XAML 与代码两侧。
+        ///
+        /// 取值来源：SystemParameters.ClientAreaAnimation（Windows「辅助功能 → 视觉效果 →
+        /// 动画效果」）。false = 用户要求减少动效。
+        /// </summary>
+        private void ApplyMotionPreference()
+        {
+            AnimationsEnabled = SystemParameters.ClientAreaAnimation;
+            Resources[MotionEnabledKey] = AnimationsEnabled;
+
+            // 是否订阅 StaticPropertyChanged 的取舍：
+            // SystemParameters.ClientAreaAnimation 是系统级属性，用户在设置里改动画开关时
+            // 运行时会变，不订阅就会「改了不生效，要重启」。
+            // 订阅的代价是 StaticPropertyChanged 这个静态事件会一直持有本 App 实例 ——
+            // 但 App 就是应用根实例，生命周期本就等于进程，进程结束才需要释放，
+            // 因此不构成实际泄漏。基于这个判断选择订阅，让改动即时生效。
+            SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
+        }
+
+        private void OnSystemParametersChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != "ClientAreaAnimation") return;
+            AnimationsEnabled = SystemParameters.ClientAreaAnimation;
+            Resources[MotionEnabledKey] = AnimationsEnabled;
         }
 
         /// <summary>

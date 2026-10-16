@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.Serialization.Json;
 using System.Text;
 using MediaTools.Core.Logging;
@@ -117,8 +118,47 @@ namespace MediaTools.Core.Settings
                 string target = Path.Combine(
                     AppPaths.AppFolder,
                     "settings.corrupt." + DateTime.Now.ToString("yyyyMMddHHmmss") + ".json");
-                File.Copy(path, target, true);
+                // 改造前：File.Copy(path, target, true) —— 「隔离」只是复制，坏文件仍留在原地。
+                // 后果有两层：① 每次启动都命中同一个损坏文件、都新生成一份
+                // settings.corrupt.*.json，目录无限膨胀；② 下次启动继续走损坏分支，永远不会自愈。
+                // 改造后：File.Move 真正把坏文件移走 —— 下一次启动不再读到它（自愈），
+                // 再配合下面的「只留最近 3 份」，隔离目录保持有界。
+                File.Move(path, target);
+                PruneCorruptBackups();
                 AppLog.Warn(ModuleName, "已隔离损坏的设置文件：" + target);
+            }
+            catch
+            {
+            }
+        }
+
+        /// <summary>
+        /// 只保留最近 3 份隔离文件。
+        ///
+        /// 为什么是 3：损坏本身极罕见，留 3 份足够事后排查内容，又不会让目录无限增长。
+        /// 文件名里带 yyyyMMddHHmmss，字典序即时序，直接按文件名倒序 Skip(3) 即可，
+        /// 不必去读文件时间（文件时间在复制/移动后可能被改，不可靠）。
+        /// </summary>
+        private static void PruneCorruptBackups()
+        {
+            try
+            {
+                string[] files = Directory.GetFiles(AppPaths.AppFolder, "settings.corrupt.*.json");
+                if (files.Length <= 3) return;
+                string[] stale = files
+                    .OrderByDescending(delegate(string f) { return Path.GetFileName(f); })
+                    .Skip(3)
+                    .ToArray();
+                foreach (string file in stale)
+                {
+                    try
+                    {
+                        File.Delete(file);
+                    }
+                    catch
+                    {
+                    }
+                }
             }
             catch
             {

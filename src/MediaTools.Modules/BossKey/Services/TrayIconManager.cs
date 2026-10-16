@@ -1,32 +1,7 @@
-using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Runtime.Serialization;
-using System.Runtime.Serialization.Json;
-using System.Security.Principal;
 using System.Text;
-using System.Threading;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Data;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Effects;
-using System.Windows.Threading;
-using WinForms = System.Windows.Forms;
-using WpfApplication = System.Windows.Application;
-using WpfMessageBox = System.Windows.MessageBox;
-using Drawing = System.Drawing;
 
 using MediaTools.Core.Logging;
 
@@ -54,7 +29,11 @@ namespace MediaTools.Modules.BossKey
 
         private delegate bool EnumChildProc(IntPtr hWnd, IntPtr lParam);
 
-        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        // CA2101：带 string / StringBuilder 参数的 P/Invoke 必须显式声明封送方式。
+        // FindWindow 收两个窗口类名/标题（中文标题很常见），CharSet.Auto 在分析器看来
+        // 不算显式声明，且在 32/64 位混用或非 Unicode ANSI 代码页的系统上可能按 ANSI
+        // 封送，导致查找失败或标题截断。user32 的 W 变体在 NT 上始终存在，写 Unicode 行为不变。
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr FindWindow(string className, string windowName);
 
         [DllImport("user32.dll")]
@@ -63,7 +42,7 @@ namespace MediaTools.Modules.BossKey
         [DllImport("user32.dll")]
         private static extern IntPtr GetParent(IntPtr hWnd);
 
-        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetClassName(IntPtr hWnd, StringBuilder className, int maxCount);
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -92,43 +71,30 @@ namespace MediaTools.Modules.BossKey
             List<TrayIconRecord> changed = new List<TrayIconRecord>();
             if (processId <= 0)
             {
-                AppLog.Warn("TrayIconManager skipped invalid process id.");
+                AppLog.Warn("BossKey", "TrayIconManager skipped invalid process id.");
                 return changed;
             }
 
             try
             {
                 List<IntPtr> toolbars = GetTrayToolbars();
-                AppLog.Info("TrayIconManager scanning. ProcessId=" + processId.ToString() +
+                AppLog.Info("BossKey", "TrayIconManager scanning. ProcessId=" + processId.ToString() +
                     ", Hidden=" + hidden.ToString() +
                     ", ToolbarCount=" + toolbars.Count.ToString());
                 foreach (IntPtr toolbar in toolbars)
                 {
                     HideIconsInToolbar(toolbar, processId, hidden, changed);
                 }
-                AppLog.Info("TrayIconManager finished. ProcessId=" + processId.ToString() +
+                AppLog.Info("BossKey", "TrayIconManager finished. ProcessId=" + processId.ToString() +
                     ", Hidden=" + hidden.ToString() +
                     ", Changed=" + changed.Count.ToString());
             }
             catch (Exception ex)
             {
-                AppLog.Error("TrayIconManager failed.", ex);
+                AppLog.Error("BossKey", "TrayIconManager failed.", ex);
             }
 
             return changed;
-        }
-
-        public static int GetTrayToolbarCount()
-        {
-            try
-            {
-                return GetTrayToolbars().Count;
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("TrayIconManager toolbar count failed.", ex);
-                return 0;
-            }
         }
 
         public static void RestoreIcons(WindowRecord record)
@@ -150,12 +116,11 @@ namespace MediaTools.Modules.BossKey
                     IntPtr toolbar = new IntPtr(icon.ToolbarHwnd);
                     if (Win32.IsWindow(toolbar))
                     {
-                        IntPtr restoreResult;
-                        if (!TrySendToolbarMessage(toolbar, TB_HIDEBUTTON, new IntPtr(icon.CommandId), IntPtr.Zero, out restoreResult))
+                        if (!TrySendToolbarMessage(toolbar, TB_HIDEBUTTON, new IntPtr(icon.CommandId), IntPtr.Zero, out _))
                         {
                             break;
                         }
-                        AppLog.Info("Tray icon restored. Toolbar=" + WindowRecord.FormatHandle(icon.ToolbarHwnd) +
+                        AppLog.Info("BossKey", "Tray icon restored. Toolbar=" + WindowRecord.FormatHandle(icon.ToolbarHwnd) +
                             ", CommandId=" + icon.CommandId.ToString() +
                             ", ProcessId=" + icon.ProcessId.ToString());
                     }
@@ -222,8 +187,7 @@ namespace MediaTools.Modules.BossKey
                         continue;
                     }
 
-                    IntPtr read;
-                    if (!ReadProcessMemory(process, remoteButton, buttonBytes, buttonBytes.Length, out read))
+                    if (!ReadProcessMemory(process, remoteButton, buttonBytes, buttonBytes.Length, out _))
                     {
                         continue;
                     }
@@ -266,7 +230,7 @@ namespace MediaTools.Modules.BossKey
                         OwnerHwnd = ownerHwnd.ToInt64(),
                         ProcessId = targetProcessId
                     });
-                    AppLog.Info("Tray icon state changed. Hidden=" + hidden.ToString() +
+                    AppLog.Info("BossKey", "Tray icon state changed. Hidden=" + hidden.ToString() +
                         ", Toolbar=" + WindowRecord.FormatHandle(toolbar.ToInt64()) +
                         ", CommandId=" + commandId.ToString() +
                         ", OwnerHwnd=" + WindowRecord.FormatHandle(ownerHwnd.ToInt64()) +
@@ -275,7 +239,7 @@ namespace MediaTools.Modules.BossKey
             }
             catch (Exception ex)
             {
-                AppLog.Error("TrayIconManager toolbar scan failed.", ex);
+                AppLog.Error("BossKey", "TrayIconManager toolbar scan failed.", ex);
             }
             finally
             {
@@ -297,8 +261,7 @@ namespace MediaTools.Modules.BossKey
         {
             int size = IntPtr.Size == 8 ? 32 : 24;
             byte[] data = new byte[size];
-            IntPtr read;
-            if (!ReadProcessMemory(process, dataPointer, data, data.Length, out read))
+            if (!ReadProcessMemory(process, dataPointer, data, data.Length, out _))
             {
                 return IntPtr.Zero;
             }

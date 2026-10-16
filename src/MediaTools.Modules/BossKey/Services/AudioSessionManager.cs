@@ -1,32 +1,7 @@
-using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Runtime.Serialization;
-using System.Runtime.Serialization.Json;
-using System.Security.Principal;
-using System.Text;
-using System.Threading;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Data;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Effects;
-using System.Windows.Threading;
-using WinForms = System.Windows.Forms;
-using WpfApplication = System.Windows.Application;
-using WpfMessageBox = System.Windows.MessageBox;
-using Drawing = System.Drawing;
 
 using MediaTools.Core.Logging;
 
@@ -37,7 +12,6 @@ namespace MediaTools.Modules.BossKey
         private static readonly Guid IAudioSessionManager2Id = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
         private static readonly Guid AudioContext = new Guid("B055B055-B055-4000-9000-000000000001");
         private const int CLSCTX_ALL = 23;
-        private const int AudioSessionStateActive = 1;
 
         public static List<AudioMuteRecord> MuteProcess(int processId)
         {
@@ -59,28 +33,9 @@ namespace MediaTools.Modules.BossKey
                 }
             });
 
-            AppLog.Info("Audio mute attempted. ProcessId=" + processId.ToString() +
+            AppLog.Info("BossKey", "Audio mute attempted. ProcessId=" + processId.ToString() +
                 ", Sessions=" + records.Count.ToString());
             return records;
-        }
-
-        public static bool HasActiveAudio(int processId)
-        {
-            bool active = false;
-            if (processId <= 0)
-            {
-                return false;
-            }
-
-            WithProcessSessionControls(processId, delegate(IAudioSessionControl2 control)
-            {
-                int state;
-                if (control.GetState(out state) == 0 && state == AudioSessionStateActive)
-                {
-                    active = true;
-                }
-            });
-            return active;
         }
 
         public static void RestoreMute(List<AudioMuteRecord> records)
@@ -105,7 +60,7 @@ namespace MediaTools.Modules.BossKey
                     Guid context = AudioContext;
                     volume.SetMute(targetMute, ref context);
                 });
-                AppLog.Info("Audio mute restored. ProcessId=" + record.ProcessId.ToString() +
+                AppLog.Info("BossKey", "Audio mute restored. ProcessId=" + record.ProcessId.ToString() +
                     ", Muted=" + targetMute.ToString());
             }
         }
@@ -142,7 +97,7 @@ namespace MediaTools.Modules.BossKey
                 }
                 if (hr != 0 || device == null)
                 {
-                    AppLog.Warn("Audio endpoint not available. HRESULT=" + hr.ToString());
+                    AppLog.Warn("BossKey", "Audio endpoint not available. HRESULT=" + hr.ToString());
                     return;
                 }
 
@@ -151,7 +106,7 @@ namespace MediaTools.Modules.BossKey
                 hr = device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out managerObject);
                 if (hr != 0 || managerObject == null)
                 {
-                    AppLog.Warn("Audio session manager activation failed. HRESULT=" + hr.ToString());
+                    AppLog.Warn("BossKey", "Audio session manager activation failed. HRESULT=" + hr.ToString());
                     return;
                 }
                 manager = (IAudioSessionManager2)managerObject;
@@ -159,7 +114,7 @@ namespace MediaTools.Modules.BossKey
                 hr = manager.GetSessionEnumerator(out sessions);
                 if (hr != 0 || sessions == null)
                 {
-                    AppLog.Warn("Audio session enumeration failed. HRESULT=" + hr.ToString());
+                    AppLog.Warn("BossKey", "Audio session enumeration failed. HRESULT=" + hr.ToString());
                     return;
                 }
 
@@ -197,7 +152,7 @@ namespace MediaTools.Modules.BossKey
             }
             catch (Exception ex)
             {
-                AppLog.Error("Audio session operation failed. ProcessId=" + processId.ToString(), ex);
+                AppLog.Error("BossKey", "Audio session operation failed. ProcessId=" + processId.ToString(), ex);
             }
             finally
             {

@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using MediaTools.Core.Logging;
+using MediaTools.Core.Platform;
 using Microsoft.Win32;
 
 namespace MediaTools.Core.Shell
@@ -121,18 +122,23 @@ namespace MediaTools.Core.Shell
 
         private static void RunSchtasks(string arguments)
         {
-            ProcessStartInfo psi = new ProcessStartInfo();
-            psi.FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe");
-            psi.Arguments = arguments;
-            psi.UseShellExecute = false;
-            psi.CreateNoWindow = true;
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError = true;
-            using (Process process = Process.Start(psi))
-            {
-                process.WaitForExit(10000);
-                AppLog.Info(ModuleName, "schtasks " + arguments + " -> " + process.ExitCode);
-            }
+            // 改造前：这里手写 ProcessStartInfo，设了 RedirectStandardOutput/Error = true
+            // 却从不读取 —— schtasks 输出一旦超过管道缓冲（约 4KB）写方就阻塞，
+            // WaitForExit(10000) 必然干等满超时；而超时后无条件读 process.ExitCode 又会抛
+            // InvalidOperationException，被外层 catch 吞掉，日志里只剩一句「创建计划任务失败」，
+            // 真正原因（权限不足 / 参数错 / 任务不存在）全部丢失，问题无法定位。
+            //
+            // 改造后：统一走 ExternalProcessRunner.Run —— 它已处理 UTF-8、异步读取（不会死锁）、
+            // 超时与进程树，并把失败原因放在 result.Failure 上；日志带上真实输出与失败分类。
+            string schtasksPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe");
+            ProcessResult result = ExternalProcessRunner.Run(schtasksPath, arguments, null, 10000);
+            AppLog.Info(ModuleName,
+                "schtasks " + arguments + " -> " + result.ExitCode
+                + "（" + result.Failure + "）"
+                + "；stdout=" + result.Stdout.Trim()
+                + "；stderr=" + result.Stderr.Trim()
+                + (string.IsNullOrEmpty(result.LaunchError) ? string.Empty : "；launchError=" + result.LaunchError));
         }
     }
 }

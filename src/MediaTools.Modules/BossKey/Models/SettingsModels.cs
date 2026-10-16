@@ -1,32 +1,6 @@
-using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
-using System.Runtime.Serialization.Json;
-using System.Security.Principal;
-using System.Text;
-using System.Threading;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Data;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Effects;
-using System.Windows.Threading;
-using WinForms = System.Windows.Forms;
-using WpfApplication = System.Windows.Application;
-using WpfMessageBox = System.Windows.MessageBox;
-using Drawing = System.Drawing;
 
 namespace MediaTools.Modules.BossKey
 {
@@ -70,6 +44,13 @@ namespace MediaTools.Modules.BossKey
             SettingsVersion = 5;
         }
 
+        /// <summary>
+        /// 配置迁移入口。现在由 <see cref="BossKeyService.Load"/> 调用 —— 这是它第一次真正生效：
+        /// 改造前 Load 自己写了三行 null 检查，把这里的 SettingsVersion 2/3/4/5 迁移逻辑绕过去了，
+        /// 那四段迁移实际是死代码，将来真要迁移旧配置时会误以为已经处理好了。
+        /// 本方法内部已包含 <see cref="HotkeySettings.EnsureDefaults"/> 与全部 null 检查，
+        /// 语义是原 Load 那三行的超集，因此可以安全替换。
+        /// </summary>
         public void EnsureDefaults()
         {
             if (Hotkey == null)
