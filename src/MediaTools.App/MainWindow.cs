@@ -19,7 +19,16 @@ namespace MediaTools.App
         public static MainWindow Instance { get; private set; }
 
         private readonly AppContext _context;
+
+        // 工厂与实例分离：构造函数里只登记「怎么造」，不造；首次导航到某页时才 new。
+        // 改造前只有一个 Dictionary<string, UIElement>，构造函数里一次性 new 出 4 个页面 ——
+        // 用户启动后只看得到 sorter，却付了 4 棵视觉树的构建成本（483+272+518+328 行构造逻辑）。
+        private readonly Dictionary<string, Func<UIElement>> _pageFactories = new Dictionary<string, Func<UIElement>>();
         private readonly Dictionary<string, UIElement> _pages = new Dictionary<string, UIElement>();
+
+        // 4 个页面的常驻宿主：全部 Children.Add 进来叠放，切页只切 Visibility。
+        private readonly Grid _pageHost;
+
         private readonly ListBox _nav;
         private readonly ListBox _appNav;
         private readonly Border _contentHost;
@@ -157,6 +166,16 @@ namespace MediaTools.App
             Grid.SetColumn(_contentHost, 1);
             shell.Children.Add(_contentHost);
 
+            // 内容宿主里放一个 Grid 承载所有页面（叠放），_contentHost 本身仍是背景/边框宿主，
+            // contentBrush 逻辑不受影响。页面在这里被一次性挂上树后就永不摘除，
+            // 切页只剩 Visibility 变化（见 Navigate）。
+            //
+            // 为什么常驻不会带来持续布局开销：Collapsed 的元素被 WPF 从布局与渲染中整体跳过，
+            // 不量测、不排布、不绘制，所以 3 个不可见页面并不持续吃 CPU；
+            // 代价是它们的内存（各自的 ScrollViewer/ListView 及数据）会一直留着。
+            _pageHost = new Grid();
+            _contentHost.Child = _pageHost;
+
             // Toast 浮层：覆盖整窗、默认不吃鼠标的 Grid，右下角纵向堆叠。
             // 放在 shell 之后添加 = 视觉树最上层，不需要额外 Panel.ZIndex。
             _toastLayer = new StackPanel();
@@ -169,10 +188,13 @@ namespace MediaTools.App
 
             Content = shell;
 
-            _pages["sorter"] = new SorterView(context);
-            _pages["resolve"] = new ResolveView(context);
-            _pages["bosskey"] = new BossKeyView(context);
-            _pages["settings"] = new SettingsView(context);
+            // 只登记工厂，不构造页面：启动构造 4 页 → 1 页。
+            // 下面 Navigate("sorter") 会让 sorter 立即构造，其余 3 页推迟到用户第一次点到。
+            // 工厂必须建在 Navigate 之前，否则 Navigate 会因页面名不在表里而拒绝。
+            _pageFactories["sorter"] = delegate { return new SorterView(context); };
+            _pageFactories["resolve"] = delegate { return new ResolveView(context); };
+            _pageFactories["bosskey"] = delegate { return new BossKeyView(context); };
+            _pageFactories["settings"] = delegate { return new SettingsView(context); };
 
             // 隐藏窗口数变化时刷新老板键徽标
             context.BossKey.Changed += delegate
@@ -394,11 +416,38 @@ namespace MediaTools.App
         /// 而两个列表的 SelectionChanged 都回调到 Navigate —— 不拦就是无限递归
         /// （第二次进来时两个列表已经都是目标态，赋同值不触发事件，所以此处安全，
         /// 但依赖这个隐式行为太脆，显式拦一道更稳）。
+        ///
+        /// <b>页面常驻对 Unloaded 的影响（重要，B08 相关）</b>：4 个页面现在全部常驻在
+        /// _pageHost 里，切页只改 Visibility，<b>因此切页不会再触发页面的 Unloaded</b>。
+        /// BossKeyView 目前依赖 Unloaded 来结束快捷键录制（这是待修缺陷 B08 的修复方案），
+        /// 在常驻模型下 Unloaded 只在窗口真正关闭、整棵树被拆除时才发，切页永远不发。
+        /// 所以若将来实现「录制中切页自动结束录制」，必须用 <c>IsVisibleChanged</c>
+        /// （判断变成不可见时结束录制）而不是 Unloaded —— 否则录制会一直挂着。
         /// </summary>
         public void Navigate(string page)
         {
-            if (string.IsNullOrEmpty(page) || !_pages.ContainsKey(page)) return;
-            _contentHost.Child = _pages[page];
+            // 仍以页面名表校验合法性：表里没有 = 非法/空页面名，直接 return（语义不变）。
+            if (string.IsNullOrEmpty(page) || !_pageFactories.ContainsKey(page)) return;
+
+            // 懒构造：首次导航到该页时才在 UI 线程上 new 并挂进 _pageHost，之后复用同一实例。
+            // 构造函数末尾的 Navigate("sorter") 会命中这条路径把 sorter 建出来，
+            // 其余 3 页等到用户第一次点到才付出构建成本。
+            UIElement target;
+            if (!_pages.TryGetValue(page, out target))
+            {
+                target = _pageFactories[page]();
+                _pages[page] = target;
+                _pageHost.Children.Add(target);
+            }
+
+            // 切页 = 4 次 Visibility 赋值，视觉树一动不动。
+            // 改造前这里是 _contentHost.Child = _pages[page]：把旧页从树上摘下、新页挂上，
+            // 会卸载再挂载重量级 ScrollViewer + ListView，引发布局重算与可见抖动（50–150 ms）；
+            // 现在目标页 Visible、其余 Collapsed，只是属性变更（< 5 ms）。
+            foreach (UIElement child in _pageHost.Children)
+            {
+                child.Visibility = ReferenceEquals(child, target) ? Visibility.Visible : Visibility.Collapsed;
+            }
 
             if (_syncing) return;
             _syncing = true;

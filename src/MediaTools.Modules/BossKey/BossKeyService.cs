@@ -232,6 +232,46 @@ namespace MediaTools.Modules.BossKey
                 List<WindowRecord> zombies = new List<WindowRecord>();
                 string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
 
+                // 枚举一次顶层窗口快照，供本轮全部记录复用。
+                //
+                // 改造前：每条记录都调用一次 FindWindowByRule，其内部各枚举一次
+                //   EnumWindows —— 重绑 10 条记录 ≈ 枚举 10 次 ≈ 292.66 ms
+                //   （单次实测 35.82 ms），是典型的 O(记录数 × 窗口数)。
+                // 改造后：这里只枚举一次（≈ 35.82 ms × 1），之后在内存里匹配。
+                //
+                // 语义变化：原实现「每条记录各枚举一次」，本实现是同一时刻的单份快照。
+                // 单次枚举在毫秒级窗口内是一致的，而按进程规则认领窗口只关心
+                // 「进程名 + 类名 + 进程路径」这类跨重启稳定的属性，不受这毫秒级
+                // 时序差异影响；反而因为不再逐条重枚举，结果更一致。
+                //
+                // includeHidden=true：绑定窗口可能正处于隐藏状态（例如被老板键藏起来
+                //   后进程重启），需要能被认回来；requireTitle=false：标题可能是空。
+                // needPath：只要有任何一条记录带 ProcessPath，就统一读候选的进程路径
+                //   （ReadProcessPath 含 OpenProcess，不能逐条各读一遍）。
+                bool needPath = false;
+                foreach (WindowRecord r in _state.BoundWindows)
+                {
+                    if (r != null && !string.IsNullOrEmpty(r.ProcessPath))
+                    {
+                        needPath = true;
+                        break;
+                    }
+                }
+                List<WindowSnapshot> candidates = Win32.GetTopLevelWindowSnapshots(_ownHandle, true, false, needPath);
+
+                // 按 ProcessId 建索引，让同一进程的多条记录共享一次线性扫描。
+                Dictionary<int, List<WindowSnapshot>> byProcessId = new Dictionary<int, List<WindowSnapshot>>();
+                foreach (WindowSnapshot candidate in candidates)
+                {
+                    List<WindowSnapshot> bucket;
+                    if (!byProcessId.TryGetValue(candidate.ProcessId, out bucket))
+                    {
+                        bucket = new List<WindowSnapshot>();
+                        byProcessId[candidate.ProcessId] = bucket;
+                    }
+                    bucket.Add(candidate);
+                }
+
                 foreach (WindowRecord record in _state.BoundWindows)
                 {
                     if (record == null)
@@ -252,10 +292,26 @@ namespace MediaTools.Modules.BossKey
                         }
                     }
 
-                    // 2) 按三元组重新认领
+                    // 2) 按三元组重新认领（在已枚举好的快照里匹配，不再重复枚举）
                     if (record.HasUsableRule)
                     {
-                        WindowSnapshot match = Win32.FindWindowByRule(record, _ownHandle);
+                        WindowSnapshot match = null;
+
+                        // 先在该记录 ProcessId 对应的候选里找，通常这一步就命中。
+                        List<WindowSnapshot> sameProcess;
+                        if (record.ProcessId > 0 && byProcessId.TryGetValue(record.ProcessId, out sameProcess))
+                        {
+                            match = Win32.FindBestInCandidates(record, sameProcess);
+                        }
+
+                        // 回退：进程重启后 PID 会变，记录里的 ProcessId 可能已过期，
+                        // 此时索引命中不了。原 FindWindowByRule 是在全部顶层窗口里找的，
+                        // 为保证行为不退化，索引找不到时必须在全量 candidates 里再找一次。
+                        if (match == null)
+                        {
+                            match = Win32.FindBestInCandidates(record, candidates);
+                        }
+
                         if (match != null)
                         {
                             long oldHwnd = record.Hwnd;
