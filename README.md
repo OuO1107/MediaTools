@@ -19,9 +19,14 @@ UI 按 `..\MediaTools-UI\DESIGN-SPEC.md`（Win11 Fluent 原生 + 强调色跟随
 
 ## 零、直接运行（推荐，无需安装任何东西）
 
+**[⬇ 下载最新版](https://github.com/Dylan-1107/MediaTools/releases/latest)**
+（`MediaTools-1.0.0-win-x64.exe`，72 MB）
+
 ```
-下载 dist\素材工作台.exe  →  双击
+下载 → 双击
 ```
+
+> 仓库是 **private**，下载页需要先登录有权限的 GitHub 账号。
 
 **不需要装 .NET、不需要装 Python、不需要改配置。** 这个 exe 是 self-contained
 单文件发布（自带 .NET 10 运行时 + WPF，压缩后约 72 MB），拷到任何 64 位
