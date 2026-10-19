@@ -99,6 +99,7 @@ MediaTools/
 │  │  ├─ PerfBaseline.csproj
 │  │  ├─ BASELINE-2026-10-15.md         方案 A 改造前基线
 │  │  └─ BASELINE-AFTER-2026-10-17.md   方案 A 改造后基线（含跨轮可比性说明）
+│  ├─ icon-preview/               图标几何渲染器（读 Icons.xaml → preview.png，目视校验用）
 │  └─ archive/                    已停用的旧构建脚本
 └─ src/
    ├─ MediaTools.Core/            公共基础层（三个模块共用）
@@ -132,8 +133,11 @@ MediaTools/
    └─ MediaTools.App/
       ├─ App.cs            入口：单实例 / 托盘 / 自启 / 释放隐藏窗口 / 全局异常
       ├─ ThemeLoader.cs    主题字典的唯一挂载点 + 强调色令牌重算
-      ├─ MainWindow.cs     248px 导航 + 内容区 + 快捷键路由 + WM_DPICHANGED
+      ├─ MainWindow.cs     沉浸式标题栏 + 两态导航（248 展开 / 64 图标栏）+ 内容区 + 快捷键路由 + WM_DPICHANGED
       ├─ AppContext.cs     页面共享上下文（服务 + 设置）
+      ├─ Dialogs/          系统级对话框出口（2026-10-19 新增，替代 Win32/WinForms 旧框）
+      │  ├─ FluentDialog.cs  ContentDialog 形态模态框（遮罩 + 圆角卡片 + 回车/Esc）
+      │  └─ FolderPicker.cs  IFileOpenDialog + FOS_PICKFOLDERS 文件夹选择器
       ├─ Themes/           ★ 样式的唯一来源（7 个顶层文件 + Controls/ 与 Layout/ 两个子目录，见下）
       ├─ Views/*.cs        四个页面
       └─ app.manifest      requireAdministrator（整体提权）
@@ -143,7 +147,7 @@ MediaTools/
 
 ### 主题层：轨 A 是唯一来源
 
-`src/MediaTools.App/Themes/` 下 **7 个顶层文件 + `Controls/`（10 个分片）与 `Layout/`（11 个分片）两个子目录**，
+`src/MediaTools.App/Themes/` 下 **7 个顶层文件 + `Controls/`（10 个分片）与 `Layout/`（12 个分片）两个子目录**，
 运行时合并为 **5 个字典**，加载顺序**不可颠倒**：
 
 | 索引 | 文件 | 内容 |
@@ -151,7 +155,7 @@ MediaTools/
 | 0 | `Tokens.xaml` | 字体 / 字号 / 间距 / 圆角 / 尺寸 / 动效 —— **不含任何颜色**（110 个 Key） |
 | 1 | `Light.xaml` / `Dark.xaml`；高对比度时换 `HighContrast.xaml` | 颜色 / 画笔 / 渐变 / 阴影。三份文件 `x:Key` 严格一一对应（各 72 个，已 diff 验证零差异） |
 | 2 | `Controls.xaml`（聚合入口） | 合并 `Controls/` 子目录 10 个分片：Button / TextBox / ComboBox / ToggleSwitch / ProgressBar / Segmented / ListView / ListBox / ScrollBar / Icon |
-| 3 | `Layout.xaml`（聚合入口） | 合并 `Layout/` 子目录 11 个分片：Card / InfoBar / Pill / NavItem / HotkeyKey / Typography / Row / Table / DropZone / Toast / LogView |
+| 3 | `Layout.xaml`（聚合入口） | 合并 `Layout/` 子目录 12 个分片：Card / InfoBar / Pill / NavItem / HotkeyKey / Typography / Row / Table / DropZone / Toast / LogView / **Overlay**（ToolTip / ContextMenu / MenuItem / Separator） |
 | 4 | `Icons.xaml` | 13 个 `Geo.Icon.*` 几何资源（与深浅色无关，故排在最后） |
 
 - `Controls.xaml` / `Layout.xaml` 本体只剩头部「通用约定」注释 + `MergedDictionaries`

@@ -33,9 +33,16 @@ namespace MediaTools.Core.Theme
         private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
 
         /// <summary>
-        /// Mica / Acrylic 需要 Win11 22621（22H2）及以上，且用户开了透明效果。
-        /// 低于这个版本 <c>DWMWA_SYSTEMBACKDROP_TYPE</c> 会被忽略，
-        /// 此时窗口必须有不透明底色，否则会透出桌面 —— 所以调用方要先问这个。
+        /// Mica / Acrylic 需要两个条件：Win11 22621（22H2）及以上 **且系统「透明效果」是开的**。
+        ///
+        /// 只判断版本号是不够的 —— 2026-10-19 实测事故：用户在「设置 → 个性化 → 颜色」
+        /// 里关掉「透明效果」后，DWM 根本不出背板，而窗口背景此时是 Transparent，
+        /// 于是整个客户区露出**黑底**（浅色主题下侧栏一片漆黑）。
+        /// 所以这里必须把 <see cref="TransparencyEnabled"/> 一起算进来。
+        ///
+        /// 即使这里返回 true，DWM 仍可能拒绝（远程桌面、节能模式、显卡驱动降级），
+        /// 真实结果由 <see cref="ApplyToWindow"/> 写进 <see cref="MicaApplied"/>，
+        /// 调用方以那个为准做不透明回落。
         /// </summary>
         public static bool SupportsMica
         {
@@ -44,7 +51,7 @@ namespace MediaTools.Core.Theme
                 try
                 {
                     Version v = Environment.OSVersion.Version;
-                    return v.Major >= 10 && v.Minor >= 0 && v.Build >= 22621;
+                    return v.Major >= 10 && v.Minor >= 0 && v.Build >= 22621 && TransparencyEnabled;
                 }
                 catch
                 {
@@ -52,6 +59,40 @@ namespace MediaTools.Core.Theme
                 }
             }
         }
+
+        /// <summary>
+        /// 系统「透明效果」开关（设置 → 个性化 → 颜色 → 透明效果）。
+        /// 读不到（键不存在 / 权限异常）时按「开」处理 —— 与 Windows 默认值一致，
+        /// 宁可多试一次 Mica，也不要让正常机器误落进不透明分支。
+        /// </summary>
+        public static bool TransparencyEnabled
+        {
+            get
+            {
+                try
+                {
+                    using (RegistryKey key = Registry.CurrentUser.OpenSubKey(
+                        @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    {
+                        if (key == null) return true;
+                        object value = key.GetValue("EnableTransparency");
+                        if (value == null) return true;
+                        return Convert.ToInt32(value) != 0;
+                    }
+                }
+                catch
+                {
+                    return true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 最近一次 <see cref="ApplyToWindow"/> 是否**真的**把 Mica 背板开起来了。
+        /// 调用方（MainWindow）在窗口初始化后读它决定要不要退回不透明底色 ——
+        /// 这是「设了但没生效」与「设了且生效」的唯一区分点。
+        /// </summary>
+        public static bool MicaApplied { get; private set; }
 
         /// <summary>当前是否深色。四个资源字典里的深浅分支都依赖它。</summary>
         public static bool IsDark { get; private set; }
@@ -117,6 +158,7 @@ namespace MediaTools.Core.Theme
         /// <summary>把主题应用到具体窗口：深色标题栏 + Mica + Win11 圆角。</summary>
         public static void ApplyToWindow(IntPtr hwnd)
         {
+            MicaApplied = false;
             try
             {
                 SetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, IsDark ? 1 : 0);
@@ -125,11 +167,20 @@ namespace MediaTools.Core.Theme
                 // 而窗口背景此时已被 MainWindow 改成透明，会直接透出桌面。
                 if (SupportsMica)
                 {
-                    SetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, 2);
+                    int hr = SetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, 2);
+                    // HRESULT 才是真相：返回非 0 说明 DWM 拒了这个属性（远程桌面 /
+                    // 节能模式 / 驱动降级都会），此时窗口必须立刻改回不透明底色。
+                    MicaApplied = hr == 0;
+                    if (!MicaApplied)
+                    {
+                        AppLog.Warn(ModuleName, "DWM 拒绝了 Mica 背板（HRESULT=0x"
+                            + hr.ToString("X8") + "），窗口将使用不透明底色。");
+                    }
                 }
             }
             catch (Exception ex)
             {
+                MicaApplied = false;
                 AppLog.Warn(ModuleName, "窗口 DWM 外观设置失败（低于 Win11 22621 时 Mica 不可用）。", ex);
             }
         }
@@ -285,13 +336,15 @@ namespace MediaTools.Core.Theme
             return true;
         }
 
-        [System.Runtime.InteropServices.DllImport("dwmapi.dll", PreserveSig = false)]
-        private static extern void DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+        // PreserveSig=true：要拿 HRESULT 判断「属性到底有没有被接受」，
+        // 而 PreserveSig=false 会把失败 HRESULT 直接抛成异常，丢掉具体错误码。
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll", PreserveSig = true)]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-        private static void SetWindowAttribute(IntPtr hwnd, int attr, int value)
+        private static int SetWindowAttribute(IntPtr hwnd, int attr, int value)
         {
             int v = value;
-            DwmSetWindowAttribute(hwnd, attr, ref v, sizeof(int));
+            return DwmSetWindowAttribute(hwnd, attr, ref v, sizeof(int));
         }
     }
 }

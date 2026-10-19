@@ -53,26 +53,34 @@ namespace MediaTools.App.Views
             // 「令牌是唯一来源」只对 XAML 成立。现在两边读同一份值（取不到才回落）。
             scroll.Padding = Fluent.TokenThickness("Padding.Page", new Thickness(0, 0, 24, 32));
             StackPanel root = new StackPanel();
+            // 页面间距统一读轨 A 令牌（Tokens.xaml 的 Space.*）：不写魔法数，
+            // 调间距只改令牌一处。取不到时回落与令牌现值一致，行为不退化。
+            double gapCard = Fluent.TokenDouble("Space.CardGap", 16);       // 卡片间距
+            double gapRow = Fluent.TokenDouble("Space.RowGap", 12);        // 行间距
+            double gapControl = Fluent.TokenDouble("Space.ControlGap", 8); // 控件间距
+            double space16 = Fluent.TokenDouble("Space.16", 16);           // 页头顶留白
+            double space20 = Fluent.TokenDouble("Space.20", 20);           // 页头与内容间距
 
-            // 页头：标题 + 说明 + 三个操作（主按钮只有一个）
-            // 页头：标题 + 说明 + 三个操作（主按钮只有一个）
+            // 页头：左「标题 + 说明」右「操作」，与其余三页同构（H1 + 一句 Caption）。
             //
-            // LastChildFill 必须显式设 false。DockPanel 默认是 true，
-            // 含义是「最后一个子元素填满剩余空间」—— 它会**覆盖** Dock 属性。
-            // 这里 actions 是最后一个子元素，所以 DockPanel.SetDock(actions, Dock.Right)
-            // 被静默忽略，actions 铺满整行，按钮就贴在了标题右边而不是窗口右边
-            // （截图里按钮离右边缘还有一大段空白就是这个原因）。
-            DockPanel header = new DockPanel();
-            header.LastChildFill = false;
-            header.Margin = new Thickness(0, 16, 0, 20);
+            // 用 Grid（星列 + Auto 列）而不是 DockPanel：DockPanel 先量左侧子元素、
+            // 后量右侧，窄窗口（导航折叠成 64px 后内容区约 650px 起）下右侧按钮组
+            // 按自身期望宽度从右边缘展开，会与左侧标题重叠。星列先收缩换行、
+            // Auto 列始终贴右，宽度不够时是「标题换行」而不是「按钮压标题」。
+            Grid header = new Grid();
+            header.Margin = new Thickness(0, space16, 0, space20);
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             StackPanel titles = new StackPanel();
             titles.Children.Add(Fluent.Title("素材整理"));
             titles.Children.Add(Fluent.Caption("按画面方向归类视频，按后缀归类图片，默认保留原素材"));
+            Grid.SetColumn(titles, 0);
             header.Children.Add(titles);
 
             StackPanel actions = new StackPanel();
             actions.Orientation = Orientation.Horizontal;
-            DockPanel.SetDock(actions, Dock.Right);
+            actions.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(actions, 1);
             // 三个按钮的语义必须分离（B05）：改造前「扫描」的实现体只有一行
             // OnPreview(sender, e)，与「预览」完全等价 —— 两个按钮做同一件事。
             // 现在：扫描 = 只读枚举 + 分组统计（不写任何文件）；预览 = 扫描 + 生成 CSV
@@ -93,6 +101,12 @@ namespace MediaTools.App.Views
             _cancelButton.IsEnabled = false;
             _cancelButton.Click += OnCancel;
             AutomationProperties.SetName(_cancelButton, "取消当前任务");
+            // 按钮间距读 Space.ControlGap：StackPanel 没有间距属性，除首个外逐个补
+            // 左边距（契约 §4 控件间距 8）。高度不覆写——隐式 Button 样式已按
+            // Size.ButtonHeight=32 设置，主操作（开始整理）是唯一 accent 按钮。
+            previewButton.Margin = new Thickness(gapControl, 0, 0, 0);
+            _runButton.Margin = new Thickness(gapControl, 0, 0, 0);
+            _cancelButton.Margin = new Thickness(gapControl, 0, 0, 0);
             actions.Children.Add(_scanButton);
             actions.Children.Add(previewButton);
             actions.Children.Add(_runButton);
@@ -105,15 +119,15 @@ namespace MediaTools.App.Views
             AutomationProperties.SetName(_drop, "选择或拖入素材目录");
             root.Children.Add(_drop);
             _pathText = Fluent.Mono(string.Empty);
-            _pathText.Margin = new Thickness(0, 8, 0, 0);
+            _pathText.Margin = new Thickness(0, gapControl, 0, 0);
             root.Children.Add(_pathText);
 
             // 统计
             Grid stats = new Grid();
-            // 上下都留 16：下方必须有，否则统计卡会紧贴下一张卡片
+            // 上下都留 Space.CardGap：下方必须有，否则统计卡会紧贴下一张卡片
             //（StatShell 自身无 Margin，而 CardShell 只有 Margin="0,0,0,16"，
             //  两者的下边距都不作用在这一段上，卡片之间会贴成 0 间距）。
-            stats.Margin = new Thickness(0, 16, 0, 16);
+            stats.Margin = new Thickness(0, gapCard, 0, gapCard);
             for (int i = 0; i < 3; i++)
             {
                 stats.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -125,9 +139,11 @@ namespace MediaTools.App.Views
             _statReview = (TextBlock)((StackPanel)reviewCard.Child).Children[1];
             _statGroups = (TextBlock)((StackPanel)groupCard.Child).Children[1];
             Grid.SetColumn(totalCard, 0); Grid.SetColumn(reviewCard, 1); Grid.SetColumn(groupCard, 2);
-            totalCard.Margin = new Thickness(0, 0, 8, 0);
-            reviewCard.Margin = new Thickness(8, 0, 8, 0);
-            groupCard.Margin = new Thickness(8, 0, 0, 0);
+            // 三张统计卡之间的缝隙读 Space.ControlGap（8）：Star 列本身不含间距，
+            // 容器又是 Grid 没有间距属性，只能在卡片的 Margin 上补。
+            totalCard.Margin = new Thickness(0, 0, gapControl, 0);
+            reviewCard.Margin = new Thickness(gapControl, 0, gapControl, 0);
+            groupCard.Margin = new Thickness(gapControl, 0, 0, 0);
             stats.Children.Add(totalCard);
             stats.Children.Add(reviewCard);
             stats.Children.Add(groupCard);
@@ -135,11 +151,11 @@ namespace MediaTools.App.Views
 
             // 选项
             Grid options = new Grid();
-            options.Margin = new Thickness(0, 8, 0, 0);
+            options.Margin = new Thickness(0, gapControl, 0, 0);
             options.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             options.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             StackPanel left = new StackPanel();
-            left.Margin = new Thickness(0, 0, 16, 0);
+            left.Margin = new Thickness(0, 0, gapCard, 0);
             // 识别模式只有两个互斥选项且都很短 —— 用分段控件（轨 A 的 Segmented），
             // 不用下拉：原型就是这么画的，且平铺比下拉少一次点击、当前值一眼可见。
             // 样式（Segmented / SegmentItem）在 Controls.xaml 里本来就定义好了，
@@ -163,7 +179,7 @@ namespace MediaTools.App.Views
             left.Children.Add(Fluent.Row("并发数", "固态硬盘建议 16–32，机械硬盘建议 4–8", _workers));
 
             StackPanel right = new StackPanel();
-            right.Margin = new Thickness(16, 0, 0, 0);
+            right.Margin = new Thickness(gapCard, 0, 0, 0);
             _groupMode = BuildCombo(new string[] { "自动识别日期文件夹", "整个选中目录一组", "按日期分组" });
             _groupMode.SelectionChanged += OnOptionChanged;
             AutomationProperties.SetName(_groupMode, "分组方式");
@@ -203,8 +219,10 @@ namespace MediaTools.App.Views
             StackPanel tableBody = new StackPanel();
             tableBody.Children.Add(tableArea);
             _progress = new ProgressBar();
-            _progress.Margin = new Thickness(0, 12, 0, 6);
-            _progress.Height = 4;
+            // 与表格之间的行距读 Space.RowGap（12）；底部 6 无对应令牌，保留字面值。
+            _progress.Margin = new Thickness(0, gapRow, 0, 6);
+            // 进度条高度读 Size.ProgressHeight 令牌（4，Win11 基线：4px 圆角槽）。
+            _progress.Height = Fluent.TokenDouble("Size.ProgressHeight", 4);
             _progress.Maximum = 100;
             tableBody.Children.Add(_progress);
             _progressText = Fluent.Caption("就绪");
@@ -220,9 +238,8 @@ namespace MediaTools.App.Views
             _log.IsReadOnly = true;
             _log.AcceptsReturn = true;
             // 用 MinHeight 而不是固定 Height（DESIGN-SPEC §5.3：文本缩放到 200% 不截断，
-            // 禁固定高度）。132 是 Tokens.xaml 里 Size.LogHeight 令牌的字面值 ——
-            // 令牌本身归别的代理维护，这里只用字面值并保持数值一致。
-            _log.MinHeight = 132;
+            // 禁固定高度）；高度直接读 Size.LogHeight 令牌，取不到才回落 132。
+            _log.MinHeight = Fluent.TokenDouble("Size.LogHeight", 132);
             _log.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _log.TextWrapping = TextWrapping.Wrap;
             _log.Text = "等待任务…";
@@ -272,7 +289,9 @@ namespace MediaTools.App.Views
             // 上传箭头（原型 .drop svg，28px 三级色）。几何叠两层：主箭头 + 底部托盘。
             Grid iconBox = new Grid();
             iconBox.HorizontalAlignment = HorizontalAlignment.Center;
-            iconBox.Margin = new Thickness(0, 0, 0, 8);
+            // 图标与文案的间距读 Space.8（8）：本方法是静态的，拿不到构造函数里
+            // 的局部令牌变量，直接内联读取，语义不变。
+            iconBox.Margin = new Thickness(0, 0, 0, Fluent.TokenDouble("Space.8", 8));
             iconBox.Children.Add(Fluent.Icon("Geo.Icon.Upload", Fluent.StyleIconLarge));
             iconBox.Children.Add(Fluent.Icon("Geo.Icon.UploadTray", Fluent.StyleIconLarge));
             content.Children.Add(iconBox);
@@ -467,18 +486,12 @@ namespace MediaTools.App.Views
 
         private void BrowseFolder()
         {
-            using (System.Windows.Forms.FolderBrowserDialog dialog = new System.Windows.Forms.FolderBrowserDialog())
-            {
-                if (!string.IsNullOrEmpty(_context.Settings.Sorter.LastRoot))
-                {
-                    dialog.SelectedPath = _context.Settings.Sorter.LastRoot;
-                }
-                dialog.Description = "选择要整理的素材文件夹";
-                if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-                {
-                    SetRoot(dialog.SelectedPath);
-                }
-            }
+            // 2026-10-19：改用系统「通用文件对话框」(IFileOpenDialog + FOS_PICKFOLDERS)。
+            // 原来的 WinForms FolderBrowserDialog 在 Win11 上会弹出 XP/7 那套树形选择器，
+            // 地址栏、搜索、深色模式全都没有 —— 是整页最不像 Win11 的一处。
+            string picked = Dialogs.FolderPicker.Pick("选择要整理的素材文件夹",
+                _context.Settings.Sorter.LastRoot);
+            if (!string.IsNullOrEmpty(picked)) SetRoot(picked);
         }
 
         private void SetRoot(string path)

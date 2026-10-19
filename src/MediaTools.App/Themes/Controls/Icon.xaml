@@ -12,7 +12,7 @@
     <!--  Icon：矢量图标                                                    -->
     <!-- ===================================================================== -->
     <!--  图标是纯描边（无填充），几何在 Themes/Icons.xaml。这里只定外观：
-         1.6px 描边 + 圆头圆角，与 prototype.html 的 inline SVG 一致。
+         1.5px 描边 + 圆头圆角（2026-10-19 由 1.6 收细：1.6 在 125%/150% 缩放下会显粗一档）。
 
          为什么不用 PathIcon：PathIcon 自带 Viewbox 缩放，缩放会把描边一起改小。
          这里用 Stretch=Uniform：几何按自身包围盒等比缩放并**居中**到图标框里。
@@ -22,7 +22,7 @@
          16，需要 18 的宿主（NavItemIcon）显式覆盖为 Size.Icon.Nav，
          这样改规范只需要动 Tokens.xaml 一处。
 
-         包围盒最大的 BossKey（20×12）是 0.9 倍，描边 1.6→1.44，肉眼几乎看不出；
+         包围盒最大的 BossKey（20×12）是 0.9 倍，描边 1.5→1.35，肉眼几乎看不出；
          其余几个接近 1:1，描边基本原样保留。
 
          曾经试过 Stretch=None（想着描边绝对精确），但那样几何会按原始坐标
@@ -33,7 +33,8 @@
         <Setter Property="Width" Value="{DynamicResource Size.Icon}"/>
         <Setter Property="Height" Value="{DynamicResource Size.Icon}"/>
         <Setter Property="Fill" Value="{x:Null}"/>
-        <Setter Property="StrokeThickness" Value="1.6"/>
+        <!-- 1.5：16px 的 Fluent 图标线宽档（1.6 在 125%/150% 缩放下会显粗一档） -->
+        <Setter Property="StrokeThickness" Value="1.5"/>
         <Setter Property="StrokeStartLineCap" Value="Round"/>
         <Setter Property="StrokeEndLineCap" Value="Round"/>
         <Setter Property="StrokeLineJoin" Value="Round"/>

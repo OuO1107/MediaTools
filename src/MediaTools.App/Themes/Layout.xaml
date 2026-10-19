@@ -30,6 +30,7 @@
            Layout/DropZone.xaml     DropZone / DropZoneDragOver
            Layout/Toast.xaml        Toast / ToastHost
            Layout/LogView.xaml      LogBox
+           Layout/Overlay.xaml      ToolTip / ContextMenu / MenuItem / Separator（隐式样式，2026-10-19 新增）
          ==========================================================================
 
          以下说明原样保留自未拆分的 Layout.xaml，对本层所有子文件生效：
@@ -89,6 +90,7 @@
         <ResourceDictionary Source="Layout/Table.xaml"/>
         <ResourceDictionary Source="Layout/DropZone.xaml"/>
         <ResourceDictionary Source="Layout/Toast.xaml"/>
+        <ResourceDictionary Source="Layout/Overlay.xaml"/>
         <ResourceDictionary Source="Layout/LogView.xaml"/>
     </ResourceDictionary.MergedDictionaries>
 

@@ -53,8 +53,16 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ListBoxItem}">
                     <Grid x:Name="Root" Background="Transparent" SnapsToDevicePixels="True">
-                        <!-- 底衬：hover / 选中只改它，文字与竖条不受影响 -->
+                        <!-- 底衬：hover / 选中只改它，文字与竖条不受影响。
+                             hover 改用「薄层 + Opacity 150ms 淡入」（约定 2，
+                             全层统一 hover 写法）：原来 IsMouseOver 直接换
+                             Bd.Background 是瞬时切换，与 Button / ComboBox 的
+                             叠层语义不一致。选中底仍是 Grad.NavSelected，
+                             hover 层叠在它上面呈「选中行再压一层」的 Win11 语义。 -->
                         <Border x:Name="Bd" Background="Transparent"
+                                CornerRadius="{DynamicResource Radius.Control}"/>
+                        <Border x:Name="HoverLayer" IsHitTestVisible="False" Opacity="0"
+                                Background="{DynamicResource Brush.Bg.Hover}"
                                 CornerRadius="{DynamicResource Radius.Control}"/>
                         <!-- 3px 强调色竖条，静止态不可见 -->
                         <Rectangle x:Name="Bar" IsHitTestVisible="False" Opacity="0"
@@ -66,15 +74,18 @@
                         <!-- 键盘焦点环（审计 F-02）。改造前本样式的 FocusVisualStyle={x:Null}
                              而模板里没有任何补位焦点元素，键盘用户 Tab 到侧栏导航项上时
                              完全看不到焦点在哪，等于没有键盘导航。此处补一个 2px 强调色外侧描边，
-                             规格与同层 SegmentItem / Button 的 FocusRing 一致（Brush.Accent +
-                             Thickness.Focus=2 + 负 Margin 落到控件外侧 + 静止 Opacity=0 +
-                             IsHitTestVisible=False）。IsKeyboardFocused 只在键盘导航时成立，
-                             鼠标点击不会触发，符合 Win11「焦点环只在键盘导航时出现」的约定。
+                             规格：Brush.Accent + Thickness.Focus=2 + 静止 Opacity=0 +
+                             IsHitTestVisible=False。
                              放在 ContentPresenter 之前，让描边位于内容下层、不影响文字命中。
-                             Margin=-3：本项 MinHeight=32、Padding=12,6，模板根 Grid 不裁剪，
-                             描边落在项外侧 3px，不与内容或竖条争位。 -->
+
+                             Margin 为什么是 +3 而不是负数（2026-10-19 修）：
+                             原来写 Margin=-3 把描边画到项**外侧**，但 ListBox 的内容宿主是
+                             ScrollViewer 里的 ScrollContentPresenter，它会把超出边界的部分裁掉 ——
+                             左右两条竖边被切掉，用户看到的焦点框只剩上下两段（截图反馈
+                             「选中的这个框还显示不完全」）。现在内缩 3px 画在项内：
+                             既不裁切，也正好让开左侧 3px 宽的强调竖条（0..3），不会互相压边。 -->
                         <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
-                                Margin="-3" CornerRadius="{DynamicResource Radius.NavItem}"
+                                Margin="3" CornerRadius="{DynamicResource Radius.Control}"
                                 BorderBrush="{DynamicResource Brush.Accent}"
                                 BorderThickness="{DynamicResource Thickness.Focus}"/>
                         <ContentPresenter Margin="{TemplateBinding Padding}"
@@ -83,7 +94,32 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                         Storyboard.TargetProperty="Opacity" To="1"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                         Storyboard.TargetProperty="Opacity" To="0"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Grad.NavSelected}"/>

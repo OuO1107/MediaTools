@@ -20,7 +20,10 @@
     <!--    · 底衬圆角：本样式用 Radius.NavItem(6)，ListOptionItem 用           -->
     <!--      Radius.Control(4)；                                                -->
     <!--    · 本样式有独立 PressLayer（按下压暗），ListOptionItem 没有；          -->
-    <!--    · 其余（高度 32 / 内边距 12,6 / 竖条 3×16 / Grad.NavSelected /       -->
+    <!--    · 本样式选中竖条带 150ms Opacity 进入动画（见下方 IsChecked 触发器）；  -->
+    <!--      ListOptionItem 的竖条是瞬时切换 —— 它在 Controls 层，归 M2 文件    -->
+    <!--      所有权，本轮不改，两侧视觉差只有 150ms 淡入可感知。                 -->
+    <!--    · 其余（高度 36 / 内边距 12,0 / 竖条 3×16 / Grad.NavSelected /       -->
     <!--      FocusRing 规格）已通过共用令牌对齐，值不再各写一份。               -->
     <!-- ===================================================================== -->
 
@@ -29,7 +32,7 @@
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="OverridesDefaultStyle" Value="True"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="Height" Value="{DynamicResource Size.NavItemHeight}"/>
         <Setter Property="Padding" Value="{DynamicResource Padding.NavItem}"/>
         <Setter Property="HorizontalContentAlignment" Value="Left"/>
@@ -44,13 +47,14 @@
                     <Grid x:Name="Root" Background="Transparent" SnapsToDevicePixels="True">
                         <Border x:Name="HoverLayer" IsHitTestVisible="False" Opacity="0"
                                 Background="{DynamicResource Brush.Bg.Hover}"
-                                CornerRadius="{DynamicResource Radius.NavItem}"/>
+                                CornerRadius="{DynamicResource Radius.Control}"/>
                         <Border x:Name="PressLayer" IsHitTestVisible="False" Opacity="0"
                                 Background="{DynamicResource Brush.Bg.Press}"
-                                CornerRadius="{DynamicResource Radius.NavItem}"/>
+                                CornerRadius="{DynamicResource Radius.Control}"/>
                         <Border x:Name="SelLayer" IsHitTestVisible="False" Opacity="0"
                                 Background="{DynamicResource Grad.NavSelected}"
-                                CornerRadius="{DynamicResource Radius.NavItem}"/>
+                                CornerRadius="{DynamicResource Radius.Control}"/>
+                        <!-- 竖条圆角半径 1.5 = 3px 宽的一半，令牌组未收录该标量，保留字面值 -->
                         <Rectangle x:Name="Bar" IsHitTestVisible="False" Opacity="0"
                                    Width="{DynamicResource Size.NavBarWidth}"
                                    Height="{DynamicResource Size.NavBarHeight}"
@@ -58,7 +62,7 @@
                                    Fill="{DynamicResource Brush.Accent}"
                                    HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
-                                Margin="-3" CornerRadius="8"
+                                Margin="-3" CornerRadius="{DynamicResource Radius.Card}"
                                 BorderBrush="{DynamicResource Brush.Accent}"
                                 BorderThickness="{DynamicResource Thickness.Focus}"/>
                         <ContentPresenter Margin="{TemplateBinding Padding}"
@@ -79,6 +83,34 @@
                             <Setter TargetName="SelLayer" Property="Opacity" Value="1"/>
                             <Setter TargetName="Bar" Property="Opacity" Value="1"/>
                             <Setter Property="FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
+                            <!-- 竖条与选中底的进入动画：150ms Opacity 淡入（对应
+                                 Motion.Duration.Fast + Motion.Ease.Fast，字面值）。
+                                 只动 Opacity 不动高度（契约 A8：禁止动画 Height）。
+                                 Setter 先钉住终态，动画再锦上添花 —— 万一动画没跑，
+                                 竖条依然可见，不会出现「选中项没有竖条」的回归。 -->
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Bar"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1"
+                                                         Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <!-- 对应 Motion.Ease.Fast（EaseInOut 等价，字面值） -->
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="SelLayer"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1"
+                                                         Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
@@ -112,6 +144,8 @@
     <Style x:Key="NavCaption" TargetType="{x:Type TextBlock}">
         <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Caption}"/>
+        <!-- 恢复 Tertiary：侧栏与内容区统一表面后（浅色 ≈#FEFEFE / 深色 ≈#2B2B2B），
+             #767676 / #9A9A9A 分别为 4.50:1 与 5.0:1，均达标（压暗轨道时代曾被迫升 Secondary）。 -->
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Tertiary}"/>
         <Setter Property="Margin" Value="12,12,12,4"/>
     </Style>

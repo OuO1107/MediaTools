@@ -71,6 +71,9 @@ namespace MediaTools.App
             res.MergedDictionaries.Add(NewDictionary("Layout.xaml"));
             res.MergedDictionaries.Add(NewDictionary("Icons.xaml"));
 
+            // 记录首次挂载的字典文件，供 SetTheme 的「同文件跳过」判定用（见其注释）。
+            _lastThemeFile = ThemeDictionaryFile();
+
             IsAttached = true;
             AppLog.Info(ModuleName, "主题字典已挂载：Tokens → " + ThemeDictionaryFile()
                 + " → Controls → Layout → Icons" + (IsHighContrast ? "（高对比度）" : ""));
@@ -79,20 +82,42 @@ namespace MediaTools.App
         /// <summary>
         /// 切换主题：整体替换索引 1 的字典。深色标题栏由 ThemeManager.ApplyToWindow 负责，
         /// 本方法只管 XAML 层的颜色。
+        ///
+        /// <b>高对比度的运行时切换（开 → 关 / 关 → 开）由本方法统一覆盖，无缺口</b>：
+        /// ThemeDictionaryFile() 每次都<b>实时</b>查询 Fluent.HighContrastEnabled
+        /// （SystemParameters.HighContrast 的只读探测），所以用户在系统里开/关高对比度后，
+        /// 下一次 SetTheme 当场就会把索引 1 换成 / 换回 HighContrast.xaml，
+        /// 不需要也不应该存在单独的「HC 切换路径」（那会绕开深浅色解析，制造第二套真相）。
+        /// 触发链：WM_SETTINGCHANGE → App.ReapplySystemTheme → ThemeManager.Apply
+        /// → ThemeChanged → 本方法。ApplySystemAccent 同样实时查询 HC 并跳过重算，
+        /// 两侧行为一致。
         /// </summary>
         public static void SetTheme(string themeMode)
         {
             bool dark = ResolveDark(themeMode);
             IsDark = dark;
             _lastIsDark = dark;
+            // 高对比度标志与字典文件同源同步：它只在 Attach 里赋过一次值，
+            // 若运行时开/关高对比度而不在这里刷新，public 的 IsHighContrast 会停留在
+            // 启动时的旧值，误导诊断代码（日志 / 断言 / 将来的 HC 专分支）。
+            // 放在 IsAttached 判断之前：没挂载时调用也应让标志反映真实系统状态。
+            IsHighContrast = Fluent.HighContrastEnabled;
             if (!IsAttached) return;
 
             ResourceDictionary res = Application.Current.Resources;
             if (res.MergedDictionaries.Count <= IndexTheme) return;
 
             string file = ThemeDictionaryFile();
+            // 同文件跳过整体替换：WM_SETTINGCHANGE 会在用户拖动系统强调色选择器时
+            // 连续广播 ImmersiveColorSet，每条都走 ReapplySystemTheme → ThemeManager.Apply
+            // → ThemeChanged → 本方法。文件没变时整体替换字典会强制全树 DynamicResource
+            // 重估（卡顿/闪烁）却毫无收益 —— 强调色变化由 ApplySystemAccent 重算画笔承担，
+            // 不需要重建字典；真正换文件（深浅切换 / 高对比度开关）才走替换。
+            if (file == _lastThemeFile) return;
+            _lastThemeFile = file;
             res.MergedDictionaries[IndexTheme] = NewDictionary(file);
-            AppLog.Info(ModuleName, "主题字典已切换：" + file);
+            AppLog.Info(ModuleName, "主题字典已切换：" + file
+                + (IsHighContrast ? "（高对比度）" : ""));
         }
 
         /// <summary>
@@ -107,6 +132,9 @@ namespace MediaTools.App
 
         /// <summary>最近一次解析出的深浅色，供 <see cref="ThemeDictionaryFile"/> 使用。</summary>
         private static bool _lastIsDark;
+
+        /// <summary>索引 1 当前挂载的字典文件名，供 SetTheme 的「同文件跳过」判定。</summary>
+        private static string _lastThemeFile;
 
         /// <summary>
         /// 重算轨 A 里的强调色系令牌（Light/Dark 字典里那批带 ▲ 标记的 Key）。

@@ -15,20 +15,23 @@
     <!--  完整说明见 Card.xaml「Border 版外壳」注释块）                          -->
     <!-- ===================================================================== -->
 
-    <!-- 键帽（Border 版）：视觉等价于 HotkeyKey，34px 方块 / 2px 下边框 -->
+    <!-- 键帽（Border 版）：视觉等价于 HotkeyKey，32px 方块 / 1px 均匀描边 -->
     <Style x:Key="HotkeyKeyShell" TargetType="{x:Type Border}">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
         <Setter Property="MinWidth" Value="{DynamicResource Size.KeyCap}"/>
         <Setter Property="Height" Value="{DynamicResource Size.KeyCap}"/>
-        <Setter Property="Background" Value="{DynamicResource Grad.Key}"/>
+        <!-- 实底而不是 Grad.Key 渐变：Win11 的键帽 / 键位提示是平的，
+             渐变只会让 32px 的小方块看起来「鼓起来」，与系统观感相反。 -->
+        <Setter Property="Background" Value="{DynamicResource Brush.Bg.Card}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Control}"/>
-        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Key}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
         <Setter Property="CornerRadius" Value="{DynamicResource Radius.Control}"/>
         <Setter Property="Padding" Value="{DynamicResource Padding.Key}"/>
-        <Setter Property="Effect" Value="{DynamicResource Shadow.Card}"/>
-        <Setter Property="TextElement.FontFamily" Value="{DynamicResource Font.Display}"/>
+        <!-- 删掉常驻 Shadow.Card：键帽是「按下」隐喻，投影反而削弱它；
+             且每个键帽一个 DropShadowEffect 是纯 CPU 位图开销。 -->
+        <Setter Property="TextElement.FontFamily" Value="{DynamicResource Font.Text}"/>
         <Setter Property="TextElement.FontSize" Value="{DynamicResource FontSize.Key}"/>
         <Setter Property="TextElement.FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
         <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
@@ -53,7 +56,7 @@
     </Style>
 
     <!-- ===================================================================== -->
-    <!--  HotkeyKey：34px 方块 / 2px 下边框模拟键帽                            -->
+    <!--  HotkeyKey：32px 方块 / 1px 均匀描边（Win11 键帽是平的，不靠厚度）     -->
     <!-- ===================================================================== -->
 
     <Style x:Key="HotkeyKey" TargetType="{x:Type ContentControl}">
@@ -70,12 +73,14 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ContentControl}">
-                    <Border Background="{DynamicResource Grad.Key}"
+                    <!-- 与 HotkeyKeyShell 同规格：实底 + 1px 均匀描边 + 无阴影。
+                         （B16 审计：这一版当时漏改，仍是渐变底 + Shadow.Card —— 它当前 0 引用，
+                         但 View 迁 XAML 时会直接套用，两版不一致等于埋雷。） -->
+                    <Border Background="{DynamicResource Brush.Bg.Card}"
                             BorderBrush="{DynamicResource Brush.Stroke.Control}"
-                            BorderThickness="{DynamicResource Thickness.Key}"
+                            BorderThickness="{DynamicResource Thickness.Stroke}"
                             CornerRadius="{DynamicResource Radius.Control}"
                             Padding="{DynamicResource Padding.Key}"
-                            Effect="{DynamicResource Shadow.Card}"
                             SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>

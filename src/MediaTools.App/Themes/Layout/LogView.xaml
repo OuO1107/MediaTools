@@ -27,22 +27,28 @@
         <Setter Property="TextWrapping" Value="Wrap"/>
         <Setter Property="VerticalContentAlignment" Value="Top"/>
         <Setter Property="Background" Value="{DynamicResource Brush.Bg.CardAlt}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Control}"/>
         <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
         <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Mono}"/>
         <Setter Property="Padding" Value="{DynamicResource Padding.Log}"/>
+        <!-- 日志区是可选中复制的；选中回填走强调色徽标令牌而不是系统默认高亮蓝，
+             否则深色主题下一片亮蓝与 Mica 底打架。Badge 本身已带透明度，
+             Opacity=1 直接叠出 Win11 的浅色选中态。 -->
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent.Badge}"/>
+        <Setter Property="SelectionOpacity" Value="1"/>
         <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
         <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type TextBox}">
+                    <!-- 日志区是输入型表面，圆角跟控件档（4），不是卡片档（8） -->
                     <Border x:Name="Bd"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{DynamicResource Radius.Card}"
+                            CornerRadius="{DynamicResource Radius.Control}"
                             Padding="{TemplateBinding Padding}"
                             SnapsToDevicePixels="True">
                         <ScrollViewer x:Name="PART_ContentHost" Focusable="False"

@@ -4,7 +4,12 @@
     <!-- ==========================================================================
          素材工作台 · 控件样式层（Controls）· TextBox
          ==========================================================================
-         职责：隐式 TextBox 样式（含 Fluent 特征「底边框比侧边深一档」的模板）。
+         职责：隐式 TextBox 样式（Fluent 特征「四边描边 + 底边加深一档」模板）。
+         规格（契约 §4 输入框）：高 32；四边 Brush.Stroke.Control、
+         底边 Brush.Stroke.Control.Bottom（契约 §2 新增键，M1 写入主题字典）；
+         聚焦：底边换 Brush.Accent 并加粗到 2px（= Stroke.Focus），四边不变；
+         hover：底边加深一档，四边不变。
+
          可编辑 ComboBox 内嵌的 TextBox 样式（Ct.ComboBox.EditableTextBox）在
          ComboBox.xaml —— 它必须显式给样式，否则会被这里的隐式样式套上边框。
          ========================================================================== -->
@@ -33,15 +38,27 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type TextBox}">
                     <Grid x:Name="Root" SnapsToDevicePixels="True">
-                        <!-- Fluent 特征：底边框比侧边深一档 -->
+                        <!-- 四边描边：常态 Brush.Stroke.Control，所有状态下保持不变 -->
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="{DynamicResource Radius.Control}"/>
+                        <!-- Fluent 特征：底边框比侧边深一档（Brush.Stroke.Control.Bottom）。
+                             水平内缩 1px 让四边的圆角段露出来，不与描边重叠。 -->
                         <Border x:Name="Bottom" IsHitTestVisible="False"
                                 Height="1" VerticalAlignment="Bottom" Margin="1,0,1,0"
-                                Background="{DynamicResource Brush.Text.Tertiary}"
+                                Background="{DynamicResource Brush.Stroke.Control.Bottom}"
+                                CornerRadius="0,0,4,4"/>
+                        <!-- 聚焦时的 2px 强调色底边（2026-10-19 改）：
+                             旧实现把 Bottom 的 Height 从 1 改成 2 —— 改 Height 会触发
+                             重新量测（契约 A8 明令禁止），输入框获得焦点时整行会抖一下。
+                             现在固定 2px 高度、静止 Opacity=0，聚焦时 150ms 淡入，
+                             视觉等价、零布局开销。 -->
+                        <Border x:Name="FocusBottom" IsHitTestVisible="False" Opacity="0"
+                                Height="{DynamicResource Stroke.Focus}" VerticalAlignment="Bottom"
+                                Margin="1,0,1,0"
+                                Background="{DynamicResource Brush.Accent}"
                                 CornerRadius="0,0,4,4"/>
                         <ScrollViewer x:Name="PART_ContentHost"
                                       Margin="{TemplateBinding Padding}"
@@ -49,12 +66,38 @@
                                       Background="Transparent"/>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <!-- hover 只加深底边一档；四边描边不动（Win11 输入框语义） -->
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Text.Tertiary}"/>
+                            <Setter TargetName="Bottom" Property="Background" Value="{DynamicResource Brush.Text.Tertiary}"/>
                         </Trigger>
+                        <!-- 聚焦：底边换强调色并加粗到 2px（Stroke.Focus），四边描边不变 -->
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
-                            <Setter TargetName="Bottom" Property="Background" Value="{DynamicResource Brush.Accent}"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="FocusBottom"
+                                                         Storyboard.TargetProperty="Opacity" To="1"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="FocusBottom"
+                                                         Storyboard.TargetProperty="Opacity" To="0"
+                                                         Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsReadOnly" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.CardAlt}"/>

@@ -26,12 +26,17 @@
         <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Small}"/>
         <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Body}"/>
+        <!-- 不配 LineStackingStrategy 时 LineHeight 会被忽略（WPF 默认 MaxHeight 策略），
+             行高令牌等于写了不生效 —— 三个带 LineHeight 的样式统一补上。 -->
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
     </Style>
 
+    <!-- 卡片标题用 Font.Text + 14 SemiBold：15px 是 Fluent 2（Web）的档位，
+         在 15px 上套 Display 光学尺寸会让字重显得发飘；Win11 卡片标题是 14/20 SemiBold。 -->
     <Style x:Key="Text.CardTitle" TargetType="{x:Type TextBlock}">
-        <Setter Property="FontFamily" Value="{DynamicResource Font.Display}"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSize.H2}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Body}"/>
         <Setter Property="FontWeight" Value="{DynamicResource Weight.SemiBold}"/>
         <Setter Property="LineHeight" Value="{DynamicResource LineHeight.H2}"/>
         <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
@@ -42,6 +47,7 @@
         <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Caption}"/>
         <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Caption}"/>
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
@@ -61,6 +67,8 @@
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
         <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
         <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+        <!-- 29 = FontSize.Display(22) × 1.32，行高无对应令牌（LineHeight.* 只覆盖
+             H1/H2/Body/Caption），此处保留字面值并注明推导依据。 -->
         <Setter Property="LineHeight" Value="29"/>
     </Style>
 
@@ -90,6 +98,7 @@
         <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Caption}"/>
         <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Caption}"/>
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
