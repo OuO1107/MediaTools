@@ -18,21 +18,26 @@
     <!-- 文本 -->
     <Color x:Key="Color.Text.Primary">#FFFFFFFF</Color>
     <Color x:Key="Color.Text.Secondary">#FFC7C7C7</Color>
-    <Color x:Key="Color.Text.Tertiary">#FF9A9A9A</Color>    <!-- 4.9:1，仅非关键文字 -->
+    <Color x:Key="Color.Text.Tertiary">#FF9A9A9A</Color>    <!-- 5.0:1（深色内容纸合成 ≈#2B2B2B 上），达标 4.5:1，仅非关键文字 -->
     <Color x:Key="Color.Text.Disabled">#FF6E6E6E</Color>
 
     <!-- 背景 -->
     <Color x:Key="Color.Bg.App">#FF202020</Color>
     <Color x:Key="Color.Bg.Card">#FF2B2B2B</Color>
     <Color x:Key="Color.Bg.CardAlt">#FF323232</Color>
-    <Color x:Key="Color.Bg.Hover">#0FFFFFFF</Color>         <!-- 6.05% 白 -->
-    <Color x:Key="Color.Bg.Press">#0BFFFFFF</Color>         <!-- 4.12% 白 -->
-    <Color x:Key="Color.Bg.Subtle">#18FFFFFF</Color>        <!-- 9.32% 白 -->
-    <Color x:Key="Color.Bg.Mica">#FF1C1C1C</Color>          <!-- 不支持 Mica 时的纯色回落 -->
+    <Color x:Key="Color.Bg.Hover">#0FFFFFFF</Color>         <!-- 5.9% 白，对齐 WinUI 深色 SubtleFillColorSecondary -->
+    <Color x:Key="Color.Bg.Press">#0BFFFFFF</Color>         <!-- 4.3% 白，对齐 WinUI 深色 SubtleFillColorTertiary -->
+    <Color x:Key="Color.Bg.Subtle">#18FFFFFF</Color>        <!-- 9.4% 白：选中槽 / 进度槽；深色纸（≈#2B2B2B）上叠后 ≈#3F3F3F，可辨 -->
+    <Color x:Key="Color.Bg.Mica">#FF202020</Color>          <!-- 不支持 Mica 时的纯色回落；对齐 WinUI SolidBackgroundFillColorBase（契约 §2 校正，原 #1C1C1C 偏黑） -->
+    <Color x:Key="Color.Bg.Flyout">#D62C2C2C</Color>          <!-- 84% 不透明：弹出层亚克力面，透出下层 Mica/卡片底色，避免实色「贴片」感 -->
+    <Color x:Key="Color.Bg.Smoke">#4D000000</Color>           <!-- 30% 黑：模态对话框遮罩，比浅色更重才压得住深色底上的浮窗 -->
+    <Color x:Key="Color.Bg.ScrollThumb">#70FFFFFF</Color>      <!-- 44% 白：细滚动条滑块常态 -->
+    <Color x:Key="Color.Bg.ScrollThumb.Hover">#9AFFFFFF</Color> <!-- 60% 白：滑块悬停；150ms 明暗过渡见滚动条样式 -->
 
     <!-- 描边 -->
     <Color x:Key="Color.Stroke.Card">#FF3B3B3B</Color>
     <Color x:Key="Color.Stroke.Control">#FF4A4A4A</Color>
+    <Color x:Key="Color.Stroke.Control.Bottom">#FF6B6B6B</Color> <!-- 输入控件底边框：比四边描边亮一档（Fluent 输入框标志性底边，契约 §2） -->
     <Color x:Key="Color.Stroke.Divider">#17FFFFFF</Color>   <!-- 9.16% 白 -->
     <Color x:Key="Color.Stroke.Card.Hover">#FF41697E</Color><!-- ▲ 强调色 34% 混 stroke-card -->
 
@@ -73,15 +78,28 @@
     <SolidColorBrush x:Key="Brush.Bg.Press"   Color="{StaticResource Color.Bg.Press}"/>
     <SolidColorBrush x:Key="Brush.Bg.Subtle"  Color="{StaticResource Color.Bg.Subtle}"/>
     <SolidColorBrush x:Key="Brush.Bg.Mica"    Color="{StaticResource Color.Bg.Mica}"/>
-    <!-- 侧栏薄层：半透明，让 DWM Mica 背板能透过来（规范 §5.5「窗口背景设半透明」）。
-         不支持 Mica 时 MainWindow 会改用不透明的 Brush.Bg.App，这一层不参与。 -->
-    <SolidColorBrush x:Key="Brush.Bg.NavOverlay"    Color="#8A000000"/>   <!-- 黑 54% -->
-    <SolidColorBrush x:Key="Brush.Bg.ContentOverlay" Color="#4D000000"/>   <!-- 黑 30% -->
+    <!-- 统一表面（与 Light.xaml 同构对称，2026-10-19 用户定稿第二次）：
+         侧栏与内容区同刷 ContentOverlay（90% 的 #2C2C2C），整窗一块连续深色表面；
+         Mica 不可用时两侧一起换成 Brush.Bg.Card（#2B2B2B 实色）。
+         WCAG 校验（以纯色回落底 #202020 为基）：
+             内容纸合成 ≈ #2B2B2B（与 Color.Bg.Card 同档）：正文 14.2:1 / 次级 8.4:1 / 三级 5.0:1，均 ≥4.5:1；
+             状态层在深色纸上可辨：hover 叠后 ≈ #373737、subtle ≈ #3F3F3F，与纸面差 12~20 阶。 -->
+    <SolidColorBrush x:Key="Brush.Bg.NavOverlay"    Color="#00000000"/>   <!-- 预留键（A7 不删）：统一表面后侧栏不再单独铺色，此键暂无消费方 -->
+    <SolidColorBrush x:Key="Brush.Bg.ContentOverlay" Color="#E62C2C2C"/>  <!-- 90% #2C2C2C：深色内容纸，比 Mica 底 #202020 亮一档 -->
 
-    <SolidColorBrush x:Key="Brush.Stroke.Card"       Color="{StaticResource Color.Stroke.Card}"/>
-    <SolidColorBrush x:Key="Brush.Stroke.Control"    Color="{StaticResource Color.Stroke.Control}"/>
-    <SolidColorBrush x:Key="Brush.Stroke.Divider"    Color="{StaticResource Color.Stroke.Divider}"/>
-    <SolidColorBrush x:Key="Brush.Stroke.Card.Hover" Color="{StaticResource Color.Stroke.Card.Hover}"/>
+    <!-- 弹出层 / 遮罩 / 细滚动条（契约 §2 新增）：
+         Flyout 半透明亚克力面（ComboBox 下拉 / 菜单透出下层 Mica 质感）；Smoke 模态遮罩；
+         滚动条滑块常态 / 悬停（track 透明，150ms 明暗过渡）。 -->
+    <SolidColorBrush x:Key="Brush.Flyout.Bg"           Color="{StaticResource Color.Bg.Flyout}"/>
+    <SolidColorBrush x:Key="Brush.Smoke"               Color="{StaticResource Color.Bg.Smoke}"/>
+    <SolidColorBrush x:Key="Brush.Bg.ScrollThumb"      Color="{StaticResource Color.Bg.ScrollThumb}"/>
+    <SolidColorBrush x:Key="Brush.Bg.ScrollThumb.Hover" Color="{StaticResource Color.Bg.ScrollThumb.Hover}"/>
+
+    <SolidColorBrush x:Key="Brush.Stroke.Card"           Color="{StaticResource Color.Stroke.Card}"/>
+    <SolidColorBrush x:Key="Brush.Stroke.Control"        Color="{StaticResource Color.Stroke.Control}"/>
+    <SolidColorBrush x:Key="Brush.Stroke.Control.Bottom" Color="{StaticResource Color.Stroke.Control.Bottom}"/>
+    <SolidColorBrush x:Key="Brush.Stroke.Divider"        Color="{StaticResource Color.Stroke.Divider}"/>
+    <SolidColorBrush x:Key="Brush.Stroke.Card.Hover"     Color="{StaticResource Color.Stroke.Card.Hover}"/>
 
     <SolidColorBrush x:Key="Brush.Accent"       Color="{StaticResource Color.Accent}"/>
     <SolidColorBrush x:Key="Brush.Accent.Fg"    Color="{StaticResource Color.Accent.Fg}"/>
@@ -99,12 +117,15 @@
     <SolidColorBrush x:Key="Brush.Warn.Border"  Color="{StaticResource Color.Warn.Border}"/>
 
     <!-- ============================ 3. 渐变 ============================ -->
+    <!-- 规范 1.4：一律同色系微差（明度差 ≤14%），只做材质感，不做彩虹。 -->
 
+    <!-- 主按钮 / 图标底：135deg，调亮 14% → 压暗 6% -->
     <LinearGradientBrush x:Key="Grad.Accent" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="{StaticResource Color.Accent.Tint14}" Offset="0"/>
         <GradientStop Color="{StaticResource Color.Accent.Shade6}" Offset="1"/>
     </LinearGradientBrush>
 
+    <!-- 卡片 / 拖放区 / 统计块 / 键帽：180deg，bg-card → bg-card-alt -->
     <LinearGradientBrush x:Key="Grad.Card" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Color="{StaticResource Color.Bg.Card}" Offset="0"/>
         <GradientStop Color="{StaticResource Color.Bg.CardAlt}" Offset="1"/>
@@ -115,21 +136,25 @@
         <GradientStop Color="{StaticResource Color.Bg.CardAlt}" Offset="1"/>
     </LinearGradientBrush>
 
+    <!-- 统计块：160deg（原型），与卡片同色系但角度略偏 -->
     <LinearGradientBrush x:Key="Grad.Stat" StartPoint="0.06,0" EndPoint="0.94,1">
         <GradientStop Color="{StaticResource Color.Bg.Card}" Offset="0"/>
         <GradientStop Color="{StaticResource Color.Bg.CardAlt}" Offset="1"/>
     </LinearGradientBrush>
 
+    <!-- 进度条填充：90deg，调亮 20% → 强调色 -->
     <LinearGradientBrush x:Key="Grad.Progress" StartPoint="0,0" EndPoint="1,0">
         <GradientStop Color="{StaticResource Color.Accent.Tint20}" Offset="0"/>
         <GradientStop Color="{StaticResource Color.Accent}" Offset="1"/>
     </LinearGradientBrush>
 
+    <!-- 导航选中项：90deg，强调色 18% → 5%（半透明，叠在侧栏底上） -->
     <LinearGradientBrush x:Key="Grad.NavSelected" StartPoint="0,0" EndPoint="1,0">
         <GradientStop Color="#2E4CC2FF" Offset="0"/>
         <GradientStop Color="#0D4CC2FF" Offset="1"/>
     </LinearGradientBrush>
 
+    <!-- 拖放区 hover / dragover：强调色透明薄层，叠在 Grad.Card 之上 -->
     <LinearGradientBrush x:Key="Grad.DropHover" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Color="#124CC2FF" Offset="0"/>
         <GradientStop Color="#1F4CC2FF" Offset="1"/>
@@ -148,6 +173,11 @@
 
     <DropShadowEffect x:Key="Shadow.Pop" x:Shared="False"
                       Color="#FF000000" BlurRadius="16" ShadowDepth="8" Direction="270" Opacity="0.40"/>
+
+    <!-- Win11 flyout 投影（契约 §2）：0,8,16 rgba(0,0,0,.16)；深色下黑投影天然偏弱，
+         按 Shadow.Pop 同款补偿思路把透明度上浮到 0.22。ComboBox 下拉 / 菜单用它。 -->
+    <DropShadowEffect x:Key="Shadow.Flyout" x:Shared="False"
+                      Color="#FF000000" BlurRadius="16" ShadowDepth="8" Direction="270" Opacity="0.22"/>
 
     <DropShadowEffect x:Key="Shadow.Lift" x:Shared="False"
                       Color="#FF000000" BlurRadius="18" ShadowDepth="8" Direction="270" Opacity="0.45"/>

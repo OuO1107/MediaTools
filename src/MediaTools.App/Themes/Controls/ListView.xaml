@@ -5,6 +5,8 @@
          素材工作台 · 控件样式层（Controls）· ListView（表格）
          ==========================================================================
          职责：ListView + GridView 表格三件套（表头 / 行 / 列表本体）。
+         规格（契约 §4 列表/表格）：行 hover Brush.Bg.Hover 不抬升；选中
+         Brush.Accent.Badge；表头 12px Brush.Text.Secondary；无网格线。
          TableList {StaticResource} 引用 TableRowItem、TableHeaderCellNum 基于
          TableHeaderCell，均须同文件且被引用方先定义。
          ================================================================= -->
@@ -36,21 +38,22 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type GridViewColumnHeader}">
-                    <Border x:Name="Bd"
-                            Padding="{DynamicResource Padding.TableCell}"
-                            Background="Transparent"
-                            BorderBrush="{DynamicResource Brush.Stroke.Divider}"
-                            BorderThickness="0,0,0,1"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                          RecognizesAccessKey="True"/>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
+                    <Grid>
+                        <Border x:Name="Bd"
+                                Padding="{DynamicResource Padding.TableCell}"
+                                Background="Transparent"
+                                BorderBrush="{DynamicResource Brush.Stroke.Divider}"
+                                BorderThickness="0,0,0,1"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              RecognizesAccessKey="True"/>
+                        </Border>
+                    </Grid>
+                    <!-- 表头不设任何悬停反馈：Win11 的列表表头不是可交互控件，
+                         悬停变亮会让人以为可以点（本表也不支持点列排序）。
+                         旧实现给表头挂了 150ms hover 薄层，已删。 -->
+                    <ControlTemplate.Triggers/>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -67,12 +70,12 @@
          FontFamily / FontSize / Foreground 沿视觉树继承给每行的 ContentPresenter，
          再叠加各列 TableHeaderCell 的对齐即可。 -->
 
-    <!-- 列表项：hover 只换背景，不抬升 -->
+    <!-- 列表项：hover 只换背景（薄层 + 150ms），不抬升；选中 Brush.Accent.Badge -->
     <Style x:Key="TableRowItem" TargetType="{x:Type ListViewItem}">
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
-        <Setter Property="MinHeight" Value="{DynamicResource Size.RowHeight}"/>
+        <Setter Property="MinHeight" Value="{DynamicResource Size.TableRowHeight}"/>
         <Setter Property="Padding" Value="0"/>
         <Setter Property="Margin" Value="0"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -83,33 +86,67 @@
                     <!-- 键盘焦点环需要一个叠加层，故把原来的 Bd 收进一层 Grid 根
                          （Bd 本身与它的背景触发器原样保留，未做任何改动）。 -->
                     <Grid x:Name="Root" SnapsToDevicePixels="True">
+                        <!-- 底衬：透明（常态）/ Brush.Accent.Badge（选中）。
+                             选中色按契约 §4 表格规范从 Brush.Bg.Subtle 换成
+                             Brush.Accent.Badge（强调色 14% 徽标底），View 页面
+                             可见的选中反馈统一靠它。 -->
                         <Border x:Name="Bd" Background="Transparent"
+                                CornerRadius="{DynamicResource Radius.Control}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter/>
                         </Border>
+                        <!-- hover 薄层 + 150ms 淡入（约定 2；全层统一 hover 写法）。
+                             圆角 Radius.Control(4)：Win11 的列表项 hover / 选中底是圆角 4
+                             （旧注释写「行直角」是错的，那是 Win7 资源管理器的观感）。 -->
+                        <Border x:Name="HoverLayer" IsHitTestVisible="False" Opacity="0"
+                                Background="{DynamicResource Brush.Bg.Hover}"
+                                CornerRadius="{DynamicResource Radius.Control}"/>
                         <!-- 键盘焦点环（审计 F-02）。改造前本样式的 FocusVisualStyle={x:Null}
                              而模板里没有任何补位焦点元素，键盘用户 Tab 到表格行上时完全看不到
-                             焦点在哪。此处补一个 2px 强调色外侧描边，规格与同层 SegmentItem /
-                             Button 的 FocusRing 一致（Brush.Accent + Thickness.Focus=2 + 负
-                             Margin 落到控件外侧 + 静止 Opacity=0 + IsHitTestVisible=False）。
-                             IsKeyboardFocused 只在键盘导航时成立，鼠标点击不会触发，符合
-                             Win11「焦点环只在键盘导航时出现」的约定。
-                             圆角用 Radius.Control：行底衬 Bd 是直角（未设 CornerRadius），
-                             取系统里最小的圆角令牌给描边一个收敛的圆角，不额外硬编码尺寸。
+                             焦点在哪。规格：Brush.Accent + Thickness.Focus=2 + 静止 Opacity=0 +
+                             IsHitTestVisible=False。
+                             Margin=2 内缩（2026-10-19 修）：原来 -3 画在行外侧，会被
+                             ScrollContentPresenter 裁掉左右两条边（导航项同一问题，见
+                             ListBox.xaml 的注释）。内缩后与行底衬的 Radius.Control(4) 贴合。
                              （基于本样式派生的 TableListItem 已在本轮删除，焦点环随之一并消失，
                               故不再提它。）
                              放在 ContentPresenter 之后：描边只在行外沿，不遮挡行内文字。 -->
                         <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
-                                Margin="-3" CornerRadius="{DynamicResource Radius.Control}"
+                                Margin="2" CornerRadius="{DynamicResource Radius.Control}"
                                 BorderBrush="{DynamicResource Brush.Accent}"
                                 BorderThickness="{DynamicResource Thickness.Focus}"/>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                         Storyboard.TargetProperty="Opacity" To="1"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                         Storyboard.TargetProperty="Opacity" To="0"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Subtle}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Accent.Badge}"/>
                         </Trigger>
                         <!-- 仅键盘导航时点亮焦点环（审计 F-02）；鼠标点击不触发 -->
                         <Trigger Property="IsKeyboardFocused" Value="True">

@@ -22,7 +22,7 @@
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="OverridesDefaultStyle" Value="True"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="Width" Value="{DynamicResource Size.SwitchWidth}"/>
         <Setter Property="Height" Value="{DynamicResource Size.SwitchHeight}"/>
         <Setter Property="Margin" Value="0"/>
@@ -34,26 +34,34 @@
                                 Margin="-3" CornerRadius="13"
                                 BorderBrush="{DynamicResource Brush.Accent}"
                                 BorderThickness="{DynamicResource Thickness.Focus}"/>
+                        <!-- 轨道：off = Brush.Bg.Subtle 底 + Brush.Stroke.Control 描边
+                             （契约 §4 开关基线）；on 底 Brush.Accent 见下方触发器 -->
                         <Border x:Name="Track"
                                 Width="{DynamicResource Size.SwitchWidth}"
                                 Height="{DynamicResource Size.SwitchHeight}"
                                 CornerRadius="{DynamicResource Radius.Switch}"
-                                Background="Transparent"
+                                Background="{DynamicResource Brush.Bg.Subtle}"
                                 BorderBrush="{DynamicResource Brush.Stroke.Control}"
                                 BorderThickness="{DynamicResource Thickness.Stroke}"
                                 SnapsToDevicePixels="True"/>
-                        <!-- 滑块基准 12×12 位于 (4,3)；关闭时缩放 0.8333 再左移 1px → 10×10 @ (4,4)
-                             TransformGroup 里 Translate 写在前面 = 先缩放后平移（世界坐标） -->
+                        <!-- 滑块基准 14×14 位于 (3,3)（2026-10-19 校正：旧基准 12、off 再缩到 10，
+                             在 40×20 的轨道里像一颗小石子，与 Win11 的 12/14 差一档）。
+                             关闭时缩放 0.8571（=12/14）→ 视觉 12×12，居中于 14 的槽位；
+                             开启时 Scale=1 → 14×14，右移到 40-3-14=23 处（TranslateX=20）。
+                             14/12 对应令牌 Size.SwitchKnobOn / Size.SwitchKnobOff；
+                             下方动画 To 为字面值（时间线树禁 DynamicResource），改令牌需同步改动画。 -->
                         <Border x:Name="Knob"
-                                Width="12" Height="12" CornerRadius="6"
+                                Width="{DynamicResource Size.SwitchKnobOn}"
+                                Height="{DynamicResource Size.SwitchKnobOn}"
+                                CornerRadius="7"
                                 HorizontalAlignment="Left" VerticalAlignment="Top"
-                                Margin="4,3,0,0"
+                                Margin="3,3,0,0"
                                 Background="{DynamicResource Brush.Text.Secondary}"
                                 SnapsToDevicePixels="True">
                             <Border.RenderTransform>
                                 <TransformGroup>
-                                    <TranslateTransform X="-1"/>
-                                    <ScaleTransform ScaleX="0.8333" ScaleY="0.8333" CenterX="6" CenterY="6"/>
+                                    <TranslateTransform X="0"/>
+                                    <ScaleTransform ScaleX="0.8571" ScaleY="0.8571" CenterX="7" CenterY="7"/>
                                 </TransformGroup>
                             </Border.RenderTransform>
                         </Border>
@@ -99,7 +107,7 @@
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Knob"
                                                          Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[0].(TranslateTransform.X)"
-                                                         To="-1"
+                                                         To="0"
                                                          Duration="0:0:0.15">
                                             <DoubleAnimation.EasingFunction>
                                                 <CubicEase EasingMode="EaseInOut"/>
@@ -107,7 +115,7 @@
                                         </DoubleAnimation>
                                         <DoubleAnimation Storyboard.TargetName="Knob"
                                                          Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(ScaleTransform.ScaleX)"
-                                                         To="0.8333"
+                                                         To="0.8571"
                                                          Duration="0:0:0.15">
                                             <DoubleAnimation.EasingFunction>
                                                 <CubicEase EasingMode="EaseInOut"/>
@@ -115,7 +123,7 @@
                                         </DoubleAnimation>
                                         <DoubleAnimation Storyboard.TargetName="Knob"
                                                          Storyboard.TargetProperty="(UIElement.RenderTransform).(TransformGroup.Children)[1].(ScaleTransform.ScaleY)"
-                                                         To="0.8333"
+                                                         To="0.8571"
                                                          Duration="0:0:0.15">
                                             <DoubleAnimation.EasingFunction>
                                                 <CubicEase EasingMode="EaseInOut"/>
@@ -125,6 +133,28 @@
                                 </BeginStoryboard>
                             </Trigger.ExitActions>
                         </Trigger>
+
+                        <!-- hover：轨道描边加深一档（Brush.Stroke.Control.Bottom，
+                             与 TextBox hover「底边加深一档」同一语义）。此前模板完全没有
+                             hover 反馈——白纸底上 off 态本就近白，鼠标悬停无任何可感知
+                             变化，不符合 Win11 开关的悬停语义。只组合既有键、不改令牌值。 -->
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Control.Bottom}"/>
+                        </Trigger>
+
+                        <!-- 已开启 + 悬停：必须保住强调色描边。
+                             WPF 的多个触发器同时命中时，**后声明的覆盖先声明的**，
+                             所以这条必须排在 IsMouseOver 之后 —— 否则已开启的开关
+                             一悬停就被 IsMouseOver 改成深灰描边，看起来像「又关回去了」。
+                             Win11 的 on 态本身无可见描边（描边与填充同色），这里只是
+                             不让 hover 把状态改回去，不额外加视觉。 -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsChecked" Value="True"/>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                        </MultiTrigger>
 
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>

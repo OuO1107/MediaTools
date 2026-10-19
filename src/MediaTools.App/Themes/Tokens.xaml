@@ -40,9 +40,12 @@
     <!-- 规范 1.2：WPF 的 1 单位 = 1 CSS px（同为 1/96 英寸），可直接照搬。
          TextBlock 需配合 TextBlock.LineHeight + LineStackingStrategy="BlockLineHeight" 使用。 -->
 
-    <sys:Double x:Key="FontSize.H1">26</sys:Double>       <!-- 页面标题 -->
+    <!-- 字号阶梯对齐 WinUI 3 的 Type Ramp：Title 28 / Body 14 / Caption 12。
+         2026-10-19 校正：H1 由 26 提到 28 —— 26 是 Fluent 2（Web）的 Display 档，
+         Win11 原生「设置」「资源管理器」页头用的是 Title 28/36，26 会显得整页缩了一号。 -->
+    <sys:Double x:Key="FontSize.H1">28</sys:Double>       <!-- 页面标题（WinUI Title） -->
     <sys:Double x:Key="FontSize.H2">15</sys:Double>       <!-- 卡片标题 -->
-    <sys:Double x:Key="FontSize.Body">14</sys:Double>     <!-- 正文 / 控件 -->
+    <sys:Double x:Key="FontSize.Body">14</sys:Double>     <!-- 正文 / 控件（WinUI Body） -->
     <sys:Double x:Key="FontSize.Small">13</sys:Double>    <!-- 页头说明 / 标签 / InfoBar / Toast -->
     <sys:Double x:Key="FontSize.Caption">12</sys:Double>  <!-- 次级说明 / 表头 / 日志 / 数值 -->
     <sys:Double x:Key="FontSize.Pill">11</sys:Double>     <!-- 状态 pill / 徽标 -->
@@ -50,10 +53,10 @@
     <sys:Double x:Key="FontSize.Key">13</sys:Double>      <!-- 键帽 -->
     <sys:Double x:Key="FontSize.Mono">12</sys:Double>     <!-- 日志 / 路径 -->
 
-    <sys:Double x:Key="LineHeight.H1">32.5</sys:Double>   <!-- 26 × 1.25 -->
+    <sys:Double x:Key="LineHeight.H1">36</sys:Double>     <!-- 28 × 1.286：WinUI Title 的 28/36 行高 -->
     <sys:Double x:Key="LineHeight.H2">21</sys:Double>     <!-- 15 × 1.4 -->
-    <sys:Double x:Key="LineHeight.Body">21</sys:Double>   <!-- 14 × 1.5 -->
-    <sys:Double x:Key="LineHeight.Caption">18</sys:Double><!-- 12 × 1.5 -->
+    <sys:Double x:Key="LineHeight.Body">20</sys:Double>   <!-- 14 × 1.43：WinUI Body 的 14/20 -->
+    <sys:Double x:Key="LineHeight.Caption">16</sys:Double><!-- 12 × 1.33：WinUI Caption 的 12/16 -->
 
     <!-- ============================ 3. 间距（基数 4px） ============================ -->
 
@@ -83,17 +86,28 @@
     <Thickness x:Key="Padding.Page">0,0,24,32</Thickness>
     <Thickness x:Key="Padding.Card">20</Thickness>
     <Thickness x:Key="Padding.Stat">16,12</Thickness>
-    <Thickness x:Key="Padding.Row">0,12</Thickness>               <!-- 设置页「行」：左右由容器控制 -->
+    <Thickness x:Key="Padding.Row">0,12,0,12</Thickness>          <!-- 设置页「行」：左右由容器控制，上下 12 -->
+    <!-- 注意必须是四参形式：WPF 的 Thickness 两参字符串是 (左, 上)，不是 CSS 的
+         (水平, 垂直)。曾写成 "0,12"，实际解析成 (0,12,0,0)，行的底部内边距丢失，
+         文字贴住分隔线 —— 消费方 SettingsView.BuildToolRow 与 Layout/Row.xaml 的
+         行距都是上下各 12（与 Fluent.Row 硬编码一致），令牌必须与其同值。 -->
     <Thickness x:Key="Padding.Button">16,0</Thickness>
-    <Thickness x:Key="Padding.SegmentedItem">14,5</Thickness>
+    <!-- 14,7：配合 Size.SegmentedHeight(32) 的上下内边距（32 = 14 行高 + 7×2 + 2 边框）。
+         旧值 14,5 是 24 高时代的遗留，MinHeight 提到 32 后它会留下 4px 的上下不对称。 -->
+    <Thickness x:Key="Padding.SegmentedItem">14,7</Thickness>
     <Thickness x:Key="Padding.TableCell">12,8</Thickness>
     <Thickness x:Key="Padding.Log">12</Thickness>
     <Thickness x:Key="Padding.InfoBar">16,12</Thickness>
-    <Thickness x:Key="Padding.Toast">16,12</Thickness>
+    <Thickness x:Key="Padding.Toast">16</Thickness>
     <!-- 尺寸对齐到 ListOptionItem 的实际值（32 / 12,6），而不是设计稿的 38 / 12,0 ——
          因为改视觉要重新目视全部页面，而本轮的目标是消除「两套真相」，不是改观感。
-         若将来要对齐设计稿，改令牌一处即可生效。 -->
-    <Thickness x:Key="Padding.NavItem">12,6</Thickness>
+         若将来要对齐设计稿，改令牌一处即可生效。
+         2026-10-19 校正：改为 WinUI NavigationViewItem 的 36 高 / 12,0 内边距（见 Size.NavItemHeight）。 -->
+    <Thickness x:Key="Padding.NavItem">12,0</Thickness>
+    <!-- 下拉项：WinUI ComboBoxItem 的 12,0 + 32 高，让文字垂直居中（旧值 12,8 实际撑到 35）。 -->
+    <Thickness x:Key="Padding.ComboItem">12,0</Thickness>
+    <!-- ToolTip：Win11 提示条内边距 8,5（12px 字，四角 4）。 -->
+    <Thickness x:Key="Padding.ToolTip">8,5</Thickness>
     <Thickness x:Key="Padding.Key">10,0</Thickness>
     <Thickness x:Key="Padding.Drop">24,32</Thickness>
     <Thickness x:Key="Padding.Hotkey">16</Thickness>
@@ -104,6 +118,7 @@
 
     <CornerRadius x:Key="Radius.Control">4</CornerRadius>         <!-- 按钮 / 输入框 / 下拉 / 键帽 -->
     <CornerRadius x:Key="Radius.Card">8</CornerRadius>            <!-- 卡片 / 拖放区 / 日志区 -->
+    <CornerRadius x:Key="Radius.InfoBar">4</CornerRadius>         <!-- InfoBar：WinUI 是 4，不是卡片 8 -->
     <CornerRadius x:Key="Radius.Layer">12</CornerRadius>          <!-- 窗口 / 对话框 / 侧栏容器 -->
     <CornerRadius x:Key="Radius.NavItem">6</CornerRadius>
     <CornerRadius x:Key="Radius.Pill">9</CornerRadius>
@@ -124,22 +139,33 @@
 
     <!-- 结构 -->
     <sys:Double x:Key="Size.NavWidth">248</sys:Double>
-    <!-- 同上：对齐 ListOptionItem 的 MinHeight=32，而不是设计稿的 38。 -->
-    <sys:Double x:Key="Size.NavItemHeight">32</sys:Double>
+    <!-- 导航项高度：WinUI NavigationViewItem 默认 36（旧值 32 偏紧，图标与文字挤在一起）。 -->
+    <sys:Double x:Key="Size.NavItemHeight">36</sys:Double>
     <sys:Double x:Key="Size.TitleBarHeight">48</sys:Double>
     <sys:Double x:Key="Size.RowHeight">44</sys:Double>            <!-- 设置页「行」最小高度 -->
+    <!-- 表格 / 列表行高：WinUI ListViewItem 是 40，与设置页的 44 行不是同一档，
+         所以另开一个键而不是改 RowHeight（那会连带压扁设置页的行）。 -->
+    <sys:Double x:Key="Size.TableRowHeight">40</sys:Double>
     <sys:Double x:Key="Size.LogHeight">132</sys:Double>
 
     <!-- 控件 -->
     <sys:Double x:Key="Size.ButtonHeight">32</sys:Double>
-    <sys:Double x:Key="Size.KeyCap">34</sys:Double>
+    <sys:Double x:Key="Size.KeyCap">32</sys:Double>
     <sys:Double x:Key="Size.SwitchWidth">40</sys:Double>
     <sys:Double x:Key="Size.SwitchHeight">20</sys:Double>
-    <sys:Double x:Key="Size.SwitchKnobOff">10</sys:Double>
-    <sys:Double x:Key="Size.SwitchKnobOn">12</sys:Double>
+    <!-- 开关滑块直径：WinUI 实际是 off 12 / on 14（旧值 10/12 看起来像一颗小石子）。 -->
+    <sys:Double x:Key="Size.SwitchKnobOff">12</sys:Double>
+    <sys:Double x:Key="Size.SwitchKnobOn">14</sys:Double>
     <sys:Double x:Key="Size.ProgressHeight">4</sys:Double>
     <sys:Double x:Key="Size.AccentSwatch">32</sys:Double>
     <sys:Double x:Key="Size.ToastMinWidth">260</sys:Double>
+    <!-- Win11 通知的固定宽度 364：Toast 宽度写死是刻意的（系统通知就是定宽，
+         拉宽会让单行文案两侧留白失衡）。MinWidth 保留给极窄场景兜底。 -->
+    <sys:Double x:Key="Size.ToastWidth">364</sys:Double>
+    <!-- 分段控件命中区：Win11 是 32，旧值 24+5×2 只有 28，低于最小命中区。 -->
+    <sys:Double x:Key="Size.SegmentedHeight">32</sys:Double>
+    <!-- 菜单项行高（托盘右键 / 后续右键菜单）：Win11 是 32。 -->
+    <sys:Double x:Key="Size.MenuItemHeight">32</sys:Double>
 
     <!-- 图标按钮（标题栏：44×40，命中区 ≥ 44）。
          注意：本轮删掉了唯一的引用者 Controls.xaml 的 ButtonIcon / ButtonClose（0 引用死样式），
@@ -204,13 +230,14 @@
     <CubicEase x:Key="Motion.Ease.Normal" x:Shared="False" EasingMode="EaseOut"/>
 
     <!-- 抬升位移（规范 1.5）：负值 = 向上。
-         列表项（导航项 32px、表格行）一律用 Lift.None —— 只换背景，不位移。
+         列表项（导航项 36px、表格行）一律用 Lift.None —— 只换背景，不位移。
 
-         接线现状（本轮）：Layout.xaml 的 CardShell / StatShell（Border 版卡片）的
-         hover 已改用 {DynamicResource Lift.Card}。Ct.Button.Filled / DropZone /
-         DropZoneDragOver 的抬升写在 Storyboard 的 To 上，那里**不能**用资源引用
-         （时间线树必须可冻结，详见 Controls.xaml / Layout.xaml 文件头），
-         只能保留字面值并在原地加注释指向本组令牌 —— 改这里要同步改那三处。 -->
+         接线现状（2026-10-19）：
+         · Layout 的 CardShell / StatShell（Border 版卡片）hover 用 {DynamicResource Lift.Card}；
+         · Ct.Button.Filled 已不再抬升（Win11 主按钮只压暗填充、不位移）；
+         · DropZone / DropZoneDragOver 的抬升仍写在 Storyboard 的 To 上 ——
+           那里不能用资源引用（时间线树必须可冻结，见 Controls.xaml / Layout.xaml 文件头），
+           保留字面值并在原地注释指向本组令牌，改这里要同步改那两处。 -->
     <sys:Double x:Key="Lift.None">0</sys:Double>
     <sys:Double x:Key="Lift.Card">-2</sys:Double>
     <sys:Double x:Key="Lift.Button">-1</sys:Double>

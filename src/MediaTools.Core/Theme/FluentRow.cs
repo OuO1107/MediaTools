@@ -35,13 +35,15 @@ namespace MediaTools.Core.Theme
             if (control != null)
             {
                 control.VerticalAlignment = VerticalAlignment.Center;
-                control.Margin = new Thickness(16, 0, 0, 0);
+                // 左侧 16 = Space.16：文字与右侧控件的间隔。
+                control.Margin = new Thickness(TokenDouble("Space.16", 16), 0, 0, 0);
                 Grid.SetColumn(control, 1);
                 grid.Children.Add(control);
             }
 
             Border wrap = new Border();
-            wrap.Padding = new Thickness(0, 12, 0, 12);
+            // Padding.Row 令牌（0,12,0,12）：与 Layout/Row.xaml 的行距同源。
+            wrap.Padding = TokenThickness("Padding.Row", new Thickness(0, 12, 0, 12));
             wrap.BorderThickness = new Thickness(0, 0, 0, 1);
             wrap.SetResourceReference(Border.BorderBrushProperty, "Brush.Stroke.Divider");
             wrap.Child = grid;
@@ -63,7 +65,7 @@ namespace MediaTools.Core.Theme
 
             Border bar = new Border();
             ApplyStyle(bar, styleKey);
-            bar.Margin = new Thickness(0, 0, 0, 16);
+            bar.Margin = new Thickness(0, 0, 0, TokenDouble("Space.CardGap", 16));
 
             Grid grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -77,12 +79,13 @@ namespace MediaTools.Core.Theme
             // （Warning / Danger）区分语义；info 用本批新增的 Geo.Icon.Info（圆 + 竖线 + 点）。
             // 外观样式仍走 StyleIcon，描边粗细 / 线帽 / 对齐与其它图标一致。
             System.Windows.Shapes.Path icon = Icon(iconKey, StyleIcon);
-            icon.Margin = new Thickness(0, 0, 12, 0);
+            icon.Margin = new Thickness(0, 0, TokenDouble("Space.12", 12), 0);
             icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, brushKey);
             Grid.SetColumn(icon, 0);
             grid.Children.Add(icon);
 
-            TextBlock text = Text(message, FontSizeSmall, false, false);
+            // 正文 14（FontSize.Body）：InfoBar 的正文是正文档，不是 13 的说明档。
+            TextBlock text = Text(message, FontSizeBody, false, false);
             Grid.SetColumn(text, 1);
             grid.Children.Add(text);
 

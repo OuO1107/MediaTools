@@ -40,6 +40,16 @@
         <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
     </Style>
 
+    <!-- 次级列：路径 / 进程名 -->
+    <!-- 必须定义在三个 DataTemplate 之前：模板内的 StaticResource 虽是延迟解析，
+         但解析上下文是「引用点之前可见」的字典快照，定义在引用点之后属于未定义
+         行为（本批审计判定为违规）。样式全部前置后，三个模板只引用前方的键。 -->
+    <Style x:Key="TableCellMuted" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TableCell}">
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Mono}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
+    </Style>
+
     <!-- ===================================================================== -->
     <!--  表格单元格模板：给 GridViewColumn.CellTemplate 用                        -->
     <!--                                                                       -->
@@ -66,20 +76,16 @@
         <TextBlock Style="{StaticResource TableCellMuted}" Text="{Binding}"/>
     </DataTemplate>
 
-    <!-- 次级列：路径 / 进程名 -->
-    <Style x:Key="TableCellMuted" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TableCell}">
-        <Setter Property="FontFamily" Value="{DynamicResource Font.Mono}"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSize.Mono}"/>
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
-    </Style>
-
-    <!-- 空状态：一行说明文字，不用插画（规范 3.1） -->
+    <!-- 空状态：一行说明文字，不用插画（规范 3.1）。
+         Margin 0,24 无现成 Thickness 令牌（Space.24 是 double），取字面值并注明对应令牌。 -->
     <Style x:Key="TableEmpty" TargetType="{x:Type TextBlock}">
         <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Small}"/>
+        <!-- T1 已把 Color.Text.Tertiary 压深为 #767676（白纸合成底 ≈#FEFEFE 上
+             4.50:1，纯白卡片 4.54:1），空态文字恢复三级色语义。 -->
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Tertiary}"/>
         <Setter Property="TextAlignment" Value="Center"/>
-        <Setter Property="Margin" Value="0,24"/>
+        <Setter Property="Margin" Value="0,24"/> <!-- 对应 Space.24 -->
     </Style>
 
 </ResourceDictionary>

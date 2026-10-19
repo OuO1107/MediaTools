@@ -16,6 +16,7 @@ namespace MediaTools.App.Views
         private readonly AppContext _context;
         private readonly TextBlock _rootText;
         private readonly ListView _drafts;
+        private readonly TextBlock _draftsEmpty;
         private readonly ComboBox _timecode;
         private readonly CheckBox _openAfter;
         private readonly TextBlock _outputText;
@@ -42,19 +43,32 @@ namespace MediaTools.App.Views
             // 「令牌是唯一来源」只对 XAML 成立。现在两边读同一份值（取不到才回落）。
             scroll.Padding = Fluent.TokenThickness("Padding.Page", new Thickness(0, 0, 24, 32));
             StackPanel root = new StackPanel();
+            // 页面间距统一读轨 A 令牌（Tokens.xaml 的 Space.*）：不写魔法数，
+            // 调间距只改令牌一处。取不到时回落与令牌现值一致，行为不退化。
+            double gapCard = Fluent.TokenDouble("Space.CardGap", 16);       // 卡片间距
+            double gapRow = Fluent.TokenDouble("Space.RowGap", 12);        // 行间距
+            double gapControl = Fluent.TokenDouble("Space.ControlGap", 8); // 控件间距
+            double space16 = Fluent.TokenDouble("Space.16", 16);           // 页头顶留白
+            double space20 = Fluent.TokenDouble("Space.20", 20);           // 页头与内容间距
 
-            DockPanel header = new DockPanel();
-            // LastChildFill=false 才能让 Dock.Right 生效，否则最后一个子元素
-            // （actions）会填满整行，按钮贴不到窗口右边。详见 SorterView 同处注释。
-            header.LastChildFill = false;
-            header.Margin = new Thickness(0, 16, 0, 20);
+            // 页头：左「标题 + 说明」右「操作」，与其余三页同构（H1 + 一句 Caption）。
+            // Grid（星列 + Auto 列）而不是 DockPanel：窄窗口（导航折叠成 64px 后
+            // 内容区约 650px 起）下 DockPanel 的右侧按钮组会按期望宽度从右边缘
+            // 展开、与左侧标题重叠；星列先收缩换行，Auto 列始终贴右。
+            // 详见 SorterView 同处注释。
+            Grid header = new Grid();
+            header.Margin = new Thickness(0, space16, 0, space20);
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             StackPanel titles = new StackPanel();
             titles.Children.Add(Fluent.Title("时间线转换"));
             titles.Children.Add(Fluent.Caption("扫描剪映草稿，输出达芬奇可导入的 XML"));
+            Grid.SetColumn(titles, 0);
             header.Children.Add(titles);
             StackPanel actions = new StackPanel();
             actions.Orientation = Orientation.Horizontal;
-            DockPanel.SetDock(actions, Dock.Right);
+            actions.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(actions, 1);
             _scanButton = Fluent.Button("重新扫描", false, false, false);
             // 无障碍：按钮文案与动作语义不完全一致时补 Name（设计规范 §5.3）。
             System.Windows.Automation.AutomationProperties.SetName(_scanButton, "重新扫描草稿");
@@ -62,6 +76,9 @@ namespace MediaTools.App.Views
             _convertButton = Fluent.Button("转换所选时间线", true, false, false);
             System.Windows.Automation.AutomationProperties.SetName(_convertButton, "转换所选时间线");
             _convertButton.Click += OnConvert;
+            // 按钮间距读 Space.ControlGap：StackPanel 没有间距属性，除首个外逐个补
+            // 左边距；主操作（转换所选时间线）是唯一 accent 按钮。
+            _convertButton.Margin = new Thickness(gapControl, 0, 0, 0);
             actions.Children.Add(_scanButton);
             actions.Children.Add(_convertButton);
             header.Children.Add(actions);
@@ -78,13 +95,16 @@ namespace MediaTools.App.Views
                 // 所以自己拼一个右侧横向 StackPanel 作为 action 传入。
                 // 不能改 Fluent.cs（他人文件），只能在调用侧组装。
                 Button closeBar = Fluent.Button("×", false, false, true);
-                closeBar.MinWidth = 28;    // 图标按钮命中区不低于 28×28（规范 §4）
-                closeBar.MinHeight = 28;
+                // 图标按钮命中区读 Size.HitMinDense（28）：只收窄不压低 —— 高度仍由
+                // 隐式 Button 样式的 Size.ButtonHeight=32 负责（契约 §4），不覆写 MinHeight。
+                closeBar.MinWidth = Fluent.TokenDouble("Size.HitMinDense", 28);
                 System.Windows.Automation.AutomationProperties.SetName(closeBar, "关闭提示");
 
                 StackPanel barActions = new StackPanel();
                 barActions.Orientation = Orientation.Horizontal;
                 barActions.Children.Add(goSettings);
+                // 按钮间距读 Space.ControlGap：StackPanel 没有间距属性，除首个外补左边距。
+                closeBar.Margin = new Thickness(gapControl, 0, 0, 0);
                 barActions.Children.Add(closeBar);
 
                 Border ffprobeBar = Fluent.InfoBar("warn",
@@ -121,9 +141,19 @@ namespace MediaTools.App.Views
             // 用 MinHeight 而不是 Height：设计规范 §5.3 要求文本缩放到 200% 不截断（禁固定高度）。
             // Height=240 把列表锁死，放大字号后行会被裁切；MinHeight 只保底、不封顶。
             _drafts.MinHeight = 240;
-            _drafts.Margin = new Thickness(0, 12, 0, 0);
+            _drafts.Margin = new Thickness(0, gapRow, 0, 0);
             _drafts.SelectionChanged += delegate { UpdateActions(); };
-            scanBody.Children.Add(_drafts);
+            // 空状态（DESIGN-SPEC §3.1）：草稿列表没有数据时不能是一片空白。
+            // 表格与空态文案叠在同一个 Grid 里，ItemsSource 变化的地方同步切换
+            // 可见性（见 UpdateDraftsEmpty），做法与 SorterView 的结果表一致。
+            _draftsEmpty = Fluent.Caption("尚未扫描。点击「重新扫描」发现剪映草稿");
+            _draftsEmpty.HorizontalAlignment = HorizontalAlignment.Center;
+            _draftsEmpty.VerticalAlignment = VerticalAlignment.Center;
+            _draftsEmpty.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Tertiary");
+            Grid draftsArea = new Grid();
+            draftsArea.Children.Add(_drafts);
+            draftsArea.Children.Add(_draftsEmpty);
+            scanBody.Children.Add(draftsArea);
             root.Children.Add(Fluent.Card("剪映草稿", "点击工程展开时间线", scanBody));
 
             // 输出设置 + 已知限制
@@ -157,22 +187,26 @@ namespace MediaTools.App.Views
 
             StackPanel limits = new StackPanel();
             limits.Children.Add(Fluent.Caption("以下剪映内容无法转成 XML，会以标记形式保留在原位置，需要你在达芬奇里手工还原："));
-            limits.Children.Add(Fluent.Spacer(8));
+            limits.Children.Add(Fluent.Spacer(Fluent.TokenDouble("Space.8", 8)));
             limits.Children.Add(Fluent.Text("变速 · 转场 · 蒙版 · 滤镜 · 贴纸 · 文字样式 · 剪映模板", 13, true, false));
             Border limitCard = Fluent.Card("已知限制", string.Empty, limits);
 
             Grid.SetColumn(outputCard, 0);
             Grid.SetColumn(limitCard, 1);
-            outputCard.Margin = new Thickness(0, 0, 8, 0);
-            limitCard.Margin = new Thickness(8, 0, 0, 0);
+            // 两张并排卡片之间的缝隙读 Space.ControlGap（8）：Star 列不含间距，
+            // Grid 也没有间距属性，只能在 Margin 上补。
+            outputCard.Margin = new Thickness(0, 0, gapControl, 0);
+            limitCard.Margin = new Thickness(gapControl, 0, 0, 0);
             columns.Children.Add(outputCard);
             columns.Children.Add(limitCard);
             root.Children.Add(columns);
 
             _progress = new ProgressBar();
-            _progress.Height = 4;
+            // 进度条高度读 Size.ProgressHeight 令牌（4，Win11 基线：4px 圆角槽）。
+            _progress.Height = Fluent.TokenDouble("Size.ProgressHeight", 4);
             _progress.Maximum = 100;
-            _progress.Margin = new Thickness(0, 16, 0, 6);
+            // 与上方卡片区的间隔读 Space.CardGap（16）；底部 6 无对应令牌，保留字面值。
+            _progress.Margin = new Thickness(0, gapCard, 0, 6);
             root.Children.Add(_progress);
             _progressText = Fluent.Caption("就绪");
             Fluent.Style(_progressText, Fluent.StyleProgressStatus);
@@ -183,7 +217,10 @@ namespace MediaTools.App.Views
             Fluent.Style(_log, Fluent.StyleLogBox);
             _log.IsReadOnly = true;
             _log.AcceptsReturn = true;
-            _log.Height = 132;
+            // 用 MinHeight 而不是固定 Height（DESIGN-SPEC §5.3：文本缩放到 200% 不截断，
+            // 禁固定高度）—— 改造前这里写死 Height=132，放大字号后日志内容会被裁掉；
+            // 高度值读 Size.LogHeight 令牌，取不到才回落 132（与 SorterView 一致）。
+            _log.MinHeight = Fluent.TokenDouble("Size.LogHeight", 132);
             _log.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _log.TextWrapping = TextWrapping.Wrap;
             _log.Text = "等待任务…";
@@ -194,25 +231,30 @@ namespace MediaTools.App.Views
 
             _rootText.Text = _context.Settings.Resolve.DraftRoot;
             UpdateActions();
+            // 初始无数据，草稿区显示空态文案。
+            UpdateDraftsEmpty();
+        }
+
+        /// <summary>
+        /// 按当前草稿数据切换空态文案的可见性（DESIGN-SPEC §3.1）。
+        /// ItemsSource 为空或没有行时显示「尚未扫描…」，否则折叠。
+        /// </summary>
+        private void UpdateDraftsEmpty()
+        {
+            _draftsEmpty.Visibility = _drafts.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnBrowse(object sender, RoutedEventArgs e)
         {
-            using (System.Windows.Forms.FolderBrowserDialog dialog = new System.Windows.Forms.FolderBrowserDialog())
-            {
-                dialog.Description = "选择剪映草稿根目录";
-                if (!string.IsNullOrEmpty(_context.Settings.Resolve.DraftRoot))
-                {
-                    dialog.SelectedPath = _context.Settings.Resolve.DraftRoot;
-                }
-                if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-                {
-                    _context.Settings.Resolve.DraftRoot = dialog.SelectedPath;
-                    _rootText.Text = dialog.SelectedPath;
-                    if (_context.Save != null) _context.Save();
-                    OnRescan(null, null);
-                }
-            }
+            // 同 SorterView：改用系统通用文件对话框（FOS_PICKFOLDERS），
+            // 不再弹 WinForms 的旧式树形选择器。
+            string picked = Dialogs.FolderPicker.Pick("选择剪映草稿根目录",
+                _context.Settings.Resolve.DraftRoot);
+            if (string.IsNullOrEmpty(picked)) return;
+            _context.Settings.Resolve.DraftRoot = picked;
+            _rootText.Text = picked;
+            if (_context.Save != null) _context.Save();
+            OnRescan(null, null);
         }
 
         private void OnRescan(object sender, RoutedEventArgs e)
@@ -224,7 +266,14 @@ namespace MediaTools.App.Views
             // OnConvert 一直有同样的守卫，这里补齐保持一致。
             if (_busy) return;
             _busy = true;
+            // 立即同步按钮态：只禁扫描按钮的话，「转换所选时间线」要等 finally 的
+            // UpdateActions 才禁用，期间的点击被 OnConvert 的 _busy 守卫静默吞掉、无任何反馈。
+            UpdateActions();
             _scanButton.IsEnabled = false;
+            // 不确定态：扫描只是枚举目录，没有可预估的总量，确定态进度条会一直停在 0%，
+            // 看起来像卡死。Controls.xaml 的 ProgressBar 模板在 IsIndeterminate=True 时
+            // 切到 Scan 层播循环动画（与 SorterView 的扫描/预览同一机制）。
+            _progress.IsIndeterminate = true;
             Task.Factory.StartNew(delegate
             {
                 // 未观察的 Task 异常不会冒泡到 DispatcherUnhandledException：委托体里不套
@@ -250,6 +299,7 @@ namespace MediaTools.App.Views
                         }
                         _drafts.ItemsSource = flat;
                         _drafts.DisplayMemberPath = "DisplayTitle";
+                        UpdateDraftsEmpty();
                         _progressText.Text = "发现 " + projects.Count + " 个工程";
                     }));
                 }
@@ -267,10 +317,13 @@ namespace MediaTools.App.Views
                     // 无条件恢复 UI：成功、失败、取消三条路径都要经过这里。
                     // 恢复动作放在 finally 而不是成功回调里，是本次修复的关键 ——
                     // 放成功回调里意味着只有成功才解锁，异常时按钮就永久灰掉了。
+                    // 进度条同步退出不确定态并归零：否则扫描结束后循环动画一直转。
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         _busy = false;
                         _scanButton.IsEnabled = true;
+                        _progress.IsIndeterminate = false;
+                        _progress.Value = 0;
                         UpdateActions();
                     }));
                 }

@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ==========================================================================
+       素材工作台 · UI 冒烟测试台（tools/ui-smoke-test）
+       ==========================================================================
+       用途：不显示任何窗口，在无管理员权限下真实加载 Themes/*.xaml 主题字典，
+       并把全部代表性控件 / 布局样式 / Path 图标实例化 + ApplyTemplate + 测量，
+       把「启动才炸」类问题（StaticResource 前向引用 / 缺键 / 令牌拼写错误）
+       提前在命令行暴露。
+
+       运行：dotnet run -c Release ‑‑project tools/ui-smoke-test
+         可选参数：Light | Dark | HC（只跑单套主题；缺省三套全跑）。
+
+       约定：
+       - 不加入 MediaTools.sln：这是测试台，不参与正式构建与发布。
+       - 工程自身是普通 Exe（asInvoker，无提权清单）；App 工程的
+         requireAdministrator 清单只作用于它自己的 exe 产物，
+         通过 ProjectReference 引用的是它的 dll，不影响本工程。
+       - ProjectReference 直接引 MediaTools.App（WinExe）：SDK 风格工程引用
+         WinExe 等价于引用其托管程序集（素材工作台.dll），编译期无 OutputType 冲突。
+       ========================================================================== -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <AssemblyName>ui-smoke-test</AssemblyName>
+    <RootNamespace>UiSmokeTest</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Core：Fluent 适配层（LookupStyle / Button / SegmentedListBox / Toast / Icon）。
+         App：ThemeLoader.Attach（主题字典挂载）+ Themes/*.xaml 的 BAML 资源。 -->
+    <ProjectReference Include="..\..\src\MediaTools.Core\MediaTools.Core.csproj" />
+    <ProjectReference Include="..\..\src\MediaTools.App\MediaTools.App.csproj" />
+  </ItemGroup>
+
+</Project>

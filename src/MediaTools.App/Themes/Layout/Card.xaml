@@ -14,7 +14,11 @@
     <!-- ===================================================================== -->
 
     <!-- 标准卡片：静态挂 Shadow.Card；hover 抬升 -2px（= Tokens.xaml 的 Lift.Card，
-         写在 Storyboard 的 To 上故为字面值）+ Shadow.Lift + 描边染 34% 强调色 -->
+         写在 Storyboard 的 To 上故为字面值）+ Shadow.Lift + 描边染 Brush.Stroke.Card.Hover
+         底用 Brush.Bg.Card 实底（契约 §4：卡片 = Card 层实底 + 1px 描边，不用渐变；
+         渐变仅保留给 DropZone 的 Grad.DropHover / Grad.DropDragOver 语义）。
+         抬升动画整体套在 MultiDataTrigger 里：只有「鼠标悬停 且 系统未开减少动效」
+         才播放；Motion.Enabled=False 时下方 DataTrigger 把位移瞬时归零（契约 A11）。 -->
     <Style x:Key="Card" TargetType="{x:Type ContentControl}">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="IsTabStop" Value="False"/>
@@ -25,7 +29,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ContentControl}">
                     <Border x:Name="Root"
-                            Background="{DynamicResource Grad.Card}"
+                            Background="{DynamicResource Brush.Bg.Card}"
                             BorderBrush="{DynamicResource Brush.Stroke.Card}"
                             BorderThickness="{DynamicResource Thickness.Stroke}"
                             CornerRadius="{DynamicResource Radius.Card}"
@@ -39,10 +43,29 @@
                         <ContentPresenter/>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <!-- 换底 / 换描边 / 换投影是无位移的静态反馈，减少动效下也保留 -->
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Root" Property="Effect" Value="{DynamicResource Shadow.Lift}"/>
                             <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card.Hover}"/>
-                            <Trigger.EnterActions>
+                        </Trigger>
+                        <!-- 抬升是「运动」，必须可被 Motion.Enabled 关掉（契约 A11）。
+                             条件里混用属性与绑定的唯一办法是 MultiDataTrigger：
+                             IsMouseOver 用 Self 相对绑定取模板宿主（ContentControl）的属性。
+                             动效开关用 App.cs 写进 Application.Resources 的 bool
+                             （App.ApplyMotionPreference 在 OnStartup 里、早于建窗），
+                             经 {x:Static Application.Current} + 索引路径取值。
+                             为什么不用契约字面的 {DynamicResource Motion.Enabled}：
+                             布尔值塞进 BindingBase 属性的求值行为无法在本批构建前验证，
+                             取值失败的后果是所有悬停动画静默失效（比不支持更糟）；
+                             索引绑定是 WPF 明确支持的取值路径。局限：系统运行中改动画开关时，
+                             已实例化元素的 DataTrigger 不重算（C# 侧 App.AnimationsEnabled
+                             仍即时生效）。 -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                <Condition Binding="{Binding Source={x:Static Application.Current}, Path=Resources[Motion.Enabled]}" Value="True"/>
+                            </MultiDataTrigger.Conditions>
+                            <MultiDataTrigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Root"
@@ -50,13 +73,14 @@
                                                          To="-2"
                                                          Duration="0:0:0.3">
                                             <DoubleAnimation.EasingFunction>
+                                                <!-- 对应 Motion.Ease.Normal（cubic-bezier(0,0,.2,1) 的 EaseOut 等价，字面值） -->
                                                 <CubicEase EasingMode="EaseOut"/>
                                             </DoubleAnimation.EasingFunction>
                                         </DoubleAnimation>
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
+                            </MultiDataTrigger.EnterActions>
+                            <MultiDataTrigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Root"
@@ -69,8 +93,23 @@
                                         </DoubleAnimation>
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.ExitActions>
-                        </Trigger>
+                            </MultiDataTrigger.ExitActions>
+                        </MultiDataTrigger>
+                        <!-- 减少动效：0 时长 + FillBehavior=Stop 的故事板把抬升瞬时压回 0 并释放属性。
+                             它还能兜住「运行中才关掉动效」的时序：用户开着动画悬停时切系统开关，
+                             本触发器立即把已播放的抬升打回平面。 -->
+                        <DataTrigger Binding="{Binding Source={x:Static Application.Current}, Path=Resources[Motion.Enabled]}" Value="False">
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard FillBehavior="Stop">
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="0"
+                                                         Duration="0:0:0"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                        </DataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -87,7 +126,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ContentControl}">
                     <Border x:Name="Root"
-                            Background="{DynamicResource Grad.Stat}"
+                            Background="{DynamicResource Brush.Bg.Card}"
                             BorderBrush="{DynamicResource Brush.Stroke.Card}"
                             BorderThickness="{DynamicResource Thickness.Stroke}"
                             CornerRadius="{DynamicResource Radius.Card}"
@@ -104,7 +143,13 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Root" Property="Effect" Value="{DynamicResource Shadow.Lift}"/>
                             <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card.Hover}"/>
-                            <Trigger.EnterActions>
+                        </Trigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                <Condition Binding="{Binding Source={x:Static Application.Current}, Path=Resources[Motion.Enabled]}" Value="True"/>
+                            </MultiDataTrigger.Conditions>
+                            <MultiDataTrigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Root"
@@ -117,8 +162,8 @@
                                         </DoubleAnimation>
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
+                            </MultiDataTrigger.EnterActions>
+                            <MultiDataTrigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Root"
@@ -131,8 +176,20 @@
                                         </DoubleAnimation>
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.ExitActions>
-                        </Trigger>
+                            </MultiDataTrigger.ExitActions>
+                        </MultiDataTrigger>
+                        <DataTrigger Binding="{Binding Source={x:Static Application.Current}, Path=Resources[Motion.Enabled]}" Value="False">
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard FillBehavior="Stop">
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="0"
+                                                         Duration="0:0:0"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                        </DataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -170,12 +227,13 @@
     <!--  不受「时间线树必须可冻结」的限制。                                    -->
     <!-- ===================================================================== -->
 
-    <!-- 标准卡片（Border 版）：视觉等价于 Card，hover 抬升 {DynamicResource Lift.Card} -->
+    <!-- 标准卡片（Border 版）：视觉等价于 Card，hover 抬升 {DynamicResource Lift.Card}
+         底用 Brush.Bg.Card 实底（契约 §4），Motion.Enabled=False 时 DataTrigger 关抬升 -->
     <Style x:Key="CardShell" TargetType="{x:Type Border}">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
-        <Setter Property="Background" Value="{DynamicResource Grad.Card}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.Bg.Card}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
         <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
         <Setter Property="CornerRadius" Value="{DynamicResource Radius.Card}"/>
@@ -199,19 +257,32 @@
                     </Setter.Value>
                 </Setter>
             </Trigger>
+            <!-- 契约 A11：系统「减少动效」时关抬升。触发器按声明顺序后者覆盖前者，
+                 本 DataTrigger 排在 IsMouseOver 之后，命中时把位移与投影压回常态。
+                 Setter 里的 TranslateTransform 不是动画，引用 DynamicResource 不受
+                 「时间线树必须可冻结」限制（文件头已有说明）。 -->
+            <DataTrigger Binding="{Binding Source={x:Static Application.Current}, Path=Resources[Motion.Enabled]}" Value="False">
+                <Setter Property="RenderTransform">
+                    <Setter.Value>
+                        <TranslateTransform/>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="Effect" Value="{DynamicResource Shadow.Card}"/>
+            </DataTrigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.5"/>
             </Trigger>
         </Style.Triggers>
     </Style>
 
-    <!-- 统计块（Border 版）：视觉等价于 StatCard，padding 更紧、渐变角度略偏，
+    <!-- 统计块（Border 版）：视觉等价于 StatCard，padding 更紧，
+         底用 Brush.Bg.Card 实底（契约 §4：统计块与卡片同层，不用渐变），
          hover 抬升同样用 {DynamicResource Lift.Card}（与 CardShell 一致） -->
     <Style x:Key="StatShell" TargetType="{x:Type Border}">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
-        <Setter Property="Background" Value="{DynamicResource Grad.Stat}"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.Bg.Card}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Stroke.Card}"/>
         <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
         <Setter Property="CornerRadius" Value="{DynamicResource Radius.Card}"/>
@@ -233,6 +304,18 @@
                     </Setter.Value>
                 </Setter>
             </Trigger>
+            <!-- 契约 A11：系统「减少动效」时关抬升。触发器按声明顺序后者覆盖前者，
+                 本 DataTrigger 排在 IsMouseOver 之后，命中时把位移与投影压回常态。
+                 Setter 里的 TranslateTransform 不是动画，引用 DynamicResource 不受
+                 「时间线树必须可冻结」限制（文件头已有说明）。 -->
+            <DataTrigger Binding="{Binding Source={x:Static Application.Current}, Path=Resources[Motion.Enabled]}" Value="False">
+                <Setter Property="RenderTransform">
+                    <Setter.Value>
+                        <TranslateTransform/>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="Effect" Value="{DynamicResource Shadow.Card}"/>
+            </DataTrigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.5"/>
             </Trigger>

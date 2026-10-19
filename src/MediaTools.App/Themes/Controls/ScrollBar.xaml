@@ -4,9 +4,18 @@
     <!-- ==========================================================================
          素材工作台 · 控件样式层（Controls）· ScrollBar
          ==========================================================================
-         职责：细滚动条（10px 轨道 + 3px 圆角滑块，无箭头按钮）。
-         ScrollBar 模板 {StaticResource} 引用 ScrollBarLineButton / ScrollBarThumb，
-         三者同文件且前两者先定义。
+         职责：细滚动条（12px 透明轨道 + 4px 圆角滑块，无箭头按钮）+ 显式
+         ScrollViewerFadeBars 样式（悬停滚动区淡入滚动条）。
+         规格（契约 §4 滚动条）：track 透明；thumb 常态 Brush.Bg.ScrollThumb、
+         hover Brush.Bg.ScrollThumb.Hover（契约 §2 新增键，M1 写入主题字典，
+         直接用 DynamicResource 消费）；150ms 明暗过渡。
+
+         ScrollBar 模板 {StaticResource} 引用 ScrollBarLineButton / ScrollBarThumb /
+         ScrollBarThumbHorizontal，全部同文件且定义顺序在前（静态资源只能向后引用）。
+
+         悬停展开：常态滑块 3px，鼠标进入「整条轨道」（祖先 ScrollBar.IsMouseOver）
+         后 150ms 展开到 6px，走 ScaleTransform 而不是改 Width/Height —— 缩放不参与
+         布局，轨道宽度恒定，列表内容不会因为滑块变粗而抖动。
          ================================================================= -->
 
     <!-- ===================================================================== -->
@@ -28,21 +37,91 @@
         </Setter>
     </Style>
 
+    <!-- 竖向滑块（保留原 Key，C# / 其它样式可能直接引用）。
+         轨道宽 12 → Margin="4.5,3" 留出 3px 滑块；悬停时对根 Grid 做 ScaleX 1→2
+         得到 6px，中心对齐所以两侧各长 1.5px。 -->
     <Style x:Key="ScrollBarThumb" TargetType="{x:Type Thumb}">
         <Setter Property="OverridesDefaultStyle" Value="True"/>
         <Setter Property="IsTabStop" Value="False"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type Thumb}">
-                    <Border x:Name="Bd" Margin="3,2" CornerRadius="3"
-                            Background="{DynamicResource Brush.Text.Tertiary}" Opacity="0.5"/>
+                    <!-- 根 Grid 铺满轨道宽 12，滑块靠内层 Border 的 Margin 收窄；
+                         缩放的是整条 Grid，RenderTransformOrigin 取中心保证左右对称。 -->
+                    <Grid RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <!-- x:Name 是必须的：模板里匿名 Freezable 会被冻结，
+                                 动画写进去会抛 "object is frozen"。 -->
+                            <ScaleTransform x:Name="ThumbScale" ScaleX="1" ScaleY="1"/>
+                        </Grid.RenderTransform>
+                        <!-- 常态层：Brush.Bg.ScrollThumb（契约 §2 新增键）。
+                             圆角取 Radius.Progress（2）：系统里最小的圆角令牌，
+                             3px 宽滑块正好取全圆角，不另立字面值。 -->
+                        <Border x:Name="Bd" Margin="4.5,3"
+                                CornerRadius="{DynamicResource Radius.Progress}"
+                                Background="{DynamicResource Brush.Bg.ScrollThumb}"/>
+                        <!-- hover / 拖动层：Brush.Bg.ScrollThumb.Hover，用「第二层 +
+                             Opacity 150ms 淡入」实现明暗过渡 —— 不能直接动画
+                             Background 的 Color：DynamicResource 引用的是主题字典
+                             里的共享 brush 实例，动画其 Color 会污染所有滑块。 -->
+                        <Border x:Name="HoverLayer" IsHitTestVisible="False"
+                                Margin="4.5,3"
+                                CornerRadius="{DynamicResource Radius.Progress}"
+                                Background="{DynamicResource Brush.Bg.ScrollThumb.Hover}"
+                                Opacity="0"/>
+                    </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
-                        </Trigger>
+                        <!-- 判据是「祖先 ScrollBar 的 IsMouseOver」，不是 Thumb 自己的：
+                             滑块只有 3px 宽，指针停在 12px 轨道内但没压在滑块上时，
+                             按 Thumb.IsMouseOver 判断会不展开，与 Win11 行为不符。 -->
+                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type ScrollBar}}}"
+                                     Value="True">
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                         Storyboard.TargetProperty="Opacity" To="1"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <!-- ScaleX 1→2：3px → 6px。 -->
+                                        <DoubleAnimation Storyboard.TargetName="ThumbScale"
+                                                         Storyboard.TargetProperty="ScaleX" To="2"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                            <DataTrigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                         Storyboard.TargetProperty="Opacity" To="0"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbScale"
+                                                         Storyboard.TargetProperty="ScaleX" To="1"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.ExitActions>
+                        </DataTrigger>
+                        <!-- 拖动时保持 hover 档（契约只提供常态 / hover 两档令牌，
+                             不引入第三档颜色；用 Setter 保证拖动态立即到位） -->
                         <Trigger Property="IsDragging" Value="True">
-                            <Setter TargetName="Bd" Property="Opacity" Value="1"/>
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Text.Secondary}"/>
+                            <Setter TargetName="HoverLayer" Property="Opacity" Value="1"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -50,34 +129,240 @@
         </Setter>
     </Style>
 
+    <!-- 横向滑块：轨道高 12 → Margin="3,4.5" 留出 3px 滑块；悬停展开走 ScaleY。
+         与竖向唯一的差别就是缩放轴和 Margin 方向，颜色逻辑完全一致。 -->
+    <Style x:Key="ScrollBarThumbHorizontal" TargetType="{x:Type Thumb}">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Thumb}">
+                    <Grid RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <ScaleTransform x:Name="ThumbScale" ScaleX="1" ScaleY="1"/>
+                        </Grid.RenderTransform>
+                        <Border x:Name="Bd" Margin="3,4.5"
+                                CornerRadius="{DynamicResource Radius.Progress}"
+                                Background="{DynamicResource Brush.Bg.ScrollThumb}"/>
+                        <!-- 颜色过渡与竖向同法：叠层 + Opacity，不动共享 brush。 -->
+                        <Border x:Name="HoverLayer" IsHitTestVisible="False"
+                                Margin="3,4.5"
+                                CornerRadius="{DynamicResource Radius.Progress}"
+                                Background="{DynamicResource Brush.Bg.ScrollThumb.Hover}"
+                                Opacity="0"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type ScrollBar}}}"
+                                     Value="True">
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                         Storyboard.TargetProperty="Opacity" To="1"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <!-- ScaleY 1→2：3px → 6px。 -->
+                                        <DoubleAnimation Storyboard.TargetName="ThumbScale"
+                                                         Storyboard.TargetProperty="ScaleY" To="2"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                            <DataTrigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                         Storyboard.TargetProperty="Opacity" To="0"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbScale"
+                                                         Storyboard.TargetProperty="ScaleY" To="1"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.ExitActions>
+                        </DataTrigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="HoverLayer" Property="Opacity" Value="1"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 隐式 ScrollBar：12px 透明轨道（Win11 细滚动条量级；Size 无滚动条宽度令牌，
+         字面值并注释）。track 背景在模板根 Grid 上置 Transparent。
+
+         为什么拆成两套 ControlTemplate 而不是一个模板 + 模板内 Trigger：
+         横竖两个方向要挂不同的滑块样式（缩放轴不同：竖 ScaleX / 横 ScaleY），
+         ControlTemplate.Triggers 里只能改模板内部元素属性，改不了 Setter 里的
+         StaticResource；模板本身也不能靠 Trigger 换掉自己。拆两套、由 Style.Triggers
+         按 Orientation 换 Template，是唯一干净的做法。 -->
+
+    <ControlTemplate x:Key="Ct.ScrollBar.Vertical" TargetType="{x:Type ScrollBar}">
+        <Grid Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+            <!-- Track 必须显式声明 Orientation：Track 的默认值是 Vertical，横向模板
+                 若只靠改 IsDirectionReversed 不会让它按横排布局（滑块会被竖着排）。 -->
+            <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
+                <Track.DecreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource ScrollBarLineButton}"/>
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                    <Thumb Style="{StaticResource ScrollBarThumb}"/>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource ScrollBarLineButton}"/>
+                </Track.IncreaseRepeatButton>
+            </Track>
+        </Grid>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="Ct.ScrollBar.Horizontal" TargetType="{x:Type ScrollBar}">
+        <Grid Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+            <Track x:Name="PART_Track" Orientation="Horizontal" IsDirectionReversed="False">
+                <Track.DecreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.PageLeftCommand" Style="{StaticResource ScrollBarLineButton}"/>
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                    <Thumb Style="{StaticResource ScrollBarThumbHorizontal}"/>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.PageRightCommand" Style="{StaticResource ScrollBarLineButton}"/>
+                </Track.IncreaseRepeatButton>
+            </Track>
+        </Grid>
+    </ControlTemplate>
+
     <Style TargetType="{x:Type ScrollBar}">
         <Setter Property="OverridesDefaultStyle" Value="True"/>
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Width" Value="10"/>
-        <Setter Property="MinWidth" Value="10"/>
+        <Setter Property="Width" Value="12"/>
+        <Setter Property="MinWidth" Value="12"/>
+        <Setter Property="Template" Value="{StaticResource Ct.ScrollBar.Vertical}"/>
+        <Style.Triggers>
+            <!-- 尺寸切换放在 Style.Triggers（而非模板内 Trigger）：
+                 模板已经按方向分家，尺寸是「同一个控件在另一方向上的默认值」，
+                 属于 Style 层职责；Trigger 的 Setter 优先级高于上面的 Setter，
+                 所以 Width=Auto 能覆盖 12。 -->
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Template" Value="{StaticResource Ct.ScrollBar.Horizontal}"/>
+                <Setter Property="Width" Value="Auto"/>
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="Height" Value="12"/>
+                <Setter Property="MinHeight" Value="12"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- ===================================================================== -->
+    <!--  ScrollViewer 显式样式：悬停淡入滚动条                                  -->
+    <!--                                                                       -->
+    <!--  为什么是显式 x:Key 而不是隐式样式：隐式 ScrollViewer 样式会波及模板      -->
+    <!--  内嵌的 ScrollViewer（TextBox 的 PART_ContentHost、ComboBox 弹层、      -->
+    <!--  Segmented / ListView 模板里的那些），那些宿主的滚动策略各不相同，       -->
+    <!--  不该被「淡入滚动条」策略统一接管。需要该行为的宿主（日志区、长表格）     -->
+    <!--  显式引用本样式即可 —— 不发明新架构，只是在既有 ScrollBar 样式之上       -->
+    <!--  补一个可选宿主模板。                                                   -->
+    <!--                                                                       -->
+    <!--  行为：滚动条常驻占位（Opacity=0，不 Collapse，避免内容宽 / 高抖动），    -->
+    <!--  鼠标进入滚动区 150ms 淡入；拖动滑块必然先进区后淡入，链路自然。         -->
+    <!--  模板结构对齐 WPF 内置 ScrollViewer 模板（PART_ScrollContentPresenter    -->
+    <!--  + PART_VerticalScrollBar / PART_HorizontalScrollBar），内部两个        -->
+    <!--  ScrollBar 自动应用本文件的隐式 ScrollBar 样式（12px 细条）。            -->
+    <!-- ===================================================================== -->
+    <Style x:Key="ScrollViewerFadeBars" TargetType="{x:Type ScrollViewer}">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="{x:Type ScrollBar}">
-                    <Grid Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
-                        <Track x:Name="PART_Track" IsDirectionReversed="True">
-                            <Track.DecreaseRepeatButton>
-                                <RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource ScrollBarLineButton}"/>
-                            </Track.DecreaseRepeatButton>
-                            <Track.Thumb>
-                                <Thumb Style="{StaticResource ScrollBarThumb}"/>
-                            </Track.Thumb>
-                            <Track.IncreaseRepeatButton>
-                                <RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource ScrollBarLineButton}"/>
-                            </Track.IncreaseRepeatButton>
-                        </Track>
+                <ControlTemplate TargetType="{x:Type ScrollViewer}">
+                    <Grid x:Name="Root" SnapsToDevicePixels="True">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                Grid.Row="0" Grid.Column="0"
+                                                CanContentScroll="{TemplateBinding CanContentScroll}"
+                                                CanHorizontallyScroll="False"
+                                                CanVerticallyScroll="False"
+                                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                Margin="{TemplateBinding Padding}"/>
+                        <ScrollBar x:Name="PART_VerticalScrollBar" Opacity="0"
+                                   Grid.Row="0" Grid.Column="1"
+                                   Minimum="0" Orientation="Vertical" Cursor="Arrow"
+                                   Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                                   Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                   ViewportSize="{TemplateBinding ViewportHeight}"
+                                   Maximum="{Binding ScrollableHeight, RelativeSource={RelativeSource TemplatedParent}}"/>
+                        <ScrollBar x:Name="PART_HorizontalScrollBar" Opacity="0"
+                                   Grid.Row="1" Grid.Column="0"
+                                   Minimum="0" Orientation="Horizontal" Cursor="Arrow"
+                                   Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"
+                                   Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                   ViewportSize="{TemplateBinding ViewportWidth}"
+                                   Maximum="{Binding ScrollableWidth, RelativeSource={RelativeSource TemplatedParent}}"/>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="Orientation" Value="Horizontal">
-                            <Setter Property="Width" Value="Auto"/>
-                            <Setter Property="MinWidth" Value="0"/>
-                            <Setter Property="Height" Value="10"/>
-                            <Setter Property="MinHeight" Value="10"/>
-                            <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="PART_VerticalScrollBar"
+                                                         Storyboard.TargetProperty="Opacity" To="1"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="PART_HorizontalScrollBar"
+                                                         Storyboard.TargetProperty="Opacity" To="1"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="PART_VerticalScrollBar"
+                                                         Storyboard.TargetProperty="Opacity" To="0"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="PART_HorizontalScrollBar"
+                                                         Storyboard.TargetProperty="Opacity" To="0"
+                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseInOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
