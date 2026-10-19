@@ -39,10 +39,20 @@ namespace MediaTools.App.Views
             // 「令牌是唯一来源」只对 XAML 成立。现在两边读同一份值（取不到才回落）。
             scroll.Padding = Fluent.TokenThickness("Padding.Page", new Thickness(0, 0, 24, 32));
             StackPanel root = new StackPanel();
-            root.Children.Add(Fluent.Spacer(16));
-            root.Children.Add(Fluent.Title("设置"));
-            root.Children.Add(Fluent.Caption("外观、启动行为与外部环境"));
-            root.Children.Add(Fluent.Spacer(8));
+            // 页面间距统一读轨 A 令牌（Tokens.xaml 的 Space.*）：不写魔法数，
+            // 调间距只改令牌一处。取不到时回落与令牌现值一致，行为不退化。
+            double gapRow = Fluent.TokenDouble("Space.RowGap", 12);        // 行间距
+            double gapControl = Fluent.TokenDouble("Space.ControlGap", 8); // 控件间距
+            double space16 = Fluent.TokenDouble("Space.16", 16);           // 页头顶留白
+            double space20 = Fluent.TokenDouble("Space.20", 20);           // 页头与内容间距
+
+            // 页头与其余三页同构（H1 + 一句 Caption、上 16 下 20）：本页没有页头操作，
+            // 所以不用 Grid 双列，只把留白换成同一组令牌。
+            StackPanel header = new StackPanel();
+            header.Margin = new Thickness(0, space16, 0, space20);
+            header.Children.Add(Fluent.Title("设置"));
+            header.Children.Add(Fluent.Caption("外观、启动行为与外部环境"));
+            root.Children.Add(header);
 
             // 外观
             // 主题三选一 → 轨 A 的 Segmented（原型用的就是分段控件）。
@@ -243,7 +253,9 @@ namespace MediaTools.App.Views
         {
             Button swatch = new Button();
             Fluent.Style(swatch, "ButtonSwatch");
-            swatch.Margin = new Thickness(0, 0, 8, 0);
+            // 色块之间的间距读 Space.ControlGap（8）：本方法是静态的，拿不到构造函数
+            // 里的局部令牌变量，直接内联读取，语义不变。
+            swatch.Margin = new Thickness(0, 0, Fluent.TokenDouble("Space.ControlGap", 8), 0);
             // 改造前这里直接调 ThemeManager.FromHex(hex)，而 FromHex 解析失败会 throw
             // FormatException。settings.json 按设计是人手可编辑的（ThemeManager 的注释
             // 亲口要求「容错要宽一些」），一旦 CustomAccentColor 被写成 "red" / "#12"
@@ -297,13 +309,19 @@ namespace MediaTools.App.Views
         private static TextBlock BuildToolStatus()
         {
             TextBlock status = Fluent.Caption(string.Empty);
-            status.FontSize = 11;
+            // 字号走令牌（FontSize.Pill=11），不再写字面值：11 是状态徽标的档位，
+            // 散落在代码里就成了第二套真相。
+            status.FontSize = Fluent.TokenDouble("FontSize.Pill", 11);
             status.TextWrapping = TextWrapping.NoWrap;
             return status;
         }
 
         private UIElement BuildToolRow(string name, ToolStatus status, TextBlock statusText, Action<string> onPicked)
         {
+            // 本方法与构造函数不共享局部变量：间距令牌在此就地读取，来源单一（Tokens.xaml）。
+            double gapRow = Fluent.TokenDouble("Space.RowGap", 12);        // 行间距
+            double gapControl = Fluent.TokenDouble("Space.ControlGap", 8); // 控件间距
+
             Button pick = Fluent.Button("指定", false, false, true);
             // 无障碍：三个工具行的按钮文字都是「指定」，读屏软件无法区分（UI-08），
             // 用工具名把它唯一化。
@@ -349,7 +367,9 @@ namespace MediaTools.App.Views
             Border pill = status == null || !status.Found
                 ? Fluent.Pill("缺失", "warn")
                 : Fluent.Pill("已就绪", "ok");
-            pill.Margin = new Thickness(12, 0, 8, 0);
+            // pill 与状态文字的左右间距读 Space.12（行间距档）：四列 Grid 没有
+            // 间距属性，只能在各列元素的 Margin 上补。
+            pill.Margin = new Thickness(gapRow, 0, gapControl, 0);
             Grid.SetColumn(pill, 1);
             grid.Children.Add(pill);
 
@@ -359,7 +379,7 @@ namespace MediaTools.App.Views
             // 这类缺陷代码审查看不出来（SetColumn 看着像已经挂上了），只有目视才能发现。
             if (statusText != null)
             {
-                statusText.Margin = new Thickness(0, 0, 12, 0);
+                statusText.Margin = new Thickness(0, 0, gapRow, 0);
                 statusText.VerticalAlignment = VerticalAlignment.Center;
                 Grid.SetColumn(statusText, 2);
                 grid.Children.Add(statusText);
@@ -369,8 +389,14 @@ namespace MediaTools.App.Views
             grid.Children.Add(pick);
 
             Border wrap = new Border();
-            wrap.Padding = new Thickness(0, 12, 0, 12);
-            wrap.BorderThickness = new Thickness(0, 0, 0, 1);
+            // 行的上下内边距读 Padding.Row 令牌（0,12）：与 Fluent.Row 的行距同源。
+            // 写成 4 参显式形式：本仓 Thickness 统一用 1 参/4 参构造，2 参形式在
+            // net10.0-windows 参考程序集上无法解析（CS7036），避免留下不可复现的坑。
+            Thickness rowPad = new Thickness(0, 12, 0, 12);
+            wrap.Padding = Fluent.TokenThickness("Padding.Row", rowPad);
+            // 底部分隔线读 Thickness.Divider 令牌（0,0,0,1）：与 Fluent.Row 同一规格，
+            // 不在这里手写一份。
+            wrap.BorderThickness = Fluent.TokenThickness("Thickness.Divider", new Thickness(0, 0, 0, 1));
             wrap.SetResourceReference(Border.BorderBrushProperty, "Brush.Stroke.Divider");
             wrap.Child = grid;
             return wrap;

@@ -9,24 +9,36 @@
          继续存在），索引 3 是 Layout.xaml —— 两处都不得改名或删除。
 
          为什么 MergedDictionaries 的顺序不能调：
-         WPF 的资源解析按字典顺序进行，`BasedOn="{StaticResource ...}"` 与
-         模板对样式的 `{StaticResource ...}` 都只向前找（解析时刻被引用键
+         WPF 的资源解析按字典顺序进行，样式定义处的 `BasedOn="{StaticResource ...}"`
+         与对样式的 `{StaticResource ...}` 都只向前找（解析时刻被引用键
          必须已经在某个更早的字典里）。顺序错了不会编译报错，而是启动即崩。
          当前子文件之间没有 StaticResource 交叉引用（被引用方都与引用方
-         同文件、且定义在前），新增样式时如需跨文件引用，必须把被引用方
-         所在的字典放到更靠前的位置。
+         同文件、且定义在前）。
 
-         子文件清单（顺序即加载顺序，与原 Controls.xaml 中的区块顺序一致）：
-           Controls/Button.xaml        面性 / 填充模板 + Button 全部样式
-           Controls/TextBox.xaml       隐式 TextBox
-           Controls/ComboBox.xaml      ComboBox / ComboBoxItem + 可编辑内嵌 TextBox
+         跨文件复用的真实规则（实证结论，勿再依赖调序）：
+         ControlTemplate 内的 StaticResource 是**延迟解析**——解析上下文是
+         「该子字典被合并时」的现场：只能看到本文件内更早定义的键与
+         本文件自己的 MergedDictionaries，**兄弟子字典永远不可见**，
+         在聚合文件里调整合并顺序也救不了（曾试过把 Icon.xaml 排到最前，
+         ComboBox 模板内 chevron 的 {StaticResource Icon} 仍启动即崩）。
+         因此跨文件复用外观/资源一律用 DynamicResource 或直接内联属性，
+         不要在模板内写跨文件 StaticResource。
+
+         子文件清单（顺序即加载顺序）：
+           Controls/Icon.xaml         Path 图标外观（几何在 Icons.xaml）。
+                                      排第一保留（无害，且与其内部
+                                      NavItemIcon/IconLarge 的 BasedOn 顺序一致）；
+                                      注意这不是为了 ComboBox——跨文件引用见
+                                      文件头「跨文件复用的真实规则」。
+           Controls/Button.xaml       面性 / 填充模板 + Button 全部样式
+           Controls/TextBox.xaml      隐式 TextBox
+           Controls/ComboBox.xaml     ComboBox / ComboBoxItem + 可编辑内嵌 TextBox
            Controls/ToggleSwitch.xaml  ToggleSwitch + 隐式 CheckBox（BasedOn 它）
            Controls/ProgressBar.xaml   ProgressBar（含不确定态扫描动画）
            Controls/Segmented.xaml     Segmented / SegmentItem
            Controls/ListView.xaml      表格：表头 / 行 / 列表本体
            Controls/ListBox.xaml       导航列表：ListOptionItem / ListOptions
            Controls/ScrollBar.xaml     细滚动条
-           Controls/Icon.xaml          Path 图标外观（几何在 Icons.xaml）
          ==========================================================================
 
          以下「通用约定」原样保留自未拆分的 Controls.xaml，对本层所有
@@ -53,12 +65,19 @@
             字典合并进 Application.Resources 时就会抛
             「无法冻结此 Storyboard 时间线树供跨线程使用」。
             改时长请与 Tokens.xaml 的 Motion.Duration.* / Lift.* 同步。
-            本层唯一的抬升动画是 Ct.Button.Filled 的 To="-1"，对应 Lift.Button。
+            本层已无抬升动画：Ct.Button.Filled 的 hover 位移与强调色光晕已在
+            2026-10-19 按 Win11 基线删除（主按钮只压暗填充、不位移）。
             对照：Layout.xaml 的 CardShell / StatShell 抬升走 Style.Setter 里的静止
             TranslateTransform（不是 Storyboard），那里才可以用 {DynamicResource Lift.Card}。
          ========================================================================== -->
 
     <ResourceDictionary.MergedDictionaries>
+        <!-- Icon.xaml 排第一保留：无害，且与其内部 BasedOn 顺序一致。
+             但它救不了模板内跨文件 StaticResource（延迟解析只见本文件与
+             本文件自己的 MergedDictionaries，兄弟子字典不可见，见文件头），
+             跨文件复用一律用 DynamicResource 或内联。
+             本文件自身只引用 DynamicResource 令牌，前置无依赖。 -->
+        <ResourceDictionary Source="Controls/Icon.xaml"/>
         <ResourceDictionary Source="Controls/Button.xaml"/>
         <ResourceDictionary Source="Controls/TextBox.xaml"/>
         <ResourceDictionary Source="Controls/ComboBox.xaml"/>
@@ -68,7 +87,6 @@
         <ResourceDictionary Source="Controls/ListView.xaml"/>
         <ResourceDictionary Source="Controls/ListBox.xaml"/>
         <ResourceDictionary Source="Controls/ScrollBar.xaml"/>
-        <ResourceDictionary Source="Controls/Icon.xaml"/>
     </ResourceDictionary.MergedDictionaries>
 
 </ResourceDictionary>

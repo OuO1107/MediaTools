@@ -26,21 +26,26 @@
     <!-- 文本 -->
     <Color x:Key="Color.Text.Primary">#FF1B1B1B</Color>     <!-- 标题 / 正文 -->
     <Color x:Key="Color.Text.Secondary">#FF5B5B5B</Color>   <!-- 次级说明 -->
-    <Color x:Key="Color.Text.Tertiary">#FF8A8A8A</Color>    <!-- 提示（4.6:1，仅非关键文字） -->
+    <Color x:Key="Color.Text.Tertiary">#FF767676</Color>    <!-- 提示：内容区改「白纸」后原 #8A8A8A 只剩 3.4:1，压深到 #767676 —— 白纸（合成 ≈#FEFEFE）上 4.50:1、纯白卡片上 4.54:1，12px 辅助文字达标；仅非关键文字 -->
     <Color x:Key="Color.Text.Disabled">#FFBDBDBD</Color>
 
     <!-- 背景 -->
     <Color x:Key="Color.Bg.App">#FFF3F3F3</Color>           <!-- 窗口底（Mica 之上） -->
     <Color x:Key="Color.Bg.Card">#FFFFFFFF</Color>
     <Color x:Key="Color.Bg.CardAlt">#FFFAFAFA</Color>       <!-- 卡片内嵌区 / 日志区 -->
-    <Color x:Key="Color.Bg.Hover">#09000000</Color>         <!-- 3.73% 黑，叠在卡片底上 -->
-    <Color x:Key="Color.Bg.Press">#06000000</Color>         <!-- 2.41% 黑 -->
-    <Color x:Key="Color.Bg.Subtle">#0F000000</Color>        <!-- 5.78% 黑：选中槽 / 进度槽 -->
-    <Color x:Key="Color.Bg.Mica">#FFEFEFEF</Color>          <!-- 不支持 Mica 时的纯色回落 -->
+    <Color x:Key="Color.Bg.Hover">#09000000</Color>         <!-- 3.5% 黑，对齐 WinUI SubtleFillColorSecondary -->
+    <Color x:Key="Color.Bg.Press">#06000000</Color>         <!-- 2.4% 黑，对齐 WinUI SubtleFillColorTertiary -->
+    <Color x:Key="Color.Bg.Subtle">#0F000000</Color>        <!-- 5.9% 黑：选中槽 / 进度槽，对齐 WinUI ControlFillColorSecondary -->
+    <Color x:Key="Color.Bg.Mica">#FFF3F3F3</Color>          <!-- 不支持 Mica 时的纯色回落；对齐 WinUI SolidBackgroundFillColorBase（契约 §2 校正，原 #EFEFEF 偏灰） -->
+    <Color x:Key="Color.Bg.Flyout">#D8F3F3F3</Color>          <!-- 85% 不透明：弹出层亚克力面，透出下层 Mica/卡片底色，避免实色「贴片」感 -->
+    <Color x:Key="Color.Bg.Smoke">#26000000</Color>           <!-- 15% 黑：模态对话框遮罩，压暗背景但不糊内容 -->
+    <Color x:Key="Color.Bg.ScrollThumb">#5E000000</Color>      <!-- 37% 黑：细滚动条滑块常态 -->
+    <Color x:Key="Color.Bg.ScrollThumb.Hover">#8F000000</Color> <!-- 56% 黑：滑块悬停；150ms 明暗过渡见滚动条样式 -->
 
     <!-- 描边 -->
     <Color x:Key="Color.Stroke.Card">#FFE5E5E5</Color>
     <Color x:Key="Color.Stroke.Control">#FFD1D1D1</Color>
+    <Color x:Key="Color.Stroke.Control.Bottom">#FF9E9E9E</Color> <!-- 输入控件底边框：比四边描边深一档（Fluent 输入框标志性底边，契约 §2） -->
     <Color x:Key="Color.Stroke.Divider">#14000000</Color>   <!-- 8.03% 黑 -->
     <Color x:Key="Color.Stroke.Card.Hover">#FF97BAD8</Color><!-- ▲ 强调色 34% 混 stroke-card，hover 描边 -->
 
@@ -79,15 +84,30 @@
     <SolidColorBrush x:Key="Brush.Bg.Press"   Color="{StaticResource Color.Bg.Press}"/>
     <SolidColorBrush x:Key="Brush.Bg.Subtle"  Color="{StaticResource Color.Bg.Subtle}"/>
     <SolidColorBrush x:Key="Brush.Bg.Mica"    Color="{StaticResource Color.Bg.Mica}"/>
-    <!-- 侧栏薄层：半透明，让 DWM Mica 背板能透过来（规范 §5.5「窗口背景设半透明」）。
-         不支持 Mica 时 MainWindow 会改用不透明的 Brush.Bg.App，这一层不参与。 -->
-    <SolidColorBrush x:Key="Brush.Bg.NavOverlay"    Color="#99FFFFFF"/>   <!-- 白 60%：浅底上压出层次 -->
-    <SolidColorBrush x:Key="Brush.Bg.ContentOverlay" Color="#4DFFFFFF"/>   <!-- 白 30%：内容区更轻 -->
+    <!-- 统一表面（2026-10-19 用户定稿，第二次）：侧栏与内容区同刷 ContentOverlay。
+         曾短暂改成「侧栏裸 Mica」，实测在系统「透明效果」关闭时 DWM 不出背板，
+         全透明的侧栏会露出窗口黑底（浅色主题下整条侧栏漆黑）—— 故回到统一表面。
+         · 侧栏 / 内容区都用「内容纸」：白 94% 近实色，Mica 可用时保留 6% 背板微光；
+           Mica 不可用时 MainWindow 会把两侧一起换成 Brush.Bg.Card（纯白实色）。
+         WCAG 校验（内容纸合成 ≈ #FEFEFE，保守按 #FCFCFC 计）：
+             正文 17.1:1（保守 16.8:1）/ 次级 6.7:1（保守 6.6:1）/ 三级 4.50:1，均 ≥4.5；
+             状态层在白纸上仍可辨：hover 叠后 ≈ #F5F5F5、subtle ≈ #EFEFEF，与纸面差 9~15 阶。 -->
+    <SolidColorBrush x:Key="Brush.Bg.NavOverlay"    Color="#00FFFFFF"/>   <!-- 预留键（A7 不删）：统一表面后侧栏不再单独铺色，此键暂无消费方 -->
+    <SolidColorBrush x:Key="Brush.Bg.ContentOverlay" Color="#F0FFFFFF"/>   <!-- 白 94%：内容纸（近实色 + 6% Mica 微光），MainWindow 用作内容区底 -->
 
-    <SolidColorBrush x:Key="Brush.Stroke.Card"       Color="{StaticResource Color.Stroke.Card}"/>
-    <SolidColorBrush x:Key="Brush.Stroke.Control"    Color="{StaticResource Color.Stroke.Control}"/>
-    <SolidColorBrush x:Key="Brush.Stroke.Divider"    Color="{StaticResource Color.Stroke.Divider}"/>
-    <SolidColorBrush x:Key="Brush.Stroke.Card.Hover" Color="{StaticResource Color.Stroke.Card.Hover}"/>
+    <!-- 弹出层 / 遮罩 / 细滚动条（契约 §2 新增）：
+         Flyout 半透明亚克力面（ComboBox 下拉 / 菜单透出下层 Mica 质感）；Smoke 模态遮罩；
+         滚动条滑块常态 / 悬停（track 透明，150ms 明暗过渡）。 -->
+    <SolidColorBrush x:Key="Brush.Flyout.Bg"           Color="{StaticResource Color.Bg.Flyout}"/>
+    <SolidColorBrush x:Key="Brush.Smoke"               Color="{StaticResource Color.Bg.Smoke}"/>
+    <SolidColorBrush x:Key="Brush.Bg.ScrollThumb"      Color="{StaticResource Color.Bg.ScrollThumb}"/>
+    <SolidColorBrush x:Key="Brush.Bg.ScrollThumb.Hover" Color="{StaticResource Color.Bg.ScrollThumb.Hover}"/>
+
+    <SolidColorBrush x:Key="Brush.Stroke.Card"           Color="{StaticResource Color.Stroke.Card}"/>
+    <SolidColorBrush x:Key="Brush.Stroke.Control"        Color="{StaticResource Color.Stroke.Control}"/>
+    <SolidColorBrush x:Key="Brush.Stroke.Control.Bottom" Color="{StaticResource Color.Stroke.Control.Bottom}"/>
+    <SolidColorBrush x:Key="Brush.Stroke.Divider"        Color="{StaticResource Color.Stroke.Divider}"/>
+    <SolidColorBrush x:Key="Brush.Stroke.Card.Hover"     Color="{StaticResource Color.Stroke.Card.Hover}"/>
 
     <SolidColorBrush x:Key="Brush.Accent"       Color="{StaticResource Color.Accent}"/>
     <SolidColorBrush x:Key="Brush.Accent.Fg"    Color="{StaticResource Color.Accent.Fg}"/>
@@ -158,11 +178,20 @@
          多个元素共用同一实例会互相干扰；且它走 CPU 位图渲染，
          只在 hover 的那一个元素上启用（规范 5.4 第 2 条），不要常驻全页。 -->
 
+    <!-- 卡片阴影：Blur3/Depth1/0.20，复核后保留 —— 处于 Win11 Layer 阴影观感区间（0.14~0.22）内。
+         内容区改白纸后，卡片与纸面的区分度主要由 1px #E5E5E5 描边承担，阴影只做轻补充；
+         再调低会与 Segmented 选中块（同阴影 + 描边补偿方案）观感失衡。
+         仍是 CPU 位图渲染，x:Shared="False" + 仅 hover/展开单元素挂载（契约 A6）。 -->
     <DropShadowEffect x:Key="Shadow.Card" x:Shared="False"
                       Color="#FF000000" BlurRadius="3" ShadowDepth="1" Direction="270" Opacity="0.20"/>
 
     <DropShadowEffect x:Key="Shadow.Pop" x:Shared="False"
                       Color="#FF000000" BlurRadius="16" ShadowDepth="8" Direction="270" Opacity="0.18"/>
+
+    <!-- Win11 flyout 投影（契约 §2）：0,8,16 rgba(0,0,0,.16)，与 WinUI FlyoutShadow 对齐。
+         ComboBox 下拉 / 菜单用它；Toast 继续用更重的 Shadow.Pop。 -->
+    <DropShadowEffect x:Key="Shadow.Flyout" x:Shared="False"
+                      Color="#FF000000" BlurRadius="16" ShadowDepth="8" Direction="270" Opacity="0.16"/>
 
     <DropShadowEffect x:Key="Shadow.Lift" x:Shared="False"
                       Color="#FF000000" BlurRadius="14" ShadowDepth="6" Direction="270" Opacity="0.16"/>

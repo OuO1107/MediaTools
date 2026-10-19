@@ -1,7 +1,9 @@
 using System;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using MediaTools.App.Dialogs;
 using MediaTools.Core.Logging;
 using MediaTools.Core.Theme;
 using MediaTools.Modules.BossKey;
@@ -16,6 +18,7 @@ namespace MediaTools.App.Views
         private readonly Button _recordButton;
         private readonly TextBlock _recordHint;
         private readonly ListView _bound;
+        private readonly TextBlock _boundEmpty;
         private readonly Button _hideButton;
         private readonly Button _restoreButton;
         private readonly CheckBox _restoreOnExit;
@@ -35,23 +38,41 @@ namespace MediaTools.App.Views
             // 「令牌是唯一来源」只对 XAML 成立。现在两边读同一份值（取不到才回落）。
             scroll.Padding = Fluent.TokenThickness("Padding.Page", new Thickness(0, 0, 24, 32));
             StackPanel root = new StackPanel();
+            // 页面间距统一读轨 A 令牌（Tokens.xaml 的 Space.*）：不写魔法数，
+            // 调间距只改令牌一处。取不到时回落与令牌现值一致，行为不退化。
+            double gapCard = Fluent.TokenDouble("Space.CardGap", 16);       // 卡片间距
+            double gapRow = Fluent.TokenDouble("Space.RowGap", 12);        // 行间距
+            double gapControl = Fluent.TokenDouble("Space.ControlGap", 8); // 控件间距
+            double space4 = Fluent.TokenDouble("Space.4", 4);              // 键帽分隔
+            double space16 = Fluent.TokenDouble("Space.16", 16);           // 页头顶留白
+            double space20 = Fluent.TokenDouble("Space.20", 20);           // 页头与内容间距
 
-            DockPanel header = new DockPanel();
-            // LastChildFill=false 才能让 Dock.Right 生效，否则最后一个子元素
-            // （actions）会填满整行，按钮贴不到窗口右边。详见 SorterView 同处注释。
-            header.LastChildFill = false;
-            header.Margin = new Thickness(0, 16, 0, 20);
+            // 页头：左「标题 + 说明」右「操作」，与其余三页同构（H1 + 一句 Caption）。
+            // Grid（星列 + Auto 列）而不是 DockPanel：窄窗口（导航折叠成 64px 后
+            // 内容区约 650px 起）下 DockPanel 的右侧按钮组会按期望宽度从右边缘
+            // 展开、与左侧标题重叠；星列先收缩换行，Auto 列始终贴右。
+            // 「恢复本次隐藏（N）」的文案会随隐藏数变长，星列正好吸收这个波动。
+            // 详见 SorterView 同处注释。
+            Grid header = new Grid();
+            header.Margin = new Thickness(0, space16, 0, space20);
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             StackPanel titles = new StackPanel();
             titles.Children.Add(Fluent.Title("老板键"));
             titles.Children.Add(Fluent.Caption("一键隐藏已绑定窗口，再按一次恢复原状"));
+            Grid.SetColumn(titles, 0);
             header.Children.Add(titles);
             StackPanel actions = new StackPanel();
             actions.Orientation = Orientation.Horizontal;
-            DockPanel.SetDock(actions, Dock.Right);
+            actions.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(actions, 1);
             _hideButton = Fluent.Button("隐藏绑定窗口", false, false, false);
             _hideButton.Click += delegate { service.HandleHotkey(); };
             _restoreButton = Fluent.Button("恢复本次隐藏", true, false, false);
             _restoreButton.Click += delegate { service.HandleHotkey(); };
+            // 按钮间距读 Space.ControlGap：StackPanel 没有间距属性，除首个外补左边距；
+            // 高度由隐式 Button 样式的 Size.ButtonHeight=32 负责，不覆写。
+            _restoreButton.Margin = new Thickness(gapControl, 0, 0, 0);
             actions.Children.Add(_hideButton);
             actions.Children.Add(_restoreButton);
             header.Children.Add(actions);
@@ -66,8 +87,10 @@ namespace MediaTools.App.Views
                 elevateActions.Orientation = Orientation.Horizontal;
 
                 Button restartElevated = Fluent.Button("以管理员重启", false, false, false);
+                // 最小宽度保 96（防文案被压缩），高度不覆写 —— 隐式 Button 样式
+                // 已按 Size.ButtonHeight=32 设置（契约 §4），改造前这里写死
+                // MinHeight=28，把全页唯一的按钮高度打低了一档。
                 restartElevated.MinWidth = 96;
-                restartElevated.MinHeight = 28;
                 System.Windows.Automation.AutomationProperties.SetName(
                     restartElevated, "以管理员权限重启本程序");
                 restartElevated.Click += OnRestartElevatedClick;
@@ -85,30 +108,47 @@ namespace MediaTools.App.Views
             _keys.VerticalAlignment = VerticalAlignment.Center;
             hotkeyBody.Children.Add(_keys);
             _recordButton = Fluent.Button("录制快捷键", false, false, false);
-            _recordButton.Margin = new Thickness(16, 0, 0, 0);
+            // 与键帽组、说明文字之间的间距读 Space.CardGap（16）。
+            _recordButton.Margin = new Thickness(gapCard, 0, 0, 0);
             _recordButton.Click += OnRecord;
             hotkeyBody.Children.Add(_recordButton);
             _recordHint = Fluent.Caption("点击后按下新组合键，Esc 取消");
-            _recordHint.Margin = new Thickness(16, 0, 0, 0);
+            _recordHint.Margin = new Thickness(gapCard, 0, 0, 0);
             _recordHint.VerticalAlignment = VerticalAlignment.Center;
             hotkeyBody.Children.Add(_recordHint);
             StackPanel hotkeyWrap = new StackPanel();
             hotkeyWrap.Children.Add(hotkeyBody);
-            hotkeyWrap.Children.Add(Fluent.Spacer(10));
+            // 快捷键行与脚注之间的间隔读 Space.RowGap（12）：改造前是 10，
+            // 不在 4px 网格上，与本批「行间距统一 12」对齐。
+            hotkeyWrap.Children.Add(Fluent.Spacer(gapRow));
             hotkeyWrap.Children.Add(Fluent.Caption("快捷键全局生效，即使本窗口最小化到托盘也能响应。"));
             root.Children.Add(Fluent.Card("全局快捷键", "隐藏前会自动暂停媒体播放", hotkeyWrap));
 
             // 绑定列表：套轨 A 的 TableList（无表头，hover 只换背景）
             _bound = new ListView();
             Fluent.Style(_bound, Fluent.StyleTableList);
-            _bound.Height = 160;
+            // 用 MinHeight 而不是 Height：设计规范 §5.3 要求文本缩放到 200% 不截断
+            // （禁固定高度）—— 改造前这里写死 Height=160，放大字号后行会被裁掉。
+            // 与 SorterView 结果表（180）/ ResolveView 草稿列表（240）同一约定。
+            _bound.MinHeight = 160;
             // 不用 DisplayMemberPath：它生成隐式 Binding，路径解析失败时
             // 静默变成空 TextBlock（这个坑本类已经踩过一次，见 WindowRecord 注释）。
             // 显式 ItemTemplate 把路径写死，解析不了当场就能看出来。
             _bound.ItemTemplate = BuildBoundRowTemplate();
+            // 空状态（DESIGN-SPEC §3.1）：未绑定窗口时列表区不能是一片空白。
+            // 列表与空态文案叠在同一个 Grid 里，ItemsSource 变化的地方同步切换
+            // 可见性（见 UpdateBoundEmpty），做法与 SorterView 的结果表一致。
+            _boundEmpty = Fluent.Caption("尚未绑定窗口。点击「绑定当前前台窗口」或「从窗口列表选择」");
+            _boundEmpty.HorizontalAlignment = HorizontalAlignment.Center;
+            _boundEmpty.VerticalAlignment = VerticalAlignment.Center;
+            _boundEmpty.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Tertiary");
+            Grid boundArea = new Grid();
+            boundArea.Children.Add(_bound);
+            boundArea.Children.Add(_boundEmpty);
             StackPanel bindBody = new StackPanel();
-            bindBody.Children.Add(_bound);
-            bindBody.Children.Add(Fluent.Spacer(12));
+            bindBody.Children.Add(boundArea);
+            // 列表与操作按钮之间的间隔读 Space.RowGap（12）。
+            bindBody.Children.Add(Fluent.Spacer(gapRow));
             StackPanel bindActions = new StackPanel();
             bindActions.Orientation = Orientation.Horizontal;
             Button bindForeground = Fluent.Button("绑定当前前台窗口", false, false, false);
@@ -133,6 +173,11 @@ namespace MediaTools.App.Views
                 }
                 RefreshBound();
             };
+            // 按钮间距读 Space.ControlGap：StackPanel 没有间距属性，除首个外逐个补
+            // 左边距；「移除选中」是危险操作（danger），不是主操作（主操作在上方页头，
+            // 全页唯一 accent 按钮是「恢复本次隐藏」）。
+            bindList.Margin = new Thickness(gapControl, 0, 0, 0);
+            remove.Margin = new Thickness(gapControl, 0, 0, 0);
             bindActions.Children.Add(bindForeground);
             bindActions.Children.Add(bindList);
             bindActions.Children.Add(remove);
@@ -341,13 +386,17 @@ namespace MediaTools.App.Views
             string display = _context.BossKey.State.Hotkey.Display;
             if (string.IsNullOrEmpty(display)) display = "Ctrl + Alt + H";
             string[] parts = display.Split(new string[] { " + " }, StringSplitOptions.None);
+            // 分隔符两侧间距读 Space.4 令牌（4px 网格最小档）。
+            // 本方法与构造函数不共享局部变量，令牌在此方法内就地读取（单一来源仍是 Tokens.xaml）。
+            double space4 = Fluent.TokenDouble("Space.4", 4);
             for (int i = 0; i < parts.Length; i++)
             {
                 if (i > 0)
                 {
-                    // 分隔符用轨 A 的 HotkeyKeyJoin 的排版规格（次级色、正文字号）
+                    // 分隔符用轨 A 的 HotkeyKeyJoin 的排版规格（次级色、正文字号）。
+                    // 两侧间距读 Space.4（4）：4px 基网格的最小一档。
                     TextBlock plus = Fluent.Text("+", 14, true, false);
-                    plus.Margin = new Thickness(4, 0, 4, 0);
+                    plus.Margin = new Thickness(space4, 0, space4, 0);
                     plus.VerticalAlignment = VerticalAlignment.Center;
                     _keys.Children.Add(plus);
                 }
@@ -360,123 +409,68 @@ namespace MediaTools.App.Views
         {
             System.Collections.Generic.List<WindowSnapshot> windows = _context.BossKey.GetTopLevelWindows();
 
-            Window picker = new Window();
-            picker.Title = "选择要绑定的窗口";
-            picker.Width = 720;
-            picker.Height = 520;
-            picker.MinWidth = 520;
-            picker.MinHeight = 360;
-            picker.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            picker.Owner = MainWindow.Instance;
-            picker.SetResourceReference(BackgroundProperty, "Brush.Bg.App");
-            picker.FontFamily = new System.Windows.Media.FontFamily("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
-            picker.FontSize = 14;
+            // 弹窗内的间距同样读轨 A 令牌（Space.*），不写魔法数。
+            double gapControl = Fluent.TokenDouble("Space.ControlGap", 8);
 
             ListBox list = new ListBox();
             Fluent.Style(list, Fluent.StyleListBox);
             foreach (WindowSnapshot snapshot in windows)
             {
-                // 直接塞构造好的 UIElement，而不是塞对象 + ItemTemplate。
-                // 原因见 BuildPickerRow 的注释（历史上这里踩过坑）。
+                // 直接塞构造好的 UIElement，而不是塞对象 + ItemTemplate（原因见 BuildPickerRow）。
                 list.Items.Add(BuildPickerRow(snapshot));
             }
             list.SelectedIndex = windows.Count > 0 ? 0 : -1;   // 默认选第一项，回车即可确认
+            // 列表高度上限：内容多时滚动，而不是把弹窗撑到屏幕外。
+            list.MinHeight = 220;
+            list.MaxHeight = 320;
+            list.Margin = new Thickness(0, gapControl, 0, 0);
+            AutomationProperties.SetName(list, "可绑定的窗口列表");
 
             // 没有任何窗口时给出明确提示，而不是留一个空列表让人对着空白发呆。
             TextBlock emptyHint = Fluent.Caption("没有枚举到可绑定的窗口。请确认目标窗口已打开，且未最小化到任务栏。");
             emptyHint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Tertiary");
-            emptyHint.HorizontalAlignment = HorizontalAlignment.Center;
             emptyHint.Visibility = windows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            TextBlock hint = Fluent.Caption("双击一行或按回车即可绑定");
+            TextBlock hint = Fluent.Caption("双击一行，或选中后按回车 / 点「绑定选中窗口」。");
             hint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Tertiary");
-            hint.Margin = new Thickness(16, 10, 16, 0);
             hint.Visibility = windows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
-            // 确认动作抽成方法：按钮点击、双击、回车三条路径共用一套逻辑。
-            Action commit = delegate
+            // 确认动作：主按钮、双击、回车三条路径共用。返回 false 时对话框不关闭
+            // （这里唯一的 false 是「没选中任何行」，此时关掉窗口反而让用户莫名其妙）。
+            Func<bool> commit = delegate
             {
                 Grid row = list.SelectedItem as Grid;
-                if (row == null || !(row.Tag is WindowSnapshot)) return;
+                if (row == null || !(row.Tag is WindowSnapshot)) return false;
                 WindowSnapshot target = (WindowSnapshot)row.Tag;
                 _context.BossKey.BindSnapshot(target);
                 SaveBossKeyState();
                 AppLog.Info("BossKey", "已绑定窗口：" + target.Title
                     + "（pid=" + target.ProcessId + " " + target.ProcessName + "）");
-                picker.Close();
                 RefreshBound();
+                return true;
             };
 
-            Button ok = Fluent.Button("绑定选中窗口", true, false, false);
-            ok.IsEnabled = windows.Count > 0;
-            ok.Click += delegate { commit(); };
-
-            Button cancel = Fluent.Button("取消", false, false, true);
-            cancel.Margin = new Thickness(0, 0, 8, 0);
-            cancel.Click += delegate { picker.Close(); };
-
-            // 双击确认：ListBox 的 MouseDoubleClick 冒泡到行容器上，
-            // 这里统一处理而不是给每行挂事件（行是构造出来的 UIElement，不是控件）。
-            list.MouseDoubleClick += delegate
-            {
-                if (list.SelectedItem != null) commit();
-            };
-
-            StackPanel actions = new StackPanel();
-            actions.Orientation = Orientation.Horizontal;
-            actions.HorizontalAlignment = HorizontalAlignment.Right;
-            actions.Children.Add(cancel);
-            actions.Children.Add(ok);
-
-            // 布局用 Grid 而不是 StackPanel：StackPanel 会让 ListBox 按内容撑开
-            // （15 项 × 32px = 480px），把底部按钮直接顶出可视区 ——
-            // 表现是「整窗都是列表，根本找不到确认按钮」。
-            // Grid 的行高 Star/Star/Auto 让列表吃掉剩余空间、按钮始终贴在底部。
-            Grid panel = new Grid();
-            panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            Grid.SetRow(emptyHint, 0);
-            emptyHint.Margin = new Thickness(16, 24, 16, 0);
-            panel.Children.Add(emptyHint);
-
-            Grid.SetRow(hint, 1);
+            StackPanel panel = new StackPanel();
+            panel.MinWidth = 560;
             panel.Children.Add(hint);
-
-            Grid.SetRow(list, 2);
-            list.Margin = new Thickness(16, 8, 16, 0);
+            panel.Children.Add(emptyHint);
             panel.Children.Add(list);
 
-            Grid.SetRow(actions, 3);
-            actions.Margin = new Thickness(16, 12, 16, 16);
-            panel.Children.Add(actions);
-
-            picker.Content = panel;
-
-            // 回车 = 确认，Esc = 取消。
-            // 焦点先给列表：ShowDialog 之后焦点在按钮上，
-            // 按键事件挂在 picker 上靠冒泡收到，但列表需要先拿到焦点才有键盘导航。
-            picker.ContentRendered += delegate
-            {
-                list.Focus();
-                picker.KeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e2)
+            // 2026-10-19：原来这里 new 了一个裸 Window（无 Mica、无遮罩、方角、Win7 观感）。
+            // 现在走 FluentDialog（ContentDialog 形态：遮罩 + 圆角卡片 + 右下角按钮），
+            // 双击确认通过 configure 钩子复用主按钮的点击逻辑，不再复制一份 commit。
+            FluentDialog.ShowCustom(
+                "选择要绑定的窗口", panel, "绑定选中窗口", "取消", commit, DialogKind.Info,
+                delegate(Window host, Button primary)
                 {
-                    if (e2.Key == Key.Enter)
+                    list.MouseDoubleClick += delegate
                     {
-                        e2.Handled = true;
-                        if (list.SelectedItem != null) commit();
-                    }
-                    else if (e2.Key == Key.Escape)
-                    {
-                        e2.Handled = true;
-                        picker.Close();
-                    }
-                };
-            };
-
-            picker.ShowDialog();
+                        if (list.SelectedItem != null)
+                        {
+                            primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        }
+                    };
+                });
         }
 
         /// <summary>
@@ -514,7 +508,9 @@ namespace MediaTools.App.Views
             meta.Orientation = Orientation.Vertical;
             meta.HorizontalAlignment = HorizontalAlignment.Right;
             meta.VerticalAlignment = VerticalAlignment.Center;
-            meta.Margin = new Thickness(12, 0, 0, 0);
+            // 右列与标题之间的间距读 Space.RowGap（12）：本方法是静态的，
+            // 拿不到构造函数里的局部令牌变量，直接内联读取，语义不变。
+            meta.Margin = new Thickness(Fluent.TokenDouble("Space.RowGap", 12), 0, 0, 0);
 
             TextBlock proc = Fluent.Text(snapshot.ProcessName, 13, true, false);
             proc.HorizontalAlignment = HorizontalAlignment.Right;
@@ -581,6 +577,16 @@ namespace MediaTools.App.Views
         {
             _bound.ItemsSource = null;
             _bound.ItemsSource = _context.BossKey.State.BoundWindows;
+            UpdateBoundEmpty();
+        }
+
+        /// <summary>
+        /// 按当前绑定数据切换空态文案的可见性（DESIGN-SPEC §3.1）。
+        /// 没有绑定窗口时显示「尚未绑定窗口…」，否则折叠。
+        /// </summary>
+        private void UpdateBoundEmpty()
+        {
+            _boundEmpty.Visibility = _bound.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>

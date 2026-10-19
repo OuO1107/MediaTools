@@ -21,13 +21,15 @@ namespace MediaTools.Core.Theme
         {
             Border card = new Border();
             ApplyStyle(card, StyleCard);
-            card.Margin = new Thickness(0, 0, 0, 16);
+            // 卡片间距读 Space.CardGap 令牌（2026-10-19）：之前这里是字面值 16，
+            // 与 Tokens.xaml 的 16 是「同一个值写两遍」—— 改令牌时这张卡不会跟着变。
+            card.Margin = new Thickness(0, 0, 0, TokenDouble("Space.CardGap", 16));
 
             StackPanel panel = new StackPanel();
             if (!string.IsNullOrEmpty(title) || !string.IsNullOrEmpty(subtitle))
             {
                 DockPanel header = new DockPanel();
-                header.Margin = new Thickness(0, 0, 0, 4);
+                header.Margin = new Thickness(0, 0, 0, TokenDouble("Space.4", 4));
                 if (!string.IsNullOrEmpty(title)) header.Children.Add(CardTitle(title));
                 if (!string.IsNullOrEmpty(subtitle))
                 {
@@ -38,7 +40,10 @@ namespace MediaTools.Core.Theme
                 }
                 panel.Children.Add(header);
             }
-            if (!string.IsNullOrEmpty(title) && content != null) panel.Children.Add(Spacer(12));
+            if (!string.IsNullOrEmpty(title) && content != null)
+            {
+                panel.Children.Add(Spacer(TokenDouble("Space.12", 12)));
+            }
             if (content != null) panel.Children.Add(content);
             card.Child = panel;
             return card;

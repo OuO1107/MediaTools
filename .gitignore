@@ -28,3 +28,6 @@ build.log
 # AI 助手的本地工作记录（每日工作日志、任务状态）
 # 属于本机工作状态而非项目资产，不进版本历史。
 .workbuddy-ai/
+# 测试素材：由 tools/samples/gen.sh 现场生成（84 个 mp4/avi/mkv/mov/webm，1.5MB）
+# 生成物不进历史 —— 需要时跑一次脚本即可；只提交 gen.sh。
+tools/samples/samples/

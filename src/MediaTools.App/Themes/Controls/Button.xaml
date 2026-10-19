@@ -112,21 +112,26 @@
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
-    <!-- 填充按钮（accent）：hover 抬升 -1px（= Tokens.xaml 的 Lift.Button）+ 强调色投影；
-         按下回落 0 并压暗 6%。抬升值写在 Storyboard 的 To 上，不能用资源引用
-         （时间线树必须可冻结），所以保留字面值 —— 改令牌要同步改下面这个 To。 -->
+    <!-- 填充按钮（accent）2026-10-19 校正：
+         旧实现 hover 挂 Shadow.Accent（强调色光晕）+ 上移 1px，press 回落。
+         Win11 的主按钮 hover **没有光晕、没有位移**，只是把填充压暗一档（浅色）/
+         提亮一档（深色）。位移还会让相邻按钮的基线跟着晃，属于「像 Web 卡片，
+         不像系统按钮」的典型特征，故整段删除。
+
+         现在的 hover / press 都用「叠层 + Opacity」：Dim6 是 6% 黑，叠在强调渐变上
+         正好是 Win11 AccentFillColorSecondary 那一档；press 再深一层。叠层写法
+         在深色主题下方向仍然正确（深色强调色本身是亮色，压暗 6% 仍可辨），
+         且不引入任何新的十六进制色值。 -->
     <ControlTemplate x:Key="Ct.Button.Filled" TargetType="{x:Type ButtonBase}">
         <Grid x:Name="Root" SnapsToDevicePixels="True">
             <Border x:Name="Bd"
                     Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{DynamicResource Radius.Control}"
-                    RenderTransformOrigin="0.5,0.5">
-                <Border.RenderTransform>
-                    <TranslateTransform/>
-                </Border.RenderTransform>
-            </Border>
+                    CornerRadius="{DynamicResource Radius.Control}"/>
+            <Border x:Name="HoverLayer" IsHitTestVisible="False" Opacity="0"
+                    Background="{StaticResource Brush.Dim6}"
+                    CornerRadius="{DynamicResource Radius.Control}"/>
             <Border x:Name="PressLayer" IsHitTestVisible="False" Opacity="0"
                     Background="{StaticResource Brush.Dim6}"
                     CornerRadius="{DynamicResource Radius.Control}"/>
@@ -143,14 +148,12 @@
         <ControlTemplate.Triggers>
 
             <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Effect" Value="{DynamicResource Shadow.Accent}"/>
                 <Trigger.EnterActions>
                     <BeginStoryboard>
                         <Storyboard>
-                            <DoubleAnimation Storyboard.TargetName="Bd"
-                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
-                                             To="-1"
-                                             Duration="0:0:0.15">
+                            <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                             Storyboard.TargetProperty="Opacity" To="1"
+                                             Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
                                 <DoubleAnimation.EasingFunction>
                                     <CubicEase EasingMode="EaseInOut"/>
                                 </DoubleAnimation.EasingFunction>
@@ -161,9 +164,8 @@
                 <Trigger.ExitActions>
                     <BeginStoryboard>
                         <Storyboard>
-                            <DoubleAnimation Storyboard.TargetName="Bd"
-                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
-                                             To="0"
+                            <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                             Storyboard.TargetProperty="Opacity" To="0"
                                              Duration="0:0:0.15">
                                 <DoubleAnimation.EasingFunction>
                                     <CubicEase EasingMode="EaseInOut"/>
@@ -175,18 +177,7 @@
             </Trigger>
 
             <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Bd" Property="Effect" Value="{x:Null}"/>
                 <Setter TargetName="PressLayer" Property="Opacity" Value="1"/>
-                <Trigger.EnterActions>
-                    <BeginStoryboard>
-                        <Storyboard>
-                            <DoubleAnimation Storyboard.TargetName="Bd"
-                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
-                                             To="0"
-                                             Duration="0:0:0.15"/>
-                        </Storyboard>
-                    </BeginStoryboard>
-                </Trigger.EnterActions>
             </Trigger>
 
             <Trigger Property="IsKeyboardFocused" Value="True">
@@ -214,7 +205,7 @@
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="OverridesDefaultStyle" Value="True"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="MinHeight" Value="{DynamicResource Size.ButtonHeight}"/>
         <Setter Property="Padding" Value="{DynamicResource Padding.Button}"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -258,6 +249,70 @@
         <Setter Property="MinHeight" Value="0"/>
         <Setter Property="Padding" Value="0"/>
         <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
+    </Style>
+
+    <!-- ===================================================================== -->
+    <!--  标题栏 caption 按钮（2026-10-19 新增）                                -->
+    <!--                                                                       -->
+    <!--  为什么自己画而不是用 WindowChrome 的 UseAeroCaptionButtons：          -->
+    <!--  WindowChrome 只把系统按钮画在「玻璃框」区域里，而沉浸式标题栏必须把     -->
+    <!--  GlassFrameThickness 设成 0（否则客户区顶部会留一条系统边框），         -->
+    <!--  玻璃框没了，按钮也跟着消失 —— 用户实测截图里右上角是空的。            -->
+    <!--                                                                       -->
+    <!--  规格对齐 Win11：46×32、直角、hover 叠 SubtleFill（浅 3.4% 黑 / 深 5.9% 白）， -->
+    <!--  关闭按钮 hover 用危险色实底 + 白色字形。                               -->
+    <!--  字形颜色不写死：Path 的 Stroke 绑到按钮的 Foreground（见 C# 侧），     -->
+    <!--  这样关闭按钮 hover 时只改 Foreground 就能把叉号转白。                  -->
+    <!-- ===================================================================== -->
+    <Style x:Key="CaptionButton" TargetType="{x:Type Button}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Width" Value="46"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Bg.Press}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="CaptionCloseButton" TargetType="{x:Type Button}" BasedOn="{StaticResource CaptionButton}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <!-- Win11 的关闭按钮：hover 直接铺危险色实底，叉号转白。
+                             白色是固定语义色（不是主题色），故写字面值 White。 -->
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Danger}"/>
+                            <Setter Property="Foreground" Value="White"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Danger}"/>
+                            <Setter Property="Foreground" Value="White"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
 </ResourceDictionary>

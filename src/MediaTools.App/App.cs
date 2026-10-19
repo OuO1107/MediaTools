@@ -3,7 +3,10 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
+using MediaTools.App.Dialogs;
 using MediaTools.Core;
 using MediaTools.Core.Logging;
 using MediaTools.Core.Platform;
@@ -70,8 +73,39 @@ namespace MediaTools.App
             _mutex = new Mutex(true, MutexName, out createdNew);
             if (!createdNew)
             {
-                System.Windows.MessageBox.Show("素材工作台已经在运行，请双击系统托盘图标打开。",
-                    "素材工作台", MessageBoxButton.OK, MessageBoxImage.Information);
+                // 2026-10-19：这里是全项目最后一处非 Fluent 的用户可见提示，从 Win32
+                // MessageBox 换成 FluentDialog（ContentDialog 形态）。
+                //
+                // 难点在于时机：Main 走到这里时 app.Run() 还没调用，Application.Current
+                // 仍是 null，而 FluentDialog 的每个画刷/样式/阴影都是通过
+                // Application.Current.Resources 查的 —— 直接调用只会拿到空资源。
+                // 所以先手工补一个资源上下文：
+                //   1. new App()：Application 构造函数里就会设置 Application.Current，
+                //      不需要（也绝不能）调 Run()。它不会触发 OnStartup —— 这是预期行为，
+                //      这里要的只是「资源宿主」，不是完整启动（托盘、单实例、窗口都不该出现）。
+                //   2. ThemeLoader.Attach("System")：按 Tokens → Light|Dark → Controls →
+                //      Layout → Icons 的顺序挂字典，顺序已封装在 Attach 内部。
+                //      "System" 表示跟随系统深浅色（启动早期没有 settings 可读，也不需要）。
+                //   3. FluentDialog.Notify：ShowDialog() 自带嵌套消息循环，宿主窗能正常
+                //      模态显示并等用户点「确定」，因此不需要 app.Run()。
+                //
+                // 外面必须包 try/catch：字典 pack URI 解析失败、字体缺失、宿主窗构造失败
+                // 都会抛异常，而这是进程退出前的最后一句提示 —— 宁可样式朴素，
+                // 也不能因为自绘失败而让用户看不到任何反馈（双击图标后「什么都没发生」）。
+                try
+                {
+                    // 只需构造副作用（设置 Application.Current），引用由框架静态字段持有。
+                    new App();
+                    ThemeLoader.Attach("System");
+                    FluentDialog.Notify("素材工作台已经在运行",
+                        "请双击系统托盘图标打开已运行的窗口。", DialogKind.Info);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("App", "显示单实例提示对话框失败，退回系统消息框。", ex);
+                    System.Windows.MessageBox.Show("素材工作台已经在运行，请双击系统托盘图标打开。",
+                        "素材工作台", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
                 return;
             }
 
@@ -94,9 +128,23 @@ namespace MediaTools.App
             {
                 AppLog.Error("App", "未处理的 UI 异常。", args2.Exception);
                 args2.Handled = true;
-                System.Windows.MessageBox.Show(
-                    "发生未预期的错误，详情已写入日志目录：\n" + AppPaths.LogFolder,
-                    "素材工作台", MessageBoxButton.OK, MessageBoxImage.Error);
+                // 2026-10-19：改用 FluentDialog（ContentDialog 形态），不再弹 Win32 消息框。
+                // 这里 Application 已存在、主题字典已挂载，所以能安全走自绘对话框；
+                // 但对话框自身也可能在资源异常时抛（正是这种场景），所以外面再兜一层
+                // MessageBox —— 错误提示本身绝不能再抛异常。
+                try
+                {
+                    FluentDialog.Notify("发生未预期的错误",
+                        "详情已写入日志目录：" + AppPaths.LogFolder, DialogKind.Error);
+                }
+                catch (Exception dialogError)
+                {
+                    // 不再退回 Win32 消息框（审计 A4 的收尾）：走到这里说明连自绘对话框都
+                    // 构造不出来，此时再弹 MessageBox 也只是「用一个坏掉的 UI 去报另一个
+                    // 坏掉的 UI」。日志里有完整堆栈，用户下次启动可在日志目录查到 ——
+                    // 全仓用户可见提示至此只剩单实例分支的 catch 兜底一处。
+                    AppLog.Error("App", "显示错误对话框失败，已写入日志。", dialogError);
+                }
             };
 
             string[] args = Environment.GetCommandLineArgs();
@@ -139,6 +187,14 @@ namespace MediaTools.App
             {
                 ThemeLoader.SetTheme(ThemeManager.CurrentMode);
                 ThemeLoader.ApplySystemAccent();
+
+                // 资源字典只负责「画什么颜色」，标题栏深浅 / Mica / 圆角是 DWM 的事。
+                // 2026-10-19 实测事故：设置页把主题从深色切成浅色后，内容全变浅了，
+                // 但窗口标题栏还是黑的 —— 因为这条链路只换了字典，从没再碰过 DWM。
+                // 这里补上重放；窗口还没创建时句柄为 0，安静跳过（启动期由
+                // MainWindow.OnSourceInitialized 自己调一次）。
+                global::MediaTools.App.MainWindow window = global::MediaTools.App.MainWindow.Instance;
+                if (window != null) window.ReapplyWindowBackdrop();
             };
 
             // 解析主题状态（含强调色：跟随系统 or 用户自定义），并发 ThemeChanged。
@@ -237,6 +293,70 @@ namespace MediaTools.App
             if (e.PropertyName != "ClientAreaAnimation") return;
             AnimationsEnabled = SystemParameters.ClientAreaAnimation;
             Resources[MotionEnabledKey] = AnimationsEnabled;
+        }
+
+        /// <summary>
+        /// 从当前设置<b>重放</b>主题。供 MainWindow 在收到系统
+        /// WM_SETTINGCHANGE（用户在系统里切换深浅色 / 高对比度 / 强调色）时调用。
+        ///
+        /// 为什么必须是静态、且内部自己取设置：
+        /// 调用方是 WndProc 的消息分支（M4 接线），那里拿不到「这次该用哪套参数」——
+        /// 参数的真源只有启动时加载的那份 settings。所以由本方法经 <see cref="Instance"/>
+        /// 取 _context.Settings，调用方不需要知道设置对象的存在。
+        ///
+        /// 为什么在 UI 线程调用是安全的：
+        /// WM_SETTINGCHANGE 由 WPF 的 HwndSource 在 UI 线程派发，而 ThemeManager.Apply
+        /// → ThemeChanged → ThemeLoader.SetTheme 只会碰 Application.Resources.
+        /// MergedDictionaries 与已创建元素的 DynamicResource 刷新，ApplyToWindow 的
+        /// DWM p/invoke 也只写窗口属性 —— 全部要求（且仅要求）UI 线程，没有跨线程问题。
+        ///
+        /// 容错策略：任何一步失败只记 AppLog.Warn，不向外抛。这是系统设置变更的兜底
+        /// 路径，抛异常会把一次 WM_SETTINGCHANGE 升级成未处理异常 —— 用户只是
+        /// 「换个系统主题」，却看到崩溃弹窗，收益与代价完全不成比例。
+        ///
+        /// null 防护覆盖三个中间态：OnStartup 早期（Instance 已赋值但 _context /
+        /// Settings 尚未装配）、窗口未创建（MainWindow.Instance 为 null）、
+        /// 窗口未 SourceInitialized（_windowHandle 还是 IntPtr.Zero，DWM 属性无从应用）。
+        /// </summary>
+        public static void ReapplySystemTheme()
+        {
+            try
+            {
+                App app = Instance;
+                if (app == null || app._context == null) return;
+
+                AppSettings settings = app._context.Settings;
+                if (settings == null || settings.Appearance == null) return;
+
+                // 与 OnStartup 首次 Apply 同一组参数。ThemeChanged 在启动时已订阅，
+                // 所以这一步会自动完成：
+                //   · ThemeLoader.SetTheme  换索引 1 字典（ThemeDictionaryFile 实时查
+                //                           Fluent.HighContrastEnabled，高对比度优先）
+                //   · ApplySystemAccent     重算强调色令牌（高对比度下自动跳过）
+                ThemeManager.Apply(
+                    settings.Appearance.ThemeMode,
+                    settings.Appearance.FollowAccentColor,
+                    settings.Appearance.CustomAccentColor);
+
+                // 资源字典只刷新 XAML 层；Mica / 深色标题栏 / Win11 圆角走 DWM，
+                // 必须对真实窗口句柄再放一次才跟着系统设置变。
+                // 句柄为零说明窗口还没起来，安静跳过即可。
+                // 必须全限定：App 继承自 Application，类内裸写 MainWindow 会被解析成
+                // Application.MainWindow 实例属性（CS0120），而不是窗口类型。
+                global::MediaTools.App.MainWindow window = global::MediaTools.App.MainWindow.Instance;
+                IntPtr handle = window == null ? IntPtr.Zero : window.WindowHandle;
+                if (handle != IntPtr.Zero)
+                {
+                    ThemeManager.ApplyToWindow(handle);
+                }
+
+                AppLog.Info("App", "系统主题已重放：" + ThemeManager.CurrentMode
+                    + "，高对比度=" + ThemeLoader.IsHighContrast);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("App", "系统主题重放失败，保持当前主题。", ex);
+            }
         }
 
         /// <summary>
@@ -379,13 +499,50 @@ namespace MediaTools.App
             _tray.Text = AppPaths.DisplayName;
             _tray.Visible = true;
 
-            System.Windows.Forms.ContextMenuStrip menu = new System.Windows.Forms.ContextMenuStrip();
-            menu.Items.Add("显示素材工作台", null, delegate { ShowMainWindow(); });
-            menu.Items.Add("隐藏 / 恢复绑定窗口", null, delegate { _context.BossKey.HandleHotkey(); });
-            menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-            menu.Items.Add("退出", null, delegate { ExitApplication(); });
-            _tray.ContextMenuStrip = menu;
+            // 2026-10-19：托盘右键从 WinForms ContextMenuStrip 换成 WPF ContextMenu。
+            // ContextMenuStrip 是 Win7 的经典菜单（方角、灰底、22px 行高），在 Win11 的
+            // 托盘区域里一眼就能看出不是系统菜单；WPF ContextMenu 由 Layout/Overlay.xaml
+            // 的隐式样式统一成「亚克力面 + 8 圆角 + 32 行高」，和系统一致。
+            //
+            // 实现要点：NotifyIcon 没有「显示 WPF 菜单」的接口，只能自己接 MouseUp；
+            // Placement=MousePoint 用的是 WPF 的鼠标位置（已是 DIP），不需要手动做 DPI 换算。
+            _tray.ContextMenuStrip = null;
+            _tray.MouseUp += delegate(object sender, System.Windows.Forms.MouseEventArgs e)
+            {
+                if (e.Button != System.Windows.Forms.MouseButtons.Right) return;
+                ShowTrayMenu();
+            };
             _tray.DoubleClick += delegate { ShowMainWindow(); };
+        }
+
+        /// <summary>
+        /// 显示托盘右键菜单（WPF ContextMenu，样式来自 Layout/Overlay.xaml 的隐式样式）。
+        /// 每次现造而不是复用同一个实例：菜单项的动作里会调 ExitApplication 结束进程，
+        /// 复用实例时 IsOpen 状态与「上一次打开的位置」会残留，第二次弹出会闪一下。
+        /// </summary>
+        private void ShowTrayMenu()
+        {
+            ContextMenu menu = new ContextMenu();
+            menu.Placement = PlacementMode.MousePoint;
+
+            MenuItem show = new MenuItem();
+            show.Header = "显示素材工作台";
+            show.Click += delegate { ShowMainWindow(); };
+            menu.Items.Add(show);
+
+            MenuItem toggle = new MenuItem();
+            toggle.Header = "隐藏 / 恢复绑定窗口";
+            toggle.Click += delegate { _context.BossKey.HandleHotkey(); };
+            menu.Items.Add(toggle);
+
+            menu.Items.Add(new Separator());
+
+            MenuItem exit = new MenuItem();
+            exit.Header = "退出";
+            exit.Click += delegate { ExitApplication(); };
+            menu.Items.Add(exit);
+
+            menu.IsOpen = true;
         }
 
         public void ShowMainWindow()

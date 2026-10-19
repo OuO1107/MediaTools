@@ -9,7 +9,10 @@
          ================================================================= -->
 
     <!-- ===================================================================== -->
-    <!--  InfoBar：8% 底 + 30% 描边；左侧 16px 图标，右侧可带行动按钮           -->
+    <!--  InfoBar（2026-10-19 改为 Win11 形态）：语义色只出现在**左侧 4px 竖条**， -->
+    <!--  其余三边无描边；圆角 4；正文 14。                                     -->
+    <!--  旧实现是「8% 底 + 30% 强调色整圈描边 + 圆角 8」，看起来像一张小卡片，   -->
+    <!--  而 WinUI InfoBar 的识别特征恰恰是那根贴着左缘的色条。                  -->
     <!--  内部排版交给调用方（Grid：图标 | 文案 | 行动按钮）。                  -->
     <!--  图标颜色：info → Brush.Accent / warn → Brush.Warning / error → Brush.Danger -->
     <!-- ===================================================================== -->
@@ -18,25 +21,54 @@
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
-        <Setter Property="CornerRadius" Value="{DynamicResource Radius.Card}"/>
-        <Setter Property="BorderThickness" Value="{DynamicResource Thickness.Stroke}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.InfoBar}"/>
+        <!-- 4,0,0,0：只留左侧竖条。竖条宽度 4 是 WinUI InfoBar 的固定值，
+             令牌层没有对应项，故写字面值并在此标注。 -->
+        <Setter Property="BorderThickness" Value="4,0,0,0"/>
         <Setter Property="Padding" Value="{DynamicResource Padding.InfoBar}"/>
         <Setter Property="Margin" Value="0,0,0,16"/>
         <Setter Property="Background" Value="{DynamicResource Brush.Info.Bg}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Info.Border}"/>
+        <!-- 竖条用强调色实色而不是 30% 半透明描边：4px 宽的细条用半透明会被底色吃掉 -->
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
         <Setter Property="TextElement.FontFamily" Value="{DynamicResource Font.Text}"/>
-        <Setter Property="TextElement.FontSize" Value="{DynamicResource FontSize.Small}"/>
+        <Setter Property="TextElement.FontSize" Value="{DynamicResource FontSize.Body}"/>
         <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
     </Style>
 
     <Style x:Key="InfoBarWarn" TargetType="{x:Type Border}" BasedOn="{StaticResource InfoBar}">
         <Setter Property="Background" Value="{DynamicResource Brush.Warn.Bg}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Warn.Border}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Warning}"/>
     </Style>
 
     <Style x:Key="InfoBarError" TargetType="{x:Type Border}" BasedOn="{StaticResource InfoBar}">
         <Setter Property="Background" Value="{DynamicResource Brush.Danger.Bg}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Danger}"/>
+    </Style>
+
+    <!-- ===================================================================== -->
+    <!--  InfoBarClose：提示条右上角「可关闭」按钮的规格样式                      -->
+    <!--                                                                       -->
+    <!--  设计规范 §3.2：环境类提示（ffprobe / Python 缺失）必须可关闭，且        -->
+    <!--  「本次会话内不再出现」。关闭按钮与左侧图标（Geo.Icon.Info/Warn，       -->
+    <!--  由 Fluent.InfoBar 组装，见 FluentRow.cs）共同构成 InfoBar 的完整交互。  -->
+    <!--                                                                       -->
+    <!--  为什么单独出一个键：调用侧（ResolveView 等）目前在用                      -->
+    <!--  Fluent.Button("×") + 手设 28×28 命中区的方式拼关闭按钮，数字散落在      -->
+    <!--  View 里就是「两套真相」。本样式把规格收拢到轨 A：无边框底（BasedOn       -->
+    <!--  ButtonGhost，hover/press/焦点环全部继承）+ 28px 命中区（密集区下限,     -->
+    <!--  对应 Size.HitMinDense）+ 次级文字色。视图层迁 XAML 后直接套用。         -->
+    <!--                                                                       -->
+    <!--  注意：图标文字用「×」（乘号 U+00D7）而不是字母 x，基线居中更稳；          -->
+    <!--  调用方必须补 AutomationProperties.Name（契约 A9），样式管视觉不管朗读。  -->
+    <!-- ===================================================================== -->
+    <Style x:Key="InfoBarClose" TargetType="{x:Type Button}" BasedOn="{StaticResource ButtonGhost}">
+        <!-- 32×32：Win11 的关闭按钮命中区是 32（旧值 28 是密集区下限，InfoBar 不属于密集区） -->
+        <Setter Property="MinWidth" Value="{DynamicResource Size.HitMin}"/>
+        <Setter Property="MinHeight" Value="{DynamicResource Size.HitMin}"/>
+        <Setter Property="Padding" Value="4,0"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Body}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
     </Style>
 
 </ResourceDictionary>

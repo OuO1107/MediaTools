@@ -16,6 +16,17 @@
     <!--  样式（见下）。                                                         -->
     <!--  抬升写在 Storyboard 的 To 上，不能用资源引用（时间线树必须可冻结），   -->
     <!--  所以这里是字面值 —— 改令牌要同步改下面两处 To。                        -->
+    <!--                                                                       -->
+    <!--  减少动效（契约 A11）：抬升故事板套在 MultiDataTrigger（悬停 且          -->
+    <!--  Motion.Enabled=True）里；Motion.Enabled=False 时 DataTrigger 用 0 时长  -->
+    <!--  + FillBehavior=Stop 的故事板把位移瞬时压回 0 并释放属性。              -->
+    <!--                                                                       -->
+    <!--  动效开关的取值写法：App.cs 在 OnStartup 把 bool 写进                   -->
+    <!--  Application.Resources["Motion.Enabled"]（早于建窗，触发器求值时必有值）。-->
+    <!--  这里经 {x:Static Application.Current} + 索引路径读它，而不是契约字面的  -->
+    <!--  {DynamicResource Motion.Enabled}：布尔值直接塞进 BindingBase 属性的求值  -->
+    <!--  行为本批无法在构建前验证，一旦失败所有悬停动画会静默失效，索引绑定是   -->
+    <!--  WPF 明确支持的取值路径。局限见 Card.xaml 同款注释。                    -->
     <!-- ===================================================================== -->
 
     <Style x:Key="DropZone" TargetType="{x:Type ContentControl}">
@@ -32,14 +43,30 @@
                             <TranslateTransform/>
                         </Grid.RenderTransform>
                         <!-- Border 不支持虚线描边，虚线一律用 Rectangle -->
-                        <Rectangle RadiusX="8" RadiusY="8" Fill="{DynamicResource Grad.Card}"/>
-                        <Rectangle x:Name="Tint" RadiusX="8" RadiusY="8" Opacity="0"
+                        <Rectangle RadiusX="{DynamicResource Radius.Scalar.Card}"
+                                   RadiusY="{DynamicResource Radius.Scalar.Card}"
+                                   Fill="{DynamicResource Grad.Card}"/>
+                        <!-- 强调色薄层渐变：hover 时显示（Setter 即时切换，不做什么
+                             「淡入」动画 —— 同一个 Opacity 既被 Setter 又被故事板写，
+                             首帧会双源跳变；原有接线保持即时切换即可，Win11 的
+                             hover 薄层本来也是一步到位的）。初始 Opacity=0 常态不压卡片底 -->
+                        <Rectangle x:Name="Tint" RadiusX="{DynamicResource Radius.Scalar.Card}"
+                                   RadiusY="{DynamicResource Radius.Scalar.Card}"
+                                   Opacity="0"
                                    Fill="{DynamicResource Grad.DropHover}"/>
-                        <Rectangle x:Name="Dash" RadiusX="8" RadiusY="8"
-                                   Stroke="{DynamicResource Brush.Stroke.Control}"
-                                   StrokeThickness="1.5" StrokeDashArray="4,3"/>
+                        <!-- 虚线描边用 Brush.Stroke.Control.Bottom（#9E9E9E）而不是
+                             Brush.Stroke.Control（#D1D1D1）：内容区改近实色白纸后，
+                             Grad.Card（白→#FAFAFA）与纸面几乎同色，1.5px #D1D1D1 虚线
+                             撑不起拖放区的「可投放」边界。加深一档只用既有键；
+                             hover 时仍整体切强调色（见下方触发器），不冲突。 -->
+                        <Rectangle x:Name="Dash" RadiusX="{DynamicResource Radius.Scalar.Card}"
+                                   RadiusY="{DynamicResource Radius.Scalar.Card}"
+                                   Stroke="{DynamicResource Brush.Stroke.Control.Bottom}"
+                                   StrokeThickness="{DynamicResource Stroke.DropDash}"
+                                   StrokeDashArray="4,3"/>
+                        <!-- 焦点环统一写法（契约 A9）：2px 强调色 + Margin=-3 外扩偏移 -->
                         <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
-                                Margin="3" CornerRadius="8"
+                                Margin="-3" CornerRadius="{DynamicResource Radius.Card}"
                                 BorderBrush="{DynamicResource Brush.Accent}"
                                 BorderThickness="{DynamicResource Thickness.Focus}"/>
                         <ContentPresenter Margin="{DynamicResource Padding.Drop}"
@@ -49,7 +76,13 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Dash" Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
                             <Setter TargetName="Tint" Property="Opacity" Value="1"/>
-                            <Trigger.EnterActions>
+                        </Trigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                <Condition Binding="{Binding Source={x:Static Application.Current}, Path=Resources[Motion.Enabled]}" Value="True"/>
+                            </MultiDataTrigger.Conditions>
+                            <MultiDataTrigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Root"
@@ -61,8 +94,8 @@
                                         </DoubleAnimation>
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
+                            </MultiDataTrigger.EnterActions>
+                            <MultiDataTrigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Root"
@@ -74,8 +107,19 @@
                                         </DoubleAnimation>
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.ExitActions>
-                        </Trigger>
+                            </MultiDataTrigger.ExitActions>
+                        </MultiDataTrigger>
+                        <DataTrigger Binding="{Binding Source={x:Static Application.Current}, Path=Resources[Motion.Enabled]}" Value="False">
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard FillBehavior="Stop">
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="0" Duration="0:0:0"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                        </DataTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
                         </Trigger>
@@ -107,14 +151,23 @@
                         <Grid.RenderTransform>
                             <TranslateTransform/>
                         </Grid.RenderTransform>
-                        <Rectangle RadiusX="8" RadiusY="8" Fill="{DynamicResource Grad.Card}"/>
-                        <Rectangle RadiusX="8" RadiusY="8" Opacity="1"
+                        <Rectangle RadiusX="{DynamicResource Radius.Scalar.Card}"
+                                   RadiusY="{DynamicResource Radius.Scalar.Card}"
+                                   Fill="{DynamicResource Grad.Card}"/>
+                        <!-- 拖入态薄层常显（不依赖 hover），拖入是「正在进行中的操作」，
+                             不应再等一次悬停 -->
+                        <Rectangle RadiusX="{DynamicResource Radius.Scalar.Card}"
+                                   RadiusY="{DynamicResource Radius.Scalar.Card}"
+                                   Opacity="1"
                                    Fill="{DynamicResource Grad.DropDragOver}"/>
-                        <Rectangle x:Name="Dash" RadiusX="8" RadiusY="8"
+                        <Rectangle x:Name="Dash" RadiusX="{DynamicResource Radius.Scalar.Card}"
+                                   RadiusY="{DynamicResource Radius.Scalar.Card}"
                                    Stroke="{DynamicResource Brush.Accent}"
-                                   StrokeThickness="1.5" StrokeDashArray="4,3"/>
+                                   StrokeThickness="{DynamicResource Stroke.DropDash}"
+                                   StrokeDashArray="4,3"/>
+                        <!-- 焦点环统一写法（契约 A9）：2px 强调色 + Margin=-3 外扩偏移 -->
                         <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
-                                Margin="3" CornerRadius="8"
+                                Margin="-3" CornerRadius="{DynamicResource Radius.Card}"
                                 BorderBrush="{DynamicResource Brush.Accent}"
                                 BorderThickness="{DynamicResource Thickness.Focus}"/>
                         <ContentPresenter Margin="{DynamicResource Padding.Drop}"
@@ -123,7 +176,13 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Root" Property="Effect" Value="{DynamicResource Shadow.Accent}"/>
-                            <Trigger.EnterActions>
+                        </Trigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                <Condition Binding="{Binding Source={x:Static Application.Current}, Path=Resources[Motion.Enabled]}" Value="True"/>
+                            </MultiDataTrigger.Conditions>
+                            <MultiDataTrigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Root"
@@ -135,8 +194,8 @@
                                         </DoubleAnimation>
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
+                            </MultiDataTrigger.EnterActions>
+                            <MultiDataTrigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Root"
@@ -148,8 +207,19 @@
                                         </DoubleAnimation>
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.ExitActions>
-                        </Trigger>
+                            </MultiDataTrigger.ExitActions>
+                        </MultiDataTrigger>
+                        <DataTrigger Binding="{Binding Source={x:Static Application.Current}, Path=Resources[Motion.Enabled]}" Value="False">
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard FillBehavior="Stop">
+                                        <DoubleAnimation Storyboard.TargetName="Root"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         To="0" Duration="0:0:0"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                        </DataTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
                         </Trigger>
