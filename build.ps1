@@ -6,7 +6,8 @@
 #   powershell -ExecutionPolicy Bypass -File .\build.ps1 -Configuration Debug
 #
 # 产物：
-#   dist\素材工作台.exe      单文件应用（framework-dependent）
+#   dist\素材工作台.exe      单文件应用（默认 **self-contained**：自带 .NET 运行时，
+#                            目标机器无需安装任何东西；-FrameworkDependent 可切回瘦身版）
 #   dist\scripts\*.py       三个 Python 脚本（准确模式 / 剪映转换用）
 #   dist\VERSION.txt         版本、SHA256、构建时间
 #   dist\build-report.txt    本次构建的关键校验结果
@@ -33,7 +34,11 @@ param(
     [string]$Configuration = 'Release',
 
     # 跳过主题 Key 校验（仅调试时用；CI 与正式构建都不要跳）
-    [switch]$SkipThemeKeyCheck
+    [switch]$SkipThemeKeyCheck,
+
+    # 切回 framework-dependent（产物约 0.7MB，但目标机器必须先装 .NET 10 Desktop Runtime）。
+    # 默认走 self-contained：交付给用户的是「双击就能跑」的 exe，不需要任何前置安装。
+    [switch]$FrameworkDependent
 )
 
 $ErrorActionPreference = 'Stop'
@@ -123,11 +128,14 @@ if ($SkipThemeKeyCheck) {
 # ==============================================================
 #  3. 发布单文件
 #
-#  PublishSingleFile + SelfContained=false：
+#  默认 self-contained（2026-10-19 起）：
 #  · 单文件：用户桌面上只有一个 exe，不用解释「哪个才是主程序」
-#  · SelfContained=false：不捆绑 70MB 运行时。前提是目标机器装了
-#    .NET 10 Desktop Runtime —— 对内部工具是可接受的，且本程序整体提权，
-#    用户本来就是技术人员。
+#  · 自带运行时：目标机器**不需要**装 .NET —— 这是「无需额外配置即可运行」的前提。
+#    代价是体积从 0.7MB 涨到约 60-150MB（WPF 运行时本身就大）。
+#  · IncludeNativeLibrariesForSelfExtract：WPF 有一批原生 DLL，不加这个参数
+#    它们会散落在 exe 旁边，单文件就名不副实了。
+#  · EnableCompressionInSingleFile：压缩后体积大约减半，代价是首次启动多几百毫秒。
+#  · -FrameworkDependent 可切回瘦身版（0.7MB），适合本机已装运行时的场景。
 # ==============================================================
 
 Write-Host ""
@@ -135,12 +143,21 @@ Write-Host "[3/4] 发布单文件到 dist\…" -ForegroundColor Cyan
 
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
+$selfContained = if ($FrameworkDependent) { 'false' } else { 'true' }
+$selfContainedLabel = if ($FrameworkDependent) {
+    'false（需要目标机器装 .NET 10 Desktop Runtime）'
+} else {
+    'true（自带 .NET 运行时，目标机器无需安装任何东西）'
+}
+
 $publishArgs = @(
     'publish', $project,
     '-c', $Configuration,
     '-r', 'win-x64',
-    '--self-contained', 'false',
+    '--self-contained', $selfContained,
     '-p:PublishSingleFile=true',
+    '-p:IncludeNativeLibrariesForSelfExtract=true',
+    '-p:EnableCompressionInSingleFile=true',
     # 调试符号单独输出，不塞进单文件里 —— 用户不需要，体积省 30%
     '-p:DebugType=none',
     '-p:PublishTrimmed=false',
@@ -199,7 +216,7 @@ Set-Content -LiteralPath (Join-Path $dist 'build-report.txt') -Encoding UTF8 -Va
     ("SDK:            .NET " + $version),
     ("Configuration:  " + $Configuration),
     ("Target:         net10.0-windows (win-x64)"),
-    ("SelfContained:  false（需要目标机器装 .NET 10 Desktop Runtime）"),
+    ("SelfContained:  " + $selfContainedLabel),
     ("PublishSingleFile: true"),
     ("UAC:            requireAdministrator（整体提权，未改动）"),
     ("ThemeKeyCheck:  " + $themeCheckResult),
