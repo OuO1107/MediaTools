@@ -9,11 +9,14 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
@@ -48,8 +51,11 @@ CATEGORY_NAMES = {
     "unknown": "无法识别",
 }
 
-MIN_WORKERS = 32
-MAX_WORKERS = 128
+MIN_WORKERS = 1
+MAX_WORKERS = 32
+_THREAD_STATE = threading.local()
+_CV2_MODULE = None
+_PREFLIGHT_ERROR = ""
 
 
 @dataclass
@@ -70,6 +76,12 @@ class VideoPlan:
     orientation_source: str = "metadata"
     visual_rotation: int = 0
     visual_score: float = 0.0
+    source_length: int = -1
+    source_mtime_ns: int = -1
+    identify_ms: float = 0.0
+    visual_ms: float = 0.0
+    ffprobe_processes: int = 0
+    was_copied: bool = False
 
 
 def parse_args() -> argparse.Namespace:
@@ -80,6 +92,14 @@ def parse_args() -> argparse.Namespace:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--execute", action="store_true", help="Actually copy files.")
     mode.add_argument("--dry-run", action="store_true", help="Only report what would happen. Default.")
+    parser.add_argument(
+        "--identify-json",
+        action="store_true",
+        help="Read-only identify mode. Emit one JSON object per video and never write a report or copy files.",
+    )
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--sources-stdin", action="store_true", help="从标准输入 JSON 路径数组读取本次只读识别子集。")
+    inputs.add_argument("--identified-stdin", action="store_true", help="从标准输入读取本会话已识别结果，执行前重新核对源文件状态。")
     parser.add_argument(
         "--group-mode",
         choices=["auto", "selected", "date"],
@@ -127,8 +147,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--workers",
         type=int,
-        default=MIN_WORKERS,
-        help=f"Parallel workers for probing/copying. Range: {MIN_WORKERS}-{MAX_WORKERS}. Default: {MIN_WORKERS}.",
+        default=8,
+        help="Parallel workers for probing/copying. Range: 1-32. Default: 8.",
     )
     return parser.parse_args()
 
@@ -142,9 +162,10 @@ def normalize_accurate_samples(samples: int) -> int:
 
 
 class ProgressReporter:
-    def __init__(self, total_units: int) -> None:
+    def __init__(self, total_units: int, output=None) -> None:
         self.total_units = max(0, total_units)
         self.completed_units = 0
+        self.output = output or sys.stdout
 
     def emit(self, stage: str, message: str, current: int = 0, total: int = 0) -> None:
         percent = 0.0
@@ -164,6 +185,7 @@ class ProgressReporter:
                 },
                 ensure_ascii=False,
             ),
+            file=self.output,
             flush=True,
         )
 
@@ -184,15 +206,21 @@ def safe_group_name(folder: Path) -> str:
     return folder.name.strip() or "已选文件夹"
 
 
-def iter_source_videos(root: Path) -> list[Path]:
+def iter_source_videos(root: Path, progress: ProgressReporter | None = None) -> list[Path]:
     videos: list[Path] = []
+    checked = 0
     for current_root, dirs, files in os.walk(root):
         dirs[:] = [name for name in dirs if not is_category_folder(name)]
         current = Path(current_root)
         for filename in files:
+            checked += 1
+            if progress and checked % 128 == 0:
+                progress.emit("scan", f"枚举素材目录：已检查 {checked} 个文件", checked, 0)
             candidate = current / filename
             if is_video(candidate):
                 videos.append(candidate)
+    if progress:
+        progress.emit("scan", f"枚举完成：检查 {checked} 个文件，找到 {len(videos)} 个视频", checked, checked)
     return sorted(videos, key=lambda item: str(item).lower())
 
 
@@ -224,7 +252,7 @@ def resolve_group(root: Path, source: Path, date_pattern: re.Pattern[str], group
     return root_name, root, source.relative_to(root)
 
 
-def probe_video(path: Path, ffprobe: str) -> tuple[int | None, int | None, int, str]:
+def probe_video(path: Path, ffprobe: str) -> tuple[int | None, int | None, int, str, int | None, int | None]:
     cmd = [
         ffprobe,
         "-v",
@@ -232,7 +260,7 @@ def probe_video(path: Path, ffprobe: str) -> tuple[int | None, int | None, int, 
         "-select_streams",
         "v:0",
         "-show_entries",
-        "stream=width,height:stream_tags=rotate:stream_side_data=rotation",
+        "stream=width,height,sample_aspect_ratio,display_aspect_ratio:stream_tags=rotate:stream_side_data=rotation,displaymatrix",
         "-of",
         "json",
         str(path),
@@ -245,50 +273,96 @@ def probe_video(path: Path, ffprobe: str) -> tuple[int | None, int | None, int, 
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=15,
         )
+    except subprocess.TimeoutExpired:
+        return None, None, 0, "ffprobe timed out after 15 seconds", None, None
     except OSError as exc:
-        return None, None, 0, str(exc)
+        return None, None, 0, str(exc), None, None
 
     if completed.returncode != 0:
-        return None, None, 0, completed.stderr.strip() or f"ffprobe exited {completed.returncode}"
+        return None, None, 0, completed.stderr.strip() or f"ffprobe exited {completed.returncode}", None, None
 
     try:
         data = json.loads(completed.stdout or "{}")
     except json.JSONDecodeError as exc:
-        return None, None, 0, f"invalid ffprobe json: {exc}"
+        return None, None, 0, f"invalid ffprobe json: {exc}", None, None
 
-    streams = data.get("streams") or []
-    if not streams:
-        return None, None, 0, "no video stream"
+    streams = data.get("streams") if isinstance(data, dict) else None
+    if not isinstance(streams, list) or not streams or not isinstance(streams[0], dict):
+        return None, None, 0, "no valid first video stream", None, None
 
     stream = streams[0]
     width = stream.get("width")
     height = stream.get("height")
-    rotation = read_rotation(stream)
+    rotation = 0
 
     try:
         width = int(width) if width else None
         height = int(height) if height else None
-    except (TypeError, ValueError):
-        return None, None, rotation, "invalid width or height"
+        if not width or not height or width <= 0 or height <= 0:
+            raise ValueError("invalid first video stream dimensions")
+        rotation = read_rotation(stream)
+        display_width, display_height = width, height
+        aspect = read_aspect_ratio(stream.get("sample_aspect_ratio"))
+        if aspect is not None:
+            display_width = round(width * aspect)
+        else:
+            aspect = read_aspect_ratio(stream.get("display_aspect_ratio"))
+            if aspect is not None:
+                display_width = round(height * aspect)
+        if not 0 < display_width <= 2147483647:
+            raise ValueError("invalid display dimensions")
+    except (TypeError, ValueError, OverflowError) as exc:
+        valid_width = width if isinstance(width, int) and width > 0 else None
+        valid_height = height if isinstance(height, int) and height > 0 else None
+        return valid_width, valid_height, rotation, str(exc), None, None
 
-    return width, height, rotation, ""
+    return width, height, rotation, "", display_width, display_height
+
+
+def read_aspect_ratio(value: object) -> float | None:
+    try:
+        numerator, denominator = (float(part) for part in str(value).split(":"))
+        ratio = numerator / denominator
+        return ratio if numerator > 0 and denominator > 0 and math.isfinite(ratio) else None
+    except (ValueError, ZeroDivisionError):
+        return None
 
 
 def read_rotation(stream: dict) -> int:
     candidates: list[object] = []
     tags = stream.get("tags") or {}
+    if not isinstance(tags, dict):
+        raise ValueError("invalid rotation tags")
     if "rotate" in tags:
         candidates.append(tags["rotate"])
     for side_data in stream.get("side_data_list") or []:
+        if not isinstance(side_data, dict):
+            raise ValueError("invalid display side data")
+        if "displaymatrix" in side_data:
+            rows = [row.split(":", 1)[1] for row in str(side_data["displaymatrix"]).splitlines() if ":" in row]
+            values = [int(value) for row in rows for value in row.split()]
+            if len(values) != 9:
+                raise ValueError("invalid display matrix")
+            a, b, u, c, d, v, _x, _y, w = values
+            a, b, c, d = (value / 65536 for value in (a, b, c, d))
+            if (u != 0 or v != 0 or w != 1073741824
+                    or abs(a * d - b * c - 1) > 0.0001
+                    or abs(a * c + b * d) > 0.0001
+                    or abs(abs(a) + abs(b) - 1) > 0.0001
+                    or abs(abs(c) + abs(d) - 1) > 0.0001):
+                raise ValueError("unsupported display matrix; manual review required")
         if "rotation" in side_data:
             candidates.append(side_data["rotation"])
 
+    selected = 0
     for candidate in candidates:
-        match = re.search(r"-?\d+(?:\.\d+)?", str(candidate))
-        if match:
-            return round(float(match.group(0))) % 360
-    return 0
+        angle = float(candidate) % 360
+        if not math.isfinite(angle) or abs(angle - round(angle / 90) * 90) > 0.01:
+            raise ValueError("non-right-angle rotation; manual review required")
+        selected = round(angle / 90) * 90 % 360
+    return selected
 
 
 def classify(width: int | None, height: int | None, rotation: int) -> tuple[str, int | None, int | None]:
@@ -297,7 +371,7 @@ def classify(width: int | None, height: int | None, rotation: int) -> tuple[str,
     if rotation in {90, 270}:
         display_width, display_height = display_height, display_width
 
-    if not display_width or not display_height:
+    if not display_width or not display_height or display_width <= 0 or display_height <= 0:
         return "unknown", display_width, display_height
     if display_width > display_height:
         return "horizontal", display_width, display_height
@@ -349,22 +423,75 @@ def _score_orientation_frame(cv2, frame, cascades: tuple) -> dict[int, float]:
     return scores
 
 
-def detect_content_axis(path: Path, sample_count: int) -> tuple[bool | None, int, float, str]:
-    """Return whether content is rotated sideways relative to the pixel canvas."""
+def preflight_accurate_mode() -> str:
+    """整批开始前确认 OpenCV 与级联可用，并预热当前线程的分类器。"""
+    global _CV2_MODULE, _PREFLIGHT_ERROR
     try:
         import cv2  # type: ignore
     except Exception as exc:
-        return None, 0, 0.0, f"accurate mode unavailable: {exc}"
+        _PREFLIGHT_ERROR = f"accurate mode unavailable: OpenCV import failed: {exc}"
+        return _PREFLIGHT_ERROR
 
-    frontal = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-    profile = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_profileface.xml")
-    upper = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_upperbody.xml")
-    if frontal.empty() or profile.empty() or upper.empty():
-        return None, 0, 0.0, "accurate mode unavailable: missing OpenCV cascades"
+    _CV2_MODULE = cv2
+    paths = [
+        Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml",
+        Path(cv2.data.haarcascades) / "haarcascade_profileface.xml",
+        Path(cv2.data.haarcascades) / "haarcascade_upperbody.xml",
+    ]
+    missing = [str(path) for path in paths if not path.is_file()]
+    if missing:
+        _PREFLIGHT_ERROR = "accurate mode unavailable: missing OpenCV cascades: " + ", ".join(missing)
+        return _PREFLIGHT_ERROR
+    classifiers, error = _thread_classifiers(cv2, paths)
+    if error:
+        _PREFLIGHT_ERROR = error
+        return error
+    _PREFLIGHT_ERROR = ""
+    return ""
+
+
+def _thread_classifiers(cv2, paths: list[Path] | None = None) -> tuple[tuple, str]:
+    cached = getattr(_THREAD_STATE, "classifiers", None)
+    if cached is not None:
+        return cached, ""
+    if paths is None:
+        paths = [
+            Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml",
+            Path(cv2.data.haarcascades) / "haarcascade_profileface.xml",
+            Path(cv2.data.haarcascades) / "haarcascade_upperbody.xml",
+        ]
+    classifiers = tuple(cv2.CascadeClassifier(str(path)) for path in paths)
+    if any(classifier.empty() for classifier in classifiers):
+        return (), "accurate mode unavailable: failed to load OpenCV cascades"
+    _THREAD_STATE.classifiers = classifiers
+    return classifiers, ""
+
+
+def detect_content_axis(path: Path, sample_count: int, rotation: int = 0) -> tuple[bool | None, int, float, str]:
+    """关闭自动旋转，固定在原始像素坐标检测；调用方换算到显示坐标。"""
+    if _PREFLIGHT_ERROR:
+        return None, 0, 0.0, _PREFLIGHT_ERROR
+    cv2 = _CV2_MODULE
+    if cv2 is None:
+        return None, 0, 0.0, "accurate mode unavailable: OpenCV was not preflighted"
+
+    cascades, error = _thread_classifiers(cv2)
+    if error:
+        return None, 0, 0.0, error
 
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
+        cap.release()
         return None, 0, 0.0, "accurate mode unavailable: cannot open video"
+
+    auto_rotation = getattr(cv2, "CAP_PROP_ORIENTATION_AUTO", None)
+    if auto_rotation is not None:
+        disabled = cap.set(auto_rotation, 0) and cap.get(auto_rotation) == 0
+    else:
+        disabled = False
+    if rotation in {90, 180, 270} and not disabled:
+        cap.release()
+        return None, 0, 0.0, "cannot confirm raw-pixel rotation coordinates; manual review required"
 
     frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     sample_count = normalize_accurate_samples(sample_count)
@@ -387,7 +514,7 @@ def detect_content_axis(path: Path, sample_count: int) -> tuple[bool | None, int
         if not ok:
             continue
         sampled += 1
-        frame_scores = _score_orientation_frame(cv2, frame, (frontal, profile, upper))
+        frame_scores = _score_orientation_frame(cv2, frame, cascades)
         for angle, score in frame_scores.items():
             totals[angle] += score
     cap.release()
@@ -415,12 +542,16 @@ def classify_with_mode(
     accurate_samples: int,
 ) -> tuple[str, int | None, int | None, str, int, float, str]:
     category, display_width, display_height = classify(width, height, rotation)
-    if orientation_mode != "accurate" or category == "unknown" or not display_width or not display_height:
+    if orientation_mode == "accurate" and (category == "unknown" or not display_width or not display_height):
+        return "review", display_width, display_height, "metadata_unknown_review", 0, 0.0, "unknown metadata dimensions; manual review required"
+    if orientation_mode != "accurate":
         return category, display_width, display_height, "metadata", 0, 0.0, ""
 
-    sideways, visual_rotation, visual_score, visual_error = detect_content_axis(path, accurate_samples)
+    sideways, visual_rotation, visual_score, visual_error = detect_content_axis(path, accurate_samples, rotation)
     if sideways is None:
-        return category, display_width, display_height, "metadata_low_confidence", visual_rotation, visual_score, visual_error
+        return "review", display_width, display_height, "visual_low_confidence_review", visual_rotation, visual_score, visual_error
+    # 从原始像素轴换算到已经按元数据旋转过的显示轴。
+    sideways = bool(sideways) != (rotation in {90, 270})
     if sideways:
         flipped_width, flipped_height = display_height, display_width
         if flipped_width > flipped_height:
@@ -443,7 +574,12 @@ def classify_with_mode(
     return category, display_width, display_height, "visual", visual_rotation, visual_score, ""
 
 
-def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None = None, progress: ProgressReporter | None = None) -> list[VideoPlan]:
+def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None = None,
+               progress: ProgressReporter | None = None, identified: dict[str, dict] | None = None) -> list[VideoPlan]:
+    if args.orientation_mode == "accurate" and identified is None:
+        preflight_error = preflight_accurate_mode()
+        if preflight_error:
+            print(preflight_error + "; results will require manual review", file=sys.stderr, flush=True)
     date_pattern = re.compile(args.date_folder_regex)
     if sources is None:
         sources = iter_source_videos(root)
@@ -453,17 +589,39 @@ def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None 
         if group is None:
             return None
         group_name, group_folder, relative_inside_group = group
-        width, height, rotation, error = probe_video(source, args.ffprobe)
-        category, display_width, display_height, orientation_source, visual_rotation, visual_score, visual_error = classify_with_mode(
-            source,
-            width,
-            height,
-            rotation,
-            args.orientation_mode,
-            args.accurate_samples,
-        )
+        started = time.perf_counter()
+        try:
+            source_stat = source.stat()
+            source_length, source_mtime_ns = source_stat.st_size, source_stat.st_mtime_ns
+        except OSError:
+            source_length, source_mtime_ns = -1, -1
+        inherited = identified.get(str(source)) if identified is not None else None
+        visual_ms = 0.0
+        ffprobe_processes = 0
+        if inherited is not None:
+            width, height = inherited.get("width"), inherited.get("height")
+            rotation = inherited.get("rotation", 0)
+            display_width, display_height = inherited.get("display_width"), inherited.get("display_height")
+            category = inherited.get("category", "review")
+            orientation_source = inherited.get("orientation_source") or "session_identify"
+            visual_rotation, visual_score, visual_error = 0, 0.0, ""
+            error = inherited.get("error") or ""
+            if inherited.get("review") or category not in {*CATEGORY_NAMES, "image"}:
+                category = "review"
+            if (source_length < 0 or inherited.get("source_length") != source_length
+                    or inherited.get("source_mtime_ns") != source_mtime_ns):
+                category = "review"
+                error = "source changed after session identify; manual review required"
+        else:
+            width, height, rotation, error, pixel_display_width, pixel_display_height = probe_video(source, args.ffprobe)
+            ffprobe_processes = 1
+            visual_started = time.perf_counter()
+            category, display_width, display_height, orientation_source, visual_rotation, visual_score, visual_error = classify_with_mode(
+                source, pixel_display_width, pixel_display_height, rotation, args.orientation_mode, args.accurate_samples,
+            )
+            visual_ms = (time.perf_counter() - visual_started) * 1000
         if error:
-            category = "unknown"
+            category = "review"
         if visual_error:
             error = f"{error}; {visual_error}".strip("; ")
         # 分类目录名只能是分类名本身，不能拼上分组名。
@@ -473,10 +631,10 @@ def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None 
         # group_name 在「根目录自身是日期」「整个选中目录一组」两种模式下等于根目录名，
         # 于是产出 `素材库横版素材` / `work_accurate横版素材` 这种带前缀的怪目录。
         # 分组信息已经由 group_folder 承载，分类目录只需表达分类。
-        category_name = CATEGORY_NAMES[category]
+        category_name = source.suffix.lstrip(".").lower() if category == "image" else CATEGORY_NAMES[category]
         destination = group_folder / category_name / relative_inside_group
         status = "planned"
-        if category == "review" and args.execute and args.delete_originals_after_verify:
+        if category == "review":
             category_name = "需人工确认（原位保留）"
             destination = source
             status = "manual_review_original_kept"
@@ -510,6 +668,11 @@ def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None 
             orientation_source=orientation_source,
             visual_rotation=visual_rotation,
             visual_score=round(visual_score, 2),
+            source_length=source_length,
+            source_mtime_ns=source_mtime_ns,
+            identify_ms=(time.perf_counter() - started) * 1000,
+            visual_ms=visual_ms,
+            ffprobe_processes=ffprobe_processes,
         )
 
     workers = normalize_workers(args.workers)
@@ -535,11 +698,64 @@ def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None 
     return [plan for plan in plans if plan is not None]
 
 
+def emit_identify_json(plans: list[VideoPlan]) -> None:
+    """输出只读识别结果；不创建目录、不写 CSV、不复制或删除素材。"""
+    for plan in plans:
+        print(
+            json.dumps(
+                {
+                    "source": str(plan.source),
+                    "group_name": plan.group_name,
+                    "group_folder": str(plan.group_folder),
+                    "category": plan.category,
+                    "category_name": plan.category_name,
+                    "width": plan.width,
+                    "height": plan.height,
+                    "rotation": plan.rotation,
+                    "display_width": plan.display_width,
+                    "display_height": plan.display_height,
+                    "orientation_source": plan.orientation_source,
+                    "visual_rotation": plan.visual_rotation,
+                    "visual_score": plan.visual_score,
+                    "review": plan.category in {"review", "unknown"},
+                    "error": plan.error,
+                    "source_length": plan.source_length,
+                    "source_mtime_ns": plan.source_mtime_ns,
+                    "identify_ms": plan.identify_ms,
+                    "visual_ms": plan.visual_ms,
+                    "ffprobe_processes": plan.ffprobe_processes,
+                },
+                ensure_ascii=False,
+            ),
+            flush=True,
+        )
+
+
+def source_matches_plan(plan: VideoPlan) -> bool:
+    """每次复制与删除前核对状态，不能只相信会话缓存。"""
+    try:
+        state = plan.source.stat()
+        return plan.source_length >= 0 and state.st_size == plan.source_length and state.st_mtime_ns == plan.source_mtime_ns
+    except OSError:
+        return False
+
+
+def keep_plan_for_review(plan: VideoPlan) -> None:
+    plan.category = "review"
+    plan.category_name = "需人工确认（原位保留）"
+    plan.status = "manual_review_original_kept"
+    plan.error = "source changed before or during write; manual review required"
+    plan.destination = plan.source
+
+
 def execute_plan(plans: list[VideoPlan], execute: bool, workers: int, progress: ProgressReporter | None = None) -> None:
     if not execute:
         return
 
     def copy_plan(plan: VideoPlan) -> VideoPlan:
+        if not source_matches_plan(plan):
+            keep_plan_for_review(plan)
+            return plan
         if plan.status == "manual_review_original_kept" or plan.source == plan.destination:
             return plan
         if plan.status == "exists_same_size":
@@ -548,8 +764,12 @@ def execute_plan(plans: list[VideoPlan], execute: bool, workers: int, progress: 
             return plan
         plan.destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(plan.source, plan.destination)
+        if not source_matches_plan(plan):
+            keep_plan_for_review(plan)
+            return plan
         if plan.destination.exists() and plan.source.stat().st_size == plan.destination.stat().st_size:
             plan.status = "copied"
+            plan.was_copied = True
         else:
             plan.status = "copy_size_mismatch"
         return plan
@@ -651,9 +871,9 @@ def delete_verified_originals(plans: list[VideoPlan], progress: ProgressReporter
     skipped = 0
     total = len(plans)
     for index, plan in enumerate(plans, 1):
-        if plan.category == "review":
+        if plan.category == "review" or not is_video(plan.source):
             skipped += 1
-            plan.status = "manual_review_original_kept"
+            plan.status = "manual_review_original_kept" if plan.category == "review" else "image_original_kept"
             if progress:
                 progress.advance("delete", f"删除原位置素材 {index}/{total}：需人工确认，保留原片", index, total)
             continue
@@ -662,7 +882,7 @@ def delete_verified_originals(plans: list[VideoPlan], progress: ProgressReporter
             if progress:
                 progress.advance("delete", f"删除原位置素材 {index}/{total}：跳过同路径", index, total)
             continue
-        if plan.destination.exists() and plan.source.exists() and plan.source.stat().st_size == plan.destination.stat().st_size:
+        if source_matches_plan(plan) and plan.destination.exists() and plan.source.stat().st_size == plan.destination.stat().st_size:
             plan.source.unlink()
             plan.status = "original_deleted_after_verify"
             deleted += 1
@@ -671,6 +891,36 @@ def delete_verified_originals(plans: list[VideoPlan], progress: ProgressReporter
         if progress:
             progress.advance("delete", f"删除原位置素材 {index}/{total}：{plan.source.name}", index, total)
     return deleted, skipped
+
+
+def read_input_manifest(root: Path, args: argparse.Namespace) -> tuple[list[Path] | None, dict[str, dict] | None]:
+    """只接收所选根目录内的清单，不落临时文件，不重新枚举已给定的集合。"""
+    if not args.sources_stdin and not args.identified_stdin:
+        return None, None
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="strict")
+    data = json.load(sys.stdin)
+    if not isinstance(data, list):
+        raise ValueError("stdin manifest must be an array")
+    sources: list[Path] = []
+    identified = {} if args.identified_stdin else None
+    seen: set[Path] = set()
+    for item in data:
+        if args.identified_stdin and not isinstance(item, dict):
+            raise ValueError("identified stdin manifest entries must be objects")
+        value = item.get("source") if args.identified_stdin and isinstance(item, dict) else item
+        if not isinstance(value, str):
+            raise ValueError("stdin manifest contains an invalid source")
+        source = Path(value).resolve()
+        if not source.is_relative_to(root):
+            raise ValueError("stdin source must be inside the selected root")
+        if source in seen:
+            continue
+        seen.add(source)
+        sources.append(source)
+        if identified is not None:
+            identified[str(source)] = item
+    return sources, identified
 
 
 def main() -> int:
@@ -685,16 +935,30 @@ def main() -> int:
         return 2
 
     execute = bool(args.execute)
+    if args.identify_json and execute:
+        print("ERROR: --identify-json cannot be combined with --execute", file=sys.stderr)
+        return 2
     if args.delete_originals_after_verify and not execute:
         print("ERROR: --delete-originals-after-verify requires --execute", file=sys.stderr)
         return 2
+    if args.identified_stdin and (not execute or args.identify_json):
+        print("ERROR: --identified-stdin requires --execute", file=sys.stderr)
+        return 2
+    try:
+        input_sources, identified = read_input_manifest(root, args)
+    except (ValueError, OSError) as exc:
+        print(f"ERROR: invalid stdin manifest: {exc}", file=sys.stderr)
+        return 2
 
-    scan_progress = ProgressReporter(0)
-    scan_progress.emit("scan", "正在扫描素材文件...", 0, 0)
+    identify_output = sys.stderr if args.identify_json else None
+    scan_progress = ProgressReporter(0, output=identify_output)
+    if not args.identify_json:
+        scan_progress.emit("scan", "正在扫描素材文件...", 0, 0)
     date_pattern = re.compile(args.date_folder_regex)
     sources = [
         source
-        for source in iter_source_videos(root)
+        for source in (input_sources if input_sources is not None
+                       else iter_source_videos(root, scan_progress if args.identify_json else None))
         if resolve_group(root, source, date_pattern, args.group_mode) is not None
     ]
     units_per_video = 1
@@ -702,10 +966,14 @@ def main() -> int:
         units_per_video += 2
     if execute and args.delete_originals_after_verify:
         units_per_video += 1
-    progress = ProgressReporter(len(sources) * units_per_video + 1)
-    progress.emit("scan", f"扫描完成：找到 {len(sources)} 个待处理视频", 0, len(sources))
+    progress = ProgressReporter(len(sources) * units_per_video + 1, output=identify_output)
+    if progress:
+        progress.emit("scan", f"扫描完成：找到 {len(sources)} 个待处理视频", 0, len(sources))
 
-    plans = build_plan(root, args, sources, progress)
+    plans = build_plan(root, args, sources, progress, identified)
+    if args.identify_json:
+        emit_identify_json(plans)
+        return 0
     execute_plan(plans, execute, args.workers, progress)
 
     deleted = 0
@@ -752,6 +1020,13 @@ def main() -> int:
     print("Status:")
     for status, count in sorted(status_counts.items()):
         print(f"  {status}: {count}")
+
+    print("RESULT:" + json.dumps({
+        "copied": sum(plan.was_copied for plan in plans),
+        "skipped": sum(not plan.was_copied and plan.category != "review" for plan in plans),
+        "review": sum(plan.category == "review" for plan in plans),
+        "report_path": str(report_path),
+    }, ensure_ascii=False), flush=True)
 
     if execute:
         if args.delete_originals_after_verify:

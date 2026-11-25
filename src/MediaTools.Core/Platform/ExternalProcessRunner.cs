@@ -17,6 +17,8 @@ namespace MediaTools.Core.Platform
     {
         /// <summary>正常退出且 ExitCode == 0。</summary>
         None,
+        /// <summary>调用方取消，已请求结束进程树。</summary>
+        Cancelled,
         /// <summary>进程根本没起来（文件不存在、权限不足等），异常信息在 LaunchError。</summary>
         LaunchFailed,
         /// <summary>超时，已被 KillTree 终止。</summary>
@@ -31,6 +33,7 @@ namespace MediaTools.Core.Platform
         public string Stdout { get; set; }
         public string Stderr { get; set; }
         public bool TimedOut { get; set; }
+        public bool Cancelled { get; set; }
 
         /// <summary>失败原因分类，正常结束为 None。</summary>
         public ProcessFailureReason Failure { get; set; }
@@ -50,6 +53,7 @@ namespace MediaTools.Core.Platform
             Stdout = string.Empty;
             Stderr = string.Empty;
             TimedOut = false;
+            Cancelled = false;
             Failure = ProcessFailureReason.None;
             LaunchError = string.Empty;
         }
@@ -68,6 +72,16 @@ namespace MediaTools.Core.Platform
 
         public static ProcessResult Run(string fileName, string arguments, string workingDirectory, int timeoutMs)
         {
+            return Run(fileName, arguments, workingDirectory, timeoutMs, null);
+        }
+
+        public static ProcessResult Run(
+            string fileName,
+            string arguments,
+            string workingDirectory,
+            int timeoutMs,
+            Func<bool> isCancelled)
+        {
             ProcessResult result = new ProcessResult();
             try
             {
@@ -76,50 +90,50 @@ namespace MediaTools.Core.Platform
                 {
                     StringBuilder output = new StringBuilder();
                     StringBuilder error = new StringBuilder();
+                    object outputLock = new object();
+                    object errorLock = new object();
                     process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
                     {
-                        if (e.Data != null) output.AppendLine(e.Data);
+                        if (e.Data != null) { lock (outputLock) output.AppendLine(e.Data); }
                     };
                     process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
                     {
-                        if (e.Data != null) error.AppendLine(e.Data);
+                        if (e.Data != null) { lock (errorLock) error.AppendLine(e.Data); }
                     };
                     process.BeginOutputReadLine();
                     process.BeginErrorReadLine();
 
-                    if (timeoutMs > 0) process.WaitForExit(timeoutMs);
-                    else process.WaitForExit();
-
-                    if (!process.HasExited)
+                    Stopwatch timer = Stopwatch.StartNew();
+                    while (!process.WaitForExit(100))
                     {
-                        // 超时路径。
-                        //
-                        // 改造前这里紧接着无条件读 process.ExitCode，若 KillTree 之后进程仍未退出
-                        // （WaitForExit(3000) 返回 false），ExitCode 会抛 InvalidOperationException，
-                        // 被外层 catch 接住并写成 result.Stderr = ex.Message —— 于是「超时」被
-                        // 呈现成「启动进程失败」，调用方再也分不清到底发生了什么。
-                        // 改造后：超时是超时（Failure = TimedOut），读不到退出码就明确写出来，
-                        // 绝不假装成启动失败。
-                        result.TimedOut = true;
-                        result.Failure = ProcessFailureReason.TimedOut;
+                        bool cancelled = isCancelled != null && isCancelled();
+                        bool timedOut = timeoutMs > 0 && timer.ElapsedMilliseconds >= timeoutMs;
+                        if (!cancelled && !timedOut) continue;
+                        result.Cancelled = cancelled;
+                        result.TimedOut = timedOut && !cancelled;
+                        result.Failure = cancelled ? ProcessFailureReason.Cancelled : ProcessFailureReason.TimedOut;
                         KillTree(process);
-                        process.WaitForExit(3000);
+                        bool exitedAfterStop = process.WaitForExit(3000);
 
-                        result.Stdout = output.ToString();
-                        result.Stderr = error.ToString();
-                        if (!process.HasExited)
+                        lock (outputLock) result.Stdout = output.ToString();
+                        lock (errorLock) result.Stderr = error.ToString();
+                        if (!exitedAfterStop && !process.HasExited)
                         {
-                            // 已经杀过仍没退出：不读 ExitCode（会抛），补一句人能看懂的原因。
                             result.Stderr = result.Stderr + Environment.NewLine
-                                + "已超时并终止（未能确认进程是否完全退出）";
+                                + (cancelled ? "已取消并结束进程（未能确认进程是否完全退出）" : "已超时并终止（未能确认进程是否完全退出）");
                             return result;
                         }
 
-                        // 杀完确认已退出，这时读 ExitCode 是安全的。
+                        process.WaitForExit();
                         result.ExitCode = process.ExitCode;
+                        result.Stdout = output.ToString();
+                        result.Stderr = error.ToString();
                         return result;
                     }
 
+                    // WaitForExit(timeout) 只等待进程状态；异步 stdout/stderr 回调仍可能排队。
+                    // 无参重载把管道排空后再读取结果，避免尾部 JSON/错误原因丢失。
+                    process.WaitForExit();
                     result.ExitCode = process.ExitCode;
                     result.Stdout = output.ToString();
                     result.Stderr = error.ToString();
@@ -145,9 +159,15 @@ namespace MediaTools.Core.Platform
             string arguments,
             string workingDirectory,
             Action<string> onStdout,
-            Action<string> onStderr)
+            Action<string> onStderr,
+            string standardInput = null)
         {
             ProcessStartInfo psi = CreateStartInfo(fileName, arguments, workingDirectory);
+            if (standardInput != null)
+            {
+                psi.RedirectStandardInput = true;
+                psi.StandardInputEncoding = new UTF8Encoding(false);
+            }
             Process process = Process.Start(psi);
             RunningProcess wrapper = new RunningProcess(process);
 
@@ -161,6 +181,20 @@ namespace MediaTools.Core.Platform
             };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
+            if (standardInput != null)
+            {
+                try
+                {
+                    process.StandardInput.Write(standardInput);
+                    process.StandardInput.Close();
+                }
+                catch
+                {
+                    KillTree(process);
+                    process.WaitForExit();
+                    throw;
+                }
+            }
             return wrapper;
         }
 

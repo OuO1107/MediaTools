@@ -176,7 +176,7 @@ namespace MediaTools.App.Views
             _workers.Width = 80;
             _workers.TextChanged += OnWorkersChanged;
             AutomationProperties.SetName(_workers, "并发数");
-            left.Children.Add(Fluent.Row("并发数", "固态硬盘建议 16–32，机械硬盘建议 4–8", _workers));
+            left.Children.Add(Fluent.Row("并发数", "范围 1–32；机械硬盘建议 4–8", _workers));
 
             StackPanel right = new StackPanel();
             right.Margin = new Thickness(gapCard, 0, 0, 0);
@@ -321,12 +321,14 @@ namespace MediaTools.App.Views
             {
                 SetDropDragOver(drop, false);
                 if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-                string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
-                if (files == null || files.Length == 0) return;
-                string path = files[0];
-                if (File.Exists(path)) path = Path.GetDirectoryName(path);
-                SetRoot(path);
                 e.Handled = true;
+                string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (files == null || files.Length != 1)
+                {
+                    AppendLog("每次只能拖入一个目录。");
+                    return;
+                }
+                TryAcceptRoot(files[0], true);
             };
             return drop;
         }
@@ -400,7 +402,7 @@ namespace MediaTools.App.Views
         private void LoadSettings()
         {
             SorterOptions options = _context.Settings.Sorter;
-            _workers.Text = options.Workers.ToString();
+            _workers.Text = Math.Max(1, Math.Min(options.Workers, 32)).ToString();
             _mode.SelectedIndex = options.OrientationMode == 1 ? 1 : 0;
             _groupMode.SelectedIndex = options.GroupMode;
             _samples.SelectedIndex = options.AccurateSamples == 3 ? 0 : options.AccurateSamples == 8 ? 2 : options.AccurateSamples == 10 ? 3 : 1;
@@ -411,14 +413,15 @@ namespace MediaTools.App.Views
             // 改造前这行是静态字符串「…未就绪时自动回退快速模式」，与实际探测结果无关。
             // 规范明确要求：缺 OpenCV 时只在说明行提示，不禁用控件、不弹窗 ——
             // 用户仍可切到准确模式，服务层运行时会回退快速模式并在日志里说明。
-            bool pythonReady = _context.Python != null && _context.Python.Found;
-            if (pythonReady)
+            bool accurateReady = _context.Python != null && _context.Python.Found
+                && _context.Ffprobe != null && _context.Ffprobe.Found;
+            if (accurateReady)
             {
-                _modeHint.Text = "准确模式需要 Python + OpenCV；已检测到 Python，可切换到准确模式";
+                _modeHint.Text = "准确识别会检查 Python、OpenCV 与 ffprobe；运行路径和降级原因记入日志";
             }
             else
             {
-                _modeHint.Text = "未检测到 Python，将使用快速（元数据）模式";
+                _modeHint.Text = "准确识别依赖 Python、OpenCV 与 ffprobe；缺失时会降级并标记原因";
                 _modeHint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Warning");
             }
         }
@@ -451,7 +454,7 @@ namespace MediaTools.App.Views
         private void OnWorkersChanged(object sender, TextChangedEventArgs e)
         {
             int value;
-            if (int.TryParse(_workers.Text, out value) && value >= 1 && value <= 128)
+            if (int.TryParse(_workers.Text, out value) && value >= 1 && value <= 32)
             {
                 // 内存值必须立即写入：点「开始整理」时要读到最新并发数，不能等去抖。
                 _context.Settings.Sorter.Workers = value;
@@ -491,7 +494,39 @@ namespace MediaTools.App.Views
             // 地址栏、搜索、深色模式全都没有 —— 是整页最不像 Win11 的一处。
             string picked = Dialogs.FolderPicker.Pick("选择要整理的素材文件夹",
                 _context.Settings.Sorter.LastRoot);
-            if (!string.IsNullOrEmpty(picked)) SetRoot(picked);
+            if (!string.IsNullOrEmpty(picked)) TryAcceptRoot(picked, false);
+        }
+
+        public bool CanAcceptRoot(string path, out string reason)
+        {
+            reason = "当前任务尚未结束，请稍后拖入目录。";
+            if (_busy) return false;
+            reason = "请拖入一个存在且可访问的素材目录。";
+            try
+            {
+                if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(Path.GetFullPath(path))) return false;
+            }
+            catch (Exception) { return false; }
+            reason = string.Empty;
+            return true;
+        }
+
+        /// <summary>选根与拖放共用入口；自动动作仅为只读扫描。</summary>
+        public bool TryAcceptRoot(string path, bool startScan)
+        {
+            string reason;
+            if (!CanAcceptRoot(path, out reason))
+            {
+                AppendLog(reason);
+                MainWindow.Instance.ShowToast(reason);
+                return false;
+            }
+            SetRoot(Path.GetFullPath(path));
+            _table.ItemsSource = null;
+            _statTotal.Text = _statReview.Text = _statGroups.Text = "0";
+            UpdateEmptyState();
+            if (startScan) OnScan(null, null);
+            return true;
         }
 
         private void SetRoot(string path)
@@ -540,9 +575,23 @@ namespace MediaTools.App.Views
                 // 「扫描 / 开始整理」按钮永久灰掉，而日志里一个字都不会有。必须在这里兜住。
                 try
                 {
-                    ScanSummary summary = _context.Sorter.Scan(root, options, ffprobe, null);
+                    ScanSummary summary = _context.Sorter.Scan(root, options, _context.Python, ffprobe,
+                        delegate(string line)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate { AppendLog(line); }));
+                        },
+                        delegate(SortProgress p)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (!string.Equals(root, _context.Settings.Sorter.LastRoot, StringComparison.OrdinalIgnoreCase)) return;
+                                _progressText.Text = p.Message;
+                            }));
+                        },
+                        delegate { return _cancelRequested; });
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        if (!string.Equals(root, _context.Settings.Sorter.LastRoot, StringComparison.OrdinalIgnoreCase)) return;
                         _table.ItemsSource = summary.Groups;
                         UpdateEmptyState();
                         _statTotal.Text = summary.TotalFiles.ToString();
@@ -555,6 +604,15 @@ namespace MediaTools.App.Views
                             : summary.Message;
                         AppendLog("扫描完成：" + summary.TotalFiles + " 个文件，" + summary.Groups.Count + " 个分组。");
                         MainWindow.Instance.ShowToast("扫描完成 · " + summary.TotalFiles + " 个文件");
+                    }));
+                }
+                catch (OperationCanceledException)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        AppendLog("扫描已取消。");
+                        _progress.IsIndeterminate = false;
+                        _progressText.Text = "已取消";
                     }));
                 }
                 catch (Exception ex)
@@ -605,7 +663,7 @@ namespace MediaTools.App.Views
                 try
                 {
                     SortResult result = _context.Sorter.Preview(
-                        root, options, ffprobe,
+                        root, options, _context.Python, ffprobe,
                         delegate(SortProgress p)
                         {
                             Dispatcher.BeginInvoke(new Action(delegate
@@ -622,6 +680,7 @@ namespace MediaTools.App.Views
 
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        if (!string.Equals(root, _context.Settings.Sorter.LastRoot, StringComparison.OrdinalIgnoreCase)) return;
                         _progress.IsIndeterminate = false;
                         _progress.Value = 0;
                         _progressText.Text = result.Message;
@@ -635,6 +694,15 @@ namespace MediaTools.App.Views
                         {
                             MainWindow.Instance.ShowToast("预览完成");
                         }
+                    }));
+                }
+                catch (OperationCanceledException)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        AppendLog("预览已取消。");
+                        _progress.IsIndeterminate = false;
+                        _progressText.Text = "已取消";
                     }));
                 }
                 catch (Exception ex)
@@ -698,12 +766,21 @@ namespace MediaTools.App.Views
 
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        if (!string.Equals(root, _context.Settings.Sorter.LastRoot, StringComparison.OrdinalIgnoreCase)) return;
                         AppendLog(result.Message);
                         if (!string.IsNullOrEmpty(result.ReportPath)) AppendLog("报告：" + result.ReportPath);
                         _progressText.Text = result.Message;
                         // Toast 宽度有限（Size.ToastMinWidth 260 / MaxWidth 420），
                         // 完整结果已经在进度文案和日志里，这里只给一句结论
                         MainWindow.Instance.ShowToast(ToastBrief(result.Message, 28));
+                    }));
+                }
+                catch (OperationCanceledException)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        AppendLog("整理已取消。");
+                        _progressText.Text = "已取消";
                     }));
                 }
                 catch (Exception ex)
@@ -751,7 +828,7 @@ namespace MediaTools.App.Views
             SorterOptions snapshot = new SorterOptions();
             snapshot.OrientationMode = options.OrientationMode;
             snapshot.GroupMode = options.GroupMode;
-            snapshot.Workers = options.Workers;
+            snapshot.Workers = Math.Max(1, Math.Min(options.Workers, 32));
             snapshot.AccurateSamples = options.AccurateSamples;
             snapshot.DeleteOriginalsAfterVerify = options.DeleteOriginalsAfterVerify;
             snapshot.LastRoot = options.LastRoot;
