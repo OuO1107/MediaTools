@@ -20,13 +20,13 @@ namespace MediaTools.Modules.Sorter
     /// <summary>
     /// 素材整理。合并了两套旧实现：
     /// - 快速模式走内置 C# 实现（不依赖 Python，且独有 20 种图片 / RAW 后缀分类）
-    /// - 准确模式调用 Python 脚本（OpenCV 人脸 / 人体方向检测，判定质量更高）
-    /// 缺失 OpenCV / Python 时不禁用入口，只降级到快速模式并明确提示。
+    /// - 准确模式先走同一元数据链，仅含糊的正方形视频调用 Python 内容分析。
+    /// 元数据明确时不依赖 OpenCV / Python，不因视觉低置信或依赖缺失而降级。
     /// </summary>
     public class SorterService
     {
         private const string ModuleName = "Sorter";
-        private const string DetectorVersion = "first-video-display-v2";
+        private const string DetectorVersion = "metadata-final-display-v3";
         private readonly Dictionary<ProbeCacheKey, MediaFile> _sessionCache = new Dictionary<ProbeCacheKey, MediaFile>();
         private readonly Dictionary<string, ProbeCacheKey> _cachedPaths = new Dictionary<string, ProbeCacheKey>(StringComparer.OrdinalIgnoreCase);
         private readonly object _cacheLock = new object();
@@ -215,7 +215,7 @@ namespace MediaTools.Modules.Sorter
             }
             if (options.OrientationMode == 1 && log != null)
             {
-                log("准确模式依赖 Python + OpenCV + ffprobe，当前条件不足，已回退到快速（元数据）模式；原生容器快路仍会尝试。");
+                log("当前按元数据整理；仅含糊的正方形视频需要 Python + OpenCV + ffprobe，依赖不足时原位保留待确认。");
             }
             return RunNative(root, options, ffprobe, progress, log, isCancelled);
         }
@@ -684,13 +684,9 @@ namespace MediaTools.Modules.Sorter
             }
 
             bool accurateRequested = options.OrientationMode == 1;
-            bool accurateUsed = pending.Count > 0 && accurateRequested && python != null && python.Found
-                && ffprobe != null && ffprobe.Found
-                && IdentifyAccurate(root, pending, options, python, ffprobe, progress, isCancelled, log);
-            if (!accurateUsed && pending.Count > 0)
+            // 所有未命中项先走进程内容器／ffprobe 元数据链，非方形显示尺寸直接终判。
+            if (pending.Count > 0)
             {
-                if (accurateRequested && log != null)
-                    log("准确路径不可用或失败：本批回落元数据，并保留 Review。");
                 int completed = 0;
                 try
                 {
@@ -703,12 +699,6 @@ namespace MediaTools.Modules.Sorter
                             Stopwatch timer = Stopwatch.StartNew();
                             Probe(file, ffprobe != null && ffprobe.Found ? ffprobe.Path : null, isCancelled);
                             file.IdentifyMilliseconds = timer.Elapsed.TotalMilliseconds;
-                            if (accurateRequested)
-                            {
-                                file.Review = true;
-                                file.Category = MediaOrientation.Review;
-                                file.Error = (file.Error + "；准确路径不可用，元数据结果需人工确认").Trim('；');
-                            }
                             int done = Interlocked.Increment(ref completed);
                             if (progress != null && (done % 5 == 0 || done == pending.Count))
                                 progress(new SortProgress { Percent = done * 100 / pending.Count,
@@ -720,6 +710,27 @@ namespace MediaTools.Modules.Sorter
                     throw new OperationCanceledException("识别已取消。", ex);
                 }
             }
+            List<MediaFile> ambiguous = new List<MediaFile>();
+            if (accurateRequested)
+            {
+                foreach (MediaFile file in pending)
+                    if (RequiresContentAnalysis(file)) ambiguous.Add(file);
+            }
+            bool accurateUsed = ambiguous.Count > 0 && python != null && python.Found
+                && ffprobe != null && ffprobe.Found
+                && IdentifyAccurate(root, ambiguous, options, python, ffprobe, progress, isCancelled, log);
+            if (!accurateUsed)
+            {
+                foreach (MediaFile file in ambiguous)
+                {
+                    file.Review = true;
+                    file.Category = MediaOrientation.Review;
+                    file.Error = (file.Error + "；含糊素材内容分析不可用，原位保留待人工确认").Trim('；');
+                }
+            }
+            if (log != null)
+                log("识别分流：元数据处理 " + pending.Count + "，内容分析候选 " + ambiguous.Count
+                    + "；明确元数据不抽帧，会话复用 " + hits);
             if (isCancelled != null && isCancelled()) throw new OperationCanceledException("识别已取消。");
 
             int invalidated = cacheInvalidated, reviews = 0, processes = 0;
@@ -765,6 +776,16 @@ namespace MediaTools.Modules.Sorter
                 foreach (KeyValuePair<string, int> item in sources)
                     log("识别来源：" + item.Key + "，" + item.Value + " 个视频");
             }
+        }
+
+        private static bool RequiresContentAnalysis(MediaFile file)
+        {
+            // 含糊条件与 Python 一致：有效显示尺寸为正方形且旋转值为 0。
+            // 异常元数据／矩阵已经标 Review，直接留原地，不交内容启发式覆盖。
+            return !file.Review && string.IsNullOrEmpty(file.Error)
+                && file.Category == MediaOrientation.Square
+                && file.DisplayWidth > 0 && file.DisplayHeight > 0
+                && file.DisplayWidth == file.DisplayHeight && file.Rotation == 0;
         }
 
         private static double Percentile(List<double> values, double fraction)
@@ -976,9 +997,9 @@ namespace MediaTools.Modules.Sorter
                 file.Error = row.error ?? string.Empty;
                 file.Review = row.review;
                 file.Category = ParseCategory(row.category);
-                file.IdentifyMilliseconds = row.identify_ms;
+                file.IdentifyMilliseconds += row.identify_ms;
                 file.VisualMilliseconds = row.visual_ms;
-                file.FfprobeProcesses = row.ffprobe_processes;
+                file.FfprobeProcesses += row.ffprobe_processes;
                 if (file.Category == MediaOrientation.Unknown || file.Category == MediaOrientation.Review || file.Review)
                 {
                     file.Review = true;
@@ -1394,6 +1415,8 @@ namespace MediaTools.Modules.Sorter
         {
             // Review 标记优先于分类枚举：Unknown + Review 也必须原位保留，不能建目录或复制。
             if (file.Review || file.Category == MediaOrientation.Review) return string.Empty;
+            // 防御旧会话或外部清单只带 Unknown、漏带布尔 Review 的情况。
+            if (file.Category == MediaOrientation.Unknown) return string.Empty;
             string categoryName;
             if (file.IsVideo)
             {

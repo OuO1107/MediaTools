@@ -4,9 +4,9 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- 合并后整体提权：老板键需要控制管理员级窗口、读 Explorer 内存隐藏托盘图标。
-             代价是每次启动会弹一次 UAC，开机自启改用计划任务规避。 -->
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+        <!-- 默认与资源管理器同权限运行，避免跨完整性级别拖放被 UIPI 拦截。
+             老板键的全局热键无需整体提权；控制管理员目标时保留界面中的按需提权入口。 -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
       </requestedPrivileges>
     </security>
   </trustInfo>

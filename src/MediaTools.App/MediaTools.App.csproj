@@ -15,8 +15,8 @@
     <RootNamespace>MediaTools.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
-    <!-- 合并后整体提权：老板键需要隐藏管理员级窗口 -->
-    <UACExecutionLevel>requireAdministrator</UACExecutionLevel>
+    <!-- 默认跟随启动者权限；管理员目标仍可通过现有入口按需提权。 -->
+    <UACExecutionLevel>asInvoker</UACExecutionLevel>
     <!-- 高 DPI 单点声明（替代 app.manifest 里的 dpiAware / dpiAwareness）。
          两处并存会触发 WFO0003，且运行时到底听谁的取决于加载顺序。
          PerMonitorV2：拖到不同缩放的显示器上时窗口与控件按新 DPI 重排，
