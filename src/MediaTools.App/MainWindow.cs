@@ -83,6 +83,8 @@ namespace MediaTools.App
         private bool _syncing;
         private IntPtr _windowHandle;
         private HwndSource _source;
+        private string _currentPage;
+        private string _dropRejection;
 
         public IntPtr WindowHandle
         {
@@ -100,6 +102,10 @@ namespace MediaTools.App
             MinWidth = 900;
             MinHeight = 620;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            AllowDrop = true;
+            PreviewDragOver += OnFileDragOver;
+            PreviewDrop += OnFileDrop;
+            DragLeave += delegate { _dropRejection = null; };
 
             // 窗口底色 —— Mica 能不能透出来，全看这一行（Bug: 背板被自身底色盖住）。
             //
@@ -631,6 +637,58 @@ namespace MediaTools.App
             if (item != null) Navigate(item.Tag as string);
         }
 
+        private bool CanAcceptFileDrop(string[] paths, out string reason)
+        {
+            reason = "每次只能拖入一个目录。";
+            if (paths == null || paths.Length != 1) return false;
+            UIElement page;
+            if (_currentPage != null && _pages.TryGetValue(_currentPage, out page))
+            {
+                SorterView sorter = page as SorterView;
+                if (sorter != null) return sorter.CanAcceptRoot(paths[0], out reason);
+                ResolveView resolve = page as ResolveView;
+                if (resolve != null) return resolve.CanAcceptRoot(paths[0], out reason);
+            }
+            reason = "请先切到素材整理或时间线转换页，再拖入目录。";
+            return false;
+        }
+
+        private void OnFileDragOver(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            string reason;
+            bool accepted = CanAcceptFileDrop(e.Data.GetData(DataFormats.FileDrop) as string[], out reason);
+            e.Effects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+            if (!accepted && _dropRejection != reason)
+            {
+                _dropRejection = reason;
+                ShowToast(reason);
+            }
+        }
+
+        private void OnFileDrop(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            // 在隧道路由收口，局部 Drop 不再收到同一次事件。
+            e.Handled = true;
+            e.Effects = DragDropEffects.None;
+            _dropRejection = null;
+            string[] paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+            string reason;
+            if (!CanAcceptFileDrop(paths, out reason))
+            {
+                ShowToast(reason);
+                return;
+            }
+            UIElement page = _pages[_currentPage];
+            SorterView sorter = page as SorterView;
+            bool accepted = sorter != null
+                ? sorter.TryAcceptRoot(paths[0], true)
+                : ((ResolveView)page).TryAcceptRoot(paths[0], true);
+            if (accepted) e.Effects = DragDropEffects.Copy;
+        }
+
         /// <summary>
         /// 切页并同步两个导航列表的选中态。
         ///
@@ -655,6 +713,7 @@ namespace MediaTools.App
         {
             // 仍以页面名表校验合法性：表里没有 = 非法/空页面名，直接 return（语义不变）。
             if (string.IsNullOrEmpty(page) || !_pageFactories.ContainsKey(page)) return;
+            _currentPage = page;
 
             // 懒构造：首次导航到该页时才在 UI 线程上 new 并挂进 _pageHost，之后复用同一实例。
             // 构造函数末尾的 Navigate("sorter") 会命中这条路径把 sorter 建出来，

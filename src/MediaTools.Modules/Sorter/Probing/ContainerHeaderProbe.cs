@@ -113,11 +113,10 @@ namespace MediaTools.Modules.Sorter.Probing
             }
             if (moovStart < 0 || moovEnd <= moovStart) return false;
 
-            // 2) 遍历 moov 下的 trak，只接受 handler=vide 且有有效尺寸的轨道，
-            //    多条视频轨时取面积最大的那条
-            int bestWidth = 0;
-            int bestHeight = 0;
-            int bestRotation = 0;
+            // 与 ffprobe v:0 一致，固定取第一条视频轨。首轨异常时回落，绝不偷换成后续轨。
+            int firstWidth = 0, firstHeight = 0, firstRotation = 0;
+            int videoTracks = 0;
+            bool firstValid = false;
 
             stream.Position = moovStart;
             int guard = 0;
@@ -129,27 +128,39 @@ namespace MediaTools.Modules.Sorter.Probing
                 {
                     int width, height, rotation;
                     string handler;
-                    if (TryReadTrak(stream, trak.PayloadStart, trak.End,
-                            out width, out height, out rotation, out handler)
-                        && handler == "vide"
-                        && width > 0 && height > 0
-                        && width * height > bestWidth * bestHeight)
+                    bool valid = TryReadTrak(stream, trak.PayloadStart, trak.End,
+                        out width, out height, out rotation, out handler);
+                    if (handler == null)
                     {
-                        bestWidth = width;
-                        bestHeight = height;
-                        bestRotation = rotation;
+                        result.Review = true;
+                        result.Error = "无法确认轨道顺序或类型，须核对第一主视频轨";
+                        return false;
+                    }
+                    if (handler == "vide" && videoTracks++ == 0)
+                    {
+                        firstValid = valid && width > 0 && height > 0;
+                        firstWidth = width;
+                        firstHeight = height;
+                        firstRotation = rotation;
                     }
                 }
                 if (trak.End <= trak.PayloadStart) break;
                 if (!TrySeek(stream, trak.End)) break;
             }
 
-            if (bestWidth <= 0 || bestHeight <= 0) return false;
+            if (!firstValid)
+            {
+                result.Review = videoTracks > 0;
+                result.Error = videoTracks > 1
+                    ? "多视频轨的第一主视频轨尺寸或显示矩阵异常，未改选后续轨"
+                    : "第一主视频轨缺失或显示信息无效";
+                return false;
+            }
 
             result.Ok = true;
-            result.Width = bestWidth;
-            result.Height = bestHeight;
-            result.Rotation = bestRotation;
+            result.Width = firstWidth;
+            result.Height = firstHeight;
+            result.Rotation = firstRotation;
             result.Container = "isobmff";
             return true;
         }
@@ -215,6 +226,7 @@ namespace MediaTools.Modules.Sorter.Probing
             if (!TryReadExact(stream, box.PayloadStart, buffer, buffer.Length)) return false;
 
             int version = buffer[0];
+            if (version != 0 && version != 1) return false;
             int matrixOffset = version == 1 ? 52 : 40;
             int widthOffset = version == 1 ? 88 : 76;
             int heightOffset = version == 1 ? 92 : 80;
@@ -222,22 +234,50 @@ namespace MediaTools.Modules.Sorter.Probing
 
             int a = ReadInt32BE(buffer, matrixOffset);
             int b = ReadInt32BE(buffer, matrixOffset + 4);
-            int rawWidth = ReadInt32BE(buffer, widthOffset);
-            int rawHeight = ReadInt32BE(buffer, heightOffset);
+            int u = ReadInt32BE(buffer, matrixOffset + 8);
+            int c = ReadInt32BE(buffer, matrixOffset + 12);
+            int d = ReadInt32BE(buffer, matrixOffset + 16);
+            int v = ReadInt32BE(buffer, matrixOffset + 20);
+            int x = ReadInt32BE(buffer, matrixOffset + 24);
+            int y = ReadInt32BE(buffer, matrixOffset + 28);
+            int w = ReadInt32BE(buffer, matrixOffset + 32);
+            long rawWidth = ReadUInt32BE(buffer, widthOffset);
+            long rawHeight = ReadUInt32BE(buffer, heightOffset);
 
-            width = rawWidth >> 16;     // 16.16 定点
-            height = rawHeight >> 16;
-            rotation = RotationFromMatrix(a, b);
-            return width > 0 && height > 0;
+            // 不截断非整数显示尺寸；这种变换交给 ffprobe，并保留 Review。
+            if ((rawWidth & 0xffff) != 0 || (rawHeight & 0xffff) != 0) return false;
+            width = (int)(rawWidth >> 16);
+            height = (int)(rawHeight >> 16);
+            if (width <= 0 || height <= 0) return false;
+            if (!IsOrthogonalRotationMatrix(a, b, u, c, d, v, x, y, w)) return false;
+            return TryRotationFromMatrix(a, b, out rotation);
         }
 
-        private static int RotationFromMatrix(int a, int b)
+        internal static bool IsOrthogonalRotationMatrix(int a, int b, int u, int c, int d, int v, int x, int y, int w)
         {
-            if (a == 0 && b == 0) return 0;   // 矩阵无效（部分分片 MP4）
+            const double scale = 65536.0;
+            double da = a / scale, db = b / scale, dc = c / scale, dd = d / scale;
+            // u/v/w 是 2.30；a/b/c/d/x/y 是 16.16。平移不改变画面方向。
+            double tolerance = 0.0001;
+            double determinant = da * dd - db * dc;
+            double dot = da * dc + db * dd;
+            return u == 0 && v == 0 && w == 1073741824
+                && Math.Abs(determinant - 1.0) <= tolerance
+                && Math.Abs(dot) <= tolerance
+                && Math.Abs(Math.Abs(da) + Math.Abs(db) - 1.0) <= tolerance
+                && Math.Abs(Math.Abs(dc) + Math.Abs(dd) - 1.0) <= tolerance;
+        }
+
+        private static bool TryRotationFromMatrix(int a, int b, out int rotation)
+        {
+            rotation = 0;
+            if (a == 0 && b == 0) return false;
             double degrees = Math.Atan2(b, a) * 180.0 / Math.PI;
             if (degrees < 0) degrees += 360.0;
             int snapped = (int)Math.Round(degrees / 90.0) * 90;
-            return ((snapped % 360) + 360) % 360;
+            if (Math.Abs(degrees - snapped) > 0.5) return false;
+            rotation = ((snapped % 360) + 360) % 360;
+            return true;
         }
 
         /// <summary>
@@ -289,6 +329,10 @@ namespace MediaTools.Modules.Sorter.Probing
         {
             public int Width;
             public int Height;
+            public int DisplayWidth;
+            public int DisplayHeight;
+            public bool Valid;
+            public string Error;
             public bool Found;
         }
 
@@ -325,12 +369,19 @@ namespace MediaTools.Modules.Sorter.Probing
 
             MatroskaState state = new MatroskaState();
             FindTracks(stream, segmentStart, segmentEnd, state, 0);
-            if (!state.Found || state.Width <= 0 || state.Height <= 0) return false;
+            if (!state.Found || !state.Valid || state.Width <= 0 || state.Height <= 0)
+            {
+                result.Review = state.Found;
+                result.Error = state.Error ?? "第一主视频轨显示信息无效";
+                return false;
+            }
 
             result.Ok = true;
             result.Width = state.Width;
             result.Height = state.Height;
             result.Rotation = 0;    // MKV 对普通视频没有标准化的旋转字段
+            result.DisplayWidth = state.DisplayWidth > 0 ? state.DisplayWidth : state.Width;
+            result.DisplayHeight = state.DisplayHeight > 0 ? state.DisplayHeight : state.Height;
             result.Container = "matroska";
             return true;
         }
@@ -404,6 +455,8 @@ namespace MediaTools.Modules.Sorter.Probing
             long trackType = -1;
             int width = 0;
             int height = 0;
+            int displayWidth = 0, displayHeight = 0;
+            bool supported = true;
 
             long saved = stream.Position;
             stream.Position = start;
@@ -426,7 +479,8 @@ namespace MediaTools.Modules.Sorter.Probing
                 }
                 else if (id == 0xE0)    // Video
                 {
-                    ReadVideoElement(stream, payloadStart, payloadEnd, ref width, ref height, depth + 1);
+                    supported = ReadVideoElement(stream, payloadStart, payloadEnd, ref width, ref height,
+                        ref displayWidth, ref displayHeight, depth + 1);
                 }
 
                 if (unknown) break;
@@ -435,20 +489,26 @@ namespace MediaTools.Modules.Sorter.Probing
             }
             stream.Position = saved;
 
-            if (trackType == 1 && width > 0 && height > 0)
+            if (trackType == 1 || trackType < 0)
             {
+                // Found 表示已经遇到首轨，即使首轨异常，也不能继续选第二轨。
+                state.Found = true;
+                state.Valid = trackType == 1 && supported && width > 0 && height > 0;
                 state.Width = width;
                 state.Height = height;
-                state.Found = true;
+                state.DisplayWidth = displayWidth;
+                state.DisplayHeight = displayHeight;
+                state.Error = state.Valid ? null : "Matroska 第一主视频轨尺寸、显示单位或变换不受快路支持";
             }
         }
 
-        private static void ReadVideoElement(FileStream stream, long start, long end,
-            ref int width, ref int height, int depth)
+        private static bool ReadVideoElement(FileStream stream, long start, long end,
+            ref int width, ref int height, ref int displayWidth, ref int displayHeight, int depth)
         {
-            if (depth > MaxEbmlDepth) return;
+            if (depth > MaxEbmlDepth) return false;
 
             long saved = stream.Position;
+            bool supported = true;
             stream.Position = start;
             int guard = 0;
             while (stream.Position < end && guard++ < MaxElementCount)
@@ -462,21 +522,32 @@ namespace MediaTools.Modules.Sorter.Probing
                 long payloadEnd = unknown ? end : payloadStart + size;
                 if (payloadEnd > end) payloadEnd = end;
 
-                if (id == 0xB0 || id == 0xBA)   // PixelWidth / PixelHeight
+                if (id == 0xB0 || id == 0xBA || id == 0x54B0 || id == 0x54BA)
                 {
                     long value;
                     if (TryReadEbmlUInt(stream, payloadStart, payloadEnd, out value) && value > 0 && value <= int.MaxValue)
                     {
                         if (id == 0xB0) width = (int)value;
-                        else height = (int)value;
+                        else if (id == 0xBA) height = (int)value;
+                        else if (id == 0x54B0) displayWidth = (int)value;
+                        else displayHeight = (int)value;
                     }
+                    else supported = false;
                 }
+                else if (id == 0x54B2 || id == 0x54AA || id == 0x54BB || id == 0x54CC || id == 0x54DD)
+                {
+                    // 非像素显示单位、裁边交给 ffprobe；不把比例或裁边值误当像素。
+                    long value;
+                    if (!TryReadEbmlUInt(stream, payloadStart, payloadEnd, out value) || value != 0) supported = false;
+                }
+                else if (id == 0x7670) supported = false; // 投影／显示旋转需回落校验。
 
                 if (unknown) break;
                 if (payloadEnd < payloadStart) break;
                 stream.Position = payloadEnd;
             }
             stream.Position = saved;
+            return supported;
         }
 
         // ================================================================= AVI

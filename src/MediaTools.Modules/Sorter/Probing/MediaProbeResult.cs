@@ -21,5 +21,12 @@ namespace MediaTools.Modules.Sorter.Probing
 
         /// <summary>容器类型，仅用于日志与统计（isobmff / matroska / riff-avi）。</summary>
         public string Container;
+
+        /// <summary>显示尺寸。容器显示变换无法确认时保持 0，并由调用方标 Review。</summary>
+        public int DisplayWidth;
+        public int DisplayHeight;
+        public string Source;
+        public string Error;
+        public bool Review;
     }
 }
