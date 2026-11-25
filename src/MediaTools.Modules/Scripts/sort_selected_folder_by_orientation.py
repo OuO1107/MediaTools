@@ -56,6 +56,8 @@ MAX_WORKERS = 32
 _THREAD_STATE = threading.local()
 _CV2_MODULE = None
 _PREFLIGHT_ERROR = ""
+_PREFLIGHT_LOCK = threading.Lock()
+_PREFLIGHT_DONE = False
 
 
 @dataclass
@@ -110,7 +112,7 @@ def parse_args() -> argparse.Namespace:
         "--orientation-mode",
         choices=["fast", "accurate"],
         default="fast",
-        help="fast: classify by metadata width/height/rotation. accurate: sample frames and detect content direction before falling back to metadata.",
+        help="fast: classify by metadata. accurate: keep definitive metadata and only sample ambiguous square videos with zero rotation.",
     )
     parser.add_argument(
         "--accurate-samples",
@@ -380,6 +382,15 @@ def classify(width: int | None, height: int | None, rotation: int) -> tuple[str,
     return "square", display_width, display_height
 
 
+def requires_content_analysis(width: int | None, height: int | None, rotation: int) -> bool:
+    """含糊条件：有效显示尺寸为正方形，且旋转值为 0（含未声明旋转时的默认值）。
+
+    非方形的有效元数据直接终判；缺尺寸、非正交旋转、异常矩阵留待人工确认，
+    不借助暗光、激光等场景下不可靠的画面启发式覆盖元数据。
+    """
+    return bool(width and height and width > 0 and height > 0 and width == height and rotation == 0)
+
+
 def _rotate_frame(cv2, image, angle: int):
     if angle == 0:
         return image
@@ -467,8 +478,20 @@ def _thread_classifiers(cv2, paths: list[Path] | None = None) -> tuple[tuple, st
     return classifiers, ""
 
 
+def ensure_content_analysis_ready() -> None:
+    """仅第一个含糊文件触发整批预检，明确元数据链不导入 OpenCV。"""
+    global _PREFLIGHT_DONE
+    with _PREFLIGHT_LOCK:
+        if not _PREFLIGHT_DONE:
+            preflight_error = preflight_accurate_mode()
+            _PREFLIGHT_DONE = True
+            if preflight_error:
+                print(preflight_error + "; ambiguous videos will require manual review", file=sys.stderr, flush=True)
+
+
 def detect_content_axis(path: Path, sample_count: int, rotation: int = 0) -> tuple[bool | None, int, float, str]:
     """关闭自动旋转，固定在原始像素坐标检测；调用方换算到显示坐标。"""
+    ensure_content_analysis_ready()
     if _PREFLIGHT_ERROR:
         return None, 0, 0.0, _PREFLIGHT_ERROR
     cv2 = _CV2_MODULE
@@ -542,10 +565,13 @@ def classify_with_mode(
     accurate_samples: int,
 ) -> tuple[str, int | None, int | None, str, int, float, str]:
     category, display_width, display_height = classify(width, height, rotation)
-    if orientation_mode == "accurate" and (category == "unknown" or not display_width or not display_height):
-        return "review", display_width, display_height, "metadata_unknown_review", 0, 0.0, "unknown metadata dimensions; manual review required"
     if orientation_mode != "accurate":
         return category, display_width, display_height, "metadata", 0, 0.0, ""
+    if category == "unknown" or rotation not in {0, 90, 180, 270}:
+        return "review", display_width, display_height, "metadata_unknown_review", 0, 0.0, "invalid metadata dimensions or rotation; manual review required"
+    # 元数据可定案时必须在任何内容分析调用之前返回；不再产生视觉冲突或低置信降级。
+    if not requires_content_analysis(display_width, display_height, rotation):
+        return category, display_width, display_height, "metadata_final", 0, 0.0, ""
 
     sideways, visual_rotation, visual_score, visual_error = detect_content_axis(path, accurate_samples, rotation)
     if sideways is None:
@@ -576,10 +602,6 @@ def classify_with_mode(
 
 def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None = None,
                progress: ProgressReporter | None = None, identified: dict[str, dict] | None = None) -> list[VideoPlan]:
-    if args.orientation_mode == "accurate" and identified is None:
-        preflight_error = preflight_accurate_mode()
-        if preflight_error:
-            print(preflight_error + "; results will require manual review", file=sys.stderr, flush=True)
     date_pattern = re.compile(args.date_folder_regex)
     if sources is None:
         sources = iter_source_videos(root)
@@ -619,8 +641,9 @@ def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None 
             category, display_width, display_height, orientation_source, visual_rotation, visual_score, visual_error = classify_with_mode(
                 source, pixel_display_width, pixel_display_height, rotation, args.orientation_mode, args.accurate_samples,
             )
-            visual_ms = (time.perf_counter() - visual_started) * 1000
-        if error:
+            if args.orientation_mode == "accurate" and requires_content_analysis(pixel_display_width, pixel_display_height, rotation):
+                visual_ms = (time.perf_counter() - visual_started) * 1000
+        if error or category == "unknown":
             category = "review"
         if visual_error:
             error = f"{error}; {visual_error}".strip("; ")
@@ -740,11 +763,11 @@ def source_matches_plan(plan: VideoPlan) -> bool:
         return False
 
 
-def keep_plan_for_review(plan: VideoPlan) -> None:
+def keep_plan_for_review(plan: VideoPlan, error: str = "source changed before or during write; manual review required") -> None:
     plan.category = "review"
     plan.category_name = "需人工确认（原位保留）"
     plan.status = "manual_review_original_kept"
-    plan.error = "source changed before or during write; manual review required"
+    plan.error = error
     plan.destination = plan.source
 
 
@@ -753,6 +776,9 @@ def execute_plan(plans: list[VideoPlan], execute: bool, workers: int, progress: 
         return
 
     def copy_plan(plan: VideoPlan) -> VideoPlan:
+        if plan.category in {"review", "unknown"}:
+            keep_plan_for_review(plan, plan.error)
+            return plan
         if not source_matches_plan(plan):
             keep_plan_for_review(plan)
             return plan
@@ -871,9 +897,12 @@ def delete_verified_originals(plans: list[VideoPlan], progress: ProgressReporter
     skipped = 0
     total = len(plans)
     for index, plan in enumerate(plans, 1):
-        if plan.category == "review" or not is_video(plan.source):
+        if plan.category in {"review", "unknown"} or not is_video(plan.source):
             skipped += 1
-            plan.status = "manual_review_original_kept" if plan.category == "review" else "image_original_kept"
+            if plan.category in {"review", "unknown"}:
+                keep_plan_for_review(plan, plan.error)
+            else:
+                plan.status = "image_original_kept"
             if progress:
                 progress.advance("delete", f"删除原位置素材 {index}/{total}：需人工确认，保留原片", index, total)
             continue

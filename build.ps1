@@ -218,7 +218,7 @@ Set-Content -LiteralPath (Join-Path $dist 'build-report.txt') -Encoding UTF8 -Va
     ("Target:         net10.0-windows (win-x64)"),
     ("SelfContained:  " + $selfContainedLabel),
     ("PublishSingleFile: true"),
-    ("UAC:            requireAdministrator（整体提权，未改动）"),
+    ("UAC:            asInvoker（默认跟随启动者权限，支持资源管理器拖放）"),
     ("ThemeKeyCheck:  " + $themeCheckResult),
     ("Artifact:       " + $exe.Name + "  (" + $sizeMb + " MB)"),
     ("SHA256:         " + $hash)
