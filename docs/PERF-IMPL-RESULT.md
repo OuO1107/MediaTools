@@ -360,3 +360,27 @@ XAML 拆分用「聚合入口」：`Controls.xaml` / `Layout.xaml` 保留但只�
 | 提交数 | — | **6 个逻辑提交** |
 
 *注：产物 +6.2% 不是回归，而是新增代码的真实体积 —— 进程内探测层、高对比度字典、`WindowMatchPolicy`，以及拆分产生的 14 个新小类型与各自的字符串常量。*
+
+
+## 2026-11-25 续单记录：源码候选，未取得新性能数字
+
+任务：tid-xc-mediatools-fix-1125-r2。此节新增记录；上文 2026-10-17 的数字保持为历史结果。
+
+- 方向固定第一视频轨；异常矩阵／首轨／显示变换保留 Review。MKV 显示尺寸参与分类。
+- Scan、Preview、RunNative 共用有界识别入口；UI、C#、Python 均支持 workers 1–32。Python ffprobe 单文件 15 秒超时，准确链连续 120 秒无进度终止进程树。
+- SorterService 持有会话缓存。键含标准路径、长度、LastWriteTimeUtc、模式、采样数、探测器与工具标识；属性不明、正在写入、刚写完或 Review 文件不入缓存。未命中视频按子集送 Python；准确执行从标准输入接本次已识别清单，执行前复核源状态。
+- 长度与 mtime 不是内容身份。缓存不跨进程持久化；复制前、复制后和删除前仍检查当前源状态及既有副本大小校验。Review 原位保留；准确链合并图片复制，但图片不进入视频原件删除。
+- DraftDiscoveryService 仅在一次扫描内缓存每个工程的 project.json 名称映射；未知／损坏清单继续回落目录名。未扩展扫描深度或加密草稿策略。
+- 新增只读 Identify 入口和现有 PerfBaseline 的独立 recognition 模式。此模式在旧设置写入／合成媒体逻辑之前返回。默认不复制、不删除；附加 --recognition-preview 才运行产品预览并写 CSV。
+
+办公电脑由王姐准备候选程序集后运行（本机未构建、未执行此工具）：
+
+```powershell
+.\PerfBaseline.exe --recognition-root "D:\固定样本\复杂目录" --recognition-preview --recognition-repeat 3 --recognition-cancel-ms 100
+```
+
+此入口分别测 workers=1/4/8/16/32、快速／准确两模式、会话冷扫与暖扫、Preview、Run 的只读识别段；输出文件集合／分类签名、命中数、Review、ffprobe／Python 启动尝试数、视觉耗时及逐文件 p50/p95。它不清理操作系统磁盘缓存，因此不能把 session-cold 称为物理磁盘冷读。依赖缺失时准确链标跳过。
+
+验收使用同一份固定样本，包含 10k 混合文件、深层复杂目录、长尾容器、多轨、旋转与 MKV 显示信息；分别在网络盘和机械盘测。对独立样本副本增／删／改后，在同一个 UI 会话重新 Scan→Preview→Run，核对缓存失效和输入集合／输出。另用更改模式、采样数、工具或脚本版本检查失效。工具的 Run-identify-only 不执行复制，不能替代真实整理和删除验收。
+
+静态验证入口：python3 tools/verify_recognition_static.py --phase all。只解析源码、内存 compile 和 diff --check；不代表 C# 编译或 Windows 真机通过。新性能数字、速度倍率、取消延迟与具体准确率均待办公电脑测得，不沿用上文旧倍率作本续单结论。

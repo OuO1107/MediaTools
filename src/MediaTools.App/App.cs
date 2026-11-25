@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using MediaTools.App.Dialogs;
 using MediaTools.Core;
@@ -257,6 +258,10 @@ namespace MediaTools.App
             if (startMinimized || settings.Startup.StartMinimized)
             {
                 window.WindowState = WindowState.Minimized;
+                // Hide 不负责首次创建 HWND。先建句柄，让已有 SourceInitialized
+                // 完成消息钩子、全局热键注册、绑定恢复和重绑定时器；不显示窗口。
+                IntPtr handle = new WindowInteropHelper(window).EnsureHandle();
+                AppLog.Info("App", "后台启动消息窗口已初始化，HWND=" + handle);
                 window.Hide();
                 ShowTrayHint();
             }

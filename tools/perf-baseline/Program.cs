@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core.Logging;
@@ -30,6 +32,8 @@ namespace PerfBaseline
 
         private static int Main(string[] args)
         {
+            string recognitionRoot = ArgValue(args, "--recognition-root");
+            if (recognitionRoot != null) return RunRecognitionBench(recognitionRoot, args);
             string videoDir = ArgValue(args, "--videos");
             string treeDir = ArgValue(args, "--tree");
             string ffprobe = FindTool("ffprobe.exe");
@@ -369,6 +373,118 @@ namespace PerfBaseline
                 ReportRaw("mem.allocPerInProcessProbe.bytes",
                     (after - before) / (double)allocRounds, "bytes");
             }
+        }
+
+        /// <summary>本续单入口：同一真实目录、同一输入集合，对照会话冷／暖和各执行入口。</summary>
+        private static int RunRecognitionBench(string root, string[] args)
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+            root = Path.GetFullPath(root);
+            if (!Directory.Exists(root)) { Console.Error.WriteLine("样本目录不存在。"); return 2; }
+            ToolStatus ffprobe = new ToolStatus { Found = false };
+            ToolStatus python = new ToolStatus { Found = false };
+            string ffprobePath = FindTool("ffprobe.exe");
+            string pythonPath = FindTool("python.exe");
+            if (ffprobePath != null) { ffprobe.Found = true; ffprobe.Path = ffprobePath; }
+            if (pythonPath != null) { python.Found = true; python.Path = pythonPath; }
+            bool preview = args.Contains("--recognition-preview");
+            int repeats;
+            if (!int.TryParse(ArgValue(args, "--recognition-repeat"), out repeats)) repeats = 3;
+            repeats = Math.Max(1, Math.Min(repeats, 10));
+            List<object> results = new List<object>();
+            bool consistent = true;
+            Console.WriteLine("会话冷／暖只描述探测缓存；本工具不清理操作系统磁盘缓存。时间为 UTC。");
+            Console.WriteLine("请用独立固定样本目录；--recognition-preview 会按产品口径写 CSV，不复制或删除素材。");
+            for (int mode = 0; mode <= 1; mode++)
+            {
+                if (mode == 1 && (!python.Found || !ffprobe.Found))
+                {
+                    Console.WriteLine("准确链依赖缺失：本轮跳过，不能记作通过。");
+                    continue;
+                }
+                string expected = null;
+                foreach (int workers in new[] { 1, 4, 8, 16, 32 })
+                {
+                    SorterService sorter = new SorterService();
+                    SorterOptions options = new SorterOptions { Workers = workers, OrientationMode = mode,
+                        AccurateSamples = 5, GroupMode = 0, DeleteOriginalsAfterVerify = false };
+                    for (int repeat = 0; repeat < repeats; repeat++)
+                    {
+                        sorter.ClearSessionCache();
+                        foreach (string temperature in new[] { "session-cold", "session-warm" })
+                        {
+                            List<string> log = new List<string>();
+                            Stopwatch timer = Stopwatch.StartNew();
+                            ScanSummary scan = sorter.Scan(root, options, python, ffprobe,
+                                line => { lock (log) log.Add(line); });
+                            double elapsed = timer.Elapsed.TotalMilliseconds;
+                            string signature = RecognitionSignature(scan.Files);
+                            if (expected == null) expected = signature;
+                            consistent &= expected == signature;
+                            List<double> perFile = scan.Files.Where(file => file.IsVideo && !file.CacheHit)
+                                .Select(file => file.IdentifyMilliseconds).OrderBy(value => value).ToList();
+                            results.Add(new { phase = "Scan", temperature, mode, workers, repeat,
+                                utc = DateTime.UtcNow, elapsed_ms = elapsed, count = scan.Files.Count,
+                                cache_hits = scan.Files.Count(file => file.CacheHit), review = scan.ReviewCount,
+                                cache_invalidations = sorter.LastCacheInvalidations,
+                                ffprobe_launch_attempts = scan.Files.Sum(file => file.FfprobeProcesses),
+                                python_launch_attempts = sorter.LastPythonLaunchAttempts,
+                                visual_ms = scan.Files.Sum(file => file.VisualMilliseconds),
+                                p50_ms = RecognitionPercentile(perFile, 0.50),
+                                p95_ms = RecognitionPercentile(perFile, 0.95), signature, events = log });
+                        }
+                        Stopwatch identifyTimer = Stopwatch.StartNew();
+                        List<MediaFile> identified = sorter.Identify(root, options, python, ffprobe, null);
+                        consistent &= expected == RecognitionSignature(identified);
+                        results.Add(new { phase = "Run-identify-only", mode, workers, repeat,
+                            elapsed_ms = identifyTimer.Elapsed.TotalMilliseconds,
+                            signature = RecognitionSignature(identified),
+                            cache_hits = identified.Count(file => file.CacheHit),
+                            ffprobe_launch_attempts = identified.Sum(file => file.FfprobeProcesses),
+                            python_launch_attempts = sorter.LastPythonLaunchAttempts });
+                        if (preview)
+                        {
+                            Stopwatch previewTimer = Stopwatch.StartNew();
+                            SortResult result = sorter.Preview(root, options, python, ffprobe, null, null, null);
+                            results.Add(new { phase = "Preview", mode, workers, repeat,
+                                elapsed_ms = previewTimer.Elapsed.TotalMilliseconds, result.Success,
+                                result.Review, result.ReportPath });
+                            consistent &= result.Success && result.Copied == 0
+                                && expected == RecognitionSignature(result.Files);
+                        }
+                    }
+                }
+            }
+            int cancelMs;
+            if (int.TryParse(ArgValue(args, "--recognition-cancel-ms"), out cancelMs) && cancelMs > 0)
+            {
+                Stopwatch timer = Stopwatch.StartNew();
+                bool cancelled = false;
+                try
+                {
+                    new SorterService().Scan(root, new SorterOptions { Workers = 4 }, python, ffprobe, null, null,
+                        () => timer.ElapsedMilliseconds >= cancelMs);
+                }
+                catch (OperationCanceledException) { cancelled = true; }
+                results.Add(new { phase = "cancel-readonly", requested_ms = cancelMs,
+                    elapsed_ms = timer.Elapsed.TotalMilliseconds, cancelled });
+            }
+            Console.WriteLine(JsonSerializer.Serialize(new { utc = DateTime.UtcNow, root, consistent, results },
+                new JsonSerializerOptions { WriteIndented = true }));
+            return consistent ? 0 : 1;
+        }
+
+        private static double RecognitionPercentile(List<double> values, double fraction)
+        {
+            return values.Count == 0 ? 0 : values[Math.Max(0, (int)Math.Ceiling(values.Count * fraction) - 1)];
+        }
+
+        private static string RecognitionSignature(List<MediaFile> files)
+        {
+            string text = string.Join("\n", files.OrderBy(file => file.Path, StringComparer.OrdinalIgnoreCase)
+                .Select(file => string.Join("|", file.Path, file.Group, file.IsVideo, file.Category,
+                    file.Width, file.Height, file.Rotation, file.DisplayWidth, file.DisplayHeight, file.Review)));
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
         }
 
         /// <summary>端到端：直接跑 SorterService.Scan，这是用户真正感知的数字。</summary>

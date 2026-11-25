@@ -77,6 +77,7 @@ namespace MediaTools.Modules.Sorter
     public class ScanSummary
     {
         public List<GroupSummary> Groups { get; set; }
+        public List<MediaFile> Files { get; set; }
         public int TotalFiles { get; set; }
         public int ReviewCount { get; set; }
         public bool FfprobeAvailable { get; set; }
@@ -85,6 +86,7 @@ namespace MediaTools.Modules.Sorter
         public ScanSummary()
         {
             Groups = new List<GroupSummary>();
+            Files = new List<MediaFile>();
             Message = string.Empty;
         }
     }
@@ -97,6 +99,7 @@ namespace MediaTools.Modules.Sorter
 
     public class SortResult
     {
+        public List<MediaFile> Files { get; set; }
         public bool Success { get; set; }
         public int Copied { get; set; }
         public int Skipped { get; set; }
@@ -106,6 +109,7 @@ namespace MediaTools.Modules.Sorter
 
         public SortResult()
         {
+            Files = new List<MediaFile>();
             ReportPath = string.Empty;
             Message = string.Empty;
         }
@@ -121,7 +125,24 @@ namespace MediaTools.Modules.Sorter
         public int Width { get; set; }
         public int Height { get; set; }
         public int Rotation { get; set; }
+        public int DisplayWidth { get; set; }
+        public int DisplayHeight { get; set; }
+        public string ProbeSource { get; set; }
+        public bool Review { get; set; }
         public MediaOrientation Category { get; set; }
         public string Error { get; set; }
+        public bool SourceStateKnown { get; set; }
+        public long SourceLength { get; set; }
+        public long SourceLastWriteUtcTicks { get; set; }
+        public bool CacheHit { get; set; }
+        public double IdentifyMilliseconds { get; set; }
+        public double VisualMilliseconds { get; set; }
+        public int FfprobeProcesses { get; set; }
+
+        public MediaFile()
+        {
+            ProbeSource = string.Empty;
+            Error = string.Empty;
+        }
     }
 }

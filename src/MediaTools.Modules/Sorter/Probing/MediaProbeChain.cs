@@ -41,12 +41,13 @@ namespace MediaTools.Modules.Sorter.Probing
         {
             if (ContainerHeaderProbe.TryProbe(path, out result))
             {
+                if (string.IsNullOrEmpty(result.Source)) result.Source = "container-header";
                 Interlocked.Increment(ref _inProcessCount);
                 return true;
             }
 
             Interlocked.Increment(ref _fallbackCount);
-            result = new MediaProbeResult();
+            // 保留首轨／矩阵异常的 Review 原因，供 ffprobe 回落后合并。
             return false;
         }
 

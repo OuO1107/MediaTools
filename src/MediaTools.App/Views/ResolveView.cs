@@ -251,10 +251,45 @@ namespace MediaTools.App.Views
             string picked = Dialogs.FolderPicker.Pick("选择剪映草稿根目录",
                 _context.Settings.Resolve.DraftRoot);
             if (string.IsNullOrEmpty(picked)) return;
-            _context.Settings.Resolve.DraftRoot = picked;
-            _rootText.Text = picked;
+            TryAcceptRoot(picked, true);
+        }
+
+        public bool CanAcceptRoot(string path, out string reason)
+        {
+            reason = "当前任务尚未结束，请稍后拖入草稿目录。";
+            if (_busy) return false;
+            reason = "请拖入草稿目录，或名称为 draft_content.json 的草稿文件。";
+            try
+            {
+                if (string.IsNullOrWhiteSpace(path)) return false;
+                string full = Path.GetFullPath(path);
+                if (!Directory.Exists(full) && !(File.Exists(full) &&
+                    string.Equals(Path.GetFileName(full), "draft_content.json", StringComparison.OrdinalIgnoreCase))) return false;
+            }
+            catch (Exception) { return false; }
+            reason = string.Empty;
+            return true;
+        }
+
+        /// <summary>只发现草稿，不自动调用转换。</summary>
+        public bool TryAcceptRoot(string path, bool startScan)
+        {
+            string reason;
+            if (!CanAcceptRoot(path, out reason))
+            {
+                AppendLog(reason);
+                MainWindow.Instance.ShowToast(reason);
+                return false;
+            }
+            string full = Path.GetFullPath(path);
+            _context.Settings.Resolve.DraftRoot = full;
+            _rootText.Text = full;
+            _drafts.ItemsSource = null;
+            UpdateDraftsEmpty();
+            UpdateActions();
             if (_context.Save != null) _context.Save();
-            OnRescan(null, null);
+            if (startScan) OnRescan(null, null);
+            return true;
         }
 
         private void OnRescan(object sender, RoutedEventArgs e)
@@ -285,6 +320,7 @@ namespace MediaTools.App.Views
                     List<ProjectEntry> projects = _context.DraftDiscovery.Scan(root);
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        if (!string.Equals(root, _context.Settings.Resolve.DraftRoot, StringComparison.OrdinalIgnoreCase)) return;
                         List<DraftEntry> flat = new List<DraftEntry>();
                         foreach (ProjectEntry project in projects)
                         {
