@@ -1,0 +1,51 @@
+{
+  "mode": "delete-source-race",
+  "time": "2026-11-27T04:50:48.354256+08:00",
+  "injected": true,
+  "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\delete-source-race\\261127\\_orientation_sort_batches\\20261127-045048-5a16016e5b8d40d580f6e710dcc94274\\manifest.json",
+  "before_action": {
+    "SchemaVersion": 1,
+    "RunId": "5a16016e5b8d40d580f6e710dcc94274",
+    "Root": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\delete-source-race\\261127",
+    "CreatedAt": "2026-11-27T04:50:48.356256+08:00",
+    "State": "Running",
+    "Entries": [
+      {
+        "Id": 1,
+        "Kind": "Copy",
+        "Source": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\delete-source-race\\261127\\sample.mp4",
+        "Target": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\delete-source-race\\261127\\261127横版素材\\sample.mp4",
+        "Sha256": "281f6ef6e137a00f95beeea580b4e192af62f4fd0b2275d7da200f25615b6fc6",
+        "Length": 3519,
+        "State": "Applied",
+        "UndoState": "None"
+      },
+      {
+        "Id": 2,
+        "Kind": "Delete",
+        "Source": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\delete-source-race\\261127\\sample.mp4",
+        "Target": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\delete-source-race\\261127\\261127横版素材\\sample.mp4",
+        "Sha256": "281f6ef6e137a00f95beeea580b4e192af62f4fd0b2275d7da200f25615b6fc6",
+        "Length": 3519,
+        "State": "Pending",
+        "UndoState": "None"
+      }
+    ]
+  },
+  "replacement_sha256": "6af99d0ce697224f9c00e66f08e4d0429b78fa9de108280d4f6e33215b2e5a82",
+  "replacement_length": 3519,
+  "mutation_succeeded": false,
+  "mutation_kind": "write",
+  "source_file_id_before": [
+    3659066362,
+    1125899906883540
+  ],
+  "backup_file_id": [
+    3659066362,
+    1407374883594202
+  ],
+  "mutation_blocked": "PermissionError: [Errno 13] Permission denied: 'D:\\\\muse\\\\MediaTools\\\\.workbuddy-ai\\\\evidence\\\\sorter-undo-p1-fixed\\\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\\\delete-source-race\\\\261127\\\\sample.mp4'",
+  "finished_at": "2026-11-27T04:50:48.701513+08:00",
+  "exit_code": 0,
+  "peak_parallel_copies": 0
+}

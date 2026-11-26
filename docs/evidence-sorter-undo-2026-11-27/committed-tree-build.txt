@@ -1,0 +1,21 @@
+  正在确定要还原的项目…
+  已还原 D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Core\MediaTools.Core.csproj (用时 69 毫秒)。
+  已还原 D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.App\MediaTools.App.csproj (用时 73 毫秒)。
+  已还原 D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\MediaTools.Modules.csproj (用时 73 毫秒)。
+  MediaTools.Core -> D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Core\bin\x64\Release\net10.0-windows\win-x64\MediaTools.Core.dll
+D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\Sorter\SorterService.cs(1557,28): warning IDE0051: 未使用私有成员“SorterService.ReadValue” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\Sorter\SorterService.cs(1659,29): warning IDE0051: 未使用私有成员“SorterService.CountReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\Sorter\SorterService.cs(1678,31): warning IDE0051: 未使用私有成员“SorterService.FindLatestReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\MediaTools.Modules.csproj]
+  MediaTools.Modules -> D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\bin\x64\Release\net10.0-windows\win-x64\MediaTools.Modules.dll
+CSC : error CS7064: 打开图标文件 D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.App\..\..\assets\app.ico 时出错 -- Could not find a part of the path 'D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\assets\app.ico'. [D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.App\MediaTools.App.csproj]
+
+生成失败。
+
+D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\Sorter\SorterService.cs(1557,28): warning IDE0051: 未使用私有成员“SorterService.ReadValue” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\Sorter\SorterService.cs(1659,29): warning IDE0051: 未使用私有成员“SorterService.CountReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\Sorter\SorterService.cs(1678,31): warning IDE0051: 未使用私有成员“SorterService.FindLatestReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.Modules\MediaTools.Modules.csproj]
+CSC : error CS7064: 打开图标文件 D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.App\..\..\assets\app.ico 时出错 -- Could not find a part of the path 'D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\assets\app.ico'. [D:\muse\MediaTools\.workbuddy-ai\commit-check\1511057\src\MediaTools.App\MediaTools.App.csproj]
+    3 个警告
+    1 个错误
+
+已用时间 00:00:02.78

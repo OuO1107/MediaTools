@@ -1,0 +1,51 @@
+{
+  "mode": "archive-source-replace-race",
+  "time": "2026-11-27T04:50:48.932514+08:00",
+  "injected": true,
+  "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\archive-source-replace-race\\261127\\_orientation_sort_batches\\20261127-045048-a3755bfca57b4225b35bc6b2ce10277a\\manifest.json",
+  "before_action": {
+    "SchemaVersion": 1,
+    "RunId": "a3755bfca57b4225b35bc6b2ce10277a",
+    "Root": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\archive-source-replace-race\\261127",
+    "CreatedAt": "2026-11-27T04:50:48.934512+08:00",
+    "State": "Running",
+    "Entries": [
+      {
+        "Id": 1,
+        "Kind": "Copy",
+        "Source": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\archive-source-replace-race\\261127\\sample.ARW",
+        "Target": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\archive-source-replace-race\\261127\\261127arw\\sample.ARW",
+        "Sha256": "8c0ba1357f5bdecda90d49af59d128b9a4ba125f08144f2ddc8d22fe151bd6d7",
+        "Length": 49,
+        "State": "Applied",
+        "UndoState": "None"
+      },
+      {
+        "Id": 2,
+        "Kind": "Archive",
+        "Source": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\archive-source-replace-race\\261127\\sample.ARW",
+        "Target": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\archive-source-replace-race\\261127\\261127原素材\\sample.ARW",
+        "Sha256": "8c0ba1357f5bdecda90d49af59d128b9a4ba125f08144f2ddc8d22fe151bd6d7",
+        "Length": 49,
+        "State": "Pending",
+        "UndoState": "None"
+      }
+    ]
+  },
+  "replacement_sha256": "b8b00e50d74f5ebcb29e083101aa0917213342d27d8361f7a1a3e000f609e6a4",
+  "replacement_length": 49,
+  "mutation_succeeded": false,
+  "mutation_kind": "replace",
+  "source_file_id_before": [
+    3659066362,
+    1125899906883557
+  ],
+  "backup_file_id": [
+    3659066362,
+    1125899906883557
+  ],
+  "mutation_blocked": "PermissionError: [WinError 5] 拒绝访问。: 'D:\\\\muse\\\\MediaTools\\\\.workbuddy-ai\\\\evidence\\\\sorter-undo-p1-fixed\\\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\\\archive-source-replace-race\\\\replacement.ARW' -> 'D:\\\\muse\\\\MediaTools\\\\.workbuddy-ai\\\\evidence\\\\sorter-undo-p1-fixed\\\\20261127-045042-ade936c4619c4093a65aa6d3f883144e\\\\archive-source-replace-race\\\\261127\\\\sample.ARW'",
+  "finished_at": "2026-11-27T04:50:49.303910+08:00",
+  "exit_code": 0,
+  "peak_parallel_copies": 0
+}

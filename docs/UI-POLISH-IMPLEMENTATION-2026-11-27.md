@@ -81,3 +81,72 @@ ListBox mode = Fluent.SegmentedListBox(new[] { "快速", "准确" }, 1);
 - 上述文件均位于 `docs/evidence-sorter-undo-2026-11-27/`，`source-sha256.txt` 记录产品及验证源码指纹。标准构建包含冻结 UI 的现有工作树状态，但服务验证工程不引用 App；冻结 UI 未验收、不会暂存或交付。
 - 已知限制：撤销恢复文件路径/内容，不是 ACL、ADS、文件 ID 等完整快照；全量预检拒绝时零素材动作，但执行中发生外部修改或 I/O 失败仍可能部分完成，不宣传为文件系统事务。未知或 Pending 状态不自动重试。
 - 本地提交首次被 Git 的 `Author identity unknown` 阻断。采用仅本条命令生效的自动化身份 `ZCode Agent <zcode-agent@localhost>`；不冒用用户或历史作者，不写全局/仓库身份配置，不推送、不合并。
+
+### 服务提交与独立快照（2026-11-27 04:32 +08:00）
+
+- 服务、自测、回归解码修正和上述证据已提交：`1511057`，分支 `feat/ui-polish-1127`。`git diff 8c00e3a...1511057 -- src/MediaTools.App src/MediaTools.Core/Theme` 为空，确认没有夹带冻结 UI 或主题代码。
+- 为排除工作区冻结 UI 对构建的影响，从该提交导出独立快照至 `.workbuddy-ai/commit-check/1511057/`，用同一 `dotnet build -c Release` 构建。首轮导出漏含已跟踪 `assets/app.ico`，因此 CS7064 缺图标；补齐同一提交内 `assets` 后构建成功，未改工程配置。两次输出分别为 `committed-tree-build.txt`、`committed-tree-build-rerun.txt`；后一轮为增量构建，不能用其0告警否认全量时的3条既有告警。
+- `sha256sum -c source-sha256.txt` 12项全部匹配，确认已验证源码未漂移。原始命令输出保留自身尾空白；源码/工程的 `git diff --check` 通过。
+- 规格与规范两路独立只读审阅已启动，固定审阅范围为 `8c00e3a...1511057`；结果见下节，不将测试通过等同于审阅无缺陷。
+
+### 两轴审阅与安全收紧草图（2026-11-27 04:36 +08:00）
+
+#### Standards
+
+独立规范审阅无文档标准违规、无值得单列的判断型 smell。仅审查提交区间，不含未提交冻结 UI；原始 stdout 尾空白不是代码格式缺陷；不建议无关重构。
+
+#### Spec
+
+独立规格审阅报告2项P1，必须先复现再修正，不能把 `1511057` 宣称为最终安全验收版：
+
+1. `sort_manifest.py` 外部 `--manifest` 分支跳过父主锁，没有阻止第二个实际 Python 写者。两个进程可能各持一份旧内存、覆盖 Entries，造成实际动作漏记。
+2. Python 删除原件时源哈希句柄已关闭，再读分类件哈希时可能有外部修改，随后路径 unlink 删除了未备份的新内容。归置使用硬链接后按路径删源也需要同类替换竞态用例。
+
+两轴汇总：Standards 0；Spec 2（最严重为P1数据安全），不跨轴抵消。当前仅要求代理先补可重复合成用例，主代理亲跑后才改产品。
+
+#### 调整后的用法与内部接口草图
+
+调用方仍用同一 `Run` / `Undo`、同一JSON schema，公开用法不变。新增私有锁状态是对原草图“父持锁足以覆盖子写者”的纠正，已明确报告，不能静默假定原来就安全。
+
+- 方案A（推荐）：保留原 `.lock` 为父会话/撤销排他锁；增加 `.writer.lock` 约束每一个真正写者。C# Session 创建时拿两锁；原生动作、Reload、Finish 必须持写者锁；准确模式只在子进程存活期间让出写者锁，父主锁不放；Python `--manifest` 持写者锁后再读最新清单；独立 Python CLI 与 Undo 拿两锁。子进程真退出后，父重取写者锁再 Reload；取得失败则禁止旧内存落盘。
+- 方案B（不选）：父在启动 Python 前放掉唯一主锁，让子取得。虽少一个锁，却会暴露整理未完时可被 Undo 的间隙，并改变原有会话锁承诺，不采用。
+- C# 内部边界拟为 `ReleaseWriterForChild()` / `ReacquireWriterAfterChild()` / `RequireWriter()`，不向公共业务 API 加参数；Python 复用现有 `ManifestFileLock` 实现第二个同目录门闩。所有写者同一协议，不能只给第二个CLI补一处局部锁。
+- 删除安全拟复用一个“持有源与备份句柄→哈希校验→按同一源句柄删除”的内部函数，覆盖 Delete 与 Archive 的源路径移除；Windows 句柄共享模式阻止写入/路径替换，硬链接归置额外校验两句柄文件身份。不能再以 `hash(path)` 后 `unlink(path)` 宣传无竞态。
+- 扩展验收：真实双写者拒绝且 Entries 不丢；分类件哈希期间写源；硬链接归置后替换源；上述失败不丢新内容，原48+20与旧15+25均需重跑。若实现被迫加类型绕过或多处临时补丁，停止报告，不硬拼。
+
+### P1 主代理复现与实施放行（2026-11-27 04:44 +08:00）
+
+- 04:39:37 主代理在未修产品上运行两个独立 `-I -B` Python 写者，父进程全程持主锁；两个实际 Copy 都成功，最终清单却只有1条 Entries。命令输出：`docs/evidence-sorter-undo-2026-11-27/repro-two-writers.txt`；合成现场：`.workbuddy-ai/evidence/sorter-undo/repro-two-writers-dfe244fbc6dc4648a6073bd59b4a8aa0/`。
+- 04:44:27 主代理运行可复用入口 `python -I -B tools/verify_sorter_undo.py --evidence-root D:/muse/MediaTools/.workbuddy-ai/evidence/sorter-undo-p1 --case delete-source-race`，断言真实失败：分类件读取期间源同长度改写并 fsync 成功，CLI 却退出0、删除新内容、标记 Delete Applied，备份仍为旧摘要。输出：`docs/evidence-sorter-undo-2026-11-27/repro-delete-source-race.txt`；详细 `race-result.json` / `hook.json`：`.workbuddy-ai/evidence/sorter-undo-p1/20261127-044426-04de18e62bb347a5894d61f0c12fac6a/delete-source-race/`。
+- 两项均仅操作项目内新建合成文件；失败不是测试通过，`1511057` 仍不可作为最终安全版本。复现后放行上述双锁与同句柄删源服务修正；公开业务 API、JSON schema 和冻结 UI 范围不变，修后必须用同一负例与完整回归复验。
+- 随后实际查阅 Microsoft Learn 的 `CreateFileW`、`SetFileInformationByHandle`、`FILE_DISPOSITION_INFO` 和 `GetFileInformationByHandle` 官方原文：共享约束持续至关闭句柄，DELETE 权限也约束重命名；FileDispositionInfo 为类4并要求 DELETE 权限；文件卷序列号和文件索引用于硬链接身份核对。此阶段实施结果尚未验证，不将设计当成果。
+
+### Python 安全修正实跑（2026-11-27 04:51 +08:00）
+
+- 主代理实施统一 writer 锁：独立 CLI 先主锁后 writer，外部 `--manifest` 先 writer 再读取，持有至 CLI 结束；关闭后不能继续写入或补记 Finish。第二写者冲突立即退出，不排队用旧内存覆盖。
+- Delete 与 Archive 共用 `verified_remove`：Windows 源 READ|DELETE、share READ；备份只读保护到源删除结束，硬链接备份额外 share DELETE 并核对句柄文件身份；在相同句柄上读 SHA256 并以 FileDispositionInfo 删除。非 Windows 拒绝没有等价保护的删源，不回退路径 unlink。
+- 先小范围重跑三个竞态单例均通过，再按原命令运行完整 Python 套件，**23/23 通过**。输出：`docs/evidence-sorter-undo-2026-11-27/python-run-p1-fixed.txt`；完整证据：`.workbuddy-ai/evidence/sorter-undo-p1-fixed/20261127-045042-ade936c4619c4093a65aa6d3f883144e/evidence.json`。
+- 已读回竞态 hook：Delete 在真实备份 read 期间的 r+b 改写被 PermissionError 拒绝，未成功写入新内容；Archive 同窗口的替换也被拒绝；两写者用例第二进程被拒且父与第一写者 Entries 保留。不是把新内容删除当通过。
+- 系统删除边界从路径 unlink 改为句柄后，原取消/删除失败注入移至真实句柄删除调用前；内容变更和竞态注入仍实际改写/尝试改写文件，全部旧断言保留。无注入会明确失败，不允许空跑假绿。C# 交棒与全套回归尚未验证，服务还不能最终报完成。
+- 04:51–04:52 主代理用原命令重跑旧 C2 **15/15**、threefix smoke **25/25** 通过；输出 `legacy-c2-p1-fixed.txt`、`legacy-threefix-p1-fixed.txt`。旧脚本 UTC 时间保持原样，实际本机时段为 2026-11-27 04:51 +08:00。23项 JSON、两份真实竞态 hook 和双写者结果已另存上述 docs 证据目录，避免现场受忽略后失联。未更改构建/测试配置。
+- 04:54 独立规格代理仅复审这两份 Python 产品与验证 diff：未发现尚存 P1/P2，认为原两项 P1 在 Python 侧关闭；代理未运行、未写入，且没有审 C# 未完成交棒，因此不是最终跨语言验收。
+
+本次新增 Win32 实施依据（2026-11-27 +08:00 实际查阅）：
+- Microsoft Learn，CreateFileW：https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
+- Microsoft Learn，SetFileInformationByHandle：https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle
+- Microsoft Learn，FILE_DISPOSITION_INFO：https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_disposition_info
+- Microsoft Learn，GetFileInformationByHandle：https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfileinformationbyhandle
+
+### 迁移方案提交（2026-11-27 04:55 +08:00）
+
+- 独立方案已本地提交 `7d124af`，仅 `docs/WINUI-MIGRATION-PLAN-2026-11-27.md` 一个文件。包含源码白名单复用、四页原生重写顺序与截图合同、四个平台关卡、当前短诊断和14–20人日含缓冲估算；仍待主人和王姐拍板。
+- 未创建 WinUI 工程、未安装依赖、未写迁移代码、未推送/合并；文末明确首版 `1511057` 必须连同安全修正使用，不能作为独立最终安全基线。C# 服务修正仍在施工，不把文档提交混作服务验收。
+
+### 跨语言安全修正验收（2026-11-27 05:07 +08:00）
+
+- 主代理用原命令 `dotnet build -c Release` 构建成功：**0 错误、3 条既有 IDE0051 警告**，未改配置。输出 `docs/evidence-sorter-undo-2026-11-27/build-release-p1-fixed.txt`。
+- 主代理用同一独立工程真跑 `dotnet run --project tools/sorter-undo-test/SorterUndoTest.csproj -c Release -- --evidence D:/muse/MediaTools/tools/sorter-undo-test/evidence`，05:01:36–05:01:53 **53/53 通过、失败0**。已读回命令末尾和 JSON 的 Passed/Failed，不依赖截断预览。输出 `csharp-run-p1-fixed.txt`；原始 JSON 已逐字节复制并比对为 `csharp-results-p1-fixed.json`（均在上述 docs 证据目录）。完整合成现场为 `tools/sorter-undo-test/evidence/20261127-050136-2525a8cdfd84412491ee58bde409a26f/`。
+- 新增5项覆盖：原生整理拒绝第二 Python 写者；Python writer 阻止 C# Undo；Undo 在预检及逆动作间一直持 writer；准确模式真实进程启动失败后重取 writer 并补记 Interrupted；子 CLI 退出后重取 writer 失败时永久封闭，连外层 catch 的 Finish(false) 也不能覆盖。既有准确模式真实 CLI 场景同步确认交棒前两锁持有、完成后释放、撤销恢复快照。
+- C# Session、独立 Python CLI、外部 `--manifest` 和 Undo 统一双锁协议。实际内部方法为 `ReleaseWriterForPython` / `ReacquireWriterAfterPython`；主锁全程保留，writer 在调用会同步写 stdin 的 `RunStreaming` **之前**释放；子进程确认退出后先重取 writer 再 Reload，重取失败不等待、不重试、不得用旧内存补记。
+- 测试工程运行另有 `EnableGenerateDocumentationFile` 分析器提示（其文档生成原本关闭）；不等于主解决方案新增构建警告，也未为消除提示修改工程。旧静态回归仍因历史 backups 基线缺失阻断，不能以53/53替代该项通过。
+- 新建 `source-sha256-p1-fixed.txt`，12项产品/验证源码指纹全部核验匹配；旧 `source-sha256.txt` 保留其1511057历史含义。冻结 UI 未改动、未暂存，真实 App/设置/素材未触碰。安全修正待选择性提交及最终两轴独立复审，不提前宣称最终交付。
