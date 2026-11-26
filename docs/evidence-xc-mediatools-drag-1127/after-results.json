@@ -1,0 +1,81 @@
+[
+  {
+    "label": "admin-drag-after",
+    "command": [
+      "python3",
+      "-B",
+      "tools/verify_admin_drag.py"
+    ],
+    "returncode": 0,
+    "started_utc": "2026-11-26T18:35:27.703489+00:00",
+    "finished_utc": "2026-11-26T18:35:28.477484+00:00",
+    "elapsed_seconds": 0.774
+  },
+  {
+    "label": "static-all-after",
+    "command": [
+      "python3",
+      "-B",
+      "tools/verify_recognition_static.py",
+      "--phase",
+      "all"
+    ],
+    "returncode": 0,
+    "started_utc": "2026-11-26T18:35:28.477703+00:00",
+    "finished_utc": "2026-11-26T18:35:32.905253+00:00",
+    "elapsed_seconds": 4.428
+  },
+  {
+    "label": "static-c2-after",
+    "command": [
+      "python3",
+      "-B",
+      "tools/verify_recognition_static.py",
+      "--phase",
+      "c2"
+    ],
+    "returncode": 0,
+    "started_utc": "2026-11-26T18:35:32.905702+00:00",
+    "finished_utc": "2026-11-26T18:35:35.720238+00:00",
+    "elapsed_seconds": 2.815
+  },
+  {
+    "label": "c2-archive-smoke",
+    "command": [
+      "python3",
+      "-B",
+      "tools/verify_sorter_c2.py"
+    ],
+    "returncode": 0,
+    "started_utc": "2026-11-26T18:35:35.721052+00:00",
+    "finished_utc": "2026-11-26T18:35:37.608686+00:00",
+    "elapsed_seconds": 1.888
+  },
+  {
+    "label": "c3-smoke",
+    "command": [
+      "python3",
+      "-B",
+      "tools/verify_sorter_c3.py",
+      "smoke"
+    ],
+    "returncode": 0,
+    "started_utc": "2026-11-26T18:35:37.608919+00:00",
+    "finished_utc": "2026-11-26T18:35:39.164727+00:00",
+    "elapsed_seconds": 1.556
+  },
+  {
+    "label": "threefix-smoke",
+    "command": [
+      "python3",
+      "-B",
+      "tools/verify_sorter_threefix.py",
+      "--phase",
+      "smoke"
+    ],
+    "returncode": 0,
+    "started_utc": "2026-11-26T18:35:39.164888+00:00",
+    "finished_utc": "2026-11-26T18:35:41.446421+00:00",
+    "elapsed_seconds": 2.282
+  }
+]

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity version="1.0.0.0" name="MediaTools.素材工作台" type="win32" processorArchitecture="amd64"/>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <!-- 默认与资源管理器同权限运行，避免跨完整性级别拖放被 UIPI 拦截。
+             老板键的全局热键无需整体提权；控制管理员目标时保留界面中的按需提权入口。 -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <!-- 高 DPI 声明已移除（原来在这里写 dpiAware=true/pm + dpiAwareness=PerMonitorV2）。
+           .NET 的 WinForms/WPF SDK 会对此报 WFO0003：两份声明并存时
+           「谁来决定 DPI 模式」是歧义的，运行时行为取决于加载顺序。
+           现在统一由项目属性 <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+           单点声明，生成的清单由 SDK 负责，本文件不再插手。
+           WM_DPICHANGED 的响应逻辑在 MainWindow.WndProc 里。 -->
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>
