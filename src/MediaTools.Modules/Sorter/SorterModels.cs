@@ -131,6 +131,8 @@ namespace MediaTools.Modules.Sorter
         public bool Review { get; set; }
         public MediaOrientation Category { get; set; }
         public string Error { get; set; }
+        /// <summary>未开启删除时，成功归类后原件的归置路径。</summary>
+        public string OriginalArchivePath { get; set; }
         public bool SourceStateKnown { get; set; }
         public long SourceLength { get; set; }
         public long SourceLastWriteUtcTicks { get; set; }
@@ -143,6 +145,7 @@ namespace MediaTools.Modules.Sorter
         {
             ProbeSource = string.Empty;
             Error = string.Empty;
+            OriginalArchivePath = string.Empty;
         }
     }
 }

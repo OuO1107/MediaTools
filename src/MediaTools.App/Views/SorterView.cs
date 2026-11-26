@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
@@ -160,16 +160,14 @@ namespace MediaTools.App.Views
             // 不用下拉：原型就是这么画的，且平铺比下拉少一次点击、当前值一眼可见。
             // 样式（Segmented / SegmentItem）在 Controls.xaml 里本来就定义好了，
             // 之前这里是 new ComboBox()，等于这套样式一直没人用。
-            _mode = Fluent.SegmentedListBox(new string[] { "快速（元数据）", "准确（抽帧）" }, 1);
+            _mode = Fluent.SegmentedListBox(new string[] { "快速模式", "准确模式" }, 1);
             _mode.SelectionChanged += OnOptionChanged;
             AutomationProperties.SetName(_mode, "识别模式");
-            // 说明行文案必须随探测结果变化（DESIGN-SPEC §3.1）：准确模式缺 OpenCV 时，
-            // 选中后要提示「未安装 OpenCV，已回退快速模式」，且不禁用控件、不弹窗。
-            // 改造前这里是写死的静态字符串，永远说「未就绪时自动回退」，与实际探测结果无关。
+            // 说明按当前模式与依赖动态更新。
             // Fluent.Row 的说明只收字符串，所以按与 Fluent.Stat 相同的结构化契约取出
             // 它内部的说明 TextBlock（Border.Child = Grid，Grid.Children[0] = 文本 StackPanel，
             // Children[1] = 说明 TextBlock），在 LoadSettings 里按探测结果改写文案。
-            Border modeRow = Fluent.Row("识别模式", "准确模式需要 Python + OpenCV，未就绪时自动回退快速模式", _mode);
+            Border modeRow = Fluent.Row("识别模式", "准确模式全量核查；快速模式按元数据归类", _mode);
             _modeHint = (TextBlock)((StackPanel)((Grid)modeRow.Child).Children[0]).Children[1];
             left.Children.Add(modeRow);
             _workers = new TextBox();
@@ -187,7 +185,7 @@ namespace MediaTools.App.Views
             _samples = BuildCombo(new string[] { "3 帧", "5 帧", "8 帧", "10 帧" });
             _samples.SelectionChanged += OnOptionChanged;
             AutomationProperties.SetName(_samples, "抽帧数");
-            right.Children.Add(Fluent.Row("抽帧数", "仅准确模式生效", _samples));
+            right.Children.Add(Fluent.Row("抽帧数", "准确模式对每条视频抽帧；快速模式不抽帧", _samples));
 
             Grid.SetColumn(left, 0);
             Grid.SetColumn(right, 1);
@@ -200,7 +198,7 @@ namespace MediaTools.App.Views
             _deleteOriginals.Click += OnOptionChanged;
             AutomationProperties.SetName(_deleteOriginals, "整理后删除原位置素材");
             optionBody.Children.Add(Fluent.Row("整理后删除原位置素材",
-                "先复制并校验通过后才删除，且只作用於视频；图片原片不会被删除", _deleteOriginals));
+                "未勾选：分类副本成功后原件移入批次“原素材”；勾选则沿用现有删除流程，需人工确认的原件始终原地保留", _deleteOriginals));
             root.Children.Add(Fluent.Card("整理选项", "修改后立即生效", optionBody));
 
             // 结果表
@@ -408,20 +406,26 @@ namespace MediaTools.App.Views
             _samples.SelectedIndex = options.AccurateSamples == 3 ? 0 : options.AccurateSamples == 8 ? 2 : options.AccurateSamples == 10 ? 3 : 1;
             _deleteOriginals.IsChecked = options.DeleteOriginalsAfterVerify;
             SetRoot(options.LastRoot);
+            UpdateModeHint();
+        }
 
-            // 识别模式说明行随实际探测结果变化（DESIGN-SPEC §3.1）。
-            // 改造前这行是静态字符串「…未就绪时自动回退快速模式」，与实际探测结果无关。
-            // 规范明确要求：缺 OpenCV 时只在说明行提示，不禁用控件、不弹窗 ——
-            // 用户仍可切到准确模式，服务层运行时会回退快速模式并在日志里说明。
+        private void UpdateModeHint()
+        {
+            if (_modeHint == null) return;
             bool accurateReady = _context.Python != null && _context.Python.Found
                 && _context.Ffprobe != null && _context.Ffprobe.Found;
-            if (accurateReady)
+            _modeHint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Secondary");
+            if (_mode.SelectedIndex != 1)
             {
-                _modeHint.Text = "准确识别会检查 Python、OpenCV 与 ffprobe；运行路径和降级原因记入日志";
+                _modeHint.Text = "按元数据直接归类，不核查内容；画面与元数据矛盾时可能分错";
+            }
+            else if (accurateReady)
+            {
+                _modeHint.Text = "全部视频抽帧核查；内容明确且与元数据一致才归类，否则原位待确认；核查不可用时回退全人工";
             }
             else
             {
-                _modeHint.Text = "准确识别依赖 Python、OpenCV 与 ffprobe；缺失时会降级并标记原因";
+                _modeHint.Text = "准确模式内容核查不可用，回退为视频全人工确认，原位保留；缺少 Python 或 ffprobe";
                 _modeHint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Warning");
             }
         }
@@ -449,6 +453,7 @@ namespace MediaTools.App.Views
         private void OnOptionChanged(object sender, EventArgs e)
         {
             SaveOptions();
+            UpdateModeHint();
         }
 
         private void OnWorkersChanged(object sender, TextChangedEventArgs e)
@@ -857,6 +862,12 @@ namespace MediaTools.App.Views
         private void AppendLog(string line)
         {
             if (string.IsNullOrEmpty(line)) return;
+            if (_mode.SelectedIndex == 1 && (line.Contains("accurate_unavailable_review")
+                || line.Contains("准确模式内容核查不可用")))
+            {
+                _modeHint.Text = "准确模式内容核查不可用，已回退人工确认；受影响视频原位保留，原因见日志";
+                _modeHint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Warning");
+            }
             if (_log.Text == "等待任务…") _log.Text = string.Empty;
             _log.AppendText(line + Environment.NewLine);
             _log.ScrollToEnd();

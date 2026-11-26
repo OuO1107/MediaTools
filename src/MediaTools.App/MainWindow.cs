@@ -5,10 +5,12 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shell;
+using System.Collections.Specialized;
+using System.Text;
+using System.Windows.Interop;
 using MediaTools.Core.Theme;
 using MediaTools.App.Views;
 
@@ -85,6 +87,7 @@ namespace MediaTools.App
         private HwndSource _source;
         private string _currentPage;
         private string _dropRejection;
+        private bool _shellDropRegistered;
 
         public IntPtr WindowHandle
         {
@@ -340,6 +343,7 @@ namespace MediaTools.App
             };
 
             SourceInitialized += OnSourceInitialized;
+            Closed += OnWindowClosed;
             Closing += OnClosing;
             // 最大化后按钮要变成「还原」字形，否则用户没法判断当前状态。
             StateChanged += delegate { UpdateMaximizeGlyph(); };
@@ -531,9 +535,45 @@ namespace MediaTools.App
             if (_source != null)
             {
                 _source.AddHook(WndProc);
+                // 只给当前 HWND 放行 Shell HDROP 所需消息，不改进程级 UIPI 策略。
+                bool filterReady = false;
+                try
+                {
+                    filterReady = NativeMethods.ChangeWindowMessageFilterEx(
+                        _windowHandle, NativeMethods.WM_DROPFILES, NativeMethods.MSGFLT_ALLOW, IntPtr.Zero)
+                        && NativeMethods.ChangeWindowMessageFilterEx(
+                            _windowHandle, NativeMethods.WM_COPYDATA, NativeMethods.MSGFLT_ALLOW, IntPtr.Zero)
+                        && NativeMethods.ChangeWindowMessageFilterEx(
+                            _windowHandle, NativeMethods.WM_COPYGLOBALDATA, NativeMethods.MSGFLT_ALLOW, IntPtr.Zero);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("MainWindow", "管理员 Shell 拖放过滤器不可用；WPF/OLE 拖放仍保持启用。", ex);
+                }
+                if (filterReady)
+                {
+                    NativeMethods.DragAcceptFiles(_windowHandle, true);
+                    _shellDropRegistered = true;
+                }
+                else if (!_shellDropRegistered)
+                {
+                    AppLog.Warn("MainWindow", "管理员 Shell 拖放过滤器登记失败；WPF/OLE 拖放仍保持启用。");
+                }
             }
             ReapplyWindowBackdrop();
             _context.BossKey.RegisterHotkey(_windowHandle);
+        }
+
+        private void OnWindowClosed(object sender, EventArgs e)
+        {
+            if (_source != null) _source.RemoveHook(WndProc);
+            if (_shellDropRegistered && _windowHandle != IntPtr.Zero)
+            {
+                NativeMethods.DragAcceptFiles(_windowHandle, false);
+                _shellDropRegistered = false;
+            }
+            _source = null;
+            _windowHandle = IntPtr.Zero;
         }
 
         /// <summary>全局快捷键、托盘重建、DPI 变更与系统主题变化都在这里收口。</summary>
@@ -547,6 +587,12 @@ namespace MediaTools.App
             // WM_SETTINGCHANGE：系统设置项变更广播（审计 F-06 的标准做法 ——
             // 此前本类只接 HOTKEY 与 DPICHANGED，运行期切深浅色 / 强调色不生效）。
             const int WM_SETTINGCHANGE = 0x001A;
+            if (msg == (int)NativeMethods.WM_DROPFILES)
+            {
+                handled = true;
+                HandleShellDrop(wParam);
+                return IntPtr.Zero;
+            }
 
             if (msg == WM_HOTKEY && wParam.ToInt32() == MediaTools.Modules.BossKey.BossKeyService.HotkeyId)
             {
@@ -583,6 +629,56 @@ namespace MediaTools.App
             return IntPtr.Zero;
         }
 
+        private void HandleShellDrop(IntPtr handle)
+        {
+            try
+            {
+                uint count = NativeMethods.DragQueryFile(handle, uint.MaxValue, null, 0);
+                if (count == 0)
+                {
+                    ShowToast("拖入内容为空，请重试。");
+                    return;
+                }
+                if (count > 64)
+                {
+                    ShowToast("一次最多接收64个路径，请分批拖入。");
+                    return;
+                }
+                StringCollection paths = new StringCollection();
+                for (uint index = 0; index < count; index++)
+                {
+                    uint length = NativeMethods.DragQueryFile(handle, index, null, 0);
+                    if (length == 0 || length > 32767) continue;
+                    StringBuilder path = new StringBuilder((int)length + 1);
+                    if (NativeMethods.DragQueryFile(handle, index, path, (uint)path.Capacity) > 0)
+                        paths.Add(path.ToString());
+                }
+                string[] dropped = new string[paths.Count];
+                paths.CopyTo(dropped, 0);
+                string reason;
+                if (!CanAcceptFileDrop(dropped, out reason))
+                {
+                    ShowToast(reason);
+                    return;
+                }
+                UIElement page = _pages[_currentPage];
+                SorterView sorter = page as SorterView;
+                bool accepted = sorter != null
+                    ? sorter.TryAcceptRoot(dropped[0], true)
+                    : ((ResolveView)page).TryAcceptRoot(dropped[0], true);
+                if (!accepted) ShowToast("拖入目录未能载入，请确认目标页面和目录内容。");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("MainWindow", "处理 Windows Shell 拖放消息失败。", ex);
+                ShowToast("拖入未能载入，请重试。");
+            }
+            finally
+            {
+                if (handle != IntPtr.Zero) NativeMethods.DragFinish(handle);
+            }
+        }
+
         /// <summary>
         /// 响应 DPI 变更：把窗口挪到系统建议的位置并按新 DPI 重新缩放。
         ///
@@ -592,6 +688,28 @@ namespace MediaTools.App
         /// 才不会被系统拉伸成糊的 —— 这正是 T15 要消除 WFO0003 时
         /// 必须同时补上的那一半：声明对了，行为也得自己对。
         /// </summary>
+        private static class NativeMethods
+        {
+            internal const uint MSGFLT_ALLOW = 1;
+            internal const uint WM_DROPFILES = 0x0233;
+            internal const uint WM_COPYDATA = 0x004A;
+            internal const uint WM_COPYGLOBALDATA = 0x0049;
+
+            [DllImport("user32.dll", EntryPoint = "ChangeWindowMessageFilterEx", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool ChangeWindowMessageFilterEx(IntPtr hwnd, uint message, uint action,
+                IntPtr changeFilterStruct);
+
+            [DllImport("shell32.dll", EntryPoint = "DragAcceptFiles", SetLastError = false)]
+            internal static extern void DragAcceptFiles(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool accept);
+
+            [DllImport("shell32.dll", EntryPoint = "DragQueryFileW", CharSet = CharSet.Unicode, SetLastError = false)]
+            internal static extern uint DragQueryFile(IntPtr drop, uint file, StringBuilder path, uint size);
+
+            [DllImport("shell32.dll", EntryPoint = "DragFinish", SetLastError = false)]
+            internal static extern void DragFinish(IntPtr drop);
+        }
+
         private static void ApplyDpiChanged(IntPtr hwnd, IntPtr wParam, IntPtr lParam)
         {
             try
