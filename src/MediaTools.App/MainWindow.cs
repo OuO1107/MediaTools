@@ -12,6 +12,7 @@ using System.Collections.Specialized;
 using System.Text;
 using System.Windows.Interop;
 using MediaTools.Core.Theme;
+using MediaTools.Core.Logging;
 using MediaTools.App.Views;
 
 namespace MediaTools.App

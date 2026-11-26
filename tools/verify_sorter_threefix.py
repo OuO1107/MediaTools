@@ -235,14 +235,17 @@ def smoke():
         if source.is_file():
             shutil.copyfile(source, work / source.name)
     original = {p.name: digest(p) for p in work.iterdir()}
-    # 一旦误入媒体探测或内容分析就立即报错，不能靠“本机缺cv2”过关。
+    # 现行三修链先做元数据探测；本夹具显式使用不存在的 ffprobe，固定验证
+    # 探测不可用时的人工回退。内容检测仍禁止调用，避免依赖本机 OpenCV 环境。
     def forbidden(*args, **kwargs):
-        raise AssertionError("当前安全链不应调用媒体/内容探测")
-    module.probe_video = forbidden
+        raise AssertionError("人工回退夹具不应调用内容检测")
     module.detect_content_axis = forbidden
     module.ensure_content_analysis_ready = forbidden
     for mode in ("fast", "accurate"):
-        plans = module.build_plan(work, options(orientation_mode=mode))
+        plans = module.build_plan(
+            work,
+            options(orientation_mode=mode, ffprobe=str(work / "不存在的ffprobe")),
+        )
         check(len(plans) == 68, f"{mode}枚举48视频和20图片")
         videos = [p for p in plans if p.source.suffix.lower() == ".mp4"]
         images = [p for p in plans if p.source.suffix.lower() != ".mp4"]
