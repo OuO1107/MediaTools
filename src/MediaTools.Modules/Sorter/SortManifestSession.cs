@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -12,7 +14,7 @@ namespace MediaTools.Modules.Sorter
     {
         public string ManifestPath { get; }
 
-        public SortManifestException(string message, string manifestPath, Exception inner = null)
+        public SortManifestException(string message, string? manifestPath, Exception? inner = null)
             : base(message, inner) { ManifestPath = manifestPath ?? string.Empty; }
     }
 
@@ -20,7 +22,7 @@ namespace MediaTools.Modules.Sorter
     public sealed class SortManifestSession : IDisposable
     {
         private readonly FileStream _lock;
-        private FileStream _writerLock;
+        private FileStream? _writerLock;
         private SortManifest _manifest;
         private bool _disposed;
         private bool _faulted;
@@ -35,11 +37,11 @@ namespace MediaTools.Modules.Sorter
             _writerLock = writerLock;
         }
 
-        public static SortManifestSession Create(string root)
+        public static SortManifestSession Create(string? root)
         {
             string path = string.Empty;
-            FileStream batchLock = null;
-            FileStream writerLock = null;
+            FileStream? batchLock = null;
+            FileStream? writerLock = null;
             try
             {
                 root = SortManifestStore.CanonicalRoot(root);
@@ -96,7 +98,7 @@ namespace MediaTools.Modules.Sorter
                 SortManifestStore.CheckPath(_manifest.Root, target);
                 SortManifestStore.RequireIdentity(source, entry);
                 SortManifestStore.RequireAbsent(target);
-                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                Directory.CreateDirectory(Path.GetDirectoryName(target) ?? throw new IOException("目标路径缺少父目录：" + target));
                 SortManifestStore.CheckPath(_manifest.Root, target);
                 if (kind == "Copy") File.Copy(source, target, false);
                 else File.Move(source, target, false);
@@ -147,8 +149,7 @@ namespace MediaTools.Modules.Sorter
         // RunStreaming 会同步写 stdin；必须在调用它之前让出 writer，主锁仍由本会话持有。
         internal void ReleaseWriterForPython()
         {
-            RequireWriter();
-            FileStream writer = _writerLock;
+            FileStream writer = RequireWriter();
             _writerLock = null;
             try { writer.Dispose(); }
             catch (Exception ex)
@@ -180,11 +181,12 @@ namespace MediaTools.Modules.Sorter
             SortManifestStore.Save(ManifestPath, _manifest);
         }
 
-        private void RequireWriter()
+        private FileStream RequireWriter()
         {
             ThrowIfClosed();
             if (_writerLock == null)
                 throw new SortManifestException("写者锁已交给 Python，本会话不能执行文件动作或读写记录。", ManifestPath);
+            return _writerLock;
         }
 
         private void ThrowIfClosed()
@@ -208,24 +210,24 @@ namespace MediaTools.Modules.Sorter
     {
         public SortManifest() { }
         public int SchemaVersion { get; set; }
-        public string RunId { get; set; }
-        public string Root { get; set; }
+        public string RunId { get; set; } = string.Empty;
+        public string Root { get; set; } = string.Empty;
         public DateTimeOffset CreatedAt { get; set; }
-        public string State { get; set; }
-        public List<SortManifestEntry> Entries { get; set; }
+        public string State { get; set; } = string.Empty;
+        public List<SortManifestEntry> Entries { get; set; } = new List<SortManifestEntry>();
     }
 
     internal sealed class SortManifestEntry
     {
         public SortManifestEntry() { }
         public int Id { get; set; }
-        public string Kind { get; set; }
-        public string Source { get; set; }
-        public string Target { get; set; }
-        public string Sha256 { get; set; }
+        public string Kind { get; set; } = string.Empty;
+        public string Source { get; set; } = string.Empty;
+        public string Target { get; set; } = string.Empty;
+        public string Sha256 { get; set; } = string.Empty;
         public long Length { get; set; }
-        public string State { get; set; }
-        public string UndoState { get; set; }
+        public string State { get; set; } = string.Empty;
+        public string UndoState { get; set; } = string.Empty;
     }
 
     internal sealed record SortFileIdentity(long Length, string Sha256);
@@ -240,20 +242,20 @@ namespace MediaTools.Modules.Sorter
             return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
         }
 
-        internal static string AbsolutePath(string path)
+        internal static string AbsolutePath(string? path)
         {
             if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)
                 || path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal))
                 throw new IOException("路径必须是普通绝对路径：" + path);
             string full = Path.GetFullPath(path);
-            string volume = Path.GetPathRoot(full);
+            string volume = Path.GetPathRoot(full) ?? throw new IOException("路径缺少卷根目录：" + path);
             foreach (string component in full.Substring(volume.Length).Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
                 if (component.EndsWith(' ') || component.EndsWith('.') || component.Contains(':'))
                     throw new IOException("拒绝存在路径别名或备用数据流的路径：" + path);
             return Path.TrimEndingDirectorySeparator(full);
         }
 
-        internal static string CanonicalRoot(string root)
+        internal static string CanonicalRoot(string? root)
         {
             root = AbsolutePath(root);
             CheckNoReparse(root);
@@ -281,7 +283,7 @@ namespace MediaTools.Modules.Sorter
         private static void CheckNoReparse(string path)
         {
             bool leaf = true;
-            for (string current = path; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+            for (string? current = path; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
             {
                 FileAttributes? attributes = Attributes(current);
                 if (attributes != null)
@@ -316,7 +318,7 @@ namespace MediaTools.Modules.Sorter
                 return new SortFileIdentity(file.Length, Convert.ToHexString(SHA256.HashData(file)).ToLowerInvariant());
         }
 
-        internal static SortFileIdentity ReadIdentityOrAbsent(string path)
+        internal static SortFileIdentity? ReadIdentityOrAbsent(string path)
         {
             return Attributes(path) == null ? null : ReadIdentity(path);
         }
@@ -342,10 +344,11 @@ namespace MediaTools.Modules.Sorter
         {
             path = AbsolutePath(path);
             if (Path.GetFileName(path) != "manifest.json") throw new IOException("记录文件名必须是 manifest.json。");
-            string batch = Path.GetDirectoryName(path);
-            string batches = Path.GetDirectoryName(batch);
-            string root = Path.GetDirectoryName(batches);
-            if (root == null || Path.GetFileName(batches) != BatchFolder) throw new IOException("记录不在批次目录中。");
+            string? batch = Path.GetDirectoryName(path);
+            string? batches = Path.GetDirectoryName(batch);
+            string? root = Path.GetDirectoryName(batches);
+            if (batch == null || batches == null || root == null || Path.GetFileName(batches) != BatchFolder)
+                throw new IOException("记录不在批次目录中。");
             string name = Path.GetFileName(batch);
             if (name.Length != 48 || name[15] != '-'
                 || !DateTime.TryParseExact(name.Substring(0, 15), "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture,
@@ -363,12 +366,13 @@ namespace MediaTools.Modules.Sorter
             {
                 JsonElement value = json.RootElement;
                 RequireProperties(value, "SchemaVersion", "RunId", "Root", "CreatedAt", "State", "Entries");
-                SortManifest manifest = JsonSerializer.Deserialize<SortManifest>(value.GetRawText(), JsonOptions);
+                SortManifest? manifest = JsonSerializer.Deserialize<SortManifest>(value.GetRawText(), JsonOptions);
                 if (manifest == null || manifest.SchemaVersion != 1) throw new IOException("未知整理记录版本。");
-                if (!IsRunId(manifest.RunId) || !Path.GetFileName(Path.GetDirectoryName(path)).EndsWith("-" + manifest.RunId, StringComparison.Ordinal))
+                string? batchName = Path.GetFileName(Path.GetDirectoryName(path));
+                if (!IsRunId(manifest.RunId) || batchName == null || !batchName.EndsWith("-" + manifest.RunId, StringComparison.Ordinal))
                     throw new IOException("RunId 与批次目录不匹配。");
                 if (!SamePath(CanonicalRoot(manifest.Root), locationRoot)) throw new IOException("Root 与批次位置不匹配。");
-                string createdAt = value.GetProperty("CreatedAt").GetString();
+                string? createdAt = value.GetProperty("CreatedAt").GetString();
                 bool hasOffset = createdAt != null && (createdAt.EndsWith("Z", StringComparison.Ordinal)
                     || (createdAt.Length >= 6 && (createdAt[createdAt.Length - 6] == '+' || createdAt[createdAt.Length - 6] == '-')
                         && createdAt[createdAt.Length - 3] == ':'));
@@ -408,7 +412,7 @@ namespace MediaTools.Modules.Sorter
                 // 整理仅操作文件；记录不能把一个文件同时当成另一个文件的父目录。
                 // 否则单纯模拟叶节点会漏掉损坏记录中的目录拓扑冲突。
                 foreach (string filePath in filePaths)
-                    for (string parent = Path.GetDirectoryName(filePath); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+                    for (string? parent = Path.GetDirectoryName(filePath); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
                         if (filePaths.Contains(parent)) throw new IOException("文件路径与父目录相互冲突：" + filePath);
                 return manifest;
             }
@@ -423,8 +427,8 @@ namespace MediaTools.Modules.Sorter
             if (expected.Count != 0) throw new IOException("JSON 缺少必要属性。");
         }
 
-        private static bool IsOneOf(string value, params string[] choices) { return Array.IndexOf(choices, value) >= 0; }
-        private static bool IsRunId(string value) { return value != null && value.Length == 32 && IsLowerHex(value); }
+        private static bool IsOneOf(string? value, params string[] choices) { return Array.IndexOf(choices, value) >= 0; }
+        private static bool IsRunId(string? value) { return value != null && value.Length == 32 && IsLowerHex(value); }
         private static bool IsLowerHex(string value)
         {
             foreach (char ch in value) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
@@ -454,7 +458,7 @@ namespace MediaTools.Modules.Sorter
             }
         }
 
-        internal static void SafeLog(Action<string> log, string message)
+        internal static void SafeLog(Action<string>? log, string message)
         {
             try { log?.Invoke(message); }
             catch (Exception) { /* 日志回调不能掩盖文件或记录的原始失败。 */ }

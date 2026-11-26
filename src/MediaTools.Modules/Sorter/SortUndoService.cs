@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -20,12 +22,12 @@ namespace MediaTools.Modules.Sorter
     /// <summary>先模拟全部逆操作，再逐步重新核对、无覆盖执行；不递归清理任何目录。</summary>
     public sealed class SortUndoService
     {
-        public SortUndoResult Undo(string manifestPath, Action<string> log, Func<bool> isCancelled)
+        public SortUndoResult Undo(string? manifestPath, Action<string>? log, Func<bool>? isCancelled)
         {
             SortUndoResult result = new SortUndoResult { ManifestPath = manifestPath ?? string.Empty };
-            SortManifest manifest = null;
-            FileStream batchLock = null;
-            FileStream writerLock = null;
+            SortManifest? manifest = null;
+            FileStream? batchLock = null;
+            FileStream? writerLock = null;
             bool started = false;
             int confirmed = 0;
             try
@@ -63,7 +65,8 @@ namespace MediaTools.Modules.Sorter
                     CheckStep(manifest, entry);
                     if (entry.Kind == "Archive")
                     {
-                        Directory.CreateDirectory(Path.GetDirectoryName(entry.Source));
+                        Directory.CreateDirectory(Path.GetDirectoryName(entry.Source)
+                            ?? throw new IOException("原件路径缺少父目录：" + entry.Source));
                         CheckStep(manifest, entry);
                         File.Move(entry.Target, entry.Source, false);
                         result.RestoredCount++;
@@ -72,7 +75,8 @@ namespace MediaTools.Modules.Sorter
                     }
                     else if (entry.Kind == "Delete")
                     {
-                        Directory.CreateDirectory(Path.GetDirectoryName(entry.Source));
+                        Directory.CreateDirectory(Path.GetDirectoryName(entry.Source)
+                            ?? throw new IOException("原件路径缺少父目录：" + entry.Source));
                         CheckStep(manifest, entry);
                         File.Copy(entry.Target, entry.Source, false);
                         result.RestoredCount++;
@@ -99,7 +103,7 @@ namespace MediaTools.Modules.Sorter
             catch (Exception ex)
             {
                 string stopFailure = string.Empty;
-                if (started && manifest != null)
+                if (started && manifest != null && manifestPath != null)
                 {
                     try
                     {
@@ -166,7 +170,7 @@ namespace MediaTools.Modules.Sorter
         private static extern bool SetFileInformationByHandle(SafeFileHandle file, int informationClass,
             ref byte information, uint bufferSize);
 
-        private static void CheckCancelled(Func<bool> isCancelled)
+        private static void CheckCancelled(Func<bool>? isCancelled)
         {
             if (isCancelled != null && isCancelled()) throw new OperationCanceledException("用户已取消。");
         }
@@ -180,9 +184,9 @@ namespace MediaTools.Modules.Sorter
             else SortManifestStore.RequireAbsent(entry.Source);
         }
 
-        private static void Preflight(SortManifest manifest, Func<bool> isCancelled)
+        private static void Preflight(SortManifest manifest, Func<bool>? isCancelled)
         {
-            Dictionary<string, SortFileIdentity> state = new Dictionary<string, SortFileIdentity>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, SortFileIdentity?> state = new Dictionary<string, SortFileIdentity?>(StringComparer.OrdinalIgnoreCase);
             // 虚拟状态从真实磁盘开始；Archive/Delete 先恢复源，前面的 Copy 才能安全删除分类件。
             for (int index = manifest.Entries.Count - 1; index >= 0; index--)
             {
@@ -192,7 +196,7 @@ namespace MediaTools.Modules.Sorter
                 string source = SortManifestStore.CheckPath(manifest.Root, entry.Source);
                 string target = SortManifestStore.CheckPath(manifest.Root, entry.Target);
                 RequireVirtualIdentity(ReadVirtual(state, target), target, entry);
-                SortFileIdentity sourceState = ReadVirtual(state, source);
+                SortFileIdentity? sourceState = ReadVirtual(state, source);
                 if (entry.Kind == "Copy")
                 {
                     RequireVirtualIdentity(sourceState, source, entry);
@@ -207,9 +211,9 @@ namespace MediaTools.Modules.Sorter
             }
         }
 
-        private static SortFileIdentity ReadVirtual(Dictionary<string, SortFileIdentity> state, string path)
+        private static SortFileIdentity? ReadVirtual(Dictionary<string, SortFileIdentity?> state, string path)
         {
-            if (!state.TryGetValue(path, out SortFileIdentity identity))
+            if (!state.TryGetValue(path, out SortFileIdentity? identity))
             {
                 identity = SortManifestStore.ReadIdentityOrAbsent(path);
                 state.Add(path, identity);
@@ -217,7 +221,7 @@ namespace MediaTools.Modules.Sorter
             return identity;
         }
 
-        private static void RequireVirtualIdentity(SortFileIdentity actual, string path, SortManifestEntry entry)
+        private static void RequireVirtualIdentity(SortFileIdentity? actual, string path, SortManifestEntry entry)
         {
             if (actual == null) throw new IOException("预检文件缺失：" + path);
             if (actual.Length != entry.Length || actual.Sha256 != entry.Sha256)
