@@ -1,0 +1,131 @@
+324:             {
+325:                 _weakPreprocessMessageHandler = new WeakEventPreprocessMessage(this, false);
+326:             }
+327:             AddSource();
+328: 
+329:             // Register dropable window.
+330:             if (_hwndWrapper.Handle != IntPtr.Zero)
+331:             {
+332:                 // This call is safe since DragDrop.RegisterDropTarget is checking the unmanged
+333:                 // code permission.
+334:                 DragDrop.RegisterDropTarget(_hwndWrapper.Handle);
+335:                 _registeredDropTargetCount++;
+336:             }
+337:         }
+338: 
+339:         /// <summary>
+340:         ///     Disposes the object
+341:         /// </summary>
+342:         ///<remarks>
+343:         /// This API is not available in Internet Zone.
+344:         ///</remarks>
+345:         public void Dispose()
+346:         {
+347:             Dispose(true);
+348:             GC.SuppressFinalize(this);
+349:         }
+350: 
+351:         /// <summary>
+352:         ///     Adds a hook that gets called for every window message.
+353:         /// </summary>
+354:         /// <param name="hook">
+355:         ///     The hook to add.
+
+326:             }
+327:             AddSource();
+328: 
+329:             // Register dropable window.
+330:             if (_hwndWrapper.Handle != IntPtr.Zero)
+331:             {
+332:                 // This call is safe since DragDrop.RegisterDropTarget is checking the unmanged
+333:                 // code permission.
+334:                 DragDrop.RegisterDropTarget(_hwndWrapper.Handle);
+335:                 _registeredDropTargetCount++;
+336:             }
+337:         }
+338: 
+339:         /// <summary>
+340:         ///     Disposes the object
+341:         /// </summary>
+342:         ///<remarks>
+343:         /// This API is not available in Internet Zone.
+344:         ///</remarks>
+345:         public void Dispose()
+346:         {
+347:             Dispose(true);
+348:             GC.SuppressFinalize(this);
+349:         }
+350: 
+351:         /// <summary>
+352:         ///     Adds a hook that gets called for every window message.
+353:         /// </summary>
+354:         /// <param name="hook">
+355:         ///     The hook to add.
+356:         /// </param>
+357:         ///<remarks>
+
+2566:                         _hwndTarget?.Dispose();
+2567:                         _hwndTarget = null;
+2568: 
+2569:                         if (_hwndWrapper != null)
+2570:                         {
+2571:                             // Revoke the drop target.
+2572:                             if (_hwndWrapper.Handle != IntPtr.Zero && _registeredDropTargetCount > 0)
+2573:                             {
+2574:                                 // This call is safe since DragDrop.RevokeDropTarget is checking the unmanged
+2575:                                 // code permission.
+2576:                                 DragDrop.RevokeDropTarget(_hwndWrapper.Handle);
+2577:                                 _registeredDropTargetCount--;
+2578:                             }
+2579: 
+2580:                             // Remove our HwndWrapper.Dispose() hander.
+2581:                             _hwndWrapper.Disposed -= new EventHandler(OnHwndDisposed);
+2582: 
+2583:                             if (!_inRealHwndDispose)
+2584:                             {
+2585:                                 _hwndWrapper.Dispose();
+2586:                             }
+2587: 
+2588:                             // Don't null out _hwndWrapper after the Dispose().
+2589:                             // Dispose() will start destroying the Window but we
+2590:                             // still need to talk to it during that process while
+2591:                             // the WM_ msgs arrive.
+2592:                         }
+2593:                     }
+2594: 
+2595:                     _mouse?.Dispose();
+2596:                     _mouse = null;
+2597: 
+
+2568: 
+2569:                         if (_hwndWrapper != null)
+2570:                         {
+2571:                             // Revoke the drop target.
+2572:                             if (_hwndWrapper.Handle != IntPtr.Zero && _registeredDropTargetCount > 0)
+2573:                             {
+2574:                                 // This call is safe since DragDrop.RevokeDropTarget is checking the unmanged
+2575:                                 // code permission.
+2576:                                 DragDrop.RevokeDropTarget(_hwndWrapper.Handle);
+2577:                                 _registeredDropTargetCount--;
+2578:                             }
+2579: 
+2580:                             // Remove our HwndWrapper.Dispose() hander.
+2581:                             _hwndWrapper.Disposed -= new EventHandler(OnHwndDisposed);
+2582: 
+2583:                             if (!_inRealHwndDispose)
+2584:                             {
+2585:                                 _hwndWrapper.Dispose();
+2586:                             }
+2587: 
+2588:                             // Don't null out _hwndWrapper after the Dispose().
+2589:                             // Dispose() will start destroying the Window but we
+2590:                             // still need to talk to it during that process while
+2591:                             // the WM_ msgs arrive.
+2592:                         }
+2593:                     }
+2594: 
+2595:                     _mouse?.Dispose();
+2596:                     _mouse = null;
+2597: 
+2598:                     _keyboard?.Dispose();
+2599:                     _keyboard = null;
