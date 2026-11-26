@@ -1,0 +1,21 @@
+2026-11-27T05:31:40+08:00
+  正在确定要还原的项目…
+  已还原 D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Core\MediaTools.Core.csproj (用时 68 毫秒)。
+  已还原 D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\MediaTools.Modules.csproj (用时 86 毫秒)。
+  已还原 D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.App\MediaTools.App.csproj (用时 86 毫秒)。
+  MediaTools.Core -> D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Core\bin\x64\Release\net10.0-windows\win-x64\MediaTools.Core.dll
+D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\Sorter\SorterService.cs(1566,28): warning IDE0051: 未使用私有成员“SorterService.ReadValue” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\Sorter\SorterService.cs(1668,29): warning IDE0051: 未使用私有成员“SorterService.CountReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\Sorter\SorterService.cs(1687,31): warning IDE0051: 未使用私有成员“SorterService.FindLatestReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\MediaTools.Modules.csproj]
+  MediaTools.Modules -> D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\bin\x64\Release\net10.0-windows\win-x64\MediaTools.Modules.dll
+  MediaTools.App -> D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.App\bin\x64\Release\net10.0-windows\win-x64\素材工作台.dll
+
+已成功生成。
+
+D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\Sorter\SorterService.cs(1566,28): warning IDE0051: 未使用私有成员“SorterService.ReadValue” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\Sorter\SorterService.cs(1668,29): warning IDE0051: 未使用私有成员“SorterService.CountReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\Sorter\SorterService.cs(1687,31): warning IDE0051: 未使用私有成员“SorterService.FindLatestReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\.workbuddy-ai\commit-check\b4cad8e\src\MediaTools.Modules\MediaTools.Modules.csproj]
+    3 个警告
+    0 个错误
+
+已用时间 00:00:03.03

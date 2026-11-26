@@ -194,3 +194,30 @@ ListBox mode = Fluent.SegmentedListBox(new[] { "快速", "准确" }, 1);
 - 主代理05:28执行 `dotnet build MediaTools.sln -c Release --no-incremental`：**0错误、3条既有IDE0051**，无新增可空告警。输出 `build-release-standards-first.txt`。
 - 主代理05:29以原 `dotnet run --project tools/sorter-undo-test/SorterUndoTest.csproj -c Release -- --evidence D:/muse/MediaTools/tools/sorter-undo-test/evidence` 真跑，**53/53通过、失败0**，无新增可空告警；仍保留原测试工程 EnableGenerateDocumentationFile 提示，未改配置隐藏。输出 `csharp-run-standards-first.txt`，完整JSON已复制并逐字节比对为 `csharp-results-standards-final.json`。现场 `tools/sorter-undo-test/evidence/20261127-052915-ae14bd616eb9477397519f536a27c9e2/`。
 - 最新12项源码指纹 `source-sha256-standards-final.txt` 全部核验匹配，旧指纹保留历史含义；上述输出均在 `docs/evidence-sorter-undo-2026-11-27/`。未触冻结UI、真实App/设置/素材；待补充提交和规范修正复核后交付。
+
+### 最终服务提交与干净全量构建（2026-11-27 05:32 +08:00）
+
+- 规范收尾及最新验收证据已本地提交 **`b4cad8e`**，15文件。服务交付基线现在为此提交，包含1511057首版、278c1e4安全修正及本次规范收敛；7d124af仍是独立WinUI方案文档，无迁移代码。
+- 从b4cad8e导出含 `.editorconfig`、根构建属性、解决方案、src及assets的全新空目录 `.workbuddy-ai/commit-check/b4cad8e/`，05:31执行同一 `dotnet build MediaTools.sln -c Release --no-incremental`，**0错误、3条既有IDE0051，成功**，3.03秒；不依赖工作区冻结界面。输出 `docs/evidence-sorter-undo-2026-11-27/committed-tree-build-standards-final.txt`。
+- 两名原独立审阅者已分别仅对 `278c1e4...b4cad8e` 的小增量复核各自轴，结合此前全区间审阅；本句仅记录启动，结果待返回。未推送、未合并，不提前把复核结果写成通过。
+
+### 最终复核与服务层交接（2026-11-27 05:34 +08:00）
+
+#### Standards
+
+原3项P3均已关闭，本增量新增发现0项：三文件已逐文件启用可空检查，真实判空而非抑制；归置仅通过必传会话登记；实际重复的C#锁用例已复用Python探测助手，退出码/输出及安全断言保留。审阅者确认此前案例名误记，本记录已更正。没有用规范结论抵消规格问题。
+
+#### Spec
+
+小增量无确定规格回归，无需进一步修改：DTO默认值未绕过必需属性/空值/状态/路径校验；RequireWriter返回同一已核验句柄，交棒顺序与永久封闭不变；唯一归置调用本来就传会话；53项用例及真实锁断言未放宽。结合此前 `8c00e3a...278c1e4` 审阅，最终覆盖区间 `8c00e3a...b4cad8e`；独立复核仅静态，不冒称独立重跑或无缺陷保证。
+
+两轴最终汇总：**Standards 尚存0项（原3项P3已关闭），Spec 确定发现0项**。
+
+#### 交付位置、证据与边界
+
+- **仅服务层成果**：`feat/ui-polish-1127` 的服务基线 **`b4cad8e`**；包含持久化manifest、原生/Python统一双锁、同句柄删源保护、反向恢复/清理及真实文件自测。安全修正为278c1e4，1511057首版不可单独使用。最后的文档/证据提交不改变此产品基线。
+- 主代理最新亲跑：C# **53/53**、Python **23/23**、旧C2 **15/15**、threefix smoke **25/25**；b4cad8e干净快照全量构建 **0错误、3条既有IDE0051**。测试工程原有文档生成分析器提示仍如实保留。详细文件见本记录05:23、05:30、05:32段；不是仅引用代理测试报告。
+- 最终范围与12项源码指纹核验原始输出：`docs/evidence-sorter-undo-2026-11-27/delivery-scope-check-standards-final.txt`；服务源码与已验证提交一致，整个提交区间的App/Theme差异为空。原始输出中的UI脏工作区是明确冻结且排除的已有改动，不是待混入交付的内容。
+- **WinUI只交方案**：`7d124af`，`docs/WINUI-MIGRATION-PLAN-2026-11-27.md`。独立新建工程、类级复用边界、四页原生重写与截图验收、四项平台重验、工作量估算均已写明；仍待主人和王姐拍板，未创建工程、未安装SDK、未写迁移代码。
+- **不计交付/不假报通过**：冻结WPF界面未验收、未暂存/提交；旧 `verify_recognition_static.py --phase all` 仍因历史 `backups/.../entry-hashes.json` 缺失而阻断，未改测试绕过。没有运行真实App或修改AppData设置，素材全部合成。
+- 已完成服务层收尾，旧WPF不再扩展；未推送、未合并，保留其他会话文件及冻结改动，不清理或回滚。合回主线由用户决定。
