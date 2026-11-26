@@ -1,0 +1,304 @@
+{
+  "started_at": "2026-11-27T04:24:02.332535+08:00",
+  "state": "Passed",
+  "scope": "仅项目内合成样本；不是 C#/UI 撤销验收；未构建。",
+  "source_sha256": {
+    "D:\\muse\\MediaTools\\src\\MediaTools.Modules\\Scripts\\sort_selected_folder_by_orientation.py": "401dfe1cec55f2d109fcb136fad8ab3796d6bef7275f4293176c3b1f11749b95",
+    "D:\\muse\\MediaTools\\tools\\verify_sorter_undo.py": "e3be058d48be0ad31216e1fbb359c6f2ae5b97dd1a98e133176b88703c83c718",
+    "D:\\muse\\MediaTools\\src\\MediaTools.Modules\\Scripts\\sort_manifest.py": "55151548e061270609680e4013f6d09fe7ee8a24446bbe24ce62845ee7aa67a7"
+  },
+  "cases": [
+    {
+      "name": "default",
+      "finished_at": "2026-11-27T04:24:02.690506+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\default\\261127\\_orientation_sort_batches\\20261127-042402-2c2bc6e9a786438e8e513126b2b76e99\\manifest.json",
+      "source_sha256": "fc91ca49773e57442035e306dbb6bdc63054db1c5e62ea63b11f1aa93f5f5de6",
+      "review_sha256": "31945f4dc0d9805b4bfcf88647f3cbe23e0514d06af6d7bcbf14bdfe897de808",
+      "result": {
+        "copied": 1,
+        "skipped": 0,
+        "review": 1,
+        "report_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\default\\261127\\_orientation_sort_reports\\orientation_sort_20261127_042402.csv",
+        "manifest_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\default\\261127\\_orientation_sort_batches\\20261127-042402-2c2bc6e9a786438e8e513126b2b76e99\\manifest.json"
+      }
+    },
+    {
+      "name": "readonly",
+      "finished_at": "2026-11-27T04:24:02.919181+08:00",
+      "state": "Passed",
+      "checks": [
+        {
+          "mode": "--dry-run",
+          "source_sha256": "feeb39171bef174dd34cd19259996f3e8f2b56135740ac6f039280a3b38e1161"
+        },
+        {
+          "mode": "--identify-json",
+          "source_sha256": "feeb39171bef174dd34cd19259996f3e8f2b56135740ac6f039280a3b38e1161"
+        }
+      ]
+    },
+    {
+      "name": "existing",
+      "finished_at": "2026-11-27T04:24:03.160931+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\existing\\261127\\_orientation_sort_batches\\20261127-042403-6953cbd882654bb596274180c67cb5f0\\manifest.json",
+      "sha256": "c170ec830a713362f45de446611f19b472fd303e3c3584abeb048059b120a674",
+      "result": {
+        "copied": 0,
+        "skipped": 1,
+        "review": 0,
+        "report_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\existing\\261127\\_orientation_sort_reports\\orientation_sort_20261127_042403.csv",
+        "manifest_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\existing\\261127\\_orientation_sort_batches\\20261127-042403-6953cbd882654bb596274180c67cb5f0\\manifest.json"
+      }
+    },
+    {
+      "name": "reject-overwrite",
+      "finished_at": "2026-11-27T04:24:03.298285+08:00",
+      "state": "Passed",
+      "source_sha256": "899d1bcf2d2facab656f7b8046cb5e47aec1bd60d3e18f602e85cc99cd8e5437",
+      "exit_code": 2,
+      "manifest_created": false
+    },
+    {
+      "name": "reject-external",
+      "finished_at": "2026-11-27T04:24:05.019225+08:00",
+      "state": "Passed",
+      "checks": [
+        {
+          "mode": "location",
+          "exit_code": 1,
+          "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reject-external\\location\\261127\\manifest.json",
+          "source_sha256": "89589a49882019ab2aae8ba21ab697d87133066552d37becb119492309fe10a2"
+        },
+        {
+          "mode": "run-id",
+          "exit_code": 1,
+          "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reject-external\\run-id\\261127\\_orientation_sort_batches\\20261127-042403-c6d441d3616343ed845e0a55cb8a833a\\manifest.json",
+          "source_sha256": "89589a49882019ab2aae8ba21ab697d87133066552d37becb119492309fe10a2"
+        },
+        {
+          "mode": "root",
+          "exit_code": 1,
+          "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reject-external\\root\\261127\\_orientation_sort_batches\\20261127-042403-41ae59596a164934b0e4a222046207ba\\manifest.json",
+          "source_sha256": "89589a49882019ab2aae8ba21ab697d87133066552d37becb119492309fe10a2"
+        },
+        {
+          "mode": "outside-source",
+          "exit_code": 1,
+          "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reject-external\\outside-source\\261127\\_orientation_sort_batches\\20261127-042403-357a5d9ac88443b0a1394777a38b0b20\\manifest.json",
+          "source_sha256": "89589a49882019ab2aae8ba21ab697d87133066552d37becb119492309fe10a2"
+        },
+        {
+          "mode": "outside-target",
+          "exit_code": 1,
+          "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reject-external\\outside-target\\261127\\_orientation_sort_batches\\20261127-042404-c9f179f54089432bb291f7b56a3bb8f5\\manifest.json",
+          "source_sha256": "89589a49882019ab2aae8ba21ab697d87133066552d37becb119492309fe10a2"
+        },
+        {
+          "mode": "batch-source",
+          "exit_code": 1,
+          "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reject-external\\batch-source\\261127\\_orientation_sort_batches\\20261127-042404-a76c4249fb6543b3867ba0b07881603e\\manifest.json",
+          "source_sha256": "89589a49882019ab2aae8ba21ab697d87133066552d37becb119492309fe10a2"
+        },
+        {
+          "mode": "duplicate",
+          "exit_code": 1,
+          "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reject-external\\duplicate\\261127\\_orientation_sort_batches\\20261127-042404-04374bb0d37d48708bde35f82e5144b1\\manifest.json",
+          "source_sha256": "89589a49882019ab2aae8ba21ab697d87133066552d37becb119492309fe10a2"
+        },
+        {
+          "mode": "reparse-target",
+          "exit_code": 1,
+          "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reject-external\\reparse-target\\261127\\_orientation_sort_batches\\20261127-042404-8fffd515b90546e2a25351df34b02569\\manifest.json",
+          "source_sha256": "89589a49882019ab2aae8ba21ab697d87133066552d37becb119492309fe10a2"
+        }
+      ]
+    },
+    {
+      "name": "reparse-root",
+      "finished_at": "2026-11-27T04:24:05.174851+08:00",
+      "state": "Passed",
+      "manifest": null,
+      "source_sha256": "098af3067038634a906972be39fe3dc77d2216b0ee6b4894bc0c66d039c26ddd",
+      "result": {
+        "copied": 0,
+        "skipped": 0,
+        "review": 0,
+        "report_path": "",
+        "manifest_path": ""
+      },
+      "link": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reparse-root\\link.json"
+    },
+    {
+      "name": "reparse-source",
+      "finished_at": "2026-11-27T04:24:05.424554+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reparse-source\\261127\\_orientation_sort_batches\\20261127-042405-0917c1249d854fb9b74cb4723096d6bd\\manifest.json",
+      "source_sha256": "098af3067038634a906972be39fe3dc77d2216b0ee6b4894bc0c66d039c26ddd",
+      "result": {
+        "copied": 0,
+        "skipped": 0,
+        "review": 0,
+        "report_path": "",
+        "manifest_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reparse-source\\261127\\_orientation_sort_batches\\20261127-042405-0917c1249d854fb9b74cb4723096d6bd\\manifest.json"
+      },
+      "link": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reparse-source\\link.json"
+    },
+    {
+      "name": "reparse-target",
+      "finished_at": "2026-11-27T04:24:05.635433+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reparse-target\\261127\\_orientation_sort_batches\\20261127-042405-f2162d9faae24feab7444a18bed0a57f\\manifest.json",
+      "source_sha256": "098af3067038634a906972be39fe3dc77d2216b0ee6b4894bc0c66d039c26ddd",
+      "result": {
+        "copied": 0,
+        "skipped": 1,
+        "review": 0,
+        "report_path": "",
+        "manifest_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reparse-target\\261127\\_orientation_sort_batches\\20261127-042405-f2162d9faae24feab7444a18bed0a57f\\manifest.json"
+      },
+      "link": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\reparse-target\\link.json"
+    },
+    {
+      "name": "existing-mismatch",
+      "finished_at": "2026-11-27T04:24:05.915396+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\existing-mismatch\\261127\\_orientation_sort_batches\\20261127-042405-24dc02bf6c834835adfcb3a82f58e68e\\manifest.json",
+      "source_sha256": "6bb69d845f4a714ca982e2903d2c03fabeb2448b67185bca413d3efddea9397c",
+      "target_sha256": "aa6169bda18bb617e12ee66c515d58b68e55f802a00ad41cbb1addc14c2428d2",
+      "result": {
+        "copied": 0,
+        "skipped": 1,
+        "review": 0,
+        "report_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\existing-mismatch\\261127\\_orientation_sort_reports\\orientation_sort_20261127_042405.csv",
+        "manifest_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\existing-mismatch\\261127\\_orientation_sort_batches\\20261127-042405-24dc02bf6c834835adfcb3a82f58e68e\\manifest.json"
+      }
+    },
+    {
+      "name": "external",
+      "finished_at": "2026-11-27T04:24:06.783458+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\external\\261127\\_orientation_sort_batches\\20261127-042405-37ba96f15fbe4cfaaddf2a709b1d140d\\manifest.json",
+      "source_sha256": "5db7e748c4ddd1bfd131775588a0cf181fde059afedc7f25172b2667e188bdc0",
+      "result": {
+        "copied": 1,
+        "skipped": 0,
+        "review": 0,
+        "report_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\external\\261127\\_orientation_sort_reports\\orientation_sort_20261127_042406.csv",
+        "manifest_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\external\\261127\\_orientation_sort_batches\\20261127-042405-37ba96f15fbe4cfaaddf2a709b1d140d\\manifest.json"
+      },
+      "note": "父进程锁使用相同 Win32 FileShare.None 语义；未执行 C#。"
+    },
+    {
+      "name": "delete",
+      "finished_at": "2026-11-27T04:24:07.371767+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\delete\\261127\\_orientation_sort_batches\\20261127-042406-b3bd3e998fc5482eb99b29d04fe0f833\\manifest.json",
+      "video_sha256": "281f6ef6e137a00f95beeea580b4e192af62f4fd0b2275d7da200f25615b6fc6",
+      "image_sha256": "fb9cc3deac041df37e968d0ce142c9614ba802c67bc95967b122ccf0e5e96342",
+      "review_sha256": "036b6350ad32d84540bfb6ef44a77333b022456326d7dd439d16af1837f7b3d3",
+      "result": {
+        "copied": 2,
+        "skipped": 0,
+        "review": 1,
+        "report_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\delete\\261127\\_orientation_sort_reports\\orientation_sort_20261127_042407.csv",
+        "manifest_path": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\delete\\261127\\_orientation_sort_batches\\20261127-042406-b3bd3e998fc5482eb99b29d04fe0f833\\manifest.json"
+      }
+    },
+    {
+      "name": "race",
+      "finished_at": "2026-11-27T04:24:07.781488+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\race\\261127\\_orientation_sort_batches\\20261127-042407-c05aa062fda547abab5ff3b2f52d964f\\manifest.json",
+      "source_sha256": "b3d02571c2150c0756dea5b11156c3fb609d9f416eb655ec11f95cb0bc09f9f9",
+      "exit_code": 1,
+      "hook": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\race\\hook.json",
+      "note": "故障由独立 -I 子进程在文件系统边界注入，不代表操作系统真实故障。"
+    },
+    {
+      "name": "archive-fail",
+      "finished_at": "2026-11-27T04:24:08.162415+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\archive-fail\\261127\\_orientation_sort_batches\\20261127-042407-8bb46215bcb846c9b55fb7d5fac7844c\\manifest.json",
+      "source_sha256": "b3d02571c2150c0756dea5b11156c3fb609d9f416eb655ec11f95cb0bc09f9f9",
+      "exit_code": 1,
+      "hook": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\archive-fail\\hook.json",
+      "note": "故障由独立 -I 子进程在文件系统边界注入，不代表操作系统真实故障。"
+    },
+    {
+      "name": "cancel",
+      "finished_at": "2026-11-27T04:24:08.649048+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\cancel\\261127\\_orientation_sort_batches\\20261127-042408-ed6bcefce2534bffa35124739f247519\\manifest.json",
+      "source_sha256": "b3d02571c2150c0756dea5b11156c3fb609d9f416eb655ec11f95cb0bc09f9f9",
+      "exit_code": 130,
+      "hook": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\cancel\\hook.json",
+      "note": "故障由独立 -I 子进程在文件系统边界注入，不代表操作系统真实故障。"
+    },
+    {
+      "name": "copy-fail",
+      "finished_at": "2026-11-27T04:24:08.981180+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\copy-fail\\261127\\_orientation_sort_batches\\20261127-042408-234ada6a1ae44d7eabcb171f137465c9\\manifest.json",
+      "source_sha256": "b3d02571c2150c0756dea5b11156c3fb609d9f416eb655ec11f95cb0bc09f9f9",
+      "exit_code": 1,
+      "hook": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\copy-fail\\hook.json",
+      "note": "故障由独立 -I 子进程在文件系统边界注入，不代表操作系统真实故障。"
+    },
+    {
+      "name": "persist-pending",
+      "finished_at": "2026-11-27T04:24:09.303841+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\persist-pending\\261127\\_orientation_sort_batches\\20261127-042409-bf826435adef4304a830c072dc21211f\\manifest.json",
+      "source_sha256": "b3d02571c2150c0756dea5b11156c3fb609d9f416eb655ec11f95cb0bc09f9f9",
+      "exit_code": 1,
+      "hook": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\persist-pending\\hook.json",
+      "note": "故障由独立 -I 子进程在文件系统边界注入，不代表操作系统真实故障。"
+    },
+    {
+      "name": "persist-applied",
+      "finished_at": "2026-11-27T04:24:09.836733+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\persist-applied\\261127\\_orientation_sort_batches\\20261127-042409-da055d79e8424b488c653519ba6a3c86\\manifest.json",
+      "source_sha256": "b3d02571c2150c0756dea5b11156c3fb609d9f416eb655ec11f95cb0bc09f9f9",
+      "exit_code": 1,
+      "hook": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\persist-applied\\hook.json",
+      "note": "故障由独立 -I 子进程在文件系统边界注入，不代表操作系统真实故障。"
+    },
+    {
+      "name": "delete-fail",
+      "finished_at": "2026-11-27T04:24:10.337434+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\delete-fail\\261127\\_orientation_sort_batches\\20261127-042410-f91c576ca9bb47d7aa1a1c1bd6e0ff44\\manifest.json",
+      "source_sha256": "281f6ef6e137a00f95beeea580b4e192af62f4fd0b2275d7da200f25615b6fc6",
+      "exit_code": 1,
+      "hook": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\delete-fail\\hook.json",
+      "note": "故障由独立 -I 子进程在文件系统边界注入，不代表操作系统真实故障。"
+    },
+    {
+      "name": "delete-mismatch",
+      "finished_at": "2026-11-27T04:24:10.896569+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\delete-mismatch\\261127\\_orientation_sort_batches\\20261127-042410-3bf9744ac7dc46c6bbd0f57630632327\\manifest.json",
+      "source_sha256": "281f6ef6e137a00f95beeea580b4e192af62f4fd0b2275d7da200f25615b6fc6",
+      "exit_code": 1,
+      "hook": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\delete-mismatch\\hook.json",
+      "note": "故障由独立 -I 子进程在文件系统边界注入，不代表操作系统真实故障。"
+    },
+    {
+      "name": "parallel",
+      "finished_at": "2026-11-27T04:24:11.796131+08:00",
+      "state": "Passed",
+      "manifest": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\parallel\\261127\\_orientation_sort_batches\\20261127-042411-fe71461de1724a1993de8ef40d4a8cc6\\manifest.json",
+      "original_sha256": {
+        "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\parallel\\261127\\parallel-0.ARW": "b1161b0a8e4a86559bae3ca71cd4727c321ad8ce333eee250dfa672c719e4838",
+        "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\parallel\\261127\\parallel-1.ARW": "3c9f2398ff7973040727a599732682edf94d719846249481a18e4d83e82e01cc",
+        "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\parallel\\261127\\parallel-2.ARW": "b0332095ff918c866dc23356e0ff831884a954b4323ab8e9a64677daa550c162",
+        "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo\\20261127-042402-30d27c1e8bf346648d40092404e2b83a\\parallel\\261127\\parallel-3.ARW": "eb5bf8c7a942e3dbe9daaa63211a19c901cc508a6c52e54f3df74c68728733e3"
+      },
+      "peak_parallel_copies": 4
+    }
+  ],
+  "finished_at": "2026-11-27T04:24:11.797130+08:00"
+}

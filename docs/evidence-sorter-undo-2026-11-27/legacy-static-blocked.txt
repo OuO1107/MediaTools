@@ -1,0 +1,16 @@
+时间：2026-11-27 04:15 +08:00（本机时区）
+分支：feat/ui-polish-1127，基线：8c00e3a
+命令：python -I -B tools/verify_recognition_static.py --phase all
+退出码：1
+
+实际输出摘要：
+Traceback (most recent call last):
+  File "D:\muse\MediaTools\tools\verify_recognition_static.py", line 739, in <module>
+    main()
+  File "D:\muse\MediaTools\tools\verify_recognition_static.py", line 720, in main
+    check_base()
+  File "D:\muse\MediaTools\tools\verify_recognition_static.py", line 55, in check_base
+    snapshot = json.loads(SNAPSHOT.read_text())
+FileNotFoundError: [Errno 2] No such file or directory: 'D:\\muse\\MediaTools\\backups\\tid-xc-mediatools-fix-1125-r2\\entry-hashes.json'
+
+结论：旧脚本依赖的历史开工哈希文件缺失，未执行到本次服务逻辑断言；不是本次服务已通过的证据。不恢复误入仓的 backups，不修改构建配置，不把该测试标为通过。新服务自测及其他可执行旧回归另行记录。

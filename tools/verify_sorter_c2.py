@@ -119,7 +119,7 @@ def run():
     process = subprocess.run([sys.executable, "-B", str(SCRIPT), str(cli_root), "--execute",
                               "--group-mode", "selected", "--orientation-mode", "fast",
                               "--ffprobe", str(cli_root / "missing-ffprobe")],
-                             capture_output=True, text=True, timeout=20)
+                             capture_output=True, text=True, encoding="utf-8", timeout=20)
     cli_stdout = OUT / f"archive-cli-{run_id}.stdout.txt"
     cli_stderr = OUT / f"archive-cli-{run_id}.stderr.txt"
     cli_stdout.write_text(process.stdout, encoding="utf-8")

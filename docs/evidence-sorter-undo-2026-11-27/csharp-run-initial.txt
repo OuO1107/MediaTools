@@ -1,0 +1,264 @@
+D:\muse\MediaTools\src\MediaTools.Modules\Sorter\SortUndoService.cs(151,48): warning CA1862: 首选使用“string.Equals(string, StringComparison)”执行不区分大小写的比较，但请记住，这可能会导致行为发生细微变化，因此请确保在应用建议后进行全面测试，或者，如果不需要区分区域性的比较，请考虑使用“StringComparison.OrdinalIgnoreCase” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1862) [D:\muse\MediaTools\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\src\MediaTools.Modules\Sorter\SorterService.cs(661,45): warning CA2219: 不要在 finally 子句中引发异常。 (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2219) [D:\muse\MediaTools\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\src\MediaTools.Modules\Sorter\SorterService.cs(1545,28): warning IDE0051: 未使用私有成员“SorterService.ReadValue” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\src\MediaTools.Modules\Sorter\SorterService.cs(1647,29): warning IDE0051: 未使用私有成员“SorterService.CountReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\src\MediaTools.Modules\MediaTools.Modules.csproj]
+D:\muse\MediaTools\src\MediaTools.Modules\Sorter\SorterService.cs(1666,31): warning IDE0051: 未使用私有成员“SorterService.FindLatestReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [D:\muse\MediaTools\src\MediaTools.Modules\MediaTools.Modules.csproj]
+CSC : warning EnableGenerateDocumentationFile: 在项目文件中将 MSBuild 属性 "GenerateDocumentationFile" 设置为 "true"，以在生成时启用 IDE0005 (删除不必要的使用/导入) (https://github.com/dotnet/roslyn/issues/41640) [D:\muse\MediaTools\tools\sorter-undo-test\SorterUndoTest.csproj]
+开始：2026-11-27T04:23:11.8039034+08:00；全部素材为新建合成文件。
+证据目录：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92
+  枚举到 1 个素材文件；枚举耗时 3.0 ms。
+  识别分流：元数据定案 0，全量内容核查候选 0，会话复用 0
+  会话缓存：命中 0，未命中 0，失效 0；Review 0；ffprobe 启动尝试 0
+  识别阶段耗时：1.5 ms；逐文件 p50=0.0 ms，p95=0.0 ms；并发 32
+  已归置原素材：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\native-default-archive\media\media原素材\clip.png
+  搬运阶段耗时：142.6 ms；复制 1，原位待确认 0
+  已确认撤销第 2 项（Archive）。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 1 个原件，确认 2 项逆操作。
+通过 native-default-archive：通过
+  枚举到 1 个素材文件；枚举耗时 0.3 ms。
+  识别分流：元数据定案 0，全量内容核查候选 0，会话复用 0
+  会话缓存：命中 0，未命中 0，失效 0；Review 0；ffprobe 启动尝试 0
+  识别阶段耗时：0.2 ms；逐文件 p50=0.0 ms，p95=0.0 ms；并发 32
+  搬运阶段耗时：39.7 ms；复制 1，原位待确认 0
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 0 个原件，确认 1 项逆操作。
+通过 native-retained-source-copy-only：通过
+  已确认撤销第 2 项（Delete）。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 1 个原件，确认 2 项逆操作。
+通过 python-protocol-copy-delete-restore：通过
+  枚举到 1 个素材文件；枚举耗时 0.1 ms。
+  识别分流：元数据定案 0，全量内容核查候选 0，会话复用 0
+  会话缓存：命中 0，未命中 0，失效 0；Review 0；ffprobe 启动尝试 0
+  识别阶段耗时：0.2 ms；逐文件 p50=0.0 ms，p95=0.0 ms；并发 32
+  已归置原素材：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\existing-copy-archive-only\media\media原素材\clip.png
+  搬运阶段耗时：29.0 ms；复制 0，原位待确认 0
+  已确认撤销第 1 项（Archive）。
+  撤销完成：本次恢复 1 个原件，确认 1 项逆操作。
+通过 existing-copy-archive-only：通过
+  枚举到 1 个素材文件；枚举耗时 0.2 ms。
+  识别分流：元数据定案 0，全量内容核查候选 0，会话复用 0
+  会话缓存：命中 0，未命中 0，失效 0；Review 0；ffprobe 启动尝试 0
+  识别阶段耗时：0.2 ms；逐文件 p50=0.0 ms，p95=0.0 ms；并发 32
+  搬运阶段耗时：0.4 ms；复制 0，原位待确认 0
+  撤销完成：本次恢复 0 个原件，确认 0 项逆操作。
+通过 existing-copy-retained-never-deleted：通过
+  撤销已停止：原位置同名冲突，拒绝覆盖：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\source-name-conflict-zero-moves\media\clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 source-name-conflict-zero-moves：通过
+  撤销已停止：原位置同名冲突，拒绝覆盖：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\same-content-source-conflict-zero-moves\media\clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 same-content-source-conflict-zero-moves：通过
+  撤销已停止：预检文件缺失：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\missing-archive-zero-moves\media\archive\clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 missing-archive-zero-moves：通过
+  撤销已停止：预检文件缺失：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\missing-classified-zero-moves\media\classified\clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 missing-classified-zero-moves：通过
+  撤销已停止：预检文件内容已变化：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\same-length-content-change-zero-moves\media\classified\clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 same-length-content-change-zero-moves：通过
+  撤销已停止：预检文件内容已变化：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\archive-content-change-zero-moves\media\archive\clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 archive-content-change-zero-moves：通过
+  撤销已停止：预检文件内容已变化：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\retained-source-content-change-zero-moves\media\clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 retained-source-content-change-zero-moves：通过
+  撤销已停止：预检文件缺失：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\retained-source-missing-zero-moves\media\clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 retained-source-missing-zero-moves：通过
+  撤销已停止：'0xE7' is an invalid start of a property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 1.；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 corrupt-json-zero-moves：通过
+  撤销已停止：未知整理记录版本。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 unknown-version-zero-moves：通过
+  撤销已停止：JSON 缺少必要属性。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 missing-property-zero-moves：通过
+  撤销已停止：CreatedAt 必须是明确带 Z 或时区偏移的 ISO 时间。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 created-at-without-offset-zero-moves：通过
+  撤销已停止：操作记录损坏，第 2 项。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 bad-entry-id-zero-moves：通过
+  撤销已停止：操作记录损坏，第 1 项。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 bad-hash-zero-moves：通过
+  撤销已停止：操作记录损坏，第 1 项。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 unknown-kind-zero-moves：通过
+  撤销已停止：存在未确认的 Pending 动作，不能自动撤销；请保留记录人工核对。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 forward-pending-zero-moves：通过
+  撤销已停止：存在未确认的 Pending 动作，不能自动撤销；请保留记录人工核对。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 undo-pending-zero-moves：通过
+  撤销已停止：撤销进度不是已确认的逆序后缀。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 undo-progress-not-suffix-zero-moves：通过
+  撤销已停止：重复或未知 JSON 属性：SchemaVersion；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 duplicate-json-property-zero-moves：通过
+  撤销已停止：Root 与批次位置不匹配。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 manifest-root-location-mismatch：通过
+  撤销已停止：路径越出整理根目录或指向根目录：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\entry-path-escape-zero-moves\outside.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 entry-path-escape-zero-moves：通过
+  撤销已停止：路径必须是普通绝对路径：clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 entry-path-relative-zero-moves：通过
+  撤销已停止：文件动作不能指向批次记录目录：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\entry-in-manifest-storage-zero-moves\media\_orientation_sort_batches\20261127-042318-e76a296d29fb4a51b9a4e301a8aa0196\clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 entry-in-manifest-storage-zero-moves：通过
+  撤销已停止：路径经过重解析点：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\reparse-directory-zero-moves\media\archive；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 reparse-directory-zero-moves：通过
+  已确认撤销第 2 项（Archive）。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 1 个原件，确认 2 项逆操作。
+  本批次已经撤销，未修改任何文件。
+通过 repeat-undo-no-file-or-manifest-change：通过
+  枚举到 2 个素材文件；枚举耗时 0.7 ms。
+  识别分流：元数据定案 0，全量内容核查候选 0，会话复用 0
+  会话缓存：命中 0，未命中 0，失效 0；Review 0；ffprobe 启动尝试 0
+  识别阶段耗时：0.3 ms；逐文件 p50=0.0 ms，p95=0.0 ms；并发 32
+  已归置原素材：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\cross-date-groups\media\240102\240102原素材\nested\b.png
+  已归置原素材：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\cross-date-groups\media\240101\240101原素材\nested\a.png
+  搬运阶段耗时：252.5 ms；复制 2，原位待确认 0
+  已确认撤销第 4 项（Archive）。
+  已确认撤销第 3 项（Copy）。
+  已确认撤销第 2 项（Archive）。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 2 个原件，确认 4 项逆操作。
+通过 cross-date-groups：通过
+  枚举到 2 个素材文件；枚举耗时 0.3 ms。
+  识别分流：元数据定案 0，全量内容核查候选 0，会话复用 0
+  会话缓存：命中 0，未命中 0，失效 0；Review 0；ffprobe 启动尝试 0
+  识别阶段耗时：0.3 ms；逐文件 p50=0.0 ms，p95=0.0 ms；并发 32
+  已归置原素材：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\cross-date-late-conflict-full-preflight\media\240102\240102原素材\b.png
+  已归置原素材：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\cross-date-late-conflict-full-preflight\media\240101\240101原素材\a.png
+  搬运阶段耗时：219.7 ms；复制 2，原位待确认 0
+  撤销已停止：原位置同名冲突，拒绝覆盖：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\cross-date-late-conflict-full-preflight\media\240101\a.png；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 cross-date-late-conflict-full-preflight：通过
+  撤销已停止：用户已取消。；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 cancel-before-any-step-zero-moves：通过
+  已确认撤销第 2 项（Archive）。
+  撤销已停止：用户已取消。；本次已恢复 1 个原件，已确认 1 项。未确认动作不会自动重试。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 0 个原件，确认 1 项逆操作。
+通过 cancel-after-confirmed-archive-resume：通过
+  已确认撤销第 2 项（Archive）。
+  撤销已停止：文件内容已变化，拒绝操作：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\concurrent-content-change-stops-partial\media\classified\clip.bin；本次已恢复 1 个原件，已确认 1 项。未确认动作不会自动重试。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 0 个原件，确认 1 项逆操作。
+通过 concurrent-content-change-stops-partial：通过
+  撤销已停止：The process cannot access the file 'D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\exclusive-session-lock\media\_orientation_sort_batches\20261127-042320-a00db3c7538a4b688d4b2c6cfbaac258\manifest.json.lock' because it is being used by another process.；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 0 个原件，确认 1 项逆操作。
+通过 exclusive-session-lock：通过
+  已确认撤销第 2 项（Archive）。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 1 个原件，确认 2 项逆操作。
+通过 interrupted-confirmed-actions-undoable：通过
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 0 个原件，确认 1 项逆操作。
+通过 not-applied-action-is-not-undone：通过
+通过 native-cancel-exposes-manifest-before-enumeration：通过
+通过 atomic-save-failure-not-swallowed：通过
+  撤销已停止：原位置同名冲突，拒绝覆盖：D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\logging-error-does-not-mask-failure\media\clip.bin；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+通过 logging-error-does-not-mask-failure：通过
+  枚举到 1 个素材文件；枚举耗时 0.1 ms。
+  识别分流：元数据定案 0，全量内容核查候选 0，会话复用 0
+  会话缓存：命中 0，未命中 0，失效 0；Review 0；ffprobe 启动尝试 0
+  识别阶段耗时：0.2 ms；逐文件 p50=0.0 ms，p95=0.0 ms；并发 32
+  搬运阶段耗时：28.3 ms；复制 1，原位待确认 0
+通过 batch-directory-excluded-from-enumeration：通过
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 0 个原件，确认 1 项逆操作。
+  本批次已经撤销，未修改任何文件。
+通过 latest-missing-and-undone-never-fallback：通过
+  执行真实工具：C:\Users\Administrator\AppData\Local\Programs\Python\Python311\python.exe -I D:\muse\MediaTools\src\MediaTools.Modules\Scripts\sort_selected_folder_by_orientation.py D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\python-cli-manifest-to-csharp-undo\media --execute --orientation-mode fast --group-mode selected --workers 1
+  退出码：0；stdout：PROGRESS:{"stage": "scan", "message": "正在扫描素材文件...", "current": 0, "total": 0, "completed": 0, "total_units": 0, "percent": 0.0}
+PROGRESS:{"stage": "scan", "message": "扫描完成：找到 1 个待处理视频", "current": 0, "total": 1, "completed": 0, "total_units": 4, "percent": 0.0}
+PROGRESS:{"stage": "identify", "message": "识别方向 1/1：clip.png", "current": 1, "total": 1, "completed": 1, "total_units": 4, "percent": 25.0}
+PROGRESS:{"stage": "copy", "message": "复制分类 1/1：clip.png", "current": 1, "total": 1, "completed": 2, "total_units": 4, "percent": 50.0}
+PROGRESS:{"stage": "verify", "message": "校验副本 1/1：clip.png", "current": 1, "total": 1, "completed": 3, "total_units": 4, "percent": 75.0}
+PROGRESS:{"stage": "report", "message": "写入整理报告：D:\\muse\\MediaTools\\tools\\sorter-undo-test\\evidence\\20261127-042311-0c57f20d553545c2837f73b49610cb92\\cases\\python-cli-manifest-to-csharp-undo\\media\\_orientation_sort_reports\\orientation_sort_20261127_042322.csv", "current": 1, "total": 1, "completed": 4, "total_units": 4, "percent": 100.0}
+Root: D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\python-cli-manifest-to-csharp-undo\media
+Mode: execute
+Groups: 1
+Videos found: 1
+Report: D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\python-cli-manifest-to-csharp-undo\media\_orientation_sort_reports\orientation_sort_20261127_042322.csv
+
+Counts by folder:
+  media: png 1
+
+Status:
+  original_archived: 1
+
+Verify same-size copies: ok 1, missing_or_bad 0
+RESULT:{"copied": 1, "skipped": 0, "review": 0, "report_path": "D:\\muse\\MediaTools\\tools\\sorter-undo-test\\evidence\\20261127-042311-0c57f20d553545c2837f73b49610cb92\\cases\\python-cli-manifest-to-csharp-undo\\media\\_orientation_sort_reports\\orientation_sort_20261127_042322.csv", "manifest_path": "D:\\muse\\MediaTools\\tools\\sorter-undo-test\\evidence\\20261127-042311-0c57f20d553545c2837f73b49610cb92\\cases\\python-cli-manifest-to-csharp-undo\\media\\_orientation_sort_batches\\20261127-042322-d5c15689b8d245e8b0cef4caad09faa4\\manifest.json"}
+；stderr：
+  已确认撤销第 2 项（Archive）。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 1 个原件，确认 2 项逆操作。
+通过 python-cli-manifest-to-csharp-undo：通过
+  执行真实工具：C:\Users\Administrator\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-full_build\bin\ffmpeg.exe -hide_banner -loglevel error -f lavfi -i color=c=blue:s=64x32:r=1:d=1 -an -c:v mpeg4 -pix_fmt yuv420p -n D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\python-cli-delete-video-to-csharp-undo\media\synthetic.mp4
+  退出码：0；stdout：；stderr：
+  执行真实工具：C:\Users\Administrator\AppData\Local\Programs\Python\Python311\python.exe -I D:\muse\MediaTools\src\MediaTools.Modules\Scripts\sort_selected_folder_by_orientation.py D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\python-cli-delete-video-to-csharp-undo\media --execute --orientation-mode fast --group-mode selected --workers 1 --ffprobe C:\Users\Administrator\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-full_build\bin\ffprobe.exe --delete-originals-after-verify
+  退出码：0；stdout：PROGRESS:{"stage": "scan", "message": "正在扫描素材文件...", "current": 0, "total": 0, "completed": 0, "total_units": 0, "percent": 0.0}
+PROGRESS:{"stage": "scan", "message": "扫描完成：找到 1 个待处理视频", "current": 0, "total": 1, "completed": 0, "total_units": 5, "percent": 0.0}
+PROGRESS:{"stage": "identify", "message": "识别方向 1/1：synthetic.mp4", "current": 1, "total": 1, "completed": 1, "total_units": 5, "percent": 20.0}
+PROGRESS:{"stage": "copy", "message": "复制分类 1/1：synthetic.mp4", "current": 1, "total": 1, "completed": 2, "total_units": 5, "percent": 40.0}
+PROGRESS:{"stage": "verify", "message": "校验副本 1/1：synthetic.mp4", "current": 1, "total": 1, "completed": 3, "total_units": 5, "percent": 60.0}
+PROGRESS:{"stage": "delete", "message": "删除原位置素材 1/1：synthetic.mp4", "current": 1, "total": 1, "completed": 4, "total_units": 5, "percent": 80.0}
+PROGRESS:{"stage": "report", "message": "写入整理报告：D:\\muse\\MediaTools\\tools\\sorter-undo-test\\evidence\\20261127-042311-0c57f20d553545c2837f73b49610cb92\\cases\\python-cli-delete-video-to-csharp-undo\\media\\_orientation_sort_reports\\orientation_sort_20261127_042323.csv", "current": 1, "total": 1, "completed": 5, "total_units": 5, "percent": 100.0}
+Root: D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\python-cli-delete-video-to-csharp-undo\media
+Mode: execute
+Groups: 1
+Videos found: 1
+Report: D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\python-cli-delete-video-to-csharp-undo\media\_orientation_sort_reports\orientation_sort_20261127_042323.csv
+
+Counts by folder:
+  media: 横版素材 1
+
+Status:
+  original_deleted_after_verify: 1
+
+Verify same-size copies before deletion: ok 1, missing_or_bad 0
+Deleted verified originals: 1, skipped 0
+RESULT:{"copied": 1, "skipped": 0, "review": 0, "report_path": "D:\\muse\\MediaTools\\tools\\sorter-undo-test\\evidence\\20261127-042311-0c57f20d553545c2837f73b49610cb92\\cases\\python-cli-delete-video-to-csharp-undo\\media\\_orientation_sort_reports\\orientation_sort_20261127_042323.csv", "manifest_path": "D:\\muse\\MediaTools\\tools\\sorter-undo-test\\evidence\\20261127-042311-0c57f20d553545c2837f73b49610cb92\\cases\\python-cli-delete-video-to-csharp-undo\\media\\_orientation_sort_batches\\20261127-042322-00667f4cc0c14e96b5c758523a85afae\\manifest.json"}
+；stderr：
+  已确认撤销第 2 项（Delete）。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 1 个原件，确认 2 项逆操作。
+通过 python-cli-delete-video-to-csharp-undo：通过
+  执行真实工具：C:\Users\Administrator\AppData\Local\Programs\Python\Python311\python.exe -I -c import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from sort_manifest import ManifestFileLock
+try:
+ lock=ManifestFileLock(Path(sys.argv[2]))
+except OSError:
+ print('LOCK_BLOCKED',flush=True)
+ raise SystemExit(23)
+lock.close()
+print('LOCK_ACQUIRED',flush=True)
+ D:\muse\MediaTools\src\MediaTools.Modules\Scripts D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\csharp-lock-blocks-python-lock\media\_orientation_sort_batches\20261127-042323-488a7c203f274f01938f6be91480e694\manifest.json.lock
+  退出码：23；stdout：LOCK_BLOCKED
+；stderr：
+通过 csharp-lock-blocks-python-lock：通过
+  撤销已停止：The process cannot access the file 'D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\python-lock-blocks-csharp-undo\media\_orientation_sort_batches\20261127-042323-813ed3b363904567914602d88fe37da6\manifest.json.lock' because it is being used by another process.；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 0 个原件，确认 1 项逆操作。
+通过 python-lock-blocks-csharp-undo：通过
+  执行真实工具：C:\Users\Administrator\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-full_build\bin\ffmpeg.exe -hide_banner -loglevel error -f lavfi -i color=c=blue:s=64x32:r=1:d=1 -an -c:v mpeg4 -pix_fmt yuv420p -n D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\accurate-service-real-python-cli\media\synthetic.mp4
+  退出码：0；stdout：；stderr：
+  枚举到 2 个素材文件；枚举耗时 0.2 ms。
+  PROGRESS:{"stage": "scan", "message": "扫描完成：找到 1 个待处理视频", "current": 0, "total": 1, "completed": 0, "total_units": 2, "percent": 0.0}
+  PROGRESS:{"stage": "identify", "message": "识别方向 1/1：synthetic.mp4", "current": 1, "total": 1, "completed": 1, "total_units": 2, "percent": 50.0}
+  识别路径：Python Identify（只读 JSON），未写报告、未复制文件。
+  识别分流：元数据定案 0，全量内容核查候选 1，会话复用 0
+  Review / visual_low_confidence_review / D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\accurate-service-real-python-cli\media\synthetic.mp4：内容核查拿不准，原位保留待人工确认；accurate mode low confidence
+  会话缓存：命中 0，未命中 1，失效 0；Review 1；ffprobe 启动尝试 1
+  识别阶段耗时：1335.1 ms；逐文件 p50=1083.6 ms，p95=1083.6 ms；并发 1
+  识别来源：visual_low_confidence_review，1 个视频
+  启动 Python 准确模式：C:\Users\Administrator\AppData\Local\Programs\Python\Python311\python.exe "D:\muse\MediaTools\tools\sorter-undo-test\bin\Release\net10.0-windows\win-x64\scripts\sort_selected_folder_by_orientation.py" "D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\accurate-service-real-python-cli\media" --execute --identified-stdin --manifest "D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\accurate-service-real-python-cli\media\_orientation_sort_batches\20261127-042323-1dfa37d1d1ad43dabee2d15fbcb2a566\manifest.json" --group-mode selected --orientation-mode accurate --accurate-samples 3 --workers 1 --ffprobe "C:\Users\Administrator\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-full_build\bin\ffprobe.exe" 
+  Root: D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\accurate-service-real-python-cli\media
+  Mode: execute
+  Groups: 1
+  Videos found: 2
+  Report: D:\muse\MediaTools\tools\sorter-undo-test\evidence\20261127-042311-0c57f20d553545c2837f73b49610cb92\cases\accurate-service-real-python-cli\media\_orientation_sort_reports\orientation_sort_20261127_042325.csv
+  
+  Counts by folder:
+    media: png 1, 需人工确认（原位保留） 1
+  
+  Status:
+    manual_review_original_kept: 1
+    original_archived: 1
+  
+  Verify same-size copies: ok 2, missing_or_bad 0
+  已确认撤销第 2 项（Archive）。
+  已确认撤销第 1 项（Copy）。
+  撤销完成：本次恢复 1 个原件，确认 2 项逆操作。
+通过 accurate-service-real-python-cli：通过
+结束：2026-11-27T04:23:25.8840652+08:00；通过 48 / 48。失败 0。
