@@ -105,12 +105,14 @@ namespace MediaTools.Modules.Sorter
         public int Skipped { get; set; }
         public int Review { get; set; }
         public string ReportPath { get; set; }
+        public string ManifestPath { get; set; }
         public string Message { get; set; }
 
         public SortResult()
         {
             Files = new List<MediaFile>();
             ReportPath = string.Empty;
+            ManifestPath = string.Empty;
             Message = string.Empty;
         }
     }

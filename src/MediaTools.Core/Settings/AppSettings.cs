@@ -41,6 +41,7 @@ namespace MediaTools.Core.Settings
             if (Startup == null) Startup = new StartupOptions();
             if (Tools == null) Tools = new ToolOptions();
             if (Sorter == null) Sorter = new SorterOptions();
+            if (Sorter.LastManifestPath == null) Sorter.LastManifestPath = string.Empty;
             if (Resolve == null) Resolve = new ResolveOptions();
             if (WindowState == null) WindowState = new WindowStateSettings();
             if (BossKeyGuard == null) BossKeyGuard = new BossKeyGuardOptions();
@@ -143,6 +144,7 @@ namespace MediaTools.Core.Settings
     public class SorterOptions
     {
         [DataMember] public string LastRoot { get; set; }
+        [DataMember] public string LastManifestPath { get; set; }
         /// <summary>0 = 快速（元数据），1 = 准确（抽帧，需要 Python + OpenCV）</summary>
         [DataMember] public int OrientationMode { get; set; }
         /// <summary>0 = 自动识别日期文件夹，1 = 整个选中目录一组，2 = 按日期分组</summary>
@@ -154,6 +156,7 @@ namespace MediaTools.Core.Settings
         public SorterOptions()
         {
             LastRoot = string.Empty;
+            LastManifestPath = string.Empty;
             OrientationMode = 0;
             GroupMode = 0;
             Workers = 32;
