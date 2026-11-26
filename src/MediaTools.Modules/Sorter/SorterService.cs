@@ -560,8 +560,13 @@ namespace MediaTools.Modules.Sorter
             Exception runFailure = null;
             Exception reloadFailure = null;
             bool executionStopped = false;
+            bool writerReleased = false;
             try
             {
+                string identifiedInput = JsonSerializer.Serialize(identified);
+                // RunStreaming 会同步写 stdin，子进程先取 writer 再读 stdin，不能等返回后才交棒。
+                session.ReleaseWriterForPython();
+                writerReleased = true;
                 process = ExternalProcessRunner.RunStreaming(
                 python.Path, args.ToString(), null,
                 delegate(string line)
@@ -617,7 +622,7 @@ namespace MediaTools.Modules.Sorter
                     if (line == null) return;
                     Interlocked.Exchange(ref lastActivity, Environment.TickCount64);
                     if (log != null) log(line);
-                }, JsonSerializer.Serialize(identified));
+                }, identifiedInput);
 
             while (!process.HasExited)
             {
@@ -655,14 +660,23 @@ namespace MediaTools.Modules.Sorter
             catch (Exception ex) { runFailure = ex; }
             finally
             {
-                if (process != null)
-                {
-                    if (!process.HasExited) process.Kill();
-                    process.WaitForExit();
-                }
-                // 父 C# 始终持有锁，等 Python 真正退出后再读取它登记的全部动作。
                 // finally 只清理和收集异常，离开后再按原始失败优先的顺序传播。
-                try { session.Reload(); }
+                try
+                {
+                    if (process != null)
+                    {
+                        if (!process.HasExited) process.Kill();
+                        process.WaitForExit();
+                    }
+                    if (process != null && !process.HasExited)
+                        reloadFailure = new IOException("Python 尚未确认退出，未重取 writer，也未重读或补写记录。");
+                    else
+                    {
+                        // 父 C# 的主锁始终保留；必须等真实子进程退出后先重取 writer，再读盘。
+                        if (writerReleased) session.ReacquireWriterAfterPython();
+                        session.Reload();
+                    }
+                }
                 catch (Exception recordError) { reloadFailure = recordError; }
             }
             if (runFailure != null)

@@ -16,26 +16,30 @@ namespace MediaTools.Modules.Sorter
             : base(message, inner) { ManifestPath = manifestPath ?? string.Empty; }
     }
 
-    /// <summary>持有整个整理批次的独占锁；Python 使用同一记录，不另取锁。</summary>
+    /// <summary>全程持主锁；实际写者独占 writer，准确模式仅向真实子进程交棒。</summary>
     public sealed class SortManifestSession : IDisposable
     {
         private readonly FileStream _lock;
+        private FileStream _writerLock;
         private SortManifest _manifest;
         private bool _disposed;
         private bool _faulted;
+        private bool _writerLost;
         public string ManifestPath { get; }
 
-        private SortManifestSession(string path, SortManifest manifest, FileStream batchLock)
+        private SortManifestSession(string path, SortManifest manifest, FileStream batchLock, FileStream writerLock)
         {
             ManifestPath = path;
             _manifest = manifest;
             _lock = batchLock;
+            _writerLock = writerLock;
         }
 
         public static SortManifestSession Create(string root)
         {
             string path = string.Empty;
             FileStream batchLock = null;
+            FileStream writerLock = null;
             try
             {
                 root = SortManifestStore.CanonicalRoot(root);
@@ -47,17 +51,20 @@ namespace MediaTools.Modules.Sorter
                 SortManifestStore.CheckPath(root, batch, true);
                 path = Path.Combine(batch, "manifest.json");
                 batchLock = SortManifestStore.AcquireLock(path);
+                writerLock = SortManifestStore.AcquireWriterLock(path);
                 SortManifest manifest = new SortManifest
                 {
                     SchemaVersion = 1, RunId = runId, Root = root,
                     CreatedAt = DateTimeOffset.Now, State = "Running", Entries = new List<SortManifestEntry>()
                 };
-                SortManifestStore.Save(path, manifest);
-                return new SortManifestSession(path, manifest, batchLock);
+                SortManifestSession session = new SortManifestSession(path, manifest, batchLock, writerLock);
+                session.Save();
+                return session;
             }
             catch (Exception ex)
             {
-                batchLock?.Dispose();
+                try { writerLock?.Dispose(); }
+                finally { batchLock?.Dispose(); }
                 throw new SortManifestException("无法创建整理记录：" + ex.Message, path, ex);
             }
         }
@@ -67,7 +74,7 @@ namespace MediaTools.Modules.Sorter
 
         private void Apply(string kind, string source, string target)
         {
-            ThrowIfDisposed();
+            RequireWriter();
             if (_faulted || _manifest.State != "Running")
                 throw new SortManifestException("本批次已停止，不能继续文件动作。", ManifestPath);
             try
@@ -83,7 +90,7 @@ namespace MediaTools.Modules.Sorter
                     Sha256 = identity.Sha256, Length = identity.Length, State = "Pending", UndoState = "None"
                 };
                 _manifest.Entries.Add(entry);
-                SortManifestStore.Save(ManifestPath, _manifest);
+                Save();
                 // Pending 已落盘后再次检查。失败不猜测动作是否发生，保留 Pending 供人工处理。
                 SortManifestStore.CheckPath(_manifest.Root, source);
                 SortManifestStore.CheckPath(_manifest.Root, target);
@@ -97,7 +104,7 @@ namespace MediaTools.Modules.Sorter
                 if (kind == "Copy") SortManifestStore.RequireIdentity(source, entry);
                 else SortManifestStore.RequireAbsent(source);
                 entry.State = "Applied";
-                SortManifestStore.Save(ManifestPath, _manifest);
+                Save();
             }
             catch (Exception ex)
             {
@@ -108,7 +115,7 @@ namespace MediaTools.Modules.Sorter
 
         public void Reload()
         {
-            ThrowIfDisposed();
+            RequireWriter();
             try
             {
                 SortManifest loaded = SortManifestStore.Load(ManifestPath);
@@ -126,7 +133,7 @@ namespace MediaTools.Modules.Sorter
 
         public void Finish(bool success)
         {
-            ThrowIfDisposed();
+            RequireWriter();
             // 必须从磁盘读取，不能把一次落盘失败后仅存在于内存的 Applied 写回去。
             Reload();
             if (_manifest.State != "Running" && _manifest.State != "Completed" && _manifest.State != "Interrupted")
@@ -134,20 +141,66 @@ namespace MediaTools.Modules.Sorter
             if (success && (_faulted || _manifest.Entries.Exists(e => e.State == "Pending")))
                 throw new SortManifestException("存在未确认动作，不能标记整理成功。", ManifestPath);
             _manifest.State = success ? "Completed" : "Interrupted";
+            Save();
+        }
+
+        // RunStreaming 会同步写 stdin；必须在调用它之前让出 writer，主锁仍由本会话持有。
+        internal void ReleaseWriterForPython()
+        {
+            RequireWriter();
+            FileStream writer = _writerLock;
+            _writerLock = null;
+            try { writer.Dispose(); }
+            catch (Exception ex)
+            {
+                _writerLost = true;
+                _faulted = true;
+                throw new SortManifestException("写者锁交棒失败，本会话已永久封闭。", ManifestPath, ex);
+            }
+        }
+
+        internal void ReacquireWriterAfterPython()
+        {
+            ThrowIfClosed();
+            if (_writerLock != null)
+                throw new SortManifestException("尚未让出写者锁，不能重复接棒。", ManifestPath);
+            try { _writerLock = SortManifestStore.AcquireWriterLock(ManifestPath); }
+            catch (Exception ex)
+            {
+                // 不排队、不重试；连 Finish(false) 也不能再读写，避免旧内存覆盖其他写者。
+                _writerLost = true;
+                _faulted = true;
+                throw new SortManifestException("写者锁无法重取，本会话已永久封闭：" + ex.Message, ManifestPath, ex);
+            }
+        }
+
+        private void Save()
+        {
+            RequireWriter();
             SortManifestStore.Save(ManifestPath, _manifest);
         }
 
-        private void ThrowIfDisposed()
+        private void RequireWriter()
+        {
+            ThrowIfClosed();
+            if (_writerLock == null)
+                throw new SortManifestException("写者锁已交给 Python，本会话不能执行文件动作或读写记录。", ManifestPath);
+        }
+
+        private void ThrowIfClosed()
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_writerLost)
+                throw new SortManifestException("写者锁已失去，本会话已永久封闭，禁止文件动作、重读及结束补记。", ManifestPath);
         }
 
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
-            // 不在 Dispose 中写盘，以免释放期间的异常掩盖最初失败；Run 负责 Finish(false)。
-            _lock.Dispose();
+            // 不在 Dispose 中写盘；按 writer → 主锁的逆序释放，封闭会话也不补记。
+            try { _writerLock?.Dispose(); }
+            finally { _lock.Dispose(); }
         }
     }
 
@@ -275,11 +328,14 @@ namespace MediaTools.Modules.Sorter
                 throw new IOException("文件内容已变化，拒绝操作：" + path);
         }
 
-        internal static FileStream AcquireLock(string path)
+        internal static FileStream AcquireLock(string path) { return AcquireFileLock(path, ".lock"); }
+        internal static FileStream AcquireWriterLock(string path) { return AcquireFileLock(path, ".writer.lock"); }
+
+        private static FileStream AcquireFileLock(string path, string suffix)
         {
             string root = ValidateLocation(path);
-            CheckPath(root, path + ".lock", true);
-            return new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            string lockPath = CheckPath(root, path + suffix, true);
+            return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         }
 
         private static string ValidateLocation(string path)

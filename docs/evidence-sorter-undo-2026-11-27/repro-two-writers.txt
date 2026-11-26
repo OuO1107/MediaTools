@@ -1,0 +1,19 @@
+{
+  "time": "2026-11-27T04:39:37.306011+08:00",
+  "reproduced_lost_entry": true,
+  "workers_ready": [
+    "READY",
+    "READY"
+  ],
+  "exit_codes": [
+    0,
+    0
+  ],
+  "errors": [
+    "",
+    ""
+  ],
+  "recorded_entries": 1,
+  "actual_new_copies": 2,
+  "manifest": "[LOCAL_PATH]"
+}

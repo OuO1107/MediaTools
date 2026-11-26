@@ -432,6 +432,29 @@ namespace SorterUndoTest
                     session.Finish(false);
                 }
             });
+            Run(evidence, "native-run-blocks-python-writer", c =>
+            {
+                RequireTool(python, "Python"); c.File("clip.png");
+                SorterService service = new SorterService();
+                bool probed = false;
+                SortResult sort = service.Run(c.Root, new SorterOptions { OrientationMode = 0, GroupMode = 1 }, null, null, null, message =>
+                {
+                    if (probed || !message.StartsWith("识别分流：", StringComparison.Ordinal)) return;
+                    c.Manifest = service.LastManifestPath;
+                    string code = "import sys\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[1])\nfrom sort_manifest import SortManifest\n"
+                        + "try:\n manifest=SortManifest(Path(sys.argv[2]),Path(sys.argv[3]))\nexcept OSError:\n print('WRITER_BLOCKED',flush=True)\n raise SystemExit(23)\n"
+                        + "manifest.close()\nprint('WRITER_ACQUIRED',flush=True)\n";
+                    ProcessOutput attempt = Execute(c, python.Path,
+                        new[] { "-I", "-B", "-c", code, Path.GetDirectoryName(script), c.Root, c.Manifest });
+                    Require(attempt.ExitCode == 23 && attempt.Stdout.Contains("WRITER_BLOCKED", StringComparison.Ordinal),
+                        "Native 持 writer 期间，真实 Python --manifest 写者必须立即被拒绝。");
+                    probed = true;
+                }, null);
+                c.Manifest = service.LastManifestPath;
+                Require(probed && sort.Success && sort.Copied == 1, "必须真实走过 Native 写者互斥探测及文件动作。");
+                AssertProtocol(ReadManifest(c.Manifest), c.Manifest, c.Root, 2);
+                Require(c.Undo().Success, "互斥探测不能破坏 Native 整理或撤销。");
+            });
             Run(evidence, "python-lock-blocks-csharp-undo", c =>
             {
                 RequireTool(python, "Python"); c.CopyOnly();
@@ -457,6 +480,40 @@ namespace SorterUndoTest
                 }
                 Require(c.Undo().Success, "Python 释放锁后 C# 撤销应成功。");
             });
+            Run(evidence, "python-writer-blocks-csharp-undo", c =>
+            {
+                RequireTool(python, "Python"); c.CopyOnly();
+                using (PythonLockHolder holder = new PythonLockHolder(c, python, script, c.Manifest + ".writer.lock", false))
+                {
+                    // 不持主锁，确保拒绝来自 writer，而不是被旧主锁测试提前挡住。
+                    ProbePythonLock(c, python, script, c.Manifest + ".lock", false);
+                    c.AssertRejectedUnchanged();
+                    SortUndoResult rejected = (SortUndoResult)c.Details["LastUndo"];
+                    Require(rejected.Message.Contains(".writer.lock", StringComparison.Ordinal), "撤销必须在读取清单前被 writer 拒绝。");
+                }
+                Require(c.Undo().Success, "Python 释放 writer 后应可完整撤销。");
+            });
+            Run(evidence, "undo-holds-writer-through-preflight-and-actions", c =>
+            {
+                RequireTool(python, "Python"); c.CopyAndArchive();
+                bool beforePreflight = false, betweenActions = false;
+                SortUndoResult undo = c.Undo(message =>
+                {
+                    if (!message.Contains("（Archive）", StringComparison.Ordinal)) return;
+                    ProbePythonLock(c, python, script, c.Manifest + ".writer.lock", true);
+                    betweenActions = true;
+                }, () =>
+                {
+                    if (!beforePreflight)
+                    {
+                        ProbePythonLock(c, python, script, c.Manifest + ".writer.lock", true);
+                        beforePreflight = true;
+                    }
+                    return false;
+                });
+                Require(undo.Success && beforePreflight && betweenActions, "writer 必须覆盖整批预检和逆动作间隙，而非只覆盖 Save。");
+                ProbePythonLock(c, python, script, c.Manifest + ".writer.lock", false);
+            });
             Run(evidence, "accurate-service-real-python-cli", c =>
             {
                 RequireTool(python, "Python"); RequireTool(ffprobe, "ffprobe"); RequireTool(ffmpeg, "ffmpeg");
@@ -465,17 +522,103 @@ namespace SorterUndoTest
                 List<string> logs = new List<string>();
                 SorterService service = new SorterService();
                 SorterOptions options = new SorterOptions { OrientationMode = 1, GroupMode = 1, Workers = 1, AccurateSamples = 3 };
+                bool beforeLaunch = false;
                 SortResult sort = service.Run(c.Root, options, python, ffprobe, null, message =>
                 {
                     logs.Add(message); Emit("  " + message);
+                    if (!message.StartsWith("启动 Python 准确模式：", StringComparison.Ordinal)) return;
+                    c.Manifest = service.LastManifestPath;
+                    ProbePythonLock(c, python, script, c.Manifest + ".lock", true);
+                    ProbePythonLock(c, python, script, c.Manifest + ".writer.lock", true);
+                    beforeLaunch = true;
                 }, null);
                 c.Manifest = service.LastManifestPath;
                 c.Details["AccurateLogs"] = logs; c.Details["IdentifyPythonLaunches"] = service.LastPythonLaunchAttempts;
                 Require(sort.Success && sort.ManifestPath == c.Manifest && options.LastManifestPath == c.Manifest, "准确 Run 必须真实成功且索引一致。");
                 Require(service.LastPythonLaunchAttempts > 0 && logs.Any(line => line.StartsWith("启动 Python 准确模式：", StringComparison.Ordinal)), "不能把原生回落冒充准确 CLI 互操作。");
-                Require(sort.Copied >= 1, "准确 CLI 至少应实际整理合成图片。");
+                Require(beforeLaunch && sort.Copied >= 1, "交棒前父进程必须持双锁；交棒后真实准确 CLI 至少应整理合成图片。");
+                ProbePythonLock(c, python, script, c.Manifest + ".writer.lock", false);
+                ProbePythonLock(c, python, script, c.Manifest + ".lock", false);
                 Require(c.Undo().Success, "准确 Run 的合成素材应能由公共撤销服务还原。");
                 AssertSame(before, Snapshot(c.Root));
+            });
+
+            Run(evidence, "accurate-start-failure-reclaims-writer", c =>
+            {
+                RequireTool(ffprobe, "ffprobe"); c.File("clip.png");
+                Dictionary<string, string> before = Snapshot(c.Root);
+                SorterService service = new SorterService();
+                ToolStatus missingPython = new ToolStatus { Found = true, Path = Path.Combine(c.CaseDirectory, "missing-python.exe") };
+                Exception failure = null;
+                try
+                {
+                    service.Run(c.Root, new SorterOptions { OrientationMode = 1, GroupMode = 1 }, missingPython,
+                        ffprobe, null, message => Emit("  " + message), null);
+                }
+                catch (Exception ex) { failure = ex; }
+                c.Manifest = service.LastManifestPath;
+                c.Details["ExpectedStartFailure"] = failure?.ToString();
+                Require(failure != null && File.Exists(c.Manifest), "必须真实触发 Process.Start 失败，保留本次记录。");
+                JsonObject manifest = ReadManifest(c.Manifest);
+                Require(manifest["State"].GetValue<string>() == "Interrupted" && manifest["Entries"].AsArray().Count == 0,
+                    "启动失败必须重取 writer，允许原有外层补记 Interrupted。");
+                AssertSame(before, Snapshot(c.Root));
+                RequireTool(python, "Python");
+                ProbePythonLock(c, python, script, c.Manifest + ".writer.lock", false);
+                Require(c.Undo().Success, "启动失败不能遗留主锁或 writer。");
+            });
+            Run(evidence, "accurate-writer-reacquire-failure-seals-catch-finish", c =>
+            {
+                RequireTool(python, "Python"); RequireTool(ffprobe, "ffprobe"); c.File("clip.png");
+                SorterService service = new SorterService();
+                List<string> logs = new List<string>();
+                PythonLockHolder holder = null;
+                Exception failure = null, observerFailure = null;
+                string persisted = null;
+                try
+                {
+                    try
+                    {
+                        service.Run(c.Root, new SorterOptions { OrientationMode = 1, GroupMode = 1, Workers = 1 },
+                            python, ffprobe, null, message =>
+                            {
+                                logs.Add(message);
+                                if (holder != null || observerFailure != null || !message.StartsWith("Root: ", StringComparison.Ordinal)) return;
+                                try
+                                {
+                                    c.Manifest = service.LastManifestPath;
+                                    // 回调属于真实 Python stdout；等它释放 writer 后由第三个真实进程占住。
+                                    // WaitForExit 会等此回调返回，所以父进程重取 writer 前占锁已经确定。
+                                    holder = new PythonLockHolder(c, python, script, c.Manifest + ".writer.lock", true);
+                                    persisted = File.ReadAllText(c.Manifest);
+                                    c.Details["ManifestBeforeReacquireSha256"] = Hash(c.Manifest);
+                                    ProbePythonLock(c, python, script, c.Manifest + ".lock", true);
+                                }
+                                catch (Exception ex) { observerFailure = ex; }
+                            }, null);
+                    }
+                    catch (Exception ex) { failure = ex; }
+                    c.Manifest = service.LastManifestPath;
+                    c.Details["ExpectedReacquireFailure"] = failure?.ToString();
+                    c.Details["ObserverFailure"] = observerFailure?.ToString();
+                    c.Details["AccurateLogs"] = logs;
+                    Require(observerFailure == null && holder != null && persisted != null,
+                        "必须真实完成子进程交棒，并在父进程重取前取得 writer；回调错误不能冒充产品拒绝。");
+                    Require(failure is SortManifestException && failure.Message.Contains("永久封闭", StringComparison.Ordinal),
+                        "writer 冲突必须立即失败并永久封闭会话，不能排队或假报成功。");
+                    Require(logs.Any(line => line.Contains("中断状态也未能保存：写者锁已失去，本会话已永久封闭", StringComparison.Ordinal)),
+                        "外层 catch 的 Finish(false) 必须被永久封闭门禁拒绝。");
+                    c.Details["ManifestAfterCatchSha256"] = Hash(c.Manifest);
+                    Require(File.ReadAllText(c.Manifest) == persisted, "重取失败及 catch 补记不能覆盖 Python 已落盘记录。");
+                    JsonObject completed = ReadManifest(c.Manifest);
+                    Require(completed["State"].GetValue<string>() == "Completed" && completed["Entries"].AsArray().Count == 2,
+                        "必须保留真实子进程的 Copy + Archive，而不是只验证空记录拒绝。");
+                }
+                finally { holder?.Dispose(); }
+                Require(File.ReadAllText(c.Manifest) == persisted, "writer 释放也不能令封闭会话补写旧状态。");
+                ProbePythonLock(c, python, script, c.Manifest + ".writer.lock", false);
+                Require(c.Undo().Success, "封闭会话退出后，应由新的公共撤销服务读取真实记录并安全恢复。");
+                AssertFile(Path.Combine(c.Root, "clip.png"));
             });
 
             int failures = Results.Count(r => !r.Success);
@@ -551,6 +694,79 @@ namespace SorterUndoTest
                 Emit("  退出码：" + result.ExitCode + "；stdout：" + result.Stdout + "；stderr：" + result.Stderr);
                 Require(exited, "真实工具超过 120 秒，已停止；详见进程输出证据。");
                 return result;
+            }
+        }
+
+        private static void ProbePythonLock(CaseContext context, ToolStatus python, string script, string path, bool expectedLocked)
+        {
+            string code = "import sys\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[1])\nfrom sort_manifest import ManifestFileLock\n"
+                + "try:\n lock=ManifestFileLock(Path(sys.argv[2]))\nexcept OSError:\n print('LOCK_BLOCKED',flush=True)\n raise SystemExit(23)\n"
+                + "lock.close()\nprint('LOCK_ACQUIRED',flush=True)\n";
+            ProcessOutput result = Execute(context, python.Path, new[] { "-I", "-B", "-c", code, Path.GetDirectoryName(script), path });
+            Require(result.ExitCode == (expectedLocked ? 23 : 0)
+                && result.Stdout.Contains(expectedLocked ? "LOCK_BLOCKED" : "LOCK_ACQUIRED", StringComparison.Ordinal),
+                "真实 Python 锁探测与预期不符：" + path + "；预期占用=" + expectedLocked);
+        }
+
+        private sealed class PythonLockHolder : IDisposable
+        {
+            private readonly CaseContext _context;
+            private readonly Process _process;
+            private readonly System.Threading.Tasks.Task<string> _stderr;
+            private readonly string[] _arguments;
+            private readonly DateTimeOffset _startedAt = DateTimeOffset.Now;
+            private bool _disposed;
+
+            internal PythonLockHolder(CaseContext context, ToolStatus python, string script, string path, bool waitForRelease)
+            {
+                _context = context;
+                // 只有测试竞争者轮询等待；产品 C#/Python 遇到 writer 冲突必须立即失败。
+                string code = "import sys,time\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[1])\nfrom sort_manifest import ManifestFileLock\n"
+                    + "deadline=time.monotonic()+15\nwhile True:\n try:\n  lock=ManifestFileLock(Path(sys.argv[2]))\n  break\n"
+                    + " except OSError:\n  if sys.argv[3]!='wait' or time.monotonic()>=deadline:\n   raise\n  time.sleep(0.01)\n"
+                    + "print('LOCKED',flush=True)\nsys.stdin.readline()\nlock.close()\nprint('RELEASED',flush=True)\n";
+                _arguments = new[] { "-I", "-B", "-c", code, Path.GetDirectoryName(script), path, waitForRelease ? "wait" : "once" };
+                _process = StartProcess(python.Path, context.CaseDirectory, _arguments);
+                _stderr = _process.StandardError.ReadToEndAsync();
+                try
+                {
+                    System.Threading.Tasks.Task<string> ready = _process.StandardOutput.ReadLineAsync();
+                    Require(ready.Wait(TimeSpan.FromSeconds(20)) && ready.Result == "LOCKED", "真实 Python 写者必须确认持锁后才能继续。");
+                }
+                catch
+                {
+                    Dispose();
+                    throw;
+                }
+            }
+
+            public void Dispose()
+            {
+                if (_disposed) return;
+                _disposed = true;
+                try
+                {
+                    if (!_process.HasExited) _process.StandardInput.WriteLine();
+                    _process.StandardInput.Close();
+                }
+                catch (IOException)
+                {
+                    // 子进程可能已先行退出并关闭 stdin；仍须等待退出并保留 stderr/退出码证据。
+                }
+                bool exited = _process.WaitForExit(15000);
+                if (!exited) { _process.Kill(true); _process.WaitForExit(); }
+                string stdout = _process.StandardOutput.ReadToEnd();
+                string stderr = _stderr.GetAwaiter().GetResult();
+                int exitCode = _process.ExitCode;
+                _process.Dispose();
+                if (!_context.Details.TryGetValue("PythonLockHolders", out object existing))
+                    _context.Details["PythonLockHolders"] = existing = new List<object>();
+                ((List<object>)existing).Add(new
+                {
+                    StartedAt = _startedAt, EndedAt = DateTimeOffset.Now, Arguments = _arguments,
+                    TimedOut = !exited, ExitCode = exitCode, RemainingStdout = stdout, Stderr = stderr
+                });
+                Require(exited && exitCode == 0, "真实 Python 持锁进程未正常退出：" + stderr);
             }
         }
 
