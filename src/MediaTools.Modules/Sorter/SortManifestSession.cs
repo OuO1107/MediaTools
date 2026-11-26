@@ -1,0 +1,407 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace MediaTools.Modules.Sorter
+{
+    /// <summary>整理记录不能确认时必须中断，不能落入旧的逐文件忽略异常分支。</summary>
+    public sealed class SortManifestException : IOException
+    {
+        public string ManifestPath { get; }
+
+        public SortManifestException(string message, string manifestPath, Exception inner = null)
+            : base(message, inner) { ManifestPath = manifestPath ?? string.Empty; }
+    }
+
+    /// <summary>持有整个整理批次的独占锁；Python 使用同一记录，不另取锁。</summary>
+    public sealed class SortManifestSession : IDisposable
+    {
+        private readonly FileStream _lock;
+        private SortManifest _manifest;
+        private bool _disposed;
+        private bool _faulted;
+        public string ManifestPath { get; }
+
+        private SortManifestSession(string path, SortManifest manifest, FileStream batchLock)
+        {
+            ManifestPath = path;
+            _manifest = manifest;
+            _lock = batchLock;
+        }
+
+        public static SortManifestSession Create(string root)
+        {
+            string path = string.Empty;
+            FileStream batchLock = null;
+            try
+            {
+                root = SortManifestStore.CanonicalRoot(root);
+                string runId = Guid.NewGuid().ToString("N");
+                string batch = Path.Combine(root, SortManifestStore.BatchFolder,
+                    DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + runId);
+                SortManifestStore.CheckPath(root, batch, true);
+                Directory.CreateDirectory(batch);
+                SortManifestStore.CheckPath(root, batch, true);
+                path = Path.Combine(batch, "manifest.json");
+                batchLock = SortManifestStore.AcquireLock(path);
+                SortManifest manifest = new SortManifest
+                {
+                    SchemaVersion = 1, RunId = runId, Root = root,
+                    CreatedAt = DateTimeOffset.Now, State = "Running", Entries = new List<SortManifestEntry>()
+                };
+                SortManifestStore.Save(path, manifest);
+                return new SortManifestSession(path, manifest, batchLock);
+            }
+            catch (Exception ex)
+            {
+                batchLock?.Dispose();
+                throw new SortManifestException("无法创建整理记录：" + ex.Message, path, ex);
+            }
+        }
+
+        public void CopyFile(string source, string target) { Apply("Copy", source, target); }
+        public void MoveOriginal(string source, string target) { Apply("Archive", source, target); }
+
+        private void Apply(string kind, string source, string target)
+        {
+            ThrowIfDisposed();
+            if (_faulted || _manifest.State != "Running")
+                throw new SortManifestException("本批次已停止，不能继续文件动作。", ManifestPath);
+            try
+            {
+                source = SortManifestStore.CheckPath(_manifest.Root, source);
+                target = SortManifestStore.CheckPath(_manifest.Root, target);
+                if (SortManifestStore.SamePath(source, target)) throw new IOException("源与目标相同。");
+                SortManifestStore.RequireAbsent(target);
+                SortFileIdentity identity = SortManifestStore.ReadIdentity(source);
+                SortManifestEntry entry = new SortManifestEntry
+                {
+                    Id = _manifest.Entries.Count + 1, Kind = kind, Source = source, Target = target,
+                    Sha256 = identity.Sha256, Length = identity.Length, State = "Pending", UndoState = "None"
+                };
+                _manifest.Entries.Add(entry);
+                SortManifestStore.Save(ManifestPath, _manifest);
+                // Pending 已落盘后再次检查。失败不猜测动作是否发生，保留 Pending 供人工处理。
+                SortManifestStore.CheckPath(_manifest.Root, source);
+                SortManifestStore.CheckPath(_manifest.Root, target);
+                SortManifestStore.RequireIdentity(source, entry);
+                SortManifestStore.RequireAbsent(target);
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                SortManifestStore.CheckPath(_manifest.Root, target);
+                if (kind == "Copy") File.Copy(source, target, false);
+                else File.Move(source, target, false);
+                SortManifestStore.RequireIdentity(target, entry);
+                if (kind == "Copy") SortManifestStore.RequireIdentity(source, entry);
+                else SortManifestStore.RequireAbsent(source);
+                entry.State = "Applied";
+                SortManifestStore.Save(ManifestPath, _manifest);
+            }
+            catch (Exception ex)
+            {
+                _faulted = true;
+                throw new SortManifestException("整理动作或记录写入失败，已中断：" + ex.Message, ManifestPath, ex);
+            }
+        }
+
+        public void Reload()
+        {
+            ThrowIfDisposed();
+            try
+            {
+                SortManifest loaded = SortManifestStore.Load(ManifestPath);
+                if (loaded.RunId != _manifest.RunId || !SortManifestStore.SamePath(loaded.Root, _manifest.Root)
+                    || loaded.CreatedAt != _manifest.CreatedAt)
+                    throw new IOException("整理记录身份已改变。");
+                _manifest = loaded;
+            }
+            catch (Exception ex)
+            {
+                _faulted = true;
+                throw new SortManifestException("无法重读整理记录：" + ex.Message, ManifestPath, ex);
+            }
+        }
+
+        public void Finish(bool success)
+        {
+            ThrowIfDisposed();
+            // 必须从磁盘读取，不能把一次落盘失败后仅存在于内存的 Applied 写回去。
+            Reload();
+            if (_manifest.State != "Running" && _manifest.State != "Completed" && _manifest.State != "Interrupted")
+                throw new SortManifestException("整理记录已经进入撤销流程。", ManifestPath);
+            if (success && (_faulted || _manifest.Entries.Exists(e => e.State == "Pending")))
+                throw new SortManifestException("存在未确认动作，不能标记整理成功。", ManifestPath);
+            _manifest.State = success ? "Completed" : "Interrupted";
+            SortManifestStore.Save(ManifestPath, _manifest);
+        }
+
+        private void ThrowIfDisposed()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            // 不在 Dispose 中写盘，以免释放期间的异常掩盖最初失败；Run 负责 Finish(false)。
+            _lock.Dispose();
+        }
+    }
+
+    internal sealed class SortManifest
+    {
+        public SortManifest() { }
+        public int SchemaVersion { get; set; }
+        public string RunId { get; set; }
+        public string Root { get; set; }
+        public DateTimeOffset CreatedAt { get; set; }
+        public string State { get; set; }
+        public List<SortManifestEntry> Entries { get; set; }
+    }
+
+    internal sealed class SortManifestEntry
+    {
+        public SortManifestEntry() { }
+        public int Id { get; set; }
+        public string Kind { get; set; }
+        public string Source { get; set; }
+        public string Target { get; set; }
+        public string Sha256 { get; set; }
+        public long Length { get; set; }
+        public string State { get; set; }
+        public string UndoState { get; set; }
+    }
+
+    internal sealed record SortFileIdentity(long Length, string Sha256);
+
+    internal static class SortManifestStore
+    {
+        internal const string BatchFolder = "_orientation_sort_batches";
+        private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions { WriteIndented = true };
+
+        internal static bool SamePath(string left, string right)
+        {
+            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static string AbsolutePath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)
+                || path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal))
+                throw new IOException("路径必须是普通绝对路径：" + path);
+            string full = Path.GetFullPath(path);
+            string volume = Path.GetPathRoot(full);
+            foreach (string component in full.Substring(volume.Length).Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
+                if (component.EndsWith(' ') || component.EndsWith('.') || component.Contains(':'))
+                    throw new IOException("拒绝存在路径别名或备用数据流的路径：" + path);
+            return Path.TrimEndingDirectorySeparator(full);
+        }
+
+        internal static string CanonicalRoot(string root)
+        {
+            root = AbsolutePath(root);
+            CheckNoReparse(root);
+            FileAttributes? attributes = Attributes(root);
+            if (attributes == null || (attributes.Value & FileAttributes.Directory) == 0)
+                throw new IOException("整理根目录不存在：" + root);
+            return root;
+        }
+
+        internal static string CheckPath(string root, string path, bool allowBatch = false)
+        {
+            root = AbsolutePath(root);
+            string full = AbsolutePath(path);
+            string relative = Path.GetRelativePath(root, full);
+            if (relative == "." || relative == ".." || Path.IsPathRooted(relative)
+                || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                throw new IOException("路径越出整理根目录或指向根目录：" + path);
+            string first = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+            if (!allowBatch && first.Equals(BatchFolder, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("文件动作不能指向批次记录目录：" + path);
+            CheckNoReparse(full);
+            return full;
+        }
+
+        private static void CheckNoReparse(string path)
+        {
+            bool leaf = true;
+            for (string current = path; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+            {
+                FileAttributes? attributes = Attributes(current);
+                if (attributes != null)
+                {
+                    if ((attributes.Value & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("路径经过重解析点：" + current);
+                    if (!leaf && (attributes.Value & FileAttributes.Directory) == 0)
+                        throw new IOException("父路径不是目录：" + current);
+                }
+                leaf = false;
+            }
+        }
+
+        private static FileAttributes? Attributes(string path)
+        {
+            try { return File.GetAttributes(path); }
+            catch (FileNotFoundException) { return null; }
+            catch (DirectoryNotFoundException) { return null; }
+        }
+
+        internal static void RequireAbsent(string path)
+        {
+            if (Attributes(path) != null) throw new IOException("同名路径已存在，拒绝覆盖：" + path);
+        }
+
+        internal static SortFileIdentity ReadIdentity(string path)
+        {
+            FileAttributes? attributes = Attributes(path);
+            if (attributes == null || (attributes.Value & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new IOException("文件缺失或不是普通文件：" + path);
+            using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                return new SortFileIdentity(file.Length, Convert.ToHexString(SHA256.HashData(file)).ToLowerInvariant());
+        }
+
+        internal static SortFileIdentity ReadIdentityOrAbsent(string path)
+        {
+            return Attributes(path) == null ? null : ReadIdentity(path);
+        }
+
+        internal static void RequireIdentity(string path, SortManifestEntry entry)
+        {
+            SortFileIdentity actual = ReadIdentity(path);
+            if (actual.Length != entry.Length || actual.Sha256 != entry.Sha256)
+                throw new IOException("文件内容已变化，拒绝操作：" + path);
+        }
+
+        internal static FileStream AcquireLock(string path)
+        {
+            string root = ValidateLocation(path);
+            CheckPath(root, path + ".lock", true);
+            return new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+
+        private static string ValidateLocation(string path)
+        {
+            path = AbsolutePath(path);
+            if (Path.GetFileName(path) != "manifest.json") throw new IOException("记录文件名必须是 manifest.json。");
+            string batch = Path.GetDirectoryName(path);
+            string batches = Path.GetDirectoryName(batch);
+            string root = Path.GetDirectoryName(batches);
+            if (root == null || Path.GetFileName(batches) != BatchFolder) throw new IOException("记录不在批次目录中。");
+            string name = Path.GetFileName(batch);
+            if (name.Length != 48 || name[15] != '-'
+                || !DateTime.TryParseExact(name.Substring(0, 15), "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out _) || !IsRunId(name.Substring(16)))
+                throw new IOException("批次目录名无效。");
+            CheckPath(CanonicalRoot(root), path, true);
+            return root;
+        }
+
+        internal static SortManifest Load(string path)
+        {
+            string locationRoot = ValidateLocation(path);
+            using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (JsonDocument json = JsonDocument.Parse(file))
+            {
+                JsonElement value = json.RootElement;
+                RequireProperties(value, "SchemaVersion", "RunId", "Root", "CreatedAt", "State", "Entries");
+                SortManifest manifest = JsonSerializer.Deserialize<SortManifest>(value.GetRawText(), JsonOptions);
+                if (manifest == null || manifest.SchemaVersion != 1) throw new IOException("未知整理记录版本。");
+                if (!IsRunId(manifest.RunId) || !Path.GetFileName(Path.GetDirectoryName(path)).EndsWith("-" + manifest.RunId, StringComparison.Ordinal))
+                    throw new IOException("RunId 与批次目录不匹配。");
+                if (!SamePath(CanonicalRoot(manifest.Root), locationRoot)) throw new IOException("Root 与批次位置不匹配。");
+                string createdAt = value.GetProperty("CreatedAt").GetString();
+                bool hasOffset = createdAt != null && (createdAt.EndsWith("Z", StringComparison.Ordinal)
+                    || (createdAt.Length >= 6 && (createdAt[createdAt.Length - 6] == '+' || createdAt[createdAt.Length - 6] == '-')
+                        && createdAt[createdAt.Length - 3] == ':'));
+                if (!hasOffset || !value.GetProperty("CreatedAt").TryGetDateTimeOffset(out _))
+                    throw new IOException("CreatedAt 必须是明确带 Z 或时区偏移的 ISO 时间。");
+                if (!IsOneOf(manifest.State, "Running", "Completed", "Interrupted", "Undoing", "Undone", "UndoStopped")
+                    || manifest.Entries == null || value.GetProperty("Entries").ValueKind != JsonValueKind.Array)
+                    throw new IOException("批次状态或 Entries 无效。");
+                int index = 0;
+                bool seenUndone = false;
+                HashSet<string> filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (JsonElement item in value.GetProperty("Entries").EnumerateArray())
+                {
+                    RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState");
+                    SortManifestEntry entry = manifest.Entries[index++];
+                    if (entry == null || entry.Id != index || !IsOneOf(entry.Kind, "Copy", "Archive", "Delete")
+                        || entry.Length < 0 || entry.Sha256 == null || entry.Sha256.Length != 64 || !IsLowerHex(entry.Sha256)
+                        || !IsOneOf(entry.State, "Pending", "Applied", "NotApplied")
+                        || !IsOneOf(entry.UndoState, "None", "Pending", "Applied"))
+                        throw new IOException("操作记录损坏，第 " + index + " 项。");
+                    entry.Source = CheckPath(manifest.Root, entry.Source);
+                    entry.Target = CheckPath(manifest.Root, entry.Target);
+                    filePaths.Add(entry.Source);
+                    filePaths.Add(entry.Target);
+                    if (SamePath(entry.Source, entry.Target)) throw new IOException("记录的源与目标相同。");
+                    if (entry.State != "Applied" && entry.UndoState != "None") throw new IOException("未执行动作不能已撤销。");
+                    if (entry.UndoState != "None" && !IsOneOf(manifest.State, "Undoing", "Undone", "UndoStopped"))
+                        throw new IOException("批次与撤销状态矛盾。");
+                    if (manifest.State == "Undone" && (entry.State == "Pending" || (entry.State == "Applied" && entry.UndoState != "Applied")))
+                        throw new IOException("Undone 仍有未确认动作。");
+                    if (entry.State == "Applied")
+                    {
+                        if (seenUndone && entry.UndoState != "Applied") throw new IOException("撤销进度不是已确认的逆序后缀。");
+                        seenUndone |= entry.UndoState == "Applied";
+                    }
+                }
+                // 整理仅操作文件；记录不能把一个文件同时当成另一个文件的父目录。
+                // 否则单纯模拟叶节点会漏掉损坏记录中的目录拓扑冲突。
+                foreach (string filePath in filePaths)
+                    for (string parent = Path.GetDirectoryName(filePath); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+                        if (filePaths.Contains(parent)) throw new IOException("文件路径与父目录相互冲突：" + filePath);
+                return manifest;
+            }
+        }
+
+        private static void RequireProperties(JsonElement element, params string[] names)
+        {
+            if (element.ValueKind != JsonValueKind.Object) throw new IOException("记录必须是 JSON 对象。");
+            HashSet<string> expected = new HashSet<string>(names, StringComparer.Ordinal);
+            foreach (JsonProperty property in element.EnumerateObject())
+                if (!expected.Remove(property.Name)) throw new IOException("重复或未知 JSON 属性：" + property.Name);
+            if (expected.Count != 0) throw new IOException("JSON 缺少必要属性。");
+        }
+
+        private static bool IsOneOf(string value, params string[] choices) { return Array.IndexOf(choices, value) >= 0; }
+        private static bool IsRunId(string value) { return value != null && value.Length == 32 && IsLowerHex(value); }
+        private static bool IsLowerHex(string value)
+        {
+            foreach (char ch in value) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+            return true;
+        }
+
+        internal static void Save(string path, SortManifest manifest)
+        {
+            try
+            {
+                ValidateLocation(path);
+                string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+                CheckPath(manifest.Root, temporary, true);
+                using (FileStream file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    JsonSerializer.Serialize(file, manifest, JsonOptions);
+                    file.Flush(true);
+                }
+                // 同目录替换，不退化为先删旧文件再写新文件；失败留下旧记录和临时证据。
+                CheckPath(manifest.Root, path, true);
+                if (Attributes(path) != null) File.Replace(temporary, path, null);
+                else File.Move(temporary, path, false);
+            }
+            catch (Exception ex)
+            {
+                throw new SortManifestException("整理记录原子保存失败：" + ex.Message, path, ex);
+            }
+        }
+
+        internal static void SafeLog(Action<string> log, string message)
+        {
+            try { log?.Invoke(message); }
+            catch (Exception) { /* 日志回调不能掩盖文件或记录的原始失败。 */ }
+        }
+    }
+}

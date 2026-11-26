@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-import filecmp
+import importlib.util
 import json
 import math
 import os
@@ -22,6 +22,17 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+
+
+# 使用明确的可信同目录文件，兼容父进程以及 python -I 的隔离导入。
+_manifest_spec = importlib.util.spec_from_file_location("_orientation_sort_manifest", Path(__file__).with_name("sort_manifest.py"))
+_manifest_module = importlib.util.module_from_spec(_manifest_spec)
+_manifest_spec.loader.exec_module(_manifest_module)
+SortManifest = _manifest_module.SortManifest
+file_fingerprint = _manifest_module.file_fingerprint
+standalone_manifest = _manifest_module.standalone_manifest
+BATCH_DIRECTORY = _manifest_module.BATCH_DIRECTORY
+check_path = _manifest_module.check_path
 
 
 VIDEO_EXTENSIONS = {
@@ -100,6 +111,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("root", help="Selected folder to scan.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--execute", action="store_true", help="Actually copy files.")
+    parser.add_argument("--manifest", type=Path, help="扩充父进程已创建且已加锁的整批 manifest.json；仅限 --execute。")
     mode.add_argument("--dry-run", action="store_true", help="Only report what would happen. Default.")
     parser.add_argument(
         "--identify-json",
@@ -140,12 +152,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--overwrite-mismatched",
         action="store_true",
-        help="Overwrite existing destination files when size differs. Same-size files are always skipped.",
+        help="仅兼容只读预览；执行时拒绝此参数，分类目标始终不得覆盖。",
     )
     parser.add_argument(
         "--delete-originals-after-verify",
         action="store_true",
-        help="After execute and same-size verification, delete original loose source videos.",
+        help="执行并核对源文件与分类副本 SHA256 相同后，仅删除视频原件。",
     )
     parser.add_argument(
         "--report-dir",
@@ -209,7 +221,8 @@ def is_video(path: Path) -> bool:
 
 def is_category_folder(folder_name: str, batch_name: str = "") -> bool:
     name = folder_name.casefold()
-    return (any(name.endswith(suffix.casefold()) for suffix in (*CATEGORY_NAMES.values(), "原素材"))
+    return (name == BATCH_DIRECTORY.casefold()
+            or any(name.endswith(suffix.casefold()) for suffix in (*CATEGORY_NAMES.values(), "原素材"))
             or any(name == extension[1:] or (batch_name and name == (batch_name + extension[1:]).casefold())
                    for extension in IMAGE_EXTENSIONS))
 
@@ -221,16 +234,24 @@ def safe_group_name(folder: Path) -> str:
 def iter_source_videos(root: Path, progress: ProgressReporter | None = None) -> list[Path]:
     videos: list[Path] = []
     checked = 0
+    _manifest_module.canonical_root(root)
     for current_root, dirs, files in os.walk(root):
-        dirs[:] = [name for name in dirs if not is_category_folder(name, Path(current_root).name)]
         current = Path(current_root)
+        safe_dirs = []
+        for name in dirs:
+            if not is_category_folder(name, current.name):
+                check_path(root, current / name)
+                safe_dirs.append(name)
+        dirs[:] = safe_dirs
         for filename in files:
             checked += 1
             if progress and checked % 128 == 0:
                 progress.emit("scan", f"枚举素材目录：已检查 {checked} 个文件", checked, 0)
             candidate = current / filename
-            if candidate.suffix.lower() in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS and candidate.is_file():
-                videos.append(candidate)
+            if candidate.suffix.lower() in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS:
+                check_path(root, candidate)
+                if candidate.is_file():
+                    videos.append(candidate)
     if progress:
         progress.emit("scan", f"枚举完成：检查 {checked} 个文件，找到 {len(videos)} 个视频", checked, checked)
     return sorted(videos, key=lambda item: str(item).lower())
@@ -683,8 +704,6 @@ def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None 
                 status = "exists_same_size"
             elif args.skip_existing:
                 status = "exists_different_size_skipped"
-            elif args.overwrite_mismatched:
-                status = "will_overwrite_different_size"
             else:
                 status = "exists_different_size_not_copied"
 
@@ -786,49 +805,70 @@ def keep_plan_for_review(plan: VideoPlan, error: str = "source changed before or
     plan.destination = plan.source
 
 
-def archive_classified_original(plan: VideoPlan) -> bool:
+def archive_classified_original(plan: VideoPlan, manifest: SortManifest | None = None) -> bool:
     if plan.category in {"review", "unknown"} or plan.archive_destination is None:
         return False
+    if manifest is None:
+        with standalone_manifest(plan.group_folder) as journal:
+            return archive_classified_original(plan, journal)
+    manifest.ensure_writable()
+    manifest.check_paths(plan.source, plan.destination)
+    manifest.check_paths(plan.source, plan.archive_destination)
     if not source_matches_plan(plan) or not plan.destination.is_file():
         plan.status = "archive_source_or_copy_unverified"
         plan.error = "分类副本或原件状态无法确认，原件保留原位"
         return False
+    source_hash, length = file_fingerprint(plan.source)
+    if file_fingerprint(plan.destination) != (source_hash, length):
+        plan.status = "archive_existing_copy_content_mismatch"
+        plan.error = "分类副本 SHA256 不匹配，原件保留原位"
+        return False
+    if not source_matches_plan(plan):
+        keep_plan_for_review(plan)
+        return False
+    plan.archive_destination.parent.mkdir(parents=True, exist_ok=True)
+    entry_id = manifest.begin("Archive", plan.source, plan.archive_destination, source_hash, length)
     try:
-        if plan.destination.stat().st_size != plan.source.stat().st_size:
-            plan.status = "archive_copy_size_mismatch"
-            plan.error = "分类副本长度不匹配，原件保留原位"
-            return False
-        if plan.status == "exists_same_size" and not filecmp.cmp(plan.source, plan.destination, shallow=False):
-            plan.status = "archive_existing_copy_content_mismatch"
-            plan.error = "同长既有分类副本内容不同，原件保留原位"
-            return False
-        plan.archive_destination.parent.mkdir(parents=True, exist_ok=True)
-        # os.link 用 O_EXCL 同等语义创建目标，不会覆盖先前的归置原件。
+        manifest.ensure_writable()
+        manifest.check_paths(plan.source, plan.archive_destination)
+        # 保留既有硬链接再 unlink 的语义；归置目标存在时绝不覆盖。
         os.link(plan.source, plan.archive_destination)
-        if (not source_matches_plan(plan)
-                or plan.archive_destination.stat().st_size != plan.source.stat().st_size):
-            plan.status = "archive_verification_failed"
-            plan.error = "归置副本核验失败，源文件保留"
-            return False
-        plan.source.unlink()
-        plan.status = "original_archived"
-        return True
     except FileExistsError:
+        manifest.mark(entry_id, "NotApplied")
         plan.status = "archive_target_exists_source_kept"
         plan.error = "原素材归置目标已存在，未覆盖，源文件保留"
         return False
-    except OSError as exc:
+    try:
+        if (not source_matches_plan(plan)
+                or file_fingerprint(plan.source) != (source_hash, length)
+                or file_fingerprint(plan.archive_destination) != (source_hash, length)):
+            raise OSError("归置副本或源文件核验失败")
+        manifest.ensure_writable()
+        manifest.check_paths(plan.source, plan.archive_destination)
+        manifest.check_paths(plan.source, plan.destination)
+        plan.source.unlink()
+    except BaseException as exc:
+        # 两处均在时不能猜测已归置，也不能为清理而删除任意一份。
         plan.status = "archive_failed_source_kept"
-        plan.error = f"原素材归置失败，源文件保留: {exc}"
-        return False
+        plan.error = f"原素材归置未确认完成，保留 Pending: {exc}"
+        raise
+    manifest.mark(entry_id, "Applied")
+    plan.status = "original_archived"
+    return True
 
 
 def execute_plan(plans: list[VideoPlan], execute: bool, workers: int, progress: ProgressReporter | None = None,
-                 archive_originals: bool = False) -> None:
-    if not execute:
+                 archive_originals: bool = False, manifest: SortManifest | None = None) -> None:
+    if not execute or not plans:
+        return
+    if manifest is None:
+        root = Path(os.path.commonpath([str(plan.group_folder) for plan in plans]))
+        with standalone_manifest(root) as journal:
+            execute_plan(plans, execute, workers, progress, archive_originals, journal)
         return
 
     def copy_plan(plan: VideoPlan) -> VideoPlan:
+        manifest.ensure_writable()
         if plan.category in {"review", "unknown"}:
             keep_plan_for_review(plan, plan.error)
             return plan
@@ -841,25 +881,51 @@ def execute_plan(plans: list[VideoPlan], execute: bool, workers: int, progress: 
             return plan
         if plan.status == "manual_review_original_kept" or plan.source == plan.destination:
             return plan
-        if plan.status == "exists_same_size":
-            if archive_originals:
-                archive_classified_original(plan)
-            return plan
-        if plan.status in {"exists_different_size_skipped", "exists_different_size_not_copied"}:
-            return plan
-        plan.destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(plan.source, plan.destination)
+        manifest.check_paths(plan.source, plan.destination)
+        if os.path.lexists(plan.destination):
+            # 已有分类件不属于本轮 Copy；只可能在内容核对后归置原件。
+            return existing_copy(plan)
+        source_hash, length = file_fingerprint(plan.source)
         if not source_matches_plan(plan):
             keep_plan_for_review(plan)
             return plan
-        if plan.destination.exists() and plan.source.stat().st_size == plan.destination.stat().st_size:
-            plan.status = "copied"
-            plan.was_copied = True
-        else:
-            plan.status = "copy_size_mismatch"
+        plan.destination.parent.mkdir(parents=True, exist_ok=True)
+        entry_id = manifest.begin("Copy", plan.source, plan.destination, source_hash, length)
+        manifest.ensure_writable()
+        manifest.check_paths(plan.source, plan.destination)
+        try:
+            target = plan.destination.open("xb")
+        except FileExistsError:
+            # Pending 落盘后被外部抢先创建：本次排他创建明确未发生。
+            manifest.mark(entry_id, "NotApplied")
+            return existing_copy(plan)
+        with target:
+            with plan.source.open("rb") as source:
+                shutil.copyfileobj(source, target)
+            target.flush()
+            shutil.copystat(plan.source, plan.destination)
+            os.fsync(target.fileno())
+        if file_fingerprint(plan.destination) != (source_hash, length):
+            plan.status = "copy_verification_failed"
+            plan.error = "分类副本 SHA256 核验失败，保留 Pending，原件不动"
+            raise OSError(plan.error)
+        manifest.mark(entry_id, "Applied")
+        plan.status = "copied"
+        plan.was_copied = True
+        if not source_matches_plan(plan):
+            keep_plan_for_review(plan)
             return plan
         if archive_originals:
-            archive_classified_original(plan)
+            archive_classified_original(plan, manifest)
+        return plan
+
+    def existing_copy(plan: VideoPlan) -> VideoPlan:
+        if plan.destination.is_file() and plan.destination.stat().st_size == plan.source.stat().st_size:
+            plan.status = "exists_same_size"
+            if archive_originals:
+                archive_classified_original(plan, manifest)
+        else:
+            plan.status = "exists_different_size_not_copied"
         return plan
 
     workers = normalize_workers(workers)
@@ -871,15 +937,32 @@ def execute_plan(plans: list[VideoPlan], execute: bool, workers: int, progress: 
                 progress.advance("copy", f"复制分类 {index}/{total}：{plan.source.name}", index, total)
         return
 
+    stopped = threading.Event()
+
+    def copy_unless_stopped(plan: VideoPlan) -> VideoPlan:
+        if stopped.is_set():
+            return plan
+        try:
+            return copy_plan(plan)
+        except BaseException:
+            stopped.set()
+            raise
+
     with ThreadPoolExecutor(max_workers=workers) as executor:
-        futures = {executor.submit(copy_plan, plan): plan for plan in plans}
+        futures = {executor.submit(copy_unless_stopped, plan): plan for plan in plans}
         done = 0
         total = len(plans)
-        for future in as_completed(futures):
-            plan = future.result()
-            done += 1
-            if progress:
-                progress.advance("copy", f"复制分类 {done}/{total}：{plan.source.name}", done, total)
+        try:
+            for future in as_completed(futures):
+                plan = future.result()
+                done += 1
+                if progress:
+                    progress.advance("copy", f"复制分类 {done}/{total}：{plan.source.name}", done, total)
+        except BaseException:
+            stopped.set()
+            for future in futures:
+                future.cancel()
+            raise
 
 
 def write_report(root: Path, report_dir_name: str, plans: list[VideoPlan]) -> Path:
@@ -964,7 +1047,12 @@ def verify(plans: list[VideoPlan], progress: ProgressReporter | None = None) -> 
     return ok, missing_or_bad
 
 
-def delete_verified_originals(plans: list[VideoPlan], progress: ProgressReporter | None = None) -> tuple[int, int]:
+def delete_verified_originals(plans: list[VideoPlan], progress: ProgressReporter | None = None,
+                              manifest: SortManifest | None = None) -> tuple[int, int]:
+    if manifest is None and plans:
+        root = Path(os.path.commonpath([str(plan.group_folder) for plan in plans]))
+        with standalone_manifest(root) as journal:
+            return delete_verified_originals(plans, progress, journal)
     deleted = 0
     skipped = 0
     total = len(plans)
@@ -987,8 +1075,28 @@ def delete_verified_originals(plans: list[VideoPlan], progress: ProgressReporter
             if progress:
                 progress.advance("delete", f"删除原位置素材 {index}/{total}：跳过同路径", index, total)
             continue
-        if source_matches_plan(plan) and plan.destination.exists() and plan.source.stat().st_size == plan.destination.stat().st_size:
+        manifest.ensure_writable()
+        manifest.check_paths(plan.source, plan.destination)
+        if source_matches_plan(plan) and plan.destination.is_file():
+            source_hash, length = file_fingerprint(plan.source)
+            if file_fingerprint(plan.destination) != (source_hash, length):
+                plan.status = "delete_copy_content_mismatch"
+                plan.error = "分类副本 SHA256 不匹配，未删除原件"
+                skipped += 1
+                continue
+            entry_id = manifest.begin("Delete", plan.source, plan.destination, source_hash, length)
+            # 写 Pending 可能耗时，unlink 前再次核对，不能只凭长度或先前摘要删原件。
+            if (not source_matches_plan(plan) or file_fingerprint(plan.source) != (source_hash, length)
+                    or file_fingerprint(plan.destination) != (source_hash, length)):
+                manifest.mark(entry_id, "NotApplied")
+                plan.status = "delete_verification_changed"
+                plan.error = "删除前文件发生变化，未删除原件"
+                skipped += 1
+                continue
+            manifest.ensure_writable()
+            manifest.check_paths(plan.source, plan.destination)
             plan.source.unlink()
+            manifest.mark(entry_id, "Applied")
             plan.status = "original_deleted_after_verify"
             deleted += 1
         else:
@@ -1016,9 +1124,8 @@ def read_input_manifest(root: Path, args: argparse.Namespace) -> tuple[list[Path
         value = item.get("source") if args.identified_stdin and isinstance(item, dict) else item
         if not isinstance(value, str):
             raise ValueError("stdin manifest contains an invalid source")
-        source = Path(value).resolve()
-        if not source.is_relative_to(root):
-            raise ValueError("stdin source must be inside the selected root")
+        source = Path(os.path.abspath(Path(value).expanduser()))
+        check_path(root, source)
         if source in seen:
             continue
         seen.add(source)
@@ -1028,33 +1135,10 @@ def read_input_manifest(root: Path, args: argparse.Namespace) -> tuple[list[Path
     return sources, identified
 
 
-def main() -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-
-    args = parse_args()
-    root = Path(args.root).expanduser().resolve()
-    if not root.exists() or not root.is_dir():
-        print(f"ERROR: folder not found: {root}", file=sys.stderr)
-        return 2
-
+def run_sort(root: Path, args: argparse.Namespace, plans: list[VideoPlan], result: dict,
+             manifest: SortManifest | None) -> int:
     execute = bool(args.execute)
-    if args.identify_json and execute:
-        print("ERROR: --identify-json cannot be combined with --execute", file=sys.stderr)
-        return 2
-    if args.delete_originals_after_verify and not execute:
-        print("ERROR: --delete-originals-after-verify requires --execute", file=sys.stderr)
-        return 2
-    if args.identified_stdin and (not execute or args.identify_json):
-        print("ERROR: --identified-stdin requires --execute", file=sys.stderr)
-        return 2
-    try:
-        input_sources, identified = read_input_manifest(root, args)
-    except (ValueError, OSError) as exc:
-        print(f"ERROR: invalid stdin manifest: {exc}", file=sys.stderr)
-        return 2
-
+    input_sources, identified = read_input_manifest(root, args)
     identify_output = sys.stderr if args.identify_json else None
     scan_progress = ProgressReporter(0, output=identify_output)
     if not args.identify_json:
@@ -1075,12 +1159,12 @@ def main() -> int:
     if progress:
         progress.emit("scan", f"扫描完成：找到 {len(sources)} 个待处理视频", 0, len(sources))
 
-    plans = build_plan(root, args, sources, progress, identified)
+    plans.extend(build_plan(root, args, sources, progress, identified))
     if args.identify_json:
         emit_identify_json(plans)
         return 0
     execute_plan(plans, execute, args.workers, progress,
-                 archive_originals=execute and not args.delete_originals_after_verify)
+                 archive_originals=execute and not args.delete_originals_after_verify, manifest=manifest)
 
     deleted = 0
     delete_skipped = 0
@@ -1097,11 +1181,12 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
-        deleted, delete_skipped = delete_verified_originals(plans, progress)
+        deleted, delete_skipped = delete_verified_originals(plans, progress, manifest)
     elif execute:
         ok, missing_or_bad = verify(plans, progress)
 
     report_path = write_report(root, args.report_dir, plans)
+    result["report_path"] = str(report_path)
     progress.advance("report", f"写入整理报告：{report_path}", 1, 1)
     summary = summarize(plans)
 
@@ -1127,13 +1212,6 @@ def main() -> int:
     for status, count in sorted(status_counts.items()):
         print(f"  {status}: {count}")
 
-    print("RESULT:" + json.dumps({
-        "copied": sum(plan.was_copied for plan in plans),
-        "skipped": sum(not plan.was_copied and plan.category != "review" for plan in plans),
-        "review": sum(plan.category == "review" for plan in plans),
-        "report_path": str(report_path),
-    }, ensure_ascii=False), flush=True)
-
     if execute:
         if args.delete_originals_after_verify:
             print("")
@@ -1149,6 +1227,67 @@ def main() -> int:
         return 0 if missing_or_bad == 0 else 1
 
     return 0
+
+
+def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    args = parse_args()
+    root = Path(os.path.abspath(Path(args.root).expanduser()))
+    if not root.is_dir():
+        print(f"ERROR: folder not found: {root}", file=sys.stderr)
+        return 2
+    execute = bool(args.execute)
+    if execute and args.overwrite_mismatched:
+        print("ERROR: --overwrite-mismatched 不允许用于 --execute；未创建批次、未执行任何文件动作", file=sys.stderr)
+        return 2
+    if args.identify_json and execute:
+        print("ERROR: --identify-json cannot be combined with --execute", file=sys.stderr)
+        return 2
+    if args.delete_originals_after_verify and not execute:
+        print("ERROR: --delete-originals-after-verify requires --execute", file=sys.stderr)
+        return 2
+    if args.identified_stdin and (not execute or args.identify_json):
+        print("ERROR: --identified-stdin requires --execute", file=sys.stderr)
+        return 2
+    if args.manifest is not None and not execute:
+        print("ERROR: --manifest requires --execute", file=sys.stderr)
+        return 2
+    manifest = None
+    plans: list[VideoPlan] = []
+    result = {"copied": 0, "skipped": 0, "review": 0, "report_path": "", "manifest_path": ""}
+    exit_code = 1
+    try:
+        if execute:
+            manifest = SortManifest(root, args.manifest)
+            result["manifest_path"] = str(manifest.path)
+        exit_code = run_sort(root, args, plans, result, manifest)
+        if any(plan.error and plan.category not in {"review", "unknown"} for plan in plans):
+            exit_code = 1
+        if manifest is not None and manifest.has_pending():
+            exit_code = 1
+    except KeyboardInterrupt:
+        exit_code = 130
+        print("ERROR: 整理已取消；保留 manifest 和尚未确认的 Pending 动作", file=sys.stderr, flush=True)
+    except Exception as exc:
+        exit_code = 1
+        print(f"ERROR: 整理失败，保留 manifest 供检查: {exc}", file=sys.stderr, flush=True)
+    finally:
+        if manifest is not None:
+            try:
+                manifest.finish(exit_code == 0)
+            except Exception as exc:
+                exit_code = 1
+                print(f"ERROR: 无法保存批次结束状态，原有清单保留: {exc}", file=sys.stderr, flush=True)
+            finally:
+                manifest.close()
+        if not args.identify_json:
+            result.update(copied=sum(plan.was_copied for plan in plans),
+                          skipped=sum(not plan.was_copied and plan.category != "review" for plan in plans),
+                          review=sum(plan.category == "review" for plan in plans))
+            print("RESULT:" + json.dumps(result, ensure_ascii=False), flush=True)
+    return exit_code
 
 
 if __name__ == "__main__":

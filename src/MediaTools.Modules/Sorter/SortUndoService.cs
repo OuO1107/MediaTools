@@ -1,0 +1,241 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
+
+namespace MediaTools.Modules.Sorter
+{
+    public sealed class SortUndoResult
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; } = string.Empty;
+        /// <summary>本次实际恢复的原件数；不把清理分类副本计为恢复原件。</summary>
+        public int RestoredCount { get; set; }
+        public string ManifestPath { get; set; } = string.Empty;
+    }
+
+    /// <summary>先模拟全部逆操作，再逐步重新核对、无覆盖执行；不递归清理任何目录。</summary>
+    public sealed class SortUndoService
+    {
+        public SortUndoResult Undo(string manifestPath, Action<string> log, Func<bool> isCancelled)
+        {
+            SortUndoResult result = new SortUndoResult { ManifestPath = manifestPath ?? string.Empty };
+            SortManifest manifest = null;
+            FileStream batchLock = null;
+            bool started = false;
+            int confirmed = 0;
+            try
+            {
+                manifestPath = SortManifestStore.AbsolutePath(manifestPath);
+                result.ManifestPath = manifestPath;
+                batchLock = SortManifestStore.AcquireLock(manifestPath);
+                manifest = SortManifestStore.Load(manifestPath);
+                if (manifest.Entries.Exists(e => e.State == "Pending" || e.UndoState == "Pending"))
+                    throw new IOException("存在未确认的 Pending 动作，不能自动撤销；请保留记录人工核对。");
+                if (manifest.State == "Undone")
+                {
+                    result.Success = true;
+                    result.Message = "本批次已经撤销，未修改任何文件。";
+                    SortManifestStore.SafeLog(log, result.Message);
+                    return result;
+                }
+                CheckCancelled(isCancelled);
+                Preflight(manifest, isCancelled);
+                CheckCancelled(isCancelled);
+                manifest.State = "Undoing";
+                started = true;
+                SortManifestStore.Save(manifestPath, manifest);
+                for (int index = manifest.Entries.Count - 1; index >= 0; index--)
+                {
+                    SortManifestEntry entry = manifest.Entries[index];
+                    if (entry.State != "Applied" || entry.UndoState == "Applied") continue;
+                    CheckCancelled(isCancelled);
+                    CheckStep(manifest, entry);
+                    entry.UndoState = "Pending";
+                    SortManifestStore.Save(manifestPath, manifest);
+                    // 写 Pending 也有时间窗口，文件动作前再核对一次。
+                    CheckStep(manifest, entry);
+                    if (entry.Kind == "Archive")
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(entry.Source));
+                        CheckStep(manifest, entry);
+                        File.Move(entry.Target, entry.Source, false);
+                        result.RestoredCount++;
+                        SortManifestStore.RequireIdentity(entry.Source, entry);
+                        SortManifestStore.RequireAbsent(entry.Target);
+                    }
+                    else if (entry.Kind == "Delete")
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(entry.Source));
+                        CheckStep(manifest, entry);
+                        File.Copy(entry.Target, entry.Source, false);
+                        result.RestoredCount++;
+                        SortManifestStore.RequireIdentity(entry.Source, entry);
+                        SortManifestStore.RequireIdentity(entry.Target, entry);
+                    }
+                    else
+                    {
+                        // Copy 记录只会在新建副本时产生；原件已安全恢复或从未移走才允许删除。
+                        DeleteVerifiedCopy(manifest, entry);
+                        SortManifestStore.RequireAbsent(entry.Target);
+                        SortManifestStore.RequireIdentity(entry.Source, entry);
+                    }
+                    entry.UndoState = "Applied";
+                    SortManifestStore.Save(manifestPath, manifest);
+                    confirmed++;
+                    SortManifestStore.SafeLog(log, "已确认撤销第 " + entry.Id + " 项（" + entry.Kind + "）。");
+                }
+                manifest.State = "Undone";
+                SortManifestStore.Save(manifestPath, manifest);
+                result.Success = true;
+                result.Message = "撤销完成：本次恢复 " + result.RestoredCount + " 个原件，确认 " + confirmed + " 项逆操作。";
+            }
+            catch (Exception ex)
+            {
+                string stopFailure = string.Empty;
+                if (started && manifest != null)
+                {
+                    try
+                    {
+                        // 不写回内存状态：文件成功但 Applied 落盘失败时，磁盘 Pending 必须保留。
+                        SortManifest persisted = SortManifestStore.Load(manifestPath);
+                        if (persisted.RunId != manifest.RunId || !SortManifestStore.SamePath(persisted.Root, manifest.Root))
+                            throw new IOException("记录身份已变化，未覆盖。");
+                        persisted.State = "UndoStopped";
+                        SortManifestStore.Save(manifestPath, persisted);
+                    }
+                    catch (Exception recordError)
+                    {
+                        stopFailure = "；停止状态也未能保存：" + recordError.Message;
+                    }
+                }
+                result.Message = "撤销已停止：" + ex.Message + "；本次已恢复 " + result.RestoredCount
+                    + " 个原件，已确认 " + confirmed + " 项。未确认动作不会自动重试。" + stopFailure;
+            }
+            finally
+            {
+                batchLock?.Dispose();
+            }
+            SortManifestStore.SafeLog(log, result.Message);
+            return result;
+        }
+
+        // 删除必须针对刚校验过的同一文件句柄；单纯 Hash(path) 后 File.Delete(path)
+        // 会留下“校验后被替换”的窗口。源句柄同时禁止写入/重命名，直至副本删除结束。
+        private static void DeleteVerifiedCopy(SortManifest manifest, SortManifestEntry entry)
+        {
+            using (FileStream source = new FileStream(entry.Source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (SafeFileHandle targetHandle = CreateFileW(entry.Target, 0x80000000u | 0x00010000u,
+                0x00000001u, IntPtr.Zero, 3, 0x00200000u, IntPtr.Zero))
+            {
+                if (targetHandle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error(), "无法独占校验并删除分类副本：" + entry.Target);
+                using (FileStream target = new FileStream(targetHandle, FileAccess.Read))
+                {
+                    SortManifestStore.CheckPath(manifest.Root, entry.Source);
+                    SortManifestStore.CheckPath(manifest.Root, entry.Target);
+                    RequireOpenIdentity(source, entry);
+                    RequireOpenIdentity(target, entry);
+                    byte delete = 1;
+                    // FILE_DISPOSITION_INFO.DeleteFile 为 BOOLEAN；FileDispositionInfo 的值为 4。
+                    if (!SetFileInformationByHandle(targetHandle, 4, ref delete, 1))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "分类副本未能按句柄删除：" + entry.Target);
+                }
+            }
+        }
+
+        private static void RequireOpenIdentity(FileStream file, SortManifestEntry entry)
+        {
+            if (file.Length != entry.Length || !string.Equals(Convert.ToHexString(SHA256.HashData(file)),
+                entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("已打开的文件内容变化，拒绝删除分类副本。");
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern SafeFileHandle CreateFileW(string fileName, uint desiredAccess, uint shareMode,
+            IntPtr securityAttributes, uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+        [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetFileInformationByHandle(SafeFileHandle file, int informationClass,
+            ref byte information, uint bufferSize);
+
+        private static void CheckCancelled(Func<bool> isCancelled)
+        {
+            if (isCancelled != null && isCancelled()) throw new OperationCanceledException("用户已取消。");
+        }
+
+        private static void CheckStep(SortManifest manifest, SortManifestEntry entry)
+        {
+            SortManifestStore.CheckPath(manifest.Root, entry.Source);
+            SortManifestStore.CheckPath(manifest.Root, entry.Target);
+            SortManifestStore.RequireIdentity(entry.Target, entry);
+            if (entry.Kind == "Copy") SortManifestStore.RequireIdentity(entry.Source, entry);
+            else SortManifestStore.RequireAbsent(entry.Source);
+        }
+
+        private static void Preflight(SortManifest manifest, Func<bool> isCancelled)
+        {
+            Dictionary<string, SortFileIdentity> state = new Dictionary<string, SortFileIdentity>(StringComparer.OrdinalIgnoreCase);
+            // 虚拟状态从真实磁盘开始；Archive/Delete 先恢复源，前面的 Copy 才能安全删除分类件。
+            for (int index = manifest.Entries.Count - 1; index >= 0; index--)
+            {
+                CheckCancelled(isCancelled);
+                SortManifestEntry entry = manifest.Entries[index];
+                if (entry.State != "Applied" || entry.UndoState == "Applied") continue;
+                string source = SortManifestStore.CheckPath(manifest.Root, entry.Source);
+                string target = SortManifestStore.CheckPath(manifest.Root, entry.Target);
+                RequireVirtualIdentity(ReadVirtual(state, target), target, entry);
+                SortFileIdentity sourceState = ReadVirtual(state, source);
+                if (entry.Kind == "Copy")
+                {
+                    RequireVirtualIdentity(sourceState, source, entry);
+                    state[target] = null;
+                }
+                else
+                {
+                    if (sourceState != null) throw new IOException("原位置同名冲突，拒绝覆盖：" + source);
+                    state[source] = new SortFileIdentity(entry.Length, entry.Sha256);
+                    if (entry.Kind == "Archive") state[target] = null;
+                }
+            }
+        }
+
+        private static SortFileIdentity ReadVirtual(Dictionary<string, SortFileIdentity> state, string path)
+        {
+            if (!state.TryGetValue(path, out SortFileIdentity identity))
+            {
+                identity = SortManifestStore.ReadIdentityOrAbsent(path);
+                state.Add(path, identity);
+            }
+            return identity;
+        }
+
+        private static void RequireVirtualIdentity(SortFileIdentity actual, string path, SortManifestEntry entry)
+        {
+            if (actual == null) throw new IOException("预检文件缺失：" + path);
+            if (actual.Length != entry.Length || actual.Sha256 != entry.Sha256)
+                throw new IOException("预检文件内容已变化：" + path);
+        }
+
+        /// <summary>只返回最新创建的批次路径，哪怕文件缺失、损坏、已撤销；从不回退更早批次。</summary>
+        public static string FindLatestManifest(string root)
+        {
+            root = SortManifestStore.CanonicalRoot(root);
+            string batches = SortManifestStore.CheckPath(root, Path.Combine(root, SortManifestStore.BatchFolder), true);
+            if (!Directory.Exists(batches)) return string.Empty;
+            string[] directories = Directory.GetDirectories(batches);
+            if (directories.Length == 0) return string.Empty;
+            // 同一秒内的 RunId 是随机数，不能把 GUID 的字典序当作运行先后。
+            Array.Sort(directories, (left, right) =>
+            {
+                int order = Directory.GetCreationTimeUtc(left).CompareTo(Directory.GetCreationTimeUtc(right));
+                return order != 0 ? order : StringComparer.Ordinal.Compare(left, right);
+            });
+            string latest = directories[directories.Length - 1];
+            return SortManifestStore.CheckPath(root, Path.Combine(latest, "manifest.json"), true);
+        }
+    }
+}

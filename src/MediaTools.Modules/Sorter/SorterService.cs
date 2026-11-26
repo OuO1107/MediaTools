@@ -32,6 +32,7 @@ namespace MediaTools.Modules.Sorter
         private readonly object _cacheLock = new object();
         public int LastPythonLaunchAttempts { get; private set; }
         public int LastCacheInvalidations { get; private set; }
+        public string LastManifestPath { get; private set; } = string.Empty;
 
         private readonly record struct ProbeCacheKey(string Path, long Length, long LastWriteUtcTicks,
             int Mode, int Samples, string Detector, string Tools);
@@ -198,8 +199,8 @@ namespace MediaTools.Modules.Sorter
         }
 
         /// <summary>
-        /// 执行整理。deleteOriginals 只做大小校验的老问题这里收紧为：
-        /// 校验失败立即取消删除，且只在用户显式开启时才执行。
+        /// 执行整理并保留本批次记录。两条搬运管线保持原语义；
+        /// 快速路径的删除开关仍只保留源，不顺便改变旧行为。
         /// </summary>
         public SortResult Run(
             string root,
@@ -210,12 +211,47 @@ namespace MediaTools.Modules.Sorter
             Action<string> log,
             Func<bool> isCancelled)
         {
-            if (options.OrientationMode == 1 && python != null && python.Found
-                && ffprobe != null && ffprobe.Found)
-                return RunAccurate(root, options, python, ffprobe, progress, log, isCancelled);
-            if (options.OrientationMode == 1 && log != null)
-                log("准确模式内容核查不可用，回退为视频全人工确认，原位保留；缺少 Python 或 ffprobe。");
-            return RunNative(root, options, ffprobe, progress, log, isCancelled);
+            LastManifestPath = string.Empty;
+            SortManifestSession session = null;
+            try
+            {
+                session = SortManifestSession.Create(root);
+                LastManifestPath = session.ManifestPath;
+                options.LastManifestPath = session.ManifestPath;
+                // 后续枚举、识别或 Python 异常时，调用方也能立即取得本次记录索引。
+                SortResult result;
+                if (options.OrientationMode == 1 && python != null && python.Found
+                    && ffprobe != null && ffprobe.Found)
+                    result = RunAccurate(root, options, python, ffprobe, progress, log, isCancelled, session);
+                else
+                {
+                    if (options.OrientationMode == 1 && log != null)
+                        log("准确模式内容核查不可用，回退为视频全人工确认，原位保留；缺少 Python 或 ffprobe。");
+                    result = RunNative(root, options, ffprobe, progress, log, isCancelled, session);
+                }
+                result.ManifestPath = session.ManifestPath;
+                session.Finish(result.Success);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                if (ex is SortManifestException manifestError && !string.IsNullOrEmpty(manifestError.ManifestPath))
+                {
+                    LastManifestPath = manifestError.ManifestPath;
+                    if (options != null) options.LastManifestPath = LastManifestPath;
+                }
+                if (session != null)
+                {
+                    try { session.Finish(false); }
+                    catch (Exception recordError)
+                    {
+                        SortManifestStore.SafeLog(log, "整理原始失败：" + ex.Message
+                            + "；中断状态也未能保存：" + recordError.Message + "；记录：" + LastManifestPath);
+                    }
+                }
+                throw;
+            }
+            finally { session?.Dispose(); }
         }
 
         /// <summary>
@@ -349,9 +385,10 @@ namespace MediaTools.Modules.Sorter
             ToolStatus ffprobe,
             Action<SortProgress> progress,
             Action<string> log,
-            Func<bool> isCancelled)
+            Func<bool> isCancelled,
+            SortManifestSession session)
         {
-            SortResult result = new SortResult();
+            SortResult result = new SortResult { ManifestPath = session.ManifestPath };
             List<MediaFile> files = Enumerate(root, options.GroupMode, log, progress, isCancelled);
             if (files.Count == 0)
             {
@@ -391,9 +428,6 @@ namespace MediaTools.Modules.Sorter
                 {
                     try
                     {
-                        string directory = Path.GetDirectoryName(target);
-                        if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
-
                         if (File.Exists(target))
                         {
                             long a = new FileInfo(file.Path).Length;
@@ -421,7 +455,7 @@ namespace MediaTools.Modules.Sorter
                         }
                         else
                         {
-                            File.Copy(file.Path, target, false);
+                            session.CopyFile(file.Path, target);
                             if (SourceMatches(file) && new FileInfo(target).Length == new FileInfo(file.Path).Length)
                             {
                                 result.Copied++;
@@ -430,13 +464,14 @@ namespace MediaTools.Modules.Sorter
                             else { MarkSourceChanged(file); result.Review++; }
                         }
                     }
+                    catch (SortManifestException) { throw; }
                     catch (Exception ex)
                     {
                         if (log != null) log("复制失败：" + file.Path + " -> " + ex.Message);
                         AppLog.Error(ModuleName, "复制失败：" + file.Path, ex);
                     }
                     if (categoryReady && !options.DeleteOriginalsAfterVerify)
-                        ArchiveClassifiedOriginal(file, target, log);
+                        ArchiveClassifiedOriginal(file, target, log, session);
                 }
 
                 done++;
@@ -469,15 +504,16 @@ namespace MediaTools.Modules.Sorter
             ToolStatus ffprobe,
             Action<SortProgress> progress,
             Action<string> log,
-            Func<bool> isCancelled)
+            Func<bool> isCancelled,
+            SortManifestSession session)
         {
-            SortResult result = new SortResult();
+            SortResult result = new SortResult { ManifestPath = session.ManifestPath };
             string script = AppPaths.FindScript("sort_selected_folder_by_orientation.py");
             if (script == null)
             {
                 result.Message = "准确模式内容核查不可用，回退为视频全人工确认，原位保留；未找到准确识别脚本。";
                 if (log != null) log(result.Message);
-                return RunNative(root, options, ffprobe, progress, log, isCancelled);
+                return RunNative(root, options, ffprobe, progress, log, isCancelled, session);
             }
 
             List<MediaFile> files = Enumerate(root, options.GroupMode, log, progress, isCancelled);
@@ -503,7 +539,8 @@ namespace MediaTools.Modules.Sorter
 
             StringBuilder args = new StringBuilder();
             args.Append(QuoteArg(script)).Append(' ').Append(QuoteArg(root)).Append(' ');
-            args.Append("--execute --identified-stdin --group-mode ").Append(GroupModeName(options.GroupMode)).Append(" ");
+            args.Append("--execute --identified-stdin --manifest ").Append(QuoteArg(session.ManifestPath)).Append(' ');
+            args.Append("--group-mode ").Append(GroupModeName(options.GroupMode)).Append(" ");
             args.Append("--orientation-mode accurate --accurate-samples ").Append(options.AccurateSamples).Append(" ");
             args.Append("--workers ").Append(options.Workers).Append(" ");
             if (ffprobe != null && ffprobe.Found)
@@ -519,7 +556,13 @@ namespace MediaTools.Modules.Sorter
 
             bool receivedSummary = false;
             long lastActivity = Environment.TickCount64;
-            RunningProcess process = ExternalProcessRunner.RunStreaming(
+            RunningProcess process = null;
+            Exception runFailure = null;
+            Exception reloadFailure = null;
+            bool executionStopped = false;
+            try
+            {
+                process = ExternalProcessRunner.RunStreaming(
                 python.Path, args.ToString(), null,
                 delegate(string line)
                 {
@@ -583,26 +626,54 @@ namespace MediaTools.Modules.Sorter
                     process.Kill();
                     process.WaitForExit();
                     result.Message = "已取消。";
-                    return result;
+                    executionStopped = true;
+                    break;
                 }
                 if (Environment.TickCount64 - Interlocked.Read(ref lastActivity) >= 120000)
                 {
                     process.Kill();
                     process.WaitForExit();
                     result.Message = "准确执行连续 120 秒无进度，已结束 Python 进程树。";
-                    return result;
+                    executionStopped = true;
+                    break;
                 }
                 Thread.Sleep(200);
             }
 
-            // 关键：必须调 WaitForExit()，它会等 stdout/stderr 的异步回调全部派发完。
-            // 只等 HasExited 的话，尾部几行 PROGRESS 会丢，UI 进度条卡在中途不动。
-            process.WaitForExit();
+            if (!executionStopped)
+            {
+                // 关键：必须调 WaitForExit()，它会等 stdout/stderr 的异步回调全部派发完。
+                // 只等 HasExited 的话，尾部几行 PROGRESS 会丢，UI 进度条卡在中途不动。
+                process.WaitForExit();
 
-            result.Success = process.ExitCode == 0 && receivedSummary;
-            result.Message = result.Success
-                ? "准确模式整理完成：复制 " + result.Copied + "，需人工确认 " + result.Review
-                : "Python 退出码 " + process.ExitCode + "，未收到有效执行结果时不引用旧报告，请查看日志。";
+                result.Success = process.ExitCode == 0 && receivedSummary;
+                result.Message = result.Success
+                    ? "准确模式整理完成：复制 " + result.Copied + "，需人工确认 " + result.Review
+                    : "Python 退出码 " + process.ExitCode + "，未收到有效执行结果时不引用旧报告，请查看日志。";
+            }
+            }
+            catch (Exception ex) { runFailure = ex; }
+            finally
+            {
+                if (process != null)
+                {
+                    if (!process.HasExited) process.Kill();
+                    process.WaitForExit();
+                }
+                // 父 C# 始终持有锁，等 Python 真正退出后再读取它登记的全部动作。
+                // finally 只清理和收集异常，离开后再按原始失败优先的顺序传播。
+                try { session.Reload(); }
+                catch (Exception recordError) { reloadFailure = recordError; }
+            }
+            if (runFailure != null)
+            {
+                if (reloadFailure != null)
+                    SortManifestStore.SafeLog(log, "Python 原始失败：" + runFailure.Message
+                        + "；记录重读也失败：" + reloadFailure.Message);
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(runFailure).Throw();
+            }
+            if (reloadFailure != null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(reloadFailure).Throw();
             return result;
         }
 
@@ -1192,6 +1263,7 @@ namespace MediaTools.Modules.Sorter
         private static bool IsCategoryFolder(string name, string batchName = null)
         {
             if (string.IsNullOrEmpty(name)) return false;
+            if (string.Equals(name, SortManifestStore.BatchFolder, StringComparison.OrdinalIgnoreCase)) return true;
             foreach (string skip in SkipFolderNames)
             {
                 if (name.EndsWith(skip, StringComparison.OrdinalIgnoreCase)) return true;
@@ -1247,7 +1319,8 @@ namespace MediaTools.Modules.Sorter
             catch { return false; }
         }
 
-        private static void ArchiveClassifiedOriginal(MediaFile file, string classifiedPath, Action<string> log)
+        private static void ArchiveClassifiedOriginal(MediaFile file, string classifiedPath, Action<string> log,
+            SortManifestSession session = null)
         {
             if (!SourceMatches(file) || !File.Exists(classifiedPath)
                 || new FileInfo(file.Path).Length != new FileInfo(classifiedPath).Length
@@ -1266,11 +1339,16 @@ namespace MediaTools.Modules.Sorter
             }
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(archive));
-                File.Move(file.Path, archive);
+                if (session != null) session.MoveOriginal(file.Path, archive);
+                else
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(archive));
+                    File.Move(file.Path, archive);
+                }
                 file.OriginalArchivePath = archive;
                 if (log != null) log("已归置原素材：" + archive);
             }
+            catch (SortManifestException) { throw; }
             catch (Exception ex)
             {
                 file.Error = "原素材归置失败，原件保持或回退原位：" + ex.Message;

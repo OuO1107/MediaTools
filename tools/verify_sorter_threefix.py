@@ -307,7 +307,7 @@ def smoke():
     cli_source = cli/source.name
     proc = subprocess.run([sys.executable, "-B", str(ROOT/SOURCE), str(cli), "--execute", "--orientation-mode", "accurate",
                            "--delete-originals-after-verify", "--ffprobe", str(cli/"不存在的ffprobe")],
-                          capture_output=True, text=True, timeout=20)
+                          capture_output=True, text=True, encoding="utf-8", timeout=20)
     write_evidence(OUT/"cli-smoke.stdout.txt", proc.stdout)
     write_evidence(OUT/"cli-smoke.stderr.txt", proc.stderr)
     check(proc.returncode == 0 and cli_source.is_file() and '"review": 1' in proc.stdout and '"copied": 0' in proc.stdout,

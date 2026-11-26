@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 独立合成文件验证，不加入主解决方案，不读取真实素材。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SorterUndoTest</AssemblyName>
+    <RootNamespace>SorterUndoTest</RootNamespace>
+    <UseWPF>false</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MediaTools.Modules\MediaTools.Modules.csproj" />
+  </ItemGroup>
+</Project>
