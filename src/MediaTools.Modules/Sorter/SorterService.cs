@@ -20,13 +20,13 @@ namespace MediaTools.Modules.Sorter
     /// <summary>
     /// 素材整理。合并了两套旧实现：
     /// - 快速模式走内置 C# 实现（不依赖 Python，且独有 20 种图片 / RAW 后缀分类）
-    /// - 准确模式先走同一元数据链，仅含糊的正方形视频调用 Python 内容分析。
-    /// 元数据明确时不依赖 OpenCV / Python，不因视觉低置信或依赖缺失而降级。
+    /// - 准确模式全量抽帧核查；结论与元数据一致才归类，矛盾或拿不准则原位待确认。
+    /// 内容链不可用时，准确模式明确回退为视频全人工确认。
     /// </summary>
     public class SorterService
     {
         private const string ModuleName = "Sorter";
-        private const string DetectorVersion = "metadata-final-display-v3";
+        private const string DetectorVersion = "dual-mode-content-v5";
         private readonly Dictionary<ProbeCacheKey, MediaFile> _sessionCache = new Dictionary<ProbeCacheKey, MediaFile>();
         private readonly Dictionary<string, ProbeCacheKey> _cachedPaths = new Dictionary<string, ProbeCacheKey>(StringComparer.OrdinalIgnoreCase);
         private readonly object _cacheLock = new object();
@@ -65,7 +65,7 @@ namespace MediaTools.Modules.Sorter
 
         private static readonly string[] SkipFolderNames =
         {
-            "横版素材", "竖版素材", "方版素材", "无法识别", "需人工确认", "其他"
+            "横版素材", "竖版素材", "方版素材", "无法识别", "需人工确认", "原素材", "其他"
         };
 
         private sealed class AccurateIdentifyRow
@@ -188,7 +188,9 @@ namespace MediaTools.Modules.Sorter
             summary.Groups.AddRange(map.Values);
             if (log != null)
             {
-                if (!summary.FfprobeAvailable) log("ffprobe 不可用时仍尝试进程内容器识别；无法识别的文件会标记失败原因和 Review。");
+                log(options.OrientationMode == 1
+                    ? "准确模式：全部视频核查内容，矛盾或拿不准原位待确认；图片按扩展名归类。"
+                    : "快速模式：按元数据归类，不核查画面内容；画面与元数据矛盾时可能分错。");
                 log("探测路径：" + MediaProbeChain.DescribeStats() + "。");
                 log("扫描完成：" + files.Count + " 个文件，" + map.Count + " 个分组。");
             }
@@ -210,13 +212,9 @@ namespace MediaTools.Modules.Sorter
         {
             if (options.OrientationMode == 1 && python != null && python.Found
                 && ffprobe != null && ffprobe.Found)
-            {
                 return RunAccurate(root, options, python, ffprobe, progress, log, isCancelled);
-            }
             if (options.OrientationMode == 1 && log != null)
-            {
-                log("当前按元数据整理；仅含糊的正方形视频需要 Python + OpenCV + ffprobe，依赖不足时原位保留待确认。");
-            }
+                log("准确模式内容核查不可用，回退为视频全人工确认，原位保留；缺少 Python 或 ffprobe。");
             return RunNative(root, options, ffprobe, progress, log, isCancelled);
         }
 
@@ -274,7 +272,7 @@ namespace MediaTools.Modules.Sorter
 
                 MediaFile file = files[i];
 
-                if (!SourceMatches(file))
+                if (!file.Review && !SourceMatches(file))
                 {
                     MarkSourceChanged(file);
                     result.Review++;
@@ -363,6 +361,7 @@ namespace MediaTools.Modules.Sorter
 
             IdentifyFiles(root, files, options, null, ffprobe, progress, isCancelled, log);
             result.Files.AddRange(files);
+            Stopwatch writeTimer = Stopwatch.StartNew();
             int done = 0;
             for (int i = 0; i < files.Count; i++)
             {
@@ -375,7 +374,7 @@ namespace MediaTools.Modules.Sorter
                 MediaFile file = files[i];
 
                 // 写入前重新打开并核对源状态；缓存不能单独决定复制。
-                if (!SourceMatches(file))
+                if (!file.Review && !SourceMatches(file))
                 {
                     MarkSourceChanged(file);
                     result.Review++;
@@ -383,6 +382,7 @@ namespace MediaTools.Modules.Sorter
                 }
 
                 string target = BuildDestination(file);
+                bool categoryReady = false;
                 if (string.IsNullOrEmpty(target))
                 {
                     result.Review++;
@@ -401,6 +401,12 @@ namespace MediaTools.Modules.Sorter
                             if (a == b)
                             {
                                 result.Skipped++;
+                                categoryReady = FilesEqual(file.Path, target);
+                                if (!categoryReady)
+                                {
+                                    file.Error = "已有分类副本虽同长但内容不同，原件不归置";
+                                    if (log != null) log(file.Error + "：" + file.Path);
+                                }
                             }
                             else if (options.DeleteOriginalsAfterVerify)
                             {
@@ -416,7 +422,11 @@ namespace MediaTools.Modules.Sorter
                         else
                         {
                             File.Copy(file.Path, target, false);
-                            if (SourceMatches(file)) result.Copied++;
+                            if (SourceMatches(file) && new FileInfo(target).Length == new FileInfo(file.Path).Length)
+                            {
+                                result.Copied++;
+                                categoryReady = true;
+                            }
                             else { MarkSourceChanged(file); result.Review++; }
                         }
                     }
@@ -425,6 +435,8 @@ namespace MediaTools.Modules.Sorter
                         if (log != null) log("复制失败：" + file.Path + " -> " + ex.Message);
                         AppLog.Error(ModuleName, "复制失败：" + file.Path, ex);
                     }
+                    if (categoryReady && !options.DeleteOriginalsAfterVerify)
+                        ArchiveClassifiedOriginal(file, target, log);
                 }
 
                 done++;
@@ -437,6 +449,8 @@ namespace MediaTools.Modules.Sorter
                 }
             }
 
+            if (log != null) log("搬运阶段耗时：" + writeTimer.Elapsed.TotalMilliseconds.ToString("F1")
+                + " ms；复制 " + result.Copied + "，原位待确认 " + result.Review);
             result.ReportPath = WriteReport(root, files);
             result.Success = true;
             result.Message = "完成：复制 " + result.Copied + "，跳过 " + result.Skipped
@@ -461,7 +475,7 @@ namespace MediaTools.Modules.Sorter
             string script = AppPaths.FindScript("sort_selected_folder_by_orientation.py");
             if (script == null)
             {
-                result.Message = "未找到 sort_selected_folder_by_orientation.py，已回退到快速模式。";
+                result.Message = "准确模式内容核查不可用，回退为视频全人工确认，原位保留；未找到准确识别脚本。";
                 if (log != null) log(result.Message);
                 return RunNative(root, options, ffprobe, progress, log, isCancelled);
             }
@@ -615,7 +629,7 @@ namespace MediaTools.Modules.Sorter
             int hits = 0;
             int cacheInvalidated = 0;
             HashSet<string> observedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            // 快速整理不需要 Python；不能因调用方省略 Python 而让同一份元数据缓存失效。
+            // 快速模式不依赖 Python；准确模式的缓存还绑定工具和脚本状态。
             string tools = ToolFingerprint(ffprobe);
             if (options.OrientationMode == 1) tools += "|" + ToolFingerprint(python);
             string script = options.OrientationMode == 1
@@ -632,7 +646,8 @@ namespace MediaTools.Modules.Sorter
             foreach (MediaFile file in files)
             {
                 if (isCancelled != null && isCancelled()) throw new OperationCanceledException("识别已取消。");
-                long length, ticks;
+                long length = 0, ticks = 0;
+                // 两类素材均可能写入，识别前保存源状态，交接和复制时再次核对。
                 file.SourceStateKnown = TryReadSourceState(file.Path, out length, out ticks);
                 file.SourceLength = length;
                 file.SourceLastWriteUtcTicks = ticks;
@@ -684,7 +699,7 @@ namespace MediaTools.Modules.Sorter
             }
 
             bool accurateRequested = options.OrientationMode == 1;
-            // 所有未命中项先走进程内容器／ffprobe 元数据链，非方形显示尺寸直接终判。
+            // 快速模式按元数据定案；准确模式交给全量内容链，不先做一轮重复探测。
             if (pending.Count > 0)
             {
                 int completed = 0;
@@ -697,7 +712,8 @@ namespace MediaTools.Modules.Sorter
                             if (isCancelled != null && isCancelled()) return;
                             MediaFile file = pending[index];
                             Stopwatch timer = Stopwatch.StartNew();
-                            Probe(file, ffprobe != null && ffprobe.Found ? ffprobe.Path : null, isCancelled);
+                            if (!accurateRequested)
+                                Probe(file, ffprobe != null && ffprobe.Found ? ffprobe.Path : null, isCancelled);
                             file.IdentifyMilliseconds = timer.Elapsed.TotalMilliseconds;
                             int done = Interlocked.Increment(ref completed);
                             if (progress != null && (done % 5 == 0 || done == pending.Count))
@@ -716,21 +732,31 @@ namespace MediaTools.Modules.Sorter
                 foreach (MediaFile file in pending)
                     if (RequiresContentAnalysis(file)) ambiguous.Add(file);
             }
-            bool accurateUsed = ambiguous.Count > 0 && python != null && python.Found
-                && ffprobe != null && ffprobe.Found
-                && IdentifyAccurate(root, ambiguous, options, python, ffprobe, progress, isCancelled, log);
+            bool accurateUsed = false;
+            if (ambiguous.Count > 0 && python != null && python.Found && ffprobe != null && ffprobe.Found)
+            {
+                try
+                {
+                    accurateUsed = IdentifyAccurate(root, ambiguous, options, python, ffprobe, progress, isCancelled, log);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    if (log != null) log("准确模式内容核查不可用，回退人工确认：" + ex.Message);
+                }
+            }
             if (!accurateUsed)
             {
                 foreach (MediaFile file in ambiguous)
                 {
-                    file.Review = true;
-                    file.Category = MediaOrientation.Review;
-                    file.Error = (file.Error + "；含糊素材内容分析不可用，原位保留待人工确认").Trim('；');
+                    HoldForContentReview(file);
                 }
+                if (ambiguous.Count > 0 && log != null)
+                    log("准确模式内容核查不可用，回退为视频全人工确认，原位保留；请检查依赖及前述错误。");
             }
             if (log != null)
-                log("识别分流：元数据处理 " + pending.Count + "，内容分析候选 " + ambiguous.Count
-                    + "；明确元数据不抽帧，会话复用 " + hits);
+                log("识别分流：元数据定案 " + (accurateRequested ? 0 : pending.Count)
+                    + "，全量内容核查候选 " + ambiguous.Count + "，会话复用 " + hits);
             if (isCancelled != null && isCancelled()) throw new OperationCanceledException("识别已取消。");
 
             int invalidated = cacheInvalidated, reviews = 0, processes = 0;
@@ -738,7 +764,7 @@ namespace MediaTools.Modules.Sorter
             Dictionary<string, int> sources = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (MediaFile file in files)
             {
-                if (!SourceMatches(file)) { MarkSourceChanged(file); invalidated++; }
+                if (!file.Review && !SourceMatches(file)) { MarkSourceChanged(file); invalidated++; }
                 ProbeCacheKey key;
                 if (file.IsVideo && !file.CacheHit && !file.Review && file.Category != MediaOrientation.Unknown
                     && keys.TryGetValue(file, out key) && SourceMatches(file))
@@ -760,13 +786,14 @@ namespace MediaTools.Modules.Sorter
                 if (file.Review)
                 {
                     reviews++;
-                    if (log != null) log("Review / " + source + " / " + file.Path + "：" + file.Error);
+                    if (log != null && reviews <= 5) log("Review / " + source + " / " + file.Path + "：" + file.Error);
                 }
             }
             timings.Sort();
             LastCacheInvalidations = invalidated;
             if (log != null)
             {
+                if (reviews > 5) log("另有 " + (reviews - 5) + " 条人工确认记录；逐文件原因见报告。");
                 log("会话缓存：命中 " + hits + "，未命中 " + pending.Count + "，失效 " + invalidated
                     + "；Review " + reviews + "；ffprobe 启动尝试 " + processes);
                 log("识别阶段耗时：" + identifyTimer.Elapsed.TotalMilliseconds.ToString("F1")
@@ -780,12 +807,16 @@ namespace MediaTools.Modules.Sorter
 
         private static bool RequiresContentAnalysis(MediaFile file)
         {
-            // 含糊条件与 Python 一致：有效显示尺寸为正方形且旋转值为 0。
-            // 异常元数据／矩阵已经标 Review，直接留原地，不交内容启发式覆盖。
-            return !file.Review && string.IsNullOrEmpty(file.Error)
-                && file.Category == MediaOrientation.Square
-                && file.DisplayWidth > 0 && file.DisplayHeight > 0
-                && file.DisplayWidth == file.DisplayHeight && file.Rotation == 0;
+            // 准确模式不再用宽高、旋转或方形门筛掉视频。
+            return file.IsVideo;
+        }
+
+        private static void HoldForContentReview(MediaFile file)
+        {
+            file.Category = MediaOrientation.Review;
+            file.Review = true;
+            file.ProbeSource = "accurate_unavailable_review";
+            file.Error = "准确模式内容核查不可用，回退为视频全人工确认，原位保留";
         }
 
         private static double Percentile(List<double> values, double fraction)
@@ -1000,7 +1031,8 @@ namespace MediaTools.Modules.Sorter
                 file.IdentifyMilliseconds += row.identify_ms;
                 file.VisualMilliseconds = row.visual_ms;
                 file.FfprobeProcesses += row.ffprobe_processes;
-                if (file.Category == MediaOrientation.Unknown || file.Category == MediaOrientation.Review || file.Review)
+                if (file.Category == MediaOrientation.Unknown || file.Category == MediaOrientation.Review || file.Review
+                    || file.ProbeSource != "visual_agrees_metadata_v5" || !string.IsNullOrEmpty(file.Error))
                 {
                     file.Review = true;
                     file.Category = MediaOrientation.Review;
@@ -1055,7 +1087,7 @@ namespace MediaTools.Modules.Sorter
             List<MediaFile> files = new List<MediaFile>();
             Stopwatch enumerateTimer = Stopwatch.StartNew();
             string rootName = new DirectoryInfo(root).Name;
-            Regex dateRegex = new Regex("^\\d{4,5}$");
+            Regex dateRegex = new Regex("^\\d{4,6}$");
 
             Stack<string> pending = new Stack<string>();
             pending.Push(root);
@@ -1086,7 +1118,7 @@ namespace MediaTools.Modules.Sorter
                                 continue;
                             }
                             // 分类目录是自己上一次的产物，不再往下走（详见 IsCategoryFolder 注释）
-                            if (!IsCategoryFolder(child.Name)) pending.Push(child.FullName);
+                            if (!IsCategoryFolder(child.Name, child.Parent.Name)) pending.Push(child.FullName);
                             continue;
                         }
 
@@ -1157,7 +1189,7 @@ namespace MediaTools.Modules.Sorter
             file.RelativePath = relative;
         }
 
-        private static bool IsCategoryFolder(string name)
+        private static bool IsCategoryFolder(string name, string batchName = null)
         {
             if (string.IsNullOrEmpty(name)) return false;
             foreach (string skip in SkipFolderNames)
@@ -1165,21 +1197,15 @@ namespace MediaTools.Modules.Sorter
                 if (name.EndsWith(skip, StringComparison.OrdinalIgnoreCase)) return true;
             }
 
-            // 图片是按扩展名分子目录的（jpg / png / cr3 / nef ...），
-            // 这些目录同样是自己上一次的产物，必须一起跳过。
-            //
-            // 曾经的 bug：跳过列表只有中文分类名，于是二次执行时
-            // `素材库\jpg\横版图1.jpg` 被当成新输入复制到
-            // `素材库\jpg\jpg\横版图1.jpg`，每跑一次多套一层，目录越滚越深。
-            //
-            // 判定方式：目录名恰好等于一个已知图片扩展名（不含点）。
-            // 只比对扩展名表，不做「短字符串即分类目录」的猜测 ——
-            // 否则用户自建的 assets / export 之类目录会被误判而整个跳过。
-            string lower = name.ToLowerInvariant();
-            if (lower.Length > 0 && lower.IndexOf('.') < 0
-                && ImageExtensions.Contains("." + lower))
+            // 兼容旧扩展名目录，并且只跳过“当前父目录名＋扩展名”的新产物。
+            // 不按任意后缀猜测，否则会误跳过用户自己的 myarw 等普通目录。
+            foreach (string extension in ImageExtensions)
             {
-                return true;
+                string category = extension.TrimStart('.');
+                if (string.Equals(name, category, StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrEmpty(batchName)
+                        && string.Equals(name, batchName + category, StringComparison.OrdinalIgnoreCase)))
+                    return true;
             }
             return false;
         }
@@ -1197,6 +1223,62 @@ namespace MediaTools.Modules.Sorter
         /// 回落比例由 <see cref="MediaProbeChain.DescribeStats"/> 统计并写进日志，
         /// 不是静默降级。
         /// </summary>
+        private static bool FilesEqual(string leftPath, string rightPath)
+        {
+            try
+            {
+                using (FileStream left = new FileStream(leftPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (FileStream right = new FileStream(rightPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if (left.Length != right.Length) return false;
+                    byte[] leftBuffer = new byte[81920];
+                    byte[] rightBuffer = new byte[81920];
+                    while (true)
+                    {
+                        int leftRead = left.Read(leftBuffer, 0, leftBuffer.Length);
+                        int rightRead = right.Read(rightBuffer, 0, rightBuffer.Length);
+                        if (leftRead != rightRead) return false;
+                        if (leftRead == 0) return true;
+                        for (int index = 0; index < leftRead; index++)
+                            if (leftBuffer[index] != rightBuffer[index]) return false;
+                    }
+                }
+            }
+            catch { return false; }
+        }
+
+        private static void ArchiveClassifiedOriginal(MediaFile file, string classifiedPath, Action<string> log)
+        {
+            if (!SourceMatches(file) || !File.Exists(classifiedPath)
+                || new FileInfo(file.Path).Length != new FileInfo(classifiedPath).Length
+                || !FilesEqual(file.Path, classifiedPath))
+            {
+                file.Error = "分类副本无法校验，原件保持原位";
+                if (log != null) log(file.Error + "：" + file.Path);
+                return;
+            }
+            string archive = BuildOriginalArchiveDestination(file);
+            if (File.Exists(archive))
+            {
+                file.Error = "原素材归置目标已存在，未覆盖，原件保持原位";
+                if (log != null) log(file.Error + "：" + archive);
+                return;
+            }
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(archive));
+                File.Move(file.Path, archive);
+                file.OriginalArchivePath = archive;
+                if (log != null) log("已归置原素材：" + archive);
+            }
+            catch (Exception ex)
+            {
+                file.Error = "原素材归置失败，原件保持或回退原位：" + ex.Message;
+                if (log != null) log("原素材归置失败，原件保持或回退原位：" + file.Path + " -> " + archive);
+                AppLog.Warn(ModuleName, "已分类原件归置失败。", ex);
+            }
+        }
+
         private static void Probe(MediaFile file, string ffprobe, Func<bool> isCancelled)
         {
             MediaProbeResult header;
@@ -1411,12 +1493,22 @@ namespace MediaTools.Modules.Sorter
             return 0;
         }
 
+        private static string BuildOriginalArchiveDestination(MediaFile file)
+        {
+            string batchName = new DirectoryInfo(file.GroupFolder).Name;
+            string folder = Path.Combine(file.GroupFolder, batchName + "原素材");
+            if (string.IsNullOrEmpty(file.RelativePath)) return Path.Combine(folder, Path.GetFileName(file.Path));
+            return Path.Combine(folder, file.RelativePath);
+        }
+
         private static string BuildDestination(MediaFile file)
         {
             // Review 标记优先于分类枚举：Unknown + Review 也必须原位保留，不能建目录或复制。
             if (file.Review || file.Category == MediaOrientation.Review) return string.Empty;
             // 防御旧会话或外部清单只带 Unknown、漏带布尔 Review 的情况。
             if (file.Category == MediaOrientation.Unknown) return string.Empty;
+            // 外部清单不能把视频伪装为图片。
+            if (file.IsVideo && file.Category == MediaOrientation.Image) return string.Empty;
             string categoryName;
             if (file.IsVideo)
             {
@@ -1429,16 +1521,9 @@ namespace MediaTools.Modules.Sorter
                 if (string.IsNullOrEmpty(categoryName)) categoryName = "img";
             }
 
-            // 分类目录名只能是分类名本身。
-            //
-            // 曾经的 bug：这里写的是 file.Group + categoryName。
-            // Group 在「根目录自身是日期」「整个选中目录一组」两种模式下都等于根目录名，
-            // 于是产出目录变成 `素材库横版素材` / `work横版素材` 这种带前缀的怪名字，
-            // 而且 GroupFolder 此时已等于 root，拼出来的是 root\root横版素材\... —— 双重前缀。
-            // 日期分组模式（Group=2026-10-01）下 Group 与分类名不重复，才恰好没暴露。
-            //
-            // 分组信息由外层目录承载（GroupFolder 已经是分组目录），分类目录只需表达分类。
-            string folder = Path.Combine(file.GroupFolder, categoryName);
+            // 分类目录仍位于批次内部；统一加上实际批次文件夹名。
+            string batchName = new DirectoryInfo(file.GroupFolder).Name;
+            string folder = Path.Combine(file.GroupFolder, batchName + categoryName);
             if (string.IsNullOrEmpty(file.RelativePath)) return Path.Combine(folder, Path.GetFileName(file.Path));
             return Path.Combine(folder, file.RelativePath);
         }
@@ -1456,7 +1541,7 @@ namespace MediaTools.Modules.Sorter
                 string path = Path.Combine(dir,
                     "orientation_sort_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv");
                 StringBuilder sb = new StringBuilder();
-                sb.AppendLine("分组,分类,原文件,目标文件,宽,高,旋转,显示宽,显示高,识别来源,Review,失败原因");
+                sb.AppendLine("分组,分类,原文件,分类副本,原素材归置,宽,高,旋转,显示宽,显示高,识别来源,Review,失败原因");
                 foreach (MediaFile file in files)
                 {
                     sb.Append(Csv(file.Group)).Append(',')
@@ -1466,6 +1551,7 @@ namespace MediaTools.Modules.Sorter
                       .Append(Csv(file.Category.ToString())).Append(',')
                       .Append(Csv(file.Path)).Append(',')
                       .Append(Csv(BuildDestination(file))).Append(',')
+                      .Append(Csv(file.OriginalArchivePath)).Append(',')
                       .Append(file.Width).Append(',')
                       .Append(file.Height).Append(',')
                       .Append(file.Rotation).Append(',')
