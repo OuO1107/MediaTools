@@ -1,0 +1,65 @@
+438:         #region Internal Methods
+439: 
+440:         /// <summary>
+441:         /// Register the drop target which want to a droppable window.
+442:         /// </summary>
+443:         /// <param name="windowHandle">
+444:         /// The window handle to be drop target .
+445:         /// </param>
+446:         internal static void RegisterDropTarget(IntPtr windowHandle)
+447:         {
+448:             if (windowHandle != IntPtr.Zero)
+449:             {
+450:                 // Create OleDragSource and call Ole DoDragDrop for starting DragDrop.
+451:                 OleDropTarget oleDropTarget = new OleDropTarget(windowHandle);
+452: 
+453:                 // Call OLE RegisterDragDrop and it will get the drop target events during drag-and-drop
+454:                 // operation on the drop target window.
+455:                 OleServicesContext.CurrentOleServicesContext.OleRegisterDragDrop(
+456:                     new HandleRef(null, windowHandle),
+457:                     (UnsafeNativeMethods.IOleDropTarget)oleDropTarget);
+458:             }
+459:         }
+460: 
+461:         /// <summary>
+462:         /// Revoke the drop target which was a droppable window.
+463:         /// </summary>
+464:         /// <param name="windowHandle">
+465:         /// The window handle that can accept drop.
+466:         /// </param>
+467:         internal static void RevokeDropTarget(IntPtr windowHandle)
+468:         {
+469:             if (windowHandle != IntPtr.Zero)
+
+459:         }
+460: 
+461:         /// <summary>
+462:         /// Revoke the drop target which was a droppable window.
+463:         /// </summary>
+464:         /// <param name="windowHandle">
+465:         /// The window handle that can accept drop.
+466:         /// </param>
+467:         internal static void RevokeDropTarget(IntPtr windowHandle)
+468:         {
+469:             if (windowHandle != IntPtr.Zero)
+470:             {
+471:                 // Call OLE RevokeDragDrop to revoke the droppable target window.
+472:                 OleServicesContext.CurrentOleServicesContext.OleRevokeDragDrop(
+473:                     new HandleRef(null, windowHandle));
+474:             }
+475:         }
+476: 
+477:         /// <summary>
+478:         /// Validate the dragdrop effects of DragDrop.
+479:         /// </summary>
+480:         internal static bool IsValidDragDropEffects(DragDropEffects dragDropEffects)
+481:         {
+482:             int dragDropEffectsAll;
+483: 
+484:             dragDropEffectsAll = (int)(DragDropEffects.None |
+485:                                        DragDropEffects.Copy |
+486:                                        DragDropEffects.Move |
+487:                                        DragDropEffects.Link |
+488:                                        DragDropEffects.Scroll |
+489:                                        DragDropEffects.All);
+490: 

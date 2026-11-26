@@ -1,0 +1,65 @@
+2589:                 }
+2590:             }
+2591: 
+2592:             // Sub classes can have different intialization. RBW does very minimalistic
+2593:             // stuff in its override
+2594:             SetupInitialState(requestedTop, requestedLeft, requestedWidth, requestedHeight);
+2595: 
+2596:             // Fire SourceInitialized event
+2597:             OnSourceInitialized(EventArgs.Empty);
+2598:         }
+2599: 
+2600:         internal void SetImmersiveDarkMode(bool useDarkMode)
+2601:         {
+2602:             if(!Standard.Utility.IsOSWindows11OrNewer) return;
+2603: 
+2604:             if(_useDarkMode == useDarkMode) return;
+2605: 
+2606:             IntPtr handle = Handle;
+2607:             if (handle != IntPtr.Zero)
+2608:             {
+2609:                 bool succeeded = SNM.DwmSetWindowAttributeUseImmersiveDarkMode(handle, useDarkMode);
+2610:                 if(succeeded)
+2611:                 {
+2612:                     _useDarkMode = useDarkMode;
+2613:                 }
+2614:             }
+2615:         }
+2616: 
+2617:         internal virtual HwndSourceParameters CreateHwndSourceParameters()
+2618:         {
+2619:             HwndSourceParameters param = new HwndSourceParameters(Title, NativeMethods.CW_USEDEFAULT, NativeMethods.CW_USEDEFAULT)
+2620:             {
+
+2517:                     var screenTopLeft = topLeftPointHelper.ScreenTopLeft.Value;
+2518:                     param.SetPosition((int)screenTopLeft.X, (int)screenTopLeft.Y);
+2519:                 }
+2520: 
+2521:                 // HwndSource disposes itself when HwndWrapper process the WM_DESTROY message.
+2522:                 // Window sends WM_CLOSE (which in turn sends WM_DESTROY) to the hwnd when
+2523:                 // Window.Close() is called.  Thus, this HwndSource created by window is always
+2524:                 // disposed by HwndSource itself
+2525:                 HwndSource source = new HwndSource(param);
+2526: 
+2527:                 _swh = new SourceWindowHelper(source);
+2528:                 source.SizeToContentChanged += new EventHandler(OnSourceSizeToContentChanged);
+2529: 
+2530:                 // since we created the window with the style, mark
+2531:                 // sm as not dirty so that we don't unneccessarialy update
+2532:                 // the Win32 style bits.
+2533:                 sm.Dirty = false;
+2534: 
+2535:                 // NOTE:
+2536:                 // HwndSource COULD ADD STYLE/STYLEEX BITS TO THE ONES SUPPLIED. TODAY,
+2537:                 // HwndSource ADDS WS_CLIPCHILDREN TO THE STYLE WHICH MAY NOT
+2538:                 // BE REFLECTED IN OUR CACHED STYLE BITS.  IF WE WERE
+2539:                 // TO UPDATE THE WIN32 SYTLE, THE STYLES ADDED BY HWNDSOURCE
+2540:                 // WOULD BE LOST.  IF IN THE FUTURE, WE UPDATE STYLE
+2541:                 // BITS IN THIS METHOD, WE WOULD NEED TO FIRST GET THE
+2542:                 // CURRENT STYLE FROM THE HWND USING:
+2543:                 //
+2544:                 // _Style = StyleFromHwnd;
+2545:                 //
+2546: 
+2547:                 // Since RBW cannot access WindowStyle, hence it overrides
+2548:                 // this virtual and does nothing it it.

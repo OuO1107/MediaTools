@@ -1,0 +1,41 @@
+[
+  {
+    "label": "reproduction-before",
+    "command": [
+      "python3",
+      "-B",
+      "tools/verify_admin_drag.py",
+      "--source",
+      "src/MediaTools.App/backups/tid-xc-mediatools-drag-1127/MainWindow.cs.bak"
+    ],
+    "returncode": 1,
+    "started_utc": "2026-11-26T18:32:43.254848+00:00",
+    "finished_utc": "2026-11-26T18:32:43.674163+00:00"
+  },
+  {
+    "label": "static-all-before",
+    "command": [
+      "python3",
+      "-B",
+      "tools/verify_recognition_static.py",
+      "--phase",
+      "all"
+    ],
+    "returncode": 0,
+    "started_utc": "2026-11-26T18:32:43.674223+00:00",
+    "finished_utc": "2026-11-26T18:32:45.232540+00:00"
+  },
+  {
+    "label": "static-c2-before",
+    "command": [
+      "python3",
+      "-B",
+      "tools/verify_recognition_static.py",
+      "--phase",
+      "c2"
+    ],
+    "returncode": 0,
+    "started_utc": "2026-11-26T18:32:45.234459+00:00",
+    "finished_utc": "2026-11-26T18:32:47.735495+00:00"
+  }
+]
