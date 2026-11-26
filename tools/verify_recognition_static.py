@@ -66,6 +66,7 @@ def check_base() -> None:
         "src/MediaTools.Modules/Scripts/sort_selected_folder_by_orientation.py",
         "src/MediaTools.Core/Platform/ExternalProcessRunner.cs",
         "src/MediaTools.App/Views/SorterView.cs",
+        "src/MediaTools.App/MainWindow.cs",
         "src/MediaTools.App/App.cs",
         "src/MediaTools.App/MainWindow.cs",
         "src/MediaTools.Modules/Resolve/DraftDiscoveryService.cs",
@@ -116,8 +117,12 @@ def check_a_p1() -> None:
             "两条 ffprobe 链均请求像素／显示比例")
     require("result.TimedOut || result.Failure" in service and "JsonDocument.Parse" in service,
             "ffprobe 失败分类与结构化 JSON 解析已接线")
-    require("CAP_PROP_ORIENTATION_AUTO" in script and "sideways = bool(sideways) !=" in script,
-            "视觉按原始像素取帧，并换算到显示坐标")
+    classification = next(node for node in ast.parse(script).body
+                          if isinstance(node, ast.FunctionDef) and node.name == "classify_with_mode")
+    require("CAP_PROP_ORIENTATION_AUTO" in script
+            and any(isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id == "detect_content_axis" for node in ast.walk(classification)),
+            "C3-01 准确分类调用内容链，取帧仍关闭自动旋转")
     tree = ast.parse(script)
     function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "emit_identify_json")
     names = {node.id for node in ast.walk(function) if isinstance(node, ast.Name)}
@@ -167,11 +172,14 @@ def check_v_p1() -> None:
             "缓存属于服务会话，提供冷扫清空入口")
     require("_cachedPaths.Remove(path)" in service and "LastCacheInvalidations = invalidated" in service,
             "增删改／模式变更会淘汰旧缓存，并单独统计失效")
-    require('if (options.OrientationMode == 1) tools += "|" + ToolFingerprint(python);' in service,
-            "快速 Scan／Preview／RunNative 的缓存键不依赖未使用的 Python")
-    require("FileShare.Read)" in service and "!file.Review" in service and "script-unconfirmed" in service,
+    identify_source, identify_body = csharp_method(service, "IdentifyFiles")
+    require("string tools = ToolFingerprint(ffprobe);" in identify_body
+            and 'if (options.OrientationMode == 1) tools += "|" + ToolFingerprint(python)' in identify_source
+            and "script-unconfirmed" in identify_source and '"dual-mode-content-v5"' in service,
+            "C3-02 缓存绑定实际工具和脚本，策略版本使旧全人工/元数据结论失效")
+    require("FileShare.Read)" in service and "!file.Review" in service and "tools.Contains(\"unconfirmed\"" in service,
             "活动写入／未确认属性／Review 结果不入缓存")
-    require(service.count("if (!SourceMatches(file))") >= 4 and "source_matches_plan(plan)" in script,
+    require(len(re.findall(r"if \((?:!file.Review && )?!SourceMatches\(file\)\)", service)) >= 4 and "source_matches_plan(plan)" in script,
             "预览、原生写入、准确交接及 Python 复制／删除前均核对源状态")
     require("--sources-stdin" in service and '"--sources-stdin"' in script
             and "--identified-stdin" in service and '"--identified-stdin"' in script,
@@ -224,6 +232,7 @@ def csharp_method(source: str, name: str, signature: str = "") -> tuple[str, str
 def target_write_branch(masked: str) -> str:
     match = re.search(
         r"\bstring\s+target\s*=\s*BuildDestination\(file\);\s*"
+        r"(?:bool\s+categoryReady\s*=\s*false;\s*)?"
         r"if\s*\(string.IsNullOrEmpty\(target\)\)\s*\{\s*result.Review\+\+;\s*\}\s*else\s*\{",
         masked,
     )
@@ -298,11 +307,14 @@ def check_f1() -> None:
     require(all(body.index("Enumerate(root,") < body.index("IdentifyFiles(root, files,")
                 for body in (preview, native, accurate)) and "!file.Review" in service,
             "F1 Preview→Run 各自重新枚举／识别，Review 不入会话缓存")
-    require(not re.search(r"(?:File|Directory)\.Move\(", service)
+    require("if (categoryReady && !options.DeleteOriginalsAfterVerify)" in service
+            and "ArchiveClassifiedOriginal(file, target, log)" in service
+            and "File.Move(file.Path, archive)" in service
             and not any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                         and node.func.attr in {"move", "rename", "replace"}
+                        and node.lineno < functions["archive_classified_original"].lineno
                         for node in ast.walk(tree)),
-            "F1 C#／Python 整理链无另行绕过 Review 的移动出口")
+            "C#原素材仅在分类副本就绪且删除关闭后归置；Review不会移动")
 
 
 def check_b1() -> None:
@@ -348,8 +360,9 @@ def content_gate() -> object:
     if match is None:
         raise AssertionError("二修 C# 内容分析条件必须是单一布尔返回式")
     expression = match.group(1).replace("string.IsNullOrEmpty(file.Error)", "(not error)")
+    expression = expression.replace("false", "False").replace("true", "True")
     expression = expression.replace("MediaOrientation.Square", "'square'")
-    for field, name in [("Review", "review"), ("Category", "category"), ("DisplayWidth", "width"),
+    for field, name in [("IsVideo", "is_video"), ("Review", "review"), ("Category", "category"), ("DisplayWidth", "width"),
                         ("DisplayHeight", "height"), ("Rotation", "rotation")]:
         expression = expression.replace("file." + field, name)
     expression = expression.replace("&&", " and ").replace("||", " or ")
@@ -375,36 +388,41 @@ def check_r2() -> None:
     require(sum(row["original_conflict"] == "1" for row in rows) == 8,
             "二修夹具包含原 8 条 accurate mode conflict")
 
-    def forbidden_decode(*args):
-        raise AssertionError("明确元数据错误进入帧解码／内容分析")
+    calls = []
 
-    functions = classifier_namespace(script, forbidden_decode)
+    def confirm_metadata(path, samples, rotation):
+        calls.append(path)
+        return rotation in {90, 270}, rotation, 100.0, ""
+
+    functions = classifier_namespace(script, confirm_metadata)
     gate = content_gate()
     fast, visual, reviews, conflicts = 0, 0, 0, 0
     for row in rows:
         width, height, rotation = (int(row[key]) for key in ("width", "height", "rotation"))
         result = functions["classify_with_mode"](Path(row["source_name"]), width, height, rotation, "accurate", 5)
         needs_visual = eval(gate, {"__builtins__": {}}, {
-            "review": False, "error": "", "category": result[0],
+            "is_video": True, "review": False, "error": "", "category": result[0],
             "width": int(row["display_width"]), "height": int(row["display_height"]), "rotation": rotation})
-        fast += not needs_visual
+        fast_result = functions["classify_with_mode"](Path(row["source_name"]), width, height, rotation, "fast", 5)
+        fast += fast_result[0] == row["expected_category"]
         visual += needs_visual
         reviews += result[0] == "review"
-        conflicts += row["original_conflict"] == "1" and result[0] == row["expected_category"]
+        conflicts += row["original_conflict"] == "1" and result[0] == "review"
         require(result[:3] == (row["expected_category"], int(row["display_width"]), int(row["display_height"]))
-                and result[3] == "metadata_final" and result[4:] == (0, 0.0, "") and not needs_visual,
-                "二修元数据终判／零抽帧：" + row["source_name"])
-    require((fast, visual, reviews, conflicts) == (48, 0, 0, 8),
-            "二修48条汇总：快速链48／内容分析0／需人工确认0／原冲突定案8")
+                and result[3] == "visual_agrees_metadata_v5" and not result[-1] and needs_visual
+                and fast_result[0] == row["expected_category"] and len(calls) == visual,
+                "C3-03 准确全量核查/快速零核查，明确一致可归类：" + row["source_name"])
+    require((fast, visual, reviews, conflicts, len(calls)) == (48, 48, 0, 0, 48),
+            "C3-04 48条静态注入一致内容结论：准确48次核查，快速0次；非真实媒体计时")
     cases = [
-        ({"review": False, "error": "", "category": "square", "width": 1080, "height": 1080, "rotation": 0}, True),
-        ({"review": True, "error": "", "category": "square", "width": 1080, "height": 1080, "rotation": 0}, False),
-        ({"review": False, "error": "unsupported display matrix", "category": "square", "width": 1080, "height": 1080, "rotation": 0}, False),
-        ({"review": False, "error": "", "category": "unknown", "width": 0, "height": 0, "rotation": 0}, False),
-        ({"review": False, "error": "", "category": "square", "width": 1080, "height": 1080, "rotation": 90}, False),
+        ({"is_video": True, "category": "horizontal"}, True),
+        ({"is_video": True, "category": "vertical"}, True),
+        ({"is_video": True, "category": "square"}, True),
+        ({"is_video": True, "category": "review"}, True),
+        ({"is_video": False, "category": "image"}, False),
     ]
     require(all(eval(gate, {"__builtins__": {}}, values) == expected for values, expected in cases),
-            "二修 C# 含糊条件边界：仅有效未旋转方形；Review／错误／未知／已旋转均不抽帧")
+            "C3-05 C# 全视频候选门不再筛形状，图片不进内容链")
 
     # 用同一哨兵静态回放旧函数，确认夹具会暴露改前每条都抽帧的路径。
     before = ROOT / "src/MediaTools.Modules/Scripts/backups/tid-xc-mediatools2-1125-r2/sort_selected_folder_by_orientation.py"
@@ -425,7 +443,7 @@ def check_r2() -> None:
         old["classify_with_mode"](Path(row["source_name"]), *(int(row[k]) for k in ("width", "height", "rotation")), "accurate", 5)
     require(len(calls) == 48, "二修改前路径静态回放：快速链0／内容分析48")
 
-    # 明确元数据面对相反视觉、低置信、缺 OpenCV，仍必须在视觉入口前返回。
+    # 相反视觉、低置信和缺 OpenCV 均要经过内容链，再明确转人工。
     scenarios = [(True, 90, 1000.0, ""), (None, 0, 0.0, "accurate mode low confidence"),
                  (None, 0, 0.0, "accurate mode unavailable: OpenCV import failed")]
     for scenario in scenarios:
@@ -437,8 +455,10 @@ def check_r2() -> None:
 
         current = classifier_namespace(script, detector)
         result = current["classify_with_mode"](Path("明确元数据.mp4"), 1920, 1080, 0, "accurate", 5)
-        require(result[0] == "horizontal" and result[3] == "metadata_final" and not result[-1] and not calls,
-                "二修明确元数据隔离视觉结果：" + (scenario[-1] or "相反视觉"))
+        expected = "visual_conflict_review" if scenario[0] is True else (
+            "accurate_unavailable_review" if "unavailable" in scenario[-1] else "visual_low_confidence_review")
+        require(result[0] == "review" and result[3] == expected and result[-1] and len(calls) == 1,
+                "C3-06 准确核查后的矛盾/低置信/不可用分别标因：" + (scenario[-1] or "相反视觉"))
 
     calls = []
 
@@ -449,21 +469,21 @@ def check_r2() -> None:
     current = classifier_namespace(script, ambiguous_detector)
     result = current["classify_with_mode"](Path("含糊方形.mp4"), 1080, 1080, 0, "accurate", 5)
     require(result[0] == "review" and len(calls) == 1,
-            "二修含糊边界：有效正方形且旋转0才可内容分析，低置信留待人工确认")
-    require(current["classify_with_mode"](Path("已旋转方形.mp4"), 1080, 1080, 90, "accurate", 5)[0] == "square"
-            and len(calls) == 1, "二修旋转明确的正方形保持元数据分类，不抽帧")
+            "C3-07 方形也核查，低置信原位待确认")
+    require(current["classify_with_mode"](Path("已旋转方形.mp4"), 1080, 1080, 90, "accurate", 5)[0] == "review"
+            and len(calls) == 2, "C3-08 已旋转方形也核查，不按旋转跳过")
     require(current["classify_with_mode"](Path("无尺寸.mp4"), None, None, 0, "accurate", 5)[0] == "review"
             and current["classify_with_mode"](Path("异常旋转.mp4"), 1920, 1080, 45, "accurate", 5)[0] == "review"
-            and len(calls) == 1, "二修缺尺寸／非正交旋转原地待确认，不进入内容分析")
+            and len(calls) == 4, "C3-09 缺尺寸/异常旋转也入核查，仍不得自动定案")
 
     _, identify = csharp_method(service, "IdentifyFiles")
-    require(identify.index("Probe(file,") < identify.index("RequiresContentAnalysis(file)")
-            < identify.index("IdentifyAccurate(root, ambiguous,")
-            and "IdentifyAccurate(root, pending," not in identify,
-            "二修 C# 必须先元数据探测，只把含糊子集交 Python")
+    require(identify.index("RequiresContentAnalysis(file)") < identify.index("IdentifyAccurate(root, ambiguous,")
+            < identify.index("HoldForContentReview(file)")
+            and re.search(r"if\s*\(!accurateRequested\)\s*Probe\(file,", identify) is not None,
+            "C3-10 C# 快速才走元数据，准确先全量核查，链不可用才全人工兜底")
     candidate = re.search(r"foreach\s*\(MediaFile file in pending\)\s*if\s*\(RequiresContentAnalysis\(file\)\)\s*ambiguous.Add\(file\);", identify)
     require(candidate is not None and "foreach (MediaFile file in ambiguous)" in identify,
-            "二修 Python 不可用的 Review 降级仅作用于含糊子集")
+            "C3-11 准确候选包含全部未命中视频，失败兜底覆盖同一集合")
     _, destination = csharp_method(service, "BuildDestination")
     require(re.search(r"if\s*\(file.Category\s*==\s*MediaOrientation.Unknown\)\s*return string.Empty;", destination) is not None,
             "二修 Unknown 即使漏带 Review 也无目标目录")
@@ -475,7 +495,7 @@ def check_r2() -> None:
             and any(isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                     and node.func.id == "ensure_content_analysis_ready"
                     for node in ast.walk(functions_ast["detect_content_axis"])),
-            "二修 OpenCV 预检延迟至含糊内容入口，明确元数据整批无导入／预热")
+            "C3-12 OpenCV 预检延迟至内容入口，快速模式不导入/预热")
     make_plan = next(node for node in functions_ast["build_plan"].body
                      if isinstance(node, ast.FunctionDef) and node.name == "make_plan")
     unknown = python_if(make_plan, 'error or category == "unknown"')
@@ -490,18 +510,212 @@ def check_r2() -> None:
             "二修陈旧计划的 Review／Unknown 在复制出口也强制原位保留")
     require("UAC:            asInvoker" in read("build.ps1"),
             "二修构建报告同步默认权限口径")
-    # B1 加上逐字守卫，权限修改不能夹带隐藏启动／热键接线回退。
-    protected = ["src/MediaTools.App/App.cs", "src/MediaTools.App/MainWindow.cs",
-                 "src/MediaTools.Modules/BossKey/BossKeyService.cs", "src/MediaTools.Core/Shell/StartupService.cs"]
+    # B1 启动／热键模块仍与 e6c11d8 逐字相同；MainWindow 仅新增独立 Shell-drop 路由，
+    # 其中源初始化和 WM_HOTKEY 原有片段必须保持原序与原文。
+    protected = ["src/MediaTools.App/App.cs", "src/MediaTools.Modules/BossKey/BossKeyService.cs",
+                 "src/MediaTools.Core/Shell/StartupService.cs"]
     unchanged = all(subprocess.run(["git", "diff", "e6c11d8", "--", name], cwd=ROOT,
                                   capture_output=True, text=True, check=True).stdout == "" for name in protected)
-    require(unchanged, "二修 B1：启动／隐藏HWND／全局热键／自启四文件与 e6c11d8 逐字相同")
-    print("路径统计（理论分流，非实机耗时）：改前快速0／内容48；改后快速48／内容0；Review0；原冲突8全部定案。")
+    original_window = subprocess.run(["git", "show", "e6c11d8:src/MediaTools.App/MainWindow.cs"],
+                                     cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    original_init, _ = csharp_method(original_window, "OnSourceInitialized")
+    current_init, _ = csharp_method(read("src/MediaTools.App/MainWindow.cs"), "OnSourceInitialized")
+    original_wndproc, _ = csharp_method(original_window, "WndProc")
+    current_wndproc, _ = csharp_method(read("src/MediaTools.App/MainWindow.cs"), "WndProc")
+    hotkey = r"if\s*\(msg\s*==\s*WM_HOTKEY.*?return\s+IntPtr\.Zero;\s*}"
+    before_hotkey = re.search(hotkey, original_wndproc, re.S)
+    after_hotkey = re.search(hotkey, current_wndproc, re.S)
+    require(unchanged and before_hotkey is not None and after_hotkey is not None
+            and before_hotkey.group() == after_hotkey.group()
+            and current_init.index("_source.AddHook(WndProc)") < current_init.index("DragAcceptFiles")
+            < current_init.index("_context.BossKey.RegisterHotkey(_windowHandle)"),
+            "三修管理员拖放不改 manifest/权限；老板键注册与原WM_HOTKEY分支逐字保留")
+    print("路径统计（静态注入，非真实媒体）：准确内容48/快速内容0；真实矛盾夹具另行实测。")
+
+
+
+def check_r3() -> None:
+    script = read("src/MediaTools.Modules/Scripts/sort_selected_folder_by_orientation.py")
+    service = read("src/MediaTools.Modules/Sorter/SorterService.cs")
+    tree = ast.parse(script)
+    funcs = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    module_constants = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body
+                        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                        and node.targets[0].id in {"IMAGE_EXTENSIONS", "CATEGORY_NAMES"}}
+    require(len(module_constants["IMAGE_EXTENSIONS"]) == 20, "三修保留全部20种图片／RAW后缀")
+    folder_ns = dict(module_constants)
+    exec(compile(ast.fix_missing_locations(ast.Module(body=[funcs["is_category_folder"]], type_ignores=[])),
+                 "<目录跳过静态求值>", "exec"), folder_ns)
+    folder = folder_ns["is_category_folder"]
+    for ext in sorted(module_constants["IMAGE_EXTENSIONS"]):
+        require(folder(ext[1:], "261126") and folder("261126" + ext[1:].upper(), "261126")
+                and not folder("my" + ext[1:], "261126"), "三修旧／新图片目录跳过且不误跳普通目录：" + ext)
+    require(folder("261126横版素材", "261126") and folder("261126竖版素材", "261126"),
+            "三修新视频归类目录仍在二次扫描时跳过")
+    make = next(node for node in funcs["build_plan"].body if isinstance(node, ast.FunctionDef))
+    calls = {ast.unparse(node.func) for node in ast.walk(make) if isinstance(node, ast.Call)}
+    require("probe_video" in calls and "classify_with_mode" in calls
+            and not calls & {"detect_content_axis", "ensure_content_analysis_ready"},
+            "C3-13 Python规划恢复元数据读取，内容核查由模式分类函数统一分流")
+    require('destination = group_folder / (group_folder.name + category_name)' in script,
+            "三修Python目录名使用实际批次文件夹名＋归类名")
+    _, destination = csharp_method(service, "BuildDestination")
+    require("batchName + categoryName" in destination and "file.GroupFolder" in destination,
+            "三修C#分类目录也位于批次内，使用批次名＋归类名")
+    require(re.search(r"if \(file.IsVideo && file.Category == MediaOrientation.Image\) return string.Empty;", destination) is not None
+            and re.search(r"if \(file.IsVideo\) return string.Empty;", destination) is None,
+            "C3-14 C#目标出口允许有效视频，仍拒绝视频伪装图片")
+    _, run = csharp_method(service, "Run")
+    require("RunAccurate(" in run and "RunNative(" in run
+            and "options.OrientationMode == 1" in run and "准确模式内容核查不可用" in service,
+            "C3-15 整理恢复准确执行链，缺依赖显式回退视频全人工")
+    _, identify = csharp_method(service, "IdentifyFiles")
+    require("file.SourceStateKnown = TryReadSourceState" in identify
+            and "!file.IsVideo && TryReadSourceState" not in identify,
+            "C3-16 两种模式的待写视频恢复源状态校验，图片保护保留")
+    require("reviews <= 5" in identify and "reviews > 5" in identify,
+            "三修日志最多展开5条Review，全部明细仍在CSV")
+    require("搬运阶段耗时" in service and "enumerateTimer.Elapsed" in service and "identifyTimer.Elapsed" in service,
+            "三修枚举／识别／搬运三段计时均有真实Stopwatch日志")
+    require('new Regex("^\\\\d{4,6}$")' in service and 'default=r"^\\d{4,6}$"' in script,
+            "三修六位日期261126可被两端自动分组")
+    _, skip = csharp_method(service, "IsCategoryFolder")
+    require("batchName + category" in skip and "StringComparison.OrdinalIgnoreCase" in skip,
+            "三修C#跳过批次前缀图片目录，按父目录精确匹配")
+    copy_plan = next(node for node in funcs["execute_plan"].body if isinstance(node, ast.FunctionDef))
+    guard = next(node for node in copy_plan.body if isinstance(node, ast.If)
+                 and ast.unparse(node.test).startswith("is_video(plan.source)"))
+    require(python_statement(guard, "return plan") and 'visual_agrees_metadata_v5' in ast.unparse(guard.test)
+            and 'plan.category not in' in ast.unparse(guard.test),
+            "C3-17 Python复制出口允许有效视频，拒绝伪造image和陈旧识别来源")
+    delete_guard = python_if(funcs["delete_verified_originals"], 'plan.orientation_source not in {"metadata", "visual_agrees_metadata_v5"}')
+    require(python_statement(delete_guard, "continue"), "C3-18 删除出口按有效识别来源收窄，Review守卫仍优先")
+    calls = []
+
+    def opposite_content(path, samples, rotation):
+        calls.append(path)
+        return rotation not in {90, 270}, 90, 100.0, ""
+
+    namespace = classifier_namespace(script, opposite_content)
+    for mode in ("fast", "accurate"):
+        for rotation in (0, 90, 180, 270):
+            result = namespace["classify_with_mode"](Path("横竖矛盾.mp4"), 1920, 1080, rotation, mode, 5)
+            expected = "review" if mode == "accurate" else "vertical" if rotation in {90, 270} else "horizontal"
+            require(result[0] == expected and (bool(result[-1]) if mode == "accurate" else not result[-1])
+                    and len(calls) == ((0, 90, 180, 270).index(rotation) + 1 if mode == "accurate" else 0),
+                    f"C3-19 相反内容：准确转Review/快速按元数据/旋转{rotation}：{mode}")
+
+
+def check_c2() -> None:
+    window = read("src/MediaTools.App/MainWindow.cs")
+    service = read("src/MediaTools.Modules/Sorter/SorterService.cs")
+    models = read("src/MediaTools.Modules/Sorter/SorterModels.cs")
+    script = read("src/MediaTools.Modules/Scripts/sort_selected_folder_by_orientation.py")
+    manifest = ET.fromstring(read("src/MediaTools.App/app.manifest"))
+    project = ET.fromstring(read("src/MediaTools.App/MediaTools.App.csproj"))
+    level = manifest.find(".//{urn:schemas-microsoft-com:asm.v3}requestedExecutionLevel")
+    require(level is not None and level.get("level") == "asInvoker"
+            and project.findtext(".//UACExecutionLevel") == "asInvoker",
+            "C2保持当前asInvoker声明不变，不以降权换取拖放")
+    require("AllowDrop = true" in window and "PreviewDragOver += OnFileDragOver" in window
+            and "PreviewDrop += OnFileDrop" in window and "e.Data.GetDataPresent(DataFormats.FileDrop)" in window,
+            "C2保留既有WPF/OLE文件拖放接收链")
+    require("ChangeWindowMessageFilterEx" in window and "0x0233" in window and "0x004A" in window
+            and "0x0049" in window and "MSGFLT_ALLOW" in window and "DragAcceptFiles(_windowHandle, true)" in window,
+            "C2仅为当前HWND放行Shell文件拖放消息并登记HDROP")
+    source_init, _ = csharp_method(window, "OnSourceInitialized")
+    _, wndproc = csharp_method(window, "WndProc")
+    _, handler = csharp_method(window, "HandleShellDrop")
+    require(source_init.index("_source.AddHook(WndProc)") < source_init.index("ChangeWindowMessageFilterEx")
+            < source_init.index("DragAcceptFiles") < source_init.index("RegisterHotkey"),
+            "C2窗口句柄创建后装入两条拖放路由，老板键注册仍继续")
+    require("if (msg == (int)NativeMethods.WM_DROPFILES)" in wndproc and "HandleShellDrop(wParam)" in wndproc
+            and "handled = true" in wndproc,
+            "C2按WM_DROPFILES的wParam HDROP处理，保持原生窗口消息泵")
+    require("CanAcceptFileDrop(dropped, out reason)" in handler
+            and "TryAcceptRoot(dropped[0], true)" in handler
+            and "DragFinish(handle)" in handler and "count > 64" in handler,
+            "C2复用页面/目录校验，限制批量并总是释放HDROP")
+    require("try" in source_init and "catch (Exception ex)" in source_init
+            and "WPF/OLE 拖放仍保持启用" in source_init,
+            "C2原生筛选器不可用时记日志，不阻断窗口启动或既有WPF/OLE")
+    require("Closed += OnWindowClosed" in window and "DragAcceptFiles(_windowHandle, false)" in window
+            and "_source.RemoveHook(WndProc)" in window,
+            "C2窗口关闭时注销Shell接收并移除本地hook")
+    original = subprocess.run(["git", "show", "e6c11d8:src/MediaTools.App/MainWindow.cs"],
+                              cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    original_wnd, _ = csharp_method(original, "WndProc")
+    hotkey_pattern = r"if\s*\(msg\s*==\s*WM_HOTKEY.*?return\s+IntPtr\.Zero;\s*}"
+    hotkey_before, hotkey_after = re.search(hotkey_pattern, original_wnd, re.S), re.search(hotkey_pattern, wndproc, re.S)
+    protected = ["src/MediaTools.App/App.cs", "src/MediaTools.Modules/BossKey/BossKeyService.cs",
+                 "src/MediaTools.Core/Shell/StartupService.cs"]
+    unchanged = all(subprocess.run(["git", "diff", "e6c11d8", "--", name], cwd=ROOT,
+                                  capture_output=True, text=True, check=True).stdout == "" for name in protected)
+    require(unchanged and hotkey_before is not None and hotkey_after is not None
+            and hotkey_before.group() == hotkey_after.group()
+            and "_context.BossKey.RegisterHotkey(_windowHandle)" in source_init,
+            "C2老板键App/服务/自启未改，WM_HOTKEY分支逐字保留")
+    require("DragAcceptFiles" in window and "ChangeWindowMessageFilterEx" in window
+            and "internal static extern void DragAcceptFiles" in window
+            and "0x0233" in window and "HandleShellDrop(wParam)" in window,
+            "C2源码具备管理员Shell-drop接收和UIPI逐窗筛选的静态接线")
+
+    # 四个常驻页面的外层滚动器和各类嵌套控件逐项核对；症状没有桌面复现，不添加拦截补丁。
+    views = {name: read("src/MediaTools.App/Views/" + name + "View.cs")
+             for name in ("Sorter", "Resolve", "BossKey", "Settings")}
+    require(all("new ScrollViewer()" in text and "VerticalScrollBarVisibility = ScrollBarVisibility.Auto" in text
+                for text in views.values()), "C2四个页面均有Auto外层纵向ScrollViewer")
+    require("new ListView()" in views["Sorter"] and "new ListView()" in views["Resolve"]
+            and "new ListView()" in views["BossKey"],
+            "C2素材结果表、草稿表、绑定窗口表均有内层ListView")
+    require("new TextBox()" in views["Sorter"] and "new TextBox()" in views["Resolve"]
+            and "_log.ScrollToEnd()" in views["Sorter"] and "_log.ScrollToEnd()" in views["Resolve"],
+            "C2两处日志为内层只读TextBox并在追加日志时程序化滚到底")
+    combo = read("src/MediaTools.App/Themes/Controls/ComboBox.xaml")
+    framework_combo = (ROOT / "docs/evidence-xc-mediatools3-1126-c2/references/WPF-ComboBox.cs.txt").read_text()
+    framework_scroll = (ROOT / "docs/evidence-xc-mediatools3-1126-c2/references/WPF-ScrollViewer.cs.txt").read_text()
+    require('<ScrollViewer CanContentScroll="True"' in combo and 'VerticalScrollBarVisibility="Auto"' in combo,
+            "C2ComboBox弹层有独立滚动器")
+    require("RegisterClassHandler(typeof(ComboBox), Mouse.MouseWheelEvent" in framework_combo
+            and "if (comboBox.IsKeyboardFocusWithin)" in framework_combo
+            and "e.Handled = true;" in framework_combo,
+            "C2 WPF ComboBox焦点内滚轮用于选项切换并置Handled（框架源码事实，非业务缺陷）")
+    require("protected override void OnMouseWheel(MouseWheelEventArgs e)" in framework_scroll
+            and "if (e.Handled) { return; }" in framework_scroll
+            and "e.Handled = true;" in framework_scroll,
+            "C2 WPF ScrollViewer遵循已Handled路由并消费自身滚轮事件（框架源码事实）")
+    app_cs = read("src/MediaTools.App/MainWindow.cs") + "\n".join(views.values())
+    require(not re.search(r"(?:Preview)?MouseWheel|OnMouseWheel|WM_MOUSEWHEEL|CaptureMouse\(|Mouse\.Capture", app_cs),
+            "C2应用源码没有注册全局/页面级滚轮拦截、捕获或原生滚轮钩子")
+    require("PreviewKeyDown" in views["BossKey"] and "e.Handled = true;" in views["BossKey"]
+            and not re.search(r"MouseWheel.*Handled", views["BossKey"]),
+            "C2老板键录制吞的是键盘事件，不能据此归因为鼠标滚轮")
+    require("BeginInvoke" in views["Sorter"] and "BeginInvoke" in views["Resolve"]
+            and "Task.Factory.StartNew" in views["Sorter"] and "Task.Factory.StartNew" in views["Resolve"],
+            "C2长耗时识别/转换从UI线程调度为后台任务；无证据坐实主线程阻塞")
+    sorter_view = read("src/MediaTools.App/Views/SorterView.cs")
+    require('"原素材"' in service and 'group_folder.name + "原素材"' in script,
+            "C2原件归置目录名为批次名＋原素材")
+    require("分类副本成功后原件移入批次“原素材”" in sorter_view
+            and "需人工确认的原件始终原地保留" in sorter_view,
+            "C2界面开关说明与归置/Review规则一致")
+    require('if (categoryReady && !options.DeleteOriginalsAfterVerify)' in service
+            and "ArchiveClassifiedOriginal(file, target, log)" in service
+            and "File.Move(file.Path, archive)" in service,
+            "C2 C#仅归置分类副本成功的原件且删除开启时不走新归置")
+    require("archive_originals: bool = False" in script
+            and "archive_originals=execute and not args.delete_originals_after_verify" in script,
+            "C2 Python仅在执行且删除未开启时归置原件")
+    require("File.Exists(archive)" in service and "FileExistsError" in script
+            and "os.link(plan.source, plan.archive_destination)" in script,
+            "C2归置目标冲突不覆盖；Python以独占硬链接方式避免覆盖")
+    require('"原素材"' in service and '"原素材"' in script,
+            "C2 C#/Python复扫均排除原素材归置目录")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--phase", choices=["a-p1", "v-p0", "v-p1", "b1", "all"], default="a-p1")
+    parser.add_argument("--phase", choices=["a-p1", "v-p0", "v-p1", "b1", "all", "c2"], default="a-p1")
     args = parser.parse_args()
     check_base()
     check_a_p1()
@@ -514,6 +728,9 @@ def main() -> None:
         check_b1()
     if args.phase == "all":
         check_r2()
+        check_r3()
+    if args.phase == "c2":
+        check_c2()
     print(f"通过断言总数：{PASS_COUNT}")
     print(f"静态自检通过：{args.phase}；未构建 C#，未执行 WPF／真实媒体验收。")
 

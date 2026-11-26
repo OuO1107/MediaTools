@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import filecmp
 import json
 import math
 import os
@@ -43,6 +44,11 @@ VIDEO_EXTENSIONS = {
     ".rmvb",
 }
 
+IMAGE_EXTENSIONS = {
+    ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif",
+    ".dng", ".arw", ".cr2", ".cr3", ".nef", ".orf", ".rw2", ".raf", ".srw", ".pef",
+}
+
 CATEGORY_NAMES = {
     "horizontal": "横版素材",
     "vertical": "竖版素材",
@@ -74,6 +80,7 @@ class VideoPlan:
     display_width: int | None
     display_height: int | None
     status: str
+    archive_destination: Path | None = None
     error: str = ""
     orientation_source: str = "metadata"
     visual_rotation: int = 0
@@ -112,7 +119,7 @@ def parse_args() -> argparse.Namespace:
         "--orientation-mode",
         choices=["fast", "accurate"],
         default="fast",
-        help="fast: classify by metadata. accurate: keep definitive metadata and only sample ambiguous square videos with zero rotation.",
+        help="快速模式按元数据归类；准确模式全量内容核查，矛盾、低置信或核查不可用时原位待确认。",
     )
     parser.add_argument(
         "--accurate-samples",
@@ -122,8 +129,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--date-folder-regex",
-        default=r"^\d{4,5}$",
-        help=r"Regex for date folders under root. Default: ^\d{4,5}$",
+        default=r"^\d{4,6}$",
+        help=r"Regex for date folders under root. Default: ^\d{4,6}$",
     )
     parser.add_argument(
         "--skip-existing",
@@ -200,8 +207,11 @@ def is_video(path: Path) -> bool:
     return path.is_file() and path.suffix.lower() in VIDEO_EXTENSIONS
 
 
-def is_category_folder(folder_name: str) -> bool:
-    return any(folder_name == suffix or folder_name.endswith(suffix) for suffix in CATEGORY_NAMES.values())
+def is_category_folder(folder_name: str, batch_name: str = "") -> bool:
+    name = folder_name.casefold()
+    return (any(name.endswith(suffix.casefold()) for suffix in (*CATEGORY_NAMES.values(), "原素材"))
+            or any(name == extension[1:] or (batch_name and name == (batch_name + extension[1:]).casefold())
+                   for extension in IMAGE_EXTENSIONS))
 
 
 def safe_group_name(folder: Path) -> str:
@@ -212,14 +222,14 @@ def iter_source_videos(root: Path, progress: ProgressReporter | None = None) -> 
     videos: list[Path] = []
     checked = 0
     for current_root, dirs, files in os.walk(root):
-        dirs[:] = [name for name in dirs if not is_category_folder(name)]
+        dirs[:] = [name for name in dirs if not is_category_folder(name, Path(current_root).name)]
         current = Path(current_root)
         for filename in files:
             checked += 1
             if progress and checked % 128 == 0:
                 progress.emit("scan", f"枚举素材目录：已检查 {checked} 个文件", checked, 0)
             candidate = current / filename
-            if is_video(candidate):
+            if candidate.suffix.lower() in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS and candidate.is_file():
                 videos.append(candidate)
     if progress:
         progress.emit("scan", f"枚举完成：检查 {checked} 个文件，找到 {len(videos)} 个视频", checked, checked)
@@ -383,12 +393,8 @@ def classify(width: int | None, height: int | None, rotation: int) -> tuple[str,
 
 
 def requires_content_analysis(width: int | None, height: int | None, rotation: int) -> bool:
-    """含糊条件：有效显示尺寸为正方形，且旋转值为 0（含未声明旋转时的默认值）。
-
-    非方形的有效元数据直接终判；缺尺寸、非正交旋转、异常矩阵留待人工确认，
-    不借助暗光、激光等场景下不可靠的画面启发式覆盖元数据。
-    """
-    return bool(width and height and width > 0 and height > 0 and width == height and rotation == 0)
+    """准确模式核查所有视频；不再按形状或旋转筛掉候选。"""
+    return True
 
 
 def _rotate_frame(cv2, image, angle: int):
@@ -479,14 +485,14 @@ def _thread_classifiers(cv2, paths: list[Path] | None = None) -> tuple[tuple, st
 
 
 def ensure_content_analysis_ready() -> None:
-    """仅第一个含糊文件触发整批预检，明确元数据链不导入 OpenCV。"""
+    """准确模式首个视频触发整批预检；快速模式不调用。"""
     global _PREFLIGHT_DONE
     with _PREFLIGHT_LOCK:
         if not _PREFLIGHT_DONE:
             preflight_error = preflight_accurate_mode()
             _PREFLIGHT_DONE = True
             if preflight_error:
-                print(preflight_error + "; ambiguous videos will require manual review", file=sys.stderr, flush=True)
+                print(preflight_error + "; 准确模式内容核查不可用，回退为视频全人工确认，原位保留", file=sys.stderr, flush=True)
 
 
 def detect_content_axis(path: Path, sample_count: int, rotation: int = 0) -> tuple[bool | None, int, float, str]:
@@ -567,37 +573,32 @@ def classify_with_mode(
     category, display_width, display_height = classify(width, height, rotation)
     if orientation_mode != "accurate":
         return category, display_width, display_height, "metadata", 0, 0.0, ""
-    if category == "unknown" or rotation not in {0, 90, 180, 270}:
-        return "review", display_width, display_height, "metadata_unknown_review", 0, 0.0, "invalid metadata dimensions or rotation; manual review required"
-    # 元数据可定案时必须在任何内容分析调用之前返回；不再产生视觉冲突或低置信降级。
-    if not requires_content_analysis(display_width, display_height, rotation):
-        return category, display_width, display_height, "metadata_final", 0, 0.0, ""
 
-    sideways, visual_rotation, visual_score, visual_error = detect_content_axis(path, accurate_samples, rotation)
+    # 每个视频均进入既有内容链，缺尺寸或异常旋转也不能静默按元数据放行。
+    try:
+        sideways, visual_rotation, visual_score, visual_error = detect_content_axis(path, accurate_samples, rotation)
+    except Exception as exc:
+        sideways, visual_rotation, visual_score = None, 0, 0.0
+        visual_error = f"accurate mode unavailable: content analysis failed: {exc}"
     if sideways is None:
-        return "review", display_width, display_height, "visual_low_confidence_review", visual_rotation, visual_score, visual_error
-    # 从原始像素轴换算到已经按元数据旋转过的显示轴。
+        unavailable = visual_error.startswith("accurate mode unavailable:")
+        return ("review", display_width, display_height,
+                "accurate_unavailable_review" if unavailable else "visual_low_confidence_review",
+                visual_rotation, visual_score,
+                ("准确模式内容核查不可用，回退人工确认，原位保留；" if unavailable else "内容核查拿不准，原位保留待人工确认；")
+                + (visual_error or "no reliable content conclusion"))
+    if visual_error or category == "unknown" or rotation not in {0, 90, 180, 270}:
+        return ("review", display_width, display_height, "metadata_unknown_review", visual_rotation, visual_score,
+                visual_error or "invalid metadata dimensions or rotation; manual review required")
+    # 内容检测在原始像素坐标；先换算到元数据定义的显示坐标，再核对横竖。
     sideways = bool(sideways) != (rotation in {90, 270})
+    visual_category = category
     if sideways:
-        flipped_width, flipped_height = display_height, display_width
-        if flipped_width > flipped_height:
-            visual_category = "horizontal"
-        elif flipped_height > flipped_width:
-            visual_category = "vertical"
-        else:
-            visual_category = "square"
-        if visual_category != category:
-            return (
-                "review",
-                display_width,
-                display_height,
-                "visual_conflict_review",
-                visual_rotation,
-                visual_score,
-                f"accurate mode conflict: metadata {category}, visual {visual_category}; kept for manual review",
-            )
-        return category, display_width, display_height, "visual_agrees_metadata", visual_rotation, visual_score, ""
-    return category, display_width, display_height, "visual", visual_rotation, visual_score, ""
+        visual_category = "vertical" if category == "horizontal" else "horizontal" if category == "vertical" else "square"
+    if visual_category != category:
+        return ("review", display_width, display_height, "visual_conflict_review", visual_rotation, visual_score,
+                f"accurate mode conflict: metadata {category}, visual {visual_category}; 原位保留待人工确认")
+    return category, display_width, display_height, "visual_agrees_metadata_v5", visual_rotation, visual_score, ""
 
 
 def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None = None,
@@ -612,6 +613,7 @@ def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None 
             return None
         group_name, group_folder, relative_inside_group = group
         started = time.perf_counter()
+        image = source.suffix.lower() in IMAGE_EXTENSIONS
         try:
             source_stat = source.stat()
             source_length, source_mtime_ns = source_stat.st_size, source_stat.st_mtime_ns
@@ -630,36 +632,48 @@ def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None 
             error = inherited.get("error") or ""
             if inherited.get("review") or category not in {*CATEGORY_NAMES, "image"}:
                 category = "review"
+            if not image and category != "review":
+                expected_source = "visual_agrees_metadata_v5" if args.orientation_mode == "accurate" else "metadata"
+                if category not in {"horizontal", "vertical", "square"} or orientation_source != expected_source:
+                    category = "review"
+                    error = "识别清单不含当前模式的有效结论，原位保留待人工确认"
             if (source_length < 0 or inherited.get("source_length") != source_length
                     or inherited.get("source_mtime_ns") != source_mtime_ns):
                 category = "review"
                 error = "source changed after session identify; manual review required"
         else:
-            width, height, rotation, error, pixel_display_width, pixel_display_height = probe_video(source, args.ffprobe)
-            ffprobe_processes = 1
-            visual_started = time.perf_counter()
-            category, display_width, display_height, orientation_source, visual_rotation, visual_score, visual_error = classify_with_mode(
-                source, pixel_display_width, pixel_display_height, rotation, args.orientation_mode, args.accurate_samples,
-            )
-            if args.orientation_mode == "accurate" and requires_content_analysis(pixel_display_width, pixel_display_height, rotation):
-                visual_ms = (time.perf_counter() - visual_started) * 1000
+            width, height, rotation, error = None, None, 0, ""
+            visual_rotation, visual_score, visual_error = 0, 0.0, ""
+            display_width, display_height = None, None
+            if image:
+                category, orientation_source = "image", "extension"
+            else:
+                width, height, rotation, error, pixel_display_width, pixel_display_height = probe_video(source, args.ffprobe)
+                ffprobe_processes = 1
+                visual_started = time.perf_counter()
+                category, display_width, display_height, orientation_source, visual_rotation, visual_score, visual_error = classify_with_mode(
+                    source, pixel_display_width, pixel_display_height, rotation, args.orientation_mode, args.accurate_samples,
+                )
+                if args.orientation_mode == "accurate" and requires_content_analysis(pixel_display_width, pixel_display_height, rotation):
+                    visual_ms = (time.perf_counter() - visual_started) * 1000
+        if image:
+            # 外部 image 标签不能把视频伪装成图片；真实图片也不采纳任何媒体元数据。
+            width, height, rotation, display_width, display_height = None, None, 0, None, None
+            orientation_source = "extension"
+            if category != "review":
+                category = "image"
         if error or category == "unknown":
             category = "review"
         if visual_error:
             error = f"{error}; {visual_error}".strip("; ")
-        # 分类目录名只能是分类名本身，不能拼上分组名。
-        #
-        # 曾经的 bug：这里写的是 f"{group_name}{CATEGORY_NAMES[category]}"，
-        # 与 C# 版 SorterService.BuildDestination 同一个毛病。
-        # group_name 在「根目录自身是日期」「整个选中目录一组」两种模式下等于根目录名，
-        # 于是产出 `素材库横版素材` / `work_accurate横版素材` 这种带前缀的怪目录。
-        # 分组信息已经由 group_folder 承载，分类目录只需表达分类。
         category_name = source.suffix.lstrip(".").lower() if category == "image" else CATEGORY_NAMES[category]
-        destination = group_folder / category_name / relative_inside_group
+        destination = group_folder / (group_folder.name + category_name) / relative_inside_group
+        archive_destination = group_folder / (group_folder.name + "原素材") / relative_inside_group
         status = "planned"
         if category == "review":
             category_name = "需人工确认（原位保留）"
             destination = source
+            archive_destination = None
             status = "manual_review_original_kept"
 
         if status != "manual_review_original_kept" and destination.exists():
@@ -687,6 +701,7 @@ def build_plan(root: Path, args: argparse.Namespace, sources: list[Path] | None 
             display_width=display_width,
             display_height=display_height,
             status=status,
+            archive_destination=archive_destination,
             error=error,
             orientation_source=orientation_source,
             visual_rotation=visual_rotation,
@@ -771,7 +786,45 @@ def keep_plan_for_review(plan: VideoPlan, error: str = "source changed before or
     plan.destination = plan.source
 
 
-def execute_plan(plans: list[VideoPlan], execute: bool, workers: int, progress: ProgressReporter | None = None) -> None:
+def archive_classified_original(plan: VideoPlan) -> bool:
+    if plan.category in {"review", "unknown"} or plan.archive_destination is None:
+        return False
+    if not source_matches_plan(plan) or not plan.destination.is_file():
+        plan.status = "archive_source_or_copy_unverified"
+        plan.error = "分类副本或原件状态无法确认，原件保留原位"
+        return False
+    try:
+        if plan.destination.stat().st_size != plan.source.stat().st_size:
+            plan.status = "archive_copy_size_mismatch"
+            plan.error = "分类副本长度不匹配，原件保留原位"
+            return False
+        if plan.status == "exists_same_size" and not filecmp.cmp(plan.source, plan.destination, shallow=False):
+            plan.status = "archive_existing_copy_content_mismatch"
+            plan.error = "同长既有分类副本内容不同，原件保留原位"
+            return False
+        plan.archive_destination.parent.mkdir(parents=True, exist_ok=True)
+        # os.link 用 O_EXCL 同等语义创建目标，不会覆盖先前的归置原件。
+        os.link(plan.source, plan.archive_destination)
+        if (not source_matches_plan(plan)
+                or plan.archive_destination.stat().st_size != plan.source.stat().st_size):
+            plan.status = "archive_verification_failed"
+            plan.error = "归置副本核验失败，源文件保留"
+            return False
+        plan.source.unlink()
+        plan.status = "original_archived"
+        return True
+    except FileExistsError:
+        plan.status = "archive_target_exists_source_kept"
+        plan.error = "原素材归置目标已存在，未覆盖，源文件保留"
+        return False
+    except OSError as exc:
+        plan.status = "archive_failed_source_kept"
+        plan.error = f"原素材归置失败，源文件保留: {exc}"
+        return False
+
+
+def execute_plan(plans: list[VideoPlan], execute: bool, workers: int, progress: ProgressReporter | None = None,
+                 archive_originals: bool = False) -> None:
     if not execute:
         return
 
@@ -779,12 +832,18 @@ def execute_plan(plans: list[VideoPlan], execute: bool, workers: int, progress: 
         if plan.category in {"review", "unknown"}:
             keep_plan_for_review(plan, plan.error)
             return plan
+        if is_video(plan.source) and (plan.category not in {"horizontal", "vertical", "square"}
+                                     or plan.orientation_source not in {"metadata", "visual_agrees_metadata_v5"}):
+            keep_plan_for_review(plan, "视频缺少当前策略的有效识别结论，原位保留待人工确认")
+            return plan
         if not source_matches_plan(plan):
             keep_plan_for_review(plan)
             return plan
         if plan.status == "manual_review_original_kept" or plan.source == plan.destination:
             return plan
         if plan.status == "exists_same_size":
+            if archive_originals:
+                archive_classified_original(plan)
             return plan
         if plan.status in {"exists_different_size_skipped", "exists_different_size_not_copied"}:
             return plan
@@ -798,6 +857,9 @@ def execute_plan(plans: list[VideoPlan], execute: bool, workers: int, progress: 
             plan.was_copied = True
         else:
             plan.status = "copy_size_mismatch"
+            return plan
+        if archive_originals:
+            archive_classified_original(plan)
         return plan
 
     workers = normalize_workers(workers)
@@ -843,6 +905,7 @@ def write_report(root: Path, report_dir_name: str, plans: list[VideoPlan]) -> Pa
                 "visual_score",
                 "source",
                 "destination",
+                "archive_destination",
                 "error",
             ],
         )
@@ -864,6 +927,8 @@ def write_report(root: Path, report_dir_name: str, plans: list[VideoPlan]) -> Pa
                     "visual_score": plan.visual_score,
                     "source": str(plan.source),
                     "destination": str(plan.destination),
+                    "archive_destination": str(plan.archive_destination)
+                    if plan.status == "original_archived" and plan.archive_destination else "",
                     "error": plan.error,
                 }
             )
@@ -883,7 +948,14 @@ def verify(plans: list[VideoPlan], progress: ProgressReporter | None = None) -> 
     missing_or_bad = 0
     total = len(plans)
     for index, plan in enumerate(plans, 1):
-        if plan.destination.exists() and plan.source.exists() and plan.source.stat().st_size == plan.destination.stat().st_size:
+        if plan.status == "original_archived":
+            source_ok = (plan.archive_destination is not None and plan.archive_destination.is_file()
+                         and not plan.source.exists()
+                         and plan.archive_destination.stat().st_size == plan.destination.stat().st_size)
+        else:
+            source_ok = (plan.destination.exists() and plan.source.exists()
+                         and plan.source.stat().st_size == plan.destination.stat().st_size)
+        if source_ok:
             ok += 1
         else:
             missing_or_bad += 1
@@ -905,6 +977,10 @@ def delete_verified_originals(plans: list[VideoPlan], progress: ProgressReporter
                 plan.status = "image_original_kept"
             if progress:
                 progress.advance("delete", f"删除原位置素材 {index}/{total}：需人工确认，保留原片", index, total)
+            continue
+        if plan.orientation_source not in {"metadata", "visual_agrees_metadata_v5"}:
+            skipped += 1
+            keep_plan_for_review(plan, "视频缺少当前策略的有效识别结论，原位保留待人工确认")
             continue
         if plan.source == plan.destination:
             skipped += 1
@@ -1003,7 +1079,8 @@ def main() -> int:
     if args.identify_json:
         emit_identify_json(plans)
         return 0
-    execute_plan(plans, execute, args.workers, progress)
+    execute_plan(plans, execute, args.workers, progress,
+                 archive_originals=execute and not args.delete_originals_after_verify)
 
     deleted = 0
     delete_skipped = 0
