@@ -8,6 +8,7 @@ from contextlib import ExitStack
 from datetime import datetime
 import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import os
@@ -15,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from unittest.mock import patch
 import uuid
 
@@ -212,14 +214,71 @@ def invoke_worker(folder, mode):
     return process
 
 
+def wait_for_signal(path, process=None, timeout=20):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.exists():
+            return True
+        if process is not None and process.poll() is not None:
+            return False
+        time.sleep(0.02)
+    raise TimeoutError(f"等待文件同步信号超时: {path}")
+
+
+def external_writer_worker(folder):
+    module = load_sorter()
+    request = json.loads((folder / "writer-request.json").read_text(encoding="utf-8"))
+    root, source, manifest_path = (Path(request[key]) for key in ("root", "source", "manifest"))
+    assert root.is_relative_to(folder.parent) and source.is_relative_to(root)
+    assert manifest_path.is_relative_to(root)
+    original_open = Path.open
+    observation = {"time": now(), "pid": os.getpid(), "reached_gate": False, "request": request}
+
+    def gated_source_open(path, mode="r", *args, **kwargs):
+        stream = original_open(path, mode, *args, **kwargs)
+        if path == source and mode == "rb" and not observation["reached_gate"]:
+            observation.update(reached_gate=True, reached_at=now(),
+                               disk_manifest_at_gate=validate_manifest(manifest_path, root))
+            # 同步门原子发布，避免父进程读到只创建尚未写完的 JSON。
+            ready = folder / "ready.json"
+            temporary = folder / "ready.json.tmp"
+            write_json(temporary, observation)
+            os.replace(temporary, ready)
+            try:
+                wait_for_signal(folder / "release.json", timeout=40)
+            except BaseException:
+                stream.close()
+                raise
+        return stream
+
+    args = [str(SCRIPT), str(root), "--execute", "--manifest", str(manifest_path),
+            "--group-mode", "selected", "--workers", "1", "--sources-stdin",
+            "--ffprobe", str(root / "missing-ffprobe")]
+    try:
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(Path, "open", gated_source_open))
+            stack.enter_context(patch.object(sys, "argv", args))
+            stack.enter_context(patch.object(sys, "stdin", io.StringIO(json.dumps([str(source)]))))
+            code = module.main()
+        observation["exit_code"] = code
+        return code
+    finally:
+        observation["finished_at"] = now()
+        write_json(folder / "writer-result.json", observation)
+
+
 def worker(folder, mode):
+    if mode == "external-writer":
+        return external_writer_worker(folder)
     module = load_sorter()
     root = folder / "261127"
     source = root / ("sample.mp4" if mode.startswith("delete-") else "sample.ARW")
     target = root / ("261127横版素材" if mode.startswith("delete-") else "261127arw") / source.name
     observation = {"mode": mode, "time": now(), "injected": False}
-    original_open, original_unlink, original_replace = Path.open, Path.unlink, os.replace
+    original_open, original_replace = Path.open, os.replace
     original_copy = shutil.copyfileobj
+    original_protected_open = module._manifest_module.open_protected_file
+    source_bytes_before_run = source.read_bytes() if mode in {"delete-source-race", "archive-source-replace-race"} else None
 
     def observe(kind):
         path, manifest = manifest_in(root)
@@ -235,13 +294,13 @@ def worker(folder, mode):
                 stream.write(b"concurrent-writer-content-must-not-be-overwritten")
         return original_open(path, mode, *args, **kwargs)
 
-    def failing_unlink(path, *args, **kwargs):
-        if path == source:
-            observe("Delete" if mode.startswith("delete-") else "Archive")
-            if mode == "cancel":
-                raise KeyboardInterrupt("验证注入：归置 unlink 前取消")
-            raise OSError("验证注入：源文件 unlink 失败")
-        return original_unlink(path, *args, **kwargs)
+    def failing_delete_open_file(stream):
+        # 持有的真实源句柄已经核验；只在新系统删除边界注入相同取消/I/O故障。
+        assert os.path.samestat(os.fstat(stream.fileno()), source.stat())
+        observe("Delete" if mode.startswith("delete-") else "Archive")
+        if mode == "cancel":
+            raise KeyboardInterrupt("验证注入：句柄删除前取消")
+        raise OSError("验证注入：源文件句柄删除失败")
 
     def failing_replace(src, dst):
         if Path(dst).name == "manifest.json" and not observation["injected"]:
@@ -260,9 +319,9 @@ def worker(folder, mode):
         dst.flush()
         raise OSError("验证注入：复制部分内容后失败")
 
-    def changed_copy(path, mode="r", *args, **kwargs):
-        # Delete 的 Pending 已落盘后，用同长度不同内容替换可恢复副本。
-        if path == target and mode == "rb" and not observation["injected"]:
+    def changed_copy(path, **kwargs):
+        # Delete 的 Pending 已落盘、备份句柄打开前，真实改写可恢复副本。
+        if path == target and not observation["injected"]:
             _, manifest = manifest_in(root)
             if manifest["Entries"] and manifest["Entries"][-1]["Kind"] == "Delete":
                 observe("Delete")
@@ -270,7 +329,63 @@ def worker(folder, mode):
                     original = stream.read(1)
                     stream.seek(0)
                     stream.write(bytes([original[0] ^ 1]))
-        return original_open(path, mode, *args, **kwargs)
+        return original_protected_open(path, **kwargs)
+
+    class SourceRaceReader:
+        """在真实备份读取期间改写或替换源文件，不伪造摘要或删除结果。"""
+        def __init__(self, stream):
+            self.stream = stream
+
+        def __enter__(self):
+            self.stream.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self.stream.__exit__(*args)
+
+        def __getattr__(self, name):
+            return getattr(self.stream, name)
+
+        def read(self, *args, **kwargs):
+            if not observation["injected"]:
+                observe("Delete" if mode.startswith("delete-") else "Archive")
+                before = source.stat()
+                backup = os.fstat(self.stream.fileno())
+                replacement = bytearray(source_bytes_before_run)
+                replacement[0] ^= 1
+                observation.update(replacement_sha256=hashlib.sha256(replacement).hexdigest(),
+                                   replacement_length=len(replacement), mutation_succeeded=False,
+                                   mutation_kind="replace" if mode == "archive-source-replace-race" else "write",
+                                   source_file_id_before=[before.st_dev, before.st_ino],
+                                   backup_file_id=[backup.st_dev, backup.st_ino])
+                try:
+                    replacement_path = folder / "replacement.ARW" if mode == "archive-source-replace-race" else source
+                    with original_open(replacement_path, "xb" if replacement_path != source else "r+b") as stream:
+                        stream.write(replacement)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    if replacement_path != source:
+                        os.replace(replacement_path, source)
+                    observation["mutation_succeeded"] = True
+                    observation["source_after_mutation_sha256"] = digest(source)
+                    after = source.stat()
+                    observation["source_file_id_after"] = [after.st_dev, after.st_ino]
+                except OSError as exc:
+                    observation["mutation_blocked"] = f"{type(exc).__name__}: {exc}"
+                write_json(folder / "hook.json", observation)
+            return self.stream.read(*args, **kwargs)
+
+    race_target = root / "261127原素材" / source.name if mode == "archive-source-replace-race" else target
+    race_kind = "Archive" if mode == "archive-source-replace-race" else "Delete"
+
+    def source_race_open(path, **kwargs):
+        stream = original_protected_open(path, **kwargs)
+        if path == race_target and not observation["injected"]:
+            _, manifest = manifest_in(root)
+            if (manifest["Entries"] and manifest["Entries"][-1]["Kind"] == race_kind
+                    and manifest["Entries"][-1]["State"] == "Pending"):
+                return SourceRaceReader(stream)
+        return stream
 
     barrier, guard = threading.Barrier(4, timeout=15), threading.Lock()
     active, peak = 0, 0
@@ -298,13 +413,15 @@ def worker(folder, mode):
         if mode == "race":
             stack.enter_context(patch.object(Path, "open", exclusive_race))
         elif mode in {"archive-fail", "cancel", "delete-fail"}:
-            stack.enter_context(patch.object(Path, "unlink", failing_unlink))
+            stack.enter_context(patch.object(module._manifest_module, "delete_open_file", failing_delete_open_file))
         elif mode.startswith("persist-"):
             stack.enter_context(patch.object(os, "replace", failing_replace))
         elif mode == "copy-fail":
             stack.enter_context(patch.object(shutil, "copyfileobj", failing_copy))
         elif mode == "delete-mismatch":
-            stack.enter_context(patch.object(Path, "open", changed_copy))
+            stack.enter_context(patch.object(module._manifest_module, "open_protected_file", changed_copy))
+        elif mode in {"delete-source-race", "archive-source-replace-race"}:
+            stack.enter_context(patch.object(module._manifest_module, "open_protected_file", source_race_open))
         elif mode == "parallel":
             stack.enter_context(patch.object(shutil, "copyfileobj", concurrent_copy))
         stack.enter_context(patch.object(sys, "argv", args))
@@ -353,6 +470,43 @@ def case_fault(folder, mode):
             "hook": str(folder / "hook.json"), "note": "故障由独立 -I 子进程在文件系统边界注入，不代表操作系统真实故障。"}
 
 
+def case_source_race(folder, mode):
+    root = folder / "261127"
+    root.mkdir()
+    is_delete = mode == "delete-source-race"
+    source = make_video(root) if is_delete else root / "sample.ARW"
+    if not is_delete:
+        source.write_bytes(b"synthetic-original-before-source-path-replacement")
+    original = digest(source)
+    process = invoke_worker(folder, mode)
+    path, manifest = manifest_in(root)
+    hook = json.loads((folder / "hook.json").read_text(encoding="utf-8"))
+    kind = "Delete" if is_delete else "Archive"
+    entries = [entry for entry in manifest["Entries"] if entry["Kind"] == kind]
+    result = {"time": now(), "mode": mode, "manifest": str(path), "hook": str(folder / "hook.json"),
+              "source": str(source), "original_sha256": original, "exit_code": process.returncode,
+              "source_exists": source.exists(), "source_sha256": digest(source) if source.exists() else None,
+              "replacement_sha256": hook.get("replacement_sha256"),
+              "mutation_succeeded": hook.get("mutation_succeeded"), "action_entries": entries,
+              "backup_sha256": {entry["Target"]: digest(Path(entry["Target"])) for entry in entries}}
+    # 先落观测证据再断言，失败也能看见被删除的新内容摘要及 Applied 记录。
+    write_json(folder / "race-result.json", result)
+    assert hook["injected"], f"未进入 {kind} Pending 后的备份读取窗口，不能声称覆盖了竞态"
+    assert len(entries) == 1 and all(value == original for value in result["backup_sha256"].values()), result
+    if not is_delete:
+        assert hook["source_file_id_before"] == hook["backup_file_id"], "替换前必须已建立真实硬链接"
+    if hook["mutation_succeeded"]:
+        assert hook["source_after_mutation_sha256"] == hook["replacement_sha256"] != original, hook
+        if not is_delete:
+            assert hook["source_file_id_after"] != hook["source_file_id_before"], "必须真实替换源路径而非仅改写"
+        assert result["source_exists"] and result["source_sha256"] == hook["replacement_sha256"], (
+            "备份 hash 期间已成功写入或替换的新源内容被删除；详见 race-result.json", result)
+        assert entries[0]["State"] != "Applied", result
+    else:
+        assert hook.get("mutation_blocked"), hook
+    return result
+
+
 def case_external(folder):
     root = folder / "261127"
     root.mkdir()
@@ -361,6 +515,7 @@ def case_external(folder):
     original = digest(source)
     module = load_sorter()
     parent = module.SortManifest(root)
+    batch_lock = None
     try:
         # 父进程已有一项实际分类动作，子进程不能清空，也不能从 Id=1 重编。
         prior = root / "261127原素材/parent.ARW"
@@ -372,6 +527,9 @@ def case_external(folder):
         shutil.copyfile(prior, target)
         parent.mark(entry, "Applied")
         before = json.loads(parent.path.read_text(encoding="utf-8"))
+        # 模拟 C# 已让出 writer、仍保留主锁的准确子进程阶段。
+        parent.close()
+        batch_lock = module._manifest_module.ManifestFileLock(Path(str(parent.path) + ".lock"))
         request = {"path": str(parent.path) + ".lock", "expect_locked": True}
         locked = folder / "locked"
         locked.mkdir()
@@ -387,6 +545,8 @@ def case_external(folder):
         assert len(list((root / "_orientation_sort_batches").iterdir())) == 1
     finally:
         parent.close()
+        if batch_lock is not None:
+            batch_lock.close()
     request["expect_locked"] = False
     unlock = folder / "unlocked"
     unlock.mkdir()
@@ -394,6 +554,113 @@ def case_external(folder):
     assert invoke_worker(unlock, "lock-probe").returncode == 0, "结束后应释放锁"
     return {"manifest": str(parent.path), "source_sha256": original, "result": result,
             "note": "父进程锁使用相同 Win32 FileShare.None 语义；未执行 C#。"}
+
+
+def case_external_two_writers(folder):
+    root = folder / "261127"
+    root.mkdir()
+    sources = [root / f"writer-{index}.ARW" for index in (1, 2)]
+    for index, source in enumerate(sources, 1):
+        source.write_bytes(f"synthetic-external-writer-{index}-content".encode())
+    original_sha = {str(source): digest(source) for source in sources}
+    module = load_sorter()
+    parent = module.SortManifest(root)
+    try:
+        prior = root / "261127原素材/parent.ARW"
+        target = root / "261127arw/parent.ARW"
+        prior.parent.mkdir()
+        target.parent.mkdir()
+        prior.write_bytes(b"parent-entry-must-survive-two-writers")
+        entry_id = parent.begin("Copy", prior, target, digest(prior), prior.stat().st_size)
+        shutil.copyfile(prior, target)
+        parent.mark(entry_id, "Applied")
+        path = parent.path
+        initial = validate_manifest(path, root)
+        write_json(folder / "initial-manifest.json", initial)
+    finally:
+        parent.close()
+
+    # 只模拟父进程持主锁；活动写者必须由产品自行排他，测试不替它加 writer 锁。
+    lock = module._manifest_module.ManifestFileLock(Path(str(path) + ".lock"))
+    processes, log_streams, workers = [], [], []
+
+    def start_writer(index):
+        work = folder / f"writer-{index + 1}"
+        work.mkdir()
+        write_json(work / "writer-request.json", {"time": now(), "root": str(root),
+                                                  "source": str(sources[index]), "manifest": str(path)})
+        command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()),
+                   "--evidence-root", str(work), "--worker", "external-writer"]
+        stdout = (work / "stdout.txt").open("w", encoding="utf-8")
+        stderr = (work / "stderr.txt").open("w", encoding="utf-8")
+        log_streams.extend([stdout, stderr])
+        process = subprocess.Popen(command, cwd=ROOT, stdout=stdout, stderr=stderr)
+        processes.append(process)
+        workers.append(work)
+        write_json(work / "command.json", {"time": now(), "command": command, "pid": process.pid})
+        return process, work
+
+    second_ready, after_second, final = False, None, None
+    try:
+        first, first_folder = start_writer(0)
+        assert wait_for_signal(first_folder / "ready.json", first), "第一写者未到达真实源文件读取窗口"
+        first_ready = json.loads((first_folder / "ready.json").read_text(encoding="utf-8"))
+        assert first_ready["disk_manifest_at_gate"] == initial, first_ready
+        second, second_folder = start_writer(1)
+        second_ready = wait_for_signal(second_folder / "ready.json", second)
+        if second_ready:
+            # 两者均已读 Running；让第二写者先完成，随后第一写者用旧内存状态继续。
+            write_json(second_folder / "release.json", {"time": now()})
+        second.wait(timeout=20)
+        after_second = validate_manifest(path, root)
+        write_json(folder / "after-second-manifest.json", after_second)
+        write_json(first_folder / "release.json", {"time": now()})
+        first.wait(timeout=20)
+        final = validate_manifest(path, root)
+        write_json(folder / "final-manifest.json", final)
+    finally:
+        for work in workers:
+            write_json(work / "release.json", {"time": now(), "cleanup": True})
+        for process, work in zip(processes, workers):
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=10)
+            command_record = json.loads((work / "command.json").read_text(encoding="utf-8"))
+            command_record.update(finished_at=now(), exit_code=process.returncode)
+            write_json(work / "command.json", command_record)
+        for stream in log_streams:
+            stream.close()
+        lock.close()
+
+    lost = [entry for entry in after_second["Entries"] if entry not in final["Entries"]]
+    result = {"time": now(), "manifest": str(path), "original_sha256": original_sha,
+              "first_exit_code": first.returncode, "second_exit_code": second.returncode,
+              "first_pid": first.pid, "second_pid": second.pid, "second_reached_gate": second_ready,
+              "lost_entries": lost, "initial_entries": initial["Entries"],
+              "after_second_entries": after_second["Entries"], "final_entries": final["Entries"],
+              "second_source_exists": sources[1].exists(),
+              "second_source_sha256": digest(sources[1]) if sources[1].exists() else None,
+              "note": "两个独立 -I 进程运行真实 --manifest CLI；文件信号只控制源读取顺序，不替换锁或清单保存。"}
+    problems = []
+    if second.returncode == 0 or second_ready:
+        problems.append("第一写者活动期间第二写者未被立即拒绝")
+    if after_second != initial:
+        problems.append("第二写者被拒绝前已改写父清单")
+    if lost:
+        problems.append("先落盘的 Entries 被另一写者覆盖丢失")
+    if not sources[1].exists() or digest(sources[1]) != original_sha[str(sources[1])]:
+        problems.append("第二写者不应执行素材动作")
+    if first.returncode != 0 or final["Entries"][:len(initial["Entries"])] != initial["Entries"]:
+        problems.append("第一写者失败或父进程 Entries 被改变")
+    if [(entry["Kind"], entry["State"]) for entry in final["Entries"][len(initial["Entries"]):]] != [
+            ("Copy", "Applied"), ("Archive", "Applied")]:
+        problems.append("第一写者的完整动作记录不符")
+    result["problems"] = problems
+    write_json(folder / "race-result.json", result)
+    assert not problems, (problems, str(folder / "race-result.json"))
+    return result
 
 
 def case_existing_mismatch(folder):
@@ -501,6 +768,7 @@ def case_external_reject(folder):
         try:
             path = parent.path
             value = json.loads(path.read_text(encoding="utf-8"))
+            parent.close()  # 负例必须真的走到协议校验，不能被父写者锁提前挡住而假绿。
             if mode == "location":
                 path = root / "manifest.json"
             elif mode == "run-id":
@@ -539,6 +807,9 @@ CASES = {"default": case_default, "readonly": case_readonly, "existing": case_ex
          **{"reparse-" + mode: (lambda folder, mode=mode: case_reparse(folder, mode)) for mode in ("root", "source", "target")},
 
          "existing-mismatch": case_existing_mismatch, "external": case_external, "delete": case_delete,
+         **{mode: (lambda folder, mode=mode: case_source_race(folder, mode)) for mode in
+            ("delete-source-race", "archive-source-replace-race")},
+         "external-two-writers": case_external_two_writers,
          **{mode: (lambda folder, mode=mode: case_fault(folder, mode)) for mode in
             ("race", "archive-fail", "cancel", "copy-fail", "persist-pending", "persist-applied", "delete-fail", "delete-mismatch")},
          "parallel": case_parallel}
@@ -551,7 +822,8 @@ def main():
     parser.add_argument("--probe-lock", type=Path, help="供 C# 互操作测试：尝试获取传入证据目录内的同一个排他锁。")
     parser.add_argument("--expect-locked", action="store_true", help="配合 --probe-lock，预期另一个进程已持锁。")
     parser.add_argument("--worker", choices=["parallel", "race", "archive-fail", "cancel", "copy-fail",
-                                            "persist-pending", "persist-applied", "delete-fail", "delete-mismatch"],
+                                            "persist-pending", "persist-applied", "delete-fail", "delete-mismatch",
+                                            "delete-source-race", "archive-source-replace-race", "external-writer"],
                         help=argparse.SUPPRESS)
     args = parser.parse_args()
     output = args.evidence_root.expanduser().resolve()

@@ -25,6 +25,7 @@ namespace MediaTools.Modules.Sorter
             SortUndoResult result = new SortUndoResult { ManifestPath = manifestPath ?? string.Empty };
             SortManifest manifest = null;
             FileStream batchLock = null;
+            FileStream writerLock = null;
             bool started = false;
             int confirmed = 0;
             try
@@ -32,6 +33,8 @@ namespace MediaTools.Modules.Sorter
                 manifestPath = SortManifestStore.AbsolutePath(manifestPath);
                 result.ManifestPath = manifestPath;
                 batchLock = SortManifestStore.AcquireLock(manifestPath);
+                // 固定主锁 → writer；读记录、全量预检和全部逆动作都在两锁之内。
+                writerLock = SortManifestStore.AcquireWriterLock(manifestPath);
                 manifest = SortManifestStore.Load(manifestPath);
                 if (manifest.Entries.Exists(e => e.State == "Pending" || e.UndoState == "Pending"))
                     throw new IOException("存在未确认的 Pending 动作，不能自动撤销；请保留记录人工核对。");
@@ -117,7 +120,8 @@ namespace MediaTools.Modules.Sorter
             }
             finally
             {
-                batchLock?.Dispose();
+                try { writerLock?.Dispose(); }
+                finally { batchLock?.Dispose(); }
             }
             SortManifestStore.SafeLog(log, result.Message);
             return result;

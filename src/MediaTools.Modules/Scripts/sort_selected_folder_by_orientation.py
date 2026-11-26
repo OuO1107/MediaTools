@@ -30,6 +30,8 @@ _manifest_module = importlib.util.module_from_spec(_manifest_spec)
 _manifest_spec.loader.exec_module(_manifest_module)
 SortManifest = _manifest_module.SortManifest
 file_fingerprint = _manifest_module.file_fingerprint
+verified_remove = _manifest_module.verified_remove
+FileVerificationError = _manifest_module.FileVerificationError
 standalone_manifest = _manifest_module.standalone_manifest
 BATCH_DIRECTORY = _manifest_module.BATCH_DIRECTORY
 check_path = _manifest_module.check_path
@@ -831,7 +833,7 @@ def archive_classified_original(plan: VideoPlan, manifest: SortManifest | None =
     try:
         manifest.ensure_writable()
         manifest.check_paths(plan.source, plan.archive_destination)
-        # 保留既有硬链接再 unlink 的语义；归置目标存在时绝不覆盖。
+        # 保留既有无覆盖硬链接归置；源路径的移除改为持有并核验同一文件句柄。
         os.link(plan.source, plan.archive_destination)
     except FileExistsError:
         manifest.mark(entry_id, "NotApplied")
@@ -839,14 +841,12 @@ def archive_classified_original(plan: VideoPlan, manifest: SortManifest | None =
         plan.error = "原素材归置目标已存在，未覆盖，源文件保留"
         return False
     try:
-        if (not source_matches_plan(plan)
-                or file_fingerprint(plan.source) != (source_hash, length)
-                or file_fingerprint(plan.archive_destination) != (source_hash, length)):
-            raise OSError("归置副本或源文件核验失败")
+        if not source_matches_plan(plan):
+            raise OSError("归置前原件状态改变")
         manifest.ensure_writable()
         manifest.check_paths(plan.source, plan.archive_destination)
         manifest.check_paths(plan.source, plan.destination)
-        plan.source.unlink()
+        verified_remove(plan.source, plan.archive_destination, source_hash, length, same_file=True)
     except BaseException as exc:
         # 两处均在时不能猜测已归置，也不能为清理而删除任意一份。
         plan.status = "archive_failed_source_kept"
@@ -1085,17 +1085,19 @@ def delete_verified_originals(plans: list[VideoPlan], progress: ProgressReporter
                 skipped += 1
                 continue
             entry_id = manifest.begin("Delete", plan.source, plan.destination, source_hash, length)
-            # 写 Pending 可能耗时，unlink 前再次核对，不能只凭长度或先前摘要删原件。
-            if (not source_matches_plan(plan) or file_fingerprint(plan.source) != (source_hash, length)
-                    or file_fingerprint(plan.destination) != (source_hash, length)):
+            # Pending 后的内容核验与删除使用同一源句柄，同时保护恢复备份。
+            try:
+                if not source_matches_plan(plan):
+                    raise FileVerificationError("删除前原件状态改变")
+                manifest.ensure_writable()
+                manifest.check_paths(plan.source, plan.destination)
+                verified_remove(plan.source, plan.destination, source_hash, length)
+            except FileVerificationError:
                 manifest.mark(entry_id, "NotApplied")
                 plan.status = "delete_verification_changed"
                 plan.error = "删除前文件发生变化，未删除原件"
                 skipped += 1
                 continue
-            manifest.ensure_writable()
-            manifest.check_paths(plan.source, plan.destination)
-            plan.source.unlink()
             manifest.mark(entry_id, "Applied")
             plan.status = "original_deleted_after_verify"
             deleted += 1

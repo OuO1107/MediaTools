@@ -1,0 +1,74 @@
+{
+  "time": "2026-11-27T04:50:50.189940+08:00",
+  "manifest": "[LOCAL_PATH]",
+  "original_sha256": {
+    "[LOCAL_PATH]": "6494f33b21ac45530027a49f209cd360460068c1de7ab5e98bfd2dfdfce011df",
+    "[LOCAL_PATH]": "07048c6054ffeb3bb4004784051d762a105da5da15cb746af1df97dc72502774"
+  },
+  "first_exit_code": 0,
+  "second_exit_code": 1,
+  "first_pid": 36440,
+  "second_pid": 23984,
+  "second_reached_gate": false,
+  "lost_entries": [],
+  "initial_entries": [
+    {
+      "Id": 1,
+      "Kind": "Copy",
+      "Source": "[LOCAL_PATH]",
+      "Target": "[LOCAL_PATH]",
+      "Sha256": "ce255fa566f95056a94a790fd5c57a692bd28d7b7f8036dedfcc5b0997e11cd3",
+      "Length": 37,
+      "State": "Applied",
+      "UndoState": "None"
+    }
+  ],
+  "after_second_entries": [
+    {
+      "Id": 1,
+      "Kind": "Copy",
+      "Source": "[LOCAL_PATH]",
+      "Target": "[LOCAL_PATH]",
+      "Sha256": "ce255fa566f95056a94a790fd5c57a692bd28d7b7f8036dedfcc5b0997e11cd3",
+      "Length": 37,
+      "State": "Applied",
+      "UndoState": "None"
+    }
+  ],
+  "final_entries": [
+    {
+      "Id": 1,
+      "Kind": "Copy",
+      "Source": "[LOCAL_PATH]",
+      "Target": "[LOCAL_PATH]",
+      "Sha256": "ce255fa566f95056a94a790fd5c57a692bd28d7b7f8036dedfcc5b0997e11cd3",
+      "Length": 37,
+      "State": "Applied",
+      "UndoState": "None"
+    },
+    {
+      "Id": 2,
+      "Kind": "Copy",
+      "Source": "[LOCAL_PATH]",
+      "Target": "[LOCAL_PATH]",
+      "Sha256": "6494f33b21ac45530027a49f209cd360460068c1de7ab5e98bfd2dfdfce011df",
+      "Length": 35,
+      "State": "Applied",
+      "UndoState": "None"
+    },
+    {
+      "Id": 3,
+      "Kind": "Archive",
+      "Source": "[LOCAL_PATH]",
+      "Target": "[LOCAL_PATH]",
+      "Sha256": "6494f33b21ac45530027a49f209cd360460068c1de7ab5e98bfd2dfdfce011df",
+      "Length": 35,
+      "State": "Applied",
+      "UndoState": "None"
+    }
+  ],
+  "second_source_exists": true,
+  "second_source_sha256": "07048c6054ffeb3bb4004784051d762a105da5da15cb746af1df97dc72502774",
+  "note": "两个独立 -I 进程运行真实 --manifest CLI；文件信号只控制源读取顺序，不替换锁或清单保存。",
+  "problems": []
+}
