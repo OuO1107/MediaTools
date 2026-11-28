@@ -1,0 +1,36 @@
+{
+  "at": "2026-11-28T21:47:11.021932+08:00",
+  "task_id": "tid-xc-winui-fixbatch-1128",
+  "baseline": true,
+  "sources": {
+    "winui/backups/tid-xc-winui-fixbatch-1128/baseline/src/MediaTools.WinUI/Pages/SorterPageSupport.cs": "c9575942ea26f84573ad69129f07f806d2bd0eb342ea8f7db2f3ef06e902c9b8",
+    "src/MediaTools.Core/Settings/AppSettings.cs": "d1d1393447c053095d7864caf1839b2f46ab5e63b729386e779472375933fea7",
+    "src/MediaTools.Modules/Sorter/SorterModels.cs": "14520d81df635a5e21df45da075cd5cd0b5a2320991c1d69b7baf54c08594453",
+    "winui/evidence/tid-xc-winui-fixbatch-1128/repro-before-work-20261128-214711-020058/Repro.cs": "7351525bd95baae93bc80d5540e9db61fcca4536da5d667bd494a41cdbca8a45"
+  },
+  "not_run": [
+    "整理服务、真实文件操作",
+    "WinUI、拖动、Windows构建"
+  ],
+  "steps": [
+    {
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/sdk/10.0.100/Roslyn/bincore/csc.dll",
+        "-noconfig",
+        "@/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-fixbatch-1128/repro-before-work-20261128-214711-020058/compile.rsp"
+      ],
+      "returncode": 0,
+      "output": ""
+    },
+    {
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-fixbatch-1128/repro-before-work-20261128-214711-020058/Repro.dll"
+      ],
+      "returncode": 1,
+      "output": "FAIL 识别62/62后尚未搬运：整批进度=100\nFAIL 同一复制统计出现次数=2\n完成：复制 167，跳过 0，需人工确认 0\n复制 167　·　跳过 0　·　需人工确认 0\n"
+    }
+  ],
+  "result": "FAIL_REPLAY"
+}

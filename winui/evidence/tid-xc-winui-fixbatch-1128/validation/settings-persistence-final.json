@@ -1,0 +1,72 @@
+{
+  "at": "20261128-215950-162854",
+  "kind": "实际生产 C# 文件的无 UI 冒烟，不是 WinUI 构建",
+  "steps": [
+    {
+      "label": "运行时版本",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "--version"
+      ],
+      "returncode": 0,
+      "output": "10.0.100\n"
+    },
+    {
+      "label": "五文件 C# 编译（警告视为错误）",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/sdk/10.0.100/Roslyn/bincore/csc.dll",
+        "-noconfig",
+        "@/home/hatch/workspace/fish/wt-mediatools-winui/winui/artifacts/settings-selftest-20261128-215950-162854/compile.rsp"
+      ],
+      "returncode": 0,
+      "output": ""
+    },
+    {
+      "label": "默认值、边界、失败、快照隔离",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/artifacts/settings-selftest-20261128-215950-162854/SettingsPersistenceSelfTest.dll",
+        "selftest",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/artifacts/settings-selftest-20261128-215950-162854/cases"
+      ],
+      "returncode": 0,
+      "output": "PASS 缺文件默认系统主题\nPASS 整理默认值与真实旧模型一致\nPASS 读取缺文件不偷偷写盘\nPASS 整理与收卡完成后打开默认勾选\nPASS 两个打开选项独立持久化且副本不丢值\nPASS 收卡关闭选项持久化\nPASS 重启后保留深色\nPASS 重启后保留整理不自动打开\nPASS 重启后保留收卡不自动打开\nPASS 重启后保留准确模式\nPASS 重启后保留分组\nPASS 重启后保留并发\nPASS 重启后保留抽帧\nPASS 重启后保留核验后删除开关\nPASS 成功保存后无临时文件\nPASS 页面快照与已保存状态隔离\nPASS 服务参数副本与设置隔离\nPASS 保存后不持有调用者可变引用\nPASS 主题往返：System\nPASS 主题往返：Light\nPASS 主题往返：Dark\nPASS 准确和开启状态可改回快速和关闭并持久化\nPASS 真实 JSON 文件保存整数模式，不复刻另一份存储算法\nPASS 抽帧白名单往返：3\nPASS 抽帧白名单往返：5\nPASS 抽帧白名单往返：8\nPASS 抽帧白名单往返：10\nPASS 分组字段映射：0\nPASS 分组字段映射：1\nPASS 分组字段映射：2\nPASS 越界字段恢复合法范围和真实默认值\nPASS 并发下限为一\nPASS 空整理对象恢复真实默认值\nPASS 缺字段用默认值\nPASS 拒绝坏 JSON／类型：{\nPASS 坏文件原样保留\nPASS 拒绝坏 JSON／类型：null\nPASS 坏文件原样保留\nPASS 拒绝坏 JSON／类型：[]\nPASS 坏文件原样保留\nPASS 拒绝坏 JSON／类型：{\"Sorter\":{\"Workers\":\"bad\"}}\nPASS 坏文件原样保留\nPASS 未来版本不被旧宿主覆盖\nPASS 未来版本原样保留\nPASS 拒绝超大设置文件\nPASS 目录不可写时保存失败明确上抛\nPASS 失败不污染内存快照\nPASS 失败不改现有文件\nPASS 原子替换失败明确上抛\nPASS 替换失败保留内存旧值\nPASS 替换失败未动先前设置\nPASS 替换失败清理本次临时文件\nPASS 读取失败显式暴露只读状态\nPASS 只读状态禁止写盘\nPASS 非 UI 持久化断言 54 项\n"
+    },
+    {
+      "label": "独立写进程",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/artifacts/settings-selftest-20261128-215950-162854/SettingsPersistenceSelfTest.dll",
+        "write",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/artifacts/settings-selftest-20261128-215950-162854/跨进程重启夹具"
+      ],
+      "returncode": 0,
+      "output": "PASS 写进程已落盘并退出\n"
+    },
+    {
+      "label": "新读进程（模拟重启）",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/artifacts/settings-selftest-20261128-215950-162854/SettingsPersistenceSelfTest.dll",
+        "read",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/artifacts/settings-selftest-20261128-215950-162854/跨进程重启夹具"
+      ],
+      "returncode": 0,
+      "output": "PASS 重启后保留深色\nPASS 重启后保留整理不自动打开\nPASS 重启后保留收卡不自动打开\nPASS 重启后保留准确模式\nPASS 重启后保留分组\nPASS 重启后保留并发\nPASS 重启后保留抽帧\nPASS 重启后保留核验后删除开关\nPASS 新进程读回；不是内存缓存\n"
+    }
+  ],
+  "sources": {
+    "winui/src/MediaTools.WinUI/Settings/JsonSettingsStore.cs": "9001746fb2f7867cf142ef2b00009d2a9ece147b5df7bf39bd09e17e9450244c",
+    "winui/src/MediaTools.WinUI/Settings/SettingsService.cs": "a77544a171039b7fcb9ee26130ee8a9cf00d7cc01ea5c06944b6a9aa0cdb73e8",
+    "winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs": "c0a8684e64f193f75aa434c22242453519e43d067f24415e38bddc38f3de77f6",
+    "src/MediaTools.Core/Settings/AppSettings.cs": "d1d1393447c053095d7864caf1839b2f46ab5e63b729386e779472375933fea7",
+    "winui/tests/SettingsPersistenceSelfTest.cs": "829c871e44ca4ea6ddaa07c5eb6142e9bb95f7ebf7dd6016445f68d2057d3b94"
+  },
+  "result": "PASS_PRODUCTION_STORE_NON_UI",
+  "not_run": [
+    "WinUI/XAML 编译",
+    "Windows ApplicationData 路径 API 的真机调用",
+    "Windows UI 与主题/DPI/导航"
+  ]
+}

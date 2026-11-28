@@ -1,0 +1,12 @@
+{
+  "task_id": "tid-xc-winui-s2-1127",
+  "at": "2026-11-28T21:51:31+08:00",
+  "not_run": [
+    "WinUI/XAML 构建",
+    "真实整理/撤销",
+    "Windows 界面/主题/DPI/拖放截图"
+  ],
+  "result": "FAIL",
+  "error": "必须使用对应原生控件：OptionsText"
+}
+证据：winui/evidence/tid-xc-winui-s2-1127/static-20261128-215131-142748.json
