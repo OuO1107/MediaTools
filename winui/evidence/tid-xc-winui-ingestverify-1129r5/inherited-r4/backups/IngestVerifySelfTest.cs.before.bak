@@ -1,0 +1,791 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using MediaTools.WinUI.Ingest;
+
+// 只调用真实生产服务。夹具、进程交接凭证和吞吐结果均由调用者限定在本任务证据目录。
+internal static class IngestVerifySelfTest
+{
+    private const int BufferSize = 1024 * 1024;
+    private static readonly DateTimeOffset InitialClock = new(2026, 11, 29, 23, 59, 59, TimeSpan.FromHours(8));
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static int _assertions;
+    private static readonly List<object> Results = new();
+
+    private static void Check(bool condition, string message)
+    {
+        _assertions++;
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static void Ignore(IngestProgress _) { }
+    private static string Hash(string path)
+    {
+        using var input = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(input));
+    }
+
+    private static void WriteData(string path, int mebibytes, int seed)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize);
+        var random = new Random(seed);
+        byte[] block = new byte[BufferSize];
+        for (int index = 0; index < mebibytes; index++)
+        {
+            random.NextBytes(block);
+            output.Write(block);
+        }
+        output.Flush(true);
+    }
+
+    private static void MutateSameSize(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        long length = file.Length;
+        file.Position = length / 2;
+        int original = file.ReadByte();
+        Check(original >= 0, "篡改夹具必须有内容");
+        file.Position--;
+        file.WriteByte((byte)(original ^ 0x5A));
+        file.Flush(true);
+        Check(file.Length == length, "篡改必须保持大小完全相同");
+    }
+
+    private static Dictionary<string, string> Baselines(string source) => Directory.GetFiles(source, "*", SearchOption.AllDirectories)
+        .ToDictionary(path => Path.GetRelativePath(source, path), Hash, StringComparer.Ordinal);
+
+    private static void CheckCopies(IngestSession session, Dictionary<string, string> expected)
+    {
+        Check(session.Files.Count == expected.Count, "清单必须包含全部夹具文件");
+        foreach (IngestFile file in session.Files)
+        {
+            Check(File.Exists(file.Destination), "Start 返回前副本必须已经存在：" + file.RelativePath);
+            Check(file.SourceSha256.Length == 0 || file.SourceSha256 == expected[file.RelativePath],
+                "校验前源指纹应为空；已记录的完整源指纹必须匹配独立基准：" + file.RelativePath);
+            Check(file.SourceSize == new FileInfo(file.Destination).Length, "正式副本长度必须等于源长度");
+        }
+    }
+
+    private static void CheckCopyOnly(IngestSession session, Dictionary<string, string> expected)
+    {
+        CheckCopies(session, expected);
+        Check(session.CopyFinished && session.AllCopied && session.CopiedCount == expected.Count, "全部拷完必须有独立计数和完成状态");
+        Check(!session.AllVerified && session.VerificationState == IngestVerificationState.NotStarted, "拷完不等于校验通过");
+        Check(session.Files.All(file => file.State == IngestState.Copied && file.SourceSha256.Length == 0 && file.DestinationSha256.Length == 0),
+            "替代方案拷完应全部为 Copied，源与副本哈希均不能预填");
+        Check(session.ManifestError.Length == 0 && session.ManifestPaths.Count > 0, "拷完返回前必须保存清单");
+    }
+
+    private static void CheckPassed(IngestSession session)
+    {
+        Check(session.AllVerified && session.AllCopied && session.CopyFinished, "完整校验通过才能 AllVerified");
+        Check(session.VerificationState == IngestVerificationState.Passed && session.VerificationError.Length == 0, "通过状态与错误字段必须一致");
+        Check(session.Files.All(file => file.State == IngestState.Verified && file.SourceSha256.Length == 64
+            && file.SourceSha256 == file.DestinationSha256 && file.SourceSize == file.DestinationSize), "逐文件必须有真实副本 SHA256 与大小");
+    }
+
+    private static async Task<bool> Case(string name, Func<Task> test)
+    {
+        int before = _assertions;
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            await test();
+            Results.Add(new { name, result = "PASS", assertions = _assertions - before, seconds = watch.Elapsed.TotalSeconds });
+            Console.WriteLine("PASS " + name);
+            return true;
+        }
+        catch (Exception error)
+        {
+            Results.Add(new { name, result = "FAIL", assertions = _assertions - before, seconds = watch.Elapsed.TotalSeconds, error = error.ToString() });
+            Console.WriteLine("FAIL " + name + "：" + error.Message);
+            return false;
+        }
+    }
+
+    private sealed class Fixture
+    {
+        public string Source { get; }
+        public string Root { get; }
+        public string Identity { get; set; } = "fixture-card-A";
+        public DateTimeOffset Clock { get; set; } = InitialClock;
+        public int IdentityReads { get; private set; }
+        public CardIngestService Service { get; }
+        public string Day => Service.GetDestination(Clock);
+        public Fixture(string directory)
+        {
+            Source = Path.Combine(directory, "source");
+            Root = Path.Combine(directory, "destination");
+            Directory.CreateDirectory(Source);
+            Directory.CreateDirectory(Root);
+            Service = new CardIngestService(Root, () => Clock, _ =>
+            {
+                IdentityReads++;
+                if (!Directory.Exists(Source)) throw new IOException("测试源卡已经移除");
+                return Identity;
+            });
+        }
+        public Task<IngestSession> Start(Action<IngestProgress>? progress = null, CancellationToken cancellation = default,
+            string? explicitDestination = null) => Service.StartAsync(Source, Day, progress ?? Ignore, cancellation, explicitDestination);
+    }
+
+    // Linux 内核访问事件只观察目标目录，不把“哈希字段为空”冒充没有读回的证据。
+    // 同一观察器必须在显式 Verify 时观察到 IN_ACCESS，作为对照证明观察链路有效。
+    private sealed class DestinationReads : IDisposable
+    {
+        [DllImport("libc", SetLastError = true)] private static extern int inotify_init1(int flags);
+        [DllImport("libc", SetLastError = true)] private static extern int inotify_add_watch(int fd, string path, uint mask);
+        [DllImport("libc", SetLastError = true)] private static extern nint read(int fd, byte[] buffer, nuint count);
+        [DllImport("libc", SetLastError = true)] private static extern int close(int fd);
+        private readonly int _fd;
+        private readonly uint _eventMask;
+        public DestinationReads(string directory, uint eventMask = 0x1)
+        {
+            if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("未读回副本的内核事件证据目前限定 Linux 夹具");
+            _fd = inotify_init1(0x80000 | 0x800);
+            if (_fd < 0) throw new IOException("inotify_init1 失败：" + Marshal.GetLastPInvokeError());
+            _eventMask = eventMask;
+            if (inotify_add_watch(_fd, directory, eventMask) < 0)
+            {
+                close(_fd);
+                throw new IOException("inotify_add_watch 失败：" + Marshal.GetLastPInvokeError());
+            }
+        }
+        public List<string> Drain()
+        {
+            var names = new List<string>();
+            byte[] data = new byte[65536];
+            while (true)
+            {
+                int count = checked((int)read(_fd, data, (nuint)data.Length));
+                if (count < 0)
+                {
+                    if (Marshal.GetLastPInvokeError() == 11) break;
+                    throw new IOException("读取 inotify 失败：" + Marshal.GetLastPInvokeError());
+                }
+                if (count == 0) break;
+                for (int offset = 0; offset < count;)
+                {
+                    uint mask = BitConverter.ToUInt32(data, offset + 4);
+                    int length = checked((int)BitConverter.ToUInt32(data, offset + 12));
+                    Check((mask & 0x4000) == 0, "inotify 队列溢出，不能证明无读回");
+                    if ((mask & _eventMask) != 0 && length > 0)
+                        names.Add(System.Text.Encoding.UTF8.GetString(data, offset + 16, length).TrimEnd('\0'));
+                    offset += 16 + length;
+                }
+            }
+            return names;
+        }
+        public void Dispose() => close(_fd);
+    }
+
+    private static async Task<int> ServiceTests(string directory)
+    {
+        bool ok = true;
+        ok &= await Case("先完整拷贝且无目标读回，显式核验才通过", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "copy-first"));
+            WriteData(Path.Combine(f.Source, "视频.MP4"), 3, 11);
+            File.WriteAllText(Path.Combine(f.Source, "边车.XML"), "边车与视频一起收");
+            File.WriteAllText(Path.Combine(f.Source, ".hidden"), "隐藏文件也收");
+            File.WriteAllBytes(Path.Combine(f.Source, "zero.bin"), Array.Empty<byte>());
+            var baseline = Baselines(f.Source);
+            Directory.CreateDirectory(f.Day);
+            using var observer = new DestinationReads(f.Day);
+            var progress = new List<IngestProgress>();
+            IngestSession session = await f.Start(progress.Add);
+            List<string> copyReads = observer.Drain();
+            Check(!copyReads.Any(name => baseline.ContainsKey(name) || name.StartsWith(".收卡-", StringComparison.Ordinal)),
+                "Start 期间不得读取正式副本或拷贝暂存文件：" + string.Join(",", copyReads));
+            CheckCopyOnly(session, baseline);
+            Check(progress.All(p => !p.Phase.Contains("校验", StringComparison.Ordinal)), "Start 不能报告副本核验阶段");
+            Check(progress.Any(p => p.BytesCopied > 0 && p.TotalBytes >= p.BytesCopied), "生产拷贝必须有真实字节进度");
+            Check(progress.All(p => p.BytesCopied >= 0 && p.TotalBytes >= p.BytesCopied), "字节进度范围必须有效");
+            var legacy = new IngestProgress(1, 2, "a", "拷贝", f.Day);
+            Check(legacy.BytesCopied == 0 && legacy.TotalBytes == 0, "五属性旧调用必须保留可选字节参数");
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            List<string> verifyReads = observer.Drain();
+            Check(verifyReads.Any(baseline.ContainsKey), "显式校验必须真实读取副本，验证内核观察器有效");
+            CheckPassed(session);
+            Check(Baselines(f.Source).OrderBy(p => p.Key).SequenceEqual(baseline.OrderBy(p => p.Key)), "所有源文件哈希保持不变");
+            File.WriteAllText(Path.Combine(directory, "copy-read-events.json"), JsonSerializer.Serialize(new { copyReads, verifyReads }, JsonOptions));
+        });
+        ok &= await Case("复制中取消，清理临时文件，逐项补拷后仍需显式核验", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "copy-cancel"));
+            WriteData(Path.Combine(f.Source, "one.bin"), 6, 21);
+            WriteData(Path.Combine(f.Source, "two.bin"), 2, 22);
+            var baseline = Baselines(f.Source);
+            using var cancellation = new CancellationTokenSource();
+            bool actualBytes = false;
+            IngestSession session = await f.Start(p =>
+            {
+                if (p.Phase == "拷贝" && p.BytesCopied > 0) { actualBytes = true; cancellation.Cancel(); }
+            }, cancellation.Token);
+            Check(actualBytes, "必须在实际传输字节后触发取消，而不是开拷之前取消");
+            Check(session.Cancelled && !session.AllCopied && !session.AllVerified, "复制取消不能报全量完成");
+            Check(session.Files.Any(file => file.State == IngestState.Cancelled), "取消项必须明确标记");
+            Check(session.Files.Where(file => file.State == IngestState.Cancelled).All(file => !File.Exists(file.Destination)), "取消项不能发布部分正式副本");
+            Check(!Directory.GetFiles(f.Root, "*.tmp", SearchOption.AllDirectories).Any(), "取消应清理本批暂存文件");
+            Check(session.ManifestPaths.Count > 0 && session.ManifestError.Length == 0, "取消也必须保存清单");
+            foreach (IngestFile file in session.Files.Where(file => file.CanRetry).ToArray())
+                await f.Service.RetryAsync(session, file, Ignore, CancellationToken.None);
+            CheckCopyOnly(session, baseline);
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            CheckPassed(session);
+        });
+        ok &= await Case("核验中取消保留完整副本，继续核验不再拷贝", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "verify-cancel"));
+            WriteData(Path.Combine(f.Source, "one.bin"), 6, 31);
+            WriteData(Path.Combine(f.Source, "two.bin"), 2, 32);
+            IngestSession session = await f.Start();
+            var destinations = session.Files.ToDictionary(file => file.Destination, file => (Hash(file.Destination), File.GetLastWriteTimeUtc(file.Destination)));
+            using var cancellation = new CancellationTokenSource();
+            bool running = false;
+            await f.Service.VerifyAsync(session, p =>
+            {
+                if (p.BytesCopied > 0)
+                {
+                    running = session.VerificationState == IngestVerificationState.Running;
+                    cancellation.Cancel();
+                }
+            }, cancellation.Token);
+            Check(running, "必须在 Running 状态实际读到副本字节后取消");
+            Check(session.VerificationState == IngestVerificationState.Incomplete && !session.AllVerified && session.VerificationError.Length > 0,
+                "核验取消应为未完成，不能冒充通过或仅留空结论");
+            Check(session.AllCopied && session.Files.All(file => file.State is IngestState.Copied or IngestState.Verified), "取消核验不撤销拷贝，不遗留运行中状态");
+            Check(destinations.All(pair => Hash(pair.Key) == pair.Value.Item1 && File.GetLastWriteTimeUtc(pair.Key) == pair.Value.Item2), "取消核验不得改写任何副本");
+            Directory.Move(f.Source, f.Source + "-removed");
+            int reads = f.IdentityReads;
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            Check(session.AllCopied && !session.AllVerified && session.VerificationState == IngestVerificationState.Incomplete,
+                "替代方案拔卡后只能报校验未完成，已完整拷贝状态不得撤销");
+            Check(f.IdentityReads > reads && session.Files.All(file => file.State is IngestState.Copied or IngestState.Verified),
+                "替代方案必须检查原卡；缺卡不能误标副本为坏文件");
+            Directory.Move(f.Source + "-removed", f.Source);
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            CheckPassed(session);
+            Check(destinations.All(pair => Hash(pair.Key) == pair.Value.Item1 && File.GetLastWriteTimeUtc(pair.Key) == pair.Value.Item2),
+                "拔卡、插回再核验全程不应重拷或改写副本");
+        });
+        ok &= await Case("同尺寸篡改持续检测其他文件，逐项隔离重拷再验", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "corrupt-retry"));
+            for (int index = 0; index < 3; index++) WriteData(Path.Combine(f.Source, index + ".bin"), 2, 40 + index);
+            IngestSession session = await f.Start();
+            IngestFile first = session.Files[0], second = session.Files[1], untouched = session.Files[2];
+            MutateSameSize(first.Destination); MutateSameSize(second.Destination);
+            string badFirst = Hash(first.Destination), badSecond = Hash(second.Destination), good = Hash(untouched.Destination);
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            Check(session.VerificationState == IngestVerificationState.Failed && !session.AllVerified, "有坏文件必须全局失败");
+            Check(first.State == IngestState.Corrupt && second.State == IngestState.Corrupt && untouched.State == IngestState.Verified,
+                "遇到首个同尺寸坏副本后仍应继续检查其他文件");
+            Check(first.SourceSize == first.DestinationSize && first.SourceSha256 != first.DestinationSha256, "同尺寸损坏必须由真实 SHA256 检出");
+            await f.Service.RetryAsync(session, first, p => Check(!p.Phase.Contains("校验", StringComparison.Ordinal), "Retry 不得自动核验"), CancellationToken.None);
+            Check(first.State == IngestState.Copied && first.DestinationSha256.Length == 0 && !session.AllVerified, "单项重拷结束只能是待验副本");
+            Check(first.CorruptBackup.Length > 0 && File.Exists(first.CorruptBackup) && Hash(first.CorruptBackup) == badFirst, "原坏副本应真实隔离保留");
+            Check(Hash(second.Destination) == badSecond && second.State == IngestState.Corrupt && Hash(untouched.Destination) == good, "单项重拷不能动其他文件");
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            Check(first.State == IngestState.Verified && second.State == IngestState.Corrupt && !session.AllVerified, "只修一项不能把另一坏项伪报通过");
+            await f.Service.RetryAsync(session, second, Ignore, CancellationToken.None);
+            Check(second.State == IngestState.Copied && second.DestinationSha256.Length == 0, "第二项重拷也不能自动核验");
+            Check(second.CorruptBackup.Length > 0 && Hash(second.CorruptBackup) == badSecond, "第二项旧坏副本应保留");
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            CheckPassed(session);
+        });
+        ok &= await Case("替代方案拔卡或换卡只报未完成，原卡插回可全量核验", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "removed-card"));
+            WriteData(Path.Combine(f.Source, "video.bin"), 2, 51);
+            Directory.CreateDirectory(Path.Combine(f.Source, "DCIM"));
+            File.WriteAllText(Path.Combine(f.Source, "DCIM", "边车.XML"), "保留嵌套相对路径");
+            var baseline = Baselines(f.Source);
+            IngestSession session = await f.Start();
+            CheckCopyOnly(session, baseline);
+            Directory.Move(f.Source, f.Source + "-removed");
+            int reads = f.IdentityReads;
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            Check(session.AllCopied && !session.AllVerified && session.VerificationState == IngestVerificationState.Incomplete,
+                "缺少原卡不能核验通过，也不能撤销已拷贝状态");
+            Check(f.IdentityReads > reads && !Directory.Exists(f.Source) && !session.Files.Any(file => file.State == IngestState.Corrupt),
+                "缺卡只能记未完成，不能冤枉副本损坏");
+            Directory.Move(f.Source + "-removed", f.Source);
+            f.Identity = "fixture-card-B";
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            Check(session.VerificationState == IngestVerificationState.Incomplete && session.AllCopied
+                && !session.AllVerified && !session.Files.Any(file => file.State == IngestState.Corrupt), "同盘符换卡也不能继续核验原批");
+            f.Identity = "fixture-card-A";
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            CheckPassed(session);
+            Check(session.Files.All(file => file.SourceSha256 == baseline[file.RelativePath]), "最终源指纹必须匹配独立基准而非伪造占位");
+            Check(session.Files.Any(file => file.RelativePath == Path.Combine("DCIM", "边车.XML")), "递归边车文件必须保留相对目录");
+        });
+        ok &= await Case("普通冲突绝不覆盖，重拷只处理选中项", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "conflict"));
+            WriteData(Path.Combine(f.Source, "one.bin"), 1, 61);
+            WriteData(Path.Combine(f.Source, "two.bin"), 1, 62);
+            IngestSession original = await f.Start();
+            string oldManifest = Hash(original.ManifestPaths.Single());
+            var destinationHashes = original.Files.ToDictionary(file => file.Destination, file => Hash(file.Destination));
+            IngestSession conflict = await f.Start();
+            Check(conflict.Files.All(file => file.State == IngestState.Conflict) && !conflict.AllCopied && !conflict.AllVerified, "既有同路径应全部报冲突");
+            Check(Hash(original.ManifestPaths.Single()) == oldManifest, "第二批不得覆盖第一批清单");
+            Check(!original.ManifestPaths.Intersect(conflict.ManifestPaths).Any(), "不同会话必须使用不同清单路径");
+            IngestFile selected = conflict.Files[0], other = conflict.Files[1];
+            await f.Service.RetryAsync(conflict, selected, Ignore, CancellationToken.None);
+            Check(selected.State == IngestState.Conflict && destinationHashes.All(pair => Hash(pair.Key) == pair.Value), "普通冲突 Retry 也不能覆盖");
+            File.Delete(selected.Destination);
+            await f.Service.RetryAsync(conflict, selected, Ignore, CancellationToken.None);
+            Check(selected.State == IngestState.Copied && selected.DestinationSha256.Length == 0 && other.State == IngestState.Conflict, "人工清理后只重拷选定项且不自动核验");
+            bool rejected = false;
+            try { await f.Service.RetryAsync(conflict, new IngestFile { State = IngestState.Failed }, Ignore, CancellationToken.None); }
+            catch (InvalidOperationException) { rejected = true; }
+            Check(rejected, "必须拒绝不属于本批的重拷对象");
+        });
+        ok &= await Case("坏副本位置被外来文件占用时拒绝隔离覆盖", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "foreign-after-corrupt"));
+            WriteData(Path.Combine(f.Source, "one.bin"), 1, 71);
+            IngestSession session = await f.Start();
+            IngestFile file = session.Files.Single();
+            MutateSameSize(file.Destination);
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            Check(file.State == IngestState.Corrupt, "先建立真实损坏结论");
+            File.Move(file.Destination, file.Destination + ".old-corrupt");
+            WriteData(file.Destination, 1, 72);
+            string foreign = Hash(file.Destination);
+            await f.Service.RetryAsync(session, file, Ignore, CancellationToken.None);
+            Check(file.State is IngestState.Conflict or IngestState.Failed, "已被外来文件替换的坏副本路径必须拒绝补救");
+            Check(File.Exists(file.Destination) && Hash(file.Destination) == foreign, "不得把外来文件隔离或覆盖");
+        });
+        ok &= await Case("源卷身份不一致拒绝补拷，插回原卡才可继续", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "wrong-card"));
+            WriteData(Path.Combine(f.Source, "one.bin"), 2, 81);
+            using var cancel = new CancellationTokenSource();
+            IngestSession session = await f.Start(p => { if (p.BytesCopied > 0) cancel.Cancel(); }, cancel.Token);
+            IngestFile file = session.Files.Single();
+            Check(file.State == IngestState.Cancelled, "先建立可补拷的真实取消项");
+            f.Identity = "fixture-card-B";
+            await f.Service.RetryAsync(session, file, Ignore, CancellationToken.None);
+            Check(session.SourceChanged && file.State == IngestState.Failed && !File.Exists(file.Destination) && !session.AllVerified, "错卡不能续原批次或发布副本");
+            Check(session.SourceVolumeIdentity == "fixture-card-A", "拒绝错卡不能替换原卷身份");
+            f.Identity = "fixture-card-A";
+            await f.Service.RetryAsync(session, file, Ignore, CancellationToken.None);
+            Check(file.State == IngestState.Copied && !session.SourceChanged, "原卡回来后只完成重拷");
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            CheckPassed(session);
+        });
+        ok &= await Case("跨日自动目的地与显式目的地回归", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "destinations"));
+            Directory.CreateDirectory(Path.Combine(f.Source, "DCIM"));
+            File.WriteAllText(Path.Combine(f.Source, "DCIM", "one.bin"), "first");
+            File.WriteAllText(Path.Combine(f.Source, "two.bin"), "second");
+            string previousDay = f.Day;
+            Check(previousDay == Path.Combine(f.Root, "2611", "261129"), "自动日期夹为 yyMM/yyMMdd");
+            IngestSession rollover = await f.Start(p => { if (p.Phase == "拷贝" && p.Index == 1) f.Clock = InitialClock.AddDays(1); });
+            Check(rollover.AllCopied && rollover.Directories.Count == 2 && rollover.ManifestPaths.Count == 2, "批内跨日各目的地必须各有清单");
+            Check(rollover.Files[0].Destination.StartsWith(previousDay + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                && rollover.Files[1].Destination.StartsWith(f.Day + Path.DirectorySeparatorChar, StringComparison.Ordinal), "逐项采用实际开拷日期落点");
+            string[] paths = rollover.ManifestPaths.ToArray();
+            await f.Service.VerifyAsync(rollover, Ignore, CancellationToken.None);
+            CheckPassed(rollover);
+            Check(paths.Order().SequenceEqual(rollover.ManifestPaths.Order()), "同会话更新应沿用自己的清单路径");
+            IngestSession stale = await f.Service.StartAsync(f.Source, previousDay, Ignore, CancellationToken.None);
+            Check(stale.Files.Count == 0 && stale.Error.Contains("日期已变化", StringComparison.Ordinal), "跨日旧预览必须拒绝开拷");
+            string custom = Path.Combine(directory, "explicit-target");
+            IngestSession explicitSession = await f.Start(p => { if (p.Phase == "拷贝") f.Clock = f.Clock.AddDays(1); }, explicitDestination: custom);
+            Check(explicitSession.AllCopied && explicitSession.Directories.SequenceEqual(new[] { custom }), "显式目的地跨日不改位置");
+            Check(explicitSession.Files.All(file => file.Destination.StartsWith(custom + Path.DirectorySeparatorChar, StringComparison.Ordinal)), "显式目的地必须保留相对目录");
+            await f.Service.VerifyAsync(explicitSession, Ignore, CancellationToken.None);
+            CheckPassed(explicitSession);
+            IngestSession loaded = await f.Service.LoadManifestAsync(explicitSession.ManifestPaths.Single());
+            Check(loaded.ExplicitDestination == custom && loaded.AllVerified, "显式目的地必须可从清单恢复");
+        });
+        ok &= await Case("流水线覆盖零字节、块边界与尾块，源文件只打开一遍", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "pipeline-boundaries"));
+            int[] lengths = { 0, 1, BufferSize - 1, BufferSize, BufferSize + 1, 3 * BufferSize + 17, 8 * BufferSize + 39 };
+            for (int index = 0; index < lengths.Length; index++)
+            {
+                byte[] data = new byte[lengths[index]];
+                new Random(1129 + index).NextBytes(data);
+                File.WriteAllBytes(Path.Combine(f.Source, index + ".bin"), data);
+            }
+            var baseline = Baselines(f.Source);
+            // IN_OPEN：只看源文件打开次数，额外读一遍源来算指纹会稳定变红。
+            using var opens = new DestinationReads(f.Source, 0x20);
+            IngestSession session = await f.Start();
+            List<string> copyOpens = opens.Drain();
+            CheckCopyOnly(session, baseline);
+            Check(copyOpens.Count == lengths.Length && baseline.Keys.All(name => copyOpens.Count(value => value == name) == 1),
+                "每个源文件在拷贝段必须恰好打开一次：" + string.Join(",", copyOpens));
+            foreach (IngestFile file in session.Files)
+                Check(Hash(file.Destination) == baseline[file.RelativePath], "每个块边界与尾块的实际输出必须完整一致");
+            _ = Baselines(f.Source);
+            List<string> controlOpens = opens.Drain();
+            Check(controlOpens.Count == lengths.Length, "独立再次读源时观察器必须抓到额外打开，排除假阴性");
+            File.WriteAllText(Path.Combine(directory, "source-open-events.json"), JsonSerializer.Serialize(new { copyOpens, controlOpens }, JsonOptions));
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            CheckPassed(session);
+            List<string> verifySourceOpens = opens.Drain();
+            Check(verifySourceOpens.Count == lengths.Length, "替代方案校验段必须重新完整打开每个原卡文件，不能沿用不存在的拷贝指纹");
+            Check(session.Files.All(file => file.SourceSha256 == baseline[file.RelativePath]), "尾块与边界源 SHA 必须匹配独立基准");
+        });
+        ok &= await Case("多块后取消及进度回调异常均排空 IO，清理暂存后可补拷", async () =>
+        {
+            foreach (bool callbackFailure in new[] { false, true })
+            {
+                var f = new Fixture(Path.Combine(directory, callbackFailure ? "pipeline-callback-failure" : "pipeline-late-cancel"));
+                WriteData(Path.Combine(f.Source, "payload.bin"), 9, 1129);
+                var baseline = Baselines(f.Source);
+                using var cancellation = new CancellationTokenSource();
+                bool triggered = false;
+                IngestSession session = await f.Start(p =>
+                {
+                    if (p.BytesCopied < 3 * BufferSize) return;
+                    triggered = true;
+                    if (callbackFailure) throw new IOException("夹具进度回调故障");
+                    cancellation.Cancel();
+                }, cancellation.Token);
+                IngestFile file = session.Files.Single();
+                Check(triggered && !session.AllCopied && !session.AllVerified, "必须在多块已过手后失败，不能假报完成");
+                Check(file.State == (callbackFailure ? IngestState.Failed : IngestState.Cancelled), "两类中断必须保留正确逐项状态");
+                Check(!File.Exists(file.Destination) && !Directory.GetFiles(f.Root, "*.tmp", SearchOption.AllDirectories).Any(),
+                    "在途读写必须排空，不能留下正式半文件或暂存文件");
+                Check(Hash(file.Source) == baseline[file.RelativePath], "失败和取消不能改变源数据");
+                await f.Service.RetryAsync(session, file, Ignore, CancellationToken.None);
+                CheckCopyOnly(session, baseline);
+                await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+                CheckPassed(session);
+            }
+        });
+        ok &= await Case("排队期间取消校验保留副本，再次校验可以完成", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "queued-verify-cancel"));
+            WriteData(Path.Combine(f.Source, "one.bin"), 1, 1230);
+            IngestSession session = await f.Start();
+            using var cancellation = new CancellationTokenSource();
+            await session.OperationGate.WaitAsync();
+            Task verification;
+            try
+            {
+                verification = f.Service.VerifyAsync(session, Ignore, cancellation.Token);
+                cancellation.Cancel();
+            }
+            finally { session.OperationGate.Release(); }
+            await verification;
+            Check(session.AllCopied && !session.AllVerified && session.VerificationState == IngestVerificationState.Incomplete,
+                "排队时取消不能丢失副本或报通过");
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            CheckPassed(session);
+        });
+        ok &= await Case("原卡文件缺失或大小变化只报未完成，不把完整副本标坏", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "source-file-unavailable"));
+            WriteData(Path.Combine(f.Source, "one.bin"), 1, 1231);
+            IngestSession session = await f.Start();
+            IngestFile file = session.Files.Single();
+            string copiedHash = Hash(file.Destination);
+            File.Move(file.Source, file.Source + ".held");
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            Check(session.AllCopied && session.VerificationState == IngestVerificationState.Incomplete && file.State == IngestState.Copied,
+                "同一张卡缺文件不能误判为副本损坏或撤销拷贝");
+            File.Move(file.Source + ".held", file.Source);
+            using (var append = new FileStream(file.Source, FileMode.Append, FileAccess.Write)) append.WriteByte(1);
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            Check(session.AllCopied && !session.AllVerified && file.State == IngestState.Copied
+                && session.VerificationState == IngestVerificationState.Incomplete, "源文件大小变化必须拒绝宣称核验通过");
+            using (var restore = new FileStream(file.Source, FileMode.Open, FileAccess.Write)) restore.SetLength(file.SourceSize);
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            CheckPassed(session);
+            Check(Hash(file.Destination) == copiedHash, "源卡故障与恢复全程不能改写副本");
+        });
+        ok &= await Case("在副本哈希阶段取消同样保留副本并可续验", async () =>
+        {
+            var f = new Fixture(Path.Combine(directory, "destination-verify-cancel"));
+            WriteData(Path.Combine(f.Source, "one.bin"), 3, 1232);
+            IngestSession session = await f.Start();
+            string copiedHash = Hash(session.Files.Single().Destination);
+            using var cancellation = new CancellationTokenSource();
+            bool reachedDestination = false;
+            await f.Service.VerifyAsync(session, p =>
+            {
+                if (p.Phase.Contains("副本", StringComparison.Ordinal) && p.BytesCopied > 0)
+                {
+                    reachedDestination = true;
+                    cancellation.Cancel();
+                }
+            }, cancellation.Token);
+            Check(reachedDestination && session.AllCopied && !session.AllVerified
+                && session.VerificationState == IngestVerificationState.Incomplete, "副本读到真实字节后取消必须为未完成");
+            Check(session.Files.Single().State == IngestState.Copied && Hash(session.Files.Single().Destination) == copiedHash,
+                "取消不能标坏或更改完整副本");
+            await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+            CheckPassed(session);
+        });
+        File.WriteAllText(Path.Combine(directory, "service-results.json"), JsonSerializer.Serialize(new { result = ok ? "PASS" : "FAIL", assertions = _assertions, cases = Results }, JsonOptions));
+        Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {_assertions} assertions；仅 Linux 隔离生产服务测试，不代表 Windows／真卡验收。");
+        return ok ? 0 : 1;
+    }
+
+    private sealed class Handoff
+    {
+        public int WriterProcessId { get; set; }
+        public string Scenario { get; set; } = "";
+        public string Manifest { get; set; } = "";
+        public string SessionId { get; set; } = "";
+        public string Root { get; set; } = "";
+        public string Source { get; set; } = "";
+        public string Identity { get; set; } = "";
+        public Dictionary<string, string> Baselines { get; set; } = new();
+    }
+
+    private static async Task<int> WriteManifest(string directory, string scenario)
+    {
+        var f = new Fixture(directory);
+        WriteData(Path.Combine(f.Source, "one.bin"), 4, 91);
+        WriteData(Path.Combine(f.Source, "two.bin"), 2, 92);
+        var baseline = Baselines(f.Source);
+        using var cancellation = new CancellationTokenSource();
+        IngestSession session = await f.Start(p =>
+        {
+            if (scenario == "copy-cancelled" && p.BytesCopied > 0) cancellation.Cancel();
+        }, cancellation.Token);
+        if (scenario != "copy-cancelled") CheckCopyOnly(session, baseline);
+        void SaveHandoff()
+        {
+            string manifest = session.ManifestPaths.Single();
+            Check(File.Exists(manifest), "重开凭证必须引用真实落盘清单");
+            var handoff = new Handoff { WriterProcessId = Environment.ProcessId, Scenario = scenario, Manifest = manifest,
+                SessionId = session.Id, Root = f.Root, Source = f.Source, Identity = f.Identity, Baselines = baseline };
+            File.WriteAllText(Path.Combine(directory, "handoff.json"), JsonSerializer.Serialize(handoff, JsonOptions));
+        }
+        switch (scenario)
+        {
+            case "not-started": break;
+            case "passed": await f.Service.VerifyAsync(session, Ignore, CancellationToken.None); CheckPassed(session); break;
+            case "failed":
+                MutateSameSize(session.Files[0].Destination);
+                await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
+                Check(session.VerificationState == IngestVerificationState.Failed, "失败清单须由真实校验产生");
+                break;
+            case "cancelled":
+                await f.Service.VerifyAsync(session, p => { if (p.BytesCopied > 0) cancellation.Cancel(); }, cancellation.Token);
+                Check(session.VerificationState == IngestVerificationState.Incomplete, "取消清单须由真实取消产生");
+                break;
+            case "running":
+                await f.Service.VerifyAsync(session, p =>
+                {
+                    if (p.BytesCopied <= 0) return;
+                    using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(session.ManifestPaths.Single()));
+                    Check(manifest.RootElement.GetProperty("VerificationState").GetString() == "Running", "崩溃前 Running 必须已真实落盘");
+                    Check(manifest.RootElement.GetProperty("Files").EnumerateArray().Any(file => file.GetProperty("State").GetString() == "Verifying"), "崩溃前逐项 Verifying 必须已落盘");
+                    SaveHandoff();
+                    Directory.Move(f.Source, f.Source + "-removed");
+                    Console.WriteLine("PASS 运行中清单已落盘；立即结束进程，不执行任务 finally");
+                    Environment.Exit(0);
+                }, CancellationToken.None);
+                throw new InvalidOperationException("未在真实运行中中断进程");
+            case "copy-cancelled": Check(session.Cancelled && !session.AllCopied, "复制取消清单须记录未完成"); break;
+            default: throw new ArgumentException("未知重开场景：" + scenario);
+        }
+        SaveHandoff();
+        if (scenario != "copy-cancelled") Directory.Move(f.Source, f.Source + "-removed");
+        Console.WriteLine("PASS 清单写进程 " + scenario + "，PID=" + Environment.ProcessId);
+        return 0;
+    }
+
+    private static async Task<int> ReadManifest(string directory)
+    {
+        Handoff handoff = JsonSerializer.Deserialize<Handoff>(File.ReadAllText(Path.Combine(directory, "handoff.json")))!;
+        Check(handoff.WriterProcessId != Environment.ProcessId, "必须由不同系统进程加载清单");
+        int identityReads = 0;
+        var service = new CardIngestService(handoff.Root, () => InitialClock, _ =>
+        {
+            identityReads++;
+            if (!Directory.Exists(handoff.Source)) throw new IOException("源卡已移除");
+            return handoff.Identity;
+        });
+        string persisted = Hash(handoff.Manifest);
+        IngestSession session = await service.LoadManifestAsync(handoff.Manifest);
+        Check(identityReads == 0, "加载清单不能查询源卡或触发重拷");
+        Check(Hash(handoff.Manifest) == persisted, "读取清单不能自动改写原清单");
+        Check(session.Id == handoff.SessionId && session.SourceRoot == handoff.Source && session.SourceVolumeIdentity == handoff.Identity, "重开必须保持批次、来源与卷身份");
+        Check(session.ManifestPaths.Contains(handoff.Manifest), "恢复会话必须关联原清单路径");
+        switch (handoff.Scenario)
+        {
+            case "not-started": CheckCopyOnly(session, handoff.Baselines); break;
+            case "passed": CheckPassed(session); break;
+            case "failed":
+                Check(session.VerificationState == IngestVerificationState.Failed && !session.AllVerified
+                    && session.Files.Any(file => file.State == IngestState.Corrupt), "最终失败重开不能丢失坏文件或伪报通过");
+                break;
+            case "running":
+            case "cancelled":
+                Check(session.VerificationState == IngestVerificationState.Incomplete && !session.AllVerified && session.AllCopied, "运行中／取消重开必须降为未完成但保留拷贝");
+                Check(session.VerificationError.Length > 0 && session.Files.All(file => file.State is IngestState.Copied or IngestState.Verified), "重开不得保留 Verifying 或模糊结论");
+                break;
+            case "copy-cancelled":
+                Check(session.Cancelled && !session.AllCopied && !session.AllVerified && session.Files.Any(file => file.CanRetry), "复制取消重开必须可继续逐项补拷");
+                foreach (IngestFile file in session.Files.Where(file => file.CanRetry).ToArray())
+                    await service.RetryAsync(session, file, Ignore, CancellationToken.None);
+                CheckCopyOnly(session, handoff.Baselines);
+                break;
+            default: throw new ArgumentException("未知清单恢复场景");
+        }
+        if (handoff.Scenario is "not-started" or "running" or "cancelled" or "copy-cancelled")
+        {
+            int before = identityReads;
+            if (!Directory.Exists(handoff.Source))
+            {
+                await service.VerifyAsync(session, Ignore, CancellationToken.None);
+                Check(session.AllCopied && !session.AllVerified && session.VerificationState == IngestVerificationState.Incomplete,
+                    "替代方案重开后缺卡应显示未完成，保留拷贝结果");
+                Directory.Move(handoff.Source + "-removed", handoff.Source);
+            }
+            await service.VerifyAsync(session, Ignore, CancellationToken.None);
+            CheckPassed(session);
+            Check(identityReads > before, "替代方案重开续验必须核对原卡身份，不能只读副本伪报通过");
+            Check(File.Exists(handoff.Manifest) && Hash(handoff.Manifest) == persisted,
+                "续验必须保留导入历史清单原字节，不得原位覆盖");
+            Check(session.ManifestPaths.Count > 0 && !session.ManifestPaths.Contains(handoff.Manifest),
+                "续验必须创建本次会话的新清单，而不是沿用导入历史路径");
+        }
+        File.WriteAllText(Path.Combine(directory, "read-results.json"), JsonSerializer.Serialize(new { result = "PASS", scenario = handoff.Scenario,
+            writerProcessId = handoff.WriterProcessId, readerProcessId = Environment.ProcessId, assertions = _assertions,
+            finalVerificationState = session.VerificationState.ToString(), sourceExists = Directory.Exists(handoff.Source) }, JsonOptions));
+        Console.WriteLine("PASS 清单读进程 " + handoff.Scenario + "，PID=" + Environment.ProcessId + $"，{_assertions} assertions");
+        return 0;
+    }
+
+    private sealed record Measurement(int Round, string Kind, double Seconds, double MiBPerSecond,
+        string OutputSha256, int ProcessId, bool Warmup);
+
+    private static async Task RawCopy(string sourcePath, string destination)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        string temporary = destination + ".tmp";
+        await using var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+            BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
+        {
+            byte[] buffer = new byte[BufferSize];
+            int count;
+            while ((count = await source.ReadAsync(buffer.AsMemory())) > 0)
+                await output.WriteAsync(buffer.AsMemory(0, count));
+            await output.FlushAsync();
+            output.Flush(true);
+        }
+        File.Move(temporary, destination, false);
+    }
+
+    private static double Median(IEnumerable<double> source)
+    {
+        double[] values = source.Order().ToArray();
+        return values.Length % 2 == 1 ? values[values.Length / 2] : (values[values.Length / 2 - 1] + values[values.Length / 2]) / 2;
+    }
+
+    private static async Task<int> Benchmark(string directory, int mebibytes, int rounds)
+    {
+        Check(rounds >= 5 && mebibytes > 0, "吞吐对照至少各五轮，数据量必须为正");
+        string source = Path.Combine(directory, "source");
+        Directory.CreateDirectory(source);
+        string input = Path.Combine(source, "payload.bin");
+        WriteData(input, mebibytes, 1129);
+        string baseline = Hash(input);
+        string root = Path.Combine(directory, "default-root");
+        Directory.CreateDirectory(root);
+        var service = new CardIngestService(root, () => InitialClock, _ => "benchmark-card");
+        var measurements = new List<Measurement>();
+        async Task Measure(int round, string kind)
+        {
+            string destination = Path.Combine(directory, "outputs", round + "-" + kind);
+            var watch = Stopwatch.StartNew();
+            if (kind == "production-start")
+            {
+                IngestSession session = await service.StartAsync(source, service.GetDestination(InitialClock), Ignore, CancellationToken.None, destination);
+                watch.Stop();
+                CheckCopyOnly(session, new Dictionary<string, string> { ["payload.bin"] = baseline });
+            }
+            else
+            {
+                await RawCopy(input, Path.Combine(destination, "payload.bin"));
+                watch.Stop();
+            }
+            string outputHash = Hash(Path.Combine(destination, "payload.bin"));
+            Check(outputHash == baseline, "计时后独立核对两种拷贝的数据完整性");
+            var value = new Measurement(round, kind, watch.Elapsed.TotalSeconds, mebibytes / watch.Elapsed.TotalSeconds,
+                outputHash, Environment.ProcessId, round == 0);
+            measurements.Add(value);
+            Console.WriteLine($"{(round == 0 ? "WARMUP" : "MEASURE")} round={round} {kind} {value.Seconds:F6}s {value.MiBPerSecond:F2}MiB/s");
+            Directory.Delete(destination, true);
+        }
+        await Measure(0, "raw-copy");
+        await Measure(0, "production-start");
+        // 相邻操作始终纯拷／生产交替；预热不纳入正式轮次。未清空页缓存，不冒充冷盘测试。
+        for (int round = 1; round <= rounds; round++)
+        {
+            await Measure(round, "raw-copy");
+            await Measure(round, "production-start");
+        }
+        double rawMedian = Median(measurements.Where(value => !value.Warmup && value.Kind == "raw-copy").Select(value => value.Seconds));
+        double serviceMedian = Median(measurements.Where(value => !value.Warmup && value.Kind == "production-start").Select(value => value.Seconds));
+        double overhead = (serviceMedian / rawMedian - 1) * 100;
+        var result = new { result = "MEASURED_NO_PASS_THRESHOLD", mebibytes, inputBytes = new FileInfo(input).Length,
+            inputSha256 = baseline, generation = "单次预生成，Random(seed=1129)，每1MiB写一次；夹具生成不计时。",
+            roundsPerKind = rounds, bufferBytes = BufferSize,
+            streamOptions = "生产与纯拷均用 Asynchronous | SequentialScan；读 FileShare.Read、写 FileShare.None。",
+            flushToDisk = true, warmupsPerKind = 1,
+            sourceFingerprintStage = "替代方案：校验段重新读取原卡和副本全量 SHA256，快速拷贝段不算哈希。",
+            timing = "纯拷包括同名临时文件发布；生产包括递归扫描、纯拷贝、进度通知、清单持久化。不计夹具生成及计时后独立哈希；不调用 VerifyAsync。各样本均计时后全文件 SHA256 并要求与源一致。",
+            cachePolicy = "不清空系统页缓存；先测一次纯拷预热、一次生产预热，然后按每轮纯拷/生产交替；本机文件系统实测，不代表真卡或冷盘吞吐。",
+            runtime = Environment.Version.ToString(), os = RuntimeInformation.OSDescription,
+            osArchitecture = RuntimeInformation.OSArchitecture.ToString(), processArchitecture = RuntimeInformation.ProcessArchitecture.ToString(),
+            processorCount = Environment.ProcessorCount, processId = Environment.ProcessId,
+            rawMedianSeconds = rawMedian, productionMedianSeconds = serviceMedian,
+            rawMedianMiBPerSecond = mebibytes / rawMedian, productionMedianMiBPerSecond = mebibytes / serviceMedian,
+            medianOverheadPercent = overhead, samples = measurements };
+        File.WriteAllText(Path.Combine(directory, "benchmark-results.json"), JsonSerializer.Serialize(result, JsonOptions));
+        Console.WriteLine($"MEASURED median raw={rawMedian:F6}s production={serviceMedian:F6}s 开销={overhead:F2}%；未预设通过阈值。");
+        return 0;
+    }
+
+    public static async Task<int> Main(string[] args)
+    {
+        try
+        {
+            string mode = args[0];
+            string directory = Path.GetFullPath(args[1]);
+            Directory.CreateDirectory(directory);
+            return mode switch
+            {
+                "service" => await ServiceTests(directory),
+                "write" => await WriteManifest(directory, args[2]),
+                "read" => await ReadManifest(directory),
+                "benchmark" => await Benchmark(directory, int.Parse(args[2], CultureInfo.InvariantCulture), int.Parse(args[3], CultureInfo.InvariantCulture)),
+                _ => throw new ArgumentException("未知运行模式：" + mode)
+            };
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine("FAIL " + error);
+            return 1;
+        }
+    }
+}
