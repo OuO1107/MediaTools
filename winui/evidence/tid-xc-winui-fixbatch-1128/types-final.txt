@@ -1,0 +1,2 @@
+PASS_FIXBATCH_SOURCE_CONTRACT（仅源码结构，不是界面验收）
+PASS_NON_WINDOWS_ONLY 证据：winui/evidence/tid-xc-winui-fixbatch-1128/ui-types-20261128-220229-465407.json

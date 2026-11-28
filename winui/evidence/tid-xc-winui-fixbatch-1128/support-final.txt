@@ -1,0 +1,3 @@
+PASS_SORTER_PAGE_SUPPORT checks=60
+只验证真实展示/反馈代码；未执行整理或撤销文件操作，未运行 WinUI。
+证据：winui/evidence/tid-xc-winui-s2-1127/support-20261128-215959-745024.json
