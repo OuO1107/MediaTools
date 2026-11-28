@@ -1,0 +1,52 @@
+[
+  {
+    "path": "winui/src/MediaTools.WinUI/MainWindow.xaml",
+    "before_sha256": "8b4618e26abc2073eba8819b71cef5b42a009bcfc9397299dc656cc2f40ee657",
+    "after_sha256": "a20a6ffb43be3f96f5191442c17d958cd5deb41d7427bb56fb08fd2f66361c4a"
+  },
+  {
+    "path": "winui/src/MediaTools.WinUI/MainWindow.xaml.cs",
+    "before_sha256": "6fed95950e6002667c92ecd1f0bf2db67ae3d74e638774815c843da1c16ca23e",
+    "after_sha256": "73d659097312f4e2d26def83a2c62a6aa48c19df4c8b906d78dbf81b5d07e611"
+  },
+  {
+    "path": "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml",
+    "before_sha256": "2dde94995bba8131e30cddc1c688e7044f2b832fe58c9e3088cec0fa4091011d",
+    "after_sha256": "de8dac988dd53a23423502fad09e13ffad14bae52fc6204a555cba3421aea02d"
+  },
+  {
+    "path": "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml.cs",
+    "before_sha256": "5bba71d23b99be7e30712ed750582b73fb8160a02f551bba828ce947e719587c",
+    "after_sha256": "9b8b79d0d02df6afdc6995edb2fe56e47436042762853b69742fb3d39a6db11e"
+  },
+  {
+    "path": "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml",
+    "before_sha256": "7575cba6782dc8917a981bc8546c9d1751037e1eb4c597127d42be30db553a52",
+    "after_sha256": "53d7575ce7ed2db02931c734816c1d8744021e6afe454e63d9ac1e6886d17ea4"
+  },
+  {
+    "path": "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs",
+    "before_sha256": "e9bba182e62007b1b89a20d473a28d9b5cbff660eea2339fe28d484cb08b32ff",
+    "after_sha256": "9708ac8dee65695744238c0865ef683a8ad4cfbdbc608dcd3e85f076c97761ef"
+  },
+  {
+    "path": "winui/src/MediaTools.WinUI/Pages/SorterPageSupport.cs",
+    "before_sha256": "c9575942ea26f84573ad69129f07f806d2bd0eb342ea8f7db2f3ef06e902c9b8",
+    "after_sha256": "c7522ab7326706d24d0bffed94e63c011a384034b2b484e837fb667d99fe521b"
+  },
+  {
+    "path": "winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs",
+    "before_sha256": "a7eb0a74d4e6a860c5c003db8be1d6edd986beeea481072a6eebdaf9d2c78979",
+    "after_sha256": "c0a8684e64f193f75aa434c22242453519e43d067f24415e38bddc38f3de77f6"
+  },
+  {
+    "path": "winui/tests/SettingsPersistenceSelfTest.cs",
+    "before_sha256": "3118a5efb69b39f3f2fbf34aa89d3f777b388c6a9279361e6a8380acda60210c",
+    "after_sha256": "829c871e44ca4ea6ddaa07c5eb6142e9bb95f7ebf7dd6016445f68d2057d3b94"
+  },
+  {
+    "path": "winui/tests/SorterPageSupportSelfTest.cs",
+    "before_sha256": "879e1e45c17c4109c2ceaf98753bbef57b35614a929d6daa4b14d42afc93d163",
+    "after_sha256": "0e97a24b83a15964e215683da445f6750a39a5b7c344503ed5ba62b9c05e98c6"
+  }
+]
