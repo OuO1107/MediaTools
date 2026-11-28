@@ -1,0 +1,96 @@
+{
+  "at": "2026-11-29T04:04:15.296412+08:00",
+  "task": "tid-xc-winui-ingestverify-1129r4",
+  "checks": {
+    "service": {
+      "report": "[LOCAL_UNIX_PATH]",
+      "result": "PASS_NON_WINDOWS_ONLY",
+      "changed_sources": []
+    },
+    "benchmark": {
+      "report": "[LOCAL_UNIX_PATH]",
+      "result": "MEASURED_NO_PASS_THRESHOLD",
+      "changed_sources": []
+    },
+    "legacy": {
+      "report": "[LOCAL_UNIX_PATH]",
+      "result": "PASS_NON_WINDOWS_ONLY",
+      "changed_sources": []
+    },
+    "ui_types": {
+      "report": "[LOCAL_UNIX_PATH]",
+      "result": "PASS_NON_WINDOWS_ONLY",
+      "changed_sources": []
+    }
+  },
+  "failures": [],
+  "limitations": [
+    "未真机构建",
+    "未运行Windows原生界面/截图",
+    "未测真实卡/读卡器/冷盘吞吐"
+  ],
+  "service_assertions": 265,
+  "service_cases": 18,
+  "reopen_scenarios": [
+    "cancelled",
+    "copy-cancelled",
+    "failed",
+    "not-started",
+    "passed",
+    "running"
+  ],
+  "legacy_assertions": 46,
+  "changed_protected_sources": [],
+  "protected_source_count": 33,
+  "destination_date_scan_unchanged": true,
+  "pure_copy_path": true,
+  "page_check": {
+    "at": "2026-11-29T04:01:13.069853+08:00",
+    "result": "PASS_STATIC_ONLY",
+    "checks": {
+      "separate_copy_and_verification_summaries": true,
+      "separate_accessible_progress": true,
+      "copy_result_and_controls_before_background_verify": true,
+      "auto_open_does_not_wait_for_verification": true,
+      "auto_open_uses_all_copied_actual_directories": true,
+      "navigation_stops_display_only": true,
+      "manual_open_available_during_verification": true,
+      "source_card_retention_visible": true,
+      "old_fingerprint_claim_removed": true,
+      "all_five_verification_states_present": true,
+      "bad_files_red_and_individual_retry": true,
+      "manifest_load_and_continue_native_picker": true,
+      "new_hint_wraps": true
+    },
+    "failures": [],
+    "sources": {
+      "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml.cs": "08d1c20484872d55abc570d43f9c5b94d2a90c20faa092d62f8c354cb8d2181e",
+      "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml": "b3791b019a1b0a9274f9588933421a49f8d5103661379221782e5839dc66e848"
+    },
+    "limitations": [
+      "未真机构建",
+      "未启动原生 WinUI",
+      "未验证深浅色/缩放/窄窗布局，无真实界面截图"
+    ]
+  },
+  "throughput": {
+    "result": "PASS",
+    "rounds": 10,
+    "warmupsExcluded": true,
+    "medianSeconds": {
+      "raw-copy": 3.6410963,
+      "production-start": 4.2175927
+    },
+    "medianMiBPerSecond": {
+      "raw-copy": 70.3084947245147,
+      "production-start": 60.69813237300036
+    },
+    "productionToRawRatio": 1.1583304456957098,
+    "differencePercent": 15.833044569570976,
+    "maximumCopyRatio": 1.25,
+    "meaning": "仅纯拷同量级实测，不是顺流哈希门，不代表真卡或冷盘"
+  },
+  "throughput_negative_control_rejected": true,
+  "deja_is_gate": false,
+  "result": "PASS_NON_WINDOWS_ONLY"
+}
