@@ -1,0 +1,375 @@
+{
+  "task_id": "tid-xc-winui-ingestverify-1129r4",
+  "at": "20261129-042925-882125",
+  "timezone": "Asia/Shanghai",
+  "mode": "ui-types",
+  "work": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125",
+  "steps": [
+    {
+      "label": "SDK Roslyn 局部编译（警告视为错误）",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/sdk/10.0.100/Roslyn/bincore/csc.dll",
+        "-noconfig",
+        "@/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/compile.rsp"
+      ],
+      "returncode": 0,
+      "seconds": 39.60477832200013,
+      "log": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/step-01.log",
+      "output": ""
+    }
+  ],
+  "failures": [],
+  "sources": {
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/App.xaml.cs": {
+      "sha256": "2bdb3702189afb05eecd0d6bcdaa7c9a6bf27e81c52c2d8d82ec085da4661480",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/000-App.xaml.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Ingest/CardIngestService.cs": {
+      "sha256": "fba30b81f28a26b727aeacafeae26c68f99c04b3f8016f5ce667fac78191e81b",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/001-CardIngestService.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/MainWindow.xaml.cs": {
+      "sha256": "73d659097312f4e2d26def83a2c62a6aa48c19df4c8b906d78dbf81b5d07e611",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/002-MainWindow.xaml.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml.cs": {
+      "sha256": "367c41eea852013d8900a91f83c872083d1961561d5a02bfe885d8a74f0cc28e",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/003-BossKeyPage.xaml.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Pages/IngestPage.xaml.cs": {
+      "sha256": "8a234a75921d5d820b1c84a6a38c9e9916d523f5760a25cabef6ef1401cd3fe7",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/004-IngestPage.xaml.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Pages/SettingsPage.Layout.cs": {
+      "sha256": "c42bfb191382e91446929c9cf792456311348888b1bfbcddf4f6a78f29488492",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/005-SettingsPage.Layout.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml.cs": {
+      "sha256": "3b407564295dbd920f21e302671eb5a73049a2ed555b1beae6c3d158913f6517",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/006-SettingsPage.xaml.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs": {
+      "sha256": "9708ac8dee65695744238c0865ef683a8ad4cfbdbc608dcd3e85f076c97761ef",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/007-SorterPage.xaml.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Pages/SorterPageSupport.cs": {
+      "sha256": "c7522ab7326706d24d0bffed94e63c011a384034b2b484e837fb667d99fe521b",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/008-SorterPageSupport.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml.cs": {
+      "sha256": "1ec54bba6c5cfc3d08a77a3e034e6a979867e934ff43db7c91723581fea616f1",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/009-TimelinePage.xaml.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Pages/TimelinePageSupport.cs": {
+      "sha256": "0dd07292f562e409b92d447c9fa6d3750ef8f7f904d70569e55b33b9050b2043",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/010-TimelinePageSupport.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Settings/JsonSettingsStore.cs": {
+      "sha256": "9001746fb2f7867cf142ef2b00009d2a9ece147b5df7bf39bd09e17e9450244c",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/011-JsonSettingsStore.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Settings/SettingsService.cs": {
+      "sha256": "a77544a171039b7fcb9ee26130ee8a9cf00d7cc01ea5c06944b6a9aa0cdb73e8",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/012-SettingsService.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs": {
+      "sha256": "c0a8684e64f193f75aa434c22242453519e43d067f24415e38bddc38f3de77f6",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/013-WinUiSettings.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Core/Settings/AppSettings.cs": {
+      "sha256": "d1d1393447c053095d7864caf1839b2f46ab5e63b729386e779472375933fea7",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/014-AppSettings.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Core/AppPaths.cs": {
+      "sha256": "9e316231538c89034bbf04b9575184d51c7fc4ab707b2ea8fb5dca263858584a",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/015-AppPaths.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Core/Logging/AppLog.cs": {
+      "sha256": "d51c8e7c4364d13077736d29a9c3cb9a1f2aeda404f7e79c2dd9cd83a13334c6",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/016-AppLog.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Core/Platform/ExternalProcessRunner.cs": {
+      "sha256": "0f01cd78156637a9d4ad99030188590371ac0d4cdfdae9496a0339c6ab47b306",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/017-ExternalProcessRunner.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Core/Platform/ToolLocator.cs": {
+      "sha256": "5f222a28ce6df5a527c980c3555c352578cdc49d9a5b7117b6042e4994b2b76f",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/018-ToolLocator.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Sorter/SorterService.cs": {
+      "sha256": "4534ee6e78f656e7a9ba61e21c3072357dd28a53ea8f1c935950aa0d91bfb6e3",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/019-SorterService.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Sorter/SortManifestSession.cs": {
+      "sha256": "a06f2eb4961e602bdaefc6d2d126e923ccd21260757f4bfa3a76681d47854a13",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/020-SortManifestSession.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Sorter/SortUndoService.cs": {
+      "sha256": "26935715d49c56989dc07246f72cad401d34fe13c9fdf096aae46e88b3fa606d",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/021-SortUndoService.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Sorter/SorterModels.cs": {
+      "sha256": "14520d81df635a5e21df45da075cd5cd0b5a2320991c1d69b7baf54c08594453",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/022-SorterModels.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Sorter/Probing/ContainerHeaderProbe.cs": {
+      "sha256": "5bb0bb9829c39e03867edaefcce9dcb7cfb5b0903672210939025aa5c1906eeb",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/023-ContainerHeaderProbe.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Sorter/Probing/MediaProbeChain.cs": {
+      "sha256": "10914799eea2db66cebde5a97f843e1f4f68c5b6eb566cd824f4bfdd090871fc",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/024-MediaProbeChain.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Sorter/Probing/MediaProbeResult.cs": {
+      "sha256": "53b0404e037a7d858b430faa0016c47dc071212d5a63cd8fa612c21fe5e8bf90",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/025-MediaProbeResult.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Shared/PythonProgress.cs": {
+      "sha256": "d6940dc0156bfd5f0c5313aa694f22682dee488943b91a46334d16d7b88b3a87",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/026-PythonProgress.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Resolve/DraftDiscoveryService.cs": {
+      "sha256": "f0a7bcc3f8be82f3e839fde86b57bb1960d0c948e1312c9ddc3235673da1864c",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/027-DraftDiscoveryService.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Resolve/ResolveConversionService.cs": {
+      "sha256": "75b0dde987e7b3247b0129568217291588155d0b898f5d31aec0c8c69568a689",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/028-ResolveConversionService.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Resolve/ResolveModels.cs": {
+      "sha256": "a2453f9f99635c5a2abaddb377426f10d5ce4f4867159a73602a201e78f2be4a",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/029-ResolveModels.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.Windows/BossKeyProtocol.cs": {
+      "sha256": "633bb430b9fc7c12efd3a56fb056dcd742128a24569d649034177a9af77f5089",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/030-BossKeyProtocol.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.Windows/BossKeySession.cs": {
+      "sha256": "af3594e7518e0fd274173ae4f142b9ca74a43d57feeae896169102ede9463633",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/031-BossKeySession.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.Windows/BossKeyNative.cs": {
+      "sha256": "08bd13011835635dd7f20caaf015cbbb7c45bbc4e067fddf14cf28f6fc16c30e",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/032-BossKeyNative.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.Windows/BossKeyController.cs": {
+      "sha256": "3c925e9e0b364a42f57d646f2b77ab4989656b7bf46b7f1cf017cc55f4e63e3e",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/033-BossKeyController.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.Windows/BossKeyPreferences.cs": {
+      "sha256": "2eb86143e9af84b4ac0e4577eaca9fbfcedfd413db17564ed2d9a099f22570e6",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/ui-types-20261129-042925-882125/sources/034-BossKeyPreferences.cs"
+    }
+  },
+  "not_run": [
+    "dotnet build／MSBuild／restore／WinUI XAML 构建",
+    "Windows 原生界面与截图",
+    "真实卡与真实素材吞吐"
+  ],
+  "xaml_sha256": {
+    "winui/src/MediaTools.WinUI/App.xaml": "471d4fd7d0954dfb6656b323230abddf1afcefee3ddf0b2829f169beb8bc53b8",
+    "winui/src/MediaTools.WinUI/MainWindow.xaml": "a20a6ffb43be3f96f5191442c17d958cd5deb41d7427bb56fb08fd2f66361c4a",
+    "winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml": "e1c916e859707e40c0e5900602068cd8fc81b1a56898a0b6be7a0a64e608f0ab",
+    "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml": "b3791b019a1b0a9274f9588933421a49f8d5103661379221782e5839dc66e848",
+    "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml": "843e319e2cae65ca010d4be01a9f748898be2c91d9cc1a6587794a7a29300697",
+    "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml": "53d7575ce7ed2db02931c734816c1d8744021e6afe454e63d9ac1e6886d17ea4",
+    "winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml": "fdecee62a860b165e6584c83d65bf3d30cf7ea6df099ce04517fe9a2393edac4"
+  },
+  "references": {
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/Microsoft.CSharp.dll": "d935a134b929f4bf1dc50cea0cde066f56ed7176b7449c5db9bc73e01be53fe7",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/Microsoft.VisualBasic.Core.dll": "ec8f2baae5bcdcbb3ef930bf4bfdf8ce8d5113f6032006a1fce1f7234dc94f54",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/Microsoft.VisualBasic.dll": "44b9c3ef52b890961a3f70ca10ad4e32b59a144530ceea08ae2847a369218617",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/Microsoft.Win32.Primitives.dll": "e03a11071a846f6e581788b6958c983b7036fd4fbd1eea15cdb8ca4d5dd0a15a",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/Microsoft.Win32.Registry.dll": "cdacaba3b791a7d9de57f58bfaf5c69b2824239fbbb81f83ed164041c113fc07",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.AppContext.dll": "19ae217672164f5034c03af5d21bd8f57af03ef785bf6276d0dcac680c978e38",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Buffers.dll": "d6d6abe4a8ebc4ef1d548f07b83b28e2d6ddd270cee325da2b7d7673401907a7",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Collections.Concurrent.dll": "9bcd10cfc623467e9b763ac795094b8263f8c273d57336311d2c8d69c1a4ae94",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Collections.Immutable.dll": "4aa2ef6b001e535601f7cce6ee48d050247b138a13ce4fca9ebd67af9fabdb17",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Collections.NonGeneric.dll": "c895746f663437e72d24f773db6fd8de2635624d76cb0cc3da2e72d0e6b0ca82",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Collections.Specialized.dll": "166314cbfd816f8eb4ceaf15bddbb5fe0d07e00fd23bb4b1698745e253f12ae8",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Collections.dll": "a64403e9dee3676600db42b1e3b3a593eb264b9afde1bb02b4955c2c6e24a4d6",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.ComponentModel.Annotations.dll": "b0d24674b2c68edfebee940529422061466b14bd3735500e2badff71e9ac6990",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.ComponentModel.DataAnnotations.dll": "c37b261292fcb83561035da16f5e3d904f0d3ae8e29018b53e9c8a4a39518644",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.ComponentModel.EventBasedAsync.dll": "9676a250713baa2342f9cdd350d088af5d327ad63d76bd2299224891ffb46d46",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.ComponentModel.Primitives.dll": "5d139c4a9efc93827e427f4385ca4c65b87ca02b40c991f4b1c7fdeebd1534bf",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.ComponentModel.TypeConverter.dll": "c88833e6d121c4181a836df51bde8a17a65cf365d4e7a809af92a500ab358cf7",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.ComponentModel.dll": "044fec189c5b9bbf816677b9286aa026d7620104fec040ff99e88ddfb6891bb5",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Configuration.dll": "dcf9455232ba13b402fc45266077500b229b473461d5a4b654ebcb5993e7f6a9",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Console.dll": "2c424cc43f35ddea35d3c3a6c564e80ab20153969f827ae961149cf66055eae0",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Core.dll": "4e7677eecee4943629220a94d30d0f13425c435940d63a0ce5b53406e7bf3445",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Data.Common.dll": "86e5cca942649d59706774af697688b56731a86413a704a2b9d313cd816f405f",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Data.DataSetExtensions.dll": "0ca66f901caf636cc66bab36cf5b17746fe4a911b25c95ea381b8d38e5e3faea",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Data.dll": "d8ced450422f0b6bb7e3ef6127791ca5a6dcdccde7b8ed0d1658b378d884278b",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Diagnostics.Contracts.dll": "adb4631e8d7482072156772fc683f73428337953213b065e587972b89de9c1a0",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Diagnostics.Debug.dll": "34bd3d92cecfb5debca46af4eb7e5b5a72ddfa9d080dfc272ec7feb01ff01793",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Diagnostics.DiagnosticSource.dll": "49920c47d95a42fed4699352ea7825fbe1beb840c59dfb2523268a3cab72a950",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Diagnostics.FileVersionInfo.dll": "172d274d74e90812962319c1c9804a9d99e6a83452df4bac96e429df2f3bf954",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Diagnostics.Process.dll": "881567c2c83e2c50c1dac02f6de45fb6a646475783c791e419f87e07dc14e6b2",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Diagnostics.StackTrace.dll": "a6b74a5e46e0d50a3fc0b5129faa9b59e7487f00c61e2e43ad26ac3d0f0cc99d",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Diagnostics.TextWriterTraceListener.dll": "19cb2696c928c190b574dccb79a9fc38d54107782cf80ffdf01d5e66aa3f9e72",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Diagnostics.Tools.dll": "a942a1c5046635e88d6b3338509ac483e74c78f381b0120d5b5b87228fc5139e",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Diagnostics.TraceSource.dll": "4861cdd89f95cc060c672bfd42a648e33ec1c7fb4e770717d9dc07619eebe5d8",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Diagnostics.Tracing.dll": "bdad05db684b639eb4a6872443afaef27b229d7e2b4ec091d45a26d5bb1e911f",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Drawing.Primitives.dll": "2440905a420ee1c07bb577653f5b92b4894f38c669f5216ae4c964587fa3f0fd",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Drawing.dll": "ee8eb5baa484b1df38bf2fa3dbe5d9c462eb078c65b0a7f683a5c36cd0d215fd",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Dynamic.Runtime.dll": "f9f3657e65342e31022135bf7a2764a14ee047aa84501ad7fbca1d2869d24e2d",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Formats.Asn1.dll": "83ba10a20e844820d5c09a7b9adf643e065561fa86795755f08bec98566ba76a",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Formats.Tar.dll": "f774bd956b0d6671aa982effb254eb23a590ab46bf517900f8f9528b84eba657",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Globalization.Calendars.dll": "b45d645e8862cf98b16087b169e629d38ba0fd7b9bb4e64e13f8e0a6e91d5f97",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Globalization.Extensions.dll": "94efbc1545b8f6e6da2ec33e4efae73abfedfa298b0a43203dd976995bffff17",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Globalization.dll": "1f1c7639dedaabf4a1e48a1d94bf5f116320a411ba4ce4ac7d3ba1842d61b4ee",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.Compression.Brotli.dll": "250d8f58de8dac51df12dfd87df1a35a1714b0998141974f3e530ef4cb611a16",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.Compression.FileSystem.dll": "73469ea2e855d27de2fdf7499acb769ec4851eef84e09ba6407423346a675754",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.Compression.ZipFile.dll": "b08bb5739cf58aa7a833d610cf77d91725d4f3d0247feaf2f14785e40b8e5c0f",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.Compression.dll": "b8162c6edc2001aa6f6362897375afa31ab9e56b5a263a96e8ce135bfbdb6b3b",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.FileSystem.AccessControl.dll": "802b180855921bba544af3fafd4a13ef51ab55c904b9e770ce7c142eb35fb58d",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.FileSystem.DriveInfo.dll": "80ce76a7ddfd96d6d7e41eb6086ab32ebd8b483743c0d8f22ee12ba4182be993",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.FileSystem.Primitives.dll": "ad56f58c866699a3a9bc027253f7df3a17420b1f575b1a3b687257b401620636",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.FileSystem.Watcher.dll": "285c7967e5fe6826a682d8315e3858ac62a8eff694a743f24cb75cfdf5066084",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.FileSystem.dll": "fffab4d0576a118bb49cb2c98a7262987128fdaeaf39ff54d0ffc3f97d0e9526",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.IsolatedStorage.dll": "f72c2791dff144c1e88ddde6fc961c0759302f87c7dfc6a2377df899519792d2",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.MemoryMappedFiles.dll": "fb31226ccb6a7a4fcf1687b5d78842dffc19626b469a4a7db679b103d5a2281e",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.Pipelines.dll": "9588ba8b3dfcc22c1d08e50b7bdabe627dca050d426572a211ca685916ff7fba",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.Pipes.AccessControl.dll": "926495d164512bbd81bc84bb3e54d44532d39c01e634e180dbc2707c1ac445d1",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.Pipes.dll": "4a55d736d0ff82f5cc7a9a888eaad47c47187a91a1e4e7629bcb941a54a1cc84",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.UnmanagedMemoryStream.dll": "fe8b26898be0430595e5731c3e3481555eb9b36e99230822f7d19fe70354b79f",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.IO.dll": "2f16d298efb3d8d5e748316bb8b7d251de61bcfec064a7ce0ed14e7e0b115b8e",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Linq.AsyncEnumerable.dll": "bfcb977dd08395c8890d05704f21bce1bdd51f9431a08b2947e513b133e4c926",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Linq.Expressions.dll": "0b821c5b61d7ab1c3955d8b5b9759674dbd729e5e7ca046caaee6c24ba6a6d1e",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Linq.Parallel.dll": "b5d2867389ed97eee2362a6ac91a7b97d1e7e2de5382745a6e99bc94c83bafa4",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Linq.Queryable.dll": "aca1dcb56769f627a86e8c6951a9ba939b15f62c94fdc7731323ac4977eecd94",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Linq.dll": "58f5de9c6794c501f7cd61716965267c647db9bf2ab563f220bef3386ac57ff7",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Memory.dll": "0967ae7ced972e79b5bb8571f2394f8ac400ce226c5b34ec8cb94826a7204252",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.Http.Json.dll": "11c89192ddd979e0bd6573a7bef3d4a8d5fd3291868f95c70096ed6b47db360d",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.Http.dll": "a401634f1960b65f1fb579cda4614dbb03ba0a764a350c648a0046a968776343",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.HttpListener.dll": "df835d20c93409a0cffe9a68175b4c1d05f80c059a24472ccdf5814644f991a1",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.Mail.dll": "17f4154f7e869f07de73dd35c4ef7f46f5d9fe143f578ced23b8315705e143f1",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.NameResolution.dll": "dee7f972c8e6de745298c3bc84cd15e26a5893c091bc6a7e86a2ad0d8987c6f7",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.NetworkInformation.dll": "c12076c8e2b9d09b345ec4baba9de87f169f01dacf3ea1a70a0ae6b25177eb1b",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.Ping.dll": "018377f41da1cb89b0ad03b98e63aa7a7f33bc0dd7b794ee2f4ef04f4c811fe8",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.Primitives.dll": "6152c7f537dc2991e430d7fc90733f013981dc3caae11562cded2666af885287",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.Quic.dll": "fbf9dc7bbc5e5c7cab0fecd2bbe13b19000d37902e0b2a783706d38597a3aeb8",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.Requests.dll": "d47db50a072bb2d80cec7f3d53d798f94fdd14db293946850f2df292adf8b9c5",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.Security.dll": "eef802e24358992cb5574d3c777db69fd9f3b3ff5e935c73e75e1f4cff882fc3",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.ServerSentEvents.dll": "f1a7949444fd73e619dc3c3bc09758c1e304c8dc49c078c9e3caa9b6e33c9a6b",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.ServicePoint.dll": "0babed30e96cfff3e4a504bc0c471a2808eab772db7d5f1af648133a8bd88914",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.Sockets.dll": "b6eeaff5bfc84fd8634c88e1e15b9b8b734463ca7c1f4137eea4729d1f41987d",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.WebClient.dll": "713c74f50531929314a596f9ec884a1dab5ac7db17535c79eb0ed50f8f97bcf9",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.WebHeaderCollection.dll": "d68d3edfc8da9d6ee980de578756794abae5b6a0075e6201cd7108d0c373ab25",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.WebProxy.dll": "3702d48b63a4a398f03265cd34d17ed1e0d8a7c3e2c964b2fbd21d9998c98354",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.WebSockets.Client.dll": "c4a80f33fb2bc105f504f47f8472d15d4e1250d1869ccc8b3c57da9131f26bad",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.WebSockets.dll": "5eab2a662d3d39188e491a407ae90218e148164ec306280943c1daf16f4c485a",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Net.dll": "ae252bd9645fe5c0e0bbd491ac9d079019c37c2322da8d7fb47af3c38ad3afc1",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Numerics.Vectors.dll": "11adec08e8f0a50f570b8484a7e3847252e8971a519b956531aeb1098b6c66b1",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Numerics.dll": "ca9c4a42f271ebc7994f48ff39a768030add54381b1de27d0c6c78046b2f8725",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.ObjectModel.dll": "dcbe703d9072a5e91e4180f705f2571ef9574c9f3b5668ac3fad8149aba02b90",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Reflection.DispatchProxy.dll": "9166c73ddce717ca79c59481b0bc56ecf28eb4e3018def6f19194ce2350ca6a3",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Reflection.Emit.ILGeneration.dll": "de21e9c0913c7652ac6be8e4e92036a004e1860235b72023e5fd530f6abee4d6",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Reflection.Emit.Lightweight.dll": "49a8f94f657858eb5acc5d084b4e26288fbaf115bab727f24f70ff5394499d94",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Reflection.Emit.dll": "a3f46656770cc3899ad63aeb307fee2273c46aae2cbccde307b922209fd70668",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Reflection.Extensions.dll": "5cc05c46135ddae5b805fb442521f1c521badccea7cff2e62934119c6bbc9b2c",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Reflection.Metadata.dll": "b16812a42336391b05db0252789c7c857d09437417bf496f81e21d9eae5df5de",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Reflection.Primitives.dll": "274fbe387716fbd155ca3f5b7a709653617634503374132cba23e83ec2f1d7fc",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Reflection.TypeExtensions.dll": "ce8d12c9db98e62bba2015ff7b8d2d0c929e66657f0f43b6f64b5cedd00a8a88",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Reflection.dll": "6ed96b3036ee6735024c13efbf86d713ee148be7ce786f10c892b318b2f60b93",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Resources.Reader.dll": "08cb34e20c3cea130435e60491d14c2e7dcae8176d9dfe4100bc1bea5173b4f6",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Resources.ResourceManager.dll": "4dc61a23bd2691c3ebfebb932e168b2b8ffbe1493240d9baa4af6ab9bfeb8eab",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Resources.Writer.dll": "60ac66dfba020427fa24d0e0fde77674f2b29b5575f3bc65a311c8b8d240f3b2",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.CompilerServices.Unsafe.dll": "03acb377e9c6bb3cb94c3ae936abbeb2116d5abe20a40ee7cddcf3bf79fe4bdb",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.CompilerServices.VisualC.dll": "893e6714e45324cc6a0ceaed66a8cc9c25aec460fd32bd963f25b7eeceb315fa",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.Extensions.dll": "505de832352639414c863d4ffe8e85a2c2a1a0365135d5011ac282e2bce665ab",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.Handles.dll": "a9ad92c59dcd23003da9f9e0cfa8c40f5004b80fc54546b3497e76d27c70ebe1",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.InteropServices.JavaScript.dll": "0c574acc1843aa915aca09634def386c94d78d5612dfced0ad5bc4c087a97d99",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.InteropServices.RuntimeInformation.dll": "60b6869f734182b7598c538e88237720adab7802c16a207dab5beefc285b15e0",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.InteropServices.dll": "d8be5984b8279f65f89e3870f9ff60da6fac1e3ad4a9df1f74f613ef1c02bc53",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.Intrinsics.dll": "2aa3e521f62c08bc8824d57370065ebfbb0e004bffaab06f1ffb4dab2586bed7",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.Loader.dll": "1270a8614c0e52f515bd90954c9faf1868ebefbad9adb44b42505cf1c7999078",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.Numerics.dll": "74226ef0ee4e85491574c1a26a5613cbb6646d13ffb2fdd75ebdec2b52ef1e09",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.Serialization.Formatters.dll": "574fab415a655db7296ba9b411aa1fee901128c55aa575eb9aaf162158d40207",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.Serialization.Json.dll": "6128c4b7b0df3c003fee4a4bf6cc2454e928f8704ca426ed3ed20e6a62e0be02",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.Serialization.Primitives.dll": "718c000113da316d331cf8235cbae75385dd3e668b0d324c3a17040d7260ae22",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.Serialization.Xml.dll": "80437c5a8fdc02990ac0b6449b1d0b1b7f119b151e5f08c96463f862cf7a7c9b",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.Serialization.dll": "c3bb130d65bed6d1ea2ea98bd952822fbc7b8235db772198100389f9b96c9999",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.dll": "41c7d5014db4b4bfe1a95b8692991ac64c69bbfaa4f6a7cd1d63c61d8171bb9b",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.AccessControl.dll": "f4028007a91e54cb3c2eee5449a8b37db9f0a4eeaa1a340312dd3638016d3bea",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Claims.dll": "56dae982cd32e5f0696cf37496ab4323efc6a5eb51e978f8447cb8ee3058db4e",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Cryptography.Algorithms.dll": "5df4d30a1b367003733b1f5ec2ebac10e03357c93a52b494276f21572770e2ca",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Cryptography.Cng.dll": "e1eb337a638d732a7ab8eff00f043e98d8c0311794d67b32481404979048f020",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Cryptography.Csp.dll": "24347e8507eee2e14f31fb7f46b2dcea545e5595004dccc1b57c3275b2447990",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Cryptography.Encoding.dll": "99fa6fea76c49e9bf0a53f530861dba1df0cf63a83a2e075e6cda908c29e9ffb",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Cryptography.OpenSsl.dll": "c67e36b9eb52f700eaa40e63f6bec283a1ed3be8aec60782e6e8c5467ed32555",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Cryptography.Primitives.dll": "584fca5e47414c7bb60d3db65a10e8060640b85b443eb884743ec2a1df925fce",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Cryptography.X509Certificates.dll": "eee9086b5dc0ea31b33c137ca2f11e4b1f86e2aaf8766f84cf5cc917b91e88e4",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Cryptography.dll": "9da531cfb167f4db647996b36310acb8e1137e8f8f7b8c9db26f2b6f7fa2d9e3",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Principal.Windows.dll": "d07bfd6c4099cda936d607b3d8e4b644d2375ebef2a6b6aa6c6e3c5bc2830309",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.Principal.dll": "42432e452bad02db02dfe21293f2b2955d5d5a03d056139d056584fd9e93a542",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.SecureString.dll": "78c904ff85b0a97ee10824660cd9716d2c1df22f0eae6eae0f7007e8907fcf6c",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Security.dll": "75275cc0bb178804a9f15f56d1a4f789014a1d210294a33cb674dcef068da669",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.ServiceModel.Web.dll": "5cfcf5962d1e5702ec64bcceb75091b774c153460ccaf39db96c9f05cfea6c35",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.ServiceProcess.dll": "324c4d1385bc1cdbd3d4d83b0ad97de81f5e296622e272dfc5c0433ca59e639d",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Text.Encoding.CodePages.dll": "ef9dc7ffd9047f6dc3143b4f15c8f16ebb4d0407a5fa39b32940dc6e0292c38d",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Text.Encoding.Extensions.dll": "7b44c7a1eea1b1507aa78a79430437f6659aa31069a81abb5101c9f6870c3f30",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Text.Encoding.dll": "10c7d3bd1a27b47ce7bae70f2f11078d8aff51a50eb561fb735e45b712f0a00e",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Text.Encodings.Web.dll": "284e4dbc9db73582d070e860b789e64b1f2aa77eddea61db0d772f9fde1ae4cf",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Text.Json.dll": "1d8417ef07852a6e5edbf78bb7b671eb0315aa94733df675a3af1070e63d8880",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Text.RegularExpressions.dll": "9c2f74357e6951f1eaa5199ada3fc6c8783566e7322235a27dbf3753f8e408d7",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.AccessControl.dll": "f003f2e8f011e855a9a8577828aed8d28392606fe8f2d29e443b3f449a9a2358",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.Channels.dll": "d6a6c41d6251be38ad6d34bdf80667b32e521a3d09b2f76d0040bdd103f222e4",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.Overlapped.dll": "7bc8d135a3790780185801229ef22a64b61661b170bcdbe1d6641788b87e1cd1",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.Tasks.Dataflow.dll": "0155857c1b1d744172b181bfdc677e464445f38cd46ad6d85716aa19f7d8d245",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.Tasks.Extensions.dll": "fcdc3ff097e5d0e6b73011b5245daa14cc7764fe7e89cb3a318ba9f39c6b6323",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.Tasks.Parallel.dll": "6f6dfb3931ec48dbc143769c5fe3234965820182c657edb8373d8d77a79e99c1",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.Tasks.dll": "6f475481f6161a14e0367f5cd3683794c47097618e93b8c7d1892e7534d7d128",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.Thread.dll": "ed8bb26477276526d6bfa55e6f8bec7ec52010e82b95459adb08dc2bbe539292",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.ThreadPool.dll": "201bda0fc561b3bae3d80c5857b0456dcb3bfa5f49f73a92f1d337ae1f05db5f",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.Timer.dll": "974945bedd1eb4035c23ab0de92d594b71a95cff176621ce5093e1843bc6adda",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Threading.dll": "ed1958791133ce639eef8e3cc55efb4400e0e8964e760c56cdfd8d7bd8f48299",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Transactions.Local.dll": "1ecd1bff078863ef7bcee4dbce33a24564259833365261c9228e095044446622",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Transactions.dll": "776afe589cd7d014ac2ed069f88c99ce9174cacf36b40945f016fd41f58423e9",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.ValueTuple.dll": "3dfbf9a762fa6064fc099ada02ec292a4d482a4ccf52775196d5fd8f09b2bbb0",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Web.HttpUtility.dll": "2a44593096397f1490f55bdb172b40de09410abe64677c1033a69b4fb9ff9458",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Web.dll": "d30bfce81df0b96560f9b56addfa78dcb1e9eac453c093086412c23accf2b29a",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Windows.dll": "e412458e593a53539501972743b56e1567b33d60fafeaee3d217d7876d04b0c8",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Xml.Linq.dll": "861018bf7ef2388aab8afd1fed8a73719b7993bd14201d05cf1030e01bc8fe0b",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Xml.ReaderWriter.dll": "c24eddb7e73f2bbc6fe42fa3620888973e7aa0b3d0de696d48817661d14fe8ef",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Xml.Serialization.dll": "71f0bc5c87a6ab5b6682c061a8a7fab5b75359dde330e3f2df432197eebc1a67",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Xml.XDocument.dll": "fae3dd7fb0c76b86978e19b4db7833b608cd029abd1d6626c111528cc702f040",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Xml.XPath.XDocument.dll": "37a413040410c7b591d8345ab61fcd81ba1ca9c226c6c9d578f552bb54ef2aab",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Xml.XPath.dll": "6ac2163eb1d62465ed4d61d10dcd1dac5f9130b734c4120abb214950c31be7ec",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Xml.XmlDocument.dll": "e64193937a2e16f84030f9cf8005f73291d1fc797bb1b57ebd8af956fdb7a440",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Xml.XmlSerializer.dll": "765790b89be9dc8851f7ac55e9616d854a2158ec19f4e730ef6ac43937b2bbd1",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Xml.dll": "9c8996e09c9719049957b3a8967f96db3cfbdb2cc6ce926edc83f911d9bb52c7",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.dll": "3d2e1ba154c6d50140fedfe22ce395ee78efeb9c709dcb1aa4b48491375c9e0f",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/WindowsBase.dll": "f4632c2c749d98402a6348fe1f33497ed50678b4bd0ae4331c8b8b2b0d2b2243",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/mscorlib.dll": "2b354b53b7368a8d6f76b91f6fac4bbc3224d26eb604f0f998f8c4aa01f1e712",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/netstandard.dll": "f1b34f3053b06ceb20e027933fd403df31bfc065c5ced188ffb98e08f7b78e55",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-s1f-1127/pinned-nuget-2.7.0/Microsoft.WinUI.dll": "6eadf72b1335015c6c90c9dc91ca5c218d7f00b1c9e63ffe0a47c55f6792bfff",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windows.sdk.net.ref-10.0.26100.57/Microsoft.Windows.SDK.NET.dll": "c633ab241cd09846c2aa409f0bee2026962610404a7bf132c75cbd66b0e5a9f4",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windows.sdk.net.ref-10.0.26100.57/Microsoft.Windows.UI.Xaml.dll": "266aa43588ffa3ed870138057a62e286a92ebfd73ffa7fad56c4497e8347fbeb",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Security.Authentication.OAuth.Projection.dll": "98a370a38099a34fb71c15f75074a257651a1304c85e6b7d798f993f02a80a51",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.AppLifecycle.Projection.dll": "8b24a15dc3c6489cafbf8f919d79de793e170789d85a0c6b54f1b032fe12f2cb",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.AppNotifications.Builder.Projection.dll": "6518a14887d2631bf9aaffa3af7273cf0393156b32d8cdc67acc4414a9334e75",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.AppNotifications.Projection.dll": "b1fa6777652485a0a36dcbf5ed82d2f9c54ce997cc88e882e4a4409c83b22afb",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.ApplicationModel.Background.Projection.dll": "440bdf10e53abc5e916cb65f0bc5138d620a0ac274baa488d030eb2646e1c744",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.ApplicationModel.DynamicDependency.Projection.dll": "d1fc685ec76a5bbb58986687c2eb0a37dd479939aac8a5425dc3f6752f742de1",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.ApplicationModel.Resources.Projection.dll": "201e49b034493c90ed799c5422c7418d96fe06e123a0f5eea872eb1a61bb582b",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll": "7a7cd40e96e622f645cfd2e8af9574d58955c84bca3a195243a22cf9d069a61b",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.BadgeNotifications.Projection.dll": "eddf2ddc913fa832d7c3dd1f1841110f5eb709a48cdc0c1d8858d7a882ea06c7",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.Foundation.Projection.dll": "f86c0d62b57689239f879e58fd697797993e2c9a0472e96b69f478fc737db51f",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.Management.Deployment.Projection.dll": "09f052f85b09f51f173712c5952a7d4d99e63811062521c0db49740317f5a8b5",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.Media.Capture.Projection.dll": "48ce32ab06067c86729e421e0447e6974669d3fe4d4df9bd8209499f7e3badfb",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.PushNotifications.Projection.dll": "31a7dd9e40ac20bbb7b68b789c58329cce2dc089154f30384ea3c1d130b8ea15",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.Security.AccessControl.Projection.dll": "4702d6501938ccfac525ca64fd9fb19418581bd6c1c996bc5bdc82834c0eeb45",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.Storage.Pickers.Projection.dll": "fd692f307db00a5bb766b2b87e80b7e0227abd5c437277815dcebc41bd036680",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.Storage.Projection.dll": "bbc3e055af3a3ea208b943af061a0079e486edd813dd62bccc3563e74e1acce8",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.System.Power.Projection.dll": "150e691755c551f613896932ae263d1c5bf4935e98b71e9624b111590a7e1fc3",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.Windows.System.Projection.dll": "1ba36585566a921a2f0792cb586860094f9903bcf16a0e2e93d6ac39463bbe00",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.foundation-2.7.0/Microsoft.WindowsAppRuntime.Bootstrap.Net.dll": "d9dd23b9786fd7bbe48f86434c6fce546d158dbbba665c104bca2e2d868661fc",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windowsappsdk.interactiveexperiences-2.7.0/Microsoft.InteractiveExperiences.Projection.dll": "fa7956c8bd53bf857976a2c74ce41c74aef82e1390faa574df239c83357e9e0c",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/sorter-api-s2/microsoft.windows.sdk.net.ref-10.0.26100.57/WinRT.Runtime.dll": "bcf3a14e8712a90837fc5c0d8c8a24696af2bd7f74e9767597ec81ededfb23db"
+  },
+  "source_changed_after_snapshot": [],
+  "result": "PASS_NON_WINDOWS_ONLY",
+  "finished_at": "2026-11-29T04:30:12.151249+08:00"
+}

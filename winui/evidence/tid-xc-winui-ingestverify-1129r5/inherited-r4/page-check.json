@@ -1,0 +1,30 @@
+{
+  "at": "2026-11-29T04:30:14.780871+08:00",
+  "result": "PASS_STATIC_ONLY",
+  "checks": {
+    "separate_copy_and_verification_summaries": true,
+    "separate_accessible_progress": true,
+    "copy_result_and_controls_before_background_verify": true,
+    "auto_open_does_not_wait_for_verification": true,
+    "auto_open_uses_all_copied_actual_directories": true,
+    "navigation_stops_display_only": true,
+    "manual_open_available_during_verification": true,
+    "incomplete_all_verified_can_continue": true,
+    "source_card_retention_visible": true,
+    "old_fingerprint_claim_removed": true,
+    "all_five_verification_states_present": true,
+    "bad_files_red_and_individual_retry": true,
+    "manifest_load_and_continue_native_picker": true,
+    "new_hint_wraps": true
+  },
+  "failures": [],
+  "sources": {
+    "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml.cs": "8a234a75921d5d820b1c84a6a38c9e9916d523f5760a25cabef6ef1401cd3fe7",
+    "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml": "b3791b019a1b0a9274f9588933421a49f8d5103661379221782e5839dc66e848"
+  },
+  "limitations": [
+    "未真机构建",
+    "未启动原生 WinUI",
+    "未验证深浅色/缩放/窄窗布局，无真实界面截图"
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "at": "20261129-042416-868661",
+  "steps": [
+    {
+      "label": "局部编译",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/sdk/10.0.100/Roslyn/bincore/csc.dll",
+        "-noconfig",
+        "@/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/legacy-20261129-042416-868661/compile.rsp"
+      ],
+      "returncode": 0,
+      "output": ""
+    },
+    {
+      "label": "段3保留安全回归",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/legacy-20261129-042416-868661/LegacyIngestChecks.dll",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/legacy-20261129-042416-868661/fixture"
+      ],
+      "returncode": 0,
+      "output": "PASS 46 assertions：隔离临时文件服务自测；不是真卡或 Windows 验收。\n"
+    }
+  ],
+  "sources": {
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Ingest/CardIngestService.cs": {
+      "sha256": "fba30b81f28a26b727aeacafeae26c68f99c04b3f8016f5ce667fac78191e81b",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/legacy-20261129-042416-868661/CardIngestService.cs"
+    },
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/tests/CardIngestSelfTest.cs": {
+      "sha256": "379791e4af035a2ad3dff081f52adefd2bbc8dd0300544ca06cb765759d54095",
+      "snapshot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestverify-1129r4/artifacts/legacy-20261129-042416-868661/CardIngestSelfTest.cs"
+    }
+  },
+  "not_run": [
+    "MSBuild",
+    "WinUI 应用构建",
+    "Windows 真机"
+  ],
+  "source_changed_after_snapshot": [],
+  "result": "PASS_NON_WINDOWS_ONLY"
+}
