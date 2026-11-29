@@ -1,0 +1,7 @@
+{
+  "at": "2026-11-29T08:20:40.134198+08:00",
+  "source": "winui/src/MediaTools.WinUI/Ingest/CardIngestService.cs",
+  "backup": "winui/evidence/tid-xc-winui-ingestfix-1129r8/backups/CardIngestService.cs.before-legacy-filter.bak",
+  "sha256": "e9cd599ea40f034433537bd6ecf454aaf194b273e17882e4d8336ea425f07ced",
+  "reason": "首次全套抓出迁移误作用于新清单缺失副本；仅按旧版字段缺席迁移"
+}

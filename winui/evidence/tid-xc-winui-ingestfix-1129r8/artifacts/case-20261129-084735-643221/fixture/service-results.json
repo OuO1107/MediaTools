@@ -1,0 +1,12 @@
+{
+  "result": "PASS",
+  "assertions": 13,
+  "cases": [
+    {
+      "name": "\u65E7\u7248\u574F\u9879\u6E05\u5355\u5148\u663E\u5F0F\u7EED\u9A8C\u8865\u5143\u6570\u636E\uFF0C\u518D\u96F6\u8BFB\u56DE\u8865\u62F7",
+      "result": "PASS",
+      "assertions": 13,
+      "seconds": 3.425022
+    }
+  ]
+}

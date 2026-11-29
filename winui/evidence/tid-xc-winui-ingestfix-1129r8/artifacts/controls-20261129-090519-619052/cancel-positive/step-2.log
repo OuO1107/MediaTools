@@ -1,0 +1,2 @@
+PASS 最后文件发布后的取消仍可续验并通过
+PASS 15 assertions；仅 Linux 隔离生产服务测试，不代表 Windows／真卡验收。

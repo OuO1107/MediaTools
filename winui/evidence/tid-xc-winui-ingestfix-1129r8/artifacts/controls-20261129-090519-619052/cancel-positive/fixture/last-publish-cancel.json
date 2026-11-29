@@ -1,0 +1,12 @@
+{
+  "cancellationRequested": true,
+  "publishedAtCancellation": true,
+  "identityReadsAtCancellation": 5,
+  "Cancelled": true,
+  "CopyFinished": true,
+  "AllCopied": true,
+  "AllVerified": true,
+  "copiedReloadPassed": true,
+  "continueAvailable": true,
+  "legacyReloadPassed": true
+}

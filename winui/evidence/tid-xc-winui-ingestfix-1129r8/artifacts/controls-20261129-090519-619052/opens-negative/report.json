@@ -1,0 +1,81 @@
+{
+  "task_id": "tid-xc-winui-ingestfix-1129r8",
+  "at": "2026-11-29T09:07:03.708663+08:00",
+  "sources": {
+    "[LOCAL_UNIX_PATH]": {
+      "final_sha256": "f7fc2662fe65b413e874ea3de1b901db046fd8f28c2bd97f79d681077b38307e",
+      "snapshot": "[LOCAL_UNIX_PATH]",
+      "snapshot_sha256": "590f672916ba208f5d544421e73456cfab7af267b26f4194612978b6a7826538"
+    },
+    "[LOCAL_UNIX_PATH]": {
+      "final_sha256": "27a5b3dbdab07b9380c8b41dbc09e1804665ce87846941aa97c8b3e05469ef12",
+      "snapshot": "[LOCAL_UNIX_PATH]",
+      "snapshot_sha256": "27a5b3dbdab07b9380c8b41dbc09e1804665ce87846941aa97c8b3e05469ef12"
+    }
+  },
+  "steps": [
+    {
+      "label": "局部 csc，警告视为错误",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "-noconfig",
+        "@[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": "",
+      "log": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "label": "真实服务定点回归（带 strace）",
+      "command": [
+        "strace",
+        "-f",
+        "-qq",
+        "-xx",
+        "-s",
+        "4096",
+        "-e",
+        "trace=openat",
+        "-o",
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "service-case",
+        "[LOCAL_UNIX_PATH]",
+        "先完整拷贝且无目标读回"
+      ],
+      "returncode": 0,
+      "output": "PASS 先完整拷贝且无目标读回，显式核验才通过\nPASS 27 assertions；仅 Linux 隔离生产服务测试，不代表 Windows／真卡验收。\n",
+      "log": "[LOCAL_UNIX_PATH]"
+    }
+  ],
+  "not_run": [
+    "MSBuild/restore/WinUI 构建",
+    "Windows 界面",
+    "真实卡"
+  ],
+  "service_results": {
+    "result": "PASS",
+    "assertions": 27,
+    "cases": [
+      {
+        "name": "先完整拷贝且无目标读回，显式核验才通过",
+        "result": "PASS",
+        "assertions": 27,
+        "seconds": 4.0074701
+      }
+    ]
+  },
+  "destination_reads": {},
+  "observed_read_opens": {
+    "视频.MP4": 2,
+    "边车.XML": 2,
+    ".hidden": 2,
+    "zero.bin": 2
+  },
+  "trace_sha256": "696ad1c66bf5e8bfe810219ae635b9edf3100b4e241e1676da62bbaaa9bf7ba1",
+  "trace_gate": "FAIL",
+  "result": "EXPECTED_REJECTION",
+  "source_changed_after_snapshot": []
+}

@@ -1,0 +1,10 @@
+--- final/CardIngestService.cs
++++ negative/CardIngestService.cs
+@@ -622,6 +622,7 @@
+                 file.State = IngestState.Copying;
+                 progress(new IngestProgress(index, session.Files.Count, file.RelativePath, "拷贝", directory));
+                 // FileShare.Read 拒绝并发写源文件；只读打开，永不回写时间戳或删除源。
++                using (var extra = File.OpenRead(file.Source)) _ = extra.ReadByte();
+                 await using var source = _openReadStream(file.Source);
+                 EnsureSourceIdentity(session);
+                 file.SourceSize = source.Length;

@@ -1,0 +1,8 @@
+{
+  "Source": "[LOCAL_UNIX_PATH]",
+  "Destination": "[LOCAL_UNIX_PATH]",
+  "CorruptBackup": "[LOCAL_UNIX_PATH]",
+  "sourceOpens": 1,
+  "destinationOpens": 0,
+  "backupOpens": 0
+}

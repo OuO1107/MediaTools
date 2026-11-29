@@ -214,9 +214,7 @@ namespace MediaTools.WinUI.Pages
             ResultDirectorySelector.IsEnabled = canOpen;
             OpenFolderButton.IsEnabled = canOpen && ResultDirectorySelector.SelectedItem is string;
             LoadManifestButton.IsEnabled = available;
-            ContinueVerificationButton.IsEnabled = available && _session is not null
-                && (_session.Files.Any(file => file.State == IngestState.Copied)
-                    || (_session.AllCopied && _session.VerificationState == IngestVerificationState.Incomplete));
+            ContinueVerificationButton.IsEnabled = available && _session?.CanContinueVerification == true;
             CancelButtonText.Text = _verifying ? "取消校验" : "取消拷贝";
             GoSorterButton.IsEnabled = available && _session?.AllVerified == true
                 && ResultDirectorySelector.SelectedItem is string;

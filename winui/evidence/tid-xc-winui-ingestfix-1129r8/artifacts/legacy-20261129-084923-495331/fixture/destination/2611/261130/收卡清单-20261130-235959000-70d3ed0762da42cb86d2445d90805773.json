@@ -1,0 +1,42 @@
+{
+  "Version": 3,
+  "SourceFingerprintStage": "\u6821\u9A8C\u6BB5\u91CD\u65B0\u8BFB\u53D6\u539F\u5361\uFF1B\u62F7\u8D1D\u6BB5\u7EAF\u62F7",
+  "Id": "4786dbd2fb8349568cf8e59e40f9b0b8",
+  "SourceRoot": "[LOCAL_UNIX_PATH]",
+  "SourceVolumeIdentity": "fixture-card-A",
+  "SourceChanged": false,
+  "StartedAt": "2026-11-30T23:59:59+08:00",
+  "UpdatedAt": "2026-11-30T23:59:59+08:00",
+  "ExplicitDestination": null,
+  "EnumerationComplete": true,
+  "Cancelled": false,
+  "Error": "",
+  "CopyFinished": true,
+  "CopiedCount": 0,
+  "AllCopied": false,
+  "VerificationState": "NotStarted",
+  "VerificationError": "",
+  "DateDirectories": [
+    "[LOCAL_UNIX_PATH]"
+  ],
+  "PreviousManifests": [],
+  "Files": [
+    {
+      "Source": "[LOCAL_UNIX_PATH]",
+      "RelativePath": "redirected.txt",
+      "Destination": "[LOCAL_UNIX_PATH]",
+      "Result": "\u540C\u8DEF\u5F84\u51B2\u7A81\uFF0C\u672A\u8986\u76D6",
+      "State": "Conflict",
+      "IsDirectory": false,
+      "SourceSize": 0,
+      "DestinationSize": 0,
+      "DestinationCreationTimeUtcTicks": 0,
+      "DestinationLastWriteTimeUtcTicks": 0,
+      "DestinationAttributes": 0,
+      "SourceSha256": "",
+      "DestinationSha256": "",
+      "CorruptBackup": "",
+      "Error": "\u62D2\u7EDD\u7ECF\u8FC7\u7B26\u53F7\u94FE\u63A5\uFF0F\u91CD\u89E3\u6790\u70B9\uFF1A[LOCAL_UNIX_PATH]"
+    }
+  ]
+}

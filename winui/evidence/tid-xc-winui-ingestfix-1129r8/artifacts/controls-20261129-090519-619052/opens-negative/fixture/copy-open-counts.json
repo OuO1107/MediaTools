@@ -1,0 +1,38 @@
+{
+  "copyOpenCounts": {
+    "\u89C6\u9891.MP4": {
+      "source": 1,
+      "destination": 0
+    },
+    "\u8FB9\u8F66.XML": {
+      "source": 1,
+      "destination": 0
+    },
+    ".hidden": {
+      "source": 1,
+      "destination": 0
+    },
+    "zero.bin": {
+      "source": 1,
+      "destination": 0
+    }
+  },
+  "verifyOpenCounts": {
+    "\u89C6\u9891.MP4": {
+      "source": 2,
+      "destination": 1
+    },
+    "\u8FB9\u8F66.XML": {
+      "source": 2,
+      "destination": 1
+    },
+    ".hidden": {
+      "source": 2,
+      "destination": 1
+    },
+    "zero.bin": {
+      "source": 2,
+      "destination": 1
+    }
+  }
+}
