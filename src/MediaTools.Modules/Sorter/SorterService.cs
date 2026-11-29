@@ -1644,8 +1644,10 @@ namespace MediaTools.Modules.Sorter
             {
                 string dir = Path.Combine(root, "_orientation_sort_reports");
                 Directory.CreateDirectory(dir);
+                // 源报告即按批次唯一命名，避免同秒后批覆盖前批的精确路径。
                 string path = Path.Combine(dir,
-                    "orientation_sort_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv");
+                    "orientation_sort_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)
+                    + "_" + Guid.NewGuid().ToString("N") + ".csv");
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("分组,分类,原文件,分类副本,原素材归置,宽,高,旋转,显示宽,显示高,识别来源,Review,失败原因");
                 foreach (MediaFile file in files)
@@ -1667,7 +1669,11 @@ namespace MediaTools.Modules.Sorter
                       .Append(file.Review ? "true" : "false").Append(',')
                       .Append(Csv(file.Error)).AppendLine();
                 }
-                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+                // 排他创建兜底：即使路径已存在也只报失败，绝不覆写另一批报告。
+                using (var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true)))
+                {
+                    writer.Write(sb.ToString());
+                }
                 return path;
             }
             catch (Exception ex)

@@ -1,0 +1,81 @@
+{
+  "task_id": "tid-xc-winui-reconcile-1129r4",
+  "at": "2026-11-29T15:20:58.759902+08:00",
+  "expect": "after",
+  "steps": [
+    {
+      "label": "compile",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/sdk/10.0.100/Roslyn/bincore/csc.dll",
+        "-noconfig",
+        "@/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/after-20261129-152058-759745/compile.rsp"
+      ],
+      "rc": 0,
+      "output": ""
+    },
+    {
+      "label": "runtime",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/after-20261129-152058-759745/ReportIsolationSelfTest.dll",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/after-20261129-152058-759745/fixtures"
+      ],
+      "rc": -6,
+      "output": "Unhandled exception. System.InvalidOperationException: 同秒两批仍共用报告路径\n   at ReportIsolationSelfTest.Check(Boolean condition, String message)\n   at ReportIsolationSelfTest.Main(String[] args)\n"
+    }
+  ],
+  "button": {
+    "kind": "当前源码控制流＋收尾状态模型，不是 Windows WinUI 运行",
+    "source_sha256": "4a4f4873d478de423f967d809bf6dc9c5bc2478b144889ad6fe1546d454d9dd6",
+    "conditions": {
+      "scan_ends_operation_before_sync": true,
+      "end_clears_busy_before_refresh": true,
+      "refresh_calls_update_controls": true,
+      "sync_reads_current_manifest_and_undone": true,
+      "scan_refreshes_controls_after_sync": false,
+      "undo_gate_uses_current_manifest": false
+    },
+    "calls": [
+      "EndOperation",
+      "SyncSharedManifest"
+    ],
+    "cases": [
+      {
+        "old": "empty",
+        "new": "undoable",
+        "expected_enabled": true,
+        "actual_enabled": false,
+        "pass": false
+      },
+      {
+        "old": "empty",
+        "new": "undone",
+        "expected_enabled": false,
+        "actual_enabled": false,
+        "pass": true
+      },
+      {
+        "old": "undone",
+        "new": "undoable",
+        "expected_enabled": true,
+        "actual_enabled": false,
+        "pass": false
+      },
+      {
+        "old": "undone",
+        "new": "undone",
+        "expected_enabled": false,
+        "actual_enabled": false,
+        "pass": true
+      }
+    ],
+    "pass": false
+  },
+  "not_run": [
+    "Windows真实WinUI并发界面复现",
+    "MSBuild/XAML/全量构建/依赖还原"
+  ],
+  "result": "FAIL_OR_INCONCLUSIVE",
+  "error": "runtime"
+}

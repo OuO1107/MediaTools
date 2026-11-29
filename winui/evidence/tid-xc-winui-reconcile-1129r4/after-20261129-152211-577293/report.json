@@ -1,0 +1,89 @@
+{
+  "task_id": "tid-xc-winui-reconcile-1129r4",
+  "at": "2026-11-29T15:22:11.577484+08:00",
+  "expect": "after",
+  "steps": [
+    {
+      "label": "compile",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/sdk/10.0.100/Roslyn/bincore/csc.dll",
+        "-noconfig",
+        "@/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/after-20261129-152211-577293/compile.rsp"
+      ],
+      "rc": 0,
+      "output": ""
+    },
+    {
+      "label": "runtime",
+      "command": [
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/dotnet",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/after-20261129-152211-577293/ReportIsolationSelfTest.dll",
+        "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/after-20261129-152211-577293/fixtures"
+      ],
+      "rc": 0,
+      "output": "SAME_SECOND_REPORTS_ISOLATED\nattempt=0\nfirst_path=/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/after-20261129-152211-577293/fixtures/_orientation_sort_reports/orientation_sort_20261129_152220_b0d9dbc19e604ce280a4c23b561a70f0.csv\nsecond_path=/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/after-20261129-152211-577293/fixtures/_orientation_sort_reports/orientation_sort_20261129_152220_40b8235b8d1b4bb88cca144b83c11d1d.csv\nfirst_hash_before=657641D521194D2EDC5BBE93D59F16B3B75BEC23B325986C9604195D823A52E5\nfirst_hash_after_second_run=657641D521194D2EDC5BBE93D59F16B3B75BEC23B325986C9604195D823A52E5\nsecond_hash=93F774DEA784CE78A1301710E386CA353C5C8EA0F4577C90225DEB9B36280579\nfirst_preserved_path=/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/after-20261129-152211-577293/fixtures/app-logs/orientation_sort_20261129_152220_b0d9dbc19e604ce280a4c23b561a70f0_20261129_152220_498_a6c7469cbbcb4d11acf67f2893778f85.csv\nsecond_preserved_path=/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/after-20261129-152211-577293/fixtures/app-logs/orientation_sort_20261129_152220_40b8235b8d1b4bb88cca144b83c11d1d_20261129_152220_501_6b00c150cf98426a840f7632941910ec.csv\nSTRESS_UNIQUE_REPORTS=96\nPASS assertions=20\n真实服务及页面报告留存运行；不等于 Windows WinUI 界面运行。\n"
+    }
+  ],
+  "button": {
+    "kind": "当前源码控制流＋收尾状态模型，不是 Windows WinUI 运行",
+    "source_sha256": "57eb80cef7937cefd0cd996a617c980fe084f7e63eeb1047962ff799777afd36",
+    "conditions": {
+      "scan_ends_operation_before_sync": true,
+      "end_clears_busy_before_refresh": true,
+      "refresh_calls_update_controls": true,
+      "sync_reads_current_manifest_and_undone": true,
+      "scan_refreshes_controls_after_sync": true,
+      "undo_gate_uses_current_manifest": false
+    },
+    "calls": [
+      "EndOperation",
+      "SyncSharedManifest",
+      "UpdateControls"
+    ],
+    "cases": [
+      {
+        "old": "empty",
+        "new": "undoable",
+        "expected_enabled": true,
+        "actual_enabled": true,
+        "pass": true
+      },
+      {
+        "old": "empty",
+        "new": "undone",
+        "expected_enabled": false,
+        "actual_enabled": false,
+        "pass": true
+      },
+      {
+        "old": "undone",
+        "new": "undoable",
+        "expected_enabled": true,
+        "actual_enabled": true,
+        "pass": true
+      },
+      {
+        "old": "undone",
+        "new": "undone",
+        "expected_enabled": false,
+        "actual_enabled": false,
+        "pass": true
+      }
+    ],
+    "pass": false
+  },
+  "not_run": [
+    "Windows真实WinUI并发界面复现",
+    "MSBuild/XAML/全量构建/依赖还原"
+  ],
+  "source_sha256": {
+    "/home/hatch/workspace/fish/wt-mediatools-winui/src/MediaTools.Modules/Sorter/SorterService.cs": "413db3e8cca6740d097ae0ff32bb7ca92315645a1b73c4f2e1bd86ea5a24f302",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs": "57eb80cef7937cefd0cd996a617c980fe084f7e63eeb1047962ff799777afd36",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Pages/SorterPageSupport.cs": "e43065c94029b7bceef6eef16899515cb51529b9c185adaaa42dc2d69644eb3f",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/src/MediaTools.WinUI/Ingest/IngestTaskCoordinator.cs": "31adab9f18b3339768901c896696b9ee42f82f4da37b3b1d6f60f272077a8b2e",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/ReportIsolationSelfTest.cs": "7b19464dda14d83dcc850b47609ceff7e1175a1a867e193bbd4e963f6bf2d499"
+  },
+  "result": "FAIL_OR_INCONCLUSIVE",
+  "error": "扫描收尾按钮控制流未通过"
+}

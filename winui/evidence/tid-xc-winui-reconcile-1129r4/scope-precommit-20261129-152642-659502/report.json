@@ -1,0 +1,55 @@
+{
+  "task_id": "tid-xc-winui-reconcile-1129r4",
+  "at": "2026-11-29T15:26:49.620400+08:00",
+  "branch": "feat/winui-1127",
+  "head": "37fcd12a652acca00ff9c749022ddd6fb04bc755",
+  "baseline_head": "37fcd12a652acca00ff9c749022ddd6fb04bc755",
+  "changed_baseline_files": [
+    "src/MediaTools.Modules/Sorter/SorterService.cs",
+    "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs",
+    "winui/src/MediaTools.WinUI/Pages/SorterPageSupport.cs"
+  ],
+  "escaped_new_files": [],
+  "backups": [
+    {
+      "path": "src/MediaTools.Modules/Sorter/SorterService.cs",
+      "sha256": "45722e22f20f731b5b046eea8e8b092a52da2a8251c3c1f157b78e9cf6cd4b0c",
+      "matches_before": true
+    },
+    {
+      "path": "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs",
+      "sha256": "4a4f4873d478de423f967d809bf6dc9c5bc2478b144889ad6fe1546d454d9dd6",
+      "matches_before": true
+    },
+    {
+      "path": "winui/src/MediaTools.WinUI/Pages/SorterPageSupport.cs",
+      "sha256": "fbd35e9a2d5c810af8f2721a176b956b1f43a628cf4b638b830f9c0a1adeab1d",
+      "matches_before": true
+    }
+  ],
+  "checks": {
+    "tracked_changes_exactly_three_fences": true,
+    "new_files_outside_evidence": true,
+    "three_backups_intact": true,
+    "business_test_inputs_unchanged": true,
+    "r3_runner_inputs_unchanged": true,
+    "python_syntax": true,
+    "product_whitespace": true
+  },
+  "python_syntax_files": [
+    "audit_scope.py",
+    "prepare_regression.py",
+    "run_defect_checks.py",
+    "run_ingest_checks.py",
+    "run_regressions.py",
+    "verify_restore.py"
+  ],
+  "current_product_sha256": {
+    "src/MediaTools.Modules/Sorter/SorterService.cs": "413db3e8cca6740d097ae0ff32bb7ca92315645a1b73c4f2e1bd86ea5a24f302",
+    "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs": "57eb80cef7937cefd0cd996a617c980fe084f7e63eeb1047962ff799777afd36",
+    "winui/src/MediaTools.WinUI/Pages/SorterPageSupport.cs": "e43065c94029b7bceef6eef16899515cb51529b9c185adaaa42dc2d69644eb3f"
+  },
+  "whitespace_rc": 0,
+  "whitespace_output": "",
+  "result": "PASS_SCOPE_AND_STATIC_ONLY"
+}

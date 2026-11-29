@@ -1,0 +1,28 @@
+{
+  "at": "2026-11-29T15:24:20.919825+08:00",
+  "runners": [
+    {
+      "source": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/verify_restore.py",
+      "copy": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/verify_restore.py",
+      "source_sha256": "b09afc40bb84d48d48388648e2b094a5141a0314db0e825638f09e75b8a44350",
+      "adapted_sha256": "891fd476a2fc5847a442767fcafca971947ab044cf6059dd5d5e3ac5f77292bb",
+      "replacements": 7,
+      "business_assertions_changed": false
+    },
+    {
+      "source": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/run_ingest_checks.py",
+      "copy": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r4/run_ingest_checks.py",
+      "source_sha256": "a5b0e0edfb8ee18d7ecd7e30b08554c77b170f3666d19d616b5a63e1de29be64",
+      "adapted_sha256": "5550d0d74d8558baba1fe495b4f0ca8037fe984267a9a2136432d653398bc052",
+      "replacements": 4,
+      "business_assertions_changed": false
+    }
+  ],
+  "scope_contract": "r3 的整合前 baseline/30 件围栏换为本单开工 baseline/3 件围栏；非业务断言放宽",
+  "unchanged_business_test_sources": {
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/RestoreSelfTest.cs": "c547189909b8558db2d8e6797638b974eb4d2340b5ec5e8f876cc2c14fc9315c",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/IngestSkipSelfTest.cs": "5580cbf721cb023de7ff187e626ebb623a91ce17cf1eb111efd89f5aba7ad36a",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/tests/SorterPageSupportSelfTest.cs": "0e97a24b83a15964e215683da445f6750a39a5b7c344503ed5ba62b9c05e98c6",
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/tests/IngestVerifySelfTest.cs": "27a5b3dbdab07b9380c8b41dbc09e1804665ce87846941aa97c8b3e05469ef12"
+  }
+}
