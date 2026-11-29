@@ -1,0 +1,82 @@
+PASS stop 前已由生产状态机执行隐藏
+PASS stop 失败仍留内存记录且释放热键
+PASS stop 失败后仍有磁盘账本
+PASS stop 新平台载入原窗口账本
+PASS stop 重试成功才清磁盘账本
+PASS EOF 前已由生产状态机执行隐藏
+PASS EOF 失败仍留内存记录且释放热键
+PASS EOF 失败后仍有磁盘账本
+PASS EOF 新平台载入原窗口账本
+PASS EOF 重试成功才清磁盘账本
+PASS heartbeat-timeout 前已由生产状态机执行隐藏
+PASS heartbeat-timeout 失败仍留内存记录且释放热键
+PASS heartbeat-timeout 失败后仍有磁盘账本
+PASS heartbeat-timeout 新平台载入原窗口账本
+PASS heartbeat-timeout 重试成功才清磁盘账本
+PASS parent-exit 前已由生产状态机执行隐藏
+PASS parent-exit 失败仍留内存记录且释放热键
+PASS parent-exit 失败后仍有磁盘账本
+PASS parent-exit 新平台载入原窗口账本
+PASS parent-exit 重试成功才清磁盘账本
+PASS end-session 前已由生产状态机执行隐藏
+PASS end-session 失败仍留内存记录且释放热键
+PASS end-session 失败后仍有磁盘账本
+PASS end-session 新平台载入原窗口账本
+PASS end-session 重试成功才清磁盘账本
+PASS 写前落盘失败向上传播
+PASS 写前失败不执行暂停、静音、隐藏
+PASS 写前失败撤销未操作窗口快照
+PASS 写前失败后的退出清理不操作未隐藏窗口
+PASS 退出落盘失败不可静默吞掉
+PASS 退出落盘异常仍进入热键清理 finally
+PASS 退出落盘异常保留写前旧账
+PASS 关闭自动恢复仍不在退出时恢复
+PASS 有意关闭恢复单独标记，禁止下次启动隐式恢复
+PASS 关闭保护但显式 stop 恢复失败时仍标记下次重试
+PASS 保护关闭不代表丢弃恢复账本
+PASS 新账本为空
+PASS 真实文件写入后读取
+PASS 活跃恢复账本拒绝第二写入者
+PASS 超限写入拒绝
+PASS 失败写入不覆盖旧账
+PASS 原子替换旧账
+PASS 原子写后无临时文件残留
+PASS 清账只删数据文件
+PASS 真实路径读取错误不得伪装成无账本
+PASS 生产 Native 编解码载入窗口、托盘、音频三种账本
+PASS WINDOWPLACEMENT 位置原样回写
+PASS 最大化 ShowCommand 回写
+PASS 原前台状态回写
+PASS 原生 HWND 数字编解码
+PASS 扫描时 Explorer 启动身份回写
+PASS 音频按原设备和会话实例持久化而非只按 PID
+PASS 第二个 Native 实例真正重读文件，未假装恢复已成功
+PASS Native 重读明确跳过策略，不把关闭的退出保护默认为开启
+PASS hello 关闭策略可采纳，不改旧账绑定
+PASS hello 只更新退出策略，仍完整保留待恢复账本
+PASS sid 坏账拒绝
+PASS sid 原文件字节保留
+PASS session 坏账拒绝
+PASS session 原文件字节保留
+PASS version 坏账拒绝
+PASS version 原文件字节保留
+PASS null-options 坏账拒绝
+PASS null-options 原文件字节保留
+PASS null-windows 坏账拒绝
+PASS null-windows 原文件字节保留
+PASS bad-window 坏账拒绝
+PASS bad-window 原文件字节保留
+PASS bad-placement 坏账拒绝
+PASS bad-placement 原文件字节保留
+PASS bad-tray 坏账拒绝
+PASS bad-tray 原文件字节保留
+PASS bad-audio 坏账拒绝
+PASS bad-audio 原文件字节保留
+PASS unknown 坏账拒绝
+PASS unknown 原文件字节保留
+PASS 损坏 JSON 拒绝且可释放锁
+PASS 超限文件先拒绝再解析
+PASS --ledger-write 独立进程真实账本：--ledger-write OK
+PASS --ledger-read 独立进程真实账本：--ledger-read OK
+新增退出/账本断言 80，失败 0；仅服务、真实文件和生产 Native 编解码，不调用 Win32。
+证据：winui/evidence/tid-xc-winui-reconcile-1129r3/bosskey317/recovery-20261129-135414-371745/report.json

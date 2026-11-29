@@ -1,0 +1,11 @@
+{
+  "at": "2026-11-29T13:47:45.720520+08:00",
+  "head": "91d30510e91e40b33a1e17006d4613c7355d4c8e",
+  "verified_plan_entries": 29,
+  "reused_backups": 22,
+  "new_backup": "winui/src/MediaTools.WinUI/Ingest/IngestTaskCoordinator.cs",
+  "new_backup_sha256": "27488b399e339b4e2a520b455b4f5888a5abf980e3cfc79ecba8bcde5a204fbe",
+  "copies": 26,
+  "manual": 4,
+  "result": "PASS_BASELINE"
+}

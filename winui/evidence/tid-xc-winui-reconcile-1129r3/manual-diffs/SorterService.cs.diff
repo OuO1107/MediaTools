@@ -1,0 +1,35 @@
+--- main-before/src/MediaTools.Modules/Sorter/SorterService.cs
++++ reconciled/src/MediaTools.Modules/Sorter/SorterService.cs
+@@ -33,6 +33,8 @@
+         public int LastPythonLaunchAttempts { get; private set; }
+         public int LastCacheInvalidations { get; private set; }
+         public string LastManifestPath { get; private set; } = string.Empty;
++        // 仅暴露本批已经返回的报告路径，清单收尾抛错时供跑后留存；不改变整理流程。
++        public string LastReportPath { get; private set; } = string.Empty;
+ 
+         private readonly record struct ProbeCacheKey(string Path, long Length, long LastWriteUtcTicks,
+             int Mode, int Samples, string Detector, string Tools);
+@@ -217,6 +219,7 @@
+                 System.Linq.Enumerable.Select(onlyFiles, Path.GetFullPath),
+                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+             LastManifestPath = string.Empty;
++            LastReportPath = string.Empty;
+             SortManifestSession session = null;
+             try
+             {
+@@ -234,6 +237,7 @@
+                         log("准确模式内容核查不可用，回退为视频全人工确认，原位保留；缺少 Python 或 ffprobe。");
+                     result = RunNative(root, options, ffprobe, progress, log, isCancelled, session, allowed);
+                 }
++                LastReportPath = result.ReportPath;
+                 result.ManifestPath = session.ManifestPath;
+                 session.Finish(result.Success);
+                 return result;
+@@ -591,6 +595,7 @@
+                                 result.Skipped = summary.skipped;
+                                 result.Review = summary.review;
+                                 result.ReportPath = summary.report_path ?? string.Empty;
++                                LastReportPath = result.ReportPath;
+                                 receivedSummary = true;
+                             }
+                         }

@@ -1,0 +1,300 @@
+{
+  "task_id": "tid-xc-winui-ingestskip-1129r4",
+  "result": "PASS_EXECUTABLE_CASES",
+  "assertions": 1665,
+  "failed": 0,
+  "selected_cases": 17,
+  "os": "Ubuntu 24.04.5 LTS",
+  "not_run": [
+    "Windows \u539F\u751F WinUI/XAML \u6784\u5EFA\u4E0E\u622A\u56FE",
+    "\u771F\u5B9E\u5361\u541E\u5410\u53CA\u771F\u5B9E\u7D20\u6750\u89E3\u7801"
+  ],
+  "cases": [
+    {
+      "name": "\u516B\u6761\u57FA\u51C6\uFF1A195\u89C6\u9891\u002B105\u7167\u7247=300\uFF0C\u8DF3\u8FC7\u6570\u3001\u5206\u6BCD\u3001\u96F6\u76EE\u7684\u5730\u8D26",
+      "clauses": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        8
+      ],
+      "result": "PASS",
+      "assertions": 1519,
+      "seconds": 74.7172744,
+      "error": null,
+      "details": {
+        "kept": {
+          "video": 195,
+          "photo": 105,
+          "total": 300
+        },
+        "skipped": {
+          "xml": 7,
+          "thumbnail": 12,
+          "system": 5
+        },
+        "manifest": [
+          "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/keep-300/app-data/Ingest/\u6536\u5361\u8BB0\u5F55-eabcc217a36743fba04f84ee198d24bf-9822427420e74332bf70003b169b6fed.json"
+        ]
+      }
+    },
+    {
+      "name": "\u7F29\u7565\u56FE\u4EC5\u9650\u6307\u5B9A\u4F4D\u7F6E\uFF0C\u522B\u5904JPG\u4E0EARW\u4FDD\u7559",
+      "clauses": [
+        1,
+        5
+      ],
+      "result": "PASS",
+      "assertions": 7,
+      "seconds": 1.3869403,
+      "error": null,
+      "details": {
+        "retained": [
+          "PRIVATE/M4ROOT/THMBNL/thumbnail-location-raw.ARW",
+          "PRIVATE/M4ROOT/THMBNL-extra/near.JPG",
+          "DCIM/photo.JPG",
+          "DCIM/raw.ARW",
+          "OTHER/THMBNL/real-photo.JPG",
+          "THMBNL/root-photo.JPG"
+        ],
+        "skipped_thumbnails": 2
+      }
+    },
+    {
+      "name": "XML\u9ED8\u8BA4\u8DF3\u4E0E\u5F00\u542F\u7167\u62F7",
+      "clauses": [
+        2,
+        3
+      ],
+      "result": "PASS",
+      "assertions": 21,
+      "seconds": 2.8827285,
+      "error": null,
+      "details": {}
+    },
+    {
+      "name": "\u7CFB\u7EDF\u8DEF\u5F84\u4EC5\u6307\u5B9A\u4F4D\u7F6E\u8FC7\u6EE4\u800C\u975E\u5168\u5C40\u540E\u7F00",
+      "clauses": [
+        3,
+        4,
+        5
+      ],
+      "result": "PASS",
+      "assertions": 11,
+      "seconds": 3.325753,
+      "error": null,
+      "details": {}
+    },
+    {
+      "name": "\u5E73\u94FA\u540C\u540D\u51B2\u7A81\u4E0D\u8986\u76D6\u4E14\u4FDD\u6301\u663E\u5F0F\u76EE\u7684\u5730",
+      "clauses": [
+        5,
+        6,
+        8
+      ],
+      "result": "PASS",
+      "assertions": 8,
+      "seconds": 0.4688083,
+      "error": null,
+      "details": {}
+    },
+    {
+      "name": "\u4E24\u5F00\u5173\u9ED8\u8BA4\u3001\u8DE8\u5B9E\u4F8B\u6301\u4E45\u5316\u548C\u5171\u4EAB\u542F\u52A8\u5FEB\u7167\u9694\u79BB",
+      "clauses": [
+        2,
+        7
+      ],
+      "result": "PASS",
+      "assertions": 5,
+      "seconds": 0.1380284,
+      "error": null,
+      "details": {
+        "settings_file": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/settings/app-data/settings.json"
+      }
+    },
+    {
+      "name": "\u7167\u7247\u539F\u751F\u6574\u6279\u767D\u540D\u5355\uFF0C\u65E7\u7D20\u6750\u4E0D\u52A8\u3001\u6700\u7EC8\u53CC\u4F4D\u7F6E\u53CA\u6E05\u5355\u53EA\u8BFB",
+      "clauses": [
+        7,
+        8
+      ],
+      "result": "PASS",
+      "assertions": 30,
+      "seconds": 4.38183,
+      "error": null,
+      "details": {
+        "manifest_hashes_before_verify": {
+          "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/_orientation_sort_batches/20261129-140007-421c5cc35e264fba997641e3550dc2c1/manifest.json": "F0F02074FAF3CDB5884BCA6B9021ED804456B5567E0DAD04CC99DD98258EB7EC"
+        },
+        "old_materials": {
+          "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/previous.JPG": "6DE0044C81C9C683A459F3D8A272DB98140303A76C171FDC6535A88488C49465",
+          "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/previous-sub/older.ARW": "029B3B0D2AADBBEAC510FDF9D1C58C6A1ABB5367038147CE0408450B3BF1F44B",
+          "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/261129jpg/already.JPG": "31F556FE04A4372B4D22EABB4D25A25D7712D1A35309F2FB3D45B0EDB852DA73"
+        },
+        "final_paths": {
+          "DCIM/fresh-a.JPG": [
+            "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/261129jpg/fresh-a.JPG",
+            "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/261129\u539F\u7D20\u6750/fresh-a.JPG"
+          ],
+          "DCIM/fresh-b.JPG": [
+            "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/261129jpg/fresh-b.JPG",
+            "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/261129\u539F\u7D20\u6750/fresh-b.JPG"
+          ],
+          "DCIM/fresh-c.ARW": [
+            "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/261129arw/fresh-c.ARW",
+            "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/261129\u539F\u7D20\u6750/fresh-c.ARW"
+          ],
+          "DCIM/fresh-d.ARW": [
+            "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/261129arw/fresh-d.ARW",
+            "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/native-batch/destination/2611/261129/261129\u539F\u7D20\u6750/fresh-d.ARW"
+          ]
+        }
+      }
+    },
+    {
+      "name": "\u5206\u7C7B\u526F\u672C\u635F\u574F\u5FC5\u987B\u5728\u6700\u7EC8\u4F4D\u7F6E\u53D1\u73B0",
+      "clauses": [
+        7
+      ],
+      "result": "PASS",
+      "assertions": 4,
+      "seconds": 1.0043633,
+      "error": null,
+      "details": {
+        "tampered_final": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/corrupt-final-Copy/destination/2611/261129/261129jpg/final.JPG"
+      }
+    },
+    {
+      "name": "\u5F52\u7F6E\u539F\u4EF6\u635F\u574F\u5FC5\u987B\u5728\u6700\u7EC8\u4F4D\u7F6E\u53D1\u73B0",
+      "clauses": [
+        7
+      ],
+      "result": "PASS",
+      "assertions": 4,
+      "seconds": 0.8124857,
+      "error": null,
+      "details": {
+        "tampered_final": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/corrupt-final-Archive/destination/2611/261129/261129\u539F\u7D20\u6750/final.JPG"
+      }
+    },
+    {
+      "name": "\u7A7A\u767D\u540D\u5355\u548C\u5168\u8DF3\u6279\u6B21\u7EDD\u4E0D\u56DE\u9000\u5168\u91CF",
+      "clauses": [
+        7
+      ],
+      "result": "PASS",
+      "assertions": 5,
+      "seconds": 0.1663018,
+      "error": null,
+      "details": {}
+    },
+    {
+      "name": "\u6E90\u5361\u62D4\u51FA\u3001\u6362\u5361\u3001\u539F\u5361\u6062\u590D\u4E0E\u7EED\u9A8C",
+      "clauses": [
+        7,
+        8
+      ],
+      "result": "PASS",
+      "assertions": 6,
+      "seconds": 0.6614834,
+      "error": null,
+      "details": {}
+    },
+    {
+      "name": "\u5B9E\u9645\u590D\u5236\uFF0F\u6821\u9A8C\u4E2D\u53D6\u6D88\u540E\u91CD\u62F7\u4E0E\u7EED\u9A8C",
+      "clauses": [
+        7
+      ],
+      "result": "PASS",
+      "assertions": 9,
+      "seconds": 0.8356627,
+      "error": null,
+      "details": {}
+    },
+    {
+      "name": "\u771F\u5B9E\u5F52\u7F6E\u64A4\u9500\u7ECF\u4E92\u65A5\u53D6\u6D88\u8BFB\u6D41\uFF0C\u64A4\u9500\u540E\u7EED\u9A8C\u53CA\u6E05\u5355hash\u4E0D\u53D8",
+      "clauses": [
+        7
+      ],
+      "result": "PASS",
+      "assertions": 12,
+      "seconds": 1.8702043,
+      "error": null,
+      "details": {
+        "undo": {
+          "Success": true,
+          "Message": "\u64A4\u9500\u5B8C\u6210\uFF1A\u672C\u6B21\u6062\u590D 1 \u4E2A\u539F\u4EF6\uFF0C\u786E\u8BA4 1 \u9879\u9006\u64CD\u4F5C\u3002",
+          "RestoredCount": 1,
+          "ManifestPath": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/undo-archive-only/destination/2611/261129/_orientation_sort_batches/20261129-140015-036b441a789e467cb241542937118ef7/manifest.json"
+        },
+        "requested_with_reader": true,
+        "entered_after_stream_release": true,
+        "manifest": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/undo-archive-only/destination/2611/261129/_orientation_sort_batches/20261129-140015-036b441a789e467cb241542937118ef7/manifest.json",
+        "manifest_hashes_after_undo_before_resume": {
+          "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/undo-archive-only/destination/2611/261129/_orientation_sort_batches/20261129-140015-036b441a789e467cb241542937118ef7/manifest.json": "518137E98EA99F1E4868C2554905ED30CF95A9FB1E1C5AB12C863EFFDE382CCB"
+        }
+      }
+    },
+    {
+      "name": "\u771F\u5B9E\u65B0\u5206\u7C7B\u526F\u672C\u64A4\u9500\u7ECF\u4E92\u65A5\u53D6\u6D88\u8BFB\u6D41\uFF08Windows\u5220\u9664\u539F\u8BED\uFF09",
+      "clauses": [
+        7
+      ],
+      "result": "BLOCKED_WINDOWS",
+      "assertions": 6,
+      "seconds": 1.2475023,
+      "error": "\u771F\u5B9E SortUndoService \u5DF2\u8C03\u7528\u5E76\u6062\u590D\u5F52\u7F6E\u539F\u4EF6\uFF1B\u5220\u9664\u65B0\u5EFA\u5206\u7C7B\u526F\u672C\u4F9D\u8D56 kernel32\uFF0CLinux \u65E0\u6CD5\u5B8C\u6210\u3002\u4FDD\u7559 Pending \u539F\u8BC1\u636E\uFF0C\u4E0D\u66FF\u8EAB\u3001\u4E0D\u6539\u64A4\u9500\u7B97\u6CD5\u3002",
+      "details": {
+        "undo": {
+          "Success": false,
+          "Message": "\u64A4\u9500\u5DF2\u505C\u6B62\uFF1AUnable to load shared library \u0027kernel32.dll\u0027 or one of its dependencies. In order to help diagnose loading problems, consider using a tool like strace. If you\u0027re using glibc, consider setting the LD_DEBUG environment variable: \n/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/kernel32.dll.so: cannot open shared object file: No such file or directory\n/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/shared/Microsoft.NETCore.App/10.0.0/kernel32.dll.so: cannot open shared object file: No such file or directory\n/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/libkernel32.dll.so: cannot open shared object file: No such file or directory\n/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/shared/Microsoft.NETCore.App/10.0.0/libkernel32.dll.so: cannot open shared object file: No such file or directory\n/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/kernel32.dll: cannot open shared object file: No such file or directory\n/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/shared/Microsoft.NETCore.App/10.0.0/kernel32.dll: cannot open shared object file: No such file or directory\n/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/libkernel32.dll: cannot open shared object file: No such file or directory\n/home/hatch/workspace/fish/wt-mediatools-winui/winui/.tools/dotnet-10.0.100/shared/Microsoft.NETCore.App/10.0.0/libkernel32.dll: cannot open shared object file: No such file or directory\n\uFF1B\u672C\u6B21\u5DF2\u6062\u590D 1 \u4E2A\u539F\u4EF6\uFF0C\u5DF2\u786E\u8BA4 1 \u9879\u3002\u672A\u786E\u8BA4\u52A8\u4F5C\u4E0D\u4F1A\u81EA\u52A8\u91CD\u8BD5\u3002",
+          "RestoredCount": 1,
+          "ManifestPath": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/undo-created-category/destination/2611/261129/_orientation_sort_batches/20261129-140016-57debf332a494e828ad12022e187caa8/manifest.json"
+        },
+        "requested_with_reader": true,
+        "entered_after_stream_release": true,
+        "manifest": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/runs/service-20261129-135835-044961/fixture/undo-created-category/destination/2611/261129/_orientation_sort_batches/20261129-140016-57debf332a494e828ad12022e187caa8/manifest.json"
+      }
+    },
+    {
+      "name": "\u5BA1\u67E5\u56DE\u5F52\uFF1A\u624B\u52A8\u6574\u7406\u65E2\u6709\u5206\u7C7B\u7D20\u6750\u4E0D\u9694\u79BB\uFF0C\u81EA\u6709\u6700\u7EC8\u4F4D\u7F6E\u53EF\u8865\u62F7",
+      "clauses": [
+        7
+      ],
+      "result": "PASS",
+      "assertions": 12,
+      "seconds": 1.7139971,
+      "error": null,
+      "details": {}
+    },
+    {
+      "name": "\u5BA1\u67E5\u56DE\u5F52\uFF1A\u6700\u8FD1\u8BB0\u5F55\u6309StartedAt\u800C\u975E\u65E7\u6279\u91CD\u5B58mtime",
+      "clauses": [
+        8
+      ],
+      "result": "PASS",
+      "assertions": 2,
+      "seconds": 0.2899202,
+      "error": null,
+      "details": {
+        "older_id": "0eb890e0bd7f460cba7bb69ecbbe7a1f",
+        "newer_id": "9ea327da92c9446e9590c4026657769c",
+        "latest_id": "9ea327da92c9446e9590c4026657769c"
+      }
+    },
+    {
+      "name": "\u5BA1\u67E5\u56DE\u5F52\uFF1A\u7B49\u5F85\u6574\u7406\u5199\u9501\u53D6\u6D88\u4E0D\u80FD\u8BEF\u6807SortHandled",
+      "clauses": [
+        7
+      ],
+      "result": "PASS",
+      "assertions": 4,
+      "seconds": 0.7736389,
+      "error": null,
+      "details": {}
+    }
+  ]
+}

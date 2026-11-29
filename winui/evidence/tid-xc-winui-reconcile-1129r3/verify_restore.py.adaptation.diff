@@ -1,0 +1,61 @@
+--- /home/hatch/workspace/fish/wt-sorttl/winui/evidence/tid-xc-winui-sorttlrestore-1129r4/verify_restore.py
++++ /home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/verify_restore.py
+@@ -35,7 +35,7 @@
+     work.mkdir()
+     for name in ("home", "config", "tmp"):
+         (work / name).mkdir()
+-    report = {"task_id": "tid-xc-winui-sorttlrestore-1129r4", "at": datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(),
++    report = {"task_id": "tid-xc-winui-reconcile-1129r3", "at": datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(),
+               "steps": [], "not_run": ["MSBuild/项目还原/WinUI或XAML构建", "Windows真机界面/设置跳转/打开报告/截图", "准确模式实际Python搬运"]}
+     env = dict(os.environ)
+     env.update(HOME=str(work / "home"), XDG_CONFIG_HOME=str(work / "config"), TMPDIR=str(work / "tmp"),
+@@ -43,7 +43,7 @@
+                DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1", PYTHONDONTWRITEBYTECODE="1", TZ="Asia/Shanghai")
+ 
+     def run(label, command, expected=0, timeout=90):
+-        result = subprocess.run(list(map(str, command)), cwd=ROOT, env=env, text=True,
++        result = subprocess.run(list(map(str, command)), cwd=work, env=env, text=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+         report["steps"].append({"label": label, "command": list(map(str, command)), "returncode": result.returncode, "output": result.stdout})
+         print(label + ": rc=" + str(result.returncode), flush=True)
+@@ -153,7 +153,7 @@
+         report["xaml_contract"] = "PASS（仅结构/原文/接线，不是WinUI运行验收）"
+ 
+         # 复用项目已有生成器；只生成真实类型字段与事件签名，不伪造原生API。
+-        spec = importlib.util.spec_from_file_location("fixbatch_generator", WINUI / "tools/run_fixbatch_checks.py")
++        spec = importlib.util.spec_from_file_location("settings_generator", EVIDENCE / "run_settings_checks.py")
+         if spec is None or spec.loader is None:
+             raise RuntimeError("既有XAML字段生成器不可加载。")
+         module = importlib.util.module_from_spec(spec)
+@@ -162,17 +162,12 @@
+         ui = WINUI / "src/MediaTools.WinUI"
+         module.generate_fields(ui, generated)
+         uisources = list(ui.rglob("*.cs"))
+-        model = ui / "Settings/WinUiSettings.cs"
+-        uisources.remove(model)
+-        integrated_model = args.settings_ui / "Settings/WinUiSettings.cs"
+-        accent = args.settings_ui / "Settings/AccentColorSettings.cs"
+-        if not integrated_model.is_file() or not accent.is_file():
+-            raise RuntimeError("需要设置单已落盘的Tools模型；不写假模型、不修改只读文件。")
+-        uisources += [integrated_model, accent]
++        # 合后模型和颜色类型已在 uisources 内，绝不借副本替代。
+         uisources += shared + linked_sources("MediaTools.Services") + linked_sources("MediaTools.Windows") + [generated]
+         uirefs = netrefs + [args.sdk_winui / "evidence/tid-xc-winui-s1f-1127/pinned-nuget-2.7.0/Microsoft.WinUI.dll"]
+         uirefs += sorted((args.sdk_winui / ".tools/sorter-api-s2").glob("*/Microsoft*.dll"))
+         uirefs += sorted((args.sdk_winui / ".tools/sorter-api-s2").glob("*/WinRT.Runtime.dll"))
++        uirefs += sorted((EVIDENCE / "reference-packages").glob("download-*/extracted/lib/net10.0*/*.dll"))
+         report["ui_sources"] = {str(path): sha(path) for path in uisources}
+         report["ui_references"] = {str(path): sha(path) for path in uirefs}
+         compile_cs("真实2.7.0 SDK页面类型/事件签名集成csc（只读引用设置单Tools模型）", uisources, uirefs, "RestoreUiTypes")
+@@ -183,10 +178,7 @@
+         assert all(sha(Path(path)) == digest for path, digest in source_hashes.items()), "自测期间源码变更"
+         baseline = json.loads((EVIDENCE / "source-baseline.json").read_text())
+         changed = [path for path, digest in baseline.items() if sha(ROOT / path) != digest]
+-        expected_paths = {"winui/src/MediaTools.WinUI/Pages/" + name + suffix for name in ("SorterPage", "TimelinePage")
+-                          for suffix in (".xaml", ".xaml.cs", "Support.cs")}
+-        # 王姐 r4 追认既有 LastReportPath 接缝；不改产品逻辑及测试断言。
+-        expected_paths.add("src/MediaTools.Modules/Sorter/SorterService.cs")
++        expected_paths = {entry["file"] for entry in json.loads((EVIDENCE / "file-plan.json").read_text())["files"]}
+         assert set(changed) <= expected_paths, "出现越界源码改动"
+         report["changed_source_files"] = changed
+         report["result"] = "PASS_NON_WINDOWS_ONLY"

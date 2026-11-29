@@ -1,0 +1,214 @@
+<Page
+  x:Class="MediaTools.WinUI.Pages.TimelinePage"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  Language="zh-CN">
+  <Page.Resources>
+    <Style x:Key="TimelineCardStyle" TargetType="Border">
+      <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+      <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
+    <Style x:Key="TimelineSectionTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+    </Style>
+    <Style x:Key="TimelineSecondaryCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+      <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+  </Page.Resources>
+  <Grid Padding="24,24,24,0" Background="Transparent" AllowDrop="True" DragOver="OnPageDragOver" Drop="OnPageDrop">
+    <VisualStateManager.VisualStateGroups>
+      <VisualStateGroup>
+        <VisualState>
+          <VisualState.StateTriggers>
+            <AdaptiveTrigger MinWindowWidth="0" />
+          </VisualState.StateTriggers>
+        </VisualState>
+        <VisualState>
+          <VisualState.StateTriggers>
+            <AdaptiveTrigger MinWindowWidth="1280" />
+          </VisualState.StateTriggers>
+          <VisualState.Setters>
+            <Setter Target="DraftColumn.Width" Value="1.5*" />
+            <Setter Target="SettingsColumn.Width" Value="*" />
+            <Setter Target="SettingsCard.(Grid.Row)" Value="0" />
+            <Setter Target="SettingsCard.(Grid.Column)" Value="1" />
+            <Setter Target="SettingsCard.Margin" Value="24,0,0,0" />
+          </VisualState.Setters>
+        </VisualState>
+      </VisualStateGroup>
+    </VisualStateManager.VisualStateGroups>
+    <!-- 三行共用左侧限宽列；不在滚动器的直接内容上设置尺寸上限。 -->
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" MaxWidth="920" />
+    </Grid.ColumnDefinitions>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <TextBlock Text="时间线转换" Style="{StaticResource TitleTextBlockStyle}" FontSize="28" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
+    <ScrollViewer Grid.Row="1" Padding="0,16,12,24" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+      <Grid HorizontalAlignment="Stretch">
+        <StackPanel Spacing="24">
+          <InfoBar x:Name="PageFeedback" IsOpen="False" IsClosable="False" Severity="Error" />
+          <InfoBar x:Name="PythonFeedback" IsOpen="False" IsClosable="False" Severity="Warning">
+            <InfoBar.ActionButton>
+              <Button x:Name="GoSettingsButton" Content="去设置" MinHeight="32" Click="OnGoSettings" AutomationProperties.Name="去设置的外部工具组检查 Python" />
+            </InfoBar.ActionButton>
+          </InfoBar>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition x:Name="DraftColumn" Width="*" />
+              <ColumnDefinition x:Name="SettingsColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Border Style="{StaticResource TimelineCardStyle}" VerticalAlignment="Top">
+              <StackPanel Spacing="16">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <FontIcon Glyph="&#xE714;" FontSize="20" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock Text="草稿时间线" Style="{StaticResource TimelineSectionTitleStyle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+                </StackPanel>
+                <StackPanel Spacing="12">
+                  <TextBox x:Name="RootPathBox" Header="草稿目录或 draft_content.json" PlaceholderText="输入路径或选择目录" MinHeight="32" TextWrapping="Wrap" AutomationProperties.Name="草稿来源完整路径" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="PickRootButton" MinHeight="32" Click="OnPickRoot" AutomationProperties.Name="选择草稿目录并发现时间线">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE8B7;" FontSize="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock Text="选择目录" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button x:Name="ScanButton" MinHeight="32" Click="OnScan" AutomationProperties.Name="按当前来源路径发现草稿">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE72C;" FontSize="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock Text="发现草稿" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </StackPanel>
+                <Grid MinHeight="160">
+                  <ListView x:Name="DraftList" Visibility="Collapsed" MinHeight="160" MaxHeight="320" SelectionMode="Single" SelectionChanged="OnDraftSelectionChanged" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="可转换的时间线，单层列表">
+                    <ListView.ItemContainerStyle>
+                      <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                      </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding DisplayTitle}" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" Margin="0,8" />
+                      </DataTemplate>
+                    </ListView.ItemTemplate>
+                  </ListView>
+                  <StackPanel Spacing="12" Padding="16" VerticalAlignment="Center" Visibility="{Binding Visibility, ElementName=DraftsEmptyText}">
+                    <FontIcon Glyph="&#xE714;" FontSize="24" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock x:Name="DraftsEmptyText" Text="等待发现草稿" Style="{StaticResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                  </StackPanel>
+                </Grid>
+                <TextBlock x:Name="SelectedDraftText" Text="" Style="{StaticResource TimelineSecondaryCaptionStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+              </StackPanel>
+            </Border>
+            <Border x:Name="SettingsCard" Grid.Row="1" Margin="0,24,0,0" Style="{StaticResource TimelineCardStyle}" VerticalAlignment="Top">
+              <StackPanel Spacing="16">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <FontIcon Glyph="&#xE713;" FontSize="20" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock Text="转换设置" Style="{StaticResource TimelineSectionTitleStyle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+                </StackPanel>
+                <Grid RowSpacing="12" ColumnSpacing="12">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                  </Grid.RowDefinitions>
+                  <TextBlock Text="时间码" Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center" />
+                  <ComboBox x:Name="TimecodeBox" Grid.Column="1" SelectedIndex="0" HorizontalAlignment="Stretch" MinHeight="32" AutomationProperties.Name="转换时间码模式">
+                    <ComboBoxItem Content="音频丢帧（59.94 DF）" />
+                    <ComboBoxItem Content="音频补偿（NDF）" />
+                  </ComboBox>
+                  <TextBlock Grid.Row="1" Text="输出目录" Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Top" Margin="0,8,0,0" />
+                  <TextBox x:Name="OutputPathBox" Grid.Row="1" Grid.Column="1" PlaceholderText="留空使用草稿的 resolve_output 目录" MinHeight="32" TextWrapping="Wrap" TextChanged="OnOutputPathChanged" AutomationProperties.Name="转换输出目录，可编辑" />
+                  <Button x:Name="PickOutputButton" Grid.Row="2" Grid.Column="1" MinHeight="32" HorizontalAlignment="Left" Click="OnPickOutput" AutomationProperties.Name="选择转换输出目录">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <FontIcon Glyph="&#xE8B7;" FontSize="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                      <TextBlock Text="选择目录" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                  <CheckBox x:Name="OpenAfterBox" Grid.Row="3" Grid.ColumnSpan="2" IsChecked="True" HorizontalContentAlignment="Stretch" AutomationProperties.Name="完成后打开输出目录">
+                    <TextBlock Text="完成后打开输出目录" TextWrapping="Wrap" />
+                  </CheckBox>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </Grid>
+          <Border Style="{StaticResource TimelineCardStyle}">
+            <StackPanel Spacing="12">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <FontIcon Glyph="&#xE8FD;" FontSize="20" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock Text="转换结果" Style="{StaticResource TimelineSectionTitleStyle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+              </StackPanel>
+              <InfoBar x:Name="ResultFeedback" IsOpen="False" IsClosable="False" />
+              <TextBlock x:Name="ResultText" Text="等待转换" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite" />
+              <TextBlock x:Name="ResultOutputText" Text="" Visibility="Collapsed" Style="{StaticResource TimelineSecondaryCaptionStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+              <Button x:Name="OpenOutputButton" MinHeight="32" HorizontalAlignment="Left" IsEnabled="False" Click="OnOpenOutput" AutomationProperties.Name="打开本次转换的输出目录，包括失败或取消后的残留文件">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <FontIcon Glyph="&#xE8B7;" FontSize="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock Text="打开输出目录" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource TimelineCardStyle}">
+            <StackPanel Spacing="12">
+              <TextBlock Text="已知限制" Style="{StaticResource TimelineSectionTitleStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+              <TextBlock Text="以下剪映内容无法转成 XML，会以标记形式保留在原位置，需要你在达芬奇里手工还原：" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
+              <TextBlock Text="变速 · 转场 · 蒙版 · 滤镜 · 贴纸 · 文字样式 · 剪映模板" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Expander x:Name="DetailsExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="转换日志">
+            <Expander.Header>
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <FontIcon Glyph="&#xE8A5;" FontSize="20" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock Text="转换日志" Style="{StaticResource TimelineSectionTitleStyle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+              </StackPanel>
+            </Expander.Header>
+            <ScrollViewer MaxHeight="180" HorizontalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
+              <Grid>
+                <TextBlock x:Name="DetailsText" Text="暂无转换日志。" Style="{StaticResource TimelineSecondaryCaptionStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+              </Grid>
+            </ScrollViewer>
+          </Expander>
+        </StackPanel>
+      </Grid>
+    </ScrollViewer>
+    <StackPanel Grid.Row="2" Padding="0,12,12,24" Spacing="8">
+      <TextBlock x:Name="OutputPreviewText" Text="选中时间线后显示实际输出目录" Style="{StaticResource TimelineSecondaryCaptionStyle}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button x:Name="ConvertButton" Style="{StaticResource AccentButtonStyle}" Background="{ThemeResource AccentFillColorDefaultBrush}" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" MinHeight="32" Click="OnConvert" AutomationProperties.Name="转换所选时间线">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE768;" FontSize="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="转换所选时间线" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Button x:Name="CancelButton" MinHeight="32" Visibility="Collapsed" Click="OnCancel" AutomationProperties.Name="请求取消当前转换并保留部分输出">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE711;" FontSize="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="取消转换" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+      <TextBlock x:Name="CurrentItemText" Text="" Style="{StaticResource TimelineSecondaryCaptionStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+      <ProgressBar x:Name="OperationProgress" Visibility="Collapsed" IsIndeterminate="True" Minimum="0" Maximum="100" AutomationProperties.Name="转换服务当前阶段进度" />
+      <TextBlock x:Name="StatusText" Text="" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
+  </Grid>
+</Page>

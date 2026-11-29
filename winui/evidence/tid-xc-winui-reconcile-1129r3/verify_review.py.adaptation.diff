@@ -1,0 +1,11 @@
+--- /home/hatch/workspace/fish/wt-sorttl/winui/evidence/tid-xc-winui-sorttlrestore-1129r4/verify_review.py
++++ /home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-reconcile-1129r3/verify_review.py
+@@ -63,7 +63,7 @@
+         x = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+         lists = [node for node in ET.parse(pages / "SorterPage.xaml").iter(p + "ListView") if node.get(x + "Name") == "ScanGroups"]
+         contracts = {
+-            "整理扫描与直跑保持原自动工具选择": "ToolOptions tools = new ToolOptions();" in scan and "ToolOptions tools = new ToolOptions();" in start,
++            "整理扫描与直跑保持原自动工具选择": "ToolOptions tools = new ToolOptions();" in scan and "_tasks.SortAsync(sorter, root, options, null," in start and "var tools = new ToolOptions();" in (ROOT / "winui/src/MediaTools.WinUI/Ingest/IngestTaskCoordinator.cs").read_text(),
+             "扫描不重置上批整理结果与日志": "priorState" in scan and "ShowState(SorterViewState.Waiting)" not in scan and "ShowDetails(feedback" not in scan,
+             "扫描列表有限视口，聚合在后台任务内": bool(lists and lists[0].get("MaxHeight")) and "Groups: SorterPageSupport.BuildScanGroups(summary)" in scan,
+             "忙时回页挂起检查，解锁统一补查": "_pythonCheckPending = true;" in timeline and "_isActive && _pythonCheckPending && !IsLocked" in timeline,
