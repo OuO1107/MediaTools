@@ -23,9 +23,13 @@ namespace MediaTools.WinUI
 
         public MainWindow()
         {
-            InitializeComponent();
-            SetShellTitle(ShellTitle);
-            AppWindow.Resize(new SizeInt32(1180, 800));
+            StartupTrace.Mark("MainWindow.ctor.begin");
+            StartupTrace.Run("MainWindow.InitializeComponent", InitializeComponent);
+            ContentFrame.NavigationFailed += OnContentNavigationFailed;
+            ShellRoot.Loaded += OnShellLoaded;
+            StartupTrace.Run("MainWindow.SetShellTitle", () => SetShellTitle(ShellTitle));
+            StartupTrace.Run("MainWindow.Resize", () => AppWindow.Resize(new SizeInt32(1180, 800)));
+            StartupTrace.Mark("MainWindow.TitleBar.begin");
             if (AppWindowTitleBar.IsCustomizationSupported())
             {
                 // 只登记一次拖拽区；原生 TitleBar 管理 LeftHeader 交互区和系统按钮留白。
@@ -40,25 +44,38 @@ namespace MediaTools.WinUI
                 // 旧平台没有自定义顶栏，保留原侧栏入口。
                 Navigation.IsPaneToggleButtonVisible = true;
             }
+            StartupTrace.Mark("MainWindow.TitleBar.end");
             Activated += OnShellActivated;
             AppWindow.Closing += OnAppWindowClosing;
             ShellRoot.ActualThemeChanged += OnShellActualThemeChanged;
             ActiveShell = this;
             string? settingsFile = ((App)Application.Current).Settings.FilePath;
-            BossKey = new MediaTools.Windows.BossKey.BossKeyController(
+            BossKey = StartupTrace.Create("MainWindow.BossKeyController", () => new MediaTools.Windows.BossKey.BossKeyController(
                 WinRT.Interop.WindowNative.GetWindowHandle(this),
-                settingsFile is null ? null : System.IO.Path.GetDirectoryName(settingsFile));
+                settingsFile is null ? null : System.IO.Path.GetDirectoryName(settingsFile)));
             Closed += (_, _) =>
             {
+                StartupTrace.Mark("MainWindow.Closed");
                 _isClosed = true;
                 Activated -= OnShellActivated;
                 AppWindow.Closing -= OnAppWindowClosing;
                 ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged;
+                ShellRoot.Loaded -= OnShellLoaded;
+                ContentFrame.NavigationFailed -= OnContentNavigationFailed;
                 BossKey.Dispose();
                 ActiveShell = null;
             };
+            StartupTrace.Mark("MainWindow.FirstNavigation.begin");
             Navigation.SelectedItem = Navigation.MenuItems[0];
+            StartupTrace.Mark("MainWindow.FirstNavigation.end");
+            StartupTrace.Mark("MainWindow.ctor.end");
         }
+
+        private void OnShellLoaded(object sender, RoutedEventArgs args) =>
+            StartupTrace.Mark("MainWindow.ShellRoot.Loaded page=" + ContentFrame.CurrentSourcePageType?.FullName);
+
+        private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args) =>
+            StartupTrace.Failure("Frame.NavigationFailed page=" + args.SourcePageType?.FullName, args.Exception);
 
         private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
         {
@@ -93,6 +110,7 @@ namespace MediaTools.WinUI
 
         private void OnShellActivated(object sender, WindowActivatedEventArgs args)
         {
+            StartupTrace.Mark("MainWindow.Activated state=" + args.WindowActivationState);
             if (_isClosed || args.WindowActivationState == WindowActivationState.Deactivated)
             {
                 return;
@@ -100,7 +118,7 @@ namespace MediaTools.WinUI
 
             // OnLaunched 先 ApplyTheme 再 Activate；在窗口激活后确定性设置原生标题栏主题。
             _hasActivated = true;
-            UpdateTitleBarColors();
+            StartupTrace.Run("MainWindow.UpdateTitleBarColors", UpdateTitleBarColors);
         }
 
         private void OnShellActualThemeChanged(FrameworkElement sender, object args)
@@ -176,8 +194,11 @@ namespace MediaTools.WinUI
                 return;
             }
 
-            if (!ContentFrame.Navigate(pageType, null, args.RecommendedNavigationTransitionInfo))
+            bool navigated = StartupTrace.Create("Frame.Navigate page=" + pageType.FullName,
+                () => ContentFrame.Navigate(pageType, null, args.RecommendedNavigationTransitionInfo));
+            if (!navigated)
             {
+                StartupTrace.Mark("Frame.Navigate.false page=" + pageType.FullName);
                 throw new InvalidOperationException("占位页面导航失败：" + pageType.Name);
             }
 
@@ -187,6 +208,7 @@ namespace MediaTools.WinUI
 
         private void OnContentNavigated(object sender, NavigationEventArgs args)
         {
+            StartupTrace.Mark("Frame.Navigated page=" + args.SourcePageType?.FullName);
             string? tag = args.SourcePageType == typeof(SorterPage) ? "sorter"
                 : args.SourcePageType == typeof(IngestPage) ? "ingest"
                 : args.SourcePageType == typeof(TimelinePage) ? "timeline"

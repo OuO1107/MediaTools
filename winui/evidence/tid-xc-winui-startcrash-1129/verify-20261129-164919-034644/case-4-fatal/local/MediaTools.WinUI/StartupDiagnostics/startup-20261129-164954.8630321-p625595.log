@@ -1,0 +1,7 @@
+﻿[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.9202311+08:00 pid=625595 thread=1 App.static.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.9258503+08:00 pid=625595 thread=1 App.static.handlers-ready
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.9270351+08:00 pid=625595 thread=1 AppDomain.UnhandledException
+IsTerminating=True
+System.InvalidOperationException HRESULT=0x80131509
+System.InvalidOperationException: SMOKE_FATAL
+   at StartupProbeSmoke.Main(String[] args)
