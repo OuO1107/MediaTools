@@ -209,8 +209,13 @@ namespace MediaTools.Modules.Sorter
             ToolStatus ffprobe,
             Action<SortProgress> progress,
             Action<string> log,
-            Func<bool> isCancelled)
+            Func<bool> isCancelled,
+            IReadOnlyCollection<string> onlyFiles = null)
         {
+            // null 保持手动全量语义；空白名单绝不回退为全量。
+            HashSet<string> allowed = onlyFiles == null ? null : new HashSet<string>(
+                System.Linq.Enumerable.Select(onlyFiles, Path.GetFullPath),
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             LastManifestPath = string.Empty;
             SortManifestSession session = null;
             try
@@ -222,12 +227,12 @@ namespace MediaTools.Modules.Sorter
                 SortResult result;
                 if (options.OrientationMode == 1 && python != null && python.Found
                     && ffprobe != null && ffprobe.Found)
-                    result = RunAccurate(root, options, python, ffprobe, progress, log, isCancelled, session);
+                    result = RunAccurate(root, options, python, ffprobe, progress, log, isCancelled, session, allowed);
                 else
                 {
                     if (options.OrientationMode == 1 && log != null)
                         log("准确模式内容核查不可用，回退为视频全人工确认，原位保留；缺少 Python 或 ffprobe。");
-                    result = RunNative(root, options, ffprobe, progress, log, isCancelled, session);
+                    result = RunNative(root, options, ffprobe, progress, log, isCancelled, session, allowed);
                 }
                 result.ManifestPath = session.ManifestPath;
                 session.Finish(result.Success);
@@ -386,10 +391,11 @@ namespace MediaTools.Modules.Sorter
             Action<SortProgress> progress,
             Action<string> log,
             Func<bool> isCancelled,
-            SortManifestSession session)
+            SortManifestSession session,
+            HashSet<string> allowed)
         {
             SortResult result = new SortResult { ManifestPath = session.ManifestPath };
-            List<MediaFile> files = Enumerate(root, options.GroupMode, log, progress, isCancelled);
+            List<MediaFile> files = Enumerate(root, options.GroupMode, log, progress, isCancelled, allowed);
             if (files.Count == 0)
             {
                 result.Message = "没有找到可整理的文件。";
@@ -505,7 +511,8 @@ namespace MediaTools.Modules.Sorter
             Action<SortProgress> progress,
             Action<string> log,
             Func<bool> isCancelled,
-            SortManifestSession session)
+            SortManifestSession session,
+            HashSet<string> allowed)
         {
             SortResult result = new SortResult { ManifestPath = session.ManifestPath };
             string script = AppPaths.FindScript("sort_selected_folder_by_orientation.py");
@@ -513,10 +520,10 @@ namespace MediaTools.Modules.Sorter
             {
                 result.Message = "准确模式内容核查不可用，回退为视频全人工确认，原位保留；未找到准确识别脚本。";
                 if (log != null) log(result.Message);
-                return RunNative(root, options, ffprobe, progress, log, isCancelled, session);
+                return RunNative(root, options, ffprobe, progress, log, isCancelled, session, allowed);
             }
 
-            List<MediaFile> files = Enumerate(root, options.GroupMode, log, progress, isCancelled);
+            List<MediaFile> files = Enumerate(root, options.GroupMode, log, progress, isCancelled, allowed);
             if (files.Count == 0) { result.Message = "没有找到可整理的文件。"; return result; }
             IdentifyFiles(root, files, options, python, ffprobe, progress, isCancelled, log);
             result.Files.AddRange(files);
@@ -1167,7 +1174,8 @@ namespace MediaTools.Modules.Sorter
             int groupMode,
             Action<string> log,
             Action<SortProgress> progress,
-            Func<bool> isCancelled)
+            Func<bool> isCancelled,
+            HashSet<string> allowed = null)
         {
             List<MediaFile> files = new List<MediaFile>();
             Stopwatch enumerateTimer = Stopwatch.StartNew();
@@ -1207,6 +1215,7 @@ namespace MediaTools.Modules.Sorter
                             continue;
                         }
 
+                        if (allowed != null && !allowed.Contains(entry.FullName)) continue;
                         string extension = entry.Extension.ToLowerInvariant();
                         bool isVideo = VideoExtensions.Contains(extension);
                         bool isImage = ImageExtensions.Contains(extension);

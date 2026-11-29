@@ -1,0 +1,5 @@
+FAIL 缩略图仅限指定位置，别处JPG与ARW保留：System.InvalidOperationException: 应只完整拷入保留文件：
+   at IngestSkipSelfTest.Check(Boolean condition, String message)
+   at IngestSkipSelfTest.Copied(IngestSession session, Int32 count)
+   at IngestSkipSelfTest.ThumbnailScope()
+   at IngestSkipSelfTest.Case(String name, Int32[] clauses, Func`1 action)
