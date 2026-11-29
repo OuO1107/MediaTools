@@ -1,0 +1,134 @@
+{
+  "task_id": "tid-xc-winui-reconcile-1129r4",
+  "at": "2026-11-29T15:31:16.858737+08:00",
+  "result": "TWO_DEFECTS_FIXED_LOCAL_EVIDENCE_ONLY_WINDOWS_ACCEPTANCE_PENDING",
+  "restore": {
+    "checks_pass": 48,
+    "sorter_regression_checks_pass": 60,
+    "ui_types_rc": 0
+  },
+  "ingest": {
+    "new_pass": 16,
+    "new_fail": 0,
+    "new_blocked_windows": 1,
+    "legacy_pass": 17,
+    "legacy_obsolete_not_pass": 5,
+    "legacy_unexpected_fail": 0,
+    "assertions": 1665,
+    "runner_rc": 2
+  },
+  "ingest_ui_types_rc": 0,
+  "collision": {
+    "attempt": "0",
+    "first_path": "[LOCAL_UNIX_PATH]",
+    "second_path": "[LOCAL_UNIX_PATH]",
+    "first_hash_before": "E18DF5EA5BAD10BBD47CADF961256E1D831B4447B471706C39E52A5008F260C7",
+    "first_hash_after_second_run": "E18DF5EA5BAD10BBD47CADF961256E1D831B4447B471706C39E52A5008F260C7",
+    "second_hash": "8D012A06B5977B454EA299F68A266D2B647CD8B8BAB1AE9374A565C51BF6A212",
+    "first_preserved_path": "[LOCAL_UNIX_PATH]",
+    "second_preserved_path": "[LOCAL_UNIX_PATH]"
+  },
+  "report_isolation_assertions": 20,
+  "stress_reports_unique": 96,
+  "button_source_checks_pass": 6,
+  "button_state_model_pass": 4,
+  "button_baseline_model_fail": 2,
+  "legacy_source_equivalence": {
+    "source": "r3/verify_integration.py:28-35",
+    "before": true,
+    "after": false,
+    "classification": "OBSOLETE_SOURCE_EQUIVALENCE_REPLACED_NOT_PASS",
+    "reason": "旧合同只准 LastReportPath 五行；本单授权修改 WriteReport，故改用本单精确差异合同。未执行或改写 r3 的整套 integration runner。",
+    "replacement": "scope-final-20261129-152931-460570/report.json",
+    "replacement_checks": {
+      "tracked_changes_exactly_three_fences": true,
+      "new_files_outside_evidence": true,
+      "three_backups_intact": true,
+      "business_test_inputs_unchanged": true,
+      "r3_runner_inputs_unchanged": true,
+      "service_outside_write_report_byte_equivalent": true,
+      "csv_columns_and_rows_unchanged": true,
+      "report_unique_and_exclusive_create": true,
+      "page_only_scan_completion_delta": true,
+      "report_preservation_behavior_unchanged": true,
+      "python_syntax": true,
+      "product_whitespace": true
+    }
+  },
+  "unchanged_legacy_failures": [
+    {
+      "name": "先完整拷贝且无目标读回，显式核验才通过",
+      "classification": "OBSOLETE_ASSERTION_NOT_PASS",
+      "reason": "XML 新默认跳过，与旧夹具全部枚举断言冲突",
+      "error": "System.InvalidOperationException: 清单必须包含全部夹具文件\n   at IngestVerifySelfTest.Check(Boolean condition, String message)\n   at IngestVerifySelfTest.CheckCopies(IngestSession session, Dictionary`2 expected)\n   at IngestVerifySelfTest.CheckCopyOnly(IngestSession session, Dictionary`2 expected)\n   at IngestVerifySelfTest.<>c__DisplayClass17_0.<<ServiceTests>b__1>d.MoveNext()\n--- End of stack trace from previous location ---\n   at IngestVerifySelfTest.Case(String name, Func`1 test)"
+    },
+    {
+      "name": "替代方案拔卡或换卡只报未完成，原卡插回可全量核验",
+      "classification": "OBSOLETE_ASSERTION_NOT_PASS",
+      "reason": "旧夹具要求 XML 被默认拷入",
+      "error": "System.InvalidOperationException: 清单必须包含全部夹具文件\n   at IngestVerifySelfTest.Check(Boolean condition, String message)\n   at IngestVerifySelfTest.CheckCopies(IngestSession session, Dictionary`2 expected)\n   at IngestVerifySelfTest.CheckCopyOnly(IngestSession session, Dictionary`2 expected)\n   at IngestVerifySelfTest.<>c__DisplayClass17_0.<<ServiceTests>b__31>d.MoveNext()\n--- End of stack trace from previous location ---\n   at IngestVerifySelfTest.Case(String name, Func`1 test)"
+    },
+    {
+      "name": "旧版坏项清单先显式续验补元数据，再零读回补拷",
+      "classification": "OBSOLETE_ASSERTION_NOT_PASS",
+      "reason": "旧夹具删元数据但未将生成清单 Version 从新版4降为旧版3，已不再构成旧版迁移夹具",
+      "error": "System.InvalidOperationException: 缺隔离元数据的旧坏项必须迁移为待显式续验，而非永久冲突\n   at IngestVerifySelfTest.Check(Boolean condition, String message)\n   at IngestVerifySelfTest.<>c__DisplayClass17_0.<<ServiceTests>b__42>d.MoveNext()\n--- End of stack trace from previous location ---\n   at IngestVerifySelfTest.Case(String name, Func`1 test)"
+    },
+    {
+      "name": "跨日自动目的地与显式目的地回归",
+      "classification": "OBSOLETE_ASSERTION_NOT_PASS",
+      "reason": "旧断言要求各目的地都落清单，新需求只准应用数据域记账",
+      "error": "System.InvalidOperationException: 批内跨日各目的地必须各有清单\n   at IngestVerifySelfTest.Check(Boolean condition, String message)\n   at IngestVerifySelfTest.<>c__DisplayClass17_0.<<ServiceTests>b__45>d.MoveNext()\n--- End of stack trace from previous location ---\n   at IngestVerifySelfTest.Case(String name, Func`1 test)"
+    },
+    {
+      "name": "副本读取期间拔卡也不能报通过，接回原卡可续验",
+      "classification": "OBSOLETE_ASSERTION_NOT_PASS",
+      "reason": "新版同应用域记录为当前批次自有可更新记录，不再将每次加载都当成外部历史导入",
+      "error": "System.InvalidOperationException: 恢复后不得覆盖历史未完成结论\n   at IngestVerifySelfTest.Check(Boolean condition, String message)\n   at IngestVerifySelfTest.<>c__DisplayClass17_0.<<ServiceTests>b__73>d.MoveNext()\n--- End of stack trace from previous location ---\n   at IngestVerifySelfTest.Case(String name, Func`1 test)"
+    }
+  ],
+  "process_failures": [
+    {
+      "report": "after-20261129-152058-759745/report.json",
+      "result": "FAIL_OR_INCONCLUSIVE",
+      "error": "runtime"
+    },
+    {
+      "report": "after-20261129-152211-577293/report.json",
+      "result": "FAIL_OR_INCONCLUSIVE",
+      "error": "扫描收尾按钮控制流未通过"
+    }
+  ],
+  "reports": [
+    {
+      "path": "regression-20261129-152536-342513/report.json",
+      "sha256": "b659417bfda26de25d15f4d6369162892e1794cc0a755bf5375bad4f92f48e44"
+    },
+    {
+      "path": "check-20261129-152536-946902/report.json",
+      "sha256": "82bbe1737894a1bfa85438203323bf159da64f6fe8473a8e0259e4032da1174a"
+    },
+    {
+      "path": "runs/service-20261129-152626-338645/report.json",
+      "sha256": "ca75027f2e39eff3dba9d773d32fd5bc5de65e2e66f784bfb1674a90e33ba005"
+    },
+    {
+      "path": "runs/ui-types-20261129-152838-936788/report.json",
+      "sha256": "81d5c8c1bba4d3f800a153a24277dbe2bc25fe370bb5c8104e8ab293f2ebdc85"
+    },
+    {
+      "path": "after-20261129-152421-052937/report.json",
+      "sha256": "6c416b271d1718031a704cc2945b34b835bdf288aae30068cb9271098fbbb2ab"
+    },
+    {
+      "path": "scope-final-20261129-152931-460570/report.json",
+      "sha256": "f693917f8c616d806c5eb7b59458567b1b38a7b31348e54144a3788faa5d884f"
+    }
+  ],
+  "not_run": [
+    "Windows原生UI/截图",
+    "MSBuild/WinUI/XAML/全量构建/依赖还原",
+    "真实卡/准确模式Python实际搬运"
+  ],
+  "memory_writeback": "围栏未授权状态板/journal/WORKLOG/成员记忆；未写。新确认事实就地记录 README 与交付。"
+}

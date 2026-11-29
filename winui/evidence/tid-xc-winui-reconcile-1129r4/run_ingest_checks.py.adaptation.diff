@@ -1,0 +1,33 @@
+--- [LOCAL_UNIX_PATH]
++++ [LOCAL_UNIX_PATH]
+@@ -23,7 +23,8 @@
+ BASE = Path(__file__).resolve().parent
+ WINUI = BASE.parents[1]
+ ROOT = WINUI.parent
+-TASK = "tid-xc-winui-reconcile-1129r3"
++TASK = "tid-xc-winui-reconcile-1129r4"
++INPUTS = BASE.parent / "tid-xc-winui-reconcile-1129r3"
+ PROJECTS = ("MediaTools.Shared", "MediaTools.Services", "MediaTools.Windows")
+ # 只分类已明确被本次新需求废止的断言；不改断言，不把它们算作通过。
+ OBSOLETE = {
+@@ -161,7 +162,7 @@
+         legacy = None
+         if args.mode == "service":
+             sources = sorted((ui / "Ingest").glob("*.cs")) + sorted((ui / "Settings").glob("*.cs")) + linked
+-            sources.append(BASE / "IngestSkipSelfTest.cs")
++            sources.append(INPUTS / "IngestSkipSelfTest.cs")
+             if not args.skip_legacy:
+                 legacy, original = legacy_copy(work)
+                 monitored.append(original)
+@@ -170,9 +171,9 @@
+             refs.append(WINUI / "evidence/tid-xc-winui-s1f-1127/pinned-nuget-2.7.0/Microsoft.WinUI.dll")
+             refs += sorted((WINUI / ".tools/sorter-api-s2").glob("*/Microsoft*.dll"))
+             refs += sorted((WINUI / ".tools/sorter-api-s2").glob("*/WinRT.Runtime.dll"))
+-            refs += sorted((BASE / "reference-packages").glob("download-*/extracted/lib/net10.0*/*.dll"))
++            refs += sorted((INPUTS / "reference-packages").glob("download-*/extracted/lib/net10.0*/*.dll"))
+             sources = sorted(ui.rglob("*.cs")) + linked
+-            helper = BASE / "run_settings_checks.py"
++            helper = INPUTS / "run_settings_checks.py"
+             spec = importlib.util.spec_from_file_location("ingest_existing_checks_r4", helper)
+             if spec is None or spec.loader is None:
+                 raise RuntimeError("无法加载既有 generate_fields，未生成 UI 替身")

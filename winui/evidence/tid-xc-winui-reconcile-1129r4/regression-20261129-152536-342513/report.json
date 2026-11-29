@@ -1,0 +1,50 @@
+{
+  "task_id": "tid-xc-winui-reconcile-1129r4",
+  "at": "2026-11-29T15:25:36.342683+08:00",
+  "steps": [
+    {
+      "name": "restore-48-sorter-60",
+      "command": [
+        "/usr/bin/python3",
+        "-I",
+        "-B",
+        "[LOCAL_UNIX_PATH]",
+        "--sdk-winui",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "expected_rc": 0,
+      "actual_rc": 0,
+      "log": "regression-20261129-152536-342513/restore-48-sorter-60.log"
+    },
+    {
+      "name": "ingest-new-and-legacy",
+      "command": [
+        "/usr/bin/python3",
+        "-I",
+        "-B",
+        "[LOCAL_UNIX_PATH]",
+        "--mode",
+        "service"
+      ],
+      "expected_rc": 2,
+      "actual_rc": 2,
+      "log": "regression-20261129-152536-342513/ingest-new-and-legacy.log"
+    },
+    {
+      "name": "ui-types",
+      "command": [
+        "/usr/bin/python3",
+        "-I",
+        "-B",
+        "[LOCAL_UNIX_PATH]",
+        "--mode",
+        "ui-types"
+      ],
+      "expected_rc": 0,
+      "actual_rc": 0,
+      "log": "regression-20261129-152536-342513/ui-types.log"
+    }
+  ],
+  "expected_rc2_reason": "收卡既有 1 BLOCKED_WINDOWS＋5 OBSOLETE_ASSERTION_NOT_PASS，未计全绿",
+  "result": "EXPECTED_EXITS_RECORDED_NOT_ALL_TESTS_GREEN"
+}

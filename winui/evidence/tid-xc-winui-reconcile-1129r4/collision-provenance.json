@@ -1,0 +1,14 @@
+[
+  {
+    "source": "[LOCAL_UNIX_PATH]",
+    "copy": "original/ReportCollisionRepro.cs",
+    "sha256": "bd6bcdabc436f266368411979c61d0d711d6ef3ae899af4c888bd688f099a15a",
+    "byte_identical": true
+  },
+  {
+    "source": "[LOCAL_UNIX_PATH]",
+    "copy": "original/reproduce_review.py",
+    "sha256": "a607c173074186c26a560da6a5c43ef29d8e31c13a73b2f02f5b5de169f97964",
+    "byte_identical": true
+  }
+]
