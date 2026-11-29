@@ -1,0 +1,45 @@
+{
+  "status": "生产源码冻结；待动态自测/Spec审查返回后提交",
+  "sources": [
+    {
+      "path": "winui/src/MediaTools.WinUI/Ingest/CardIngestService.Batch.cs",
+      "sha256": "c201ee56621ee4c77a58e2283ef51e64420070851fb2e606c1ee47fad0640d02"
+    },
+    {
+      "path": "winui/src/MediaTools.WinUI/Ingest/CardIngestService.cs",
+      "sha256": "139d6d38db8dd26fd4ba64b402a6e2242441e66290479735d052b2921adeb3ec"
+    },
+    {
+      "path": "winui/src/MediaTools.WinUI/Ingest/IngestFinalLocations.cs",
+      "sha256": "16674d1f86e8c3c503bbb57695390f75a5e5bd91c084a9aa8ae069680813cbff"
+    },
+    {
+      "path": "winui/src/MediaTools.WinUI/Ingest/IngestTaskCoordinator.cs",
+      "sha256": "27488b399e339b4e2a520b455b4f5888a5abf980e3cfc79ecba8bcde5a204fbe"
+    },
+    {
+      "path": "winui/src/MediaTools.WinUI/Ingest/IngestBatchProcessor.cs",
+      "sha256": "321ed4f4620ac005d20661f1c9db913cf31a6a81a42a4ff31dc5185bfc320bfd"
+    },
+    {
+      "path": "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml",
+      "sha256": "e507f78f5e47aba839df3de6453dbb9446f39305770dcb90604b67f0fc7fe15f"
+    },
+    {
+      "path": "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml.cs",
+      "sha256": "f5f583785f9d8637a13f09d80491d4a287fd11801834d58250f78d688584203d"
+    },
+    {
+      "path": "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs",
+      "sha256": "41de76379afac46eb5de26ec99b25731b15ff6a91895e880fc964ff7e2177fd1"
+    },
+    {
+      "path": "winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs",
+      "sha256": "70a613e08ae89418e5f9bfcd688bb923a142efe7e514273f7e8311cfec31caf2"
+    },
+    {
+      "path": "src/MediaTools.Modules/Sorter/SorterService.cs",
+      "sha256": "369cf7e727b140232c79f235d9a5c1858475b8ee1ebacab619b1debe58dacf3d"
+    }
+  ]
+}
