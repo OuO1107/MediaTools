@@ -1,7 +1,9 @@
 {
   "task_id": "tid-xc-winui-ingestskip-1129r5",
   "verification_evidence": "final-before-commit-20261129-112158-759776.json",
-  "status": "最终验证已完成，待提交与交付；未真机构建",
+  "status": "本单收尾办完：源码和文本证据已提交，待王姐验收；未真机构建",
+  "source_commit": "964c4ceec66a0bfbdda0b7415de539c90f7d818e",
+  "after_commit_audit": "final-after-commit-20261129-112618-180644.json",
   "source_changes_this_round": [],
   "production_files_unchanged_since_r4": 10,
   "working_tree_files_hash_unchanged": 402,
