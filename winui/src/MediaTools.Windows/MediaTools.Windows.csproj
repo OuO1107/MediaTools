@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>MediaTools.Windows</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MediaTools.Shared\MediaTools.Shared.csproj" />
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>MediaTools.BossKeyAgent</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <!--
+    平台适配空壳：下一段在此定义 HWND、全局热键、窗口隐藏/恢复的窄接口。
+    不引用 WinUI/WPF/WinForms，不把旧 BossKeyService、消息钩子或
+    SettingsModels/HotkeyFormatter 整包拖进来。IPC 合同尚未确定，故不预造接口。
+  -->
+  <!-- 段 5：只编译明确列出的本机老板键适配，不链接旧 WPF 模块。 -->
+  <ItemGroup>
+    <Compile Include="BossKeyProtocol.cs" />
+    <Compile Include="BossKeySession.cs" />
+    <Compile Include="BossKeyNative.cs" />
+    <Compile Include="BossKeyController.cs" />
+    <Compile Include="BossKeyPreferences.cs" />
+  </ItemGroup>
+</Project>
