@@ -39,16 +39,18 @@ namespace MediaTools.WinUI.Pages
 
         public IngestPage()
         {
-            InitializeComponent();
+            StartupTrace.Mark("IngestPage.ctor.begin");
+            StartupTrace.Run("IngestPage.InitializeComponent", InitializeComponent);
             NavigationCacheMode = NavigationCacheMode.Required;
             _settings = ((App)Application.Current).Settings;
-            _service = new CardIngestService(dataDirectory: _settings.FilePath is null ? null : Path.GetDirectoryName(_settings.FilePath));
-            RefreshOptions();
+            _service = StartupTrace.Create("IngestPage.CardIngestService", () => new CardIngestService(dataDirectory: _settings.FilePath is null ? null : Path.GetDirectoryName(_settings.FilePath)));
+            StartupTrace.Run("IngestPage.RefreshOptions", RefreshOptions);
             _tasks.Changed += OnSharedTaskChanged;
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
             _timer.Tick += OnTick;
-            ShowPreview();
-            UpdateControls();
+            StartupTrace.Run("IngestPage.ShowPreview", ShowPreview);
+            StartupTrace.Run("IngestPage.UpdateControls", UpdateControls);
+            StartupTrace.Mark("IngestPage.ctor.end");
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs args)
