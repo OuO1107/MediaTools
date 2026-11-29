@@ -1,0 +1,28 @@
+{
+  "at": "2026-11-30T02:38:30+08:00",
+  "result": "PASS_LOCAL_SYNTAX_AND_SCOPE_ONLY_NATIVE_PENDING",
+  "head": "d5fee2724b34ad31b37fdf881bda220e56b4d266",
+  "branch": "feat/winui-1127",
+  "production_changed": [
+    "winui/src/MediaTools.WinUI/App.xaml.cs"
+  ],
+  "production_numstat": "16\t2\twinui/src/MediaTools.WinUI/App.xaml.cs",
+  "preserved_tracked_files": 956,
+  "readonly_r3_files_unchanged": 21,
+  "startup_trace_unchanged": true,
+  "bosskey_unchanged": true,
+  "syntax_report": "winui/evidence/tid-xc-winui-startcrashfix-1129r4/syntax-20261130-023710-820365/report.json",
+  "git_diff_check_rc": 0,
+  "git_diff_check_output": "",
+  "patch_sha256": "3cd4b8975c285f8fd2418660c4c9bb6eed444f3b57812f89a085f313fc819649",
+  "backup_sha256": {
+    "SHA256SUMS": "539fa4624d561a00fd7dd0f8e3771b6887fd20a5aa5a4317047afd9d8a051987",
+    "WORK-NOTES.before-close.md": "4432fc560e16dc4868f9f04acd61ad4943a754467c75141f7492ac8f6c2144b8",
+    "verify_scope_and_syntax.initial.py": "158c322e18d9ddc62f21851702e2c186fe2ea520069c8ab547ddad0ff18ba66e",
+    "winui/src/MediaTools.WinUI/App.xaml.cs": "aae258037ff1b3daabdc2402c412c68c942828aea04988f09e7cc5889705486d"
+  },
+  "status_board_row_read_only": "| 2026-11-30 02:28 | 闪退修复四轮（tid-xc-winui-startcrashfix-1129r4） | fleet-dispatch claude 线（星驰一号） | 启动器自动上板 | 已接活 | 启动器自动上板：claim 成功、派单启动，日志 [LOCAL_UNIX_PATH] | 待王姐验收 | — | 不阻断 |",
+  "native_build_and_runtime": "NOT_RUN_REQUIRES_HOME_PC",
+  "new_commit": "NOT_CREATED_NOT_REQUESTED",
+  "merge": "NOT_MERGED"
+}
