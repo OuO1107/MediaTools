@@ -1,0 +1,7 @@
+{
+  "at": "2026-11-29T08:46:01.312438+08:00",
+  "source": "winui/src/MediaTools.WinUI/Ingest/CardIngestService.cs",
+  "backup": "winui/evidence/tid-xc-winui-ingestfix-1129r8/backups/CardIngestService.cs.before-field-presence-filter.bak",
+  "sha256": "c6c75a66f60123454e8afc147a450208f3214439086b53a4f27960e8cfee73aa",
+  "reason": "按清单字段是否存在区分旧 v3 与当前 v3 零元数据坏项"
+}

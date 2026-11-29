@@ -1,0 +1,2 @@
+FAIL 最后文件发布后的取消仍可续验并通过：最后正式文件发布后取消必须仍记录 CopyFinished/AllCopied，并保留继续入口
+FAIL 3 assertions；仅 Linux 隔离生产服务测试，不代表 Windows／真卡验收。

@@ -1,0 +1,33 @@
+{
+  "task_id": "tid-xc-winui-ingestfix-1129r9",
+  "at": "2026-11-29T09:07:43.818861+08:00",
+  "reports": {
+    "service": {
+      "path": "winui/evidence/tid-xc-winui-ingestfix-1129r8/service-20261129-084802-298662.json",
+      "sha256": "2df1aa25876e3165e51f140f4434036d41414306d3152edf4a335a09b4042e33"
+    },
+    "legacy": {
+      "path": "winui/evidence/tid-xc-winui-ingestfix-1129r8/legacy-20261129-084923-495331.json",
+      "sha256": "e9e1a255b4365523e95d46ef78e540325fa99f4bfd58033d5d6758a8dc82fb8a"
+    },
+    "ui-types": {
+      "path": "winui/evidence/tid-xc-winui-ingestfix-1129r8/ui-types-20261129-084942-999517.json",
+      "sha256": "73ea0f7f82bccb7b72b81cd36274c5a8a165ac8152f23fab19491f59a3ce3a69"
+    },
+    "controls": {
+      "path": "winui/evidence/tid-xc-winui-ingestfix-1129r8/controls-all-20261129-090519-619052.json",
+      "sha256": "acd25cc11f233ee92bc66268372a5e12595fa2d698805377087d18f8bed4e7c8"
+    }
+  },
+  "audit": {
+    "path": "winui/evidence/tid-xc-winui-ingestfix-1129r8/audit-20261129-090743-526443.json",
+    "sha256": "9099b64335fff1603df3be3123f7240fa69e4b065e3f9757c0bd936eb419a9e4"
+  },
+  "out_of_scope_gitignore_sha256": "fe323476a028fa5d65aed3d6ec9ec2d057508a57ba144270472085c8600eba9e",
+  "not_rerun": [
+    "service",
+    "legacy",
+    "ui-types"
+  ],
+  "reason": "三套最终证据匹配当前哈希；仅正负控及旧审计的服务哈希不匹配，补跑对应缺项"
+}

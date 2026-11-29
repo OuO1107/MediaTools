@@ -1,0 +1,84 @@
+{
+  "at": "2026-11-29T08:16:46.742471+08:00",
+  "sources": {
+    "src/MediaTools.WinUI/Ingest/CardIngestService.cs": {
+      "sha256": "85e54e053d360d15cc850fc812ab9c14c098936bb9db50e1affe52803baf1796",
+      "backup": "winui/evidence/tid-xc-winui-ingestfix-1129r8/backups/CardIngestService.cs.before.bak"
+    },
+    "src/MediaTools.WinUI/Pages/IngestPage.xaml.cs": {
+      "sha256": "b9ac3a1f9a090f1e8480d724632f9ba98d32aa0c5a44ae5a3d42bd62690cc8cb",
+      "backup": "winui/evidence/tid-xc-winui-ingestfix-1129r8/backups/IngestPage.xaml.cs.before.bak"
+    },
+    "src/MediaTools.WinUI/Pages/IngestPage.xaml": {
+      "sha256": "b3791b019a1b0a9274f9588933421a49f8d5103661379221782e5839dc66e848",
+      "backup": "winui/evidence/tid-xc-winui-ingestfix-1129r8/backups/IngestPage.xaml.before.bak"
+    },
+    "tests/IngestVerifySelfTest.cs": {
+      "sha256": "c47202f4f233b595d7863a325eeb58ddaf6630f837649b427a967d357b86c1a0",
+      "backup": "winui/evidence/tid-xc-winui-ingestfix-1129r8/backups/IngestVerifySelfTest.cs.before.bak"
+    },
+    "tests/CardIngestSelfTest.cs": {
+      "sha256": "379791e4af035a2ad3dff081f52adefd2bbc8dd0300544ca06cb765759d54095",
+      "backup": "winui/evidence/tid-xc-winui-ingestfix-1129r8/backups/CardIngestSelfTest.cs.before.bak"
+    }
+  },
+  "protected_sources": {
+    "winui/src/MediaTools.Shared/MediaTools.Shared.csproj": "6bfc045e2bbdfede9c9433c5273eebbbedafd0a73c451b591c5f0fead077bd18",
+    "winui/src/MediaTools.Services/MediaTools.Services.csproj": "d581635532964a461b9b9e33f0f76a45b8291068c5f6aa0d3530afcaef87d2a2",
+    "winui/src/MediaTools.Windows/MediaTools.Windows.csproj": "f9fa43c107d96b6ce6879707e9062a26b79c09e2a8d2d9f4ad9c8b20eade442b",
+    "winui/src/MediaTools.Windows/BossKeyPreferences.cs": "2eb86143e9af84b4ac0e4577eaca9fbfcedfd413db17564ed2d9a099f22570e6",
+    "winui/src/MediaTools.Windows/BossKeyProtocol.cs": "633bb430b9fc7c12efd3a56fb056dcd742128a24569d649034177a9af77f5089",
+    "winui/src/MediaTools.Windows/BossKeySession.cs": "af3594e7518e0fd274173ae4f142b9ca74a43d57feeae896169102ede9463633",
+    "winui/src/MediaTools.Windows/BossKeyNative.cs": "08bd13011835635dd7f20caaf015cbbb7c45bbc4e067fddf14cf28f6fc16c30e",
+    "winui/src/MediaTools.Windows/BossKeyController.cs": "3c925e9e0b364a42f57d646f2b77ab4989656b7bf46b7f1cf017cc55f4e63e3e",
+    "winui/src/MediaTools.WinUI/App.xaml": "471d4fd7d0954dfb6656b323230abddf1afcefee3ddf0b2829f169beb8bc53b8",
+    "winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj": "f6bbbfef188748271a0103668326f111cf33cd3db75be9a5f7c8734891ba2db7",
+    "winui/src/MediaTools.WinUI/App.xaml.cs": "2bdb3702189afb05eecd0d6bcdaa7c9a6bf27e81c52c2d8d82ec085da4661480",
+    "winui/src/MediaTools.WinUI/MainWindow.xaml": "a20a6ffb43be3f96f5191442c17d958cd5deb41d7427bb56fb08fd2f66361c4a",
+    "winui/src/MediaTools.WinUI/MainWindow.xaml.cs": "73d659097312f4e2d26def83a2c62a6aa48c19df4c8b906d78dbf81b5d07e611",
+    "winui/src/MediaTools.BossKeyAgent/BossKeyAgentLoop.cs": "b4d6d66744a0c01aaa4ae9c63ad70164fb25631bbc156a74ea89342f1d12d345",
+    "winui/src/MediaTools.BossKeyAgent/MediaTools.BossKeyAgent.csproj": "8c3d22c7e574da3d24ba38b0e5aaa5772ac3b0061c91d9f8674d0b10df3a88d7",
+    "winui/src/MediaTools.BossKeyAgent/Program.cs": "ce05cc9da6ee05a9aa5f3fba56baf2b457f4d23fdfbcf631c82a658758bf8b1e",
+    "winui/src/MediaTools.WinUI/Pages/TimelinePageSupport.cs": "0dd07292f562e409b92d447c9fa6d3750ef8f7f904d70569e55b33b9050b2043",
+    "winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml.cs": "1ec54bba6c5cfc3d08a77a3e034e6a979867e934ff43db7c91723581fea616f1",
+    "winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml.cs": "367c41eea852013d8900a91f83c872083d1961561d5a02bfe885d8a74f0cc28e",
+    "winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml": "fdecee62a860b165e6584c83d65bf3d30cf7ea6df099ce04517fe9a2393edac4",
+    "winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml": "e1c916e859707e40c0e5900602068cd8fc81b1a56898a0b6be7a0a64e608f0ab",
+    "winui/src/MediaTools.WinUI/Pages/SorterPageSupport.cs": "c7522ab7326706d24d0bffed94e63c011a384034b2b484e837fb667d99fe521b",
+    "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs": "9708ac8dee65695744238c0865ef683a8ad4cfbdbc608dcd3e85f076c97761ef",
+    "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml": "53d7575ce7ed2db02931c734816c1d8744021e6afe454e63d9ac1e6886d17ea4",
+    "winui/src/MediaTools.WinUI/Pages/SettingsPage.Layout.cs": "c42bfb191382e91446929c9cf792456311348888b1bfbcddf4f6a78f29488492",
+    "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml": "843e319e2cae65ca010d4be01a9f748898be2c91d9cc1a6587794a7a29300697",
+    "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml.cs": "3b407564295dbd920f21e302671eb5a73049a2ed555b1beae6c3d158913f6517",
+    "winui/src/MediaTools.WinUI/Settings/JsonSettingsStore.cs": "9001746fb2f7867cf142ef2b00009d2a9ece147b5df7bf39bd09e17e9450244c",
+    "winui/src/MediaTools.WinUI/Settings/SettingsService.cs": "a77544a171039b7fcb9ee26130ee8a9cf00d7cc01ea5c06944b6a9aa0cdb73e8",
+    "winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs": "c0a8684e64f193f75aa434c22242453519e43d067f24415e38bddc38f3de77f6"
+  },
+  "inherited_scripts": {
+    "run_checks.py": {
+      "source": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r7/run_checks.py",
+      "source_sha256": "4362aee4a370d3f8b03da66fa61aacc6ae75603ea71227cf752574c146a13bb8",
+      "copied_sha256": "4362aee4a370d3f8b03da66fa61aacc6ae75603ea71227cf752574c146a13bb8"
+    },
+    "inherited_run_checks.py": {
+      "source": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r7/inherited_run_checks.py",
+      "source_sha256": "10d4fbcf66e52b3da7177a93daa1a3365c5d9469e5fad950107b0942395201c5",
+      "copied_sha256": "10d4fbcf66e52b3da7177a93daa1a3365c5d9469e5fad950107b0942395201c5"
+    },
+    "test_evidence_parser.py": {
+      "source": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r7/test_evidence_parser.py",
+      "source_sha256": "93b90f712e3ea17484cfc7f9cf7646e9eab8438864587ff84dc932aaf85c1218",
+      "copied_sha256": "93b90f712e3ea17484cfc7f9cf7646e9eab8438864587ff84dc932aaf85c1218"
+    },
+    "verify_commit.py": {
+      "source": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r7/verify_commit.py",
+      "source_sha256": "13e7f88f3fe13d02d7e53ea6ab1f35ea5ff2f22fc9ae335633a1f4dc474be278",
+      "copied_sha256": "13e7f88f3fe13d02d7e53ea6ab1f35ea5ff2f22fc9ae335633a1f4dc474be278"
+    },
+    "verify_final.py": {
+      "source": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r7/verify_final.py",
+      "source_sha256": "288c2fad7957b7a62c1d43b2c324dfccc53ab9f4e61b090b138e487a27223a43",
+      "copied_sha256": "f726a24459dce23d0254677f2685fd5cf817a376bbd35cdba04cb3e2303cb1be"
+    }
+  }
+}

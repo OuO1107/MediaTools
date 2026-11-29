@@ -1,0 +1,42 @@
+{
+  "task_id": "tid-xc-winui-ingestfix-1129r8",
+  "results": [
+    {
+      "name": "badfile-positive",
+      "passed": true,
+      "result": "PASS_NON_WINDOWS_ONLY",
+      "report": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/controls-20261129-090519-619052/badfile-positive/report.json"
+    },
+    {
+      "name": "badfile-negative",
+      "passed": true,
+      "result": "EXPECTED_REJECTION",
+      "report": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/controls-20261129-090519-619052/badfile-negative/report.json"
+    },
+    {
+      "name": "cancel-positive",
+      "passed": true,
+      "result": "PASS_NON_WINDOWS_ONLY",
+      "report": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/controls-20261129-090519-619052/cancel-positive/report.json"
+    },
+    {
+      "name": "cancel-negative",
+      "passed": true,
+      "result": "EXPECTED_REJECTION",
+      "report": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/controls-20261129-090519-619052/cancel-negative/report.json"
+    },
+    {
+      "name": "opens-positive",
+      "passed": true,
+      "result": "PASS_NON_WINDOWS_ONLY",
+      "report": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/controls-20261129-090519-619052/opens-positive/report.json"
+    },
+    {
+      "name": "opens-negative",
+      "passed": true,
+      "result": "EXPECTED_REJECTION",
+      "report": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/controls-20261129-090519-619052/opens-negative/report.json"
+    }
+  ],
+  "result": "PASS"
+}

@@ -1,0 +1,42 @@
+{
+  "Version": 3,
+  "SourceFingerprintStage": "\u6821\u9A8C\u6BB5\u91CD\u65B0\u8BFB\u53D6\u539F\u5361\uFF1B\u62F7\u8D1D\u6BB5\u7EAF\u62F7",
+  "Id": "25a8b271f73349b0a9f9ce2ed410f38d",
+  "SourceRoot": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/case-20261129-084735-643221/fixture/legacy-corrupt-metadata/source",
+  "SourceVolumeIdentity": "fixture-card-A",
+  "SourceChanged": false,
+  "StartedAt": "2026-11-29T23:59:59+08:00",
+  "UpdatedAt": "2026-11-29T23:59:59+08:00",
+  "ExplicitDestination": null,
+  "EnumerationComplete": true,
+  "Cancelled": false,
+  "Error": "",
+  "CopyFinished": true,
+  "CopiedCount": 1,
+  "AllCopied": true,
+  "VerificationState": "Passed",
+  "VerificationError": "",
+  "DateDirectories": [
+    "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/case-20261129-084735-643221/fixture/legacy-corrupt-metadata/destination/2611/261129"
+  ],
+  "PreviousManifests": [],
+  "Files": [
+    {
+      "Source": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/case-20261129-084735-643221/fixture/legacy-corrupt-metadata/source/old.bin",
+      "RelativePath": "old.bin",
+      "Destination": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/case-20261129-084735-643221/fixture/legacy-corrupt-metadata/destination/2611/261129/old.bin",
+      "Result": "\u5DF2\u62F7\u5165\u5E76\u6821\u9A8C\u901A\u8FC7",
+      "State": "Verified",
+      "IsDirectory": false,
+      "SourceSize": 2097152,
+      "DestinationSize": 2097152,
+      "DestinationCreationTimeUtcTicks": 639315100808954492,
+      "DestinationLastWriteTimeUtcTicks": 639315100808954492,
+      "DestinationAttributes": 128,
+      "SourceSha256": "383620FCE1CF3594DED8A9BA01EC8826C3B7771A070A68D0B7B9C556373C3B07",
+      "DestinationSha256": "383620FCE1CF3594DED8A9BA01EC8826C3B7771A070A68D0B7B9C556373C3B07",
+      "CorruptBackup": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/case-20261129-084735-643221/fixture/legacy-corrupt-metadata/destination/2611/261129/old.bin.\u6536\u5361\u574F\u526F\u672C-5b0aeafba424479d9d9d2bd5fd5f00c4",
+      "Error": ""
+    }
+  ]
+}
