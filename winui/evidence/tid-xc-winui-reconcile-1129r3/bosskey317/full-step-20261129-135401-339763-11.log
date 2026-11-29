@@ -1,0 +1,45 @@
+PASS stop 前账本确为自动恢复关／不重试 False
+PASS 新 helper 实例重读关闭策略与待办 False
+PASS stop 后策略为重试且有失败待办 False
+FAIL finally 不降级落盘重试策略 False
+PASS finally 不擅自打开退出自动恢复 False
+PASS finally 原失败待办仍在磁盘 False
+FAIL finally 保留失败状态与待办并释放热键 False
+FAIL 新实例真实重读失败待办及重试策略 False
+FAIL 按重读策略重试成功后才清账 False
+PASS stop 前账本确为自动恢复关／不重试 True
+PASS 新 helper 实例重读关闭策略与待办 True
+PASS stop 后策略为重试且有失败待办 True
+FAIL finally 不降级落盘重试策略 True
+PASS finally 不擅自打开退出自动恢复 True
+PASS finally 原失败待办仍在磁盘 True
+FAIL finally 保留失败状态与待办并释放热键 True
+FAIL 新实例真实重读失败待办及重试策略 True
+FAIL 按重读策略重试成功后才清账 True
+PASS 未走 stop 自动恢复关：落盘不重试且保留原待办
+PASS 未走 stop 自动恢复关：未恢复且释放热键
+PASS 重复普通收尾不把有意跳过改成重试
+PASS 未走 stop：重启仍跳过自动重试
+PASS 有意跳过后仍可显式恢复
+PASS stop 成功后 finally 不重建账本
+PASS stop 恢复异常仍传播且释放热键
+FAIL stop 恢复异常后 finally 不降级重试、不删待办
+R5_RETRY assertions=26 failed=9; 生产 Session/Targets/RecoveryStore，OS 动作为替身。
+PASS 有效原进程的顶层及子窗口各暂停一次，排除其他 PID
+PASS 保持明确暂停 47，不改为播放暂停切换
+FAIL 收集身份后变化不得收到暂停消息 path
+FAIL 收集身份后变化不得收到暂停消息 start
+FAIL 收集身份后变化不得收到暂停消息 error5
+FAIL 收集身份后变化不得收到暂停消息 error87
+FAIL 收集身份后变化不得收到暂停消息 error1460
+FAIL 每条消息重核：首窗发送后变化拦住子窗及后续顶层窗 path
+FAIL 每条消息重核：首窗发送后变化拦住子窗及后续顶层窗 start
+FAIL 每条消息重核：首窗发送后变化拦住子窗及后续顶层窗 unknown
+FAIL 第二子窗口发送前身份变化只阻止该窗口及之后消息 path
+FAIL 第二子窗口发送前身份变化只阻止该窗口及之后消息 start
+FAIL 第二子窗口发送前身份变化只阻止该窗口及之后消息 unknown
+PASS 初始身份已变仍 fail-closed
+FAIL 进程复核后窗口归属已换，最后归属守卫拒绝发送
+PASS 残余窗口演示：最后核验之后才变仍可能发送，不宣称消除竞态
+R5_PAUSE assertions=16 failed=12; 生产 Prepare/Identity/ProcessIdentity/WindowOwner 原文，Win32 边界为替身。
+证据：[LOCAL_UNIX_PATH]

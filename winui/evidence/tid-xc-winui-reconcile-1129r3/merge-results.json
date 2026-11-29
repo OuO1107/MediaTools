@@ -1,0 +1,17 @@
+[
+  {
+    "file": "src/MediaTools.Modules/Sorter/SorterService.cs",
+    "sha256": "45722e22f20f731b5b046eea8e8b092a52da2a8251c3c1f157b78e9cf6cd4b0c",
+    "patch": "manual-diffs/SorterService.cs.diff"
+  },
+  {
+    "file": "winui/src/MediaTools.WinUI/Ingest/IngestTaskCoordinator.cs",
+    "sha256": "31adab9f18b3339768901c896696b9ee42f82f4da37b3b1d6f60f272077a8b2e",
+    "patch": "manual-diffs/IngestTaskCoordinator.cs.diff"
+  },
+  {
+    "file": "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs",
+    "sha256": "4a4f4873d478de423f967d809bf6dc9c5bc2478b144889ad6fe1546d454d9dd6",
+    "patch": "manual-diffs/SorterPage.xaml.cs.diff"
+  }
+]

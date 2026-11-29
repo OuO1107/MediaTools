@@ -1,0 +1,12 @@
+PASS r3 基线139项 rc=0
+PASS r3 退出持久化80项 rc=0
+PASS r3 身份fail-closed5项 rc=0
+PASS r3 隐藏恢复守卫51项 rc=0
+PASS 平台局部类型检查 rc=0
+PASS UI局部类型检查 rc=0
+PASS r3 改前身份负控 rc=1
+PASS r3 改前退出丢账负控 rc=1
+PASS r3 改前隐藏守卫负控 rc=1
+PASS r5 两处新回归42项 rc=0
+PASS r5 改前两处缺陷负控 rc=1
+PASS_NON_WINDOWS_ONLY positive_assertions=317 [LOCAL_UNIX_PATH]

@@ -1,0 +1,250 @@
+{
+  "note": "C# 业务断言未改；沿用 Timeline 一条隔离文案适配。整理页自动工具定位静态合同改查协调器原逻辑及传实例接线；围栏改为本单30件；所有 UI 类型使用合后主树。",
+  "files": [
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "843e319e2cae65ca010d4be01a9f748898be2c91d9cc1a6587794a7a29300697",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "843e319e2cae65ca010d4be01a9f748898be2c91d9cc1a6587794a7a29300697",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "5f9befc63a787908a95bc216ddf28f97e97ca06cfdced829edd70e706f6ac1d1",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "5f9befc63a787908a95bc216ddf28f97e97ca06cfdced829edd70e706f6ac1d1",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "0027e443a6121af8fb616c0200d3c63bf4abb72e3c548e119fee1eae321a8368",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "0027e443a6121af8fb616c0200d3c63bf4abb72e3c548e119fee1eae321a8368",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "062f717da727dbd18e1efc180918bd3913e34a80af693aebc140e33b9f10ec40",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "062f717da727dbd18e1efc180918bd3913e34a80af693aebc140e33b9f10ec40",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "0f192a22e54de0db67e20702735d4c219c825848dac0951007e5015e20370452",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "0f192a22e54de0db67e20702735d4c219c825848dac0951007e5015e20370452",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "d9bd95281d15cc1121adda0abf80d1624a4568c2fc0985d391e42a610d72e324",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "d9bd95281d15cc1121adda0abf80d1624a4568c2fc0985d391e42a610d72e324",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "396743274f0e981573d176cccbbcfd0e84bc2abe51958689e385fefb5d03a6ba",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "396743274f0e981573d176cccbbcfd0e84bc2abe51958689e385fefb5d03a6ba",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "b4a558d522b90f179099081b41b5978e05d835fda86dab0effe9ee9de0c1ee99",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "b4a558d522b90f179099081b41b5978e05d835fda86dab0effe9ee9de0c1ee99",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "90c9757200ca30408d93e037d948290a4a7dabde67b7428ea47543d12f9b3fc3",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "a5b0e0edfb8ee18d7ecd7e30b08554c77b170f3666d19d616b5a63e1de29be64",
+      "adaptations": 1
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "5580cbf721cb023de7ff187e626ebb623a91ce17cf1eb111efd89f5aba7ad36a",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "5580cbf721cb023de7ff187e626ebb623a91ce17cf1eb111efd89f5aba7ad36a",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "716a60792ee2ec595ede180f51d7abb26a8347f3a1f89719a704cd8796f4ca55",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "716a60792ee2ec595ede180f51d7abb26a8347f3a1f89719a704cd8796f4ca55",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "9a8d88bffcf3cf04939ff637709a8282a59de1ffcdef47f61daa9566babaeaf2",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "cacb71326d98d6d359dd0d11e1497be4d9da885296cddf00b2f484ae6eed8364",
+      "adaptations": 1
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "50fdc53e55eba800eac70d83c7066edf2600d471e54a5954c1a8c8295f3a7123",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "50fdc53e55eba800eac70d83c7066edf2600d471e54a5954c1a8c8295f3a7123",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "ad8317e38cf70b820057c3af4f498e7b73e662a7ec63ac3f77e6718b8d50f0dc",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "ad8317e38cf70b820057c3af4f498e7b73e662a7ec63ac3f77e6718b8d50f0dc",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "636013561a5d012ff8e81c4cbd221d94274265735a43d941302d8fecfcfbe81f",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "636013561a5d012ff8e81c4cbd221d94274265735a43d941302d8fecfcfbe81f",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "2fcfa80839636106ed0229514d842cd4b0dd6f8957febc9523346bd091667bbd",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "2fcfa80839636106ed0229514d842cd4b0dd6f8957febc9523346bd091667bbd",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "c6c1ac91793060f9370d0b7eede78c16ab2e7b27efa136fe2a3ed729b79dfbbc",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "c6c1ac91793060f9370d0b7eede78c16ab2e7b27efa136fe2a3ed729b79dfbbc",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "a5009dfdd61bf813ac6c38657361741beea655458db746c26ab06ea2a6d22fc6",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "a5009dfdd61bf813ac6c38657361741beea655458db746c26ab06ea2a6d22fc6",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "9ee1e4a9f107353dfed172d62180d0aff3f2060f7263b18f6a6cc1848a45c04f",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "9ee1e4a9f107353dfed172d62180d0aff3f2060f7263b18f6a6cc1848a45c04f",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "5b1065f5b8925821ba80a03a3ca1b51060b479fdb755c17590fb6c7dedca543c",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "5b1065f5b8925821ba80a03a3ca1b51060b479fdb755c17590fb6c7dedca543c",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "6822b597e3874bbeca210b46299d3587dfd403e66b40dddd9d9a71d12f2daca0",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "6822b597e3874bbeca210b46299d3587dfd403e66b40dddd9d9a71d12f2daca0",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "34c9a657c1b8a9aa1c0f202edba4faee9593e00a7bd1873cd1bbcc264c545e34",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "34c9a657c1b8a9aa1c0f202edba4faee9593e00a7bd1873cd1bbcc264c545e34",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "6c61f332efe8f41983f63977ce5e59cb2404f195c38f051db14990b329c1d027",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "6c61f332efe8f41983f63977ce5e59cb2404f195c38f051db14990b329c1d027",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "4ac029b36ba94ff40519293cda2b9a8250d491ccc07bc3f7991dcd3e101d2900",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "4ac029b36ba94ff40519293cda2b9a8250d491ccc07bc3f7991dcd3e101d2900",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "ae1bb2c82bb851fda29d1cbc7996a94a8cd5865b64f5f1e66e208452e5b0c641",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "ae1bb2c82bb851fda29d1cbc7996a94a8cd5865b64f5f1e66e208452e5b0c641",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "34c9a657c1b8a9aa1c0f202edba4faee9593e00a7bd1873cd1bbcc264c545e34",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "34c9a657c1b8a9aa1c0f202edba4faee9593e00a7bd1873cd1bbcc264c545e34",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "d8ea3b900f3c25dafd40331fbf651f34f5aa95341f339b7d53c5f9b648384d66",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "d8ea3b900f3c25dafd40331fbf651f34f5aa95341f339b7d53c5f9b648384d66",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "2548f25095a4980fda7b5b210cca5a4ddc5432f411c71b832746296e3ebdc41f",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "2548f25095a4980fda7b5b210cca5a4ddc5432f411c71b832746296e3ebdc41f",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "9401136578b2a34b48d6ea5ed3e6474343cd8c7a624db91f2aea0bd415894658",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "9401136578b2a34b48d6ea5ed3e6474343cd8c7a624db91f2aea0bd415894658",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "c547189909b8558db2d8e6797638b974eb4d2340b5ec5e8f876cc2c14fc9315c",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "c547189909b8558db2d8e6797638b974eb4d2340b5ec5e8f876cc2c14fc9315c",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "0967b5552447f5335a46443bba0ef5309ae6b73089178076c3d49c015f341a85",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "0967b5552447f5335a46443bba0ef5309ae6b73089178076c3d49c015f341a85",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "36d1035abccf099410e6c22a301c45e2ac4cf28be9548de566ba8ab093b0c2ce",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "36d1035abccf099410e6c22a301c45e2ac4cf28be9548de566ba8ab093b0c2ce",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "954d7e532676689ac44e1133d0c3091d4e678e2c02edbef9b7899653bcee63a8",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "954d7e532676689ac44e1133d0c3091d4e678e2c02edbef9b7899653bcee63a8",
+      "adaptations": 0
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "81b4c245375a57df245598558fed5452eb0db585fa24a569f6874b2f100046ea",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "b09afc40bb84d48d48388648e2b094a5141a0314db0e825638f09e75b8a44350",
+      "adaptations": 6
+    },
+    {
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "6c2d2a31dc1bba6f105111469d62e6c8bc7870fb631a51a88d716bd0807cf503",
+      "copy": "[LOCAL_UNIX_PATH]",
+      "copy_sha256": "93e3c36ac86bfe5e0c6046e5b04d4468153bcd4e1446c3e88ad2a10d2041e19b",
+      "adaptations": 1
+    }
+  ]
+}

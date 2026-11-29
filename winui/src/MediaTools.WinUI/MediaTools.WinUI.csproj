@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>MediaTools.WinUI</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\MediaTools.ico</ApplicationIcon>
+    <WindowsPackageType>None</WindowsPackageType>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <!-- 保留 SDK 生成的自动初始化；App 中不再手工重复 Bootstrap.Initialize。 -->
+    <WindowsAppSdkBootstrapInitialize>true</WindowsAppSdkBootstrapInitialize>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="[2.7.0]" />
+    <!-- MIT 成熟托盘实现；固定版本，使用原生菜单和双击命令。 -->
+    <PackageReference Include="H.NotifyIcon.WinUI" Version="[2.4.1]" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="[10.0.26100.9457]" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MediaTools.Services\MediaTools.Services.csproj" />
+    <ProjectReference Include="..\MediaTools.Windows\MediaTools.Windows.csproj" />
+    <!-- 段 5：仅构建与分发helper，不把高权限入口程序集引入UI代码。 -->
+    <ProjectReference Include="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" ReferenceOutputAssembly="false" />
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content
+      Include="Assets\MediaTools.ico"
+      CopyToOutputDirectory="PreserveNewest"
+      CopyToPublishDirectory="PreserveNewest"
+    />
+  </ItemGroup>
+  <!-- 段 5：build与publish分别完整分发helper；实际复制留Windows验收。 -->
+  <Target Name="StageBossKeyAgentBuild" AfterTargets="Build">
+    <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64">
+      <Output TaskParameter="TargetOutputs" ItemName="_BossKeyAgentTarget" />
+    </MSBuild>
+    <PropertyGroup>
+      <_BossKeyAgentDirectory>@(_BossKeyAgentTarget->'%(RootDir)%(Directory)')</_BossKeyAgentDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <_BossKeyAgentFiles Include="$(_BossKeyAgentDirectory)**\*" />
+    </ItemGroup>
+    <Error Condition="'@(_BossKeyAgentFiles)' == ''" Text="老板键小进程输出缺失，拒绝生成不完整分发。" />
+    <Copy SourceFiles="@(_BossKeyAgentFiles)" DestinationFiles="@(_BossKeyAgentFiles->'$(OutDir)bosskey-agent\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="StageBossKeyAgentPublish" AfterTargets="Publish">
+    <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="Publish" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64;PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)bosskey-agent\'))" />
+  </Target>
+</Project>

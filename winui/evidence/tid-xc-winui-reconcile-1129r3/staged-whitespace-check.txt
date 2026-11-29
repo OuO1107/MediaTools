@@ -1,0 +1,568 @@
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/IngestTaskCoordinator.cs.diff:4: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/SorterPage.xaml.cs.diff:25: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/SorterPage.xaml.cs.diff:29: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/SorterPage.xaml.cs.diff:81: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/SorterPage.xaml.cs.diff:95: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/SorterPage.xaml.cs.diff:304: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/SorterPage.xaml.cs.diff:312: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/SorterPage.xaml.cs.diff:342: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/SorterPage.xaml.cs.diff:353: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/SorterPage.xaml.cs.diff:379: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/SorterService.cs.diff:9: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/WinUiSettings.cs.diff:5: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/WinUiSettings.cs.diff:11: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/manual-diffs/WinUiSettings.cs.diff:30: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/settings-production-run.log:19: trailing whitespace.
++PASS 合法强调色规范化  #123456 
+winui/evidence/tid-xc-winui-reconcile-1129r3/settings-production-run.log:20: trailing whitespace.
++PASS 强调色持久化  #123456 
+winui/evidence/tid-xc-winui-reconcile-1129r3/settings-production-run.log:23: trailing whitespace.
++PASS 拒绝非法色 
+winui/evidence/tid-xc-winui-reconcile-1129r3/verify_restore.py.adaptation.diff:14: trailing whitespace.
++ 
+winui/evidence/tid-xc-winui-reconcile-1129r3/verify_restore.py.adaptation.diff:23: trailing whitespace.
++ 
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:1: trailing whitespace.
++#nullable enable
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:2: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:3: trailing whitespace.
++using System;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:4: trailing whitespace.
++using Microsoft.UI.Windowing;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:5: trailing whitespace.
++using Microsoft.UI.Xaml;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:6: trailing whitespace.
++using Microsoft.UI.Xaml.Controls;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:7: trailing whitespace.
++using Microsoft.UI.Xaml.Navigation;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:8: trailing whitespace.
++using MediaTools.WinUI.Pages;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:9: trailing whitespace.
++using global::Windows.Graphics;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:10: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:11: trailing whitespace.
++namespace MediaTools.WinUI
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:12: trailing whitespace.
++{
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:13: trailing whitespace.
++    public sealed partial class MainWindow : Window
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:14: trailing whitespace.
++    {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:15: trailing whitespace.
++        private const string ShellTitle = "素材工作台";
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:16: trailing whitespace.
++        private bool _syncingNavigation;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:17: trailing whitespace.
++        private bool _isClosed;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:18: trailing whitespace.
++        private bool _hasActivated;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:19: trailing whitespace.
++        private bool _exitRequested;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:20: trailing whitespace.
++        // 段 5：窗口级看护跨页存活；构造不提权，只有页面按钮可以启动小进程。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:21: trailing whitespace.
++        internal static MainWindow? ActiveShell { get; private set; }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:22: trailing whitespace.
++        internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:23: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:24: trailing whitespace.
++        public MainWindow()
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:25: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:26: trailing whitespace.
++            InitializeComponent();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:27: trailing whitespace.
++            SetShellTitle(ShellTitle);
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:28: trailing whitespace.
++            AppWindow.Resize(new SizeInt32(1180, 800));
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:29: trailing whitespace.
++            if (AppWindowTitleBar.IsCustomizationSupported())
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:30: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:31: trailing whitespace.
++                // 只登记一次拖拽区；原生 TitleBar 管理 LeftHeader 交互区和系统按钮留白。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:32: trailing whitespace.
++                ExtendsContentIntoTitleBar = true;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:33: trailing whitespace.
++                AppTitleBar.Visibility = Visibility.Visible;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:34: trailing whitespace.
++                SetTitleBar(AppTitleBar);
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:35: trailing whitespace.
++                AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:36: trailing whitespace.
++                AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:37: trailing whitespace.
++            }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:38: trailing whitespace.
++            else
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:39: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:40: trailing whitespace.
++                // 旧平台没有自定义顶栏，保留原侧栏入口。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:41: trailing whitespace.
++                Navigation.IsPaneToggleButtonVisible = true;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:42: trailing whitespace.
++            }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:43: trailing whitespace.
++            Activated += OnShellActivated;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:44: trailing whitespace.
++            AppWindow.Closing += OnAppWindowClosing;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:45: trailing whitespace.
++            ShellRoot.ActualThemeChanged += OnShellActualThemeChanged;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:46: trailing whitespace.
++            ActiveShell = this;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:47: trailing whitespace.
++            string? settingsFile = ((App)Application.Current).Settings.FilePath;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:48: trailing whitespace.
++            BossKey = new MediaTools.Windows.BossKey.BossKeyController(
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:49: trailing whitespace.
++                WinRT.Interop.WindowNative.GetWindowHandle(this),
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:50: trailing whitespace.
++                settingsFile is null ? null : System.IO.Path.GetDirectoryName(settingsFile));
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:51: trailing whitespace.
++            Closed += (_, _) =>
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:52: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:53: trailing whitespace.
++                _isClosed = true;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:54: trailing whitespace.
++                Activated -= OnShellActivated;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:55: trailing whitespace.
++                AppWindow.Closing -= OnAppWindowClosing;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:56: trailing whitespace.
++                ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:57: trailing whitespace.
++                BossKey.Dispose();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:58: trailing whitespace.
++                ActiveShell = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:59: trailing whitespace.
++            };
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:60: trailing whitespace.
++            Navigation.SelectedItem = Navigation.MenuItems[0];
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:61: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:62: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:63: trailing whitespace.
++        private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:64: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:65: trailing whitespace.
++            var app = (App)Application.Current;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:66: trailing whitespace.
++            if (Settings.ShellBehavior.CloseToTray(app.Settings.Snapshot.Startup, app.TrayAvailable, _exitRequested))
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:67: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:68: trailing whitespace.
++                args.Cancel = true;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:69: trailing whitespace.
++                AppWindow.Hide();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:70: trailing whitespace.
++            }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:71: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:72: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:73: trailing whitespace.
++        internal void ShowFromTray()
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:74: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:75: trailing whitespace.
++            if (_isClosed) return;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:76: trailing whitespace.
++            AppWindow.Show();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:77: trailing whitespace.
++            if (AppWindow.Presenter is OverlappedPresenter presenter && presenter.State == OverlappedPresenterState.Minimized)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:78: trailing whitespace.
++                presenter.Restore();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:79: trailing whitespace.
++            Activate();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:80: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:81: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:82: trailing whitespace.
++        internal void CloseForExit()
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:83: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:84: trailing whitespace.
++            _exitRequested = true;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:85: trailing whitespace.
++            Close();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:86: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:87: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:88: trailing whitespace.
++        private void SetShellTitle(string title)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:89: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:90: trailing whitespace.
++            Title = title;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:91: trailing whitespace.
++            AppTitleBar.Title = title;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:92: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:93: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:94: trailing whitespace.
++        private void OnShellActivated(object sender, WindowActivatedEventArgs args)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:95: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:96: trailing whitespace.
++            if (_isClosed || args.WindowActivationState == WindowActivationState.Deactivated)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:97: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:98: trailing whitespace.
++                return;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:99: trailing whitespace.
++            }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:100: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:101: trailing whitespace.
++            // OnLaunched 先 ApplyTheme 再 Activate；在窗口激活后确定性设置原生标题栏主题。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:102: trailing whitespace.
++            _hasActivated = true;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:103: trailing whitespace.
++            UpdateTitleBarColors();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:104: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:105: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:106: trailing whitespace.
++        private void OnShellActualThemeChanged(FrameworkElement sender, object args)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:107: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:108: trailing whitespace.
++            // ActualTheme 已变化；在 UI 主题事件中直接重推，避免异步队列形成不确定窗口。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:109: trailing whitespace.
++            if (_hasActivated && !_isClosed)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:110: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:111: trailing whitespace.
++                UpdateTitleBarColors();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:112: trailing whitespace.
++            }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:113: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:114: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:115: trailing whitespace.
++        private void UpdateTitleBarColors()
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:116: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:117: trailing whitespace.
++            if (_isClosed || !AppWindowTitleBar.IsCustomizationSupported()) return;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:118: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:119: trailing whitespace.
++            var titleBar = AppWindow.TitleBar;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:120: trailing whitespace.
++            // 先清显式颜色覆盖，再应用当前主题；按钮字形在下方显式重推。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:121: trailing whitespace.
++            titleBar.BackgroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:122: trailing whitespace.
++            titleBar.ForegroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:123: trailing whitespace.
++            titleBar.InactiveBackgroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:124: trailing whitespace.
++            titleBar.InactiveForegroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:125: trailing whitespace.
++            titleBar.ButtonBackgroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:126: trailing whitespace.
++            titleBar.ButtonForegroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:127: trailing whitespace.
++            titleBar.ButtonInactiveBackgroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:128: trailing whitespace.
++            titleBar.ButtonInactiveForegroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:129: trailing whitespace.
++            titleBar.ButtonHoverBackgroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:130: trailing whitespace.
++            titleBar.ButtonHoverForegroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:131: trailing whitespace.
++            titleBar.ButtonPressedBackgroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:132: trailing whitespace.
++            titleBar.ButtonPressedForegroundColor = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:133: trailing whitespace.
++            // 先清覆盖再选主题；“系统”档也只看根元素的实际明暗，不另读设置或系统注册表。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:134: trailing whitespace.
++            titleBar.PreferredTheme = ShellRoot.ActualTheme == ElementTheme.Dark
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:135: trailing whitespace.
++                ? TitleBarTheme.Dark : TitleBarTheme.Light;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:136: trailing whitespace.
++            if (ExtendsContentIntoTitleBar)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:137: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:138: trailing whitespace.
++                // 内容延伸时不能只依赖 PreferredTheme 刷新原生按钮字形。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:139: trailing whitespace.
++                var buttonForeground = ShellRoot.ActualTheme == ElementTheme.Dark
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:140: trailing whitespace.
++                    ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:141: trailing whitespace.
++                titleBar.ButtonForegroundColor = buttonForeground;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:142: trailing whitespace.
++                titleBar.ButtonHoverForegroundColor = buttonForeground;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:143: trailing whitespace.
++                titleBar.ButtonPressedForegroundColor = buttonForeground;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:144: trailing whitespace.
++                // 仅常态/失焦背景透明；悬停、按下和不可用语义仍由系统绘制。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:145: trailing whitespace.
++                titleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:146: trailing whitespace.
++                titleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:147: trailing whitespace.
++            }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:148: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:149: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:150: trailing whitespace.
++        private void OnTitleBarPaneToggleClick(object sender, RoutedEventArgs args)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:151: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:152: trailing whitespace.
++            Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:153: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:154: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:155: trailing whitespace.
++        private void OnNavigationSelectionChanged(
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:156: trailing whitespace.
++            NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:157: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:158: trailing whitespace.
++            // XAML 初始化时可能先触发空选择；只在 Frame 与选项均就绪后导航。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:159: trailing whitespace.
++            if (_syncingNavigation || ContentFrame is null || args.SelectedItem is not NavigationViewItem item)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:160: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:161: trailing whitespace.
++                return;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:162: trailing whitespace.
++            }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:163: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:164: trailing whitespace.
++            Type? pageType = (item.Tag as string) switch
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:165: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:166: trailing whitespace.
++                "ingest" => typeof(IngestPage),
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:167: trailing whitespace.
++                "sorter" => typeof(SorterPage),
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:168: trailing whitespace.
++                "timeline" => typeof(TimelinePage),
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:169: trailing whitespace.
++                "bosskey" => typeof(BossKeyPage),
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:170: trailing whitespace.
++                "settings" => typeof(SettingsPage),
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:171: trailing whitespace.
++                _ => null
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:172: trailing whitespace.
++            };
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:173: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:174: trailing whitespace.
++            if (pageType is null || ContentFrame.CurrentSourcePageType == pageType)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:175: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:176: trailing whitespace.
++                return;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:177: trailing whitespace.
++            }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:178: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:179: trailing whitespace.
++            if (!ContentFrame.Navigate(pageType, null, args.RecommendedNavigationTransitionInfo))
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:180: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:181: trailing whitespace.
++                throw new InvalidOperationException("占位页面导航失败：" + pageType.Name);
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:182: trailing whitespace.
++            }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:183: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:184: trailing whitespace.
++            // 本段只有顶层页签，没有后退入口，不累积不可见的导航历史。
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:185: trailing whitespace.
++            ContentFrame.BackStack.Clear();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:186: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:187: trailing whitespace.
++
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:188: trailing whitespace.
++        private void OnContentNavigated(object sender, NavigationEventArgs args)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:189: trailing whitespace.
++        {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:190: trailing whitespace.
++            string? tag = args.SourcePageType == typeof(SorterPage) ? "sorter"
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:191: trailing whitespace.
++                : args.SourcePageType == typeof(IngestPage) ? "ingest"
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:192: trailing whitespace.
++                : args.SourcePageType == typeof(TimelinePage) ? "timeline"
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:193: trailing whitespace.
++                : args.SourcePageType == typeof(BossKeyPage) ? "bosskey"
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:194: trailing whitespace.
++                : args.SourcePageType == typeof(SettingsPage) ? "settings" : null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:195: trailing whitespace.
++            if (tag is null) return;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:196: trailing whitespace.
++            _syncingNavigation = true;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:197: trailing whitespace.
++            try
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:198: trailing whitespace.
++            {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:199: trailing whitespace.
++                foreach (object entry in Navigation.MenuItems)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:200: trailing whitespace.
++                    if (entry is NavigationViewItem item && (item.Tag as string) == tag)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:201: trailing whitespace.
++                        Navigation.SelectedItem = item;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:202: trailing whitespace.
++                foreach (object entry in Navigation.FooterMenuItems)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:203: trailing whitespace.
++                    if (entry is NavigationViewItem item && (item.Tag as string) == tag)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:204: trailing whitespace.
++                        Navigation.SelectedItem = item;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:205: trailing whitespace.
++            }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:206: trailing whitespace.
++            finally { _syncingNavigation = false; }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:207: trailing whitespace.
++            ContentFrame.BackStack.Clear();
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:208: trailing whitespace.
++        }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:209: trailing whitespace.
++    }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:210: trailing whitespace.
++}
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:1: trailing whitespace.
++<Project Sdk="Microsoft.NET.Sdk">
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:2: trailing whitespace.
++  <PropertyGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:3: trailing whitespace.
++    <OutputType>WinExe</OutputType>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:4: trailing whitespace.
++    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:5: trailing whitespace.
++    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:6: trailing whitespace.
++    <RootNamespace>MediaTools.WinUI</RootNamespace>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:7: trailing whitespace.
++    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:8: trailing whitespace.
++    <UseWinUI>true</UseWinUI>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:9: trailing whitespace.
++    <WinUISDKReferences>false</WinUISDKReferences>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:10: trailing whitespace.
++    <ApplicationManifest>app.manifest</ApplicationManifest>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:11: trailing whitespace.
++    <ApplicationIcon>Assets\MediaTools.ico</ApplicationIcon>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:12: trailing whitespace.
++    <WindowsPackageType>None</WindowsPackageType>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:13: trailing whitespace.
++    <EnableMsixTooling>false</EnableMsixTooling>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:14: trailing whitespace.
++    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:15: trailing whitespace.
++    <!-- 保留 SDK 生成的自动初始化；App 中不再手工重复 Bootstrap.Initialize。 -->
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:16: trailing whitespace.
++    <WindowsAppSdkBootstrapInitialize>true</WindowsAppSdkBootstrapInitialize>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:17: trailing whitespace.
++  </PropertyGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:18: trailing whitespace.
++  <ItemGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:19: trailing whitespace.
++    <PackageReference Include="Microsoft.WindowsAppSDK" Version="[2.7.0]" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:20: trailing whitespace.
++    <!-- MIT 成熟托盘实现；固定版本，使用原生菜单和双击命令。 -->
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:21: trailing whitespace.
++    <PackageReference Include="H.NotifyIcon.WinUI" Version="[2.4.1]" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:22: trailing whitespace.
++    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="[10.0.26100.9457]" PrivateAssets="all" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:23: trailing whitespace.
++  </ItemGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:24: trailing whitespace.
++  <ItemGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:25: trailing whitespace.
++    <ProjectReference Include="..\MediaTools.Services\MediaTools.Services.csproj" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:26: trailing whitespace.
++    <ProjectReference Include="..\MediaTools.Windows\MediaTools.Windows.csproj" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:27: trailing whitespace.
++    <!-- 段 5：仅构建与分发helper，不把高权限入口程序集引入UI代码。 -->
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:28: trailing whitespace.
++    <ProjectReference Include="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" ReferenceOutputAssembly="false" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:29: trailing whitespace.
++    <Manifest Include="$(ApplicationManifest)" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:30: trailing whitespace.
++  </ItemGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:31: trailing whitespace.
++  <ItemGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:32: trailing whitespace.
++    <Content
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:33: trailing whitespace.
++      Include="Assets\MediaTools.ico"
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:34: trailing whitespace.
++      CopyToOutputDirectory="PreserveNewest"
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:35: trailing whitespace.
++      CopyToPublishDirectory="PreserveNewest"
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:36: trailing whitespace.
++    />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:37: trailing whitespace.
++  </ItemGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:38: trailing whitespace.
++  <!-- 段 5：build与publish分别完整分发helper；实际复制留Windows验收。 -->
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:39: trailing whitespace.
++  <Target Name="StageBossKeyAgentBuild" AfterTargets="Build">
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:40: trailing whitespace.
++    <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64">
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:41: trailing whitespace.
++      <Output TaskParameter="TargetOutputs" ItemName="_BossKeyAgentTarget" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:42: trailing whitespace.
++    </MSBuild>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:43: trailing whitespace.
++    <PropertyGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:44: trailing whitespace.
++      <_BossKeyAgentDirectory>@(_BossKeyAgentTarget->'%(RootDir)%(Directory)')</_BossKeyAgentDirectory>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:45: trailing whitespace.
++    </PropertyGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:46: trailing whitespace.
++    <ItemGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:47: trailing whitespace.
++      <_BossKeyAgentFiles Include="$(_BossKeyAgentDirectory)**\*" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:48: trailing whitespace.
++    </ItemGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:49: trailing whitespace.
++    <Error Condition="'@(_BossKeyAgentFiles)' == ''" Text="老板键小进程输出缺失，拒绝生成不完整分发。" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:50: trailing whitespace.
++    <Copy SourceFiles="@(_BossKeyAgentFiles)" DestinationFiles="@(_BossKeyAgentFiles->'$(OutDir)bosskey-agent\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:51: trailing whitespace.
++  </Target>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:52: trailing whitespace.
++  <Target Name="StageBossKeyAgentPublish" AfterTargets="Publish">
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:53: trailing whitespace.
++    <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="Publish" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64;PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)bosskey-agent\'))" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:54: trailing whitespace.
++  </Target>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:55: trailing whitespace.
++</Project>

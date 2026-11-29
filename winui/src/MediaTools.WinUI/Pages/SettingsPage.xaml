@@ -1,0 +1,150 @@
+<Page
+  x:Class="MediaTools.WinUI.Pages.SettingsPage"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  Language="zh-CN">
+  <Page.Resources>
+    <!-- 间距取自 WinUI Gallery 设置页；卡片尺寸取自其使用的 Toolkit SettingsCard。 -->
+    <x:Double x:Key="SettingsCardSpacing">4</x:Double>
+    <x:Double x:Key="SettingsCardWrapThreshold">476</x:Double>
+    <x:Double x:Key="SettingsCardHorizontalHeaderContentSpacing">24</x:Double>
+    <x:Double x:Key="SettingsCardVerticalHeaderContentSpacing">8</x:Double>
+    <Style x:Key="SettingsSectionHeaderTextBlockStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+      <Setter Property="Margin" Value="1,30,0,6" />
+    </Style>
+    <Style x:Key="SettingsCardStyle" TargetType="Border">
+      <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+      <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+      <Setter Property="Padding" Value="16" />
+      <Setter Property="MinHeight" Value="68" />
+    </Style>
+  </Page.Resources>
+  <Grid Padding="24,24,24,0" Background="Transparent">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+    <TextBlock Text="设置" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
+    <ScrollViewer Grid.Row="1" Padding="0,0,0,32" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+      <!-- 限宽只保留在公共列；各张卡片共享可用宽度，不各自限宽。 -->
+      <StackPanel MaxWidth="920" HorizontalAlignment="Left" Spacing="{StaticResource SettingsCardSpacing}">
+        <InfoBar x:Name="SettingsFeedback" IsOpen="False" IsClosable="False" Severity="Error" Title="设置未保存" />
+        <ContentControl x:Name="SettingsEditor" HorizontalContentAlignment="Stretch">
+          <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
+            <TextBlock Text="外观" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock Text="主题" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <RadioButtons x:Name="ThemeSelector" Grid.Column="1" MaxColumns="3" AutomationProperties.Name="主题" SelectionChanged="OnThemeChanged">
+                  <RadioButton Content="系统" MinHeight="40" MinWidth="72" />
+                  <RadioButton Content="浅色" MinHeight="40" MinWidth="72" />
+                  <RadioButton Content="深色" MinHeight="40" MinWidth="72" />
+                </RadioButtons>
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock Text="跟随系统强调色" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <ToggleSwitch x:Name="FollowAccentToggle" Grid.Column="1" OnContent="开" OffContent="关" AutomationProperties.Name="跟随系统强调色" Toggled="OnFollowAccentToggled" />
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock Text="预设强调色" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <ComboBox x:Name="AccentPresetSelector" Grid.Column="1" MinWidth="192" PlaceholderText="选择强调色" AutomationProperties.Name="预设强调色" SelectionChanged="OnAccentPresetChanged">
+                  <ComboBoxItem Content="蓝色 · #0067C0" Tag="#0067C0" />
+                  <ComboBoxItem Content="青色 · #0F7B6C" Tag="#0F7B6C" />
+                  <ComboBoxItem Content="棕色 · #8E562E" Tag="#8E562E" />
+                </ComboBox>
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="4"><TextBlock Text="自定义强调色" TextWrapping="Wrap" /><TextBlock Text="#RRGGBB，回车生效；也可移出输入框提交。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" /></StackPanel>
+                <TextBox x:Name="CustomAccentInput" Grid.Column="1" Width="192" MaxLength="32" PlaceholderText="#RRGGBB" VerticalAlignment="Center" AutomationProperties.Name="自定义强调色，十六进制 #RRGGBB" TextChanged="OnCustomAccentTextChanged" KeyDown="OnCustomAccentKeyDown" LostFocus="OnCustomAccentLostFocus" />
+              </Grid>
+            </Border>
+            <TextBlock Text="启动行为" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="4"><TextBlock Text="开机自启" TextWrapping="Wrap" /><TextBlock Text="当前用户登录后启动，使用普通权限计划任务。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" /></StackPanel>
+                <ToggleSwitch x:Name="StartWithWindowsToggle" Grid.Column="1" VerticalAlignment="Center" OnContent="开" OffContent="关" AutomationProperties.Name="开机自启" Toggled="OnStartWithWindowsToggled" />
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock Text="启动后最小化到托盘" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <ToggleSwitch x:Name="StartMinimizedToggle" Grid.Column="1" OnContent="开" OffContent="关" AutomationProperties.Name="启动后最小化到托盘" Toggled="OnStartMinimizedToggled" />
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock Text="关闭窗口时退到托盘" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <ToggleSwitch x:Name="CloseToTrayToggle" Grid.Column="1" OnContent="开" OffContent="关" AutomationProperties.Name="关闭窗口时退到托盘" Toggled="OnCloseToTrayToggled" />
+              </Grid>
+            </Border>
+            <TextBlock x:Name="ToolsHeader" Text="外部工具" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="4"><TextBlock Text="Python" Style="{StaticResource BodyStrongTextBlockStyle}" /><TextBlock x:Name="PythonStatus" TextWrapping="Wrap" /><TextBlock x:Name="PythonPathText" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" /><TextBlock Text="转换需要 Python 3.10+；缺失时准确整理降级为元数据判定。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" /></StackPanel>
+                <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center"><Button Content="选择文件" Tag="python" Click="OnChooseTool" AutomationProperties.Name="选择 Python 可执行文件" /><Button Content="自动探测" Tag="python" Click="OnResetTool" AutomationProperties.Name="自动探测 Python" /></StackPanel>
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="4"><TextBlock Text="ffprobe" Style="{StaticResource BodyStrongTextBlockStyle}" /><TextBlock x:Name="FfprobeStatus" TextWrapping="Wrap" /><TextBlock x:Name="FfprobePathText" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" /><TextBlock Text="缺失时时间码与旋转信息读取降级，部分时间码留空。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" /></StackPanel>
+                <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center"><Button Content="选择文件" Tag="ffprobe" Click="OnChooseTool" AutomationProperties.Name="选择 ffprobe 可执行文件" /><Button Content="自动探测" Tag="ffprobe" Click="OnResetTool" AutomationProperties.Name="自动探测 ffprobe" /></StackPanel>
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="4"><TextBlock Text="ffmpeg" Style="{StaticResource BodyStrongTextBlockStyle}" /><TextBlock x:Name="FfmpegStatus" TextWrapping="Wrap" /><TextBlock x:Name="FfmpegPathText" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" /><TextBlock Text="缺失时准确模式无法抽帧。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" /></StackPanel>
+                <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center"><Button Content="选择文件" Tag="ffmpeg" Click="OnChooseTool" AutomationProperties.Name="选择 ffmpeg 可执行文件" /><Button Content="自动探测" Tag="ffmpeg" Click="OnResetTool" AutomationProperties.Name="自动探测 ffmpeg" /></StackPanel>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </ContentControl>
+        <TextBlock Text="关于" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+        <Border Style="{StaticResource SettingsCardStyle}"><StackPanel Spacing="4"><TextBlock Text="素材工作台" Style="{StaticResource BodyStrongTextBlockStyle}" /><TextBlock x:Name="VersionText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></StackPanel></Border>
+        <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+          <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <StackPanel Spacing="4"><TextBlock Text="设置文件" /><TextBlock x:Name="SettingsLocation" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.Name="本地设置文件位置" /></StackPanel>
+            <Button Grid.Column="1" Content="打开设置文件" VerticalAlignment="Center" Click="OnOpenSettingsFile" />
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+          <Grid ColumnSpacing="{StaticResource SettingsCardHorizontalHeaderContentSpacing}">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <TextBlock Text="日志" VerticalAlignment="Center" TextWrapping="Wrap" />
+            <Button Grid.Column="1" Content="打开日志文件夹" VerticalAlignment="Center" Click="OnOpenLogsFolder" />
+          </Grid>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</Page>
