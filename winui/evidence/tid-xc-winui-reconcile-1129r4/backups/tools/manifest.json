@@ -1,0 +1,12 @@
+[
+  {
+    "file": "run_defect_checks.py",
+    "backup": "backups/tools/run_defect_checks.py",
+    "sha256": "1c6492bd91aec3c23a8c3ba2ddc622fd5e0518835f54b18e40b69b83db755a1b"
+  },
+  {
+    "file": "README.md",
+    "backup": "backups/tools/README.md",
+    "sha256": "069bfa87129c0df845175173069403bdf96afbb233447493a85d13edd5d9fe3f"
+  }
+]

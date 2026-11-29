@@ -426,6 +426,8 @@ namespace MediaTools.WinUI.Pages
                 EndOperation();
                 // 扫描忙时跳过的共享通知在此补同步，不能保留过期扫描。
                 SyncSharedManifest();
+                // EndOperation 已按旧清单刷新过；同步后再按当前清单更新撤销入口。
+                UpdateControls();
                 OperationProgress.Value = priorProgress;
                 OperationProgress.IsIndeterminate = priorIndeterminate;
                 OperationProgress.Visibility = priorVisibility;

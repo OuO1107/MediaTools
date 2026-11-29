@@ -1,0 +1,135 @@
+{
+  "task_id": "tid-xc-winui-reconcile-1129r4",
+  "at": "2026-11-29T15:24:21.053140+08:00",
+  "expect": "after",
+  "steps": [
+    {
+      "label": "compile",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "-noconfig",
+        "@[LOCAL_UNIX_PATH]"
+      ],
+      "rc": 0,
+      "output": ""
+    },
+    {
+      "label": "runtime",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "rc": 0,
+      "output": "SAME_SECOND_REPORTS_ISOLATED\nattempt=0\nfirst_path=[LOCAL_UNIX_PATH] assertions=20\n真实服务及页面报告留存运行；不等于 Windows WinUI 界面运行。\n"
+    }
+  ],
+  "button": {
+    "kind": "当前源码控制流＋收尾状态模型，不是 Windows WinUI 运行",
+    "source_sha256": "57eb80cef7937cefd0cd996a617c980fe084f7e63eeb1047962ff799777afd36",
+    "conditions": {
+      "scan_ends_operation_before_sync": true,
+      "end_clears_busy_before_refresh": true,
+      "refresh_calls_update_controls": true,
+      "sync_reads_current_manifest_and_undone": true,
+      "scan_refreshes_controls_after_sync": true,
+      "undo_gate_uses_current_manifest": true
+    },
+    "calls": [
+      "EndOperation",
+      "SyncSharedManifest",
+      "UpdateControls"
+    ],
+    "cases": [
+      {
+        "old": "empty",
+        "new": "undoable",
+        "expected_enabled": true,
+        "actual_enabled": true,
+        "pass": true
+      },
+      {
+        "old": "empty",
+        "new": "undone",
+        "expected_enabled": false,
+        "actual_enabled": false,
+        "pass": true
+      },
+      {
+        "old": "undone",
+        "new": "undoable",
+        "expected_enabled": true,
+        "actual_enabled": true,
+        "pass": true
+      },
+      {
+        "old": "undone",
+        "new": "undone",
+        "expected_enabled": false,
+        "actual_enabled": false,
+        "pass": true
+      }
+    ],
+    "pass": true
+  },
+  "not_run": [
+    "Windows真实WinUI并发界面复现",
+    "MSBuild/XAML/全量构建/依赖还原"
+  ],
+  "source_sha256": {
+    "[LOCAL_UNIX_PATH]": "413db3e8cca6740d097ae0ff32bb7ca92315645a1b73c4f2e1bd86ea5a24f302",
+    "[LOCAL_UNIX_PATH]": "57eb80cef7937cefd0cd996a617c980fe084f7e63eeb1047962ff799777afd36",
+    "[LOCAL_UNIX_PATH]": "e43065c94029b7bceef6eef16899515cb51529b9c185adaaa42dc2d69644eb3f",
+    "[LOCAL_UNIX_PATH]": "31adab9f18b3339768901c896696b9ee42f82f4da37b3b1d6f60f272077a8b2e",
+    "[LOCAL_UNIX_PATH]": "7b19464dda14d83dcc850b47609ceff7e1175a1a867e193bbd4e963f6bf2d499"
+  },
+  "button_baseline": {
+    "kind": "当前源码控制流＋收尾状态模型，不是 Windows WinUI 运行",
+    "source_sha256": "4a4f4873d478de423f967d809bf6dc9c5bc2478b144889ad6fe1546d454d9dd6",
+    "conditions": {
+      "scan_ends_operation_before_sync": true,
+      "end_clears_busy_before_refresh": true,
+      "refresh_calls_update_controls": true,
+      "sync_reads_current_manifest_and_undone": true,
+      "scan_refreshes_controls_after_sync": false,
+      "undo_gate_uses_current_manifest": true
+    },
+    "calls": [
+      "EndOperation",
+      "SyncSharedManifest"
+    ],
+    "cases": [
+      {
+        "old": "empty",
+        "new": "undoable",
+        "expected_enabled": true,
+        "actual_enabled": false,
+        "pass": false
+      },
+      {
+        "old": "empty",
+        "new": "undone",
+        "expected_enabled": false,
+        "actual_enabled": false,
+        "pass": true
+      },
+      {
+        "old": "undone",
+        "new": "undoable",
+        "expected_enabled": true,
+        "actual_enabled": false,
+        "pass": false
+      },
+      {
+        "old": "undone",
+        "new": "undone",
+        "expected_enabled": false,
+        "actual_enabled": false,
+        "pass": true
+      }
+    ],
+    "pass": false
+  },
+  "result": "PASS_REPORT_ISOLATION_AND_BUTTON_SOURCE_ONLY"
+}

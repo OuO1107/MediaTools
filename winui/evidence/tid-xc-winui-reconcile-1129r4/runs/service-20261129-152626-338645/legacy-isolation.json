@@ -1,0 +1,29 @@
+{
+  "original": "[LOCAL_UNIX_PATH]",
+  "original_sha256": "27a5b3dbdab07b9380c8b41dbc09e1804665ce87846941aa97c8b3e05469ef12",
+  "generated_sha256": "a13214d613210e26cf9601938d046bff1cbaa80d88dbb082d881006f83878514",
+  "constructor_injections": 3,
+  "assertions_changed": false,
+  "obsolete_assertions": {
+    "先完整拷贝且无目标读回，显式核验才通过": {
+      "failure_message": "清单必须包含全部夹具文件",
+      "reason": "XML 新默认跳过，与旧夹具全部枚举断言冲突"
+    },
+    "替代方案拔卡或换卡只报未完成，原卡插回可全量核验": {
+      "failure_message": "清单必须包含全部夹具文件",
+      "reason": "旧夹具要求 XML 被默认拷入"
+    },
+    "跨日自动目的地与显式目的地回归": {
+      "failure_message": "批内跨日各目的地必须各有清单",
+      "reason": "旧断言要求各目的地都落清单，新需求只准应用数据域记账"
+    },
+    "旧版坏项清单先显式续验补元数据，再零读回补拷": {
+      "failure_message": "缺隔离元数据的旧坏项必须迁移为待显式续验，而非永久冲突",
+      "reason": "旧夹具删元数据但未将生成清单 Version 从新版4降为旧版3，已不再构成旧版迁移夹具"
+    },
+    "副本读取期间拔卡也不能报通过，接回原卡可续验": {
+      "failure_message": "恢复后不得覆盖历史未完成结论",
+      "reason": "新版同应用域记录为当前批次自有可更新记录，不再将每次加载都当成外部历史导入"
+    }
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "task_id": "tid-xc-winui-reconcile-1129r4",
+  "at": "2026-11-29T15:20:33.317605+08:00",
+  "expect": "before",
+  "steps": [
+    {
+      "label": "compile",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "-noconfig",
+        "@[LOCAL_UNIX_PATH]"
+      ],
+      "rc": 0,
+      "output": ""
+    },
+    {
+      "label": "runtime",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "rc": 0,
+      "output": "REPRODUCED_WRONG_BATCH_CSV\nattempt=0\nsame_path=[LOCAL_UNIX_PATH] Windows 页面并发复现。\n"
+    }
+  ],
+  "button": {
+    "kind": "当前源码控制流＋收尾状态模型，不是 Windows WinUI 运行",
+    "source_sha256": "4a4f4873d478de423f967d809bf6dc9c5bc2478b144889ad6fe1546d454d9dd6",
+    "conditions": {
+      "scan_ends_operation_before_sync": true,
+      "end_clears_busy_before_refresh": true,
+      "refresh_calls_update_controls": true,
+      "sync_reads_current_manifest_and_undone": true,
+      "scan_refreshes_controls_after_sync": false,
+      "undo_gate_uses_current_manifest": false
+    },
+    "calls": [
+      "EndOperation",
+      "SyncSharedManifest"
+    ],
+    "cases": [
+      {
+        "old": "empty",
+        "new": "undoable",
+        "expected_enabled": true,
+        "actual_enabled": false,
+        "pass": false
+      },
+      {
+        "old": "empty",
+        "new": "undone",
+        "expected_enabled": false,
+        "actual_enabled": false,
+        "pass": true
+      },
+      {
+        "old": "undone",
+        "new": "undoable",
+        "expected_enabled": true,
+        "actual_enabled": false,
+        "pass": false
+      },
+      {
+        "old": "undone",
+        "new": "undone",
+        "expected_enabled": false,
+        "actual_enabled": false,
+        "pass": true
+      }
+    ],
+    "pass": false
+  },
+  "not_run": [
+    "Windows真实WinUI并发界面复现",
+    "MSBuild/XAML/全量构建/依赖还原"
+  ],
+  "source_sha256": {
+    "[LOCAL_UNIX_PATH]": "45722e22f20f731b5b046eea8e8b092a52da2a8251c3c1f157b78e9cf6cd4b0c",
+    "[LOCAL_UNIX_PATH]": "4a4f4873d478de423f967d809bf6dc9c5bc2478b144889ad6fe1546d454d9dd6",
+    "[LOCAL_UNIX_PATH]": "fbd35e9a2d5c810af8f2721a176b956b1f43a628cf4b638b830f9c0a1adeab1d",
+    "[LOCAL_UNIX_PATH]": "31adab9f18b3339768901c896696b9ee42f82f4da37b3b1d6f60f272077a8b2e",
+    "[LOCAL_UNIX_PATH]": "bd6bcdabc436f266368411979c61d0d711d6ef3ae899af4c888bd688f099a15a"
+  },
+  "result": "EXPECTED_BEFORE_DEFECTS_REPRODUCED_NOT_PASS"
+}
