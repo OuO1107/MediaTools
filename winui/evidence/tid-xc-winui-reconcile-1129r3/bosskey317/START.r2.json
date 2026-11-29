@@ -1,0 +1,22 @@
+{
+  "note": "copied_suite 是本轮适配后的已冻结输入哈希，不宣称与来源 Python 字节相同；逐件原件及适配差异另列。",
+  "copied_suite": {
+    "run_all.py": "9a8d88bffcf3cf04939ff637709a8282a59de1ffcdef47f61daa9566babaeaf2",
+    "run_checks.py": "50fdc53e55eba800eac70d83c7066edf2600d471e54a5954c1a8c8295f3a7123",
+    "run_regressions.py": "ad8317e38cf70b820057c3af4f498e7b73e662a7ec63ac3f77e6718b8d50f0dc",
+    "run_race_checks.py": "636013561a5d012ff8e81c4cbd221d94274265735a43d941302d8fecfcfbe81f",
+    "run_new_checks.py": "2fcfa80839636106ed0229514d842cd4b0dd6f8957febc9523346bd091667bbd",
+    "BossKeyRestoreSelfTest.cs": "c6c1ac91793060f9370d0b7eede78c16ab2e7b27efa136fe2a3ed729b79dfbbc",
+    "BossKeyExitSelfTest.cs": "a5009dfdd61bf813ac6c38657361741beea655458db746c26ab06ea2a6d22fc6",
+    "BossKeyRetrySelfTest.cs": "9ee1e4a9f107353dfed172d62180d0aff3f2060f7263b18f6a6cc1848a45c04f",
+    "PauseProbe.template.cs": "5b1065f5b8925821ba80a03a3ca1b51060b479fdb755c17590fb6c7dedca543c",
+    "backups/src/MediaTools.Windows/BossKeyProtocol.cs": "34c9a657c1b8a9aa1c0f202edba4faee9593e00a7bd1873cd1bbcc264c545e34",
+    "backups/src/MediaTools.Windows/BossKeySession.cs": "6c61f332efe8f41983f63977ce5e59cb2404f195c38f051db14990b329c1d027",
+    "backups/src/MediaTools.Windows/BossKeyPreferences.cs": "4ac029b36ba94ff40519293cda2b9a8250d491ccc07bc3f7991dcd3e101d2900",
+    "backups/src/MediaTools.Windows/BossKeyNative.cs": "ae1bb2c82bb851fda29d1cbc7996a94a8cd5865b64f5f1e66e208452e5b0c641",
+    "before/src/MediaTools.Windows/BossKeyProtocol.cs": "34c9a657c1b8a9aa1c0f202edba4faee9593e00a7bd1873cd1bbcc264c545e34",
+    "before/src/MediaTools.Windows/BossKeySession.cs": "d8ea3b900f3c25dafd40331fbf651f34f5aa95341f339b7d53c5f9b648384d66",
+    "before/src/MediaTools.Windows/BossKeyPreferences.cs": "2548f25095a4980fda7b5b210cca5a4ddc5432f411c71b832746296e3ebdc41f",
+    "before/src/MediaTools.Windows/BossKeyNative.cs": "9401136578b2a34b48d6ea5ed3e6474343cd8c7a624db91f2aea0bd415894658"
+  }
+}

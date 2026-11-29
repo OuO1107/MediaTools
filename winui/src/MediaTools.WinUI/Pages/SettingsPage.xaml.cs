@@ -1,0 +1,283 @@
+#nullable enable
+
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Navigation;
+using Microsoft.Windows.Storage.Pickers;
+using MediaTools.Core.Platform;
+using MediaTools.Core.Settings;
+using MediaTools.WinUI.Settings;
+using global::Windows.System;
+
+namespace MediaTools.WinUI.Pages
+{
+    public sealed partial class SettingsPage : Page
+    {
+        private bool _updating = true;
+        private bool _changingStartup;
+        private bool _choosingTool;
+        private bool _bringToolsIntoView;
+        private bool _accentEdited;
+        private readonly App _app;
+        private readonly SettingsService _settings;
+
+        public SettingsPage()
+        {
+            _app = (App)Application.Current;
+            _settings = _app.Settings;
+            InitializeComponent();
+            ShowSavedSettings();
+            SettingsEditor.IsEnabled = _settings.CanSave;
+            SettingsLocation.Text = _settings.FilePath ?? "本地设置目录不可用。";
+            VersionText.Text = "版本 " + (typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+                ?? typeof(App).Assembly.GetName().Version?.ToString() ?? "未知");
+            Loaded += OnPageLoaded;
+            if (_settings.LoadError is not null) ShowError(_settings.LoadError, "设置只读");
+            else if (_app.RuntimeWarning is string warning) ShowError(warning, "运行提示");
+        }
+
+        protected override void OnNavigatedTo(NavigationEventArgs args)
+        {
+            base.OnNavigatedTo(args);
+            _bringToolsIntoView = args.Parameter is string section && section == "tools";
+        }
+
+        private void OnPageLoaded(object sender, RoutedEventArgs args)
+        {
+            if (_bringToolsIntoView)
+            {
+                _bringToolsIntoView = false;
+                ToolsHeader.StartBringIntoView();
+            }
+        }
+
+        private void ShowSavedSettings()
+        {
+            _updating = true;
+            try
+            {
+                var saved = _settings.Snapshot;
+                ThemeSelector.SelectedIndex = saved.ThemeMode == "Light" ? 1 : saved.ThemeMode == "Dark" ? 2 : 0;
+                FollowAccentToggle.IsOn = saved.FollowAccentColor;
+                CustomAccentInput.Text = saved.FollowAccentColor ? _app.CurrentAccentColor : saved.CustomAccentColor;
+                _accentEdited = false;
+                AccentPresetSelector.SelectedIndex = -1;
+                if (!saved.FollowAccentColor)
+                    for (int index = 0; index < AccentPresetSelector.Items.Count; index++)
+                        if (AccentPresetSelector.Items[index] is ComboBoxItem item && (string?)item.Tag == saved.CustomAccentColor)
+                            AccentPresetSelector.SelectedIndex = index;
+                StartWithWindowsToggle.IsOn = saved.Startup.StartWithWindows;
+                StartMinimizedToggle.IsOn = saved.Startup.StartMinimized;
+                CloseToTrayToggle.IsOn = saved.Startup.MinimizeToTrayOnClose;
+                ShowTools(saved.Tools);
+            }
+            finally { _updating = false; }
+        }
+
+        private void OnThemeChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (ThemeSelector.SelectedIndex < 0) return;
+            SaveSettings(candidate => candidate.ThemeMode = ThemeSelector.SelectedIndex == 1 ? "Light"
+                : ThemeSelector.SelectedIndex == 2 ? "Dark" : "System", appearance: true);
+        }
+
+        private void OnFollowAccentToggled(object sender, RoutedEventArgs args)
+            => SaveSettings(candidate => candidate.FollowAccentColor = FollowAccentToggle.IsOn, appearance: true);
+
+        private void OnAccentPresetChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (AccentPresetSelector.SelectedItem is ComboBoxItem item && item.Tag is string color)
+                SaveSettings(candidate => { candidate.FollowAccentColor = false; candidate.CustomAccentColor = color; }, appearance: true);
+        }
+
+        private void OnCustomAccentTextChanged(object sender, TextChangedEventArgs args)
+        {
+            if (!_updating) _accentEdited = true;
+        }
+
+        private void OnCustomAccentKeyDown(object sender, KeyRoutedEventArgs args)
+        {
+            if (args.Key != VirtualKey.Enter) return;
+            args.Handled = true;
+            CommitCustomAccent();
+        }
+
+        private void OnCustomAccentLostFocus(object sender, RoutedEventArgs args) => CommitCustomAccent();
+
+        private void CommitCustomAccent()
+        {
+            if (_updating || !_settings.CanSave || !_accentEdited) return;
+            _accentEdited = false;
+            if (!AccentColorSettings.TryNormalize(CustomAccentInput.Text, out string color))
+            {
+                _updating = true;
+                try { CustomAccentInput.Text = _app.CurrentAccentColor; }
+                finally { _updating = false; }
+                ShowError("请输入 #RRGGBB（例如 #0067C0）。本次未保存，已恢复当前强调色。", "颜色格式不正确");
+                return;
+            }
+            if (!_settings.Snapshot.FollowAccentColor && string.Equals(color, _app.CurrentAccentColor, StringComparison.Ordinal)) return;
+            SaveSettings(candidate => { candidate.FollowAccentColor = false; candidate.CustomAccentColor = color; }, appearance: true);
+        }
+
+        private void OnStartMinimizedToggled(object sender, RoutedEventArgs args)
+            => SaveSettings(candidate => candidate.Startup.StartMinimized = StartMinimizedToggle.IsOn);
+
+        private void OnCloseToTrayToggled(object sender, RoutedEventArgs args)
+            => SaveSettings(candidate => candidate.Startup.MinimizeToTrayOnClose = CloseToTrayToggle.IsOn);
+
+        private async void OnStartWithWindowsToggled(object sender, RoutedEventArgs args)
+        {
+            if (_updating || _changingStartup || !_settings.CanSave) return;
+            bool enabled = StartWithWindowsToggle.IsOn;
+            _changingStartup = true;
+            SettingsEditor.IsEnabled = false;
+            Action? rollback = null;
+            try
+            {
+                // COM 枚举/注册不占 UI 线程；期间禁用本页编辑，保存仍取最新完整快照。
+                rollback = await Task.Run(() => new StartupRegistration().SetEnabled(enabled));
+                if (SaveSettings(candidate => candidate.Startup.StartWithWindows = enabled)) rollback = null;
+                else await Task.Run(rollback);
+            }
+            catch (Exception error)
+            {
+                _app.ReportRuntimeFailure("自启任务未能完成配置，请检查任务计划程序权限后重试。", error);
+                ShowSavedSettings();
+                ShowError("自启配置失败，设置未更新。请检查任务计划程序权限。若回滚也失败，请在任务计划程序核对本应用任务。" + $"（0x{error.HResult:X8}）");
+            }
+            finally
+            {
+                _changingStartup = false;
+                SettingsEditor.IsEnabled = _settings.CanSave;
+            }
+        }
+
+        private bool SaveSettings(Action<WinUiSettings> change, bool appearance = false)
+        {
+            // 初始化/恢复快照触发的事件不能反向覆盖其他段。
+            if (_updating || !_settings.CanSave) return false;
+            var candidate = _settings.Snapshot;
+            change(candidate);
+            try { _settings.Save(candidate); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                or JsonException or InvalidOperationException or NotSupportedException)
+            {
+                _app.ReportRuntimeFailure("更改未保存，已恢复上次设置。", error);
+                ShowSavedSettings();
+                ShowError($"更改未保存，已恢复上次设置。请检查本地目录权限或磁盘空间后重试。（0x{error.HResult:X8}）");
+                return false;
+            }
+            if (appearance)
+            {
+                try { _app.ApplyTheme(); }
+                catch (Exception error)
+                {
+                    _app.ReportRuntimeFailure("外观已保存但应用失败，请重启后重试。", error);
+                    ShowSavedSettings();
+                    ShowError("外观已保存，但当前窗口应用失败。请重启后重试。" + $"（0x{error.HResult:X8}）", "外观应用失败");
+                    return true;
+                }
+            }
+            ShowSavedSettings();
+            SettingsFeedback.IsOpen = false;
+            return true;
+        }
+
+        private void ShowTools(ToolOptions tools)
+        {
+            // 只查路径，不启动用户选择的程序。定位沿用转换页/旧版的共用实现。
+            ShowTool(tools.PythonPath, ToolLocator.LocatePython(tools, probeVersion: false), PythonStatus, PythonPathText);
+            ShowTool(tools.FfprobePath, ToolLocator.LocateFfprobe(tools, probeVersion: false), FfprobeStatus, FfprobePathText);
+            ShowTool(tools.FfmpegPath, ToolLocator.LocateFfmpeg(tools, probeVersion: false), FfmpegStatus, FfmpegPathText);
+        }
+
+        private static void ShowTool(string configured, ToolStatus found, TextBlock status, TextBlock path)
+        {
+            status.Text = found.Found ? "检测到" : "未找到 · 缺失时功能降级";
+            path.Text = found.Found ? found.Path : string.IsNullOrWhiteSpace(configured) ? "自动探测：未找到可执行文件" : configured;
+            if (found.Found && !string.IsNullOrWhiteSpace(configured)
+                && !string.Equals(configured, found.Path, StringComparison.OrdinalIgnoreCase))
+                path.Text = "指定路径不可用：" + configured + Environment.NewLine + "当前自动检测：" + found.Path;
+        }
+
+        private async void OnChooseTool(object sender, RoutedEventArgs args)
+        {
+            if (_choosingTool || !_settings.CanSave || sender is not Button button || button.Tag is not string tool) return;
+            _choosingTool = true;
+            button.IsEnabled = false;
+            try
+            {
+                var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
+                picker.FileTypeFilter.Add(".exe");
+                var file = await picker.PickSingleFileAsync();
+                if (file is not null) SaveToolPath(tool, file.Path);
+            }
+            catch (Exception error)
+            {
+                _app.ReportRuntimeFailure("选择工具文件失败。", error);
+                ShowError("选择工具文件失败，请重试。" + $"（0x{error.HResult:X8}）", "无法选择文件");
+            }
+            finally { _choosingTool = false; button.IsEnabled = true; }
+        }
+
+        private void OnResetTool(object sender, RoutedEventArgs args)
+        {
+            if (sender is Button button && button.Tag is string tool) SaveToolPath(tool, string.Empty);
+        }
+
+        private void SaveToolPath(string tool, string path) => SaveSettings(candidate =>
+        {
+            if (tool == "python") candidate.Tools.PythonPath = path;
+            else if (tool == "ffprobe") candidate.Tools.FfprobePath = path;
+            else if (tool == "ffmpeg") candidate.Tools.FfmpegPath = path;
+        });
+
+        private void OnOpenLogsFolder(object sender, RoutedEventArgs args)
+        {
+            try
+            {
+                Directory.CreateDirectory(_app.LogDirectory);
+                OpenPath(_app.LogDirectory);
+            }
+            catch (Exception error) { ShowLaunchError(error); }
+        }
+
+        private void OnOpenSettingsFile(object sender, RoutedEventArgs args)
+        {
+            if (_settings.FilePath is not string file || !File.Exists(file))
+            {
+                ShowError("设置文件尚未生成。首次成功更改设置后即可打开；原文件没有被创建或覆盖。", "设置文件不存在");
+                return;
+            }
+            try { OpenPath(file); }
+            catch (Exception error) { ShowLaunchError(error); }
+        }
+
+        private static void OpenPath(string path)
+        {
+            using var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            if (process is null) throw new InvalidOperationException("系统未能打开目标。");
+        }
+
+        private void ShowLaunchError(Exception error)
+        {
+            _app.ReportRuntimeFailure("打开文件或目录失败。", error);
+            ShowError("打开失败，请检查路径是否存在及目录权限后重试。" + $"（0x{error.HResult:X8}）", "无法打开");
+        }
+
+        private void ShowError(string message, string title = "设置未保存")
+        {
+            SettingsFeedback.Title = title;
+            SettingsFeedback.Message = message;
+            SettingsFeedback.IsOpen = true;
+        }
+    }
+}

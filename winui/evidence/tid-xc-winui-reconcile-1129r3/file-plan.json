@@ -1,0 +1,316 @@
+{
+  "status": "BASELINE_VERIFIED_NOT_APPLIED",
+  "baseline": "91d30510e91e40b33a1e17006d4613c7355d4c8e",
+  "files": [
+    {
+      "file": "winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml",
+      "line": "bosskey",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "c2312377a59e3f8da8fa2c849fa9271a8f0dceb698b9cee6ba0bbb4f737d13ee",
+      "before_sha256": "e1c916e859707e40c0e5900602068cd8fc81b1a56898a0b6be7a0a64e608f0ab",
+      "backup": "backups/winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml.cs",
+      "line": "bosskey",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "b1b4eb39b4e16fac7fe6ef6d76c9231a6e6722f9ac4056ecbfc11e23dc00d8db",
+      "before_sha256": "367c41eea852013d8900a91f83c872083d1961561d5a02bfe885d8a74f0cc28e",
+      "backup": "backups/winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.Windows/BossKeyController.cs",
+      "line": "bosskey",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "e6202c9f2d5d9e671ad1cf121cfe82a154f244e9953d5094f8489db13387934e",
+      "before_sha256": "3c925e9e0b364a42f57d646f2b77ab4989656b7bf46b7f1cf017cc55f4e63e3e",
+      "backup": "backups/winui/src/MediaTools.Windows/BossKeyController.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.Windows/BossKeyNative.cs",
+      "line": "bosskey",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "c326f9808a3bcb08f2c2cca498126379c8dd993833d0918b91ca5bc30179ca97",
+      "before_sha256": "08bd13011835635dd7f20caaf015cbbb7c45bbc4e067fddf14cf28f6fc16c30e",
+      "backup": "backups/winui/src/MediaTools.Windows/BossKeyNative.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.Windows/BossKeyPreferences.cs",
+      "line": "bosskey",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "2548f25095a4980fda7b5b210cca5a4ddc5432f411c71b832746296e3ebdc41f",
+      "before_sha256": "2eb86143e9af84b4ac0e4577eaca9fbfcedfd413db17564ed2d9a099f22570e6",
+      "backup": "backups/winui/src/MediaTools.Windows/BossKeyPreferences.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.Windows/BossKeyProtocol.cs",
+      "line": "bosskey",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "34c9a657c1b8a9aa1c0f202edba4faee9593e00a7bd1873cd1bbcc264c545e34",
+      "before_sha256": "633bb430b9fc7c12efd3a56fb056dcd742128a24569d649034177a9af77f5089",
+      "backup": "backups/winui/src/MediaTools.Windows/BossKeyProtocol.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.Windows/BossKeySession.cs",
+      "line": "bosskey",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "6ab4b3249857d103c68af450485cda6d05af9dad4873f4af9a001134c3853d4b",
+      "before_sha256": "af3594e7518e0fd274173ae4f142b9ca74a43d57feeae896169102ede9463633",
+      "backup": "backups/winui/src/MediaTools.Windows/BossKeySession.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.BossKeyAgent/BossKeyAgentLoop.cs",
+      "line": "bosskey",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "a7218b5353637d89b5f71e23ba3338cfcd587825abc59eaac536b5fcd3e64479",
+      "before_sha256": "b4d6d66744a0c01aaa4ae9c63ad70164fb25631bbc156a74ea89342f1d12d345",
+      "backup": "backups/winui/src/MediaTools.BossKeyAgent/BossKeyAgentLoop.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/AccentResources.cs",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "e5de11c8b5f667ea1f34dadb765afe485d9cab420889d469393b821eaad4ccfc",
+      "before_sha256": null,
+      "backup": null,
+      "backup_origin": null
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Settings/AccentColorSettings.cs",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "041e2731c30b53fae7d3524f51e0374a46d66bf01e49537d186c1b2c36ab37d2",
+      "before_sha256": null,
+      "backup": null,
+      "backup_origin": null
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Settings/ShellBehavior.cs",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "0539bc74e502ff0436c30e43bae2589ce26b7e551d7396c696d89f56882aee15",
+      "before_sha256": null,
+      "backup": null,
+      "backup_origin": null
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Settings/StartupRegistration.cs",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "eb7058519a9d0612975ff7ed3f6188e93f6d1efd310fb880795ebc4501996605",
+      "before_sha256": null,
+      "backup": null,
+      "backup_origin": null
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/TrayApplicationIcon.cs",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "fa2d711cbe3e9bc4e8fa05fe0ba8ccc27d22dd544fb45ad6e1e5c9e8e704ff90",
+      "before_sha256": null,
+      "backup": null,
+      "backup_origin": null
+    },
+    {
+      "file": "winui/tests/SettingsRestoreSelfTest.cs",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "8eb9c0369218ff02dcb1814f08794944e23dca406ed42a7908c1c4617f6cdea4",
+      "before_sha256": null,
+      "backup": null,
+      "backup_origin": null
+    },
+    {
+      "file": "winui/tools/run_settings_restore_checks.py",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "ff0c3755b29a195430ecca26d55c37a2d36d1d10a9e1263c7f6c6144c6c4303a",
+      "before_sha256": null,
+      "backup": null,
+      "backup_origin": null
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/App.xaml.cs",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "3633f6efde74b74188e2481fd6af17150284ca5bb564a1dc9ed6de393c28388b",
+      "before_sha256": "2bdb3702189afb05eecd0d6bcdaa7c9a6bf27e81c52c2d8d82ec085da4661480",
+      "backup": "backups/winui/src/MediaTools.WinUI/App.xaml.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/MainWindow.xaml.cs",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "882c27071d2e8fae9c0f455a74e26b115bc80bf2b5fc075cbb7ddbd25b87a3df",
+      "before_sha256": "73d659097312f4e2d26def83a2c62a6aa48c19df4c8b906d78dbf81b5d07e611",
+      "backup": "backups/winui/src/MediaTools.WinUI/MainWindow.xaml.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "3f2ccad12fc8fbe8554c52e268a6418b22502d75a90e47176d6ca0610f43e726",
+      "before_sha256": "f6bbbfef188748271a0103668326f111cf33cd3db75be9a5f7c8734891ba2db7",
+      "backup": "backups/winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "d189dd678c349a07e77730d39aff1a27b92b75c9768207eaeeebeac84a7c2cdd",
+      "before_sha256": "843e319e2cae65ca010d4be01a9f748898be2c91d9cc1a6587794a7a29300697",
+      "backup": "backups/winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml.cs",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "27cd5472d1186c96d86265ab3ad8c2ecad4d2ce94d66388eebf1a8cfe565dbda",
+      "before_sha256": "3b407564295dbd920f21e302671eb5a73049a2ed555b1beae6c3d158913f6517",
+      "backup": "backups/winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/tools/run_settings_selftest.py",
+      "line": "settings",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "e5fdb19d1bcd253eaab404978fe5221c2e8a0946a62370990d81f29b140268d9",
+      "before_sha256": "a7e864cd1c50d94c152f544e52cff949d4769eca865069fc42fe07ed5a175284",
+      "backup": "backups/winui/tools/run_settings_selftest.py",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml",
+      "line": "sorttl",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "60d034d119f67f743249b35898d368be0f00d8a4d911e061bcd11b0009ef61f1",
+      "before_sha256": "53d7575ce7ed2db02931c734816c1d8744021e6afe454e63d9ac1e6886d17ea4",
+      "backup": "backups/winui/src/MediaTools.WinUI/Pages/SorterPage.xaml",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Pages/SorterPageSupport.cs",
+      "line": "sorttl",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "fbd35e9a2d5c810af8f2721a176b956b1f43a628cf4b638b830f9c0a1adeab1d",
+      "before_sha256": "c7522ab7326706d24d0bffed94e63c011a384034b2b484e837fb667d99fe521b",
+      "backup": "backups/winui/src/MediaTools.WinUI/Pages/SorterPageSupport.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml",
+      "line": "sorttl",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "7da6419860eba3866e8aee63e4b81a0de045bb7429e3cc94830d46ffe4577a15",
+      "before_sha256": "fdecee62a860b165e6584c83d65bf3d30cf7ea6df099ce04517fe9a2393edac4",
+      "backup": "backups/winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml.cs",
+      "line": "sorttl",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "d03ff5edd533a27d8a2ab89b87378ca4b91cd9d5261e76a6ffb929afe140ca4a",
+      "before_sha256": "1ec54bba6c5cfc3d08a77a3e034e6a979867e934ff43db7c91723581fea616f1",
+      "backup": "backups/winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Pages/TimelinePageSupport.cs",
+      "line": "sorttl",
+      "action": "copy",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "8fed224faad83a231d9444edec23959262594a21a90cb7820bc8fe15ccd43129",
+      "before_sha256": "0dd07292f562e409b92d447c9fa6d3750ef8f7f904d70569e55b33b9050b2043",
+      "backup": "backups/winui/src/MediaTools.WinUI/Pages/TimelinePageSupport.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs",
+      "line": "settings",
+      "action": "manual",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "b9667c64d0cd0d0a651482f5eed2671345d8458fd3ff6af587dd698bc4d7fa99",
+      "before_sha256": "70a613e08ae89418e5f9bfcd688bb923a142efe7e514273f7e8311cfec31caf2",
+      "backup": "backups/winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs",
+      "line": "sorttl",
+      "action": "manual",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "d54ba39fcf6fed580aa938ae8b789bb54f0e8e465772b61109d70438813a447a",
+      "before_sha256": "41de76379afac46eb5de26ec99b25731b15ff6a91895e880fc964ff7e2177fd1",
+      "backup": "backups/winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "src/MediaTools.Modules/Sorter/SorterService.cs",
+      "line": "sorttl",
+      "action": "manual",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "322359dceeb1b655a44e419a7287cd97e0b0279838df67ee769f19f2b9930a22",
+      "before_sha256": "369cf7e727b140232c79f235d9a5c1858475b8ee1ebacab619b1debe58dacf3d",
+      "backup": "backups/src/MediaTools.Modules/Sorter/SorterService.cs",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "file": "winui/src/MediaTools.WinUI/Ingest/IngestTaskCoordinator.cs",
+      "line": "r3-approved-seam",
+      "action": "manual",
+      "source": "[LOCAL_UNIX_PATH]",
+      "source_sha256": "27488b399e339b4e2a520b455b4f5888a5abf980e3cfc79ecba8bcde5a204fbe",
+      "before_sha256": "27488b399e339b4e2a520b455b4f5888a5abf980e3cfc79ecba8bcde5a204fbe",
+      "backup_origin": "[LOCAL_UNIX_PATH]"
+    }
+  ],
+  "unchanged": [
+    "winui/src/MediaTools.BossKeyAgent/Program.cs",
+    "winui/src/MediaTools.BossKeyAgent/MediaTools.BossKeyAgent.csproj",
+    "winui/src/MediaTools.BossKeyAgent/app.manifest",
+    "winui/tests/BossKeySelfTest.cs"
+  ],
+  "skipped": {
+    "winui/.gitignore": "设置副本只多 .deja 辅助规则，不搬；主树保持原字节。",
+    "source-outside-fence": "全部按副本过期跳过。"
+  },
+  "at": "2026-11-29T13:47:45.720520+08:00"
+}

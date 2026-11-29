@@ -1,0 +1,63 @@
+{
+  "at": "2026-11-29T13:56:13.434638+08:00",
+  "head": "91d30510e91e40b33a1e17006d4613c7355d4c8e",
+  "main_before_count": 7260,
+  "main_after_count": 7267,
+  "changed_files": [
+    "src/MediaTools.Modules/Sorter/SorterService.cs",
+    "winui/src/MediaTools.BossKeyAgent/BossKeyAgentLoop.cs",
+    "winui/src/MediaTools.WinUI/AccentResources.cs",
+    "winui/src/MediaTools.WinUI/App.xaml.cs",
+    "winui/src/MediaTools.WinUI/Ingest/IngestTaskCoordinator.cs",
+    "winui/src/MediaTools.WinUI/MainWindow.xaml.cs",
+    "winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj",
+    "winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml",
+    "winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml.cs",
+    "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml",
+    "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml.cs",
+    "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml",
+    "winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs",
+    "winui/src/MediaTools.WinUI/Pages/SorterPageSupport.cs",
+    "winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml",
+    "winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml.cs",
+    "winui/src/MediaTools.WinUI/Pages/TimelinePageSupport.cs",
+    "winui/src/MediaTools.WinUI/Settings/AccentColorSettings.cs",
+    "winui/src/MediaTools.WinUI/Settings/ShellBehavior.cs",
+    "winui/src/MediaTools.WinUI/Settings/StartupRegistration.cs",
+    "winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs",
+    "winui/src/MediaTools.WinUI/TrayApplicationIcon.cs",
+    "winui/src/MediaTools.Windows/BossKeyController.cs",
+    "winui/src/MediaTools.Windows/BossKeyNative.cs",
+    "winui/src/MediaTools.Windows/BossKeyPreferences.cs",
+    "winui/src/MediaTools.Windows/BossKeyProtocol.cs",
+    "winui/src/MediaTools.Windows/BossKeySession.cs",
+    "winui/tests/SettingsRestoreSelfTest.cs",
+    "winui/tools/run_settings_restore_checks.py",
+    "winui/tools/run_settings_selftest.py"
+  ],
+  "unexpected_changes": [],
+  "missing_changes": [],
+  "provenance_failures": [],
+  "replicas": {
+    "bosskey": {
+      "before_count": 3999,
+      "after_count": 3999,
+      "differences": []
+    },
+    "settings": {
+      "before_count": 3748,
+      "after_count": 3748,
+      "differences": []
+    },
+    "sorttl": {
+      "before_count": 3721,
+      "after_count": 3721,
+      "differences": []
+    }
+  },
+  "staged_checked": false,
+  "staged_files": [],
+  "staged_unexpected": [],
+  "staged_missing": [],
+  "result": "PASS_SCOPE"
+}

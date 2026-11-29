@@ -1,0 +1,18 @@
+PASS stop 前已由生产状态机执行隐藏
+PASS stop 失败仍留内存记录且释放热键
+FAIL stop 失败后仍有磁盘账本
+PASS EOF 前已由生产状态机执行隐藏
+PASS EOF 失败仍留内存记录且释放热键
+FAIL EOF 失败后仍有磁盘账本
+PASS heartbeat-timeout 前已由生产状态机执行隐藏
+PASS heartbeat-timeout 失败仍留内存记录且释放热键
+FAIL heartbeat-timeout 失败后仍有磁盘账本
+PASS parent-exit 前已由生产状态机执行隐藏
+PASS parent-exit 失败仍留内存记录且释放热键
+FAIL parent-exit 失败后仍有磁盘账本
+PASS end-session 前已由生产状态机执行隐藏
+PASS end-session 失败仍留内存记录且释放热键
+FAIL end-session 失败后仍有磁盘账本
+新增退出/账本断言 15，失败 5；仅服务、真实文件和生产 Native 编解码，不调用 Win32。
+FAIL 生产服务隔离自检失败
+证据：winui/evidence/tid-xc-winui-reconcile-1129r3/bosskey317/exit-baseline-20261129-135517-213225/report.json

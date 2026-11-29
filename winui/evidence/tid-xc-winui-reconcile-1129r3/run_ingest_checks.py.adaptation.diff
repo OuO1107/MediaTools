@@ -1,0 +1,11 @@
+--- [LOCAL_UNIX_PATH]
++++ [LOCAL_UNIX_PATH]
+@@ -23,7 +23,7 @@
+ BASE = Path(__file__).resolve().parent
+ WINUI = BASE.parents[1]
+ ROOT = WINUI.parent
+-TASK = "tid-xc-winui-reconcile-1129r2"
++TASK = "tid-xc-winui-reconcile-1129r3"
+ PROJECTS = ("MediaTools.Shared", "MediaTools.Services", "MediaTools.Windows")
+ # 只分类已明确被本次新需求废止的断言；不改断言，不把它们算作通过。
+ OBSOLETE = {

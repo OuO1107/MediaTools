@@ -1,0 +1,98 @@
+既有Timeline自测原样局部csc: rc=0
+既有Timeline原样复验（记录过时文案断言）: rc=-6
+PASS 收平列表不复制分叉领域模型
+PASS 空工程列表
+PASS 子时间线 DisplayTitle 仅一层前缀
+PASS 反复收平不改写 Title
+PASS NDF 与可编辑输出参数
+PASS 来源与打开选项快照
+PASS 未知模式回到首项 DF
+PASS 空白输出回到草稿默认目录
+PASS 手动输出覆盖默认值
+PASS 盘符根目录保持原目录且不以反斜杠结束
+PASS UNC 根目录保持原共享路径
+PASS 中文空格尾分隔符安全适配
+PASS 无尾反斜杠不改路径
+Unhandled exception. System.InvalidOperationException: FAIL 缺工具补充说明真实新页边界
+   at TimelinePageSupportSelfTest.Check(Boolean value, String message)
+   at TimelinePageSupportSelfTest.TestPresentation()
+   at TimelinePageSupportSelfTest.Main(String[] args)
+Timeline单条新契约适配局部csc: rc=0
+Timeline反馈/发现/缺Python拒绝回归（其余断言原样）: rc=0
+PASS 收平列表不复制分叉领域模型
+PASS 空工程列表
+PASS 子时间线 DisplayTitle 仅一层前缀
+PASS 反复收平不改写 Title
+PASS NDF 与可编辑输出参数
+PASS 来源与打开选项快照
+PASS 未知模式回到首项 DF
+PASS 空白输出回到草稿默认目录
+PASS 手动输出覆盖默认值
+PASS 盘符根目录保持原目录且不以反斜杠结束
+PASS UNC 根目录保持原共享路径
+PASS 中文空格尾分隔符安全适配
+PASS 无尾反斜杠不改路径
+PASS 缺工具补充说明真实新页边界
+PASS 选项快照不改草稿默认路径
+PASS 服务成功不冒充达芬奇验收
+PASS 晚取消不抹掉真实成功
+PASS 失败明确提示部分产物
+PASS 不编造文件数并保留本次路径
+PASS 原服务错误不被摘要吞掉
+PASS 取消状态明确
+PASS 取消不保证回滚或子进程退出
+PASS 无回调不伪造进度
+PASS 进度回调取值快照
+PASS 进度消费后不重放
+PASS 高频进度只保留最新阶段
+PASS 并行日志队列有界
+PASS 首条错误不被新日志挤掉
+PASS 省略日志明确计数
+PASS 日志区保留首条错误
+PASS 转换器零警告摘要不升级异常
+PASS 零警告摘要仍保留原始日志
+PASS 零警告摘要允许大小写与空格
+PASS 零摘要之后的正数警告不能被吞掉
+PASS 多位正数警告仍升级异常
+PASS 零摘要之后的真实英文告警仍可见
+PASS 零计数前缀不能屏蔽同条真实告警
+PASS 零计数前缀不能屏蔽同条工具错误
+PASS 英文工具异常不忽略
+PASS 不积压空日志
+PASS 过长日志有界且告知截断
+PASS 真实发现包含主稿、子稿、深度4并排除深度5与跳过目录
+PASS 发现完整来源路径
+PASS 真实 project.json 子时间线名
+PASS 发现不创建转换输出目录
+PASS 直接拖入 draft_content.json 只发现一条
+PASS 旧发现服务对缺失路径返回空列表
+PASS 旧发现服务空路径
+PASS 发现前后草稿文件字节不变
+PASS 重复扫描不叠加前缀
+PASS 真实旧服务缺 Python 拒绝
+PASS 缺 Python 早退不创建目录
+PASS 服务拒绝可见且不报成功进度
+PASS 真实旧服务空草稿拒绝
+PASS 合计 54 条断言；未执行 Python 转换、剪映 DLL 或 WinUI。
+多组体量/各工具失效/Python取消边界局部csc: rc=0
+补充多组统计与边界自测: rc=0
+PASS 多组顺序与空组保留
+PASS 组甲横版数与体量，不计待确认项
+PASS 组甲竖版数与体量
+PASS 组甲方版数与体量
+PASS 组甲图片数与体量
+PASS 无法识别与待确认单列，不混入四类
+PASS 组乙不串入组甲文件
+PASS 缺少类别明确为零
+PASS 未知体量不负数并明示未确认
+PASS 空组零计数无伪造告警
+PASS 空扫描不制造分组
+PASS 大体量保持64位精度单位
+PASS ffprobe路径改变作废扫描
+PASS ffmpeg路径改变作废扫描
+PASS 最近目录索引不影响扫描参数
+PASS 取消的Python检查不视为可用
+PASS 不存在的Python不能凭版本文本判可用
+PASS Python检查启动前取消不启动进程
+PASS_EXTRA_RESTORE_SELFTEST checks=18
+证据：[LOCAL_UNIX_PATH]
