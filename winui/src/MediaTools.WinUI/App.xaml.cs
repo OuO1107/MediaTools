@@ -18,6 +18,7 @@ namespace MediaTools.WinUI
         private AccentResources? _accent;
         private readonly UISettings _uiSettings = StartupTrace.Create("App.UISettings", () => new UISettings());
         private readonly AccessibilitySettings _accessibility = StartupTrace.Create("App.AccessibilitySettings", () => new AccessibilitySettings());
+        private bool _highContrastSubscribed;
         internal SettingsService Settings { get; }
         internal bool TrayAvailable => _tray?.IsAvailable == true;
         internal string CurrentAccentColor => _accent?.CurrentColor ?? Settings.Snapshot.CustomAccentColor;
@@ -77,7 +78,16 @@ namespace MediaTools.WinUI
                 StartupTrace.Run("App.SetIcon", () => _window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MediaTools.ico")));
                 _window.Closed += OnWindowClosed;
                 _uiSettings.ColorValuesChanged += OnSystemColorsChanged;
-                _accessibility.HighContrastChanged += OnHighContrastChanged;
+                try
+                {
+                    _accessibility.HighContrastChanged += OnHighContrastChanged;
+                    _highContrastSubscribed = true;
+                }
+                catch (Exception error)
+                {
+                    // 外观跟随是可选功能，订阅失败不能中断启动。
+                    ReportRuntimeFailure("高对比度变化监听失败；应用继续启动，自动跟随可能不可用。", error);
+                }
                 StartupTrace.Mark("App.AppearanceEvents.end");
                 try
                 {
@@ -117,7 +127,11 @@ namespace MediaTools.WinUI
         {
             StartupTrace.Mark("App.WindowClosed.begin");
             _uiSettings.ColorValuesChanged -= OnSystemColorsChanged;
-            _accessibility.HighContrastChanged -= OnHighContrastChanged;
+            if (_highContrastSubscribed)
+            {
+                _accessibility.HighContrastChanged -= OnHighContrastChanged;
+                _highContrastSubscribed = false;
+            }
             _tray?.Dispose();
             _tray = null;
             _window = null;
