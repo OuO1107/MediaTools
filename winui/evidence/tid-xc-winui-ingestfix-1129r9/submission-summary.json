@@ -1,0 +1,16 @@
+{
+  "task_id": "tid-xc-winui-ingestfix-1129r9",
+  "at": "2026-11-29T09:12:56.852073+08:00",
+  "source_commit": "404ceb53629627faa8aeacfa2c7b174a4a7486b5",
+  "branch": "feat/winui-1127",
+  "source_file_count": 3,
+  "committed_file_count": 177,
+  "postcommit_report": "winui/evidence/tid-xc-winui-ingestfix-1129r9/postcommit-20261129-091219-831764.json",
+  "postcommit_report_sha256": "92ae0974fec5df76a4caaa11e170e1f2fe48e6ffa5c300949e7e2e8012dd5311",
+  "postcommit_checks": 194,
+  "result": "PASS",
+  "outside_scope_files": [],
+  "not_merged": true,
+  "not_pushed": true,
+  "board_status": "已接活（范围外，由王姐推进）"
+}

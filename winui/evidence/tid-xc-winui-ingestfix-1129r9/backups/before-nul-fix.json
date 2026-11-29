@@ -1,0 +1,15 @@
+{
+  "at": "2026-11-29T09:10:49.050564+08:00",
+  "files": [
+    {
+      "file": "check_commit.py",
+      "backup": "winui/evidence/tid-xc-winui-ingestfix-1129r9/backups/check_commit.py.before-nul-fix.bak",
+      "sha256": "fe17249b8b4d31618ddd55acea94b05376165658c37b6356e13408fe8453f1cd"
+    },
+    {
+      "file": "commit-files.json",
+      "backup": "winui/evidence/tid-xc-winui-ingestfix-1129r9/backups/commit-files.json.before-nul-fix.bak",
+      "sha256": "c2da84d0d304d951d1b4303470f842d4949e8f1ac8cbd4f4b1989eaa3f68f302"
+    }
+  ]
+}
