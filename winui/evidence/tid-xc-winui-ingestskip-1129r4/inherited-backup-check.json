@@ -1,0 +1,29 @@
+{
+  "result": "PASS",
+  "sources": [
+    {
+      "path": "winui/backups/tid-xc-winui-ingestskip-1129r2/winui/src/MediaTools.WinUI/Ingest/CardIngestService.cs",
+      "sha256": "f7fc2662fe65b413e874ea3de1b901db046fd8f28c2bd97f79d681077b38307e"
+    },
+    {
+      "path": "winui/backups/tid-xc-winui-ingestskip-1129r2/winui/src/MediaTools.WinUI/Pages/IngestPage.xaml",
+      "sha256": "b3791b019a1b0a9274f9588933421a49f8d5103661379221782e5839dc66e848"
+    },
+    {
+      "path": "winui/backups/tid-xc-winui-ingestskip-1129r2/winui/src/MediaTools.WinUI/Pages/IngestPage.xaml.cs",
+      "sha256": "b9ac3a1f9a090f1e8480d724632f9ba98d32aa0c5a44ae5a3d42bd62690cc8cb"
+    },
+    {
+      "path": "winui/backups/tid-xc-winui-ingestskip-1129r2/winui/src/MediaTools.WinUI/Pages/SorterPage.xaml.cs",
+      "sha256": "9708ac8dee65695744238c0865ef683a8ad4cfbdbc608dcd3e85f076c97761ef"
+    },
+    {
+      "path": "winui/backups/tid-xc-winui-ingestskip-1129r2/winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs",
+      "sha256": "c0a8684e64f193f75aa434c22242453519e43d067f24415e38bddc38f3de77f6"
+    },
+    {
+      "path": "winui/backups/tid-xc-winui-ingestskip-1129r2/src/MediaTools.Modules/Sorter/SorterService.cs",
+      "sha256": "4534ee6e78f656e7a9ba61e21c3072357dd28a53ea8f1c935950aa0d91bfb6e3"
+    }
+  ]
+}

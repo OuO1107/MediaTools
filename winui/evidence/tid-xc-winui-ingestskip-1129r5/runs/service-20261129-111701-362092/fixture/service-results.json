@@ -1,0 +1,36 @@
+{
+  "task_id": "tid-xc-winui-ingestskip-1129r4",
+  "result": "PASS_EXECUTABLE_CASES",
+  "assertions": 7,
+  "failed": 0,
+  "selected_cases": 1,
+  "os": "Ubuntu 24.04.5 LTS",
+  "not_run": [
+    "Windows \u539F\u751F WinUI/XAML \u6784\u5EFA\u4E0E\u622A\u56FE",
+    "\u771F\u5B9E\u5361\u541E\u5410\u53CA\u771F\u5B9E\u7D20\u6750\u89E3\u7801"
+  ],
+  "cases": [
+    {
+      "name": "\u7F29\u7565\u56FE\u4EC5\u9650\u6307\u5B9A\u4F4D\u7F6E\uFF0C\u522B\u5904JPG\u4E0EARW\u4FDD\u7559",
+      "clauses": [
+        1,
+        5
+      ],
+      "result": "PASS",
+      "assertions": 7,
+      "seconds": 1.3522237,
+      "error": null,
+      "details": {
+        "retained": [
+          "PRIVATE/M4ROOT/THMBNL/thumbnail-location-raw.ARW",
+          "PRIVATE/M4ROOT/THMBNL-extra/near.JPG",
+          "DCIM/photo.JPG",
+          "DCIM/raw.ARW",
+          "OTHER/THMBNL/real-photo.JPG",
+          "THMBNL/root-photo.JPG"
+        ],
+        "skipped_thumbnails": 2
+      }
+    }
+  ]
+}

@@ -126,13 +126,13 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="DestinationText" Style="{StaticResource IngestSecondaryCaptionStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.Name="本次目的地完整路径" />
                     <StackPanel x:Name="OperationPanel" Grid.Row="1" Spacing="8">
-                      <Button x:Name="StartButton" HorizontalAlignment="Right" Style="{StaticResource AccentButtonStyle}" Background="{ThemeResource AccentFillColorDefaultBrush}" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" MinHeight="32" Click="OnStart" AutomationProperties.Name="开始全量拷入来源卡；拷完后后台逐文件校验">
+                      <Button x:Name="StartButton" HorizontalAlignment="Right" Style="{StaticResource AccentButtonStyle}" Background="{ThemeResource AccentFillColorDefaultBrush}" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" MinHeight="32" Click="OnStart" AutomationProperties.Name="开始拷入本轮保留文件；拷完按选项整理并校验最终位置">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                           <FontIcon Glyph="&#xE896;" FontSize="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                           <TextBlock Text="开始收卡" VerticalAlignment="Center" />
                         </StackPanel>
                       </Button>
-                      <Button x:Name="CancelButton" Visibility="Collapsed" HorizontalAlignment="Right" MinHeight="32" Click="OnCancel" AutomationProperties.Name="取消当前拷贝或后台校验，保留已拷入文件与清单">
+                      <Button x:Name="CancelButton" Visibility="Collapsed" HorizontalAlignment="Right" MinHeight="32" Click="OnCancel" AutomationProperties.Name="停止当前拷贝或后台任务，保留已拷入文件与应用内记录">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                           <FontIcon Glyph="&#xE711;" FontSize="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                           <TextBlock x:Name="CancelButtonText" Text="取消拷贝" VerticalAlignment="Center" />
@@ -140,7 +140,7 @@
                       </Button>
                       <ProgressBar x:Name="OperationProgress" Visibility="Collapsed" IsIndeterminate="True" Minimum="0" Maximum="100" AutomationProperties.Name="拷贝文件进度" />
                       <TextBlock x:Name="StatusText" Text="" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                      <ProgressBar x:Name="VerificationProgress" Visibility="Collapsed" IsIndeterminate="True" Minimum="0" Maximum="100" AutomationProperties.Name="后台逐文件 SHA-256 校验进度" />
+                      <ProgressBar x:Name="VerificationProgress" Visibility="Collapsed" IsIndeterminate="True" Minimum="0" Maximum="100" AutomationProperties.Name="后台整理与最终位置 SHA-256 校验进度" />
                       <TextBlock x:Name="VerificationStatusText" Text="" Style="{StaticResource IngestSecondaryCaptionStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>
                   </Grid>
@@ -161,8 +161,8 @@
                     <Button x:Name="OpenDestinationButton" Grid.Column="1" MinHeight="32" Click="OnOpenDestination" AutomationProperties.Name="在资源管理器打开当前显示的目的地，必要时先创建目录">
                       <TextBlock Text="打开" />
                     </Button>
-                    <Button x:Name="LoadManifestButton" Grid.Row="2" MinHeight="32" Click="OnLoadManifest" AutomationProperties.Name="读取已有收卡清单并显示上次校验结论">
-                      <TextBlock Text="读取收卡清单" TextWrapping="Wrap" />
+                    <Button x:Name="LoadManifestButton" Grid.Row="2" MinHeight="32" Click="OnLoadManifest" AutomationProperties.Name="从应用数据目录读取上次收卡结果">
+                      <TextBlock Text="读取上次结果" TextWrapping="Wrap" />
                     </Button>
                     <Button x:Name="ContinueVerificationButton" Grid.Row="1" Grid.Column="1" MinHeight="32" Click="OnContinueVerification" AutomationProperties.Name="继续后台校验已拷入文件">
                       <TextBlock Text="继续校验" />
@@ -171,10 +171,14 @@
                       <TextBlock Text="恢复自动" />
                     </Button>
                   </Grid>
+                  <CheckBox x:Name="CopyXmlBox" IsChecked="False" HorizontalContentAlignment="Stretch" Click="OnIngestOptionChanged" AutomationProperties.Name="拷贝 XML 元数据">
+                    <TextBlock Text="拷贝 XML 元数据" TextWrapping="Wrap" />
+                  </CheckBox>
+                  <ToggleSwitch x:Name="CopyAndSortToggle" Header="拷贝并整理" IsOn="True" Toggled="OnIngestOptionChanged" AutomationProperties.Name="拷贝并整理，仅整理本轮拷入文件" />
                   <CheckBox x:Name="OpenAfterBox" IsChecked="True" HorizontalContentAlignment="Stretch" Click="OnOpenAfterChanged" AutomationProperties.Name="拷贝完成后打开输出目录">
                     <TextBlock Text="拷贝完成后打开输出目录" TextWrapping="Wrap" />
                   </CheckBox>
-                  <TextBlock Text="先拷完再后台校验，拷完即可打开文件夹。校验完成前请保持原卡连接，勿移动或改写正在校验的原文件与副本；源卡不在时保留待续验。" Style="{StaticResource IngestSecondaryCaptionStyle}" TextWrapping="Wrap" />
+                  <TextBlock Text="原名平铺拷入，同名不覆盖；缩略图 JPG 和系统文件自动跳过。拷完即可打开或离页；启用整理时按“纯拷 → 本轮整理 → 最终位置校验”在后台继续，沿用整理页选项并可在整理页撤销。校验结束前请保持原卡连接。" Style="{StaticResource IngestSecondaryCaptionStyle}" TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
             </Grid>
@@ -194,6 +198,7 @@
             <Border x:Name="CompletionPanel" Visibility="Collapsed">
               <StackPanel Spacing="12">
                 <TextBlock x:Name="CopySummaryText" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock x:Name="SortSummaryText" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                 <TextBlock x:Name="VerificationSummaryText" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite" />
                 <ComboBox x:Name="ResultDirectorySelector" Header="实际目的地" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" SelectionChanged="OnResultDirectoryChanged" AutomationProperties.Name="选择要打开或去整理的实际目的地">
                   <ComboBox.HeaderTemplate>
@@ -202,7 +207,7 @@
                     </DataTemplate>
                   </ComboBox.HeaderTemplate>
                 </ComboBox>
-                <TextBlock x:Name="ManifestText" Style="{StaticResource IngestSecondaryCaptionStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.Name="本轮收卡清单完整路径" />
+                <TextBlock x:Name="ManifestText" Style="{StaticResource IngestSecondaryCaptionStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.Name="本轮跳过分类计数" />
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <Button x:Name="OpenFolderButton" MinHeight="32" Click="OnOpenFolder" AutomationProperties.Name="在资源管理器打开所选实际目的地">
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -220,9 +225,9 @@
               </StackPanel>
             </Border>
             <StackPanel x:Name="ResultsPanel" Visibility="Collapsed" Spacing="8">
-              <TextBlock Text="逐文件结果" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3" />
+              <TextBlock Text="校验坏文件" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3" />
               <TextBlock x:Name="EmptyResultsText" Text="" Visibility="Collapsed" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-              <ListView x:Name="ResultsList" Visibility="Collapsed" MaxHeight="360" SelectionMode="None" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="逐文件拷贝校验结果和重拷操作">
+              <ListView x:Name="ResultsList" Visibility="Collapsed" MaxHeight="360" SelectionMode="None" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="校验坏文件与逐项补拷操作">
                 <ListView.ItemTemplate>
                   <DataTemplate>
                     <Grid Padding="0,12" ColumnSpacing="12">
