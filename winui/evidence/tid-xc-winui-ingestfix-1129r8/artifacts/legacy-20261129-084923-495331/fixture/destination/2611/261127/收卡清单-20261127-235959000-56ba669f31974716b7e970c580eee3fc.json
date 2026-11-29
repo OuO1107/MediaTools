@@ -1,0 +1,42 @@
+{
+  "Version": 3,
+  "SourceFingerprintStage": "\u6821\u9A8C\u6BB5\u91CD\u65B0\u8BFB\u53D6\u539F\u5361\uFF1B\u62F7\u8D1D\u6BB5\u7EAF\u62F7",
+  "Id": "d90f9deffa3d4469b3a4439ba523cbf6",
+  "SourceRoot": "[LOCAL_UNIX_PATH]",
+  "SourceVolumeIdentity": "fixture-card-A",
+  "SourceChanged": false,
+  "StartedAt": "2026-11-27T23:59:59+08:00",
+  "UpdatedAt": "2026-11-27T23:59:59+08:00",
+  "ExplicitDestination": null,
+  "EnumerationComplete": false,
+  "Cancelled": false,
+  "Error": "",
+  "CopyFinished": true,
+  "CopiedCount": 0,
+  "AllCopied": false,
+  "VerificationState": "NotStarted",
+  "VerificationError": "",
+  "DateDirectories": [
+    "[LOCAL_UNIX_PATH]"
+  ],
+  "PreviousManifests": [],
+  "Files": [
+    {
+      "Source": "[LOCAL_UNIX_PATH]",
+      "RelativePath": ".",
+      "Destination": "[LOCAL_UNIX_PATH]",
+      "Result": "\u5931\u8D25",
+      "State": "Failed",
+      "IsDirectory": true,
+      "SourceSize": 0,
+      "DestinationSize": 0,
+      "DestinationCreationTimeUtcTicks": 0,
+      "DestinationLastWriteTimeUtcTicks": 0,
+      "DestinationAttributes": 0,
+      "SourceSha256": "",
+      "DestinationSha256": "",
+      "CorruptBackup": "",
+      "Error": "\u76EE\u5F55\u679A\u4E3E\u4E0D\u5B8C\u6574\uFF1ACould not find a part of the path \u0027[LOCAL_UNIX_PATH]"
+    }
+  ]
+}

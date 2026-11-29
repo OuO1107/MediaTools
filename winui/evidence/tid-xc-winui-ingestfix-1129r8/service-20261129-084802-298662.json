@@ -1,0 +1,579 @@
+{
+  "task_id": "tid-xc-winui-ingestfix-1129r8",
+  "at": "20261129-084802-298662",
+  "timezone": "Asia/Shanghai",
+  "mode": "service",
+  "work": "[LOCAL_UNIX_PATH]",
+  "steps": [
+    {
+      "label": "SDK Roslyn 局部编译（警告视为错误）",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "-noconfig",
+        "@[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "seconds": 13.206465449999996,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": ""
+    },
+    {
+      "label": "真实生产服务行为测试",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "service",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "seconds": 44.28927371699956,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 先完整拷贝且无目标读回，显式核验才通过\nPASS 复制中取消，清理临时文件，逐项补拷后仍需显式核验\nPASS 最后文件发布后的取消仍可续验并通过\nPASS 核验中取消保留完整副本，继续核验不再拷贝\nPASS 同尺寸篡改持续检测其他文件，逐项隔离重拷再验\nPASS 替代方案拔卡或换卡只报未完成，原卡插回可全量核验\nPASS 普通冲突绝不覆盖，重拷只处理选中项\nPASS 坏副本位置被外来文件占用时拒绝隔离覆盖\nPASS 旧版坏项清单先显式续验补元数据，再零读回补拷\nPASS 源卷身份不一致拒绝补拷，插回原卡才可继续\nPASS 跨日自动目的地与显式目的地回归\nPASS 流水线覆盖零字节、块边界与尾块，源文件只打开一遍\nPASS 多块后取消及进度回调异常均排空 IO，清理暂存后可补拷\nPASS 排队期间取消校验保留副本，再次校验可以完成\nPASS 原卡文件缺失或大小变化只报未完成，不把完整副本标坏\nPASS 在副本哈希阶段取消同样保留副本并可续验\nPASS 双读阶段进度单调，串行节流不抢占快速拷贝\nPASS 副本读取期间拔卡也不能报通过，接回原卡可续验\nPASS 副本缺失或截断均为坏文件，逐个补拷可恢复\nPASS 校验前取消仍落未完成，既有坏项不被掩盖\nPASS 坏项补拷时缺卡保留坏标，原卡回来可以隔离并续拷\nPASS 全文件已核验但终态未落盘时，重开仍可继续并通过\nPASS 280 assertions；仅 Linux 隔离生产服务测试，不代表 Windows／真卡验收。\n"
+    },
+    {
+      "label": "真实进程写清单：not-started",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "write",
+        "[LOCAL_UNIX_PATH]",
+        "not-started"
+      ],
+      "returncode": 0,
+      "seconds": 2.1519229599998653,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单写进程 not-started，PID=585451\n"
+    },
+    {
+      "label": "不同进程读清单：not-started",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "read",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "seconds": 2.1911832309997408,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单读进程 not-started，PID=585830，23 assertions\n"
+    },
+    {
+      "label": "真实进程写清单：running",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "write",
+        "[LOCAL_UNIX_PATH]",
+        "running"
+      ],
+      "returncode": 0,
+      "seconds": 1.5931538040003943,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 运行中清单已落盘；立即结束进程，不执行任务 finally\n"
+    },
+    {
+      "label": "不同进程读清单：running",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "read",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "seconds": 1.5927312710000479,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单读进程 running，PID=586342，14 assertions\n"
+    },
+    {
+      "label": "真实进程写清单：failed",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "write",
+        "[LOCAL_UNIX_PATH]",
+        "failed"
+      ],
+      "returncode": 0,
+      "seconds": 2.87390053099989,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单写进程 failed，PID=586473\n"
+    },
+    {
+      "label": "不同进程读清单：failed",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "read",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "seconds": 0.9222542420002355,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单读进程 failed，PID=586572，6 assertions\n"
+    },
+    {
+      "label": "真实进程写清单：passed",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "write",
+        "[LOCAL_UNIX_PATH]",
+        "passed"
+      ],
+      "returncode": 0,
+      "seconds": 2.0924565880004593,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单写进程 passed，PID=586635\n"
+    },
+    {
+      "label": "不同进程读清单：passed",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "read",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "seconds": 1.0017186969998875,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单读进程 passed，PID=586766，8 assertions\n"
+    },
+    {
+      "label": "真实进程写清单：cancelled",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "write",
+        "[LOCAL_UNIX_PATH]",
+        "cancelled"
+      ],
+      "returncode": 0,
+      "seconds": 2.289308525000706,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单写进程 cancelled，PID=586823\n"
+    },
+    {
+      "label": "不同进程读清单：cancelled",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "read",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "seconds": 1.4161767440000403,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单读进程 cancelled，PID=586965，14 assertions\n"
+    },
+    {
+      "label": "真实进程写清单：copy-cancelled",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "write",
+        "[LOCAL_UNIX_PATH]",
+        "copy-cancelled"
+      ],
+      "returncode": 0,
+      "seconds": 1.197577397000714,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单写进程 copy-cancelled，PID=586989\n"
+    },
+    {
+      "label": "不同进程读清单：copy-cancelled",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "read",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "seconds": 3.7765308620000724,
+      "log": "[LOCAL_UNIX_PATH]",
+      "output": "PASS 清单读进程 copy-cancelled，PID=587039，23 assertions\n"
+    }
+  ],
+  "failures": [],
+  "sources": {
+    "[LOCAL_UNIX_PATH]": {
+      "sha256": "f7fc2662fe65b413e874ea3de1b901db046fd8f28c2bd97f79d681077b38307e",
+      "snapshot": "[LOCAL_UNIX_PATH]"
+    },
+    "[LOCAL_UNIX_PATH]": {
+      "sha256": "27a5b3dbdab07b9380c8b41dbc09e1804665ce87846941aa97c8b3e05469ef12",
+      "snapshot": "[LOCAL_UNIX_PATH]"
+    }
+  },
+  "not_run": [
+    "dotnet build／MSBuild／restore／WinUI XAML 构建",
+    "Windows 原生界面与截图",
+    "真实卡与真实素材吞吐"
+  ],
+  "references": {
+    "[LOCAL_UNIX_PATH]": "d935a134b929f4bf1dc50cea0cde066f56ed7176b7449c5db9bc73e01be53fe7",
+    "[LOCAL_UNIX_PATH]": "ec8f2baae5bcdcbb3ef930bf4bfdf8ce8d5113f6032006a1fce1f7234dc94f54",
+    "[LOCAL_UNIX_PATH]": "44b9c3ef52b890961a3f70ca10ad4e32b59a144530ceea08ae2847a369218617",
+    "[LOCAL_UNIX_PATH]": "e03a11071a846f6e581788b6958c983b7036fd4fbd1eea15cdb8ca4d5dd0a15a",
+    "[LOCAL_UNIX_PATH]": "cdacaba3b791a7d9de57f58bfaf5c69b2824239fbbb81f83ed164041c113fc07",
+    "[LOCAL_UNIX_PATH]": "19ae217672164f5034c03af5d21bd8f57af03ef785bf6276d0dcac680c978e38",
+    "[LOCAL_UNIX_PATH]": "d6d6abe4a8ebc4ef1d548f07b83b28e2d6ddd270cee325da2b7d7673401907a7",
+    "[LOCAL_UNIX_PATH]": "9bcd10cfc623467e9b763ac795094b8263f8c273d57336311d2c8d69c1a4ae94",
+    "[LOCAL_UNIX_PATH]": "4aa2ef6b001e535601f7cce6ee48d050247b138a13ce4fca9ebd67af9fabdb17",
+    "[LOCAL_UNIX_PATH]": "c895746f663437e72d24f773db6fd8de2635624d76cb0cc3da2e72d0e6b0ca82",
+    "[LOCAL_UNIX_PATH]": "166314cbfd816f8eb4ceaf15bddbb5fe0d07e00fd23bb4b1698745e253f12ae8",
+    "[LOCAL_UNIX_PATH]": "a64403e9dee3676600db42b1e3b3a593eb264b9afde1bb02b4955c2c6e24a4d6",
+    "[LOCAL_UNIX_PATH]": "b0d24674b2c68edfebee940529422061466b14bd3735500e2badff71e9ac6990",
+    "[LOCAL_UNIX_PATH]": "c37b261292fcb83561035da16f5e3d904f0d3ae8e29018b53e9c8a4a39518644",
+    "[LOCAL_UNIX_PATH]": "9676a250713baa2342f9cdd350d088af5d327ad63d76bd2299224891ffb46d46",
+    "[LOCAL_UNIX_PATH]": "5d139c4a9efc93827e427f4385ca4c65b87ca02b40c991f4b1c7fdeebd1534bf",
+    "[LOCAL_UNIX_PATH]": "c88833e6d121c4181a836df51bde8a17a65cf365d4e7a809af92a500ab358cf7",
+    "[LOCAL_UNIX_PATH]": "044fec189c5b9bbf816677b9286aa026d7620104fec040ff99e88ddfb6891bb5",
+    "[LOCAL_UNIX_PATH]": "dcf9455232ba13b402fc45266077500b229b473461d5a4b654ebcb5993e7f6a9",
+    "[LOCAL_UNIX_PATH]": "2c424cc43f35ddea35d3c3a6c564e80ab20153969f827ae961149cf66055eae0",
+    "[LOCAL_UNIX_PATH]": "4e7677eecee4943629220a94d30d0f13425c435940d63a0ce5b53406e7bf3445",
+    "[LOCAL_UNIX_PATH]": "86e5cca942649d59706774af697688b56731a86413a704a2b9d313cd816f405f",
+    "[LOCAL_UNIX_PATH]": "0ca66f901caf636cc66bab36cf5b17746fe4a911b25c95ea381b8d38e5e3faea",
+    "[LOCAL_UNIX_PATH]": "d8ced450422f0b6bb7e3ef6127791ca5a6dcdccde7b8ed0d1658b378d884278b",
+    "[LOCAL_UNIX_PATH]": "adb4631e8d7482072156772fc683f73428337953213b065e587972b89de9c1a0",
+    "[LOCAL_UNIX_PATH]": "34bd3d92cecfb5debca46af4eb7e5b5a72ddfa9d080dfc272ec7feb01ff01793",
+    "[LOCAL_UNIX_PATH]": "49920c47d95a42fed4699352ea7825fbe1beb840c59dfb2523268a3cab72a950",
+    "[LOCAL_UNIX_PATH]": "172d274d74e90812962319c1c9804a9d99e6a83452df4bac96e429df2f3bf954",
+    "[LOCAL_UNIX_PATH]": "881567c2c83e2c50c1dac02f6de45fb6a646475783c791e419f87e07dc14e6b2",
+    "[LOCAL_UNIX_PATH]": "a6b74a5e46e0d50a3fc0b5129faa9b59e7487f00c61e2e43ad26ac3d0f0cc99d",
+    "[LOCAL_UNIX_PATH]": "19cb2696c928c190b574dccb79a9fc38d54107782cf80ffdf01d5e66aa3f9e72",
+    "[LOCAL_UNIX_PATH]": "a942a1c5046635e88d6b3338509ac483e74c78f381b0120d5b5b87228fc5139e",
+    "[LOCAL_UNIX_PATH]": "4861cdd89f95cc060c672bfd42a648e33ec1c7fb4e770717d9dc07619eebe5d8",
+    "[LOCAL_UNIX_PATH]": "bdad05db684b639eb4a6872443afaef27b229d7e2b4ec091d45a26d5bb1e911f",
+    "[LOCAL_UNIX_PATH]": "2440905a420ee1c07bb577653f5b92b4894f38c669f5216ae4c964587fa3f0fd",
+    "[LOCAL_UNIX_PATH]": "ee8eb5baa484b1df38bf2fa3dbe5d9c462eb078c65b0a7f683a5c36cd0d215fd",
+    "[LOCAL_UNIX_PATH]": "f9f3657e65342e31022135bf7a2764a14ee047aa84501ad7fbca1d2869d24e2d",
+    "[LOCAL_UNIX_PATH]": "83ba10a20e844820d5c09a7b9adf643e065561fa86795755f08bec98566ba76a",
+    "[LOCAL_UNIX_PATH]": "f774bd956b0d6671aa982effb254eb23a590ab46bf517900f8f9528b84eba657",
+    "[LOCAL_UNIX_PATH]": "b45d645e8862cf98b16087b169e629d38ba0fd7b9bb4e64e13f8e0a6e91d5f97",
+    "[LOCAL_UNIX_PATH]": "94efbc1545b8f6e6da2ec33e4efae73abfedfa298b0a43203dd976995bffff17",
+    "[LOCAL_UNIX_PATH]": "1f1c7639dedaabf4a1e48a1d94bf5f116320a411ba4ce4ac7d3ba1842d61b4ee",
+    "[LOCAL_UNIX_PATH]": "250d8f58de8dac51df12dfd87df1a35a1714b0998141974f3e530ef4cb611a16",
+    "[LOCAL_UNIX_PATH]": "73469ea2e855d27de2fdf7499acb769ec4851eef84e09ba6407423346a675754",
+    "[LOCAL_UNIX_PATH]": "b08bb5739cf58aa7a833d610cf77d91725d4f3d0247feaf2f14785e40b8e5c0f",
+    "[LOCAL_UNIX_PATH]": "b8162c6edc2001aa6f6362897375afa31ab9e56b5a263a96e8ce135bfbdb6b3b",
+    "[LOCAL_UNIX_PATH]": "802b180855921bba544af3fafd4a13ef51ab55c904b9e770ce7c142eb35fb58d",
+    "[LOCAL_UNIX_PATH]": "80ce76a7ddfd96d6d7e41eb6086ab32ebd8b483743c0d8f22ee12ba4182be993",
+    "[LOCAL_UNIX_PATH]": "ad56f58c866699a3a9bc027253f7df3a17420b1f575b1a3b687257b401620636",
+    "[LOCAL_UNIX_PATH]": "285c7967e5fe6826a682d8315e3858ac62a8eff694a743f24cb75cfdf5066084",
+    "[LOCAL_UNIX_PATH]": "fffab4d0576a118bb49cb2c98a7262987128fdaeaf39ff54d0ffc3f97d0e9526",
+    "[LOCAL_UNIX_PATH]": "f72c2791dff144c1e88ddde6fc961c0759302f87c7dfc6a2377df899519792d2",
+    "[LOCAL_UNIX_PATH]": "fb31226ccb6a7a4fcf1687b5d78842dffc19626b469a4a7db679b103d5a2281e",
+    "[LOCAL_UNIX_PATH]": "9588ba8b3dfcc22c1d08e50b7bdabe627dca050d426572a211ca685916ff7fba",
+    "[LOCAL_UNIX_PATH]": "926495d164512bbd81bc84bb3e54d44532d39c01e634e180dbc2707c1ac445d1",
+    "[LOCAL_UNIX_PATH]": "4a55d736d0ff82f5cc7a9a888eaad47c47187a91a1e4e7629bcb941a54a1cc84",
+    "[LOCAL_UNIX_PATH]": "fe8b26898be0430595e5731c3e3481555eb9b36e99230822f7d19fe70354b79f",
+    "[LOCAL_UNIX_PATH]": "2f16d298efb3d8d5e748316bb8b7d251de61bcfec064a7ce0ed14e7e0b115b8e",
+    "[LOCAL_UNIX_PATH]": "bfcb977dd08395c8890d05704f21bce1bdd51f9431a08b2947e513b133e4c926",
+    "[LOCAL_UNIX_PATH]": "0b821c5b61d7ab1c3955d8b5b9759674dbd729e5e7ca046caaee6c24ba6a6d1e",
+    "[LOCAL_UNIX_PATH]": "b5d2867389ed97eee2362a6ac91a7b97d1e7e2de5382745a6e99bc94c83bafa4",
+    "[LOCAL_UNIX_PATH]": "aca1dcb56769f627a86e8c6951a9ba939b15f62c94fdc7731323ac4977eecd94",
+    "[LOCAL_UNIX_PATH]": "58f5de9c6794c501f7cd61716965267c647db9bf2ab563f220bef3386ac57ff7",
+    "[LOCAL_UNIX_PATH]": "0967ae7ced972e79b5bb8571f2394f8ac400ce226c5b34ec8cb94826a7204252",
+    "[LOCAL_UNIX_PATH]": "11c89192ddd979e0bd6573a7bef3d4a8d5fd3291868f95c70096ed6b47db360d",
+    "[LOCAL_UNIX_PATH]": "a401634f1960b65f1fb579cda4614dbb03ba0a764a350c648a0046a968776343",
+    "[LOCAL_UNIX_PATH]": "df835d20c93409a0cffe9a68175b4c1d05f80c059a24472ccdf5814644f991a1",
+    "[LOCAL_UNIX_PATH]": "17f4154f7e869f07de73dd35c4ef7f46f5d9fe143f578ced23b8315705e143f1",
+    "[LOCAL_UNIX_PATH]": "dee7f972c8e6de745298c3bc84cd15e26a5893c091bc6a7e86a2ad0d8987c6f7",
+    "[LOCAL_UNIX_PATH]": "c12076c8e2b9d09b345ec4baba9de87f169f01dacf3ea1a70a0ae6b25177eb1b",
+    "[LOCAL_UNIX_PATH]": "018377f41da1cb89b0ad03b98e63aa7a7f33bc0dd7b794ee2f4ef04f4c811fe8",
+    "[LOCAL_UNIX_PATH]": "6152c7f537dc2991e430d7fc90733f013981dc3caae11562cded2666af885287",
+    "[LOCAL_UNIX_PATH]": "fbf9dc7bbc5e5c7cab0fecd2bbe13b19000d37902e0b2a783706d38597a3aeb8",
+    "[LOCAL_UNIX_PATH]": "d47db50a072bb2d80cec7f3d53d798f94fdd14db293946850f2df292adf8b9c5",
+    "[LOCAL_UNIX_PATH]": "eef802e24358992cb5574d3c777db69fd9f3b3ff5e935c73e75e1f4cff882fc3",
+    "[LOCAL_UNIX_PATH]": "f1a7949444fd73e619dc3c3bc09758c1e304c8dc49c078c9e3caa9b6e33c9a6b",
+    "[LOCAL_UNIX_PATH]": "0babed30e96cfff3e4a504bc0c471a2808eab772db7d5f1af648133a8bd88914",
+    "[LOCAL_UNIX_PATH]": "b6eeaff5bfc84fd8634c88e1e15b9b8b734463ca7c1f4137eea4729d1f41987d",
+    "[LOCAL_UNIX_PATH]": "713c74f50531929314a596f9ec884a1dab5ac7db17535c79eb0ed50f8f97bcf9",
+    "[LOCAL_UNIX_PATH]": "d68d3edfc8da9d6ee980de578756794abae5b6a0075e6201cd7108d0c373ab25",
+    "[LOCAL_UNIX_PATH]": "3702d48b63a4a398f03265cd34d17ed1e0d8a7c3e2c964b2fbd21d9998c98354",
+    "[LOCAL_UNIX_PATH]": "c4a80f33fb2bc105f504f47f8472d15d4e1250d1869ccc8b3c57da9131f26bad",
+    "[LOCAL_UNIX_PATH]": "5eab2a662d3d39188e491a407ae90218e148164ec306280943c1daf16f4c485a",
+    "[LOCAL_UNIX_PATH]": "ae252bd9645fe5c0e0bbd491ac9d079019c37c2322da8d7fb47af3c38ad3afc1",
+    "[LOCAL_UNIX_PATH]": "11adec08e8f0a50f570b8484a7e3847252e8971a519b956531aeb1098b6c66b1",
+    "[LOCAL_UNIX_PATH]": "ca9c4a42f271ebc7994f48ff39a768030add54381b1de27d0c6c78046b2f8725",
+    "[LOCAL_UNIX_PATH]": "dcbe703d9072a5e91e4180f705f2571ef9574c9f3b5668ac3fad8149aba02b90",
+    "[LOCAL_UNIX_PATH]": "9166c73ddce717ca79c59481b0bc56ecf28eb4e3018def6f19194ce2350ca6a3",
+    "[LOCAL_UNIX_PATH]": "de21e9c0913c7652ac6be8e4e92036a004e1860235b72023e5fd530f6abee4d6",
+    "[LOCAL_UNIX_PATH]": "49a8f94f657858eb5acc5d084b4e26288fbaf115bab727f24f70ff5394499d94",
+    "[LOCAL_UNIX_PATH]": "a3f46656770cc3899ad63aeb307fee2273c46aae2cbccde307b922209fd70668",
+    "[LOCAL_UNIX_PATH]": "5cc05c46135ddae5b805fb442521f1c521badccea7cff2e62934119c6bbc9b2c",
+    "[LOCAL_UNIX_PATH]": "b16812a42336391b05db0252789c7c857d09437417bf496f81e21d9eae5df5de",
+    "[LOCAL_UNIX_PATH]": "274fbe387716fbd155ca3f5b7a709653617634503374132cba23e83ec2f1d7fc",
+    "[LOCAL_UNIX_PATH]": "ce8d12c9db98e62bba2015ff7b8d2d0c929e66657f0f43b6f64b5cedd00a8a88",
+    "[LOCAL_UNIX_PATH]": "6ed96b3036ee6735024c13efbf86d713ee148be7ce786f10c892b318b2f60b93",
+    "[LOCAL_UNIX_PATH]": "08cb34e20c3cea130435e60491d14c2e7dcae8176d9dfe4100bc1bea5173b4f6",
+    "[LOCAL_UNIX_PATH]": "4dc61a23bd2691c3ebfebb932e168b2b8ffbe1493240d9baa4af6ab9bfeb8eab",
+    "[LOCAL_UNIX_PATH]": "60ac66dfba020427fa24d0e0fde77674f2b29b5575f3bc65a311c8b8d240f3b2",
+    "[LOCAL_UNIX_PATH]": "03acb377e9c6bb3cb94c3ae936abbeb2116d5abe20a40ee7cddcf3bf79fe4bdb",
+    "[LOCAL_UNIX_PATH]": "893e6714e45324cc6a0ceaed66a8cc9c25aec460fd32bd963f25b7eeceb315fa",
+    "[LOCAL_UNIX_PATH]": "505de832352639414c863d4ffe8e85a2c2a1a0365135d5011ac282e2bce665ab",
+    "[LOCAL_UNIX_PATH]": "a9ad92c59dcd23003da9f9e0cfa8c40f5004b80fc54546b3497e76d27c70ebe1",
+    "[LOCAL_UNIX_PATH]": "0c574acc1843aa915aca09634def386c94d78d5612dfced0ad5bc4c087a97d99",
+    "[LOCAL_UNIX_PATH]": "60b6869f734182b7598c538e88237720adab7802c16a207dab5beefc285b15e0",
+    "[LOCAL_UNIX_PATH]": "d8be5984b8279f65f89e3870f9ff60da6fac1e3ad4a9df1f74f613ef1c02bc53",
+    "[LOCAL_UNIX_PATH]": "2aa3e521f62c08bc8824d57370065ebfbb0e004bffaab06f1ffb4dab2586bed7",
+    "[LOCAL_UNIX_PATH]": "1270a8614c0e52f515bd90954c9faf1868ebefbad9adb44b42505cf1c7999078",
+    "[LOCAL_UNIX_PATH]": "74226ef0ee4e85491574c1a26a5613cbb6646d13ffb2fdd75ebdec2b52ef1e09",
+    "[LOCAL_UNIX_PATH]": "574fab415a655db7296ba9b411aa1fee901128c55aa575eb9aaf162158d40207",
+    "[LOCAL_UNIX_PATH]": "6128c4b7b0df3c003fee4a4bf6cc2454e928f8704ca426ed3ed20e6a62e0be02",
+    "[LOCAL_UNIX_PATH]": "718c000113da316d331cf8235cbae75385dd3e668b0d324c3a17040d7260ae22",
+    "[LOCAL_UNIX_PATH]": "80437c5a8fdc02990ac0b6449b1d0b1b7f119b151e5f08c96463f862cf7a7c9b",
+    "[LOCAL_UNIX_PATH]": "c3bb130d65bed6d1ea2ea98bd952822fbc7b8235db772198100389f9b96c9999",
+    "[LOCAL_UNIX_PATH]": "41c7d5014db4b4bfe1a95b8692991ac64c69bbfaa4f6a7cd1d63c61d8171bb9b",
+    "[LOCAL_UNIX_PATH]": "f4028007a91e54cb3c2eee5449a8b37db9f0a4eeaa1a340312dd3638016d3bea",
+    "[LOCAL_UNIX_PATH]": "56dae982cd32e5f0696cf37496ab4323efc6a5eb51e978f8447cb8ee3058db4e",
+    "[LOCAL_UNIX_PATH]": "5df4d30a1b367003733b1f5ec2ebac10e03357c93a52b494276f21572770e2ca",
+    "[LOCAL_UNIX_PATH]": "e1eb337a638d732a7ab8eff00f043e98d8c0311794d67b32481404979048f020",
+    "[LOCAL_UNIX_PATH]": "24347e8507eee2e14f31fb7f46b2dcea545e5595004dccc1b57c3275b2447990",
+    "[LOCAL_UNIX_PATH]": "99fa6fea76c49e9bf0a53f530861dba1df0cf63a83a2e075e6cda908c29e9ffb",
+    "[LOCAL_UNIX_PATH]": "c67e36b9eb52f700eaa40e63f6bec283a1ed3be8aec60782e6e8c5467ed32555",
+    "[LOCAL_UNIX_PATH]": "584fca5e47414c7bb60d3db65a10e8060640b85b443eb884743ec2a1df925fce",
+    "[LOCAL_UNIX_PATH]": "eee9086b5dc0ea31b33c137ca2f11e4b1f86e2aaf8766f84cf5cc917b91e88e4",
+    "[LOCAL_UNIX_PATH]": "9da531cfb167f4db647996b36310acb8e1137e8f8f7b8c9db26f2b6f7fa2d9e3",
+    "[LOCAL_UNIX_PATH]": "d07bfd6c4099cda936d607b3d8e4b644d2375ebef2a6b6aa6c6e3c5bc2830309",
+    "[LOCAL_UNIX_PATH]": "42432e452bad02db02dfe21293f2b2955d5d5a03d056139d056584fd9e93a542",
+    "[LOCAL_UNIX_PATH]": "78c904ff85b0a97ee10824660cd9716d2c1df22f0eae6eae0f7007e8907fcf6c",
+    "[LOCAL_UNIX_PATH]": "75275cc0bb178804a9f15f56d1a4f789014a1d210294a33cb674dcef068da669",
+    "[LOCAL_UNIX_PATH]": "5cfcf5962d1e5702ec64bcceb75091b774c153460ccaf39db96c9f05cfea6c35",
+    "[LOCAL_UNIX_PATH]": "324c4d1385bc1cdbd3d4d83b0ad97de81f5e296622e272dfc5c0433ca59e639d",
+    "[LOCAL_UNIX_PATH]": "ef9dc7ffd9047f6dc3143b4f15c8f16ebb4d0407a5fa39b32940dc6e0292c38d",
+    "[LOCAL_UNIX_PATH]": "7b44c7a1eea1b1507aa78a79430437f6659aa31069a81abb5101c9f6870c3f30",
+    "[LOCAL_UNIX_PATH]": "10c7d3bd1a27b47ce7bae70f2f11078d8aff51a50eb561fb735e45b712f0a00e",
+    "[LOCAL_UNIX_PATH]": "284e4dbc9db73582d070e860b789e64b1f2aa77eddea61db0d772f9fde1ae4cf",
+    "[LOCAL_UNIX_PATH]": "1d8417ef07852a6e5edbf78bb7b671eb0315aa94733df675a3af1070e63d8880",
+    "[LOCAL_UNIX_PATH]": "9c2f74357e6951f1eaa5199ada3fc6c8783566e7322235a27dbf3753f8e408d7",
+    "[LOCAL_UNIX_PATH]": "f003f2e8f011e855a9a8577828aed8d28392606fe8f2d29e443b3f449a9a2358",
+    "[LOCAL_UNIX_PATH]": "d6a6c41d6251be38ad6d34bdf80667b32e521a3d09b2f76d0040bdd103f222e4",
+    "[LOCAL_UNIX_PATH]": "7bc8d135a3790780185801229ef22a64b61661b170bcdbe1d6641788b87e1cd1",
+    "[LOCAL_UNIX_PATH]": "0155857c1b1d744172b181bfdc677e464445f38cd46ad6d85716aa19f7d8d245",
+    "[LOCAL_UNIX_PATH]": "fcdc3ff097e5d0e6b73011b5245daa14cc7764fe7e89cb3a318ba9f39c6b6323",
+    "[LOCAL_UNIX_PATH]": "6f6dfb3931ec48dbc143769c5fe3234965820182c657edb8373d8d77a79e99c1",
+    "[LOCAL_UNIX_PATH]": "6f475481f6161a14e0367f5cd3683794c47097618e93b8c7d1892e7534d7d128",
+    "[LOCAL_UNIX_PATH]": "ed8bb26477276526d6bfa55e6f8bec7ec52010e82b95459adb08dc2bbe539292",
+    "[LOCAL_UNIX_PATH]": "201bda0fc561b3bae3d80c5857b0456dcb3bfa5f49f73a92f1d337ae1f05db5f",
+    "[LOCAL_UNIX_PATH]": "974945bedd1eb4035c23ab0de92d594b71a95cff176621ce5093e1843bc6adda",
+    "[LOCAL_UNIX_PATH]": "ed1958791133ce639eef8e3cc55efb4400e0e8964e760c56cdfd8d7bd8f48299",
+    "[LOCAL_UNIX_PATH]": "1ecd1bff078863ef7bcee4dbce33a24564259833365261c9228e095044446622",
+    "[LOCAL_UNIX_PATH]": "776afe589cd7d014ac2ed069f88c99ce9174cacf36b40945f016fd41f58423e9",
+    "[LOCAL_UNIX_PATH]": "3dfbf9a762fa6064fc099ada02ec292a4d482a4ccf52775196d5fd8f09b2bbb0",
+    "[LOCAL_UNIX_PATH]": "2a44593096397f1490f55bdb172b40de09410abe64677c1033a69b4fb9ff9458",
+    "[LOCAL_UNIX_PATH]": "d30bfce81df0b96560f9b56addfa78dcb1e9eac453c093086412c23accf2b29a",
+    "[LOCAL_UNIX_PATH]": "e412458e593a53539501972743b56e1567b33d60fafeaee3d217d7876d04b0c8",
+    "[LOCAL_UNIX_PATH]": "861018bf7ef2388aab8afd1fed8a73719b7993bd14201d05cf1030e01bc8fe0b",
+    "[LOCAL_UNIX_PATH]": "c24eddb7e73f2bbc6fe42fa3620888973e7aa0b3d0de696d48817661d14fe8ef",
+    "[LOCAL_UNIX_PATH]": "71f0bc5c87a6ab5b6682c061a8a7fab5b75359dde330e3f2df432197eebc1a67",
+    "[LOCAL_UNIX_PATH]": "fae3dd7fb0c76b86978e19b4db7833b608cd029abd1d6626c111528cc702f040",
+    "[LOCAL_UNIX_PATH]": "37a413040410c7b591d8345ab61fcd81ba1ca9c226c6c9d578f552bb54ef2aab",
+    "[LOCAL_UNIX_PATH]": "6ac2163eb1d62465ed4d61d10dcd1dac5f9130b734c4120abb214950c31be7ec",
+    "[LOCAL_UNIX_PATH]": "e64193937a2e16f84030f9cf8005f73291d1fc797bb1b57ebd8af956fdb7a440",
+    "[LOCAL_UNIX_PATH]": "765790b89be9dc8851f7ac55e9616d854a2158ec19f4e730ef6ac43937b2bbd1",
+    "[LOCAL_UNIX_PATH]": "9c8996e09c9719049957b3a8967f96db3cfbdb2cc6ce926edc83f911d9bb52c7",
+    "[LOCAL_UNIX_PATH]": "3d2e1ba154c6d50140fedfe22ce395ee78efeb9c709dcb1aa4b48491375c9e0f",
+    "[LOCAL_UNIX_PATH]": "f4632c2c749d98402a6348fe1f33497ed50678b4bd0ae4331c8b8b2b0d2b2243",
+    "[LOCAL_UNIX_PATH]": "2b354b53b7368a8d6f76b91f6fac4bbc3224d26eb604f0f998f8c4aa01f1e712",
+    "[LOCAL_UNIX_PATH]": "f1b34f3053b06ceb20e027933fd403df31bfc065c5ced188ffb98e08f7b78e55"
+  },
+  "service_results": {
+    "result": "PASS",
+    "assertions": 280,
+    "cases": [
+      {
+        "name": "先完整拷贝且无目标读回，显式核验才通过",
+        "result": "PASS",
+        "assertions": 27,
+        "seconds": 4.0058465
+      },
+      {
+        "name": "复制中取消，清理临时文件，逐项补拷后仍需显式核验",
+        "result": "PASS",
+        "assertions": 20,
+        "seconds": 2.4560311
+      },
+      {
+        "name": "最后文件发布后的取消仍可续验并通过",
+        "result": "PASS",
+        "assertions": 15,
+        "seconds": 1.2460862
+      },
+      {
+        "name": "核验中取消保留完整副本，继续核验不再拷贝",
+        "result": "PASS",
+        "assertions": 10,
+        "seconds": 2.2572739
+      },
+      {
+        "name": "同尺寸篡改持续检测其他文件，逐项隔离重拷再验",
+        "result": "PASS",
+        "assertions": 20,
+        "seconds": 4.5245269
+      },
+      {
+        "name": "替代方案拔卡或换卡只报未完成，原卡插回可全量核验",
+        "result": "PASS",
+        "assertions": 19,
+        "seconds": 1.5721906
+      },
+      {
+        "name": "普通冲突绝不覆盖，重拷只处理选中项",
+        "result": "PASS",
+        "assertions": 6,
+        "seconds": 0.9281773
+      },
+      {
+        "name": "坏副本位置被外来文件占用时拒绝隔离覆盖",
+        "result": "PASS",
+        "assertions": 5,
+        "seconds": 0.7980691
+      },
+      {
+        "name": "旧版坏项清单先显式续验补元数据，再零读回补拷",
+        "result": "PASS",
+        "assertions": 13,
+        "seconds": 1.9043955
+      },
+      {
+        "name": "源卷身份不一致拒绝补拷，插回原卡才可继续",
+        "result": "PASS",
+        "assertions": 7,
+        "seconds": 0.9853511
+      },
+      {
+        "name": "跨日自动目的地与显式目的地回归",
+        "result": "PASS",
+        "assertions": 14,
+        "seconds": 1.6115938
+      },
+      {
+        "name": "流水线覆盖零字节、块边界与尾块，源文件只打开一遍",
+        "result": "PASS",
+        "assertions": 39,
+        "seconds": 4.5115829
+      },
+      {
+        "name": "多块后取消及进度回调异常均排空 IO，清理暂存后可补拷",
+        "result": "PASS",
+        "assertions": 30,
+        "seconds": 4.8566007
+      },
+      {
+        "name": "排队期间取消校验保留副本，再次校验可以完成",
+        "result": "PASS",
+        "assertions": 4,
+        "seconds": 0.601131
+      },
+      {
+        "name": "原卡文件缺失或大小变化只报未完成，不把完整副本标坏",
+        "result": "PASS",
+        "assertions": 6,
+        "seconds": 1.0276287
+      },
+      {
+        "name": "在副本哈希阶段取消同样保留副本并可续验",
+        "result": "PASS",
+        "assertions": 5,
+        "seconds": 1.5714356
+      },
+      {
+        "name": "双读阶段进度单调，串行节流不抢占快速拷贝",
+        "result": "PASS",
+        "assertions": 8,
+        "seconds": 1.6143799
+      },
+      {
+        "name": "副本读取期间拔卡也不能报通过，接回原卡可续验",
+        "result": "PASS",
+        "assertions": 7,
+        "seconds": 1.227886
+      },
+      {
+        "name": "副本缺失或截断均为坏文件，逐个补拷可恢复",
+        "result": "PASS",
+        "assertions": 6,
+        "seconds": 2.1576708
+      },
+      {
+        "name": "校验前取消仍落未完成，既有坏项不被掩盖",
+        "result": "PASS",
+        "assertions": 6,
+        "seconds": 1.5005531
+      },
+      {
+        "name": "坏项补拷时缺卡保留坏标，原卡回来可以隔离并续拷",
+        "result": "PASS",
+        "assertions": 8,
+        "seconds": 1.2274883
+      },
+      {
+        "name": "全文件已核验但终态未落盘时，重开仍可继续并通过",
+        "result": "PASS",
+        "assertions": 5,
+        "seconds": 1.0061428
+      }
+    ]
+  },
+  "reopen_results": [
+    {
+      "result": "PASS",
+      "scenario": "cancelled",
+      "writerProcessId": 586823,
+      "readerProcessId": 586965,
+      "assertions": 14,
+      "finalVerificationState": "Passed",
+      "sourceExists": true
+    },
+    {
+      "result": "PASS",
+      "scenario": "copy-cancelled",
+      "writerProcessId": 586989,
+      "readerProcessId": 587039,
+      "assertions": 23,
+      "finalVerificationState": "Passed",
+      "sourceExists": true
+    },
+    {
+      "result": "PASS",
+      "scenario": "failed",
+      "writerProcessId": 586473,
+      "readerProcessId": 586572,
+      "assertions": 6,
+      "finalVerificationState": "Failed",
+      "sourceExists": false
+    },
+    {
+      "result": "PASS",
+      "scenario": "not-started",
+      "writerProcessId": 585451,
+      "readerProcessId": 585830,
+      "assertions": 23,
+      "finalVerificationState": "Passed",
+      "sourceExists": true
+    },
+    {
+      "result": "PASS",
+      "scenario": "passed",
+      "writerProcessId": 586635,
+      "readerProcessId": 586766,
+      "assertions": 8,
+      "finalVerificationState": "Passed",
+      "sourceExists": false
+    },
+    {
+      "result": "PASS",
+      "scenario": "running",
+      "writerProcessId": 586146,
+      "readerProcessId": 586342,
+      "assertions": 14,
+      "finalVerificationState": "Passed",
+      "sourceExists": true
+    }
+  ],
+  "source_changed_after_snapshot": [],
+  "result": "PASS_NON_WINDOWS_ONLY",
+  "finished_at": "2026-11-29T08:49:23.033194+08:00"
+}

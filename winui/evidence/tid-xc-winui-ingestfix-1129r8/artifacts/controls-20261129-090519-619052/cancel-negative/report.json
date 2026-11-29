@@ -1,0 +1,63 @@
+{
+  "task_id": "tid-xc-winui-ingestfix-1129r8",
+  "at": "2026-11-29T09:06:31.919572+08:00",
+  "sources": {
+    "[LOCAL_UNIX_PATH]": {
+      "final_sha256": "f7fc2662fe65b413e874ea3de1b901db046fd8f28c2bd97f79d681077b38307e",
+      "snapshot": "[LOCAL_UNIX_PATH]",
+      "snapshot_sha256": "9c3f124e293c569143a27215a9dca2648c210a72655d9e2ec06970e03136efdc"
+    },
+    "[LOCAL_UNIX_PATH]": {
+      "final_sha256": "27a5b3dbdab07b9380c8b41dbc09e1804665ce87846941aa97c8b3e05469ef12",
+      "snapshot": "[LOCAL_UNIX_PATH]",
+      "snapshot_sha256": "27a5b3dbdab07b9380c8b41dbc09e1804665ce87846941aa97c8b3e05469ef12"
+    }
+  },
+  "steps": [
+    {
+      "label": "局部 csc，警告视为错误",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "-noconfig",
+        "@[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": "",
+      "log": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "label": "真实服务定点回归",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "service-case",
+        "[LOCAL_UNIX_PATH]",
+        "最后文件发布后的取消"
+      ],
+      "returncode": 1,
+      "output": "FAIL 最后文件发布后的取消仍可续验并通过：最后正式文件发布后取消必须仍记录 CopyFinished/AllCopied，并保留继续入口\nFAIL 3 assertions；仅 Linux 隔离生产服务测试，不代表 Windows／真卡验收。\n",
+      "log": "[LOCAL_UNIX_PATH]"
+    }
+  ],
+  "not_run": [
+    "MSBuild/restore/WinUI 构建",
+    "Windows 界面",
+    "真实卡"
+  ],
+  "service_results": {
+    "result": "FAIL",
+    "assertions": 3,
+    "cases": [
+      {
+        "name": "最后文件发布后的取消仍可续验并通过",
+        "result": "FAIL",
+        "assertions": 3,
+        "seconds": 1.0481321,
+        "error": "System.InvalidOperationException: 最后正式文件发布后取消必须仍记录 CopyFinished/AllCopied，并保留继续入口\n   at IngestVerifySelfTest.Check(Boolean condition, String message)\n   at IngestVerifySelfTest.<>c__DisplayClass17_0.<<ServiceTests>b__19>d.MoveNext()\n--- End of stack trace from previous location ---\n   at IngestVerifySelfTest.Case(String name, Func`1 test)"
+      }
+    ]
+  },
+  "result": "EXPECTED_REJECTION",
+  "source_changed_after_snapshot": []
+}

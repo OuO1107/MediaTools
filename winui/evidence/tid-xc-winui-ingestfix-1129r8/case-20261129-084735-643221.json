@@ -1,0 +1,50 @@
+{
+  "task_id": "tid-xc-winui-ingestfix-1129r8",
+  "at": "2026-11-29T08:47:35.648099+08:00",
+  "sources": {
+    "[LOCAL_UNIX_PATH]": {
+      "final_sha256": "f7fc2662fe65b413e874ea3de1b901db046fd8f28c2bd97f79d681077b38307e",
+      "snapshot": "[LOCAL_UNIX_PATH]",
+      "snapshot_sha256": "f7fc2662fe65b413e874ea3de1b901db046fd8f28c2bd97f79d681077b38307e"
+    },
+    "[LOCAL_UNIX_PATH]": {
+      "final_sha256": "27a5b3dbdab07b9380c8b41dbc09e1804665ce87846941aa97c8b3e05469ef12",
+      "snapshot": "[LOCAL_UNIX_PATH]",
+      "snapshot_sha256": "27a5b3dbdab07b9380c8b41dbc09e1804665ce87846941aa97c8b3e05469ef12"
+    }
+  },
+  "steps": [
+    {
+      "label": "局部 csc，警告视为错误",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "-noconfig",
+        "@[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": "",
+      "log": "[LOCAL_UNIX_PATH]"
+    },
+    {
+      "label": "指定真实服务回归",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "service-case",
+        "[LOCAL_UNIX_PATH]",
+        "旧版坏项清单"
+      ],
+      "returncode": 0,
+      "output": "PASS 旧版坏项清单先显式续验补元数据，再零读回补拷\nPASS 13 assertions；仅 Linux 隔离生产服务测试，不代表 Windows／真卡验收。\n",
+      "log": "[LOCAL_UNIX_PATH]"
+    }
+  ],
+  "not_run": [
+    "MSBuild/restore/WinUI 构建",
+    "Windows 界面",
+    "真实卡"
+  ],
+  "source_changed_after_snapshot": [],
+  "result": "PASS_NON_WINDOWS_ONLY"
+}
