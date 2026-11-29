@@ -1,0 +1,76 @@
+﻿[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.1616241+08:00 pid=625422 thread=1 App.static.begin
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.2540268+08:00 pid=625422 thread=1 App.static.handlers-ready
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.2554625+08:00 pid=625422 thread=1 smoke.value.begin
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.2556943+08:00 pid=625422 thread=1 smoke.value.end
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.2560490+08:00 pid=625422 thread=1 smoke.action.begin
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.2585349+08:00 pid=625422 thread=1 smoke.action.end
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.2586851+08:00 pid=625422 thread=1 smoke.throw.begin
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.2588175+08:00 pid=625422 thread=1 smoke.throw.throw
+System.InvalidOperationException HRESULT=0x80131509
+System.InvalidOperationException: SMOKE_OUTER
+ ---> System.IO.IOException: SMOKE_INNER
+   --- End of inner exception stack trace ---
+   at StartupProbeSmoke.<>c__DisplayClass0_0.<Main>b__2()
+   at MediaTools.WinUI.StartupTrace.Create[T](String stage, Func`1 create)
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.3602698+08:00 pid=625422 thread=1 smoke.same-exception
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4296685+08:00 pid=625422 thread=8 smoke.parallel.12
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4299366+08:00 pid=625422 thread=8 smoke.parallel.13
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4299906+08:00 pid=625422 thread=8 smoke.parallel.14
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4300224+08:00 pid=625422 thread=8 smoke.parallel.15
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4300564+08:00 pid=625422 thread=8 smoke.parallel.16
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4300853+08:00 pid=625422 thread=8 smoke.parallel.17
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4301239+08:00 pid=625422 thread=8 smoke.parallel.18
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4301576+08:00 pid=625422 thread=8 smoke.parallel.19
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4302150+08:00 pid=625422 thread=8 smoke.parallel.20
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4302484+08:00 pid=625422 thread=8 smoke.parallel.21
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4302815+08:00 pid=625422 thread=8 smoke.parallel.22
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4303096+08:00 pid=625422 thread=8 smoke.parallel.23
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4303552+08:00 pid=625422 thread=8 smoke.parallel.0
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4303950+08:00 pid=625422 thread=8 smoke.parallel.1
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4304364+08:00 pid=625422 thread=8 smoke.parallel.2
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4304710+08:00 pid=625422 thread=8 smoke.parallel.3
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4305157+08:00 pid=625422 thread=8 smoke.parallel.4
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4305492+08:00 pid=625422 thread=8 smoke.parallel.5
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4305909+08:00 pid=625422 thread=8 smoke.parallel.6
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4306192+08:00 pid=625422 thread=8 smoke.parallel.7
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4306517+08:00 pid=625422 thread=8 smoke.parallel.8
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4306799+08:00 pid=625422 thread=8 smoke.parallel.9
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4307127+08:00 pid=625422 thread=8 smoke.parallel.10
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4307456+08:00 pid=625422 thread=8 smoke.parallel.11
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4313571+08:00 pid=625422 thread=1 smoke.complete
+[DEBUG-tid-xc-winui-startcrash-1129] primary-sink-failed HRESULT=0x80070003
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-11-29T16:49:54.4350890+08:00 pid=625422 thread=2 ProcessExit code=0

@@ -1,0 +1,340 @@
+commit 28922490d3fdda50bc02b68777f144c2c65a6868
+Author:     MediaTools Engineer <engineer@mediatools.local>
+AuthorDate: Sun Nov 29 14:16:31 2026 +0800
+Commit:     MediaTools Engineer <engineer@mediatools.local>
+CommitDate: Sun Nov 29 14:16:31 2026 +0800
+
+    feat(winui): tid-xc-winui-reconcile-1129r3 四线对账合入恢复成果
+    
+    按核准围栏直取26件，手合设置与收卡字段、扫描/CSV与共享生命周期、LastReportPath，并增加传入本批服务实例的协调器重载。保留收卡白名单及撤销算法。四套合后复跑、ui-types、14+18项接缝补测与围栏证据一并留档；Windows阻项及旧断言适配照实披露。
+    
+    Co-Authored-By: Claude Code <noreply@anthropic.com>
+
+ src/MediaTools.Modules/Sorter/SorterService.cs     |     5 +
+ .../CoordinatorSeamSelfTest.cs                     |    99 +
+ .../ExtraRestoreSelfTest.cs                        |    67 +
+ .../IngestSkipSelfTest.cs                          |   741 +
+ .../tid-xc-winui-reconcile-1129r3/README.md        |    16 +
+ .../tid-xc-winui-reconcile-1129r3/REVIEW-SPEC.md   |    24 +
+ .../RestoreSelfTest.cs                             |   152 +
+ .../ReviewRegressionSelfTest.cs                    |    77 +
+ .../SettingsReconcileSelfTest.cs                   |    62 +
+ .../audit-merged.json                              |    63 +
+ .../audit-pre-stage.json                           |    63 +
+ .../audit-staged.json                              |   256 +
+ ...ordinatorSeamSelfTest.before-destination-fix.cs |    96 +
+ ...dinatorSeamSelfTest.before-stable-source-fix.cs |    97 +
+ .../backups/evidence/SHA256SUMS                    |     5 +
+ .../evidence/before-force-evidence-stage_exact.py  |    47 +
+ .../evidence/run_seams.before-fixture-fix.py       |    94 +
+ .../Ingest/IngestTaskCoordinator.cs                |   161 +
+ .../bosskey-before.json                            | 15998 ++++++++++
+ .../bosskey317-run.log                             |    12 +
+ .../bosskey317/BossKeyExitSelfTest.cs              |   282 +
+ .../bosskey317/BossKeyRestoreSelfTest.cs           |   315 +
+ .../bosskey317/BossKeyRetrySelfTest.cs             |   174 +
+ .../bosskey317/PauseProbe.template.cs              |   145 +
+ .../bosskey317/RUN-ALL-20261129-135401-339763.json |   573 +
+ .../bosskey317/START.json                          |    22 +
+ .../bosskey317/START.r2.json                       |    22 +
+ .../src/MediaTools.Windows/BossKeyNative.cs        |   773 +
+ .../src/MediaTools.Windows/BossKeyPreferences.cs   |    84 +
+ .../src/MediaTools.Windows/BossKeyProtocol.cs      |   159 +
+ .../src/MediaTools.Windows/BossKeySession.cs       |   287 +
+ .../before/src/MediaTools.Windows/BossKeyNative.cs |  1005 +
+ .../src/MediaTools.Windows/BossKeyPreferences.cs   |   154 +
+ .../src/MediaTools.Windows/BossKeyProtocol.cs      |   159 +
+ .../src/MediaTools.Windows/BossKeySession.cs       |   321 +
+ .../compile.rsp                                    |   181 +
+ .../report.json                                    |   210 +
+ .../full-step-20261129-135401-339763-01.log        |   143 +
+ .../full-step-20261129-135401-339763-02.log        |    82 +
+ .../full-step-20261129-135401-339763-03.log        |     6 +
+ .../full-step-20261129-135401-339763-04.log        |    53 +
+ .../full-step-20261129-135401-339763-05.log        |     1 +
+ .../full-step-20261129-135401-339763-06.log        |     1 +
+ .../full-step-20261129-135401-339763-07.log        |     6 +
+ .../full-step-20261129-135401-339763-08.log        |    18 +
+ .../full-step-20261129-135401-339763-09.log        |     4 +
+ .../full-step-20261129-135401-339763-10.log        |    45 +
+ .../full-step-20261129-135401-339763-11.log        |    45 +
+ .../logic-20261129-135405-926931/compile.rsp       |   181 +
+ .../logic-20261129-135405-926931/report.json       |   210 +
+ .../pause/compile.rsp                              |   175 +
+ .../new-all-20261129-135532-145871/report.json     |    88 +
+ .../retry/compile.rsp                              |   177 +
+ .../pause/compile.rsp                              |   175 +
+ .../report.json                                    |   111 +
+ .../retry/compile.rsp                              |   177 +
+ .../compile.rsp                                    |   182 +
+ .../report.json                                    |   202 +
+ .../race-20261129-135431-838269/compile.rsp        |   175 +
+ .../race-20261129-135431-838269/report.json        |    27 +
+ .../compile.rsp                                    |   176 +
+ .../report.json                                    |    27 +
+ .../recovery-20261129-135414-371745/compile.rsp    |   181 +
+ .../recovery-20261129-135414-371745/report.json    |   210 +
+ .../regression-20261129-135425-519283/compile.rsp  |   175 +
+ .../regression-20261129-135425-519283/report.json  |    27 +
+ .../compile.rsp                                    |   175 +
+ .../report.json                                    |    27 +
+ .../bosskey317/run_all.py                          |    95 +
+ .../bosskey317/run_all.py.adaptation.diff          |    11 +
+ .../bosskey317/run_checks.py                       |   124 +
+ .../bosskey317/run_new_checks.py                   |   105 +
+ .../bosskey317/run_race_checks.py                  |   122 +
+ .../bosskey317/run_regressions.py                  |    68 +
+ .../ui-types-20261129-135445-112782/compile.rsp    |   252 +
+ .../ui-types-20261129-135445-112782/report.json    |   273 +
+ .../RestoreSelfTest.rsp                            |   194 +
+ .../RestoreUiTypes.rsp                             |   250 +
+ .../SorterRegression.rsp                           |   194 +
+ .../check-20261129-135637-444902/report.json       |   500 +
+ .../compiled-inputs-final.json                     |   267 +
+ .../copy-results.json                              |   135 +
+ .../evidence-drivers-final-pyright.txt             |     1 +
+ .../evidence-drivers-pyright.txt                   |     1 +
+ .../ExtraRestore.rsp                               |   194 +
+ .../TimelineAdapted.rsp                            |   194 +
+ .../TimelineOriginal.rsp                           |   194 +
+ .../extra-check-20261129-135747-413491/report.json |   108 +
+ .../tid-xc-winui-reconcile-1129r3/file-plan.json   |   316 +
+ .../ingest-service-run.log                         |    42 +
+ .../ingest-ui-types-run.log                        |     2 +
+ .../inputs/settings-before.xaml                    |    58 +
+ .../integration-source.json                        |   293 +
+ .../tid-xc-winui-reconcile-1129r3/main-before.json | 29042 +++++++++++++++++++
+ .../manual-diffs/IngestTaskCoordinator.cs.diff     |    17 +
+ .../manual-diffs/SorterPage.xaml.cs.diff           |   380 +
+ .../manual-diffs/SorterService.cs.diff             |    35 +
+ .../manual-diffs/WinUiSettings.cs.diff             |    62 +
+ .../manual-source-whitespace-check.txt             |     0
+ .../merge-results.json                             |    17 +
+ .../tid-xc-winui-reconcile-1129r3/merge_seams.py   |   164 +
+ .../tid-xc-winui-reconcile-1129r3/preflight.json   |    11 +
+ .../prepare_checks.py                              |    86 +
+ .../tid-xc-winui-reconcile-1129r3/reconcile.py     |   162 +
+ .../compile.rsp                                    |   194 +
+ .../report.json                                    |    47 +
+ .../run_ingest_checks.py                           |   271 +
+ .../run_ingest_checks.py.adaptation.diff           |    11 +
+ .../tid-xc-winui-reconcile-1129r3/run_seams.py     |   100 +
+ .../run_settings_checks.py                         |   161 +
+ .../tid-xc-winui-reconcile-1129r3/run_suites.py    |    55 +
+ .../runner-provenance.json                         |   250 +
+ .../PreviousPersistenceChecks.rsp                  |   188 +
+ .../SettingsRestoreChecks.rsp                      |   188 +
+ .../production-20261129-135614-255448/report.json  |   272 +
+ .../SettingsRealReferenceChecks.rsp                |   250 +
+ .../ui-types-20261129-135305-957059/report.json    |   279 +
+ .../IngestSkipChecks.rsp                           |   208 +
+ .../IngestVerifyRegression.rsp                     |   208 +
+ .../fixture/service-results.json                   |   300 +
+ .../inputs-before.json                             |    40 +
+ .../legacy-classified.json                         |   153 +
+ .../legacy-fixture/service-results.json            |   143 +
+ .../legacy-isolation.json                          |    29 +
+ .../service-20261129-135835-044961/report.json     |   776 +
+ .../IngestSkipChecks.rsp                           |   249 +
+ .../inputs-before.json                             |    59 +
+ .../ui-types-20261129-140059-138894/report.json    |   350 +
+ .../seams-20261129-140140-143004/report.json       |    43 +
+ .../CoordinatorSeamSelfTest.rsp                    |   209 +
+ .../SettingsReconcileSelfTest.rsp                  |   209 +
+ .../seams-20261129-140321-052596/report.json       |   110 +
+ .../CoordinatorSeamSelfTest.rsp                    |   209 +
+ .../SettingsReconcileSelfTest.rsp                  |   209 +
+ .../seams-20261129-140441-865937/report.json       |   110 +
+ .../CoordinatorSeamSelfTest.rsp                    |   209 +
+ .../SettingsReconcileSelfTest.rsp                  |   209 +
+ .../seams-20261129-140623-484793/report.json       |   109 +
+ .../tid-xc-winui-reconcile-1129r3/seams-final.log  |    29 +
+ .../tid-xc-winui-reconcile-1129r3/seams-rerun.log  |    24 +
+ .../tid-xc-winui-reconcile-1129r3/seams-run.log    |     1 +
+ .../seams-stable-source.log                        |    39 +
+ .../settings-before.json                           | 14994 ++++++++++
+ .../settings-production-run.log                    |   190 +
+ .../sorttl-before.json                             | 14886 ++++++++++
+ .../sorttl-extra-run.log                           |    98 +
+ .../sorttl-restore-run.log                         |    66 +
+ .../sorttl-review-run.log                          |    16 +
+ .../source-baseline.json                           |  7262 +++++
+ .../stage-attempt-01.json                          |    39 +
+ .../stage-candidates.json                          |   199 +
+ .../tid-xc-winui-reconcile-1129r3/stage_exact.py   |    50 +
+ .../staged-whitespace-check.txt                    |   568 +
+ .../status-before.txt                              |  6146 ++++
+ .../status-merged.txt                              |  6304 ++++
+ .../status-pre-stage.txt                           |  7377 +++++
+ .../status-staged.txt                              |  7415 +++++
+ .../suite-progress.json                            |   117 +
+ .../tid-xc-winui-reconcile-1129r3/suites.json      |   118 +
+ .../tid-xc-winui-reconcile-1129r3/summarize.py     |    85 +
+ .../test-summary.json                              |    71 +
+ .../tid-xc-winui-reconcile-1129r3/ui-types-run.log |     2 +
+ .../tid-xc-winui-reconcile-1129r3/verify_extra.py  |   109 +
+ .../verify_integration.py                          |    99 +
+ .../verify_restore.py                              |   196 +
+ .../verify_restore.py.adaptation.diff              |    61 +
+ .../tid-xc-winui-reconcile-1129r3/verify_review.py |    98 +
+ .../verify_review.py.adaptation.diff               |    11 +
+ .../MediaTools.BossKeyAgent/BossKeyAgentLoop.cs    |   111 +
+ winui/src/MediaTools.WinUI/AccentResources.cs      |   103 +
+ winui/src/MediaTools.WinUI/App.xaml.cs             |   114 +
+ .../Ingest/IngestTaskCoordinator.cs                |     6 +-
+ winui/src/MediaTools.WinUI/MainWindow.xaml.cs      |   210 +
+ winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj |    55 +
+ winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml  |   141 +
+ .../src/MediaTools.WinUI/Pages/BossKeyPage.xaml.cs |   271 +
+ winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml |   150 +
+ .../MediaTools.WinUI/Pages/SettingsPage.xaml.cs    |   283 +
+ winui/src/MediaTools.WinUI/Pages/SorterPage.xaml   |   185 +
+ .../src/MediaTools.WinUI/Pages/SorterPage.xaml.cs  |   223 +-
+ .../MediaTools.WinUI/Pages/SorterPageSupport.cs    |   376 +
+ winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml |   214 +
+ .../MediaTools.WinUI/Pages/TimelinePage.xaml.cs    |   469 +
+ .../MediaTools.WinUI/Pages/TimelinePageSupport.cs  |   159 +
+ .../Settings/AccentColorSettings.cs                |    37 +
+ .../src/MediaTools.WinUI/Settings/ShellBehavior.cs |    18 +
+ .../Settings/StartupRegistration.cs                |   186 +
+ .../src/MediaTools.WinUI/Settings/WinUiSettings.cs |    32 +
+ winui/src/MediaTools.WinUI/TrayApplicationIcon.cs  |    67 +
+ winui/src/MediaTools.Windows/BossKeyController.cs  |   256 +
+ winui/src/MediaTools.Windows/BossKeyNative.cs      |  1007 +
+ winui/src/MediaTools.Windows/BossKeyPreferences.cs |   154 +
+ winui/src/MediaTools.Windows/BossKeyProtocol.cs    |   159 +
+ winui/src/MediaTools.Windows/BossKeySession.cs     |   327 +
+ winui/tests/SettingsRestoreSelfTest.cs             |   176 +
+ winui/tools/run_settings_restore_checks.py         |   161 +
+ winui/tools/run_settings_selftest.py               |   103 +
+ 197 files changed, 139060 insertions(+), 22 deletions(-)
+
+commit 4d9c98bcd6dadc6f131a8dcbb717209f2986ce0d
+Author:     MediaTools Engineer <engineer@mediatools.local>
+AuthorDate: Sun Nov 29 07:33:38 2026 +0000
+Commit:     MediaTools Engineer <engineer@mediatools.local>
+CommitDate: Sun Nov 29 07:33:38 2026 +0000
+
+    fix(winui): tid-xc-winui-reconcile-1129r4 修复报告碰撞与扫描撤销刷新
+    
+    同秒CSV源报告会被后批覆写，改为GUID批次名和CreateNew；保留CSV内容及精确路径留存。扫描收尾同步共享清单后再刷新控件，避免撤销按钮沿用旧状态。
+    
+    保留改前真实反例及20项报告隔离断言、96批并发、按钮源码和状态模型；复跑48/60、收卡16项与ui-types。收卡1项Windows阻项、5项既有旧断言及原始diff空白告警均如实归档。不构建、不推送、不合主线。
+    
+    Co-Authored-By: Claude Code <noreply@anthropic.com>
+
+ src/MediaTools.Modules/Sorter/SorterService.cs     |   10 +-
+ .../PRECOMMIT-CHECK.json                           |   20 +
+ .../tid-xc-winui-reconcile-1129r4/README.md        |   36 +
+ .../tid-xc-winui-reconcile-1129r4/REVIEW-NOTES.md  |    9 +
+ .../ReportIsolationSelfTest.cs                     |  115 ++
+ .../ReportIsolationSelfTest.runtimeconfig.json     |    1 +
+ .../after-20261129-152058-759745/compile.rsp       |  210 +++
+ .../orientation_sort_20261129_152117.csv           |    2 +
+ .../after-20261129-152058-759745/report.json       |   81 +
+ .../ReportIsolationSelfTest.runtimeconfig.json     |    1 +
+ .../after-20261129-152211-577293/compile.rsp       |  210 +++
+ ...129_152220_40b8235b8d1b4bb88cca144b83c11d1d.csv |    2 +
+ ...129_152220_b0d9dbc19e604ce280a4c23b561a70f0.csv |    2 +
+ ...152220_501_6b00c150cf98426a840f7632941910ec.csv |    2 +
+ ...152220_498_a6c7469cbbcb4d11acf67f2893778f85.csv |    2 +
+ ...152220_501_6d039a52e19f48caa61b89b9182d6b3a.csv |    2 +
+ .../after-20261129-152211-577293/report.json       |   89 +
+ .../ReportIsolationSelfTest.runtimeconfig.json     |    1 +
+ .../after-20261129-152421-052937/compile.rsp       |  210 +++
+ ...129_152431_d4bfaf1ff60a460b9e6fdaa9a28dd9da.csv |    2 +
+ ...129_152431_e881ceb7bd974ec9825f6d541a5b4142.csv |    2 +
+ ...152431_434_ee0e679909514464a43a0f7927ca341d.csv |    2 +
+ ...152431_431_849765bee27946f3857b299e72e73c75.csv |    2 +
+ ...152431_435_f8df9ba2264b4dee9c1678af9d612286.csv |    2 +
+ .../after-20261129-152421-052937/report.json       |  135 ++
+ .../tid-xc-winui-reconcile-1129r4/audit_scope.py   |  106 ++
+ .../backups/SHA256SUMS                             |    3 +
+ .../backups/runners/run_ingest_checks.py           |  271 +++
+ .../backups/runners/verify_restore.py              |  196 +++
+ .../src/MediaTools.Modules/Sorter/SorterService.cs | 1732 ++++++++++++++++++++
+ .../backups/tools/README.md                        |   17 +
+ .../backups/tools/audit_scope.v1.py                |   82 +
+ .../backups/tools/audit_scope.v1.sha256            |    1 +
+ .../backups/tools/manifest.json                    |   12 +
+ .../backups/tools/run_defect_checks.py             |  130 ++
+ .../src/MediaTools.WinUI/Pages/SorterPage.xaml.cs  |  803 +++++++++
+ .../MediaTools.WinUI/Pages/SorterPageSupport.cs    |  376 +++++
+ .../tid-xc-winui-reconcile-1129r4/baseline.json    |  842 ++++++++++
+ .../ReportCollisionRepro.runtimeconfig.json        |    1 +
+ .../before-20261129-152033-317440/compile.rsp      |  210 +++
+ .../orientation_sort_20261129_152046.csv           |    2 +
+ ...152046_491_b977ce7d130f44b3892b1c6bdc647b59.csv |    2 +
+ .../before-20261129-152033-317440/report.json      |   87 +
+ .../NegativeControl.cs                             |    1 +
+ .../RestoreSelfTest.rsp                            |  194 +++
+ .../RestoreSelfTest.runtimeconfig.json             |    1 +
+ .../RestoreUiTypes.rsp                             |  250 +++
+ .../SorterRegression.rsp                           |  194 +++
+ .../SorterRegression.runtimeconfig.json            |    1 +
+ .../XamlGeneratedFields.cs                         |  502 ++++++
+ .../check-20261129-152536-946902/report.json       |  480 ++++++
+ .../collision-provenance.json                      |   14 +
+ .../original/ReportCollisionRepro.cs               |   58 +
+ .../original/reproduce_review.py                   |   79 +
+ .../prepare_regression.py                          |   74 +
+ .../ingest-new-and-legacy.log                      |   42 +
+ .../regression-20261129-152536-342513/report.json  |   50 +
+ .../restore-48-sorter-60.log                       |   66 +
+ .../regression-20261129-152536-342513/ui-types.log |    2 +
+ .../run_defect_checks.py                           |  133 ++
+ .../run_ingest_checks.py                           |  272 +++
+ .../run_ingest_checks.py.adaptation.diff           |   33 +
+ .../run_regressions.py                             |   45 +
+ .../runner-provenance.json                         |   28 +
+ .../01-csc-IngestSkipChecks.log                    |    0
+ .../service-20261129-152626-338645/02-service.log  |   17 +
+ .../03-csc-IngestVerifyRegression.log              |    0
+ .../04-legacy-service.log                          |   23 +
+ .../IngestSkipChecks.rsp                           |  208 +++
+ .../IngestSkipChecks.runtimeconfig.json            |    9 +
+ .../IngestVerifyRegression.rsp                     |  208 +++
+ .../IngestVerifyRegression.runtimeconfig.json      |    9 +
+ .../IngestVerifySelfTest.isolated.cs               | 1027 ++++++++++++
+ .../inputs-before.json                             |   40 +
+ .../legacy-classified.json                         |  153 ++
+ .../legacy-isolation.json                          |   29 +
+ .../service-20261129-152626-338645/report.json     |  776 +++++++++
+ .../01-csc-IngestSkipChecks.log                    |    0
+ .../IngestSkipChecks.rsp                           |  249 +++
+ .../XamlGeneratedFields.cs                         |  503 ++++++
+ .../inputs-before.json                             |   59 +
+ .../ui-types-20261129-152838-936788/report.json    |  350 ++++
+ .../SorterPage.xaml.cs.diff                        |   11 +
+ .../SorterPageSupport.cs.diff                      |   10 +
+ .../SorterService.cs.diff                          |   27 +
+ .../scope-final-20261129-152931-460570/report.json |   60 +
+ .../SorterPage.xaml.cs.diff                        |   11 +
+ .../SorterPageSupport.cs.diff                      |   10 +
+ .../SorterService.cs.diff                          |   27 +
+ .../report.json                                    |   55 +
+ .../staging-manifest.json                          |  485 ++++++
+ .../summarize_results.py                           |  110 ++
+ .../test-summary.json                              |  134 ++
+ .../verify_restore.py                              |  197 +++
+ .../verify_restore.py.adaptation.diff              |   58 +
+ .../src/MediaTools.WinUI/Pages/SorterPage.xaml.cs  |    2 +
+ .../MediaTools.WinUI/Pages/SorterPageSupport.cs    |    1 +
+ 97 files changed, 13398 insertions(+), 2 deletions(-)
+
+commit 748fa5356a5a5a90eb16aa01e58ca4de7d4de76e
+Author:     MediaTools Engineer <engineer@mediatools.local>
+AuthorDate: Sun Nov 29 08:08:04 2026 +0000
+Commit:     MediaTools Engineer <engineer@mediatools.local>
+CommitDate: Sun Nov 29 08:08:04 2026 +0000
+
+    fix(winui): tid-xc-winui-buildfix-1129 授权看护程序集访问内部成员
+    
+    根因是 MediaTools.BossKeyAgent 跨程序集访问 internal 成员而缺少友元授权。仅在 MediaTools.Windows 项目声明 InternalsVisibleTo，保持成员和调用点不变。
+    
+    VM 已分别生成 Shared、Windows、BossKeyAgent 程序集：改前精确复现两处 CS1061，改后通过，非友元负控仍拒绝。Windows 整包构建留王姐复验。
+    
+    Co-Authored-By: Claude Code <noreply@anthropic.com>
+
+ .../MediaTools.Windows/MediaTools.Windows.csproj   | 27 ++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
