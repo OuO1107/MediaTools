@@ -22,6 +22,7 @@
     <Compile Include="BossKeySession.cs" />
     <Compile Include="BossKeyNative.cs" />
     <Compile Include="BossKeyController.cs" />
+    <Compile Include="BossKeyLaunch.cs" />
     <Compile Include="BossKeyPreferences.cs" />
   </ItemGroup>
 </Project>
