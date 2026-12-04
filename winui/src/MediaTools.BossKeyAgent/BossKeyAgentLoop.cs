@@ -2,7 +2,6 @@
 
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Security.Principal;
@@ -15,21 +14,18 @@ namespace MediaTools.BossKeyAgent
     {
         internal static int Run(string[] args)
         {
-            if (!OperatingSystem.IsWindows() || !BossKeyNative.IsElevated() || args.Length != 4) return 2;
-            const string prefix = "mediatools.bosskey.";
-            if (!args[0].StartsWith(prefix, StringComparison.Ordinal)
-                || !Guid.TryParseExact(args[0][prefix.Length..], "N", out _)
-                || !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out int pid) || pid <= 0
-                || !long.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out long ticks)
-                || !long.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out long hwnd) || hwnd <= 0)
-                return 2;
+            if (!OperatingSystem.IsWindows() || !BossKeyNative.IsElevated()
+                || !BossKeyLaunchParameters.TryParseArguments(args, out var parameters) || parameters is null) return 2;
+            int pid = parameters.MainPid;
+            long ticks = parameters.MainStartTicksUtc;
+            long hwnd = parameters.MainHwnd;
             using Process parent = Process.GetProcessById(pid);
             BossKeyNative.VerifyProcess(parent, ticks, BossKeyNative.CurrentSid());
             BossKeyNative.VerifyWindow((nint)hwnd, pid);
             using var native = new BossKeyNative((nint)hwnd, pid);
             var session = new BossKeySession(native);
             // Identification SQOS：普通权限服务端不能冒用高权限客户端令牌。
-            using var pipe = new NamedPipeClientStream(".", args[0], PipeDirection.InOut,
+            using var pipe = new NamedPipeClientStream(".", parameters.PipeName, PipeDirection.InOut,
                 PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
             pipe.Connect(15000);
             BossKeyNative.VerifyPipePeer(pipe, pid, false);

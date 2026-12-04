@@ -30,7 +30,9 @@ internal static class CardIngestSelfTest
         Directory.CreateDirectory(source);
         Directory.CreateDirectory(root);
         string identity = "fixture-card-A";
-        var service = new CardIngestService(root, () => clock, _ => identity);
+        string data = Path.Combine(fixture, "app-data");
+        var service = new CardIngestService(root, () => clock, _ => identity, dataDirectory: data);
+        var includeXml = new IngestOptions(CopyXml: true, CopyAndSort: false);
         string day = service.GetDestination(clock);
         Check(day == Path.Combine(root, "2611", "261127"), "目的地必须月份平铺且无年份层");
         Check(service.GetDestination(clock.AddMonths(2)) == Path.Combine(root, "2701", "270127"), "跨年月份口径");
@@ -40,8 +42,20 @@ internal static class CardIngestSelfTest
         File.WriteAllText(Path.Combine(source, "DCIM", "M01.XML"), "边车");
         File.WriteAllBytes(Path.Combine(source, ".hidden"), Array.Empty<byte>());
         var original = Directory.GetFiles(source, "*", SearchOption.AllDirectories).ToDictionary(p => p, Hash);
+        Check(!new IngestOptions().CopyXml && new IngestOptions().CopyAndSort, "现行默认跳过XML、拷贝并整理开启");
+        string defaultRoot = Path.Combine(fixture, "default-destination"); Directory.CreateDirectory(defaultRoot);
+        var defaultService = new CardIngestService(defaultRoot, () => clock, _ => identity,
+            dataDirectory: Path.Combine(fixture, "default-app-data"));
+        IngestSession defaults = await defaultService.StartAsync(source, defaultService.GetDestination(clock), Ignore, CancellationToken.None);
+        Check(defaults.AllCopied && defaults.Files.Count == 2 && defaults.SkippedXml == 1
+            && defaults.Files.All(f => !Path.GetExtension(f.Source).Equals(".xml", StringComparison.OrdinalIgnoreCase)),
+            "默认XML不进入拷贝清单和计数，非XML递归文件仍完整拷入");
+        Check(Directory.GetFiles(defaultRoot, "*", SearchOption.AllDirectories)
+            .All(p => !Path.GetExtension(p).Equals(".xml", StringComparison.OrdinalIgnoreCase))
+            && original.All(pair => Hash(pair.Key) == pair.Value), "默认跳过XML不发布边车，也不修改任何源文件");
         var progress = new System.Collections.Generic.List<IngestProgress>();
-        IngestSession result = await service.StartAsync(source, day, progress.Add, CancellationToken.None);
+        // 原有边车完整性场景显式打开XML；不再把旧默认值当隐含前提。
+        IngestSession result = await service.StartAsync(source, day, progress.Add, CancellationToken.None, options: includeXml);
         Check(result.AllCopied && !result.AllVerified && result.Files.Count == 3, "递归、隐藏文件、边车和零字节文件先全部拷完待验");
         await service.VerifyAsync(result, Ignore, CancellationToken.None);
         Check(result.AllVerified, "显式校验后递归、隐藏文件、边车和零字节文件全部通过");
@@ -49,7 +63,9 @@ internal static class CardIngestSelfTest
             && f.SourceSha256.Length == 64 && File.Exists(f.Destination)), "逐文件真实大小＋SHA256");
         Check(progress.Any(p => p.Index == 3 && p.Total == 3 && p.RelativePath.Length > 0), "真实 n/N 与文件名进度");
         foreach (var pair in original) Check(File.Exists(pair.Key) && Hash(pair.Key) == pair.Value, "源文件逐字节不变");
-        Check(result.ManifestPaths.Count == 1 && Path.GetDirectoryName(result.ManifestPaths[0]) == day, "清单落日期夹");
+        Check(result.ManifestPaths.Count == 1 && Path.GetDirectoryName(result.ManifestPaths[0]) == Path.Combine(data, "Ingest"),
+            "收卡记录只落注入应用域的Ingest目录");
+        Check(!Directory.GetFiles(root, "收卡记录-*.json", SearchOption.AllDirectories).Any(), "素材日期夹不得混入收卡记账");
         using (JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(result.ManifestPaths[0])))
         {
             Check(manifest.RootElement.GetProperty("Files").GetArrayLength() == 3, "落盘清单列全文件");
@@ -57,7 +73,7 @@ internal static class CardIngestSelfTest
         }
         string manifestBefore = Hash(result.ManifestPaths[0]);
         string firstManifest = result.ManifestPaths[0];
-        IngestSession conflict = await service.StartAsync(source, day, Ignore, CancellationToken.None);
+        IngestSession conflict = await service.StartAsync(source, day, Ignore, CancellationToken.None, options: includeXml);
         Check(conflict.Files.All(f => f.State == IngestState.Conflict) && !conflict.AllVerified, "既有同路径全部冲突且不伪报成功");
         Check(Hash(firstManifest) == manifestBefore, "第二批不得覆盖旧清单");
         IngestFile retryFile = conflict.Files[0];
@@ -106,7 +122,8 @@ internal static class CardIngestSelfTest
         Check(raced.Files.Single(f => f.RelativePath == "race.bin").State == IngestState.Conflict
             && File.ReadAllText(Path.Combine(day, "race.bin")) == "外来既有目标", "目标迟到竞态不覆盖");
 
-        var missing = new CardIngestService(Path.Combine(fixture, "missing-root"), () => clock, _ => identity);
+        var missing = new CardIngestService(Path.Combine(fixture, "missing-root"), () => clock, _ => identity,
+            dataDirectory: Path.Combine(fixture, "missing-app-data"));
         IngestSession missingResult = await missing.StartAsync(source, missing.GetDestination(clock), Ignore, CancellationToken.None);
         Check(missingResult.Files.Count == 0 && missingResult.Error.Contains("目的地根目录不可用")
             && !Directory.Exists(Path.Combine(fixture, "missing-root")), "目的地根不存在明确失败，不扫描不换盘");
@@ -157,8 +174,14 @@ internal static class CardIngestSelfTest
         IngestSession rollover = await service.StartAsync(rolloverSource, nextDay, p =>
         {
             if (p.Phase == "拷贝" && p.Index == 1) clock = clock.AddDays(1);
-        }, CancellationToken.None);
-        Check(rollover.AllCopied && !rollover.AllVerified && rollover.Directories.Count == 2 && rollover.ManifestPaths.Count == 2, "批内跨零点新文件进新当天夹，两夹都有待验清单");
+        }, CancellationToken.None, options: includeXml);
+        Check(rollover.AllCopied && !rollover.AllVerified && rollover.Directories.Count == 2 && rollover.ManifestPaths.Count == 1
+            && Path.GetDirectoryName(rollover.ManifestPaths[0]) == Path.Combine(data, "Ingest"),
+            "批内跨零点新文件进新当天夹，两夹共用应用域的一份待验记录");
+        using (JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(rollover.ManifestPaths[0])))
+            Check(manifest.RootElement.GetProperty("DateDirectories").EnumerateArray().Select(p => p.GetString()).Order()
+                .SequenceEqual(rollover.Directories.Order()), "应用域记录完整关联跨日两夹，不丢任何实际落点");
+        Check(!Directory.GetFiles(root, "收卡记录-*.json", SearchOption.AllDirectories).Any(), "跨日仍不得向任一素材夹落收卡记账");
         await service.VerifyAsync(rollover, Ignore, CancellationToken.None);
         Check(rollover.AllVerified, "跨零点两夹副本独立校验通过");
         Check(Path.GetDirectoryName(rollover.Files[0].Destination) == nextDay
