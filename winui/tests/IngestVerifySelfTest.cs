@@ -135,6 +135,7 @@ internal static class IngestVerifySelfTest
     {
         public string Source { get; }
         public string Root { get; }
+        public string Data { get; }
         public string Identity { get; set; } = "fixture-card-A";
         public DateTimeOffset Clock { get; set; } = InitialClock;
         public int IdentityReads { get; private set; }
@@ -147,6 +148,7 @@ internal static class IngestVerifySelfTest
         {
             Source = Path.Combine(directory, "source");
             Root = Path.Combine(directory, "destination");
+            Data = Path.Combine(directory, "app-data");
             Directory.CreateDirectory(Source);
             Directory.CreateDirectory(Root);
             Service = new CardIngestService(Root, () => Clock, _ =>
@@ -159,10 +161,12 @@ internal static class IngestVerifySelfTest
                 string full = Path.GetFullPath(path);
                 _readOpenCounts[full] = _readOpenCounts.GetValueOrDefault(full) + 1;
                 return new ObservedReadStream(path, () => ReadDisposedObserver?.Invoke(full));
-            });
+            }, dataDirectory: Data);
         }
+        // 此套逐文件完整性场景明确测试XML开启、不整理；默认XML关闭另在首组严格核验。
         public Task<IngestSession> Start(Action<IngestProgress>? progress = null, CancellationToken cancellation = default,
-            string? explicitDestination = null) => Service.StartAsync(Source, Day, progress ?? Ignore, cancellation, explicitDestination);
+            string? explicitDestination = null, IngestOptions? options = null) =>
+            Service.StartAsync(Source, Day, progress ?? Ignore, cancellation, explicitDestination, options ?? new(true, false));
     }
 
     private static async Task<int> ServiceTests(string directory, string? caseName = null)
@@ -172,6 +176,19 @@ internal static class IngestVerifySelfTest
         bool ok = true;
         ok &= await RunCase("先完整拷贝且无目标读回，显式核验才通过", async () =>
         {
+            var defaults = new Fixture(Path.Combine(directory, "xml-default"));
+            File.WriteAllText(Path.Combine(defaults.Source, "video.bin"), "默认保留素材");
+            File.WriteAllText(Path.Combine(defaults.Source, "side.XML"), "默认跳过边车");
+            var defaultBaseline = Baselines(defaults.Source);
+            IngestSession defaultCopy = await defaults.Start(options: new IngestOptions());
+            Check(!defaultCopy.Options.CopyXml && defaultCopy.Options.CopyAndSort && defaultCopy.SkippedXml == 1,
+                "当前默认XML关闭、拷贝并整理开启，XML跳过数必须准确");
+            CheckCopyOnly(defaultCopy, defaultBaseline.Where(pair => !Path.GetExtension(pair.Key).Equals(".xml", StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(pair => pair.Key, pair => pair.Value));
+            Check(!Directory.GetFiles(defaults.Root, "*", SearchOption.AllDirectories)
+                .Any(path => Path.GetExtension(path).Equals(".xml", StringComparison.OrdinalIgnoreCase))
+                && Baselines(defaults.Source).OrderBy(pair => pair.Key).SequenceEqual(defaultBaseline.OrderBy(pair => pair.Key)),
+                "默认跳过XML不发布副本、不删除或改写源卡");
             var f = new Fixture(Path.Combine(directory, "copy-first"));
             WriteData(Path.Combine(f.Source, "视频.MP4"), 3, 11);
             File.WriteAllText(Path.Combine(f.Source, "边车.XML"), "边车与视频一起收");
@@ -427,8 +444,11 @@ internal static class IngestVerifySelfTest
             await f.Service.VerifyAsync(session, Ignore, CancellationToken.None);
             Check(file.State == IngestState.Corrupt, "迁移夹具必须来自真实坏副本清单");
             string badHash = Hash(file.Destination);
-            string manifest = session.ManifestPaths.Single();
-            var legacy = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+            string currentManifest = session.ManifestPaths.Single();
+            var legacy = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(currentManifest))!.AsObject();
+            // 旧版3清单位于实际素材目录；不能只删新版4字段却冒充旧版迁移夹具。
+            legacy["Version"] = 3;
+            string manifest = Path.Combine(f.Day, "旧坏项-v3.json");
             foreach (var entry in legacy["Files"]!.AsArray())
             {
                 var item = entry!.AsObject();
@@ -493,7 +513,13 @@ internal static class IngestVerifySelfTest
             string previousDay = f.Day;
             Check(previousDay == Path.Combine(f.Root, "2611", "261129"), "自动日期夹为 yyMM/yyMMdd");
             IngestSession rollover = await f.Start(p => { if (p.Phase == "拷贝" && p.Index == 1) f.Clock = InitialClock.AddDays(1); });
-            Check(rollover.AllCopied && rollover.Directories.Count == 2 && rollover.ManifestPaths.Count == 2, "批内跨日各目的地必须各有清单");
+            Check(rollover.AllCopied && rollover.Directories.Count == 2 && rollover.ManifestPaths.Count == 1
+                && Path.GetDirectoryName(rollover.ManifestPaths.Single()) == Path.Combine(f.Data, "Ingest"),
+                "批内跨日保留两个素材落点，收卡记录只在应用域保存一份");
+            using (JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(rollover.ManifestPaths.Single())))
+                Check(manifest.RootElement.GetProperty("DateDirectories").EnumerateArray().Select(path => path.GetString()).Order()
+                    .SequenceEqual(rollover.Directories.Order()), "应用域记录完整保留跨日两个实际目的地");
+            Check(!Directory.GetFiles(f.Root, "收卡记录-*.json", SearchOption.AllDirectories).Any(), "任一跨日素材目录都不得落收卡记录");
             Check(rollover.Files[0].Destination.StartsWith(previousDay + Path.DirectorySeparatorChar, StringComparison.Ordinal)
                 && rollover.Files[1].Destination.StartsWith(f.Day + Path.DirectorySeparatorChar, StringComparison.Ordinal), "逐项采用实际开拷日期落点");
             string[] paths = rollover.ManifestPaths.ToArray();
@@ -683,7 +709,12 @@ internal static class IngestVerifySelfTest
                 && session.VerificationState == IngestVerificationState.Incomplete, "副本读取中拔卡必须保留待续验");
             Check(session.VerificationError.Contains("源卡不在", StringComparison.Ordinal)
                 && session.Files.Single().State == IngestState.Copied, "缺卡应明确提示，不能当副本损坏");
-            string historical = session.ManifestPaths.Single();
+            string owned = session.ManifestPaths.Single();
+            string ownedPersisted = Hash(owned);
+            IngestSession ownReload = await f.Service.LoadManifestAsync(owned);
+            string historyDirectory = Path.Combine(directory, "external-history"); Directory.CreateDirectory(historyDirectory);
+            string historical = Path.Combine(historyDirectory, "未完成记录.json");
+            File.Copy(owned, historical);
             string persisted = Hash(historical);
             IngestSession loaded = await f.Service.LoadManifestAsync(historical);
             Check(loaded.AllCopied && loaded.VerificationState == IngestVerificationState.Incomplete
@@ -692,6 +723,14 @@ internal static class IngestVerifySelfTest
             await f.Service.VerifyAsync(loaded, Ignore, CancellationToken.None);
             CheckPassed(loaded);
             Check(Hash(historical) == persisted, "恢复后不得覆盖历史未完成结论");
+            Check(loaded.ManifestPaths.Count == 1 && loaded.ManifestPaths.Single() != historical
+                && loaded.ManifestPaths.Single() != owned
+                && Path.GetDirectoryName(loaded.ManifestPaths.Single()) == Path.Combine(f.Data, "Ingest")
+                && Hash(owned) == ownedPersisted, "外部历史续验创建独立应用域记录，不覆盖导入件或已有记录");
+            await f.Service.VerifyAsync(ownReload, Ignore, CancellationToken.None);
+            CheckPassed(ownReload);
+            Check(ownReload.ManifestPaths.SequenceEqual(new[] { owned }) && Hash(owned) != ownedPersisted
+                && Hash(historical) == persisted, "同应用域自有记录续验原位更新，仍不得改写外部历史");
         });
         ok &= await RunCase("副本缺失或截断均为坏文件，逐个补拷可恢复", async () =>
         {
@@ -855,7 +894,7 @@ internal static class IngestVerifySelfTest
             identityReads++;
             if (!Directory.Exists(handoff.Source)) throw new IOException("源卡已移除");
             return handoff.Identity;
-        });
+        }, dataDirectory: Path.Combine(directory, "reader-app-data"));
         string persisted = Hash(handoff.Manifest);
         IngestSession session = await service.LoadManifestAsync(handoff.Manifest);
         Check(identityReads == 0, "加载清单不能查询源卡或触发重拷");
@@ -946,7 +985,8 @@ internal static class IngestVerifySelfTest
         string baseline = Hash(input);
         string root = Path.Combine(directory, "default-root");
         Directory.CreateDirectory(root);
-        var service = new CardIngestService(root, () => InitialClock, _ => "benchmark-card");
+        var service = new CardIngestService(root, () => InitialClock, _ => "benchmark-card",
+            dataDirectory: Path.Combine(directory, "app-data"));
         var measurements = new List<Measurement>();
         async Task Measure(int round, string kind)
         {

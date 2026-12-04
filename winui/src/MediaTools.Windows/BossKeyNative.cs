@@ -571,6 +571,13 @@ namespace MediaTools.Windows.BossKey
             if (!IsWindow(window) || GetWindowThreadProcessId(window, out uint owner) == 0 || owner != pid)
                 throw new InvalidDataException("授权窗口不属于本次主进程。");
         }
+        // 计划任务没有ShellExecute返回的句柄，只从本次管道取得真实客户端PID。
+        public static int GetPipeClientProcessId(PipeStream pipe)
+        {
+            if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid) || pid == 0 || pid > int.MaxValue)
+                throw new InvalidDataException("无法取得命名管道真实客户端PID。");
+            return (int)pid;
+        }
         public static void VerifyPipePeer(PipeStream pipe, int expectedPid, bool server)
         {
             uint actual;
