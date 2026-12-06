@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
 
@@ -102,7 +102,7 @@ namespace MediaTools.Modules.Sorter
             result.Review = result.Outcomes.Count(item => item.Error.Length > 0) + result.EnumerationErrors.Count;
             result.ReportPath = WriteReport(root, result);
             result.Success = result.Review == 0;
-            result.Message = $"预览：按后缀将复制 {result.Outcomes.Count(item => item.Error.Length == 0)} 个，失败/冲突 {result.Review} 项；未复制文件。";
+            result.Message = $"预览：按后缀将移动 {result.Outcomes.Count(item => item.Error.Length == 0)} 个，失败/冲突 {result.Review} 项；未移动文件。";
             return result;
         }
 
@@ -119,7 +119,7 @@ namespace MediaTools.Modules.Sorter
                 : new HashSet<string>(onlyFiles.Select(Path.GetFullPath), PathComparer);
             List<MediaFile> files;
             try { files = Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, result.EnumerationErrors); }
-            catch (OperationCanceledException) { result.Message = "整理已取消；未开始复制。"; return result; }
+            catch (OperationCanceledException) { result.Message = "整理已取消；未开始移动。"; return result; }
             result.Files.AddRange(files);
             foreach (MediaFile file in files)
                 result.Outcomes.Add(new ExtensionSortOutcome(file.Path, BuildDestination(file)) { Error = file.Error });
@@ -131,8 +131,6 @@ namespace MediaTools.Modules.Sorter
             {
                 var item = result.Outcomes[index];
                 directories.Add(Path.GetDirectoryName(item.Target));
-                if (!options.DeleteOriginalsAfterVerify)
-                    directories.Add(Path.GetDirectoryName(BuildOriginalArchiveDestination(files[index])));
             }
             foreach (string directory in directories)
             {
@@ -146,39 +144,24 @@ namespace MediaTools.Modules.Sorter
 
             int completed = 0, copied = 0;
             long lastProgress = Stopwatch.GetTimestamp();
-            object callbackGate = new object();
             var timer = Stopwatch.StartNew();
-            int workers = Math.Clamp(options.Workers, 1, 32);
-            Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = workers }, index =>
+            // rename 只改目录项；机械盘多路争用目录/MFT反而更慢，统一顺序提交文件动作。
+            for (int index = 0; index < files.Count; index++)
             {
                 MediaFile file = files[index];
                 ExtensionSortOutcome outcome = result.Outcomes[index];
-                string temporary = string.Empty;
-                bool ownsTemporary = false;
                 try
                 {
-                    if (isCancelled?.Invoke() == true) throw new OperationCanceledException("用户取消，本项未复制。");
-                    if (outcome.Error.Length > 0) return;
+                    if (isCancelled?.Invoke() == true) throw new OperationCanceledException("用户取消，本项未移动。");
+                    if (outcome.Error.Length > 0) continue;
                     string parent = Path.GetDirectoryName(outcome.Target);
                     if (directoryErrors.TryGetValue(parent, out string directoryError)) throw new IOException(directoryError);
                     if (File.Exists(outcome.Target) || Directory.Exists(outcome.Target))
                         throw new IOException("分类目标已存在，未读取内容、未覆盖：" + outcome.Target);
-                    // 临时副本发布前不读回内容或长度；失败不会留下看似成功的分类件。
-                    temporary = Path.Combine(parent, ".后缀整理-" + Guid.NewGuid().ToString("N") + ".tmp");
-                    ownsTemporary = true;
-                    File.Copy(file.Path, temporary, false);
-                    File.Move(temporary, outcome.Target, false);
-                    ownsTemporary = false;
+                    MoveToDestination(file.Path, outcome.Target, outcome);
                     outcome.Copied = true;
-                    Interlocked.Increment(ref copied);
-                    if (!options.DeleteOriginalsAfterVerify)
-                    {
-                        string archive = BuildOriginalArchiveDestination(file);
-                        if (directoryErrors.TryGetValue(Path.GetDirectoryName(archive), out directoryError))
-                            throw new IOException("已分类；原素材归置失败：" + directoryError);
-                        File.Move(file.Path, archive, false);
-                        outcome.Archive = file.OriginalArchivePath = archive;
-                    }
+                    outcome.Archive = file.OriginalArchivePath = outcome.Target;
+                    copied++;
                 }
                 catch (Exception error)
                 {
@@ -186,29 +169,22 @@ namespace MediaTools.Modules.Sorter
                 }
                 finally
                 {
-                    if (ownsTemporary)
+                    int done = ++completed;
+                    if (outcome.Error.Length > 0) SortManifestStore.SafeLog(log, "整理失败：" + file.Path + "：" + outcome.Error);
+                    if (done == files.Count || Stopwatch.GetElapsedTime(lastProgress).TotalMilliseconds >= 100)
                     {
-                        try { File.Delete(temporary); }
-                        catch (Exception error) { file.Error = outcome.Error += "；临时副本清理失败：" + temporary + "：" + error.Message; }
-                    }
-                    int done = Interlocked.Increment(ref completed);
-                    lock (callbackGate)
-                    {
-                        if (outcome.Error.Length > 0) SortManifestStore.SafeLog(log, "整理失败：" + file.Path + "：" + outcome.Error);
-                        if (done == files.Count || Stopwatch.GetElapsedTime(lastProgress).TotalMilliseconds >= 100)
-                        {
-                            lastProgress = Stopwatch.GetTimestamp();
-                            try { progress?.Invoke(new SortProgress { Percent = done * 100 / files.Count,
-                                Message = $"按后缀整理 {done} / {files.Count}" }); }
-                            catch (Exception error) { SortManifestStore.SafeLog(log, "进度显示失败：" + error.Message); }
-                        }
+                        lastProgress = Stopwatch.GetTimestamp();
+                        try { progress?.Invoke(new SortProgress { Percent = done * 100 / files.Count,
+                            Message = $"按后缀整理 {done} / {files.Count}" }); }
+                        catch (Exception error) { SortManifestStore.SafeLog(log, "进度显示失败：" + error.Message); }
                     }
                 }
-            });
+            }
+            double actionMilliseconds = timer.Elapsed.TotalMilliseconds;
             result.Copied = copied;
             result.Review = result.Outcomes.Count(item => item.Error.Length > 0) + result.EnumerationErrors.Count;
             result.Success = result.Review == 0 && isCancelled?.Invoke() != true;
-            result.Message = $"按后缀整理{(result.Success ? "完成" : "未全部完成")}：复制 {copied}，失败/未完成 {result.Review} 项；本批不提供撤销。";
+            result.Message = $"按后缀整理{(result.Success ? "完成" : "未全部完成")}：移动 {copied}，失败/未完成 {result.Review} 项；本批不提供撤销。";
             try { result.LocationRecordPath = ExtensionSortRecord.Save(root, result); }
             catch (Exception error)
             {
@@ -222,7 +198,7 @@ namespace MediaTools.Modules.Sorter
                 result.Success = false;
                 result.Message += " 报告保存失败：" + error.Message;
             }
-            SortManifestStore.SafeLog(log, $"文件动作耗时 {timer.Elapsed.TotalMilliseconds:F1} ms；并发 {workers}；{result.Message}");
+            SortManifestStore.SafeLog(log, $"文件动作耗时 {actionMilliseconds:F1} ms；结果/报告 {timer.Elapsed.TotalMilliseconds - actionMilliseconds:F1} ms；顺序移动（同卷 rename，跨卷复制删源）；{result.Message}");
             return result;
         }
 
@@ -241,7 +217,7 @@ namespace MediaTools.Modules.Sorter
                 var file = new MediaFile
                 {
                     Path = path, IsVideo = video, Category = video ? MediaOrientation.Unknown : MediaOrientation.Image,
-                    ProbeSource = "extension-only", Error = isLink ? "重解析点未读取，未复制。" : string.Empty
+                    ProbeSource = "extension-only", Error = isLink ? "重解析点未读取，未移动。" : string.Empty
                 };
                 string relative = Path.GetRelativePath(root, path);
                 string first = relative.Split(Path.DirectorySeparatorChar)[0];
@@ -307,8 +283,68 @@ namespace MediaTools.Modules.Sorter
             => Path.Combine(file.GroupFolder, new DirectoryInfo(file.GroupFolder).Name
                 + Path.GetExtension(file.Path).TrimStart('.').ToLowerInvariant(), file.RelativePath);
 
-        private static string BuildOriginalArchiveDestination(MediaFile file)
-            => Path.Combine(file.GroupFolder, new DirectoryInfo(file.GroupFolder).Name + "原素材", file.RelativePath);
+        private static void MoveToDestination(string source, string target, ExtensionSortOutcome outcome)
+        {
+            // 不启用 MOVEFILE_COPY_ALLOWED 或覆盖；仅真正跨卷时才显式复制。
+            int error = Rename(source, target);
+            if (error == 0) { outcome.MoveMethod = "Rename"; return; }
+            if (error != 17) throw new IOException("移动失败：" + source + " → " + target + "：" + new Win32Exception(error).Message);
+
+            string temporary = Path.Combine(Path.GetDirectoryName(target), ".后缀整理-" + Guid.NewGuid().ToString("N") + ".tmp");
+            bool ownsTemporary = false, published = false;
+            try
+            {
+                // 独占保留临时路径；仅覆盖本次创建的空文件，不触碰已有同名目标。
+                using (new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    ownsTemporary = true;
+                File.Copy(source, temporary, true);
+                int publishError = Rename(temporary, target);
+                if (publishError != 0) throw new IOException("跨卷目标发布失败：" + target + "：" + new Win32Exception(publishError).Message);
+                ownsTemporary = false;
+                published = true;
+                File.Delete(source);
+                outcome.MoveMethod = "CopyDelete";
+            }
+            catch (Exception failure)
+            {
+                string message = "跨卷移动失败：" + source + " → " + target + "：" + failure.Message;
+                if (published)
+                {
+                    try { DeleteOwnedFile(target); }
+                    catch (Exception cleanup)
+                    {
+                        outcome.RetainedCopy = true;
+                        message += "；删源及撤回失败，两处文件均需处理：" + source + "；" + target + "：" + cleanup.Message;
+                    }
+                }
+                if (ownsTemporary)
+                {
+                    try { DeleteOwnedFile(temporary); }
+                    catch (Exception cleanup) { message += "；本次临时副本清理失败：" + temporary + "：" + cleanup.Message; }
+                }
+                throw new IOException(message, failure);
+            }
+        }
+
+        private static void DeleteOwnedFile(string path)
+        {
+            File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
+            File.Delete(path);
+        }
+
+        private static int Rename(string source, string target)
+            => MoveFileEx(ToNativePath(source), ToNativePath(target), 0) ? 0 : Marshal.GetLastWin32Error();
+
+        private static string ToNativePath(string path)
+        {
+            string full = Path.GetFullPath(path);
+            if (full.StartsWith(@"\\?\", StringComparison.Ordinal)) return full;
+            return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
+        }
+
+        [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool MoveFileEx(string source, string target, uint flags);
 
         private static string WriteReport(string root, ExtensionSortResult result)
         {
@@ -318,11 +354,12 @@ namespace MediaTools.Modules.Sorter
             string path = Path.Combine(directory, "orientation_sort_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)
                 + "_" + Guid.NewGuid().ToString("N") + ".csv");
             using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
-            writer.WriteLine("后缀,原文件,分类目标,分类已完成,原素材归置,失败原因");
+            writer.WriteLine("后缀,原文件,分类目标,移动已完成,最终归属,移动方式,残留副本,失败原因");
             foreach (ExtensionSortOutcome outcome in result.Outcomes)
                 writer.WriteLine(string.Join(",", new[] { Path.GetExtension(outcome.Source), outcome.Source, outcome.Target,
-                    outcome.Copied ? "true" : "false", outcome.Archive, outcome.Error }.Select(Csv)));
-            foreach (string error in result.EnumerationErrors) writer.WriteLine(",,,,," + Csv(error));
+                    outcome.Copied ? "true" : "false", outcome.Archive, outcome.MoveMethod,
+                    outcome.RetainedCopy ? "true" : "false", outcome.Error }.Select(Csv)));
+            foreach (string error in result.EnumerationErrors) writer.WriteLine(",,,,,,," + Csv(error));
             return path;
         }
 
