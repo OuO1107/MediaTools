@@ -1,7 +1,7 @@
 {
-  "At": "2026-12-06T20:12:41.8757723+08:00",
+  "At": "2026-12-06T20:20:16.3878188+08:00",
   "Task": "tid-xc-fastsort-1206",
-  "Status": "B已实现并验证；618全批及WPF对照已完成；200倍未通过，全批单路调优中",
+  "Status": "B已实施并验证；八轮计时完成；200倍性能验收未通过",
   "Branch": "Dylan-1107/fastsort-1206",
   "Baseline": "d34516633a7b1ec62e66edf70601b0f55c7c4a10",
   "Host": "LLWBGEAOOTCLROJ",
@@ -21,8 +21,7 @@
     "Evidence": "validation-result.json"
   },
   "Pending": [
-    "全618单路完整计时及并发结论",
-    "最终报告、证据提交推送与R2交卷信"
+    "R2最终交卷信及回执归档"
   ],
   "ProductionCommit": "b7d31edf46cf9b572aef597bbd33bb1e66127181",
   "CurrentMilliseconds": 449324.09,
@@ -31,5 +30,17 @@
   "WpfAllSpeedup": 2.390986300779021,
   "CurrentPhotosMilliseconds": 45289.525,
   "WpfPhotosMilliseconds": 274502.0559,
-  "WpfPhotosSpeedup": 6.061049567201244
+  "WpfPhotosSpeedup": 6.061049567201244,
+  "CurrentSingleMilliseconds": 361716.2616,
+  "SingleVsBaselineSpeedup": 3.1830753668830907,
+  "SingleVsWpfSpeedup": 2.970084173290593,
+  "PerformanceTargetMet": false,
+  "CompletedMeasurements": 8,
+  "EveryMeasurementEligible": true,
+  "DeliveryReport": "REPORT.md",
+  "Letter": {
+    "State": "待发送",
+    "StatusArgument": "failed",
+    "Receipt": "letter-final-receipt.txt"
+  }
 }
