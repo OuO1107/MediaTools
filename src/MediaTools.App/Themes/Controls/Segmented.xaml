@@ -21,13 +21,13 @@
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="OverridesDefaultStyle" Value="True"/>
         <Setter Property="MinWidth" Value="{DynamicResource Size.HitMin}"/>
-        <!-- 命中区 32：Win11 分段控件的高度档（旧值 24 + 上下 5 只有 28，低于最小命中区） -->
+        <!-- 命中区 36：与 14px 字号、18,7 内边距共用尺寸令牌 -->
         <Setter Property="MinHeight" Value="{DynamicResource Size.SegmentedHeight}"/>
         <Setter Property="Padding" Value="{DynamicResource Padding.SegmentedItem}"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="FontFamily" Value="{DynamicResource Font.Text}"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSize.Small}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Body}"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -38,32 +38,7 @@
                         <Border x:Name="Bd" Background="Transparent" CornerRadius="{DynamicResource Radius.SegmentedInner}" Padding="{TemplateBinding Padding}"/>
                         <Border x:Name="HoverLayer" IsHitTestVisible="False" Opacity="0"
                                 Background="{DynamicResource Brush.Bg.Hover}" CornerRadius="{DynamicResource Radius.SegmentedInner}"/>
-                        <!-- 选中块：Brush.Bg.Card + Shadow.Card（契约 §4）。滑动方向
-                             为「自左滑入、退左」：初始 X=-12，选中 -12→0，
-                             取消 0→-12。位移量 12px（= Space.12 令牌值，字面值并注释）。
-                             只动画 RenderTransform 与 Opacity（契约 A8）；
-                             Duration 0:0:0.15 字面值（时间线树禁 DynamicResource，
-                             见 Controls.xaml 约定 8），对应 Motion.Duration.Fast 150ms，
-                             ≤200ms 满足契约 §4「指示块移动 ≤200ms」。
-
-                             白卡块另加 1px Brush.Stroke.Card 描边：白纸底上槽与选中块
-                             都是近白色，Shadow.Card（Blur 3 / Depth 1 / 0.20）单独撑不起
-                             「浮起的白卡」观感，补一道卡片同款描边把块轮廓钉出来
-                             （值问题本身上报 T1，不在模板里改阴影）。
-
-                             取舍说明：跨项共享一枚指示块需要代码侧联动（页面级），
-                             纯 XAML 无法把「上一项的选中块」滑到新项位置，这里用
-                             「选中块自对侧滑入」近似 Win11 Segmented 的滑动观感。 -->
-                        <Border x:Name="SelLayer" IsHitTestVisible="False" Opacity="0"
-                                Background="{DynamicResource Brush.Bg.Card}"
-                                BorderBrush="{DynamicResource Brush.Stroke.Card}"
-                                BorderThickness="{DynamicResource Thickness.Stroke}"
-                                CornerRadius="{DynamicResource Radius.SegmentedInner}"
-                                Effect="{DynamicResource Shadow.Card}">
-                            <Border.RenderTransform>
-                                <TranslateTransform X="-12"/> <!-- 滑入位移量 12px = Space.12 -->
-                            </Border.RenderTransform>
-                        </Border>
+                        <!-- 选中白卡由宿主模板共享，项只保留 hover / 焦点 / 文字。 -->
                         <Border x:Name="FocusRing" IsHitTestVisible="False" Opacity="0"
                                 Margin="-3" CornerRadius="6"
                                 BorderBrush="{DynamicResource Brush.Accent}"
@@ -107,49 +82,6 @@
                             <!-- 选中只改前景色，不改字重：改字重会改变文字宽度，
                                  分段控件在切换时整段跟着抖一下。 -->
                             <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
-                            <Trigger.EnterActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="SelLayer"
-                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
-                                                         To="0"
-                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseInOut"/>
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                        <DoubleAnimation Storyboard.TargetName="SelLayer"
-                                                         Storyboard.TargetProperty="Opacity" To="1"
-                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseInOut"/>
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <!-- 滑出滑入都沿 X 平移 12px（= Space.12 令牌值，字面值） -->
-                                        <DoubleAnimation Storyboard.TargetName="SelLayer"
-                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
-                                                         To="-12"
-                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseInOut"/>
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                        <DoubleAnimation Storyboard.TargetName="SelLayer"
-                                                         Storyboard.TargetProperty="Opacity" To="0"
-                                                         Duration="0:0:0.15"> <!-- 对应 Motion.Duration.Fast 150ms -->
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseInOut"/>
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="FocusRing" Property="Opacity" Value="1"/>
@@ -195,11 +127,24 @@
                             CornerRadius="{DynamicResource Radius.Control}"
                             Padding="{TemplateBinding Padding}"
                             SnapsToDevicePixels="True">
-                        <ScrollViewer Focusable="False"
-                                      HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
-                                      VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
-                            <ItemsPresenter/>
-                        </ScrollViewer>
+                        <Grid x:Name="PART_IndicatorHost">
+                            <!-- 只有一枚共享白卡；宽高直接测量设置，平移由附加属性驱动。 -->
+                            <Canvas IsHitTestVisible="False">
+                                <Border x:Name="PART_SelectionIndicator" Opacity="0"
+                                        Background="{DynamicResource Brush.Bg.Card}"
+                                        BorderBrush="{DynamicResource Brush.Stroke.Card}"
+                                        BorderThickness="{DynamicResource Thickness.Stroke}"
+                                        CornerRadius="{DynamicResource Radius.SegmentedInner}"
+                                        Effect="{DynamicResource Shadow.Card}">
+                                    <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+                                </Border>
+                            </Canvas>
+                            <ScrollViewer Focusable="False"
+                                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                                <ItemsPresenter/>
+                            </ScrollViewer>
+                        </Grid>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>

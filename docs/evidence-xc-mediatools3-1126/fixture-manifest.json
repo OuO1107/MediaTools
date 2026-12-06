@@ -1,0 +1,395 @@
+{
+  "time": "2026-11-26T20:24:27.083775+00:00",
+  "synthetic": true,
+  "note": "样本名只代表主人描述的矛盾类型，不是主人原片或其精确元数据。",
+  "files": [
+    {
+      "name": "C20261126_6469.MP4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "C20261126_6480.MP4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "C20261126_6483.MP4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_03_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_04_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_05_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_06_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_07_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_08_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_09_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_10_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_11_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_12_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_13_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_14_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_15_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_16_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_17_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_18_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_19_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_20_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_21_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_22_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_23_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_24_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_25_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_26_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_27_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_28_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_29_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_30_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_31_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_32_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_33_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_34_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_35_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_36_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_37_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_38_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_39_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_40_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_41_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_42_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_43_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_44_sideways.mp4",
+      "kind": "sideways",
+      "sha256": "cae4a910ebdfc498af3782cf598f1bbacf8555cc4209b057e680de2fdd489d79",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_45_upright.mp4",
+      "kind": "upright",
+      "sha256": "ad68f76a0f6b24e2ce2942cbcaca3d74a407db6c8cf3e1f2cb8f00a5644073f4",
+      "content_expected": "vertical"
+    },
+    {
+      "name": "fixture_46_landscape.mp4",
+      "kind": "landscape",
+      "sha256": "74175c3dccaaaa51d1ab1e06b9c40ba7a5caf9edc48c72249a2fb390783bf5ec",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "fixture_47_inverse.mp4",
+      "kind": "inverse",
+      "sha256": "ce543a5a6dea70679f3cde658782e0147a3eb5f3d8eeab6a83110c9aebc978cb",
+      "content_expected": "horizontal"
+    },
+    {
+      "name": "image_00.JPG",
+      "kind": "image",
+      "sha256": "a58fac59f7c0efcf9486034b228e46a3ba151d9252af9a27061e626548bff5a3"
+    },
+    {
+      "name": "image_01.JPEG",
+      "kind": "image",
+      "sha256": "64ce26d1a9ebecaaaca6f6808203c52b7a5630917c2cef806213446aaf6ef3f1"
+    },
+    {
+      "name": "image_02.PNG",
+      "kind": "image",
+      "sha256": "8951b8548f3248164bc4a6c5611e3515bf24c45f1bb2d004ef2d681c66f22223"
+    },
+    {
+      "name": "image_03.WEBP",
+      "kind": "image",
+      "sha256": "f38c5dcaa6a0e9d7751c3f59ce6612beec1c22bcfdb141483b20f89e35189cfd"
+    },
+    {
+      "name": "image_04.BMP",
+      "kind": "image",
+      "sha256": "c4bfed4d937981fc94b66e6f9a6ae8fb11b3fb0a3c03b0e69958f2240bbe7822"
+    },
+    {
+      "name": "image_05.GIF",
+      "kind": "image",
+      "sha256": "14089616f0f3bf0110d089a71dd606298d43ac64fc035e0d7b339d552dda31b3"
+    },
+    {
+      "name": "image_06.TIF",
+      "kind": "image",
+      "sha256": "616fdbb2e25ac54b792ed79951102b7e4dfb39c12f5bccb4ce9a4207a814dc84"
+    },
+    {
+      "name": "image_07.TIFF",
+      "kind": "image",
+      "sha256": "1fa0a5a55a0ea5b8442a963b4605314d4b8d15e0a2a606c9bc41a3f76af31ae8"
+    },
+    {
+      "name": "image_08.HEIC",
+      "kind": "image",
+      "sha256": "a7a9ebde59e9693f908c679673bb5f13859cff50bd737fb67e3bcd270d755cf8"
+    },
+    {
+      "name": "image_09.HEIF",
+      "kind": "image",
+      "sha256": "5396230cb959f1f7340e0925fe054a55a274594585106cbdcaceffb690e7d4df"
+    },
+    {
+      "name": "image_10.DNG",
+      "kind": "image",
+      "sha256": "07a0f0a5e0f07bcf33cb10a44f61c55942902d9c837715c57c0593f95311661f"
+    },
+    {
+      "name": "image_11.ARW",
+      "kind": "image",
+      "sha256": "7c69d97bac0b86b34f698a70d06a60973e49a27ef27eab5f927f798feb705adf"
+    },
+    {
+      "name": "image_12.CR2",
+      "kind": "image",
+      "sha256": "c44efced1a9f64d01d09b50fe9f840ae10fe08dd11e0773bd180f22a224bf5e3"
+    },
+    {
+      "name": "image_13.CR3",
+      "kind": "image",
+      "sha256": "029e7cc1e6db9f27dfc89438a2fa787920114b953f8158af43bf77e9ca3bc8de"
+    },
+    {
+      "name": "image_14.NEF",
+      "kind": "image",
+      "sha256": "781f8467c8d45209349879ee40c55587059a83e59905de6459a10710dcfbe09b"
+    },
+    {
+      "name": "image_15.ORF",
+      "kind": "image",
+      "sha256": "ee811b663c55aaf518e1f5ac114364f1b2959262f917eb6e47d61c2413dcabaf"
+    },
+    {
+      "name": "image_16.RW2",
+      "kind": "image",
+      "sha256": "acb0a6135b7754563d30860794846cff40be2605b5efa39e2eebf36ba1adcf9c"
+    },
+    {
+      "name": "image_17.RAF",
+      "kind": "image",
+      "sha256": "2cfc0dddab799be841a2303bf846aef4448042321da017ba9a14ff7b3ebaa3a8"
+    },
+    {
+      "name": "image_18.SRW",
+      "kind": "image",
+      "sha256": "70a4e54f2cb81a60e272488145f27412342acf1c7d1d84fb07683c3142143e7d"
+    },
+    {
+      "name": "image_19.PEF",
+      "kind": "image",
+      "sha256": "a5391d9fc2b62b0e836dacc0bb629f847b7620d8aaea4e15ed7940f24cf64528"
+    }
+  ]
+}

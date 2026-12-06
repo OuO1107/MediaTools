@@ -1,0 +1,36 @@
+2026-11-27T05:33:34+08:00
+feat/ui-polish-1127
+b4cad8e04b370f51d52ee2f2989d278f383d7528
+b4cad8e chore(sorter): 收敛新服务可空契约与验收重复代码
+278c1e4 fix(sorter): 封闭清单双写者与原件删除竞态
+7d124af docs: 明确独立新建WinUI工程的迁移边界与验收方案
+1511057 feat(sorter): 增加持久化整理记录与安全撤销服务及自测
+src/MediaTools.Core/Settings/AppSettings.cs: OK
+src/MediaTools.Modules/Sorter/SortManifestSession.cs: OK
+src/MediaTools.Modules/Sorter/SortUndoService.cs: OK
+src/MediaTools.Modules/Sorter/SorterService.cs: OK
+src/MediaTools.Modules/Sorter/SorterModels.cs: OK
+src/MediaTools.Modules/Scripts/sort_manifest.py: OK
+src/MediaTools.Modules/Scripts/sort_selected_folder_by_orientation.py: OK
+tools/sorter-undo-test/Program.cs: OK
+tools/sorter-undo-test/SorterUndoTest.csproj: OK
+tools/verify_sorter_undo.py: OK
+tools/verify_sorter_c2.py: OK
+tools/verify_sorter_threefix.py: OK
+ M docs/UI-POLISH-IMPLEMENTATION-2026-11-27.md
+ M src/MediaTools.App/Themes/Controls/Segmented.xaml
+ M src/MediaTools.App/Themes/Tokens.xaml
+ M src/MediaTools.App/Views/SettingsView.cs
+ M src/MediaTools.App/Views/SorterView.cs
+ M src/MediaTools.Core/Theme/FluentButton.cs
+?? .deja/
+?? docs/NEW-AREA-FEATURES-2026-11-27.md
+?? docs/UI-POLISH-AND-FEATURES-2026-11-27.md
+?? docs/evidence-sorter-undo-2026-11-27/committed-tree-build-standards-final.txt
+?? docs/evidence-sorter-undo-2026-11-27/delivery-scope-check-standards-final.txt
+?? docs/evidence-xc-mediatools3-1126-c2/
+?? docs/evidence-xc-mediatools3-1126/
+?? src/MediaTools.App/Views/SorterView.Undo.cs
+?? src/MediaTools.Core/Theme/SegmentedIndicator.cs
+?? src/MediaTools.Modules/Scripts/__pycache__/
+?? tools/sorter-undo-test/handoff.json

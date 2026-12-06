@@ -1,0 +1,21 @@
+2026-11-27T05:09:56+08:00
+  正在确定要还原的项目…
+  已还原 [LOCAL_PATH] (用时 70 毫秒)。
+  已还原 [LOCAL_PATH] (用时 73 毫秒)。
+  已还原 [LOCAL_PATH] (用时 73 毫秒)。
+  MediaTools.Core -> [LOCAL_PATH]
+[LOCAL_PATH] warning IDE0051: 未使用私有成员“SorterService.ReadValue” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [[LOCAL_PATH]
+[LOCAL_PATH] warning IDE0051: 未使用私有成员“SorterService.CountReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [[LOCAL_PATH]
+[LOCAL_PATH] warning IDE0051: 未使用私有成员“SorterService.FindLatestReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [[LOCAL_PATH]
+  MediaTools.Modules -> [LOCAL_PATH]
+  MediaTools.App -> [LOCAL_PATH]
+
+已成功生成。
+
+[LOCAL_PATH] warning IDE0051: 未使用私有成员“SorterService.ReadValue” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [[LOCAL_PATH]
+[LOCAL_PATH] warning IDE0051: 未使用私有成员“SorterService.CountReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [[LOCAL_PATH]
+[LOCAL_PATH] warning IDE0051: 未使用私有成员“SorterService.FindLatestReport” (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0051) [[LOCAL_PATH]
+    3 个警告
+    0 个错误
+
+已用时间 00:00:03.61

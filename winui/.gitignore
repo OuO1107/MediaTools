@@ -1,0 +1,10 @@
+# 仅约束新 WinUI 树，不修改旧工程的忽略规则。
+**/bin/
+**/obj/
+**/backups/
+.vs/
+artifacts/
+*.user
+*.suo
+__pycache__/
+.tools/
