@@ -1,5 +1,6 @@
 ﻿"Label","MeasuredAt","Host","Workers","InputFiles","InputBytes","Seconds","CpuSeconds","ReadBytes","WriteBytes","Success","Classified","Archived","FileErrors","Eligible","Evidence"
 "baseline-all618-w32","2026/12/6 19:07:09","LLWBGEAOOTCLROJ","32","618","21969559816","1151.3701221000001","892.71875","219696202768","22403025763","True","480","480","0","True","office-results/measurements/baseline-all618-w32-timing.json"
+"current-all618-w1","2026/12/6 20:11:40","LLWBGEAOOTCLROJ","1","618","21969559816","361.71626160000005","2.734375","21969187446","21969763005","True","480","480","0","True","office-results/measurements/current-all618-w1-timing.json"
 "current-all618-w32","2026/12/6 19:29:45","LLWBGEAOOTCLROJ","32","618","21969559816","449.32409","2.46875","21969187446","21969767805","True","480","480","0","True","office-results/measurements/current-all618-w32-timing.json"
 "current-photos270-w1","2026/12/6 20:06:09","LLWBGEAOOTCLROJ","1","270","4355695782","69.81792879999999","0.96875","4355695782","4356027864","True","270","270","0","True","office-results/measurements/current-photos270-w1-timing.json"
 "current-photos270-w32","2026/12/6 19:59:23","LLWBGEAOOTCLROJ","32","270","4355695782","45.289525000000005","1.140625","4355695782","4356030565","True","270","270","0","True","office-results/measurements/current-photos270-w32-timing.json"

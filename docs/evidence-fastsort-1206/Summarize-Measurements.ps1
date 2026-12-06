@@ -30,15 +30,35 @@ $comparisons = @(
     $after = $rows | Where-Object Label -eq $_[1]
     [pscustomobject]@{
         Before = $_[0]; After = $_[1]
-        Eligible = [bool]($before.Eligible -and $after.Eligible -and $before.Seconds -gt 0 -and $after.Seconds -gt 0 -and
+        Eligible = [bool]($before.Eligible -and $after.Eligible -and $before.Host -eq $after.Host -and
+            $before.Seconds -gt 0 -and $after.Seconds -gt 0 -and
             $before.InputFiles -eq $after.InputFiles -and $before.InputBytes -eq $after.InputBytes -and
             $before.Classified -eq $after.Classified -and $before.Archived -eq $after.Archived)
-        Speedup = if ($before.Eligible -and $after.Eligible -and $before.Seconds -gt 0 -and $after.Seconds -gt 0 -and
+        Speedup = if ($before.Eligible -and $after.Eligible -and $before.Host -eq $after.Host -and
+            $before.Seconds -gt 0 -and $after.Seconds -gt 0 -and
             $before.InputFiles -eq $after.InputFiles -and $before.InputBytes -eq $after.InputBytes -and
             $before.Classified -eq $after.Classified -and $before.Archived -eq $after.Archived) {
             $before.Seconds / $after.Seconds
         } else { $null }
     }
+}
+$fixtureChecks = @($comparisons | Where-Object Eligible | ForEach-Object {
+    $before = Get-Content -LiteralPath (Join-Path $measurements ($_.Before + '\fixture.json')) -Raw -Encoding utf8 | ConvertFrom-Json
+    $after = Get-Content -LiteralPath (Join-Path $measurements ($_.After + '\fixture.json')) -Raw -Encoding utf8 | ConvertFrom-Json
+    $beforeList = ($before.Files | ForEach-Object { $_.Original + '|' + $_.Length }) -join "`n"
+    $afterList = ($after.Files | ForEach-Object { $_.Original + '|' + $_.Length }) -join "`n"
+    [pscustomobject]@{
+        Before = $_.Before; After = $_.After; HostMatches = $before.Host -eq $after.Host
+        InputFiles = $before.TestFiles; InputBytes = $before.TotalBytes
+        OriginalPathAndDeclaredLengthInOrderMatches = $beforeList -ceq $afterList
+    }
+})
+[pscustomobject]@{
+    At = Get-Date -Format o; Comparisons = $fixtureChecks
+    Scope = '只比较夹具准备时落盘的来源路径和声明长度，没有回读媒体做内容校验。'
+} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'fixture-comparison.json') -Encoding utf8
+if (@($fixtureChecks | Where-Object { !$_.HostMatches -or !$_.OriginalPathAndDeclaredLengthInOrderMatches }).Count -gt 0) {
+    throw '正式夹具来源不一致，拒绝计算倍数。'
 }
 $baseline = $rows | Where-Object Label -eq 'baseline-all618-w32'
 $summary = [pscustomobject]@{
