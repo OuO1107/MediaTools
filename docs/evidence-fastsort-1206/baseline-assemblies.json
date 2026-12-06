@@ -1,0 +1,12 @@
+[
+  {
+    "Algorithm": "SHA256",
+    "Hash": "67CE1C94846FC280981755E7D509CF49687D6A837CFA09A6AE9751C21E5F30DB",
+    "Path": "D:\\muse\\Orca\\MediaTools\\fastsort-1206\\docs\\evidence-fastsort-1206\\baseline-libs\\MediaTools.Services.dll"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "2D28CDF9ED4D034505A89D15F489388A97439830415BE02931B583FAFCE44DC9",
+    "Path": "D:\\muse\\Orca\\MediaTools\\fastsort-1206\\docs\\evidence-fastsort-1206\\baseline-libs\\MediaTools.Shared.dll"
+  }
+]

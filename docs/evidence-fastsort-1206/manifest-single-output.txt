@@ -1,0 +1,11 @@
+  正在确定要还原的项目…
+  所有项目均是最新的，无法还原。
+  FastSortBenchmark -> D:\muse\Orca\MediaTools\fastsort-1206\docs\evidence-fastsort-1206\benchmark\bin\Release\net10.0\FastSortBenchmark.dll
+
+已成功生成。
+    0 个警告
+    0 个错误
+
+已用时间 00:00:00.58
+2026-12-06T18:38:04.3119337+08:00 开始 manifest；1 个文件，1988614 字节；夹具 D:\muse\Orca\MediaTools\fastsort-1206\docs\evidence-fastsort-1206\runs\20261206-183804-280-manifest\photos
+{"Mode":"manifest","TestFiles":1,"TotalBytes":1988614,"ElapsedMilliseconds":69.9802,"Success":true,"ClassifiedFiles":1,"ArchivedFiles":1,"NativeError":null,"ReadBytes":15910303,"WriteBytes":1994761,"Evidence":"D:\\muse\\Orca\\MediaTools\\fastsort-1206\\docs\\evidence-fastsort-1206\\runs\\20261206-183804-280-manifest\\timing.json"}
