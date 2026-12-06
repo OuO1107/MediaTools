@@ -15,7 +15,7 @@
 - Tune-Office.ps1：等待指定前一进程结束，再串行测并发；默认照片并发1和4，也支持 `-Set all618 -WorkerCounts 1` 测全批单路。
 - Read-OfficeProgress.ps1：本机通过SSH读取小型进度和磁盘采样；不修改正在运行的夹具。
 - Collect-OfficeEvidence.ps1：只打包计时、清单、日志、结果记录和CSV，不传输大素材。原始材料在 office-results/；大夹具/二进制在忽略的 runs/。
-- Summarize-Measurements.ps1：从原始 timing.json 生成 measurement-summary.json/csv；只有执行成功、错误为空且实际分类/归置数量相同才计算倍数。
+- Summarize-Measurements.ps1：从原始 timing.json 生成 measurement-summary.json/csv，并比较夹具清单的来源路径和声明长度、保存 fixture-comparison.json；只有同机执行成功、错误为空且实际分类/归置数量相同才计算倍数。来源清单不一致则拒绝生成汇总，不回读媒体做内容校验。
 - validation/FastSortValidation.csproj：真实服务隔离验证，覆盖后缀、无工具、冲突、文件占用、缺失、取消、真实收卡/整理、位置重开与历史撤销。当前8组41断言结果见 validation-result.json。
 
 WinUI现有构建命令：`dotnet build winui\MediaTools.WinUI.sln -c Debug -p:Platform=x64 --nologo -v:minimal`。未改工程配置。办公室及本机构建原始输出已保存。

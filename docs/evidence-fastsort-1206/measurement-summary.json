@@ -1,5 +1,5 @@
 {
-  "GeneratedAt": "2026-12-06T20:11:13.6329564+08:00",
+  "GeneratedAt": "2026-12-06T20:18:57.2780513+08:00",
   "Task": "tid-xc-fastsort-1206",
   "Measurements": [
     {
@@ -19,6 +19,24 @@
       "FileErrors": 0,
       "Eligible": true,
       "Evidence": "office-results/measurements/baseline-all618-w32-timing.json"
+    },
+    {
+      "Label": "current-all618-w1",
+      "MeasuredAt": "2026-12-06T20:11:40.4358755+08:00",
+      "Host": "LLWBGEAOOTCLROJ",
+      "Workers": 1,
+      "InputFiles": 618,
+      "InputBytes": 21969559816,
+      "Seconds": 361.71626160000005,
+      "CpuSeconds": 2.734375,
+      "ReadBytes": 21969187446,
+      "WriteBytes": 21969763005,
+      "Success": true,
+      "Classified": 480,
+      "Archived": 480,
+      "FileErrors": 0,
+      "Eligible": true,
+      "Evidence": "office-results/measurements/current-all618-w1-timing.json"
     },
     {
       "Label": "current-all618-w32",
@@ -145,20 +163,20 @@
     {
       "Before": "baseline-all618-w32",
       "After": "current-all618-w1",
-      "Eligible": false,
-      "Speedup": null
+      "Eligible": true,
+      "Speedup": 3.1830753668830907
     },
     {
       "Before": "wpf-all618-w32",
       "After": "current-all618-w1",
-      "Eligible": false,
-      "Speedup": null
+      "Eligible": true,
+      "Speedup": 2.970084173290593
     },
     {
       "Before": "current-all618-w32",
       "After": "current-all618-w1",
-      "Eligible": false,
-      "Speedup": null
+      "Eligible": true,
+      "Speedup": 1.2422004142486691
     },
     {
       "Before": "wpf-photos270-w32",
