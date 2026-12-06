@@ -1,0 +1,11 @@
+  正在确定要还原的项目…
+  所有项目均是最新的，无法还原。
+  FastSortBenchmark -> [LOCAL_PATH]
+
+已成功生成。
+    0 个警告
+    0 个错误
+
+已用时间 00:00:00.58
+2026-12-06T18:39:13.4537999+08:00 开始 plain；1600 个文件，2902763578 字节；夹具 [LOCAL_PATH]
+{"Mode":"plain","TestFiles":1600,"TotalBytes":2902763578,"ElapsedMilliseconds":2684.0949,"Success":true,"ClassifiedFiles":1600,"ArchivedFiles":1600,"NativeError":null,"ReadBytes":2902763578,"WriteBytes":2902763578,"Evidence":"[LOCAL_PATH]"}

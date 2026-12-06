@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Reference Include="MediaTools.Services">
+      <HintPath>../baseline-libs/MediaTools.Services.dll</HintPath>
+    </Reference>
+    <Reference Include="MediaTools.Shared">
+      <HintPath>../baseline-libs/MediaTools.Shared.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>
