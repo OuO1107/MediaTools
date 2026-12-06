@@ -24,6 +24,8 @@ namespace MediaTools.Modules.Sorter
         public string Source { get; }
         public string Target { get; }
         public bool Copied { get; internal set; }
+        public string MoveMethod { get; internal set; } = string.Empty;
+        public bool RetainedCopy { get; internal set; }
         public string Archive { get; internal set; } = string.Empty;
         public string Error { get; internal set; } = string.Empty;
     }
@@ -42,7 +44,7 @@ namespace MediaTools.Modules.Sorter
             var entries = result.Outcomes.SelectMany(item =>
             {
                 var actions = new List<object>();
-                if (item.Copied) actions.Add(new { Kind = "Copy", item.Source, Target = item.Target, State = "Applied", UndoState = "None" });
+                if (item.RetainedCopy) actions.Add(new { Kind = "Copy", item.Source, Target = item.Target, State = "Applied", UndoState = "None" });
                 if (item.Archive.Length > 0) actions.Add(new { Kind = "Archive", item.Source, Target = item.Archive, State = "Applied", UndoState = "None" });
                 return actions;
             }).ToArray();

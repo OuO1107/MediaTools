@@ -57,7 +57,7 @@ namespace MediaTools.WinUI.Ingest
                         foreach (ExtensionSortOutcome outcome in result.Outcomes)
                         {
                             var file = files.First(item => IngestFinalLocations.Comparer.Equals(item.CopyDestination, outcome.Source));
-                            // 分类已发布而归置失败时不重复复制，具体错误仍保留并列出。
+                            // 仅完整移动成功才标记完成；失败保留源位置及逐项错误供重试。
                             file.SortHandled = outcome.Copied;
                             file.SortError = outcome.Error;
                             if (outcome.Copied) file.Destination = outcome.Target;
