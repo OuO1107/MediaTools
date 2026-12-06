@@ -1,0 +1,79 @@
+[
+    {
+        "Directory":  "F:\\小梁素材\\视频素材\\2612\\261205牛仔派对",
+        "Count":  1,
+        "Bytes":  134369047,
+        "Types":  [
+                      {
+                          "Name":  ".MP4",
+                          "Count":  1
+                      }
+                  ]
+    },
+    {
+        "Directory":  "F:\\小梁素材\\视频素材\\2612\\261205牛仔派对\\261205牛仔派对原素材",
+        "Count":  74,
+        "Bytes":  5513791768,
+        "Types":  [
+                      {
+                          "Name":  ".MP4",
+                          "Count":  74
+                      }
+                  ]
+    },
+    {
+        "Directory":  "F:\\小梁素材\\视频素材\\2612\\261205牛仔派对\\261205牛仔派对横版素材",
+        "Count":  270,
+        "Bytes":  11965622199,
+        "Types":  [
+                      {
+                          "Name":  ".MP4",
+                          "Count":  135
+                      },
+                      {
+                          "Name":  ".XML",
+                          "Count":  135
+                      }
+                  ]
+    },
+    {
+        "Directory":  "F:\\小梁素材\\视频素材\\2612\\261205牛仔派对\\arw",
+        "Count":  270,
+        "Bytes":  4355695782,
+        "Types":  [
+                      {
+                          "Name":  ".dng",
+                          "Count":  27
+                      },
+                      {
+                          "Name":  ".ARW",
+                          "Count":  243
+                      }
+                  ]
+    },
+    {
+        "Directory":  "F:\\小梁素材\\视频素材\\2612\\261205牛仔派对\\_orientation_sort_batches\\20261205-011653-27dc9d1c58fc4f178165f7d11c28ed65",
+        "Count":  3,
+        "Bytes":  81020,
+        "Types":  [
+                      {
+                          "Name":  ".json",
+                          "Count":  1
+                      },
+                      {
+                          "Name":  ".lock",
+                          "Count":  2
+                      }
+                  ]
+    }
+]
+[
+    {
+        "FullName":  "D:\\muse\\MediaTools\\src\\MediaTools.App\\bin\\x64\\Release\\net10.0-windows\\win-x64\\MediaTools.Modules.dll",
+        "Length":  128000
+    },
+    {
+        "FullName":  "D:\\muse\\MediaTools\\winui\\src\\MediaTools.Services\\bin\\x64\\Debug\\net10.0\\MediaTools.Services.dll",
+        "Length":  93696
+    }
+]

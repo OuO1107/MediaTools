@@ -1,0 +1,4 @@
+准备完成：270 文件，4355695782 字节。D:\muse\MediaTools-fastsort-1206\measurements\current-photos270-w1\photos
+{"ElapsedMilliseconds":69817.9288,"Success":true,"ClassifiedFiles":270,"ArchivedFiles":270,"ReadBytes":4355695782,"WriteBytes":4356027864,"Evidence":"D:\\muse\\MediaTools-fastsort-1206\\measurements\\current-photos270-w1\\timing.json"}
+准备完成：270 文件，4355695782 字节。D:\muse\MediaTools-fastsort-1206\measurements\current-photos270-w4\photos
+{"ElapsedMilliseconds":44814.2243,"Success":true,"ClassifiedFiles":270,"ArchivedFiles":270,"ReadBytes":4355695782,"WriteBytes":4356027864,"Evidence":"D:\\muse\\MediaTools-fastsort-1206\\measurements\\current-photos270-w4\\timing.json"}

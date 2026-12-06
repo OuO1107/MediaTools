@@ -1,0 +1,63 @@
+{
+    "Host":  "LLWBGEAOOTCLROJ",
+    "Root":  "F:\\小梁素材\\视频素材\\2612\\261205牛仔派对",
+    "Count":  618,
+    "Bytes":  21969559816,
+    "Groups":  [
+                   {
+                       "Name":  ".MP4",
+                       "Count":  210
+                   },
+                   {
+                       "Name":  ".XML",
+                       "Count":  135
+                   },
+                   {
+                       "Name":  ".dng",
+                       "Count":  27
+                   },
+                   {
+                       "Name":  ".ARW",
+                       "Count":  243
+                   },
+                   {
+                       "Name":  ".json",
+                       "Count":  1
+                   },
+                   {
+                       "Name":  ".lock",
+                       "Count":  2
+                   }
+               ],
+    "Children":  [
+                     {
+                         "Name":  "261205牛仔派对原素材",
+                         "PSIsContainer":  true
+                     },
+                     {
+                         "Name":  "261205牛仔派对横版素材",
+                         "PSIsContainer":  true
+                     },
+                     {
+                         "Name":  "arw",
+                         "PSIsContainer":  true
+                     },
+                     {
+                         "Name":  "_orientation_sort_batches",
+                         "PSIsContainer":  true
+                     },
+                     {
+                         "Name":  "C20261205_6795.MP4",
+                         "PSIsContainer":  false
+                     }
+                 ],
+    "Dotnet":  "C:\\Program Files\\dotnet\\dotnet.exe",
+    "Repo":  "69742b48b9d8980cd5b6c97aa58956f4bcc9c016",
+    "Wpf":  [
+                {
+                    "FullName":  "D:\\muse\\MediaTools\\src\\MediaTools.App\\bin\\x64\\Release\\net10.0-windows\\win-x64\\素材工作台.exe",
+                    "Length":  287232,
+                    "LastWriteTime":  "\/Date(1796548748673)\/"
+                }
+            ]
+}

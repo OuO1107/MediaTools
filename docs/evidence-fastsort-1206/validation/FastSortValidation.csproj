@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>false</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\winui\src\MediaTools.Services\MediaTools.Services.csproj" />
+    <Compile Include="..\..\..\winui\src\MediaTools.WinUI\Ingest\CardIngestService.cs" Link="CardIngestService.cs" />
+    <Compile Include="..\..\..\winui\src\MediaTools.WinUI\Ingest\CardIngestService.Batch.cs" Link="CardIngestService.Batch.cs" />
+    <Compile Include="..\..\..\winui\src\MediaTools.WinUI\Ingest\IngestBatchProcessor.cs" Link="IngestBatchProcessor.cs" />
+    <Compile Include="..\..\..\winui\src\MediaTools.WinUI\Ingest\IngestTaskCoordinator.cs" Link="IngestTaskCoordinator.cs" />
+    <Compile Include="..\..\..\winui\src\MediaTools.WinUI\Ingest\IngestFinalLocations.cs" Link="IngestFinalLocations.cs" />
+    <Compile Include="..\..\..\winui\src\MediaTools.WinUI\Settings\SettingsService.cs" Link="SettingsService.cs" />
+    <Compile Include="..\..\..\winui\src\MediaTools.WinUI\Settings\WinUiSettings.cs" Link="WinUiSettings.cs" />
+    <Compile Include="..\..\..\winui\src\MediaTools.WinUI\Settings\JsonSettingsStore.cs" Link="JsonSettingsStore.cs" />
+    <Compile Include="..\..\..\winui\src\MediaTools.WinUI\Settings\AccentColorSettings.cs" Link="AccentColorSettings.cs" />
+  </ItemGroup>
+</Project>
