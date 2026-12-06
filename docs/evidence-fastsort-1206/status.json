@@ -1,7 +1,7 @@
 {
-  "At": "2026-12-06T20:20:16.3878188+08:00",
+  "At": "2026-12-06T20:22:08.4708426+08:00",
   "Task": "tid-xc-fastsort-1206",
-  "Status": "B已实施并验证；八轮计时完成；200倍性能验收未通过",
+  "Status": "B已实施并验证；200倍性能验收未通过；R2最终交卷信已发，等待验收",
   "Branch": "Dylan-1107/fastsort-1206",
   "Baseline": "d34516633a7b1ec62e66edf70601b0f55c7c4a10",
   "Host": "LLWBGEAOOTCLROJ",
@@ -20,9 +20,7 @@
     "Assertions": 41,
     "Evidence": "validation-result.json"
   },
-  "Pending": [
-    "R2最终交卷信及回执归档"
-  ],
+  "Pending": [],
   "ProductionCommit": "b7d31edf46cf9b572aef597bbd33bb1e66127181",
   "CurrentMilliseconds": 449324.09,
   "Speedup": 2.5624491268651988,
@@ -39,8 +37,16 @@
   "EveryMeasurementEligible": true,
   "DeliveryReport": "REPORT.md",
   "Letter": {
-    "State": "待发送",
+    "State": "已发",
     "StatusArgument": "failed",
-    "Receipt": "letter-final-receipt.txt"
-  }
+    "Receipt": "letter-final-receipt.txt",
+    "SentAt": "2026-12-06T20:20:50.0716493+08:00",
+    "HttpStatus": 200,
+    "Attempts": 1
+  },
+  "UnmetAcceptance": [
+    "200倍总耗时提速"
+  ],
+  "ReportCommit": "ef7f82e",
+  "ActiveOfficeMeasurementProcesses": 0
 }
