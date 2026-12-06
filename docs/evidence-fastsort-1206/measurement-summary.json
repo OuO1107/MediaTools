@@ -1,0 +1,184 @@
+{
+  "GeneratedAt": "2026-12-06T20:11:13.6329564+08:00",
+  "Task": "tid-xc-fastsort-1206",
+  "Measurements": [
+    {
+      "Label": "baseline-all618-w32",
+      "MeasuredAt": "2026-12-06T19:07:09.0898726+08:00",
+      "Host": "LLWBGEAOOTCLROJ",
+      "Workers": 32,
+      "InputFiles": 618,
+      "InputBytes": 21969559816,
+      "Seconds": 1151.3701221000001,
+      "CpuSeconds": 892.71875,
+      "ReadBytes": 219696202768,
+      "WriteBytes": 22403025763,
+      "Success": true,
+      "Classified": 480,
+      "Archived": 480,
+      "FileErrors": 0,
+      "Eligible": true,
+      "Evidence": "office-results/measurements/baseline-all618-w32-timing.json"
+    },
+    {
+      "Label": "current-all618-w32",
+      "MeasuredAt": "2026-12-06T19:29:45.8143527+08:00",
+      "Host": "LLWBGEAOOTCLROJ",
+      "Workers": 32,
+      "InputFiles": 618,
+      "InputBytes": 21969559816,
+      "Seconds": 449.32409,
+      "CpuSeconds": 2.46875,
+      "ReadBytes": 21969187446,
+      "WriteBytes": 21969767805,
+      "Success": true,
+      "Classified": 480,
+      "Archived": 480,
+      "FileErrors": 0,
+      "Eligible": true,
+      "Evidence": "office-results/measurements/current-all618-w32-timing.json"
+    },
+    {
+      "Label": "current-photos270-w1",
+      "MeasuredAt": "2026-12-06T20:06:09.0780745+08:00",
+      "Host": "LLWBGEAOOTCLROJ",
+      "Workers": 1,
+      "InputFiles": 270,
+      "InputBytes": 4355695782,
+      "Seconds": 69.81792879999999,
+      "CpuSeconds": 0.96875,
+      "ReadBytes": 4355695782,
+      "WriteBytes": 4356027864,
+      "Success": true,
+      "Classified": 270,
+      "Archived": 270,
+      "FileErrors": 0,
+      "Eligible": true,
+      "Evidence": "office-results/measurements/current-photos270-w1-timing.json"
+    },
+    {
+      "Label": "current-photos270-w32",
+      "MeasuredAt": "2026-12-06T19:59:23.8542474+08:00",
+      "Host": "LLWBGEAOOTCLROJ",
+      "Workers": 32,
+      "InputFiles": 270,
+      "InputBytes": 4355695782,
+      "Seconds": 45.289525000000005,
+      "CpuSeconds": 1.140625,
+      "ReadBytes": 4355695782,
+      "WriteBytes": 4356030565,
+      "Success": true,
+      "Classified": 270,
+      "Archived": 270,
+      "FileErrors": 0,
+      "Eligible": true,
+      "Evidence": "office-results/measurements/current-photos270-w32-timing.json"
+    },
+    {
+      "Label": "current-photos270-w4",
+      "MeasuredAt": "2026-12-06T20:07:54.3881911+08:00",
+      "Host": "LLWBGEAOOTCLROJ",
+      "Workers": 4,
+      "InputFiles": 270,
+      "InputBytes": 4355695782,
+      "Seconds": 44.8142243,
+      "CpuSeconds": 0.78125,
+      "ReadBytes": 4355695782,
+      "WriteBytes": 4356027864,
+      "Success": true,
+      "Classified": 270,
+      "Archived": 270,
+      "FileErrors": 0,
+      "Eligible": true,
+      "Evidence": "office-results/measurements/current-photos270-w4-timing.json"
+    },
+    {
+      "Label": "wpf-all618-w32",
+      "MeasuredAt": "2026-12-06T19:40:53.2153371+08:00",
+      "Host": "LLWBGEAOOTCLROJ",
+      "Workers": 32,
+      "InputFiles": 618,
+      "InputBytes": 21969559816,
+      "Seconds": 1074.3277438,
+      "CpuSeconds": 861.65625,
+      "ReadBytes": 219696193163,
+      "WriteBytes": 22393773753,
+      "Success": true,
+      "Classified": 480,
+      "Archived": 480,
+      "FileErrors": 0,
+      "Eligible": true,
+      "Evidence": "office-results/measurements/wpf-all618-w32-timing.json"
+    },
+    {
+      "Label": "wpf-photos270-w32",
+      "MeasuredAt": "2026-12-06T20:00:58.5458158+08:00",
+      "Host": "LLWBGEAOOTCLROJ",
+      "Workers": 32,
+      "InputFiles": 270,
+      "InputBytes": 4355695782,
+      "Seconds": 274.50205589999996,
+      "CpuSeconds": 174.125,
+      "ReadBytes": 43557205293,
+      "WriteBytes": 4489995994,
+      "Success": true,
+      "Classified": 270,
+      "Archived": 270,
+      "FileErrors": 0,
+      "Eligible": true,
+      "Evidence": "office-results/measurements/wpf-photos270-w32-timing.json"
+    }
+  ],
+  "Comparisons": [
+    {
+      "Before": "baseline-all618-w32",
+      "After": "current-all618-w32",
+      "Eligible": true,
+      "Speedup": 2.5624491268651988
+    },
+    {
+      "Before": "wpf-all618-w32",
+      "After": "current-all618-w32",
+      "Eligible": true,
+      "Speedup": 2.390986300779021
+    },
+    {
+      "Before": "baseline-all618-w32",
+      "After": "current-all618-w1",
+      "Eligible": false,
+      "Speedup": null
+    },
+    {
+      "Before": "wpf-all618-w32",
+      "After": "current-all618-w1",
+      "Eligible": false,
+      "Speedup": null
+    },
+    {
+      "Before": "current-all618-w32",
+      "After": "current-all618-w1",
+      "Eligible": false,
+      "Speedup": null
+    },
+    {
+      "Before": "wpf-photos270-w32",
+      "After": "current-photos270-w32",
+      "Eligible": true,
+      "Speedup": 6.061049567201244
+    },
+    {
+      "Before": "current-photos270-w32",
+      "After": "current-photos270-w1",
+      "Eligible": true,
+      "Speedup": 0.6486804432388148
+    },
+    {
+      "Before": "current-photos270-w32",
+      "After": "current-photos270-w4",
+      "Eligible": true,
+      "Speedup": 1.0106060231416303
+    }
+  ],
+  "RequiredSecondsFor200": 5.756850610500001,
+  "Note": "真实服务调用；夹具准备不计时；未清系统缓存，不能称冷盘；不含UI启动；只对成功且数量相同的完整运行算倍数。"
+}

@@ -1,0 +1,19 @@
+{
+  "SameSourceOrder": true,
+  "SameDeclaredLengths": true,
+  "Runs": [
+    {
+      "Run": "baseline-all618-w32",
+      "Count": 618,
+      "Bytes": 21969559816,
+      "At": "2026-12-06T19:07:08.8146023+08:00"
+    },
+    {
+      "Run": "current-all618-w32",
+      "Count": 618,
+      "Bytes": 21969559816,
+      "At": "2026-12-06T19:29:45.5659987+08:00"
+    }
+  ],
+  "Note": "只比较夹具准备记录，未回读媒体；准备不计时"
+}

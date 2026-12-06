@@ -1,0 +1,22 @@
+[
+  {
+    "Path": "src/MediaTools.Modules/Sorter/SorterService.cs",
+    "Hash": "54431825BCD65FE333708DE3383D2C05FFE3FC2F21DF29D057D9A6DB7CCE394D"
+  },
+  {
+    "Path": "src/MediaTools.Modules/Sorter/SortManifestSession.cs",
+    "Hash": "E3BB3EC8D2ED73FA5B132E186D16E900D754A05B7D11BB2C0F1805C51A516364"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Ingest/CardIngestService.cs",
+    "Hash": "D586FE7FC224F60970BC3BA5FCDEF60C512040D22FCE61816C503E7E8DA4BD33"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Ingest/IngestBatchProcessor.cs",
+    "Hash": "33024548BCA0E8031889E2EEEC3A630DC1DBC00F1C8F2FC2ED1D4E6D0B37B841"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml.cs",
+    "Hash": "96B18F1B799920F3080CFEBA3F0D4BE67E20E8F98873A2727D9D4444A745F085"
+  }
+]

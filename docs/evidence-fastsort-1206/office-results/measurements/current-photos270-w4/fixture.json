@@ -1,0 +1,1361 @@
+{
+  "CreatedAt": "2026-12-06T20:07:54.2792315+08:00",
+  "Host": "LLWBGEAOOTCLROJ",
+  "TestFiles": 270,
+  "TotalBytes": 4355695782,
+  "RepeatedSeeds": false,
+  "PreparationExcluded": true,
+  "Note": "\u6307\u5B9A\u76EE\u5F55\u9010\u4E2A\u7269\u7406\u6587\u4EF6\u53EA\u8BFB\u590D\u5236\u540E\u7F16\u53F7\uFF1B\u4FDD\u7559\u5B9E\u9645\u6269\u5C55\u540D\uFF0C\u672A\u751F\u6210\u6216\u5FAA\u73AF\u590D\u5236\u56FE\u7247\u3002",
+  "Files": [
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02008-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 29237386
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02008.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15081472
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02009-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 28855210
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02009.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14798848
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02010.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15048704
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02011-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30099430
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02011.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15052800
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02012.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14733312
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02013.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14786560
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02014.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14675968
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02015.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14761984
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02016.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14303232
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02017.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14499840
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02018.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14499840
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02019.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14544896
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02020.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14548992
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02021.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14540800
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02022.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14569472
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02023-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30346170
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02023.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14561280
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02024.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14471168
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02025.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14491648
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02026-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30491866
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02026.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14675968
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02027.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14696448
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02028.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14487552
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02029.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14467072
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02030.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14417920
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02031.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14413824
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02032.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14516224
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02033.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14561280
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02034.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14475264
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02035.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14569472
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02036.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14544896
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02037.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14487552
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02038.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14475264
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02039.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14422016
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02040.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14405632
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02041-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30777308
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02041.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14434304
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02042.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14462976
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02043.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14434304
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02044.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14389248
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02045.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14577664
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02046.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14434304
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02047.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14417920
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02048.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14422016
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02049.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14426112
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02050.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14557184
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02051.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14569472
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02052.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14635008
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02053.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14639104
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02054.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14610432
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02055.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14524416
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02056.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14610432
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02057.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14606336
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02058.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14610432
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02059.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14413824
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02060.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14434304
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02061.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14381056
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02062.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14393344
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02063.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14307328
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02064-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 29195164
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02064.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14356480
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02065.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14323712
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02066.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14401536
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02067.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14409728
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02068.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14311424
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02069.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14327808
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02070.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14385152
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02071-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 27956304
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02071.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14381056
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02072.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14368768
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02073.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14360576
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02075.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15118336
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02076-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30561256
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02076.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15110144
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02077.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15106048
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02078.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15106048
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02079.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15093760
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02080.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15085568
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02081.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15089664
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02082.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15106048
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02083.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15048704
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02084.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15044608
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02085.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15097856
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02086-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30466148
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02086.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15085568
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02087.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14290944
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02088.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14249984
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02089.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14352384
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02090.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14442496
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02091.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14573568
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02092.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14553088
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02093-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 28189796
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02093.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14073856
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02094.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14217216
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02095.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14217216
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02096.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14245888
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02097-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 28717116
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02097.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14106624
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02098.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14303232
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02099.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14286848
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02100-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 28366844
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02100.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14573568
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02101.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14503936
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02102.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14462976
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02103.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14450688
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02104.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14438400
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02105.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14499840
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02106.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14512128
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02107-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 28099192
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02107.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14508032
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02108.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14381056
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02109.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14426112
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02110.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14405632
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02111-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30509146
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02111.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14401536
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02112.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14430208
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02113.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14344192
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02114-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30559556
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02114.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14557184
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02115.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14569472
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02116.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14573568
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02117.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14491648
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02118.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14495744
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02119.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14467072
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02120.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14548992
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02121-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 29755906
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02121.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14528512
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02122.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14512128
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02123.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14385152
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02124.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14508032
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02125-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30117922
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02125.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14483456
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02126.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14512128
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02127.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14532608
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02128.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14589952
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02129.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14524416
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02130.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14532608
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02131.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14753792
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02132-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30016680
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02132.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14303232
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02133.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14372864
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02134.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14348288
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02135.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14282752
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02136.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14381056
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02137.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14450688
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02138.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14434304
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02139.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14245888
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02140.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14422016
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02141-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30056564
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02141.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14372864
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02142.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14462976
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02143.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14417920
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02144.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14381056
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02145.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14430208
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02146.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14454784
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02147.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14352384
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02148.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14311424
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02149.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14409728
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02150.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14376960
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02151.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14573568
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02152-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 31264992
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02152.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14569472
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02153.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14589952
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02154-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30749732
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02154.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14422016
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02155.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14483456
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02156.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14471168
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02157.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14569472
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02158.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14643200
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02159.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14831616
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02160.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14827520
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02161.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14811136
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02162.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14897152
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02163-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 31432578
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02163.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14839808
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02164.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14782464
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02165.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14782464
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02166.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14696448
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02167.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14700544
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02168-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 31025020
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02168.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14692352
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02169.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14733312
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02170.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14708736
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02171.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14708736
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02172.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14696448
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02173-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 29614570
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02173.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14385152
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02174.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14401536
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02175.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14381056
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02176.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14352384
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02177.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14405632
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02178.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14729216
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02179.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14921728
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02180.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14876672
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02181.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14704640
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02182.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14704640
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02183.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14745600
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02184-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 31007186
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02184.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14753792
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02185.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14766080
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02186.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14667776
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02187.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14770176
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02188.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14209024
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02189.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14536704
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02190.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14221312
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02191.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14376960
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02192.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14331904
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02193.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14569472
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02194.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14434304
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02195.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14487552
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02196.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15138816
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02197.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15204352
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02198.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14966784
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02199.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15142912
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02200.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15257600
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02201.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15106048
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02202.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14954496
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02203.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14893056
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02204.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14946304
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02205.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15118336
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02206.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15007744
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02207.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15114240
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02208.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15179776
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02209.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14770176
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02210.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14630912
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02211.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14729216
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02212.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14794752
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02213.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15171584
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02214.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14749696
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02215.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14807040
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02216.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15097856
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02217.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14958592
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02218.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15159296
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02219.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15204352
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02220.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15147008
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02221.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15196160
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02222.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14946304
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02223.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14991360
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02224.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14893056
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02225.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14774272
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02226.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15036416
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02227.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14753792
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02228.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14725120
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02229.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 13873152
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02230.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15208448
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02231.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15183872
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02232-\u5DF2\u589E\u5F3A-\u964D\u566A.dng",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 30050356
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02232.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15163392
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02233.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14934016
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02234.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14618624
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02235.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14622720
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02236.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14639104
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02237.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14823424
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02238.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15097856
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02239.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 15110144
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02240.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14340096
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02241.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14151680
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02242.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14168064
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02243.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14290944
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02244.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14135296
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02245.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14192640
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02246.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14192640
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02247.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14147584
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02248.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14041088
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02249.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14028800
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02250.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14127104
+    },
+    {
+      "Original": "F:\\\u5C0F\u6881\u7D20\u6750\\\u89C6\u9891\u7D20\u6750\\2612\\261205\u725B\u4ED4\u6D3E\u5BF9\\arw\\DSC02251.ARW",
+      "Staged": "[LOCAL_PATH]",
+      "Length": 14127104
+    }
+  ]
+}
