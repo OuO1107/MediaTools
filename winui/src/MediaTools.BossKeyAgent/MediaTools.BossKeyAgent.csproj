@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>MediaTools.BossKeyAgent</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="BossKeyAgentLoop.cs" />
+    <ProjectReference Include="..\MediaTools.Windows\MediaTools.Windows.csproj" />
+  </ItemGroup>
+  <!-- 独立控制台入口，不依赖 WinUI / Windows App Runtime，也不是主 UI 的启动器。 -->
+</Project>
