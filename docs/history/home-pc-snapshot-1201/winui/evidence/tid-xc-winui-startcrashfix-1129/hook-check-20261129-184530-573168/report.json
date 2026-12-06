@@ -1,0 +1,228 @@
+{
+  "at": "2026-11-29T18:45:30.597309+08:00",
+  "steps": [
+    {
+      "label": "csc StartupEarlyTrace",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "-noconfig",
+        "@[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": ""
+    },
+    {
+      "label": "csc EarlyHookFixture",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "-noconfig",
+        "@[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": ""
+    },
+    {
+      "label": "csc NonTargetFixture",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]",
+        "-noconfig",
+        "@[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": ""
+    },
+    {
+      "label": "fixture red-nohook",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": -6,
+      "output": "Unhandled exception. System.TypeLoadException: FIXTURE_PRE_MAIN_TYPELOAD\n   at EarlyHookFixture.BeforeMain()\n   at .cctor()\n"
+    },
+    {
+      "label": "fixture red",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": -6,
+      "output": "Unhandled exception. System.TypeLoadException: FIXTURE_PRE_MAIN_TYPELOAD\n   at EarlyHookFixture.BeforeMain()\n   at .cctor()\n"
+    },
+    {
+      "label": "fixture red-repeat",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": -6,
+      "output": "Unhandled exception. System.TypeLoadException: FIXTURE_PRE_MAIN_TYPELOAD\n   at EarlyHookFixture.BeforeMain()\n   at .cctor()\n"
+    },
+    {
+      "label": "fixture green",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": "FIXTURE_MAIN_REACHED\n"
+    },
+    {
+      "label": "fixture green-repeat",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": "FIXTURE_MAIN_REACHED\n"
+    },
+    {
+      "label": "fixture fallback-red",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": -6,
+      "output": "Unhandled exception. System.TypeLoadException: FIXTURE_PRE_MAIN_TYPELOAD\n   at EarlyHookFixture.BeforeMain()\n   at .cctor()\n"
+    },
+    {
+      "label": "fixture blocked-green",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": "FIXTURE_MAIN_REACHED\n"
+    },
+    {
+      "label": "fixture blocked-red",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": -6,
+      "output": "Unhandled exception. System.TypeLoadException: FIXTURE_PRE_MAIN_TYPELOAD\n   at EarlyHookFixture.BeforeMain()\n   at .cctor()\n"
+    },
+    {
+      "label": "fixture non-target",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": "FIXTURE_MAIN_REACHED\n"
+    },
+    {
+      "label": "fixture host-trace",
+      "command": [
+        "[LOCAL_UNIX_PATH]",
+        "[LOCAL_UNIX_PATH]"
+      ],
+      "returncode": 0,
+      "output": "FIXTURE_MAIN_REACHED\n"
+    }
+  ],
+  "cases": [
+    {
+      "label": "red-nohook",
+      "returncode": -6,
+      "main_reached": false,
+      "logs": [],
+      "result": "PASS"
+    },
+    {
+      "label": "red",
+      "returncode": -6,
+      "main_reached": false,
+      "logs": [
+        "winui/evidence/tid-xc-winui-startcrashfix-1129/hook-check-20261129-184530-573168/red/local/MediaTools.WinUI/StartupDiagnostics/startup-preapp-20261129-184542.0342808-p549648.log"
+      ],
+      "result": "PASS"
+    },
+    {
+      "label": "red-repeat",
+      "returncode": -6,
+      "main_reached": false,
+      "logs": [
+        "winui/evidence/tid-xc-winui-startcrashfix-1129/hook-check-20261129-184530-573168/red-repeat/local/MediaTools.WinUI/StartupDiagnostics/startup-preapp-20261129-184542.3902027-p549657.log"
+      ],
+      "result": "PASS"
+    },
+    {
+      "label": "green",
+      "returncode": 0,
+      "main_reached": true,
+      "logs": [
+        "winui/evidence/tid-xc-winui-startcrashfix-1129/hook-check-20261129-184530-573168/green/local/MediaTools.WinUI/StartupDiagnostics/startup-preapp-20261129-184543.1358293-p549688.log"
+      ],
+      "result": "PASS"
+    },
+    {
+      "label": "green-repeat",
+      "returncode": 0,
+      "main_reached": true,
+      "logs": [
+        "winui/evidence/tid-xc-winui-startcrashfix-1129/hook-check-20261129-184530-573168/green-repeat/local/MediaTools.WinUI/StartupDiagnostics/startup-preapp-20261129-184543.3518149-p549779.log"
+      ],
+      "result": "PASS"
+    },
+    {
+      "label": "fallback-red",
+      "returncode": -6,
+      "main_reached": false,
+      "logs": [
+        "winui/evidence/tid-xc-winui-startcrashfix-1129/hook-check-20261129-184530-573168/fallback-red/temp/MediaTools.WinUI-StartupDiagnostics/startup-preapp-20261129-184543.6341649-p549813.log"
+      ],
+      "result": "PASS"
+    },
+    {
+      "label": "blocked-green",
+      "returncode": 0,
+      "main_reached": true,
+      "logs": [],
+      "result": "PASS"
+    },
+    {
+      "label": "blocked-red",
+      "returncode": -6,
+      "main_reached": false,
+      "logs": [],
+      "result": "PASS"
+    },
+    {
+      "label": "non-target",
+      "returncode": 0,
+      "main_reached": true,
+      "logs": [],
+      "result": "PASS"
+    },
+    {
+      "label": "host-trace",
+      "returncode": 0,
+      "main_reached": true,
+      "logs": [
+        "winui/evidence/tid-xc-winui-startcrashfix-1129/hook-check-20261129-184530-573168/host-trace/local/MediaTools.WinUI/StartupDiagnostics/startup-preapp-20261129-184545.0407899-p549887.log"
+      ],
+      "result": "PASS"
+    }
+  ],
+  "sources": {
+    "StartupEarlyTrace.cs": "3631d27810be5c91dba230204087660904c3bf6f64537cf767be772dfa357a92",
+    "EarlyHookFixture.cs": "ad163dc398b84259798a86c2b5e2ede4458704c52d8415ae15685418b0904572"
+  },
+  "not_verified": [
+    "Windows PowerShell 包装器执行",
+    "原 Windows 闪退/原生 fail-fast",
+    "真机窗口与截图"
+  ],
+  "host_trace": {
+    "path": "winui/evidence/tid-xc-winui-startcrashfix-1129/hook-check-20261129-184530-573168/host-trace/host-trace.log",
+    "bytes": 270172
+  },
+  "result": "PASS_PRE_MAIN_HOOK_FIXTURES_ONLY",
+  "hook": "winui/evidence/tid-xc-winui-startcrashfix-1129/hook-check-20261129-184530-573168/StartupEarlyTrace.dll",
+  "hook_sha256": "846b14e9cb7ae7abcc56e8340de313e56dfb26dbbbcd2bee7966eeae59c0ec10"
+}
