@@ -119,7 +119,9 @@ namespace MediaTools.Core.Theme
                 {
                     _host = host;
                     _indicator = indicator;
-                    _translate = indicator.RenderTransform as TranslateTransform;
+                    // 模板内的 Freezable 可能共享并冻结；每个选中块持有自己的可写副本。
+                    _translate = (indicator.RenderTransform as TranslateTransform)?.CloneCurrentValue();
+                    if (_translate != null) indicator.RenderTransform = _translate;
                     _target = Rect.Empty;
                 }
                 if (_translate == null) return;
