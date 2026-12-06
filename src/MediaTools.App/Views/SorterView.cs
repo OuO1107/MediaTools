@@ -13,7 +13,7 @@ using MediaTools.Modules.Sorter;
 namespace MediaTools.App.Views
 {
     /// <summary>素材整理页。默认保留原素材，删除原件是显式开关且带风险说明。</summary>
-    public class SorterView : UserControl
+    public partial class SorterView : UserControl
     {
         private readonly AppContext _context;
         private readonly TextBlock _pathText;
@@ -160,7 +160,7 @@ namespace MediaTools.App.Views
             // 不用下拉：原型就是这么画的，且平铺比下拉少一次点击、当前值一眼可见。
             // 样式（Segmented / SegmentItem）在 Controls.xaml 里本来就定义好了，
             // 之前这里是 new ComboBox()，等于这套样式一直没人用。
-            _mode = Fluent.SegmentedListBox(new string[] { "快速模式", "准确模式" }, 1);
+            _mode = Fluent.SegmentedListBox(new string[] { "快速", "准确" }, 1);
             _mode.SelectionChanged += OnOptionChanged;
             AutomationProperties.SetName(_mode, "识别模式");
             // 说明按当前模式与依赖动态更新。
@@ -226,6 +226,7 @@ namespace MediaTools.App.Views
             _progressText = Fluent.Caption("就绪");
             Fluent.Style(_progressText, Fluent.StyleProgressStatus);
             tableBody.Children.Add(_progressText);
+            tableBody.Children.Add(BuildUndoButton());
             root.Children.Add(Fluent.Card("扫描结果", "按分组统计", tableBody));
 
             // 日志区：套轨 A 的 LogView（等宽、卡片描边、圆角、Auto 滚动）。
@@ -799,9 +800,12 @@ namespace MediaTools.App.Views
                 }
                 finally
                 {
-                    // 无条件恢复 UI：成功、失败、取消三条路径都要经过这里。
-                    // 改造前 SetBusy(false) 只写在成功回调里，异常时按钮就永久灰掉了。
-                    Dispatcher.BeginInvoke(new Action(delegate { SetBusy(false); }));
+                    // 取消和异常也可能已经搬过部分素材，最近记录不能只在成功时保存。
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        RememberLastSortManifest();
+                        SetBusy(false);
+                    }));
                 }
             });
         }
@@ -853,6 +857,7 @@ namespace MediaTools.App.Views
             _busy = busy;
             _runButton.IsEnabled = !busy;
             _scanButton.IsEnabled = !busy;
+            UpdateUndoButton();
             // 忙碌时启用取消；空闲时禁用并复位取消标志，避免上一轮的取消请求
             // 泄漏到下一次任务（否则新一轮一启动就会被立刻取消）。
             _cancelButton.IsEnabled = busy;

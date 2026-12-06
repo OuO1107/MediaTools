@@ -92,9 +92,9 @@
          文字贴住分隔线 —— 消费方 SettingsView.BuildToolRow 与 Layout/Row.xaml 的
          行距都是上下各 12（与 Fluent.Row 硬编码一致），令牌必须与其同值。 -->
     <Thickness x:Key="Padding.Button">16,0</Thickness>
-    <!-- 14,7：配合 Size.SegmentedHeight(32) 的上下内边距（32 = 14 行高 + 7×2 + 2 边框）。
-         旧值 14,5 是 24 高时代的遗留，MinHeight 提到 32 后它会留下 4px 的上下不对称。 -->
-    <Thickness x:Key="Padding.SegmentedItem">14,7</Thickness>
+    <!-- 18,7：14px 正文字号、约 20px 行高 + 上下 7×2 + 外槽描边，
+         配合 Size.SegmentedHeight(36)；水平留白各加 4px，短文案更舒展。 -->
+    <Thickness x:Key="Padding.SegmentedItem">18,7</Thickness>
     <Thickness x:Key="Padding.TableCell">12,8</Thickness>
     <Thickness x:Key="Padding.Log">12</Thickness>
     <Thickness x:Key="Padding.InfoBar">16,12</Thickness>
@@ -162,8 +162,8 @@
     <!-- Win11 通知的固定宽度 364：Toast 宽度写死是刻意的（系统通知就是定宽，
          拉宽会让单行文案两侧留白失衡）。MinWidth 保留给极窄场景兜底。 -->
     <sys:Double x:Key="Size.ToastWidth">364</sys:Double>
-    <!-- 分段控件命中区：Win11 是 32，旧值 24+5×2 只有 28，低于最小命中区。 -->
-    <sys:Double x:Key="Size.SegmentedHeight">32</sys:Double>
+    <!-- 分段控件命中区 36：配合 14px 字号与 18,7 内边距；Size.HitMin(32) 不变。 -->
+    <sys:Double x:Key="Size.SegmentedHeight">36</sys:Double>
     <!-- 菜单项行高（托盘右键 / 后续右键菜单）：Win11 是 32。 -->
     <sys:Double x:Key="Size.MenuItemHeight">32</sys:Double>
 

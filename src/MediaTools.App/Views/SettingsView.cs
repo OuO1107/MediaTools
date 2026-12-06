@@ -59,7 +59,7 @@ namespace MediaTools.App.Views
             // 不用下拉的原因同 SorterView 的识别模式：三个选项都很短，
             // 平铺比下拉少一次点击，且当前生效的主题一眼可见。
             _theme = Fluent.SegmentedListBox(
-                new string[] { "跟随系统", "浅色", "深色" },
+                new string[] { "系统", "浅色", "深色" },
                 ThemeIndex(_context.Settings.Appearance.ThemeMode));
             // 无障碍：分段控件没有可见 label，读屏软件只能靠 Name 识别（UI-08）。
             System.Windows.Automation.AutomationProperties.SetName(_theme, "主题");

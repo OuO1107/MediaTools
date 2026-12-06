@@ -1348,7 +1348,7 @@ namespace MediaTools.Modules.Sorter
         }
 
         private static void ArchiveClassifiedOriginal(MediaFile file, string classifiedPath, Action<string> log,
-            SortManifestSession session = null)
+            SortManifestSession session)
         {
             if (!SourceMatches(file) || !File.Exists(classifiedPath)
                 || new FileInfo(file.Path).Length != new FileInfo(classifiedPath).Length
@@ -1367,12 +1367,7 @@ namespace MediaTools.Modules.Sorter
             }
             try
             {
-                if (session != null) session.MoveOriginal(file.Path, archive);
-                else
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(archive));
-                    File.Move(file.Path, archive);
-                }
+                session.MoveOriginal(file.Path, archive);
                 file.OriginalArchivePath = archive;
                 if (log != null) log("已归置原素材：" + archive);
             }

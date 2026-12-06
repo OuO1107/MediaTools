@@ -1,0 +1,41 @@
+{
+  "RecordedAt": "2026-11-27T04:16:46+08:00",
+  "Branch": "feat/ui-polish-1127",
+  "Status": "已改，未验；按任务约束未构建、未运行、未提交、未合并。由主代理统一编译和真实验收。",
+  "ChangedFiles": [
+    "D:/muse/MediaTools/src/MediaTools.Modules/Sorter/SortManifestSession.cs",
+    "D:/muse/MediaTools/src/MediaTools.Modules/Sorter/SortUndoService.cs",
+    "D:/muse/MediaTools/src/MediaTools.Modules/Sorter/SorterService.cs",
+    "D:/muse/MediaTools/src/MediaTools.Modules/Sorter/SorterModels.cs",
+    "D:/muse/MediaTools/src/MediaTools.Core/Settings/AppSettings.cs",
+    "D:/muse/MediaTools/tools/sorter-undo-test/SorterUndoTest.csproj",
+    "D:/muse/MediaTools/tools/sorter-undo-test/Program.cs"
+  ],
+  "Implemented": [
+    "公共 SortManifestSession.Create/ManifestPath/CopyFile/MoveOriginal/Reload/Finish/Dispose；批次全程持有 manifest.json.lock 的 FileShare.None 锁。",
+    "严格 PascalCase 协议、版本、路径位置与 Root、绝对路径、重解析点、状态和递增 Id 校验；CreatedAt 明确要求 Z 或时区偏移。",
+    "每步 Pending 先落盘、文件动作、Applied；同目录临时文件 Flush(true) 后替换，写入失败中断且不写回未确认的内存状态。",
+    "SortUndoService 实例 Undo + 静态 FindLatestManifest；整批虚拟状态预检、逆序无覆盖、每步重验、撤销进度、确认后缀续做、Pending 拒绝、重复撤销不改文件。",
+    "Copy 逆删除同时保护原件和副本句柄，按已校验句柄删除副本，避免校验后目标被替换；不递归清理目录。",
+    "Run 建会话后立即更新服务/设置索引；Native 使用会话；准确 CLI 传 --manifest，等待退出后 Reload；保留快速模式删除开关原有不删源语义。",
+    "独立验证工程包含 48 个真实文件/协议场景，含 5 个实际 Python CLI/双向锁/准确 Run 互操作场景；不依赖第三方测试框架。"
+  ],
+  "StaticEvidence": {
+    "CheckedAt": "2026-11-27T04:16:46+08:00",
+    "WhitespaceCheck": "已执行限定路径 git diff --check 及四个新增源码/工程的 git diff --no-index --check；无空白错误，仅提示 Git autocrlf 的 LF/CRLF 转换。",
+    "ScenarioCountCommand": "rg -c 'Run\\(evidence,' D:/muse/MediaTools/tools/sorter-undo-test/Program.cs",
+    "ScenarioCount": 48,
+    "RuntimeEvidence": "尚未产生，不能把源码或静态检查当作验收通过。"
+  },
+  "VerificationCommandsForCoordinator": [
+    "dotnet build \"D:\\muse\\MediaTools\\tools\\sorter-undo-test\\SorterUndoTest.csproj\" -c Release",
+    "dotnet run --project \"D:\\muse\\MediaTools\\tools\\sorter-undo-test\\SorterUndoTest.csproj\" -c Release --no-build -- --evidence \"D:\\muse\\MediaTools\\tools\\sorter-undo-test\\evidence\""
+  ],
+  "VerificationNotes": [
+    "可追加 --python / --ffprobe / --ffmpeg 的绝对路径；默认使用现有 ToolLocator 自动定位。工具缺失的真实互操作场景明确失败，不跳过冒充通过。",
+    "每次验证都在证据目录下创建唯一时间戳+Guid 子目录，合成素材、results.json、command-output.log 全部留在该子目录；不触碰真实素材，不递归清理测试目录。",
+    "重解析点用例需要创建目录符号链接权限；无权限会明确失败，须由主代理在合适权限环境真实验收。",
+    "未修改 A/B 界面、Themes、Core.Theme、App.Views、Python 脚本或主工程配置；工作区的这些既有或并行改动不属于本代理。",
+    "原子保存失败用例使用 Windows 文件共享句柄阻止替换；句柄删除的 Win32 行为必须由主代理在目标 Windows 环境运行验证。"
+  ]
+}

@@ -1,0 +1,20 @@
+PROGRESS:{"stage": "scan", "message": "正在扫描素材文件...", "current": 0, "total": 0, "completed": 0, "total_units": 0, "percent": 0.0}
+PROGRESS:{"stage": "scan", "message": "扫描完成：找到 1 个待处理视频", "current": 0, "total": 1, "completed": 0, "total_units": 4, "percent": 0.0}
+PROGRESS:{"stage": "identify", "message": "识别方向 1/1：cli.ARW", "current": 1, "total": 1, "completed": 1, "total_units": 4, "percent": 25.0}
+PROGRESS:{"stage": "copy", "message": "复制分类 1/1：cli.ARW", "current": 1, "total": 1, "completed": 2, "total_units": 4, "percent": 50.0}
+PROGRESS:{"stage": "verify", "message": "校验副本 1/1：cli.ARW", "current": 1, "total": 1, "completed": 3, "total_units": 4, "percent": 75.0}
+PROGRESS:{"stage": "report", "message": "写入整理报告：D:\\muse\\MediaTools\\docs\\evidence-xc-mediatools3-1126-c2\\cli\\1795726299957803800\\261126\\_orientation_sort_reports\\orientation_sort_20261127_045140.csv", "current": 1, "total": 1, "completed": 4, "total_units": 4, "percent": 100.0}
+Root: D:\muse\MediaTools\docs\evidence-xc-mediatools3-1126-c2\cli\1795726299957803800\261126
+Mode: execute
+Groups: 1
+Videos found: 1
+Report: D:\muse\MediaTools\docs\evidence-xc-mediatools3-1126-c2\cli\1795726299957803800\261126\_orientation_sort_reports\orientation_sort_20261127_045140.csv
+
+Counts by folder:
+  261126: arw 1
+
+Status:
+  original_archived: 1
+
+Verify same-size copies: ok 1, missing_or_bad 0
+RESULT:{"copied": 1, "skipped": 0, "review": 0, "report_path": "D:\\muse\\MediaTools\\docs\\evidence-xc-mediatools3-1126-c2\\cli\\1795726299957803800\\261126\\_orientation_sort_reports\\orientation_sort_20261127_045140.csv", "manifest_path": "D:\\muse\\MediaTools\\docs\\evidence-xc-mediatools3-1126-c2\\cli\\1795726299957803800\\261126\\_orientation_sort_batches\\20261127-045140-809883936d1649b591b86c327c961649\\manifest.json"}
