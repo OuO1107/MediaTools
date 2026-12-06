@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core.Settings;
+using MediaTools.Modules.Sorter;
 using MediaTools.WinUI.Settings;
 
 namespace MediaTools.WinUI.Ingest
@@ -15,62 +16,76 @@ namespace MediaTools.WinUI.Ingest
         private readonly CardIngestService _service;
         private readonly IngestTaskCoordinator _tasks;
         public IngestBatchProcessor(CardIngestService service, IngestTaskCoordinator? tasks = null)
-        {
-            _service = service;
-            _tasks = tasks ?? IngestTaskCoordinator.Shared;
-        }
+        { _service = service; _tasks = tasks ?? IngestTaskCoordinator.Shared; }
 
         public async Task CompleteAsync(IngestSession session, SorterOptions options,
             Action<IngestProgress> progress, CancellationToken cancellation, SettingsService? settings = null)
         {
             _tasks.Register(_service, session);
-            if (session.Options.CopyAndSort)
+            session.VerificationState = IngestVerificationState.Skipped;
+            session.VerificationError = string.Empty;
+            // XML 等附件照原收卡选项保留；它们不属于媒体分类，也不应反复出现“继续整理”。
+            foreach (var file in session.Files.Where(file => session.Options.CopyAndSort && file.IsCopied
+                && !SorterService.SupportsExtension(file.CopyDestination)))
+                file.SortHandled = true;
+            if (session.Options.CopyAndSort && !session.Files.Any(file => file.IsCopied && !file.SortHandled))
+                session.SortStatus = "本轮没有待分类的媒体；已拷入附件保留原位。";
+            if (!session.Options.CopyAndSort) session.SortStatus = "未启用拷贝并整理";
+            else foreach (string directory in session.Directories)
             {
-                foreach (string directory in session.Directories)
+                var files = session.Files.Where(file => file.IsCopied && !file.SortHandled
+                    && IngestFinalLocations.Within(directory, file.CopyDestination)).ToArray();
+                string[] batch = files.Select(file => file.CopyDestination).ToArray();
+                if (batch.Length == 0) continue;
+                cancellation.ThrowIfCancellationRequested();
+                session.SortStatus = "按后缀整理中（仅本轮文件）";
+                progress(new(0, 0, string.Empty, session.SortStatus, directory));
+                await _service.PersistAsync(session);
+                if (session.ManifestError.Length > 0) throw new IOException(session.ManifestError);
+                try
                 {
-                    string[] batch = session.Files.Where(file => file.IsCopied && !file.SortHandled
-                        && IngestFinalLocations.Within(directory, file.CopyDestination))
-                        .Select(file => file.CopyDestination).ToArray();
-                    if (batch.Length == 0) continue;
-                    cancellation.ThrowIfCancellationRequested();
-                    session.SortStatus = "整理进行中（仅本轮文件）";
-                    progress(new(0, 0, string.Empty, session.SortStatus, directory));
-                    await _service.PersistAsync(session);
-                    if (session.ManifestError.Length > 0) throw new IOException(session.ManifestError);
-                    int manifestsBefore = session.SortManifestPaths.Count;
-                    try
+                    // 仍持有全应用写租约；新结果只登记位置投影，不登记为撤销清单。
+                    await _tasks.MutateAsync(async () =>
                     {
-                        var result = await _tasks.SortAsync(directory, WinUiSettings.CopySorter(options), batch,
-                            value => progress(new(value.Percent + 1, 101, value.Message, "后台整理", directory)),
-                            _ => { }, cancellation);
-                        session.SortStatus = result.Success ? "整理完成（仅本轮文件）" : "整理已结束：" + result.Message;
-                    }
-                    catch (Exception error)
-                    {
-                        session.SortStatus = "整理未完成：" + error.Message;
-                        if (session.SortManifestPaths.Count == manifestsBefore) throw;
-                    }
-                    finally
-                    {
-                        // 部分成功不重跑；最终位置按已确认动作还原，未确认动作必须停在未完成。
-                        if (session.SortManifestPaths.Count > manifestsBefore)
-                            foreach (IngestFile file in session.Files.Where(file => batch.Contains(file.CopyDestination, IngestFinalLocations.Comparer)))
-                                file.SortHandled = true;
-                        if (settings is not null && _tasks.RecentManifest.Length > 0)
+                        var sorter = new SorterService();
+                        var result = (ExtensionSortResult)await Task.Run(() => sorter.Run(directory,
+                            WinUiSettings.CopySorter(options), null, null,
+                            value => progress(new(value.Percent + 1, 101, value.Message, "按后缀整理", directory)),
+                            _ => { }, () => cancellation.IsCancellationRequested, batch));
+                        if (result.LocationRecordPath.Length > 0)
+                            session.SortManifestPaths.Add(result.LocationRecordPath);
+                        foreach (ExtensionSortOutcome outcome in result.Outcomes)
+                        {
+                            var file = files.First(item => IngestFinalLocations.Comparer.Equals(item.CopyDestination, outcome.Source));
+                            // 分类已发布而归置失败时不重复复制，具体错误仍保留并列出。
+                            file.SortHandled = outcome.Copied;
+                            file.SortError = outcome.Error;
+                            if (outcome.Copied) file.Destination = outcome.Target;
+                        }
+                        session.SortStatus = result.Message;
+                        if (result.EnumerationErrors.Count > 0)
+                            session.SortStatus += " " + string.Join("；", result.EnumerationErrors);
+                        _tasks.Remember(directory, string.Empty);
+                        if (settings is not null)
                         {
                             var snapshot = settings.Snapshot;
-                            snapshot.Sorter.LastRoot = _tasks.RecentRoot;
-                            snapshot.Sorter.LastManifestPath = _tasks.RecentManifest;
+                            snapshot.Sorter.LastRoot = directory;
+                            snapshot.Sorter.LastManifestPath = string.Empty;
                             try { settings.Save(snapshot); }
-                            catch (Exception error) { session.SortStatus += "；最近撤销索引未保存：" + error.Message; }
+                            catch (Exception error) { session.SortStatus += "；设置未保存：" + error.Message; }
                         }
-                        await _service.PersistAsync(session);
-                    }
+                        return result;
+                    }, cancellation);
+                }
+                catch (Exception error)
+                {
+                    session.SortStatus = "整理未完成：" + error.Message;
+                    foreach (var file in files.Where(file => !file.SortHandled)) file.SortError = error.Message;
+                    throw;
                 }
             }
-            else session.SortStatus = "未启用拷贝并整理";
-            // 即使整理部分失败，也只核验可确认的实际位置；有 Pending 则明确未完成，不假过。
-            await _tasks.VerifyAsync(_service, session, progress, cancellation);
+            await _service.PersistAsync(session);
+            progress(new(1, 1, string.Empty, "后台整理已结束；未进行校验", session.Directories.LastOrDefault() ?? string.Empty));
         }
     }
 }
