@@ -9,6 +9,8 @@ using MediaTools.WinUI.Ingest;
 using MediaTools.WinUI.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Windows.Storage.Pickers;
 using global::Windows.ApplicationModel.DataTransfer;
@@ -34,7 +36,7 @@ namespace MediaTools.WinUI.Pages
         private bool _opening;
         private bool _selectingDestination;
         private bool _active;
-        private bool _verifying;
+        private bool _backgroundSorting;
         private bool IsBusy => _cancellation is not null;
 
         public IngestPage()
@@ -42,6 +44,7 @@ namespace MediaTools.WinUI.Pages
             StartupTrace.Mark("IngestPage.ctor.begin");
             StartupTrace.Run("IngestPage.InitializeComponent", InitializeComponent);
             NavigationCacheMode = NavigationCacheMode.Required;
+            Loaded += (_, _) => RefreshCopyOnlyLabels(this);
             _settings = ((App)Application.Current).Settings;
             _service = StartupTrace.Create("IngestPage.CardIngestService", () => new CardIngestService(dataDirectory: _settings.FilePath is null ? null : Path.GetDirectoryName(_settings.FilePath)));
             StartupTrace.Run("IngestPage.RefreshOptions", RefreshOptions);
@@ -258,13 +261,16 @@ namespace MediaTools.WinUI.Pages
             CancelButton.Visibility = IsBusy ? Visibility.Visible : Visibility.Collapsed;
             CancelButton.IsEnabled = IsBusy && !_cancellation!.IsCancellationRequested;
             ResultsList.IsEnabled = available;
-            // 校验仍在运行时允许打开实际文件夹；不把后台任务当成拷贝尚未完成。
-            bool canOpen = (!IsBusy || _verifying) && !_opening && !_selectingDestination;
+            // 后台整理时允许打开实际文件夹。
+            bool canOpen = (!IsBusy || _backgroundSorting) && !_opening && !_selectingDestination;
             ResultDirectorySelector.IsEnabled = canOpen;
             OpenFolderButton.IsEnabled = canOpen && ResultDirectorySelector.SelectedItem is string;
             LoadManifestButton.IsEnabled = available && _settings.FilePath is not null && !_tasks.IsMutating;
-            ContinueVerificationButton.IsEnabled = available && !_tasks.IsMutating && _session?.CanContinueVerification == true;
-            CancelButtonText.Text = _verifying ? "停止后台任务" : "取消拷贝";
+            bool canContinueSorting = _session?.Options.CopyAndSort == true
+                && _session.Files.Any(file => file.IsCopied && !file.SortHandled);
+            ContinueVerificationButton.Visibility = canContinueSorting ? Visibility.Visible : Visibility.Collapsed;
+            ContinueVerificationButton.IsEnabled = available && !_tasks.IsMutating && canContinueSorting;
+            CancelButtonText.Text = _backgroundSorting ? "停止后台任务" : "取消拷贝";
             GoSorterButton.IsEnabled = canOpen && _session?.CopyFinished == true
                 && ResultDirectorySelector.SelectedItem is string;
         }
@@ -325,7 +331,7 @@ namespace MediaTools.WinUI.Pages
                 return;
             }
             bool openAfter = OpenAfterBox.IsChecked == true;
-            BeginOperation("正在逐项补拷；坏副本先隔离，外来同路径目标不覆盖…");
+            BeginOperation("正在逐项补拷；同路径目标不覆盖…");
             try
             {
                 await _tasks.MutateAsync(async () =>
@@ -346,21 +352,26 @@ namespace MediaTools.WinUI.Pages
             ShowResult();
             bool cancelled = _cancellation!.IsCancellationRequested;
             if (_session is null || cancelled) return;
-            // 先交还文件夹操作，再启动独立核验；不等待系统打开窗口才开始后台任务。
+            if (!_session.Options.CopyAndSort)
+            {
+                await AutoOpenCopiedDirectoriesAsync(openAfter);
+                return;
+            }
+            // 拷贝结束即可打开；后台只处理本轮后缀整理。
             _cancellation.Dispose();
             _cancellation = new CancellationTokenSource();
-            _verifying = true;
-            VerificationSummaryText.Text = _session.Options.CopyAndSort ? "校验：等待本轮整理结束" : "校验：后台进行中";
-            VerificationStatusText.Text = "后台顺序：本轮整理 → 最终位置 SHA-256 校验；可切页或打开文件夹，请保留原卡。";
+            _backgroundSorting = true;
+            VerificationSummaryText.Text = "按后缀整理中";
+            VerificationStatusText.Text = "照片和视频按后缀整理；可切页或打开文件夹。本批不提供撤销。";
             _progress.Take();
             OperationProgress.Visibility = Visibility.Collapsed;
             VerificationProgress.Visibility = Visibility.Visible;
             VerificationProgress.Value = 0;
             VerificationProgress.IsIndeterminate = true;
             UpdateControls();
-            Task verification = CompleteBackgroundAsync();
+            Task sorting = CompleteBackgroundAsync();
             try { await AutoOpenCopiedDirectoriesAsync(openAfter); }
-            finally { await verification; ShowResult(); }
+            finally { await sorting; ShowResult(); }
         }
 
         private async Task CompleteBackgroundAsync()
@@ -373,16 +384,16 @@ namespace MediaTools.WinUI.Pages
             }
             catch (Exception error)
             {
-                _session.VerificationState = IngestVerificationState.Incomplete;
-                _session.VerificationError = error is OperationCanceledException
-                    ? "后台任务已停止；已拷入文件保留，可继续整理与校验。" : "后台任务未完成：" + error.Message;
+                _session.VerificationState = IngestVerificationState.Skipped;
+                _session.SortStatus = error is OperationCanceledException
+                    ? "整理已停止；已拷入文件保留，可继续整理。" : "整理未完成：" + error.Message;
                 await _service.PersistAsync(_session);
             }
         }
 
         private async Task AutoOpenCopiedDirectoriesAsync(bool openAfter)
         {
-            // 自动打开只看完整拷贝，不再等待 AllVerified；校验取消不撤销已经拷完的事实。
+            // 自动打开只看文件拷入结果。
             if (!openAfter || _session?.AllCopied != true) return;
             // 跨日收卡可能有多个实际目的地，不用当前日期预览或来源卡路径代替。
             string[] directories = _session.Directories.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -398,17 +409,17 @@ namespace MediaTools.WinUI.Pages
         private async void OnContinueVerification(object sender, RoutedEventArgs args)
         {
             if (IsBusy || _opening || _selectingDestination || _session is null) return;
-            BeginOperation("正在继续后台校验；需要原卡连接，已拷贝文件可打开使用。");
-            _verifying = true;
-            VerificationSummaryText.Text = "校验：进行中（后台对照原卡与副本，请保留原卡）";
-            VerificationStatusText.Text = "校验进行中：正在对照原卡与副本。";
+            BeginOperation("正在继续本轮后缀整理；已拷入文件可打开使用。");
+            _backgroundSorting = true;
+            VerificationSummaryText.Text = "按后缀整理中";
+            VerificationStatusText.Text = "正在按后缀继续整理本轮文件。";
             OperationProgress.Visibility = Visibility.Collapsed;
             VerificationProgress.Visibility = Visibility.Visible;
             VerificationProgress.Value = 0;
             VerificationProgress.IsIndeterminate = true;
             UpdateControls();
             try { await CompleteBackgroundAsync(); ShowResult(); }
-            catch (Exception error) { ShowError("校验未完成", error.Message); }
+            catch (Exception error) { ShowError("整理未完成", error.Message); }
             finally { EndOperation(); }
         }
 
@@ -456,7 +467,7 @@ namespace MediaTools.WinUI.Pages
             _timer.Stop();
             _cancellation?.Dispose();
             _cancellation = null;
-            _verifying = false;
+            _backgroundSorting = false;
             _progress.Take();
             OperationProgress.Visibility = Visibility.Collapsed;
             VerificationProgress.Visibility = Visibility.Collapsed;
@@ -474,22 +485,20 @@ namespace MediaTools.WinUI.Pages
             if (progress is null || _cancellation!.IsCancellationRequested) return;
             double fraction = progress.TotalBytes > 0 ? Math.Clamp((double)progress.BytesCopied / progress.TotalBytes, 0, 1) : 0;
             bool sorting = progress.Phase.Contains("整理", StringComparison.Ordinal);
-            var bar = _verifying ? VerificationProgress : OperationProgress;
+            var bar = _backgroundSorting ? VerificationProgress : OperationProgress;
             bar.IsIndeterminate = progress.Total == 0;
             if (progress.Total > 0) bar.Value = sorting ? Math.Clamp(progress.Index - 1, 0, 100)
                 : 100.0 * (progress.Index - 1 + fraction) / progress.Total;
             string message = progress.Total == 0 ? progress.Phase : sorting
                 ? $"{Math.Clamp(progress.Index - 1, 0, 100)}% · {progress.Phase}\n{progress.RelativePath}"
                 : $"第 {progress.Index}／共 {progress.Total} 个 · {progress.Phase}\n{progress.RelativePath}";
-            if (_verifying)
+            if (_backgroundSorting)
             {
-                VerificationStatusText.Text = (sorting ? "整理进行中：" : "校验进行中：") + message;
+                VerificationStatusText.Text = "整理进行中：" + message;
                 if (_session is not null)
                 {
                     SortSummaryText.Text = _session.SortStatus;
-                    int bad = _session.Files.Count(file => file.State == IngestState.Corrupt);
-                    VerificationSummaryText.Text = sorting ? "校验：等待本轮整理结束"
-                        : $"校验：进行中（正在核验 {progress.Index}／{progress.Total} 个，坏文件 {bad} 个）";
+                    VerificationSummaryText.Text = "按后缀整理中；未进行校验";
                 }
             }
             else { StatusText.Text = message; DestinationText.Text = progress.Directory; }
@@ -498,7 +507,7 @@ namespace MediaTools.WinUI.Pages
         private void OnCancel(object sender, RoutedEventArgs args)
         {
             _cancellation?.Cancel();
-            if (_verifying) VerificationStatusText.Text = "校验未完成：正在取消并保存清单；已拷贝文件保留。";
+            if (_backgroundSorting) VerificationStatusText.Text = "正在停止整理并保存结果；已拷入文件保留。";
             else StatusText.Text = "正在取消拷贝并清理临时文件、保存清单；已拷贝项保留，源卡不改动。";
             UpdateControls();
         }
@@ -507,7 +516,8 @@ namespace MediaTools.WinUI.Pages
         {
             if (_session is null) return;
             IngestSession session = _session;
-            var badFiles = session.Files.Where(file => file.State == IngestState.Corrupt)
+            var badFiles = session.Files.Where(file => !file.IsCopied || file.State == IngestState.Corrupt
+                || file.Error.Length > 0 || file.SortError.Length > 0)
                 .Select(file => new IngestFileRow(file)).ToList();
             ResultsList.ItemsSource = badFiles;
             ResultsPanel.Visibility = badFiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -521,23 +531,8 @@ namespace MediaTools.WinUI.Pages
                 + (!session.EnumerationComplete ? "\n枚举不完整，文件数不是卡内全部数量。" : string.Empty)
                 + (failedCopy > 0 ? $"\n未拷入／需人工处理 {failedCopy} 项；同名文件不覆盖。" : string.Empty);
             SortSummaryText.Text = session.SortStatus;
-            VerificationSummaryText.Text = session.VerificationState switch
-            {
-                IngestVerificationState.NotStarted => "校验：未开始",
-                IngestVerificationState.Running => "校验：进行中",
-                IngestVerificationState.Passed => $"校验：通过（{session.Files.Count(file => file.State == IngestState.Verified)} 个文件逐文件 SHA-256 一致）",
-                IngestVerificationState.Failed => $"校验：有坏文件（{bad} 项红标；可逐个补拷，需保留源卡）",
-                _ => "校验：未完成" + (bad > 0 ? $"（已检出 {bad} 个坏文件，见红标项目）" : string.Empty)
-                    + (session.VerificationError.Length > 0 ? "（" + session.VerificationError + "）" : string.Empty)
-            };
-            VerificationStatusText.Text = session.VerificationState switch
-            {
-                IngestVerificationState.Running => "校验进行中：后台读取原卡与副本，逐文件核对大小和完整 SHA-256；请保留原卡连接。",
-                IngestVerificationState.Passed => "校验通过：全部副本与原卡文件的大小和完整 SHA-256 一致。",
-                IngestVerificationState.Failed => "校验有坏文件：红色项目请保留源卡后逐个补拷。",
-                IngestVerificationState.Incomplete => "校验未完成：可继续校验。" + session.VerificationError,
-                _ => string.Empty
-            };
+            VerificationSummaryText.Text = "未进行校验；拷贝完成即可使用。";
+            VerificationStatusText.Text = "照片和视频仅按后缀分类；本轮新批次不提供撤销。";
             ManifestText.Text = session.SkippedSummary;
             string? selected = ResultDirectorySelector.SelectedItem as string;
             ResultDirectorySelector.ItemsSource = session.Directories.ToArray();
@@ -545,9 +540,10 @@ namespace MediaTools.WinUI.Pages
                 ? selected : session.Directories.LastOrDefault();
             CompletionPanel.Visibility = Visibility.Visible;
             StatusText.Text = session.AllCopied
-                ? "拷贝完成，文件现在可用；校验状态见下方，可切页或打开文件夹。"
+                ? "拷贝完成，文件现在可用；可切页或打开文件夹。"
                 : "拷贝未全部完成，请核对逐文件结果和清单；失败项可逐个补拷。";
-            string error = session.Error + (session.ManifestError.Length > 0 ? "\n" + session.ManifestError : string.Empty);
+            string error = session.Error + (session.ManifestError.Length > 0 ? "\n" + session.ManifestError : string.Empty)
+                + (session.SortProjectionError.Length > 0 ? "\n整理结果：" + session.SortProjectionError : string.Empty);
             if (!string.IsNullOrWhiteSpace(error)) ShowError("收卡存在未完成事项", error);
         }
 
@@ -559,7 +555,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnOpenFolder(object sender, RoutedEventArgs args)
         {
-            if ((IsBusy && !_verifying) || _opening || _selectingDestination
+            if ((IsBusy && !_backgroundSorting) || _opening || _selectingDestination
                 || ResultDirectorySelector.SelectedItem is not string directory) return;
             await OpenDirectoryAsync(directory);
         }
@@ -585,7 +581,7 @@ namespace MediaTools.WinUI.Pages
 
         private void OnGoSorter(object sender, RoutedEventArgs args)
         {
-            if ((IsBusy && !_verifying) || _opening || _selectingDestination || _session?.CopyFinished != true
+            if ((IsBusy && !_backgroundSorting) || _opening || _selectingDestination || _session?.CopyFinished != true
                 || ResultDirectorySelector.SelectedItem is not string directory) return;
             try
             {
@@ -593,6 +589,27 @@ namespace MediaTools.WinUI.Pages
                 if (!Frame.Navigate(typeof(SorterPage), directory)) ShowError("无法去整理", "导航失败，当前目标未切换。");
             }
             catch (Exception error) { ShowError("无法去整理", error.Message); }
+        }
+
+        // 在允许修改的页面代码内更新既有静态提示，避免保留已停用的校验/撤销承诺。
+        private static void RefreshCopyOnlyLabels(DependencyObject element)
+        {
+            if (element is TextBlock text)
+            {
+                if (text.Text.StartsWith("原名平铺拷入，同名不覆盖；", StringComparison.Ordinal))
+                    text.Text = "原名平铺拷入，同名不覆盖；缩略图 JPG 和系统文件自动跳过。拷完即可打开或离页；启用整理时，照片和视频只按后缀归类。本批不进行校验、不提供撤销。";
+                else if (text.Text == "校验坏文件") text.Text = "未完成项目";
+                else if (text.Text == "继续校验") text.Text = "继续整理";
+            }
+            if (element is FrameworkElement named)
+            {
+                if (named.Name == "StartButton") AutomationProperties.SetName(named, "开始拷入本轮文件；拷完按选项按后缀整理");
+                else if (named.Name == "VerificationProgress") AutomationProperties.SetName(named, "后台后缀整理进度");
+                else if (named.Name == "ContinueVerificationButton") AutomationProperties.SetName(named, "继续本轮后缀整理");
+                else if (named.Name == "ResultsList") AutomationProperties.SetName(named, "未完成文件与逐项补拷操作");
+            }
+            for (int index = 0; index < VisualTreeHelper.GetChildrenCount(element); index++)
+                RefreshCopyOnlyLabels(VisualTreeHelper.GetChild(element, index));
         }
 
         private void ShowError(string title, string message)
@@ -610,9 +627,9 @@ namespace MediaTools.WinUI.Pages
         public string RelativePath => File.RelativePath;
         public string Destination => File.Destination;
         public string ResultText => File.ResultText;
-        public string FailureText => File.ResultText + "：" + File.Error;
-        public Visibility FailureVisibility => File.State is IngestState.Verified or IngestState.Copied or IngestState.Verifying
-            ? Visibility.Collapsed : Visibility.Visible;
+        public string FailureText => File.ResultText + "：" + (File.SortError.Length > 0 ? File.SortError : File.Error);
+        public Visibility FailureVisibility => File.Error.Length > 0 || File.SortError.Length > 0 || !File.IsCopied
+            ? Visibility.Visible : Visibility.Collapsed;
         public Visibility RetryVisibility => File.CanRetry ? Visibility.Visible : Visibility.Collapsed;
     }
 }
