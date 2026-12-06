@@ -1,7 +1,7 @@
 {
-  "At": "2026-12-06T21:13:15.3204227+08:00",
+  "At": "2026-12-06T21:16:35.8760124+08:00",
   "Task": "tid-xc-fastsort-1206",
-  "Status": "移动版200倍验收已通过；生产已推送，正在归档报告及发送本轮R2完工信",
+  "Status": "已完成：移动版200倍验收通过，生产及完整报告已推送，R2本轮done完工信已发",
   "Branch": "Dylan-1107/fastsort-1206",
   "Baseline": "d34516633a7b1ec62e66edf70601b0f55c7c4a10",
   "ProductionCommit": "e93fed0d43067130cd70b698055cd05a907c4a24",
@@ -51,13 +51,15 @@
   "Summary": "move/measurement-summary.json",
   "SourceScope": "move/source-scope.json",
   "PreviousDelivery": "move/previous-copy-status.json",
-  "Pending": [
-    "报告提交推送",
-    "本轮R2完工信及回执归档"
-  ],
+  "Pending": [],
   "Letter": {
-    "PreviousReceipt": "../letter-final-receipt.txt",
-    "State": "本轮待发"
+    "State": "已发",
+    "StatusArgument": "done",
+    "Receipt": "move/letter-final-receipt.txt",
+    "SentAt": "2026-12-06T21:15:54.3660793+08:00",
+    "HttpStatus": 200,
+    "Attempts": 1
   },
-  "Merged": false
+  "Merged": false,
+  "ReportCommit": "362d5d1fa3047f185ce2b949ceb3fd54dbdf1468"
 }
