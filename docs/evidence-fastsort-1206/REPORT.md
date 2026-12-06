@@ -1,6 +1,6 @@
 # 极速整理交付记录
 
-2026-12-06 20:19 +08:00，Asia/Shanghai。任务 `tid-xc-fastsort-1206`。B 已实施并验证；正式计时及并发对照均已完整结束，200 倍性能验收未通过。
+2026-12-06 20:21 +08:00，Asia/Shanghai。任务 `tid-xc-fastsort-1206`。B 已实施并验证；正式计时及并发对照均已完整结束，200 倍性能验收未通过。
 
 生产代码在 `Dylan-1107/fastsort-1206`，提交 `b7d31edf46cf9b572aef597bbd33bb1e66127181`，已正常推送既有 origin 分支。没有合并主线。生产变更只有派单指定的五个文件，清单及文件哈希见 [source-scope-final.json](source-scope-final.json) 和 [office-source-comparison.json](office-source-comparison.json)。
 
@@ -68,6 +68,6 @@ SorterPage.xaml／.xaml.cs 不在五文件授权内，手动整理页原有横�
 
 B 方案的收尾记录不是持久化撤销日志。进程或系统在动作中途异常终止，不保证自动补齐未落盘动作或自动撤销；这项边界见获批 [DESIGN-B.md](DESIGN-B.md)。未改其他功能，未强推，未改仓库公开状态。
 
-本单以“B 已实施并验证，200 倍性能验收未通过”交卷；R2 交卷状态使用 failed，不能将性能目标报成已通过。发信回执保存到 `letter-final-receipt.txt`，发送状态同时记录在 `status.json` 与 `HANDOFF.md`。
+本单以“B 已实施并验证，200 倍性能验收未通过”交卷；R2 交卷状态使用 failed，不能将性能目标报成已通过。2026-12-06 20:20:50 +08:00 完工信已发，第一次发送成功，返回 `letter sent`／HTTP 200；见 [letter-final-receipt.txt](letter-final-receipt.txt)。发送状态同时记录在 `status.json` 与 `HANDOFF.md`。20:20:34 办公室最终状态为八份完整计时、零失败、没有仍在运行的计时或调度进程，见 [office-progress.json](office-progress.json)。
 
 还没合并

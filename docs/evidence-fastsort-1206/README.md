@@ -1,6 +1,6 @@
 # 极速整理证据与复跑
 
-2026-12-06（Asia/Shanghai），任务 tid-xc-fastsort-1206。主人已批准 B：新批次不校验、不提供撤销；仅五个获准生产文件可改。当前结果与未完成项见 HANDOFF.md 和 status.json，不能把仍在进行的对照当作已验收。
+2026-12-06（Asia/Shanghai），任务 tid-xc-fastsort-1206。主人已批准 B：新批次不校验、不提供撤销；生产改动仅五个获准文件。八轮正式计时已经完整结束，B功能已验证，200倍性能验收未通过；交付报告见 REPORT.md，时间线与状态见 HANDOFF.md 和 status.json。R2完工信已发，回执见 letter-final-receipt.txt。
 
 正式测试主机为 ssh office / LLWBGEAOOTCLROJ。本机 16SUPER 的早期14张循环样本、1600文件中断值仅用于诊断，不参与正式倍数。旧诊断保留以便追溯，DECISION.md 开头已更正机器口径。
 
