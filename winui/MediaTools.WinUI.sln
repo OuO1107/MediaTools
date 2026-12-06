@@ -1,0 +1,45 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.0.0.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MediaTools.WinUI", "src\MediaTools.WinUI\MediaTools.WinUI.csproj", "{64182DF0-E82E-4F2F-9294-A20BC4D61DD6}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MediaTools.Shared", "src\MediaTools.Shared\MediaTools.Shared.csproj", "{9D8A470D-2C58-4FE3-A1E6-844C51E9DCC1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MediaTools.Services", "src\MediaTools.Services\MediaTools.Services.csproj", "{655F893A-C83F-49C4-AF8D-79806F970E29}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MediaTools.Windows", "src\MediaTools.Windows\MediaTools.Windows.csproj", "{977F891E-8578-41D8-8465-03E9A587637E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MediaTools.BossKeyAgent", "src\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj", "{65517FAF-F0D4-4DB9-AD4F-B100954F06E6}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{64182DF0-E82E-4F2F-9294-A20BC4D61DD6}.Debug|x64.ActiveCfg = Debug|x64
+		{64182DF0-E82E-4F2F-9294-A20BC4D61DD6}.Debug|x64.Build.0 = Debug|x64
+		{64182DF0-E82E-4F2F-9294-A20BC4D61DD6}.Release|x64.ActiveCfg = Release|x64
+		{64182DF0-E82E-4F2F-9294-A20BC4D61DD6}.Release|x64.Build.0 = Release|x64
+		{9D8A470D-2C58-4FE3-A1E6-844C51E9DCC1}.Debug|x64.ActiveCfg = Debug|x64
+		{9D8A470D-2C58-4FE3-A1E6-844C51E9DCC1}.Debug|x64.Build.0 = Debug|x64
+		{9D8A470D-2C58-4FE3-A1E6-844C51E9DCC1}.Release|x64.ActiveCfg = Release|x64
+		{9D8A470D-2C58-4FE3-A1E6-844C51E9DCC1}.Release|x64.Build.0 = Release|x64
+		{655F893A-C83F-49C4-AF8D-79806F970E29}.Debug|x64.ActiveCfg = Debug|x64
+		{655F893A-C83F-49C4-AF8D-79806F970E29}.Debug|x64.Build.0 = Debug|x64
+		{655F893A-C83F-49C4-AF8D-79806F970E29}.Release|x64.ActiveCfg = Release|x64
+		{655F893A-C83F-49C4-AF8D-79806F970E29}.Release|x64.Build.0 = Release|x64
+		{977F891E-8578-41D8-8465-03E9A587637E}.Debug|x64.ActiveCfg = Debug|x64
+		{977F891E-8578-41D8-8465-03E9A587637E}.Debug|x64.Build.0 = Debug|x64
+		{977F891E-8578-41D8-8465-03E9A587637E}.Release|x64.ActiveCfg = Release|x64
+		{977F891E-8578-41D8-8465-03E9A587637E}.Release|x64.Build.0 = Release|x64
+		{65517FAF-F0D4-4DB9-AD4F-B100954F06E6}.Debug|x64.ActiveCfg = Debug|x64
+		{65517FAF-F0D4-4DB9-AD4F-B100954F06E6}.Debug|x64.Build.0 = Debug|x64
+		{65517FAF-F0D4-4DB9-AD4F-B100954F06E6}.Release|x64.ActiveCfg = Release|x64
+		{65517FAF-F0D4-4DB9-AD4F-B100954F06E6}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal
