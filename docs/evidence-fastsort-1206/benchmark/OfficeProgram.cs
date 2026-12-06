@@ -73,6 +73,7 @@ Exception? failure = null;
 try { result = method.Invoke(service, values); }
 catch (Exception error) { failure = error is TargetInvocationException invocation ? invocation.InnerException ?? error : error; }
 timer.Stop();
+var cpuElapsed = Process.GetCurrentProcess().TotalProcessorTime - cpuBefore;
 var after = Native.ReadIo();
 var fileRows = result?.GetType().GetProperty("Files")?.GetValue(result) as IEnumerable;
 var errors = new List<object>();
@@ -86,6 +87,13 @@ int classified = Directory.EnumerateFiles(inputRoot, "*", SearchOption.AllDirect
         && !first.EndsWith("原素材", StringComparison.Ordinal));
 int archived = Directory.Exists(Path.Combine(inputRoot, "photos原素材"))
     ? Directory.EnumerateFiles(Path.Combine(inputRoot, "photos原素材"), "*", SearchOption.AllDirectories).Count() : 0;
+var outcomes = (result?.GetType().GetProperty("Outcomes")?.GetValue(result) as IEnumerable)?.Cast<object>().ToArray() ?? Array.Empty<object>();
+int MethodCount(string method) => outcomes.Count(item => item.GetType().GetProperty("MoveMethod")?.GetValue(item) as string == method);
+var mediaExtensions = new HashSet<string>(new[] { ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif",
+    ".dng", ".arw", ".cr2", ".cr3", ".nef", ".orf", ".rw2", ".raf", ".srw", ".pef", ".mp4", ".mov", ".mkv", ".avi", ".webm", ".mts",
+    ".m2ts", ".wmv", ".mpg", ".mpeg", ".flv", ".ts", ".vob", ".rm", ".rmvb", ".3gp", ".m4v" }, StringComparer.OrdinalIgnoreCase);
+var staged = fixture.RootElement.GetProperty("Files").EnumerateArray().Select(item => item.GetProperty("Staged").GetString()!).ToArray();
+var actual = Directory.GetFiles(inputRoot, "*", SearchOption.AllDirectories);
 bool success = failure is null && result?.GetType().GetProperty("Success")?.GetValue(result) is true;
 var report = new
 {
@@ -94,13 +102,20 @@ var report = new
     TestFiles = fixture.RootElement.GetProperty("TestFiles").GetInt32(),
     TotalBytes = fixture.RootElement.GetProperty("TotalBytes").GetInt64(),
     ElapsedMilliseconds = timer.Elapsed.TotalMilliseconds,
-    CpuMilliseconds = (Process.GetCurrentProcess().TotalProcessorTime - cpuBefore).TotalMilliseconds,
+    CpuMilliseconds = cpuElapsed.TotalMilliseconds,
     ReadOperations = after.ReadOperationCount - before.ReadOperationCount,
     WriteOperations = after.WriteOperationCount - before.WriteOperationCount,
     ReadBytes = after.ReadTransferCount - before.ReadTransferCount,
     WriteBytes = after.WriteTransferCount - before.WriteTransferCount,
     Success = success, Failure = failure?.ToString() ?? "", Result = result is null ? null : Snapshot(result),
-    ClassifiedFiles = classified, ArchivedFiles = archived, Errors = errors, Logs = logs,
+    ClassifiedFiles = classified, ArchivedFiles = archived,
+    RenameFiles = MethodCount("Rename"), CopyDeleteFiles = MethodCount("CopyDelete"),
+    RetainedCopies = outcomes.Count(item => item.GetType().GetProperty("RetainedCopy")?.GetValue(item) is true),
+    SourceMediaRemaining = staged.Count(path => mediaExtensions.Contains(Path.GetExtension(path)) && File.Exists(path)),
+    FinalMediaCount = actual.Count(path => mediaExtensions.Contains(Path.GetExtension(path))),
+    AttachmentsRemaining = staged.Count(path => !mediaExtensions.Contains(Path.GetExtension(path)) && File.Exists(path)),
+    TemporaryFiles = actual.Count(path => Path.GetFileName(path).StartsWith(".后缀整理-", StringComparison.Ordinal)),
+    Errors = errors, Logs = logs,
     Root = inputRoot, CachePolicy = "未清空系统缓存；素材准备紧接实测，不能称为冷盘速度；不含 UI 启动。"
 };
 File.WriteAllText(Path.Combine(runPath, "timing.json"), JsonSerializer.Serialize(report, JsonOptions()));

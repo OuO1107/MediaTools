@@ -1,6 +1,8 @@
 # 极速整理证据与复跑
 
-2026-12-06（Asia/Shanghai），任务 tid-xc-fastsort-1206。主人已批准 B：新批次不校验、不提供撤销；生产改动仅五个获准文件。八轮正式计时已经完整结束，B功能已验证，200倍性能验收未通过；交付报告见 REPORT.md，时间线与状态见 HANDOFF.md 和 status.json。R2完工信已发，回执见 letter-final-receipt.txt。
+2026-12-06（Asia/Shanghai），任务 tid-xc-fastsort-1206。最新移动轮已通过200倍：办公室重新准备的独立618文件，真实服务完整Run为254.62ms，对d345166原1151370.1221ms提速4521.91549倍。最终480媒体唯一归属、附件138、0失败；WinUI构建0警告0错误。最新交付见 **move/REPORT.md**、move/measurement-summary.json，发信及当前交接状态见move/status.json。
+
+原复制版八轮实测和“200倍未过”的旧结论保留在本层REPORT.md，旧状态快照保存在move/previous-copy-status.json；仅代表20:20那轮。新轮按主人后续授权把整理改为移动，收卡复制不动，新批仍不校验/不撤销；累计生产改动仅派单五文件。时间线继续写HANDOFF.md，根status.json与move/status.json均指向最新移动轮。
 
 正式测试主机为 ssh office / LLWBGEAOOTCLROJ。本机 16SUPER 的早期14张循环样本、1600文件中断值仅用于诊断，不参与正式倍数。旧诊断保留以便追溯，DECISION.md 开头已更正机器口径。
 

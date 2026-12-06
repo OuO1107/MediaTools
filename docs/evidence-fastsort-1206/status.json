@@ -1,52 +1,63 @@
 {
-  "At": "2026-12-06T20:22:08.4708426+08:00",
+  "At": "2026-12-06T21:13:15.3204227+08:00",
   "Task": "tid-xc-fastsort-1206",
-  "Status": "B已实施并验证；200倍性能验收未通过；R2最终交卷信已发，等待验收",
+  "Status": "移动版200倍验收已通过；生产已推送，正在归档报告及发送本轮R2完工信",
   "Branch": "Dylan-1107/fastsort-1206",
   "Baseline": "d34516633a7b1ec62e66edf70601b0f55c7c4a10",
+  "ProductionCommit": "e93fed0d43067130cd70b698055cd05a907c4a24",
   "Host": "LLWBGEAOOTCLROJ",
   "BaselineMilliseconds": 1151370.1221,
-  "BaselineClassified": 480,
-  "BaselineArchived": 480,
-  "CurrentOfficeBuild": {
+  "CurrentMilliseconds": 254.62,
+  "Speedup": 4521.9154901421725,
+  "WpfMilliseconds": 1074327.7438,
+  "WpfSpeedup": 4219.337616055298,
+  "PerformanceTargetMet": true,
+  "TargetMilliseconds": 5756.850610500001,
+  "InputFiles": 618,
+  "RenamedMedia": 480,
+  "FinalMedia": 480,
+  "SourceMediaRemaining": 0,
+  "AttachmentsRemaining": 138,
+  "Errors": 0,
+  "ReadBytes": 0,
+  "SameInputSourcesAndDeclaredLengths": true,
+  "AllFiveSourcesEqual": true,
+  "OfficeBuild": {
+    "Seconds": 19.68,
     "Warnings": 0,
-    "Errors": 0,
-    "Seconds": 23.94,
-    "Evidence": "office-current-build.txt"
+    "Evidence": "move/office-final-build.txt",
+    "Errors": 0
   },
-  "SourceComparison": "office-source-comparison.json",
+  "LocalBuild": {
+    "Seconds": 9.75,
+    "Warnings": 0,
+    "Evidence": "move/build-local-final.txt",
+    "Errors": 0
+  },
   "Validation": {
+    "CrossDeviceEvidence": "move/cross-device-final.json",
+    "Evidence": "move/validation-final-result.json",
+    "Assertions": 46,
     "Cases": 8,
-    "Assertions": 41,
-    "Evidence": "validation-result.json"
+    "CrossDeviceChecks": 7
   },
-  "Pending": [],
-  "ProductionCommit": "b7d31edf46cf9b572aef597bbd33bb1e66127181",
-  "CurrentMilliseconds": 449324.09,
-  "Speedup": 2.5624491268651988,
-  "WpfAllMilliseconds": 1074327.7438,
-  "WpfAllSpeedup": 2.390986300779021,
-  "CurrentPhotosMilliseconds": 45289.525,
-  "WpfPhotosMilliseconds": 274502.0559,
-  "WpfPhotosSpeedup": 6.061049567201244,
-  "CurrentSingleMilliseconds": 361716.2616,
-  "SingleVsBaselineSpeedup": 3.1830753668830907,
-  "SingleVsWpfSpeedup": 2.970084173290593,
-  "PerformanceTargetMet": false,
-  "CompletedMeasurements": 8,
-  "EveryMeasurementEligible": true,
-  "DeliveryReport": "REPORT.md",
-  "Letter": {
-    "State": "已发",
-    "StatusArgument": "failed",
-    "Receipt": "letter-final-receipt.txt",
-    "SentAt": "2026-12-06T20:20:50.0716493+08:00",
-    "HttpStatus": 200,
-    "Attempts": 1
+  "Ui": {
+    "Title": "素材工作台",
+    "Evidence": "move/ui-final-state.json",
+    "Responding": true,
+    "Id": 37804
   },
-  "UnmetAcceptance": [
-    "200倍总耗时提速"
+  "DeliveryReport": "move/REPORT.md",
+  "Summary": "move/measurement-summary.json",
+  "SourceScope": "move/source-scope.json",
+  "PreviousDelivery": "move/previous-copy-status.json",
+  "Pending": [
+    "报告提交推送",
+    "本轮R2完工信及回执归档"
   ],
-  "ReportCommit": "ef7f82e",
-  "ActiveOfficeMeasurementProcesses": 0
+  "Letter": {
+    "PreviousReceipt": "../letter-final-receipt.txt",
+    "State": "本轮待发"
+  },
+  "Merged": false
 }

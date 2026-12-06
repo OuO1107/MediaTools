@@ -1,0 +1,8 @@
+﻿"Version","Preparation","Workers","Milliseconds","Success"
+"原WinUI d345166","独立完整复制","32","1151370.1221","True"
+"原WPF","独立完整复制","32","1074327.7438","True"
+"上轮复制版 b7d31ed","独立完整复制","32","449324.09","True"
+"move-initial-w32","独立完整复制","32","10187.9137","True"
+"move-restored-w1","逆向rename恢复，仅调优","1","241.3095","True"
+"move-restored-w4","逆向rename恢复，仅调优","4","4188.0481","True"
+"move-final-all618-w32","独立完整复制","32","254.62","True"
