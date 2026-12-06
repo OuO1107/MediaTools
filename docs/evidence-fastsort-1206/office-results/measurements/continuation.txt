@@ -1,0 +1,45 @@
+**********************
+PowerShell 记录开始
+开始时间: 20261206192203
+用户名: LLWBGEAOOTCLROJ\Administrator
+RunAs 用户: LLWBGEAOOTCLROJ\Administrator
+配置名称: 
+计算机: LLWBGEAOOTCLROJ (Microsoft Windows NT 10.0.19045.0)
+主机应用程序: [LOCAL_USER_PATH] -NoLogo -NoProfile -File [LOCAL_PATH]
+进程 ID: 32876
+PSVersion: 7.7.0
+PSEdition: Core
+GitCommitId: 7.7.0
+OS: Microsoft Windows 10.0.19045
+Platform: Win32NT
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1, 6.0, 7.0
+PSRemotingProtocolVersion: 2.4
+SerializationVersion: 1.1.0.1
+WSManStackVersion: 3.0
+**********************
+转录已开始，输出文件为 [LOCAL_PATH]
+  正在确定要还原的项目…
+  已还原 [LOCAL_PATH] (用时 98 毫秒)。
+  已还原 [LOCAL_PATH] (用时 93 毫秒)。
+  已还原 [LOCAL_PATH] (用时 2.11 秒)。
+  已还原 [LOCAL_PATH] (用时 2.11 秒)。
+  已还原 [LOCAL_PATH] (用时 2.16 秒)。
+  MediaTools.Shared -> [LOCAL_PATH]
+  MediaTools.Services -> [LOCAL_PATH]
+  MediaTools.Windows -> [LOCAL_PATH]
+  MediaTools.BossKeyAgent -> [LOCAL_PATH]
+  MediaTools.WinUI -> [LOCAL_PATH]
+
+已成功生成。
+    0 个警告
+    0 个错误
+
+已用时间 00:00:23.94
+
+
+
+
+**********************
+PowerShell 记录结束
+结束时间: 20261206200533
+**********************

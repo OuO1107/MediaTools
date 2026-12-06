@@ -1,0 +1,41 @@
+{
+    "Time":  "2026-12-06T19:12:46.2556053+08:00",
+    "Processes":  [
+                      {
+                          "ProcessId":  7848,
+                          "CommandLine":  "\"C:\\Program Files\\dotnet\\dotnet.exe\" \"C:\\Program Files\\dotnet\\sdk\\10.0.401\\MSBuild.dll\" /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false"
+                      },
+                      {
+                          "ProcessId":  18472,
+                          "CommandLine":  "\"C:\\Program Files\\dotnet\\dotnet.exe\" \"C:\\Program Files\\dotnet\\sdk\\10.0.401\\MSBuild.dll\" /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false"
+                      },
+                      {
+                          "ProcessId":  20952,
+                          "CommandLine":  "\"C:\\Program Files\\dotnet\\dotnet.exe\" \"C:\\Program Files\\dotnet\\sdk\\10.0.401\\MSBuild.dll\" /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false"
+                      },
+                      {
+                          "ProcessId":  27576,
+                          "CommandLine":  "\"C:\\Program Files\\dotnet\\dotnet.exe\" \"C:\\Program Files\\dotnet\\sdk\\10.0.401\\MSBuild.dll\" /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false"
+                      },
+                      {
+                          "ProcessId":  14312,
+                          "CommandLine":  "\"C:\\Program Files\\dotnet\\dotnet.exe\" [LOCAL_PATH] run [LOCAL_PATH] [LOCAL_PATH] 32"
+                      }
+                  ],
+    "Root":  [
+                 {
+                     "Name":  "baseline-all618-w32",
+                     "Length":  null
+                 },
+                 {
+                     "Name":  "all618-input.txt",
+                     "Length":  56107
+                 },
+                 {
+                     "Name":  "baseline-all618-w32-assembly.json",
+                     "Length":  227
+                 }
+             ],
+    "PreparedFiles":  698,
+    "Timing":  "尚未生成"
+}
