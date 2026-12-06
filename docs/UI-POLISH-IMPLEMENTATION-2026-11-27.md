@@ -150,3 +150,74 @@ ListBox mode = Fluent.SegmentedListBox(new[] { "快速", "准确" }, 1);
 - C# Session、独立 Python CLI、外部 `--manifest` 和 Undo 统一双锁协议。实际内部方法为 `ReleaseWriterForPython` / `ReacquireWriterAfterPython`；主锁全程保留，writer 在调用会同步写 stdin 的 `RunStreaming` **之前**释放；子进程确认退出后先重取 writer 再 Reload，重取失败不等待、不重试、不得用旧内存补记。
 - 测试工程运行另有 `EnableGenerateDocumentationFile` 分析器提示（其文档生成原本关闭）；不等于主解决方案新增构建警告，也未为消除提示修改工程。旧静态回归仍因历史 backups 基线缺失阻断，不能以53/53替代该项通过。
 - 新建 `source-sha256-p1-fixed.txt`，12项产品/验证源码指纹全部核验匹配；旧 `source-sha256.txt` 保留其1511057历史含义。冻结 UI 未改动、未暂存，真实 App/设置/素材未触碰。安全修正待选择性提交及最终两轴独立复审，不提前宣称最终交付。
+
+### 安全修正提交与最终复审启动（2026-11-27 05:09 +08:00）
+
+- 安全修正已本地提交 **`278c1e4`**（29文件，含完整 C# JSON、Python竞态修前/修后证据、源码指纹和实施记录）；位于 `feat/ui-polish-1127`，未推送、未合并。首版1511057须连同此修正使用，不能单独当最终安全基线。
+- 已实际检查 `git diff 8c00e3a...278c1e4 -- src/MediaTools.App src/MediaTools.Core/Theme` 为空；冻结 UI 与其他会话文件均未暂存或提交。服务源码与工程、脚本和本实施文档的限定 `git diff --check` 通过，原始 stdout 不为清理尾空白而改写。
+- 最终 Standards / Spec 两路使用新上下文并行只读审阅，固定区间 `8c00e3a...278c1e4`，规格来源为本记录的服务-only范围与安全合同；此前的 Python 限定复审不替代此次全区间复审。结果待返回；同时准备包含同一提交 assets 的干净快照全量构建，不依赖冻结 UI 工作区。
+
+### 已提交快照全量构建（2026-11-27 05:10 +08:00）
+
+- 主代理从 `278c1e4` 用 `git archive` 导出 `.editorconfig`、`Directory.Build.props`、`MediaTools.sln`、`src`、`assets` 至项目内新的空目录 `.workbuddy-ai/commit-check/278c1e4/`，未带入工作区冻结 UI。
+- 在该干净快照执行仓库 README 的全量命令 `dotnet build MediaTools.sln -c Release --no-incremental`，**成功，0错误、3条既有 IDE0051 警告**（ReadValue / CountReport / FindLatestReport），用时3.61秒；不是增量跳过分析器。原始命令输出：`docs/evidence-sorter-undo-2026-11-27/committed-tree-build-p1-fixed.txt`。
+- 未启动真实 App，未发布/安装，未改工程配置；此项确认最终服务提交不依赖冻结 UI 便能构建，不等于 UI 截图验收或 WinUI 迁移验收。
+
+### 最终两轴独立审阅返回（2026-11-27 05:16 +08:00）
+
+固定审阅 `8c00e3a...278c1e4`，两名新上下文代理互相独立、只读，未运行 App、未改文件，未独立重跑测试；以下是静态审阅而非无缺陷保证。
+
+#### Standards
+
+1项成文规则偏离、2项判断型 smell，均为P3：
+
+1. `SortManifestSession.cs`、`SortUndoService.cs`、`tools/sorter-undo-test/Program.cs` 新文件没有 `#nullable enable`，偏离 `docs/REFACTOR-REPORT.md:592` N2 的新文件逐步迁移约定。仅逐文件启用并诚实标注可空值，不改全局配置、不用空值抑制绕过。
+2. possible Speculative Generality：`SorterService.cs` 的 `ArchiveClassifiedOriginals` 保留 `session = null` 默认值和直接 `File.Move` 回退，而唯一调用始终传会话；建议去掉无用兼容分支，直接由会话登记归置，避免两套语义。
+3. possible Duplicated Code：`python-writer-blocks-csharp-undo` 的内联 Python 锁探测与已有 `ProbePythonLock` 重复；建议复用现有助手，保留真实进程及零动作/清单不变断言。
+
+#### Spec
+
+无有把握的新增问题。未发现确定的缺失/部分实现、范围扩张或实现错误；独立追踪双锁顺序、stdin前交棒、确认退出后重取writer、失败永久封闭与外层Finish(false)拒写、Python同句柄删源及硬链接身份、Undo全量预检和保守记录。提交区间无App/Theme改动，WinUI仅方案。静态定位：Session:148–194；SorterService:568–677；Undo:35–87、183–207；sort_manifest.py:158–169、216–243。
+
+两轴汇总：**Standards 3项（最高P3），Spec 0项**，不相互抵消。已安排仅在上述4份服务/验证文件收敛三个局部规范问题；不改UI、不改协议、锁策略或工程配置。修改后须亲跑原构建和真实验收，再提交补充修正并复核；当前不能把尚未复验的规范修正算交付。范围/指纹留档 `docs/evidence-sorter-undo-2026-11-27/delivery-scope-check.txt`。
+
+### 规范收尾期间的回归留档（2026-11-27 05:23 +08:00）
+
+- 主代理05:21再次用原入口执行 Python 完整23项、旧C2 15项、threefix smoke 25项，分别 **23/23、15/15、25/25 通过**。未改断言/配置。输出 `python-run-standards-final.txt`、`legacy-c2-standards-final.txt`、`legacy-threefix-standards-final.txt`；完整 Python JSON 已复制并逐字节比对为 `python-results-standards-final.json`，均在 `docs/evidence-sorter-undo-2026-11-27/`。
+- Python完整合成现场 `.workbuddy-ai/evidence/sorter-undo-final/20261127-052103-5d59afeeee164335885713cd7b7bf4e4/`；旧脚本JSON的UTC时间保持原样，对应本机05:21 +08:00。未触真实素材或运行WPF。
+- 实施核对更正：Standards第3项引用的427–431实际属于 `csharp-lock-blocks-python-lock`，不是报告所称 `python-writer-blocks-csharp-undo`；后者已复用助手。消重按实际重复位置执行并保留断言，不为凑修复而动已正确位置。三文件可空标注和上述局部简化尚未编译复验，不能拿本次Python通过替代C#验收。
+
+### 规范收尾亲跑复验（2026-11-27 05:30 +08:00）
+
+- 三个新增C#文件启用 `#nullable enable`；以真实可空注解、JSON必需节点守卫及明确父目录检查处理，不改全局Nullable/工程配置，不引入空值抑制、pragma或强制类型绕过。内部DTO增加空串/集合初始化，原有JSON必要属性、空值、状态和路径验证仍保留。Session交棒直接取得已判空的writer句柄，锁顺序、释放与永久封闭策略不变。
+- `ArchiveClassifiedOriginal` 核实仅一个调用点且已传会话，移除无用默认值与直接File.Move回退；`csharp-lock-blocks-python-lock` 改为复用真实Python `ProbePythonLock`，未删除零素材动作、两锁隔离和清单不变断言。基线与修后案例名称、顺序均为53项。
+- 主代理05:28执行 `dotnet build MediaTools.sln -c Release --no-incremental`：**0错误、3条既有IDE0051**，无新增可空告警。输出 `build-release-standards-first.txt`。
+- 主代理05:29以原 `dotnet run --project tools/sorter-undo-test/SorterUndoTest.csproj -c Release -- --evidence [LOCAL_PATH] 真跑，**53/53通过、失败0**，无新增可空告警；仍保留原测试工程 EnableGenerateDocumentationFile 提示，未改配置隐藏。输出 `csharp-run-standards-first.txt`，完整JSON已复制并逐字节比对为 `csharp-results-standards-final.json`。现场 `tools/sorter-undo-test/evidence/20261127-052915-ae14bd616eb9477397519f536a27c9e2/`。
+- 最新12项源码指纹 `source-sha256-standards-final.txt` 全部核验匹配，旧指纹保留历史含义；上述输出均在 `docs/evidence-sorter-undo-2026-11-27/`。未触冻结UI、真实App/设置/素材；待补充提交和规范修正复核后交付。
+
+### 最终服务提交与干净全量构建（2026-11-27 05:32 +08:00）
+
+- 规范收尾及最新验收证据已本地提交 **`b4cad8e`**，15文件。服务交付基线现在为此提交，包含1511057首版、278c1e4安全修正及本次规范收敛；7d124af仍是独立WinUI方案文档，无迁移代码。
+- 从b4cad8e导出含 `.editorconfig`、根构建属性、解决方案、src及assets的全新空目录 `.workbuddy-ai/commit-check/b4cad8e/`，05:31执行同一 `dotnet build MediaTools.sln -c Release --no-incremental`，**0错误、3条既有IDE0051，成功**，3.03秒；不依赖工作区冻结界面。输出 `docs/evidence-sorter-undo-2026-11-27/committed-tree-build-standards-final.txt`。
+- 两名原独立审阅者已分别仅对 `278c1e4...b4cad8e` 的小增量复核各自轴，结合此前全区间审阅；本句仅记录启动，结果待返回。未推送、未合并，不提前把复核结果写成通过。
+
+### 最终复核与服务层交接（2026-11-27 05:34 +08:00）
+
+#### Standards
+
+原3项P3均已关闭，本增量新增发现0项：三文件已逐文件启用可空检查，真实判空而非抑制；归置仅通过必传会话登记；实际重复的C#锁用例已复用Python探测助手，退出码/输出及安全断言保留。审阅者确认此前案例名误记，本记录已更正。没有用规范结论抵消规格问题。
+
+#### Spec
+
+小增量无确定规格回归，无需进一步修改：DTO默认值未绕过必需属性/空值/状态/路径校验；RequireWriter返回同一已核验句柄，交棒顺序与永久封闭不变；唯一归置调用本来就传会话；53项用例及真实锁断言未放宽。结合此前 `8c00e3a...278c1e4` 审阅，最终覆盖区间 `8c00e3a...b4cad8e`；独立复核仅静态，不冒称独立重跑或无缺陷保证。
+
+两轴最终汇总：**Standards 尚存0项（原3项P3已关闭），Spec 确定发现0项**。
+
+#### 交付位置、证据与边界
+
+- **仅服务层成果**：`feat/ui-polish-1127` 的服务基线 **`b4cad8e`**；包含持久化manifest、原生/Python统一双锁、同句柄删源保护、反向恢复/清理及真实文件自测。安全修正为278c1e4，1511057首版不可单独使用。最后的文档/证据提交不改变此产品基线。
+- 主代理最新亲跑：C# **53/53**、Python **23/23**、旧C2 **15/15**、threefix smoke **25/25**；b4cad8e干净快照全量构建 **0错误、3条既有IDE0051**。测试工程原有文档生成分析器提示仍如实保留。详细文件见本记录05:23、05:30、05:32段；不是仅引用代理测试报告。
+- 最终范围与12项源码指纹核验原始输出：`docs/evidence-sorter-undo-2026-11-27/delivery-scope-check-standards-final.txt`；服务源码与已验证提交一致，整个提交区间的App/Theme差异为空。原始输出中的UI脏工作区是明确冻结且排除的已有改动，不是待混入交付的内容。
+- **WinUI只交方案**：`7d124af`，`docs/WINUI-MIGRATION-PLAN-2026-11-27.md`。独立新建工程、类级复用边界、四页原生重写与截图验收、四项平台重验、工作量估算均已写明；仍待主人和王姐拍板，未创建工程、未安装SDK、未写迁移代码。
+- **不计交付/不假报通过**：冻结WPF界面未验收、未暂存/提交；旧 `verify_recognition_static.py --phase all` 仍因历史 `backups/.../entry-hashes.json` 缺失而阻断，未改测试绕过。没有运行真实App或修改AppData设置，素材全部合成。
+- 已完成服务层收尾，旧WPF不再扩展；未推送、未合并，保留其他会话文件及冻结改动，不清理或回滚。合回主线由用户决定。

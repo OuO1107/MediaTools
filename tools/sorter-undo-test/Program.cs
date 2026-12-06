@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -40,7 +42,8 @@ namespace SorterUndoTest
                 }
             }
             RequireInsideProject(project, evidenceBase);
-            string repository = System.IO.Directory.GetParent(System.IO.Directory.GetParent(project).FullName).FullName;
+            string repository = System.IO.Directory.GetParent(project)?.Parent?.FullName
+                ?? throw new InvalidOperationException("测试工程缺少仓库父目录。");
             string script = Path.Combine(repository, "src", "MediaTools.Modules", "Scripts", "sort_selected_folder_by_orientation.py");
             ToolStatus python = ToolLocator.LocatePython(tools, false);
             ToolStatus ffprobe = ToolLocator.LocateFfprobe(tools, false);
@@ -62,13 +65,13 @@ namespace SorterUndoTest
                 AssertFile(target); AssertFile(archive);
                 JsonObject manifest = ReadManifest(c.Manifest);
                 AssertProtocol(manifest, c.Manifest, c.Root, 2);
-                Require(manifest["Entries"][0]["Kind"].GetValue<string>() == "Copy"
-                    && manifest["Entries"][1]["Kind"].GetValue<string>() == "Archive", "默认记录必须为 Copy + Archive。");
+                Require(manifest["Entries"].Required()[0].Required()["Kind"].Required().GetValue<string>() == "Copy"
+                    && manifest["Entries"].Required()[1].Required()["Kind"].Required().GetValue<string>() == "Archive", "默认记录必须为 Copy + Archive。");
                 SortUndoResult undo = c.Undo();
                 Require(undo.Success && undo.RestoredCount == 1, "默认撤销必须恢复一个原件。");
                 AssertFile(source);
                 Require(!File.Exists(target) && !File.Exists(archive), "本轮分类副本和归置件应消除。");
-                Require(Directory.Exists(Path.GetDirectoryName(target)) && Directory.Exists(Path.GetDirectoryName(archive)), "不清理分类或归置目录。");
+                Require(Directory.Exists(ParentDirectory(target)) && Directory.Exists(ParentDirectory(archive)), "不清理分类或归置目录。");
                 Require(File.Exists(c.Manifest), "批次记录必须保留。");
             });
 
@@ -78,7 +81,7 @@ namespace SorterUndoTest
                 SortResult sort = c.RunNative(true);
                 Require(sort.Success, "快速模式开删除开关仍按旧语义执行。");
                 AssertFile(source); AssertFile(c.Category("clip.png"));
-                Require(ReadManifest(c.Manifest)["Entries"].AsArray().Count == 1, "不得顺手让快速模式删除原件。");
+                Require(ReadManifest(c.Manifest)["Entries"].Required().AsArray().Count == 1, "不得顺手让快速模式删除原件。");
                 SortUndoResult undo = c.Undo();
                 Require(undo.Success && undo.RestoredCount == 0, "源保留的逆操作只删除本轮副本。");
                 AssertFile(source);
@@ -95,7 +98,7 @@ namespace SorterUndoTest
                     session.CopyFile(source, target);
                     JsonObject manifest = ReadManifest(c.Manifest);
                     JsonObject deletion = Entry(2, "Delete", source, target, "Pending");
-                    manifest["Entries"].AsArray().Add(deletion);
+                    manifest["Entries"].Required().AsArray().Add(deletion);
                     WriteManifest(c.Manifest, manifest);
                     File.Delete(source);
                     deletion["State"] = "Applied";
@@ -116,8 +119,8 @@ namespace SorterUndoTest
                 string target = c.FileRelative(c.Category("clip.png"), "abc");
                 SortResult sort = c.RunNative(false);
                 Require(sort.Success && sort.Copied == 0 && sort.Skipped == 1, "已有一致副本应跳过复制。");
-                JsonArray entries = ReadManifest(c.Manifest)["Entries"].AsArray();
-                Require(entries.Count == 1 && entries[0]["Kind"].GetValue<string>() == "Archive", "已有副本不得登记为本轮 Copy。");
+                JsonArray entries = ReadManifest(c.Manifest)["Entries"].Required().AsArray();
+                Require(entries.Count == 1 && entries[0].Required()["Kind"].Required().GetValue<string>() == "Archive", "已有副本不得登记为本轮 Copy。");
                 Require(c.Undo().Success, "Archive-only 应能撤销。");
                 AssertFile(source); AssertFile(target);
             });
@@ -126,7 +129,7 @@ namespace SorterUndoTest
             {
                 c.File("clip.png"); c.FileRelative(c.Category("clip.png"), "abc");
                 Require(c.RunNative(true).Success, "已有副本整理应完成。");
-                Require(ReadManifest(c.Manifest)["Entries"].AsArray().Count == 0, "没有新文件动作就不应伪造 Copy。");
+                Require(ReadManifest(c.Manifest)["Entries"].Required().AsArray().Count == 0, "没有新文件动作就不应伪造 Copy。");
                 Require(c.Undo().Success, "空批次也应可重复安全结束。");
                 AssertFile(Path.Combine(c.Root, "clip.png")); AssertFile(c.Category("clip.png"));
             });
@@ -180,17 +183,17 @@ namespace SorterUndoTest
             Run(evidence, "unknown-version-zero-moves", c => c.RejectEdited(m => m["SchemaVersion"] = 2));
             Run(evidence, "missing-property-zero-moves", c => c.RejectEdited(m => m.Remove("CreatedAt")));
             Run(evidence, "created-at-without-offset-zero-moves", c => c.RejectEdited(m => m["CreatedAt"] = "2026-11-27T04:00:00"));
-            Run(evidence, "bad-entry-id-zero-moves", c => c.RejectEdited(m => m["Entries"][1]["Id"] = 1));
-            Run(evidence, "bad-hash-zero-moves", c => c.RejectEdited(m => m["Entries"][0]["Sha256"] = AbcSha256.ToUpperInvariant()));
-            Run(evidence, "unknown-kind-zero-moves", c => c.RejectEdited(m => m["Entries"][0]["Kind"] = "Move"));
-            Run(evidence, "forward-pending-zero-moves", c => c.RejectEdited(m => m["Entries"][1]["State"] = "Pending"));
+            Run(evidence, "bad-entry-id-zero-moves", c => c.RejectEdited(m => m["Entries"].Required()[1].Required()["Id"] = 1));
+            Run(evidence, "bad-hash-zero-moves", c => c.RejectEdited(m => m["Entries"].Required()[0].Required()["Sha256"] = AbcSha256.ToUpperInvariant()));
+            Run(evidence, "unknown-kind-zero-moves", c => c.RejectEdited(m => m["Entries"].Required()[0].Required()["Kind"] = "Move"));
+            Run(evidence, "forward-pending-zero-moves", c => c.RejectEdited(m => m["Entries"].Required()[1].Required()["State"] = "Pending"));
             Run(evidence, "undo-pending-zero-moves", c => c.RejectEdited(m =>
             {
-                m["State"] = "UndoStopped"; m["Entries"][1]["UndoState"] = "Pending";
+                m["State"] = "UndoStopped"; m["Entries"].Required()[1].Required()["UndoState"] = "Pending";
             }));
             Run(evidence, "undo-progress-not-suffix-zero-moves", c => c.RejectEdited(m =>
             {
-                m["State"] = "UndoStopped"; m["Entries"][0]["UndoState"] = "Applied";
+                m["State"] = "UndoStopped"; m["Entries"].Required()[0].Required()["UndoState"] = "Applied";
             }));
             Run(evidence, "duplicate-json-property-zero-moves", c =>
             {
@@ -204,15 +207,15 @@ namespace SorterUndoTest
             {
                 string outside = Path.Combine(c.CaseDirectory, "outside.bin");
                 File.WriteAllText(outside, "abc", new UTF8Encoding(false));
-                c.RejectEdited(m => m["Entries"][0]["Target"] = outside);
+                c.RejectEdited(m => m["Entries"].Required()[0].Required()["Target"] = outside);
                 AssertFile(outside);
             });
-            Run(evidence, "entry-path-relative-zero-moves", c => c.RejectEdited(m => m["Entries"][0]["Source"] = "clip.bin"));
-            Run(evidence, "entry-in-manifest-storage-zero-moves", c => c.RejectEdited(m => m["Entries"][0]["Target"] = Path.Combine(Path.GetDirectoryName(c.Manifest), "clip.bin")));
+            Run(evidence, "entry-path-relative-zero-moves", c => c.RejectEdited(m => m["Entries"].Required()[0].Required()["Source"] = "clip.bin"));
+            Run(evidence, "entry-in-manifest-storage-zero-moves", c => c.RejectEdited(m => m["Entries"].Required()[0].Required()["Target"] = Path.Combine(ParentDirectory(c.Manifest), "clip.bin")));
             Run(evidence, "reparse-directory-zero-moves", c =>
             {
                 c.CopyAndArchive();
-                string originalDirectory = Path.GetDirectoryName(c.GenericArchive);
+                string originalDirectory = ParentDirectory(c.GenericArchive);
                 string saved = originalDirectory + "-saved";
                 Directory.Move(originalDirectory, saved);
                 string external = c.Directory("external-synthetic");
@@ -237,7 +240,7 @@ namespace SorterUndoTest
                 c.File("240101/nested/a.png"); c.File("240102/nested/b.png");
                 SortResult sort = c.RunNative(false, 2);
                 Require(sort.Success && sort.Copied == 2, "跨组原生整理应复制两项。");
-                Require(ReadManifest(c.Manifest)["Entries"].AsArray().Count == 4, "跨组应共享同一批次四个动作。");
+                Require(ReadManifest(c.Manifest)["Entries"].Required().AsArray().Count == 4, "跨组应共享同一批次四个动作。");
                 Require(c.Undo().Success, "跨组应能完整撤销。");
                 AssertFile(Path.Combine(c.Root, "240101", "nested", "a.png"));
                 AssertFile(Path.Combine(c.Root, "240102", "nested", "b.png"));
@@ -264,9 +267,9 @@ namespace SorterUndoTest
                 Require(!partial.Success && partial.RestoredCount == 1, "取消应准确返回已恢复一个原件。");
                 AssertFile(Path.Combine(c.Root, "clip.bin")); AssertFile(c.GenericTarget);
                 JsonObject stopped = ReadManifest(c.Manifest);
-                Require(stopped["State"].GetValue<string>() == "UndoStopped"
-                    && stopped["Entries"][1]["UndoState"].GetValue<string>() == "Applied"
-                    && stopped["Entries"][0]["UndoState"].GetValue<string>() == "None", "取消只保留已确认后缀。");
+                Require(stopped["State"].Required().GetValue<string>() == "UndoStopped"
+                    && stopped["Entries"].Required()[1].Required()["UndoState"].Required().GetValue<string>() == "Applied"
+                    && stopped["Entries"].Required()[0].Required()["UndoState"].Required().GetValue<string>() == "None", "取消只保留已确认后缀。");
                 SortUndoResult resumed = c.Undo();
                 Require(resumed.Success && resumed.RestoredCount == 0, "续做不重复恢复原件。");
                 AssertFile(Path.Combine(c.Root, "clip.bin")); Require(!File.Exists(c.GenericTarget), "续做应清掉本轮副本。");
@@ -303,14 +306,14 @@ namespace SorterUndoTest
                     c.Manifest = session.ManifestPath; session.CopyFile(source, c.GenericTarget);
                     session.MoveOriginal(source, c.GenericArchive); session.Finish(false);
                 }
-                Require(ReadManifest(c.Manifest)["State"].GetValue<string>() == "Interrupted", "取消/失败应保留 Interrupted。");
+                Require(ReadManifest(c.Manifest)["State"].Required().GetValue<string>() == "Interrupted", "取消/失败应保留 Interrupted。");
                 Require(c.Undo().Success, "确认过的中断批次应能撤销。");
             });
             Run(evidence, "not-applied-action-is-not-undone", c =>
             {
                 c.CopyOnly();
                 JsonObject manifest = ReadManifest(c.Manifest);
-                manifest["Entries"].AsArray().Add(Entry(2, "Delete", Path.Combine(c.Root, "clip.bin"), c.GenericTarget, "NotApplied"));
+                manifest["Entries"].Required().AsArray().Add(Entry(2, "Delete", Path.Combine(c.Root, "clip.bin"), c.GenericTarget, "NotApplied"));
                 WriteManifest(c.Manifest, manifest);
                 Require(c.Undo().Success, "明确 NotApplied 的动作不能伪造逆操作。");
                 AssertFile(Path.Combine(c.Root, "clip.bin")); Require(!File.Exists(c.GenericTarget), "Copy 应正常撤销。");
@@ -324,14 +327,14 @@ namespace SorterUndoTest
                 catch (OperationCanceledException) { cancelled = true; }
                 c.Manifest = service.LastManifestPath;
                 Require(cancelled && File.Exists(c.Manifest) && options.LastManifestPath == c.Manifest, "异常也必须立即拿到本次路径。");
-                Require(ReadManifest(c.Manifest)["State"].GetValue<string>() == "Interrupted", "枚举取消应落 Interrupted。");
+                Require(ReadManifest(c.Manifest)["State"].Required().GetValue<string>() == "Interrupted", "枚举取消应落 Interrupted。");
                 AssertFile(Path.Combine(c.Root, "clip.png"));
             });
             Run(evidence, "atomic-save-failure-not-swallowed", c =>
             {
                 c.File("clip.png");
                 SorterService service = new SorterService();
-                FileStream blocker = null; bool failed = false;
+                FileStream? blocker = null; bool failed = false;
                 try
                 {
                     service.Run(c.Root, new SorterOptions(), null, null, null, message =>
@@ -344,7 +347,7 @@ namespace SorterUndoTest
                 finally { blocker?.Dispose(); }
                 c.Manifest = service.LastManifestPath;
                 Require(failed, "Windows 共享句柄阻止原子替换时必须向外中断，不能被旧复制 catch 吞掉。");
-                Require(ReadManifest(c.Manifest)["Entries"].AsArray().Count == 0, "Pending 保存失败不能执行复制。");
+                Require(ReadManifest(c.Manifest)["Entries"].Required().AsArray().Count == 0, "Pending 保存失败不能执行复制。");
                 AssertFile(Path.Combine(c.Root, "clip.png")); Require(!File.Exists(c.Category("clip.png")), "保存失败必须零搬运。");
             });
             Run(evidence, "logging-error-does-not-mask-failure", c =>
@@ -370,8 +373,8 @@ namespace SorterUndoTest
                 {
                     latest = session.ManifestPath; session.Finish(true);
                 }
-                Directory.SetCreationTimeUtc(Path.GetDirectoryName(older), DateTime.UtcNow.AddMinutes(-5));
-                Directory.SetCreationTimeUtc(Path.GetDirectoryName(latest), DateTime.UtcNow);
+                Directory.SetCreationTimeUtc(ParentDirectory(older), DateTime.UtcNow.AddMinutes(-5));
+                Directory.SetCreationTimeUtc(ParentDirectory(latest), DateTime.UtcNow);
                 Require(SortUndoService.FindLatestManifest(c.Root) == latest, "同秒最新批次不能按随机 GUID 猜顺序。");
                 Require(new SortUndoService().Undo(latest, null, null).Success, "最新空批次应可标记已撤销。");
                 Require(SortUndoService.FindLatestManifest(c.Root) == latest, "最近记录已撤销不能退到更早记录。");
@@ -413,7 +416,7 @@ namespace SorterUndoTest
                 c.Manifest = ManifestFromResult(executed.Stdout);
                 JsonObject manifest = ReadManifest(c.Manifest);
                 AssertProtocol(manifest, c.Manifest, c.Root, 2, originalHash, originalLength);
-                Require(manifest["Entries"][1]["Kind"].GetValue<string>() == "Delete" && !File.Exists(source), "真实视频应产生 Copy + Delete。");
+                Require(manifest["Entries"].Required()[1].Required()["Kind"].Required().GetValue<string>() == "Delete" && !File.Exists(source), "真实视频应产生 Copy + Delete。");
                 Require(c.Undo().Success && Hash(source) == originalHash, "C# 必须从 Python 分类件无损恢复被删视频。");
                 c.Details["OriginalVideoSha256"] = originalHash;
                 c.Details["RestoredVideoSha256"] = Hash(source);
@@ -424,11 +427,7 @@ namespace SorterUndoTest
                 using (SortManifestSession session = SortManifestSession.Create(c.Root))
                 {
                     c.Manifest = session.ManifestPath;
-                    string code = "import sys\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[1])\nfrom sort_manifest import ManifestFileLock\n"
-                        + "try:\n lock=ManifestFileLock(Path(sys.argv[2]))\nexcept OSError:\n print('LOCK_BLOCKED',flush=True)\n raise SystemExit(23)\n"
-                        + "lock.close()\nprint('LOCK_ACQUIRED',flush=True)\n";
-                    ProcessOutput executed = Execute(c, python.Path, new[] { "-I", "-c", code, Path.GetDirectoryName(script), c.Manifest + ".lock" });
-                    Require(executed.ExitCode == 23 && executed.Stdout.Contains("LOCK_BLOCKED", StringComparison.Ordinal), "C# FileShare.None 必须阻止真实 Python 内核锁。");
+                    ProbePythonLock(c, python, script, c.Manifest + ".lock", true);
                     session.Finish(false);
                 }
             });
@@ -445,7 +444,7 @@ namespace SorterUndoTest
                         + "try:\n manifest=SortManifest(Path(sys.argv[2]),Path(sys.argv[3]))\nexcept OSError:\n print('WRITER_BLOCKED',flush=True)\n raise SystemExit(23)\n"
                         + "manifest.close()\nprint('WRITER_ACQUIRED',flush=True)\n";
                     ProcessOutput attempt = Execute(c, python.Path,
-                        new[] { "-I", "-B", "-c", code, Path.GetDirectoryName(script), c.Root, c.Manifest });
+                        new[] { "-I", "-B", "-c", code, ParentDirectory(script), c.Root, c.Manifest });
                     Require(attempt.ExitCode == 23 && attempt.Stdout.Contains("WRITER_BLOCKED", StringComparison.Ordinal),
                         "Native 持 writer 期间，真实 Python --manifest 写者必须立即被拒绝。");
                     probed = true;
@@ -461,11 +460,11 @@ namespace SorterUndoTest
                 string code = "import sys\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[1])\nfrom sort_manifest import ManifestFileLock\n"
                     + "lock=ManifestFileLock(Path(sys.argv[2]))\nprint('LOCKED',flush=True)\nsys.stdin.readline()\nlock.close()\n";
                 using (Process holder = StartProcess(python.Path, c.CaseDirectory,
-                    new[] { "-I", "-c", code, Path.GetDirectoryName(script), c.Manifest + ".lock" }))
+                    new[] { "-I", "-c", code, ParentDirectory(script), c.Manifest + ".lock" }))
                 {
                     try
                     {
-                        System.Threading.Tasks.Task<string> ready = holder.StandardOutput.ReadLineAsync();
+                        System.Threading.Tasks.Task<string?> ready = holder.StandardOutput.ReadLineAsync();
                         Require(ready.Wait(TimeSpan.FromSeconds(15)) && ready.Result == "LOCKED", "Python 必须真实取得锁后再调用 C#。");
                         c.AssertRejectedUnchanged();
                     }
@@ -488,8 +487,8 @@ namespace SorterUndoTest
                     // 不持主锁，确保拒绝来自 writer，而不是被旧主锁测试提前挡住。
                     ProbePythonLock(c, python, script, c.Manifest + ".lock", false);
                     c.AssertRejectedUnchanged();
-                    SortUndoResult rejected = (SortUndoResult)c.Details["LastUndo"];
-                    Require(rejected.Message.Contains(".writer.lock", StringComparison.Ordinal), "撤销必须在读取清单前被 writer 拒绝。");
+                    Require(c.Details["LastUndo"] is SortUndoResult rejected
+                        && rejected.Message.Contains(".writer.lock", StringComparison.Ordinal), "撤销必须在读取清单前被 writer 拒绝。");
                 }
                 Require(c.Undo().Success, "Python 释放 writer 后应可完整撤销。");
             });
@@ -549,7 +548,7 @@ namespace SorterUndoTest
                 Dictionary<string, string> before = Snapshot(c.Root);
                 SorterService service = new SorterService();
                 ToolStatus missingPython = new ToolStatus { Found = true, Path = Path.Combine(c.CaseDirectory, "missing-python.exe") };
-                Exception failure = null;
+                Exception? failure = null;
                 try
                 {
                     service.Run(c.Root, new SorterOptions { OrientationMode = 1, GroupMode = 1 }, missingPython,
@@ -560,7 +559,7 @@ namespace SorterUndoTest
                 c.Details["ExpectedStartFailure"] = failure?.ToString();
                 Require(failure != null && File.Exists(c.Manifest), "必须真实触发 Process.Start 失败，保留本次记录。");
                 JsonObject manifest = ReadManifest(c.Manifest);
-                Require(manifest["State"].GetValue<string>() == "Interrupted" && manifest["Entries"].AsArray().Count == 0,
+                Require(manifest["State"].Required().GetValue<string>() == "Interrupted" && manifest["Entries"].Required().AsArray().Count == 0,
                     "启动失败必须重取 writer，允许原有外层补记 Interrupted。");
                 AssertSame(before, Snapshot(c.Root));
                 RequireTool(python, "Python");
@@ -572,9 +571,9 @@ namespace SorterUndoTest
                 RequireTool(python, "Python"); RequireTool(ffprobe, "ffprobe"); c.File("clip.png");
                 SorterService service = new SorterService();
                 List<string> logs = new List<string>();
-                PythonLockHolder holder = null;
-                Exception failure = null, observerFailure = null;
-                string persisted = null;
+                PythonLockHolder? holder = null;
+                Exception? failure = null, observerFailure = null;
+                string? persisted = null;
                 try
                 {
                     try
@@ -611,7 +610,7 @@ namespace SorterUndoTest
                     c.Details["ManifestAfterCatchSha256"] = Hash(c.Manifest);
                     Require(File.ReadAllText(c.Manifest) == persisted, "重取失败及 catch 补记不能覆盖 Python 已落盘记录。");
                     JsonObject completed = ReadManifest(c.Manifest);
-                    Require(completed["State"].GetValue<string>() == "Completed" && completed["Entries"].AsArray().Count == 2,
+                    Require(completed["State"].Required().GetValue<string>() == "Completed" && completed["Entries"].Required().AsArray().Count == 2,
                         "必须保留真实子进程的 Copy + Archive，而不是只验证空记录拒绝。");
                 }
                 finally { holder?.Dispose(); }
@@ -688,9 +687,10 @@ namespace SorterUndoTest
                 {
                     ExitCode = process.ExitCode, Stdout = stdout.GetAwaiter().GetResult(), Stderr = stderr.GetAwaiter().GetResult()
                 };
-                if (!context.Details.TryGetValue("Processes", out object existing))
+                if (!context.Details.TryGetValue("Processes", out object? existing))
                     context.Details["Processes"] = existing = new List<object>();
-                ((List<object>)existing).Add(new { Executable = executable, Arguments = arguments, TimedOut = !exited, result.ExitCode, result.Stdout, result.Stderr });
+                if (existing is not List<object> processes) throw new InvalidOperationException("进程证据列表无效。");
+                processes.Add(new { Executable = executable, Arguments = arguments, TimedOut = !exited, result.ExitCode, result.Stdout, result.Stderr });
                 Emit("  退出码：" + result.ExitCode + "；stdout：" + result.Stdout + "；stderr：" + result.Stderr);
                 Require(exited, "真实工具超过 120 秒，已停止；详见进程输出证据。");
                 return result;
@@ -702,7 +702,7 @@ namespace SorterUndoTest
             string code = "import sys\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[1])\nfrom sort_manifest import ManifestFileLock\n"
                 + "try:\n lock=ManifestFileLock(Path(sys.argv[2]))\nexcept OSError:\n print('LOCK_BLOCKED',flush=True)\n raise SystemExit(23)\n"
                 + "lock.close()\nprint('LOCK_ACQUIRED',flush=True)\n";
-            ProcessOutput result = Execute(context, python.Path, new[] { "-I", "-B", "-c", code, Path.GetDirectoryName(script), path });
+            ProcessOutput result = Execute(context, python.Path, new[] { "-I", "-B", "-c", code, ParentDirectory(script), path });
             Require(result.ExitCode == (expectedLocked ? 23 : 0)
                 && result.Stdout.Contains(expectedLocked ? "LOCK_BLOCKED" : "LOCK_ACQUIRED", StringComparison.Ordinal),
                 "真实 Python 锁探测与预期不符：" + path + "；预期占用=" + expectedLocked);
@@ -725,12 +725,12 @@ namespace SorterUndoTest
                     + "deadline=time.monotonic()+15\nwhile True:\n try:\n  lock=ManifestFileLock(Path(sys.argv[2]))\n  break\n"
                     + " except OSError:\n  if sys.argv[3]!='wait' or time.monotonic()>=deadline:\n   raise\n  time.sleep(0.01)\n"
                     + "print('LOCKED',flush=True)\nsys.stdin.readline()\nlock.close()\nprint('RELEASED',flush=True)\n";
-                _arguments = new[] { "-I", "-B", "-c", code, Path.GetDirectoryName(script), path, waitForRelease ? "wait" : "once" };
+                _arguments = new[] { "-I", "-B", "-c", code, ParentDirectory(script), path, waitForRelease ? "wait" : "once" };
                 _process = StartProcess(python.Path, context.CaseDirectory, _arguments);
                 _stderr = _process.StandardError.ReadToEndAsync();
                 try
                 {
-                    System.Threading.Tasks.Task<string> ready = _process.StandardOutput.ReadLineAsync();
+                    System.Threading.Tasks.Task<string?> ready = _process.StandardOutput.ReadLineAsync();
                     Require(ready.Wait(TimeSpan.FromSeconds(20)) && ready.Result == "LOCKED", "真实 Python 写者必须确认持锁后才能继续。");
                 }
                 catch
@@ -759,9 +759,10 @@ namespace SorterUndoTest
                 string stderr = _stderr.GetAwaiter().GetResult();
                 int exitCode = _process.ExitCode;
                 _process.Dispose();
-                if (!_context.Details.TryGetValue("PythonLockHolders", out object existing))
+                if (!_context.Details.TryGetValue("PythonLockHolders", out object? existing))
                     _context.Details["PythonLockHolders"] = existing = new List<object>();
-                ((List<object>)existing).Add(new
+                if (existing is not List<object> holders) throw new InvalidOperationException("持锁进程证据列表无效。");
+                holders.Add(new
                 {
                     StartedAt = _startedAt, EndedAt = DateTimeOffset.Now, Arguments = _arguments,
                     TimedOut = !exited, ExitCode = exitCode, RemainingStdout = stdout, Stderr = stderr
@@ -772,10 +773,10 @@ namespace SorterUndoTest
 
         private static string ManifestFromResult(string stdout)
         {
-            string line = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            string? line = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                 .LastOrDefault(value => value.StartsWith("RESULT:", StringComparison.Ordinal));
-            Require(line != null, "Python CLI 未返回 RESULT，不能猜测或回退旧批次。");
-            string path = JsonNode.Parse(line.Substring(7))["manifest_path"].GetValue<string>();
+            if (line == null) throw new InvalidOperationException("Python CLI 未返回 RESULT，不能猜测或回退旧批次。");
+            string path = JsonNode.Parse(line.Substring(7)).Required()["manifest_path"].Required().GetValue<string>();
             Require(Path.IsPathFullyQualified(path) && File.Exists(path), "Python RESULT 必须返回本次真实记录。");
             return path;
         }
@@ -795,13 +796,18 @@ namespace SorterUndoTest
         private sealed class ProcessOutput
         {
             public int ExitCode { get; set; }
-            public string Stdout { get; set; }
-            public string Stderr { get; set; }
+            public string Stdout { get; set; } = string.Empty;
+            public string Stderr { get; set; } = string.Empty;
+        }
+
+        private static string ParentDirectory(string path)
+        {
+            return Path.GetDirectoryName(path) ?? throw new InvalidOperationException("路径缺少父目录：" + path);
         }
 
         private static string LocateProject()
         {
-            for (DirectoryInfo dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            for (DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
                 if (File.Exists(Path.Combine(dir.FullName, "SorterUndoTest.csproj"))) return dir.FullName;
             throw new InvalidOperationException("找不到 sorter-undo-test 工程目录，不允许在未知位置创建测试文件。");
         }
@@ -811,7 +817,7 @@ namespace SorterUndoTest
             string relative = Path.GetRelativePath(project, path);
             if (relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(relative))
                 throw new InvalidOperationException("证据目录必须位于 tools/sorter-undo-test 内，不允许操作真实素材。");
-            for (string current = path; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+            for (string? current = path; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
                 if (Directory.Exists(current) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidOperationException("证据目录不能经过重解析点。");
         }
@@ -826,7 +832,11 @@ namespace SorterUndoTest
         {
             Require(File.Exists(path) && new FileInfo(path).Length == 3 && Hash(path) == AbcSha256, "文件内容不等于已知 abc 向量：" + path);
         }
-        private static JsonObject ReadManifest(string path) { return JsonNode.Parse(File.ReadAllText(path)).AsObject(); }
+        private static JsonNode Required(this JsonNode? node)
+        {
+            return node ?? throw new InvalidOperationException("必需的 JSON 节点缺失或为 null。");
+        }
+        private static JsonObject ReadManifest(string path) { return JsonNode.Parse(File.ReadAllText(path)).Required().AsObject(); }
         private static JsonObject Entry(int id, string kind, string source, string target, string state)
         {
             return new JsonObject
@@ -851,21 +861,21 @@ namespace SorterUndoTest
         {
             Require(manifest.Select(p => p.Key).OrderBy(p => p, StringComparer.Ordinal).SequenceEqual(
                 new[] { "CreatedAt", "Entries", "Root", "RunId", "SchemaVersion", "State" }), "manifest 必须使用准确 PascalCase 属性。");
-            Require(manifest["SchemaVersion"].GetValue<int>() == 1, "SchemaVersion 必须为 1。");
-            string id = manifest["RunId"].GetValue<string>();
-            Require(Guid.TryParseExact(id, "N", out _) && Path.GetFileName(Path.GetDirectoryName(path)).EndsWith("-" + id, StringComparison.Ordinal), "RunId 必须对应批次目录。");
-            Require(manifest["Root"].GetValue<string>() == root && Path.IsPathFullyQualified(root), "Root 必须为本次绝对根目录。");
-            Require(DateTimeOffset.TryParse(manifest["CreatedAt"].GetValue<string>(), CultureInfo.InvariantCulture, DateTimeStyles.None, out _), "CreatedAt 必须是带时区时间。");
-            JsonArray entries = manifest["Entries"].AsArray(); Require(entries.Count == count, "记录条目数不匹配。");
+            Require(manifest["SchemaVersion"].Required().GetValue<int>() == 1, "SchemaVersion 必须为 1。");
+            string id = manifest["RunId"].Required().GetValue<string>();
+            Require(Guid.TryParseExact(id, "N", out _) && Path.GetFileName(ParentDirectory(path)).EndsWith("-" + id, StringComparison.Ordinal), "RunId 必须对应批次目录。");
+            Require(manifest["Root"].Required().GetValue<string>() == root && Path.IsPathFullyQualified(root), "Root 必须为本次绝对根目录。");
+            Require(DateTimeOffset.TryParse(manifest["CreatedAt"].Required().GetValue<string>(), CultureInfo.InvariantCulture, DateTimeStyles.None, out _), "CreatedAt 必须是带时区时间。");
+            JsonArray entries = manifest["Entries"].Required().AsArray(); Require(entries.Count == count, "记录条目数不匹配。");
             for (int i = 0; i < entries.Count; i++)
             {
-                JsonObject entry = entries[i].AsObject();
+                JsonObject entry = entries[i].Required().AsObject();
                 Require(entry.Select(p => p.Key).OrderBy(p => p, StringComparer.Ordinal).SequenceEqual(
                     new[] { "Id", "Kind", "Length", "Sha256", "Source", "State", "Target", "UndoState" }), "Entry 属性必须准确。");
-                Require(entry["Id"].GetValue<int>() == i + 1 && entry["Length"].GetValue<long>() == expectedLength
-                    && entry["Sha256"].GetValue<string>() == expectedHash && entry["State"].GetValue<string>() == "Applied"
-                    && entry["UndoState"].GetValue<string>() == "None", "Entry 必须递增并准确记录哈希与状态。");
-                Require(Path.IsPathFullyQualified(entry["Source"].GetValue<string>()) && Path.IsPathFullyQualified(entry["Target"].GetValue<string>()), "Entry 路径必须绝对。");
+                Require(entry["Id"].Required().GetValue<int>() == i + 1 && entry["Length"].Required().GetValue<long>() == expectedLength
+                    && entry["Sha256"].Required().GetValue<string>() == expectedHash && entry["State"].Required().GetValue<string>() == "Applied"
+                    && entry["UndoState"].Required().GetValue<string>() == "None", "Entry 必须递增并准确记录哈希与状态。");
+                Require(Path.IsPathFullyQualified(entry["Source"].Required().GetValue<string>()) && Path.IsPathFullyQualified(entry["Target"].Required().GetValue<string>()), "Entry 路径必须绝对。");
             }
         }
         private static Dictionary<string, string> Snapshot(string root)
@@ -883,7 +893,7 @@ namespace SorterUndoTest
         }
         private static void AssertSame(Dictionary<string, string> before, Dictionary<string, string> after)
         {
-            Require(before.Count == after.Count && before.All(p => after.TryGetValue(p.Key, out string hash) && p.Value == hash), "拒绝/空操作前后文件路径与 SHA-256 必须完全一致。");
+            Require(before.Count == after.Count && before.All(p => after.TryGetValue(p.Key, out string? hash) && p.Value == hash), "拒绝/空操作前后文件路径与 SHA-256 必须完全一致。");
         }
 
         private sealed class CaseContext
@@ -893,7 +903,7 @@ namespace SorterUndoTest
             internal string Manifest { get; set; } = string.Empty;
             internal string GenericTarget => Path.Combine(Root, "classified", "clip.bin");
             internal string GenericArchive => Path.Combine(Root, "archive", "clip.bin");
-            internal Dictionary<string, object> Details { get; } = new Dictionary<string, object>();
+            internal Dictionary<string, object?> Details { get; } = new Dictionary<string, object?>();
             internal CaseContext(string directory)
             {
                 CaseDirectory = directory; Root = Path.Combine(directory, "media"); System.IO.Directory.CreateDirectory(Root);
@@ -905,7 +915,7 @@ namespace SorterUndoTest
             internal string File(string relative, string content = "abc") { return FileRelative(Path.Combine(Root, relative), content); }
             internal string FileRelative(string absolute, string content)
             {
-                System.IO.Directory.CreateDirectory(Path.GetDirectoryName(absolute));
+                System.IO.Directory.CreateDirectory(ParentDirectory(absolute));
                 System.IO.File.WriteAllText(absolute, content, new UTF8Encoding(false));
                 return absolute;
             }
@@ -938,7 +948,7 @@ namespace SorterUndoTest
                     session.MoveOriginal(source, GenericArchive); session.Finish(true);
                 }
             }
-            internal SortUndoResult Undo(Action<string> observer = null, Func<bool> cancelled = null)
+            internal SortUndoResult Undo(Action<string>? observer = null, Func<bool>? cancelled = null)
             {
                 SortUndoResult result = new SortUndoService().Undo(Manifest, message =>
                 {
@@ -947,7 +957,7 @@ namespace SorterUndoTest
                 Details["LastUndo"] = result;
                 return result;
             }
-            internal void AssertRejectedUnchanged(Func<bool> cancelled = null)
+            internal void AssertRejectedUnchanged(Func<bool>? cancelled = null)
             {
                 Dictionary<string, string> before = Snapshot(Root);
                 string manifestBefore = System.IO.File.ReadAllText(Manifest);
@@ -966,14 +976,14 @@ namespace SorterUndoTest
 
         private sealed class CaseResult
         {
-            public string Name { get; set; }
+            public string Name { get; set; } = string.Empty;
             public bool Success { get; set; }
-            public string Message { get; set; }
-            public string Root { get; set; }
-            public string ManifestPath { get; set; }
+            public string Message { get; set; } = string.Empty;
+            public string Root { get; set; } = string.Empty;
+            public string ManifestPath { get; set; } = string.Empty;
             public DateTimeOffset StartedAt { get; set; }
             public double ElapsedMilliseconds { get; set; }
-            public Dictionary<string, object> Details { get; set; }
+            public Dictionary<string, object?> Details { get; set; } = new Dictionary<string, object?>();
         }
     }
 }
