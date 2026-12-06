@@ -48,6 +48,7 @@ namespace MediaTools.Core.Theme
             {
                 box.SelectedIndex = 0;
             }
+            SegmentedIndicator.SetEnable(box, true);
             return box;
         }
     }
