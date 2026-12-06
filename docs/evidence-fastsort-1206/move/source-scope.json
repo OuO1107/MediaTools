@@ -1,0 +1,19 @@
+{
+  "At": "2026-12-06T21:10:09.5169624+08:00",
+  "Baseline": "d345166",
+  "ChangedProductionFiles": [
+    "src/MediaTools.Modules/Sorter/SortManifestSession.cs",
+    "src/MediaTools.Modules/Sorter/SorterService.cs",
+    "winui/src/MediaTools.WinUI/Ingest/CardIngestService.cs",
+    "winui/src/MediaTools.WinUI/Ingest/IngestBatchProcessor.cs",
+    "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml.cs"
+  ],
+  "ProductionWithinAllowed": true,
+  "ThisMoveRound": [
+    "src/MediaTools.Modules/Sorter/SortManifestSession.cs",
+    "src/MediaTools.Modules/Sorter/SorterService.cs",
+    "winui/src/MediaTools.WinUI/Ingest/IngestBatchProcessor.cs"
+  ],
+  "CardCopyImplementationChangedThisRound": false,
+  "HistoricalUndoFileChanged": false
+}

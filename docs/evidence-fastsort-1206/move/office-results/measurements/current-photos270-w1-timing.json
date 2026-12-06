@@ -1,0 +1,35 @@
+{
+  "MeasuredAt": "2026-12-06T20:06:09.0780745+08:00",
+  "Host": "LLWBGEAOOTCLROJ",
+  "Assembly": "D:\\muse\\MediaTools-fastsort-1206\\current\\winui\\src\\MediaTools.Services\\bin\\x64\\Debug\\net10.0\\MediaTools.Services.dll",
+  "AssemblyVersion": "1.0.0.0",
+  "Workers": 1,
+  "TestFiles": 270,
+  "TotalBytes": 4355695782,
+  "ElapsedMilliseconds": 69817.9288,
+  "CpuMilliseconds": 968.75,
+  "ReadOperations": 4268,
+  "WriteOperations": 37,
+  "ReadBytes": 4355695782,
+  "WriteBytes": 4356027864,
+  "Success": true,
+  "Failure": "",
+  "Result": {
+    "LocationRecordPath": "D:\\muse\\MediaTools-fastsort-1206\\measurements\\current-photos270-w1\\photos\\_extension_sort_results\\results-20261206-200718-ea29b5ecb55248b69882d4dfc2269477.json",
+    "Success": true,
+    "Copied": 270,
+    "Skipped": 0,
+    "Review": 0,
+    "ReportPath": "D:\\muse\\MediaTools-fastsort-1206\\measurements\\current-photos270-w1\\photos\\_orientation_sort_reports\\orientation_sort_20261206_200718_88c8fc98798946c8851d3b08e2706cff.csv",
+    "ManifestPath": "",
+    "Message": "\u6309\u540E\u7F00\u6574\u7406\u5B8C\u6210\uFF1A\u590D\u5236 270\uFF0C\u5931\u8D25/\u672A\u5B8C\u6210 0 \u9879\uFF1B\u672C\u6279\u4E0D\u63D0\u4F9B\u64A4\u9500\u3002"
+  },
+  "ClassifiedFiles": 270,
+  "ArchivedFiles": 270,
+  "Errors": [],
+  "Logs": [
+    "\u6587\u4EF6\u52A8\u4F5C\u8017\u65F6 69803.9 ms\uFF1B\u5E76\u53D1 1\uFF1B\u6309\u540E\u7F00\u6574\u7406\u5B8C\u6210\uFF1A\u590D\u5236 270\uFF0C\u5931\u8D25/\u672A\u5B8C\u6210 0 \u9879\uFF1B\u672C\u6279\u4E0D\u63D0\u4F9B\u64A4\u9500\u3002"
+  ],
+  "Root": "D:\\muse\\MediaTools-fastsort-1206\\measurements\\current-photos270-w1\\photos",
+  "CachePolicy": "\u672A\u6E05\u7A7A\u7CFB\u7EDF\u7F13\u5B58\uFF1B\u7D20\u6750\u51C6\u5907\u7D27\u63A5\u5B9E\u6D4B\uFF0C\u4E0D\u80FD\u79F0\u4E3A\u51B7\u76D8\u901F\u5EA6\uFF1B\u4E0D\u542B UI \u542F\u52A8\u3002"
+}

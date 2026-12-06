@@ -1,0 +1,2 @@
+{"ElapsedMilliseconds":241.3095,"Success":true,"ClassifiedFiles":480,"ArchivedFiles":0,"ReadBytes":0,"WriteBytes":453660,"Evidence":"D:\\muse\\MediaTools-fastsort-1206\\measurements\\move-all618-w32\\timing.json"}
+{"ElapsedMilliseconds":4188.0481,"Success":true,"ClassifiedFiles":480,"ArchivedFiles":0,"ReadBytes":0,"WriteBytes":453660,"Evidence":"D:\\muse\\MediaTools-fastsort-1206\\measurements\\move-all618-w32\\timing.json"}

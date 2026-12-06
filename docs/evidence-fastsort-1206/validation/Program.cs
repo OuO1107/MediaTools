@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Sorter;
 using MediaTools.WinUI.Ingest;
@@ -38,19 +39,25 @@ await Case("无效媒体、大小写后缀、旧准确模式、无工具与新�
 {
     string root = Root("suffix");
     Seed(root, "a.JPG"); Seed(root, "b.ARW"); Seed(root, "nested/c.MP4"); Seed(root, "extra.xml");
+    string beforeId = FileIdentity.Read(Path.Combine(root, "a.JPG"));
     var sorter = new SorterService();
     var scan = sorter.Scan(root, options, null!, null!, null!);
     Check(scan.TotalFiles == 3 && scan.Message.Length == 0, "正常扫描必须沿用页面的成功协议");
     var result = (ExtensionSortResult)sorter.Run(root, options, null!, null!, null!, null!, null!);
-    Check(result.Success && result.Copied == 3, "无效内容仍应仅按后缀复制三项");
+    Check(result.Success && result.Copied == 3, "无效内容仍应仅按后缀移动三项");
     Check(result.Files.Single(file => file.IsVideo).Category == MediaOrientation.Unknown, "视频不得伪装成已识别横竖或图片");
     Check(result.Files.All(file => file.Width == 0 && file.FfprobeProcesses == 0 && file.ProbeSource == "extension-only"), "不可调用媒体识别");
     Check(sorter.LastPythonLaunchAttempts == 0 && sorter.LastManifestPath.Length == 0 && result.ManifestPath.Length == 0, "不得登记新撤销");
     Check(!Directory.Exists(Path.Combine(root, "_orientation_sort_batches")), "不可创建旧撤销批次");
     Check(File.Exists(Path.Combine(root, "suffixmp4", "nested", "c.MP4")), "视频必须进入小写后缀目录");
-    Check(result.Outcomes.All(item => item.Copied && File.Exists(item.Target) && File.Exists(item.Archive)), "副本及原素材归置必须实际存在");
+    Check(result.Outcomes.All(item => item.Copied && item.MoveMethod == "Rename" && !item.RetainedCopy
+        && !File.Exists(item.Source) && File.Exists(item.Target) && item.Archive == item.Target), "移动后源路径消失且唯一归属为分类路径");
+    Check(beforeId == FileIdentity.Read(result.Outcomes.Single(item => item.Source.EndsWith("a.JPG")).Target), "同卷必须保持文件ID，证明执行rename");
+    Check(Directory.GetFiles(root, "*", SearchOption.AllDirectories).Count(SorterService.SupportsExtension) == 3
+        && !Directory.Exists(Path.Combine(root, "suffix原素材")), "不能多留一份媒体或创建原素材副本");
     Check(File.Exists(Path.Combine(root, "extra.xml")), "非媒体应留在原位");
     using var record = JsonDocument.Parse(File.ReadAllText(result.LocationRecordPath));
+    Check(record.RootElement.GetProperty("Entries").EnumerateArray().All(entry => entry.GetProperty("Kind").GetString() == "Archive"), "移动必须移除源位置，不能投影成两份");
     Check(!record.RootElement.GetProperty("UndoSupported").GetBoolean() && !File.ReadAllText(result.LocationRecordPath).Contains("Sha256"), "新记录不得伪造指纹或撤销能力");
     var undo = new SortUndoService().Undo(result.LocationRecordPath, null, null);
     Check(!undo.Success && undo.Message.Contains("不提供撤销"), "撤销器应明确拒绝新结果");
@@ -74,7 +81,7 @@ await Case("空白名单、限定白名单、目标冲突不覆盖", () =>
     return Task.CompletedTask;
 });
 
-await Case("被占用源、缺失源、归置失败与取消", () =>
+await Case("被占用源、缺失源、唯一归属、只读与取消", () =>
 {
     string root = Root("failure"); Seed(root, "locked.jpg"); Seed(root, "good.mov");
     using (var held = new FileStream(Path.Combine(root, "locked.jpg"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -85,9 +92,17 @@ await Case("被占用源、缺失源、归置失败与取消", () =>
     }
     var missing = Run(root, new[] { Path.Combine(root, "absent.mp4") });
     Check(!missing.Success && missing.Outcomes.Single().Error.Length > 0, "明确白名单中的缺失文件须报错");
-    string archiveRoot = Root("archive-conflict"); Seed(archiveRoot, "a.jpg"); Seed(archiveRoot, "archive-conflict原素材/a.jpg", "归置冲突");
+    string archiveRoot = Root("archive-conflict"); Seed(archiveRoot, "a.jpg"); Seed(archiveRoot, "archive-conflict原素材/a.jpg", "旧批次原件");
     var archive = Run(archiveRoot);
-    Check(!archive.Success && archive.Copied == 1 && archive.Outcomes.Single().Error.Length > 0 && File.Exists(Path.Combine(archiveRoot, "a.jpg")), "归置失败时分类结果与失败原因均保留");
+    Check(archive.Success && archive.Copied == 1 && !File.Exists(Path.Combine(archiveRoot, "a.jpg"))
+        && File.ReadAllText(Path.Combine(archiveRoot, "archive-conflict原素材/a.jpg")) == "旧批次原件", "新移动不占用或覆盖旧批次归置路径");
+    string readOnlyRoot = Root("read-only"); Seed(readOnlyRoot, "a.jpg");
+    File.SetAttributes(Path.Combine(readOnlyRoot, "a.jpg"), FileAttributes.ReadOnly);
+    options.DeleteOriginalsAfterVerify = true;
+    var readOnly = Run(readOnlyRoot);
+    options.DeleteOriginalsAfterVerify = false;
+    Check(readOnly.Success && readOnly.Outcomes.Single().MoveMethod == "Rename"
+        && !File.Exists(Path.Combine(readOnlyRoot, "a.jpg")), "只读同卷素材也应rename；旧选项不能留下重复副本");
     string cancelledRoot = Root("cancel"); Seed(cancelledRoot, "a.jpg");
     var cancelled = Run(cancelledRoot, cancel: () => true);
     Check(!cancelled.Success && cancelled.Copied == 0 && File.Exists(Path.Combine(cancelledRoot, "a.jpg")), "预先取消不得复制");
@@ -109,11 +124,12 @@ await Case("真实收卡、自动整理、最终位置与重开记录", async ()
     Check(session.AllCopied && session.CopiedCount == 2 && session.SkippedXml == 1, "应按已有选项拷入两项，跳过XML");
     await new IngestBatchProcessor(service).CompleteAsync(session, options, _ => { }, CancellationToken.None);
     Check(session.VerificationState == IngestVerificationState.Skipped && !session.AllVerified, "完成不能伪称校验通过");
-    Check(session.Files.All(file => file.SortHandled && file.SortError.Length == 0 && file.FinalPaths.Count == 2 && file.FinalPaths.All(File.Exists)), "照片和视频都必须有真实分类和归置落点");
+    Check(session.Files.All(file => file.SortHandled && file.SortError.Length == 0 && file.FinalPaths.Count == 1 && file.FinalPaths.All(File.Exists)
+        && !File.Exists(file.CopyDestination)), "照片和视频在电脑上只保留一处真实最终落点");
     Check(session.Files.All(file => file.SourceSha256.Length == 0 && file.DestinationSha256.Length == 0), "不得填充SHA");
     Check(Directory.GetFiles(source).All(path => Hash(path) == expected[Path.GetFileName(path)]), "源卡夹具不可修改");
     var loaded = await service.LoadManifestAsync(session.ManifestPaths.Single());
-    Check(loaded.VerificationState == IngestVerificationState.Skipped && loaded.Files.All(file => file.FinalPaths.Count == 2 && file.FinalPaths.All(File.Exists)), "重开记录仍须显示两处落点和未校验");
+    Check(loaded.VerificationState == IngestVerificationState.Skipped && loaded.Files.All(file => file.FinalPaths.Count == 1 && file.FinalPaths.All(File.Exists)), "重开记录仍须显示唯一落点和未校验");
     Check(IngestTaskCoordinator.Shared.RecentManifest.Length == 0, "后台整理不得注册撤销清单");
     File.Delete(session.Files[0].Source);
     await service.VerifyAsync(session, _ => throw new Exception("不得读取源卡"), CancellationToken.None);
@@ -129,7 +145,7 @@ await Case("手动整理共享协调器与收卡位置同步", async () =>
         options: new IngestOptions(CopyAndSort: false));
     var coordinator = new IngestTaskCoordinator(); coordinator.Register(service, session);
     var result = await coordinator.SortAsync(session.Directories.Single(), options, null, _ => { }, _ => { }, CancellationToken.None);
-    Check(result.Success && session.Files.Single().FinalPaths.Count == 2 && session.Files.Single().FinalPaths.All(File.Exists), "手动整理视频后不能仍指向已移走的旧落点");
+    Check(result.Success && session.Files.Single().FinalPaths.Count == 1 && session.Files.Single().FinalPaths.All(File.Exists), "手动整理视频后不能仍指向已移走的旧落点");
     Check(session.Files.Single().SortHandled && session.ManifestError.Length == 0 && session.SortProjectionError.Length == 0, "手动动作须被收卡记录接纳");
     var loaded = await service.LoadManifestAsync(session.ManifestPaths.Single());
     Check(loaded.Files.Single().FinalPaths.All(File.Exists) && loaded.VerificationState == IngestVerificationState.Skipped, "重开手动结果须稳定");
@@ -168,7 +184,17 @@ await Case("历史清单仍可读取并撤销", () =>
     using (var session = SortManifestSession.Create(root))
     { session.CopyFile(Path.Combine(root, "a.jpg"), target); session.Finish(true); manifest = session.ManifestPath; }
     var undo = new SortUndoService().Undo(manifest, null, null);
-    Check(undo.Success && File.Exists(Path.Combine(root, "a.jpg")) && !File.Exists(target), "旧可撤销批次须维持正常行为");
+    Check(undo.Success && File.Exists(Path.Combine(root, "a.jpg")) && !File.Exists(target), "旧可撤销批次须维持正常行为：" + undo.Message);
+    string archive = Path.Combine(root, "historical-original", "a.jpg");
+    using (var session = SortManifestSession.Create(root))
+    {
+        session.CopyFile(Path.Combine(root, "a.jpg"), target);
+        session.MoveOriginal(Path.Combine(root, "a.jpg"), archive);
+        session.Finish(true); manifest = session.ManifestPath;
+    }
+    undo = new SortUndoService().Undo(manifest, null, null);
+    Check(undo.Success && undo.RestoredCount == 1 && File.Exists(Path.Combine(root, "a.jpg"))
+        && !File.Exists(target) && !File.Exists(archive), "历史复制加归置完整批次须恢复原件并移除旧分类件：" + undo.Message);
     return Task.CompletedTask;
 });
 
@@ -178,3 +204,22 @@ File.WriteAllText(output, JsonSerializer.Serialize(new { At = DateTimeOffset.Now
     Success = success, Assertions = assertions, Cases = checks, Root = work }, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(File.ReadAllText(output));
 Environment.ExitCode = success ? 0 : 1;
+
+static class FileIdentity
+{
+    internal static string Read(string path)
+    {
+        using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (!GetFileInformationByHandle(handle, out Info info)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        return $"{info.VolumeSerialNumber:X8}:{info.FileIndexHigh:X8}{info.FileIndexLow:X8}";
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle handle, out Info info);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Info
+    {
+        public uint Attributes; public System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;
+        public uint VolumeSerialNumber, SizeHigh, SizeLow, Links, FileIndexHigh, FileIndexLow;
+    }
+}

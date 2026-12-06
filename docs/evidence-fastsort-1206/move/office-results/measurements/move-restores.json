@@ -1,0 +1,16 @@
+﻿[
+    {
+        "At":  "2026-12-06T20:58:57.7319545+08:00",
+        "Restored":  480,
+        "PreviousMilliseconds":  10187.9137,
+        "NextWorkers":  1,
+        "Preparation":  "同一完整夹具仅逆向rename恢复；未清缓存，不含在计时内。"
+    },
+    {
+        "At":  "2026-12-06T20:58:58.4865348+08:00",
+        "Restored":  480,
+        "PreviousMilliseconds":  241.3095,
+        "NextWorkers":  4,
+        "Preparation":  "同一完整夹具仅逆向rename恢复；未清缓存，不含在计时内。"
+    }
+]

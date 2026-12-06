@@ -1,0 +1,40 @@
+{
+  "At": "2026-12-06T20:59:06.1664319+08:00",
+  "Host": "16SUPER",
+  "Success": true,
+  "Checks": [
+    {
+      "Success": true,
+      "Message": "本进程可访问项目内SMB测试路径"
+    },
+    {
+      "Success": true,
+      "Message": "本地→SMB明确返回ERROR_NOT_SAME_DEVICE(17)，实际触发跨设备分支"
+    },
+    {
+      "Success": true,
+      "Message": "复制删源成功，最终只留一份"
+    },
+    {
+      "Success": true,
+      "Message": "跨设备目标冲突无覆盖，源保留"
+    },
+    {
+      "Success": true,
+      "Message": "源删除失败已报错，并撤回本次目标"
+    },
+    {
+      "Success": true,
+      "Message": "源占用已报错，源保留且无目标残留"
+    },
+    {
+      "Success": true,
+      "Message": "跨设备失败清理完全部自建临时件"
+    }
+  ],
+  "Failure": "",
+  "Root": "D:\\muse\\Orca\\MediaTools\\fastsort-1206\\docs\\evidence-fastsort-1206\\move\\runs\\cross-device-20261206-205906",
+  "Smb": "\\\\localhost\\D$\\muse\\Orca\\MediaTools\\fastsort-1206\\docs\\evidence-fastsort-1206\\move\\runs\\cross-device-20261206-205906",
+  "AssemblyHash": "557DEB0E72732B90EF98197F116C3B68EE1B35E96AF97A99D7D4EB8B81C86AF9",
+  "Note": "本地到SMB真实错误17路径，未改变共享配置；不是两块物理磁盘吞吐测试。"
+}
