@@ -1,0 +1,22 @@
+PROGRESS:{"stage": "scan", "message": "正在扫描素材文件...", "current": 0, "total": 0, "completed": 0, "total_units": 0, "percent": 0.0}
+PROGRESS:{"stage": "scan", "message": "扫描完成：找到 1 个待处理视频", "current": 0, "total": 1, "completed": 0, "total_units": 5, "percent": 0.0}
+PROGRESS:{"stage": "identify", "message": "识别方向 1/1：C20261126_6469.MP4", "current": 1, "total": 1, "completed": 1, "total_units": 5, "percent": 20.0}
+PROGRESS:{"stage": "copy", "message": "复制分类 1/1：C20261126_6469.MP4", "current": 1, "total": 1, "completed": 2, "total_units": 5, "percent": 40.0}
+PROGRESS:{"stage": "verify", "message": "校验副本 1/1：C20261126_6469.MP4", "current": 1, "total": 1, "completed": 3, "total_units": 5, "percent": 60.0}
+PROGRESS:{"stage": "delete", "message": "删除原位置素材 1/1：需人工确认，保留原片", "current": 1, "total": 1, "completed": 4, "total_units": 5, "percent": 80.0}
+PROGRESS:{"stage": "report", "message": "写入整理报告：[LOCAL_PATH]", "current": 1, "total": 1, "completed": 5, "total_units": 5, "percent": 100.0}
+Root: [LOCAL_PATH]
+Mode: execute
+Groups: 1
+Videos found: 1
+Report: [LOCAL_PATH]
+
+Counts by folder:
+  261126: 需人工确认（原位保留） 1
+
+Status:
+  manual_review_original_kept: 1
+
+Verify same-size copies before deletion: ok 1, missing_or_bad 0
+Deleted verified originals: 0, skipped 1
+RESULT:{"copied": 0, "skipped": 0, "review": 1, "report_path": "[LOCAL_PATH]", "manifest_path": "[LOCAL_PATH]"}
