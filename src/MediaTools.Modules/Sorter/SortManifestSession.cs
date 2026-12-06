@@ -4,11 +4,59 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace MediaTools.Modules.Sorter
 {
+    /// <summary>新批次只记录文件调用结果，不是可撤销清单。</summary>
+    public sealed class ExtensionSortResult : SortResult
+    {
+        public string LocationRecordPath { get; internal set; } = string.Empty;
+        public List<ExtensionSortOutcome> Outcomes { get; } = new();
+        public List<string> EnumerationErrors { get; } = new();
+    }
+
+    public sealed class ExtensionSortOutcome
+    {
+        public ExtensionSortOutcome(string source, string target) { Source = source; Target = target; }
+        public string Source { get; }
+        public string Target { get; }
+        public bool Copied { get; internal set; }
+        public string Archive { get; internal set; } = string.Empty;
+        public string Error { get; internal set; } = string.Empty;
+    }
+
+    internal static class ExtensionSortRecord
+    {
+        internal const string Folder = "_extension_sort_results";
+
+        internal static string Save(string root, ExtensionSortResult result)
+        {
+            string directory = SortManifestStore.CheckPath(root, Path.Combine(root, Folder));
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "results-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+                + "-" + Guid.NewGuid().ToString("N") + ".json");
+            // SchemaVersion 1 是既有只读位置投影协议。记录独立存放且无指纹，绝不交给撤销器。
+            var entries = result.Outcomes.SelectMany(item =>
+            {
+                var actions = new List<object>();
+                if (item.Copied) actions.Add(new { Kind = "Copy", item.Source, Target = item.Target, State = "Applied", UndoState = "None" });
+                if (item.Archive.Length > 0) actions.Add(new { Kind = "Archive", item.Source, Target = item.Archive, State = "Applied", UndoState = "None" });
+                return actions;
+            }).ToArray();
+            using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            JsonSerializer.Serialize(output, new
+            {
+                SchemaVersion = 1, RecordType = "ExtensionSortResult", UndoSupported = false,
+                Root = root, CreatedAt = DateTimeOffset.Now, State = result.Success ? "Completed" : "Interrupted", result.Message,
+                Entries = entries, Files = result.Outcomes, Errors = result.EnumerationErrors
+            });
+            return path;
+        }
+    }
+
     /// <summary>整理记录不能确认时必须中断，不能落入旧的逐文件忽略异常分支。</summary>
     public sealed class SortManifestException : IOException
     {
@@ -343,6 +391,8 @@ namespace MediaTools.Modules.Sorter
         private static string ValidateLocation(string path)
         {
             path = AbsolutePath(path);
+            if (string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), ExtensionSortRecord.Folder, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("本批是后缀整理结果，不提供撤销；历史批次请选原可撤销清单。");
             if (Path.GetFileName(path) != "manifest.json") throw new IOException("记录文件名必须是 manifest.json。");
             string? batch = Path.GetDirectoryName(path);
             string? batches = Path.GetDirectoryName(batch);
