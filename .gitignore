@@ -31,3 +31,6 @@ build.log
 # 测试素材：由 tools/samples/gen.sh 现场生成（84 个 mp4/avi/mkv/mov/webm，1.5MB）
 # 生成物不进历史 —— 需要时跑一次脚本即可；只提交 gen.sh。
 tools/samples/samples/
+
+# 本地辅助规则不是源码或验证门禁。
+.deja/
