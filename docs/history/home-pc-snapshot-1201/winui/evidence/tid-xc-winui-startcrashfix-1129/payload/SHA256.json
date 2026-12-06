@@ -1,0 +1,10 @@
+{
+  "task_id": "tid-xc-winui-startcrashfix-1129",
+  "file": "StartupEarlyTrace.dll",
+  "sha256": "846b14e9cb7ae7abcc56e8340de313e56dfb26dbbbcd2bee7966eeae59c0ec10",
+  "bytes": 8704,
+  "built_at": "2026-11-29T18:46:02.232627+08:00",
+  "not_verified": [
+    "Windows 加载与真机启动"
+  ]
+}
