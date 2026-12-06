@@ -1,0 +1,2 @@
+# 历史原件保持原始字节，禁止换行、编码和过滤器转换。
+* -text -filter -ident -working-tree-encoding

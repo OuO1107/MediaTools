@@ -1,0 +1,111 @@
+{
+  "TaskId": "tid-mt-snapshot-archive-1206",
+  "RecordedAt": "2026-12-06T18:18:42+08:00",
+  "SourceCommit": "22f1e5cb67b9fd7b6bb6b9f5f3eb66f0a2269eea",
+  "BaseMasterCommit": "69742b48b9d8980cd5b6c97aa58956f4bcc9c016",
+  "SourceBranch": "home-pc-snapshot-1201",
+  "ArchiveRoot": "docs/history/home-pc-snapshot-1201",
+  "HistoricalDate": "2026-11-29",
+  "Policy": "仅供查阅，不接入构建",
+  "FileCount": 14,
+  "Files": [
+    {
+      "Path": "DELIVERY-xc-winui-reconcile-1129r2.md",
+      "SourceBlob": "c9ea50979032ee64e7989e8a35298fbc18f67a67",
+      "Bytes": 7758,
+      "SHA256": "1ca37436ab815bb0d59213c0d11e74230f14fd7594ccff3be6164e165d0994b2",
+      "HistoricalPurpose": "旧四线对账的阻断交接，记录当时未完成状态，不是最终代码"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/build_preapp_payload.py",
+      "SourceBlob": "5178e8ffee286b0ea7122e6bf8eacd37a619562e",
+      "Bytes": 2746,
+      "SHA256": "c60a42820276cadb5bb4e959e6a1828fad2a3caafda095c88482424cf4e5ab5a",
+      "HistoricalPurpose": "用现有SDK编译钩子载荷并生成SHA清单"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/EarlyHookFixture.cs",
+      "SourceBlob": "7c45b6a6d26e28b26a923d990c5433e51d00fa44",
+      "Bytes": 678,
+      "SHA256": "ad163dc398b84259798a86c2b5e2ede4458704c52d8415ae15685418b0904572",
+      "HistoricalPurpose": "验证ModuleInitializer早于Main故障的红绿夹具"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/inspect_startup_types.py",
+      "SourceBlob": "844fd0db9e1a1dd6a02e7b291707938ef8ff4282",
+      "Bytes": 4183,
+      "SHA256": "3949b20ca71610b1f10644da0fa2b2850d14eca1d2867fd7eff6ac73e33476d6",
+      "HistoricalPurpose": "驱动类型检查夹具编译与运行"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/InspectStartupTypes.cs",
+      "SourceBlob": "4cfb76bc4fac5dfadc55220d738815c1cffcd98a",
+      "Bytes": 3306,
+      "SHA256": "b654011a06f1be7df08380f6e7ce7d7521527ee657df7e2ffee54401788f6615",
+      "HistoricalPurpose": "显式依赖下检查程序集类型与托盘注册链"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/Run-WithPreAppTrace.ps1",
+      "SourceBlob": "869e9bf63e5f3f683795fe8c304d3e9997570c9c",
+      "Bytes": 4352,
+      "SHA256": "dc12c6ca601dbd1fa0fc057109b964428834a74564dae997c5b4b4a799dbe079",
+      "HistoricalPurpose": "仅为子进程注入启动钩子及宿主追踪的包装器"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/StartupEarlyTrace.cs",
+      "SourceBlob": "422e55dc5c2c0336dab2dea931b02846cbd797a8",
+      "Bytes": 5516,
+      "SHA256": "3631d27810be5c91dba230204087660904c3bf6f64537cf767be772dfa357a92",
+      "HistoricalPurpose": "Main前.NET启动钩子，观察装载和异常，不改业务结果"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/verify_early_hook.py",
+      "SourceBlob": "7fcdb3fc32459902b31921d9fc627817e051f43b",
+      "Bytes": 7301,
+      "SHA256": "891eb8c901ef9643706617a76b648f8e5ad205568184061fdf524089c4462a5d",
+      "HistoricalPurpose": "编译并运行启动钩子边界夹具"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/README.md",
+      "SourceBlob": "db33ee7c946018dc394c7d330db07bc8d193a38b",
+      "Bytes": 4629,
+      "SHA256": "c385ba09d69c5ae86c349b08bc686f54ad7a46a675369e2706b9d6e5b9ec3260",
+      "HistoricalPurpose": "解释Main前诊断用法、设计、历史结果与验收边界"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/WORK-NOTES.md",
+      "SourceBlob": "40fdf7062b87004cf7688bced786a5c613786265",
+      "Bytes": 5032,
+      "SHA256": "e136593803de468a00041465ab9881d0d3ab9e1c46521a2050ec88252cd1a295",
+      "HistoricalPurpose": "解释Main前诊断用法、设计、历史结果与验收边界"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/hook-check-20261129-184530-573168/report.json",
+      "SourceBlob": "0e59e4ad46ef305294b4284446119f80d8ecae00",
+      "Bytes": 9430,
+      "SHA256": "0972e694b38f816a1efd7eea658ebf9ff892a23757d4d10f2ef40a4d2fd9138a",
+      "HistoricalPurpose": "钩子夹具结果、类型检查结果或载荷校验读数"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/payload/SHA256.json",
+      "SourceBlob": "dddb492ca7d87598d431e602f24e67fabaf7992b",
+      "Bytes": 294,
+      "SHA256": "8400f39c71b71cc122aeb183f0fa8a8abf6b5502f5ee696be208f07054231b2c",
+      "HistoricalPurpose": "钩子夹具结果、类型检查结果或载荷校验读数"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/types-20261129-184545-752362/dependencies.txt",
+      "SourceBlob": "7e247dfb532223265886184e114a7dd0b937e864",
+      "Bytes": 5690,
+      "SHA256": "8a5951226a8360399ec7aba07bc825fe1333a8da4d61b5f031cc7a5e5f0b9d57",
+      "HistoricalPurpose": "钩子夹具结果、类型检查结果或载荷校验读数"
+    },
+    {
+      "Path": "winui/evidence/tid-xc-winui-startcrashfix-1129/types-20261129-184545-752362/report.json",
+      "SourceBlob": "81242c77124ed6ff94f6d4d42329b110c5943314",
+      "Bytes": 16415,
+      "SHA256": "12eb0f83e851c5873c9ef58f6854b6ac41639be192325cf1b9d525205d2e1fe1",
+      "HistoricalPurpose": "钩子夹具结果、类型检查结果或载荷校验读数"
+    }
+  ]
+}
