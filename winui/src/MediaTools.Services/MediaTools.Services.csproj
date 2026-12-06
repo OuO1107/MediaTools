@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>MediaTools.Services</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MediaTools.Shared\MediaTools.Shared.csproj" />
+  </ItemGroup>
+  <!-- 显式闭包：不得替换为 src/**/*.cs 或目录级通配；不链接任何 WPF 宿主。 -->
+  <ItemGroup>
+    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterService.cs" Link="Sorter\SorterService.cs" />
+    <Compile
+      Include="..\..\..\src\MediaTools.Modules\Sorter\SortManifestSession.cs"
+      Link="Sorter\SortManifestSession.cs"
+    />
+    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SortUndoService.cs" Link="Sorter\SortUndoService.cs" />
+    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterModels.cs" Link="Sorter\SorterModels.cs" />
+    <Compile
+      Include="..\..\..\src\MediaTools.Modules\Sorter\Probing\ContainerHeaderProbe.cs"
+      Link="Sorter\Probing\ContainerHeaderProbe.cs"
+    />
+    <Compile
+      Include="..\..\..\src\MediaTools.Modules\Sorter\Probing\MediaProbeChain.cs"
+      Link="Sorter\Probing\MediaProbeChain.cs"
+    />
+    <Compile
+      Include="..\..\..\src\MediaTools.Modules\Sorter\Probing\MediaProbeResult.cs"
+      Link="Sorter\Probing\MediaProbeResult.cs"
+    />
+    <Compile Include="..\..\..\src\MediaTools.Modules\Shared\PythonProgress.cs" Link="Scripting\PythonProgress.cs" />
+  </ItemGroup>
+  <!-- 段 4：转换与发现沿用原服务；纯模型只编译一处，不引入 UI 依赖。 -->
+  <ItemGroup>
+    <Compile Include="..\..\..\src\MediaTools.Modules\Resolve\DraftDiscoveryService.cs" Link="Resolve\DraftDiscoveryService.cs" />
+    <Compile Include="..\..\..\src\MediaTools.Modules\Resolve\ResolveConversionService.cs" Link="Resolve\ResolveConversionService.cs" />
+    <Compile Include="..\..\..\src\MediaTools.Modules\Resolve\ResolveModels.cs" Link="Resolve\ResolveModels.cs" />
+    <Content
+      Include="..\..\..\src\MediaTools.Modules\Scripts\jianying_resolve_pipeline.py"
+      Link="scripts\jianying_resolve_pipeline.py"
+      CopyToOutputDirectory="PreserveNewest"
+      CopyToPublishDirectory="PreserveNewest"
+    />
+    <Content
+      Include="..\..\..\src\MediaTools.Modules\Scripts\jianying_to_resolve.py"
+      Link="scripts\jianying_to_resolve.py"
+      CopyToOutputDirectory="PreserveNewest"
+      CopyToPublishDirectory="PreserveNewest"
+    />
+  </ItemGroup>
+  <!-- SorterOptions / AppSettings 等设置模型只在 Shared 编译，经项目引用共享。 -->
+  <ItemGroup>
+    <Content
+      Include="..\..\..\src\MediaTools.Modules\Scripts\sort_selected_folder_by_orientation.py"
+      Link="scripts\sort_selected_folder_by_orientation.py"
+      CopyToOutputDirectory="PreserveNewest"
+      CopyToPublishDirectory="PreserveNewest"
+    />
+    <Content
+      Include="..\..\..\src\MediaTools.Modules\Scripts\sort_manifest.py"
+      Link="scripts\sort_manifest.py"
+      CopyToOutputDirectory="PreserveNewest"
+      CopyToPublishDirectory="PreserveNewest"
+    />
+  </ItemGroup>
+</Project>
