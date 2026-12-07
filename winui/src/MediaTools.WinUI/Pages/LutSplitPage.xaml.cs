@@ -51,6 +51,7 @@ namespace MediaTools.WinUI.Pages
         {
             base.OnNavigatedTo(args);
             _active = true;
+            if (_lutReady && _imagePath.Length > 0 && ResultImage.Source is null) _previewPending = true;
             UpdateControls();
         }
 
@@ -58,7 +59,6 @@ namespace MediaTools.WinUI.Pages
         {
             _active = false;
             _previewTimer.Stop();
-            _previewPending = false;
             _operation?.Cancel();
             base.OnNavigatedFrom(args);
         }
