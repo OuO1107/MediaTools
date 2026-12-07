@@ -21,7 +21,9 @@ namespace MediaTools.WinUI.Pages
 {
     public sealed partial class IngestPage : Page
     {
-        private readonly CardIngestService _service;
+        private CardIngestService _service;
+        private CardIngestService? _nextService;
+        private string _destinationRoot = string.Empty;
         private readonly IngestTaskCoordinator _tasks = IngestTaskCoordinator.Shared;
         private readonly SettingsService _settings;
         private readonly DispatcherTimer _timer;
@@ -56,7 +58,8 @@ namespace MediaTools.WinUI.Pages
             NavigationCacheMode = NavigationCacheMode.Required;
             Loaded += (_, _) => RefreshCopyOnlyLabels(this);
             _settings = ((App)Application.Current).Settings;
-            _service = StartupTrace.Create("IngestPage.CardIngestService", () => new CardIngestService(dataDirectory: _settings.FilePath is null ? null : Path.GetDirectoryName(_settings.FilePath)));
+            _destinationRoot = _settings.Snapshot.Workspace.IngestDestinationRoot;
+            _service = StartupTrace.Create("IngestPage.CardIngestService", CreateIngestService);
             StartupTrace.Run("IngestPage.RefreshOptions", RefreshOptions);
             _tasks.Changed += OnSharedTaskChanged;
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
@@ -70,6 +73,12 @@ namespace MediaTools.WinUI.Pages
         {
             base.OnNavigatedTo(args);
             _active = true;
+            if (!IsBusy && !_opening && !_tasks.IsMutating && _destinationRoot != _settings.Snapshot.Workspace.IngestDestinationRoot)
+            {
+                _destinationRoot = _settings.Snapshot.Workspace.IngestDestinationRoot;
+                // 新默认只影响下一批；旧批次的续拷/校验继续使用原服务快照。
+                _nextService = CreateIngestService();
+            }
             if (!IsBusy && !_opening) RefreshOptions();
             if (IsBusy) _timer.Start();
             else { ShowPreview(); _ = RefreshDrivesAsync(); }
@@ -84,10 +93,14 @@ namespace MediaTools.WinUI.Pages
 
         private void ShowPreview()
         {
-            _preview = _customDestination ?? _service.GetDestination(DateTimeOffset.Now);
+            _preview = _customDestination ?? (_nextService ?? _service).GetDestination(DateTimeOffset.Now);
             DestinationText.Text = _preview;
             ResetDestinationButton.Visibility = _customDestination is null ? Visibility.Collapsed : Visibility.Visible;
         }
+
+        private CardIngestService CreateIngestService() => new CardIngestService(
+            destinationRoot: string.IsNullOrWhiteSpace(_destinationRoot) ? null : _destinationRoot,
+            dataDirectory: _settings.FilePath is null ? null : Path.GetDirectoryName(_settings.FilePath));
 
         private async void OnPickDestination(object sender, RoutedEventArgs args)
         {
@@ -289,14 +302,20 @@ namespace MediaTools.WinUI.Pages
         {
             if (IsBusy || _refreshing || _opening || _selectingDestination || !_settings.CanSave
                 || _tasks.IsMutating || DriveSelector.SelectedItem is not RemovableCard card) return;
+            if (_destinationRoot != _settings.Snapshot.Workspace.IngestDestinationRoot)
+            {
+                _destinationRoot = _settings.Snapshot.Workspace.IngestDestinationRoot;
+                _nextService = CreateIngestService();
+            }
             string? explicitDestination = _customDestination;
-            string destination = explicitDestination ?? _service.GetDestination(DateTimeOffset.Now);
+            string destination = explicitDestination ?? (_nextService ?? _service).GetDestination(DateTimeOffset.Now);
             if (explicitDestination is null && destination != _preview)
             {
                 ShowPreview();
                 ShowError("日期已变化", "已显示新的当天目的地；请核对后再点一次开始收卡。尚未枚举卡内文件。");
                 return;
             }
+            if (_nextService is not null) { _service = _nextService; _nextService = null; }
             bool openAfter = OpenAfterBox.IsChecked == true;
             BeginOperation("正在准备；随后枚举卡内全部文件…");
             _sortOptions = _settings.CreateSorterOptions();
