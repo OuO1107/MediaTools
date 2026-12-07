@@ -1,0 +1,139 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using MediaTools.Core.Platform;
+using MediaTools.Services.Updates;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.Windows.Storage.Pickers;
+
+namespace MediaTools.WinUI.Pages;
+
+public sealed partial class SettingsPage
+{
+    private bool _probing;
+    private void ApplyPageLayout()
+    {
+        bool narrow = ActualWidth < 760, wide = ActualWidth >= 1080;
+        PageContent.Padding = narrow ? new(14,18,14,30) : wide ? new(38,30,38,44) : new(22,24,22,36);
+        PageContent.MaxWidth = 780 + PageContent.Padding.Left + PageContent.Padding.Right;
+        PageContent.Width = Math.Max(0, ActualWidth - 14);
+    }
+    private void OnWorkspaceLostFocus(object sender, RoutedEventArgs args) => SaveWorkspace(sender as TextBox);
+    private void OnWorkspaceKeyDown(object sender, KeyRoutedEventArgs args)
+    { if (args.Key == global::Windows.System.VirtualKey.Enter) { args.Handled = true; SaveWorkspace(sender as TextBox); } }
+    private void SaveWorkspace(TextBox? input)
+    {
+        if (_updating || input is null) return;
+        string value = input.Text.Trim();
+        try
+        {
+            if (value.Length > 0 && (!Path.IsPathFullyQualified(value) || !Directory.Exists(value)))
+                throw new InvalidOperationException("请选择现有的本地目录。");
+            var saved = _settings.Snapshot.Workspace;
+            string previous = input == DraftRootBox ? saved.DraftRoot : saved.IngestDestinationRoot;
+            if (value == previous) return;
+            SaveSettings(candidate => { if (input == DraftRootBox) candidate.Workspace.DraftRoot = value; else candidate.Workspace.IngestDestinationRoot = value; });
+        }
+        catch (Exception) { ShowSavedSettings(); ShowError("目录不可用，已恢复上次设置。", "路径未保存"); }
+    }
+    private async void OnChooseWorkspace(object sender, RoutedEventArgs args)
+    {
+        if (_choosingTool || sender is not Button button) return;
+        _choosingTool = true; button.IsEnabled = false;
+        try
+        {
+            var picker = new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
+            var folder = await picker.PickSingleFolderAsync();
+            if (folder is not null) { var input = button.Tag as string == "draft" ? DraftRootBox : IngestRootBox; input.Text = folder.Path; SaveWorkspace(input); }
+        }
+        catch (Exception) { ShowError("无法选择目录，请重试。", "目录未保存"); }
+        finally { _choosingTool = false; button.IsEnabled = true; }
+    }
+    private async Task ProbeToolsAsync()
+    {
+        if (_probing) return;
+        _probing = true;
+        try
+        {
+            var tools = _settings.Snapshot.Tools;
+            var results = await Task.WhenAll(Task.Run(() => SettingsPageSupport.Probe(tools, "python")),
+                Task.Run(() => SettingsPageSupport.Probe(tools, "ffprobe")), Task.Run(() => SettingsPageSupport.Probe(tools, "ffmpeg")));
+            // 探测期间路径变更时丢弃旧结果，下一次按最新设置重查。
+            var current = _settings.Snapshot.Tools;
+            if (tools.PythonPath != current.PythonPath || tools.FfprobePath != current.FfprobePath || tools.FfmpegPath != current.FfmpegPath)
+            { _probing = false; await ProbeToolsAsync(); return; }
+            ShowProbe(results[0], PythonStatus, PythonPathText); ShowProbe(results[1], FfprobeStatus, FfprobePathText); ShowProbe(results[2], FfmpegStatus, FfmpegPathText);
+        }
+        finally { _probing = false; }
+    }
+    private static void ShowProbe(ToolStatus result, TextBlock status, TextBlock path)
+    {
+        status.Text = result.Found ? result.Version : result.Impact;
+        path.Text = string.IsNullOrEmpty(result.Path) ? "自动探测：未找到可执行文件" : result.Path;
+    }
+    private void OnAutoUpdateToggled(object sender, RoutedEventArgs args) => SaveSettings(c => c.Updates.AutoCheckUpdates = AutoUpdateToggle.IsOn);
+    private void OnUpdateChannelChanged(object sender, SelectionChangedEventArgs args) => SaveSettings(c => c.Updates.Channel = UpdateChannelBox.SelectedIndex == 1 ? "Prerelease" : "Stable");
+    private async void OnCheckUpdate(object sender, RoutedEventArgs args) { if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.CheckAsync(); }
+    private async void OnDownloadUpdate(object sender, RoutedEventArgs args) { if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.DownloadAsync(); }
+    private async void OnInstallUpdate(object sender, RoutedEventArgs args) { if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.InstallAsync(); }
+    private void OnCancelUpdate(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.Updates.CancelDownload();
+    private void OnSkipUpdate(object sender, RoutedEventArgs args)
+    {
+        var updates = MainWindow.ActiveShell?.Updates;
+        if (updates?.Snapshot.Release is UpdateRelease release && SaveSettings(c => c.Updates.SkippedVersion = release.Version.Value)) updates.MarkSkipped();
+    }
+    private void OnOpenReleases(object sender, RoutedEventArgs args)
+    { try { OpenPath(GitHubReleaseSource.ReleasesPage); } catch (Exception error) { ShowLaunchError(error); } }
+    private void ShowUpdate(UpdateSnapshot state)
+    {
+        bool busy = state.State is UpdateState.Checking or UpdateState.Downloading;
+        CheckUpdateButton.IsEnabled = !busy;
+        CheckUpdateButton.Content = state.State == UpdateState.Error ? "重试" : "检查更新";
+        UpdateStateText.Text = state.Message + (state.CheckedAt is DateTimeOffset at ? " · " + at.ToLocalTime().ToString("MM-dd HH:mm") : "");
+        UpdateCard.Visibility = state.State is UpdateState.Available or UpdateState.Downloading or UpdateState.ReadyToInstall or UpdateState.Error ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTitle.Text = state.State == UpdateState.Error ? state.Message : state.Release is UpdateRelease release ? "新版本 v" + release.Version : state.Message;
+        UpdateMeta.Text = state.Release is UpdateRelease item ? $"{item.Package.Size / 1048576.0:0.#} MB · {item.PublishedAt.ToLocalTime():yyyy-MM-dd}" : "";
+        UpdateNotes.Text = state.Release?.Notes.Trim() ?? "";
+        UpdateMeta.Visibility = state.Release is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateNotes.Visibility = UpdateNotes.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ManualDownloadButton.Visibility = state.State == UpdateState.Error ? Visibility.Visible : Visibility.Collapsed;
+        bool downloading = state.State == UpdateState.Downloading;
+        UpdateProgress.Visibility = UpdateSpeed.Visibility = downloading ? Visibility.Visible : Visibility.Collapsed;
+        UpdateProgress.IsIndeterminate = !state.Percent.HasValue; UpdateProgress.Value = state.Percent ?? 0;
+        UpdateSpeed.Text = $"{state.Bytes / 1048576.0:0.#} / {state.Total / 1048576.0:0.#} MB · {state.BytesPerSecond / 1048576.0:0.#} MB/s";
+        DownloadUpdateButton.Visibility = SkipUpdateButton.Visibility = state.State == UpdateState.Available ? Visibility.Visible : Visibility.Collapsed;
+        CancelUpdateButton.Visibility = downloading ? Visibility.Visible : Visibility.Collapsed;
+        InstallUpdateButton.Visibility = state.State == UpdateState.ReadyToInstall ? Visibility.Visible : Visibility.Collapsed;
+        InstallUpdateButton.Content = "重启并安装 v" + state.Release?.Version;
+    }
+    private void ShowTokenState()
+    {
+        var store = MainWindow.ActiveShell?.Updates.TokenStore;
+        bool configured = store?.IsConfigured == true;
+        TokenStatus.Text = store is null ? "本地设置目录不可用" : configured ? "已配置 · Windows 当前用户加密" : "未配置";
+        TokenEntry.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
+        ResetTokenButton.Visibility = ClearTokenButton.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
+        TokenPassword.Password = string.Empty;
+    }
+    private void OnResetToken(object sender, RoutedEventArgs args) { TokenEntry.Visibility = Visibility.Visible; TokenPassword.Password = string.Empty; }
+    private void OnSaveToken(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            var store = MainWindow.ActiveShell?.Updates.TokenStore ?? throw new InvalidOperationException();
+            if (string.IsNullOrWhiteSpace(TokenPassword.Password)) { ShowError("请输入新的访问令牌。", "令牌未保存"); return; }
+            store.Save(TokenPassword.Password); ShowTokenState(); MainWindow.ActiveShell?.ShowToast("访问令牌已加密保存");
+        }
+        catch (Exception) { ShowError("令牌未保存，请检查本地目录权限后重试。", "令牌未保存"); }
+        finally { TokenPassword.Password = string.Empty; }
+    }
+    private void OnClearToken(object sender, RoutedEventArgs args)
+    {
+        try { MainWindow.ActiveShell?.Updates.TokenStore?.Clear(); ShowTokenState(); MainWindow.ActiveShell?.ShowToast("访问令牌已清除"); }
+        catch (Exception) { ShowError("无法清除访问令牌，请检查本地目录权限。", "清除失败"); }
+    }
+}

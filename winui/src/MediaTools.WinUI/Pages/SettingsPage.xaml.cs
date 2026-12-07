@@ -37,19 +37,33 @@ namespace MediaTools.WinUI.Pages
             SettingsLocation.Text = _settings.FilePath ?? "本地设置目录不可用。";
             VersionText.Text = "版本 " + (typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
                 ?? typeof(App).Assembly.GetName().Version?.ToString() ?? "未知");
+            IngestRootBox.PlaceholderText = Ingest.CardIngestService.DefaultDestinationRoot;
+            CurrentVersionText.Text = "素材工作台 v" + StudioUpdateCoordinator.CurrentVersion;
+            SizeChanged += (_, _) => ApplyPageLayout();
             Loaded += OnPageLoaded;
-            if (_settings.LoadError is not null) ShowError(_settings.LoadError, "设置只读");
-            else if (_app.RuntimeWarning is string warning) ShowError(warning, "运行提示");
+            if (_settings.LoadError is not null) ShowError(_settings.LoadError, "设置只读", notify: false);
+            else if (_app.RuntimeWarning is string warning) ShowError(warning, "运行提示", notify: false);
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs args)
         {
             base.OnNavigatedTo(args);
             _bringToolsIntoView = args.Parameter is string section && section == "tools";
+            if (MainWindow.ActiveShell is MainWindow shell) { shell.Updates.Changed += ShowUpdate; ShowUpdate(shell.Updates.Snapshot); }
+            ShowTokenState();
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs args)
+        {
+            if (MainWindow.ActiveShell is MainWindow shell) shell.Updates.Changed -= ShowUpdate;
+            TokenPassword.Password = string.Empty;
+            base.OnNavigatedFrom(args);
         }
 
         private void OnPageLoaded(object sender, RoutedEventArgs args)
         {
+            ApplyPageLayout();
+            _ = ProbeToolsAsync();
             if (_bringToolsIntoView)
             {
                 _bringToolsIntoView = false;
@@ -67,6 +81,10 @@ namespace MediaTools.WinUI.Pages
                 StartWithWindowsToggle.IsOn = saved.Startup.StartWithWindows;
                 StartMinimizedToggle.IsOn = saved.Startup.StartMinimized;
                 CloseToTrayToggle.IsOn = saved.Startup.MinimizeToTrayOnClose;
+                DraftRootBox.Text = saved.Workspace.DraftRoot;
+                IngestRootBox.Text = saved.Workspace.IngestDestinationRoot;
+                AutoUpdateToggle.IsOn = saved.Updates.AutoCheckUpdates;
+                UpdateChannelBox.SelectedIndex = saved.Updates.Channel == "Prerelease" ? 1 : 0;
                 ShowTools(saved.Tools);
             }
             finally { _updating = false; }
@@ -123,7 +141,10 @@ namespace MediaTools.WinUI.Pages
                 or JsonException or InvalidOperationException or NotSupportedException)
             {
                 _app.ReportRuntimeFailure("更改未保存，已恢复上次设置。", error);
-                ShowSavedSettings();
+                // 不在 RadioButtons 的 SelectionChanged 内同步改回 SelectedIndex；
+                // 控件内部还未完成选择，重入会留下旧索引与新按钮不一致。
+                // 等本次选择完成后，再统一回放已保存快照。
+                DispatcherQueue.TryEnqueue(ShowSavedSettings);
                 ShowError($"更改未保存，已恢复上次设置。请检查本地目录权限或磁盘空间后重试。（0x{error.HResult:X8}）");
                 return false;
             }
@@ -140,6 +161,7 @@ namespace MediaTools.WinUI.Pages
             }
             ShowSavedSettings();
             SettingsFeedback.IsOpen = false;
+            _ = ProbeToolsAsync();
             return true;
         }
 
@@ -225,11 +247,12 @@ namespace MediaTools.WinUI.Pages
             ShowError("打开失败，请检查路径是否存在及目录权限后重试。" + $"（0x{error.HResult:X8}）", "无法打开");
         }
 
-        private void ShowError(string message, string title = "设置未保存")
+        private void ShowError(string message, string title = "设置未保存", bool notify = true)
         {
             SettingsFeedback.Title = title;
             SettingsFeedback.Message = message;
             SettingsFeedback.IsOpen = true;
+            if (notify) MainWindow.ActiveShell?.ShowToast(title + "：" + message);
         }
     }
 }

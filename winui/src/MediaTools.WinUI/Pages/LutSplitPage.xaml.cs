@@ -347,6 +347,7 @@ namespace MediaTools.WinUI.Pages
                 && referenceVersion == _referenceVersion && request.Mode == Mode;
             try
             {
+                using var shellTask = MainWindow.ActiveShell?.Tasks.Begin("lut", "LUT 预览");
                 if (video.Length > 0)
                 {
                     ToolStatus ffmpeg = ToolLocator.LocateFfmpeg(_settings.Snapshot.Tools, probeVersion: false);
@@ -711,9 +712,11 @@ namespace MediaTools.WinUI.Pages
             UpdateControls();
             try
             {
+                using var shellTask = MainWindow.ActiveShell?.Tasks.Begin("lut", request.Action == "inspect" ? "加载 LUT" : "导出 LUT");
                 ToolStatus python = LutSplitService.LocatePython(_settings.Snapshot.Tools);
                 var progress = new Progress<PythonProgress>(value =>
                 {
+                    shellTask?.Report(value.Percent, value.Message);
                     if (!_active || _operation != source || source.IsCancellationRequested) return;
                     OperationProgress.IsIndeterminate = false;
                     OperationProgress.Value = value.Percent;

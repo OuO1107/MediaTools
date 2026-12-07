@@ -26,6 +26,8 @@ namespace MediaTools.WinUI.Settings
         public bool IngestCopyAndSort { get; set; } = true;
         public SorterOptions Sorter { get; set; } = new SorterOptions();
         public StudioShellOptions Shell { get; set; } = new StudioShellOptions();
+        public WorkspaceOptions Workspace { get; set; } = new WorkspaceOptions();
+        public UpdateOptions Updates { get; set; } = new UpdateOptions();
 
         public void Normalize()
         {
@@ -52,6 +54,12 @@ namespace MediaTools.WinUI.Settings
             if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "bosskey" or "settings")) Shell.LastPage = "home";
             Shell.Width = double.IsFinite(Shell.Width) ? Math.Clamp(Shell.Width, 480, 3840) : 1180;
             Shell.Height = double.IsFinite(Shell.Height) ? Math.Clamp(Shell.Height, 360, 2160) : 800;
+            Workspace ??= new WorkspaceOptions();
+            Workspace.DraftRoot = Workspace.DraftRoot?.Trim() ?? string.Empty;
+            Workspace.IngestDestinationRoot = Workspace.IngestDestinationRoot?.Trim() ?? string.Empty;
+            Updates ??= new UpdateOptions();
+            if (Updates.Channel is not ("Stable" or "Prerelease")) Updates.Channel = "Stable";
+            Updates.SkippedVersion ??= string.Empty;
         }
 
         public WinUiSettings Copy()
@@ -81,6 +89,8 @@ namespace MediaTools.WinUI.Settings
                 IngestCopyXml = IngestCopyXml,
                 IngestCopyAndSort = IngestCopyAndSort,
                 Shell = (Shell ?? new StudioShellOptions()).Copy(),
+                Workspace = (Workspace ?? new WorkspaceOptions()).Copy(),
+                Updates = (Updates ?? new UpdateOptions()).Copy(),
                 Sorter = CopySorter(Sorter ?? new SorterOptions())
             };
         }
@@ -109,5 +119,20 @@ namespace MediaTools.WinUI.Settings
         public bool Maximized { get; set; }
         public bool NarrowPaneOpen { get; set; }
         public StudioShellOptions Copy() => (StudioShellOptions)MemberwiseClone();
+    }
+
+    public sealed class WorkspaceOptions
+    {
+        public string DraftRoot { get; set; } = string.Empty;
+        public string IngestDestinationRoot { get; set; } = string.Empty;
+        public WorkspaceOptions Copy() => (WorkspaceOptions)MemberwiseClone();
+    }
+
+    public sealed class UpdateOptions
+    {
+        public bool AutoCheckUpdates { get; set; } = true;
+        public string Channel { get; set; } = "Stable";
+        public string SkippedVersion { get; set; } = string.Empty;
+        public UpdateOptions Copy() => (UpdateOptions)MemberwiseClone();
     }
 }

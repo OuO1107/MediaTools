@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
+    internal StudioUpdateCoordinator Updates { get; private set; } = null!;
     private App Host => (App)Application.Current;
 
     public MainWindow()
@@ -44,6 +45,7 @@ public sealed partial class MainWindow : Window
         _normalWidth = saved.Width; _normalHeight = saved.Height;
         // 构造不提权，沿用窗口级守护的单一生命周期。
         BossKey = new(WinRT.Interop.WindowNative.GetWindowHandle(this), Host.Settings.FilePath is string path ? System.IO.Path.GetDirectoryName(path) : null);
+        Updates = new(this);
         ConfigureBackdrop();
         ConfigureTitleBar();
         RestoreSize(saved.Maximized);
@@ -91,12 +93,14 @@ public sealed partial class MainWindow : Window
         _loaded = true;
         UpdateLayout();
         _shellTimer.Start();
+        _ = Updates.StartAutomaticCheckAsync();
         if (Host.Settings.LoadError is string error) ShowToast(error);
         StartupTrace.Mark("Studio.ShellLoaded page=" + _currentPage);
     }
 
     internal bool NavigateTo(string page, object? parameter = null)
     {
+        if (_updateInstalling) return false;
         Type? type = page switch
         {
             "home" => typeof(HomePage), "ingest" => typeof(IngestPage), "sorter" => typeof(SorterPage),
@@ -112,6 +116,13 @@ public sealed partial class MainWindow : Window
         SyncNavigation(page);
         if (_narrow) Navigation.IsPaneOpen = false;
         return true;
+    }
+
+    private bool _updateInstalling;
+    internal void SetUpdateInstalling(bool value)
+    {
+        void Apply() { _updateInstalling = value; Navigation.IsEnabled = !value; ContentFrame.IsEnabled = !value; SearchTrigger.IsEnabled = !value; }
+        if (DispatcherQueue.HasThreadAccess) Apply(); else DispatcherQueue.TryEnqueue(Apply);
     }
 
     private void SyncNavigation(string page)
@@ -288,7 +299,7 @@ public sealed partial class MainWindow : Window
         Activated -= OnShellActivated; AppWindow.Closing -= OnAppWindowClosing; AppWindow.Changed -= OnAppWindowChanged;
         ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged; ShellRoot.Loaded -= OnShellLoaded; ShellRoot.SizeChanged -= OnShellSizeChanged;
         ContentFrame.NavigationFailed -= OnContentNavigationFailed;
-        BossKey.Dispose(); ActiveShell = null;
+        Updates.Dispose(); BossKey.Dispose(); ActiveShell = null;
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
 }
