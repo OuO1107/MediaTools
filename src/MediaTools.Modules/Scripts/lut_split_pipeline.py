@@ -258,10 +258,9 @@ def save_split_lut(
                 output_rgb = lut.at(r, g, b).astype(np.float32)
                 transformed = transform_lut_pixels(input_rgb, output_rgb, mode, color_strength, light_strength, protect, slog)
                 lines.append(" ".join(f"{float(np.clip(v, 0, 1)):.6f}" for v in transformed))
-    # 原版 workflows_lut.py 使用 ASCII，但中文模式名必然编码失败。
-    # 待上游裁定编码；不得静默改英文 TITLE、忽略字符或自行切到 UTF-8。
+    # 已批准仅将原版 ASCII 导出改为 UTF-8，保留中文 TITLE 与全部数值格式。
     # CLI 在临时文件中执行此写入，失败不损坏既有输出，也不报告 completed。
-    Path(path).write_text("\n".join(lines) + "\n", encoding="ascii")
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 class CliParser(argparse.ArgumentParser):
