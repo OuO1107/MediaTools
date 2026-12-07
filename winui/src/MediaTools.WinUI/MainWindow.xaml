@@ -73,6 +73,7 @@
         </NavigationViewItem>
         <NavigationViewItem Content="素材整理" Tag="sorter" Icon="Folder" />
         <NavigationViewItem Content="时间线转换" Tag="timeline" Icon="Video" />
+        <NavigationViewItem Content="分离 LUT" Tag="lut" Icon="Edit" />
         <NavigationViewItem Content="老板键" Tag="bosskey">
           <NavigationViewItem.Icon>
             <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xED1A;" />

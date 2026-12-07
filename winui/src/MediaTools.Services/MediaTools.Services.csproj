@@ -48,6 +48,16 @@
       CopyToPublishDirectory="PreserveNewest"
     />
   </ItemGroup>
+  <!-- LUT 第一段：仅链接无 UI 服务，像素算法沿用独立 Python 脚本。 -->
+  <ItemGroup>
+    <Compile Include="..\..\..\src\MediaTools.Modules\Lut\LutSplitService.cs" Link="Lut\LutSplitService.cs" />
+    <Content
+      Include="..\..\..\src\MediaTools.Modules\Scripts\lut_split_pipeline.py"
+      Link="scripts\lut_split_pipeline.py"
+      CopyToOutputDirectory="PreserveNewest"
+      CopyToPublishDirectory="PreserveNewest"
+    />
+  </ItemGroup>
   <!-- SorterOptions / AppSettings 等设置模型只在 Shared 编译，经项目引用共享。 -->
   <ItemGroup>
     <Content
