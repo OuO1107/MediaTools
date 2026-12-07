@@ -326,6 +326,8 @@ namespace MediaTools.WinUI.Pages
             _pending = new SorterProgressView(_percent, message, true);
         }
 
+        public SorterProgressView? PeekProgress() { lock (_gate) return _pending; }
+
         public SorterProgressView? TakeProgress()
         {
             lock (_gate)

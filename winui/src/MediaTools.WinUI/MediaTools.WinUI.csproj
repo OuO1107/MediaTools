@@ -29,6 +29,7 @@
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="Assets\noise.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content
       Include="Assets\MediaTools.ico"
       CopyToOutputDirectory="PreserveNewest"
