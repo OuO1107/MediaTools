@@ -33,6 +33,7 @@ namespace MediaTools.WinUI.Pages
         private bool _opening;
         private bool _isActive;
         private string _resultOutput = string.Empty;
+        private string? _pendingDraft;
 
         private bool IsBusy => _cancellation is not null;
         private bool IsLocked => IsBusy || _scanning || _selecting || _opening || _checkingPython;
@@ -51,6 +52,11 @@ namespace MediaTools.WinUI.Pages
         {
             base.OnNavigatedTo(args);
             _isActive = true;
+            if (!IsLocked)
+            {
+                if (args.Parameter is string path && !string.IsNullOrWhiteSpace(path)) _pendingDraft = path;
+                else if (string.IsNullOrWhiteSpace(RootPathBox.Text)) RootPathBox.Text = _settings.Snapshot.Workspace.DraftRoot;
+            }
             if (IsBusy) _progressTimer.Start();
             _pythonCheckPending = true;
             UpdateControls();
@@ -124,6 +130,10 @@ namespace MediaTools.WinUI.Pages
             {
                 _pythonCheckPending = false;
                 _ = CheckPythonAsync();
+            }
+            else if (_isActive && _pendingDraft is string path && !IsLocked)
+            {
+                _pendingDraft = null; RootPathBox.Text = path; _ = DiscoverAsync(path);
             }
         }
 
@@ -245,6 +255,7 @@ namespace MediaTools.WinUI.Pages
                 });
                 var drafts = TimelinePageSupport.Flatten(projects);
                 DraftList.ItemsSource = drafts;
+                if (drafts.Count == 1) DraftList.SelectedIndex = 0;
                 DraftList.Visibility = drafts.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
                 DraftsEmptyText.Visibility = drafts.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                 DraftsEmptyText.Text = "没有发现可选草稿。请检查路径、读取权限与 4 层深度限制。";

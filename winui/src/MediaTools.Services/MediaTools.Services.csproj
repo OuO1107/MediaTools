@@ -6,6 +6,16 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\MediaTools.Shared\MediaTools.Shared.csproj" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="[10.0.0]" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Updates\SemVersion.cs" />
+    <Compile Include="Updates\UpdateModels.cs" />
+    <Compile Include="Updates\DpapiTokenStore.cs" />
+    <Compile Include="Updates\GitHubReleaseSource.cs" />
+    <Compile Include="Updates\UpdateService.cs" />
+    <Compile Include="Updates\UpdateInstaller.cs" />
+    <Content Include="Updates\Install-Update.ps1" Link="updates\Install-Update.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- 显式闭包：不得替换为 src/**/*.cs 或目录级通配；不链接任何 WPF 宿主。 -->
   <ItemGroup>

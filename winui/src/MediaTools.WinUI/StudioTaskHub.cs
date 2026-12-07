@@ -13,12 +13,14 @@ internal sealed class StudioTaskHub
     private readonly object _gate = new();
     private readonly Dictionary<long, StudioTaskSnapshot> _tasks = new();
     private long _sequence;
+    private bool _installReserved;
 
     internal StudioTaskHandle Begin(string page, string title)
     {
         if (!StudioPages.IsKnown(page)) throw new ArgumentException("未知页面。", nameof(page));
         lock (_gate)
         {
+            if (_installReserved) throw new InvalidOperationException("正在准备安装更新，请稍后再开始任务。");
             long id = ++_sequence;
             _tasks.Add(id, new(id, page, title, null, string.Empty));
             return new StudioTaskHandle(this, id);
@@ -26,6 +28,25 @@ internal sealed class StudioTaskHub
     }
 
     internal StudioTaskSnapshot[] Snapshot { get { lock (_gate) return _tasks.Values.OrderBy(t => t.Id).ToArray(); } }
+    // 与 Begin 共用锁，避免安装空闲检查和新任务创建之间的竞态。
+    internal IDisposable? TryReserveInstallation()
+    {
+        lock (_gate)
+        {
+            if (_installReserved || _tasks.Count != 0) return null;
+            _installReserved = true;
+            return new InstallReservation(this);
+        }
+    }
+    private sealed class InstallReservation(StudioTaskHub hub) : IDisposable
+    {
+        private StudioTaskHub? _hub = hub;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _hub, null) is StudioTaskHub owner)
+                lock (owner._gate) owner._installReserved = false;
+        }
+    }
     internal void Report(long id, double? percent, string? detail)
     {
         lock (_gate)

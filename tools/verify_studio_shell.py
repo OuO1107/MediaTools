@@ -79,7 +79,7 @@ def run(label, command, timeout=180):
             'log': str(path), 'sha256': hashlib.sha256(result.stdout).hexdigest()}
 
 
-def csharp_checks():
+def csharp_checks(names=('BossKeyAutoControllerSelfTest', 'SorterPageSupportSelfTest', 'TimelinePageSupportSelfTest', 'StudioShellSelfTest')):
     results = []
     dotnet = Path(shutil.which('dotnet'))
     # 从项目显式源码白名单重建闭包，新克隆也可复跑，不依赖 .git 中的阶段 0 产物。
@@ -95,7 +95,10 @@ def csharp_checks():
     sources.update((APP / 'Settings').glob('*.cs'))
     sources.update((APP / 'Ingest').glob('*.cs'))
     sources.update(APP / 'Pages' / name for name in ('SorterPageSupport.cs', 'TimelinePageSupport.cs'))
-    for name in ('BossKeyAutoControllerSelfTest', 'SorterPageSupportSelfTest', 'TimelinePageSupportSelfTest', 'StudioShellSelfTest'):
+    # 阶段2在显式 Services 闭包加入 DPAPI；独立 csc 与正式工程使用同一个固定 NuGet 依赖。
+    protected_data = Path(os.environ.get('NUGET_PACKAGES', str(Path.home() / '.nuget/packages'))) / 'system.security.cryptography.protecteddata/10.0.0/lib/net10.0/System.Security.Cryptography.ProtectedData.dll'
+    assert protected_data.is_file(), '请先按原命令构建，以还原正式项目的 DPAPI 依赖'
+    for name in names:
         folder = EVIDENCE / 'csharp' / name
         folder.mkdir(parents=True, exist_ok=True)
         selected = sources
@@ -104,18 +107,22 @@ def csharp_checks():
                         for part in ('Launch', 'Controller', 'Protocol', 'Session', 'Preferences')}
         elif name == 'StudioShellSelfTest':
             selected = sources | {APP / 'AccentResources.cs', APP / 'StudioTaskHub.cs'}
+        elif name == 'UpdateServiceSelfTest':
+            selected = sources | {APP / 'StudioTaskHub.cs'}
         options = ['-nologo', '-nostdlib+', '-target:exe', '-langversion:14', '-nullable:disable',
                    '-warnaserror+', '-nowarn:1701,1702', '-main:' + name, f'-out:"{folder / (name + ".dll")}"']
         options += [f'-reference:"{p}"' for p in sorted(refs.glob('*.dll'))]
+        options += [f'-reference:"{protected_data}"']
         options += [f'"{p}"' for p in sorted(selected)]
         options += [f'"{ROOT / "winui/tests" / (name + ".cs")}"']
         (folder / 'compile.rsp').write_text('\n'.join(options), encoding='utf-8')
         results.append(run('csc-' + name, [dotnet, csc, '-noconfig', '@' + str(folder / 'compile.rsp')]))
         if results[-1]['exit_code']:
             continue
+        shutil.copyfile(protected_data, folder / protected_data.name)
         (folder / (name + '.runtimeconfig.json')).write_text(json.dumps({'runtimeOptions': {'tfm': 'net10.0', 'framework': {'name': 'Microsoft.NETCore.App', 'version': '10.0.0'}}}), encoding='utf-8')
         arguments = []
-        if name in ('TimelinePageSupportSelfTest', 'BossKeyAutoControllerSelfTest', 'StudioShellSelfTest'):
+        if name in ('TimelinePageSupportSelfTest', 'BossKeyAutoControllerSelfTest', 'StudioShellSelfTest', 'UpdateServiceSelfTest'):
             arguments = [EVIDENCE / (name + '-fixture-' + datetime.now().strftime('%Y%m%d-%H%M%S-%f'))]
         results.append(run('run-' + name, [dotnet, folder / (name + '.dll'), *arguments]))
     return results
@@ -147,7 +154,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--build', action='store_true')
     parser.add_argument('--regressions', action='store_true')
+    parser.add_argument('--evidence-root', type=Path)
     args = parser.parse_args()
+    global EVIDENCE
+    if args.evidence_root:
+        EVIDENCE = args.evidence_root.resolve()
+        assert EVIDENCE.is_relative_to(ROOT / '.git'), '证据必须在本项目 .git'
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     results = []
     static = static_check()
