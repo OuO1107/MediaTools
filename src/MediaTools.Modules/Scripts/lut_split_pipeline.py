@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -390,11 +389,6 @@ def run(args):
 
     progress(5, "读取 LUT…")
     lut = LutCube.load(str(source))
-    # Keep the permissive reference parser intact; reject nonfinite CLI input
-    # separately instead of changing interpolation or emitting NaN/Inf outputs.
-    for values in (lut.values, lut.domain_min, lut.domain_max):
-        if not all(math.isfinite(float(value)) for value in values.reshape(-1)):
-            raise ValueError("LUT 的数据和 DOMAIN 必须是有限数值，不能含 NaN/Infinity。")
     if args.action == "inspect":
         progress(100, "LUT 检查完成")
         emit("completed", title=lut.title, size=lut.size, outputs=[])
