@@ -26,6 +26,7 @@ namespace MediaTools.WinUI.Pages
         private bool _pythonCheckPending;
         private CancellationTokenSource? _cancellation;
         private TimelineFeedback? _feedback;
+        private StudioTaskHandle? _shellTask;
         private bool _scanning;
         private bool _converting;
         private bool _selecting;
@@ -315,6 +316,7 @@ namespace MediaTools.WinUI.Pages
             StatusText.Text = "正在准备转换工具…";
             DetailsText.Text = "等待服务日志…";
             DetailsExpander.IsExpanded = false;
+            _shellTask = MainWindow.ActiveShell?.Tasks.Begin("timeline", "时间线转换");
             OperationProgress.Value = 0;
             OperationProgress.IsIndeterminate = true;
             OperationProgress.Visibility = Visibility.Visible;
@@ -336,7 +338,7 @@ namespace MediaTools.WinUI.Pages
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (!python.Found) feedback.Log(python.Impact);
                     return new ResolveConversionService().Convert(draft, options, python,
-                        feedback.ReportProgress, feedback.Log, () =>
+                        progress => { feedback.ReportProgress(progress); _shellTask?.Report(progress.Percent <= 0 ? null : progress.Percent, progress.Message); }, feedback.Log, () =>
                         {
                             if (!cancellation.IsCancellationRequested) return false;
                             Interlocked.Exchange(ref cancellationObserved, 1);
@@ -387,6 +389,7 @@ namespace MediaTools.WinUI.Pages
                 DetailsText.Text = feedback.DescribeLog();
                 if (DetailsText.Text.Length == 0) DetailsText.Text = "服务未提供更多日志，请查看上方结果与输出目录。";
                 _resultOutput = output;
+                _shellTask?.Dispose(); _shellTask = null;
                 ResultOutputText.Text = "本次输出目录：" + _resultOutput;
                 OperationProgress.Visibility = Visibility.Collapsed;
                 _feedback = null;

@@ -24,7 +24,6 @@ namespace MediaTools.WinUI.Pages
         private bool _changingStartup;
         private bool _choosingTool;
         private bool _bringToolsIntoView;
-        private bool _accentEdited;
         private readonly App _app;
         private readonly SettingsService _settings;
 
@@ -65,14 +64,6 @@ namespace MediaTools.WinUI.Pages
             {
                 var saved = _settings.Snapshot;
                 ThemeSelector.SelectedIndex = saved.ThemeMode == "Light" ? 1 : saved.ThemeMode == "Dark" ? 2 : 0;
-                FollowAccentToggle.IsOn = saved.FollowAccentColor;
-                CustomAccentInput.Text = saved.FollowAccentColor ? _app.CurrentAccentColor : saved.CustomAccentColor;
-                _accentEdited = false;
-                AccentPresetSelector.SelectedIndex = -1;
-                if (!saved.FollowAccentColor)
-                    for (int index = 0; index < AccentPresetSelector.Items.Count; index++)
-                        if (AccentPresetSelector.Items[index] is ComboBoxItem item && (string?)item.Tag == saved.CustomAccentColor)
-                            AccentPresetSelector.SelectedIndex = index;
                 StartWithWindowsToggle.IsOn = saved.Startup.StartWithWindows;
                 StartMinimizedToggle.IsOn = saved.Startup.StartMinimized;
                 CloseToTrayToggle.IsOn = saved.Startup.MinimizeToTrayOnClose;
@@ -86,45 +77,6 @@ namespace MediaTools.WinUI.Pages
             if (ThemeSelector.SelectedIndex < 0) return;
             SaveSettings(candidate => candidate.ThemeMode = ThemeSelector.SelectedIndex == 1 ? "Light"
                 : ThemeSelector.SelectedIndex == 2 ? "Dark" : "System", appearance: true);
-        }
-
-        private void OnFollowAccentToggled(object sender, RoutedEventArgs args)
-            => SaveSettings(candidate => candidate.FollowAccentColor = FollowAccentToggle.IsOn, appearance: true);
-
-        private void OnAccentPresetChanged(object sender, SelectionChangedEventArgs args)
-        {
-            if (AccentPresetSelector.SelectedItem is ComboBoxItem item && item.Tag is string color)
-                SaveSettings(candidate => { candidate.FollowAccentColor = false; candidate.CustomAccentColor = color; }, appearance: true);
-        }
-
-        private void OnCustomAccentTextChanged(object sender, TextChangedEventArgs args)
-        {
-            if (!_updating) _accentEdited = true;
-        }
-
-        private void OnCustomAccentKeyDown(object sender, KeyRoutedEventArgs args)
-        {
-            if (args.Key != VirtualKey.Enter) return;
-            args.Handled = true;
-            CommitCustomAccent();
-        }
-
-        private void OnCustomAccentLostFocus(object sender, RoutedEventArgs args) => CommitCustomAccent();
-
-        private void CommitCustomAccent()
-        {
-            if (_updating || !_settings.CanSave || !_accentEdited) return;
-            _accentEdited = false;
-            if (!AccentColorSettings.TryNormalize(CustomAccentInput.Text, out string color))
-            {
-                _updating = true;
-                try { CustomAccentInput.Text = _app.CurrentAccentColor; }
-                finally { _updating = false; }
-                ShowError("请输入 #RRGGBB（例如 #0067C0）。本次未保存，已恢复当前强调色。", "颜色格式不正确");
-                return;
-            }
-            if (!_settings.Snapshot.FollowAccentColor && string.Equals(color, _app.CurrentAccentColor, StringComparison.Ordinal)) return;
-            SaveSettings(candidate => { candidate.FollowAccentColor = false; candidate.CustomAccentColor = color; }, appearance: true);
         }
 
         private void OnStartMinimizedToggled(object sender, RoutedEventArgs args)

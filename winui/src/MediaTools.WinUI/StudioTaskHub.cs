@@ -1,0 +1,55 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+
+namespace MediaTools.WinUI;
+
+/// <summary>外壳拥有任务快照，页面拥有句柄。允许后台线程上报，切页不消费页面自己的反馈缓冲。</summary>
+internal sealed class StudioTaskHub
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<long, StudioTaskSnapshot> _tasks = new();
+    private long _sequence;
+
+    internal StudioTaskHandle Begin(string page, string title)
+    {
+        if (!StudioPages.IsKnown(page)) throw new ArgumentException("未知页面。", nameof(page));
+        lock (_gate)
+        {
+            long id = ++_sequence;
+            _tasks.Add(id, new(id, page, title, null, string.Empty));
+            return new StudioTaskHandle(this, id);
+        }
+    }
+
+    internal StudioTaskSnapshot[] Snapshot { get { lock (_gate) return _tasks.Values.OrderBy(t => t.Id).ToArray(); } }
+    internal void Report(long id, double? percent, string? detail)
+    {
+        lock (_gate)
+            if (_tasks.TryGetValue(id, out var task))
+                _tasks[id] = task with { Percent = percent is double p && double.IsFinite(p) ? Math.Clamp(p, 0, 100) : null, Detail = detail ?? string.Empty };
+    }
+    internal void End(long id) { lock (_gate) _tasks.Remove(id); }
+}
+
+internal sealed record StudioTaskSnapshot(long Id, string Page, string Title, double? Percent, string Detail);
+
+internal sealed class StudioTaskHandle : IDisposable
+{
+    private StudioTaskHub? _owner;
+    private readonly long _id;
+    internal StudioTaskHandle(StudioTaskHub owner, long id) { _owner = owner; _id = id; }
+    internal void Report(double? percent, string? detail = null) => Volatile.Read(ref _owner)?.Report(_id, percent, detail);
+    public void Dispose() => Interlocked.Exchange(ref _owner, null)?.End(_id);
+}
+
+internal static class StudioPages
+{
+    internal static readonly string[] Order = { "home", "ingest", "sorter", "timeline", "lut", "bosskey", "settings" };
+    internal static readonly string[] Titles = { "概览", "收卡台", "素材整理", "时间线转换", "分离 LUT", "老板键", "设置" };
+    internal static bool IsKnown(string page) => Array.IndexOf(Order, page) >= 0;
+    internal static string Title(string page) => Titles[Math.Max(0, Array.IndexOf(Order, page))];
+}

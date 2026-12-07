@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using MediaTools.WinUI.Settings;
@@ -12,43 +13,39 @@ namespace MediaTools.WinUI
     /// <summary>原生强调色资源的唯一写入口；复用画刷实例，让已经显示的控件即时更新。</summary>
     internal sealed class AccentResources
     {
-        private readonly ResourceDictionary _light = new ResourceDictionary();
-        private readonly ResourceDictionary _dark = new ResourceDictionary();
-        private readonly ResourceDictionary _highContrast = new ResourceDictionary();
+        private readonly ResourceDictionary _light;
+        private readonly ResourceDictionary _dark;
         private readonly UISettings _system = new UISettings();
-        internal string CurrentColor { get; private set; } = AccentColorSettings.DefaultColor;
+        internal string CurrentColor { get; private set; } = string.Empty;
 
         internal AccentResources(ResourceDictionary resources)
         {
-            resources.ThemeDictionaries["Light"] = _light;
-            resources.ThemeDictionaries["Default"] = _dark;
-            // 不添加 HighContrast 字典，让高对比度继续走 SDK 系统色。
+            // 写入已合入的 Studio 字典；保留其 HighContrast 系统色映射，绝不覆盖它。
+            var studio = resources.MergedDictionaries.First(dictionary =>
+                dictionary.ThemeDictionaries.TryGetValue("Light", out var value)
+                && value is ResourceDictionary theme && theme.ContainsKey("StudioAccentBrush"));
+            _light = (ResourceDictionary)studio.ThemeDictionaries["Light"];
+            _dark = (ResourceDictionary)studio.ThemeDictionaries["Default"];
         }
 
         internal void Apply(WinUiSettings settings)
         {
-            Color accent = settings.FollowAccentColor
-                ? _system.GetColorValue(UIColorType.Accent)
-                : FromRgb(AccentColorSettings.Rgb(settings.CustomAccentColor));
+            // Studio 的系统色是唯一来源；旧配置字段保留反序列化兼容，不再覆盖系统色。
+            Color accent = _system.GetColorValue(UIColorType.Accent);
             CurrentColor = $"#{accent.R:X2}{accent.G:X2}{accent.B:X2}";
-            ApplyDictionary(_light, accent, dark: false, settings.FollowAccentColor);
-            ApplyDictionary(_dark, accent, dark: true, settings.FollowAccentColor);
+            ApplyDictionary(_light, accent, dark: false);
+            ApplyDictionary(_dark, accent, dark: true);
         }
 
-        private void ApplyDictionary(ResourceDictionary dictionary, Color accent, bool dark, bool followSystem)
+        private void ApplyDictionary(ResourceDictionary dictionary, Color accent, bool dark)
         {
             dictionary["SystemAccentColor"] = accent;
             for (int index = 1; index <= 3; index++)
             {
-                Color lighter = Mix(accent, Microsoft.UI.Colors.White, index * 0.18);
-                Color darker = Mix(accent, Microsoft.UI.Colors.Black, index * 0.18);
-                if (followSystem)
-                {
-                    lighter = _system.GetColorValue(index == 1 ? UIColorType.AccentLight1
+                Color lighter = _system.GetColorValue(index == 1 ? UIColorType.AccentLight1
                         : index == 2 ? UIColorType.AccentLight2 : UIColorType.AccentLight3);
-                    darker = _system.GetColorValue(index == 1 ? UIColorType.AccentDark1
+                Color darker = _system.GetColorValue(index == 1 ? UIColorType.AccentDark1
                         : index == 2 ? UIColorType.AccentDark2 : UIColorType.AccentDark3);
-                }
                 dictionary["SystemAccentColorLight" + index] = lighter;
                 dictionary["SystemAccentColorDark" + index] = darker;
             }
@@ -71,6 +68,15 @@ namespace MediaTools.WinUI
             Brush(dictionary, "TextOnAccentFillColorPrimaryBrush", foreground);
             Brush(dictionary, "TextOnAccentFillColorSecondaryBrush", foreground, 0.7);
             Brush(dictionary, "TextOnAccentFillColorDisabledBrush", foreground, 0.5);
+            Brush(dictionary, "StudioAccentBrush", accent);
+            Brush(dictionary, "StudioAccentHoverBrush", Mix(accent, dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black, 0.06));
+            Brush(dictionary, "StudioAccentPressedBrush", accent, 0.8);
+            Brush(dictionary, "StudioAccentSubtleBrush", accent, 0.08);
+            Brush(dictionary, "StudioAccentBorderBrush", accent, 0.45);
+            Brush(dictionary, "StudioTextOnAccentBrush", foreground);
+            Brush(dictionary, "StudioAccentKeycapTopBrush", Mix(accent, Microsoft.UI.Colors.White, 0.16));
+            Brush(dictionary, "StudioAccentKeycapSideBrush", Mix(accent, Microsoft.UI.Colors.Black, 0.5));
+            dictionary["StudioAccentGlowColor"] = Color.FromArgb(97, accent.R, accent.G, accent.B);
         }
 
         private static void Brush(ResourceDictionary resources, string key, Color color, double opacity = 1)
@@ -98,6 +104,5 @@ namespace MediaTools.WinUI
             (byte)Math.Round(from.G + (to.G - from.G) * ratio),
             (byte)Math.Round(from.B + (to.B - from.B) * ratio));
 
-        private static Color FromRgb(uint rgb) => Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
     }
 }
