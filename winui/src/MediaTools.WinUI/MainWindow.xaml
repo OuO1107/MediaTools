@@ -1,0 +1,92 @@
+<Window
+  x:Class="MediaTools.WinUI.MainWindow"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Window.SystemBackdrop>
+    <MicaBackdrop />
+  </Window.SystemBackdrop>
+  <Grid x:Name="ShellRoot">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+    <!-- 复用原生紧凑顶栏；透明底透出窗口云母，窗口按钮仍由系统提供。 -->
+    <TitleBar
+      x:Name="AppTitleBar"
+      Background="Transparent"
+      Visibility="Collapsed"
+      IsBackButtonVisible="False"
+      IsPaneToggleButtonVisible="False">
+      <TitleBar.LeftHeader>
+        <Button
+          x:Name="TitleBarPaneToggleButton"
+          Width="44" Height="32" MinWidth="40" MinHeight="32"
+          Padding="0" BorderThickness="0" Background="Transparent"
+          Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+          HorizontalAlignment="Left" VerticalAlignment="Center"
+          HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+          AutomationProperties.Name="切换导航"
+          AutomationProperties.AutomationId="TitleBarPaneToggleButton"
+          ToolTipService.ToolTip="切换导航"
+          Click="OnTitleBarPaneToggleClick">
+          <SymbolIcon Symbol="GlobalNavigationButton" />
+        </Button>
+      </TitleBar.LeftHeader>
+    </TitleBar>
+    <NavigationView
+      x:Name="Navigation"
+      Grid.Row="1"
+      IsTitleBarAutoPaddingEnabled="False"
+      Background="Transparent"
+      PaneDisplayMode="Auto"
+      OpenPaneLength="240"
+      IsPaneToggleButtonVisible="False"
+      IsBackButtonVisible="Collapsed"
+      IsSettingsVisible="False"
+      AlwaysShowHeader="False"
+      SelectionChanged="OnNavigationSelectionChanged">
+      <NavigationView.Resources>
+        <ResourceDictionary>
+          <ResourceDictionary.ThemeDictionaries>
+            <!-- 卡片模式：普通主题不铺连续内容层，让窗口云母贯通空白区域。 -->
+            <ResourceDictionary x:Key="Default">
+              <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+              <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="Light">
+              <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+              <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+            </ResourceDictionary>
+            <!-- 高对比沿用固定 SDK 的系统窗口色与透明边线，不强求材料透出。 -->
+            <ResourceDictionary x:Key="HighContrast">
+              <SolidColorBrush x:Key="NavigationViewContentBackground" Color="{ThemeResource SystemColorWindowColor}" />
+              <StaticResource x:Key="NavigationViewContentGridBorderBrush" ResourceKey="SystemControlTransparentBrush" />
+            </ResourceDictionary>
+          </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+      </NavigationView.Resources>
+      <NavigationView.MenuItems>
+        <NavigationViewItem Content="收卡台" Tag="ingest">
+          <NavigationViewItem.Icon>
+            <SymbolIcon Symbol="Download" />
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem Content="素材整理" Tag="sorter" Icon="Folder" />
+        <NavigationViewItem Content="时间线转换" Tag="timeline" Icon="Video" />
+        <NavigationViewItem Content="分离 LUT" Tag="lut" Icon="Edit" />
+        <NavigationViewItem Content="老板键" Tag="bosskey">
+          <NavigationViewItem.Icon>
+            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xED1A;" />
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
+      </NavigationView.MenuItems>
+      <NavigationView.FooterMenuItems>
+        <NavigationViewItem Content="设置" Tag="settings" Icon="Setting" />
+      </NavigationView.FooterMenuItems>
+      <!-- 拖放由当前页面接收；外壳不再给“仅验证”成功回执。 -->
+      <Grid Background="Transparent">
+        <Frame x:Name="ContentFrame" Navigated="OnContentNavigated" />
+      </Grid>
+    </NavigationView>
+  </Grid>
+</Window>

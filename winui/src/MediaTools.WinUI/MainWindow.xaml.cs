@@ -184,6 +184,7 @@ namespace MediaTools.WinUI
                 "ingest" => typeof(IngestPage),
                 "sorter" => typeof(SorterPage),
                 "timeline" => typeof(TimelinePage),
+                "lut" => typeof(LutSplitPage),
                 "bosskey" => typeof(BossKeyPage),
                 "settings" => typeof(SettingsPage),
                 _ => null
@@ -212,6 +213,7 @@ namespace MediaTools.WinUI
             string? tag = args.SourcePageType == typeof(SorterPage) ? "sorter"
                 : args.SourcePageType == typeof(IngestPage) ? "ingest"
                 : args.SourcePageType == typeof(TimelinePage) ? "timeline"
+                : args.SourcePageType == typeof(LutSplitPage) ? "lut"
                 : args.SourcePageType == typeof(BossKeyPage) ? "bosskey"
                 : args.SourcePageType == typeof(SettingsPage) ? "settings" : null;
             if (tag is null) return;
