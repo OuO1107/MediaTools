@@ -20,11 +20,13 @@ Operate 模式。继承素材工作台现行 WinUI 导航、系统字体、主�
 
 使用设置里指定的 Python；未指定则沿用现有工具查找。需 Python 3.10+、NumPy 与 Pillow。不在应用里自动下载、安装或修改 Python。依赖缺失时显示解释器位置与安装提示，用户可在设置的外部工具组修正路径。
 
-## 原版导出编码待决
+## 导出编码与收尾结果
 
-参考实现的 TITLE 含中文模式名，`write_text(..., encoding="ascii")` 会抛出 `UnicodeEncodeError`。依据本单“原版 bug 不擅自修”的红线，当前脚本保留 ASCII，导出会明确报错且不发布输出；**当前不能作为可用的 LUT 导出版本验收**。已通过网关请求批准仅改 UTF-8，不改 TITLE 格式、公式或小数位。
+2026-12-07 已批准将 `.cube` 导出由 ASCII 改为 UTF-8，仅修正中文模式名的编码失败；TITLE 格式、公式、DOMAIN 与 6 位小数保持不变。
 
-待裁决前的四模式金标结果来自捕获的内存导出文本，只证明数值公式一致，不冒充真实 CLI 导出通过。解除此项后仍需重跑真实文件导出和 C# → Python 调用链。
+已用真实 CLI 对 `golden/input.cube` 导出四份文件（C100 / L100 / P0，S-Log 关闭），逐值比较金标，TITLE 除外：color / light 最大差 `1e-6`，original / rebuild 最大差 `0`，全部通过。证据：`evidence-mediatools-lut-s1-1207/continuation-1207/real-cli-20261207T121102589065Z/result.json`。
+
+真实 `LutSplitService` → Python 导出四份非空 `.cube` 并返回成功；同名冲突保护、静态预览与取消冒烟通过。12 件批准的基线 WinUI 工程闭包文件原样纳入本分支，不代表已在 Windows 上完成全量构建或原生 UI 验收。
 
 ## 验证边界
 

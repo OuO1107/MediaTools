@@ -1,0 +1,27 @@
+<Project>
+  <!--
+    本树按迁移方案结构 A 独立求值：Microsoft.Common.props 从项目目录向上
+    只取最近的 Directory.Build.props；到本文件即停止，不自动叠加仓库根文件。
+    故意不 Import ../Directory.Build.props，避免带入旧 TargetFramework、RID、
+    UseWPF=true 和 UseWindowsForms=true。这里还显式关闭两项桌面框架，
+    各项目在本文件导入后分别声明自己的 TargetFramework / RID / UseWinUI。
+    这些是声明，不冒充实机求值结果；办公室按 BUILD-ON-WINDOWS.md 留证。
+  -->
+  <PropertyGroup>
+    <UseWPF>false</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>14.0</LangVersion>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>false</PublishSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <IsPackable>false</IsPackable>
+    <!-- 既有业务源码保持原 nullable 口径；新宿主通过文件级 #nullable enable 检查。 -->
+    <!-- 本树的改前备份不参与 SDK 默认输入，避免同名 .cs 被重复编译。 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/backups/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>
