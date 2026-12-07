@@ -120,10 +120,17 @@ namespace MediaTools.Modules.Lut
                 if (cancelled || timedOut) { process.Kill(); break; }
                 Thread.Sleep(100);
             }
-            // 与剪映管线一致，必须排空异步 stdout/stderr 才能读取末条 JSON。
+            if (cancelled || timedOut)
+            {
+                // 取消不读取完成事件；终止失败也不能无界锁住页面。
+                var stopping = Stopwatch.StartNew();
+                while (!process.HasExited && stopping.Elapsed < TimeSpan.FromSeconds(3)) Thread.Sleep(50);
+                string state = process.HasExited ? "进程已退出。" : "尚未确认进程退出；核对 Python 进程前请勿重试。";
+                return Failure((cancelled ? "已请求取消。" : "LUT 处理超过 5 分钟，已请求终止。")
+                    + state + "请核对目标目录中的部分产物；未回滚导出文件。", Details(), cancelled);
+            }
+            // 正常完成与剪映管线一致：排空异步输出，才能读取末条 JSON。
             process.WaitForExit();
-            if (cancelled) return Failure("已取消；如在导出中取消，请检查目标目录中的部分产物。", Details(), true);
-            if (timedOut) return Failure("LUT 处理超过 5 分钟，已请求终止；请检查输出目录后重试。", Details());
             if (process.ExitCode != 0 || scriptError.Length > 0)
                 return Failure((scriptError.Length > 0 ? scriptError : "Python 退出码 " + process.ExitCode + "，请展开处理日志。")
                     + "\n解释器：" + python.Path, Details());
