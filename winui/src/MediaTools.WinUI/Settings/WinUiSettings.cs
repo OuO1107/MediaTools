@@ -25,6 +25,7 @@ namespace MediaTools.WinUI.Settings
         public bool IngestCopyXml { get; set; }
         public bool IngestCopyAndSort { get; set; } = true;
         public SorterOptions Sorter { get; set; } = new SorterOptions();
+        public StudioShellOptions Shell { get; set; } = new StudioShellOptions();
 
         public void Normalize()
         {
@@ -47,6 +48,10 @@ namespace MediaTools.WinUI.Settings
                 ? Sorter.AccurateSamples : 5;
             Sorter.LastRoot ??= string.Empty;
             Sorter.LastManifestPath ??= string.Empty;
+            Shell ??= new StudioShellOptions();
+            if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "bosskey" or "settings")) Shell.LastPage = "home";
+            Shell.Width = double.IsFinite(Shell.Width) ? Math.Clamp(Shell.Width, 480, 3840) : 1180;
+            Shell.Height = double.IsFinite(Shell.Height) ? Math.Clamp(Shell.Height, 360, 2160) : 800;
         }
 
         public WinUiSettings Copy()
@@ -75,6 +80,7 @@ namespace MediaTools.WinUI.Settings
                 IngestOpenOutputFolder = IngestOpenOutputFolder,
                 IngestCopyXml = IngestCopyXml,
                 IngestCopyAndSort = IngestCopyAndSort,
+                Shell = (Shell ?? new StudioShellOptions()).Copy(),
                 Sorter = CopySorter(Sorter ?? new SorterOptions())
             };
         }
@@ -93,5 +99,15 @@ namespace MediaTools.WinUI.Settings
                 DeleteOriginalsAfterVerify = source.DeleteOriginalsAfterVerify
             };
         }
+    }
+
+    public sealed class StudioShellOptions
+    {
+        public string LastPage { get; set; } = "home";
+        public double Width { get; set; } = 1180;
+        public double Height { get; set; } = 800;
+        public bool Maximized { get; set; }
+        public bool NarrowPaneOpen { get; set; }
+        public StudioShellOptions Copy() => (StudioShellOptions)MemberwiseClone();
     }
 }

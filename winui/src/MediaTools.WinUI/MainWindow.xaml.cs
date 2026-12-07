@@ -1,234 +1,294 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using MediaTools.WinUI.Pages;
 using global::Windows.Graphics;
 
-namespace MediaTools.WinUI
+namespace MediaTools.WinUI;
+
+public sealed partial class MainWindow : Window
 {
-    public sealed partial class MainWindow : Window
+    private const string ShellTitle = "素材工作台";
+    private bool _isClosed, _hasActivated, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed;
+    private string _currentPage = "home";
+    private string? _taskPage;
+    private readonly DispatcherTimer _shellTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromMilliseconds(2600) };
+    private readonly Queue<string> _toasts = new();
+    private readonly global::Windows.UI.ViewManagement.UISettings _motionSettings = new();
+    private double _normalWidth, _normalHeight;
+    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, BossKeyNav, SettingsNav };
+    internal static MainWindow? ActiveShell { get; private set; }
+    internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
+    internal StudioTaskHub Tasks { get; } = new();
+    private App Host => (App)Application.Current;
+
+    public MainWindow()
     {
-        private const string ShellTitle = "素材工作台";
-        private bool _syncingNavigation;
-        private bool _isClosed;
-        private bool _hasActivated;
-        private bool _exitRequested;
-        // 段 5：窗口级看护跨页存活；构造不提权，只有页面按钮可以启动小进程。
-        internal static MainWindow? ActiveShell { get; private set; }
-        internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
+        StartupTrace.Run("MainWindow.InitializeComponent", InitializeComponent);
+        Title = ShellTitle;
+        ActiveShell = this;
+        var saved = Host.Settings.Snapshot.Shell;
+        _normalWidth = saved.Width; _normalHeight = saved.Height;
+        // 构造不提权，沿用窗口级守护的单一生命周期。
+        BossKey = new(WinRT.Interop.WindowNative.GetWindowHandle(this), Host.Settings.FilePath is string path ? System.IO.Path.GetDirectoryName(path) : null);
+        ConfigureBackdrop();
+        ConfigureTitleBar();
+        RestoreSize(saved.Maximized);
+        ContentFrame.NavigationFailed += OnContentNavigationFailed;
+        ShellRoot.Loaded += OnShellLoaded;
+        ShellRoot.SizeChanged += OnShellSizeChanged;
+        ShellRoot.ActualThemeChanged += OnShellActualThemeChanged;
+        Activated += OnShellActivated;
+        AppWindow.Closing += OnAppWindowClosing;
+        AppWindow.Changed += OnAppWindowChanged;
+        Closed += OnClosed;
+        _shellTimer.Tick += OnShellTick;
+        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveShellPreferences(); };
+        _toastTimer.Tick += OnToastTimeout;
+        InstallKeyboard();
+        NavigateTo(saved.LastPage);
+    }
 
-        public MainWindow()
+    private void ConfigureBackdrop()
+    {
+        try
         {
-            StartupTrace.Mark("MainWindow.ctor.begin");
-            StartupTrace.Run("MainWindow.InitializeComponent", InitializeComponent);
-            ContentFrame.NavigationFailed += OnContentNavigationFailed;
-            ShellRoot.Loaded += OnShellLoaded;
-            StartupTrace.Run("MainWindow.SetShellTitle", () => SetShellTitle(ShellTitle));
-            StartupTrace.Run("MainWindow.Resize", () => AppWindow.Resize(new SizeInt32(1180, 800)));
-            StartupTrace.Mark("MainWindow.TitleBar.begin");
-            if (AppWindowTitleBar.IsCustomizationSupported())
-            {
-                // 只登记一次拖拽区；原生 TitleBar 管理 LeftHeader 交互区和系统按钮留白。
-                ExtendsContentIntoTitleBar = true;
-                AppTitleBar.Visibility = Visibility.Visible;
-                SetTitleBar(AppTitleBar);
-                AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
-                AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
-            }
-            else
-            {
-                // 旧平台没有自定义顶栏，保留原侧栏入口。
-                Navigation.IsPaneToggleButtonVisible = true;
-            }
-            StartupTrace.Mark("MainWindow.TitleBar.end");
-            Activated += OnShellActivated;
-            AppWindow.Closing += OnAppWindowClosing;
-            ShellRoot.ActualThemeChanged += OnShellActualThemeChanged;
-            ActiveShell = this;
-            string? settingsFile = ((App)Application.Current).Settings.FilePath;
-            BossKey = StartupTrace.Create("MainWindow.BossKeyController", () => new MediaTools.Windows.BossKey.BossKeyController(
-                WinRT.Interop.WindowNative.GetWindowHandle(this),
-                settingsFile is null ? null : System.IO.Path.GetDirectoryName(settingsFile)));
-            Closed += (_, _) =>
-            {
-                StartupTrace.Mark("MainWindow.Closed");
-                _isClosed = true;
-                Activated -= OnShellActivated;
-                AppWindow.Closing -= OnAppWindowClosing;
-                ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged;
-                ShellRoot.Loaded -= OnShellLoaded;
-                ContentFrame.NavigationFailed -= OnContentNavigationFailed;
-                BossKey.Dispose();
-                ActiveShell = null;
-            };
-            StartupTrace.Mark("MainWindow.FirstNavigation.begin");
-            Navigation.SelectedItem = Navigation.MenuItems[0];
-            StartupTrace.Mark("MainWindow.FirstNavigation.end");
-            StartupTrace.Mark("MainWindow.ctor.end");
+            if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
+                SystemBackdrop = new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
+            else ShellRoot.Background = (Brush)Application.Current.Resources["StudioSurfaceCardBrush"];
         }
-
-        private void OnShellLoaded(object sender, RoutedEventArgs args) =>
-            StartupTrace.Mark("MainWindow.ShellRoot.Loaded page=" + ContentFrame.CurrentSourcePageType?.FullName);
-
-        private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args) =>
-            StartupTrace.Failure("Frame.NavigationFailed page=" + args.SourcePageType?.FullName, args.Exception);
-
-        private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+        catch (Exception error)
         {
-            var app = (App)Application.Current;
-            if (Settings.ShellBehavior.CloseToTray(app.Settings.Snapshot.Startup, app.TrayAvailable, _exitRequested))
-            {
-                args.Cancel = true;
-                AppWindow.Hide();
-            }
-        }
-
-        internal void ShowFromTray()
-        {
-            if (_isClosed) return;
-            AppWindow.Show();
-            if (AppWindow.Presenter is OverlappedPresenter presenter && presenter.State == OverlappedPresenterState.Minimized)
-                presenter.Restore();
-            Activate();
-        }
-
-        internal void CloseForExit()
-        {
-            _exitRequested = true;
-            Close();
-        }
-
-        private void SetShellTitle(string title)
-        {
-            Title = title;
-            AppTitleBar.Title = title;
-        }
-
-        private void OnShellActivated(object sender, WindowActivatedEventArgs args)
-        {
-            StartupTrace.Mark("MainWindow.Activated state=" + args.WindowActivationState);
-            if (_isClosed || args.WindowActivationState == WindowActivationState.Deactivated)
-            {
-                return;
-            }
-
-            // OnLaunched 先 ApplyTheme 再 Activate；在窗口激活后确定性设置原生标题栏主题。
-            _hasActivated = true;
-            StartupTrace.Run("MainWindow.UpdateTitleBarColors", UpdateTitleBarColors);
-        }
-
-        private void OnShellActualThemeChanged(FrameworkElement sender, object args)
-        {
-            // ActualTheme 已变化；在 UI 主题事件中直接重推，避免异步队列形成不确定窗口。
-            if (_hasActivated && !_isClosed)
-            {
-                UpdateTitleBarColors();
-            }
-        }
-
-        private void UpdateTitleBarColors()
-        {
-            if (_isClosed || !AppWindowTitleBar.IsCustomizationSupported()) return;
-
-            var titleBar = AppWindow.TitleBar;
-            // 先清显式颜色覆盖，再应用当前主题；按钮字形在下方显式重推。
-            titleBar.BackgroundColor = null;
-            titleBar.ForegroundColor = null;
-            titleBar.InactiveBackgroundColor = null;
-            titleBar.InactiveForegroundColor = null;
-            titleBar.ButtonBackgroundColor = null;
-            titleBar.ButtonForegroundColor = null;
-            titleBar.ButtonInactiveBackgroundColor = null;
-            titleBar.ButtonInactiveForegroundColor = null;
-            titleBar.ButtonHoverBackgroundColor = null;
-            titleBar.ButtonHoverForegroundColor = null;
-            titleBar.ButtonPressedBackgroundColor = null;
-            titleBar.ButtonPressedForegroundColor = null;
-            // 先清覆盖再选主题；“系统”档也只看根元素的实际明暗，不另读设置或系统注册表。
-            titleBar.PreferredTheme = ShellRoot.ActualTheme == ElementTheme.Dark
-                ? TitleBarTheme.Dark : TitleBarTheme.Light;
-            if (ExtendsContentIntoTitleBar)
-            {
-                // 内容延伸时不能只依赖 PreferredTheme 刷新原生按钮字形。
-                var buttonForeground = ShellRoot.ActualTheme == ElementTheme.Dark
-                    ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
-                titleBar.ButtonForegroundColor = buttonForeground;
-                titleBar.ButtonHoverForegroundColor = buttonForeground;
-                titleBar.ButtonPressedForegroundColor = buttonForeground;
-                // 仅常态/失焦背景透明；悬停、按下和不可用语义仍由系统绘制。
-                titleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
-                titleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
-            }
-        }
-
-        private void OnTitleBarPaneToggleClick(object sender, RoutedEventArgs args)
-        {
-            Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
-        }
-
-        private void OnNavigationSelectionChanged(
-            NavigationView sender, NavigationViewSelectionChangedEventArgs args)
-        {
-            // XAML 初始化时可能先触发空选择；只在 Frame 与选项均就绪后导航。
-            if (_syncingNavigation || ContentFrame is null || args.SelectedItem is not NavigationViewItem item)
-            {
-                return;
-            }
-
-            Type? pageType = (item.Tag as string) switch
-            {
-                "ingest" => typeof(IngestPage),
-                "sorter" => typeof(SorterPage),
-                "timeline" => typeof(TimelinePage),
-                "lut" => typeof(LutSplitPage),
-                "bosskey" => typeof(BossKeyPage),
-                "settings" => typeof(SettingsPage),
-                _ => null
-            };
-
-            if (pageType is null || ContentFrame.CurrentSourcePageType == pageType)
-            {
-                return;
-            }
-
-            bool navigated = StartupTrace.Create("Frame.Navigate page=" + pageType.FullName,
-                () => ContentFrame.Navigate(pageType, null, args.RecommendedNavigationTransitionInfo));
-            if (!navigated)
-            {
-                StartupTrace.Mark("Frame.Navigate.false page=" + pageType.FullName);
-                throw new InvalidOperationException("占位页面导航失败：" + pageType.Name);
-            }
-
-            // 本段只有顶层页签，没有后退入口，不累积不可见的导航历史。
-            ContentFrame.BackStack.Clear();
-        }
-
-        private void OnContentNavigated(object sender, NavigationEventArgs args)
-        {
-            StartupTrace.Mark("Frame.Navigated page=" + args.SourcePageType?.FullName);
-            string? tag = args.SourcePageType == typeof(SorterPage) ? "sorter"
-                : args.SourcePageType == typeof(IngestPage) ? "ingest"
-                : args.SourcePageType == typeof(TimelinePage) ? "timeline"
-                : args.SourcePageType == typeof(LutSplitPage) ? "lut"
-                : args.SourcePageType == typeof(BossKeyPage) ? "bosskey"
-                : args.SourcePageType == typeof(SettingsPage) ? "settings" : null;
-            if (tag is null) return;
-            _syncingNavigation = true;
-            try
-            {
-                foreach (object entry in Navigation.MenuItems)
-                    if (entry is NavigationViewItem item && (item.Tag as string) == tag)
-                        Navigation.SelectedItem = item;
-                foreach (object entry in Navigation.FooterMenuItems)
-                    if (entry is NavigationViewItem item && (item.Tag as string) == tag)
-                        Navigation.SelectedItem = item;
-            }
-            finally { _syncingNavigation = false; }
-            ContentFrame.BackStack.Clear();
+            SystemBackdrop = null;
+            ShellRoot.Background = (Brush)Application.Current.Resources["StudioSurfaceCardBrush"];
+            Host.ReportRuntimeFailure("云母材质不可用，已使用安全表面色。", error);
         }
     }
+
+    private void RestoreSize(bool maximized)
+    {
+        double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        AppWindow.Resize(new SizeInt32(Math.Min(area.Width, (int)Math.Round(_normalWidth * scale)), Math.Min(area.Height, (int)Math.Round(_normalHeight * scale))));
+        if (maximized && AppWindow.Presenter is OverlappedPresenter presenter) presenter.Maximize();
+    }
+
+    private void OnShellLoaded(object sender, RoutedEventArgs args)
+    {
+        _loaded = true;
+        UpdateLayout();
+        _shellTimer.Start();
+        if (Host.Settings.LoadError is string error) ShowToast(error);
+        StartupTrace.Mark("Studio.ShellLoaded page=" + _currentPage);
+    }
+
+    internal bool NavigateTo(string page, object? parameter = null)
+    {
+        Type? type = page switch
+        {
+            "home" => typeof(HomePage), "ingest" => typeof(IngestPage), "sorter" => typeof(SorterPage),
+            "timeline" => typeof(TimelinePage), "lut" => typeof(LutSplitPage), "bosskey" => typeof(BossKeyPage),
+            "settings" => typeof(SettingsPage), _ => null
+        };
+        if (type is null) return false;
+        if (ContentFrame.CurrentSourcePageType != type || parameter is not null)
+        {
+            bool moved = ContentFrame.Navigate(type, parameter, new EntranceNavigationTransitionInfo());
+            if (!moved) return false;
+        }
+        SyncNavigation(page);
+        if (_narrow) Navigation.IsPaneOpen = false;
+        return true;
+    }
+
+    private void SyncNavigation(string page)
+    {
+        _currentPage = page;
+        BreadcrumbText.Text = StudioPages.Title(page);
+        foreach (var button in RailButtons) button.IsChecked = (string)button.Tag == page;
+        ContentFrame.BackStack.Clear();
+        RequestSave();
+    }
+
+    private void OnRailClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is ToggleButton button) NavigateTo((string)button.Tag);
+    }
+
+    private void OnContentNavigated(object sender, NavigationEventArgs args)
+    {
+        string? page = args.SourcePageType == typeof(HomePage) ? "home"
+            : args.SourcePageType == typeof(IngestPage) ? "ingest" : args.SourcePageType == typeof(SorterPage) ? "sorter"
+            : args.SourcePageType == typeof(TimelinePage) ? "timeline" : args.SourcePageType == typeof(LutSplitPage) ? "lut"
+            : args.SourcePageType == typeof(BossKeyPage) ? "bosskey" : args.SourcePageType == typeof(SettingsPage) ? "settings" : null;
+        if (page is not null) SyncNavigation(page);
+        StartupTrace.Mark("Studio.Navigated " + page);
+    }
+
+    private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args) => StartupTrace.Failure("Frame.NavigationFailed", args.Exception);
+    private void OnTitleBarPaneToggleClick(object sender, RoutedEventArgs args) { Navigation.IsPaneOpen = !Navigation.IsPaneOpen; RequestSave(); }
+    private void OnPaneClosed(SplitView sender, object args) => RequestSave();
+    private void OnShellSizeChanged(object sender, SizeChangedEventArgs args) { UpdateLayout(); RequestSave(); }
+    private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (_loaded) { UpdateLayout(); RequestSave(); }
+    }
+
+    private void UpdateLayout()
+    {
+        if (!_loaded || ShellRoot.ActualWidth <= 0) return;
+        bool narrow = ShellRoot.ActualWidth < 720;
+        if (!_layoutReady || narrow != _narrow)
+        {
+            _narrow = narrow;
+            Navigation.DisplayMode = narrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
+            Navigation.IsPaneOpen = !narrow || (!_layoutReady && Host.Settings.Snapshot.Shell.NarrowPaneOpen);
+            TitleBarPaneToggleButton.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+            _layoutReady = true;
+        }
+        bool compactSearch = ShellRoot.ActualWidth < 860 || (BackgroundTaskButton.Visibility == Visibility.Visible && ShellRoot.ActualWidth < 1080);
+        SearchTrigger.Width = compactSearch ? 36 : 340;
+        SearchTrigger.Padding = compactSearch ? new Thickness(0) : new Thickness(10, 0, 10, 0);
+        SearchHint.Visibility = SearchKeyHint.Visibility = compactSearch ? Visibility.Collapsed : Visibility.Visible;
+        AppNameText.Visibility = ShellRoot.ActualWidth < 1000 ? Visibility.Collapsed : Visibility.Visible;
+        BreadcrumbSeparator.Visibility = AppNameText.Visibility;
+        BreadcrumbText.Visibility = ShellRoot.ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
+        CommandPanel.MaxHeight = Math.Max(160, ShellRoot.ActualHeight - 110);
+        CommandResults.MaxHeight = Math.Max(60, Math.Min(340, ShellRoot.ActualHeight - 220));
+        ToastText.MaxWidth = Math.Max(160, Math.Min(460, ShellRoot.ActualWidth - 140));
+        UpdateNoise();
+        UpdateTitleBarRegions();
+    }
+
+    private void RequestSave() { if (_loaded && !_isClosed) { _saveTimer.Stop(); _saveTimer.Start(); } }
+    private void SaveShellPreferences()
+    {
+        var settings = Host.Settings.Snapshot;
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            settings.Shell.Maximized = presenter.State == OverlappedPresenterState.Maximized;
+            if (presenter.State == OverlappedPresenterState.Restored && ShellRoot.XamlRoot is not null)
+            {
+                double scale = ShellRoot.XamlRoot.RasterizationScale;
+                _normalWidth = AppWindow.Size.Width / scale; _normalHeight = AppWindow.Size.Height / scale;
+            }
+        }
+        settings.Shell.Width = _normalWidth; settings.Shell.Height = _normalHeight;
+        settings.Shell.LastPage = _currentPage;
+        if (_narrow) settings.Shell.NarrowPaneOpen = Navigation.IsPaneOpen;
+        try { Host.Settings.Save(settings); _saveFailed = false; }
+        catch (Exception error)
+        {
+            if (!_saveFailed) { _saveFailed = true; Host.ReportRuntimeFailure("外壳偏好保存失败，本次继续使用；原设置未覆盖。", error); ShowToast("偏好未保存，请检查设置文件权限"); }
+        }
+    }
+
+    private void OnThemeClick(object sender, RoutedEventArgs args) => ToggleTheme();
+    private void ToggleTheme()
+    {
+        var saved = Host.Settings.Snapshot;
+        saved.ThemeMode = ShellRoot.ActualTheme == ElementTheme.Dark ? "Light" : "Dark";
+        try { Host.Settings.Save(saved); Host.ApplyTheme(); }
+        catch (Exception error) { Host.ReportRuntimeFailure("主题保存失败，保留原主题。", error); ShowToast("主题未保存，保留原主题"); }
+    }
+
+    private void OnShellTick(object? sender, object args)
+    {
+        var tasks = Tasks.Snapshot;
+        var task = tasks.FirstOrDefault(t => t.Page != _currentPage) ?? tasks.FirstOrDefault();
+        var visibility = task is null ? Visibility.Collapsed : Visibility.Visible;
+        bool changed = BackgroundTaskButton.Visibility != visibility;
+        BackgroundTaskButton.Visibility = visibility;
+        _taskPage = task?.Page;
+        if (task is not null)
+        {
+            string progress = task.Percent is double percent ? $" {percent:0}%" : "…";
+            BackgroundTaskText.Text = task.Title + progress + (tasks.Length > 1 ? $" +{tasks.Length - 1}" : "");
+            ToolTipService.SetToolTip(BackgroundTaskButton, string.Join("\n", tasks.Select(t => t.Title + " · " + t.Detail)));
+            AutomationProperties.SetName(BackgroundTaskButton, BackgroundTaskText.Text);
+            TaskActivityDot.Opacity = !_motionSettings.AnimationsEnabled ? 1 : 0.55 + 0.45 * (1 + Math.Sin(Environment.TickCount64 / 220.0)) / 2;
+        }
+        var boss = BossKey.Snapshot;
+        BossKeyStatusDot.Fill = (Brush)Application.Current.Resources[boss.Hidden ? "StudioWarningBrush" : boss.Connected && boss.Registered ? "StudioSuccessBrush" : "StudioTextTertiaryBrush"];
+        ToolTipService.SetToolTip(BossKeyNav, "05 · 老板键 · " + boss.Lifecycle);
+        if (changed) UpdateLayout();
+    }
+    private void OnBackgroundTaskClick(object sender, RoutedEventArgs args) { if (_taskPage is not null) NavigateTo(_taskPage); }
+    internal void SetUpdateAvailable(bool available) => DispatcherQueue.TryEnqueue(() => UpdateStatusDot.Visibility = available ? Visibility.Visible : Visibility.Collapsed);
+
+    private void OnShellDragOver(object sender, DragEventArgs args)
+    {
+        args.AcceptedOperation = CommandOverlay.Visibility != Visibility.Visible
+            && args.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)
+            ? global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy
+            : global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
+        args.Handled = true;
+    }
+    private async void OnShellDrop(object sender, DragEventArgs args)
+    {
+        args.Handled = true;
+        if (CommandOverlay.Visibility == Visibility.Visible || !args.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+        var deferral = args.GetDeferral();
+        try
+        {
+            var items = await args.DataView.GetStorageItemsAsync();
+            if (items.Count == 1 && items[0] is global::Windows.Storage.StorageFolder folder) NavigateTo("sorter", folder.Path);
+            else ShowToast("请拖入一个文件夹");
+        }
+        catch (Exception error) { Host.ReportRuntimeFailure("读取拖放目录失败。", error); ShowToast("无法读取拖入的文件夹"); }
+        finally { deferral.Complete(); }
+    }
+
+    internal void ShowToast(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message) || _isClosed) return;
+        DispatcherQueue.TryEnqueue(() => { if (_isClosed) return; if (_toasts.Count < 8) _toasts.Enqueue(message); if (ToastHost.Visibility != Visibility.Visible) ShowNextToast(); });
+    }
+    private void ShowNextToast()
+    {
+        if (_toasts.Count == 0 || _isClosed) return;
+        ToastText.Text = _toasts.Dequeue();
+        AutomationProperties.SetName(ToastHost, ToastText.Text);
+        ToastHost.Visibility = Visibility.Visible;
+        AnimateToast(true);
+        FrameworkElementAutomationPeer.FromElement(ToastHost)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        _toastTimer.Start();
+    }
+
+    private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        SaveShellPreferences();
+        if (Settings.ShellBehavior.CloseToTray(Host.Settings.Snapshot.Startup, Host.TrayAvailable, _exitRequested)) { args.Cancel = true; AppWindow.Hide(); }
+    }
+    internal void ShowFromTray()
+    {
+        if (_isClosed) return;
+        AppWindow.Show();
+        if (AppWindow.Presenter is OverlappedPresenter presenter && presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
+        Activate();
+    }
+    internal void CloseForExit() { _exitRequested = true; Close(); }
+    private void OnClosed(object sender, WindowEventArgs args)
+    {
+        _isClosed = true;
+        _shellTimer.Stop(); _saveTimer.Stop(); _toastTimer.Stop(); _toasts.Clear();
+        Activated -= OnShellActivated; AppWindow.Closing -= OnAppWindowClosing; AppWindow.Changed -= OnAppWindowChanged;
+        ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged; ShellRoot.Loaded -= OnShellLoaded; ShellRoot.SizeChanged -= OnShellSizeChanged;
+        ContentFrame.NavigationFailed -= OnContentNavigationFailed;
+        BossKey.Dispose(); ActiveShell = null;
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
 }

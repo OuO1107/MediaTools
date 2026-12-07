@@ -28,6 +28,17 @@ namespace MediaTools.WinUI.Pages
         private readonly DispatcherTimer _progressTimer;
         private CancellationTokenSource? _cancellation;
         private SorterFeedback? _feedback;
+        private StudioTaskHandle? _shellTask;
+
+        private void ReportShellProgress(SorterFeedback feedback, SortProgress progress)
+        {
+            feedback.ReportProgress(progress);
+            // 现有后缀整理服务直接提供整批百分比；旧页面的方向识别阶段映射不认识该消息。
+            if (progress.Message?.StartsWith("按后缀整理 ", StringComparison.Ordinal) == true)
+                _shellTask?.Report(Math.Clamp(progress.Percent, 0, 99), progress.Message);
+            else if (feedback.PeekProgress() is { } view)
+                _shellTask?.Report(view.IsIndeterminate ? null : view.Percent, view.Message);
+        }
         private SorterService? _scanService;
         private string _scanSignature = string.Empty;
         private string _fileReportPath = string.Empty;
@@ -397,7 +408,7 @@ namespace MediaTools.WinUI.Pages
                     ToolStatus python = ToolLocator.LocatePython(tools, probeVersion: false);
                     ToolStatus ffprobe = ToolLocator.LocateFfprobe(tools, probeVersion: false);
                     ScanSummary summary = sorter.Scan(root, options, python, ffprobe, feedback.Log,
-                        feedback.ReportProgress, () => cancellation.IsCancellationRequested);
+                        progress => ReportShellProgress(feedback, progress), () => cancellation.IsCancellationRequested);
                     return (Summary: summary, Groups: SorterPageSupport.BuildScanGroups(summary));
                 });
                 cancellation.Token.ThrowIfCancellationRequested();
@@ -471,7 +482,7 @@ namespace MediaTools.WinUI.Pages
                     Log(reusedScan ? "将尝试复用事前扫描会话；执行前由服务重新核验文件状态，实际命中见缓存日志。" : "本次直接整理，未复用事前扫描。");
                 });
                 SortResult result = await _tasks.SortAsync(sorter, root, options, null,
-                    feedback.ReportProgress, Log, cancellation.Token);
+                    progress => ReportShellProgress(feedback, progress), Log, cancellation.Token);
                 outcome = result.Message;
                 _progressTimer.Stop();
                 string fileProblems = SorterPageSupport.DescribeFileProblems(result.Files);
@@ -667,6 +678,7 @@ namespace MediaTools.WinUI.Pages
 
         private CancellationTokenSource BeginOperation(SorterFeedback feedback, string message, bool hasProgress, bool isScan = false)
         {
+            _shellTask = MainWindow.ActiveShell?.Tasks.Begin("sorter", isScan ? "事前扫描" : hasProgress ? "素材整理" : "安全撤销");
             _cancellation = new CancellationTokenSource();
             _feedback = feedback;
             _hasProgress = hasProgress;
@@ -688,6 +700,7 @@ namespace MediaTools.WinUI.Pages
 
         private void EndOperation()
         {
+            _shellTask?.Dispose(); _shellTask = null;
             try
             {
                 _progressTimer.Stop();

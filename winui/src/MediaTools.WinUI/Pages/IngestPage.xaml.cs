@@ -26,6 +26,16 @@ namespace MediaTools.WinUI.Pages
         private readonly SettingsService _settings;
         private readonly DispatcherTimer _timer;
         private readonly IngestProgressBuffer _progress = new();
+        private StudioTaskHandle? _shellTask;
+
+        private void ReportShellProgress(IngestProgress progress)
+        {
+            _progress.Report(progress);
+            double fraction = progress.TotalBytes > 0 ? Math.Clamp((double)progress.BytesCopied / progress.TotalBytes, 0, 1) : 0;
+            double? percent = progress.Total > 0 ? progress.Phase.Contains("整理", StringComparison.Ordinal)
+                ? Math.Clamp(progress.Index - 1, 0, 100) : 100.0 * (progress.Index - 1 + fraction) / progress.Total : null;
+            _shellTask?.Report(percent, progress.Phase);
+        }
         private CancellationTokenSource? _cancellation;
         private IngestSession? _session;
         private MediaTools.Core.Settings.SorterOptions? _sortOptions;
@@ -302,7 +312,7 @@ namespace MediaTools.WinUI.Pages
             {
                 var options = new IngestOptions(CopyXmlBox.IsChecked == true, CopyAndSortToggle.IsOn);
                 _session = await _tasks.MutateAsync(() => _service.StartAsync(card.Root, destination,
-                    _progress.Report, _cancellation!.Token, explicitDestination, options), _cancellation!.Token);
+                    ReportShellProgress, _cancellation!.Token, explicitDestination, options), _cancellation!.Token);
                 await CompleteCopyAsync(openAfter);
             }
             catch (Exception error)
@@ -336,7 +346,7 @@ namespace MediaTools.WinUI.Pages
             {
                 await _tasks.MutateAsync(async () =>
                 {
-                    await _service.RetryAsync(_session, row.File, _progress.Report, _cancellation!.Token);
+                    await _service.RetryAsync(_session, row.File, ReportShellProgress, _cancellation!.Token);
                     return true;
                 }, _cancellation!.Token);
                 await CompleteCopyAsync(openAfter);
@@ -380,7 +390,7 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 await new IngestBatchProcessor(_service, _tasks).CompleteAsync(_session,
-                    _sortOptions ?? _settings.CreateSorterOptions(), _progress.Report, _cancellation!.Token, _settings);
+                    _sortOptions ?? _settings.CreateSorterOptions(), ReportShellProgress, _cancellation!.Token, _settings);
             }
             catch (Exception error)
             {
@@ -448,6 +458,7 @@ namespace MediaTools.WinUI.Pages
 
         private void BeginOperation(string message)
         {
+            _shellTask = MainWindow.ActiveShell?.Tasks.Begin("ingest", "收卡台");
             _progress.Take();
             _cancellation = new CancellationTokenSource();
             PageFeedback.IsOpen = false;
@@ -464,6 +475,7 @@ namespace MediaTools.WinUI.Pages
 
         private void EndOperation()
         {
+            _shellTask?.Dispose(); _shellTask = null;
             _timer.Stop();
             _cancellation?.Dispose();
             _cancellation = null;

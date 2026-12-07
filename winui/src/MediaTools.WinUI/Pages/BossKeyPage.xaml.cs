@@ -22,6 +22,8 @@ namespace MediaTools.WinUI.Pages
         private readonly DispatcherQueueTimer _timer;
         private BossKeyChord _candidate;
         private bool _recording;
+        internal bool IsRecordingHotkey => _recording;
+        internal void RecordFromShell() { if (RecordButton.IsEnabled) OnRecord(RecordButton, new RoutedEventArgs()); }
         private bool _busy;
         private bool _visible;
         private bool _updatingOptions = true;
