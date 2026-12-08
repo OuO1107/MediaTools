@@ -26,6 +26,7 @@ public sealed partial class MainWindow
 
     private void InstallKeyboard()
     {
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(SearchTrigger, "Ctrl+K");
         var search = new KeyboardAccelerator { Key = VirtualKey.K, Modifiers = global::Windows.System.VirtualKeyModifiers.Control };
         search.Invoked += (_, args) =>
         {
