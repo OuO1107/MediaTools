@@ -560,7 +560,10 @@ namespace MediaTools.Windows.BossKey
         public static void VerifyProcess(Process process, long startTicks, string expectedSid)
         {
             using Process self = Process.GetCurrentProcess();
-            if (process.HasExited || process.StartTime.ToUniversalTime().Ticks != startTicks || process.SessionId != self.SessionId)
+            // 普通权限的 Process.SessionId 可能无法枚举提权进程元数据，误报已经退出。
+            // 原生会话查询不依赖进程枚举权限，启动时间、会话及 SID 仍逐项核验。
+            if (process.HasExited || process.StartTime.ToUniversalTime().Ticks != startTicks
+                || !ProcessIdToSessionId((uint)process.Id, out uint session) || session != (uint)self.SessionId)
                 throw new BossKeyIdentityException("老板键对端进程身份、启动时间或会话不匹配。");
             using SafeProcessHandle handle = OpenProcess(0x1000, false, process.Id);
             if (handle.IsInvalid || !OpenProcessToken(handle, 8, out SafeAccessTokenHandle token))
@@ -992,6 +995,7 @@ namespace MediaTools.Windows.BossKey
         [DllImport("user32.dll", SetLastError = true)] private static extern nint SendMessageTimeout(nint window, uint message, nint wParam, nint lParam, uint flags, uint timeout, out nint result);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool QueryFullProcessImageName(SafeProcessHandle process, uint flags, StringBuilder path, ref uint size);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetProcessTimes(SafeProcessHandle process, out long creation, out long exit, out long kernel, out long user);
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool IsWow64Process(SafeProcessHandle process, out bool wow64);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern nint VirtualAllocEx(SafeProcessHandle process, nint address, nuint size, uint type, uint protect);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool VirtualFreeEx(SafeProcessHandle process, nint address, nuint size, uint type);
