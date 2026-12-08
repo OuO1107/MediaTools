@@ -60,7 +60,7 @@ namespace MediaTools.WinUI.Ingest
             && !session.Files.Any(file => file.State == IngestState.Corrupt)
             && session.Files.Any(file => file.IsCopied && !file.SortHandled);
 
-        public static bool IsSuccessful(IngestSession session) => session.AllCopied && !session.Cancelled && !session.SourceChanged
+        public static bool IsSuccessful(IngestSession session) => session.AllCopied && session.AllVerified && !session.Cancelled && !session.SourceChanged
             && session.ManifestError.Length == 0 && session.SortProjectionError.Length == 0 && session.VerificationError.Length == 0
             && session.VerificationState is not (IngestVerificationState.Failed or IngestVerificationState.Incomplete or IngestVerificationState.Running)
             && !session.Files.Any(HasProblem) && !CanContinueSorting(session);

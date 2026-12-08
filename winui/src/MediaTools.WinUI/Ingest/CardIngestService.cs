@@ -11,6 +11,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaTools.Services.Ingest;
 
 namespace MediaTools.WinUI.Ingest
 {
@@ -45,7 +46,7 @@ namespace MediaTools.WinUI.Ingest
         public string Error { get; set; } = string.Empty;
         public string CorruptBackup { get; set; } = string.Empty;
         public bool IsCopied => !IsDirectory && State is IngestState.Copied or IngestState.Verifying or IngestState.Verified or IngestState.Corrupt;
-        public bool CanRetry => !IsDirectory && State is IngestState.Failed or IngestState.Cancelled or IngestState.Conflict;
+        public bool CanRetry => !IsDirectory && State is IngestState.Failed or IngestState.Cancelled or IngestState.Conflict or IngestState.Corrupt;
         public string ResultText => State switch
         {
             IngestState.Verified => "已拷入并校验通过",
@@ -55,7 +56,7 @@ namespace MediaTools.WinUI.Ingest
             IngestState.Unsupported => "重解析点不读取，未拷入",
             IngestState.Copying => "正在拷贝",
             IngestState.Copied => SortError.Length > 0 ? "已拷入，整理未完成" : "已拷入",
-            IngestState.Verifying => "已拷入（历史校验已停用）",
+            IngestState.Verifying => "正在校验 SHA-256",
             IngestState.Corrupt => "校验有坏文件，请补拷",
             _ => "等待拷贝"
         };
@@ -90,14 +91,14 @@ namespace MediaTools.WinUI.Ingest
         public string Error { get; set; } = string.Empty;
         public string ManifestError { get; set; } = string.Empty;
         public bool CopyFinished { get; set; }
-        public IngestVerificationState VerificationState { get; set; } = IngestVerificationState.Skipped;
+        public IngestVerificationState VerificationState { get; set; } = IngestVerificationState.NotStarted;
         public string VerificationError { get; set; } = string.Empty;
         public int CopiedCount => Files.Count(file => file.IsCopied);
         public bool AllCopied => CopyFinished && EnumerationComplete && Error.Length == 0
             && Files.All(file => file.IsCopied);
-        public bool CanContinueVerification => false;
+        public bool CanContinueVerification => CopyFinished && VerificationState is IngestVerificationState.Incomplete or IngestVerificationState.Failed;
         public bool AllVerified => AllCopied && VerificationState == IngestVerificationState.Passed
-            && ManifestError.Length == 0 && ManifestPaths.Count > 0
+            && ManifestError.Length == 0 && SortProjectionError.Length == 0 && ManifestPaths.Count > 0
             && Files.All(file => file.State == IngestState.Verified);
     }
 
@@ -259,12 +260,29 @@ namespace MediaTools.WinUI.Ingest
                 if (!session.Files.Contains(file) || !file.CanRetry)
                     throw new InvalidOperationException("此项不属于本批可重拷文件。");
                 session.Cancelled = false;
-                session.VerificationState = IngestVerificationState.Skipped;
+                session.VerificationState = IngestVerificationState.NotStarted;
                 session.VerificationError = string.Empty;
                 try
                 {
                     ValidateRoots(session.SourceRoot, session.ExplicitDestination);
                     EnsureSourceIdentity(session);
+                    if (file.State == IngestState.Corrupt && File.Exists(file.Destination))
+                    {
+                        EnsureNoLinks(file.Destination);
+                        if (!session.Directories.Any(directory => IngestFinalLocations.Within(directory, file.Destination))
+                            || !file.RepairablePaths.Contains(file.Destination))
+                            throw new IOException("此最终位置不是本批创建的副本，拒绝重拷覆盖。");
+                        await using (var current = CreateReadStream(file.Destination))
+                        {
+                            string hash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(current, cancellation).ConfigureAwait(false));
+                            if (file.DestinationSha256.Length == 0 || hash != file.DestinationSha256)
+                                throw new IOException("目标在校验后发生变化，请重新校验，拒绝覆盖。");
+                        }
+                        string backup = file.Destination + ".corrupt-" + _now().ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture)
+                            + "-" + Guid.NewGuid().ToString("N");
+                        File.Move(file.Destination, backup, overwrite: false);
+                        file.CorruptBackup = backup;
+                    }
                     file.State = IngestState.Pending;
                     await CopyOneAsync(session, file, session.Files.IndexOf(file) + 1, progress, cancellation).ConfigureAwait(false);
                     session.CopyFinished = session.EnumerationComplete && !session.Files.Any(item => item.State is IngestState.Pending or IngestState.Cancelled);
@@ -284,13 +302,83 @@ namespace MediaTools.WinUI.Ingest
             finally { session.OperationGate.Release(); }
         });
 
-        // 保留旧调用签名；任何入口都不再读取原卡或副本进行校验。
         public async Task VerifyAsync(IngestSession session, Action<IngestProgress> progress,
             CancellationToken cancellation)
         {
-            session.VerificationState = IngestVerificationState.Skipped;
-            session.VerificationError = string.Empty;
-            await SaveManifestsAsync(session).ConfigureAwait(false);
+            await session.OperationGate.WaitAsync(cancellation).ConfigureAwait(false);
+            try
+            {
+                if (!session.AllCopied) throw new InvalidOperationException("全部文件拷贝完成后才能校验。");
+                ValidateRoots(session.SourceRoot, session.ExplicitDestination);
+                IngestFinalLocations.Refresh(session);
+                if (session.SortProjectionError.Length > 0) throw new IOException(session.SortProjectionError);
+                session.VerificationState = IngestVerificationState.Running;
+                session.VerificationError = string.Empty;
+                var pending = session.Files.Where(file => !file.IsDirectory).ToArray();
+                int index = 0;
+                foreach (IngestFile file in pending)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    index++;
+                    EnsureSourceIdentity(session);
+                    string[] targets = file.FinalPaths.Count > 0 ? file.FinalPaths.ToArray() : new[] { file.Destination };
+                    string? failedPath = null;
+                    foreach (string path in targets)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        file.State = IngestState.Verifying;
+                        file.SourceSha256 = file.DestinationSha256 = string.Empty;
+                        try
+                        {
+                            EnsureNoLinks(file.Source);
+                            EnsureNoLinks(path);
+                            if (!IngestFinalLocations.Within(session.SourceRoot, file.Source)
+                                || !session.Directories.Any(directory => IngestFinalLocations.Within(directory, path)))
+                                throw new IOException("校验路径越出本批源卡或目的地。");
+                            progress(new IngestProgress(index, pending.Length, file.RelativePath, "SHA-256 校验", Path.GetDirectoryName(path) ?? string.Empty));
+                            await using FileStream source = _openReadStream(file.Source);
+                            Sha256VerificationResult result = await Sha256IngestVerifier.VerifyAsync(source, file.Source, path, cancellation).ConfigureAwait(false);
+                            EnsureSourceIdentity(session);
+                            file.SourceSha256 = result.SourceHash;
+                            file.DestinationSha256 = result.DestinationHash;
+                            file.SourceSize = result.SourceLength;
+                            file.DestinationSize = result.DestinationLength;
+                            if (result.Passed) continue;
+                            failedPath = path;
+                            file.Error = result.Message + "：" + path;
+                        }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                        {
+                            failedPath = path;
+                            file.Error = "校验失败：" + error.Message;
+                        }
+                        break;
+                    }
+                    if (failedPath is not null) { file.State = IngestState.Corrupt; file.Destination = failedPath; }
+                    else { file.State = IngestState.Verified; file.Error = string.Empty; }
+                }
+                session.VerificationState = session.Files.All(file => file.IsDirectory || file.State == IngestState.Verified)
+                    ? IngestVerificationState.Passed : IngestVerificationState.Failed;
+                if (session.VerificationState == IngestVerificationState.Failed)
+                    session.VerificationError = "存在 SHA-256 校验失败项目，可单项重拷后重新校验。";
+            }
+            catch (OperationCanceledException)
+            {
+                session.VerificationState = IngestVerificationState.Incomplete;
+                session.VerificationError = "校验中断，可继续校验未完成项目。";
+                throw;
+            }
+            catch (Exception error)
+            {
+                session.VerificationState = IngestVerificationState.Failed;
+                session.VerificationError = "校验未通过：" + error.Message;
+                throw;
+            }
+            finally
+            {
+                await SaveManifestsAsync(session).ConfigureAwait(false);
+                session.OperationGate.Release();
+            }
         }
 
         private void ValidateRoots(string source, string? explicitDestination)
@@ -540,7 +628,7 @@ namespace MediaTools.WinUI.Ingest
             using JsonDocument document = await JsonDocument.ParseAsync(input).ConfigureAwait(false);
             JsonElement root = document.RootElement;
             int version = root.GetProperty("Version").GetInt32();
-            if (version is not (1 or 2 or 3 or 4 or 5)) throw new IOException("不支持此收卡清单版本。");
+            if (version is not (1 or 2 or 3 or 4 or 5 or 6)) throw new IOException("不支持此收卡清单版本。");
             static string Text(JsonElement element, string name) => element.TryGetProperty(name, out var value)
                 && value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : string.Empty;
             string id = Text(root, "Id");
@@ -656,7 +744,9 @@ namespace MediaTools.WinUI.Ingest
                 session.OwnedManifestPaths[_dataDirectory] = path;
             RememberExtensionSortResults(session);
             IngestFinalLocations.Refresh(session);
-            MarkVerificationSkipped(session);
+            if (session.VerificationState is not (IngestVerificationState.Running or IngestVerificationState.Incomplete
+                or IngestVerificationState.Passed or IngestVerificationState.Failed))
+                session.VerificationState = IngestVerificationState.NotStarted;
             return session;
         });
 
@@ -700,13 +790,6 @@ namespace MediaTools.WinUI.Ingest
             }
         }
 
-        private static void MarkVerificationSkipped(IngestSession session)
-        {
-            if (session.VerificationState is IngestVerificationState.Passed or IngestVerificationState.Failed) return;
-            session.VerificationState = IngestVerificationState.Skipped;
-            session.VerificationError = string.Empty;
-        }
-
         private async Task SaveManifestsAsync(IngestSession session)
         {
             session.ManifestError = string.Empty;
@@ -716,7 +799,9 @@ namespace MediaTools.WinUI.Ingest
                 IngestFinalLocations.Refresh(session);
             }
             catch (Exception error) { session.ManifestError = "整理结果关联失败：" + error.Message + "\n"; }
-            MarkVerificationSkipped(session);
+            if (session.VerificationState is not (IngestVerificationState.Running or IngestVerificationState.Incomplete
+                or IngestVerificationState.Passed or IngestVerificationState.Failed))
+                session.VerificationState = IngestVerificationState.NotStarted;
             string[] previous = session.ManifestPaths
                 .Where(path => !session.OwnedManifestPaths.Values.Any(owned => string.Equals(owned, path, PathComparison))).ToArray();
             session.ManifestPaths.Clear();
@@ -733,9 +818,9 @@ namespace MediaTools.WinUI.Ingest
                     EnsureNoLinks(path);
                     var manifest = new
                     {
-                        Version = 5, VerificationPolicy = "None", session.Options, session.SkippedXml, session.SkippedThumbnails, session.SkippedSystem,
+                        Version = 6, VerificationPolicy = "SHA256", session.Options, session.SkippedXml, session.SkippedThumbnails, session.SkippedSystem,
                         session.SkippedSystemUncountedDirectories, session.SkippedSummary, session.SortStatus, session.SortManifestPaths,
-                        SourceFingerprintStage = "未进行内容、哈希或长度校验", session.Id,
+                        SourceFingerprintStage = "纯拷不计算哈希；整理后逐文件 SHA-256 与长度核验", session.Id,
                         session.SourceRoot, session.SourceVolumeIdentity, session.SourceChanged, session.StartedAt, UpdatedAt = _now(),
                         session.ExplicitDestination, session.EnumerationComplete, session.Cancelled, session.Error,
                         session.CopyFinished, session.CopiedCount, session.AllCopied,

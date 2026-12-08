@@ -91,6 +91,24 @@
 
 收卡两份既有改动仍原样保留且未暂存：`CardIngestService.cs` SHA-256 为 `8C5C272ECAF453F42AC2FD210704D998507763EE808A3CB803D0E6119F1345AA`；`IngestBatchProcessor.cs` 为 `AFB60D359DD5D94B6A3E2A74A48B8282AEB101A37C57DD5C388B211D0B8D6024`，与 B2 开始时相同。未触碰禁改 UI 或旧宿主，未发信或播报。
 
-## 后续微包
+## B3 已完成接口与 UI 接线
 
-- 收卡两阶段校验的篡改/单项重拷端到端测试尚未执行。
+- 收卡调用顺序：`StartAsync(...)` 以只读源流做极速纯拷，不算哈希；随后 UI 的 `CompleteCopyAsync` 接入 `IngestBatchProcessor.CompleteAsync(...)`，依 `CopyAndSort` 选项后台整理（关闭整理时跳过整理），最终调用 `IngestTaskCoordinator.VerifyAsync(...)`。只有 `session.AllVerified` 为真且每项状态、源/副本哈希、长度一致，页面才报成功。失败恢复使用本批 `RetryAsync(session, file, ...)`，然后仍走批次处理和全量复验。取消校验标记 `Incomplete`，其它异常标记 `Failed`。
+- `Sha256IngestVerifier.VerifyAsync(FileStream sourceStream, string source, string destination, CancellationToken)` 只接受可读、不可写的源流，从开头流式读取；并在比较 SHA-256 外比较文件长度。`CardIngestService` 对源身份和路径边界校验，为每个最终位置实读哈希；坏项先确认它是本批可修复副本且内容与故障时记录一致，再无覆盖改名为唯一坏件备份，仅重拷坏项，复验逐项重新读取哈希。失败不改变旧的通过结论；完成复验前全批保持未通过。清单版本 6 持久保存校验政策、状态与备份路径，原版本 1–5 继续可读。`IngestFinalLocations` 复用现有整理位置投影，包含整理副本与归档最终位置；未确认或越界投影会拒绝出具通过。
+
+## B3 实测（2026-12-08，UTC+08:00）
+
+证据根目录：`[LOCAL_PATH]
+
+| 验收项 | 结果 |
+| --- | --- |
+| B1 + B2 + B3 联合入口 | 131 项断言全部通过：B1 52、B2 38、B3 41；最新 B3 日志 `b3-final.log`，联合批次日志 `arch8-complete-final2.log` |
+| B3 正常四文件及整理模式 | SHA-256 每个最终位置均与源一致；清单重开有效；`e2e-20261208-215532-c051a929/normal.json` |
+| 篡改、坏项单拷与复验 | 等长单字节篡改仅标一项、阻断全批；坏件留唯一备份；仅读并重拷一件；复验通过且其他目标 SHA-256/修改时间不变；`tampered.json`、`repaired.json` |
+| 未整理模式与原卡只读 | 专门验证关闭整理仍执行 SHA-256；源卡全流程 SHA-256、修改时间、只读属性及文件数都不变；最新摘要位于 B3 `e2e-20261208-224336-a7661e36` |
+| 同名冲突与缺失副本 | 两种失败都阻断通过；冲突重试不覆盖，缺失单项可安全恢复；同一 B3 `selftest.log` |
+| Debug x64 构建 | 0 警告、0 错误，11.22 秒；`build-final.log` |
+| 收卡页 / 时间线 / 老板键 / 更新回归 | 60/60、54/54、43/43、133/133；日志 `regression/run-SorterPageSupportSelfTest.log`、`run-TimelinePageSupportSelfTest.log`、`run-BossKeyAutoControllerSelfTest.log`、`run-UpdateServiceSelfTest.log` |
+| Python 撤销全回归 | 23/23，退出码 0；`undo.log` 与 `undo/20261208-215912-efc11fa2d1ef48779234e3677aaf12dc/evidence.json` |
+
+既有独立 C# 回归编译器改用 `MediaTools.Services` 与 `MediaTools.Shared` 正式 Debug x64 输出程序集作元数据引用，并将两程序集复制到独立运行目录；不再重复编译 Services 闭包导致缺少 NuGet 原生/托管依赖，也不改测试断言。页面 code-behind 继续使用现有服务与控件接线：整理开关两种设置都进入批次终态校验，历史坏项先跳过整理而直接复验；成功判定必须 `AllVerified`，后台异常明确记为 `Failed`/`Incomplete`。XAML 和 `MainWindow` 没有改动。
