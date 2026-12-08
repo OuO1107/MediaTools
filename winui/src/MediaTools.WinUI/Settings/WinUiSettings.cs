@@ -15,6 +15,7 @@ namespace MediaTools.WinUI.Settings
         public string ThemeMode { get; set; } = "System";
         public bool FollowAccentColor { get; set; } = true;
         public string CustomAccentColor { get; set; } = AccentColorSettings.DefaultColor;
+        public bool GpuAccelerationEnabled { get; set; } = true;
         public StartupOptions Startup { get; set; } = new StartupOptions();
         public ToolOptions Tools { get; set; } = new ToolOptions();
         // 并行页面或较新宿主添加的段不能在本页改主题时丢掉。
@@ -70,6 +71,7 @@ namespace MediaTools.WinUI.Settings
                 ThemeMode = ThemeMode,
                 FollowAccentColor = FollowAccentColor,
                 CustomAccentColor = CustomAccentColor,
+                GpuAccelerationEnabled = GpuAccelerationEnabled,
                 Startup = new StartupOptions
                 {
                     StartWithWindows = Startup?.StartWithWindows ?? false,

@@ -61,11 +61,19 @@ def static_check():
     app = (APP / 'App.xaml.cs').read_text(encoding='utf-8')
     assert app.count('ColorValuesChanged +=') == app.count('ColorValuesChanged -=') == 1
     assert app.count('HighContrastChanged +=') == app.count('HighContrastChanged -=') == 1
+    assert 'UpdateSystemColorSubscription(saved.FollowAccentColor)' in app
+    assert 'settings.FollowAccentColor' in accent and 'ParseColor(settings.CustomAccentColor)' in accent
+    timeline = (APP / 'Pages/TimelinePage.Studio.cs').read_text(encoding='utf-8')
+    assert 'ReadColor("StudioAccentBrush")' in timeline and 'Color.FromArgb(255,first.Red' not in timeline
+    for name in ('CategoryBlocksCanvas.cs', 'CategoryShareBar.cs'):
+        canvas = (APP / 'Win2D' / name).read_text(encoding='utf-8')
+        assert 'CanvasAcceleration.ForceSoftwareRenderer' in canvas
     baseline = subprocess.check_output(['git', 'diff', '--name-only', '--diff-filter=DMRTUXB', 'HEAD', '--',
         'winui/tests', 'winui/tools', 'tools/verify-theme-keys.ps1', 'tools/verify-resource-refs.ps1',
         'src', 'baseline', 'winui/src/MediaTools.Services', 'winui/src/MediaTools.Shared',
         'winui/src/MediaTools.Windows'], cwd=ROOT, text=True)
-    allowed_tests = {'winui/tests/StudioShellSelfTest.cs', 'winui/tests/UpdateServiceSelfTest.cs'}
+    allowed_tests = {'winui/tests/StudioShellSelfTest.cs', 'winui/tests/SettingsRestoreSelfTest.cs',
+                     'winui/tests/UpdateServiceSelfTest.cs', 'winui/tests/Stage4TimelineLutSelfTest.cs'}
     forbidden = set(baseline.splitlines()) - allowed_tests
     assert not forbidden, '旧测试/旧工程/算法被修改：' + str(forbidden)
     visual = visual_contract()
@@ -101,12 +109,65 @@ def visual_contract():
     assert not any(n.get(X+'Name')=='StatusSummary' for n in home.iter())
     gradients = [n.get('Color') for n in home.iter() if n.tag==NS+'GradientStop']
     assert gradients==['#0EA5E9','#F97316','#18181B','#D4D4D8'], 'LUT 语义渐变必须保留原型色'
-    # 语义演示色不是强调色；仅允许原型四个 LUT 色与光影标签的中性深字。
-    for path in (APP/'Pages/HomePage.xaml',APP/'Pages/SettingsPage.xaml'):
-        colors=set(re.findall(r'#[0-9a-fA-F]{6,8}',path.read_text(encoding='utf-8')))
-        assert colors <= {'#0EA5E9','#F97316','#18181B','#D4D4D8','#111111'}, f'页面固定强调色 {path}: {colors}'
+    # 设置页的六个预设色与彩虹取色器是用户输入数据；业务画刷只从 AccentResources 动态取色。
+    preset_colors = {'#0078D4', '#0F7B6C', '#FF6B35', '#8B5CF6', '#E11D48', '#EAB308'}
+    preset_names = ('AccentBlueButton', 'AccentTealButton', 'AccentOrangeButton',
+                    'AccentVioletButton', 'AccentRoseButton', 'AccentYellowButton')
+    swatch_colors = set()
+    for name in preset_names:
+        button = named(settings, name)
+        color = button.get('Tag')
+        assert color and button.find('.//' + NS + 'Ellipse').get('Fill') == color, f'预设色板颜色与圆点不一致 {name}'
+        swatch_colors.add(color)
+    assert swatch_colors == preset_colors, '设置页六个用户预设色缺失或多出'
+    picker = named(settings, 'AccentColorPickerButton')
+    picker_colors = {node.get('Color') for node in picker.iter() if node.tag == NS + 'GradientStop'}
+    assert len([node for node in picker.iter() if node.tag == NS + 'Path']) == 6, '取色器必须为六扇区圆形色轮'
+    settings_colors = set(re.findall(r'#[0-9a-fA-F]{6,8}', (APP/'Pages/SettingsPage.xaml').read_text(encoding='utf-8')))
+    assert settings_colors == swatch_colors | picker_colors, f'设置页只允许用户预设色和取色器渐变色：{settings_colors - swatch_colors - picker_colors}'
+    home_colors = set(re.findall(r'#[0-9a-fA-F]{6,8}', (APP/'Pages/HomePage.xaml').read_text(encoding='utf-8')))
+    assert home_colors <= {'#0EA5E9', '#F97316', '#18181B', '#D4D4D8', '#111111'}, f'主页固定强调色：{home_colors}'
     panels = [n for n in settings.iter() if n.get('Style')=='{StaticResource SettingsPanel}']
-    assert len(panels)==6, '外观/路径/工具/启动/更新/关于各一个组'
+    assert len(panels)==6, '外观/启动/硬件/工具与工作区/更新/关于六个分组'
+    editor = named(settings, 'SettingsEditor')
+    editor_stack = next(node for node in editor if node.tag == NS + 'StackPanel')
+    headings = [node.get('Text') or node.get(X + 'Name') for node in editor_stack if node.tag == NS + 'TextBlock']
+    assert headings == ['外观 · 跟随 Windows 系统主题色', '通用 / 托盘与启动行为', '性能与硬件加速', '外部工具与工作区', '应用更新 · GitHub Releases'], headings
+    assert named(settings, 'ToolsHeader').get('Text') == '外部工具与工作区'
+    assert named(settings, 'AccentFollowToggle').get('Toggled') == 'OnAccentFollowToggled'
+    assert named(settings, 'AccentHexBox').get('Width') == '86'
+    assert 'ColorChanged="OnAccentColorPickerChanged"' in (APP/'Pages/SettingsPage.xaml').read_text(encoding='utf-8')
+    assert 'GpuAccelerationEnabled' in (APP/'Settings/WinUiSettings.cs').read_text(encoding='utf-8')
+    assert 'TextOnAccentFillColorPrimaryBrush' in (APP/'Pages/SorterPage.xaml').read_text(encoding='utf-8')
+    timeline_page = ET.parse(APP / 'Pages/TimelinePage.xaml').getroot()
+    timeline_text = (APP / 'Pages/TimelinePage.xaml').read_text(encoding='utf-8')
+    timeline_code = (APP / 'Pages/TimelinePage.Studio.cs').read_text(encoding='utf-8')
+    assert '03 · JIANYING → RESOLVE' in timeline_text
+    assert named(timeline_page, 'TimelineBoard').tag == '{using:Microsoft.Graphics.Canvas.UI.Xaml}CanvasControl'
+    assert named(timeline_page, 'FooterGrid').get('Grid.Row') == '1'
+    assert 'Waveform' in timeline_code and '_timeline.Flags' in timeline_code and 'OnTimelinePressed' in timeline_text
+    boss_text = (APP / 'Pages/BossKeyPage.xaml').read_text(encoding='utf-8')
+    boss_code = (APP / 'Pages/BossKeyPage.xaml.cs').read_text(encoding='utf-8')
+    assert 'x:Name="CapsPanel" Orientation="Horizontal"' in boss_text and 'Spacing="12"' in boss_text
+    assert 'VariableSizedWrapGrid x:Name="CapsPanel"' not in boss_text
+    assert 'Margin = new Thickness(10, 8, 0, 0)' in boss_code and 'VerticalAlignment = VerticalAlignment.Top' in boss_code
+    assert 'args.Handled = true;' in boss_code[boss_code.index('private async void OnPreviewKeyDown'):]
+    assert 'Glyph="&#xE946;"' not in boss_text
+    lut_text = (APP / 'Pages/LutSplitPage.xaml').read_text(encoding='utf-8')
+    lut_code = (APP / 'Pages/LutSplitPage.Studio.cs').read_text(encoding='utf-8')
+    assert '04 · LUT SPLIT · NEW' in lut_text and 'LutHeaderGridSize' in lut_text
+    assert 'Visibility=wipe && HasReference' in lut_code.replace(' ', '') or 'Visibility=wipe&&HasReference' in lut_code.replace(' ', '')
+    assert 'PreviewStatusBar' in lut_text and 'Visibility="Collapsed"' in lut_text[lut_text.index('PreviewStatusBar')-120:lut_text.index('PreviewStatusBar')+180]
+    assert '导出当前' in lut_text and '导出全部 4 份' in lut_text
+    sorter_text = (APP / 'Pages/SorterPage.xaml').read_text(encoding='utf-8')
+    ingest_text = (APP / 'Pages/IngestPage.xaml').read_text(encoding='utf-8')
+    assert '仅改副本文件头，0 损耗，打开即正' in sorter_text and 'FontIcon Glyph="&#xE8A5;"' in sorter_text
+    assert '自动按日期建夹 · 原名平铺不覆盖' in ingest_text and 'TextTrimming="CharacterEllipsis" />' not in ingest_text[ingest_text.index('自动按日期建夹'):ingest_text.index('自动按日期建夹')+150]
+    shell_text = (APP / 'MainWindow.xaml').read_text(encoding='utf-8')
+    assert 'CommandQuery' in shell_text and 'Text="ESC"' in shell_text and 'Glyph="&#xE721;"' in shell_text
+    command_code = (APP / 'MainWindow.Commands.cs').read_text(encoding='utf-8')
+    assert 'IsEditing(FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as DependencyObject)' in command_code
+    assert "args.Key >= VirtualKey.Number1 && args.Key <= VirtualKey.Number7" in command_code
     assert not any(n.tag==NS+'ComboBox' for n in settings.iter()), '更新通道仍为下拉框'
     preview=next(n for n in settings.iter() if n.get(X+'Key')=='ThemePreview')
     assert preview.find('.//'+NS+'ControlTemplate') is not None

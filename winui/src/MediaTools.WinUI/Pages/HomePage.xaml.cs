@@ -128,7 +128,7 @@ public sealed partial class HomePage : Page
                     gradient.GradientStops.Add(new GradientStop { Offset = 0, Color = ((SolidColorBrush)ResourceBrush("StudioKeycapTopBrush")).Color });
                     gradient.GradientStops.Add(new GradientStop { Offset = 1, Color = ((SolidColorBrush)ResourceBrush("StudioKeycapBottomBrush")).Color });
                 }
-                var keycap = new Border { Height = 37, MinWidth = 34, CornerRadius = new(8), Padding = new(0,0,0,3),
+                var keycap = new Border { Height = 34, MinWidth = 34, CornerRadius = new(8), Padding = new(0,0,0,3),
                     Background = ResourceBrush(modifier ? "StudioKeycapSideBrush" : "StudioAccentKeycapSideBrush"),
                     Child = new Border { CornerRadius = new(8), Padding = new(9,0,9,0), Background = modifier ? gradient : ResourceBrush("StudioAccentBrush"),
                         Child = new TextBlock { Text = key, FontSize = 11.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = new FontFamily("Cascadia Mono"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Foreground = ResourceBrush(modifier ? "StudioTextPrimaryBrush" : "StudioTextOnAccentBrush") } } };
@@ -170,7 +170,8 @@ public sealed partial class HomePage : Page
         bool narrow = ActualWidth < 760, wide = ActualWidth >= 1080;
         PageContent.Padding = narrow ? new(14,18,14,30) : wide ? new(38,30,38,44) : new(22,24,22,36);
         Grid.SetRow(ClockPanel, narrow ? 1 : 0); Grid.SetColumn(ClockPanel, narrow ? 0 : 1);
-        Greeting.FontSize = narrow ? 28 : 36;
+        Greeting.FontSize = narrow ? 28 : 40;
+        Greeting.LineHeight = narrow ? 30 : 42;
         Bento.ColumnDefinitions.Clear(); Bento.RowDefinitions.Clear();
         if (narrow) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         else { Bento.ColumnDefinitions.Add(new() { Width = new(wide ? 1.25 : 1.15, GridUnitType.Star) }); Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); }
@@ -217,5 +218,9 @@ public sealed partial class HomePage : Page
         StudioMotion.Scale(PortraitFrame, wasHovered ? new(78f/72,78f/72,1) : Vector3.One, over ? new(78f/72,78f/72,1) : Vector3.One, 600);
     }
     private void OnCapacitySizeChanged(object sender, SizeChangedEventArgs args) => UpdateCapacity();
-    private void UpdateCapacity() => CapacityFill.Width = Math.Max(0, CapacityTrack.ActualWidth * _capacity / 100);
+    private void UpdateCapacity()
+    {
+        CapacityFill.Width = Math.Max(0, CapacityTrack.ActualWidth * _capacity / 100);
+        CapacityPercent.Text = $"{_capacity:0}%";
+    }
 }

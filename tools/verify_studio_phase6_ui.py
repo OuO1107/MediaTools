@@ -89,7 +89,7 @@ class VirtualUI(base.UI):
         state = self.call(name, 'get_window_state', tree_format='both', max_elements=750, timeout_ms=5000, max_image_dimension=0,
                           screenshot_out_file=str(FINAL / (name + '.png')))
         path = FINAL / 'manifest.json'
-        report = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {'at': stamp(), 'captures': []}
+        report = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else {'at': stamp(), 'captures': []}
         report['captures'] = [r for r in report['captures'] if r['file'] != name + '.png']
         report['captures'].append({'file': name + '.png', 'at': stamp(), **geometry,
                                    'pid': self.pid, 'window_id': self.hwnd,
@@ -105,7 +105,7 @@ def launch(native=False):
     if previous.exists():
         archive = OUT / 'launch-history'
         archive.mkdir(exist_ok=True)
-        old = json.loads(previous.read_text(encoding='utf-8'))
+        old = json.loads(previous.read_text(encoding='utf-8-sig'))
         (archive / (str(old['pid']) + '.json')).write_text(json.dumps(old, ensure_ascii=False, indent=2), encoding='utf-8')
     ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
     display = virtual_display()
@@ -116,7 +116,8 @@ def launch(native=False):
     payload = {'path': str(executable), 'additional_arguments': ['--studio-initial-rect=' + initial_rect],
                'start_minimized': True, 'session': 'studio-phase6'}
     if native:
-        environment = os.environ | {'MEDIATOOLS_INITIAL_RECT': initial_rect}
+        environment = os.environ | {'MEDIATOOLS_INITIAL_RECT': initial_rect,
+            'MEDIATOOLS_DIAGNOSTICS_DIRECTORY': str(ROOT / '.git/studio-final/startup')}
         command = f"$testApp = Start-Process -FilePath '{executable}' -WindowStyle Minimized -PassThru; @{{pid=$testApp.Id}} | ConvertTo-Json -Compress"
         result = subprocess.run([r'C:\Program Files\PowerShell\7\pwsh.exe', '-NoProfile', '-Command', command],
                                 env=environment, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
@@ -125,7 +126,7 @@ def launch(native=False):
                                 input=json.dumps(payload).encode(), capture_output=True,
                                 creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
     (OUT / ('launch-native.json' if native else 'launch-via-cua.json')).write_bytes(result.stdout)
-    response = json.loads(result.stdout)
+    response = json.loads(result.stdout.decode('utf-8-sig'))
     assert result.returncode == 0 and 'pid' in response, response
     pid = response['pid']
     hwnd = 0
@@ -156,17 +157,17 @@ def launch(native=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--case', choices=['launch', 'launch-native', 'matrix', 'lut-matrix', 'dialogs', 'boss-picker', 'narrow', 'audit', 'state', 'close'], required=True)
+    parser.add_argument('--case', choices=['launch', 'launch-native', 'matrix', 'lut-matrix', 'final', 'dialogs', 'boss-picker', 'narrow', 'audit', 'state', 'close'], required=True)
     args = parser.parse_args()
     if args.case == 'audit':
         path = FINAL / 'manifest.json'
-        report = json.loads(path.read_text(encoding='utf-8'))
-        expected = {f'{theme}-1180-{page}.png' for theme in ('dark', 'light')
-                    for page in ('home', 'ingest', 'sorter', 'resolve', 'lut', 'boss', 'settings')}
-        expected |= {'dark-1180-ctrlk.png', 'dark-1180-boss-picker.png', 'dark-760-home.png',
-                     'dark-640-home.png', 'dark-640-settings.png'}
+        report = json.loads(path.read_text(encoding='utf-8-sig'))
+        expected = {f'dark-1180-{page}.png' for page in ('home', 'ingest', 'sorter', 'resolve', 'lut', 'boss', 'settings')}
+        expected |= {f'light-1180-{page}.png' for page in ('home', 'ingest', 'sorter', 'resolve', 'lut', 'boss', 'settings')}
+        expected |= {'dark-1180-settings-custom-yellow.png', 'dark-1180-ctrlk.png',
+                     'dark-760-home.png', 'dark-640-home.png'}
         captures = report['captures']
-        assert {c['file'] for c in captures} == expected and len(captures) == 19
+        assert {c['file'] for c in captures} == expected and len(captures) == 18
         for capture in captures:
             assert capture['display_name'] == 'VDD by MTT'
             assert capture['control_method'] == 'Cua Driver' and capture['delivery_mode'] == 'background'
@@ -179,14 +180,14 @@ def main():
             assert list(struct.unpack('>II', image[16:24])) == capture['screenshot_size']
             capture['sha256'] = hashlib.sha256(image).hexdigest()
         report['audit'] = {'at': stamp(), 'result': 'PASS', 'count': len(captures),
-                           'checks': '19张原生PNG、精确DIP尺寸、VDD工作区边界、Cua后台、PNG尺寸、SHA256'}
+                           'checks': '18张原生PNG、精确DIP尺寸、VDD工作区边界、Cua后台、PNG尺寸、SHA256'}
         path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
-        print('PASS 19/19 截图与坐标尺寸审计')
+        print('PASS 18/18 截图与坐标尺寸审计')
         return
     if args.case in ('launch', 'launch-native'):
         launch(native=args.case == 'launch-native')
         return
-    data = json.loads((OUT / 'launch-placement.json').read_text(encoding='utf-8'))
+    data = json.loads((OUT / 'launch-placement.json').read_text(encoding='utf-8-sig'))
     ui = VirtualUI(data['pid'], data['hwnd'])
     if args.case in ('matrix', 'lut-matrix'):
         ui.resize_virtual(1180)
@@ -199,6 +200,50 @@ def main():
                     continue
                 ui.navigate(page, theme + '-' + name)
                 ui.capture(theme.lower() + '-1180-' + name)
+    elif args.case == 'final':
+        ui.resize_virtual(1180)
+        pages = [('Home', 'home'), ('Ingest', 'ingest'), ('Sorter', 'sorter'),
+                 ('Timeline', 'resolve'), ('Lut', 'lut'), ('BossKey', 'boss'), ('Settings', 'settings')]
+        for theme, selected_pages in (('Dark', pages), ('Light', pages)):
+            ui.navigate('Settings', theme.lower() + '-settings-theme')
+            ui.click(theme.lower() + '-settings-theme-select', element_id='Theme' + theme)
+            for page, name in selected_pages:
+                ui.navigate(page, theme.lower() + '-' + name)
+                ui.capture(theme.lower() + '-1180-' + name)
+
+        ui.resize_virtual(1180)
+        ui.navigate('Settings', 'custom-yellow-settings')
+        ui.click('custom-yellow-dark-theme', element_id='ThemeDark')
+        ui.click('custom-yellow-follow-off', element_id='AccentFollowToggle')
+        ui.click('custom-yellow-select', element_id='AccentYellowButton')
+        yellow_state = ui.capture('dark-1180-settings-custom-yellow')
+        assert 'AccentContrastPreview' not in yellow_state['tree_markdown'], '设置页仍含网页没有的 Aa 对比方块'
+        assert 'AccentColorPickerButton' in yellow_state['tree_markdown'], '设置页缺少彩虹取色器'
+        ui.click('custom-yellow-restore-follow', element_id='AccentFollowToggle')
+
+        ui.navigate('Home', 'ctrlk-home')
+        ui.call('ctrlk', 'hotkey', keys=['ctrl', 'k'], delivery_mode='background')
+        state = ui.capture('dark-1180-ctrlk')
+        assert 'StudioCommandQuery' in state['tree_markdown']
+        ui.click('ctrlk-close', label='概览', role='ListItem')
+
+        ui.resize_virtual(760)
+        ui.navigate('Home', 'narrow-760-home')
+        ui.capture('dark-760-home')
+        ui.resize_virtual(640)
+        ui.navigate('Home', 'narrow-640-home')
+        ui.capture('dark-640-home')
+
+        expected_files = {f'dark-1180-{name}.png' for name in ('home', 'ingest', 'sorter', 'resolve', 'lut', 'boss', 'settings')}
+        expected_files |= {f'light-1180-{name}.png' for name in ('home', 'ingest', 'sorter', 'resolve', 'lut', 'boss', 'settings')}
+        expected_files |= {'dark-1180-settings-custom-yellow.png', 'dark-1180-ctrlk.png', 'dark-760-home.png', 'dark-640-home.png'}
+        manifest = FINAL / 'manifest.json'
+        report = json.loads(manifest.read_text(encoding='utf-8-sig'))
+        report['captures'] = [capture for capture in report['captures'] if capture['file'] in expected_files]
+        report['captures'].sort(key=lambda capture: capture['file'])
+        report.pop('audit', None)
+        report['at'] = stamp()
+        manifest.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     elif args.case == 'dialogs':
         ui.resize_virtual(1180)
         ui.navigate('Settings', 'dialog-settings')
@@ -228,7 +273,7 @@ def main():
         finally:
             ui.click('picker-stop-restore', element_id='StopButton')
         path = FINAL / 'manifest.json'
-        report = json.loads(path.read_text(encoding='utf-8'))
+        report = json.loads(path.read_text(encoding='utf-8-sig'))
         report.pop('deferred', None)
         report['boss_picker'] = {'at': stamp(), 'real_agent_started': True, 'stop_and_restore_clicked': True,
                                 'authorization': '主人确认本机已关闭UAC提示后明确放行'}

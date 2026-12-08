@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System;
 using System.Linq;
@@ -11,6 +11,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
@@ -39,6 +40,7 @@ namespace MediaTools.WinUI.Pages
         private BossKeyChord? _displayedChord;
         private BossKeyChord? _displayedSavedChord;
         private bool _displayedRecording;
+        private double _displayedCapSize;
         private BossKeyBinding[]? _deskBindings;
         private bool _deskHidden;
         private bool _deskPauseMedia;
@@ -94,7 +96,7 @@ namespace MediaTools.WinUI.Pages
             HeaderStatus.Text = state.Hidden ? "已隐藏" : state.Connected ? "守护中" : state.Lifecycle;
             Brush statusBrush = (Brush)Application.Current.Resources[state.Hidden ? "StudioWarningBrush" : state.Connected && state.Registered ? "StudioSuccessBrush" : "StudioTextSecondaryBrush"];
             HeaderStatus.Foreground = HeaderStatusDot.Fill = statusBrush;
-            HeaderStatusPill.BorderBrush = statusBrush;
+            HeaderStatusPill.BorderBrush = new SolidColorBrush(ThemeColor(state.Hidden ? "StudioWarningBrush" : state.Connected && state.Registered ? "StudioSuccessBrush" : "StudioTextSecondaryBrush")) { Opacity = .25 };
             HeaderStatusPill.Background = new SolidColorBrush(ThemeColor(state.Hidden ? "StudioWarningBrush" : state.Connected && state.Registered ? "StudioSuccessBrush" : "StudioTextSecondaryBrush")) { Opacity = .08 };
             StartingRing.IsActive = state.Lifecycle == "启动中";
             StartingRing.Visibility = StartingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
@@ -131,7 +133,7 @@ namespace MediaTools.WinUI.Pages
             {
                 string? selected = (BoundWindowsList.SelectedItem as BossKeyBinding)?.Id;
                 _displayedBindings = bindings;
-                BoundWindowsList.ItemsSource = bindings.Select(b => new { b.Id, b.Title, ProcessDetail = $"{b.ProcessName} · PID {b.ProcessId}" }).ToArray();
+                BoundWindowsList.ItemsSource = bindings.Select(b => new { b.Id, b.Title, Initial = b.Title.Length > 0 ? b.Title[..1] : "窗", AccentBrush = StudioMotion.Brush(this, "StudioAccentBrush"), ProcessDetail = $"{b.ProcessName} · PID {b.ProcessId}" }).ToArray();
                 BoundWindowsList.SelectedItem = bindings.FirstOrDefault(b => b.Id == selected);
             }
             MatchProcessSwitch.IsEnabled = editable;
@@ -154,6 +156,9 @@ namespace MediaTools.WinUI.Pages
             finally { _busy = false; UpdateControls(); }
         }
         private async void OnStart(object sender, RoutedEventArgs args) => await RunAsync(_controller.StartAsync);
+
+        private void OnStatusDetailsTapped(object sender, TappedRoutedEventArgs args)
+            => FlyoutBase.ShowAttachedFlyout(HeaderStatusPill);
         private async void OnStop(object sender, RoutedEventArgs args) => await RunAsync(async () => {
             BossKeyPacket? result = await _controller.CommandAsync("stop");
             ShowCommand(result);
@@ -267,7 +272,10 @@ namespace MediaTools.WinUI.Pages
 
         private void RenderKeyCaps()
         {
-            if (_displayedChord == _candidate && _displayedSavedChord == _controller.Preferences.Saved && _displayedRecording == _recording) return;
+            double viewportHeight = XamlRoot?.Size.Height ?? 800;
+            double capSize = Math.Clamp(viewportHeight * .085, 54, 78);
+            if (_displayedChord == _candidate && _displayedSavedChord == _controller.Preferences.Saved && _displayedRecording == _recording && Math.Abs(_displayedCapSize - capSize) < .01) return;
+            _displayedCapSize = capSize;
             _displayedChord = _candidate;
             _displayedSavedChord = _controller.Preferences.Saved;
             _displayedRecording = _recording;
@@ -285,13 +293,15 @@ namespace MediaTools.WinUI.Pages
             foreach (string key in ChordKeys(_candidate))
             {
                 bool modifier = key is "Ctrl" or "Alt" or "Shift" or "Win";
-                var face = new Grid();
+                var face = new Grid { Width = capSize, Height = capSize };
                 face.Children.Add(new TextBlock { Text = modifier ? "MOD" : "KEY", FontSize = 8.5, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10, 8, 0, 0), Opacity = .65 });
-                face.Children.Add(new TextBlock { Text = key, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                face.Children.Add(new TextBlock { Text = key, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontSize = Math.Clamp(viewportHeight * .019, 14, 18), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
                 var transform = new CompositeTransform();
-                var cap = new Grid { Width = 90, Height = 94, Margin = new Thickness(0, 0, 12, 0), Projection = new PlaneProjection { RotationX = 14 } };
-                cap.Children.Add(new Border { Width = 78, Height = 78, CornerRadius = new CornerRadius(13), Margin = new Thickness(0, 8, 0, 0), Background = (Brush)Application.Current.Resources[modifier ? "StudioKeycapSideBrush" : "StudioAccentKeycapSideBrush"], Opacity = modifier ? 1 : .45 });
-                var button = new Button { Content = face, Tag = key, Width = 78, Height = 78, Padding = new Thickness(0), RenderTransform = transform, Style = (Style)Resources[modifier ? "BossKeyModifierCapStyle" : "BossKeyPrimaryCapStyle"] };
+                var cap = new Grid { Width = capSize, Height = capSize, Margin = new Thickness(0), Projection = new PlaneProjection { RotationX = 14 } };
+                var side = (Border)((DataTemplate)Resources["BossKeyCapSideTemplate"]).LoadContent();
+                side.Width = side.Height = capSize;
+                cap.Children.Add(side);
+                var button = new Button { Content = face, Tag = key, Width = capSize, Height = capSize, Padding = new Thickness(0), RenderTransform = transform, Style = (Style)Resources[modifier ? "BossKeyModifierCapStyle" : "BossKeyPrimaryCapStyle"] };
                 AutomationProperties.SetName(button, "录制热键 " + key);
                 button.PointerPressed += (_, _) => AnimateCap(transform, 6);
                 button.PointerReleased += (_, _) => AnimateCap(transform, 0);
@@ -299,7 +309,7 @@ namespace MediaTools.WinUI.Pages
                 button.Click += OnRecord;
                 cap.Children.Add(button);
                 CapsPanel.Children.Add(cap);
-                CapsPanel.Children.Add(new TextBlock { Text = "+", VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"] });
+                CapsPanel.Children.Add(new TextBlock { Text = "+", FontSize = 18, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)Application.Current.Resources["StudioTextSecondaryBrush"] });
             }
             if (CapsPanel.Children.Count > 0) CapsPanel.Children.RemoveAt(CapsPanel.Children.Count - 1);
             KeyHint.Text = _candidate == _controller.Preferences.Saved

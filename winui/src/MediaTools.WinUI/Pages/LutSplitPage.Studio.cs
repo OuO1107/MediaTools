@@ -27,6 +27,12 @@ public sealed partial class LutSplitPage
     private static bool ShiftHeld => (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & CoreVirtualKeyStates.Down) != 0;
     private void ConfigureStudioInteractions()
     {
+        foreach (var capsule in new[] { ColorValueCapsule, LightValueCapsule, ProtectValueCapsule })
+        {
+            capsule.PointerEntered += (_, _) => { var brush = (SolidColorBrush)StudioMotion.Brush(capsule, "StudioAccentBrush"); capsule.Background = new SolidColorBrush(brush.Color) { Opacity = .15 }; };
+            capsule.PointerExited += (_, _) => capsule.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        }
+        LightSlider.Margin = ColorSlider.Margin = new Thickness(0, 0, 0, 6);
         KeyDown += OnStudioKeyDown; KeyUp += OnStudioKeyUp;
         Unloaded += OnStudioUnloaded;
         LostFocus += (_, _) => { if (_compare.OriginalHeld && (InputKeyboardSource.GetKeyStateForCurrentThread(BackslashKey) & CoreVirtualKeyStates.Down) == 0) { _compare.Hold(false); UpdatePreviewVisibility(); } };
@@ -75,10 +81,10 @@ public sealed partial class LutSplitPage
         double width=Viewport.ActualWidth, height=Viewport.ActualHeight, split=width*_compare.Split/100;
         bool wipe=_compare.VisibleMode=="wipe" && !_playing;
         ResultImage.Clip=wipe ? new RectangleGeometry { Rect=new Rect(split,0,Math.Max(0,width-split),height) } : null;
-        WipeOverlay.Visibility=wipe ? Visibility.Visible:Visibility.Collapsed;
+        WipeOverlay.Visibility=wipe && HasReference ? Visibility.Visible:Visibility.Collapsed;
         WipeLine.Height=height; Canvas.SetLeft(WipeLine,split-1); Canvas.SetLeft(WipeKnob,split-14); Canvas.SetTop(WipeKnob,height/2-14);
-        OriginalPill.Visibility=_compare.VisibleMode=="result" && !_playing ? Visibility.Collapsed : Visibility.Visible;
-        EffectPill.Visibility=_compare.VisibleMode=="original" || _playing ? Visibility.Collapsed : Visibility.Visible;
+        OriginalPill.Visibility=HasReference && _compare.VisibleMode!="result" && !_playing ? Visibility.Visible : Visibility.Collapsed;
+        EffectPill.Visibility=HasReference && _compare.VisibleMode!="original" && !_playing ? Visibility.Visible : Visibility.Collapsed;
     }
     private void OnWipePressed(object sender, PointerRoutedEventArgs args)
     { if (_compare.VisibleMode!="wipe" || _playing) return; _wipeDragging=true; Viewport.CapturePointer(args.Pointer); MoveWipe(args); }
