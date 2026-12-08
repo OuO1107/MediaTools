@@ -54,7 +54,43 @@
 
 开始工作时已有未提交基础骨架及两份收卡源码改动，与派单所述“完全干净”不符。本次仅编写 B1 与编译所需接线；不修改已有收卡逻辑、LUT 逻辑或禁碰 UI。基础骨架随编译闭包保留，两份已有收卡改动留待 B3，不将其当成 B1 成果。
 
+## B2 使用说明与实现草图
+
+调用方持有 `using var engine = new GpuLutPreviewEngine(log)`，加载 `CubeLut.Load(path)` 后调用 `await engine.RenderAsync(rgba, width, height, lut, strength)`，得到同尺寸 RGBA 字节数组，alpha 保持原值。`ActiveBackend` 返回实际后端和实际设备名；`LastFallbackReason` 返回最近一次回退原因。诊断或禁用 GPU 时使用 `new GpuLutPreviewEngine(log, enableGpu: false)`。输入、LUT 和参数必须有效；非法调用直接报参数错误，设备故障自动切 CPU 并只记录一次。
+
+方案比较：像素着色器需要额外渲染目标和绘制管线；计算着色器直接处理 RGBA 帧，不创建任何窗口，适合现有异步服务。本微包采用后者：`GpuLutPreviewEngine : IDisposable` 负责参数校验、串行化、回退与 CPU SIMD；内部 `D3D11LutRenderer : IDisposable` 通过 Win32 COM 虚表创建硬件设备、RGBA32F 3D LUT、LinearClamp 采样器、RGBA 输入纹理、uint 输出纹理和 staging 读回纹理。设备、着色器、LUT 与相同尺寸帧资源复用；LUT 数组变化时重传。3D 网格仍为红轴最快、蓝轴最慢，采样坐标为 `(saturate((rgb-domainMin)/span)*(N-1)+0.5)/N`。GPU 内部浮点运算及硬件插值与 CPU 可有舍入差异，最终按字节误差验收；导出仍完全使用现有 Python 公式。
+
+## B2 已完成接口与本机实测
+
+记录时间：2026-12-08T21:17:20+08:00；分支 `tmp/studio-arch8`；基线 `2bfbfdb`。没有新增包依赖，原生接口来自本机 Windows SDK 10.0.26100.0 的 `d3d11.h` / `dxgi.h` / `d3dcompiler.h`。
+
+- `GpuLutPreviewEngine(Action<string>? log = null, bool enableGpu = true)`：默认枚举 DXGI 硬件适配器，选择独立显存最大的设备，以指定适配器创建 D3D11 feature level 11.0 设备，不接受 WARP/软件设备。设备与 cs_5_0 着色器在实例内复用。
+- `Task<byte[]> RenderAsync(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut, float strength = 1f)`：保持现有调用签名，CPU/GPU 都先裁剪 LUT 采样结果再混合强度；alpha 原样保留，不改输入。非默认定义域、非整线程组帧尺寸、零/部分/完整强度、可变 LUT 数组均实测。无效输入报参数异常；并发请求在实例内串行使用即时上下文。
+- `string ActiveBackend`：实际 GPU 成功时为 `D3D11-GPU (NVIDIA GeForce RTX 4080 Laptop GPU)`，回退时为 `CPU-SIMD`。`string? LastFallbackReason`：正常 GPU 为 null，初始化/渲染异常或显式禁用 GPU 时保存原因。一次失败立即释放 GPU、在 CPU 重渲染当前帧，并在后续帧保持 CPU；日志只写一行，日志设施本身抛异常也不会破坏回退。
+- `Dispose()`：解除上下文绑定，释放 2D/3D 纹理、视图、常量缓冲、采样器、着色器、上下文及设备；可重复调用，释放后拒绝渲染。
+- 既有 `src/MediaTools.Modules/Scripts/lut_split_pipeline.py` 完全未改。新测试 `Arch8LutPythonGolden.py` 调用真实导出入口，并用独立的 float64 NumPy 公式计算金标，覆盖 color/light/original/rebuild 四模式、137% 颜色、163% 光影、29% 保护及 S-Log 保守选项。
+
+证据根目录：`[LOCAL_PATH] RGBA、源 33³ CUBE、四份真实分离 CUBE、GPU/CPU 输出和 JSON 读数均位于 `e2e-20261208-211639-bda5b518/`。测试只使用合成素材，没有启动桌面窗口。
+
+| 验收对象 | 结果 | 证据 |
+| --- | --- | --- |
+| 全解决方案 Debug x64 构建 | 0 警告、0 错误，18.75 s | `build-attempt1.log` |
+| 最终联合回归（2026-12-08T21:16:32～21:16:46+08:00） | B1 原有 52 项 + B2 新增 38 项 = 90 项全部通过，退出码 0 | `selftest-final.log` |
+| 实际后端 | D3D11 硬件：NVIDIA GeForce RTX 4080 Laptop GPU；RGBA32F Texture3D + LinearClamp + Compute Shader | 批次 `summary.json`、`selftest.log` |
+| 1920×1080 非零渐变/色块帧、真实分离 33³ LUT | 首帧 13.3557 ms；热帧 7.4975 / 5.0076 / 7.2602 / 4.1691 / 3.7686 ms，中位 5.0076 ms | 同上；`input-1920x1080.rgba`、`separated-color.cube` |
+| 同帧强制 CPU SIMD | 138.5946 ms；后端和回退原因真实可读 | 同上；`cpu-1920x1080.rgba` |
+| GPU/CPU 全帧比较 | 8,294,400 字节逐个比较，最大差 1 字节，即 1/255；alpha 完全一致 | 同上；`gpu-1920x1080.rgba`、`cpu-1920x1080.rgba` |
+| 真实设备错误回退 | 16385×1 超过 D3D11 单维纹理上限，原生创建资源失败后，当前帧自动 CPU 重渲染且完全一致；下一帧仍正常，累计仅一条日志 | 38 项断言；`summary.json` 的 `HardwareFailureReason` |
+| 资源与边界 | 不整除 16 的 17×19 帧、非默认定义域、不同 LUT 尺寸、同数组值变化、越界 LUT、并发串行化、GPU/CPU 重复释放及释放后拒绝渲染全部通过 | 38 项断言与测试源码 |
+| Python 独立金标最大误差 | color 5.817474054148342e-7；light 6.866442676667361e-7；original 5.000000000143778e-7；rebuild 5.738081008122009e-7；全部 ≤1e-6 | `python-golden.json`、`python-golden.log` |
+| Python 输出格式与保护 | UTF-8 无 BOM、中文 TITLE 保真、全部数据与 DOMAIN 六位小数、四模式已有同名拒绝覆盖、源文件 SHA-256 不变 | 同上；四份 `separated-*.cube` |
+
+时间包含 Task 调度、输入校验、上传、GPU 运算、staging 同步读回及输出数组复制；热帧复用已有资源，首帧包含首次 LUT 和帧资源创建。CPU 时间是本次单帧测量，未做稳定吞吐量或跨设备结论。这里验收的是服务真实 GPU 路径，未改 UI 接线，也未做界面像素/布局验收。
+
+复跑 B2：`dotnet run --project winui/tests/Arch8NewArchitectureSelfTest.csproj --configuration Debug -- --b2 <已安装NumPy和Pillow的python.exe>`。复跑 B1+B2：设置 `MEDIATOOLS_TEST_PYTHON` 为该解释器后执行 `dotnet run --project winui/tests/Arch8NewArchitectureSelfTest.csproj --configuration Debug`。本机复用 `.git/studio-phase6/python/Scripts/python.exe`（NumPy 2.5.5），未安装或改动依赖。原 B1 的 52 项明细在 `.git/studio-arch8-b1/e2e-20261208-211632-5fdcb25c/`。
+
+收卡两份既有改动仍原样保留且未暂存：`CardIngestService.cs` SHA-256 为 `8C5C272ECAF453F42AC2FD210704D998507763EE808A3CB803D0E6119F1345AA`；`IngestBatchProcessor.cs` 为 `AFB60D359DD5D94B6A3E2A74A48B8282AEB101A37C57DD5C388B211D0B8D6024`，与 B2 开始时相同。未触碰禁改 UI 或旧宿主，未发信或播报。
+
 ## 后续微包
 
-- LUT 还没有 D3D11 3D Texture/HLSL 后端和 `.cube` Python 金标比较。
 - 收卡两阶段校验的篡改/单项重拷端到端测试尚未执行。

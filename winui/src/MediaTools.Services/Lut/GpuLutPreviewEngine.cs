@@ -37,19 +37,53 @@ public sealed record CubeLut(int Size, Vector3[] Values, string Title, Vector3 D
 }
 
 /// <summary>低延迟 LUT 预览服务。CPU SIMD 作为设备不可用时的确定性后备路径。</summary>
-public sealed class GpuLutPreviewEngine
+public sealed class GpuLutPreviewEngine : IDisposable
 {
+    private readonly object _gate = new();
     private readonly Action<string>? _log;
-    public GpuLutPreviewEngine(Action<string>? log = null) => _log = log;
-    public string ActiveBackend { get; private set; } = "CPU SIMD";
+    private D3D11LutRenderer? _gpu;
+    private bool _disposed;
+    public string ActiveBackend { get; private set; } = "CPU-SIMD";
+    public string? LastFallbackReason { get; private set; }
+
+    public GpuLutPreviewEngine(Action<string>? log = null, bool enableGpu = true)
+    {
+        _log = log;
+        if (!enableGpu) { FallBack("GPU 加速已被显式禁用。"); return; }
+        try
+        {
+            _gpu = new D3D11LutRenderer();
+            ActiveBackend = $"D3D11-GPU ({_gpu.AdapterName})";
+        }
+        catch (Exception error) { FallBack(error.Message); }
+    }
 
     public Task<byte[]> RenderAsync(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut,
         float strength = 1f) => Task.Run(() =>
     {
         if (width <= 0 || height <= 0 || rgba.Length != checked(width * height * 4))
             throw new ArgumentException("RGBA 缓冲区尺寸无效。", nameof(rgba));
-        if (strength is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(strength));
-        if (ActiveBackend != "GPU D3D11") _log?.Invoke("GPU LUT 预览设备不可用，使用 CPU SIMD 后备路径。");
+        if (!float.IsFinite(strength) || strength is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(strength));
+        ArgumentNullException.ThrowIfNull(lut);
+        if (lut.Size < 2 || lut.Values is null || lut.Values.LongLength != (long)lut.Size * lut.Size * lut.Size
+            || !Finite(lut.DomainMin) || !Finite(lut.DomainMax)
+            || lut.DomainMax.X <= lut.DomainMin.X || lut.DomainMax.Y <= lut.DomainMin.Y || lut.DomainMax.Z <= lut.DomainMin.Z
+            || lut.Values.Any(value => !Finite(value)))
+            throw new ArgumentException("LUT 网格或定义域无效。", nameof(lut));
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_gpu is not null)
+            {
+                try { return _gpu.Render(rgba, width, height, lut, strength); }
+                catch (Exception error) { FallBack(error.Message); }
+            }
+            return RenderCpu(rgba, width, height, lut, strength);
+        }
+    });
+
+    private static byte[] RenderCpu(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut, float strength)
+    {
         byte[] result = rgba.ToArray();
         Parallel.For(0, width * height, index =>
         {
@@ -61,7 +95,30 @@ public sealed class GpuLutPreviewEngine
             result[offset + 2] = Mix(source.Z, mapped.Z, strength);
         });
         return result;
-    });
+    }
+
+    private static bool Finite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
+
+    private void FallBack(string reason)
+    {
+        _gpu?.Dispose();
+        _gpu = null;
+        ActiveBackend = "CPU-SIMD";
+        LastFallbackReason = reason;
+        try { _log?.Invoke("GPU LUT 回退 CPU-SIMD：" + reason.Replace('\r', ' ').Replace('\n', ' ')); }
+        catch (Exception) { }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _gpu?.Dispose();
+            _gpu = null;
+        }
+    }
 
     private static byte Mix(float source, float mapped, float strength) =>
         (byte)Math.Clamp(MathF.Round((source + (mapped - source) * strength) * 255), 0, 255);
