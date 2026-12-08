@@ -35,10 +35,9 @@ namespace MediaTools.WinUI.Pages
             ShowSavedSettings();
             SettingsEditor.IsEnabled = _settings.CanSave;
             SettingsLocation.Text = _settings.FilePath ?? "本地设置目录不可用。";
-            VersionText.Text = "版本 " + (typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-                ?? typeof(App).Assembly.GetName().Version?.ToString() ?? "未知");
+            VersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
             IngestRootBox.PlaceholderText = Ingest.CardIngestService.DefaultDestinationRoot;
-            CurrentVersionText.Text = "素材工作台 v" + StudioUpdateCoordinator.CurrentVersion;
+            CurrentVersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
             SizeChanged += (_, _) => ApplyPageLayout();
             Loaded += OnPageLoaded;
             if (_settings.LoadError is not null) ShowError(_settings.LoadError, "设置只读", notify: false);
@@ -84,7 +83,8 @@ namespace MediaTools.WinUI.Pages
                 DraftRootBox.Text = saved.Workspace.DraftRoot;
                 IngestRootBox.Text = saved.Workspace.IngestDestinationRoot;
                 AutoUpdateToggle.IsOn = saved.Updates.AutoCheckUpdates;
-                UpdateChannelBox.SelectedIndex = saved.Updates.Channel == "Prerelease" ? 1 : 0;
+                StableChannel.IsChecked = saved.Updates.Channel != "Prerelease";
+                PrereleaseChannel.IsChecked = !StableChannel.IsChecked;
                 ShowTools(saved.Tools);
             }
             finally { _updating = false; }
@@ -175,11 +175,14 @@ namespace MediaTools.WinUI.Pages
 
         private static void ShowTool(string configured, ToolStatus found, TextBlock status, TextBlock path)
         {
-            status.Text = found.Found ? "检测到" : "未找到 · 缺失时功能降级";
+            status.Text = found.Found ? "● OK" : "● 缺依赖";
+            status.Foreground = StudioMotion.Brush(status, found.Found ? "StudioSuccessBrush" : "StudioWarningBrush");
+            ToolTipService.SetToolTip(status, found.Found ? "已定位可执行文件" : found.Impact);
             path.Text = found.Found ? found.Path : string.IsNullOrWhiteSpace(configured) ? "自动探测：未找到可执行文件" : configured;
             if (found.Found && !string.IsNullOrWhiteSpace(configured)
                 && !string.Equals(configured, found.Path, StringComparison.OrdinalIgnoreCase))
                 path.Text = "指定路径不可用：" + configured + Environment.NewLine + "当前自动检测：" + found.Path;
+            ToolTipService.SetToolTip(path, path.Text);
         }
 
         private async void OnChooseTool(object sender, RoutedEventArgs args)
@@ -252,7 +255,7 @@ namespace MediaTools.WinUI.Pages
             SettingsFeedback.Title = title;
             SettingsFeedback.Message = message;
             SettingsFeedback.IsOpen = true;
-            if (notify) MainWindow.ActiveShell?.ShowToast(title + "：" + message);
+            if (notify) MainWindow.ActiveShell?.ShowToast(title + "：" + message, ToastSeverity.Error);
         }
     }
 }

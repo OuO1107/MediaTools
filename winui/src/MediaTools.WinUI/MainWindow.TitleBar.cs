@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using global::Windows.Graphics;
 using global::Windows.Foundation;
 
@@ -30,6 +31,16 @@ public sealed partial class MainWindow
         if (_isClosed || !ExtendsContentIntoTitleBar || ShellRoot.XamlRoot is null) return;
         double scale = ShellRoot.XamlRoot.RasterizationScale;
         var bar = AppWindow.TitleBar;
+        // 原生三键高度由系统/DPI 决定；按实读高度贴齐顶部，图标中线一致。
+        if (bar.Height > 0) ThemeButton.Height = bar.Height / scale;
+        ThemeButton.VerticalAlignment = VerticalAlignment.Top;
+        // 网页 .cmdk 相对整个窗口居中；窄屏按钮仍留在中间可用列。
+        if (SearchTrigger.Width == 340)
+        {
+            Grid.SetColumn(SearchTrigger, 0); Grid.SetColumnSpan(SearchTrigger, 3);
+            SearchTrigger.Translation = new System.Numerics.Vector3((float)((bar.RightInset - bar.LeftInset) / scale - 16) / 2, 0, 0);
+        }
+        else { Grid.SetColumn(SearchTrigger, 1); Grid.SetColumnSpan(SearchTrigger, 1); SearchTrigger.Translation = System.Numerics.Vector3.Zero; }
         var margin = new Thickness(16 + bar.LeftInset / scale, 0, bar.RightInset / scale, 0);
         if (AppTitleBar.Margin != margin) AppTitleBar.Margin = margin;
         int right = Math.Max(0, (int)Math.Floor(ShellRoot.ActualWidth * scale) - bar.RightInset);
@@ -78,7 +89,11 @@ public sealed partial class MainWindow
     }
     private void UpdateTitleBarColors()
     {
-        ThemeIcon.Glyph = ShellRoot.ActualTheme == ElementTheme.Dark ? "\uE706" : "\uE708";
+        string path = ShellRoot.ActualTheme == ElementTheme.Dark
+            ? "M12 8 A4 4 0 1 1 11.999 8 M12 2.5v2 M12 19.5v2 M2.5 12h2 M19.5 12h2 M5.3 5.3l1.4 1.4 M17.3 17.3l1.4 1.4 M5.3 18.7l1.4-1.4 M17.3 6.7l1.4-1.4"
+            : "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z";
+        ThemeIcon.Data = (Microsoft.UI.Xaml.Media.Geometry)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+            "<PathGeometry xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Figures='" + path + "' />");
         if (_isClosed || !AppWindowTitleBar.IsCustomizationSupported()) return;
         var bar = AppWindow.TitleBar;
         bar.BackgroundColor = bar.ForegroundColor = bar.InactiveBackgroundColor = bar.InactiveForegroundColor = null;

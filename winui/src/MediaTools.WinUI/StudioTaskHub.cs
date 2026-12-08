@@ -7,6 +7,27 @@ using System.Threading;
 
 namespace MediaTools.WinUI;
 
+internal enum ToastSeverity { Success, Warning, Error, Info }
+internal sealed record StudioToast(string Message, ToastSeverity Severity)
+{
+    internal string BrushKey => Severity switch { ToastSeverity.Error => "StudioErrorBrush", ToastSeverity.Warning => "StudioWarningBrush", _ => "StudioAccentBrush" };
+    internal string Glyph => Severity switch { ToastSeverity.Error => "\uE711", ToastSeverity.Warning => "\uE7BA", ToastSeverity.Success => "\uE73E", _ => "\uE946" };
+    // 兼容旧页面的单参调用；明确错误词优先于含“已”的成功语句。
+    internal static ToastSeverity Infer(string message) => new[] { "失败", "未保存", "无法", "错误", "不可用", "未完成" }.Any(message.Contains)
+        ? ToastSeverity.Error : new[] { "请先", "请拖入", "请检查", "未找到", "未启动" }.Any(message.Contains)
+        ? ToastSeverity.Warning : message.StartsWith("已", StringComparison.Ordinal) ? ToastSeverity.Success : ToastSeverity.Info;
+}
+
+internal static class StudioVersionLabel
+{
+    internal static string Compact(string value)
+    {
+        string core = value.Split('+')[0].TrimStart('v');
+        // UI 标题只显示短版本，构建标识留给诊断记录。
+        return "v" + core;
+    }
+}
+
 /// <summary>外壳拥有任务快照，页面拥有句柄。允许后台线程上报，切页不消费页面自己的反馈缓冲。</summary>
 internal sealed class StudioTaskHub
 {

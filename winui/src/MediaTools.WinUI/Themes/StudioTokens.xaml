@@ -2,6 +2,9 @@
   <!-- v14 中性与几何令牌；强调色只由 AccentResources 写入，初值取 Windows 系统色。 -->
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Light">
+      <Color x:Key="StudioOverlayTintColor">#FAFAFA</Color>
+      <SolidColorBrush x:Key="StudioAccentGlowBrush" Color="{ThemeResource SystemAccentColor}" Opacity="0.22" />
+      <SolidColorBrush x:Key="StudioTextMutedBrush" Color="#9A9AA6" /><SolidColorBrush x:Key="StudioBorderSubtleBrush" Color="#12000000" />
       <SolidColorBrush x:Key="StudioWindowBrush" Color="#EBFAFAFA" />
       <SolidColorBrush x:Key="StudioSurfaceCardBrush" Color="#F3F3F5" />
       <SolidColorBrush x:Key="StudioSurfaceInsetBrush" Color="#FFFFFF" />
@@ -30,6 +33,9 @@
       <Color x:Key="StudioAccentGlowColor">Transparent</Color>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Default">
+      <Color x:Key="StudioOverlayTintColor">#0C0C0E</Color>
+      <SolidColorBrush x:Key="StudioAccentGlowBrush" Color="{ThemeResource SystemAccentColor}" Opacity="0.22" />
+      <SolidColorBrush x:Key="StudioTextMutedBrush" Color="#5C5C66" /><SolidColorBrush x:Key="StudioBorderSubtleBrush" Color="#12FFFFFF" />
       <SolidColorBrush x:Key="StudioWindowBrush" Color="#E60C0C0E" />
       <SolidColorBrush x:Key="StudioSurfaceCardBrush" Color="#111114" />
       <SolidColorBrush x:Key="StudioSurfaceInsetBrush" Color="#16161A" />
@@ -58,6 +64,9 @@
       <Color x:Key="StudioAccentGlowColor">Transparent</Color>
     </ResourceDictionary>
     <ResourceDictionary x:Key="HighContrast">
+      <StaticResource x:Key="StudioOverlayTintColor" ResourceKey="SystemColorWindowColor" />
+      <SolidColorBrush x:Key="StudioAccentGlowBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioTextMutedBrush" Color="{ThemeResource SystemColorGrayTextColor}" /><SolidColorBrush x:Key="StudioBorderSubtleBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="StudioWindowBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="StudioSurfaceCardBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="StudioSurfaceInsetBrush" Color="{ThemeResource SystemColorWindowColor}" />
@@ -101,7 +110,7 @@
   <x:Double x:Key="StudioSettingsMaxWidth">780</x:Double>
   <x:Double x:Key="StudioMediumColumnWidth">268</x:Double>
   <x:Double x:Key="StudioMediumTimelineColumnWidth">236</x:Double>
-  <x:Double x:Key="StudioGreetingFontSize">40</x:Double>
+  <x:Double x:Key="StudioGreetingFontSize">36</x:Double>
   <x:Double x:Key="StudioTitleFontSize">30</x:Double>
   <x:Double x:Key="StudioCardTitleFontSize">16</x:Double>
   <x:Double x:Key="StudioBodyFontSize">13</x:Double>
@@ -155,5 +164,9 @@
   <FontFamily x:Key="StudioMonoFontFamily">Cascadia Mono</FontFamily>
   <!-- 通用缓动：0.16,1,0.3,1；200–350 ms；使用系统动画偏好。 -->
   <Duration x:Key="StudioMotionDuration">0:0:0.25</Duration>
+  <Style x:Key="StudioLinePath" TargetType="Path">
+    <Setter Property="Stroke" Value="{ThemeResource StudioTextTertiaryBrush}" /><Setter Property="StrokeThickness" Value="1.6" />
+    <Setter Property="StrokeStartLineCap" Value="Round" /><Setter Property="StrokeEndLineCap" Value="Round" /><Setter Property="StrokeLineJoin" Value="Round" />
+  </Style>
   <ThemeShadow x:Key="StudioOverlayShadow" />
 </ResourceDictionary>

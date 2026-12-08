@@ -7,6 +7,8 @@ using MediaTools.Core.Platform;
 using MediaTools.Services.Updates;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
 
@@ -72,11 +74,17 @@ public sealed partial class SettingsPage
     }
     private static void ShowProbe(ToolStatus result, TextBlock status, TextBlock path)
     {
-        status.Text = result.Found ? result.Version : result.Impact;
+        status.Text = result.Found ? "● OK" : "● 缺依赖";
+        status.Foreground = StudioMotion.Brush(status, result.Found ? "StudioSuccessBrush" : "StudioWarningBrush");
+        ToolTipService.SetToolTip(status, result.Found ? result.Version : result.Impact);
         path.Text = string.IsNullOrEmpty(result.Path) ? "自动探测：未找到可执行文件" : result.Path;
+        ToolTipService.SetToolTip(path, path.Text);
     }
     private void OnAutoUpdateToggled(object sender, RoutedEventArgs args) => SaveSettings(c => c.Updates.AutoCheckUpdates = AutoUpdateToggle.IsOn);
-    private void OnUpdateChannelChanged(object sender, SelectionChangedEventArgs args) => SaveSettings(c => c.Updates.Channel = UpdateChannelBox.SelectedIndex == 1 ? "Prerelease" : "Stable");
+    private void OnUpdateChannelClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is ToggleButton { Tag: string channel }) SaveSettings(c => c.Updates.Channel = channel);
+    }
     private async void OnCheckUpdate(object sender, RoutedEventArgs args) { if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.CheckAsync(); }
     private async void OnDownloadUpdate(object sender, RoutedEventArgs args) { if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.DownloadAsync(); }
     private async void OnInstallUpdate(object sender, RoutedEventArgs args) { if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.InstallAsync(); }
@@ -93,9 +101,14 @@ public sealed partial class SettingsPage
         bool busy = state.State is UpdateState.Checking or UpdateState.Downloading;
         CheckUpdateButton.IsEnabled = !busy;
         CheckUpdateButton.Content = state.State == UpdateState.Error ? "重试" : "检查更新";
-        UpdateStateText.Text = state.Message + (state.CheckedAt is DateTimeOffset at ? " · " + at.ToLocalTime().ToString("MM-dd HH:mm") : "");
+        // 错误原因只在下方错误卡显示一次；版本行只保留上次检查时间。
+        UpdateStateText.Text = (state.State == UpdateState.Error ? "检查未完成" : state.Message)
+            + (state.CheckedAt is DateTimeOffset at ? " · " + at.ToLocalTime().ToString("MM-dd HH:mm") : "");
         UpdateCard.Visibility = state.State is UpdateState.Available or UpdateState.Downloading or UpdateState.ReadyToInstall or UpdateState.Error ? Visibility.Visible : Visibility.Collapsed;
         UpdateTitle.Text = state.State == UpdateState.Error ? state.Message : state.Release is UpdateRelease release ? "新版本 v" + release.Version : state.Message;
+        UpdateTitle.Foreground = StudioMotion.Brush(UpdateTitle, state.State == UpdateState.Error ? "StudioErrorBrush" : "StudioTextPrimaryBrush");
+        UpdateCard.Background = StudioMotion.Brush(UpdateCard, state.State == UpdateState.Error ? "StudioSurfaceInsetBrush" : "StudioAccentSubtleBrush");
+        UpdateCard.BorderBrush = StudioMotion.Brush(UpdateCard, state.State == UpdateState.Error ? "StudioErrorBrush" : "StudioAccentBorderBrush");
         UpdateMeta.Text = state.Release is UpdateRelease item ? $"{item.Package.Size / 1048576.0:0.#} MB · {item.PublishedAt.ToLocalTime():yyyy-MM-dd}" : "";
         UpdateNotes.Text = state.Release?.Notes.Trim() ?? "";
         UpdateMeta.Visibility = state.Release is null ? Visibility.Collapsed : Visibility.Visible;
@@ -109,6 +122,20 @@ public sealed partial class SettingsPage
         CancelUpdateButton.Visibility = downloading ? Visibility.Visible : Visibility.Collapsed;
         InstallUpdateButton.Visibility = state.State == UpdateState.ReadyToInstall ? Visibility.Visible : Visibility.Collapsed;
         InstallUpdateButton.Content = "重启并安装 v" + state.Release?.Version;
+    }
+
+    internal void Reveal()
+    {
+        StudioMotion.Wire(this);
+        StudioMotion.Reveal(PageContent.Children[0] as FrameworkElement ?? PageContent, 0);
+        StudioMotion.Reveal(PageContent.Children[1] as FrameworkElement ?? PageContent, 40);
+        // 设置组按 0/40/80ms 错峰，后续组保持 80ms，避免长页等待。
+        if (SettingsEditor.Content is StackPanel groups)
+        {
+            int index = 0;
+            foreach (var child in groups.Children)
+                if (child is Border panel) StudioMotion.Reveal(panel, Math.Min(index++, 2) * 40);
+        }
     }
     private void ShowTokenState()
     {
