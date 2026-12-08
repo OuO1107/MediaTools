@@ -26,7 +26,7 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer _shellTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(700) };
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromMilliseconds(2600) };
-    private readonly Queue<string> _toasts = new();
+    private readonly Queue<StudioToast> _toasts = new();
     private readonly global::Windows.UI.ViewManagement.UISettings _motionSettings = new();
     private double _normalWidth, _normalHeight;
     private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, BossKeyNav, SettingsNav };
@@ -91,10 +91,11 @@ public sealed partial class MainWindow : Window
     private void OnShellLoaded(object sender, RoutedEventArgs args)
     {
         _loaded = true;
+        InstallShellVisuals();
         UpdateLayout();
         _shellTimer.Start();
         _ = Updates.StartAutomaticCheckAsync();
-        if (Host.Settings.LoadError is string error) ShowToast(error);
+        if (Host.Settings.LoadError is string error) ShowToast(error, ToastSeverity.Error);
         StartupTrace.Mark("Studio.ShellLoaded page=" + _currentPage);
     }
 
@@ -110,7 +111,7 @@ public sealed partial class MainWindow : Window
         if (type is null) return false;
         if (ContentFrame.CurrentSourcePageType != type || parameter is not null)
         {
-            bool moved = ContentFrame.Navigate(type, parameter, new EntranceNavigationTransitionInfo());
+            bool moved = ContentFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
             if (!moved) return false;
         }
         SyncNavigation(page);
@@ -146,6 +147,12 @@ public sealed partial class MainWindow : Window
             : args.SourcePageType == typeof(TimelinePage) ? "timeline" : args.SourcePageType == typeof(LutSplitPage) ? "lut"
             : args.SourcePageType == typeof(BossKeyPage) ? "bosskey" : args.SourcePageType == typeof(SettingsPage) ? "settings" : null;
         if (page is not null) SyncNavigation(page);
+        if (ContentFrame.Content is Page current)
+        {
+            current.Loaded -= OnPageVisualsLoaded;
+            current.Loaded += OnPageVisualsLoaded;
+            if (current.IsLoaded) OnPageVisualsLoaded(current, new RoutedEventArgs());
+        }
         StartupTrace.Mark("Studio.Navigated " + page);
     }
 
@@ -230,12 +237,11 @@ public sealed partial class MainWindow : Window
             BackgroundTaskText.Text = task.Title + progress + (tasks.Length > 1 ? $" +{tasks.Length - 1}" : "");
             ToolTipService.SetToolTip(BackgroundTaskButton, string.Join("\n", tasks.Select(t => t.Title + " · " + t.Detail)));
             AutomationProperties.SetName(BackgroundTaskButton, BackgroundTaskText.Text);
-            TaskActivityDot.Opacity = !_motionSettings.AnimationsEnabled ? 1 : 0.55 + 0.45 * (1 + Math.Sin(Environment.TickCount64 / 220.0)) / 2;
         }
         var boss = BossKey.Snapshot;
         BossKeyStatusDot.Fill = (Brush)Application.Current.Resources[boss.Hidden ? "StudioWarningBrush" : boss.Connected && boss.Registered ? "StudioSuccessBrush" : "StudioTextTertiaryBrush"];
-        ToolTipService.SetToolTip(BossKeyNav, "05 · 老板键 · " + boss.Lifecycle);
-        if (changed) UpdateLayout();
+        if (ToolTipService.GetToolTip(BossKeyNav) is ToolTip tip) tip.Content = "05 · 老板键 · " + boss.Lifecycle;
+        if (changed) { if (task is not null) AnimateTaskPill(); else Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(TaskActivityDot).StopAnimation("Opacity"); UpdateLayout(); }
     }
     private void OnBackgroundTaskClick(object sender, RoutedEventArgs args) { if (_taskPage is not null) NavigateTo(_taskPage); }
     internal void SetUpdateAvailable(bool available) => DispatcherQueue.TryEnqueue(() => UpdateStatusDot.Visibility = available ? Visibility.Visible : Visibility.Collapsed);
@@ -263,15 +269,20 @@ public sealed partial class MainWindow : Window
         finally { deferral.Complete(); }
     }
 
-    internal void ShowToast(string message)
+    internal void ShowToast(string message) => ShowToast(message, StudioToast.Infer(message));
+    internal void ShowToast(string message, ToastSeverity severity)
     {
         if (string.IsNullOrWhiteSpace(message) || _isClosed) return;
-        DispatcherQueue.TryEnqueue(() => { if (_isClosed) return; if (_toasts.Count < 8) _toasts.Enqueue(message); if (ToastHost.Visibility != Visibility.Visible) ShowNextToast(); });
+        DispatcherQueue.TryEnqueue(() => { if (_isClosed) return; if (_toasts.Count < 8) _toasts.Enqueue(new(message, severity)); if (ToastHost.Visibility != Visibility.Visible) ShowNextToast(); });
     }
     private void ShowNextToast()
     {
         if (_toasts.Count == 0 || _isClosed) return;
-        ToastText.Text = _toasts.Dequeue();
+        var toast = _toasts.Dequeue();
+        ToastText.Text = toast.Message;
+        ToastBadge.Background = StudioMotion.Brush(ShellRoot, toast.BrushKey);
+        ToastIcon.Glyph = toast.Glyph;
+        ToastIcon.Foreground = StudioMotion.Brush(ShellRoot, toast.Severity is ToastSeverity.Error or ToastSeverity.Warning ? "StudioWindowBrush" : "StudioTextOnAccentBrush");
         AutomationProperties.SetName(ToastHost, ToastText.Text);
         ToastHost.Visibility = Visibility.Visible;
         AnimateToast(true);

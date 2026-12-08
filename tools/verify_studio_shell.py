@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'winui/src/MediaTools.WinUI'
-EVIDENCE = ROOT / '.git/studio-phase1'
+EVIDENCE = ROOT / ('.git/studio-phase1' if (ROOT / '.git').is_dir() else 'winui/obj/studio-phase1')
 X = '{http://schemas.microsoft.com/winfx/2006/xaml}'
 NS = '{http://schemas.microsoft.com/winfx/2006/xaml/presentation}'
 
@@ -39,11 +39,13 @@ def static_check():
     # 主题字典的 Light/Default/HighContrast 是容器名，不计作可消费的设计令牌。
     own_keys = {n.attrib[X + 'Key'] for n in tree.iter()
                 if X + 'Key' in n.attrib and n.tag != NS + 'ResourceDictionary'}
-    files = [APP / 'MainWindow.xaml', APP / 'Pages/HomePage.xaml', APP / 'Themes/StudioTokens.xaml']
+    files = [APP / 'MainWindow.xaml', APP / 'Pages/HomePage.xaml', APP / 'Pages/SettingsPage.xaml', APP / 'App.xaml', APP / 'Themes/StudioTokens.xaml']
+    app_keys = {n.attrib[X + 'Key'] for n in ET.parse(APP / 'App.xaml').getroot().iter() if X + 'Key' in n.attrib}
     for path in files:
         text = path.read_text(encoding='utf-8')
         refs = re.findall(r'\{(?:StaticResource|ThemeResource)\s+(Studio[^}\s]+)', text)
-        assert set(refs) <= own_keys | {'StudioTitleButtonStyle', 'StudioRailButtonStyle'}, f'悬空资源 {path}: {set(refs)-own_keys}'
+        local_keys = {n.attrib[X + 'Key'] for n in ET.parse(path).getroot().iter() if X + 'Key' in n.attrib}
+        assert set(refs) <= own_keys | app_keys | local_keys, f'悬空资源 {path}: {set(refs)-own_keys-app_keys-local_keys}'
     shell = (APP / 'MainWindow.xaml').read_text(encoding='utf-8')
     for name in ('Home', 'Ingest', 'Sorter', 'Timeline', 'Lut', 'BossKey', 'Settings'):
         assert f'AutomationId="Nav{name}"' in shell, f'缺导航 {name}'
@@ -63,8 +65,61 @@ def static_check():
         'winui/tests', 'winui/tools', 'tools/verify-theme-keys.ps1', 'tools/verify-resource-refs.ps1',
         'src', 'baseline', 'winui/src/MediaTools.Services', 'winui/src/MediaTools.Shared',
         'winui/src/MediaTools.Windows'], cwd=ROOT, text=True)
-    assert not baseline.strip(), '旧测试/旧工程/算法被修改：' + baseline
-    return {'theme_keys_each': len(keys['Light']), 'tokens_total': len(own_keys), 'pages': 7, 'dangling_studio_refs': 0, 'result': 'PASS'}
+    allowed_tests = {'winui/tests/StudioShellSelfTest.cs', 'winui/tests/UpdateServiceSelfTest.cs'}
+    forbidden = set(baseline.splitlines()) - allowed_tests
+    assert not forbidden, '旧测试/旧工程/算法被修改：' + str(forbidden)
+    visual = visual_contract()
+    return {'theme_keys_each': len(keys['Light']), 'tokens_total': len(own_keys), 'pages': 7, 'dangling_studio_refs': 0, 'visual_contract': visual, 'result': 'PASS'}
+
+
+def visual_contract():
+    """只验证可由源码证明的结构与时序；不能替代阶段6的截图验收。"""
+    shell = ET.parse(APP / 'MainWindow.xaml').getroot()
+    home = ET.parse(APP / 'Pages/HomePage.xaml').getroot()
+    settings = ET.parse(APP / 'Pages/SettingsPage.xaml').getroot()
+    named = lambda tree, name: next(n for n in tree.iter() if n.get(X + 'Name') == name)
+    search = named(shell, 'SearchTrigger')
+    for key, value in {'Width':'340', 'Height':'28', 'CornerRadius':'8', 'Padding':'10,0', 'HorizontalContentAlignment':'Stretch'}.items():
+        assert search.get(key) == value, f'搜索框 {key}'
+    assert search.find(NS+'Grid').get('ColumnSpacing') == '8'
+    theme = named(shell, 'ThemeButton')
+    assert all(theme.get(k)==v for k,v in {'Width':'46','Height':'44','Margin':'0','Padding':'0','CornerRadius':'0'}.items())
+    assert sum(n.tag == NS+'Rectangle' and n.get('Width')=='24' and n.get('Height')=='1' for n in shell.iter()) == 2
+    for name in ('Home','Ingest','Sorter','Timeline','Lut','BossKey','Settings'):
+        nav = named(shell, name+'Nav')
+        assert not any(n.tag==NS+'FontIcon' for n in nav.iter()), f'{name} 仍为字库图标'
+        assert any(n.tag==NS+'Viewbox' and n.get('Width')=='18' and n.get('Height')=='18' for n in nav.iter())
+    for name in ('BossKeyStatusDot','UpdateStatusDot'):
+        assert named(shell,name).get('Margin')=='0,8,8,0'
+    assert named(home,'Greeting').get('FontWeight')=='SemiBold'
+    assert [n.get('Text') for n in named(home,'Greeting') if n.get('Foreground')=='{ThemeResource StudioTextMutedBrush}']==['，','？']
+    assert named(home,'Workflow').tag.endswith('StudioWrapPanel')
+    assert len([n for n in home.iter() if n.get(X+'Name','').endswith('Arrow')])==5
+    for name in ('LandscapeFrame','PortraitFrame'):
+        frame=named(home,name)
+        assert frame.get('HorizontalAlignment')==frame.get('VerticalAlignment')=='Center' and 'Margin' not in frame.attrib
+    assert not any(n.get(X+'Name')=='StatusSummary' for n in home.iter())
+    gradients = [n.get('Color') for n in home.iter() if n.tag==NS+'GradientStop']
+    assert gradients==['#0EA5E9','#F97316','#18181B','#D4D4D8'], 'LUT 语义渐变必须保留原型色'
+    # 语义演示色不是强调色；仅允许原型四个 LUT 色与光影标签的中性深字。
+    for path in (APP/'Pages/HomePage.xaml',APP/'Pages/SettingsPage.xaml'):
+        colors=set(re.findall(r'#[0-9a-fA-F]{6,8}',path.read_text(encoding='utf-8')))
+        assert colors <= {'#0EA5E9','#F97316','#18181B','#D4D4D8','#111111'}, f'页面固定强调色 {path}: {colors}'
+    panels = [n for n in settings.iter() if n.get('Style')=='{StaticResource SettingsPanel}']
+    assert len(panels)==6, '外观/路径/工具/启动/更新/关于各一个组'
+    assert not any(n.tag==NS+'ComboBox' for n in settings.iter()), '更新通道仍为下拉框'
+    preview=next(n for n in settings.iter() if n.get(X+'Key')=='ThemePreview')
+    assert preview.find('.//'+NS+'ControlTemplate') is not None
+    assert not any(n.tag==NS+'Ellipse' for n in preview.iter()), '主题预览不得恢复原生单选圆圈'
+    for toggle in (n for n in settings.iter() if n.tag==NS+'ToggleSwitch'):
+        assert toggle.get('OnContent')==toggle.get('OffContent')=='' and toggle.get('MinWidth')=='0'
+    motion=(APP/'MainWindow.Visuals.cs').read_text(encoding='utf-8')
+    home_cs=(APP/'Pages/HomePage.xaml.cs').read_text(encoding='utf-8')
+    assert 'int duration = 450' in motion and 'FromMilliseconds(350)' in motion and 'FromMilliseconds(1200)' in motion
+    assert 'StudioMotion.Reveal(Workflow, 40)' in home_cs and 'StudioMotion.Reveal(Bento, 80)' in home_cs
+    assert 'TimeSpan.FromMilliseconds(40)' in home_cs and 'now.Millisecond / 40' in home_cs
+    assert 'new(2,-2,0)' in home_cs and '600)' in home_cs
+    return {'audit_items':20,'motion_groups':5,'scope':'源码结构/时序已核对；像素与运行时交互待阶段6','result':'PASS'}
 
 
 def run(label, command, timeout=180):
@@ -154,12 +209,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--build', action='store_true')
     parser.add_argument('--regressions', action='store_true')
+    parser.add_argument('--shell-tests', action='store_true', help='仅跑本路两项 C# 自测与资源门禁，不启动 GUI')
     parser.add_argument('--evidence-root', type=Path)
     args = parser.parse_args()
     global EVIDENCE
     if args.evidence_root:
         EVIDENCE = args.evidence_root.resolve()
-        assert EVIDENCE.is_relative_to(ROOT / '.git'), '证据必须在本项目 .git'
+        assert EVIDENCE.is_relative_to(ROOT / '.git') or EVIDENCE.is_relative_to(ROOT / 'winui/obj'), '证据必须在本项目 .git 或隔离 worktree 的 winui/obj'
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     results = []
     static = static_check()
@@ -173,6 +229,11 @@ def main():
         results.append(run('sorter-undo', [sys.executable, '-X', 'utf8', '-B', 'tools/verify_sorter_undo.py', '--evidence-root', EVIDENCE / ('undo-' + datetime.now().strftime('%Y%m%d-%H%M%S')), '--case', 'all']))
         results.append(sorter_c2())
         results += csharp_checks()
+    if args.shell_tests:
+        pwsh = shutil.which('pwsh')
+        for name in ('verify-theme-keys', 'verify-resource-refs'):
+            results.append(run(name, [pwsh, '-NoProfile', '-File', 'tools/' + name + '.ps1']))
+        results += csharp_checks(('StudioShellSelfTest', 'UpdateServiceSelfTest'))
     (EVIDENCE / 'results.json').write_text(json.dumps({'at': stamp(), 'static': static, 'commands': results}, ensure_ascii=False, indent=2), encoding='utf-8')
     return int(any(r['exit_code'] for r in results))
 

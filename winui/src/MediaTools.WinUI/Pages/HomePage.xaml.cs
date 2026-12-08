@@ -3,6 +3,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Threading.Tasks;
 using MediaTools.Core.Platform;
 using MediaTools.WinUI.Ingest;
@@ -23,8 +24,8 @@ public sealed partial class HomePage : Page
     private bool _active, _refreshing;
     private DateTime _lastDraftRead = DateTime.MinValue;
     private HomeDraft[] _drafts = [];
-    private string _tools = "工具链检查中…";
     private string _chord = string.Empty;
+    private double _capacity;
     public HomePage()
     {
         InitializeComponent();
@@ -33,6 +34,7 @@ public sealed partial class HomePage : Page
         ActualThemeChanged += (_, _) => { MiniKeys.Children.Clear(); ShowStatus(); DrawDraft(); };
         _clock.Tick += (_, _) => ShowClock();
         _status.Tick += async (_, _) => { ShowStatus(); await RefreshAsync(); };
+        Loaded += (_, _) => InstallCardMotion();
     }
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {
@@ -48,8 +50,8 @@ public sealed partial class HomePage : Page
             || shell.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
         { _clock.Stop(); return; }
         var now = DateTime.Now;
-        DateText.Text = now.ToString("yyyy年M月d日 · dddd", CultureInfo.GetCultureInfo("zh-CN"));
-        Greeting.Text = (now.Hour < 6 ? "夜深了" : now.Hour < 12 ? "早上好" : now.Hour < 18 ? "下午好" : "晚上好") + "，从哪一步开始？";
+        DateText.Text = now.ToString("yyyy.MM.dd · ddd", CultureInfo.InvariantCulture).ToUpperInvariant();
+        GreetingWord.Text = now.Hour < 6 ? "夜深了" : now.Hour < 12 ? "早上好" : now.Hour < 18 ? "下午好" : "晚上好";
         ClockText.Text = now.ToString("HH:mm:ss:") + (now.Millisecond / 40).ToString("00");
         if (!_clock.IsEnabled) _clock.Start();
     }
@@ -64,7 +66,7 @@ public sealed partial class HomePage : Page
             var data = await Task.Run(() =>
             {
                 var cards = CardIngestService.GetRemovableDrives();
-                string name = "尚未插入存储卡", detail = "先极速拷，再后台校验", capacity = "等待可移动盘"; double used = 0;
+                string name = "尚未插入存储卡", detail = "先极速拷，再后台校验", capacity = "等待插入存储卡"; double used = 0;
                 if (cards.Count > 0)
                 {
                     var first = cards[0]; name = first.DisplayName;
@@ -72,12 +74,11 @@ public sealed partial class HomePage : Page
                     catch (IOException) { capacity = "存储卡已移除"; } catch (UnauthorizedAccessException) { capacity = "卷容量暂不可读"; }
                 }
                 var drafts = draftsDue ? HomePageSupport.ReadDrafts(settings.Workspace.DraftRoot) : null;
-                string tools = string.Join(" · ", new[] { ("Python", ToolLocator.LocatePython(settings.Tools, false).Found), ("ffprobe", ToolLocator.LocateFfprobe(settings.Tools, false).Found), ("ffmpeg", ToolLocator.LocateFfmpeg(settings.Tools, false).Found) }.Select(t => t.Item1 + (t.Item2 ? " 已定位" : " 未找到")));
-                return (cards.Count, name, detail, capacity, used, drafts, tools);
+                return (cards.Count, name, detail, capacity, used, drafts);
             });
             if (!_active) return;
-            CardCount.Text = data.Count + " 张卡"; CardName.Text = data.name; CardDetail.Text = data.detail; CapacityText.Text = data.capacity; CapacityBar.Value = data.used;
-            _tools = data.tools;
+            CardCount.Text = data.Count + " 张卡"; CardName.Text = data.name; CardDetail.Text = data.detail; CapacityText.Text = data.capacity;
+            _capacity = data.used; UpdateCapacity();
             if (data.drafts is not null)
             {
                 _drafts = data.drafts; _lastDraftRead = DateTime.Now;
@@ -88,7 +89,7 @@ public sealed partial class HomePage : Page
             }
             ShowStatus();
         }
-        catch (Exception error) { StatusSummary.Text = "概览状态暂不可读：" + error.Message; }
+        catch (Exception error) { MainWindow.ActiveShell?.ShowToast("概览状态暂不可读：" + error.Message, ToastSeverity.Warning); }
         finally { _refreshing = false; }
     }
     private Brush ResourceBrush(string key)
@@ -112,16 +113,28 @@ public sealed partial class HomePage : Page
         BossState.Text = boss.Hidden ? "已隐藏" : boss.Connected ? "守护中" : "未启动";
         BossState.Foreground = ResourceBrush(boss.Hidden ? "StudioWarningBrush" : boss.Connected ? "StudioSuccessBrush" : "StudioTextSecondaryBrush");
         var bindings = boss.Bindings;
-        BossTarget.Text = bindings.Length > 0 ? $"→ {bindings[0].Title} 等 {bindings.Length} 个窗口" : "未绑定窗口";
-        string chord = boss.Connected && boss.Registered ? boss.ActualChord.ToString() : string.Empty;
+        BossTarget.Text = bindings.Length > 0 ? $"→ {bindings[0].Title} 等 {bindings.Length} 个窗口" : "→ 未绑定窗口";
+        string chord = (boss.Connected && boss.Registered ? boss.ActualChord : shell.BossKey.Preferences.Saved).ToString();
         if (_chord != chord || MiniKeys.Children.Count == 0)
         {
             _chord = chord; MiniKeys.Children.Clear();
-            var keys = chord.Length == 0 ? new[] { "未生效" } : chord.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            foreach (string key in keys) MiniKeys.Children.Add(new Border { CornerRadius = new(7), Padding = new(10, 10, 10, 13), Background = ResourceBrush("StudioKeycapTopBrush"), BorderBrush = ResourceBrush("StudioKeycapSideBrush"), BorderThickness = new(1, 1, 1, 4), Child = new TextBlock { Text = key, FontSize = 12, FontFamily = new FontFamily("Cascadia Mono"), Foreground = ResourceBrush("StudioTextPrimaryBrush") } });
+            var keys = chord.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            foreach (string key in keys)
+            {
+                bool modifier = key is "Ctrl" or "Alt" or "Shift" or "Win";
+                var gradient = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
+                if (modifier)
+                {
+                    gradient.GradientStops.Add(new GradientStop { Offset = 0, Color = ((SolidColorBrush)ResourceBrush("StudioKeycapTopBrush")).Color });
+                    gradient.GradientStops.Add(new GradientStop { Offset = 1, Color = ((SolidColorBrush)ResourceBrush("StudioKeycapBottomBrush")).Color });
+                }
+                var keycap = new Border { Height = 37, MinWidth = 34, CornerRadius = new(8), Padding = new(0,0,0,3),
+                    Background = ResourceBrush(modifier ? "StudioKeycapSideBrush" : "StudioAccentKeycapSideBrush"),
+                    Child = new Border { CornerRadius = new(8), Padding = new(9,0,9,0), Background = modifier ? gradient : ResourceBrush("StudioAccentBrush"),
+                        Child = new TextBlock { Text = key, FontSize = 11.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = new FontFamily("Cascadia Mono"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Foreground = ResourceBrush(modifier ? "StudioTextPrimaryBrush" : "StudioTextOnAccentBrush") } } };
+                MiniKeys.Children.Add(keycap);
+            }
         }
-        var tasks = shell.Tasks.Snapshot;
-        StatusSummary.Text = _tools + "  /  " + (tasks.Length == 0 ? "当前没有后台任务" : string.Join(" · ", tasks.Select(t => t.Title + (t.Percent is double p ? $" {p:0}%" : ""))));
     }
     private void DrawDraft()
     {
@@ -157,25 +170,52 @@ public sealed partial class HomePage : Page
         bool narrow = ActualWidth < 760, wide = ActualWidth >= 1080;
         PageContent.Padding = narrow ? new(14,18,14,30) : wide ? new(38,30,38,44) : new(22,24,22,36);
         Grid.SetRow(ClockPanel, narrow ? 1 : 0); Grid.SetColumn(ClockPanel, narrow ? 0 : 1);
-        Greeting.FontSize = narrow ? 30 : 40;
-        Workflow.ColumnDefinitions.Clear();
-        if (narrow) { Workflow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); Workflow.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); Workflow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); }
-        else for (int i = 0; i < 8; i++) Workflow.ColumnDefinitions.Add(new() { Width = i % 2 == 0 ? GridLength.Auto : new(1, GridUnitType.Star) });
-        Grid.SetColumnSpan(WorkflowLabel, narrow ? 3 : 1);
-        var flows = new[] { FlowIngest, FlowSorter, FlowTimeline, FlowLut };
-        for (int i = 0; i < flows.Length; i++) { Grid.SetRow(flows[i], narrow ? i / 2 + 1 : 0); Grid.SetColumn(flows[i], narrow ? (i % 2) * 2 : i * 2 + 1); }
-        var arrows = new[] { FlowArrow1, FlowArrow2, FlowArrow3 };
-        for (int i = 0; i < arrows.Length; i++) { Grid.SetRow(arrows[i], narrow ? i / 2 + 1 : 0); Grid.SetColumn(arrows[i], narrow ? 1 : i * 2 + 2); }
-        FlowArrow2.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        Greeting.FontSize = narrow ? 28 : 36;
         Bento.ColumnDefinitions.Clear(); Bento.RowDefinitions.Clear();
         if (narrow) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         else { Bento.ColumnDefinitions.Add(new() { Width = new(wide ? 1.25 : 1.15, GridUnitType.Star) }); Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); }
-        for (int i = 0; i < (narrow ? 5 : wide ? 2 : 3); i++) Bento.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        for (int i = 0; i < (narrow ? 5 : wide ? 2 : 3); i++) Bento.RowDefinitions.Add(new() { Height = GridLength.Auto, MinHeight = narrow ? 0 : i == 0 ? 210 : 200 });
         Place(SorterTile, 0, 0, narrow ? 1 : 2); Place(IngestTile, narrow ? 1 : 0, narrow ? 0 : 1);
         Place(LutTile, narrow ? 2 : wide ? 0 : 1, narrow ? 0 : wide ? 2 : 1);
         Place(DraftTile, narrow ? 3 : wide ? 1 : 2, narrow || !wide ? 0 : 1);
         Place(BossTile, narrow ? 4 : wide ? 1 : 2, narrow ? 0 : wide ? 2 : 1);
-        SorterTile.MinHeight = narrow ? 270 : 384;
+        SorterTile.MinHeight = narrow ? 270 : 422;
     }
     private static void Place(FrameworkElement element, int row, int column, int span = 1) { Grid.SetRow(element, row); Grid.SetColumn(element, column); Grid.SetRowSpan(element, span); }
+
+    internal void Reveal()
+    { StudioMotion.Reveal(GreetingGrid, 0); StudioMotion.Reveal(Workflow, 40); StudioMotion.Reveal(Bento, 80); }
+    private bool _cardMotionInstalled;
+    private void InstallCardMotion()
+    {
+        if (_cardMotionInstalled) return;
+        _cardMotionInstalled = true;
+        foreach (var pair in new[] { (SorterTile, SorterArrow), (IngestTile, IngestArrow), (LutTile, LutArrow), (DraftTile, DraftArrow), (BossTile, BossArrow) })
+        {
+            void Hover(bool over)
+            {
+                StudioMotion.Translate(pair.Item2, over ? new(2,-2,0) : Vector3.Zero, 250);
+                StudioMotion.TintShapes(pair.Item2, ResourceBrush(over ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 250);
+            }
+            pair.Item1.PointerEntered += (_, _) => Hover(true);
+            pair.Item1.PointerExited += (_, _) => Hover(false);
+        }
+        SorterTile.PointerEntered += (_, _) => AnimateFrames(true);
+        SorterTile.PointerExited += (_, _) => AnimateFrames(false);
+    }
+    private bool _framesHovered;
+    private void OnFramesSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        LandscapeFrame.Width = Frames.ActualWidth * .62; LandscapeFrame.Height = LandscapeFrame.Width * 9 / 16;
+        PortraitFrame.Height = Frames.ActualHeight * .72; PortraitFrame.Width = PortraitFrame.Height * 9 / 16;
+        AnimateFrames(_framesHovered);
+    }
+    private void AnimateFrames(bool over)
+    {
+        bool wasHovered = _framesHovered; _framesHovered = over;
+        StudioMotion.Scale(LandscapeFrame, wasHovered ? new(66f/62,66f/62,1) : Vector3.One, over ? new(66f/62,66f/62,1) : Vector3.One, 600);
+        StudioMotion.Scale(PortraitFrame, wasHovered ? new(78f/72,78f/72,1) : Vector3.One, over ? new(78f/72,78f/72,1) : Vector3.One, 600);
+    }
+    private void OnCapacitySizeChanged(object sender, SizeChangedEventArgs args) => UpdateCapacity();
+    private void UpdateCapacity() => CapacityFill.Width = Math.Max(0, CapacityTrack.ActualWidth * _capacity / 100);
 }

@@ -15,7 +15,7 @@ namespace MediaTools.WinUI.Pages
             var row = (Grid)card.Child;
             var header = (FrameworkElement)row.Children[0];
             var content = (FrameworkElement)row.Children[1];
-            bool wrapped = args.NewSize.Width < (double)Resources["SettingsCardWrapThreshold"];
+            bool wrapped = content is not ToggleSwitch && args.NewSize.Width < (double)Resources["SettingsCardWrapThreshold"];
 
             Grid.SetRow(content, wrapped ? 1 : 0);
             Grid.SetColumn(content, wrapped ? 0 : 1);

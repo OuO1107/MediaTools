@@ -77,6 +77,7 @@ namespace MediaTools.WinUI
             Brush(dictionary, "StudioAccentPressedBrush", accent, 0.8);
             Brush(dictionary, "StudioAccentSubtleBrush", accent, 0.08);
             Brush(dictionary, "StudioAccentBorderBrush", accent, 0.45);
+            Brush(dictionary, "StudioAccentGlowBrush", accent, 0.22);
             Brush(dictionary, "StudioTextOnAccentBrush", foreground);
             Brush(dictionary, "StudioAccentKeycapTopBrush", Mix(accent, Microsoft.UI.Colors.White, 0.16));
             Brush(dictionary, "StudioAccentKeycapSideBrush", Mix(accent, Microsoft.UI.Colors.Black, 0.5));
