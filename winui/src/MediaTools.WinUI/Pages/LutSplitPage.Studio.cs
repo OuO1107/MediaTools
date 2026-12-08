@@ -1,0 +1,147 @@
+#nullable enable
+using System;
+using System.Threading.Tasks;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+using Windows.System;
+using Windows.UI.Core;
+
+namespace MediaTools.WinUI.Pages;
+
+public sealed partial class LutSplitPage
+{
+    private readonly Stage4CompareState _compare = new();
+    private const VirtualKey BackslashKey = (VirtualKey)220;
+    private bool _wipeDragging;
+    private TextBlock? _valueDragging;
+    private double _valueOrigin;
+    private double _valueStart;
+    private bool _valueMoved;
+    private bool _editorClosing;
+    private long _valueClickVersion;
+    private static bool ShiftHeld => (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & CoreVirtualKeyStates.Down) != 0;
+    private void ConfigureStudioInteractions()
+    {
+        KeyDown += OnStudioKeyDown; KeyUp += OnStudioKeyUp;
+        Unloaded += OnStudioUnloaded;
+        LostFocus += (_, _) => { if (_compare.OriginalHeld && (InputKeyboardSource.GetKeyStateForCurrentThread(BackslashKey) & CoreVirtualKeyStates.Down) == 0) { _compare.Hold(false); UpdatePreviewVisibility(); } };
+    }
+    private void OnStudioUnloaded(object sender, RoutedEventArgs args) => LeaveStudioPage();
+    private void LeaveStudioPage()
+    {
+        _active=false; _compare.Leave(); _wipeDragging=false; _valueDragging=null; _valueClickVersion++;
+        _previewTimer.Stop(); _playbackTimer.Stop(); _operation?.Cancel(); InvalidatePreview(); CloseVideo();
+        OriginalImage.Source=null; ResultImage.Source=null;
+    }
+    private bool InputFocused() => FocusManager.GetFocusedElement(XamlRoot) is TextBox or NumberBox or PasswordBox;
+    private void OnStudioKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (!_active || InputFocused()) return;
+        if (args.Key == BackslashKey) { _compare.Hold(true); UpdatePreviewVisibility(); args.Handled=true; }
+        else if (args.Key == VirtualKey.Space) { OnPlayPause(sender, args); args.Handled=true; }
+        else if (args.Key is VirtualKey.Left or VirtualKey.Right) { StepVideo((args.Key == VirtualKey.Left ? -1 : 1) * (ShiftHeld ? 10 : 1)); args.Handled=true; }
+    }
+    private void OnStudioKeyUp(object sender, KeyRoutedEventArgs args)
+    { if (args.Key == BackslashKey) { _compare.Hold(false); UpdatePreviewVisibility(); args.Handled=true; } }
+    private void OnComparisonMode(object sender, RoutedEventArgs args)
+    {
+        if (!_ready || sender is not ToggleButton button) return;
+        _compare.Select((string)button.Tag);
+        WipeButton.IsChecked=_compare.Mode=="wipe"; ResultButton.IsChecked=_compare.Mode=="result"; CompareButton.IsChecked=_compare.Mode=="original";
+        UpdatePreviewVisibility();
+    }
+    private void OnStageSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        double width=args.NewSize.Width; bool stacked=width<=1080;
+        PageRoot.Padding=width<=760 ? new Thickness(14,18,14,30) : stacked ? new Thickness(22,24,22,36) : new Thickness(38,30,38,44);
+        ControlsColumn.Width=stacked ? new GridLength(0) : new GridLength(330);
+        Grid.SetColumn(ControlsPanel,stacked?0:1); Grid.SetRow(ControlsPanel,stacked?1:0);
+        bool narrow=width<=760;
+        Grid.SetColumn(HeaderActions,narrow?0:1); Grid.SetRow(HeaderActions,narrow?1:0);
+        Grid.SetColumnSpan(ReferenceNameText,narrow?3:1);
+        Grid.SetRow(PickImageButton,narrow?1:0); Grid.SetColumn(PickImageButton,narrow?0:1);
+        Grid.SetRow(ComparisonPanel,narrow?1:0); Grid.SetColumn(ComparisonPanel,narrow?1:2); Grid.SetColumnSpan(ComparisonPanel,narrow?2:1);
+    }
+    private void OnViewportSizeChanged(object sender, SizeChangedEventArgs args)
+    { if (Viewport.ActualWidth>0) Viewport.Height=Viewport.ActualWidth*9/16; UpdateWipe(); }
+    private void UpdateWipe()
+    {
+        if (Viewport is null) return;
+        double width=Viewport.ActualWidth, height=Viewport.ActualHeight, split=width*_compare.Split/100;
+        bool wipe=_compare.VisibleMode=="wipe" && !_playing;
+        ResultImage.Clip=wipe ? new RectangleGeometry { Rect=new Rect(split,0,Math.Max(0,width-split),height) } : null;
+        WipeOverlay.Visibility=wipe ? Visibility.Visible:Visibility.Collapsed;
+        WipeLine.Height=height; Canvas.SetLeft(WipeLine,split-1); Canvas.SetLeft(WipeKnob,split-14); Canvas.SetTop(WipeKnob,height/2-14);
+        OriginalPill.Visibility=_compare.VisibleMode=="result" && !_playing ? Visibility.Collapsed : Visibility.Visible;
+        EffectPill.Visibility=_compare.VisibleMode=="original" || _playing ? Visibility.Collapsed : Visibility.Visible;
+    }
+    private void OnWipePressed(object sender, PointerRoutedEventArgs args)
+    { if (_compare.VisibleMode!="wipe" || _playing) return; _wipeDragging=true; Viewport.CapturePointer(args.Pointer); MoveWipe(args); }
+    private void OnWipeMoved(object sender, PointerRoutedEventArgs args) { if (_wipeDragging) MoveWipe(args); }
+    private void OnWipeReleased(object sender, PointerRoutedEventArgs args) { _wipeDragging=false; Viewport.ReleasePointerCaptures(); }
+    private void MoveWipe(PointerRoutedEventArgs args) { _compare.Move(Stage4Interaction.Percent(args.GetCurrentPoint(Viewport).Position.X,Viewport.ActualWidth)); UpdateWipe(); args.Handled=true; }
+    private void OnViewportDoubleTapped(object sender, DoubleTappedRoutedEventArgs args) { _compare.Center(); UpdateWipe(); MainWindow.ActiveShell?.ShowToast("分屏已归中 50%"); args.Handled=true; }
+    private Slider ParameterSlider(object tag) => (tag as string) switch { "light" => LightSlider, "protect" => ProtectSlider, _ => ColorSlider };
+    private TextBlock ParameterLabel(object tag) => (tag as string) switch { "light" => LightValueText, "protect" => ProtectValueText, _ => ColorValueText };
+    private TextBox ParameterEditor(object tag) => (tag as string) switch { "light" => LightEditor, "protect" => ProtectEditor, _ => ColorEditor };
+    private void OnSliderWheel(object sender, PointerRoutedEventArgs args)
+    { if (IsLocked || sender is not Slider slider) return; slider.Value=Stage4Interaction.Wheel(slider.Value,args.GetCurrentPoint(slider).Properties.MouseWheelDelta,ShiftHeld,slider.Maximum); args.Handled=true; }
+    private void OnValueWheel(object sender, PointerRoutedEventArgs args)
+    { if (sender is FrameworkElement element) OnSliderWheel(ParameterSlider(element.Tag),args); }
+    private void OnSliderDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
+    { if (IsLocked || sender is not Slider slider) return; slider.Value=slider==ProtectSlider?0:100; args.Handled=true; }
+    private void OnValueDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
+    { _valueClickVersion++; if (sender is FrameworkElement element) { CloseEditor(ParameterEditor(element.Tag),false); OnSliderDoubleTapped(ParameterSlider(element.Tag),args); } }
+    private void OnValuePressed(object sender, PointerRoutedEventArgs args)
+    {
+        if (IsLocked || sender is not TextBlock label) return;
+        _valueClickVersion++;
+        _valueDragging=label; _valueOrigin=args.GetCurrentPoint(this).Position.X; _valueStart=ParameterSlider(label.Tag).Value; _valueMoved=false; label.CapturePointer(args.Pointer); args.Handled=true;
+    }
+    private void OnValueMoved(object sender, PointerRoutedEventArgs args)
+    {
+        if (_valueDragging is null) return;
+        double distance=args.GetCurrentPoint(this).Position.X-_valueOrigin;
+        if (Math.Abs(distance)>2) _valueMoved=true;
+        if (_valueMoved) { var slider=ParameterSlider(_valueDragging.Tag); slider.Value=Stage4Interaction.Scrub(_valueStart,distance,slider.Maximum); }
+        args.Handled=true;
+    }
+    private void OnValueReleased(object sender, PointerRoutedEventArgs args)
+    {
+        if (_valueDragging is not TextBlock label) return;
+        _valueDragging=null; label.ReleasePointerCaptures();
+        if (!_valueMoved) _=OpenValueEditorAsync(label,++_valueClickVersion);
+        args.Handled=true;
+    }
+    private async Task OpenValueEditorAsync(TextBlock label,long version)
+    {
+        await Task.Delay(500);
+        if (version!=_valueClickVersion || !_active || IsLocked) return;
+        var editor=ParameterEditor(label.Tag); editor.Text=ParameterSlider(label.Tag).Value.ToString("0"); label.Visibility=Visibility.Collapsed; editor.Visibility=Visibility.Visible; editor.Focus(FocusState.Programmatic); editor.SelectAll();
+    }
+    private void OnEditorKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (sender is not TextBox editor || args.Key is not (VirtualKey.Enter or VirtualKey.Escape)) return;
+        CloseEditor(editor,args.Key==VirtualKey.Enter); args.Handled=true;
+    }
+    private void OnEditorLostFocus(object sender, RoutedEventArgs args) { if (sender is TextBox editor) CloseEditor(editor,true); }
+    private void CloseEditor(TextBox editor,bool commit)
+    {
+        if (_editorClosing || editor.Visibility!=Visibility.Visible) return; _editorClosing=true;
+        var slider=ParameterSlider(editor.Tag);
+        if (commit && !IsLocked && Stage4Interaction.TryValue(editor.Text,slider.Maximum,out double value)) slider.Value=value;
+        editor.Visibility=Visibility.Collapsed; ParameterLabel(editor.Tag).Visibility=Visibility.Visible; _editorClosing=false;
+    }
+    private void OnVideoWheel(object sender, PointerRoutedEventArgs args)
+    { StepVideo(Math.Sign(args.GetCurrentPoint(PositionSlider).Properties.MouseWheelDelta)*(ShiftHeld?10:1)); args.Handled=true; }
+    private void UpdateModeBrushes()
+    {
+        foreach (var button in new[] { ColorModeButton,LightModeButton,OriginalModeButton,RebuildModeButton })
+        { bool selected=button.IsChecked==true; button.Background=(Brush)Application.Current.Resources[selected?"StudioAccentSubtleBrush":"StudioSurfaceInsetBrush"]; button.BorderBrush=(Brush)Application.Current.Resources[selected?"StudioAccentBorderBrush":"StudioBorderBrush"]; }
+    }
+}

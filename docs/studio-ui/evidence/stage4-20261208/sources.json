@@ -1,0 +1,50 @@
+[
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml",
+    "SHA256": "6C1206E1BE0E5E0541173AFC95B50F507B48D6B8D0D1EEC7322EF78C005E3DF0"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/TimelinePage.xaml.cs",
+    "SHA256": "3B85482B30659A9517BFB79B38CB2131E2B37E718A9F2AADA61C4B99F98834EE"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/TimelinePage.Studio.cs",
+    "SHA256": "6A5AA842CD74BCEF78B2A2C8B1EF300B541562E6283D1E7297FA7E4AD69A8752"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/LutSplitPage.xaml",
+    "SHA256": "8D6B3FAC44E2C49F24AC04BAA38A1C82DA4538CD07234EC44750FB866B0D7A5F"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/LutSplitPage.xaml.cs",
+    "SHA256": "673ADDD0E4554C74BEDEC07AE4397C6E9564A7C00E1731DB9483AB4BCFEC49DD"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/LutSplitPage.Studio.cs",
+    "SHA256": "D07E27CFE3415BBA6CA16853D871B581802FFDC3B938C1BB29959718856F2A1D"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/Stage4CubeMetadata.cs",
+    "SHA256": "E3F10606B5FDEB87711F4162ED2E4BAC7F37EEA954C0F5A47E526102FFF9B407"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/Stage4DraftDisplay.cs",
+    "SHA256": "87761383B05C1B80621968DCD667A04C4CC4EA149D1A8D85C55A889152F0884F"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/Stage4Interaction.cs",
+    "SHA256": "549F070A88E71287066CA3AE46302121D405296E161F3BAE6C7EEF306609C7E0"
+  },
+  {
+    "Path": "winui/src/MediaTools.WinUI/Pages/Stage4Waveform.cs",
+    "SHA256": "356960A18A1CA3608C9E20138667A81916D4FE4B8DCAD5C50270A6C584D00B17"
+  },
+  {
+    "Path": "winui/tests/RunStage4TimelineLutSelfTest.ps1",
+    "SHA256": "4710894710E37BEA51A0BD7260263F837696B563EFE3CB2460798CBF7C746189"
+  },
+  {
+    "Path": "winui/tests/Stage4TimelineLutSelfTest.cs",
+    "SHA256": "F57E30CAEF5C3DDD8865A2E2C3CB24AD8AF4E01284F6C83FBB6F4FA3495D7A18"
+  }
+]

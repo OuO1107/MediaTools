@@ -1,0 +1,70 @@
+PASS 时间线起点映射
+PASS 时间线中心映射
+PASS 时间线终点映射
+PASS 时间线越界截断
+PASS 窄画板与非法位置
+PASS 真实草稿五项元数据
+PASS 真实五轨布局
+PASS 微秒片段映射
+PASS 真实黄旗位置与标签
+PASS 字幕不支持样式提示
+PASS 草稿真实波形无随机样本
+PASS 缺失草稿不伪造数据
+PASS 非法草稿结构安全返回
+PASS LUT初始分屏50%
+PASS LUT分屏左边界
+PASS LUT分屏右边界
+PASS 双击归中50%
+PASS 按住反斜杠原图
+PASS 松开恢复分屏
+PASS 松开恢复纯结果
+PASS 离页清理按键状态
+PASS 返回保留比较模式
+PASS 滚轮加1%
+PASS Shift滚轮减10%
+PASS 参数轮调边界
+PASS 数值横向Scrub与边界
+PASS 精确内联输入
+PASS 拒绝非法参数
+PASS 内联输入限幅
+PASS 真实50fps步进
+PASS Shift10帧步进
+PASS 视频头尾截断
+PASS 导航与Unloaded停止播放取消预览接线
+PASS 在途预览迟到结果隔离
+PASS 返回重排与离页释放图像
+PASS 输入焦点屏蔽快捷键
+PASS LUT页内断点
+PASS 视频真实帧率元数据接线
+PASS 播放头黄旗拖拽接线
+PASS 350ms完成卡与系统动画偏好
+PASS TimelinePage.xaml无悬空Token
+PASS TimelinePage.xaml无固定强调色
+PASS TimelinePage.xaml无笨重Expander
+PASS LutSplitPage.xaml无悬空Token
+PASS LutSplitPage.xaml无固定强调色
+PASS LutSplitPage.xaml无笨重Expander
+PASS 服务参数不启用覆盖
+PASS LUT域元信息读原始头不虚构
+PASS 真实Python批量导出4份
+PASS 真实产物数量服务校验
+PASS UTF-8无BOM中文TITLE 中文原始_color_C100_L100_P000.cube
+PASS DOMAIN六位小数 中文原始_color_C100_L100_P000.cube
+PASS 全部采样六位小数 中文原始_color_C100_L100_P000.cube
+PASS UTF-8无BOM中文TITLE 中文原始_light_C100_L100_P000.cube
+PASS DOMAIN六位小数 中文原始_light_C100_L100_P000.cube
+PASS 全部采样六位小数 中文原始_light_C100_L100_P000.cube
+PASS UTF-8无BOM中文TITLE 中文原始_original_C100_L100_P000.cube
+PASS DOMAIN六位小数 中文原始_original_C100_L100_P000.cube
+PASS 全部采样六位小数 中文原始_original_C100_L100_P000.cube
+PASS UTF-8无BOM中文TITLE 中文原始_rebuild_C100_L100_P000.cube
+PASS DOMAIN六位小数 中文原始_rebuild_C100_L100_P000.cube
+PASS 全部采样六位小数 中文原始_rebuild_C100_L100_P000.cube
+PASS 原LUT identity夹具导出误差≤1e-6
+PASS 真实同名冲突明确拒绝
+PASS 冲突后4份文件原字节不变
+PASS LUT源文件只读不变
+PASS 缺完成协议拒绝成功
+PASS 真实FFmpeg PCM峰值波形
+PASS 真实波形读取取消安全返回
+Stage4TimelineLutSelfTest: 69 checks PASS at 2026-12-08T15:07:27+08:00

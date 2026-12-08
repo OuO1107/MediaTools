@@ -3,6 +3,8 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core.Platform;
@@ -105,6 +107,7 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
             _isActive = false;
+            _waveformOperation?.Cancel();
             _progressTimer.Stop();
             base.OnNavigatedFrom(args);
         }
@@ -116,6 +119,7 @@ namespace MediaTools.WinUI.Pages
             PickRootButton.IsEnabled = !IsLocked;
             ScanButton.IsEnabled = !IsLocked;
             DraftList.IsEnabled = !IsLocked;
+            DraftSearch.IsEnabled = !IsLocked;
             TimecodeBox.IsEnabled = !IsLocked;
             OutputPathBox.IsEnabled = !IsLocked;
             PickOutputButton.IsEnabled = !IsLocked;
@@ -251,10 +255,15 @@ namespace MediaTools.WinUI.Pages
                     if (!Directory.Exists(full) && !(File.Exists(full)
                         && Path.GetFileName(full).Equals("draft_content.json", StringComparison.OrdinalIgnoreCase)))
                         throw new ArgumentException("路径不存在，或不是目录／draft_content.json 文件。");
-                    return new DraftDiscoveryService().Scan(full);
+                    var discovered = new DraftDiscoveryService().Scan(full);
+                    foreach (var project in discovered)
+                        project.Drafts = project.Drafts.Select(draft => (DraftEntry)Stage4DraftDisplay.Create(draft)).ToList();
+                    return discovered;
                 });
                 var drafts = TimelinePageSupport.Flatten(projects);
+                _drafts = drafts;
                 DraftList.ItemsSource = drafts;
+                DraftSearch.PlaceholderText = $"搜索 {drafts.Count} 个草稿";
                 if (drafts.Count == 1) DraftList.SelectedIndex = 0;
                 DraftList.Visibility = drafts.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
                 DraftsEmptyText.Visibility = drafts.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -278,7 +287,9 @@ namespace MediaTools.WinUI.Pages
 
         private void OnDraftSelectionChanged(object sender, SelectionChangedEventArgs args)
         {
+            foreach (var draft in _drafts.OfType<Stage4DraftDisplay>()) draft.Select(draft==DraftList.SelectedItem);
             ShowSelectedDraft();
+            _ = LoadSelectedTimelineAsync();
             UpdateControls();
         }
 
@@ -307,7 +318,7 @@ namespace MediaTools.WinUI.Pages
             if (IsLocked || DraftList.SelectedItem is not DraftEntry draft) return;
             // 启动时快照；切页与后续编辑都不能改写运行中的参数或结果路径。
             ResolveOptions options = TimelinePageSupport.CreateOptions(RootPathBox.Text,
-                TimecodeBox.SelectedIndex, OutputPathBox.Text, OpenAfterBox.IsChecked == true);
+                TimecodeBox.SelectedIndex, OutputPathBox.Text, OpenAfterBox.IsOn);
             string output = TimelinePageSupport.OutputFor(draft, options.OutputDirectory);
             ToolOptions tools = _settings.Snapshot.Tools;
             ToolStatus? pythonStatus = null;
@@ -326,8 +337,11 @@ namespace MediaTools.WinUI.Pages
             CurrentItemText.Text = "当前项：" + draft.DisplayTitle + "\n" + draft.JsonPath;
             StatusText.Text = "正在准备转换工具…";
             DetailsText.Text = "等待服务日志…";
-            DetailsExpander.IsExpanded = false;
-            _shellTask = MainWindow.ActiveShell?.Tasks.Begin("timeline", "时间线转换");
+            DetailsPanel.Visibility = Visibility.Collapsed;
+            DoneCard.Visibility = Visibility.Collapsed;
+            DraftTag.Text = "CONVERTING";
+            _scrubPercent = 0;
+            DrawTimeline();
             OperationProgress.Value = 0;
             OperationProgress.IsIndeterminate = true;
             OperationProgress.Visibility = Visibility.Visible;
@@ -335,6 +349,7 @@ namespace MediaTools.WinUI.Pages
             UpdateControls();
             try
             {
+                _shellTask = MainWindow.ActiveShell?.Tasks.Begin("timeline", "时间线转换");
                 ConvertResult result = await Task.Run(() =>
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
@@ -379,7 +394,14 @@ namespace MediaTools.WinUI.Pages
                 ResultFeedback.IsOpen = true;
                 StatusText.Text = ResultFeedback.Title;
                 if (needsAttention) ResultText.Text += "\n服务提示：" + feedback.FirstProblem;
-                DetailsExpander.IsExpanded = !result.Success || needsAttention;
+                DetailsPanel.Visibility = !result.Success || needsAttention ? Visibility.Visible : Visibility.Collapsed;
+                DraftTag.Text = cancelled || cancellation.IsCancellationRequested ? "CANCELLED" : result.Success ? "RESOLVE READY" : "FAILED";
+                if (result.Success && !cancelled && !cancellation.IsCancellationRequested)
+                {
+                    _scrubPercent = 100;
+                    ShowDoneCard(output);
+                    MainWindow.ActiveShell?.ShowToast(needsAttention ? "转换返回成功，请核对异常日志与输出" : "XML 已生成，请在达芬奇：文件 → 导入 → 时间线");
+                }
                 // 不用成功 Toast 掩盖失败；取消请求即使较晚到达也不自动打开。
                 if (result.Success && !cancellation.IsCancellationRequested && options.OpenOutputAfterConvert)
                     await OpenDirectoryAsync(output);
@@ -407,6 +429,7 @@ namespace MediaTools.WinUI.Pages
                 _converting = false;
                 _cancellation = null;
                 cancellation.Dispose();
+                DrawTimeline();
                 UpdateControls();
             }
         }
@@ -419,7 +442,8 @@ namespace MediaTools.WinUI.Pages
             ResultFeedback.IsOpen = true;
             ResultText.Text = message;
             StatusText.Text = title;
-            DetailsExpander.IsExpanded = true;
+            DetailsPanel.Visibility = Visibility.Visible;
+            DraftTag.Text = severity == InfoBarSeverity.Warning ? "CANCELLED" : "FAILED";
         }
 
         private void OnProgressTick(object? sender, object args)
@@ -430,6 +454,8 @@ namespace MediaTools.WinUI.Pages
             if (progress is null || _cancellation!.IsCancellationRequested) return;
             OperationProgress.IsIndeterminate = progress.Percent <= 0;
             OperationProgress.Value = Math.Clamp(progress.Percent, 0, 100);
+            _scrubPercent = OperationProgress.Value;
+            DrawTimeline();
             StatusText.Text = "当前阶段：" + progress.Message;
         }
 
