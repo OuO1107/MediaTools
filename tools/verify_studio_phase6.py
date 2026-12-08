@@ -47,7 +47,7 @@ def main():
     results.append(shared.run('csc-Stage5BossKeyMultiTargetSelfTest', [*command[:3], '@' + str(multi / 'compile.rsp')]))
     if results[-1]['exit_code'] == 0:
         shutil.copyfile(baseline / 'TimelinePageSupportSelfTest.runtimeconfig.json', multi / 'Stage5BossKeyMultiTargetSelfTest.runtimeconfig.json')
-        for dependency in baseline.glob('System.Security*.dll'):
+        for dependency in list(baseline.glob('System.Security*.dll')) + list(baseline.glob('MediaTools.*.dll')):
             shutil.copyfile(dependency, multi / dependency.name)
         results.append(shared.run('run-Stage5BossKeyMultiTargetSelfTest', ['dotnet', multi / 'Stage5BossKeyMultiTargetSelfTest.dll', multi / 'fixture']))
     # 阶段4仍用原自测源码及原参数，只将编译输出和现有Python定位到隔离证据区。
@@ -66,7 +66,7 @@ def main():
     results.append(shared.run('csc-Stage4TimelineLutSelfTest', [*command[:3], '@' + str(folder / 'compile.rsp')]))
     if results[-1]['exit_code'] == 0:
         shutil.copyfile(baseline / 'TimelinePageSupportSelfTest.runtimeconfig.json', folder / 'Stage4TimelineLutSelfTest.runtimeconfig.json')
-        for dependency in baseline.glob('System.Security*.dll'):
+        for dependency in list(baseline.glob('System.Security*.dll')) + list(baseline.glob('MediaTools.*.dll')):
             shutil.copyfile(dependency, folder / dependency.name)
         python = OUT / 'python/Scripts/python.exe'
         results.append(shared.run('numpy-existing-environment', [python, '-c', 'import numpy, PIL; print(numpy.__version__, PIL.__version__)']))

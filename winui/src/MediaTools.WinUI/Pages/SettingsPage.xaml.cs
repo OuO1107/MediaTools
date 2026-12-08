@@ -94,6 +94,7 @@ namespace MediaTools.WinUI.Pages
                 PrereleaseChannel.IsChecked = !StableChannel.IsChecked;
                 ShowTools(saved.Tools);
                 ShowAccentSettings(saved);
+                OnnxModelPathBox.Text = saved.OnnxModelPath;
             }
             finally { _updating = false; }
         }
@@ -114,7 +115,57 @@ namespace MediaTools.WinUI.Pages
         private void OnGpuAccelerationToggled(object sender, RoutedEventArgs args)
         {
             if (_updating || !_settings.CanSave) return;
-            SaveSettings(candidate => candidate.GpuAccelerationEnabled = GpuAccelerationToggle.IsOn, appearance: true);
+            if (SaveSettings(candidate => candidate.GpuAccelerationEnabled = GpuAccelerationToggle.IsOn))
+                _ = ProbeGpuAccelerationAsync();
+        }
+
+        private void OnOnnxModelExpanderClick(object sender, RoutedEventArgs args)
+        {
+            OnnxModelOptions.Visibility = OnnxModelOptions.Visibility == Visibility.Visible
+                ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void OnOnnxModelPathLostFocus(object sender, RoutedEventArgs args) => SaveOnnxModelPath();
+
+        private void OnOnnxModelPathKeyDown(object sender, KeyRoutedEventArgs args)
+        {
+            if (args.Key != VirtualKey.Enter) return;
+            args.Handled = true;
+            SaveOnnxModelPath();
+        }
+
+        private void SaveOnnxModelPath()
+        {
+            if (_updating || !_settings.CanSave) return;
+            string path = OnnxModelPathBox.Text.Trim();
+            if (path.Length > 0 && (!Path.IsPathFullyQualified(path) || !File.Exists(path)
+                || !Path.GetExtension(path).Equals(".onnx", StringComparison.OrdinalIgnoreCase)))
+            {
+                OnnxModelPathBox.Text = _settings.Snapshot.OnnxModelPath;
+                ShowError("模型路径无效，请选择现有的 .onnx 文件。", "方向识别模型未保存");
+                return;
+            }
+            if (SaveSettings(candidate => candidate.OnnxModelPath = path))
+                _ = ProbeGpuAccelerationAsync();
+        }
+
+        private async void OnChooseOnnxModel(object sender, RoutedEventArgs args)
+        {
+            if (_choosingTool) return;
+            _choosingTool = true;
+            try
+            {
+                var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
+                picker.FileTypeFilter.Add(".onnx");
+                var file = await picker.PickSingleFileAsync();
+                if (file is not null)
+                {
+                    OnnxModelPathBox.Text = file.Path;
+                    SaveOnnxModelPath();
+                }
+            }
+            catch (Exception error) { ShowError(error.Message, "选择模型失败"); }
+            finally { _choosingTool = false; }
         }
 
         private void OnStartMinimizedToggled(object sender, RoutedEventArgs args)

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using MediaTools.WinUI.Settings;
 using MediaTools.Core.Platform;
 using MediaTools.Services.Updates;
+using MediaTools.Services.Gpu;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -20,6 +21,7 @@ namespace MediaTools.WinUI.Pages;
 public sealed partial class SettingsPage
 {
     private bool _probing;
+    private long _gpuProbeVersion;
 
     private void ShowAccentSettings(WinUiSettings saved)
     {
@@ -129,12 +131,33 @@ public sealed partial class SettingsPage
 
     private async Task ProbeGpuAccelerationAsync()
     {
-        bool ready = await Task.Run(HardwareAccelerationProbe.IsReady);
-        if (!IsLoaded) return;
-        GpuAccelerationStatus.Text = ready ? "● GPU 已就绪" : "CPU 回退 · GPU 不可用";
+        long version = ++_gpuProbeVersion;
+        var settings = _settings.Snapshot;
+        var service = new GpuAccelerationService
+        {
+            EnableGpuAcceleration = settings.GpuAccelerationEnabled,
+            OnnxModelPath = settings.OnnxModelPath
+        };
+        GpuAccelerationStatus status = await Task.Run(service.Probe);
+        string model = string.IsNullOrWhiteSpace(settings.OnnxModelPath)
+            ? Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx") : settings.OnnxModelPath;
+        string modelStatus = await Task.Run(() =>
+        {
+            try
+            {
+                using var classifier = new OnnxOrientationClassifier(model, settings.GpuAccelerationEnabled);
+                return $"模型校验通过 · {(classifier.UsedDirectMl ? "DirectML" : "CPU")} · {new FileInfo(model).Length / 1048576.0:0.0} MB";
+            }
+            catch (Exception error) { return "模型不可用：" + error.Message; }
+        });
+        if (!IsLoaded || version != _gpuProbeVersion) return;
+        GpuAccelerationStatus.Text = status.Enabled ? "GPU 总控已启用" : "GPU 总控已关闭";
+        GpuAdapterStatus.Text = $"{status.AdapterName} · DirectML {(status.DirectMlAvailable ? "可用" : "不可用")} · D3D11 {(status.D3D11Available ? "可用" : "不可用")} · Win2D {(status.Win2DAvailable ? "可用" : "不可用")}";
+        GpuBackendDetails.Text = modelStatus;
+        ToolTipService.SetToolTip(OnnxModelPathBox, model);
         GpuAccelerationStatus.Foreground = StudioMotion.Brush(GpuAccelerationStatus,
-            ready ? "StudioSuccessBrush" : "StudioWarningBrush");
-        ShowStatusTag(GpuAccelerationStatus, ready);
+            status.Enabled && status.DirectMlAvailable ? "StudioSuccessBrush" : "StudioWarningBrush");
+        ShowStatusTag(GpuAccelerationStatus, status.Enabled && status.DirectMlAvailable);
     }
     private void ApplyPageLayout()
     {

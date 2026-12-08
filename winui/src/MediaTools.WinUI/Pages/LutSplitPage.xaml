@@ -47,7 +47,7 @@
       <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
     </Style>
   </Page.Resources>
-  <Grid x:Name="PageRoot" Padding="38,30,38,44" RowSpacing="22" Background="Transparent" SizeChanged="OnStageSizeChanged">
+  <Grid x:Name="PageRoot" Padding="38,26,38,30" RowSpacing="16" Background="Transparent" SizeChanged="OnStageSizeChanged">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
@@ -130,8 +130,8 @@
         </Grid>
         <Grid Grid.Row="4" Padding="16,9" ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="PreviewModeFoot" Text="MODE: 只保留颜色" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="空格播放 · ←→逐帧 · 按住\看原图" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/><TextBlock x:Name="RenderMsText" Grid.Column="2" Text="等待参考素材" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center"/></Grid>
       </Grid>
-      <Border x:Name="ControlsPanel" Grid.Column="1" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18">
-        <Grid RowSpacing="14">
+      <Border x:Name="ControlsPanel" Grid.Column="1" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14">
+        <Grid RowSpacing="10">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -171,7 +171,7 @@
             <ToggleButton x:Name="OriginalModeButton" Grid.Row="1" Content="原 LUT 效果" Tag="original" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" />
             <ToggleButton x:Name="RebuildModeButton" Grid.Row="1" Grid.Column="1" Content="颜色＋光影重组" Tag="rebuild" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" />
           </Grid></StackPanel>
-          <Grid Grid.Row="2" ColumnSpacing="12" RowSpacing="6">
+          <Grid Grid.Row="2" ColumnSpacing="12" RowSpacing="3">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
@@ -197,7 +197,7 @@
             <TextBox x:Name="ProtectEditor" Grid.Row="4" Grid.Column="1" Visibility="Collapsed" Width="64" Tag="protect" KeyDown="OnEditorKeyDown" LostFocus="OnEditorLostFocus"/>
             <Slider x:Name="ProtectSlider" Grid.Row="5" Grid.ColumnSpan="2" Minimum="0" Maximum="100" Value="0" Tag="protect" StepFrequency="1" SmallChange="1" LargeChange="10" ValueChanged="OnParameterChanged" PointerWheelChanged="OnSliderWheel" DoubleTapped="OnSliderDoubleTapped" AutomationProperties.Name="保守保护百分比，0 到 100" />
           </Grid>
-          <StackPanel Grid.Row="3" Spacing="8">
+          <StackPanel Grid.Row="3" Spacing="5">
           <Grid x:Name="LowFrequencyPanel" ColumnSpacing="8" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource StudioBorderBrush}" Padding="0,4,0,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
@@ -223,7 +223,7 @@
               <Button x:Name="ExportAllButton" Grid.Column="1" Content="导出全部 4 份" HorizontalAlignment="Stretch" MinHeight="38" Click="OnExportAll" />
             </Grid>
             <ProgressBar x:Name="OperationProgress" Grid.Row="1" Visibility="Collapsed" IsIndeterminate="True" AutomationProperties.Name="LUT 处理进度" />
-            <StackPanel Grid.Row="2" Spacing="6"><TextBlock Text="UTF-8 .cube · 保留 TITLE / DOMAIN / 6 位小数 · 不覆盖同名文件" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap"/><TextBlock x:Name="StatusText" Text="未加载 LUT" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" MaxLines="2" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel>
+            <StackPanel Grid.Row="2" Spacing="6"><TextBlock Text="UTF-8 无 BOM · 6 位小数 · 不覆盖原文件" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="StatusText" Text="未加载 LUT" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" MaxLines="2" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel>
           </Grid>
         </Grid>
       </Border>

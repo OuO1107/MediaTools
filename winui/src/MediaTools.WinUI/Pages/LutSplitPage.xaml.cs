@@ -392,23 +392,12 @@ namespace MediaTools.WinUI.Pages
                     }
                 }
                 if (!Current()) return;
-                ToolStatus python = LutSplitService.LocatePython(_settings.Snapshot.Tools);
-                LutSplitResult result = await Task.Run(() => new LutSplitService().Run(request, python,
-                    isCancelled: () => source.IsCancellationRequested));
+                var rendered = await RenderGpuAsync(request);
                 if (!Current()) return;
-                if (!result.Success)
-                {
-                    DetailsText.Text = result.Details.Length > 0 ? result.Details : result.Message;
-                    if (!result.Cancelled) ShowError("预览失败", result.Message);
-                    PreviewStateText.Text = "预览失败";
-                    return;
-                }
-                BitmapImage original = await ReadBitmapAsync(Path.Combine(directory, "original.png"));
-                BitmapImage preview = await ReadBitmapAsync(Path.Combine(directory, "preview.png"));
-                if (!Current()) return;
-                OriginalImage.Source = original;
-                ResultImage.Source = preview;
-                RenderMsText.Text = $"实时预览 · {previewClock.ElapsedMilliseconds}ms";
+                OriginalImage.Source = rendered.Original;
+                ResultImage.Source = rendered.Preview;
+                RenderMsText.Text = $"{rendered.Backend} · {previewClock.ElapsedMilliseconds}ms";
+                ToolTipService.SetToolTip(RenderMsText, _gpuPreview?.LastFallbackReason ?? rendered.Backend);
                 PreviewStateText.Text = version != _previewVersion ? "更新中…"
                     : video.Length > 0 ? FormatTime(position) : string.Empty;
                 UpdatePreviewVisibility();

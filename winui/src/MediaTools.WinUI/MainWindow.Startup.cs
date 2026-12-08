@@ -41,6 +41,7 @@ public sealed partial class MainWindow
             AppWindow.Show(false);
             StartupTrace.Mark("Studio.StartMinimized.no-activate");
         }
+        else if (!string.IsNullOrEmpty(initial)) AppWindow.Show(false);
         else Activate();
     }
 

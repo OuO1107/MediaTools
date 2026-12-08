@@ -32,6 +32,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets\noise.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Models\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\MediaTools.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- 段 5：build与publish分别完整分发helper；实际复制留Windows验收。 -->

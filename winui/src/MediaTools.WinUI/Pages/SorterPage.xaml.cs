@@ -56,8 +56,6 @@ namespace MediaTools.WinUI.Pages
         private bool _hasProgress;
         private bool _updatingSettings = true;
         private IReadOnlyList<MediaFile> _lastResultFiles = Array.Empty<MediaFile>();
-        // 该 UI 开关先保留为可替换宿主，待服务层提供旋转矩阵选项后纳入任务快照。
-        private bool _fixRotation;
         private SorterViewState _viewState = SorterViewState.Waiting;
         private static readonly int[] SampleCounts = { 3, 5, 8, 10 };
 
@@ -158,7 +156,7 @@ namespace MediaTools.WinUI.Pages
                 SamplesSelector.IsEnabled = saved.Sorter.OrientationMode == 1;
                 DeleteOriginalsToggle.IsOn = saved.Sorter.DeleteOriginalsAfterVerify;
                 OpenOutputCheck.IsOn = saved.SorterOpenOutputFolder;
-                FixRotationToggle.IsOn = _fixRotation && saved.Sorter.OrientationMode == 1;
+                FixRotationToggle.IsOn = saved.Sorter.FixWrongRotation && saved.Sorter.OrientationMode == 1;
             }
             finally { _updatingSettings = false; }
             ValidateScan();
@@ -189,11 +187,10 @@ namespace MediaTools.WinUI.Pages
                 _updatingSettings = true;
                 FixRotationToggle.IsOn = false;
                 _updatingSettings = false;
-                _fixRotation = false;
                 ShowPageError("仅准确模式可用", "无损修正错误旋转标签需要准确模式的画面识别。当前整理不会改写旋转矩阵。");
                 return;
             }
-            _fixRotation = FixRotationToggle.IsOn;
+            SaveOptions();
         }
 
         private void OnViewModeChanged(object sender, SelectionChangedEventArgs args)
@@ -241,6 +238,7 @@ namespace MediaTools.WinUI.Pages
             candidate.Sorter.Workers = (int)WorkersInput.Value;
             candidate.Sorter.AccurateSamples = SampleCounts[SamplesSelector.SelectedIndex];
             candidate.Sorter.DeleteOriginalsAfterVerify = DeleteOriginalsToggle.IsOn;
+            candidate.Sorter.FixWrongRotation = FixRotationToggle.IsOn && candidate.Sorter.OrientationMode == 1;
             candidate.SorterOpenOutputFolder = OpenOutputCheck.IsOn;
             // 选项保存也补写页面最新索引，修复此前最近记录保存失败后的断档。
             candidate.Sorter.LastRoot = _root;
@@ -250,6 +248,7 @@ namespace MediaTools.WinUI.Pages
                 _settings.Save(candidate);
                 ValidateScan();
                 SamplesSelector.IsEnabled = candidate.Sorter.OrientationMode == 1;
+                UpdateControls();
                 PageFeedback.IsOpen = false;
             }
             catch (Exception error)

@@ -72,7 +72,7 @@ def virtual_display():
         info.cbSize = ctypes.sizeof(info)
         user.GetMonitorInfoW(handle, ctypes.byref(info))
         device = devices.get(info.device, {})
-        if 'VDD by MTT' in device.get('name', '') or 'ROOT\\DISPLAY\\0002' in device.get('device_id', ''):
+        if device.get('device_id', '').lower() == 'root\\mttvdd' and 'MTT1337' in device.get('monitor_id', '') and 'VDD by MTT' in device.get('name', ''):
             found.append(device | {'display': info.device, 'work': [info.work.left, info.work.top,
                           info.work.right, info.work.bottom]})
         return True
