@@ -16,6 +16,7 @@ namespace MediaTools.WinUI.Settings
         public bool FollowAccentColor { get; set; } = true;
         public string CustomAccentColor { get; set; } = AccentColorSettings.DefaultColor;
         public bool GpuAccelerationEnabled { get; set; } = true;
+        public string OnnxModelPath { get; set; } = string.Empty;
         public StartupOptions Startup { get; set; } = new StartupOptions();
         public ToolOptions Tools { get; set; } = new ToolOptions();
         // 并行页面或较新宿主添加的段不能在本页改主题时丢掉。
@@ -38,6 +39,7 @@ namespace MediaTools.WinUI.Settings
             }
 
             CustomAccentColor = AccentColorSettings.Normalize(CustomAccentColor, AccentColorSettings.DefaultColor);
+            OnnxModelPath = OnnxModelPath?.Trim() ?? string.Empty;
             Startup ??= new StartupOptions();
             Tools ??= new ToolOptions();
             Tools.PythonPath = Tools.PythonPath?.Trim() ?? string.Empty;
@@ -72,6 +74,7 @@ namespace MediaTools.WinUI.Settings
                 FollowAccentColor = FollowAccentColor,
                 CustomAccentColor = CustomAccentColor,
                 GpuAccelerationEnabled = GpuAccelerationEnabled,
+                OnnxModelPath = OnnxModelPath,
                 Startup = new StartupOptions
                 {
                     StartWithWindows = Startup?.StartWithWindows ?? false,
@@ -108,7 +111,11 @@ namespace MediaTools.WinUI.Settings
                 GroupMode = source.GroupMode,
                 Workers = source.Workers,
                 AccurateSamples = source.AccurateSamples,
-                DeleteOriginalsAfterVerify = source.DeleteOriginalsAfterVerify
+                DeleteOriginalsAfterVerify = source.DeleteOriginalsAfterVerify,
+                FixWrongRotation = source.FixWrongRotation,
+                OnnxModelPath = source.OnnxModelPath,
+                FfmpegPath = source.FfmpegPath,
+                EnableDirectMl = source.EnableDirectMl
             };
         }
     }

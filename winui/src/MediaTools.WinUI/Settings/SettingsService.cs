@@ -43,6 +43,15 @@ namespace MediaTools.WinUI.Settings
         }
 
         // 段 2 可直接交给 SorterService；本段不运行服务，不碰任何素材。
-        public SorterOptions CreateSorterOptions() => WinUiSettings.CopySorter(_current.Sorter);
+        public SorterOptions CreateSorterOptions()
+        {
+            SorterOptions options = WinUiSettings.CopySorter(_current.Sorter);
+            options.EnableDirectMl = _current.GpuAccelerationEnabled && options.EnableDirectMl;
+            options.OnnxModelPath = string.IsNullOrWhiteSpace(_current.OnnxModelPath)
+                ? options.OnnxModelPath : _current.OnnxModelPath;
+            options.FfmpegPath = string.IsNullOrWhiteSpace(options.FfmpegPath)
+                ? _current.Tools.FfmpegPath : options.FfmpegPath;
+            return options;
+        }
     }
 }
