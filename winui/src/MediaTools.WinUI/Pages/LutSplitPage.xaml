@@ -13,6 +13,13 @@
       <Setter Property="FontSize" Value="12" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="Padding" Value="4,6" />
+      <Setter Property="Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
+      <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+      <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
+    </Style>
+    <Style x:Key="LutModeSelectedStyle" TargetType="ToggleButton" BasedOn="{StaticResource LutModeStyle}">
+      <Setter Property="Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
+      <Setter Property="BorderBrush" Value="{ThemeResource StudioAccentBorderBrush}" />
     </Style>
   </Page.Resources>
   <Grid x:Name="PageRoot" Padding="38,30,38,44" RowSpacing="22" Background="Transparent" SizeChanged="OnStageSizeChanged">

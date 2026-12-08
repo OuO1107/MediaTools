@@ -38,7 +38,7 @@
         </StackPanel>
         <StackPanel x:Name="ClockPanel" Grid.Column="1" VerticalAlignment="Bottom" Spacing="6"><TextBlock x:Name="ClockText" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="22" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextPrimaryBrush}" /><TextBlock Text="TIMECODE · 25 FPS" Style="{StaticResource HomeLabel}" /></StackPanel>
       </Grid>
-      <local:StudioWrapPanel x:Name="Workflow" HorizontalAlignment="Left">
+      <local:StudioWrapPanel x:Name="Workflow" HorizontalAlignment="Stretch">
         <TextBlock Text="工作流" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" Margin="0,0,4,0" />
         <Button x:Name="FlowIngest" Content="01 插卡收卡" Tag="ingest" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" Style="{StaticResource HomeCaption}" VerticalAlignment="Center" />
         <Button x:Name="FlowSorter" Content="02 横竖分类" Tag="sorter" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" Style="{StaticResource HomeCaption}" VerticalAlignment="Center" />

@@ -142,6 +142,6 @@ public sealed partial class LutSplitPage
     private void UpdateModeBrushes()
     {
         foreach (var button in new[] { ColorModeButton,LightModeButton,OriginalModeButton,RebuildModeButton })
-        { bool selected=button.IsChecked==true; button.Background=(Brush)Application.Current.Resources[selected?"StudioAccentSubtleBrush":"StudioSurfaceInsetBrush"]; button.BorderBrush=(Brush)Application.Current.Resources[selected?"StudioAccentBorderBrush":"StudioBorderBrush"]; }
+        { bool selected=button.IsChecked==true; button.Style=(Style)Resources[selected?"LutModeSelectedStyle":"LutModeStyle"]; }
     }
 }
