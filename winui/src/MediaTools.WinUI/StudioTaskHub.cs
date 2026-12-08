@@ -8,7 +8,7 @@ using System.Threading;
 namespace MediaTools.WinUI;
 
 internal enum ToastSeverity { Success, Warning, Error, Info }
-internal sealed record StudioToast(string Message, ToastSeverity Severity)
+internal sealed record StudioToast(string Message, ToastSeverity Severity, string Subtitle = "")
 {
     internal string BrushKey => Severity switch { ToastSeverity.Error => "StudioErrorBrush", ToastSeverity.Warning => "StudioWarningBrush", _ => "StudioAccentBrush" };
     internal string Glyph => Severity switch { ToastSeverity.Error => "\uE711", ToastSeverity.Warning => "\uE7BA", ToastSeverity.Success => "\uE73E", _ => "\uE946" };

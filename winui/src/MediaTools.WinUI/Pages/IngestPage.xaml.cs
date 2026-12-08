@@ -120,6 +120,10 @@ namespace MediaTools.WinUI.Pages
             Grid.SetColumn(HeaderActions, headerBelow ? 0 : 1);
             Grid.SetColumnSpan(HeaderActions, headerBelow ? 2 : 1);
             Grid.SetColumnSpan(HeadingPanel, headerBelow ? 2 : 1);
+            bool monitorWrapped = width < 1140;
+            Grid.SetRow(ReadOnlyTag, monitorWrapped ? 1 : 0);
+            Grid.SetColumn(ReadOnlyTag, monitorWrapped ? 0 : 1);
+            ReadOnlyTag.HorizontalAlignment = monitorWrapped ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         }
 
         private void ShowPreview(CardIngestService? service = null)
@@ -663,6 +667,8 @@ namespace MediaTools.WinUI.Pages
         {
             if (_session is null) return;
             IngestSession session = _session;
+            LiveRows.ItemsSource = session.Files.Where(file => !file.IsDirectory).Select((file, index) => new { Index = (index + 1).ToString("D2"), Name = file.RelativePath, Size = $"{file.SourceSize / 1048576.0:0.#} MB", State = file.State.ToString() }).ToArray();
+            LiveRows.Visibility = session.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             var badFiles = session.Files.Where(IngestResultPresentation.HasProblem)
                 .Select(file => new IngestFileRow(file)).ToList();
             ResultsList.ItemsSource = badFiles;

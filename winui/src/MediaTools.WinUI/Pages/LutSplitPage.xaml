@@ -1,25 +1,50 @@
-<Page
+﻿<Page
   x:Class="MediaTools.WinUI.Pages.LutSplitPage"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-  Language="zh-CN">
+  xmlns:local="using:MediaTools.WinUI" Language="zh-CN">
   <Page.Resources>
     <Style x:Key="LutCaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
       <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
+    <Style x:Key="LutCompareSegmentStyle" TargetType="ToggleButton">
+      <Setter Property="MinHeight" Value="26" /><Setter Property="MinWidth" Value="0" /><Setter Property="Padding" Value="11,5" /><Setter Property="FontSize" Value="12" />
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+        <Border x:Name="SegmentSurface" Padding="{TemplateBinding Padding}" CornerRadius="7" Background="Transparent">
+          <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="CheckStates"><VisualState x:Name="Unchecked"/><VisualState x:Name="Checked"><VisualState.Setters><Setter Target="SegmentSurface.Background" Value="{ThemeResource StudioAccentSubtleBrush}"/><Setter Target="SegmentPresenter.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}"/></VisualState.Setters></VisualState></VisualStateGroup>
+            <VisualStateGroup x:Name="CommonStates"><VisualState x:Name="Normal"/><VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="SegmentSurface.Background" Value="{ThemeResource StudioHoverBrush}"/></VisualState.Setters></VisualState><VisualState x:Name="Pressed"/><VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="SegmentSurface.Opacity" Value="0.45"/></VisualState.Setters></VisualState></VisualStateGroup>
+          </VisualStateManager.VisualStateGroups>
+          <ContentPresenter x:Name="SegmentPresenter" Content="{TemplateBinding Content}" Foreground="{ThemeResource StudioTextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key="LutModeStyle" TargetType="ToggleButton">
       <Setter Property="MinHeight" Value="36" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="Padding" Value="4,6" />
+      <Setter Property="Padding" Value="8,9" />
+      <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
       <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
-      <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
+      <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+        <Grid x:Name="ModeRoot" Background="{ThemeResource StudioSurfaceInsetBrush}" CornerRadius="9">
+          <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="CommonStates"><VisualState x:Name="Normal" /><VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="ModeRoot.Opacity" Value="0.85" /></VisualState.Setters></VisualState><VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="ModeRoot.Opacity" Value="0.7" /></VisualState.Setters></VisualState><VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="ModeRoot.Opacity" Value="0.45" /></VisualState.Setters></VisualState></VisualStateGroup>
+          </VisualStateManager.VisualStateGroups>
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+            <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" FontWeight="{TemplateBinding FontWeight}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </Grid>
+      </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="LutModeSelectedStyle" TargetType="ToggleButton" BasedOn="{StaticResource LutModeStyle}">
+      <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
       <Setter Property="BorderBrush" Value="{ThemeResource StudioAccentBorderBrush}" />
+      <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
     </Style>
   </Page.Resources>
   <Grid x:Name="PageRoot" Padding="38,30,38,44" RowSpacing="22" Background="Transparent" SizeChanged="OnStageSizeChanged">
@@ -27,8 +52,8 @@
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
-    <Grid x:Name="HeaderGrid" ColumnSpacing="12" RowSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel Spacing="6"><TextBlock Text="04 · LUT SPLIT" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}"/><TextBlock Text="分离 LUT" FontWeight="SemiBold" FontSize="30" AutomationProperties.HeadingLevel="Level1"/><TextBlock Text="把一个 .cube 拆成独立的颜色 LUT 与光影 LUT，支持视频帧实时对照与批量导出。" Style="{StaticResource LutCaptionStyle}" TextWrapping="Wrap"/></StackPanel>
-      <StackPanel x:Name="HeaderActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Button Content="处理日志"><Button.Flyout><Flyout><ScrollViewer MaxWidth="520" MaxHeight="300"><TextBlock x:Name="DetailsText" Text="暂无处理日志。" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></ScrollViewer></Flyout></Button.Flyout></Button><Button x:Name="GoSettingsButton" Content="工具设置" Click="OnGoSettings"/></StackPanel>
+    <Grid x:Name="HeaderGrid" ColumnSpacing="12" RowSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel Spacing="6"><TextBlock Text="04 · LUT SPLIT · NEW" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}"/><TextBlock Text="分离 LUT" FontWeight="SemiBold" FontSize="30" AutomationProperties.HeadingLevel="Level1"/><TextBlock Text="把一个 .cube 拆成独立的颜色 LUT 与光影 LUT，支持视频帧实时对照与批量导出。" Style="{StaticResource LutCaptionStyle}" TextWrapping="Wrap"/></StackPanel>
+      <StackPanel x:Name="HeaderActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Border x:Name="LutHeaderGridSize" Background="{ThemeResource StudioAccentSubtleBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,4" Visibility="Collapsed"><TextBlock x:Name="LutHeaderGridSizeText" Foreground="{ThemeResource StudioAccentBrush}" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}"/></Border><Button Content="处理日志"><Button.Flyout><Flyout><ScrollViewer MaxWidth="520" MaxHeight="300"><TextBlock x:Name="DetailsText" Text="暂无处理日志。" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></ScrollViewer></Flyout></Button.Flyout></Button><Button x:Name="GoSettingsButton" Content="工具设置" Click="OnGoSettings"/></StackPanel>
     </Grid>
     <ScrollViewer Grid.Row="1" HorizontalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled">
     <Grid x:Name="WorkspaceGrid" ColumnSpacing="12" RowSpacing="12">
@@ -37,7 +62,7 @@
         <ColumnDefinition x:Name="ControlsColumn" Width="330" />
       </Grid.ColumnDefinitions>
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Grid x:Name="PreviewStage" RowSpacing="8" VerticalAlignment="Top" Background="{ThemeResource StudioSurfaceCardBrush}" CornerRadius="12">
+      <Grid x:Name="PreviewStage" RowSpacing="8" VerticalAlignment="Top" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
@@ -52,9 +77,9 @@
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <TextBlock x:Name="ReferenceNameText" Text="参考素材" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <TextBlock x:Name="ReferenceNameText" Text="参考素材" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           <Button x:Name="PickImageButton" Grid.Column="1" Content="选择图片 / 视频" MinHeight="32" Click="OnPickImage" />
-          <StackPanel x:Name="ComparisonPanel" Grid.Column="2" Orientation="Horizontal" Spacing="2" Background="{ThemeResource StudioSurfaceControlBrush}" CornerRadius="8"><ToggleButton x:Name="WipeButton" Content="分屏" IsChecked="True" Tag="wipe" Click="OnComparisonMode"/><ToggleButton x:Name="ResultButton" Content="结果" Tag="result" Click="OnComparisonMode"/><ToggleButton x:Name="CompareButton" Content="原图" Tag="original" Click="OnComparisonMode" AutomationProperties.Name="原图与当前效果切换"/></StackPanel>
+          <Border x:Name="ComparisonPanel" Grid.Column="2" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="2"><StackPanel Orientation="Horizontal" Spacing="2"><ToggleButton x:Name="WipeButton" Content="分屏对比" IsChecked="True" Tag="wipe" Click="OnComparisonMode" Style="{StaticResource LutCompareSegmentStyle}"/><ToggleButton x:Name="ResultButton" Content="纯效果" Tag="result" Click="OnComparisonMode" Style="{StaticResource LutCompareSegmentStyle}"/><ToggleButton x:Name="CompareButton" Content="原图" Tag="original" Click="OnComparisonMode" Style="{StaticResource LutCompareSegmentStyle}" AutomationProperties.Name="原图与当前效果切换"/></StackPanel></Border>
         </Grid>
         <Border Grid.Row="1" Background="#08080A">
           <Grid x:Name="Viewport" Height="360" SizeChanged="OnViewportSizeChanged" PointerPressed="OnWipePressed" PointerMoved="OnWipeMoved" PointerReleased="OnWipeReleased" PointerCanceled="OnWipeReleased" PointerCaptureLost="OnWipeReleased" DoubleTapped="OnViewportDoubleTapped">
@@ -65,7 +90,7 @@
             <Canvas x:Name="WipeOverlay" IsHitTestVisible="False"><Rectangle x:Name="WipeLine" Width="2" Fill="White"/><Border x:Name="WipeKnob" Width="28" Height="28" CornerRadius="14" Background="{ThemeResource StudioAccentBrush}" BorderBrush="White" BorderThickness="2"><FontIcon Glyph="&#xE8AB;" FontSize="11" Foreground="{ThemeResource StudioTextOnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Canvas>
             <Border x:Name="OriginalPill" Background="#9E000000" CornerRadius="6" Padding="9,3" Margin="12" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"><TextBlock Text="原图" Foreground="White" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}"/></Border>
             <Border x:Name="EffectPill" Background="#9E000000" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="9,3" Margin="12" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False"><TextBlock x:Name="EffectPillText" Text="只保留颜色" Foreground="White" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}"/></Border>
-            <Border VerticalAlignment="Bottom" Background="#9E000000" Padding="12,6" IsHitTestVisible="False">
+            <Border x:Name="PreviewStatusBar" VerticalAlignment="Bottom" Background="#9E000000" Padding="12,6" IsHitTestVisible="False" Visibility="Collapsed">
               <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
@@ -103,10 +128,10 @@
           <TextBlock x:Name="TimeText" Style="{StaticResource LutCaptionStyle}" VerticalAlignment="Center" />
           <Button x:Name="RefreshButton" Grid.Column="1" Content="刷新预览" MinHeight="32" Click="OnRefresh" />
         </Grid>
-        <StackPanel Grid.Row="4" Padding="16,10" Spacing="4"><TextBlock x:Name="PreviewModeFoot" Text="MODE: 只保留颜色 · C100 L100 P0" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="10.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap"/><TextBlock Text="滚轮微调滑杆（Shift×10） · 拖拽/点击数值 · 空格播放 · ←→逐帧 · 按住\看原图" Style="{StaticResource LutCaptionStyle}" FontSize="10.5" TextWrapping="Wrap"/></StackPanel>
+        <Grid Grid.Row="4" Padding="16,9" ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="PreviewModeFoot" Text="MODE: 只保留颜色" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="空格播放 · ←→逐帧 · 按住\看原图" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/><TextBlock x:Name="RenderMsText" Grid.Column="2" Text="等待参考素材" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center"/></Grid>
       </Grid>
       <Border x:Name="ControlsPanel" Grid.Column="1" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18">
-        <Grid RowSpacing="10">
+        <Grid RowSpacing="14">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -115,9 +140,10 @@
             <RowDefinition Height="*" MinHeight="0" />
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
-          <Border x:Name="LutDropZone" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}" Padding="10,8" AllowDrop="True" DragOver="OnLutDragOver" Drop="OnLutDrop">
+          <Border x:Name="LutDropZone" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="11,10" AllowDrop="True" DragOver="OnLutDragOver" Drop="OnLutDrop">
             <Grid RowSpacing="4" ColumnSpacing="8">
               <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="30" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
@@ -125,12 +151,13 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
-              <TextBlock x:Name="LutPathText" Text="拖入 .cube" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-              <Button x:Name="PickLutButton" Grid.Column="1" Content="选择 LUT" MinHeight="32" Click="OnPickLut" />
-              <TextBlock x:Name="LutInfoText" Grid.Row="1" Grid.ColumnSpan="2" Text="未加载 LUT" Style="{StaticResource LutCaptionStyle}" />
+              <Border Grid.RowSpan="2" Width="28" Height="28" CornerRadius="8" Background="{ThemeResource StudioAccentSubtleBrush}" VerticalAlignment="Center"><Grid Width="18" Height="18"><Ellipse Width="11" Height="11" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.5" HorizontalAlignment="Left" VerticalAlignment="Top"/><Ellipse Width="11" Height="11" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom"/></Grid></Border>
+              <TextBlock x:Name="LutPathText" Grid.Column="1" Text="拖入 .cube" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <Button x:Name="PickLutButton" Grid.Column="2" Content="选择 LUT" MinHeight="32" Click="OnPickLut" />
+              <TextBlock x:Name="LutInfoText" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="未加载 LUT" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" />
             </Grid>
           </Border>
-          <Grid x:Name="ModePanel" Grid.Row="1" RowSpacing="4" ColumnSpacing="4" AutomationProperties.Name="LUT 模式，四选一">
+          <StackPanel Grid.Row="1" Spacing="6"><TextBlock Text="分离模式（四选一）" Style="{StaticResource LutCaptionStyle}"/><Grid x:Name="ModePanel" RowSpacing="6" ColumnSpacing="6" AutomationProperties.Name="LUT 模式，四选一">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="*" />
@@ -143,8 +170,8 @@
             <ToggleButton x:Name="LightModeButton" Grid.Column="1" Content="只保留光影" Tag="light" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" />
             <ToggleButton x:Name="OriginalModeButton" Grid.Row="1" Content="原 LUT 效果" Tag="original" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" />
             <ToggleButton x:Name="RebuildModeButton" Grid.Row="1" Grid.Column="1" Content="颜色＋光影重组" Tag="rebuild" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" />
-          </Grid>
-          <Grid Grid.Row="2" ColumnSpacing="12">
+          </Grid></StackPanel>
+          <Grid Grid.Row="2" ColumnSpacing="12" RowSpacing="6">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
@@ -157,27 +184,27 @@
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <TextBlock Text="颜色强度" />
-            <TextBlock x:Name="ColorValueText" Grid.Column="1" Text="100%" Tag="color" Foreground="{ThemeResource StudioAccentBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" PointerPressed="OnValuePressed" PointerMoved="OnValueMoved" PointerReleased="OnValueReleased" DoubleTapped="OnValueDoubleTapped" PointerWheelChanged="OnValueWheel"/>
+            <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="颜色强度" /><TextBlock Text="滚轮±1 · 双击重置" Style="{StaticResource LutCaptionStyle}" FontSize="10" /></StackPanel>
+            <Border x:Name="ColorValueCapsule" Grid.Column="1" Padding="6,1" CornerRadius="5" Background="Transparent"><TextBlock x:Name="ColorValueText" Text="100%" Tag="color" Foreground="{ThemeResource StudioAccentBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" PointerPressed="OnValuePressed" PointerMoved="OnValueMoved" PointerReleased="OnValueReleased" DoubleTapped="OnValueDoubleTapped" PointerWheelChanged="OnValueWheel"/></Border>
             <TextBox x:Name="ColorEditor" Grid.Column="1" Visibility="Collapsed" Width="64" Tag="color" KeyDown="OnEditorKeyDown" LostFocus="OnEditorLostFocus"/>
             <Slider x:Name="ColorSlider" Grid.Row="1" Grid.ColumnSpan="2" Minimum="0" Maximum="200" Value="100" Tag="color" StepFrequency="1" SmallChange="1" LargeChange="10" ValueChanged="OnParameterChanged" PointerWheelChanged="OnSliderWheel" DoubleTapped="OnSliderDoubleTapped" AutomationProperties.Name="颜色强度百分比，0 到 200" />
-            <TextBlock Grid.Row="2" Text="光影强度" />
-            <TextBlock x:Name="LightValueText" Grid.Row="2" Grid.Column="1" Text="100%" Tag="light" Foreground="{ThemeResource StudioAccentBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" PointerPressed="OnValuePressed" PointerMoved="OnValueMoved" PointerReleased="OnValueReleased" DoubleTapped="OnValueDoubleTapped" PointerWheelChanged="OnValueWheel"/>
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8"><TextBlock Text="光影强度" /><TextBlock Text="滚轮±1 · 双击重置" Style="{StaticResource LutCaptionStyle}" FontSize="10" /></StackPanel>
+            <Border x:Name="LightValueCapsule" Grid.Row="2" Grid.Column="1" Padding="6,1" CornerRadius="5" Background="Transparent"><TextBlock x:Name="LightValueText" Text="100%" Tag="light" Foreground="{ThemeResource StudioAccentBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" PointerPressed="OnValuePressed" PointerMoved="OnValueMoved" PointerReleased="OnValueReleased" DoubleTapped="OnValueDoubleTapped" PointerWheelChanged="OnValueWheel"/></Border>
             <TextBox x:Name="LightEditor" Grid.Row="2" Grid.Column="1" Visibility="Collapsed" Width="64" Tag="light" KeyDown="OnEditorKeyDown" LostFocus="OnEditorLostFocus"/>
             <Slider x:Name="LightSlider" Grid.Row="3" Grid.ColumnSpan="2" Minimum="0" Maximum="200" Value="100" Tag="light" StepFrequency="1" SmallChange="1" LargeChange="10" ValueChanged="OnParameterChanged" PointerWheelChanged="OnSliderWheel" DoubleTapped="OnSliderDoubleTapped" AutomationProperties.Name="光影强度百分比，0 到 200" />
-            <TextBlock Grid.Row="4" Text="保守保护" />
-            <TextBlock x:Name="ProtectValueText" Grid.Row="4" Grid.Column="1" Text="0%" Tag="protect" Foreground="{ThemeResource StudioAccentBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" PointerPressed="OnValuePressed" PointerMoved="OnValueMoved" PointerReleased="OnValueReleased" DoubleTapped="OnValueDoubleTapped" PointerWheelChanged="OnValueWheel"/>
+            <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8"><TextBlock Text="保守保护" /><TextBlock Text="滚轮±1 · 双击重置" Style="{StaticResource LutCaptionStyle}" FontSize="10" /></StackPanel>
+            <Border x:Name="ProtectValueCapsule" Grid.Row="4" Grid.Column="1" Padding="6,1" CornerRadius="5" Background="Transparent"><TextBlock x:Name="ProtectValueText" Text="0%" Tag="protect" Foreground="{ThemeResource StudioAccentBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" PointerPressed="OnValuePressed" PointerMoved="OnValueMoved" PointerReleased="OnValueReleased" DoubleTapped="OnValueDoubleTapped" PointerWheelChanged="OnValueWheel"/></Border>
             <TextBox x:Name="ProtectEditor" Grid.Row="4" Grid.Column="1" Visibility="Collapsed" Width="64" Tag="protect" KeyDown="OnEditorKeyDown" LostFocus="OnEditorLostFocus"/>
             <Slider x:Name="ProtectSlider" Grid.Row="5" Grid.ColumnSpan="2" Minimum="0" Maximum="100" Value="0" Tag="protect" StepFrequency="1" SmallChange="1" LargeChange="10" ValueChanged="OnParameterChanged" PointerWheelChanged="OnSliderWheel" DoubleTapped="OnSliderDoubleTapped" AutomationProperties.Name="保守保护百分比，0 到 100" />
           </Grid>
           <StackPanel Grid.Row="3" Spacing="8">
-          <Grid x:Name="LowFrequencyPanel" ColumnSpacing="8">
+          <Grid x:Name="LowFrequencyPanel" ColumnSpacing="8" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource StudioBorderBrush}" Padding="0,4,0,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Orientation="Horizontal" Spacing="12"><TextBlock Text="S-Log 保守" VerticalAlignment="Center"/><ToggleSwitch x:Name="SlogBox" IsOn="False" OnContent="" OffContent="" MinWidth="0" Toggled="OnSlogChanged" AutomationProperties.Name="启用 S-Log 保守模式"/></StackPanel>
-            <Button x:Name="ResetButton" Grid.Column="1" Content="重置" MinHeight="32" VerticalAlignment="Center" Click="OnReset" AutomationProperties.Name="重置为原 LUT 效果，颜色100、光影100、保护0，关闭 S-Log 保守" />
+            <StackPanel Spacing="2" VerticalAlignment="Center"><TextBlock Text="S-Log 保守"/><TextBlock Text="保护 Log 曲线暗部与高光" Style="{StaticResource LutCaptionStyle}" FontSize="10"/></StackPanel><ToggleSwitch x:Name="SlogBox" Grid.Column="1" IsOn="False" OnContent="" OffContent="" MinWidth="0" Toggled="OnSlogChanged" AutomationProperties.Name="启用 S-Log 保守模式"/><Button x:Name="ResetButton" Grid.Column="2" Content="重置" MinHeight="32" VerticalAlignment="Center" Click="OnReset" AutomationProperties.Name="重置为原 LUT 效果，颜色100、光影100、保护0，关闭 S-Log 保守" />
           </Grid>
           </StackPanel>
           <Grid Grid.Row="5" RowSpacing="6">
@@ -192,14 +219,11 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
               </Grid.ColumnDefinitions>
-              <Button x:Name="ExportButton" Content="导出当前 .cube" Background="{ThemeResource StudioAccentBrush}" Foreground="{ThemeResource StudioTextOnAccentBrush}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnExport" />
-              <Button x:Name="ExportAllButton" Grid.Column="1" Content="批量导出 4 份" HorizontalAlignment="Stretch" MinHeight="38" Click="OnExportAll" />
+              <Button x:Name="ExportButton" Content="导出当前" Background="{ThemeResource StudioAccentBrush}" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" HorizontalAlignment="Stretch" MinHeight="38" Style="{StaticResource AccentButtonStyle}" Click="OnExport" />
+              <Button x:Name="ExportAllButton" Grid.Column="1" Content="导出全部 4 份" HorizontalAlignment="Stretch" MinHeight="38" Click="OnExportAll" />
             </Grid>
             <ProgressBar x:Name="OperationProgress" Grid.Row="1" Visibility="Collapsed" IsIndeterminate="True" AutomationProperties.Name="LUT 处理进度" />
-            <StackPanel Grid.Row="2" Spacing="6"><TextBlock Text="UTF-8 .cube · 保留 TITLE / DOMAIN / 6 位小数 · 不覆盖同名文件" Style="{StaticResource LutCaptionStyle}" TextWrapping="Wrap"/><TextBlock x:Name="StatusText" Text="未加载 LUT" Style="{StaticResource LutCaptionStyle}" MaxLines="2" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel>
-            <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8">
-              <Button x:Name="CancelButton" Content="取消" Visibility="Collapsed" MinHeight="28" Padding="8,2" Click="OnCancel" />
-            </StackPanel>
+            <StackPanel Grid.Row="2" Spacing="6"><TextBlock Text="UTF-8 .cube · 保留 TITLE / DOMAIN / 6 位小数 · 不覆盖同名文件" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap"/><TextBlock x:Name="StatusText" Text="未加载 LUT" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" MaxLines="2" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel>
           </Grid>
         </Grid>
       </Border>

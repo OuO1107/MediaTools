@@ -24,6 +24,8 @@ namespace MediaTools.WinUI.Pages
         private bool _changingStartup;
         private bool _choosingTool;
         private bool _bringToolsIntoView;
+        private bool _updatingAccentControls;
+        private bool _hasAccentPreview;
         private readonly App _app;
         private readonly SettingsService _settings;
 
@@ -32,6 +34,9 @@ namespace MediaTools.WinUI.Pages
             _app = (App)Application.Current;
             _settings = _app.Settings;
             InitializeComponent();
+            if (UpdateStateText.Parent is StackPanel versionLines)
+                foreach (var line in versionLines.Children)
+                    if (line is TextBlock text && text.Text == "win-x64 · Dylan-1107/MediaTools") text.Visibility = Visibility.Collapsed;
             ShowSavedSettings();
             SettingsEditor.IsEnabled = _settings.CanSave;
             SettingsLocation.Text = _settings.FilePath ?? "本地设置目录不可用。";
@@ -55,6 +60,7 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
             if (MainWindow.ActiveShell is MainWindow shell) shell.Updates.Changed -= ShowUpdate;
+            if (_hasAccentPreview) { _app.ApplyTheme(); _hasAccentPreview = false; }
             TokenPassword.Password = string.Empty;
             base.OnNavigatedFrom(args);
         }
@@ -63,6 +69,7 @@ namespace MediaTools.WinUI.Pages
         {
             ApplyPageLayout();
             _ = ProbeToolsAsync();
+            _ = ProbeGpuAccelerationAsync();
             if (_bringToolsIntoView)
             {
                 _bringToolsIntoView = false;
@@ -86,6 +93,7 @@ namespace MediaTools.WinUI.Pages
                 StableChannel.IsChecked = saved.Updates.Channel != "Prerelease";
                 PrereleaseChannel.IsChecked = !StableChannel.IsChecked;
                 ShowTools(saved.Tools);
+                ShowAccentSettings(saved);
             }
             finally { _updating = false; }
         }
@@ -95,6 +103,18 @@ namespace MediaTools.WinUI.Pages
             if (ThemeSelector.SelectedIndex < 0) return;
             SaveSettings(candidate => candidate.ThemeMode = ThemeSelector.SelectedIndex == 1 ? "Light"
                 : ThemeSelector.SelectedIndex == 2 ? "Dark" : "System", appearance: true);
+        }
+
+        private void OnAccentFollowToggled(object sender, RoutedEventArgs args)
+        {
+            if (_updating || !_settings.CanSave) return;
+            SaveSettings(candidate => candidate.FollowAccentColor = AccentFollowToggle.IsOn, appearance: true);
+        }
+
+        private void OnGpuAccelerationToggled(object sender, RoutedEventArgs args)
+        {
+            if (_updating || !_settings.CanSave) return;
+            SaveSettings(candidate => candidate.GpuAccelerationEnabled = GpuAccelerationToggle.IsOn, appearance: true);
         }
 
         private void OnStartMinimizedToggled(object sender, RoutedEventArgs args)

@@ -8,12 +8,17 @@ using System.Threading.Tasks;
 using System.Threading;
 using MediaTools.Core.Platform;
 using MediaTools.Modules.Resolve;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Geometry;
+using Microsoft.Graphics.Canvas.Text;
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
+using global::Windows.Foundation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.UI;
 
@@ -27,7 +32,11 @@ public sealed partial class TimelinePage
     private bool _scrubbing;
     private double _scrubPercent;
     private CancellationTokenSource? _waveformOperation;
-    private void OnToggleAdvanced(object sender, RoutedEventArgs args) => AdvancedPanel.Visibility = AdvancedPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    private void OnToggleAdvanced(object sender, RoutedEventArgs args)
+    {
+        AdvancedPanel.Visibility = AdvancedPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        AdvancedArrow.Text = AdvancedPanel.Visibility == Visibility.Visible ? "▾" : "▸";
+    }
     private void OnToggleDetails(object sender, RoutedEventArgs args) => DetailsPanel.Visibility = DetailsPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
     private void OnDraftSearch(object sender, TextChangedEventArgs args)
     {
@@ -80,7 +89,6 @@ public sealed partial class TimelinePage
         }
         finally { if (_waveformOperation==source) _waveformOperation=null; }
     }
-    private Brush ResourceBrush(string key) => (Brush)Application.Current.Resources[key];
     private void OnStageSizeChanged(object sender, SizeChangedEventArgs args)
     {
         double width = args.NewSize.Width;
@@ -93,66 +101,128 @@ public sealed partial class TimelinePage
         Grid.SetColumn(HeaderActions, narrow ? 0 : 1); Grid.SetRow(HeaderActions, narrow ? 1 : 0);
         Grid.SetColumn(FooterActions, narrow ? 0 : 1); Grid.SetRow(FooterActions, narrow ? 1 : 0);
     }
-    private void OnBoardSizeChanged(object sender, SizeChangedEventArgs args) => DrawTimeline();
-    private void Place(FrameworkElement element, double left, double top)
-    { Canvas.SetLeft(element, left); Canvas.SetTop(element, top); TimelineBoard.Children.Add(element); }
-    private void DrawTimeline()
+    private void OnBoardSizeChanged(object sender, SizeChangedEventArgs args) => TimelineBoard.Invalidate();
+    private void DrawTimeline() => TimelineBoard?.Invalidate();
+    private Brush ResourceBrush(string key) => (Brush)Application.Current.Resources[key];
+
+    private void OnTimelineDraw(CanvasControl sender, CanvasDrawEventArgs args)
     {
-        if (TimelineBoard is null || TimelineBoard.ActualWidth <= 52) return;
-        TimelineBoard.Children.Clear();
-        double laneWidth = TimelineBoard.ActualWidth - 52;
+        float width = (float)sender.ActualWidth;
+        float height = (float)sender.ActualHeight;
+        if (width <= 52 || height <= 0) return;
+
+        var session = args.DrawingSession;
+        Color primary = ReadColor("StudioTextPrimaryBrush");
+        Color secondary = ReadColor("StudioTextSecondaryBrush");
+        Color tertiary = ReadColor("StudioTextTertiaryBrush");
+        Color border = ReadColor("StudioBorderBrush");
+        Color accent = ReadColor("StudioAccentBrush");
+        Color warning = ReadColor("StudioWarningBrush");
+        session.Clear(Color.FromArgb(0, 0, 0, 0));
+
+        using var labelFormat = new CanvasTextFormat
+        {
+            FontFamily = "Cascadia Mono",
+            FontSize = 9.5f,
+            WordWrapping = CanvasWordWrapping.NoWrap,
+            TrimmingGranularity = CanvasTextTrimmingGranularity.Character
+        };
+        using var clipFormat = new CanvasTextFormat
+        {
+            FontFamily = "Segoe UI",
+            FontSize = 10,
+            WordWrapping = CanvasWordWrapping.NoWrap,
+            TrimmingGranularity = CanvasTextTrimmingGranularity.Character
+        };
+
+        if (_timeline.Duration <= 0)
+        {
+            using var emptyFormat = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 12 };
+            session.DrawText("选择草稿后显示真实时间线", new Rect(12, 78, width - 24, 24), secondary, emptyFormat);
+            return;
+        }
+
+        const float leftMargin = 52;
+        float laneWidth = width - leftMargin;
         string[] lanes = { "T1", "V2", "V1", "A1", "A2" };
         for (int tick = 0; tick <= 6; tick++)
         {
             double fraction = .06 + tick * .146;
-            var label = new TextBlock { Text = TimeSpan.FromSeconds(_timeline.Duration * fraction).ToString(@"mm\:ss", CultureInfo.InvariantCulture), FontSize = 9.5, FontFamily = new FontFamily("Cascadia Mono"), Foreground = ResourceBrush("StudioTextTertiaryBrush") };
-            Place(label, Math.Clamp(52 + laneWidth * fraction - 14, 52, TimelineBoard.ActualWidth - 32), 6);
+            float x = (float)(leftMargin + laneWidth * fraction);
+            string time = TimeSpan.FromSeconds(_timeline.Duration * fraction).ToString(@"mm\:ss", CultureInfo.InvariantCulture);
+            session.DrawText(time, new Rect(Math.Clamp(x - 14, leftMargin, width - 32), 5, 32, 16), tertiary, labelFormat);
+            session.DrawLine(x, 22, x, height - 4, border, .7f);
         }
+
         for (int row = 0; row < lanes.Length; row++)
         {
-            double top = 24 + row * 34;
-            Place(new TextBlock { Text = lanes[row], Width = 52, TextAlignment = TextAlignment.Center, FontSize = 10, FontFamily = new FontFamily("Cascadia Mono"), Foreground = ResourceBrush("StudioTextTertiaryBrush") }, 0, top + 9);
-            Place(new Rectangle { Width = TimelineBoard.ActualWidth, Height = 1, Fill = ResourceBrush("StudioBorderBrush") }, 0, top + 33);
-            foreach (var clip in _timeline.Clips.Where(clip => clip.Lane == lanes[row]))
+            string lane = lanes[row];
+            float top = 24 + row * 34;
+            session.DrawText(lane, new Rect(0, top + 8, 44, 16), tertiary, labelFormat);
+            session.DrawLine(0, top + 33, width, top + 33, border, .7f);
+            foreach (var clip in _timeline.Clips.Where(clip => clip.Lane == lane))
             {
-                if (_timeline.Duration <= 0) continue;
-                double left = 52 + clip.Start / _timeline.Duration * laneWidth;
-                double width = Math.Max(1, Math.Min(clip.Duration / _timeline.Duration * laneWidth, TimelineBoard.ActualWidth - left));
-                var content = new Grid();
-                if (clip.Waveform.Count > 0)
+                float left = leftMargin + (float)(clip.Start / _timeline.Duration * laneWidth);
+                float clipWidth = Math.Max(1, Math.Min((float)(clip.Duration / _timeline.Duration * laneWidth), width - left));
+                var bounds = new Rect(left, top + 4, clipWidth, 26);
+                Color clipColor = LaneColor(lane, accent, warning);
+                if (_converting && clip.Start / _timeline.Duration * 100 > _scrubPercent)
+                    clipColor = WithAlpha(clipColor, 105);
+                session.FillRoundedRectangle(bounds, 4, 4, clipColor);
+
+                if (clip.Waveform.Count > 0 && lane.StartsWith('A'))
                 {
-                    var waveform = new Canvas();
-                    int bars = Math.Min(clip.Waveform.Count, (int)(width / 3));
+                    int bars = Math.Min(clip.Waveform.Count, (int)(clipWidth / 3));
+                    Color waveform = WithAlpha(primary, 150);
                     for (int bar = 0; bar < bars; bar++)
                     {
-                        double height = Math.Max(1, clip.Waveform[bar * clip.Waveform.Count / bars] * 18);
-                        var line = new Rectangle { Width = 1, Height = height, Fill = new SolidColorBrush(Color.FromArgb(100,255,255,255)) };
-                        Canvas.SetLeft(line, bar * 3); Canvas.SetTop(line, (26-height)/2); waveform.Children.Add(line);
+                        float barHeight = Math.Max(1, (float)clip.Waveform[bar * clip.Waveform.Count / bars] * 18);
+                        float x = left + 5 + bar * 3;
+                        session.DrawLine(x, top + 17 - barHeight / 2, x, top + 17 + barHeight / 2, waveform, 1);
                     }
-                    content.Children.Add(waveform);
                 }
-                content.Children.Add(new TextBlock { Text = clip.Name, FontSize = 10, Foreground = new SolidColorBrush(Color.FromArgb(235,255,255,255)), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(6,0,6,0), VerticalAlignment = VerticalAlignment.Center });
-                var block = new Border { Width = width, Height = 26, CornerRadius = new CornerRadius(4), Background = TrackBrush(lanes[row]), Child = content, Opacity = _converting && clip.Start / _timeline.Duration * 100 > _scrubPercent ? .45 : 1 };
-                ToolTipService.SetToolTip(block, clip.Name); Place(block, left, top+4);
+                if (clipWidth > 24)
+                    session.DrawText(clip.Name, new Rect(left + 6, top + 7, Math.Max(0, clipWidth - 12), 18), primary, clipFormat);
             }
         }
+
+        using var dashed = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
+        using var flagFormat = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 9, WordWrapping = CanvasWordWrapping.NoWrap };
         foreach (var flag in _timeline.Flags)
         {
-            double left = 52 + (_timeline.Duration > 0 ? flag.Start / _timeline.Duration : 0) * laneWidth;
-            var line = new Line { X1=0, X2=0, Y1=0, Y2=34, Stroke = ResourceBrush("StudioWarningBrush"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 3, 2 } };
-            Place(line, left, 92);
-            Place(new Border { Background = ResourceBrush("StudioWarningBrush"), CornerRadius = new CornerRadius(3), Padding = new Thickness(4,1,4,1), Child = new TextBlock { Text = flag.Label, FontSize=9, Foreground=new SolidColorBrush(Color.FromArgb(255,0,0,0)) } }, Math.Min(left+3, TimelineBoard.ActualWidth-62), 94);
+            float x = leftMargin + (float)(flag.Start / _timeline.Duration * laneWidth);
+            session.DrawLine(x, 92, x, 126, warning, 1, dashed);
+            float labelWidth = Math.Min(112, Math.Max(46, flag.Label.Length * 8 + 8));
+            float labelX = Math.Min(x + 3, width - labelWidth);
+            session.FillRoundedRectangle(new Rect(labelX, 94, labelWidth, 18), 3, 3, warning);
+            session.DrawText(flag.Label, new Rect(labelX + 4, 95, labelWidth - 8, 16), ReadColor("StudioWindowBrush"), flagFormat);
         }
-        double head = 52 + laneWidth * _scrubPercent / 100;
-        Place(new Rectangle { Width=1, Height=194, Fill=ResourceBrush("StudioAccentBrush") }, head, 0);
-        Place(new Polygon { Points = new PointCollection { new(0,0), new(10,0), new(5,7) }, Fill=ResourceBrush("StudioAccentBrush") }, head-5, 0);
+
+        float playhead = leftMargin + laneWidth * (float)(_scrubPercent / 100);
+        session.DrawLine(playhead, 0, playhead, height - 4, accent, 1.5f);
+        session.FillRoundedRectangle(new Rect(playhead - 5, 0, 10, 7), 2, 2, accent);
     }
-    private static LinearGradientBrush TrackBrush(string lane)
+
+    private static Color LaneColor(string lane, Color accent, Color warning) => lane switch
     {
-        (byte Red, byte Green, byte Blue) first = lane switch { "T1" => (181,118,58), "V2" => (139,92,200), "V1" => (84,100,200), _ => (47,143,106) };
-        (byte Red, byte Green, byte Blue) last = lane switch { "T1" => (142,90,42), "V2" => (108,63,168), "V1" => (63,75,160), _ => (34,107,79) };
-        return new LinearGradientBrush { StartPoint=new(0,0), EndPoint=new(0,1), GradientStops = { new GradientStop { Color=Color.FromArgb(255,first.Red,first.Green,first.Blue), Offset=0 }, new GradientStop { Color=Color.FromArgb(255,last.Red,last.Green,last.Blue), Offset=1 } } };
+        "T1" => warning,
+        "V2" => accent,
+        "V1" => Color.FromArgb(190, accent.R, accent.G, accent.B),
+        "A1" => ReadColor("StudioSuccessBrush"),
+        _ => ReadColor("StudioTextSecondaryBrush")
+    };
+
+    private static Color ReadColor(string key)
+    {
+        if (Application.Current?.Resources[key] is SolidColorBrush brush)
+        {
+            byte alpha = (byte)Math.Clamp(Math.Round(brush.Opacity * 255), 0, 255);
+            return Color.FromArgb(alpha, brush.Color.R, brush.Color.G, brush.Color.B);
+        }
+        return Color.FromArgb(255, 128, 128, 128);
     }
+
+    private static Color WithAlpha(Color color, byte alpha) => Color.FromArgb(alpha, color.R, color.G, color.B);
     private void OnTimelinePressed(object sender, PointerRoutedEventArgs args)
     { if (_converting) return; _scrubbing=true; TimelineBoard.CapturePointer(args.Pointer); ScrubTimeline(args); }
     private void OnTimelineMoved(object sender, PointerRoutedEventArgs args) { if (_scrubbing) ScrubTimeline(args); }

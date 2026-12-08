@@ -19,6 +19,7 @@ namespace MediaTools.WinUI
         private readonly UISettings _uiSettings = StartupTrace.Create("App.UISettings", () => new UISettings());
         private readonly AccessibilitySettings _accessibility = StartupTrace.Create("App.AccessibilitySettings", () => new AccessibilitySettings());
         private bool _highContrastSubscribed;
+        private bool _systemColorsSubscribed;
         internal SettingsService Settings { get; }
         internal bool TrayAvailable => _tray?.IsAvailable == true;
         internal string CurrentAccentColor => _accent?.CurrentColor ?? Settings.Snapshot.CustomAccentColor;
@@ -55,6 +56,7 @@ namespace MediaTools.WinUI
         {
             var saved = Settings.Snapshot;
             _accent?.Apply(saved);
+            UpdateSystemColorSubscription(saved.FollowAccentColor);
             if (_window?.Content is FrameworkElement root)
             {
                 root.RequestedTheme = saved.ThemeMode switch
@@ -64,6 +66,15 @@ namespace MediaTools.WinUI
                     _ => ElementTheme.Default
                 };
             }
+        }
+
+        internal void ApplyAccentPreview(string color)
+        {
+            if (_accent is null || !AccentColorSettings.TryNormalize(color, out string normalized)) return;
+            var preview = Settings.Snapshot;
+            preview.FollowAccentColor = false;
+            preview.CustomAccentColor = normalized;
+            _accent.Apply(preview);
         }
 
         protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -77,7 +88,6 @@ namespace MediaTools.WinUI
                 _window = StartupTrace.Create("App.MainWindow", () => new MainWindow());
                 StartupTrace.Run("App.SetIcon", () => _window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MediaTools.ico")));
                 _window.Closed += OnWindowClosed;
-                _uiSettings.ColorValuesChanged += OnSystemColorsChanged;
                 try
                 {
                     _accessibility.HighContrastChanged += OnHighContrastChanged;
@@ -115,6 +125,14 @@ namespace MediaTools.WinUI
         private void OnSystemColorsChanged(UISettings sender, object args) => QueueAppearanceUpdate();
         private void OnHighContrastChanged(AccessibilitySettings sender, object args) => QueueAppearanceUpdate();
 
+        private void UpdateSystemColorSubscription(bool enabled)
+        {
+            if (enabled == _systemColorsSubscribed) return;
+            if (enabled) _uiSettings.ColorValuesChanged += OnSystemColorsChanged;
+            else _uiSettings.ColorValuesChanged -= OnSystemColorsChanged;
+            _systemColorsSubscribed = enabled;
+        }
+
         private void QueueAppearanceUpdate()
         {
             _window?.DispatcherQueue.TryEnqueue(() =>
@@ -126,7 +144,7 @@ namespace MediaTools.WinUI
         private void OnWindowClosed(object sender, WindowEventArgs args)
         {
             StartupTrace.Mark("App.WindowClosed.begin");
-            _uiSettings.ColorValuesChanged -= OnSystemColorsChanged;
+            UpdateSystemColorSubscription(false);
             if (_highContrastSubscribed)
             {
                 _accessibility.HighContrastChanged -= OnHighContrastChanged;
@@ -205,6 +223,12 @@ namespace MediaTools.WinUI
                     if (error is not null)
                         text += Environment.NewLine + $"{error.GetType().FullName} HRESULT=0x{error.HResult:X8}" + Environment.NewLine + error;
                     text += Environment.NewLine;
+                    string? diagnostics = Environment.GetEnvironmentVariable("MEDIATOOLS_DIAGNOSTICS_DIRECTORY");
+                    if (!string.IsNullOrWhiteSpace(diagnostics))
+                    {
+                        Append(diagnostics, text);
+                        return;
+                    }
                     try
                     {
                         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -220,7 +244,7 @@ namespace MediaTools.WinUI
             }
             catch (Exception fileError)
             {
-                Debug.WriteLine(Prefix + " 两处启动日志均未写入：" + stage + " " + fileError);
+                Debug.WriteLine(Prefix + " 两处启动日志均未写入：" + stage + " " + detail + " " + error + " 日志错误：" + fileError);
             }
         }
 

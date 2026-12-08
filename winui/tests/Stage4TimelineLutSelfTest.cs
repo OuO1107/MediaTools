@@ -66,7 +66,9 @@ internal static class Stage4TimelineLutSelfTest
         Check(studio.Contains("width<=1080") && studio.Contains("width<=760"),"LUT页内断点");
         Check(lut.Contains("System.Video.FrameRate") && !lut.Contains("const long VideoStepMilliseconds"),"视频真实帧率元数据接线");
         string support=File.ReadAllText(Path.Combine(pages,"TimelinePage.Studio.cs"));
-        Check(support.Contains("52 + laneWidth * _scrubPercent / 100") && support.Contains("StrokeDashArray") && support.Contains("OnTimelineMoved"),"播放头黄旗拖拽接线");
+        Check(support.Contains("CanvasControl") && support.Contains("CanvasDashStyle.Dash")
+            && support.Contains("_timeline.Flags") && support.Contains("clip.Waveform")
+            && support.Contains("ReadColor(\"StudioAccentBrush\")") && support.Contains("OnTimelineMoved"),"Win2D轨道、波形、黄旗、强调色与拖拽接线");
         Check(support.Contains("Milliseconds(350)") && support.Contains("AnimationsEnabled"),"350ms完成卡与系统动画偏好");
         XNamespace x="http://schemas.microsoft.com/winfx/2006/xaml";
         var tokens=XDocument.Load(Path.Combine(root,"winui/src/MediaTools.WinUI/Themes/StudioTokens.xaml")).Descendants().Attributes(x+"Key").Select(attr=>attr.Value).ToHashSet();

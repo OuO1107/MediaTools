@@ -21,6 +21,7 @@ internal static class SettingsRestoreSelfTest
     private static WinUiSettings Example(string root) => new WinUiSettings
     {
         ThemeMode = "Dark", FollowAccentColor = false, CustomAccentColor = "#0f7b6c",
+        GpuAccelerationEnabled = false,
         Startup = new StartupOptions { StartWithWindows = true, StartMinimized = true, MinimizeToTrayOnClose = false },
         Tools = new ToolOptions
         {
@@ -34,6 +35,7 @@ internal static class SettingsRestoreSelfTest
     private static void VerifyExample(WinUiSettings value, string root)
     {
         Check(value.ThemeMode == "Dark" && !value.FollowAccentColor && value.CustomAccentColor == "#0F7B6C", "外观跨进程回读");
+        Check(!value.GpuAccelerationEnabled, "GPU 硬件加速跨进程回读");
         Check(value.Startup.StartWithWindows && value.Startup.StartMinimized && !value.Startup.MinimizeToTrayOnClose, "启动三项跨进程回读");
         var expected = Example(root).Tools;
         Check(value.Tools.PythonPath == expected.PythonPath && value.Tools.FfprobePath == expected.FfprobePath
@@ -48,7 +50,7 @@ internal static class SettingsRestoreSelfTest
         var store = new JsonSettingsStore(root);
         var service = new SettingsService(store);
         var defaults = service.Snapshot;
-        Check(defaults.FollowAccentColor && !defaults.Startup.StartWithWindows && !defaults.Startup.StartMinimized
+        Check(defaults.FollowAccentColor && defaults.GpuAccelerationEnabled && !defaults.Startup.StartWithWindows && !defaults.Startup.StartMinimized
             && defaults.Startup.MinimizeToTrayOnClose, "缺字段沿用老版启动默认值");
         Check(defaults.Tools.PythonPath == "" && defaults.Tools.FfprobePath == "" && defaults.Tools.FfmpegPath == "", "工具默认自动探测");
         service.Save(Example(root));
@@ -65,13 +67,15 @@ internal static class SettingsRestoreSelfTest
             next.Startup.StartMinimized = enabled;
             next.Startup.MinimizeToTrayOnClose = enabled;
             next.FollowAccentColor = enabled;
+            next.GpuAccelerationEnabled = enabled;
             service.Save(next);
             var saved = new SettingsService(store).Snapshot;
             Check(saved.Startup.StartWithWindows == enabled && saved.Startup.StartMinimized == enabled
-                && saved.Startup.MinimizeToTrayOnClose == enabled && saved.FollowAccentColor == enabled,
-                "四开关真实保存/回读 " + enabled);
+                && saved.Startup.MinimizeToTrayOnClose == enabled && saved.FollowAccentColor == enabled
+                && saved.GpuAccelerationEnabled == enabled,
+                "五开关真实保存/回读 " + enabled);
         }
-        foreach (string color in new[] { "#0067C0", "#0F7B6C", "#8E562E", "#abcdef", " #123456 " })
+        foreach (string color in new[] { "#0078D4", "#0F7B6C", "#FF6B35", "#8B5CF6", "#E11D48", "#EAB308", "#8E562E", "#abcdef", " #123456 " })
         {
             string normalized = AccentColorSettings.Normalize(color, "#0067C0");
             Check(normalized == color.Trim().ToUpperInvariant(), "合法强调色规范化 " + color);

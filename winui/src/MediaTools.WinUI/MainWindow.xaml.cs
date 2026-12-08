@@ -20,7 +20,7 @@ namespace MediaTools.WinUI;
 public sealed partial class MainWindow : Window
 {
     private const string ShellTitle = "素材工作台";
-    private bool _isClosed, _hasActivated, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed;
+    private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed;
     private string _currentPage = "home";
     private string? _taskPage;
     private readonly DispatcherTimer _shellTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
@@ -156,7 +156,12 @@ public sealed partial class MainWindow : Window
         StartupTrace.Mark("Studio.Navigated " + page);
     }
 
-    private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args) => StartupTrace.Failure("Frame.NavigationFailed", args.Exception);
+    private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args)
+    {
+        StartupTrace.Failure("Frame.NavigationFailed " + args.SourcePageType.FullName, args.Exception);
+        Host.ReportRuntimeFailure("页面打开失败：" + args.SourcePageType.Name, args.Exception);
+        SyncNavigation(_currentPage);
+    }
     private void OnTitleBarPaneToggleClick(object sender, RoutedEventArgs args) { Navigation.IsPaneOpen = !Navigation.IsPaneOpen; RequestSave(); }
     private void OnPaneClosed(SplitView sender, object args) => RequestSave();
     private void OnShellSizeChanged(object sender, SizeChangedEventArgs args) { UpdateLayout(); RequestSave(); }
@@ -180,12 +185,14 @@ public sealed partial class MainWindow : Window
         bool compactSearch = ShellRoot.ActualWidth < 860 || (BackgroundTaskButton.Visibility == Visibility.Visible && ShellRoot.ActualWidth < 1080);
         SearchTrigger.Width = compactSearch ? 36 : 340;
         SearchTrigger.Padding = compactSearch ? new Thickness(0) : new Thickness(10, 0, 10, 0);
+        SearchIcon.HorizontalAlignment = compactSearch ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        Grid.SetColumnSpan(SearchIcon, compactSearch ? 3 : 1);
         SearchHint.Visibility = SearchKeyHint.Visibility = compactSearch ? Visibility.Collapsed : Visibility.Visible;
         AppNameText.Visibility = ShellRoot.ActualWidth < 1000 ? Visibility.Collapsed : Visibility.Visible;
         BreadcrumbSeparator.Visibility = AppNameText.Visibility;
         BreadcrumbText.Visibility = ShellRoot.ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
-        CommandPanel.MaxHeight = Math.Max(160, ShellRoot.ActualHeight - 110);
-        CommandResults.MaxHeight = Math.Max(60, Math.Min(340, ShellRoot.ActualHeight - 220));
+        CommandPanel.MaxHeight = Math.Max(180, ShellRoot.ActualHeight - 104);
+        CommandResults.MaxHeight = Math.Max(100, Math.Min(440, ShellRoot.ActualHeight - 190));
         ToastText.MaxWidth = Math.Max(160, Math.Min(460, ShellRoot.ActualWidth - 140));
         UpdateNoise();
         UpdateTitleBarRegions();
@@ -270,16 +277,18 @@ public sealed partial class MainWindow : Window
     }
 
     internal void ShowToast(string message) => ShowToast(message, StudioToast.Infer(message));
-    internal void ShowToast(string message, ToastSeverity severity)
+    internal void ShowToast(string message, ToastSeverity severity, string subtitle = "")
     {
         if (string.IsNullOrWhiteSpace(message) || _isClosed) return;
-        DispatcherQueue.TryEnqueue(() => { if (_isClosed) return; if (_toasts.Count < 8) _toasts.Enqueue(new(message, severity)); if (ToastHost.Visibility != Visibility.Visible) ShowNextToast(); });
+        DispatcherQueue.TryEnqueue(() => { if (_isClosed) return; if (_toasts.Count < 8) _toasts.Enqueue(new(message, severity, subtitle)); if (ToastHost.Visibility != Visibility.Visible) ShowNextToast(); });
     }
     private void ShowNextToast()
     {
         if (_toasts.Count == 0 || _isClosed) return;
         var toast = _toasts.Dequeue();
         ToastText.Text = toast.Message;
+        ToastSubText.Text = toast.Subtitle;
+        ToastSubText.Visibility = toast.Subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ToastBadge.Background = StudioMotion.Brush(ShellRoot, toast.BrushKey);
         ToastIcon.Glyph = toast.Glyph;
         ToastIcon.Foreground = StudioMotion.Brush(ShellRoot, toast.Severity is ToastSeverity.Error or ToastSeverity.Warning ? "StudioWindowBrush" : "StudioTextOnAccentBrush");

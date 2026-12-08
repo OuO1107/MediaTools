@@ -66,7 +66,12 @@ namespace MediaTools.WinUI.Pages
 
         public LutSplitPage()
         {
-            InitializeComponent();
+            StartupTrace.Run("Lut.InitializeComponent", InitializeComponent);
+            HeaderActions.VerticalAlignment = VerticalAlignment.Bottom;
+            foreach (var action in HeaderActions.Children)
+                if (action is Button button) { button.Height = button.MinHeight = 27; button.Padding = new Thickness(10, 0, 10, 0); button.FontSize = 12; button.CornerRadius = new CornerRadius(8); }
+            if (HeaderGrid.Children[0] is StackPanel copy && copy.Children[0] is TextBlock label) label.CharacterSpacing = 120;
+            ComparisonPanel.CornerRadius = new CornerRadius(9);
             _settings = ((App)Application.Current).Settings;
             NavigationCacheMode = NavigationCacheMode.Required;
             _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
@@ -74,9 +79,9 @@ namespace MediaTools.WinUI.Pages
             _playbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
             _playbackTimer.Tick += OnPlaybackTick;
             _ready = true;
-            ConfigureStudioInteractions();
-            UpdateParameterText();
-            UpdateControls();
+            StartupTrace.Run("Lut.ConfigureStudioInteractions", ConfigureStudioInteractions);
+            StartupTrace.Run("Lut.UpdateParameterText", UpdateParameterText);
+            StartupTrace.Run("Lut.UpdateControls", UpdateControls);
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs args)
@@ -122,8 +127,6 @@ namespace MediaTools.WinUI.Pages
             PreviousFrameButton.IsEnabled = !IsLocked && _videoReady;
             NextFrameButton.IsEnabled = !IsLocked && _videoReady;
             PositionSlider.IsEnabled = !IsLocked && _videoReady;
-            CancelButton.Visibility = _operation is null ? Visibility.Collapsed : Visibility.Visible;
-            CancelButton.IsEnabled = _operation is not null && !_operation.IsCancellationRequested;
             if (_active && !IsLocked && _previewPending && _previewOperation is null) _previewTimer.Start();
         }
 
@@ -142,6 +145,7 @@ namespace MediaTools.WinUI.Pages
             LutPathText.Text = Path.GetFileName(path);
             ToolTipService.SetToolTip(LutPathText, path);
             _lutReady = false;
+            LutHeaderGridSize.Visibility = Visibility.Collapsed;
             ClearPreview();
             LutInfoText.Text = "正在校验…";
             await RunOperationAsync(Capture("inspect"), async result =>
@@ -154,6 +158,8 @@ namespace MediaTools.WinUI.Pages
                 string domain=await Task.Run(()=>Stage4CubeMetadata.Domain(path));
                 if (!_active) return;
                 LutInfoText.Text = $"{result.Size}×{result.Size}×{result.Size} · {domain}";
+                LutHeaderGridSizeText.Text = $"{result.Size}³";
+                LutHeaderGridSize.Visibility = Visibility.Visible;
                 QueuePreview();
             });
             if (!_lutReady) LutInfoText.Text = "LUT 未加载";
@@ -349,6 +355,7 @@ namespace MediaTools.WinUI.Pages
             string video = _videoPath;
             string directory = Path.Combine(Path.GetTempPath(), "MediaTools.WinUI", "LutPreview", Guid.NewGuid().ToString("N"));
             using var source = new CancellationTokenSource();
+            var previewClock = Stopwatch.StartNew();
             _previewOperation = source;
             LutSplitRequest request = Capture("preview", directory);
             bool applyLut = _lutReady;
@@ -401,6 +408,7 @@ namespace MediaTools.WinUI.Pages
                 if (!Current()) return;
                 OriginalImage.Source = original;
                 ResultImage.Source = preview;
+                RenderMsText.Text = $"实时预览 · {previewClock.ElapsedMilliseconds}ms";
                 PreviewStateText.Text = version != _previewVersion ? "更新中…"
                     : video.Length > 0 ? FormatTime(position) : string.Empty;
                 UpdatePreviewVisibility();

@@ -1,8 +1,10 @@
 #nullable enable
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using MediaTools.WinUI.Settings;
 using MediaTools.Core.Platform;
 using MediaTools.Services.Updates;
 using Microsoft.UI.Xaml;
@@ -11,12 +13,129 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
+using global::Windows.UI;
 
 namespace MediaTools.WinUI.Pages;
 
 public sealed partial class SettingsPage
 {
     private bool _probing;
+
+    private void ShowAccentSettings(WinUiSettings saved)
+    {
+        _updatingAccentControls = true;
+        AccentFollowToggle.IsOn = saved.FollowAccentColor;
+        GpuAccelerationToggle.IsOn = saved.GpuAccelerationEnabled;
+        AccentFollowBadge.Text = saved.FollowAccentColor ? "WIN11 系统色" : "自定义色";
+        AccentFollowNote.Text = saved.FollowAccentColor
+            ? "已开启 · 实时监听 Windows 主题色变化"
+            : "已关闭 · 使用下方手动指定的强调色";
+        AccentRowTitle.Text = saved.FollowAccentColor ? "预览不同系统主题色" : "自定义强调色";
+        AccentHexBox.Text = saved.CustomAccentColor;
+        AccentColorPicker.Color = ToColor(saved.CustomAccentColor);
+        _updatingAccentControls = false;
+        UpdateAccentPresetSelection(saved.CustomAccentColor);
+    }
+
+    private void OnAccentPresetClick(object sender, RoutedEventArgs args)
+    {
+        if (_updatingAccentControls || sender is not Button { Tag: string color }
+            || !AccentColorSettings.TryNormalize(color, out string normalized)) return;
+        CommitAccentColor(normalized);
+    }
+
+    private void OnAccentHexChanged(object sender, TextChangedEventArgs args)
+    {
+        if (_updatingAccentControls || !AccentColorSettings.TryNormalize(AccentHexBox.Text, out string normalized)) return;
+        PreviewAccentColor(normalized);
+    }
+
+    private void OnAccentHexKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != global::Windows.System.VirtualKey.Enter) return;
+        args.Handled = true;
+        CommitAccentHex();
+    }
+
+    private void OnAccentHexLostFocus(object sender, RoutedEventArgs args) => CommitAccentHex();
+
+    private void CommitAccentHex()
+    {
+        if (_updatingAccentControls) return;
+        if (AccentColorSettings.TryNormalize(AccentHexBox.Text, out string normalized)) CommitAccentColor(normalized);
+        else if (_hasAccentPreview) _app.ApplyTheme();
+        _hasAccentPreview = false;
+    }
+
+    private void OnAccentColorPickerChanged(ColorPicker sender, ColorChangedEventArgs args)
+    {
+        if (_updatingAccentControls) return;
+        string normalized = $"#{args.NewColor.R:X2}{args.NewColor.G:X2}{args.NewColor.B:X2}";
+        _updatingAccentControls = true;
+        AccentHexBox.Text = normalized;
+        _updatingAccentControls = false;
+        PreviewAccentColor(normalized);
+        CommitAccentColor(normalized);
+    }
+
+    private void PreviewAccentColor(string color)
+    {
+        _app.ApplyAccentPreview(color);
+        _hasAccentPreview = true;
+        UpdateAccentPresetSelection(color);
+    }
+
+    private void CommitAccentColor(string color)
+    {
+        _updatingAccentControls = true;
+        AccentHexBox.Text = color;
+        AccentColorPicker.Color = ToColor(color);
+        _updatingAccentControls = false;
+        _hasAccentPreview = false;
+        if (!SaveSettings(candidate =>
+        {
+            candidate.FollowAccentColor = false;
+            candidate.CustomAccentColor = color;
+        }, appearance: true)) _app.ApplyTheme();
+    }
+
+    private void UpdateAccentPresetSelection(string color)
+    {
+        (Button Button, Border Ring, string Color)[] presets =
+        {
+            (AccentBlueButton, AccentBlueRing, "#0078D4"),
+            (AccentTealButton, AccentTealRing, "#0F7B6C"),
+            (AccentOrangeButton, AccentOrangeRing, "#FF6B35"),
+            (AccentVioletButton, AccentVioletRing, "#8B5CF6"),
+            (AccentRoseButton, AccentRoseRing, "#E11D48"),
+            (AccentYellowButton, AccentYellowRing, "#EAB308")
+        };
+        foreach (var preset in presets)
+        {
+            bool selected = string.Equals(color, preset.Color, StringComparison.OrdinalIgnoreCase);
+            preset.Ring.BorderBrush = selected ? StudioMotion.Brush(preset.Button, "StudioTextPrimaryBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            preset.Ring.BorderThickness = new Thickness(1.5);
+        }
+    }
+
+    private static Color ToColor(string value)
+    {
+        string normalized = AccentColorSettings.Normalize(value, AccentColorSettings.DefaultColor);
+        return Color.FromArgb(255,
+            byte.Parse(normalized.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            byte.Parse(normalized.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            byte.Parse(normalized.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+    }
+
+    private async Task ProbeGpuAccelerationAsync()
+    {
+        bool ready = await Task.Run(HardwareAccelerationProbe.IsReady);
+        if (!IsLoaded) return;
+        GpuAccelerationStatus.Text = ready ? "● GPU 已就绪" : "CPU 回退 · GPU 不可用";
+        GpuAccelerationStatus.Foreground = StudioMotion.Brush(GpuAccelerationStatus,
+            ready ? "StudioSuccessBrush" : "StudioWarningBrush");
+        ShowStatusTag(GpuAccelerationStatus, ready);
+    }
     private void ApplyPageLayout()
     {
         bool narrow = ActualWidth < 760, wide = ActualWidth >= 1080;
@@ -76,9 +195,19 @@ public sealed partial class SettingsPage
     {
         status.Text = result.Found ? "● OK" : "● 缺依赖";
         status.Foreground = StudioMotion.Brush(status, result.Found ? "StudioSuccessBrush" : "StudioWarningBrush");
+        ShowStatusTag(status, result.Found);
         ToolTipService.SetToolTip(status, result.Found ? result.Version : result.Impact);
         path.Text = string.IsNullOrEmpty(result.Path) ? "自动探测：未找到可执行文件" : result.Path;
         ToolTipService.SetToolTip(path, path.Text);
+    }
+    private static void ShowStatusTag(TextBlock status, bool ready)
+    {
+        if (status.Parent is not Border border) return;
+        border.Height = 22;
+        border.Padding = new Thickness(8, 0, 8, 0);
+        border.Background = StudioMotion.Brush(status, ready ? "StudioSuccessSubtleBrush" : "StudioWarningSubtleBrush");
+        border.BorderBrush = StudioMotion.Brush(status, ready ? "StudioSuccessBorderBrush" : "StudioWarningBorderBrush");
+        status.VerticalAlignment = VerticalAlignment.Center;
     }
     private void OnAutoUpdateToggled(object sender, RoutedEventArgs args) => SaveSettings(c => c.Updates.AutoCheckUpdates = AutoUpdateToggle.IsOn);
     private void OnUpdateChannelClick(object sender, RoutedEventArgs args)
@@ -102,7 +231,7 @@ public sealed partial class SettingsPage
         CheckUpdateButton.IsEnabled = !busy;
         CheckUpdateButton.Content = state.State == UpdateState.Error ? "重试" : "检查更新";
         // 错误原因只在下方错误卡显示一次；版本行只保留上次检查时间。
-        UpdateStateText.Text = (state.State == UpdateState.Error ? "检查未完成" : state.Message)
+        UpdateStateText.Text = "win-x64 · Dylan-1107/MediaTools · " + (state.State == UpdateState.Error ? "检查未完成" : state.Message)
             + (state.CheckedAt is DateTimeOffset at ? " · " + at.ToLocalTime().ToString("MM-dd HH:mm") : "");
         UpdateCard.Visibility = state.State is UpdateState.Available or UpdateState.Downloading or UpdateState.ReadyToInstall or UpdateState.Error ? Visibility.Visible : Visibility.Collapsed;
         UpdateTitle.Text = state.State == UpdateState.Error ? state.Message : state.Release is UpdateRelease release ? "新版本 v" + release.Version : state.Message;
@@ -110,7 +239,7 @@ public sealed partial class SettingsPage
         UpdateCard.Background = StudioMotion.Brush(UpdateCard, state.State == UpdateState.Error ? "StudioSurfaceInsetBrush" : "StudioAccentSubtleBrush");
         UpdateCard.BorderBrush = StudioMotion.Brush(UpdateCard, state.State == UpdateState.Error ? "StudioErrorBrush" : "StudioAccentBorderBrush");
         UpdateMeta.Text = state.Release is UpdateRelease item ? $"{item.Package.Size / 1048576.0:0.#} MB · {item.PublishedAt.ToLocalTime():yyyy-MM-dd}" : "";
-        UpdateNotes.Text = state.Release?.Notes.Trim() ?? "";
+        UpdateNotes.Text = string.Join("\n", (state.Release?.Notes ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => "• " + line.Trim().TrimStart('-', '*', '•', ' ')));
         UpdateMeta.Visibility = state.Release is null ? Visibility.Collapsed : Visibility.Visible;
         UpdateNotes.Visibility = UpdateNotes.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         ManualDownloadButton.Visibility = state.State == UpdateState.Error ? Visibility.Visible : Visibility.Collapsed;
@@ -147,6 +276,10 @@ public sealed partial class SettingsPage
         TokenPassword.Password = string.Empty;
     }
     private void OnResetToken(object sender, RoutedEventArgs args) { TokenEntry.Visibility = Visibility.Visible; TokenPassword.Password = string.Empty; }
+    private void OnTokenLostFocus(object sender, RoutedEventArgs args)
+    {
+        if (!string.IsNullOrWhiteSpace(TokenPassword.Password)) OnSaveToken(sender, args);
+    }
     private void OnSaveToken(object sender, RoutedEventArgs args)
     {
         try

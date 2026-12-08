@@ -28,6 +28,7 @@ public sealed class CategoryBlocksCanvas : UserControl
 
     public CategoryBlocksCanvas()
     {
+        _canvas.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
         _canvas.Draw += OnDraw;
         Content = _canvas;
         Loaded += OnLoaded;
@@ -75,7 +76,11 @@ public sealed class CategoryBlocksCanvas : UserControl
         _subscribed = false;
     }
 
-    private void OnResourcesChanged(object? sender, EventArgs args) => _canvas.Invalidate();
+    private void OnResourcesChanged(object? sender, EventArgs args)
+    {
+        _canvas.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
+        _canvas.Invalidate();
+    }
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
     {

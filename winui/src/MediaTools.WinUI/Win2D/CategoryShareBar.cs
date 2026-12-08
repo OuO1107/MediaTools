@@ -53,6 +53,7 @@ public sealed class CategoryShareBar : UserControl
     public CategoryShareBar()
     {
         _canvas = new CanvasControl();
+        _canvas.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
         _canvas.Draw += OnDraw;
         Content = _canvas;
         Loaded += OnLoaded;
@@ -89,7 +90,11 @@ public sealed class CategoryShareBar : UserControl
 
     private void OnActualThemeChanged(FrameworkElement sender, object args) => Invalidate();
 
-    private void OnResourcesChanged(object? sender, EventArgs args) => Invalidate();
+    private void OnResourcesChanged(object? sender, EventArgs args)
+    {
+        _canvas.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
+        Invalidate();
+    }
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
     {
