@@ -28,7 +28,8 @@ namespace MediaTools.WinUI.Pages
 {
     public sealed partial class LutSplitPage : Page
     {
-        private const long VideoStepMilliseconds = 40;
+        private double _videoFps = 25;
+        private long VideoStepMilliseconds => (long)Math.Ceiling(1000 / _videoFps);
         private static readonly string[] ImageExtensions =
             { ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp" };
         private static readonly string[] VideoExtensions =
@@ -73,6 +74,7 @@ namespace MediaTools.WinUI.Pages
             _playbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
             _playbackTimer.Tick += OnPlaybackTick;
             _ready = true;
+            ConfigureStudioInteractions();
             UpdateParameterText();
             UpdateControls();
         }
@@ -81,6 +83,7 @@ namespace MediaTools.WinUI.Pages
         {
             base.OnNavigatedTo(args);
             _active = true;
+            _compare.Enter();
             if (_videoPath.Length > 0 && _player is null)
             {
                 _selecting = true;
@@ -94,11 +97,7 @@ namespace MediaTools.WinUI.Pages
 
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
-            _active = false;
-            _previewTimer.Stop();
-            _operation?.Cancel();
-            InvalidatePreview();
-            CloseVideo();
+            LeaveStudioPage();
             base.OnNavigatedFrom(args);
         }
 
@@ -145,13 +144,17 @@ namespace MediaTools.WinUI.Pages
             _lutReady = false;
             ClearPreview();
             LutInfoText.Text = "正在校验…";
-            await RunOperationAsync(Capture("inspect"), result =>
+            await RunOperationAsync(Capture("inspect"), async result =>
             {
                 _lutReady = true;
+                _compare.Select("wipe");
                 CompareButton.IsChecked = false;
-                LutInfoText.Text = $"{result.Title} · {result.Size} × {result.Size} × {result.Size}";
+                WipeButton.IsChecked = true;
+                ResultButton.IsChecked = false;
+                string domain=await Task.Run(()=>Stage4CubeMetadata.Domain(path));
+                if (!_active) return;
+                LutInfoText.Text = $"{result.Size}×{result.Size}×{result.Size} · {domain}";
                 QueuePreview();
-                return Task.CompletedTask;
             });
             if (!_lutReady) LutInfoText.Text = "LUT 未加载";
         }
@@ -201,10 +204,14 @@ namespace MediaTools.WinUI.Pages
             ReferenceNameText.Text = Path.GetFileName(path);
             ToolTipService.SetToolTip(ReferenceNameText, path);
             CompareButton.IsChecked = !_lutReady;
+            _compare.Select(_lutReady ? "wipe" : "original");
+            WipeButton.IsChecked = _lutReady;
+            ResultButton.IsChecked = false;
             TimeText.Text = string.Empty;
             string extension = Path.GetExtension(path).ToLowerInvariant();
             bool video = Array.IndexOf(VideoExtensions, extension) >= 0;
             VideoTransport.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+            TimeToolbar.Visibility = VideoTransport.Visibility;
             _selecting = true;
             UpdateControls();
             try
@@ -248,7 +255,7 @@ namespace MediaTools.WinUI.Pages
         private LutSplitRequest Capture(string action, string output = "", string? mode = null) =>
             new LutSplitRequest(action, _inputPath, output, mode ?? Mode,
                 (int)Math.Round(ColorSlider.Value), (int)Math.Round(LightSlider.Value),
-                (int)Math.Round(ProtectSlider.Value), SlogBox.IsChecked == true,
+                (int)Math.Round(ProtectSlider.Value), SlogBox.IsOn,
                 action == "preview" ? _imagePath : string.Empty);
 
         private void OnParameterChanged(object sender, RangeBaseValueChangedEventArgs args) => ParametersChanged();
@@ -281,6 +288,9 @@ namespace MediaTools.WinUI.Pages
             LightValueText.Text = $"{LightSlider.Value:0}%";
             ProtectValueText.Text = $"{ProtectSlider.Value:0}%";
             PreviewModeText.Text = SelectedModeButton.Content as string ?? "当前模式";
+            EffectPillText.Text = $"{PreviewModeText.Text} · C{ColorSlider.Value:0} L{LightSlider.Value:0} P{ProtectSlider.Value:0}";
+            PreviewModeFoot.Text="MODE: " + EffectPillText.Text + (SlogBox.IsOn ? " · S-Log" : "");
+            UpdateModeBrushes();
         }
 
         private void QueuePreview()
@@ -311,7 +321,7 @@ namespace MediaTools.WinUI.Pages
             ColorSlider.Value = 100;
             LightSlider.Value = 100;
             ProtectSlider.Value = 0;
-            SlogBox.IsChecked = false;
+            SlogBox.IsOn = false;
             _ready = true;
             ParametersChanged();
         }
@@ -486,6 +496,9 @@ namespace MediaTools.WinUI.Pages
             long referenceVersion = _referenceVersion;
             StorageFile file = await StorageFile.GetFileFromPathAsync(path);
             if (!_active || path != _videoPath || referenceVersion != _referenceVersion) return;
+            var properties = await file.Properties.RetrievePropertiesAsync(new[] { "System.Video.FrameRate" });
+            if (!_active || path != _videoPath || referenceVersion != _referenceVersion) return;
+            _videoFps = properties.TryGetValue("System.Video.FrameRate", out object? rate) && rate is uint frameRate && frameRate > 0 ? frameRate / 1000.0 : 25;
             _player = new MediaPlayer { AutoPlay = false };
             _player.CommandManager.IsEnabled = false;
             _player.MediaOpened += OnVideoOpened;
@@ -599,7 +612,7 @@ namespace MediaTools.WinUI.Pages
         {
             if (IsLocked || !_videoReady || _player is null) return;
             PauseVideo(queuePreview: false);
-            SetPosition(_positionMilliseconds + direction * VideoStepMilliseconds);
+            SetPosition(Stage4Interaction.FramePosition(_positionMilliseconds, direction, _videoFps, _durationMilliseconds));
         }
 
         private void SetPosition(long milliseconds)
@@ -645,15 +658,17 @@ namespace MediaTools.WinUI.Pages
 
         private void UpdatePreviewVisibility()
         {
-            bool original = CompareButton.IsChecked == true;
+            if (CompareButton.IsChecked == true && _compare.Mode != "original") _compare.Select("original");
+            bool original = _compare.VisibleMode == "original";
             VideoPlayer.Visibility = _playing ? Visibility.Visible : Visibility.Collapsed;
-            OriginalImage.Visibility = !_playing && original ? Visibility.Visible : Visibility.Collapsed;
+            OriginalImage.Visibility = !_playing && (original || _compare.VisibleMode == "wipe") ? Visibility.Visible : Visibility.Collapsed;
             ResultImage.Visibility = !_playing && !original ? Visibility.Visible : Visibility.Collapsed;
             ResultEmptyText.Visibility = _playing || (original ? OriginalImage.Source : ResultImage.Source) is not null
                 ? Visibility.Collapsed : Visibility.Visible;
             ResultEmptyText.Text = !HasReference ? "选择参考图片或视频" : !_lutReady && !original ? "选择 LUT" : "正在更新预览…";
             CompareButton.Content = _videoPath.Length > 0 ? "当前帧原图" : "原图";
             if (_playing) PreviewStateText.Text = "原片播放";
+            UpdateWipe();
         }
 
         private async void OnExport(object sender, RoutedEventArgs args) => await ExportAsync(all: false);
