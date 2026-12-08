@@ -480,12 +480,14 @@ namespace MediaTools.WinUI.Pages
             ShowResult();
             bool cancelled = _cancellation!.IsCancellationRequested;
             if (_session is null || cancelled) return;
-            if (!_session.Options.CopyAndSort || _session.Files.Any(file => file.State == IngestState.Corrupt))
+            if (_session.Files.Any(file => file.State == IngestState.Corrupt))
             {
+                await _tasks.VerifyAsync(_service, _session, ReportShellProgress, _cancellation!.Token);
+                ShowResult();
                 await AutoOpenCopiedDirectoriesAsync(openAfter);
                 return;
             }
-            // 拷贝结束即可打开；后台只处理本轮后缀整理。
+            // 拷贝结束即可打开；后台按选项整理，再校验每个最终位置。
             _cancellation.Dispose();
             _cancellation = new CancellationTokenSource();
             _backgroundSorting = true;
@@ -513,7 +515,9 @@ namespace MediaTools.WinUI.Pages
             }
             catch (Exception error)
             {
-                _session.VerificationState = IngestVerificationState.Skipped;
+                _session.VerificationState = error is OperationCanceledException
+                    ? IngestVerificationState.Incomplete : IngestVerificationState.Failed;
+                _session.VerificationError = error.Message;
                 _session.SortStatus = error is OperationCanceledException
                     ? "整理已停止；已拷入文件保留，可继续整理。" : "整理未完成：" + error.Message;
                 await _service.PersistAsync(_session);

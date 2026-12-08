@@ -204,7 +204,7 @@ def csharp_checks(names=('BossKeyAutoControllerSelfTest', 'SorterPageSupportSelf
     refs = max((dotnet.parent / 'packs/Microsoft.NETCore.App.Ref').glob('10.*/ref/net10.0'),
                key=lambda p: tuple(map(int, p.parents[1].name.split('.'))))
     sources = set()
-    for project in ('MediaTools.Shared', 'MediaTools.Services', 'MediaTools.Windows'):
+    for project in ('MediaTools.Windows',):
         path = ROOT / 'winui/src' / project / (project + '.csproj')
         for node in ET.parse(path).findall('./ItemGroup/Compile'):
             sources.add((path.parent / node.attrib['Include'].replace('\\', '/')).resolve())
@@ -214,6 +214,11 @@ def csharp_checks(names=('BossKeyAutoControllerSelfTest', 'SorterPageSupportSelf
     # 阶段2在显式 Services 闭包加入 DPAPI；独立 csc 与正式工程使用同一个固定 NuGet 依赖。
     protected_data = Path(os.environ.get('NUGET_PACKAGES', str(Path.home() / '.nuget/packages'))) / 'system.security.cryptography.protecteddata/10.0.0/lib/net10.0/System.Security.Cryptography.ProtectedData.dll'
     assert protected_data.is_file(), '请先按原命令构建，以还原正式项目的 DPAPI 依赖'
+    services_output = ROOT / 'winui/src/MediaTools.Services/bin/x64/Debug/net10.0'
+    services_assembly = services_output / 'MediaTools.Services.dll'
+    assert services_assembly.is_file(), '请先按原命令构建，以生成正式 MediaTools.Services 输出'
+    shared_assembly = ROOT / 'winui/src/MediaTools.Shared/bin/x64/Debug/net10.0/MediaTools.Shared.dll'
+    assert shared_assembly.is_file(), '请先按原命令构建，以生成正式 MediaTools.Shared 输出'
     for name in names:
         folder = EVIDENCE / 'csharp' / name
         folder.mkdir(parents=True, exist_ok=True)
@@ -228,6 +233,7 @@ def csharp_checks(names=('BossKeyAutoControllerSelfTest', 'SorterPageSupportSelf
         options = ['-nologo', '-nostdlib+', '-target:exe', '-langversion:14', '-nullable:disable',
                    '-warnaserror+', '-nowarn:1701,1702', '-main:' + name, f'-out:"{folder / (name + ".dll")}"']
         options += [f'-reference:"{p}"' for p in sorted(refs.glob('*.dll'))]
+        options += [f'-reference:"{p}"' for p in (services_assembly, shared_assembly)]
         options += [f'-reference:"{protected_data}"']
         options += [f'"{p}"' for p in sorted(selected)]
         options += [f'"{ROOT / "winui/tests" / (name + ".cs")}"']
@@ -236,6 +242,8 @@ def csharp_checks(names=('BossKeyAutoControllerSelfTest', 'SorterPageSupportSelf
         if results[-1]['exit_code']:
             continue
         shutil.copyfile(protected_data, folder / protected_data.name)
+        shutil.copyfile(services_assembly, folder / services_assembly.name)
+        shutil.copyfile(shared_assembly, folder / shared_assembly.name)
         (folder / (name + '.runtimeconfig.json')).write_text(json.dumps({'runtimeOptions': {'tfm': 'net10.0', 'framework': {'name': 'Microsoft.NETCore.App', 'version': '10.0.0'}}}), encoding='utf-8')
         arguments = []
         if name in ('TimelinePageSupportSelfTest', 'BossKeyAutoControllerSelfTest', 'StudioShellSelfTest', 'UpdateServiceSelfTest'):

@@ -830,8 +830,10 @@ def main():
     common_git = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
                                 cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     b1_evidence = Path(common_git).resolve() / "studio-arch8-b1"
-    if output == ROOT or not (output.is_relative_to(ROOT) or output.is_relative_to(b1_evidence)):
-        parser.error("--evidence-root 必须是项目内专用子目录或本仓 .git/studio-arch8-b1 证据目录")
+    arch8_b3_evidence = Path(common_git).resolve() / "studio-arch8-b3"
+    if output == ROOT or not (output.is_relative_to(ROOT) or output.is_relative_to(b1_evidence)
+                              or output == arch8_b3_evidence or output.is_relative_to(arch8_b3_evidence)):
+        parser.error("--evidence-root 必须是项目内专用子目录或本仓 arch8 专用证据目录")
     if args.probe_lock is not None:
         path = Path(os.path.abspath(args.probe_lock))
         if not path.is_relative_to(output) or not path.parent.is_dir():
