@@ -14,6 +14,10 @@ using MediaTools.Core.Settings;
 using MediaTools.Services.Gpu;
 using MediaTools.Services.Orientation;
 using MediaTools.Services.Lut;
+using MediaTools.Services.Ingest;
+using MediaTools.WinUI.Ingest;
+using System.Threading;
+using System.Threading.Tasks;
 
 internal static class Arch8NewArchitectureSelfTest
 {
@@ -23,6 +27,11 @@ internal static class Arch8NewArchitectureSelfTest
     public static int Main(string[] args)
     {
         string repository = FindRepository();
+        if (args.Length > 0 && args[0] == "--b3")
+        {
+            RunB3().GetAwaiter().GetResult();
+            return 0;
+        }
         if (args.Length > 0 && args[0] == "--b2")
         {
             RunB2(repository, args.Length > 1 ? args[1] : null);
@@ -187,8 +196,152 @@ internal static class Arch8NewArchitectureSelfTest
         Log($"PASS assertions={_assertions}; originals={originals.Length}/{originals.Length}; timestamp={DateTimeOffset.Now:o}");
         if (_assertions != 52) throw new Exception("B1 基线断言数量变化。");
         RunB2(repository, args.Length > 3 ? args[3] : null);
-        Log($"PASS B1=52; B2={_assertions - 52}; total={_assertions}; timestamp={DateTimeOffset.Now:o}");
+        if (_assertions != 90) throw new Exception("B1+B2 基线断言数量变化。");
+        RunB3().GetAwaiter().GetResult();
+        Log($"PASS B1=52; B2=38; B3={_assertions - 90}; total={_assertions}; timestamp={DateTimeOffset.Now:o}");
         return 0;
+    }
+
+    private static async Task RunB3()
+    {
+        string git = Path.GetFullPath(Run("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Trim());
+        string evidence = Path.Combine(git, "studio-arch8-b3", "e2e-" + DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(evidence);
+        using var log = new StreamWriter(Path.Combine(evidence, "selftest.log")) { AutoFlush = true };
+        int beforeAssertions = _assertions;
+        void Assert(bool condition, string message)
+        {
+            Check(condition, message);
+            string line = $"PASS B3 {_assertions - beforeAssertions}: {message}";
+            Console.WriteLine(line);
+            log.WriteLine(line);
+        }
+        void Save(string name, object value) => File.WriteAllText(Path.Combine(evidence, name), JsonSerializer.Serialize(value, JsonOptions));
+        string source = Path.Combine(evidence, "源卡");
+        string destination = Path.Combine(evidence, "落盘");
+        Directory.CreateDirectory(source);
+        foreach (var item in new[] { ("DCIM/a.ARW", 120001), ("PRIVATE/b.MP4", 230003), ("DCIM/c.JPG", 330007), ("PRIVATE/d.XML", 17011) })
+        {
+            string path = Path.Combine(source, item.Item1);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            byte[] bytes = new byte[item.Item2];
+            new Random(item.Item2).NextBytes(bytes);
+            File.WriteAllBytes(path, bytes);
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+        }
+        var before = Directory.GetFiles(source, "*", SearchOption.AllDirectories).ToDictionary(path => path, Hash);
+        var sourceTimes = before.Keys.ToDictionary(path => path, File.GetLastWriteTimeUtc);
+        Save("source-before.json", before);
+        var progress = new List<IngestProgress>();
+        int sourceOpens = 0;
+        var service = new CardIngestService(destination, readSourceIdentity: _ => "synthetic-card-b3",
+            openReadStream: path =>
+            {
+                Interlocked.Increment(ref sourceOpens);
+                return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            }, dataDirectory: Path.Combine(evidence, "app-data"));
+        IngestSession session = await service.StartAsync(source, destination, progress.Add, CancellationToken.None,
+            destination, new IngestOptions(CopyXml: true, CopyAndSort: true));
+        Assert(session.AllCopied && session.Files.Count == 4, "阶段一真实纯拷全部四文件");
+        Assert(sourceOpens == 4 && session.Files.All(file => file.SourceSha256.Length == 0), "纯拷每源只读一次且没有预填哈希");
+        Assert(!session.AllVerified && session.VerificationState == IngestVerificationState.NotStarted, "纯拷完成不冒充校验通过");
+        Assert(!IngestResultPresentation.IsSuccessful(session), "尚未执行哈希时页面成功判定必须拒绝通过");
+        var tasks = new IngestTaskCoordinator();
+        await new IngestBatchProcessor(service, tasks).CompleteAsync(session, new SorterOptions(), progress.Add, CancellationToken.None);
+        Assert(session.AllVerified && session.VerificationState == IngestVerificationState.Passed, "阶段二整理后 SHA-256 真通过");
+        Assert(session.SortProjectionError.Length == 0 && session.ManifestError.Length == 0, "整理最终落点和清单可确认");
+        Assert(session.Files.Where(file => Path.GetExtension(file.Source) != ".XML").All(file => file.SortHandled && file.Destination != file.CopyDestination), "媒体已按后缀整理到最终位置");
+        Assert(session.Files.Single(file => Path.GetExtension(file.Source) == ".XML").Destination == Path.Combine(destination, "d.XML"), "XML 附件按选项保留");
+        foreach (IngestFile file in session.Files)
+        {
+            Assert(file.FinalPaths.Count > 0 && file.FinalPaths.All(path => Hash(path) == before[file.Source]), "所有最终落点逐一匹配源 SHA-256：" + file.RelativePath);
+            Assert(file.State == IngestState.Verified && file.SourceSha256.Length == 64 && file.SourceSha256 == file.DestinationSha256, "生产逐项状态有真实一致哈希：" + file.RelativePath);
+        }
+        Assert(before.All(pair => Hash(pair.Key) == pair.Value), "正常两阶段源卡零修改");
+        Save("normal.json", session);
+        IngestSession loaded = await service.LoadManifestAsync(session.ManifestPaths.Single());
+        Assert(loaded.AllVerified && loaded.Files.Count == 4, "新版 SHA-256 清单可重开");
+        IngestFile bad = session.Files.Single(file => Path.GetExtension(file.Source) == ".ARW");
+        string badPath = bad.FinalPaths.First();
+        Sha256VerificationResult leaseResult;
+        await using (FileStream sourceLease = File.OpenRead(bad.Source))
+            leaseResult = await Sha256IngestVerifier.VerifyAsync(sourceLease, bad.Source, badPath);
+        Assert(leaseResult.Passed, "生产复用显式只读源流进行真实哈希核验");
+        var healthy = session.Files.SelectMany(file => file.FinalPaths).Where(path => path != badPath)
+            .ToDictionary(path => path, path => new { Hash = Hash(path), Written = File.GetLastWriteTimeUtc(path) });
+        using (var stream = new FileStream(badPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            stream.Position = stream.Length / 2;
+            int value = stream.ReadByte();
+            stream.Position--;
+            stream.WriteByte((byte)(value ^ 0x5a));
+            stream.Flush(true);
+        }
+        string corruptHash = Hash(badPath);
+        Assert(corruptHash != before[bad.Source] && new FileInfo(badPath).Length == new FileInfo(bad.Source).Length, "真实篡改单字节且长度完全相同");
+        await service.VerifyAsync(session, progress.Add, CancellationToken.None);
+        Assert(bad.State == IngestState.Corrupt && bad.CanRetry && bad.Destination == badPath, "重验此前通过的副本明确检出坏项");
+        Assert(!session.AllVerified && session.VerificationState == IngestVerificationState.Failed && session.VerificationError.Length > 0, "单坏项阻止整批通过");
+        Assert(session.Files.Count(file => file.State == IngestState.Corrupt) == 1, "只标记真实坏项");
+        Save("tampered.json", session);
+        int beforeRetry = sourceOpens;
+        await service.RetryAsync(session, bad, progress.Add, CancellationToken.None);
+        Assert(sourceOpens == beforeRetry + 1 && bad.State == IngestState.Copied, "单坏项只重读重拷一个源文件");
+        Assert(File.Exists(bad.CorruptBackup) && Hash(bad.CorruptBackup) == corruptHash, "坏副本完整留存备份");
+        Assert(bad.Destination == badPath && Hash(badPath) == before[bad.Source], "重拷准确回到原最终位置");
+        Assert(!session.AllVerified, "重拷完成必须等待复验");
+        await tasks.VerifyAsync(service, session, progress.Add, CancellationToken.None);
+        Assert(session.AllVerified && session.VerificationState == IngestVerificationState.Passed, "单坏项重拷后真实复验通过");
+        Assert(healthy.All(pair => File.Exists(pair.Key) && Hash(pair.Key) == pair.Value.Hash && File.GetLastWriteTimeUtc(pair.Key) == pair.Value.Written), "其他完好最终文件哈希和修改时间均不变");
+        Assert((await service.LoadLatestAsync())!.AllVerified, "修复结果持久化后重开仍一致");
+        using (var cancelled = new CancellationTokenSource())
+        {
+            cancelled.Cancel();
+            bool refused = false;
+            try { await service.VerifyAsync(session, progress.Add, cancelled.Token); }
+            catch (OperationCanceledException) { refused = true; }
+            Assert(refused, "预取消令牌拒绝开始校验");
+        }
+        string conflictDestination = Path.Combine(evidence, "冲突落盘");
+        Directory.CreateDirectory(conflictDestination);
+        string conflict = Path.Combine(conflictDestination, Path.GetFileName(bad.Source));
+        File.WriteAllText(conflict, "existing-target-must-stay");
+        string conflictHash = Hash(conflict);
+        IngestSession blocked = await service.StartAsync(source, conflictDestination, progress.Add, CancellationToken.None,
+            conflictDestination, new IngestOptions(true, false));
+        IngestFile blockedFile = blocked.Files.Single(file => file.Source == bad.Source);
+        Assert(blockedFile.State == IngestState.Conflict && !blocked.AllVerified, "同名目标明确冲突且不通过");
+        await service.RetryAsync(blocked, blockedFile, progress.Add, CancellationToken.None);
+        Assert(blockedFile.State == IngestState.Conflict && Hash(conflict) == conflictHash, "冲突单项重试仍拒绝静默覆盖");
+        string xmlPath = session.Files.Single(file => Path.GetExtension(file.Source) == ".XML").Destination;
+        File.Delete(xmlPath);
+        await service.VerifyAsync(session, progress.Add, CancellationToken.None);
+        Assert(session.VerificationState == IngestVerificationState.Failed && session.Files.Single(file => file.Destination == xmlPath).State == IngestState.Corrupt, "缺失副本必须明确失败");
+        await service.RetryAsync(session, session.Files.Single(file => file.Destination == xmlPath), progress.Add, CancellationToken.None);
+        await service.VerifyAsync(session, progress.Add, CancellationToken.None);
+        Assert(session.AllVerified && Hash(xmlPath) == before[session.Files.Single(file => file.Destination == xmlPath).Source], "未整理附件缺失也能单项修复复验");
+        var after = before.Keys.ToDictionary(path => path, Hash);
+        Assert(before.All(pair => after[pair.Key] == pair.Value && File.GetLastWriteTimeUtc(pair.Key) == sourceTimes[pair.Key]
+            && (File.GetAttributes(pair.Key) & FileAttributes.ReadOnly) != 0), "全部流程源卡哈希、修改时间与只读属性零改动");
+        Assert(Directory.GetFiles(source, "*", SearchOption.AllDirectories).Length == before.Count, "源卡零新增零删除");
+        string copyOnlyDestination = Path.Combine(evidence, "仅拷贝落盘");
+        IngestSession copyOnly = await service.StartAsync(source, copyOnlyDestination, progress.Add, CancellationToken.None,
+            copyOnlyDestination, new IngestOptions(CopyXml: true, CopyAndSort: false));
+        await new IngestBatchProcessor(service, new IngestTaskCoordinator()).CompleteAsync(copyOnly, new SorterOptions(), progress.Add, CancellationToken.None);
+        Assert(copyOnly.AllVerified && IngestResultPresentation.IsSuccessful(copyOnly), "关闭整理时仍通过页面同一后台入口真实校验");
+        Assert(copyOnly.Files.All(file => file.Destination == file.CopyDestination && file.FinalPaths.All(path => Hash(path) == before[file.Source])), "仅拷贝模式最终落点无须整理且逐项哈希通过");
+        Assert(before.All(pair => Hash(pair.Key) == pair.Value && File.GetLastWriteTimeUtc(pair.Key) == sourceTimes[pair.Key]
+            && (File.GetAttributes(pair.Key) & FileAttributes.ReadOnly) != 0), "附加仅拷贝批次后源卡仍零改动");
+        Sha256VerificationResult direct = await Sha256IngestVerifier.VerifyAsync(bad.Source, badPath);
+        Assert(direct.Passed && direct.SourceHash.Length == 64 && direct.SourceHash == direct.DestinationHash, "独立 SHA-256 服务真实核验同一最终文件");
+        Save("source-after.json", after);
+        Save("repaired.json", session);
+        Save("progress.json", progress);
+        Save("summary.json", new { Timestamp = DateTimeOffset.Now, Assertions = _assertions - beforeAssertions, Outcome = "passed", SourceCount = before.Count,
+            SourceChanges = 0, SingleByteTamperDetected = true, SingleBadItemRepaired = true, HealthyTargetsUnchanged = true, ConflictRejected = true, Evidence = evidence });
+        string summary = $"PASS B3 assertions={_assertions - beforeAssertions}; source_changes=0; timestamp={DateTimeOffset.Now:o}; evidence={evidence}";
+        Console.WriteLine(summary);
+        log.WriteLine(summary);
     }
 
     private static void RunB2(string repository, string? python)

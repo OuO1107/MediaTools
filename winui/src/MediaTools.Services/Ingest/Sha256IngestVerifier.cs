@@ -18,10 +18,20 @@ public static class Sha256IngestVerifier
     {
         await using var sourceStream = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read,
             1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await VerifyAsync(sourceStream, source, destination, cancellation).ConfigureAwait(false);
+    }
+
+    public static async Task<Sha256VerificationResult> VerifyAsync(FileStream sourceStream, string source,
+        string destination, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(sourceStream);
+        if (!sourceStream.CanRead || sourceStream.CanWrite)
+            throw new ArgumentException("源流必须只读。", nameof(sourceStream));
+        sourceStream.Position = 0;
         long sourceLength = sourceStream.Length;
-        string sourceHash = Convert.ToHexString(await SHA256.HashDataAsync(sourceStream, cancellation).ConfigureAwait(false));
         await using var destinationStream = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read,
             1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        string sourceHash = Convert.ToHexString(await SHA256.HashDataAsync(sourceStream, cancellation).ConfigureAwait(false));
         long destinationLength = destinationStream.Length;
         string destinationHash = Convert.ToHexString(await SHA256.HashDataAsync(destinationStream, cancellation).ConfigureAwait(false));
         bool passed = sourceLength == destinationLength && sourceHash == destinationHash;
