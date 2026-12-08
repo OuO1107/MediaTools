@@ -43,6 +43,7 @@ namespace MediaTools.WinUI.Pages
         private bool _deskHidden;
         private bool _deskPauseMedia;
         private bool _updatingPicker;
+        private bool _pickerAccepted;
         private readonly BossKeyRecordingGuard _recordingGuard = new();
 
         public BossKeyPage()
@@ -55,6 +56,7 @@ namespace MediaTools.WinUI.Pages
             _timer = DispatcherQueue.CreateTimer();
             _timer.Interval = TimeSpan.FromMilliseconds(400);
             _timer.Tick += (_, _) => UpdateControls();
+            Unloaded += (_, _) => { ClearDeskVisuals(); _deskBindings = null; };
             if (_controller.Preferences.LoadError is string error) Notice(error, InfoBarSeverity.Error);
             UpdateControls();
         }
@@ -89,11 +91,17 @@ namespace MediaTools.WinUI.Pages
             CandidateKeyText.Text = _recording ? "请按新组合……Esc取消，旧键暂不响应。" : "候选热键：" + _candidate;
             CandidateKeyText.Visibility = _recording || _candidate != _controller.Preferences.Saved
                 ? Visibility.Visible : Visibility.Collapsed;
-            HeaderStatus.Text = state.Hidden ? "● 已隐藏" : state.Connected ? "● 守护中" : "● 未启动";
+            HeaderStatus.Text = state.Hidden ? "已隐藏" : state.Connected ? "守护中" : state.Lifecycle;
+            Brush statusBrush = (Brush)Application.Current.Resources[state.Hidden ? "StudioWarningBrush" : state.Connected && state.Registered ? "StudioSuccessBrush" : "StudioTextSecondaryBrush"];
+            HeaderStatus.Foreground = HeaderStatusDot.Fill = statusBrush;
+            HeaderStatusPill.BorderBrush = statusBrush;
+            HeaderStatusPill.Background = new SolidColorBrush(ThemeColor(state.Hidden ? "StudioWarningBrush" : state.Connected && state.Registered ? "StudioSuccessBrush" : "StudioTextSecondaryBrush")) { Opacity = .08 };
             StartingRing.IsActive = state.Lifecycle == "启动中";
             StartingRing.Visibility = StartingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
             StartButton.IsEnabled = !_busy && !_recording && state.CanStart && _controller.Preferences.LoadError is null;
             StopButton.IsEnabled = !_busy && !_recording && state.Connected;
+            StartButton.Visibility = state.Connected ? Visibility.Collapsed : Visibility.Visible;
+            StopButton.Visibility = state.Connected ? Visibility.Visible : Visibility.Collapsed;
             RecordButton.IsEnabled = !_busy && state.Lifecycle != "启动中" && _controller.Preferences.CanSave;
             RecordButton.Content = _recording ? "取消录制" : "录制新热键";
             ApplyButton.IsEnabled = !_busy && !_recording && _candidate.IsValid && _controller.Preferences.CanSave
@@ -101,9 +109,6 @@ namespace MediaTools.WinUI.Pages
             RestoreButton.IsEnabled = !_busy && !_recording && state.Connected;
             ToggleButton.IsEnabled = !_busy && !_recording && state.Connected;
             ToggleButton.Content = state.Hidden ? "全部恢复" : "隐藏全部";
-            StartButton.Style = (Style)Resources[state.Connected ? "BossKeySecondaryButtonStyle" : "BossKeyPrimaryButtonStyle"];
-            ToggleButton.Style = (Style)Resources[state.Connected ? "BossKeyPrimaryButtonStyle" : "BossKeySecondaryButtonStyle"];
-            StopButton.Style = (Style)Resources["BossKeySecondaryButtonStyle"];
             bool editable = !_busy && !_recording && !state.Hidden && _controller.Preferences.CanSave;
             PresetList.IsEnabled = PresetNameBox.IsEnabled = SavePresetButton.IsEnabled = editable;
             RenamePresetButton.IsEnabled = DeletePresetButton.IsEnabled = editable && _controller.Preferences.SelectedPresetId.Length != 0;
@@ -126,7 +131,7 @@ namespace MediaTools.WinUI.Pages
             {
                 string? selected = (BoundWindowsList.SelectedItem as BossKeyBinding)?.Id;
                 _displayedBindings = bindings;
-                BoundWindowsList.ItemsSource = bindings;
+                BoundWindowsList.ItemsSource = bindings.Select(b => new { b.Id, b.Title, ProcessDetail = $"{b.ProcessName} · PID {b.ProcessId}" }).ToArray();
                 BoundWindowsList.SelectedItem = bindings.FirstOrDefault(b => b.Id == selected);
             }
             MatchProcessSwitch.IsEnabled = editable;
@@ -199,7 +204,9 @@ namespace MediaTools.WinUI.Pages
             foreach (BossKeyBinding binding in _controller.Preferences.Bindings) _pickerSelection.Add(binding.Id);
             WindowSearchBox.Text = "";
             RefreshPicker();
-            if (await WindowPickerDialog.ShowAsync() == ContentDialogResult.Primary && _recordingGuard.CanComplete(generation))
+            _pickerAccepted = false;
+            await WindowPickerDialog.ShowAsync();
+            if (_pickerAccepted && _recordingGuard.CanComplete(generation))
             {
                 var existing = _controller.Preferences.Bindings.ToDictionary(b => b.Id);
                 BossKeyBinding[] selected = _pickerCandidates.Where(b => _pickerSelection.Contains(b.Id))
@@ -238,6 +245,12 @@ namespace MediaTools.WinUI.Pages
         {
             double width = args.NewSize.Width;
             bool stacked = width < 1080;
+            bool headerWrapped = width < 900;
+            Grid.SetRow(HeaderActions, headerWrapped ? 1 : 0);
+            Grid.SetColumn(HeaderActions, headerWrapped ? 0 : 1);
+            Grid.SetColumnSpan(HeaderCopy, headerWrapped ? 2 : 1);
+            Grid.SetColumnSpan(HeaderActions, headerWrapped ? 2 : 1);
+            HeaderActions.HorizontalAlignment = headerWrapped ? HorizontalAlignment.Left : HorizontalAlignment.Right;
             BossLayout.ColumnDefinitions[0].Width = stacked ? new GridLength(1, GridUnitType.Star) : new GridLength(1.2, GridUnitType.Star);
             BossLayout.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
             Grid.SetRow(ControlColumn, stacked ? 1 : 0);
@@ -262,12 +275,12 @@ namespace MediaTools.WinUI.Pages
             if (_recording)
             {
                 CapsPanel.Children.Add(new TextBlock { Text = "请按下新组合键…", FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
-                KeyStage.Background = (Brush)Application.Current.Resources["StudioAccentSubtleBrush"];
+                KeyStageGlow.Opacity = .28;
                 KeyHint.Text = "正在录制 · 按 Esc 或点空白处取消";
                 RecordDot.Fill = (Brush)Application.Current.Resources["StudioErrorBrush"];
                 return;
             }
-            KeyStage.Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
+            KeyStageGlow.Opacity = .14;
             RecordDot.Fill = (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"];
             foreach (string key in ChordKeys(_candidate))
             {
@@ -325,11 +338,14 @@ namespace MediaTools.WinUI.Pages
 
         private void RenderDesk(BossKeyBinding[] bindings, bool hidden)
         {
+            if (DeskCanvas.ActualWidth <= 0 || DeskCanvas.ActualHeight <= 0) return;
             bool pauseMedia = _controller.Preferences.Options.PauseMedia;
             if (_deskBindings is not null && _deskBindings.SequenceEqual(bindings) && _deskHidden == hidden && _deskPauseMedia == pauseMedia) return;
             bool restoring = _deskHidden && !hidden;
             _deskBindings = bindings.ToArray(); _deskHidden = hidden; _deskPauseMedia = pauseMedia;
+            ClearDeskVisuals();
             DeskCanvas.Children.Clear();
+            DeskCanvas.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, DeskCanvas.ActualWidth, DeskCanvas.ActualHeight) };
             AddDeskWindow("● 文件资源管理器（不隐藏）", 0.05, 0.12, 0.34, 0.50, false, false, false);
             double[][] positions = { new[] { .26, .16, .46, .56 }, new[] { .44, .26, .44, .54 }, new[] { .18, .30, .42, .50 }, new[] { .36, .12, .42, .50 } };
             foreach (var item in bindings.Take(4).Select((binding, index) => (binding, index)))
@@ -348,35 +364,6 @@ namespace MediaTools.WinUI.Pages
         {
             _deskBindings = null;
             if (_controller is not null) UpdateControls();
-        }
-
-        private void AddDeskWindow(string title, double left, double top, double width, double height, bool target, bool hidden, bool restoring)
-        {
-            var transform = new CompositeTransform();
-            var content = new StackPanel();
-            content.Children.Add(new TextBlock { Text = title, FontSize = 8, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(6, 2, 6, 2) });
-            if (target) content.Children.Add(new Border { Height = 42, Margin = new Thickness(6), CornerRadius = new CornerRadius(4), Background = (Brush)Application.Current.Resources["StudioAccentSubtleBrush"] });
-            var window = new Border { Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"], BorderBrush = (Brush)Application.Current.Resources[target ? "StudioAccentBorderBrush" : "CardStrokeColorDefaultBrush"], BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Opacity = restoring ? 0 : 1, RenderTransform = transform, RenderTransformOrigin = new global::Windows.Foundation.Point(.5, .5), Child = content };
-            if (restoring) { transform.ScaleX = transform.ScaleY = .84; transform.TranslateY = 28; }
-            Canvas.SetLeft(window, DeskCanvas.ActualWidth * left);
-            Canvas.SetTop(window, DeskCanvas.ActualHeight * top);
-            window.Width = DeskCanvas.ActualWidth * width;
-            window.Height = DeskCanvas.ActualHeight * height;
-            DeskCanvas.Children.Add(window);
-            if (hidden || restoring)
-            {
-                var storyboard = new Storyboard();
-                var opacity = new DoubleAnimation { To = hidden ? 0 : 1, Duration = TimeSpan.FromMilliseconds(400) };
-                var scaleX = new DoubleAnimation { To = hidden ? .84 : 1, Duration = TimeSpan.FromMilliseconds(400) };
-                var scaleY = new DoubleAnimation { To = hidden ? .84 : 1, Duration = TimeSpan.FromMilliseconds(400) };
-                var offset = new DoubleAnimation { To = hidden ? 28 : 0, Duration = TimeSpan.FromMilliseconds(400) };
-                Storyboard.SetTarget(opacity, window); Storyboard.SetTargetProperty(opacity, "Opacity");
-                Storyboard.SetTarget(scaleX, transform); Storyboard.SetTargetProperty(scaleX, "ScaleX");
-                Storyboard.SetTarget(scaleY, transform); Storyboard.SetTargetProperty(scaleY, "ScaleY");
-                Storyboard.SetTarget(offset, transform); Storyboard.SetTargetProperty(offset, "TranslateY");
-                storyboard.Children.Add(opacity); storyboard.Children.Add(scaleX); storyboard.Children.Add(scaleY); storyboard.Children.Add(offset);
-                storyboard.Begin();
-            }
         }
 
         private void RenderPresets(BossKeyPreset[] presets, string selectedId)
@@ -458,7 +445,7 @@ namespace MediaTools.WinUI.Pages
             WindowSelectionCount.Text = $"已选 {_pickerSelection.Count} 个窗口";
         }
         private void OnClearWindowSelection(object sender, RoutedEventArgs args) { _pickerSelection.Clear(); RefreshPicker(); }
-        private void OnWindowPickerCompleted(ContentDialog sender, ContentDialogButtonClickEventArgs args) { }
+        private void OnWindowPickerCompleted(object sender, RoutedEventArgs args) { _pickerAccepted = true; WindowPickerDialog.Hide(); }
         private void OnRemoveTarget(object sender, RoutedEventArgs args)
         {
             if (sender is Button { Tag: string id }) _ = RunAsync(async () => await _controller.RemoveBindingAsync(id));
@@ -479,7 +466,8 @@ namespace MediaTools.WinUI.Pages
                 }
                 if (!_recordingGuard.CanComplete(navigationGeneration)) return;
                 _recording = true;
-                RecordButton.Focus(FocusState.Programmatic);
+                DetailsFlyout.Hide();
+                Focus(FocusState.Programmatic);
             });
         }
         private async Task CancelRecordingAsync()
