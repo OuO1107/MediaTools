@@ -101,7 +101,7 @@ namespace MediaTools.WinUI
                 StartupTrace.Run("App.ApplyTheme.before-activate", ApplyTheme);
                 if (ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs()))
                     StartupTrace.Run("App.StartHidden", () => _window.AppWindow.Hide());
-                else StartupTrace.Run("App.Activate", () => _window.Activate());
+                else StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
                 StartupTrace.Run("App.StartupAppLog", () => WriteLog("应用启动；托盘=" + TrayAvailable));
                 StartupTrace.Mark("App.OnLaunched.end");
             }

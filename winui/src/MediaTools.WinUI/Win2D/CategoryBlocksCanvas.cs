@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using MediaTools.Modules.Sorter;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.Graphics.Canvas.Text;
@@ -119,9 +120,23 @@ public sealed class CategoryBlocksCanvas : UserControl
         float y = 20;
         using var label = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 11,
             WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
+        using var folder = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 13.5f,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
+        using var path = new CanvasTextFormat { FontFamily = "Consolas", FontSize = 11,
+            HorizontalAlignment = CanvasHorizontalAlignment.Right,
+            WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
         foreach (CategoryBlockGroup group in _groups.Take(12))
         {
-            session.DrawText(group.Name, new Rect(22, y, Math.Max(0, width - 44), 18), secondary, label);
+            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(group.Name));
+            if (string.IsNullOrEmpty(name)) name = group.Name;
+            float available = Math.Max(0, width - 44);
+            using var title = new CanvasTextLayout(session, name, folder, available * .45f, 20);
+            float titleWidth = Math.Min((float)title.LayoutBounds.Width, available * .45f);
+            session.DrawTextLayout(title, 22, y, primary);
+            session.DrawText($"{group.Items.Count} 项", new Rect(30 + titleWidth, y + 2, available * .2f, 18), secondary, label);
+            float pathX = 38 + titleWidth + available * .2f;
+            session.DrawText("→ " + group.Name, new Rect(pathX, y + 2, Math.Max(0, width - 22 - pathX), 18), secondary, path);
             y += 28;
             DrawItems(session, group.Items, width, height, primary, y);
             float used = 0;
