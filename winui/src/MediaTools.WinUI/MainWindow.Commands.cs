@@ -89,6 +89,7 @@ public sealed partial class MainWindow
         _previousFocus = FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as Control;
         Navigation.IsEnabled = false;
         CommandOverlay.Visibility = Visibility.Visible;
+        AnimateCommandPanel();
         CommandQuery.Text = string.Empty;
         FilterCommands();
         UpdateTitleBarRegions();

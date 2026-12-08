@@ -47,6 +47,12 @@ internal static class StudioShellSelfTest
         UISettings.Accent = Color.FromArgb(255, 118, 118, 118); accent.Apply(settings);
         Check(((SolidColorBrush)light["StudioTextOnAccentBrush"]).Color == Microsoft.UI.Colors.Black, "0.179 阈值上沿");
         Check(hc.Count == 1 && (string)hc["sentinel"] == "系统高对比", "高对比字典完全未写入");
+        Check(StudioToast.Infer("设置未保存：请检查权限") == ToastSeverity.Error, "保存错误不能画成成功");
+        Check(StudioToast.Infer("已完成") == ToastSeverity.Success, "完成语义");
+        Check(StudioToast.Infer("请先选择目录") == ToastSeverity.Warning, "缺少前提语义");
+        Check(new StudioToast("错误", ToastSeverity.Error).Glyph != new StudioToast("成功", ToastSeverity.Success).Glyph, "错误与成功图标不同");
+        Check(new StudioToast("警告", ToastSeverity.Warning).BrushKey == "StudioWarningBrush", "警告语义颜色");
+        Check(StudioVersionLabel.Compact("1.0.0+1234567890123456789012345678901234567890") == "v1.0.0", "版本胶囊移除完整提交号");
 
         var hub = new StudioTaskHub();
         using (var task = hub.Begin("sorter", "素材整理"))
