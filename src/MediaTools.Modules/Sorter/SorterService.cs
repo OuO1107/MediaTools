@@ -14,7 +14,7 @@ using MediaTools.Core.Settings;
 namespace MediaTools.Modules.Sorter
 {
     /// <summary>照片、RAW 和视频仅按文件后缀分类；不读取媒体内容，新批次不提供撤销。</summary>
-    public class SorterService
+    public partial class SorterService
     {
         // 保留已有调用接口；后缀分类没有探测进程和内容缓存。
         public int LastPythonLaunchAttempts { get; private set; }
@@ -44,6 +44,10 @@ namespace MediaTools.Modules.Sorter
         public List<MediaFile> Identify(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
             Action<string> log, Action<SortProgress> progress = null, Func<bool> isCancelled = null)
         {
+#if MEDIATOOLS_AI_SORTER
+            if (options.OrientationMode == 1)
+                return RunAccurate(root, options, ffprobe, progress, log, isCancelled, null, true).Files;
+#endif
             return Enumerate(root, options.GroupMode, null, log, progress, isCancelled, new List<string>());
         }
 
@@ -56,6 +60,10 @@ namespace MediaTools.Modules.Sorter
         public ScanSummary Scan(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
             Action<string> log, Action<SortProgress> progress, Func<bool> isCancelled)
         {
+#if MEDIATOOLS_AI_SORTER
+            if (options.OrientationMode == 1)
+                return ScanAccurate(root, options, ffprobe, log, progress, isCancelled);
+#endif
             var summary = new ScanSummary();
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
             {
@@ -87,6 +95,10 @@ namespace MediaTools.Modules.Sorter
         public SortResult Preview(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
             Action<SortProgress> progress, Action<string> log, Func<bool> isCancelled)
         {
+#if MEDIATOOLS_AI_SORTER
+            if (options.OrientationMode == 1)
+                return RunAccurate(root, options, ffprobe, progress, log, isCancelled, null, true);
+#endif
             var result = new ExtensionSortResult();
             var files = Enumerate(root, options.GroupMode, null, log, progress, isCancelled, result.EnumerationErrors);
             result.Files.AddRange(files);
@@ -110,6 +122,10 @@ namespace MediaTools.Modules.Sorter
             Action<SortProgress> progress, Action<string> log, Func<bool> isCancelled,
             IReadOnlyCollection<string> onlyFiles = null)
         {
+#if MEDIATOOLS_AI_SORTER
+            if (options.OrientationMode == 1)
+                return RunAccurate(root, options, ffprobe, progress, log, isCancelled, onlyFiles, options.DryRun);
+#endif
             LastManifestPath = LastReportPath = options.LastManifestPath = string.Empty;
             LastPythonLaunchAttempts = LastCacheInvalidations = 0;
             root = SortManifestStore.CanonicalRoot(root);

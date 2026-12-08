@@ -152,6 +152,11 @@ namespace MediaTools.Core.Settings
         [DataMember] public int Workers { get; set; }
         [DataMember] public int AccurateSamples { get; set; }
         [DataMember] public bool DeleteOriginalsAfterVerify { get; set; }
+        [DataMember] public bool DryRun { get; set; }
+        [DataMember] public bool FixWrongRotation { get; set; }
+        [DataMember] public string OnnxModelPath { get; set; } = string.Empty;
+        [DataMember] public string FfmpegPath { get; set; } = string.Empty;
+        [DataMember] public bool EnableDirectMl { get; set; } = true;
 
         public SorterOptions()
         {

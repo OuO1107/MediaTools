@@ -1,0 +1,2 @@
+# SHA-256 checksums for locally installed ONNX models
+cffe911c1dff47fbfbbd90110aaab9c07134645c460d35b3ae8832079bea91ba  orientation.onnx

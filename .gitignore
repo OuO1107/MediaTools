@@ -34,3 +34,6 @@ tools/samples/samples/
 
 # 本地辅助规则不是源码或验证门禁。
 .deja/
+
+# 官方方向模型仅保存在本地，按 SHA256SUMS.txt 校验。
+winui/src/MediaTools.WinUI/Assets/Models/*.onnx
