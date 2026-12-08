@@ -1,0 +1,128 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
+using Vortice.DXGI;
+
+namespace MediaTools.Services.Gpu;
+
+public enum OrientationDecision { Horizontal, Vertical, Square, Review }
+public sealed record OrientationPrediction(OrientationDecision Decision, float HorizontalScore,
+    float VerticalScore, float[] Probabilities, bool UsedDirectMl, double Confidence);
+
+/// <summary>服务实例持有单一预热会话；RGB 输入使用 ImageNet 均值和方差标准化。</summary>
+public sealed class OnnxOrientationClassifier : IDisposable
+{
+    private readonly object _gate = new();
+    private readonly Action<string>? _log;
+    private InferenceSession? _session;
+    public bool UsedDirectMl { get; private set; }
+    public string ModelPath { get; }
+    public int DirectMlDeviceId { get; private set; }
+    public string AdapterName { get; private set; } = "CPU";
+
+    public OnnxOrientationClassifier(string modelPath, bool enableDirectMl = true, Action<string>? log = null)
+    {
+        ModelPath = Path.GetFullPath(modelPath);
+        _log = log;
+        if (!File.Exists(ModelPath)) throw new FileNotFoundException("方向识别 ONNX 模型不存在。", ModelPath);
+        if (enableDirectMl)
+        {
+            try
+            {
+                using var options = new SessionOptions { EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL };
+                using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+                nuint largestMemory = 0;
+                for (uint index = 0; factory.EnumAdapters1(index, out var adapter).Success; index++)
+                {
+                    using (adapter)
+                    {
+                        AdapterDescription1 description = adapter.Description1;
+                        if ((description.Flags & AdapterFlags.Software) == 0 && description.DedicatedVideoMemory > largestMemory)
+                        {
+                            largestMemory = description.DedicatedVideoMemory;
+                            DirectMlDeviceId = (int)index;
+                            AdapterName = description.Description;
+                        }
+                    }
+                }
+                options.AppendExecutionProvider_DML(DirectMlDeviceId);
+                _session = new InferenceSession(ModelPath, options);
+                UsedDirectMl = true;
+                _log?.Invoke($"DirectML adapter={AdapterName}; device_id={DirectMlDeviceId}");
+            }
+            catch (Exception error) { AdapterName = "CPU"; _log?.Invoke("DirectML 会话创建失败，回退 CPU：" + error.Message); }
+        }
+        if (_session is null)
+        {
+            using var options = new SessionOptions();
+            _session = new InferenceSession(ModelPath, options);
+        }
+        _ = Predict(new float[3 * 384 * 384]);
+    }
+
+    public OrientationPrediction Predict(float[] normalizedNchwRgb)
+    {
+        if (normalizedNchwRgb.Length != 3 * 384 * 384)
+            throw new ArgumentException("方向模型输入必须是 384×384 RGB NCHW 张量。", nameof(normalizedNchwRgb));
+        lock (_gate)
+        {
+            var input = new DenseTensor<float>(normalizedNchwRgb, new[] { 1, 3, 384, 384 });
+            var named = NamedOnnxValue.CreateFromTensor(_session!.InputMetadata.Keys.First(), input);
+            float[] scores;
+            try
+            {
+                using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> output = _session.Run(new[] { named });
+                scores = output.First().AsTensor<float>().ToArray();
+            }
+            catch (OnnxRuntimeException error) when (UsedDirectMl)
+            {
+                _log?.Invoke("DirectML 推理失败，回退 CPU：" + error.Message);
+                _session.Dispose();
+                using var options = new SessionOptions();
+                _session = new InferenceSession(ModelPath, options);
+                UsedDirectMl = false;
+                AdapterName = "CPU";
+                using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> output = _session.Run(new[] { named });
+                scores = output.First().AsTensor<float>().ToArray();
+            }
+            if (scores.Length != 4) throw new InvalidDataException("方向模型必须输出 4 项分类分数。");
+            float max = scores.Max();
+            float[] probabilities = Softmax(scores, max);
+            double horizontal = probabilities[0] + probabilities[2];
+            double vertical = probabilities[1] + probabilities[3];
+            double dominant = Math.Max(horizontal, vertical);
+            OrientationDecision decision = dominant < 0.70 ? OrientationDecision.Review
+                : horizontal > vertical ? OrientationDecision.Horizontal : OrientationDecision.Vertical;
+            return new OrientationPrediction(decision, (float)horizontal, (float)vertical,
+                probabilities, UsedDirectMl, dominant);
+        }
+    }
+
+    public static float[] Softmax(float[] logits, float maximum)
+    {
+        double total = logits.Sum(value => Math.Exp(value - maximum));
+        return logits.Select(value => (float)(Math.Exp(value - maximum) / total)).ToArray();
+    }
+
+    public static OrientationPrediction Vote(OrientationPrediction first, OrientationPrediction? second = null,
+        OrientationPrediction? third = null)
+    {
+        if (first.Confidence >= 0.92) return first;
+        if (second is null || third is null) return first with { Decision = OrientationDecision.Review };
+        double horizontal = first.HorizontalScore * 0.5 + second.HorizontalScore * 0.25 + third.HorizontalScore * 0.25;
+        double vertical = first.VerticalScore * 0.5 + second.VerticalScore * 0.25 + third.VerticalScore * 0.25;
+        double confidence = Math.Max(horizontal, vertical);
+        OrientationDecision decision = confidence < 0.70 ? OrientationDecision.Review
+            : horizontal > vertical ? OrientationDecision.Horizontal : OrientationDecision.Vertical;
+        float[] probabilities = first.Probabilities.Select((value, index) =>
+            value * .5f + second.Probabilities[index] * .25f + third.Probabilities[index] * .25f).ToArray();
+        return new OrientationPrediction(decision, (float)horizontal, (float)vertical,
+            probabilities, first.UsedDirectMl && second.UsedDirectMl && third.UsedDirectMl, confidence);
+    }
+
+    public void Dispose() => _session?.Dispose();
+}

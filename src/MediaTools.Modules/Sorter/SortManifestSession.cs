@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MediaTools.Modules.Sorter
 {
@@ -123,6 +124,57 @@ namespace MediaTools.Modules.Sorter
 
         public void CopyFile(string source, string target) { Apply("Copy", source, target); }
         public void MoveOriginal(string source, string target) { Apply("Archive", source, target); }
+
+        public void CopyTransformedFile(string source, string target, Action<string, string> transform)
+        {
+            RequireWriter();
+            if (_faulted || _manifest.State != "Running")
+                throw new SortManifestException("本批次已停止，不能继续文件动作。", ManifestPath);
+            string stagedSource = Path.Combine(Path.GetDirectoryName(ManifestPath)!, "source-" + Guid.NewGuid().ToString("N") + ".mp4");
+            string stagedTarget = Path.Combine(Path.GetDirectoryName(ManifestPath)!, "fixed-" + Guid.NewGuid().ToString("N") + ".mp4");
+            try
+            {
+                source = SortManifestStore.CheckPath(_manifest.Root, source);
+                target = SortManifestStore.CheckPath(_manifest.Root, target);
+                SortManifestStore.RequireAbsent(target);
+                using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var original = new SortFileIdentity(input.Length, Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant());
+                input.Position = 0;
+                using (var staging = new FileStream(stagedSource, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    input.CopyTo(staging);
+                transform(stagedSource, stagedTarget);
+                SortFileIdentity corrected = SortManifestStore.ReadIdentity(stagedTarget);
+                _manifest.SchemaVersion = 2;
+                var entry = new SortManifestEntry
+                {
+                    Id = _manifest.Entries.Count + 1, Kind = "Copy", Source = source, Target = target,
+                    Sha256 = corrected.Sha256, Length = corrected.Length,
+                    SourceSha256 = original.Sha256, SourceLength = original.Length, State = "Pending", UndoState = "None"
+                };
+                _manifest.Entries.Add(entry);
+                Save();
+                SortManifestStore.RequireSourceIdentity(source, entry);
+                SortManifestStore.CheckPath(_manifest.Root, target);
+                SortManifestStore.RequireAbsent(target);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                SortManifestStore.CheckPath(_manifest.Root, target);
+                File.Move(stagedTarget, target, false);
+                SortManifestStore.RequireIdentity(target, entry);
+                SortManifestStore.RequireSourceIdentity(source, entry);
+                entry.State = "Applied";
+                Save();
+            }
+            catch (Exception error)
+            {
+                _faulted = true;
+                throw new SortManifestException("修正副本或记录写入失败，已中断：" + error.Message, ManifestPath, error);
+            }
+            finally
+            {
+                if (File.Exists(stagedSource)) File.Delete(stagedSource);
+                if (File.Exists(stagedTarget)) File.Delete(stagedTarget);
+            }
+        }
 
         private void Apply(string kind, string source, string target)
         {
@@ -278,6 +330,10 @@ namespace MediaTools.Modules.Sorter
         public long Length { get; set; }
         public string State { get; set; } = string.Empty;
         public string UndoState { get; set; } = string.Empty;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SourceSha256 { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public long? SourceLength { get; set; }
     }
 
     internal sealed record SortFileIdentity(long Length, string Sha256);
@@ -380,6 +436,13 @@ namespace MediaTools.Modules.Sorter
                 throw new IOException("文件内容已变化，拒绝操作：" + path);
         }
 
+        internal static void RequireSourceIdentity(string path, SortManifestEntry entry)
+        {
+            SortFileIdentity actual = ReadIdentity(path);
+            if (actual.Length != (entry.SourceLength ?? entry.Length) || actual.Sha256 != (entry.SourceSha256 ?? entry.Sha256))
+                throw new IOException("原件内容已变化，拒绝操作：" + path);
+        }
+
         internal static FileStream AcquireLock(string path) { return AcquireFileLock(path, ".lock"); }
         internal static FileStream AcquireWriterLock(string path) { return AcquireFileLock(path, ".writer.lock"); }
 
@@ -419,7 +482,7 @@ namespace MediaTools.Modules.Sorter
                 JsonElement value = json.RootElement;
                 RequireProperties(value, "SchemaVersion", "RunId", "Root", "CreatedAt", "State", "Entries");
                 SortManifest? manifest = JsonSerializer.Deserialize<SortManifest>(value.GetRawText(), JsonOptions);
-                if (manifest == null || manifest.SchemaVersion != 1) throw new IOException("未知整理记录版本。");
+                if (manifest == null || (manifest.SchemaVersion != 1 && manifest.SchemaVersion != 2)) throw new IOException("未知整理记录版本。");
                 string? batchName = Path.GetFileName(Path.GetDirectoryName(path));
                 if (!IsRunId(manifest.RunId) || batchName == null || !batchName.EndsWith("-" + manifest.RunId, StringComparison.Ordinal))
                     throw new IOException("RunId 与批次目录不匹配。");
@@ -438,13 +501,19 @@ namespace MediaTools.Modules.Sorter
                 HashSet<string> filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (JsonElement item in value.GetProperty("Entries").EnumerateArray())
                 {
-                    RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState");
+                    bool transformed = manifest.SchemaVersion == 2 && item.TryGetProperty("SourceSha256", out _);
+                    if (transformed)
+                        RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState", "SourceSha256", "SourceLength");
+                    else RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState");
                     SortManifestEntry entry = manifest.Entries[index++];
                     if (entry == null || entry.Id != index || !IsOneOf(entry.Kind, "Copy", "Archive", "Delete")
                         || entry.Length < 0 || entry.Sha256 == null || entry.Sha256.Length != 64 || !IsLowerHex(entry.Sha256)
                         || !IsOneOf(entry.State, "Pending", "Applied", "NotApplied")
                         || !IsOneOf(entry.UndoState, "None", "Pending", "Applied"))
                         throw new IOException("操作记录损坏，第 " + index + " 项。");
+                    if (transformed && (entry.Kind != "Copy" || entry.SourceLength is null or < 0
+                        || entry.SourceSha256 == null || entry.SourceSha256.Length != 64 || !IsLowerHex(entry.SourceSha256)))
+                        throw new IOException("修正副本的原件指纹损坏。");
                     entry.Source = CheckPath(manifest.Root, entry.Source);
                     entry.Target = CheckPath(manifest.Root, entry.Target);
                     filePaths.Add(entry.Source);
