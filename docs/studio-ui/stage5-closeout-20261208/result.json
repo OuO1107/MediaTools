@@ -1,0 +1,59 @@
+{
+  "started": "2026-12-08 14:59:14 +08:00",
+  "finished": "2026-12-08 14:59:46 +08:00",
+  "branch": "tmp/studio-stage5",
+  "result": "PASS_BUILD_AND_FIXTURES_ONLY",
+  "steps": [
+    {
+      "name": "build",
+      "command": "dotnet build winui/MediaTools.WinUI.sln --configuration Debug -p:Platform=x64 --verbosity minimal -m:1",
+      "exitCode": 0,
+      "assertions": 0,
+      "evidence": "winui\\artifacts\\stage5-closeout-20261208\\build-20261208.txt"
+    },
+    {
+      "name": "controller",
+      "command": "dotnet run --project winui/tests/Stage5BossKeySelfTestRunner/Controller.csproj --configuration Debug -- [LOCAL_PATH]",
+      "exitCode": 0,
+      "assertions": 43,
+      "evidence": "winui\\artifacts\\stage5-closeout-20261208\\controller-20261208.txt"
+    },
+    {
+      "name": "multi-target",
+      "command": "dotnet run --project winui/tests/Stage5BossKeySelfTestRunner/Logic.csproj --configuration Debug -- [LOCAL_PATH]",
+      "exitCode": 0,
+      "assertions": 40,
+      "evidence": "winui\\artifacts\\stage5-closeout-20261208\\multi-target-20261208.txt"
+    }
+  ],
+  "sourceChecks": {
+    "页面无硬编码颜色": true,
+    "多选列表支持原生勾选与键盘": true,
+    "已有目标先按身份匹配再回显": true,
+    "搜索清空和勾选统计事件已连接": true,
+    "预设可增删改切并高亮选中": true,
+    "四项隐身保护和进程匹配开关存在": true,
+    "键帽14度投影80毫秒6DIP按压": true,
+    "桌面预览186DIP且隐藏缩放位移400毫秒": true,
+    "动效缓存避免看护刷新重复启动": true,
+    "更新前恢复且失败阻止安装接口仍存在": true
+  },
+  "sourceSha256": {
+    "winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml": "5F5C0205C1693C2034E014B4673B44D329CE6257BB4DACA48D187F1FA3DE5C10",
+    "winui/src/MediaTools.WinUI/Pages/BossKeyPage.xaml.cs": "BF7EC6098FEDEAB373090F1778FAF0FBF7FC5246D7A13133EA1447A14DF49C00",
+    "winui/src/MediaTools.Windows/BossKeyProtocol.cs": "4E2838EC51D2455E257D937CB82EABAA7AAC64BC6BDFD2B399AD30940F7100E4",
+    "winui/src/MediaTools.Windows/BossKeySession.cs": "60E5A27B5F4295A11BF9AE072897A02EFD2FE2077E35CA2345F75EFB2F76FE0E",
+    "winui/src/MediaTools.Windows/BossKeyPreferences.cs": "DDBF071D8C389B85E7B19C14FE613654CDD9E0FC9B091D26ADA34A6696D1FD18",
+    "winui/src/MediaTools.Windows/BossKeyController.cs": "08925EEF342EAE11370F209863B8A702309927468A85512A7854EED124CBB764",
+    "winui/src/MediaTools.Windows/BossKeyNative.cs": "F89E32E2A67604F2F0BBC0F59E06F08D252FA0F5EC7DCE6C64F1B14B2BD50DA0",
+    "winui/src/MediaTools.BossKeyAgent/BossKeyAgentLoop.cs": "74FFE9DE637B79C944266116FECD2622029E5840EF5003136A8667C908C7E01B",
+    "winui/tests/Stage5BossKeyMultiTargetSelfTest.cs": "2BA912809D2F8C6DACD0B33DC449DCB0FD9F66C97BEF25EA3792CE7468AD5268",
+    "docs/studio-ui/index.html": "585962C050E411AE90BABE870A12541FB47F02E53FF7351A42665ABA88CF7B4A"
+  },
+  "notRun": [
+    "真实WinUI窗口和截图",
+    "UAC及真实计划任务",
+    "Win32真实窗口隐藏、静音和恢复",
+    "视觉与HTML原型100%一致性验收"
+  ]
+}

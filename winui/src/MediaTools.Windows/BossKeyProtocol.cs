@@ -3,8 +3,8 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -55,6 +55,7 @@ namespace MediaTools.Windows.BossKey
             && !string.IsNullOrWhiteSpace(ProcessPath) && ProcessPath.Length <= 1024
             && !ProcessPath.Contains('\0') && Title is not null && Title.Length <= 512
             && ClassName is not null && ClassName.Length is > 0 and <= 256;
+        [JsonIgnore] public string ProcessName => Path.GetFileName(ProcessPath);
         public override string ToString() => Display;
     }
 
@@ -63,6 +64,18 @@ namespace MediaTools.Windows.BossKey
         public bool RestoreOnExit { get; init; } = true;
         public bool HideSelf { get; init; }
         public bool HideTray { get; init; }
+        public bool MatchByProcessName { get; init; } = true;
+        public bool PauseMedia { get; init; } = true;
+    }
+
+    public sealed record BossKeyPreset
+    {
+        public string Id { get; init; } = Guid.NewGuid().ToString("N");
+        public string Name { get; init; } = "";
+        public BossKeyBinding[] TargetWindows { get; init; } = Array.Empty<BossKeyBinding>();
+
+        public bool IsValid => Guid.TryParseExact(Id, "N", out _) && !string.IsNullOrWhiteSpace(Name)
+            && Name.Trim().Length <= 40 && !Name.Contains('\0') && TargetWindows is not null;
     }
 
     // 只传老板键目标和有界命令；不接受执行文本、业务文件或任意文件读写请求。
@@ -80,6 +93,8 @@ namespace MediaTools.Windows.BossKey
         public int Error { get; set; }
         public string Detail { get; set; } = "";
         public BossKeyBinding[] Bindings { get; set; } = Array.Empty<BossKeyBinding>();
+        public BossKeyPreset[] Presets { get; set; } = Array.Empty<BossKeyPreset>();
+        public string SelectedPresetId { get; set; } = "";
         public BossKeyBinding[] Candidates { get; set; } = Array.Empty<BossKeyBinding>();
         public BossKeyOptions Options { get; set; } = new();
         public int HiddenCount { get; set; }
@@ -94,17 +109,24 @@ namespace MediaTools.Windows.BossKey
 
         public void Validate()
         {
-            if (Version != 2 || Id < 0 || Detail is null || Detail.Length > 512 || Options is null
+            if (Version != 2 || Id < 0 || Detail is null || Detail.Length > 512 || Options is null || SelectedPresetId is null
                 || HiddenCount < 0 || HiddenCount > 65
                 || Kind is not ("hello" or "ping" or "apply" or "suspend" or "resume" or "toggle" or "restore" or "stop"
                     or "configure" or "enumerate" or "foreground" or "status")
                 || ((Kind is "apply" or "hello" or "status") && !Chord.IsValid))
                 throw new InvalidDataException("老板键协议版本、命令或字段无效。");
             ValidateBindings(Bindings);
+            if (Presets is null || Presets.Length > 64 || Presets.Any(p => p is null || !p.IsValid))
+                throw new InvalidDataException("老板键场景预设无效或超过上限。");
+            foreach (BossKeyPreset preset in Presets) ValidateBindings(preset.TargetWindows);
+            if (Presets.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() != Presets.Length
+                || Presets.Select(p => p.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Presets.Length
+                || (SelectedPresetId.Length != 0 && Presets.All(p => p.Id != SelectedPresetId)))
+                throw new InvalidDataException("老板键场景名称重复或当前场景不存在。");
             ValidateBindings(Candidates, 128);
             if (Kind != "status" && Candidates.Length != 0)
                 throw new InvalidDataException("请求不能伪造候选窗口列表。");
-            if (Kind is not ("hello" or "configure" or "status") && Bindings.Length != 0)
+            if (Kind is not ("hello" or "configure" or "status") && (Bindings.Length != 0 || Presets.Length != 0 || SelectedPresetId.Length != 0))
                 throw new InvalidDataException("此命令不能修改绑定清单。");
         }
     }

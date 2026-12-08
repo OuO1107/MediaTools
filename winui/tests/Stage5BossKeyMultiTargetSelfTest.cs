@@ -1,0 +1,221 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using MediaTools.Windows.BossKey;
+
+internal static class Stage5BossKeyMultiTargetSelfTest
+{
+    private static int _assertions;
+    private static void Check(bool condition, string label)
+    {
+        if (!condition) throw new InvalidOperationException("断言失败：" + label);
+        _assertions++;
+        Console.WriteLine("PASS " + label);
+    }
+
+    private static void Reject<T>(Action action, string label) where T : Exception
+    {
+        try { action(); }
+        catch (T) { Check(true, label); return; }
+        throw new InvalidOperationException("未拒绝：" + label);
+    }
+
+    private static BossKeyBinding Window(int id, string process, int pid) => new()
+    {
+        Id = id.ToString("x32"), ProcessPath = @"C:\Apps\" + process, ProcessStartTicks = 638900000000000000 + pid,
+        ProcessId = pid, Handle = 1000 + id, Title = "窗口 " + id, ClassName = "MainWindow"
+    };
+
+    private sealed class WindowActions : IBossKeyWindowActions
+    {
+        internal BossKeyBinding[] Windows = Array.Empty<BossKeyBinding>();
+        internal readonly Dictionary<long, bool> Visible = new();
+        internal readonly List<string> Calls = new();
+        internal readonly List<int> MutedProcessIds = new();
+        internal long FailRestoreHandle;
+        public bool HasEffects { get; private set; }
+        public BossKeyBinding[] Enumerate() => Windows.ToArray();
+        public BossKeyBinding? GetOwnWindow() => null;
+        public bool Capture(BossKeyBinding window, out BossKeyWindowSnapshot? snapshot, out int error)
+        {
+            snapshot = new BossKeyWindowSnapshot(window, Visible[window.Handle]); error = 0; return true;
+        }
+        public bool Hide(BossKeyWindowSnapshot snapshot, out int error)
+        {
+            Calls.Add("hide:" + snapshot.Window.ProcessId); Visible[snapshot.Window.Handle] = false; error = 0; return true;
+        }
+        public bool Restore(BossKeyWindowSnapshot snapshot, out int error)
+        {
+            if (snapshot.Window.Handle == FailRestoreHandle) { error = 5; return false; }
+            Calls.Add("restore:" + snapshot.Window.ProcessId); Visible[snapshot.Window.Handle] = (bool)snapshot.State; error = 0; return true;
+        }
+        public string Prepare(BossKeyBinding[] windows, bool hideTray, bool pauseMedia = true)
+        {
+            Calls.Add("prepare");
+            if (pauseMedia)
+            {
+                MutedProcessIds.AddRange(windows.Select(window => window.ProcessId).Distinct());
+                HasEffects = true;
+            }
+            return "";
+        }
+        public bool RecoverEffects(out string warning)
+        {
+            Calls.Add("restore-audio"); MutedProcessIds.Clear(); HasEffects = false; warning = ""; return true;
+        }
+    }
+
+    private sealed class Platform(WindowActions actions) : IBossKeyTargetPlatform
+    {
+        private readonly Dictionary<int, BossKeyChord> _registered = new();
+        public BossKeyTargets Targets { get; } = new(actions);
+        public bool IsVisible => true;
+        public bool FailNextRegistration { get; set; }
+        public bool Register(int id, BossKeyChord chord, out int error)
+        {
+            if (FailNextRegistration) { FailNextRegistration = false; error = 1409; return false; }
+            _registered[id] = chord; error = 0; return true;
+        }
+        public bool Unregister(int id, out int error) { error = 0; return _registered.Remove(id); }
+        public bool Hide(out int error, out string detail) { error = 0; detail = ""; return Targets.Hide(out error, out detail); }
+        public bool Restore(out int error, out string detail) { error = 0; detail = ""; return Targets.Restore(out error, out detail); }
+        public BossKeyBinding[] Enumerate() => actions.Enumerate();
+        public BossKeyBinding? GetForeground() => null;
+    }
+
+    private static void Preferences(string root)
+    {
+        string directory = Path.Combine(root, "legacy"); Directory.CreateDirectory(directory);
+        BossKeyBinding legacy = Window(1, "editor.exe", 1101);
+        string file = Path.Combine(directory, "bosskey.json");
+        File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Version = 1, Modifiers = 3u, Key = 0x48u, Binding = legacy,
+            Options = new BossKeyOptions { RestoreOnExit = false, MatchByProcessName = true }
+        }));
+        var migrated = new BossKeyPreferences(directory);
+        Check(migrated.LoadError is null && migrated.Bindings.Length == 1 && migrated.Bindings[0].ProcessId == legacy.ProcessId,
+            "历史单目标字段自动迁移为一项目标集合");
+        Check(migrated.Saved == BossKeyChord.Default && !migrated.Options.RestoreOnExit, "迁移保留旧热键和保护偏好");
+        Check(System.Text.Json.JsonDocument.Parse(File.ReadAllText(file)).RootElement.GetProperty("Version").GetInt32() == 4,
+            "迁移原子写入当前集合格式");
+
+        BossKeyBinding first = Window(2, "editor.exe", 1102), second = Window(3, "audio.exe", 1103);
+        BossKeyPreset chill = new() { Name = "摸鱼组", TargetWindows = new[] { first } };
+        BossKeyPreset edit = new() { Name = "剪辑组", TargetWindows = new[] { first, second } };
+        migrated.SaveSceneConfiguration(new[] { first, second }, migrated.Options, new[] { chill, edit }, edit.Id);
+        var reloaded = new BossKeyPreferences(directory);
+        Check(reloaded.Bindings.Length == 2, "多目标签表保存并重载");
+        Check(reloaded.Presets.Length == 2 && reloaded.SelectedPresetId == edit.Id, "新增预设和当前预设持久化");
+        BossKeyPreset renamed = edit with { Name = "剪辑组正式版" };
+        reloaded.SaveSceneConfiguration(reloaded.Bindings, reloaded.Options, new[] { chill, renamed }, renamed.Id);
+        var renamedLoad = new BossKeyPreferences(directory);
+        Check(renamedLoad.Presets.Single(p => p.Id == edit.Id).Name == "剪辑组正式版", "重命名预设持久化");
+        renamedLoad.SaveSceneConfiguration(renamedLoad.Presets[0].TargetWindows, renamedLoad.Options,
+            new[] { renamed }, renamed.Id);
+        var deletedLoad = new BossKeyPreferences(directory);
+        BossKeyPreset remaining = renamed with { Id = Guid.NewGuid().ToString("N"), Name = "常用组合" };
+        deletedLoad.SaveSceneConfiguration(remaining.TargetWindows, deletedLoad.Options, new[] { remaining }, remaining.Id);
+        var afterDelete = new BossKeyPreferences(directory);
+        Check(afterDelete.Presets.Length == 1 && afterDelete.SelectedPresetId == remaining.Id
+            && afterDelete.Bindings.SequenceEqual(remaining.TargetWindows), "删除预设并切换到剩余预设");
+        afterDelete.Save(new BossKeyChord(3, 0x4A));
+        var changedKey = new BossKeyPreferences(directory);
+        Check(changedKey.Saved.Key == 0x4A && changedKey.Presets.Length == 1 && changedKey.SelectedPresetId == remaining.Id, "改热键仍保留全部场景和选择");
+        changedKey.Presets[0].TargetWindows[0] = legacy;
+        Check(changedKey.Presets[0].TargetWindows[0] != legacy, "预设读取返回深拷贝避免外部改写设置");
+        changedKey.SaveSceneConfiguration(Array.Empty<BossKeyBinding>(), changedKey.Options, Array.Empty<BossKeyPreset>(), "");
+        var cleared = new BossKeyPreferences(directory);
+        Check(cleared.Bindings.Length == 0 && cleared.Presets.Length == 0 && cleared.SelectedPresetId == "", "删除最后场景和清空绑定后仍可重载");
+        foreach (int version in new[] { 1, 2 })
+        {
+            string migrationDirectory = Path.Combine(root, "v" + version);
+            Directory.CreateDirectory(migrationDirectory);
+            File.WriteAllText(Path.Combine(migrationDirectory, "bosskey.json"), System.Text.Json.JsonSerializer.Serialize(new { Version = version, Modifiers = 3u, Key = 0x48u, Bindings = new[] { first, second }, Options = new BossKeyOptions() }));
+            var migratedCollection = new BossKeyPreferences(migrationDirectory);
+            Check(migratedCollection.LoadError is null && migratedCollection.Bindings.Length == 2, $"版本{version}旧集合无损迁移");
+        }
+    }
+
+    private static void Targets()
+    {
+        BossKeyBinding[] saved = { Window(1, "editor.exe", 1001), Window(2, "audio.exe", 1002), Window(3, "chat.exe", 1003) };
+        BossKeyBinding[] restarted = { Window(11, "editor.exe", 2001) with { Title = saved[0].Title }, Window(12, "audio.exe", 2002), Window(13, "chat.exe", 2003) };
+        BossKeyBinding? matched = BossKeyTargets.Resolve(saved[0], restarted);
+        Check(matched is not null && matched.ProcessId == 2001 && matched.Handle != saved[0].Handle,
+            "进程重启后依进程名与标题找回新PID窗口");
+        Check(matched?.Id == saved[0].Id, "候选窗口匹配沿用已保存ID使弹窗正确回显");
+        Check(BossKeyTargets.Resolve(saved[0], restarted.TakeLast(1)) is null, "不同进程名不会被错误匹配");
+        BossKeyBinding moved = restarted[0] with { ProcessPath = @"D:\Updated\editor.exe" };
+        Check(BossKeyTargets.Resolve(saved[0], new[] { moved }, true)?.Handle == moved.Handle, "启用进程名匹配可识别软件路径变更");
+        Check(BossKeyTargets.Resolve(saved[0], new[] { moved }, false) is null, "关闭进程名匹配后严格要求原路径");
+        Check(BossKeyTargets.Resolve(saved[0], new[] { restarted[0], restarted[0] with { Handle = 9099, ProcessId = 9099 } }) is null, "多实例同标题歧义不抢绑其他窗口");
+
+        var actions = new WindowActions { Windows = saved };
+        foreach (BossKeyBinding window in saved) actions.Visible[window.Handle] = true;
+        var platform = new Platform(actions); var session = new BossKeySession(platform);
+        platform.Targets.Configure(saved, new BossKeyOptions { MatchByProcessName = true, PauseMedia = true }, Array.Empty<BossKeyPreset>(), "");
+        session.Apply(BossKeyChord.Default);
+        platform.FailNextRegistration = true;
+        session.Apply(new BossKeyChord(3, 0x4A));
+        Check(session.Chord == BossKeyChord.Default && session.Registered && session.Status(1).Error == 1409,
+            "系统占用候选热键失败后原热键继续注册");
+        bool hidden = platform.Targets.Hide(out _, out _);
+        Check(hidden && platform.Targets.HiddenCount == 3 && actions.Visible.Values.All(value => !value),
+            "三窗口批量隐藏并保存完整恢复快照");
+        Check(session.Status(2).Presets.Length == 0 && session.Status(2).HiddenCount == 3, "会话回执包含完整集合及待恢复数");
+        Reject<InvalidOperationException>(() => platform.Targets.Configure(Array.Empty<BossKeyBinding>(), new BossKeyOptions()), "隐藏期间禁止修改目标或保护配置");
+        Check(actions.MutedProcessIds.Order().SequenceEqual(new[] { 1001, 1002, 1003 }), "三目标程序分别静音且目标列表去重");
+        actions.FailRestoreHandle = saved[1].Handle;
+        Check(!platform.Targets.Restore(out int restoreError, out _) && restoreError == 5 && platform.Targets.HiddenCount == 1, "局部恢复失败保留待恢复快照");
+        actions.FailRestoreHandle = 0;
+        Check(platform.Targets.Restore(out _, out _) && platform.Targets.HiddenCount == 0
+            && actions.Visible.Values.All(value => value), "批量恢复全部窗口并解除静音");
+        Check(actions.Calls.IndexOf("restore-audio") < actions.Calls.FindLastIndex(call => call.StartsWith("restore:", StringComparison.Ordinal)),
+            "恢复流程先解除静音再逐窗恢复");
+        session.Close();
+        Check(!session.Registered && actions.Calls.IndexOf("restore-audio") < actions.Calls.LastIndexOf("restore-audio"),
+            "关闭会话时保留恢复优先于释放热键");
+        platform.Targets.Configure(saved, new BossKeyOptions { PauseMedia = false });
+        Check(platform.Targets.Hide(out _, out _) && actions.MutedProcessIds.Count == 0 && !actions.HasEffects, "关闭声音保护后只隐藏窗口不静音");
+        Check(platform.Targets.Restore(out _, out _) && actions.Visible.Values.All(value => value), "未静音模式仍可恢复全部窗口");
+        BossKeyBinding sibling = saved[0] with { Id = Guid.NewGuid().ToString("N"), Handle = 8888 };
+        actions.Windows = saved.Append(sibling).ToArray(); actions.Visible[sibling.Handle] = true;
+        platform.Targets.Configure(actions.Windows, new BossKeyOptions());
+        Check(platform.Targets.Hide(out _, out _) && platform.Targets.HiddenCount == 4 && actions.MutedProcessIds.Count == 3, "同进程多窗口全部隐藏但仅采样静音一次");
+        Check(platform.Targets.Restore(out _, out _) && actions.Visible.Values.All(value => value), "同进程多窗口恢复全部原始可见性");
+        actions.Visible[saved[0].Handle] = false;
+        platform.Targets.Configure(saved.Take(1).ToArray(), new BossKeyOptions());
+        platform.Targets.Hide(out _, out _);
+        Check(platform.Targets.Restore(out _, out _) && !actions.Visible[saved[0].Handle], "原本不可见的目标恢复后保持不可见");
+    }
+
+    private static void Protocol()
+    {
+        var preset = new BossKeyPreset { Name = "常用组合", TargetWindows = new[] { Window(1, "editor.exe", 1001) } };
+        var packet = new BossKeyPacket { Kind = "configure", Bindings = preset.TargetWindows, Presets = new[] { preset }, SelectedPresetId = preset.Id };
+        packet.Validate();
+        var decoded = System.Text.Json.JsonSerializer.Deserialize<BossKeyPacket>(System.Text.Json.JsonSerializer.Serialize(packet))!;
+        decoded.Validate();
+        Check(decoded.Presets[0].TargetWindows.SequenceEqual(preset.TargetWindows) && decoded.SelectedPresetId == preset.Id, "协议往返保留多窗口场景与选中项");
+        Reject<InvalidDataException>(() => new BossKeyPacket { Kind = "configure", SelectedPresetId = null! }.Validate(), "拒绝空引用场景ID且不会空引用崩溃");
+        Reject<InvalidDataException>(() => new BossKeyPacket { Kind = "configure", SelectedPresetId = Guid.NewGuid().ToString("N") }.Validate(), "拒绝不存在的选中场景");
+        Reject<InvalidDataException>(() => new BossKeyPacket { Kind = "configure", Presets = new[] { preset, preset } }.Validate(), "拒绝重复场景ID");
+        Reject<InvalidDataException>(() => new BossKeyPacket { Kind = "configure", Presets = new[] { preset, preset with { Id = Guid.NewGuid().ToString("N"), Name = " 常用组合 " } } }.Validate(), "拒绝去掉首尾空白后重复场景名");
+        Reject<InvalidDataException>(() => new BossKeyPacket { Kind = "ping", Presets = new[] { preset } }.Validate(), "心跳不得夹带场景修改");
+        Reject<InvalidDataException>(() => new BossKeyPacket { Kind = "configure", Presets = new[] { preset with { Name = new string('长', 41) } } }.Validate(), "拒绝超过40字场景名");
+        Reject<InvalidDataException>(() => new BossKeyPacket { Kind = "configure", Presets = new[] { preset with { TargetWindows = new[] { preset.TargetWindows[0], preset.TargetWindows[0] } } } }.Validate(), "拒绝场景内重复窗口ID");
+    }
+
+    public static int Main(string[] args)
+    {
+        Preferences(args[0]);
+        Targets();
+        Protocol();
+        Console.WriteLine($"阶段5老板键多目标自测：{_assertions} assertions PASS。");
+        return 0;
+    }
+}

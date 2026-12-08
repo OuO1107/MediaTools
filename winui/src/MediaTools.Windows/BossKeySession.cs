@@ -33,7 +33,7 @@ namespace MediaTools.Windows.BossKey
         bool Capture(BossKeyBinding window, out BossKeyWindowSnapshot? snapshot, out int error);
         bool Hide(BossKeyWindowSnapshot snapshot, out int error);
         bool Restore(BossKeyWindowSnapshot snapshot, out int error);
-        string Prepare(BossKeyBinding[] windows, bool hideTray);
+        string Prepare(BossKeyBinding[] windows, bool hideTray, bool pauseMedia = true);
         bool RecoverEffects(out string warning);
         bool HasEffects { get; }
         // 普通测试/旧平台无需持久化；原生平台必须在副作用前成功写入。
@@ -45,6 +45,9 @@ namespace MediaTools.Windows.BossKey
     {
         private readonly IBossKeyWindowActions _actions;
         private BossKeyBinding[] _bindings = Array.Empty<BossKeyBinding>();
+        private BossKeyPreset[] _presets = Array.Empty<BossKeyPreset>();
+        public BossKeyPreset[] Presets => _presets.Select(p => p with { TargetWindows = p.TargetWindows.ToArray() }).ToArray();
+        public string SelectedPresetId { get; private set; } = "";
         private readonly List<BossKeyWindowSnapshot> _hidden = new();
         public BossKeyBinding[] Bindings => _bindings.ToArray();
         public BossKeyOptions Options { get; private set; } = new();
@@ -63,21 +66,32 @@ namespace MediaTools.Windows.BossKey
         }
 
         public void Configure(BossKeyBinding[] bindings, BossKeyOptions options)
+            => Configure(bindings, options, _presets, SelectedPresetId);
+
+        public void Configure(BossKeyBinding[] bindings, BossKeyOptions options, BossKeyPreset[] presets, string selectedPresetId)
         {
             BossKeyPacket.ValidateBindings(bindings);
             ArgumentNullException.ThrowIfNull(options);
+            new BossKeyPacket { Kind = "configure", Presets = presets, SelectedPresetId = selectedPresetId }.Validate();
             if (HasHidden) throw new InvalidOperationException("请先恢复本次隐藏，再修改绑定或保护设置。");
             _bindings = bindings.ToArray();
+            _presets = presets.Select(p => p with { TargetWindows = p.TargetWindows.ToArray() }).ToArray();
+            SelectedPresetId = selectedPresetId;
             Options = options;
             Refresh();
         }
 
-        // 路径必须相同；优先原启动实例。多实例歧义不按标题强抢别的进程。
-        public static BossKeyBinding? Resolve(BossKeyBinding saved, IEnumerable<BossKeyBinding> windows)
+        public static BossKeyBinding? Resolve(BossKeyBinding saved, IEnumerable<BossKeyBinding> windows, bool matchByProcessName = true)
         {
-            BossKeyBinding[] candidates = windows.Where(w =>
-                StringComparer.OrdinalIgnoreCase.Equals(w.ProcessPath, saved.ProcessPath)
-                && string.Equals(w.ClassName, saved.ClassName, StringComparison.Ordinal)).ToArray();
+            BossKeyBinding[] candidates = windows.Where(w => string.Equals(w.ClassName, saved.ClassName, StringComparison.Ordinal)
+                && (matchByProcessName
+                    ? StringComparer.OrdinalIgnoreCase.Equals(w.ProcessName, saved.ProcessName)
+                    : StringComparer.OrdinalIgnoreCase.Equals(w.ProcessPath, saved.ProcessPath))).ToArray();
+            if (saved.ProcessPath.Length != 0 && candidates.Length != 0)
+            {
+                BossKeyBinding[] samePath = candidates.Where(w => StringComparer.OrdinalIgnoreCase.Equals(w.ProcessPath, saved.ProcessPath)).ToArray();
+                if (samePath.Length != 0) candidates = samePath;
+            }
             BossKeyBinding? exact = candidates.FirstOrDefault(w => w.Handle == saved.Handle
                 && w.ProcessId == saved.ProcessId && w.ProcessStartTicks == saved.ProcessStartTicks);
             if (exact is not null) return exact with { Id = saved.Id };
@@ -94,7 +108,7 @@ namespace MediaTools.Windows.BossKey
             BossKeyBinding[] windows = _actions.Enumerate();
             var claimed = new HashSet<long>();
             _bindings = _bindings.Select(saved => {
-                BossKeyBinding? found = Resolve(saved, windows.Where(w => !claimed.Contains(w.Handle)));
+                BossKeyBinding? found = Resolve(saved, windows.Where(w => !claimed.Contains(w.Handle)), Options.MatchByProcessName);
                 if (found is null) return saved with { Handle = 0 };
                 claimed.Add(found.Handle);
                 return found;
@@ -122,7 +136,7 @@ namespace MediaTools.Windows.BossKey
             try { _actions.Checkpoint(); }
             catch { _hidden.Clear(); throw; } // 尚未发出任何副作用，不让退出 finally 操作这批未隐藏窗口。
             // 同进程只暂停/采样静音一次，防止第二扇窗把本次静音误记成原静音。
-            string warning = _actions.Prepare(_hidden.Select(s => s.Window).DistinctBy(w => (w.ProcessId, w.ProcessStartTicks)).ToArray(), Options.HideTray);
+            string warning = _actions.Prepare(_hidden.Select(s => s.Window).DistinctBy(w => (w.ProcessId, w.ProcessStartTicks)).ToArray(), Options.HideTray, Options.PauseMedia);
             int confirmed = 0;
             foreach (BossKeyWindowSnapshot saved in _hidden)
             {
@@ -194,15 +208,16 @@ namespace MediaTools.Windows.BossKey
             Registered = Registered, Suspended = Suspended, Hidden = HasHidden,
             HiddenCount = Targets?.HiddenCount ?? (HasHidden ? 1 : 0),
             Bindings = Targets?.Bindings ?? Array.Empty<BossKeyBinding>(), Options = Targets?.Options ?? new(),
+            Presets = Targets?.Presets ?? Array.Empty<BossKeyPreset>(), SelectedPresetId = Targets?.SelectedPresetId ?? "",
             Ok = _ok, Error = _error, Detail = _detail.Length <= 512 ? _detail : _detail[..512]
         };
 
-        public void Configure(BossKeyBinding[] bindings, BossKeyOptions options)
+        public void Configure(BossKeyBinding[] bindings, BossKeyOptions options, BossKeyPreset[]? presets = null, string? selectedPresetId = null)
         {
             try
             {
                 if (Targets is null) throw new InvalidOperationException("当前执行平台不支持绑定窗口。");
-                Targets.Configure(bindings, options);
+                Targets.Configure(bindings, options, presets ?? Array.Empty<BossKeyPreset>(), selectedPresetId ?? "");
                 Result(true, 0, $"已应用 {bindings.Length} 个绑定窗口及保护设置。");
             }
             catch (InvalidOperationException error) { Result(false, 170, error.Message); }

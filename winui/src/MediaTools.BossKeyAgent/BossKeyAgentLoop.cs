@@ -60,11 +60,11 @@ namespace MediaTools.BossKeyAgent
                             // 旧账阻止换绑定，但不能把 hello 明确关闭的退出保护默认为开启。
                             session.AdoptExitPolicy(request.Options.RestoreOnExit);
                             session.Apply(request.Chord);
-                            session.Configure(request.Bindings, request.Options);
+                            session.Configure(request.Bindings, request.Options, request.Presets, request.SelectedPresetId);
                         }
                         else
                         {
-                            session.Configure(request.Bindings, request.Options);
+                            session.Configure(request.Bindings, request.Options, request.Presets, request.SelectedPresetId);
                             session.Apply(request.Chord);
                         }
                         greeted = true;
@@ -77,7 +77,7 @@ namespace MediaTools.BossKeyAgent
                         case "toggle": session.ToggleAll(); break;
                         case "restore": session.Restore(); break;
                         case "stop": session.Close(); break;
-                        case "configure": session.Configure(request.Bindings, request.Options); break;
+                        case "configure": session.Configure(request.Bindings, request.Options, request.Presets, request.SelectedPresetId); break;
                         case "enumerate": candidates = session.Enumerate(); break;
                         case "foreground": candidates = session.Foreground(); break;
                         case "ping": session.Refresh(); break;
