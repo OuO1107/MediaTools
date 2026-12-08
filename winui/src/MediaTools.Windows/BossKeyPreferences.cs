@@ -82,15 +82,22 @@ namespace MediaTools.Windows.BossKey
     {
         private sealed class Document
         {
-            [JsonRequired] public int Version { get; set; } = 2;
+            [JsonRequired] public int Version { get; set; } = 4;
             public uint Modifiers { get; set; }
             public uint Key { get; set; }
             public BossKeyBinding[] Bindings { get; set; } = Array.Empty<BossKeyBinding>();
+            public BossKeyBinding[]? TargetWindows { get; set; }
+            public BossKeyBinding? Binding { get; set; }
             public BossKeyOptions Options { get; set; } = new();
+            public BossKeyPreset[] Presets { get; set; } = Array.Empty<BossKeyPreset>();
+            public string SelectedPresetId { get; set; } = "";
         }
         private readonly string? _file;
         private BossKeyBinding[] _bindings = Array.Empty<BossKeyBinding>();
+        private BossKeyPreset[] _presets = Array.Empty<BossKeyPreset>();
         public BossKeyBinding[] Bindings => _bindings.ToArray();
+        public BossKeyPreset[] Presets => _presets.Select(p => p with { TargetWindows = p.TargetWindows.ToArray() }).ToArray();
+        public string SelectedPresetId { get; private set; } = "";
         public BossKeyOptions Options { get; private set; } = new();
         public BossKeyChord Saved { get; private set; } = BossKeyChord.Default;
         public string? LoadError { get; }
@@ -106,14 +113,26 @@ namespace MediaTools.Windows.BossKey
                 var document = JsonSerializer.Deserialize<Document>(File.ReadAllText(_file), new JsonSerializerOptions {
                     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
                 });
-                if (document is null || document.Version is not (1 or 2) || document.Options is null
+                if (document is null || document.Version is not (1 or 2 or 4) || document.Options is null
                     || !new BossKeyChord(document.Modifiers, document.Key).IsValid)
                     throw new InvalidDataException("老板键文件版本或组合无效。");
-                BossKeyPacket.ValidateBindings(document.Bindings);
+                BossKeyBinding[] bindings = document.TargetWindows ?? document.Bindings ?? Array.Empty<BossKeyBinding>();
+                // 早期单目标字段自动扩为集合，保留热键与保护配置。
+                if (bindings.Length == 0 && document.Binding is not null)
+                    bindings = new[] { document.Binding };
+                BossKeyPacket.ValidateBindings(bindings);
+                BossKeyPreset[] presets = document.Presets ?? Array.Empty<BossKeyPreset>();
+                BossKeyPacket validation = new() { Kind = "configure", Presets = presets,
+                    SelectedPresetId = document.SelectedPresetId ?? "" };
+                validation.Validate();
                 Saved = new BossKeyChord(document.Modifiers, document.Key);
-                _bindings = document.Bindings.ToArray();
+                _bindings = bindings.ToArray();
                 Options = document.Options;
+                _presets = presets.Select(p => p with { TargetWindows = p.TargetWindows.ToArray() }).ToArray();
+                SelectedPresetId = document.SelectedPresetId ?? "";
                 HasSaved = true;
+                if (document.Version != 4 || document.Binding is not null || document.TargetWindows is null)
+                    Save(Saved, _bindings, Options, _presets, SelectedPresetId);
             }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
@@ -121,16 +140,21 @@ namespace MediaTools.Windows.BossKey
             { LoadError = $"老板键文件读取失败（0x{error.HResult:X8}）；原文件未改，修复后重启。"; }
         }
 
-        public void Save(BossKeyChord chord) => Save(chord, _bindings, Options);
-        public void SaveConfiguration(BossKeyBinding[] bindings, BossKeyOptions options) => Save(Saved, bindings, options);
+        public void Save(BossKeyChord chord) => Save(chord, _bindings, Options, _presets, SelectedPresetId);
+        public void SaveConfiguration(BossKeyBinding[] bindings, BossKeyOptions options) => Save(Saved, bindings, options, _presets, SelectedPresetId);
+        public void SaveSceneConfiguration(BossKeyBinding[] bindings, BossKeyOptions options, BossKeyPreset[] presets, string selectedPresetId) =>
+            Save(Saved, bindings, options, presets, selectedPresetId);
 
-        private void Save(BossKeyChord chord, BossKeyBinding[] bindings, BossKeyOptions options)
+        private void Save(BossKeyChord chord, BossKeyBinding[] bindings, BossKeyOptions options, BossKeyPreset[] presets, string selectedPresetId)
         {
             if (!CanSave || _file is null) throw new InvalidOperationException(LoadError ?? "老板键设置不可写。");
             if (!chord.IsValid) throw new ArgumentException("热键无效。", nameof(chord));
             ArgumentNullException.ThrowIfNull(options);
             BossKeyPacket.ValidateBindings(bindings);
+            var validation = new BossKeyPacket { Kind = "configure", Presets = presets, SelectedPresetId = selectedPresetId };
+            validation.Validate();
             BossKeyBinding[] copy = bindings.ToArray();
+            BossKeyPreset[] presetCopy = presets.Select(p => p with { TargetWindows = p.TargetWindows.ToArray() }).ToArray();
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
             string temporary = _file + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
@@ -138,7 +162,8 @@ namespace MediaTools.Windows.BossKey
                 using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     JsonSerializer.Serialize(stream, new Document {
-                        Modifiers = chord.Modifiers, Key = chord.Key, Bindings = copy, Options = options
+                        Version = 4, Modifiers = chord.Modifiers, Key = chord.Key, Bindings = copy, TargetWindows = copy,
+                        Options = options, Presets = presetCopy, SelectedPresetId = selectedPresetId
                     });
                     stream.Flush(true);
                 }
@@ -146,6 +171,8 @@ namespace MediaTools.Windows.BossKey
                 Saved = chord;
                 _bindings = copy;
                 Options = options;
+                _presets = presetCopy;
+                SelectedPresetId = selectedPresetId;
                 HasSaved = true;
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }

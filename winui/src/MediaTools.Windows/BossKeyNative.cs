@@ -270,7 +270,7 @@ namespace MediaTools.Windows.BossKey
             return restored ? "普通权限主进程已确认窗口恢复。" : "普通权限主进程已请求恢复，尚未确认可见。";
         }
 
-        public string Prepare(BossKeyBinding[] windows, bool hideTray)
+        public string Prepare(BossKeyBinding[] windows, bool hideTray, bool pauseMedia = true)
         {
             var warnings = new List<string>();
             var processes = windows.Where(w => Identity(w) == 0).DistinctBy(w => w.ProcessId).ToDictionary(w => w.ProcessId);
@@ -285,7 +285,7 @@ namespace MediaTools.Windows.BossKey
                     && !PostMessage(window, 0x0319, window, (nint)(47 << 16))) failed++;
                 return sent.Count < 4096;
             }
-            EnumWindows((window, _) => {
+            if (pauseMedia) EnumWindows((window, _) => {
                 Pause(window, 0);
                 GetWindowThreadProcessId(window, out uint pid);
                 if (processes.ContainsKey((int)pid)) EnumChildWindows(window, Pause, 0);
@@ -293,8 +293,11 @@ namespace MediaTools.Windows.BossKey
             }, 0);
             if (failed != 0) warnings.Add("部分暂停消息未投递。");
             // 47 是明确暂停，不发送播放/暂停切换；恢复仅还原静音，不自动续播。
-            string audioWarning = _audio.Mute(windows);
-            if (audioWarning.Length != 0) warnings.Add(audioWarning);
+            if (pauseMedia)
+            {
+                string audioWarning = _audio.Mute(windows);
+                if (audioWarning.Length != 0) warnings.Add(audioWarning);
+            }
             if (hideTray)
             {
                 List<TrayButton> buttons = ScanTray(out string trayWarning);
