@@ -33,23 +33,28 @@ namespace MediaTools.WinUI
 
         internal void Apply(WinUiSettings settings)
         {
-            // Studio 的系统色是唯一来源；旧配置字段保留反序列化兼容，不再覆盖系统色。
-            Color accent = _system.GetColorValue(UIColorType.Accent);
+            Color accent = settings.FollowAccentColor
+                ? _system.GetColorValue(UIColorType.Accent)
+                : ParseColor(settings.CustomAccentColor);
             CurrentColor = $"#{accent.R:X2}{accent.G:X2}{accent.B:X2}";
-            ApplyDictionary(_light, accent, dark: false);
-            ApplyDictionary(_dark, accent, dark: true);
+            ApplyDictionary(_light, accent, dark: false, followSystem: settings.FollowAccentColor);
+            ApplyDictionary(_dark, accent, dark: true, followSystem: settings.FollowAccentColor);
             ResourcesChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        private void ApplyDictionary(ResourceDictionary dictionary, Color accent, bool dark)
+        private void ApplyDictionary(ResourceDictionary dictionary, Color accent, bool dark, bool followSystem)
         {
             dictionary["SystemAccentColor"] = accent;
             for (int index = 1; index <= 3; index++)
             {
-                Color lighter = _system.GetColorValue(index == 1 ? UIColorType.AccentLight1
-                        : index == 2 ? UIColorType.AccentLight2 : UIColorType.AccentLight3);
-                Color darker = _system.GetColorValue(index == 1 ? UIColorType.AccentDark1
-                        : index == 2 ? UIColorType.AccentDark2 : UIColorType.AccentDark3);
+                Color lighter = followSystem
+                    ? _system.GetColorValue(index == 1 ? UIColorType.AccentLight1
+                        : index == 2 ? UIColorType.AccentLight2 : UIColorType.AccentLight3)
+                    : Mix(accent, Microsoft.UI.Colors.White, index * 0.18);
+                Color darker = followSystem
+                    ? _system.GetColorValue(index == 1 ? UIColorType.AccentDark1
+                        : index == 2 ? UIColorType.AccentDark2 : UIColorType.AccentDark3)
+                    : Mix(accent, Microsoft.UI.Colors.Black, index * 0.12);
                 dictionary["SystemAccentColorLight" + index] = lighter;
                 dictionary["SystemAccentColorDark" + index] = darker;
             }
@@ -102,6 +107,15 @@ namespace MediaTools.WinUI
                 return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
             }
             return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+        }
+
+        private static Color ParseColor(string value)
+        {
+            string normalized = AccentColorSettings.Normalize(value, AccentColorSettings.DefaultColor);
+            return Color.FromArgb(255,
+                Convert.ToByte(normalized.Substring(1, 2), 16),
+                Convert.ToByte(normalized.Substring(3, 2), 16),
+                Convert.ToByte(normalized.Substring(5, 2), 16));
         }
 
         private static Color Mix(Color from, Color to, double ratio) => Color.FromArgb(255,

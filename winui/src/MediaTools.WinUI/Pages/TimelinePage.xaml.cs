@@ -11,6 +11,7 @@ using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Resolve;
 using MediaTools.WinUI.Settings;
+using MediaTools.WinUI.Win2D;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -36,6 +37,7 @@ namespace MediaTools.WinUI.Pages
         private bool _isActive;
         private string _resultOutput = string.Empty;
         private string? _pendingDraft;
+        private bool _canvasResourcesSubscribed;
 
         private bool IsBusy => _cancellation is not null;
         private bool IsLocked => IsBusy || _scanning || _selecting || _opening || _checkingPython;
@@ -44,6 +46,7 @@ namespace MediaTools.WinUI.Pages
         {
             InitializeComponent();
             _settings = ((App)Application.Current).Settings;
+            TimelineBoard.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
             NavigationCacheMode = NavigationCacheMode.Required;
             _progressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             _progressTimer.Tick += OnProgressTick;
@@ -54,6 +57,11 @@ namespace MediaTools.WinUI.Pages
         {
             base.OnNavigatedTo(args);
             _isActive = true;
+            if (!_canvasResourcesSubscribed)
+            {
+                AccentResources.ResourcesChanged += OnCanvasResourcesChanged;
+                _canvasResourcesSubscribed = true;
+            }
             if (!IsLocked)
             {
                 if (args.Parameter is string path && !string.IsNullOrWhiteSpace(path)) _pendingDraft = path;
@@ -107,9 +115,20 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
             _isActive = false;
+            if (_canvasResourcesSubscribed)
+            {
+                AccentResources.ResourcesChanged -= OnCanvasResourcesChanged;
+                _canvasResourcesSubscribed = false;
+            }
             _waveformOperation?.Cancel();
             _progressTimer.Stop();
             base.OnNavigatedFrom(args);
+        }
+
+        private void OnCanvasResourcesChanged(object? sender, EventArgs args)
+        {
+            TimelineBoard.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
+            TimelineBoard.Invalidate();
         }
 
         private void UpdateControls()

@@ -3,7 +3,7 @@
   <Style x:Key="Stage3Label" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource StudioMonoFontFamily}" />
     <Setter Property="FontSize" Value="10.5" />
-    <Setter Property="CharacterSpacing" Value="100" />
+    <Setter Property="CharacterSpacing" Value="120" />
     <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
   </Style>
   <Style x:Key="Stage3Caption" TargetType="TextBlock">

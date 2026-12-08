@@ -26,10 +26,10 @@ public sealed partial class MainWindow
             var rect = new RectInt32(values[0], values[1], values[2], values[3]);
             var area = DisplayArea.GetFromRect(rect, DisplayAreaFallback.None);
             bool inside = rect.Width > 0 && rect.Height > 0 && area is not null &&
-                !area.IsPrimary && rect.X >= area.WorkArea.X && rect.Y >= area.WorkArea.Y &&
+                IsVirtualDisplay(rect) && rect.X >= area.WorkArea.X && rect.Y >= area.WorkArea.Y &&
                 (long)rect.X + rect.Width <= (long)area.WorkArea.X + area.WorkArea.Width &&
                 (long)rect.Y + rect.Height <= (long)area.WorkArea.Y + area.WorkArea.Height;
-            if (!inside) throw new ArgumentException("验收窗口必须完整位于已核验的非主屏工作区内。");
+            if (!inside) throw new ArgumentException("验收窗口必须完整位于已核验的 VDD 虚拟屏工作区内。");
             AppWindow.MoveAndResize(rect);
             StartupTrace.Mark("Studio.InitialRect.before-show " + initial);
         }
@@ -56,4 +56,46 @@ public sealed partial class MainWindow
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern void GetStartupInfoW(ref StartupInfo startup);
+
+    private static bool IsVirtualDisplay(RectInt32 rect)
+    {
+        var native = new NativeRect { Left = rect.X, Top = rect.Y, Right = rect.X + rect.Width, Bottom = rect.Y + rect.Height };
+        nint monitor = MonitorFromRect(ref native, 0);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>(), Device = string.Empty };
+        if (monitor == 0 || !GetMonitorInfoW(monitor, ref info)) return false;
+        for (uint index = 0; ; index++)
+        {
+            var device = new DisplayDevice { Size = Marshal.SizeOf<DisplayDevice>(), Name = string.Empty, Description = string.Empty, Id = string.Empty, Key = string.Empty };
+            if (!EnumDisplayDevicesW(null, index, ref device, 0)) return false;
+            if (device.Name != info.Device) continue;
+            return device.Id.StartsWith("Root\\MttVDD", StringComparison.OrdinalIgnoreCase)
+                || device.Id.StartsWith("ROOT\\DISPLAY\\0002", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor, Work;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DisplayDevice
+    {
+        public int Size;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key;
+    }
+    [DllImport("user32.dll")] private static extern nint MonitorFromRect(ref NativeRect rect, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplayDevicesW(string? device, uint index, ref DisplayDevice info, uint flags);
 }

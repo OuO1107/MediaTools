@@ -8,6 +8,15 @@ namespace MediaTools.WinUI.Pages
 {
     public sealed partial class SettingsPage
     {
+        private void OnAccentCardSizeChanged(object sender, SizeChangedEventArgs args)
+        {
+            bool wrapped = ActualWidth < 760;
+            Grid.SetRow(AccentPalette, wrapped ? 1 : 0);
+            Grid.SetColumn(AccentPalette, wrapped ? 0 : 1);
+            Grid.SetColumnSpan(AccentPalette, wrapped ? 2 : 1);
+            AccentPalette.HorizontalAlignment = wrapped ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        }
+
         private void OnSettingsCardSizeChanged(object sender, SizeChangedEventArgs args)
         {
             // 对齐官方 SettingsCard：按卡片实宽换行，不用窗口宽度猜导航栏占位。

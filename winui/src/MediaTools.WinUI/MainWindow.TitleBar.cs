@@ -18,6 +18,7 @@ public sealed partial class MainWindow
     {
         if (!AppWindowTitleBar.IsCustomizationSupported()) return;
         ExtendsContentIntoTitleBar = true;
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         SetTitleBar(AppTitleBar);
         try { _nonClient = InputNonClientPointerSource.GetForWindowId(AppWindow.Id); }
         catch (Exception error) { Host.ReportRuntimeFailure("标题栏透传接口不可用，使用排除交互区的原生拖拽矩形。", error); }
@@ -32,8 +33,11 @@ public sealed partial class MainWindow
         double scale = ShellRoot.XamlRoot.RasterizationScale;
         var bar = AppWindow.TitleBar;
         // 原生三键高度由系统/DPI 决定；按实读高度贴齐顶部，图标中线一致。
-        if (bar.Height > 0) ThemeButton.Height = bar.Height / scale;
-        ThemeButton.VerticalAlignment = VerticalAlignment.Top;
+        double titleHeight = bar.Height > 0 ? bar.Height / scale : 48;
+        AppTitleBar.Height = titleHeight;
+        ShellRoot.RowDefinitions[0].Height = new GridLength(titleHeight);
+        ThemeButton.Height = titleHeight;
+        ThemeButton.VerticalAlignment = VerticalAlignment.Center;
         // 网页 .cmdk 相对整个窗口居中；窄屏按钮仍留在中间可用列。
         if (SearchTrigger.Width == 340)
         {
@@ -44,7 +48,7 @@ public sealed partial class MainWindow
         var margin = new Thickness(16 + bar.LeftInset / scale, 0, bar.RightInset / scale, 0);
         if (AppTitleBar.Margin != margin) AppTitleBar.Margin = margin;
         int right = Math.Max(0, (int)Math.Floor(ShellRoot.ActualWidth * scale) - bar.RightInset);
-        int height = (int)Math.Round(44 * scale);
+        int height = (int)Math.Round(titleHeight * scale);
         var inputs = new List<RectInt32>();
         foreach (FrameworkElement element in new FrameworkElement[] { SearchTrigger, BackgroundTaskButton, ThemeButton, TitleBarPaneToggleButton })
         {
@@ -79,13 +83,12 @@ public sealed partial class MainWindow
     private void OnShellActivated(object sender, WindowActivatedEventArgs args)
     {
         if (_isClosed || args.WindowActivationState == WindowActivationState.Deactivated) return;
-        _hasActivated = true;
         UpdateTitleBarColors();
     }
     private void OnShellActualThemeChanged(FrameworkElement sender, object args)
     {
         if (_loaded) UpdateNoise();
-        if (_hasActivated && !_isClosed) UpdateTitleBarColors();
+        if (!_isClosed) UpdateTitleBarColors();
     }
     private void UpdateTitleBarColors()
     {

@@ -67,6 +67,7 @@ namespace MediaTools.WinUI.Pages
         public SorterPage()
         {
             InitializeComponent();
+            SizeChanged += OnWorkspaceSizeChanged;
             // Frame 清空历史不影响 Required 缓存；离开再进入仍是同一个写者及同一份结果。
             NavigationCacheMode = NavigationCacheMode.Required;
             _settings = ((App)Application.Current).Settings;
@@ -80,6 +81,22 @@ namespace MediaTools.WinUI.Pages
             ShowPaths();
             RefreshOptions();
             StatusText.Text = "IDLE";
+        }
+
+        private void OnWorkspaceSizeChanged(object sender, SizeChangedEventArgs args)
+        {
+            bool narrow = args.NewSize.Width < 760;
+            SorterWorkspace.Height = narrow ? double.NaN : Math.Clamp(args.NewSize.Height - 190, 500, 680);
+            SorterWorkspace.ColumnDefinitions[0].Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(args.NewSize.Width < 1080 ? 268 : 308);
+            SorterWorkspace.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            SorterWorkspace.RowDefinitions.Clear();
+            SorterWorkspace.RowDefinitions.Add(new RowDefinition { Height = narrow ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
+            if (narrow) SorterWorkspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(ScanResultsPanel, narrow ? 1 : 0);
+            Grid.SetColumn(ScanResultsPanel, narrow ? 0 : 1);
+            ScanResultsPanel.MinHeight = narrow ? 460 : 0;
+            WorkspaceScroll.VerticalScrollBarVisibility = narrow ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+            ((Grid)Content).Padding = narrow ? new Thickness(14, 18, 14, 30) : args.NewSize.Width < 1080 ? new Thickness(22, 24, 22, 36) : new Thickness(38, 30, 38, 44);
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs args)

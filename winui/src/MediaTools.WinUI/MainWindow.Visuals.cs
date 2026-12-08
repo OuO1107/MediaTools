@@ -256,6 +256,9 @@ internal static class StudioMotion
 /// <summary>系统没有内置 WrapPanel，按文字自然宽度排版，行间和项间固定 6px。</summary>
 public sealed class StudioWrapPanel : Panel
 {
+    public static readonly DependencyProperty SpacingProperty = DependencyProperty.Register(nameof(Spacing), typeof(double), typeof(StudioWrapPanel), new PropertyMetadata(6d, OnSpacingChanged));
+    public double Spacing { get => (double)GetValue(SpacingProperty); set => SetValue(SpacingProperty, value); }
+    private static void OnSpacingChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) => ((StudioWrapPanel)sender).InvalidateMeasure();
     protected override Size MeasureOverride(Size availableSize)
     {
         double x = 0, y = 0, height = 0, width = 0;
@@ -263,20 +266,34 @@ public sealed class StudioWrapPanel : Panel
         {
             child.Measure(new Size(availableSize.Width, double.PositiveInfinity));
             var size = child.DesiredSize;
-            if (x > 0 && x + size.Width > availableSize.Width) { width = Math.Max(width, x - 6); y += height + 6; x = 0; height = 0; }
-            x += size.Width + 6; height = Math.Max(height, size.Height);
+            if (x > 0 && x + size.Width > availableSize.Width) { width = Math.Max(width, x - Spacing); y += height + Spacing; x = 0; height = 0; }
+            x += size.Width + Spacing; height = Math.Max(height, size.Height);
         }
-        return new Size(Math.Max(width, Math.Max(0, x - 6)), y + height);
+        return new Size(Math.Max(width, Math.Max(0, x - Spacing)), y + height);
     }
     protected override Size ArrangeOverride(Size finalSize)
     {
         double x = 0, y = 0, height = 0;
+        var row = new System.Collections.Generic.List<UIElement>();
+        void ArrangeRow()
+        {
+            double left = 0;
+            foreach (var item in row)
+            {
+                var size = item.DesiredSize;
+                double top = item is FrameworkElement element && element.VerticalAlignment == VerticalAlignment.Bottom ? height - size.Height : (height - size.Height) / 2;
+                item.Arrange(new Rect(left, y + top, size.Width, size.Height));
+                left += size.Width + Spacing;
+            }
+            row.Clear();
+        }
         foreach (UIElement child in Children)
         {
             var size = child.DesiredSize;
-            if (x > 0 && x + size.Width > finalSize.Width) { y += height + 6; x = 0; height = 0; }
-            child.Arrange(new Rect(x, y, size.Width, size.Height)); x += size.Width + 6; height = Math.Max(height, size.Height);
+            if (x > 0 && x + size.Width > finalSize.Width) { ArrangeRow(); y += height + Spacing; x = 0; height = 0; }
+            row.Add(child); x += size.Width + Spacing; height = Math.Max(height, size.Height);
         }
+        ArrangeRow();
         return finalSize;
     }
 }

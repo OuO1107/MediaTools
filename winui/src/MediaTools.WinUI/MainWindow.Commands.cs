@@ -16,6 +16,9 @@ namespace MediaTools.WinUI;
 /// <summary>后续阶段可用真实发现结果替换自己的命令组，不放演示草稿。</summary>
 internal sealed record StudioCommand(string Group, string Title, Action Execute, string Keywords = "")
 {
+    public string Icon => Group == "页面" ? "\uE80F" : Group.Contains("草稿", StringComparison.Ordinal) ? "\uE714" : "\uE768";
+    public Visibility GroupVisibility { get; init; } = Visibility.Collapsed;
+    public Visibility ReturnVisibility { get; init; } = Visibility.Visible;
     public override string ToString() => Title;
 }
 
@@ -31,6 +34,7 @@ public sealed partial class MainWindow
         search.Invoked += (_, args) =>
         {
             if (ContentFrame.Content is Pages.BossKeyPage { IsRecordingHotkey: true }) return;
+            if (IsEditing(FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as DependencyObject)) return;
             OpenCommands(); args.Handled = true;
         };
         ShellRoot.KeyboardAccelerators.Add(search);
@@ -90,6 +94,7 @@ public sealed partial class MainWindow
         _previousFocus = FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as Control;
         Navigation.IsEnabled = false;
         CommandOverlay.Visibility = Visibility.Visible;
+        CommandPanel.Margin = new Thickness(16, Math.Clamp(ShellRoot.ActualHeight * .11, 28, 110), 16, 24);
         AnimateCommandPanel();
         CommandQuery.Text = string.Empty;
         FilterCommands();
@@ -124,7 +129,7 @@ public sealed partial class MainWindow
         commands.AddRange(_commandProviders.Values.SelectMany(value => value));
         string query = CommandQuery.Text.Trim();
         var filtered = commands.Where(c => c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) || c.Keywords.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        CommandResults.ItemsSource = filtered;
+        CommandResults.ItemsSource = filtered.Select((command, index) => command with { GroupVisibility = index == 0 || filtered[index - 1].Group != command.Group ? Visibility.Visible : Visibility.Collapsed }).ToArray();
         CommandResults.SelectedIndex = filtered.Length > 0 ? 0 : -1;
         CommandEmptyText.Visibility = filtered.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
