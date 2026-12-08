@@ -1,0 +1,211 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using MediaTools.Modules.Sorter;
+using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.Graphics.Canvas.Text;
+using Microsoft.Graphics.Canvas.Geometry;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using global::Windows.Foundation;
+using global::Windows.UI;
+
+namespace MediaTools.WinUI.Win2D;
+
+/// <summary>素材整理页五分类几何块宿主。生产数据只来自 SortResult；空数据使用网页同构空态。</summary>
+public sealed class CategoryBlocksCanvas : UserControl
+{
+    private readonly CanvasControl _canvas = new();
+    private IReadOnlyList<CategoryBlockKind> _items = Array.Empty<CategoryBlockKind>();
+    private IReadOnlyList<CategoryBlockGroup> _groups = Array.Empty<CategoryBlockGroup>();
+    private bool _running;
+    private bool _grouped;
+    private bool _subscribed;
+
+    public CategoryBlocksCanvas()
+    {
+        _canvas.Draw += OnDraw;
+        Content = _canvas;
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+        ActualThemeChanged += (_, _) => _canvas.Invalidate();
+        MinHeight = 154;
+    }
+
+    public void SetItems(IEnumerable<MediaOrientation>? items, bool running = false)
+    {
+        _items = (items ?? Array.Empty<MediaOrientation>()).Select(Map).ToArray();
+        _groups = Array.Empty<CategoryBlockGroup>();
+        _grouped = false;
+        _running = running;
+        _canvas.Invalidate();
+    }
+
+    public void SetGroups(IEnumerable<MediaFile>? files, bool running = false)
+    {
+        _groups = files is null ? Array.Empty<CategoryBlockGroup>() : CategoryBlockProjection.GroupFiles(files);
+        _items = _groups.SelectMany(group => group.Items).ToArray();
+        _grouped = true;
+        _running = running;
+        _canvas.Invalidate();
+    }
+
+    public void SetRunning(bool running)
+    {
+        _running = running;
+        _canvas.Invalidate();
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs args)
+    {
+        if (_subscribed) return;
+        AccentResources.ResourcesChanged += OnResourcesChanged;
+        _subscribed = true;
+        _canvas.Invalidate();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs args)
+    {
+        if (!_subscribed) return;
+        AccentResources.ResourcesChanged -= OnResourcesChanged;
+        _subscribed = false;
+    }
+
+    private void OnResourcesChanged(object? sender, EventArgs args) => _canvas.Invalidate();
+
+    private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        float width = (float)sender.ActualWidth;
+        float height = (float)sender.ActualHeight;
+        if (width <= 0 || height <= 0) return;
+        var session = args.DrawingSession;
+        Color surface = ReadColor("StudioSurfaceInsetBrush", Color.FromArgb(255, 22, 22, 26));
+        Color border = ReadColor("StudioBorderStrongBrush", Color.FromArgb(90, 255, 255, 255));
+        Color primary = ReadColor("StudioTextPrimaryBrush", Color.FromArgb(255, 244, 244, 245));
+        Color secondary = ReadColor("StudioTextSecondaryBrush", Color.FromArgb(255, 156, 156, 166));
+        session.Clear(surface);
+        if (_items.Count == 0)
+        {
+            DrawGrid(session, width, height, border);
+            using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
+            session.DrawRoundedRectangle(new Rect(16, 16, Math.Max(0, width - 32), Math.Max(0, height - 32)), 12, 12, border, 1, dash);
+            DrawUploadGlyph(session, width / 2, height / 2 - 24, border, primary);
+            using var title = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 14, HorizontalAlignment = CanvasHorizontalAlignment.Center };
+            using var caption = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 11, HorizontalAlignment = CanvasHorizontalAlignment.Center, WordWrapping = CanvasWordWrapping.Wrap };
+            session.DrawText("拖入素材文件夹", new Rect(24, height / 2 + 18, Math.Max(0, width - 48), 24), primary, title);
+            session.DrawText("或点击这里选择 · 真实显示服务分类结果，图片 RAW 按后缀归类", new Rect(24, height / 2 + 48, Math.Max(0, width - 48), 40), secondary, caption);
+        }
+        else if (_grouped)
+        {
+            DrawGrouped(session, width, height, primary, secondary);
+        }
+        else
+        {
+            DrawItems(session, _items, width, height, primary);
+        }
+        if (_running)
+        {
+            float scanX = (float)((DateTimeOffset.Now.ToUnixTimeMilliseconds() % 1500) / 1500d * width);
+            session.FillRectangle(new Rect(scanX - 24, 0, 48, height), Color.FromArgb(28, primary.R, primary.G, primary.B));
+            _canvas.Invalidate();
+        }
+    }
+
+    private void DrawGrouped(Microsoft.Graphics.Canvas.CanvasDrawingSession session, float width, float height, Color primary, Color secondary)
+    {
+        float y = 20;
+        using var label = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 11,
+            WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
+        foreach (CategoryBlockGroup group in _groups.Take(12))
+        {
+            session.DrawText(group.Name, new Rect(22, y, Math.Max(0, width - 44), 18), secondary, label);
+            y += 28;
+            DrawItems(session, group.Items, width, height, primary, y);
+            float used = 0;
+            int rows = 1;
+            foreach (CategoryBlockKind item in group.Items.Take(240))
+            {
+                float size = item == CategoryBlockKind.Horizontal ? 36 : item == CategoryBlockKind.Vertical ? 11 : 20;
+                if (used + size > width - 44) { rows++; used = 0; }
+                used += size + 4;
+            }
+            y += rows * 27 + 18;
+            if (y > height - 20) break;
+        }
+    }
+
+    private void DrawItems(Microsoft.Graphics.Canvas.CanvasDrawingSession session, IReadOnlyList<CategoryBlockKind> items, float width, float height, Color primary, float? startY = null)
+    {
+        float x = 22;
+        float y = startY ?? Math.Max(24, height / 2 - 10);
+        foreach (CategoryBlockKind item in items.Take(240))
+        {
+            float blockWidth = item switch { CategoryBlockKind.Horizontal => 36, CategoryBlockKind.Vertical => 11, _ => 20 };
+            if (x + blockWidth > width - 22) { x = 22; y += 27; }
+            if (y + 20 > height - 18) break;
+            Color color = ColorFor(item, primary);
+            if (item == CategoryBlockKind.Review)
+            {
+                using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
+                session.DrawRoundedRectangle(new Rect(x, y, blockWidth, 20), 3, 3, color, 1, dash);
+            }
+            else if (item == CategoryBlockKind.Image)
+                session.FillCircle(x + 10, y + 10, 10, color);
+            else
+                session.FillRoundedRectangle(new Rect(x, y, blockWidth, 20), 3, 3, color);
+            x += blockWidth + 4;
+        }
+    }
+
+    private void DrawUploadGlyph(Microsoft.Graphics.Canvas.CanvasDrawingSession session, float cx, float cy, Color border, Color primary)
+    {
+        session.FillRoundedRectangle(new Rect(cx - 28, cy - 28, 56, 56), 16, 16, ReadColor("StudioSurfaceControlBrush", border));
+        session.DrawRoundedRectangle(new Rect(cx - 28, cy - 28, 56, 56), 16, 16, border, 1);
+        session.DrawLine(cx, cy + 12, cx, cy - 10, primary, 1.8f);
+        session.DrawLine(cx - 7, cy - 3, cx, cy - 10, primary, 1.8f);
+        session.DrawLine(cx + 7, cy - 3, cx, cy - 10, primary, 1.8f);
+        session.DrawLine(cx - 14, cy + 12, cx + 14, cy + 12, primary, 1.8f);
+    }
+
+    private static CategoryBlockKind Map(MediaOrientation item) => item switch
+    {
+        MediaOrientation.Horizontal => CategoryBlockKind.Horizontal,
+        MediaOrientation.Vertical => CategoryBlockKind.Vertical,
+        MediaOrientation.Square => CategoryBlockKind.Square,
+        MediaOrientation.Image => CategoryBlockKind.Image,
+        _ => CategoryBlockKind.Review
+    };
+
+    private Color ColorFor(CategoryBlockKind item, Color primary) => item switch
+    {
+        CategoryBlockKind.Vertical => ReadColor("StudioAccentBrush", primary),
+        CategoryBlockKind.Square => ReadColor("StudioSuccessBrush", Color.FromArgb(255, 74, 222, 128)),
+        CategoryBlockKind.Image => Color.FromArgb(255, 124, 140, 255),
+        CategoryBlockKind.Review => ReadColor("StudioWarningBrush", Color.FromArgb(255, 251, 191, 36)),
+        _ => Color.FromArgb(190, primary.R, primary.G, primary.B)
+    };
+
+    private static void DrawGrid(Microsoft.Graphics.Canvas.CanvasDrawingSession session, float width, float height, Color color)
+    {
+        for (float x = 0; x < width; x += 32) session.DrawLine(x, 0, x, height, color, 0.5f);
+        for (float y = 0; y < height; y += 32) session.DrawLine(0, y, width, y, color, 0.5f);
+    }
+
+    private Color ReadColor(string key, Color fallback)
+    {
+        if (Application.Current?.Resources is not ResourceDictionary resources) return fallback;
+        string theme = ActualTheme == ElementTheme.Light ? "Light" : "Default";
+        foreach (ResourceDictionary dictionary in resources.MergedDictionaries.Reverse())
+        {
+            if (dictionary.ThemeDictionaries.TryGetValue(theme, out object? themed)
+                && themed is ResourceDictionary themeDictionary
+                && themeDictionary.TryGetValue(key, out object? value)
+                && value is SolidColorBrush brush) return brush.Color;
+            if (dictionary.TryGetValue(key, out object? direct) && direct is SolidColorBrush directBrush) return directBrush.Color;
+        }
+        return fallback;
+    }
+}
