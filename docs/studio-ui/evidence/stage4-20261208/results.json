@@ -1,0 +1,29 @@
+{
+  "At": "2026-12-08T15:07:27+08:00",
+  "PythonPath": "D:\\muse\\MediaTools-studio-ui\\.git\\wt\\s4\\winui\\tests\\bin\\stage4\\python\\Scripts\\python.exe",
+  "EvidenceRoot": "D:\\muse\\MediaTools-studio-ui\\.git\\wt\\s4\\winui\\tests\\bin\\stage4",
+  "DesktopWindowStarted": false,
+  "VisualAcceptance": "未启动桌面；未验证像素、布局与动效一致性",
+  "Results": [
+    {
+      "ExitCode": 0,
+      "Name": "Build"
+    },
+    {
+      "ExitCode": 0,
+      "Name": "TimelinePageSupportSelfTest compile"
+    },
+    {
+      "ExitCode": 0,
+      "Name": "TimelinePageSupportSelfTest run"
+    },
+    {
+      "ExitCode": 0,
+      "Name": "Stage4TimelineLutSelfTest compile"
+    },
+    {
+      "ExitCode": 0,
+      "Name": "Stage4TimelineLutSelfTest run"
+    }
+  ]
+}
