@@ -99,6 +99,15 @@ namespace MediaTools.Modules.Sorter
 
     public class SortResult
     {
+        public int HorizontalCount { get; set; }
+        public int VerticalCount { get; set; }
+        public int SquareCount { get; set; }
+        public int ImageRawCount { get; set; }
+        public int ReviewCount { get; set; }
+        public bool DryRun { get; set; }
+        public int RotationFixPlannedCount { get; set; }
+        public int RotationFixedCount { get; set; }
+        public List<string> RotationFixedFiles { get; set; } = new List<string>();
         public List<MediaFile> Files { get; set; }
         public bool Success { get; set; }
         public int Copied { get; set; }
@@ -119,6 +128,12 @@ namespace MediaTools.Modules.Sorter
 
     public class MediaFile
     {
+        public string TargetPath { get; set; } = string.Empty;
+        public int FramesUsed { get; set; }
+        public double AiConfidence { get; set; }
+        public float[] OrientationProbabilities { get; set; } = new float[0];
+        public int DesiredRotation { get; set; }
+        public bool RotationFixPlanned { get; set; }
         public string Path { get; set; }
         public bool IsVideo { get; set; }
         public string Group { get; set; }

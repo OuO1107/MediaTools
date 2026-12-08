@@ -827,8 +827,11 @@ def main():
                         help=argparse.SUPPRESS)
     args = parser.parse_args()
     output = args.evidence_root.expanduser().resolve()
-    if output == ROOT or not output.is_relative_to(ROOT):
-        parser.error("--evidence-root 必须是项目内的专用子目录")
+    common_git = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    b1_evidence = Path(common_git).resolve() / "studio-arch8-b1"
+    if output == ROOT or not (output.is_relative_to(ROOT) or output.is_relative_to(b1_evidence)):
+        parser.error("--evidence-root 必须是项目内专用子目录或本仓 .git/studio-arch8-b1 证据目录")
     if args.probe_lock is not None:
         path = Path(os.path.abspath(args.probe_lock))
         if not path.is_relative_to(output) or not path.parent.is_dir():

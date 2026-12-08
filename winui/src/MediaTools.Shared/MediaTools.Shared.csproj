@@ -6,6 +6,7 @@
   </PropertyGroup>
   <!-- 纯源码白名单：保留旧命名空间，不引用旧 Core 程序集，也不复制源码。 -->
   <ItemGroup>
+    <Compile Include="Sorter\SortRequest.cs" />
     <Compile Include="..\..\..\src\MediaTools.Core\Settings\AppSettings.cs" Link="Settings\AppSettings.cs" />
     <Compile Include="..\..\..\src\MediaTools.Core\AppPaths.cs" Link="AppPaths.cs" />
     <Compile Include="..\..\..\src\MediaTools.Core\Logging\AppLog.cs" Link="Logging\AppLog.cs" />

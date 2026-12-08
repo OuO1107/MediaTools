@@ -88,7 +88,7 @@ namespace MediaTools.Modules.Sorter
                         // Copy 记录只会在新建副本时产生；原件已安全恢复或从未移走才允许删除。
                         DeleteVerifiedCopy(manifest, entry);
                         SortManifestStore.RequireAbsent(entry.Target);
-                        SortManifestStore.RequireIdentity(entry.Source, entry);
+                        SortManifestStore.RequireSourceIdentity(entry.Source, entry);
                     }
                     entry.UndoState = "Applied";
                     SortManifestStore.Save(manifestPath, manifest);
@@ -144,7 +144,7 @@ namespace MediaTools.Modules.Sorter
                 {
                     SortManifestStore.CheckPath(manifest.Root, entry.Source);
                     SortManifestStore.CheckPath(manifest.Root, entry.Target);
-                    RequireOpenIdentity(source, entry);
+                    RequireOpenIdentity(source, entry.SourceLength ?? entry.Length, entry.SourceSha256 ?? entry.Sha256);
                     RequireOpenIdentity(target, entry);
                     byte delete = 1;
                     // FILE_DISPOSITION_INFO.DeleteFile 为 BOOLEAN；FileDispositionInfo 的值为 4。
@@ -155,9 +155,12 @@ namespace MediaTools.Modules.Sorter
         }
 
         private static void RequireOpenIdentity(FileStream file, SortManifestEntry entry)
+            => RequireOpenIdentity(file, entry.Length, entry.Sha256);
+
+        private static void RequireOpenIdentity(FileStream file, long length, string sha256)
         {
-            if (file.Length != entry.Length || !string.Equals(Convert.ToHexString(SHA256.HashData(file)),
-                entry.Sha256, StringComparison.OrdinalIgnoreCase))
+            if (file.Length != length || !string.Equals(Convert.ToHexString(SHA256.HashData(file)),
+                sha256, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("已打开的文件内容变化，拒绝删除分类副本。");
         }
 
@@ -180,7 +183,7 @@ namespace MediaTools.Modules.Sorter
             SortManifestStore.CheckPath(manifest.Root, entry.Source);
             SortManifestStore.CheckPath(manifest.Root, entry.Target);
             SortManifestStore.RequireIdentity(entry.Target, entry);
-            if (entry.Kind == "Copy") SortManifestStore.RequireIdentity(entry.Source, entry);
+            if (entry.Kind == "Copy") SortManifestStore.RequireSourceIdentity(entry.Source, entry);
             else SortManifestStore.RequireAbsent(entry.Source);
         }
 
@@ -199,7 +202,7 @@ namespace MediaTools.Modules.Sorter
                 SortFileIdentity? sourceState = ReadVirtual(state, source);
                 if (entry.Kind == "Copy")
                 {
-                    RequireVirtualIdentity(sourceState, source, entry);
+                    RequireVirtualIdentity(sourceState, source, entry.SourceLength ?? entry.Length, entry.SourceSha256 ?? entry.Sha256);
                     state[target] = null;
                 }
                 else
@@ -222,9 +225,12 @@ namespace MediaTools.Modules.Sorter
         }
 
         private static void RequireVirtualIdentity(SortFileIdentity? actual, string path, SortManifestEntry entry)
+            => RequireVirtualIdentity(actual, path, entry.Length, entry.Sha256);
+
+        private static void RequireVirtualIdentity(SortFileIdentity? actual, string path, long length, string sha256)
         {
             if (actual == null) throw new IOException("预检文件缺失：" + path);
-            if (actual.Length != entry.Length || actual.Sha256 != entry.Sha256)
+            if (actual.Length != length || actual.Sha256 != sha256)
                 throw new IOException("预检文件内容已变化：" + path);
         }
 
