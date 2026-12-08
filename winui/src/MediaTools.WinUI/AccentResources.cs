@@ -13,6 +13,9 @@ namespace MediaTools.WinUI
     /// <summary>原生强调色资源的唯一写入口；复用画刷实例，让已经显示的控件即时更新。</summary>
     internal sealed class AccentResources
     {
+        /// <summary>通知 Win2D 等自绘控件重新读取当前主题和强调色资源。</summary>
+        internal static event EventHandler? ResourcesChanged;
+
         private readonly ResourceDictionary _light;
         private readonly ResourceDictionary _dark;
         private readonly UISettings _system = new UISettings();
@@ -35,6 +38,7 @@ namespace MediaTools.WinUI
             CurrentColor = $"#{accent.R:X2}{accent.G:X2}{accent.B:X2}";
             ApplyDictionary(_light, accent, dark: false);
             ApplyDictionary(_dark, accent, dark: true);
+            ResourcesChanged?.Invoke(this, EventArgs.Empty);
         }
 
         private void ApplyDictionary(ResourceDictionary dictionary, Color accent, bool dark)
