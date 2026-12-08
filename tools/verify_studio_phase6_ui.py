@@ -22,7 +22,7 @@ USER = ctypes.windll.user32
 
 
 def stamp():
-    return datetime.now(timezone(timedelta(hours=8))).isoformat(timespec='seconds')
+    return datetime.now().astimezone().isoformat(timespec='seconds')
 
 
 def desktop_state():
@@ -54,7 +54,7 @@ class VirtualUI(base.UI):
         assert not proof['test_window_is_foreground'], '测试窗口成为前台，停止取证'
         return result
 
-    def resize_virtual(self, width, height=800):
+    def resize_virtual(self, width, height=780):
         left, top, _, _ = self.display['work']
         client = w.RECT()
         assert USER.GetClientRect(w.HWND(self.hwnd), ctypes.byref(client))
@@ -68,6 +68,7 @@ class VirtualUI(base.UI):
         assert geometry['client_dip'] == [width, height], geometry
 
     def geometry(self):
+        self.display = virtual_display()
         rect = w.RECT()
         assert USER.GetWindowRect(w.HWND(self.hwnd), ctypes.byref(rect))
         left, top, right, bottom = self.display['work']
@@ -88,6 +89,9 @@ class VirtualUI(base.UI):
         geometry = self.geometry()
         state = self.call(name, 'get_window_state', tree_format='both', max_elements=750, timeout_ms=5000, max_image_dimension=0,
                           screenshot_out_file=str(FINAL / (name + '.png')))
+        if name.endswith('-lut'):
+            assert 'id=NavLut selected=true' in state['tree_markdown'] and 'Text "分离 LUT"' in state['tree_markdown'], 'LUT 截图必须显示真实分离页面与面包屑'
+        (FINAL / (name + '.json')).write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
         path = FINAL / 'manifest.json'
         report = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else {'at': stamp(), 'captures': []}
         report['captures'] = [r for r in report['captures'] if r['file'] != name + '.png']
@@ -114,7 +118,7 @@ def launch(native=False):
     left, top, _, _ = display['work']
     initial_rect = f'{left + 60},{top + 60},1770,1200'
     payload = {'path': str(executable), 'additional_arguments': ['--studio-initial-rect=' + initial_rect],
-               'start_minimized': True, 'session': 'studio-phase6'}
+               'start_minimized': False, 'session': 'studio-phase6'}
     if native:
         environment = os.environ | {'MEDIATOOLS_INITIAL_RECT': initial_rect,
             'MEDIATOOLS_DIAGNOSTICS_DIRECTORY': str(ROOT / '.git/studio-final/startup')}
@@ -136,7 +140,7 @@ def launch(native=False):
         nonlocal hwnd
         actual = w.DWORD()
         USER.GetWindowThreadProcessId(handle, ctypes.byref(actual))
-        if actual.value == pid and USER.IsIconic(handle):
+        if actual.value == pid and (USER.IsIconic(handle) if native else USER.IsWindowVisible(handle)):
             hwnd = handle
             return False
         return True
@@ -144,10 +148,10 @@ def launch(native=False):
         USER.EnumWindows(callback_type(callback), 0)
         if not hwnd:
             time.sleep(.01)
-    assert hwnd, f'未找到最小化测试窗口 pid={pid}'
-    proof = restore_on_virtual_screen(hwnd)
+    assert hwnd, f'未找到测试窗口 pid={pid}'
+    proof = restore_on_virtual_screen(hwnd) if native else {'display': display, 'method': 'Cua launch_app + app initial rect before show'}
     proof.update({'at': stamp(), 'pid': pid, 'hwnd': hwnd, 'executable': str(executable),
-                  'launch': 'approved Start-Process Minimized + MEDIATOOLS_INITIAL_RECT' if native else 'Cua Driver launch_app start_minimized',
+                  'launch': 'approved Start-Process Minimized + MEDIATOOLS_INITIAL_RECT' if native else 'Cua Driver launch_app initial-rect',
                   'before': before, 'after': desktop_state(), 'display_name': display['name'],
                   'initial_rect_before_show': initial_rect})
     (OUT / 'launch-placement.json').write_text(json.dumps(proof, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -171,7 +175,7 @@ def main():
         for capture in captures:
             assert capture['display_name'] == 'VDD by MTT'
             assert capture['control_method'] == 'Cua Driver' and capture['delivery_mode'] == 'background'
-            assert capture['client_dip'] == [int(capture['file'].split('-')[1]), 800]
+            assert capture['client_dip'] == [int(capture['file'].split('-')[1]), 780]
             left, top, right, bottom = capture['physical_rect']
             wl, wt, wr, wb = capture['display']['work']
             assert wl <= left < right <= wr and wt <= top < bottom <= wb

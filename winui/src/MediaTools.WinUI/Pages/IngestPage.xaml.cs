@@ -360,7 +360,8 @@ namespace MediaTools.WinUI.Pages
             ResultDirectorySelector.IsEnabled = canOpen;
             OpenFolderButton.IsEnabled = canOpen && ResultDirectorySelector.SelectedItem is string;
             LoadManifestButton.IsEnabled = available && _settings.FilePath is not null && !_tasks.IsMutating;
-            bool canContinueSorting = _session is not null && IngestResultPresentation.CanContinueSorting(_session);
+            bool canContinueSorting = _session is not null && (IngestResultPresentation.CanContinueSorting(_session) || _session.CanContinueVerification);
+            ContinueVerificationButton.Content = _session?.CanContinueVerification == true ? "继续校验" : "继续整理";
             ContinueVerificationButton.Visibility = canContinueSorting && !IsBusy ? Visibility.Visible : Visibility.Collapsed;
             ContinueVerificationButton.IsEnabled = available && !_tasks.IsMutating && canContinueSorting;
             CancelButtonText.Text = _backgroundSorting ? "停止后台任务" : "取消拷贝";
@@ -542,7 +543,7 @@ namespace MediaTools.WinUI.Pages
         private async void OnContinueVerification(object sender, RoutedEventArgs args)
         {
             if (IsBusy || _opening || _selectingDestination || _session is null
-                || !IngestResultPresentation.CanContinueSorting(_session)) return;
+                || !(IngestResultPresentation.CanContinueSorting(_session) || _session.CanContinueVerification)) return;
             BeginOperation("正在继续本轮后缀整理；已拷入文件可打开使用。");
             _backgroundSorting = true;
             StageStateText.Text = "整理中";
@@ -553,7 +554,12 @@ namespace MediaTools.WinUI.Pages
             VerificationProgress.Value = 0;
             VerificationProgress.IsIndeterminate = true;
             UpdateControls();
-            try { await CompleteBackgroundAsync(); ShowResult(); }
+            try
+            {
+                if (IngestResultPresentation.CanContinueSorting(_session)) await CompleteBackgroundAsync();
+                else await _tasks.VerifyAsync(_service, _session, ReportShellProgress, _cancellation!.Token);
+                ShowResult();
+            }
             catch (Exception error) { ShowError("整理未完成", error.Message); }
             finally { EndOperation(); }
         }
@@ -643,12 +649,13 @@ namespace MediaTools.WinUI.Pages
                 : $"第 {progress.Index}／共 {progress.Total} 个 · {progress.Phase}\n{progress.RelativePath}";
             if (_backgroundSorting)
             {
-                StageStateText.Text = "整理中";
-                VerificationStatusText.Text = "整理进行中：" + message;
+                bool verifying = _session?.VerificationState == IngestVerificationState.Running;
+                StageStateText.Text = verifying ? "VERIFYING" : "整理中";
+                VerificationStatusText.Text = message;
                 if (_session is not null)
                 {
                     SortSummaryText.Text = _session.SortStatus;
-                    VerificationSummaryText.Text = "按后缀整理中；未进行校验";
+                    VerificationSummaryText.Text = verifying ? "正在逐项比对源卡与副本的 SHA-256" : "整理完成后开始 SHA-256 校验";
                 }
             }
             else
@@ -690,10 +697,10 @@ namespace MediaTools.WinUI.Pages
             CopySummaryText.Text = $"拷贝：{(session.AllCopied && bad == 0 ? "完成" : session.CopyFinished ? "已结束，存在未完成项" : "未完成")}（{copied}／{totalFiles} 个文件，共 {session.Files.Where(file => file.IsCopied).Sum(file => file.SourceSize):N0} 字节）"
                 + (!session.EnumerationComplete ? "\n枚举不完整，文件数不是卡内全部数量。" : string.Empty)
                 + (failedCopy > 0 ? $"\n未拷入／需人工处理 {failedCopy} 项；同名文件不覆盖。" : string.Empty)
-                + (bad > 0 ? $"\n历史校验坏项 {bad} 个；当前服务不支持自动修复，请保留原卡与现有副本。" : string.Empty);
+                + (bad > 0 ? $"\n校验异常 {bad} 项；可逐项备份坏副本、重拷并复验，请保留原卡。" : string.Empty);
             SortSummaryText.Text = session.SortStatus;
             VerificationSummaryText.Text = bad > 0 ? "历史记录存在坏副本；本次未重新校验。" : "未进行 SHA 校验。";
-            VerificationStatusText.Text = "照片和视频仅按后缀分类；本轮新批次不提供撤销。";
+            VerificationStatusText.Text = session.VerificationError;
             ManifestText.Text = session.SkippedSummary;
             string? selected = ResultDirectorySelector.SelectedItem as string;
             ResultDirectorySelector.ItemsSource = session.Directories.ToArray();
@@ -723,14 +730,15 @@ namespace MediaTools.WinUI.Pages
                 IngestVerificationState.Running => "SHA-256 校验进行中",
                 IngestVerificationState.Failed => "SHA-256 校验失败 · 请保留原卡并核对结果",
                 IngestVerificationState.Incomplete => "SHA-256 校验未完成 · 请保留原卡并核对结果",
-                _ => "SHA-256：未执行（Skipped）· 当前服务未进行内容校验"
+                _ => "SHA-256：尚未执行，请保留原卡"
             };
             VerificationSummaryText.Text = session.VerificationState switch
             {
                 IngestVerificationState.Passed when session.AllVerified => "SHA-256 校验通过。",
                 IngestVerificationState.Failed => "SHA-256 校验失败；请保留原卡与副本。",
                 IngestVerificationState.Incomplete => "SHA-256 校验未完成；请保留原卡与副本。",
-                _ => "SHA-256 校验未执行（Skipped）；当前服务不校验文件内容。"
+                IngestVerificationState.Running => "SHA-256 校验进行中。",
+                _ => "SHA-256 尚未执行；请保留原卡。"
             };
             FooterPercentText.Text = session.CopyFinished ? "100%" : "0%";
             StageStateText.Foreground = resultBrush;

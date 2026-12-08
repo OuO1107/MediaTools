@@ -73,7 +73,8 @@ def static_check():
         'src', 'baseline', 'winui/src/MediaTools.Services', 'winui/src/MediaTools.Shared',
         'winui/src/MediaTools.Windows'], cwd=ROOT, text=True)
     allowed_tests = {'winui/tests/StudioShellSelfTest.cs', 'winui/tests/SettingsRestoreSelfTest.cs',
-                     'winui/tests/UpdateServiceSelfTest.cs', 'winui/tests/Stage4TimelineLutSelfTest.cs'}
+                     'winui/tests/UpdateServiceSelfTest.cs', 'winui/tests/Stage4TimelineLutSelfTest.cs',
+                     'winui/tests/Stage3IngestSelfTest.cs'}
     forbidden = set(baseline.splitlines()) - allowed_tests
     assert not forbidden, '旧测试/旧工程/算法被修改：' + str(forbidden)
     visual = visual_contract()

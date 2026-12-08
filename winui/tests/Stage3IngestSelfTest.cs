@@ -23,9 +23,11 @@ internal static class Stage3IngestSelfTest
     {
         var session = new IngestSession
         {
-            CopyFinished = true, EnumerationComplete = true, Options = new IngestOptions(CopyAndSort: sort)
+            CopyFinished = true, EnumerationComplete = true, Options = new IngestOptions(CopyAndSort: sort),
+            VerificationState = IngestVerificationState.Passed
         };
-        session.Files.Add(new IngestFile { State = IngestState.Copied });
+        session.ManifestPaths.Add(Path.Combine(Path.GetTempPath(), "stage3-test-manifest.json"));
+        session.Files.Add(new IngestFile { State = IngestState.Verified });
         return session;
     }
 
@@ -74,11 +76,14 @@ internal static class Stage3IngestSelfTest
         Check(rejectedLong, "过长文件夹名称明确拒绝");
 
         var result = CopiedSession();
-        Check(IngestResultPresentation.IsSuccessful(result), "纯拷完整且无坏项时允许成功");
+        Check(IngestResultPresentation.IsSuccessful(result), "完整复制且真实校验通过时允许成功");
+        result.VerificationState = IngestVerificationState.NotStarted;
+        Check(!IngestResultPresentation.IsSuccessful(result), "纯拷完成但未校验不能冒充成功");
+        result.VerificationState = IngestVerificationState.Passed;
         result.Files[0].State = IngestState.Corrupt;
         Check(result.AllCopied && !IngestResultPresentation.IsSuccessful(result) && IngestResultPresentation.HasProblem(result.Files[0]),
             "同法复现并拦住旧 AllCopied=True 的历史坏项误报");
-        Check(!result.Files[0].CanRetry, "历史坏项按当前服务能力如实保留人工处理入口");
+        Check(result.Files[0].CanRetry, "校验坏项提供备份后单项重拷入口");
         foreach (IngestState state in new[] { IngestState.Pending, IngestState.Copying, IngestState.Conflict,
             IngestState.Failed, IngestState.Cancelled, IngestState.Unsupported })
         {
@@ -119,6 +124,8 @@ internal static class Stage3IngestSelfTest
         await File.WriteAllBytesAsync(original, payload);
         IngestSession copied = await service.StartAsync(source, project.FinalPath, _ => { }, CancellationToken.None,
             project.ExplicitDestination, new IngestOptions(CopyAndSort: false));
+        Check(!IngestResultPresentation.IsSuccessful(copied), "纯拷阶段不伪造校验通过");
+        await service.VerifyAsync(copied, _ => { }, CancellationToken.None);
         Check(copied.AllCopied && IngestResultPresentation.IsSuccessful(copied), "真实服务完成后缀目录复制");
         Check(copied.ExplicitDestination == project.FinalPath && copied.Directories.Single() == project.FinalPath, "Start 的后缀目的地写入 Session 与实际目录");
         Check(copied.Files.Single().Destination == Path.Combine(project.FinalPath, "C0001.MP4"), "实际文件确实落在预览后缀目录");
@@ -151,6 +158,7 @@ internal static class Stage3IngestSelfTest
             retryTarget.ExplicitDestination, new IngestOptions(CopyAndSort: false));
         Check(retry.Files.Single().CanRetry && !IngestResultPresentation.IsSuccessful(retry), "真实读取失败形成可重拷坏项");
         await retryService.RetryAsync(retry, retry.Files.Single(), _ => { }, CancellationToken.None);
+        await retryService.VerifyAsync(retry, _ => { }, CancellationToken.None);
         Check(IngestResultPresentation.IsSuccessful(retry) && retry.Files.Single().Destination == Path.Combine(retryTarget.FinalPath, "retry.MP4"),
             "逐项重拷恢复成功并保持原批次后缀路径");
         using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
