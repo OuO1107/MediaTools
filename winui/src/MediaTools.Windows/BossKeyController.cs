@@ -16,6 +16,8 @@ namespace MediaTools.Windows.BossKey
         BossKeyChord ActualChord, bool Registered, bool Suspended, bool Hidden, bool Ok, int Error)
     {
         public BossKeyBinding[] Bindings { get; init; } = Array.Empty<BossKeyBinding>();
+        public BossKeyPreset[] Presets { get; init; } = Array.Empty<BossKeyPreset>();
+        public string SelectedPresetId { get; init; } = "";
         public int HiddenCount { get; init; }
     }
 
@@ -141,6 +143,8 @@ namespace MediaTools.Windows.BossKey
                     connected && (status?.Suspended ?? false), status?.Hidden ?? hidden ?? _state.Hidden,
                     status?.Ok ?? false, status?.Error ?? 0) {
                         Bindings = status?.Bindings.ToArray() ?? _state.Bindings,
+                        Presets = status?.Presets.ToArray() ?? _state.Presets,
+                        SelectedPresetId = status?.SelectedPresetId ?? _state.SelectedPresetId,
                         HiddenCount = status?.HiddenCount ?? _state.HiddenCount
                     };
             }
@@ -236,14 +240,18 @@ namespace MediaTools.Windows.BossKey
             finally { _gate.Release(); }
         }
 
-        public async Task SaveConfigurationAsync(BossKeyBinding[] bindings, BossKeyOptions options)
+        public Task SaveConfigurationAsync(BossKeyBinding[] bindings, BossKeyOptions options) =>
+            SaveSceneConfigurationAsync(bindings, options, Preferences.Presets, Preferences.SelectedPresetId);
+
+        public async Task SaveSceneConfigurationAsync(BossKeyBinding[] bindings, BossKeyOptions options,
+            BossKeyPreset[] presets, string selectedPresetId)
         {
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
                 if (_closed != 0) throw new ObjectDisposedException(nameof(BossKeyController));
                 if (Snapshot.Hidden) throw new InvalidOperationException("请先恢复本次隐藏，再修改绑定或保护设置。");
-                Preferences.SaveConfiguration(bindings, options);
+                Preferences.SaveSceneConfiguration(bindings, options, presets, selectedPresetId);
                 if (!Snapshot.Connected) return;
                 try
                 {
@@ -263,11 +271,12 @@ namespace MediaTools.Windows.BossKey
         public Task AddBindingAsync(BossKeyBinding binding)
         {
             BossKeyBinding[] previous = Preferences.Bindings;
-            if (previous.Any(b => b.ProcessId == binding.ProcessId && b.ProcessStartTicks == binding.ProcessStartTicks
-                && b.Handle == binding.Handle))
+            if (previous.Any(b => b.ProcessId == binding.ProcessId && b.ProcessStartTicks == binding.ProcessStartTicks && b.Handle == binding.Handle))
                 throw new InvalidOperationException("该窗口已经绑定。");
             return SaveConfigurationAsync(previous.Append(binding with { Id = Guid.NewGuid().ToString("N") }).ToArray(), Preferences.Options);
         }
+
+        public Task SetBindingsAsync(BossKeyBinding[] bindings) => SaveConfigurationAsync(bindings, Preferences.Options);
 
         public Task RemoveBindingAsync(string id) => SaveConfigurationAsync(
             Preferences.Bindings.Where(b => b.Id != id).ToArray(), Preferences.Options);
@@ -282,6 +291,8 @@ namespace MediaTools.Windows.BossKey
             await BossKeyWire.WriteAsync(pipe, new BossKeyPacket {
                 Id = id, Kind = kind, Modifiers = value.Modifiers, Key = value.Key,
                 Bindings = kind is "hello" or "configure" ? Preferences.Bindings : Array.Empty<BossKeyBinding>(),
+                Presets = kind is "hello" or "configure" ? Preferences.Presets : Array.Empty<BossKeyPreset>(),
+                SelectedPresetId = kind is "hello" or "configure" ? Preferences.SelectedPresetId : "",
                 Options = Preferences.Options
             }, deadline.Token).ConfigureAwait(false);
             BossKeyPacket status = await BossKeyWire.ReadAsync(pipe, deadline.Token).ConfigureAwait(false);
