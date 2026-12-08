@@ -6,11 +6,14 @@ using System.Security.Cryptography;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
+using System.Numerics;
+using System.Text;
 using MediaTools.Modules.Sorter;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
 using MediaTools.Services.Gpu;
 using MediaTools.Services.Orientation;
+using MediaTools.Services.Lut;
 
 internal static class Arch8NewArchitectureSelfTest
 {
@@ -20,6 +23,11 @@ internal static class Arch8NewArchitectureSelfTest
     public static int Main(string[] args)
     {
         string repository = FindRepository();
+        if (args.Length > 0 && args[0] == "--b2")
+        {
+            RunB2(repository, args.Length > 1 ? args[1] : null);
+            return 0;
+        }
         string model = args.Length > 0 ? Path.GetFullPath(args[0]) : Path.Combine(repository, "winui/src/MediaTools.WinUI/Assets/Models/orientation.onnx");
         string ffmpeg = args.Length > 1 ? Path.GetFullPath(args[1]) : AiOrientationSorterEngine.ResolveTool(null, "ffmpeg.exe");
         string ffprobe = AiOrientationSorterEngine.ResolveTool(null, "ffprobe.exe");
@@ -177,7 +185,177 @@ internal static class Arch8NewArchitectureSelfTest
             OriginalHashesMatch = true, OriginalCount = originals.Length, SourceStream = sourceStreamHash, CopyStream = copyStreamHash
         }, JsonOptions));
         Log($"PASS assertions={_assertions}; originals={originals.Length}/{originals.Length}; timestamp={DateTimeOffset.Now:o}");
+        if (_assertions != 52) throw new Exception("B1 基线断言数量变化。");
+        RunB2(repository, args.Length > 3 ? args[3] : null);
+        Log($"PASS B1=52; B2={_assertions - 52}; total={_assertions}; timestamp={DateTimeOffset.Now:o}");
         return 0;
+    }
+
+    private static void RunB2(string repository, string? python)
+    {
+        string git = Path.GetFullPath(Run("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Trim());
+        string evidence = Path.Combine(git, "studio-arch8-b2", "e2e-" + DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(evidence);
+        using var logFile = new StreamWriter(Path.Combine(evidence, "selftest.log")) { AutoFlush = true };
+        void Log(string text) { Console.WriteLine(text); logFile.WriteLine(text); }
+        int beforeAssertions = _assertions;
+        Log($"timestamp={DateTimeOffset.Now:o}; evidence={evidence}");
+        const int width = 1920, height = 1080, size = 33;
+        byte[] frame = new byte[width * height * 4];
+        for (int row = 0; row < height; row++)
+            for (int column = 0; column < width; column++)
+            {
+                int offset = (row * width + column) * 4;
+                frame[offset] = (byte)(column * 255 / (width - 1));
+                frame[offset + 1] = (byte)(row * 255 / (height - 1));
+                frame[offset + 2] = (byte)(((column / 73 + row / 61) % 16) * 17);
+                frame[offset + 3] = (byte)((column + row * 7) % 256);
+            }
+        File.WriteAllBytes(Path.Combine(evidence, "input-1920x1080.rgba"), frame);
+        string inputPath = Path.Combine(evidence, "source-33.cube");
+        using (var writer = new StreamWriter(inputPath, false, new UTF8Encoding(false)))
+        {
+            writer.WriteLine("TITLE \"真实 GPU 测试 33 网格\"\nLUT_3D_SIZE 33\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1");
+            for (int blue = 0; blue < size; blue++)
+                for (int green = 0; green < size; green++)
+                    for (int red = 0; red < size; red++)
+                    {
+                        double sourceR = red / 32d, sourceG = green / 32d, sourceB = blue / 32d;
+                        writer.WriteLine(FormattableString.Invariant($"{Math.Pow(sourceR, .82) * .86 + sourceG * .09 + sourceB * .03:F9} {sourceG * sourceG * .85 + sourceR * .11 + .025:F9} {Math.Sqrt(sourceB) * .88 + sourceG * sourceR * .08 + .015:F9}"));
+                    }
+        }
+        CubeLut sourceLut = CubeLut.Load(inputPath);
+        Check(sourceLut.Size == 33 && sourceLut.Values.Length == 35937, "真实 33³ CUBE 已加载");
+        string script = Path.Combine(repository, "winui/tests/Arch8LutPythonGolden.py");
+        string pipeline = Path.Combine(repository, "src/MediaTools.Modules/Scripts/lut_split_pipeline.py");
+        string pythonOutput = Run(python ?? Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_PYTHON") ?? "python", script, pipeline, inputPath, evidence);
+        File.WriteAllText(Path.Combine(evidence, "python-golden.log"), pythonOutput);
+        using var golden = JsonDocument.Parse(File.ReadAllText(Path.Combine(evidence, "python-golden.json")));
+        Check(golden.RootElement.GetProperty("MaximumError").GetDouble() <= 1e-6, "Python 金标导出误差 ≤1e-6");
+        Check(golden.RootElement.GetProperty("Utf8NoBom").GetBoolean(), "Python 导出 UTF-8 无 BOM，中文 TITLE 保真");
+        Check(golden.RootElement.GetProperty("SixDecimals").GetBoolean(), "Python 导出全部数值六位小数");
+        Check(golden.RootElement.GetProperty("CollisionRejected").GetBoolean(), "Python 导出同名拒绝覆盖");
+        Check(golden.RootElement.GetProperty("SourceUnchanged").GetBoolean(), "Python 导出原件 SHA-256 不变");
+        string separatedPath = golden.RootElement.GetProperty("PreviewLut").GetString()!;
+        CubeLut lut = CubeLut.Load(separatedPath);
+        var gpuMessages = new List<string>();
+        using var gpu = new GpuLutPreviewEngine(gpuMessages.Add);
+        Check(gpu.ActiveBackend.StartsWith("D3D11-GPU (", StringComparison.Ordinal), "真实 D3D11 硬件设备，禁止以 CPU 冒充");
+        Check(gpu.LastFallbackReason is null, "GPU 初始化未触发回退");
+        var timer = Stopwatch.StartNew();
+        byte[] first = gpu.RenderAsync(frame, width, height, lut).GetAwaiter().GetResult();
+        timer.Stop();
+        double coldMilliseconds = timer.Elapsed.TotalMilliseconds;
+        Check(gpu.ActiveBackend.StartsWith("D3D11-GPU (", StringComparison.Ordinal) && gpu.LastFallbackReason is null, "1080p 真 GPU 渲染和 staging 读回成功");
+        var readings = new List<double>();
+        byte[] actual = first;
+        for (int index = 0; index < 5; index++)
+        {
+            timer.Restart();
+            actual = gpu.RenderAsync(frame, width, height, lut).GetAwaiter().GetResult();
+            timer.Stop();
+            readings.Add(timer.Elapsed.TotalMilliseconds);
+            Check(actual.SequenceEqual(first), "复用设备/LUT/帧纹理结果稳定");
+        }
+        var cpuMessages = new List<string>();
+        using var cpu = new GpuLutPreviewEngine(cpuMessages.Add, enableGpu: false);
+        timer.Restart();
+        byte[] expected = cpu.RenderAsync(frame, width, height, lut).GetAwaiter().GetResult();
+        timer.Stop();
+        double cpuMilliseconds = timer.Elapsed.TotalMilliseconds;
+        Check(cpu.ActiveBackend == "CPU-SIMD" && !string.IsNullOrWhiteSpace(cpu.LastFallbackReason), "强制 CPU SIMD 回退有后端及原因");
+        int maximumError = MaximumError(actual, expected);
+        Check(maximumError <= 2, "GPU/CPU 全部 RGBA 最大字节误差 ≤2");
+        Check(actual.Where((value, index) => index % 4 == 3).SequenceEqual(frame.Where((value, index) => index % 4 == 3)), "GPU alpha 逐字节保留");
+        Check(!actual.SequenceEqual(frame), "分离 LUT 对非零画面确实产生调色效果");
+        Check(File.ReadAllBytes(Path.Combine(evidence, "input-1920x1080.rgba")).SequenceEqual(frame), "GPU/CPU 不修改输入帧");
+        Check(cpu.RenderAsync(frame, width, height, lut).GetAwaiter().GetResult().SequenceEqual(expected)
+            && cpuMessages.Count == 1 && gpuMessages.Count == 0, "CPU 回退稳定且日志仅一行；正常 GPU 静默");
+        byte[] small = frame[..(17 * 19 * 4)];
+        for (int index = 0; index < small.Length; index++) small[index] = (byte)((index * 73 + index / 4) % 256);
+        foreach (float strength in new[] { 0f, .37f, 1f })
+        {
+            byte[] gpuSmall = gpu.RenderAsync(small, 17, 19, lut, strength).GetAwaiter().GetResult();
+            byte[] cpuSmall = cpu.RenderAsync(small, 17, 19, lut, strength).GetAwaiter().GetResult();
+            Check(MaximumError(gpuSmall, cpuSmall) <= 2, "非整线程组尺寸及强度 GPU/CPU 一致");
+            if (strength == 0) Check(gpuSmall.SequenceEqual(small), "零强度逐字节恒等");
+        }
+        CubeLut domainLut = lut with { DomainMin = new Vector3(.1f, -.1f, .2f), DomainMax = new Vector3(.9f, 1.2f, .8f) };
+        Check(MaximumError(gpu.RenderAsync(small, 17, 19, domainLut, .63f).GetAwaiter().GetResult(),
+            cpu.RenderAsync(small, 17, 19, domainLut, .63f).GetAwaiter().GetResult()) <= 2, "非默认定义域和边界 clamp 一致");
+        var mutable = new CubeLut(2, Enumerable.Repeat(Vector3.Zero, 8).ToArray(), "mutable", Vector3.Zero, Vector3.One);
+        byte[] black = gpu.RenderAsync(small, 17, 19, mutable).GetAwaiter().GetResult();
+        Array.Fill(mutable.Values, Vector3.One);
+        byte[] white = gpu.RenderAsync(small, 17, 19, mutable).GetAwaiter().GetResult();
+        Check(black[0] == 0 && white[0] == 255, "修改 LUT 数组和网格尺寸后真实重新上传");
+        var outOfRange = mutable with { Values = Enumerable.Repeat(new Vector3(2, -1, .5f), 8).ToArray() };
+        Check(MaximumError(gpu.RenderAsync(small, 17, 19, outOfRange, .5f).GetAwaiter().GetResult(),
+            cpu.RenderAsync(small, 17, 19, outOfRange, .5f).GetAwaiter().GetResult()) <= 1, "越界 LUT 先裁剪后混合，CPU/GPU 一致");
+        bool invalid = false;
+        try { gpu.RenderAsync(small, 17, 19, lut, float.NaN).GetAwaiter().GetResult(); }
+        catch (ArgumentOutOfRangeException) { invalid = true; }
+        Check(invalid && gpu.LastFallbackReason is null, "无效强度拒绝且不污染后端状态");
+        var concurrent = new[] { gpu.RenderAsync(small, 17, 19, lut), gpu.RenderAsync(small, 17, 19, domainLut, .63f) };
+        System.Threading.Tasks.Task.WaitAll(concurrent);
+        Check(MaximumError(concurrent[0].Result, cpu.RenderAsync(small, 17, 19, lut).GetAwaiter().GetResult()) <= 2
+            && MaximumError(concurrent[1].Result, cpu.RenderAsync(small, 17, 19, domainLut, .63f).GetAwaiter().GetResult()) <= 2,
+            "并发请求串行复用即时上下文，无串帧");
+        Check(gpu.ActiveBackend.StartsWith("D3D11-GPU (", StringComparison.Ordinal) && gpu.LastFallbackReason is null,
+            "尺寸/强度/定义域/网格变化及并发全过程均保留真实 GPU");
+        using (var gpuDisposed = new GpuLutPreviewEngine())
+        {
+            Check(gpuDisposed.ActiveBackend.StartsWith("D3D11-GPU (", StringComparison.Ordinal), "释放测试是真实 GPU 设备");
+            gpuDisposed.RenderAsync(small, 17, 19, lut).GetAwaiter().GetResult();
+            gpuDisposed.Dispose();
+            gpuDisposed.Dispose();
+            bool refused = false;
+            try { gpuDisposed.RenderAsync(small, 17, 19, lut).GetAwaiter().GetResult(); }
+            catch (ObjectDisposedException) { refused = true; }
+            Check(refused, "GPU 资源释放后拒绝渲染，重复 Dispose 安全");
+        }
+        using (var disposed = new GpuLutPreviewEngine(enableGpu: false))
+        {
+            disposed.Dispose();
+            disposed.Dispose();
+            bool refused = false;
+            try { disposed.RenderAsync(small, 17, 19, lut).GetAwaiter().GetResult(); }
+            catch (ObjectDisposedException) { refused = true; }
+            Check(refused, "释放后拒绝渲染，重复 Dispose 安全");
+        }
+        var fallbackMessages = new List<string>();
+        using var fallback = new GpuLutPreviewEngine(fallbackMessages.Add);
+        Check(fallback.ActiveBackend.StartsWith("D3D11-GPU (", StringComparison.Ordinal), "故障测试先确认硬件 GPU 可用");
+        byte[] oversized = frame[..(16385 * 4)];
+        byte[] fallbackOutput = fallback.RenderAsync(oversized, 16385, 1, lut).GetAwaiter().GetResult();
+        Check(fallback.ActiveBackend == "CPU-SIMD" && !string.IsNullOrWhiteSpace(fallback.LastFallbackReason), "真实 D3D11 超尺寸资源失败自动切 CPU，不崩溃");
+        Check(fallbackOutput.SequenceEqual(cpu.RenderAsync(oversized, 16385, 1, lut).GetAwaiter().GetResult()), "真实 GPU 故障当前帧在 CPU 完整重渲染");
+        Check(fallback.RenderAsync(small, 17, 19, lut).GetAwaiter().GetResult().SequenceEqual(cpu.RenderAsync(small, 17, 19, lut).GetAwaiter().GetResult())
+            && fallbackMessages.Count == 1, "故障后下一帧 CPU 可用，不重复刷日志");
+        using (var throwingLog = new GpuLutPreviewEngine(_ => throw new InvalidOperationException("日志设施失效"), enableGpu: false))
+            Check(throwingLog.RenderAsync(small, 17, 19, lut).GetAwaiter().GetResult().Length == small.Length, "日志回调异常不破坏 CPU 回退");
+        File.WriteAllBytes(Path.Combine(evidence, "gpu-1920x1080.rgba"), actual);
+        File.WriteAllBytes(Path.Combine(evidence, "cpu-1920x1080.rgba"), expected);
+        string backend = gpu.ActiveBackend;
+        double medianMilliseconds = readings.Order().ElementAt(readings.Count / 2);
+        File.WriteAllText(Path.Combine(evidence, "summary.json"), JsonSerializer.Serialize(new
+        {
+            Timestamp = DateTimeOffset.Now, Assertions = _assertions - beforeAssertions, Outcome = "passed",
+            Backend = backend, Width = width, Height = height, LutSize = size,
+            ColdFrameMilliseconds = coldMilliseconds, WarmFrameMilliseconds = readings, MedianFrameMilliseconds = medianMilliseconds,
+            CpuFrameMilliseconds = cpuMilliseconds, MaximumByteError = maximumError, NormalizedMaximumError = maximumError / 255d,
+            PythonGolden = golden.RootElement.Clone(), HardwareFailureReason = fallback.LastFallbackReason,
+            FrameHash = Convert.ToHexString(SHA256.HashData(frame)), GpuHash = Convert.ToHexString(SHA256.HashData(actual)),
+            CpuHash = Convert.ToHexString(SHA256.HashData(expected)), DesktopWindowStarted = false
+        }, JsonOptions));
+        Log($"PASS B2 assertions={_assertions - beforeAssertions}; backend={backend}; 1080p_cold_ms={coldMilliseconds:F3}; 1080p_warm_median_ms={medianMilliseconds:F3}; cpu_ms={cpuMilliseconds:F3}; max_byte_error={maximumError}; python_max_error={golden.RootElement.GetProperty("MaximumError").GetDouble():G17}; timestamp={DateTimeOffset.Now:o}");
+    }
+
+    private static int MaximumError(byte[] first, byte[] second)
+    {
+        if (first.Length != second.Length) throw new Exception("输出帧尺寸不同。");
+        int maximum = 0;
+        for (int index = 0; index < first.Length; index++) maximum = Math.Max(maximum, Math.Abs(first[index] - second[index]));
+        return maximum;
     }
 
     private static void Check(bool condition, string description)

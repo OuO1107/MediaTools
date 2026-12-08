@@ -26,6 +26,7 @@
     <Compile Include="Orientation\AiOrientationSorterEngine.cs" />
     <Compile Include="Orientation\SorterService.Ai.cs" />
     <Compile Include="Lut\GpuLutPreviewEngine.cs" />
+    <Compile Include="Lut\D3D11LutRenderer.cs" />
     <Compile Include="Ingest\Sha256IngestVerifier.cs" />
     <Compile Include="Updates\SemVersion.cs" />
     <Compile Include="Updates\UpdateModels.cs" />
