@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Windows.Input;
@@ -26,7 +27,7 @@ namespace MediaTools.WinUI
             menu.Items.Add(new MenuFlyoutItem { Text = "显示主窗口", Command = showCommand });
             menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(new MenuFlyoutItem { Text = "退出", Command = exitCommand });
-            _image = new Icon(Path.Combine(AppContext.BaseDirectory, "Assets", "MediaTools.ico"));
+            _image = LoadIcon();
             _tray = new TaskbarIcon
             {
                 Id = new Guid("36676754-123C-4A4A-B0B0-3A8BEE33E66B"),
@@ -46,6 +47,46 @@ namespace MediaTools.WinUI
                 _tray.Dispose();
                 _image.Dispose();
                 throw;
+            }
+        }
+
+        /// <summary>图标多重兜底：程序目录 → 上级目录 → 主程序 exe 自带图标，绝不依赖某个固定 .ico 是否随包发出。</summary>
+        private static Icon LoadIcon()
+        {
+            foreach (string path in Candidates())
+            {
+                try
+                {
+                    if (!File.Exists(path)) continue;
+                    return new Icon(path);
+                }
+                catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or OutOfMemoryException or NotSupportedException)
+                { /* 坏图标文件不能让托盘整个不可用，继续下一个兜底。 */ }
+            }
+            // 最后一道：直接从本进程可执行文件的图标资源取，干净安装缺 Assets 目录时也能出图标。
+            foreach (string? executable in new[] { Environment.ProcessPath, Path.ChangeExtension(Environment.ProcessPath, ".exe") })
+            {
+                try
+                {
+                    if (string.IsNullOrEmpty(executable) || !File.Exists(executable)) continue;
+                    if (Icon.ExtractAssociatedIcon(executable) is Icon associated) return (Icon)associated.Clone();
+                }
+                catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+                { }
+            }
+            throw new InvalidOperationException("没有可用的托盘图标资源（程序目录与主程序 exe 图标均不可读）。");
+        }
+
+        private static IEnumerable<string> Candidates()
+        {
+            string baseDirectory = AppContext.BaseDirectory;
+            yield return Path.Combine(baseDirectory, "Assets", "MediaTools.ico");
+            yield return Path.Combine(baseDirectory, "MediaTools.ico");
+            string? parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(baseDirectory));
+            if (!string.IsNullOrEmpty(parent))
+            {
+                yield return Path.Combine(parent, "Assets", "MediaTools.ico");
+                yield return Path.Combine(parent, "MediaTools.ico");
             }
         }
 

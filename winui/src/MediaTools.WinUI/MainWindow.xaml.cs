@@ -20,15 +20,17 @@ namespace MediaTools.WinUI;
 public sealed partial class MainWindow : Window
 {
     private const string ShellTitle = "素材工作台";
-    private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed;
+    private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing;
     private string _currentPage = "home";
     private string? _taskPage;
     private readonly DispatcherTimer _shellTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly DispatcherTimer _appearanceTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(700) };
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromMilliseconds(2600) };
     private readonly Queue<StudioToast> _toasts = new();
     private readonly global::Windows.UI.ViewManagement.UISettings _motionSettings = new();
     private double _normalWidth, _normalHeight;
+    private ShellBackdrop? _backdrop;
     private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, BossKeyNav, SettingsNav };
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
@@ -58,6 +60,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Changed += OnAppWindowChanged;
         Closed += OnClosed;
         _shellTimer.Tick += OnShellTick;
+        _appearanceTimer.Tick += OnAppearanceTick;
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveShellPreferences(); };
         _toastTimer.Tick += OnToastTimeout;
         InstallKeyboard();
@@ -69,13 +72,18 @@ public sealed partial class MainWindow : Window
         try
         {
             if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
-                SystemBackdrop = new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
-            else ShellRoot.Background = (Brush)Application.Current.Resources["StudioSurfaceCardBrush"];
+            {
+                // 自持 SystemBackdropConfiguration，主题切换时实时改写，不再只建一次。
+                _backdrop = new ShellBackdrop(Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt);
+                SystemBackdrop = _backdrop;
+            }
+            else ShellRoot.Background = StudioMotion.Brush(ShellRoot, "StudioSurfaceCardBrush");
         }
         catch (Exception error)
         {
             SystemBackdrop = null;
-            ShellRoot.Background = (Brush)Application.Current.Resources["StudioSurfaceCardBrush"];
+            _backdrop = null;
+            ShellRoot.Background = StudioMotion.Brush(ShellRoot, "StudioSurfaceCardBrush");
             Host.ReportRuntimeFailure("云母材质不可用，已使用安全表面色。", error);
         }
     }
@@ -92,11 +100,28 @@ public sealed partial class MainWindow : Window
     {
         _loaded = true;
         InstallShellVisuals();
+        // 首次真正可见后立刻把外壳底色/标题栏/Mica 打到当前主题，避免解析期定值残留。
+        ApplyShellSurfaces();
         UpdateLayout();
+        UpdateTitleBarColors();
         _shellTimer.Start();
+        // 高对比度与动画开关改为 UI 线程 2s 轮询（Win32 SPI），不再订阅 WinRT 事件。
+        _appearanceTimer.Start();
+        Host.OnShellReady(this);
         _ = Updates.StartAutomaticCheckAsync();
         if (Host.Settings.LoadError is string error) ShowToast(error, ToastSeverity.Error);
         StartupTrace.Mark("Studio.ShellLoaded page=" + _currentPage);
+    }
+
+    private void OnAppearanceTick(object? sender, object args)
+    {
+        if (_isClosed) return;
+        if (!StudioAccessibility.Refresh()) return;
+        // 高对比度变化：重算噪点层与外壳表面，标题栏三键前景也随之切换。
+        UpdateNoise();
+        ApplyShellSurfaces();
+        UpdateTitleBarColors();
+        Host.ApplyTheme();
     }
 
     internal bool NavigateTo(string page, object? parameter = null)
@@ -261,26 +286,35 @@ public sealed partial class MainWindow : Window
     private void OnBackgroundTaskClick(object sender, RoutedEventArgs args) { if (_taskPage is not null) NavigateTo(_taskPage); }
     internal void SetUpdateAvailable(bool available) => DispatcherQueue.TryEnqueue(() => UpdateStatusDot.Visibility = available ? Visibility.Visible : Visibility.Collapsed);
 
+    // 壳层只做"概览页拖入文件夹 → 打开素材整理"这一条分派；其余落点一律交还当前页面，
+    // 绝不弹「请拖入一个文件夹」，也不再从壳层强跳页面（#4/#11 的唯一来源）。
+    private bool ShellOwnsDrop => CommandOverlay.Visibility != Visibility.Visible
+        && ContentFrame.Content is not Pages.LutSplitPage
+        && ContentFrame.Content is not Pages.SorterPage;
+
     private void OnShellDragOver(object sender, DragEventArgs args)
     {
-        args.AcceptedOperation = CommandOverlay.Visibility != Visibility.Visible
+        // 子页面已接管（例如素材整理的整页投放区）：壳层绝不改写它设好的接受状态。
+        if (args.Handled) return;
+        args.Handled = true;
+        args.AcceptedOperation = ShellOwnsDrop
             && args.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)
             ? global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy
             : global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
-        args.Handled = true;
     }
     private async void OnShellDrop(object sender, DragEventArgs args)
     {
+        if (args.Handled) return;
         args.Handled = true;
-        if (CommandOverlay.Visibility == Visibility.Visible || !args.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+        if (!ShellOwnsDrop || !args.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
         var deferral = args.GetDeferral();
         try
         {
             var items = await args.DataView.GetStorageItemsAsync();
+            // 只有单个文件夹才代表"用素材整理打开这个目录"；文件一律就地忽略，不猜、不弹错。
             if (items.Count == 1 && items[0] is global::Windows.Storage.StorageFolder folder) NavigateTo("sorter", folder.Path);
-            else ShowToast("请拖入一个文件夹");
         }
-        catch (Exception error) { Host.ReportRuntimeFailure("读取拖放目录失败。", error); ShowToast("无法读取拖入的文件夹"); }
+        catch (Exception error) { Host.ReportRuntimeFailure("读取拖放目录失败。", error); }
         finally { deferral.Complete(); }
     }
 
@@ -324,7 +358,7 @@ public sealed partial class MainWindow : Window
     {
         _isClosed = true;
         AccentResources.ResourcesChanged -= OnShellAccentResourcesChanged;
-        _shellTimer.Stop(); _saveTimer.Stop(); _toastTimer.Stop(); _toasts.Clear();
+        _shellTimer.Stop(); _appearanceTimer.Stop(); _saveTimer.Stop(); _toastTimer.Stop(); _toasts.Clear();
         Activated -= OnShellActivated; AppWindow.Closing -= OnAppWindowClosing; AppWindow.Changed -= OnAppWindowChanged;
         ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged; ShellRoot.Loaded -= OnShellLoaded; ShellRoot.SizeChanged -= OnShellSizeChanged;
         ContentFrame.NavigationFailed -= OnContentNavigationFailed;
