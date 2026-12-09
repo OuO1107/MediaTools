@@ -1,4 +1,4 @@
-﻿<Page
+<Page
   x:Class="MediaTools.WinUI.Pages.LutSplitPage"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -47,12 +47,14 @@
       <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
     </Style>
   </Page.Resources>
-  <Grid x:Name="PageRoot" Padding="38,26,38,30" RowSpacing="16" Background="Transparent" SizeChanged="OnStageSizeChanged">
+  <!-- #4：整页就是拖放靶子。AllowDrop + 三个处理器必须挂在这里，否则拖放会冒泡到 MainWindow.ShellRoot
+       被壳层当成「拖文件夹」吃掉并弹「请拖入一个文件夹」。 -->
+  <Grid x:Name="PageRoot" Padding="38,26,38,30" RowSpacing="16" Background="Transparent" AllowDrop="True" DragOver="OnPageDragOver" DragLeave="OnPageDragLeave" Drop="OnPageDrop" SizeChanged="OnStageSizeChanged">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
-    <Grid x:Name="HeaderGrid" ColumnSpacing="12" RowSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel Spacing="6"><TextBlock Text="04 · LUT SPLIT · NEW" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}"/><TextBlock Text="分离 LUT" FontWeight="SemiBold" FontSize="30" AutomationProperties.HeadingLevel="Level1"/><TextBlock Text="把一个 .cube 拆成独立的颜色 LUT 与光影 LUT，支持视频帧实时对照与批量导出。" Style="{StaticResource LutCaptionStyle}" TextWrapping="Wrap"/></StackPanel>
+    <Grid x:Name="HeaderGrid" ColumnSpacing="12" RowSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel Spacing="6"><TextBlock Text="04 · LUT SPLIT · NEW" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}"/><TextBlock Text="分离 LUT" FontWeight="SemiBold" FontSize="30" AutomationProperties.HeadingLevel="Level1"/><TextBlock Text="把一个 .cube 拆成独立的颜色 LUT 与光影 LUT；整页可直接拖入 .cube / 视频 / 图片即时对照，并批量导出。" Style="{StaticResource LutCaptionStyle}" TextWrapping="Wrap"/></StackPanel>
       <StackPanel x:Name="HeaderActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Border x:Name="LutHeaderGridSize" Background="{ThemeResource StudioAccentSubtleBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,4" Visibility="Collapsed"><TextBlock x:Name="LutHeaderGridSizeText" Foreground="{ThemeResource StudioAccentBrush}" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}"/></Border><Button Content="处理日志"><Button.Flyout><Flyout><ScrollViewer MaxWidth="520" MaxHeight="300"><TextBlock x:Name="DetailsText" Text="暂无处理日志。" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></ScrollViewer></Flyout></Button.Flyout></Button><Button x:Name="GoSettingsButton" Content="工具设置" Click="OnGoSettings"/></StackPanel>
     </Grid>
     <ScrollViewer Grid.Row="1" HorizontalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled">
@@ -81,12 +83,12 @@
           <Button x:Name="PickImageButton" Grid.Column="1" Content="选择图片 / 视频" MinHeight="32" Click="OnPickImage" />
           <Border x:Name="ComparisonPanel" Grid.Column="2" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="2"><StackPanel Orientation="Horizontal" Spacing="2"><ToggleButton x:Name="WipeButton" Content="分屏对比" IsChecked="True" Tag="wipe" Click="OnComparisonMode" Style="{StaticResource LutCompareSegmentStyle}"/><ToggleButton x:Name="ResultButton" Content="纯效果" Tag="result" Click="OnComparisonMode" Style="{StaticResource LutCompareSegmentStyle}"/><ToggleButton x:Name="CompareButton" Content="原图" Tag="original" Click="OnComparisonMode" Style="{StaticResource LutCompareSegmentStyle}" AutomationProperties.Name="原图与当前效果切换"/></StackPanel></Border>
         </Grid>
-        <Border Grid.Row="1" Background="#08080A">
+        <Border Grid.Row="1" Background="#08080A" AllowDrop="True" DragOver="OnViewportDragOver" DragLeave="OnPageDragLeave" Drop="OnPageDrop">
           <Grid x:Name="Viewport" Height="360" SizeChanged="OnViewportSizeChanged" PointerPressed="OnWipePressed" PointerMoved="OnWipeMoved" PointerReleased="OnWipeReleased" PointerCanceled="OnWipeReleased" PointerCaptureLost="OnWipeReleased" DoubleTapped="OnViewportDoubleTapped">
             <MediaPlayerElement x:Name="VideoPlayer" AutoPlay="False" AreTransportControlsEnabled="False" Stretch="Uniform" Visibility="Collapsed" AutomationProperties.Name="原始参考视频" />
             <Image x:Name="OriginalImage" Stretch="Uniform" Visibility="Collapsed" AutomationProperties.Name="当前参考原图或视频当前帧" />
             <Image x:Name="ResultImage" Stretch="Uniform" AutomationProperties.Name="当前模式处理后的参考帧" />
-            <TextBlock x:Name="ResultEmptyText" Text="选择参考图片或视频" Style="{StaticResource LutCaptionStyle}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <TextBlock x:Name="ResultEmptyText" Text="拖入视频、图片或 .cube，或点右上角选择" Style="{StaticResource LutCaptionStyle}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             <Canvas x:Name="WipeOverlay" IsHitTestVisible="False"><Rectangle x:Name="WipeLine" Width="2" Fill="White"/><Border x:Name="WipeKnob" Width="28" Height="28" CornerRadius="14" Background="{ThemeResource StudioAccentBrush}" BorderBrush="White" BorderThickness="2"><FontIcon Glyph="&#xE8AB;" FontSize="11" Foreground="{ThemeResource StudioTextOnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Canvas>
             <Border x:Name="OriginalPill" Background="#9E000000" CornerRadius="6" Padding="9,3" Margin="12" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"><TextBlock Text="原图" Foreground="White" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}"/></Border>
             <Border x:Name="EffectPill" Background="#9E000000" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="9,3" Margin="12" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False"><TextBlock x:Name="EffectPillText" Text="只保留颜色" Foreground="White" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}"/></Border>
@@ -140,7 +142,7 @@
             <RowDefinition Height="*" MinHeight="0" />
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
-          <Border x:Name="LutDropZone" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="11,10" AllowDrop="True" DragOver="OnLutDragOver" Drop="OnLutDrop">
+          <Border x:Name="LutDropZone" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="11,10" AllowDrop="True" DragOver="OnLutDragOver" DragLeave="OnPageDragLeave" Drop="OnLutDrop">
             <Grid RowSpacing="4" ColumnSpacing="8">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="30" />
@@ -152,7 +154,7 @@
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
               <Border Grid.RowSpan="2" Width="28" Height="28" CornerRadius="8" Background="{ThemeResource StudioAccentSubtleBrush}" VerticalAlignment="Center"><Grid Width="18" Height="18"><Ellipse Width="11" Height="11" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.5" HorizontalAlignment="Left" VerticalAlignment="Top"/><Ellipse Width="11" Height="11" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom"/></Grid></Border>
-              <TextBlock x:Name="LutPathText" Grid.Column="1" Text="拖入 .cube" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <TextBlock x:Name="LutPathText" Grid.Column="1" Text="拖入 .cube / 视频 / 图片" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               <Button x:Name="PickLutButton" Grid.Column="2" Content="选择 LUT" MinHeight="32" Click="OnPickLut" />
               <TextBlock x:Name="LutInfoText" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="未加载 LUT" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" />
             </Grid>
