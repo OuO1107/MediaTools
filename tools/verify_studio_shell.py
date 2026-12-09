@@ -60,7 +60,15 @@ def static_check():
         assert not re.search(r'#(?:0078D4|D96B27|FF8C00)\b', path.read_text(encoding='utf-8'), re.I), f'固定强调色 {path}'
     app = (APP / 'App.xaml.cs').read_text(encoding='utf-8')
     assert app.count('ColorValuesChanged +=') == app.count('ColorValuesChanged -=') == 1
-    assert app.count('HighContrastChanged +=') == app.count('HighContrastChanged -=') == 1
+    # 返工线1 把高对比度从「无宿主窗口的 WinRT AccessibilitySettings 事件源」换成 Win32 SPI 读取
+    # + UI 线程轮询（0x80070490 ELEMENT_NOT_FOUND 的根因）。门禁改为守住新机制：不得再出现该事件订阅，
+    # 必须保留 SPI 读取与轮询刷新入口。
+    visuals = (APP / 'MainWindow.Visuals.cs').read_text(encoding='utf-8')
+    main_window = (APP / 'MainWindow.xaml.cs').read_text(encoding='utf-8')
+    assert 'HighContrastChanged +=' not in app and 'HighContrastChanged -=' not in app
+    assert 'new AccessibilitySettings' not in app
+    assert 'SpiGetHighContrast' in visuals and 'SystemParametersInfo' in visuals
+    assert 'StudioAccessibility.Refresh()' in main_window
     assert 'UpdateSystemColorSubscription(saved.FollowAccentColor)' in app
     assert 'settings.FollowAccentColor' in accent and 'ParseColor(settings.CustomAccentColor)' in accent
     timeline = (APP / 'Pages/TimelinePage.Studio.cs').read_text(encoding='utf-8')
@@ -87,6 +95,13 @@ def static_check():
                      'src/MediaTools.Modules/Sorter/SortUndoService.cs',
                      'src/MediaTools.Modules/Sorter/SorterModels.cs',
                      'winui/src/MediaTools.Services/Orientation/LosslessRotationFixer.cs',
+                     # 合流后这两个自测新增了 async 覆写/可空注解，独立 csc 闭包必须能单独编译：
+                     # Stage5 补 System.Threading(.Tasks) 引用，StudioShell 顶部声明可空上下文。
+                     'winui/tests/Stage5BossKeyMultiTargetSelfTest.cs',
+                     # 合流冲突（返工线2 ↔ 第八章 B2 金标）：GPU LUT 引擎必须同时满足
+                     # 「GPU 正常路径静默 + 回退后后端仍报 CPU-SIMD」与「全黑 LUT 不被误判为
+                     # Dispatch 未写输出」；只动后端标签/自检口径，不动渲染算法。
+                     'winui/src/MediaTools.Services/Lut/GpuLutPreviewEngine.cs',
                      'winui/src/MediaTools.Services/Ingest/Sha256IngestVerifier.cs'}
     forbidden = set(baseline.splitlines()) - allowed_tests
     assert not forbidden, '旧测试/旧工程/算法被修改：' + str(forbidden)
@@ -212,7 +227,9 @@ def visual_contract():
         assert toggle.get('OnContent')==toggle.get('OffContent')=='' and toggle.get('MinWidth')=='0'
     motion=(APP/'MainWindow.Visuals.cs').read_text(encoding='utf-8')
     home_cs=(APP/'Pages/HomePage.xaml.cs').read_text(encoding='utf-8')
-    assert 'int duration = 450' in motion and 'FromMilliseconds(350)' in motion and 'FromMilliseconds(1200)' in motion
+    # 返工线1 把整页入场从 450ms/10px 收到 220ms/6px（切页闪烁根治：页面底即时可见，只让内容块轻入场）；
+    # 350ms 扫亮与 1200ms 呼吸仍按原型保留。
+    assert 'int duration = 220' in motion and 'FromMilliseconds(350)' in motion and 'FromMilliseconds(1200)' in motion
     assert 'StudioMotion.Reveal(Workflow, 40)' in home_cs and 'StudioMotion.Reveal(Bento, 80)' in home_cs
     assert 'TimeSpan.FromMilliseconds(40)' in home_cs and 'now.Millisecond / 40' in home_cs
     assert 'new(2,-2,0)' in home_cs and 'StudioMotion.DoubleTrack(value, 600, cssEase: false)' in home_cs
