@@ -300,6 +300,12 @@ internal static class Stage4DraftReader
     private const uint LoadLibrarySearchDllLoadDir = 0x00000100;
     private const uint LoadLibrarySearchUserDirs = 0x00000400;
     private const uint LoadLibrarySearchDefaultDirs = 0x00001000;
+    /// <summary>
+    /// 显式指定解密组件目录（分号分隔），与 Python 管线同名同语义。
+    /// 用于剪映装在非常规位置、同时装了多个版本想固定用某一个，以及自动化验证
+    /// 「本机只装了 11.7/11.8」这类场景——不必去改动用户机器上的安装。
+    /// </summary>
+    private const string ComponentEnvironment = "MEDIATOOLS_JIANYING_COMPONENTS";
 
     private static readonly object CacheGate = new();
     private static readonly List<CacheEntry> Cache = new();
@@ -313,6 +319,9 @@ internal static class Stage4DraftReader
 
     /// <summary>本机可用的剪映解密组件数量（0 表示没装剪映或组件不可用）。</summary>
     internal static int ComponentCount => LocateComponents().Length;
+
+    /// <summary>本机全部候选组件目录（已按版本从新到旧排序），供自测构造「只装某版本」场景。</summary>
+    internal static string[] AllComponents => DiscoverComponents();
 
     /// <summary>读草稿明文。加密草稿会自动解密；结果按「路径+长度+修改时间」在内存里缓存。</summary>
     internal static Stage4DraftText Read(string path)
@@ -370,9 +379,11 @@ internal static class Stage4DraftReader
         string[] candidates = LocateComponents();
         if (candidates.Length == 0)
             throw new Stage4DraftReadException(
-                "草稿是加密的：本机未检测到剪映解密组件（videoeditor.dll）。"
-                + "加密草稿必须借助剪映自带的解密接口，请安装剪映专业版后再预览；"
-                + "如果本机装的是 11.8 及以上版本，请再加装一份 11.6（该版本起解密接口对外部进程关闭）。",
+                "草稿是加密的，本机没找到剪映解密组件（videoeditor.dll），所以解不开。"
+                + "加密草稿只能用剪映自己安装的解密组件来解，本工具不会、也不该自己实现这套密钥。"
+                + "请先安装剪映专业版；注意新版剪映（11.7 及以后）已经禁止别的程序调用它的解密组件，"
+                + "所以要预览现有的加密草稿，需要装一份 11.6 或更早版本的剪映，"
+                + "或者用剪映把该草稿另存成不加密的草稿。",
                 "加密草稿 · 本机缺剪映解密组件");
 
         var reasons = new List<string>();
@@ -404,20 +415,24 @@ internal static class Stage4DraftReader
         }
 
         throw new Stage4DraftReadException(
-            "草稿是加密的，但本机所有剪映解密组件都拒绝或解不出明文。"
-            + "剪映 11.8 起给解密接口加了宿主进程白名单，只有剪映自身进程能解；"
-            + "请安装或保留 11.6 及更早版本的剪映后再预览，或用剪映打开该草稿另存为不加密草稿。"
-            + "逐个组件结果：" + string.Join("；", reasons),
+            "草稿是加密的，本机找到了剪映解密组件，但它拒绝把明文交给别的程序。"
+            + "原因是大白话——剪映从 11.7 起给解密接口加了「宿主进程白名单」"
+            + "（IsCryptoKeyStoreHostProcessAuthorized / isDecryptAuthorized，只放行 "
+            + "JianyingPro.exe、CapCut.exe、vebun.exe 这些剪映自家的已签名进程），"
+            + "外部程序调用只会拿到空结果，所以这不是草稿坏了、也不是本工具没装好。"
+            + "解决办法：装一份 11.6 或更早版本的剪映（它对任何程序都照常解密，"
+            + "而且能解 11.7/11.8 写出的密文），或者用剪映打开该草稿另存成不加密草稿。"
+            + "逐个组件的结果：" + string.Join("；", reasons),
             "加密草稿 · 剪映拒绝外部解密");
     }
 
     /// <summary>已确认可用的组件优先；其次旧版优先（11.7 起有宿主进程白名单）；同组内版本从新到旧。</summary>
     private static IEnumerable<string> OrderCandidates(string[] candidates)
     {
-        var ordered = new List<string>();
-        if (_preferred.Length > 0) ordered.Add(_preferred);
-        foreach (string directory in candidates)
-            if (directory != _preferred) ordered.Add(directory);
+        // 只对传进来的候选排序，绝不额外塞入 _preferred：
+        // 否则 MEDIATOOLS_JIANYING_COMPONENTS 指定的「只装 11.8」场景会被缓存里的
+        // 11.6 偷偷绕过，测出来的结论就是假的。
+        var ordered = new List<string>(candidates);
         ordered.Sort((left, right) =>
         {
             if (left == _preferred) return -1;
@@ -463,17 +478,46 @@ internal static class Stage4DraftReader
 
     private static string[] LocateComponents()
     {
+        string[]? overridden = ComponentOverride();
+        if (overridden is not null) return overridden;
         lock (LocateGate)
         {
             if (_components is not null) return _components;
+            _components = DiscoverComponents();
+            return _components;
+        }
+    }
+
+    /// <summary>MEDIATOOLS_JIANYING_COMPONENTS 显式指定的组件目录；未设置返回 null。</summary>
+    private static string[]? ComponentOverride()
+    {
+        string raw = Environment.GetEnvironmentVariable(ComponentEnvironment) ?? string.Empty;
+        if (raw.Trim().Length == 0) return null;
+        var found = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string item in raw.Replace('\r', ';').Replace('\n', ';').Split(';'))
+        {
+            string path = item.Trim().Trim('"');
+            if (path.Length == 0) continue;
+            // 覆盖项可能是组件目录本身，也可能是「安装根 + 版本子目录」的上一层。
+            foreach (string directory in ExpandDirectories(path, 0))
+                if (seen.Add(directory) && HasComponent(directory)) found.Add(directory);
+        }
+        found.Sort((left, right) => CompareVersion(right, left));
+        return found.ToArray();
+    }
+
+    private static string[] DiscoverComponents()
+    {
+        lock (LocateGate)
+        {
             var found = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string root in CandidateRoots())
                 foreach (string directory in ExpandDirectories(root, 0))
                     if (seen.Add(directory) && HasComponent(directory)) found.Add(directory);
             found.Sort((left, right) => CompareVersion(right, left));
-            _components = found.ToArray();
-            return _components;
+            return found.ToArray();
         }
     }
 

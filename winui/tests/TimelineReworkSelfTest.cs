@@ -45,10 +45,180 @@ internal static class TimelineReworkSelfTest
         EncryptedDraftChecks(evidence);
         DiscoveryChecks(evidence);
         RealDraftChecks(evidence);
+        LegacyGateChecks(evidence);
+        ConversionMessageChecks(evidence);
         WiringChecks();
 
         Console.WriteLine($"TimelineReworkSelfTest: {_checks} checks PASS at {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");
         return 0;
+    }
+
+    /// <summary>
+    /// 目标机器「只装了剪映 11.7/11.8、没有任何 ≤11.6 组件」时，预览必须给出
+    /// 看得懂、能行动的原因（说清是剪映 11.7+ 的白名单拒绝外部进程，而不是草稿坏了）。
+    /// 用 MEDIATOOLS_JIANYING_COMPONENTS 把候选目录收窄成单个新版组件来复现，
+    /// 不去改动用户机器上的任何安装。
+    /// </summary>
+    private static void LegacyGateChecks(string evidence)
+    {
+        string? gated = Stage4DraftReader.AllComponents
+            .FirstOrDefault(directory => DirectoryVersion(directory) is { } version
+                && (version.Major > 11 || (version.Major == 11 && version.Minor >= 7)));
+        if (gated is null) { Console.WriteLine("SKIP 本机没有 11.7+ 的剪映组件，无法复现白名单场景"); return; }
+        string? sample = FindEncryptedDraft();
+        if (sample is null) { Console.WriteLine("SKIP 本机没有加密草稿样本，无法复现白名单场景"); return; }
+
+        string copy = Path.Combine(evidence, "只装新版组件", "sample_draft_content.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(sample, copy, true);
+
+        string? previous = Environment.GetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS");
+        try
+        {
+            Environment.SetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS", gated);
+            Stage4Timeline blocked = Stage4Timeline.Read(copy);
+            Check(blocked.Error.Length > 0, "只装新版组件时预览明确失败而不是静默");
+            Check(blocked.Error.Contains("11.7"), "错误说明点出剪映 11.7 起的变化");
+            Check(blocked.Error.Contains("宿主进程白名单"), "错误说明点出宿主进程白名单这个原因");
+            Check(blocked.Error.Contains("11.6"), "错误说明给出可执行的处置（装 11.6 或另存明文）");
+            Check(blocked.Error.Contains("不是草稿坏了"), "错误说明明确排除「草稿坏了」的误判");
+            Check(blocked.Error.Contains(Path.GetFileName(gated)), "错误说明列出了实际尝试过的组件版本");
+            Check(blocked.Error.Contains("返回空结果"), "错误说明列出每个组件的具体结果");
+            Check(!blocked.Error.Contains("Python 退出码"), "预览侧提示不再只有「Python 退出码」");
+            Check(!blocked.Error.Contains("is an invalid start of a value"), "预览侧不再是 JSON 起始字节错误");
+            Console.WriteLine($"只装新版组件时的预览提示：{blocked.Error}");
+
+            var entry = new DraftEntry { JsonPath = copy, ProjectPath = Path.GetDirectoryName(copy)!, Title = "白名单样本" };
+            HomeDraft card = HomePageSupport.ReadDraft(entry);
+            Check(card.Detail.Contains("剪映拒绝外部解密"), "首页卡片给出「剪映拒绝外部解密」而不是「暂不可读」：" + card.Detail);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS", previous);
+        }
+    }
+
+    private static Version? DirectoryVersion(string path)
+    {
+        var digits = new List<string>();
+        foreach (string chunk in Path.GetFileName(path).Split('.', '_'))
+        {
+            var builder = new StringBuilder();
+            foreach (char character in chunk) if (char.IsDigit(character)) builder.Append(character);
+            if (builder.Length > 0) digits.Add(builder.ToString());
+        }
+        return digits.Count >= 2 && int.TryParse(digits[0], out int major) && int.TryParse(digits[1], out int minor)
+            ? new Version(major, minor) : null;
+    }
+
+    /// <summary>
+    /// 转换侧同样要在「只装新版组件」时给出能行动的原因，而不是只有「Python 退出码 1」。
+    /// 这里真的跑一遍 jianying_resolve_pipeline.py，拿它输出的 JSON 事件喂给
+    /// ResolveConversionService.TryReadScriptError，验证界面上最终看到的那句话。
+    /// </summary>
+    private static void ConversionMessageChecks(string evidence)
+    {
+        string? gated = Stage4DraftReader.AllComponents
+            .FirstOrDefault(directory => DirectoryVersion(directory) is { } version
+                && (version.Major > 11 || (version.Major == 11 && version.Minor >= 7)));
+        if (gated is null) { Console.WriteLine("SKIP 本机没有 11.7+ 剪映组件，跳过转换侧提示验证"); return; }
+        string? sample = FindEncryptedDraft();
+        if (sample is null) { Console.WriteLine("SKIP 本机没有加密草稿样本，跳过转换侧提示验证"); return; }
+        string? script = FindPipelineScript();
+        if (script is null) { Console.WriteLine("SKIP 找不到 jianying_resolve_pipeline.py，跳过转换侧提示验证"); return; }
+        string python = FindPython();
+        if (python.Length == 0) { Console.WriteLine("SKIP 找不到 python，跳过转换侧提示验证"); return; }
+
+        string copy = Path.Combine(evidence, "转换侧白名单", "sample_draft_content.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(sample, copy, true);
+        string output = Path.Combine(evidence, "转换侧白名单", "out");
+
+        string? previous = Environment.GetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS");
+        try
+        {
+            Environment.SetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS", gated);
+            var start = new System.Diagnostics.ProcessStartInfo(python,
+                $"\"{script}\" --input \"{copy}\" --output \"{output}\" --output-types audio_df")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                WorkingDirectory = Path.GetDirectoryName(script)!
+            };
+            string stdout, stderr;
+            int exitCode;
+            using (var process = System.Diagnostics.Process.Start(start)!)
+            {
+                var readOut = process.StandardOutput.ReadToEndAsync();
+                var readError = process.StandardError.ReadToEndAsync();
+                if (!process.WaitForExit(180000)) { process.Kill(true); Console.WriteLine("SKIP 转换侧验证超时"); return; }
+                stdout = readOut.GetAwaiter().GetResult();
+                stderr = readError.GetAwaiter().GetResult();
+                exitCode = process.ExitCode;
+            }
+
+            Check(exitCode != 0, "只装新版组件时转换明确失败（退出码 " + exitCode + "）");
+            string? errorLine = stdout.Split('\n')
+                .Select(line => line.TrimEnd('\r'))
+                .LastOrDefault(line => line.StartsWith("JSON:", StringComparison.Ordinal) && line.Contains("\"error\""));
+            if (errorLine is null)
+            {
+                Console.WriteLine("转换侧输出：" + (stdout + stderr).Trim());
+                Check(false, "转换脚本输出 error 事件");
+                return;
+            }
+
+            string json = errorLine.Substring(5);
+            string reason = MediaTools.Modules.Resolve.ResolveConversionService.TryReadScriptError(json);
+            Check(reason.Length > 0, "能从脚本 JSON 事件里取出人话原因");
+            Check(reason.Contains("11.7"), "转换侧原因点出剪映 11.7 起的变化");
+            Check(reason.Contains("宿主进程白名单"), "转换侧原因点出宿主进程白名单");
+            Check(reason.Contains("11.6"), "转换侧原因给出可执行处置（装 11.6 或另存明文）");
+            Check(reason.Contains(Path.GetFileName(gated)), "转换侧原因列出实际尝试过的组件版本");
+            string shown = "转换失败（Python 退出码 " + exitCode + "）：" + reason;
+            Check(!shown.Contains("请查看日志与报告") && shown.Contains("宿主进程白名单"),
+                "界面上看到的是具体原因而不是「Python 退出码 1，请查看日志与报告」");
+            Console.WriteLine("转换侧界面提示：" + shown);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS", previous);
+        }
+    }
+
+    private static string? FindPipelineScript()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            string candidate = Path.Combine(directory.FullName, "src", "MediaTools.Modules", "Scripts", "jianying_resolve_pipeline.py");
+            if (File.Exists(candidate)) return candidate;
+            directory = directory.Parent;
+        }
+        return null;
+    }
+
+    private static string FindPython()
+    {
+        foreach (string candidate in new[] { "python", "python3", "py" })
+        {
+            try
+            {
+                var start = new System.Diagnostics.ProcessStartInfo(candidate, "-c \"import sys;print(sys.executable)\"")
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                using var process = System.Diagnostics.Process.Start(start);
+                if (process is null) continue;
+                string text = process.StandardOutput.ReadToEnd();
+                process.StandardError.ReadToEnd();
+                if (!process.WaitForExit(30000)) { process.Kill(true); continue; }
+                text = text.Trim();
+                if (process.ExitCode == 0 && text.Length > 0 && File.Exists(text)) return text;
+            }
+            catch (Exception) { }
+        }
+        return string.Empty;
     }
 
     /// <summary>
