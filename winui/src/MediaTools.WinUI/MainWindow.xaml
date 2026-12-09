@@ -48,7 +48,7 @@
     </Grid.Resources>
     <Grid.RowDefinitions><RowDefinition Height="44" /><RowDefinition Height="*" /></Grid.RowDefinitions>
     <!-- 原生系统三键保留；右侧留白由 AppWindow.TitleBar 实时提供。 -->
-    <Border BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,0,0,1">
+    <Border x:Name="TitleBarSurface" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,0,0,1">
       <Grid x:Name="AppTitleBar" Height="{StaticResource StudioTitleBarHeight}" Margin="16,0,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
@@ -74,7 +74,7 @@
       </Grid>
     </Border>
     <SplitView x:Name="Navigation" Grid.Row="1" DisplayMode="Inline" IsPaneOpen="True" OpenPaneLength="60" CompactPaneLength="60" PaneBackground="{ThemeResource StudioWindowBrush}" IsTabStop="False" PaneClosed="OnPaneClosed">
-      <SplitView.Pane><Border BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,0,1,0"><Grid Width="60" Padding="0,12">
+      <SplitView.Pane><Border x:Name="NavPaneSurface" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,0,1,0"><Grid Width="60" Padding="0,12">
         <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <StackPanel Spacing="4">
           <ToggleButton x:Name="HomeNav" Tag="home" Click="OnRailClick" Style="{StaticResource StudioRailButtonStyle}" ToolTipService.ToolTip="概览" AutomationProperties.Name="概览" AutomationProperties.AutomationId="NavHome"><Viewbox Width="18" Height="18"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 10.5 12 4l8 6.5V20H4z" /><Path Style="{StaticResource StudioLinePath}" Data="M10 20v-5h4v5" /></Canvas></Viewbox></ToggleButton>
@@ -97,7 +97,7 @@
         <Grid><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
           <Grid Height="50" ColumnSpacing="8" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,0,0,1"><Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE721;" FontSize="16" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" Margin="16,0,0,0"/><TextBox x:Name="CommandQuery" Grid.Column="1" PlaceholderText="搜索页面、草稿或操作…" Height="50" FontSize="14.5" Padding="8,12,0,12" Background="Transparent" BorderThickness="0" TextChanged="OnCommandQueryChanged" KeyDown="OnCommandQueryKeyDown" AutomationProperties.Name="搜索页面或操作" AutomationProperties.AutomationId="StudioCommandQuery"/><Border Grid.Column="2" Height="22" Margin="0,0,14,0" Padding="8,0" CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderStrongBrush}" VerticalAlignment="Center"><TextBlock Text="ESC" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center"/></Border></Grid>
           <Grid Grid.Row="1">
-            <ListView x:Name="CommandResults" MaxHeight="340" Margin="6" IsItemClickEnabled="True" SelectionMode="Single" ItemClick="OnCommandItemClick" KeyDown="OnCommandListKeyDown" AutomationProperties.Name="命令结果" AutomationProperties.AutomationId="StudioCommandResults">
+            <ListView x:Name="CommandResults" MaxHeight="340" Margin="6" SelectionMode="Single" KeyDown="OnCommandListKeyDown" AutomationProperties.Name="命令结果" AutomationProperties.AutomationId="StudioCommandResults">
               <ListView.ItemTemplate><DataTemplate><StackPanel><TextBlock Text="{Binding Group}" Visibility="{Binding GroupVisibility}" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" Margin="10,8,10,4"/><Grid Padding="10,9" ColumnSpacing="11" CornerRadius="8"><Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="{Binding Icon}" FontSize="16" VerticalAlignment="Center" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="13" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="↵" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" Visibility="{Binding ReturnVisibility}"/></Grid></StackPanel></DataTemplate></ListView.ItemTemplate>
             </ListView>
             <TextBlock x:Name="CommandEmptyText" Text="没有结果" Visibility="Collapsed" Margin="16" Foreground="{ThemeResource StudioTextSecondaryBrush}" />

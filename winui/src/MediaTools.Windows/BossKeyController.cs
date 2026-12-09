@@ -24,6 +24,8 @@ namespace MediaTools.Windows.BossKey
     // 普通权限窗口拥有它；不依赖WinUI、不传业务数据。页面只读取不可变快照。
     public sealed class BossKeyController : IDisposable
     {
+        // 手动/自动启动共用的握手预算：守护进程自己的 hello 预算是 30s，这里必须更大才轮得到它报告原因。
+        internal static readonly TimeSpan HandshakeBudget = TimeSpan.FromSeconds(45);
         private readonly nint _window;
         private readonly string? _settingsDirectory;
         private readonly Func<CancellationToken, Task> _triggerScheduledTask;
@@ -73,6 +75,18 @@ namespace MediaTools.Windows.BossKey
 
         private async Task TriggerScheduledTaskAsync(CancellationToken token)
         {
+            int code = await RunScheduledTaskAsync(token).ConfigureAwait(false);
+            if (code == 0) return;
+            // 任务不存在 / 不是最高权限：先补一次自注册（非管理员必然被拒），再重试触发。
+            string registration = TryRegisterScheduledTask();
+            token.ThrowIfCancellationRequested();
+            code = await RunScheduledTaskAsync(token).ConfigureAwait(false);
+            if (code != 0) throw new InvalidOperationException(
+                $"计划任务触发失败（代码{code}）；{registration}请点“启动守护”并允许 UAC 完成一次授权启动，之后开机自启才可用。");
+        }
+
+        private async Task<int> RunScheduledTaskAsync(CancellationToken token)
+        {
             Process task;
             lock (_startupLock)
             {
@@ -86,8 +100,35 @@ namespace MediaTools.Windows.BossKey
                 // 静默消耗两个输出流，避免缓冲阻塞；不解析本地化输出，不显示控制台。
                 await Task.WhenAll(task.WaitForExitAsync(token), task.StandardOutput.ReadToEndAsync(token),
                     task.StandardError.ReadToEndAsync(token)).ConfigureAwait(false);
-                if (task.ExitCode != 0) throw new InvalidOperationException($"计划任务触发失败（代码{task.ExitCode}）；请检查任务注册及运行权限。");
+                return task.ExitCode;
             }
+        }
+
+        private string TryRegisterScheduledTask()
+        {
+            if (_settingsDirectory is null) return "隔离设置目录不可用，跳过注册。";
+            string executable;
+            try { executable = ResolveAgentPath(); }
+            catch (FileNotFoundException error) { return error.Message; }
+            return BossKeyTaskRegistration.TryCreate(executable, _settingsDirectory, out string detail)
+                ? "已按最高权限注册计划任务；"
+                : $"计划任务注册失败（{detail}）；";
+        }
+
+        // 部署形态不止一种：默认子目录、平铺同目录、以及上一级 bosskey-agent；缺文件时给出可直接排查的路径。
+        internal static string ResolveAgentPath()
+        {
+            string baseDirectory = AppContext.BaseDirectory;
+            string? parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(baseDirectory));
+            string[] candidates =
+            {
+                Path.Combine(baseDirectory, "bosskey-agent", "MediaTools.BossKeyAgent.exe"),
+                Path.Combine(baseDirectory, "MediaTools.BossKeyAgent.exe"),
+                Path.Combine(parent ?? baseDirectory, "bosskey-agent", "MediaTools.BossKeyAgent.exe")
+            };
+            foreach (string candidate in candidates)
+                if (File.Exists(candidate)) return candidate;
+            throw new FileNotFoundException("缺少bosskey-agent完整输出，请重新部署本应用。", candidates[0]);
         }
 
         private async Task TryAutomaticStartAsync()
@@ -160,8 +201,7 @@ namespace MediaTools.Windows.BossKey
                 if (_process is not null) return;
                 if (Preferences.LoadError is not null) throw new InvalidOperationException(Preferences.LoadError);
                 State("启动中", "等待用户授权；尚未连接或注册热键。", false, false);
-                string executable = Path.Combine(AppContext.BaseDirectory, "bosskey-agent", "MediaTools.BossKeyAgent.exe");
-                if (!File.Exists(executable)) throw new FileNotFoundException("缺少bosskey-agent完整输出，请重新部署本应用。", executable);
+                string executable = ResolveAgentPath();
                 string name = "mediatools.bosskey." + Guid.NewGuid().ToString("N");
                 _pipe = BossKeyNative.CreateLocalPipe(name);
                 using Process self = Process.GetCurrentProcess();
@@ -173,7 +213,9 @@ namespace MediaTools.Windows.BossKey
                 _process = await Task.Run(() => Process.Start(start)).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("系统未返回小进程句柄，不能确认启动。");
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-                deadline.CancelAfter(TimeSpan.FromSeconds(20));
+                // 与守护进程 30s 的 hello 预算对齐并留出提权/JIT/Defender 首次扫描的余量：
+                // 原来这里 20s、守护进程 6s 各写一个魔数，跨过 6s 就变成"握手前已退出（代码1）"。
+                deadline.CancelAfter(HandshakeBudget);
                 try
                 {
                     await BossKeyStartup.AwaitConnectionAsync(
