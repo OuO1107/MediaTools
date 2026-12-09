@@ -102,6 +102,12 @@ internal static class StudioShellSelfTest
     {
         string root = RepositoryRoot(rootHint);
         string visuals = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.Visuals.cs");
+        // 终验瘦身把 ShellBackdrop（Mica 主题同步）拆出 MainWindow.Visuals.cs：
+        // 断言跟着真实文件走，检查项不变（原来这两句都能在 visuals 里找到）。
+        string backdrop = Source(root, @"winui\src\MediaTools.WinUI\ShellBackdrop.cs");
+        // StudioAccessibility（Win32 SPI 读高对比度/动画开关）同样独立成文件：
+        // 断言指向真实文件，检查项不变。
+        string accessibility = Source(root, @"winui\src\MediaTools.WinUI\Accessibility\StudioAccessibility.cs");
         string shell = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.xaml.cs");
         string commands = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.Commands.cs");
         string titleBar = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.TitleBar.cs");
@@ -141,8 +147,8 @@ internal static class StudioShellSelfTest
         Check(titleBar.Contains("ApplyShellSurfaces();", StringComparison.Ordinal)
             && titleBar.Contains("_backdrop?.ApplyTheme(ShellRoot.ActualTheme);", StringComparison.Ordinal),
             "#2 主题变化同时刷新外壳表面与 Mica 主题");
-        Check(visuals.Contains("SystemBackdropConfiguration", StringComparison.Ordinal)
-            && visuals.Contains("_configuration.Theme = theme switch", StringComparison.Ordinal),
+        Check(backdrop.Contains("SystemBackdropConfiguration", StringComparison.Ordinal)
+            && backdrop.Contains("_configuration.Theme = theme switch", StringComparison.Ordinal),
             "#2 Mica 主题随切换实时改写，不再只在构造时建一次");
         Check(app.Contains("_window.ApplyShellSurfaces();", StringComparison.Ordinal)
             && app.Contains("_window.SyncBackdropTheme();", StringComparison.Ordinal),
@@ -207,8 +213,8 @@ internal static class StudioShellSelfTest
         Check(!app.Contains("new AccessibilitySettings()", StringComparison.Ordinal)
             && !visuals.Contains("new global::Windows.UI.ViewManagement.AccessibilitySettings()", StringComparison.Ordinal),
             "日志 高对比度不再在无窗口期创建/订阅 WinRT 事件源");
-        Check(visuals.Contains("SystemParametersInfo", StringComparison.Ordinal)
-            && visuals.Contains("SpiGetHighContrast", StringComparison.Ordinal),
+        Check(accessibility.Contains("SystemParametersInfo", StringComparison.Ordinal)
+            && accessibility.Contains("SpiGetHighContrast", StringComparison.Ordinal),
             "日志 高对比度改用 Win32 SPI + UI 线程轮询");
         int activateAt = app.IndexOf("App.Activate", StringComparison.Ordinal);
         int trayAt = app.IndexOf("App.TrayApplicationIcon", StringComparison.Ordinal);

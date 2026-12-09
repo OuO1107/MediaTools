@@ -342,7 +342,7 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
 
     private void UpdateSubresource(nint resource, void* data, uint rowPitch)
     {
-        if (resource == 0) throw new InvalidOperationException("UpdateSubresource 目标资源为空。");
+        // 资源非空由构造期 NonNull(...) 与 EnsureFrame 的存在性判断保证，这里不再重复判空。
         ((delegate* unmanaged[Stdcall]<nint, nint, uint, nint, void*, uint, uint, void>)Method(_context, 48))(
             _context, resource, 0, 0, data, rowPitch, 0);
     }

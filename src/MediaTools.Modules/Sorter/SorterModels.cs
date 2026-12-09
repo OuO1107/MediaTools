@@ -131,6 +131,37 @@ namespace MediaTools.Modules.Sorter
             ManifestPath = string.Empty;
             Message = string.Empty;
         }
+
+        /// <summary>
+        /// 五项分类计数的<b>唯一实现</b>（横版/竖版/方版/图片/待确认）。快速模式与准确模式共用，
+        /// 之前两份实现口径不同（图片是否排除错误项、跳过是否计入错误项），页面却用同一张图例展示。
+        /// 统一口径：前三项与图片按 <see cref="MediaFile.CategorySlot"/> 归桶（一份表）；
+        /// 「待确认/跳过」= 归不到分类的，<b>或该文件带错误说明</b>——带错误的文件仍留在它的分类桶里，
+        /// 同时必须被算作待确认，否则“有失败项却报成功”就会出现（旧快速模式口径的问题）。
+        /// </summary>
+        public void FillCounts(IReadOnlyList<MediaFile> files)
+        {
+            int horizontal = 0, vertical = 0, square = 0, image = 0, review = 0;
+            for (int index = 0; index < files.Count; index++)
+            {
+                MediaFile file = files[index];
+                switch (file.CategorySlot)
+                {
+                    case 0: horizontal++; break;
+                    case 1: vertical++; break;
+                    case 2: square++; break;
+                    case 3: image++; break;
+                    default: review++; break;
+                }
+                if (file.CategorySlot != 4 && file.Error.Length > 0) review++;
+            }
+            HorizontalCount = horizontal;
+            VerticalCount = vertical;
+            SquareCount = square;
+            ImageRawCount = image;
+            Review = ReviewCount = review;
+            Skipped = review;
+        }
     }
 
     public class MediaFile
@@ -164,6 +195,22 @@ namespace MediaTools.Modules.Sorter
         public double IdentifyMilliseconds { get; set; }
         public double VisualMilliseconds { get; set; }
         public int FfprobeProcesses { get; set; }
+
+        /// <summary>
+        /// 五项分类下标（横版 0 / 竖版 1 / 方版 2 / 图片 3 / 待确认 4）的<b>唯一权威实现</b>。
+        /// 之前服务层（AI 版按 Category switch）与快速模式、整理页（先看 Review 再看 !IsVideo）
+        /// 各写了一份，同一份文件集可能算出不同下标。现在画布、图例、服务统计、进度条都读这里。
+        /// 判定顺序：复核标记或 Review 分类 → 4；其余按分类；分类未知时视频算待确认、其余算图片。
+        /// </summary>
+        public int CategorySlot => Review || Category == MediaOrientation.Review ? 4
+            : Category switch
+            {
+                MediaOrientation.Horizontal => 0,
+                MediaOrientation.Vertical => 1,
+                MediaOrientation.Square => 2,
+                MediaOrientation.Image => 3,
+                _ => IsVideo ? 4 : 3
+            };
 
         public MediaFile()
         {

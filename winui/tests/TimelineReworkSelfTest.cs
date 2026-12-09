@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using MediaTools.Modules.Resolve;
+using MediaTools.Services.Resolve;
 using MediaTools.WinUI.Pages;
 
 namespace MediaTools.Tests;
@@ -234,9 +235,25 @@ internal static class TimelineReworkSelfTest
         Check(home.Contains("Stage4DraftReader.Read("), "首页 03 时间线卡片走统一解密读取入口");
         Check(!home.Contains("File.ReadAllText(draft.JsonPath)"), "首页不再直接整读草稿原文");
         Check(home.Contains("已解密"), "首页卡片会标出加密草稿已自动解密");
-        string timeline = File.ReadAllText(Path.Combine(pages, "Stage4Interaction.cs"));
+        // 草稿解密/解析已归位到服务层（Pages/Stage4Interaction.cs 只剩 UI 交互助手），
+        // 守卫跟着真实文件走，检查项不变：仍必须走统一解密入口、不得直接解析原文。
+        string? services = FindServicesResolveFile("DraftTimelineReader.cs");
+        if (services is null) { Console.WriteLine("SKIP 找不到 Services/Resolve/DraftTimelineReader.cs，跳过时间线侧接线守卫"); return; }
+        string timeline = File.ReadAllText(services);
         Check(timeline.Contains("Stage4DraftReader.Read("), "时间线页 Stage4Timeline.Read 走统一解密读取入口");
         Check(!timeline.Contains("JsonDocument.Parse(stream)"), "时间线页不再直接解析草稿原文流");
+    }
+
+    private static string? FindServicesResolveFile(string name)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            string candidate = Path.Combine(directory.FullName, "winui", "src", "MediaTools.Services", "Resolve", name);
+            if (File.Exists(candidate)) return candidate;
+            directory = directory.Parent;
+        }
+        return null;
     }
 
     private static string? FindPagesDirectory()

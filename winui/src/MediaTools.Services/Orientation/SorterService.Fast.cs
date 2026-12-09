@@ -15,6 +15,14 @@ namespace MediaTools.Modules.Sorter;
 /// <summary>
 /// 快速模式：**不跑 AI，但也不再“按后缀搬家”**。
 ///
+/// <para><b>为什么这个 partial 的源码在 Services 而不是 Modules（审查 2.3 复核结论）</b>：
+/// 它依赖 <see cref="MediaTools.Services.Orientation.InProcessMediaProbe"/>
+/// （FFmpeg.AutoGen）与 <see cref="MediaProbeLadder"/>，而这两者只能在 net10.0 的 Services 里编译；
+/// 搬去 <c>src/MediaTools.Modules/</c> 会让 Modules 反向依赖 Services（还会连带牵动旧 WPF 宿主），
+/// 因此与 <c>SorterService.Ai.cs</c> 一起留在 Services，命名空间仍是
+/// <c>MediaTools.Modules.Sorter</c>（同一 partial 的另一半在 Modules）。
+/// <b>改这个文件时要记得：数据模型/清单/撤销在 Modules，容器探测在 Services。</b></para>
+///
 /// <para><b>改造前的问题</b>：快速模式把 <c>Category</c> 写死成 Unknown、把 <c>ProbeSource</c>
 /// 写死成 <c>extension-only</c>，于是 89 个 mp4 全落进 <c>&lt;批次名&gt;mp4</c>，
 /// 用户看到“只分了图片”。它同时把原件 rename 走、且明写“本批不提供撤销”。</para>
@@ -44,8 +52,6 @@ public partial class SorterService
         LastPythonLaunchAttempts = LastCacheInvalidations = 0;
         root = SortManifestStore.CanonicalRoot(root);
         var result = new ExtensionSortResult();
-        // 旧版遗留的三个下划线夹一次性搬走；**只在实际整理时**搬，预览/扫描绝不移动任何文件。
-        // 迁移失败只提示，不影响本次整理（旧位置仍被 ResolveLocation 支持）。
 
         // null 表示全量；空集合表示本轮没有文件，绝不能退化为全量整理。
         HashSet<string>? allowed = onlyFiles is null
@@ -75,7 +81,7 @@ public partial class SorterService
                 });
             }
             result.ReportPath = LastReportPath = WriteFastReport(root, result);
-            FillFastCounts(result, files);
+            result.FillCounts(files);
             CompleteFastResult(result, false);
             result.Message = FastSummary(result, files) + (result.Success
                 ? " 预览完成：未写入任何副本。" : " 预览发现冲突/待确认项，正式执行会被拒绝或留待确认。");
@@ -89,7 +95,9 @@ public partial class SorterService
         if (migration.Length > 0) SortManifestStore.SafeLog(log, migration);
         using var session = SortManifestSession.Create(root);
         result.ManifestPath = session.ManifestPath;
-        string manifestError = string.Empty;
+        // 三类可选产物各自独立：主循环中断、位置记录写失败、报告写失败，逐条进 problems 后统一拼接，
+        // 不再用手工 += 拼四遍字符串（哪一段失败都要保住已写副本的可撤销能力）。
+        var problems = new List<string>();
         int completed = 0;
         long lastTick = Stopwatch.GetTimestamp();
         try
@@ -116,30 +124,24 @@ public partial class SorterService
         catch (Exception error)
         {
             result.Success = false;
-            manifestError = error.Message;
+            problems.Add(error.Message);
+            // 清单停止写入失败必须单独报出来：它不影响已写副本的撤销能力，但不能静默。
             try { session.Finish(false); }
-            catch (Exception finishError) { manifestError += " 清单停止状态：" + finishError.Message; }
+            catch (Exception finishError) { problems.Add("清单停止状态：" + finishError.Message); }
         }
         finally
         {
             LastManifestPath = options.LastManifestPath = result.ManifestPath;
         }
 
-        FillFastCounts(result, files);
-        bool broken = manifestError.Length > 0;
+        result.FillCounts(files);
         // 位置记录（收卡台投影要读它）改存 sorter-state\<rootKey>\locations，素材盘不留内部夹。
         try { result.LocationRecordPath = ExtensionSortRecord.Save(root, result); }
-        catch (Exception error)
-        {
-            broken = true;
-            manifestError += (manifestError.Length > 0 ? " " : string.Empty) + "位置记录保存失败：" + error.Message;
-        }
+        catch (Exception error) { problems.Add("位置记录保存失败：" + error.Message); }
         try { result.ReportPath = LastReportPath = WriteFastReport(root, result); }
-        catch (Exception error)
-        {
-            broken = true;
-            manifestError += (manifestError.Length > 0 ? " " : string.Empty) + "报告保存失败：" + error.Message;
-        }
+        catch (Exception error) { problems.Add("报告保存失败：" + error.Message); }
+        bool broken = problems.Count > 0;
+        string manifestError = string.Join("；", problems);
         CompleteFastResult(result, broken);
         if (broken)
         {
@@ -177,7 +179,7 @@ public partial class SorterService
             {
                 lastTick = Stopwatch.GetTimestamp();
                 var counts = new int[5];
-                foreach (MediaFile counted in files) counts[FastCategoryIndex(counted)]++;
+                foreach (MediaFile counted in files) counts[counted.CategorySlot]++;
                 progress?.Invoke(new SortProgress
                 {
                     Percent = files.Count == 0 ? 0 : index * 40 / files.Count,
@@ -190,21 +192,15 @@ public partial class SorterService
 
     private static void ProbeVideoByMetadata(MediaFile file, Action<string>? log)
     {
-        // 1) 纯托管容器头：mp4/mov/m4v/3gp/mkv/webm/avi，几百字节到几 KB 就能出结果。
-        if (ContainerHeaderProbe.TryProbe(file.Path, out MediaProbeResult header)
-            && header.Ok && header.Width > 0 && header.Height > 0)
+        // 1)+2) 容器头优先、进程内 avformat 兜底；3) 快速模式不起外部 ffprobe（有真实原因：
+        // 整洁电脑没装 ffprobe 也要能分横竖方）。三级阶梯本身是 MediaProbeLadder 的唯一实现。
+        MediaProbeResult? probed = MediaProbeLadder.ProbeInProcess(file.Path);
+        if (probed is { Ok: true, Width: > 0, Height: > 0 })
         {
-            ApplyProbe(file, header.Width, header.Height, (360 - header.Rotation % 360) % 360, "container-header");
+            ApplyProbe(file, probed.Value.Width, probed.Value.Height, probed.Value.Rotation, probed.Value.Source);
             return;
         }
-        // 2) 进程内 avformat：ts/m2ts/mts/mpg/wmv/flv/vob/rm 等没有托管解析器的容器。
-        if (InProcessMediaProbe.TryProbe(file.Path, out MediaProbeResult inproc)
-            && inproc.Ok && inproc.Width > 0 && inproc.Height > 0)
-        {
-            ApplyProbe(file, inproc.Width, inproc.Height, (360 - inproc.Rotation % 360) % 360, "avformat");
-            return;
-        }
-        // 3) 都判不出：留在原地待确认，绝不用扩展名或文件名猜方向。
+        // 都判不出：留在原地待确认，绝不用扩展名或文件名猜方向。
         file.Category = MediaOrientation.Review;
         file.ProbeSource = "unprobed";
         SortManifestStore.SafeLog(log, "快速模式无法在进程内读取画面尺寸，留在原地待确认：" + file.Path);
@@ -239,26 +235,6 @@ public partial class SorterService
         return Path.Combine(file.GroupFolder, folder, relative);
     }
 
-    private static int FastCategoryIndex(MediaFile file) => file.Category switch
-    {
-        MediaOrientation.Image => 3,
-        MediaOrientation.Horizontal => 0,
-        MediaOrientation.Vertical => 1,
-        MediaOrientation.Square => 2,
-        MediaOrientation.Review => 4,
-        _ => file.IsVideo ? 4 : 3
-    };
-
-    private static void FillFastCounts(ExtensionSortResult result, List<MediaFile> files)
-    {
-        result.HorizontalCount = files.Count(file => file.Category == MediaOrientation.Horizontal);
-        result.VerticalCount = files.Count(file => file.Category == MediaOrientation.Vertical);
-        result.SquareCount = files.Count(file => file.Category == MediaOrientation.Square);
-        result.ImageRawCount = files.Count(file => !file.IsVideo && file.Error.Length == 0);
-        result.Review = result.ReviewCount = files.Count(file => file.Review || file.Error.Length > 0);
-        result.Skipped = result.ReviewCount;
-    }
-
     /// <summary>正式执行收尾：只有“零待确认、零枚举错误、零中断”才算成功。</summary>
     private static void CompleteFastResult(ExtensionSortResult result, bool broken)
         => result.Success = !broken && result.ReviewCount == 0 && result.EnumerationErrors.Count == 0;
@@ -271,7 +247,7 @@ public partial class SorterService
         Action<SortProgress>? progress)
     {
         var counts = new int[5];
-        foreach (MediaFile file in files) counts[FastCategoryIndex(file)]++;
+        foreach (MediaFile file in files) counts[file.CategorySlot]++;
         progress?.Invoke(new SortProgress
         {
             Percent = 40 + (files.Count == 0 ? 0 : completed * 55 / files.Count),
@@ -307,13 +283,11 @@ public partial class SorterService
         return path;
     }
 
-    private static string CategoryText(MediaFile file) => file.Category switch
-    {
-        MediaOrientation.Horizontal => "横版素材",
-        MediaOrientation.Vertical => "竖版素材",
-        MediaOrientation.Square => "方版素材",
-        MediaOrientation.Image => "图片·" + Path.GetExtension(file.Path).TrimStart('.').ToLowerInvariant(),
-        MediaOrientation.Review => "待确认",
-        _ => "待确认"
-    };
+    /// <summary>
+    /// CSV 报告里的分类文案：图片需要带后缀（图片·arw），其余一律取
+    /// <see cref="MediaOrientationText.FolderName"/> 那一份权威表，不再自抄「横版素材/竖版素材/…」。
+    /// </summary>
+    private static string CategoryText(MediaFile file) => file.Category == MediaOrientation.Image
+        ? "图片·" + Path.GetExtension(file.Path).TrimStart('.').ToLowerInvariant()
+        : MediaOrientationText.FolderName(file.Category);
 }

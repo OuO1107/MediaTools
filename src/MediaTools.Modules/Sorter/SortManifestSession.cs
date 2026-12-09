@@ -33,9 +33,6 @@ namespace MediaTools.Modules.Sorter
 
     internal static class ExtensionSortRecord
     {
-        /// <summary>旧版内部夹名，仅供迁移与自测识别；新记录一律不写进素材根。</summary>
-        internal const string Folder = "_extension_sort_results";
-
         internal static string Save(string root, ExtensionSortResult result)
         {
             // 位置记录改存 %LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\locations；
@@ -160,9 +157,9 @@ namespace MediaTools.Modules.Sorter
                 _manifest.Entries.Add(entry);
                 Save();
                 SortManifestStore.RequireSourceIdentity(source, entry);
-                SortManifestStore.CheckPath(_manifest.Root, target);
                 SortManifestStore.RequireAbsent(target);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                // 建父目录之后再校验一次：防止建目录过程中出现重解析点。
                 SortManifestStore.CheckPath(_manifest.Root, target);
                 // 暂存区在应用数据目录、目标在素材盘时是跨卷；File.Move 会直接失败，
                 // 因此统一用“不覆盖复制 + finally 删暂存”，语义与 Move 相同且跨卷可用。

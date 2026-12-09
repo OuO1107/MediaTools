@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Threading;
 using MediaTools.Core.Platform;
 using MediaTools.Modules.Resolve;
+using MediaTools.Services.Resolve;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.Text;

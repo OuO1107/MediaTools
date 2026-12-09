@@ -25,11 +25,17 @@
     <Compile Include="Orientation\LosslessRotationFixer.cs" />
     <Compile Include="Orientation\AiOrientationSorterEngine.cs" />
     <Compile Include="Orientation\InProcessMediaProbe.cs" />
+    <Compile Include="Orientation\MediaProbeLadder.cs" />
     <Compile Include="Orientation\SorterService.Ai.cs" />
     <Compile Include="Orientation\SorterService.Fast.cs" />
     <Compile Include="Lut\GpuLutPreviewEngine.cs" />
+    <Compile Include="Lut\CubeLut.cs" />
+    <Compile Include="Lut\LutPreviewMapper.cs" />
+    <Compile Include="Lut\LutDropClassifier.cs" />
+    <Compile Include="Lut\LutFrameExtraction.cs" />
     <Compile Include="Lut\D3D11LutRenderer.cs" />
     <Compile Include="Ingest\Sha256IngestVerifier.cs" />
+    <Compile Include="Ingest\SortRecordReader.cs" />
     <Compile Include="Updates\SemVersion.cs" />
     <Compile Include="Updates\UpdateModels.cs" />
     <Compile Include="Updates\DpapiTokenStore.cs" />
@@ -57,6 +63,9 @@
     <Compile Include="..\..\..\src\MediaTools.Modules\Resolve\DraftDiscoveryService.cs" Link="Resolve\DraftDiscoveryService.cs" />
     <Compile Include="..\..\..\src\MediaTools.Modules\Resolve\ResolveConversionService.cs" Link="Resolve\ResolveConversionService.cs" />
     <Compile Include="..\..\..\src\MediaTools.Modules\Resolve\ResolveModels.cs" Link="Resolve\ResolveModels.cs" />
+    <Compile Include="Resolve\DraftTimelineReader.cs" />
+    <Compile Include="Resolve\DraftDecryptionService.cs" />
+    <Compile Include="Resolve\JianyingDecryptNative.cs" />
     <Content Include="..\..\..\src\MediaTools.Modules\Scripts\jianying_resolve_pipeline.py" Link="scripts\jianying_resolve_pipeline.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\..\src\MediaTools.Modules\Scripts\jianying_to_resolve.py" Link="scripts\jianying_to_resolve.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
