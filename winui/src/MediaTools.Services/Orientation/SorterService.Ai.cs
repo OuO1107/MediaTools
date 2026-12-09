@@ -30,6 +30,12 @@ public partial class SorterService
         LastPythonLaunchAttempts = LastCacheInvalidations = 0;
         root = SortManifestStore.CanonicalRoot(root);
         var errors = new List<string>();
+        // 只在实际整理（非预览）时把旧版内部夹搬出素材盘，预览/扫描绝不移动任何文件。
+        if (!dryRun)
+        {
+            string migration = SorterStateMigration.TryMigrate(root, log);
+            if (migration.Length > 0) SortManifestStore.SafeLog(log, migration);
+        }
         var allowed = onlyFiles is null ? null : new HashSet<string>(onlyFiles.Select(Path.GetFullPath), PathComparer);
         List<MediaFile> files = Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, errors);
         using var engine = new AiOrientationSorterEngine(options.OnnxModelPath, options.FfmpegPath,

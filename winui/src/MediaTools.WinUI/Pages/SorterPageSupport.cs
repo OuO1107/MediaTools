@@ -145,6 +145,34 @@ namespace MediaTools.WinUI.Pages
         public static string DescribeUndo(bool success, int restored, string message) =>
             $"恢复原件 {restored}　·　" + (success ? "失败批次 0" : "失败/停止批次 1；逐文件失败数未提供")
             + "\n" + message;
+
+        /// <summary>取第一行（失败原因要贴在最显眼处，不能埋进长汇总串里）。</summary>
+        public static string FirstLine(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            string trimmed = text!.Trim();
+            int line = trimmed.IndexOfAny(new[] { '\r', '\n' });
+            return line >= 0 ? trimmed[..line] : trimmed;
+        }
+
+        /// <summary>
+        /// 失败/停止时的首要原因。优先用服务给出的第一条明确说明（例如“未找到 AI 方向模型 …”），
+        /// 其次才用页面日志里的首条异常提示；都没有就明说没有原因，绝不含糊成“请核对日志”。
+        /// </summary>
+        public static string DescribeFailureReason(SortResult result, string firstProblem)
+        {
+            string message = FirstLine(result.Message);
+            if (message.Length > 0) return message;
+            if (!string.IsNullOrWhiteSpace(firstProblem)) return FirstLine(firstProblem);
+            return "服务未返回具体原因；请保留清单和原件，核对后重试。";
+        }
+
+        /// <summary>
+        /// 运行中的实时计数文案。五项与已写入副本分开说，避免“识别数”被当成“复制成功数”。
+        /// </summary>
+        public static string DescribeLiveCounts(IReadOnlyList<int> counts, int copied, bool running)
+            => $"识别 {counts.Sum()} 项 · 已写入副本 {copied} 项 · 待确认 {counts[4]} 项"
+                + (running ? "（进行中，数字持续刷新）" : string.Empty);
     }
 
     /// <summary>跑后留存原版逐文件报告；运行日志另存完整 CSV，与页面反馈共用回调。</summary>
@@ -255,6 +283,11 @@ namespace MediaTools.WinUI.Pages
         private string _firstProblem = string.Empty;
         private static readonly Regex Counter = new Regex(@"(\d+)\s*/\s*(\d+)", RegexOptions.CultureInvariant);
 
+        private int[]? _counts;
+
+        /// <summary>最近一条携带五项计数的进度快照；UI 线程定时取用，避免跨线程刷界面。</summary>
+        public int[]? LatestCounts { get { lock (_gate) return _counts; } }
+
         public SorterFeedback(bool accurate = false, bool deleteOriginals = false)
         {
             _accurate = accurate;
@@ -268,6 +301,8 @@ namespace MediaTools.WinUI.Pages
         {
             lock (_gate)
             {
+                // 五项实时计数单独留存：页面按 120ms 节拍取用，不跟着消息文本走。
+                if (value.Counts is { Length: >= 5 } counts) _counts = (int[])counts.Clone();
                 string message = value.Message ?? string.Empty;
                 if (message.StartsWith("识别 ", StringComparison.Ordinal))
                     SetProgress(1, 0, _accurate ? 5 : 40, message,
