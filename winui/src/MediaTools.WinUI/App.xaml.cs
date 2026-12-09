@@ -209,6 +209,9 @@ namespace MediaTools.WinUI
             WriteLog(RuntimeWarning);
         }
 
+        /// <summary>老板键生命周期只在状态跃迁时落一条，验收按“握手成功 / 热键注册成功”两条检索。</summary>
+        internal void LogBossKey(string message) => WriteLog("老板键" + message);
+
         private void WriteLog(string message) => MediaTools.Core.Logging.AppLog.Info("WinUI", message);
     }
 

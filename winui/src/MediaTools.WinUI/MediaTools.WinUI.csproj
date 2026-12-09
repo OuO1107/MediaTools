@@ -11,9 +11,14 @@
     <ApplicationIcon>Assets\MediaTools.ico</ApplicationIcon>
     <WindowsPackageType>None</WindowsPackageType>
     <EnableMsixTooling>false</EnableMsixTooling>
-    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
-    <!-- 保留 SDK 生成的自动初始化；App 中不再手工重复 Bootstrap.Initialize。 -->
-    <WindowsAppSdkBootstrapInitialize>true</WindowsAppSdkBootstrapInitialize>
+    <!-- 交付形态固定为“整目录自包含”：目标机不预装 .NET，也不预装 Windows App Runtime。
+         净机复验拿到的就是 dotnet build 的 bin 输出，因此这里必须让 build 本身自带运行时，
+         不能只靠 package_studio_clean.ps1 的 publish 目录。 -->
+    <SelfContained>true</SelfContained>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- 自包含时不能再跑引导器：引导器会去激活系统里的 WindowsAppRuntime 框架包，
+         与目录内自带的 XAML 运行时混用。 -->
+    <WindowsAppSdkBootstrapInitialize>false</WindowsAppSdkBootstrapInitialize>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="[2.7.0]" />
