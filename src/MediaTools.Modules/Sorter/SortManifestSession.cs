@@ -33,11 +33,14 @@ namespace MediaTools.Modules.Sorter
 
     internal static class ExtensionSortRecord
     {
+        /// <summary>旧版内部夹名，仅供迁移与自测识别；新记录一律不写进素材根。</summary>
         internal const string Folder = "_extension_sort_results";
 
         internal static string Save(string root, ExtensionSortResult result)
         {
-            string directory = SortManifestStore.CheckPath(root, Path.Combine(root, Folder));
+            // 位置记录改存 %LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\locations；
+            // 素材根里绝不新建 _extension_sort_results。
+            string directory = SorterStatePaths.Locations(root);
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, "results-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
                 + "-" + Guid.NewGuid().ToString("N") + ".json");
@@ -97,17 +100,20 @@ namespace MediaTools.Modules.Sorter
             {
                 root = SortManifestStore.CanonicalRoot(root);
                 string runId = Guid.NewGuid().ToString("N");
-                string batch = Path.Combine(root, SortManifestStore.BatchFolder,
+                // 批次清单改存 %LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\batches；
+                // 素材根里绝不新建 _orientation_sort_batches。
+                string batches = SorterStatePaths.Batches(root);
+                Directory.CreateDirectory(batches);
+                string batch = Path.Combine(batches,
                     DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + runId);
-                SortManifestStore.CheckPath(root, batch, true);
                 Directory.CreateDirectory(batch);
-                SortManifestStore.CheckPath(root, batch, true);
                 path = Path.Combine(batch, "manifest.json");
                 batchLock = SortManifestStore.AcquireLock(path);
                 writerLock = SortManifestStore.AcquireWriterLock(path);
                 SortManifest manifest = new SortManifest
                 {
-                    SchemaVersion = 1, RunId = runId, Root = root,
+                    SchemaVersion = SortManifestStore.CurrentSchemaVersion, RunId = runId, Root = root,
+                    RootKey = SorterStatePaths.RootKey(root),
                     CreatedAt = DateTimeOffset.Now, State = "Running", Entries = new List<SortManifestEntry>()
                 };
                 SortManifestSession session = new SortManifestSession(path, manifest, batchLock, writerLock);
@@ -144,7 +150,7 @@ namespace MediaTools.Modules.Sorter
                     input.CopyTo(staging);
                 transform(stagedSource, stagedTarget);
                 SortFileIdentity corrected = SortManifestStore.ReadIdentity(stagedTarget);
-                _manifest.SchemaVersion = 2;
+                _manifest.SchemaVersion = SortManifestStore.CurrentSchemaVersion;
                 var entry = new SortManifestEntry
                 {
                     Id = _manifest.Entries.Count + 1, Kind = "Copy", Source = source, Target = target,
@@ -158,7 +164,9 @@ namespace MediaTools.Modules.Sorter
                 SortManifestStore.RequireAbsent(target);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 SortManifestStore.CheckPath(_manifest.Root, target);
-                File.Move(stagedTarget, target, false);
+                // 暂存区在应用数据目录、目标在素材盘时是跨卷；File.Move 会直接失败，
+                // 因此统一用“不覆盖复制 + finally 删暂存”，语义与 Move 相同且跨卷可用。
+                File.Copy(stagedTarget, target, false);
                 SortManifestStore.RequireIdentity(target, entry);
                 SortManifestStore.RequireSourceIdentity(source, entry);
                 entry.State = "Applied";
@@ -314,6 +322,8 @@ namespace MediaTools.Modules.Sorter
         public int SchemaVersion { get; set; }
         public string RunId { get; set; } = string.Empty;
         public string Root { get; set; } = string.Empty;
+        /// <summary>素材根的 16 位哈希索引（SchemaVersion 3 起）；用于校验清单确实属于该根。</summary>
+        public string RootKey { get; set; } = string.Empty;
         public DateTimeOffset CreatedAt { get; set; }
         public string State { get; set; } = string.Empty;
         public List<SortManifestEntry> Entries { get; set; } = new List<SortManifestEntry>();
@@ -340,8 +350,31 @@ namespace MediaTools.Modules.Sorter
 
     internal static class SortManifestStore
     {
+        /// <summary>旧版留在素材根里的批次夹名；仅用于识别/迁移旧数据，新清单不再写这里。</summary>
         internal const string BatchFolder = "_orientation_sort_batches";
+
+        /// <summary>当前清单版本：3 = 清单移出素材根并带 RootKey。</summary>
+        internal const int CurrentSchemaVersion = 3;
+
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions { WriteIndented = true };
+
+        /// <summary>清单位置种类：新（应用数据目录）或旧（素材根内下划线夹）。</summary>
+        internal enum LocationKind { StateRoot, LegacyInRoot }
+
+        /// <summary>清单位置解析结果。新位置无法从路径反推素材根，因此 Root 可能为空，需读清单后再核。</summary>
+        internal readonly struct Location
+        {
+            public Location(string manifestPath, LocationKind kind, string root, string rootKey)
+            {
+                ManifestPath = manifestPath; Kind = kind; Root = root; RootKey = rootKey;
+            }
+            public string ManifestPath { get; }
+            public LocationKind Kind { get; }
+            /// <summary>仅 LegacyInRoot 时有值。</summary>
+            public string Root { get; }
+            /// <summary>仅 StateRoot 时有值。</summary>
+            public string RootKey { get; }
+        }
 
         internal static bool SamePath(string left, string right)
         {
@@ -380,8 +413,24 @@ namespace MediaTools.Modules.Sorter
                 || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                 throw new IOException("路径越出整理根目录或指向根目录：" + path);
             string first = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-            if (!allowBatch && first.Equals(BatchFolder, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("文件动作不能指向批次记录目录：" + path);
+            // 内部状态目录已搬出素材根，因此素材根内任何下划线前缀目录都不再是合法文件动作目标。
+            // 既挡住旧遗留，也挡住新逻辑误把记录写回素材目录。
+            if (!allowBatch && first.StartsWith('_'))
+                throw new IOException("文件动作不能指向素材根内的内部/批次目录：" + path);
+            CheckNoReparse(full);
+            return full;
+        }
+
+        /// <summary>校验应用数据目录下的状态路径（不要求在素材根内，但仍拒绝重解析点与路径别名）。</summary>
+        internal static string CheckStatePath(string path)
+        {
+            string full = AbsolutePath(path);
+            string stateRoot = AbsolutePath(SorterStatePaths.StateRoot);
+            string relative = Path.GetRelativePath(stateRoot, full);
+            if (relative == "." || Path.IsPathRooted(relative)
+                || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                || relative == "..")
+                throw new IOException("状态路径越出应用数据目录：" + path);
             CheckNoReparse(full);
             return full;
         }
@@ -448,45 +497,94 @@ namespace MediaTools.Modules.Sorter
 
         private static FileStream AcquireFileLock(string path, string suffix)
         {
-            string root = ValidateLocation(path);
-            string lockPath = CheckPath(root, path + suffix, true);
+            Location location = ResolveLocation(path);
+            string lockPath = location.Kind == LocationKind.StateRoot
+                ? CheckStatePath(path + suffix)
+                : CheckPath(location.Root, path + suffix, true);
             return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         }
 
-        private static string ValidateLocation(string path)
+        /// <summary>
+        /// 解析清单位置。新位置 <c>...\sorter-state\&lt;rootKey&gt;\batches\&lt;批次&gt;\manifest.json</c>
+        /// 无法从路径反推素材根，因此只校验形状与索引；素材根在读清单后按 RootKey 交叉核对。
+        /// 旧位置 <c>&lt;素材根&gt;\_orientation_sort_batches\&lt;批次&gt;\manifest.json</c>
+        /// 继续支持，用于历史批次与迁移前后的撤销。
+        /// </summary>
+        internal static Location ResolveLocation(string path)
         {
             path = AbsolutePath(path);
-            if (string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), ExtensionSortRecord.Folder, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("本批是后缀整理结果，不提供撤销；历史批次请选原可撤销清单。");
             if (Path.GetFileName(path) != "manifest.json") throw new IOException("记录文件名必须是 manifest.json。");
             string? batch = Path.GetDirectoryName(path);
-            string? batches = Path.GetDirectoryName(batch);
-            string? root = Path.GetDirectoryName(batches);
-            if (batch == null || batches == null || root == null || Path.GetFileName(batches) != BatchFolder)
-                throw new IOException("记录不在批次目录中。");
+            string? container = batch == null ? null : Path.GetDirectoryName(batch);
+            if (batch == null || container == null) throw new IOException("记录不在批次目录中。");
             string name = Path.GetFileName(batch);
             if (name.Length != 48 || name[15] != '-'
                 || !DateTime.TryParseExact(name.Substring(0, 15), "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out _) || !IsRunId(name.Substring(16)))
                 throw new IOException("批次目录名无效。");
-            CheckPath(CanonicalRoot(root), path, true);
-            return root;
+
+            string containerName = Path.GetFileName(container);
+            if (string.Equals(containerName, "batches", StringComparison.OrdinalIgnoreCase))
+            {
+                string? keyDirectory = Path.GetDirectoryName(container);
+                string? stateRoot = keyDirectory == null ? null : Path.GetDirectoryName(keyDirectory);
+                if (keyDirectory == null || stateRoot == null
+                    || !string.Equals(Path.GetFileName(stateRoot), "sorter-state", StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("记录不在 sorter-state 批次目录中。");
+                string key = Path.GetFileName(keyDirectory);
+                if (key.Length != 16 || !IsLowerHex(key)) throw new IOException("状态目录索引无效。");
+                CheckStatePath(path);
+                return new Location(path, LocationKind.StateRoot, string.Empty, key);
+            }
+            if (string.Equals(containerName, BatchFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                string? root = Path.GetDirectoryName(container);
+                if (root == null) throw new IOException("记录不在批次目录中。");
+                root = CanonicalRoot(root);
+                CheckPath(root, path, true);
+                return new Location(path, LocationKind.LegacyInRoot, root, string.Empty);
+            }
+            throw new IOException("记录不在批次目录中。");
         }
 
         internal static SortManifest Load(string path)
         {
-            string locationRoot = ValidateLocation(path);
+            Location location = ResolveLocation(path);
             using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (JsonDocument json = JsonDocument.Parse(file))
             {
                 JsonElement value = json.RootElement;
-                RequireProperties(value, "SchemaVersion", "RunId", "Root", "CreatedAt", "State", "Entries");
+                if (value.ValueKind != JsonValueKind.Object) throw new IOException("记录必须是 JSON 对象。");
+                if (!value.TryGetProperty("SchemaVersion", out JsonElement schemaElement)
+                    || schemaElement.ValueKind != JsonValueKind.Number || !schemaElement.TryGetInt32(out int schema)
+                    || (schema != 1 && schema != 2 && schema != CurrentSchemaVersion))
+                    throw new IOException("未知整理记录版本。");
+                if (schema >= CurrentSchemaVersion)
+                    RequireProperties(value, "SchemaVersion", "RunId", "Root", "RootKey", "CreatedAt", "State", "Entries");
+                else RequireProperties(value, "SchemaVersion", "RunId", "Root", "CreatedAt", "State", "Entries");
                 SortManifest? manifest = JsonSerializer.Deserialize<SortManifest>(value.GetRawText(), JsonOptions);
-                if (manifest == null || (manifest.SchemaVersion != 1 && manifest.SchemaVersion != 2)) throw new IOException("未知整理记录版本。");
+                if (manifest == null) throw new IOException("未知整理记录版本。");
                 string? batchName = Path.GetFileName(Path.GetDirectoryName(path));
                 if (!IsRunId(manifest.RunId) || batchName == null || !batchName.EndsWith("-" + manifest.RunId, StringComparison.Ordinal))
                     throw new IOException("RunId 与批次目录不匹配。");
-                if (!SamePath(CanonicalRoot(manifest.Root), locationRoot)) throw new IOException("Root 与批次位置不匹配。");
+                string canonical = CanonicalRoot(manifest.Root);
+                if (location.Kind == LocationKind.LegacyInRoot)
+                {
+                    // 旧位置：素材根就是批次夹的父目录。
+                    if (!SamePath(canonical, location.Root)) throw new IOException("Root 与批次位置不匹配。");
+                }
+                else
+                {
+                    // 新位置：清单必须确实属于该素材根，且声明的 RootKey 与路径索引一致。
+                    // 旧版（1/2）清单被一次性迁移到状态根后必须继续可撤销，因此这里不按版本拒绝。
+                    string expectedKey = SorterStatePaths.RootKey(canonical);
+                    if (!string.Equals(expectedKey, location.RootKey, StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("清单 RootKey 与状态目录不匹配。");
+                    if (manifest.RootKey.Length > 0
+                        && (!IsLowerHex(manifest.RootKey) || manifest.RootKey.Length != 16
+                            || !string.Equals(manifest.RootKey, expectedKey, StringComparison.OrdinalIgnoreCase)))
+                        throw new IOException("清单 RootKey 与 Root 不匹配。");
+                }
                 string? createdAt = value.GetProperty("CreatedAt").GetString();
                 bool hasOffset = createdAt != null && (createdAt.EndsWith("Z", StringComparison.Ordinal)
                     || (createdAt.Length >= 6 && (createdAt[createdAt.Length - 6] == '+' || createdAt[createdAt.Length - 6] == '-')
@@ -501,7 +599,7 @@ namespace MediaTools.Modules.Sorter
                 HashSet<string> filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (JsonElement item in value.GetProperty("Entries").EnumerateArray())
                 {
-                    bool transformed = manifest.SchemaVersion == 2 && item.TryGetProperty("SourceSha256", out _);
+                    bool transformed = schema >= 2 && item.TryGetProperty("SourceSha256", out _);
                     if (transformed)
                         RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState", "SourceSha256", "SourceLength");
                     else RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState");
@@ -560,16 +658,27 @@ namespace MediaTools.Modules.Sorter
         {
             try
             {
-                ValidateLocation(path);
+                Location location = ResolveLocation(path);
+                if (manifest.SchemaVersion >= CurrentSchemaVersion)
+                {
+                    string expectedKey = SorterStatePaths.RootKey(manifest.Root);
+                    if (location.Kind != LocationKind.StateRoot
+                        || !string.Equals(manifest.RootKey, expectedKey, StringComparison.OrdinalIgnoreCase)
+                        || !string.Equals(location.RootKey, expectedKey, StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("清单 RootKey 与状态目录或素材根不一致。");
+                }
                 string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
-                CheckPath(manifest.Root, temporary, true);
+                // 临时文件必须与清单同目录；旧位置在素材根内，新位置在应用数据目录。
+                if (location.Kind == LocationKind.StateRoot) CheckStatePath(temporary);
+                else CheckPath(manifest.Root, temporary, true);
                 using (FileStream file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     JsonSerializer.Serialize(file, manifest, JsonOptions);
                     file.Flush(true);
                 }
                 // 同目录替换，不退化为先删旧文件再写新文件；失败留下旧记录和临时证据。
-                CheckPath(manifest.Root, path, true);
+                if (location.Kind == LocationKind.StateRoot) CheckStatePath(path);
+                else CheckPath(manifest.Root, path, true);
                 if (Attributes(path) != null) File.Replace(temporary, path, null);
                 else File.Move(temporary, path, false);
             }

@@ -19,6 +19,20 @@ using global::Windows.UI;
 
 namespace MediaTools.WinUI.Win2D;
 
+/// <summary>
+/// 画布占位态。改造前只有“有数据/没数据”两种，于是**运行中**也画“拖入素材文件夹”，
+/// 用户看到“副本已写入 19”配一张空态图。现在把空态、运行态、结果态分开。
+/// </summary>
+public enum CategoryPlaceholder
+{
+    /// <summary>还没选目录：上传图标 + 拖入素材文件夹。</summary>
+    Empty,
+    /// <summary>正在识别/写入：不画误导性的空态，改画进度说明。</summary>
+    Running,
+    /// <summary>已经有结果，但没有可显示的分类块（例如本批全部无法识别）。</summary>
+    Results
+}
+
 /// <summary>素材整理页五分类几何块宿主。生产数据只来自 SortResult；空数据使用网页同构空态。</summary>
 public sealed class CategoryBlocksCanvas : UserControl
 {
@@ -33,6 +47,8 @@ public sealed class CategoryBlocksCanvas : UserControl
     private double _scanStarted;
     private double _groupsStarted;
     private bool _animating;
+    private CategoryPlaceholder _placeholder = CategoryPlaceholder.Empty;
+    private string _placeholderDetail = string.Empty;
 
     public CategoryBlocksCanvas()
     {
@@ -46,6 +62,16 @@ public sealed class CategoryBlocksCanvas : UserControl
     }
 
     public bool IsEmpty => _items.Count == 0;
+
+    /// <summary>设置空态语义与说明文字；有分类块时该设置不参与绘制。</summary>
+    public void SetPlaceholder(CategoryPlaceholder mode, string? detail = null)
+    {
+        string text = detail ?? string.Empty;
+        if (_placeholder == mode && string.Equals(_placeholderDetail, text, StringComparison.Ordinal)) return;
+        _placeholder = mode;
+        _placeholderDetail = text;
+        _canvas.Invalidate();
+    }
 
     public void SetItems(IEnumerable<MediaOrientation>? items, bool running = false)
     {
@@ -117,11 +143,35 @@ public sealed class CategoryBlocksCanvas : UserControl
             DrawGrid(session, width, height, border);
             using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
             session.DrawRoundedRectangle(new Rect(16, 16, Math.Max(0, width - 32), Math.Max(0, height - 32)), 12, 12, border, 1, dash);
-            DrawUploadGlyph(session, width / 2, height / 2 - 24, border, primary);
             using var title = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 14, HorizontalAlignment = CanvasHorizontalAlignment.Center };
             using var caption = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 11, HorizontalAlignment = CanvasHorizontalAlignment.Center, WordWrapping = CanvasWordWrapping.Wrap };
-            session.DrawText("拖入素材文件夹", new Rect(24, height / 2 + 18, Math.Max(0, width - 48), 24), primary, title);
-            session.DrawText("或点击这里选择 · 真实显示服务分类结果，图片 RAW 按后缀归类", new Rect(24, height / 2 + 48, Math.Max(0, width - 48), 40), secondary, caption);
+            if (_placeholder == CategoryPlaceholder.Running)
+            {
+                // 运行中绝不画“拖入素材文件夹”：那正是用户看到“已写入 19 + 空态”的根因。
+                float cx = width / 2, cy = height / 2 - 24;
+                Color pulse = accent;
+                pulse.A = (byte)(70 + 130 * Math.Abs(Math.Sin(_clock.Elapsed.TotalMilliseconds / 600d)));
+                session.DrawCircle(cx, cy, 22, pulse, 1.6f);
+                session.FillCircle(cx, cy, 7, accent);
+                session.DrawText("正在整理本批素材…", new Rect(24, height / 2 + 18, Math.Max(0, width - 48), 24), primary, title);
+                session.DrawText(_placeholderDetail.Length > 0
+                    ? _placeholderDetail : "五项计数与画布会实时刷新，完成后显示结果。",
+                    new Rect(24, height / 2 + 48, Math.Max(0, width - 48), 40), secondary, caption);
+            }
+            else if (_placeholder == CategoryPlaceholder.Results)
+            {
+                session.DrawText("本批没有可显示的分类块", new Rect(24, height / 2 - 10, Math.Max(0, width - 48), 24), primary, title);
+                session.DrawText(_placeholderDetail.Length > 0
+                    ? _placeholderDetail : "全部文件都在待确认里，原件已留在原地。",
+                    new Rect(24, height / 2 + 20, Math.Max(0, width - 48), 40), secondary, caption);
+            }
+            else
+            {
+                DrawUploadGlyph(session, width / 2, height / 2 - 24, border, primary);
+                session.DrawText("拖入素材文件夹", new Rect(24, height / 2 + 18, Math.Max(0, width - 48), 24), primary, title);
+                session.DrawText("或点击这里选择 · 按容器元数据分出横版／竖版／方版，图片按后缀归类",
+                    new Rect(24, height / 2 + 48, Math.Max(0, width - 48), 40), secondary, caption);
+            }
         }
         else if (_grouped)
         {
