@@ -20,6 +20,32 @@ namespace MediaTools.WinUI.Ingest
             && relative != "." && relative != ".." && !Path.IsPathRooted(relative)
             && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
+        /// <summary>
+        /// 记录是否属于本轮的“应用数据状态目录”：
+        /// <c>%LOCALAPPDATA%\MediaTools\sorter-state\&lt;rootKey&gt;\{batches,locations}\...</c>。
+        /// 整理记录搬出素材根后，不能再只靠“在素材根内”来判断归属。
+        /// </summary>
+        internal static bool InStateRoot(string root, string path)
+        {
+            try
+            {
+                string expected = Path.GetFullPath(SorterStatePaths.ForRoot(root));
+                // 两种布局都要认：<key>\batches\<批次>\manifest.json 与 <key>\locations\results-*.json。
+                string? current = Path.GetDirectoryName(Path.GetFullPath(path));
+                for (int depth = 0; depth < 4 && !string.IsNullOrEmpty(current); depth++)
+                {
+                    if (Comparer.Equals(expected, current)) return true;
+                    current = Path.GetDirectoryName(current);
+                }
+                return false;
+            }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>记录属于本轮（素材根内，或本根的 sorter-state 下）。</summary>
+        internal static bool BelongsToRound(string root, string path)
+            => Within(root, path) || InStateRoot(root, path);
+
         private sealed record Entry(string Kind, string Source, string Target, string State, string UndoState);
 
         internal static void RememberCandidates(IngestSession session, SortResult result)
@@ -30,11 +56,12 @@ namespace MediaTools.WinUI.Ingest
                     || item.FinalPaths.Contains(media.Path, Comparer));
                 if (file is null || media.Review || media.Category is MediaOrientation.Unknown or MediaOrientation.Review
                     || string.IsNullOrWhiteSpace(media.GroupFolder) || media.Error.Length > 0) continue;
-                // 与既有报告的落点约定相同；是否实际发布仍以动作记录与最终校验为准。
-                string category = media.IsVideo ? MediaOrientationText.FolderName(media.Category)
-                    : Path.GetExtension(media.Path).TrimStart('.').ToLowerInvariant();
-                string target = Path.Combine(media.GroupFolder, new DirectoryInfo(media.GroupFolder).Name + category,
-                    string.IsNullOrEmpty(media.RelativePath) ? Path.GetFileName(media.Path) : media.RelativePath);
+                // 优先用服务算好的定版目标；退回时也走同一套命名（批次名 + 归类名）。
+                string target = media.TargetPath.Length > 0 ? media.TargetPath
+                    : Path.Combine(media.GroupFolder, media.IsVideo
+                            ? SortBatchNaming.CategoryFolderName(media.GroupFolder, media.Category)
+                            : SortBatchNaming.ExtensionFolderName(media.GroupFolder, media.Path),
+                        string.IsNullOrEmpty(media.RelativePath) ? Path.GetFileName(media.Path) : media.RelativePath);
                 if (File.Exists(target)) file.SortCandidates.Add(new(result.ManifestPath, target));
             }
         }
@@ -59,9 +86,11 @@ namespace MediaTools.WinUI.Ingest
                     using var json = JsonDocument.Parse(stream);
                     JsonElement root = json.RootElement;
                     string sortRoot = root.GetProperty("Root").GetString() ?? string.Empty;
-                    if (root.GetProperty("SchemaVersion").GetInt32() != 1 || !Path.IsPathFullyQualified(sortRoot)
+                    // 1 = 旧位置记录/旧清单，2 = 含修正副本指纹，3 = 清单移入 sorter-state。
+                    int schema = root.GetProperty("SchemaVersion").GetInt32();
+                    if (schema is not (1 or 2 or 3) || !Path.IsPathFullyQualified(sortRoot)
                         || !session.Directories.Any(directory => Comparer.Equals(directory, sortRoot) || Within(sortRoot, directory))
-                        || !Within(sortRoot, manifest)) throw new IOException("整理记录根目录与本轮不符。");
+                        || !BelongsToRound(sortRoot, manifest)) throw new IOException("整理记录根目录与本轮不符。");
                     string state = root.GetProperty("State").GetString() ?? string.Empty;
                     var entries = root.GetProperty("Entries").EnumerateArray().Select(value => new Entry(
                         value.GetProperty("Kind").GetString() ?? string.Empty,

@@ -238,18 +238,27 @@ namespace MediaTools.Modules.Sorter
         public static string FindLatestManifest(string root)
         {
             root = SortManifestStore.CanonicalRoot(root);
-            string batches = SortManifestStore.CheckPath(root, Path.Combine(root, SortManifestStore.BatchFolder), true);
-            if (!Directory.Exists(batches)) return string.Empty;
-            string[] directories = Directory.GetDirectories(batches);
-            if (directories.Length == 0) return string.Empty;
-            // 同一秒内的 RunId 是随机数，不能把 GUID 的字典序当作运行先后。
-            Array.Sort(directories, (left, right) =>
+            // 新批次在 %LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\batches；
+            // 迁移前的旧批次仍在素材根的 _orientation_sort_batches，两者都要能找到。
+            string current = SortManifestStore.CheckStatePath(SorterStatePaths.Batches(root));
+            string legacy = SortManifestStore.CheckPath(root,
+                Path.Combine(root, SortManifestStore.BatchFolder), true);
+            string newest = string.Empty;
+            DateTime newestTime = DateTime.MinValue;
+            foreach (string batches in new[] { current, legacy })
             {
-                int order = Directory.GetCreationTimeUtc(left).CompareTo(Directory.GetCreationTimeUtc(right));
-                return order != 0 ? order : StringComparer.Ordinal.Compare(left, right);
-            });
-            string latest = directories[directories.Length - 1];
-            return SortManifestStore.CheckPath(root, Path.Combine(latest, "manifest.json"), true);
+                if (!Directory.Exists(batches)) continue;
+                foreach (string directory in Directory.GetDirectories(batches))
+                {
+                    // 同一秒内的 RunId 是随机数，不能把 GUID 的字典序当作运行先后。
+                    DateTime created = Directory.GetCreationTimeUtc(directory);
+                    if (created <= newestTime) continue;
+                    newestTime = created;
+                    newest = directory;
+                }
+            }
+            if (newest.Length == 0) return string.Empty;
+            return Path.Combine(newest, "manifest.json");
         }
     }
 }

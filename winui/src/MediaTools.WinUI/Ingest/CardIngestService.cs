@@ -11,6 +11,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaTools.Modules.Sorter;
 using MediaTools.Services.Ingest;
 
 namespace MediaTools.WinUI.Ingest
@@ -757,35 +758,43 @@ namespace MediaTools.WinUI.Ingest
         {
             foreach (string directory in session.Directories)
             {
-                string results = Path.Combine(directory, "_extension_sort_results");
-                if (!Directory.Exists(results)) continue;
-                EnsureNoLinks(results);
-                foreach (string path in Directory.EnumerateFiles(results, "results-*.json").OrderBy(value => value, StringComparer.Ordinal))
+                // 旧版位置记录在素材根的 _extension_sort_results；现在统一落在
+                // %LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\locations，两处都读。
+                foreach (string results in new[]
                 {
-                    if (session.SortManifestPaths.Contains(path, IngestFinalLocations.Comparer)) continue;
-                    EnsureNoLinks(path);
-                    using var input = File.OpenRead(path);
-                    using var document = JsonDocument.Parse(input);
-                    JsonElement record = document.RootElement;
-                    if (record.GetProperty("RecordType").GetString() != "ExtensionSortResult"
-                        || record.GetProperty("UndoSupported").GetBoolean()
-                        || !IngestFinalLocations.Comparer.Equals(record.GetProperty("Root").GetString(), directory))
-                        throw new IOException("后缀整理结果不属于当前目录：" + path);
-                    bool belongs = false;
-                    foreach (JsonElement outcome in record.GetProperty("Files").EnumerateArray())
+                    Path.Combine(directory, "_extension_sort_results"),
+                    SorterStatePaths.Locations(directory)
+                })
+                {
+                    if (!Directory.Exists(results)) continue;
+                    EnsureNoLinks(results);
+                    foreach (string path in Directory.EnumerateFiles(results, "results-*.json").OrderBy(value => value, StringComparer.Ordinal))
                     {
-                        string source = outcome.GetProperty("Source").GetString() ?? string.Empty;
-                        IngestFile? file = session.Files.FirstOrDefault(item => item.IsCopied
-                            && IngestFinalLocations.Comparer.Equals(item.CopyDestination, source));
-                        if (file is null) continue;
-                        belongs = true;
-                        file.SortHandled = outcome.GetProperty("Copied").GetBoolean();
-                        file.SortError = outcome.GetProperty("Error").GetString() ?? string.Empty;
-                    }
-                    if (belongs)
-                    {
-                        session.SortManifestPaths.Add(path);
-                        session.SortStatus = record.GetProperty("Message").GetString() ?? "按后缀整理已结束";
+                        if (session.SortManifestPaths.Contains(path, IngestFinalLocations.Comparer)) continue;
+                        EnsureNoLinks(path);
+                        using var input = File.OpenRead(path);
+                        using var document = JsonDocument.Parse(input);
+                        JsonElement record = document.RootElement;
+                        if (record.GetProperty("RecordType").GetString() != "ExtensionSortResult"
+                            || record.GetProperty("UndoSupported").GetBoolean()
+                            || !IngestFinalLocations.Comparer.Equals(record.GetProperty("Root").GetString(), directory))
+                            throw new IOException("后缀整理结果不属于当前目录：" + path);
+                        bool belongs = false;
+                        foreach (JsonElement outcome in record.GetProperty("Files").EnumerateArray())
+                        {
+                            string source = outcome.GetProperty("Source").GetString() ?? string.Empty;
+                            IngestFile? file = session.Files.FirstOrDefault(item => item.IsCopied
+                                && IngestFinalLocations.Comparer.Equals(item.CopyDestination, source));
+                            if (file is null) continue;
+                            belongs = true;
+                            file.SortHandled = outcome.GetProperty("Copied").GetBoolean();
+                            file.SortError = outcome.GetProperty("Error").GetString() ?? string.Empty;
+                        }
+                        if (belongs)
+                        {
+                            session.SortManifestPaths.Add(path);
+                            session.SortStatus = record.GetProperty("Message").GetString() ?? "按后缀整理已结束";
+                        }
                     }
                 }
             }
