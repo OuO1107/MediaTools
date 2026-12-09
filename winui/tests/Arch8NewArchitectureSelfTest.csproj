@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
   <ItemGroup><Compile Include="Arch8NewArchitectureSelfTest.cs" /></ItemGroup>
+  <ItemGroup>
+    <Content Include="../src/MediaTools.WinUI/Assets/ffmpeg-shared/*.dll" Link="ffmpeg-shared/%(Filename)%(Extension)"
+      Condition="Exists('../src/MediaTools.WinUI/Assets/ffmpeg-shared')" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup><ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../src/MediaTools.WinUI/Ingest/CardIngestService.cs" Link="Ingest/CardIngestService.cs" />

@@ -37,5 +37,6 @@ tools/samples/samples/
 
 # 官方方向模型仅保存在本地，按 SHA256SUMS.txt 校验。
 winui/src/MediaTools.WinUI/Assets/Models/*.onnx
+winui/src/MediaTools.WinUI/Assets/ffmpeg-shared/*.dll
 __pycache__/
 *.pyc

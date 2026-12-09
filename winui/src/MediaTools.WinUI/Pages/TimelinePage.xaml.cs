@@ -122,6 +122,7 @@ namespace MediaTools.WinUI.Pages
             }
             _waveformOperation?.Cancel();
             _progressTimer.Stop();
+            ResetClipSweep();
             base.OnNavigatedFrom(args);
         }
 
@@ -346,6 +347,7 @@ namespace MediaTools.WinUI.Pages
             int cancellationObserved = 0;
             _cancellation = cancellation;
             _converting = true;
+            ResetClipSweep();
             _feedback = feedback;
             _resultOutput = string.Empty;
             PageFeedback.IsOpen = false;

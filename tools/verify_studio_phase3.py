@@ -24,14 +24,8 @@ def main():
         results.append(shared.run(name, [shutil.which('pwsh'), '-NoProfile', '-File', 'tools/' + name + '.ps1']))
     results.append(shared.run('sorter-undo', [sys.executable, '-X', 'utf8', '-B', 'tools/verify_sorter_undo.py', '--evidence-root', OUT / 'undo', '--case', 'all']))
     # 复用原验收脚本的相同入口，仅重定向其固定历史输出目录，避免改写历史证据。
-    c2.OUT = OUT / 'c2'
-    c2.OUT.mkdir()
-    try:
-        report = c2.run()
-        (c2.OUT / 'archive-smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
-        results.append({'label': 'verify_sorter_c2', 'exit_code': 0})
-    except Exception as error:
-        results.append({'label': 'verify_sorter_c2', 'exit_code': 1, 'error': str(error)})
+    results.append(shared.run('verify_sorter_c2', [sys.executable, '-X', 'utf8', '-B',
+        ROOT / 'tools/verify_studio_phase6.py', '--sorter-c2', OUT / 'c2']))
     results.extend(shared.csharp_checks(('BossKeyAutoControllerSelfTest', 'SorterPageSupportSelfTest',
         'TimelinePageSupportSelfTest', 'StudioShellSelfTest', 'UpdateServiceSelfTest', 'Stage3IngestSelfTest')))
     dotnet = Path(shutil.which('dotnet'))

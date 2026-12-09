@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -32,6 +33,48 @@ public sealed partial class TimelinePage
     private bool _scrubbing;
     private double _scrubPercent;
     private CancellationTokenSource? _waveformOperation;
+    private readonly Dictionary<(string Lane, double Start), long> _clipCompletedAt = new();
+    private readonly HashSet<(string Lane, double Start)> _pendingClips = new();
+    private DispatcherTimer? _clipSweepTimer;
+
+    private void ResetClipSweep()
+    {
+        _clipSweepTimer?.Stop();
+        _clipCompletedAt.Clear();
+        _pendingClips.Clear();
+        if (_converting)
+            foreach (var clip in _timeline.Clips) _pendingClips.Add((clip.Lane, clip.Start));
+    }
+
+    private void OnClipSweepTick(object? sender, object args)
+    {
+        if (!_isActive || !StudioMotion.Enabled || !_clipCompletedAt.Values.Any(start => Stopwatch.GetElapsedTime(start).TotalMilliseconds < 350))
+            _clipSweepTimer?.Stop();
+        DrawTimeline();
+    }
+
+    private Color ClipProgressColor(Color color, string lane, double start)
+    {
+        var key = (lane, start);
+        bool pending = _converting && start / _timeline.Duration * 100 > _scrubPercent;
+        if (pending) _pendingClips.Add(key);
+        else if (_pendingClips.Remove(key) && (_converting || _scrubPercent >= 100) && _isActive && StudioMotion.Enabled)
+        {
+            _clipCompletedAt[key] = Stopwatch.GetTimestamp();
+            if (_clipSweepTimer is null)
+            {
+                _clipSweepTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                _clipSweepTimer.Tick += OnClipSweepTick;
+            }
+            _clipSweepTimer.Start();
+        }
+        float progress = pending ? 0 : _clipCompletedAt.TryGetValue(key, out long began) && StudioMotion.Enabled
+            ? StudioMotion.Progress(Stopwatch.GetElapsedTime(began).TotalMilliseconds / 350) : 1;
+        float gray = .2126f * color.R + .7152f * color.G + .0722f * color.B;
+        float saturation = .35f + .65f * progress, brightness = .72f + .28f * progress;
+        byte Channel(byte value) => (byte)Math.Clamp(Math.Round((gray + (value - gray) * saturation) * brightness), 0, 255);
+        return Color.FromArgb((byte)(105 + (color.A - 105) * progress), Channel(color.R), Channel(color.G), Channel(color.B));
+    }
     private void OnToggleAdvanced(object sender, RoutedEventArgs args)
     {
         AdvancedPanel.Visibility = AdvancedPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
@@ -56,6 +99,7 @@ public sealed partial class TimelinePage
         var timeline = draft is Stage4DraftDisplay display ? display.Timeline : draft is null ? new Stage4Timeline() : await Task.Run(() => Stage4Timeline.Read(draft.JsonPath));
         if (version != _timelineVersion) return;
         _timeline = timeline;
+        ResetClipSweep();
         _waveformOperation?.Cancel();
         _scrubPercent = 0;
         DraftTitle.Text = draft?.DisplayTitle ?? "选择草稿";
@@ -166,8 +210,7 @@ public sealed partial class TimelinePage
                 float clipWidth = Math.Max(1, Math.Min((float)(clip.Duration / _timeline.Duration * laneWidth), width - left));
                 var bounds = new Rect(left, top + 4, clipWidth, 26);
                 Color clipColor = LaneColor(lane, accent, warning);
-                if (_converting && clip.Start / _timeline.Duration * 100 > _scrubPercent)
-                    clipColor = WithAlpha(clipColor, 105);
+                clipColor = ClipProgressColor(clipColor, lane, clip.Start);
                 session.FillRoundedRectangle(bounds, 4, 4, clipColor);
 
                 if (clip.Waveform.Count > 0 && lane.StartsWith('A'))
