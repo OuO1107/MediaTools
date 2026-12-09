@@ -257,6 +257,25 @@ internal static class BossKeyAutoControllerSelfTest
         Check(!start.UseShellExecute && start.CreateNoWindow && string.IsNullOrEmpty(start.Verb), "计划任务触发不提权、不弹控制台");
         Check(start.ArgumentList.SequenceEqual(new[] { "/Run", "/TN", "MediaTools-BossKeyAgent" }), "固定任务名与无凭据本机触发参数");
         Check(Path.GetFileName(start.FileName) == "schtasks.exe", "使用系统任务触发器，不把GUI当agent启动器");
+        Check(BossKeyController.HandshakeBudget >= TimeSpan.FromSeconds(30),
+            "控制器握手预算必须覆盖守护进程 30s 的 hello 预算");
+        ProcessStartInfo register = BossKeyTaskRegistration.Create(@"C:\Program Files\MediaTools\bosskey-agent\MediaTools.BossKeyAgent.exe", @"[LOCAL_USER_PATH]");
+        Check(!register.UseShellExecute && register.CreateNoWindow, "计划任务注册同样静默执行");
+        Check(register.ArgumentList.Contains("/RL") && register.ArgumentList.Contains("HIGHEST"),
+            "计划任务注册带 /RL HIGHEST，从根上消灭「实际注册为无」");
+        Check(register.ArgumentList.Contains("/F") && register.ArgumentList.Contains("/TN")
+            && register.ArgumentList.Contains(BossKeyTaskRegistration.TaskName), "注册固定任务名并可覆盖旧定义");
+        string trigger = register.ArgumentList[register.ArgumentList.IndexOf("/TR") + 1];
+        Check(trigger.Contains("--params-file", StringComparison.Ordinal)
+            && trigger.Contains("bosskey-launch.json", StringComparison.Ordinal)
+            && trigger.Contains("MediaTools.BossKeyAgent.exe", StringComparison.Ordinal),
+            "任务动作直接带交接文件，守护进程无需交互参数");
+        bool missingAgentNamed = false;
+        try { BossKeyController.ResolveAgentPath(); }
+        catch (FileNotFoundException error) { missingAgentNamed = error.Message.Contains("缺少bosskey-agent", StringComparison.Ordinal); }
+        catch (Exception) { }
+        Check(missingAgentNamed || File.Exists(BossKeyController.ResolveAgentPath()),
+            "守护进程定位失败时文案仍可诊断（或真实存在可直接启动）");
         Directory.CreateDirectory(args[0]);
         await Failures(args[0]); await Connected(args[0]); await UnconfirmedDisconnect(args[0]); await Disconnects(args[0]);
         Console.WriteLine($"自动启动controller夹具：{_count} assertions PASS；真实管道仅用于本机夹具，不是Windows身份/计划任务验证。");

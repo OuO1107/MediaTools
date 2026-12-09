@@ -83,10 +83,14 @@ public sealed partial class MainWindow
     private void OnShellActivated(object sender, WindowActivatedEventArgs args)
     {
         if (_isClosed || args.WindowActivationState == WindowActivationState.Deactivated) return;
+        ApplyShellSurfaces();
         UpdateTitleBarColors();
     }
     private void OnShellActualThemeChanged(FrameworkElement sender, object args)
     {
+        // 主题一变就把外壳底色、Mica、标题栏三件事一起打齐；只刷标题栏就是拼花的来源。
+        ApplyShellSurfaces();
+        _backdrop?.ApplyTheme(ShellRoot.ActualTheme);
         if (_loaded) UpdateNoise();
         if (!_isClosed) UpdateTitleBarColors();
     }
@@ -103,13 +107,31 @@ public sealed partial class MainWindow
         ThemeIcon.Data = geometry;
         if (_isClosed || !AppWindowTitleBar.IsCustomizationSupported()) return;
         var bar = AppWindow.TitleBar;
+        // 高对比度让系统绘制；正常主题全部用令牌色显式给值，深色/浅色来回切不残留半套颜色。
         bar.BackgroundColor = bar.ForegroundColor = bar.InactiveBackgroundColor = bar.InactiveForegroundColor = null;
-        bar.ButtonHoverBackgroundColor = bar.ButtonHoverForegroundColor = bar.ButtonPressedBackgroundColor = bar.ButtonPressedForegroundColor = null;
-        bar.ButtonInactiveForegroundColor = null;
+        bar.ButtonInactiveForegroundColor = bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = null;
         bar.PreferredTheme = ShellRoot.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
-        // 高对比度让系统绘制；正常主题只设置常态透明底，关闭按钮仍采用系统危险色。
-        bool highContrast = new global::Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
-        bar.ButtonForegroundColor = highContrast ? null : ShellRoot.ActualTheme == ElementTheme.Dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
-        bar.ButtonBackgroundColor = bar.ButtonInactiveBackgroundColor = highContrast ? null : Microsoft.UI.Colors.Transparent;
+        if (StudioAccessibility.HighContrast)
+        {
+            bar.ButtonForegroundColor = bar.ButtonBackgroundColor = bar.InactiveBackgroundColor = null;
+            bar.ButtonHoverBackgroundColor = bar.ButtonPressedBackgroundColor = null;
+            return;
+        }
+        var primary = ThemeColor("StudioTextPrimaryBrush");
+        var tertiary = ThemeColor("StudioTextTertiaryBrush");
+        var hover = ThemeColor("StudioSurfaceControlBrush");
+        bar.ButtonForegroundColor = primary;
+        bar.ButtonInactiveForegroundColor = tertiary;
+        bar.ButtonBackgroundColor = bar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+        // 系统三键的悬浮/按下底一律取令牌表面色，浅色下不会再出现"白底白钮"或"深色残影"。
+        bar.ButtonHoverBackgroundColor = bar.ButtonPressedBackgroundColor = hover;
+        bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = primary;
+    }
+
+    private global::Windows.UI.Color ThemeColor(string key)
+    {
+        if (StudioMotion.Brush(ShellRoot, key) is Microsoft.UI.Xaml.Media.SolidColorBrush brush)
+            return global::Windows.UI.Color.FromArgb(255, brush.Color.R, brush.Color.G, brush.Color.B);
+        return ShellRoot.ActualTheme == ElementTheme.Dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
     }
 }

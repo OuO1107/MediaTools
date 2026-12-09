@@ -215,7 +215,81 @@ internal static class Stage5BossKeyMultiTargetSelfTest
         Preferences(args[0]);
         Targets();
         Protocol();
+        Wire();
         Console.WriteLine($"阶段5老板键多目标自测：{_assertions} assertions PASS。");
         return 0;
+    }
+
+    /// <summary>
+    /// 握手通道语义：#3 的退出码 1 就是"取消被 ReadExactlyAsync 伪装成 EOF"造成的，
+    /// 这里把取消、真 EOF、半帧超时、完整帧四条路径分别钉住。
+    /// </summary>
+    private static void Wire()
+    {
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        using var empty = new MemoryStream();
+        bool cancelIsCancel = false;
+        try { BossKeyWire.ReadAsync(empty, cancelled.Token).GetAwaiter().GetResult(); }
+        catch (OperationCanceledException) { cancelIsCancel = true; }
+        catch (EndOfStreamException) { }
+        Check(cancelIsCancel, "读取已被取消时抛取消，而不是伪装成对端 EOF（退出码1 的根因）");
+
+        bool closedIsEof = false;
+        try { BossKeyWire.ReadAsync(empty, CancellationToken.None).GetAwaiter().GetResult(); }
+        catch (EndOfStreamException) { closedIsEof = true; }
+        Check(closedIsEof, "对端真的关闭时才报 EOF");
+
+        var stalled = new StallStream(BitConverter.GetBytes(64));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+        bool halfFrameIsCancel = false;
+        try { BossKeyWire.ReadAsync(stalled, timeout.Token).GetAwaiter().GetResult(); }
+        catch (OperationCanceledException) { halfFrameIsCancel = true; }
+        catch (EndOfStreamException) { }
+        Check(halfFrameIsCancel, "正文只到一半时超时同样抛取消，不会跨过 6 秒预算直接退出");
+
+        using var buffer = new MemoryStream();
+        BossKeyWire.WriteAsync(buffer, new BossKeyPacket { Id = 7, Kind = "hello", Modifiers = 3, Key = 0x48 },
+            CancellationToken.None).GetAwaiter().GetResult();
+        buffer.Position = 0;
+        BossKeyPacket round = BossKeyWire.ReadAsync(buffer, CancellationToken.None).GetAwaiter().GetResult();
+        Check(round.Id == 7 && round.Kind == "hello" && round.Chord == BossKeyChord.Default,
+            "正常帧仍能一次读满，握手主路径没有回退");
+
+        Check(BossKeyAgentExitException.HandshakeTimeoutExitCode == 3, "握手超时使用独立退出码 3");
+        Check(new BossKeyAgentExitException(3).Message.Contains("握手等待超时", StringComparison.Ordinal),
+            "退出码 3 直接说人话，不再甩「代码1」");
+        Check(new BossKeyAgentExitException(1).Message.Contains("不是握手超时", StringComparison.Ordinal),
+            "未预期异常仍保留代码 1 语义");
+        Check(new BossKeyAgentExitException(BossKeyIdentityException.AgentExitCode).Message.Contains("身份核验", StringComparison.Ordinal),
+            "身份拒绝仍是退出码 10 且文案可诊断");
+    }
+
+    /// <summary>只喂 4 字节长度头就卡住的流，用来模拟"主程序迟迟不发 hello"。</summary>
+    private sealed class StallStream(byte[] prefix) : Stream
+    {
+        private int _offset;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            if (_offset < prefix.Length)
+            {
+                int take = Math.Min(buffer.Length, prefix.Length - _offset);
+                prefix.AsSpan(_offset, take).CopyTo(buffer.Span);
+                _offset += take;
+                return take;
+            }
+            await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
+            return 0;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }
