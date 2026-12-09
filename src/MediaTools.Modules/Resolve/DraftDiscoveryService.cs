@@ -9,16 +9,136 @@ namespace MediaTools.Modules.Resolve
     /// <summary>
     /// 剪映草稿扫描。逻辑从素材工作台的 WpfApp.cs 抽出来，
     /// 原来是 UI 里的私有方法，现在独立成服务，可测试、可复用。
+    ///
+    /// 新版剪映（11.x）有两种子时间线布局，扫描必须都认：
+    ///   .../&lt;工程&gt;/Timelines/&lt;guid&gt;/draft_content.json   旧版多时间线
+    ///   .../&lt;工程&gt;/subdraft/&lt;guid&gt;/draft_content.json    新版复合片段子草稿
+    /// 过去只认 /Timelines/，于是 subdraft 下每条子草稿都被当成独立工程，
+    /// 工程数被放大、缩进层级失效、标题退化成 GUID、输出目录还落进 GUID 目录。
     /// </summary>
     public class DraftDiscoveryService
     {
         private const string ModuleName = "Resolve";
         private const int MaxDepth = 4;
         private const string DraftFileName = "draft_content.json";
+        private const string SubDraftConfigName = "sub_draft_config.json";
 
         private static readonly string[] SkipFolders = { "Resources", "video", "common_attachment" };
+        private static readonly string[] SubTimelineMarkers = { "/timelines/", "/subdraft/" };
 
+        /// <summary>
+        /// 同一根目录的重复扫描结果缓存。改造前每次切页/连点扫描都整盘重走一遍
+        /// （日志里出现过连续 9 次「扫描到 757 个工程，1062 条时间线」），
+        /// 757 个草稿的全盘遍历要好几秒，点草稿切时间线根本快不起来。
+        /// </summary>
+        private static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(8);
+        private static readonly object CacheGate = new object();
+        private static readonly Dictionary<string, ScanCache> Cache = new Dictionary<string, ScanCache>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, object> Gates = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+
+        private sealed class ScanCache
+        {
+            public DateTime ScannedAt;
+            public DateTime RootStamp;
+            public List<ProjectEntry> Projects;
+        }
+
+        /// <summary>扫描草稿目录；相同根目录在缓存有效期内直接复用上次结果。</summary>
         public List<ProjectEntry> Scan(string root)
+        {
+            return Scan(root, false);
+        }
+
+        /// <summary>refresh=true 表示用户明确要求重新发现，跳过结果缓存。</summary>
+        public List<ProjectEntry> Scan(string root, bool refresh)
+        {
+            if (string.IsNullOrEmpty(root)) return new List<ProjectEntry>();
+
+            string key;
+            try { key = Path.GetFullPath(root); }
+            catch (Exception) { key = root; }
+
+            object gate;
+            lock (CacheGate)
+            {
+                if (!Gates.TryGetValue(key, out gate))
+                {
+                    gate = new object();
+                    Gates[key] = gate;
+                }
+            }
+
+            // 同一根目录的并发请求串行化：后到的请求会在第一个扫完后命中缓存，
+            // 不再各自重走一遍全盘遍历。
+            lock (gate)
+            {
+                DateTime stamp = Stamp(key);
+                if (!refresh)
+                {
+                    lock (CacheGate)
+                    {
+                        ScanCache cached;
+                        if (Cache.TryGetValue(key, out cached) && cached.RootStamp == stamp
+                            && DateTime.UtcNow - cached.ScannedAt < CacheLifetime)
+                        {
+                            AppLog.Info(ModuleName, "复用草稿扫描结果（" + cached.Projects.Count + " 个工程），跳过重复全盘扫描。");
+                            return Clone(cached.Projects);
+                        }
+                    }
+                }
+
+                List<ProjectEntry> projects = ScanCore(key);
+                lock (CacheGate)
+                {
+                    Cache[key] = new ScanCache { ScannedAt = DateTime.UtcNow, RootStamp = stamp, Projects = projects };
+                }
+                return Clone(projects);
+            }
+        }
+
+        /// <summary>目录/文件最后写入时间：子目录增删改名都会变，用它做缓存有效性戳。</summary>
+        private static DateTime Stamp(string key)
+        {
+            try
+            {
+                if (Directory.Exists(key)) return Directory.GetLastWriteTimeUtc(key);
+                if (File.Exists(key)) return File.GetLastWriteTimeUtc(key);
+            }
+            catch (Exception) { }
+            return DateTime.MinValue;
+        }
+
+        /// <summary>
+        /// 缓存里保存的是「干净」实例，对外必须给副本：
+        /// 展示层会把 Drafts 换成 Stage4DraftDisplay，直接返回缓存实例会污染下一次结果。
+        /// </summary>
+        private static List<ProjectEntry> Clone(List<ProjectEntry> source)
+        {
+            List<ProjectEntry> copy = new List<ProjectEntry>(source.Count);
+            foreach (ProjectEntry project in source)
+            {
+                ProjectEntry clone = new ProjectEntry();
+                clone.Name = project.Name;
+                clone.Path = project.Path;
+                clone.Modified = project.Modified;
+                foreach (DraftEntry draft in project.Drafts)
+                {
+                    DraftEntry item = new DraftEntry();
+                    item.Title = draft.Title;
+                    item.JsonPath = draft.JsonPath;
+                    item.ProjectPath = draft.ProjectPath;
+                    item.OutputDirectory = draft.OutputDirectory;
+                    item.Subtitle = draft.Subtitle;
+                    item.IsSubTimeline = draft.IsSubTimeline;
+                    item.Modified = draft.Modified;
+                    clone.Drafts.Add(item);
+                }
+                copy.Add(clone);
+            }
+            return copy;
+        }
+
+        private List<ProjectEntry> ScanCore(string root)
         {
             List<ProjectEntry> projects = new List<ProjectEntry>();
             if (string.IsNullOrEmpty(root)) return projects;
@@ -40,9 +160,10 @@ namespace MediaTools.Modules.Resolve
             Dictionary<string, ProjectEntry> map = new Dictionary<string, ProjectEntry>();
             Dictionary<string, Dictionary<string, string>> timelineNames =
                 new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> namesLoaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string file in draftFiles)
             {
-                DraftEntry entry = Build(file, timelineNames);
+                DraftEntry entry = Build(file, timelineNames, namesLoaded);
                 string projectPath = entry.ProjectPath;
                 ProjectEntry project;
                 if (!map.TryGetValue(projectPath, out project))
@@ -82,12 +203,21 @@ namespace MediaTools.Modules.Resolve
             foreach (string child in children)
             {
                 string name = Path.GetFileName(child);
-                if (Array.IndexOf(SkipFolders, name) >= 0) continue;
+                if (IsSkipped(name)) continue;
                 Collect(child, depth + 1, found);
             }
         }
 
-        private static DraftEntry Build(string jsonPath, Dictionary<string, Dictionary<string, string>> timelineNames)
+        /// <summary>过去用 Ordinal 区分大小写比较，实际目录大小写不一致时会漏跳过。</summary>
+        private static bool IsSkipped(string name)
+        {
+            foreach (string skip in SkipFolders)
+                if (string.Equals(skip, name, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static DraftEntry Build(string jsonPath, Dictionary<string, Dictionary<string, string>> timelineNames,
+            HashSet<string> namesLoaded)
         {
             DraftEntry entry = new DraftEntry();
             entry.JsonPath = jsonPath;
@@ -102,14 +232,20 @@ namespace MediaTools.Modules.Resolve
 
             DirectoryInfo directory = Directory.GetParent(jsonPath);
             string lower = jsonPath.Replace('\\', '/').ToLowerInvariant();
-            int marker = lower.LastIndexOf("/timelines/", StringComparison.Ordinal);
+            int marker = -1;
+            foreach (string candidate in SubTimelineMarkers)
+            {
+                marker = lower.LastIndexOf(candidate, StringComparison.Ordinal);
+                if (marker >= 0) break;
+            }
 
             if (marker >= 0)
             {
                 entry.IsSubTimeline = true;
                 string projectRoot = jsonPath.Substring(0, marker);
                 entry.ProjectPath = projectRoot;
-                entry.Title = ReadSubTimelineName(projectRoot, directory == null ? string.Empty : directory.Name, timelineNames);
+                string folderName = directory == null ? string.Empty : directory.Name;
+                entry.Title = ReadSubTimelineName(projectRoot, directory, folderName, timelineNames, namesLoaded);
                 entry.Subtitle = "子时间线";
             }
             else
@@ -126,29 +262,73 @@ namespace MediaTools.Modules.Resolve
 
         /// <summary>
         /// 同次扫描每个 project.json 只读取、解析一次；id/name 必须来自同一个对象。
+        /// 新版 subdraft 子草稿的名字不在 project.json 里，改读同目录的 sub_draft_config.json。
         /// </summary>
-        private static string ReadSubTimelineName(string projectRoot, string folderName,
-            Dictionary<string, Dictionary<string, string>> timelineNames)
+        private static string ReadSubTimelineName(string projectRoot, DirectoryInfo directory, string folderName,
+            Dictionary<string, Dictionary<string, string>> timelineNames, HashSet<string> namesLoaded)
         {
             Dictionary<string, string> names;
-            if (timelineNames.TryGetValue(projectRoot, out names))
-                return names.TryGetValue(folderName, out string cached) ? cached : folderName;
-            names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            // 无清单／坏 JSON 也在本次扫描缓存，避免每条子时间线重复失败。
-            timelineNames[projectRoot] = names;
+            if (!timelineNames.TryGetValue(projectRoot, out names))
+            {
+                names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                // 无清单／坏 JSON 也在本次扫描缓存，避免每条子时间线重复失败。
+                timelineNames[projectRoot] = names;
+            }
+
+            if (!namesLoaded.Contains(projectRoot))
+            {
+                namesLoaded.Add(projectRoot);
+                try
+                {
+                    string projectJson = Path.Combine(projectRoot, "Timelines", "project.json");
+                    if (File.Exists(projectJson))
+                    {
+                        string text = File.ReadAllText(projectJson);
+                        using (JsonDocument document = JsonDocument.Parse(text))
+                            CollectTimelineNames(document.RootElement, names);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn(ModuleName, "读取子时间线名称失败，使用目录名代替。", ex);
+                }
+            }
+
+            string title;
+            if (names.TryGetValue(folderName, out title)) return title;
+            if (directory != null)
+            {
+                string subDraftName = ReadSubDraftConfigName(Path.Combine(directory.FullName, SubDraftConfigName));
+                if (subDraftName.Length > 0)
+                {
+                    names[folderName] = subDraftName;
+                    return subDraftName;
+                }
+            }
+            return folderName;
+        }
+
+        /// <summary>sub_draft_config.json 只有几百字节，直接读 name；读不到就用目录名。</summary>
+        private static string ReadSubDraftConfigName(string configPath)
+        {
             try
             {
-                string projectJson = Path.Combine(projectRoot, "Timelines", "project.json");
-                if (!File.Exists(projectJson)) return folderName;
-                string text = File.ReadAllText(projectJson);
-                using (JsonDocument document = JsonDocument.Parse(text))
-                    CollectTimelineNames(document.RootElement, names);
+                if (!File.Exists(configPath)) return string.Empty;
+                if (new FileInfo(configPath).Length > 256 * 1024) return string.Empty;
+                using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(configPath)))
+                {
+                    JsonElement name;
+                    if (document.RootElement.ValueKind == JsonValueKind.Object
+                        && document.RootElement.TryGetProperty("name", out name)
+                        && name.ValueKind == JsonValueKind.String)
+                        return (name.GetString() ?? string.Empty).Trim();
+                }
             }
             catch (Exception ex)
             {
-                AppLog.Warn(ModuleName, "读取子时间线名称失败，使用目录名代替。", ex);
+                AppLog.Warn(ModuleName, "读取 sub_draft_config.json 失败，使用目录名代替。", ex);
             }
-            return names.TryGetValue(folderName, out string title) ? title : folderName;
+            return string.Empty;
         }
 
         private static void CollectTimelineNames(JsonElement element, Dictionary<string, string> names)

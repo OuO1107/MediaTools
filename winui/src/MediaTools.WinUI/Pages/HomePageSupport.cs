@@ -21,12 +21,20 @@ internal static class HomePageSupport
         var drafts = TimelinePageSupport.Flatten(new DraftDiscoveryService().Scan(string.IsNullOrWhiteSpace(root) ? DefaultDraftRoot : root));
         return drafts.OrderByDescending(d => d.Modified).Take(12).Select(ReadDraft).ToArray();
     }
-    private static HomeDraft ReadDraft(DraftEntry draft)
+    /// <summary>首页卡片读取单条草稿。internal 是为了让自测工程能对它做真实运行时验证。</summary>
+    internal static HomeDraft ReadDraft(DraftEntry draft)
     {
         try
         {
-            if (new FileInfo(draft.JsonPath).Length > 32 * 1024 * 1024) return new(draft, "草稿较大 · 点击打开", 0, []);
-            using var json = JsonDocument.Parse(File.ReadAllText(draft.JsonPath));
+            var file = new FileInfo(draft.JsonPath);
+            if (!file.Exists) return new(draft, "草稿已不在磁盘上 · 点击打开", 0, []);
+            if (file.Length > 32 * 1024 * 1024) return new(draft, "草稿较大 · 点击打开", 0, []);
+            // 首页 03 时间线卡片必须走时间线页同一套解密读取入口。
+            // 过去这里直接 File.ReadAllText + JsonDocument.Parse，加密草稿首字节是
+            // base64 字符（'g' …），必然抛 JsonException，卡片就永远停在
+            // 「草稿预览暂不可读 · 点击打开」——同一个草稿在首页看不到、进转换页才有。
+            Stage4DraftText content = Stage4DraftReader.Read(draft.JsonPath);
+            using var json = JsonDocument.Parse(content.Text);
             var root = json.RootElement;
             double duration = Number(root, "duration") / 1_000_000;
             double fps = Number(root, "fps");
@@ -48,7 +56,13 @@ internal static class HomePageSupport
             }
             string detail = duration > 0 ? TimeSpan.FromSeconds(duration).ToString(@"hh\:mm\:ss") : "时长未知";
             detail += fps > 0 ? $" · {fps:0.##} FPS" : " · 帧率未知";
+            if (content.Decrypted) detail += " · 已解密";
             return new(draft, detail, duration, segments.ToArray());
+        }
+        catch (Stage4DraftReadException error)
+        {
+            // 加密但解不开：要说清是缺组件还是被剪映拒绝，别让用户以为草稿坏了。
+            return new(draft, error.Summary + " · 点击打开", 0, []);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or OverflowException)
         { return new(draft, "草稿预览暂不可读 · 点击打开", 0, []); }
