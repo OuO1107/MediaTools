@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
@@ -24,10 +25,12 @@ public sealed partial class MainWindow
 {
     private readonly BitmapImage _noise = new(new Uri("ms-appx:///Assets/noise.png"));
     private int _noiseColumns, _noiseRows;
+    // 首次入场才播淡入；缓存页回切一律直落终态，绝不把 Opacity 打回 0（全 7 页闪屏的根因）。
+    private readonly HashSet<Type> _revealedPages = new();
 
     private void UpdateNoise()
     {
-        bool contrast = new global::Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
+        bool contrast = StudioAccessibility.HighContrast;
         NoiseLayer.Visibility = contrast ? Visibility.Collapsed : Visibility.Visible;
         if (contrast) return;
         int columns = (int)Math.Ceiling(ShellRoot.ActualWidth / 256);
@@ -77,16 +80,46 @@ public sealed partial class MainWindow
     {
         if (sender is not Page page) return;
         StudioMotion.Wire(page);
-        // 每次进入缓存页也重放；不依赖 WinUI 默认导航动画的固定时长。
+        // 只在每个页面第一次入场时播淡入；缓存页再次切入必须保持已渲染状态直接可见，
+        // 否则 StopAnimation 后强制 InsertKeyFrame(0, 0) 会擦掉已画好的页面，露出底色闪一帧。
+        if (!_revealedPages.Add(page.GetType())) return;
         if (page is Pages.HomePage home) home.Reveal();
         else if (page is Pages.SettingsPage settings) settings.Reveal();
         else
         {
             var header = page.FindName("HeaderGrid") ?? page.FindName("PageHeader");
             var workspace = page.FindName("ContentGrid") ?? page.FindName("WorkspaceGrid") ?? page.FindName("SorterWorkspace") ?? page.FindName("BossWorkspace");
-            if (header is FrameworkElement title) StudioMotion.Reveal(title, 0);
-            if (workspace is FrameworkElement area) StudioMotion.Reveal(area, 40);
+            if (header is FrameworkElement title) StudioMotion.Reveal(title, 0, 200, 4);
+            if (workspace is FrameworkElement area) StudioMotion.Reveal(area, 40, 200, 4);
         }
+    }
+
+    /// <summary>显式重设外壳自有底色：承载 RequestedTheme 的元素不会重解析解析期定值的 ThemeResource。</summary>
+    internal void ApplyShellSurfaces()
+    {
+        var theme = ShellRoot.ActualTheme;
+        var window = StudioMotion.Brush(ShellRoot, "StudioWindowBrush", theme);
+        ShellRoot.Background = window;
+        Navigation.PaneBackground = window;
+        var border = StudioMotion.Brush(ShellRoot, "StudioBorderBrush", theme);
+        if (TitleBarSurface is not null) TitleBarSurface.BorderBrush = border;
+        if (NavPaneSurface is not null) NavPaneSurface.BorderBrush = border;
+        VerifyShellSurfaceTone(theme, window);
+    }
+
+    internal void SyncBackdropTheme() => _backdrop?.ApplyTheme(ShellRoot.ActualTheme);
+
+    // 运行期验收：浅色底亮度必须 >220、深色底 <40，取错字典（拼花）当场暴露而不是靠肉眼。
+    private bool _surfaceToneReported;
+    private void VerifyShellSurfaceTone(ElementTheme theme, Brush brush)
+    {
+        if (StudioAccessibility.HighContrast || brush is not SolidColorBrush solid) return;
+        bool ok = theme == ElementTheme.Light ? StudioSurfaceTone.IsLightSurface(solid.Color) : StudioSurfaceTone.IsDarkSurface(solid.Color);
+        if (ok) { _surfaceToneReported = false; return; }
+        if (_surfaceToneReported) return;
+        _surfaceToneReported = true;
+        Host.ReportRuntimeFailure($"外壳底色未随主题刷新（亮度 {StudioSurfaceTone.Brightness(solid.Color):0}，主题 {theme}）。",
+            new InvalidOperationException("ShellRoot.Background 与当前主题不一致。"));
     }
 
     private void InstallShellVisuals()
@@ -153,7 +186,7 @@ internal static class StudioMotion
     private static readonly ConditionalWeakTable<Button, PressState> PressStates = new();
     private static readonly ConditionalWeakTable<Shape, Microsoft.UI.Composition.SpriteVisual> Glows = new();
     private sealed class PressState { public bool PointerPressed; public bool KeyboardPressed; }
-    internal static bool Enabled => new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+    internal static bool Enabled => StudioAccessibility.AnimationsEnabled;
     internal static KeySpline Spline(bool cssEase = true) => new()
     {
         ControlPoint1 = cssEase ? new Point(.25, .1) : new Point(.16, 1),
@@ -229,14 +262,16 @@ internal static class StudioMotion
         shadow.Color = color; shadow.BlurRadius = radius; shadow.Opacity = .65f;
         shadow.Mask = element.GetAlphaMask();
     }
-    internal static Brush Brush(FrameworkElement owner, string key)
+    internal static Brush Brush(FrameworkElement owner, string key) => Brush(owner, key, owner.ActualTheme);
+    internal static Brush Brush(FrameworkElement owner, string key, ElementTheme theme)
     {
-        string theme = new global::Windows.UI.ViewManagement.AccessibilitySettings().HighContrast ? "HighContrast" : owner.ActualTheme == ElementTheme.Light ? "Light" : "Default";
+        // 高对比度一律取系统色字典；正常主题按调用方给的显式主题取，避免主题切换瞬间 owner.ActualTheme 滞后。
+        string name = StudioAccessibility.HighContrast ? "HighContrast" : theme == ElementTheme.Light ? "Light" : "Default";
         foreach (var dictionary in Application.Current.Resources.MergedDictionaries)
-            if (dictionary.ThemeDictionaries.TryGetValue(theme, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush) return brush;
+            if (dictionary.ThemeDictionaries.TryGetValue(name, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush) return brush;
         return (Brush)Application.Current.Resources[key];
     }
-    internal static void Reveal(FrameworkElement element, int delay, int duration = 450, float y = 10, bool cssEase = false)
+    internal static void Reveal(FrameworkElement element, int delay, int duration = 220, float y = 6, bool cssEase = false)
     {
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
         var visual = ElementCompositionPreview.GetElementVisual(element);
@@ -388,6 +423,106 @@ internal static class StudioMotion
             normal = Brush(button, "StudioBorderBrush"); Paint(false);
             button.Resources["ButtonBackgroundPointerOver"] = tile || pipe ? Brush(button, "StudioSurfaceCardBrush") : Brush(button, "StudioHoverBrush");
             button.Resources["ButtonBackgroundPressed"] = tile || pipe ? Brush(button, "StudioSurfaceCardBrush") : Brush(button, "StudioSurfaceControlBrush");
+        };
+    }
+}
+
+/// <summary>系统外观单一入口：只读 Win32 SPI，不创建 WinRT 事件源（0x80070490 ELEMENT_NOT_FOUND 的根因）。</summary>
+internal static class StudioAccessibility
+{
+    private const uint SpiGetHighContrast = 0x0042;
+    private const uint SpiGetClientAreaAnimation = 0x1042;
+    private const uint HcfHighContrastOn = 0x00000001;
+    private static bool _contrast, _animations = true;
+
+    internal static bool HighContrast => _contrast;
+    internal static bool AnimationsEnabled => _animations;
+
+    static StudioAccessibility() => Refresh();
+
+    /// <summary>重新读取一次系统设置；返回高对比度开关是否发生变化（供 UI 线程轮询）。</summary>
+    internal static bool Refresh()
+    {
+        bool contrast = ReadHighContrast();
+        bool animations = ReadAnimations();
+        bool changed = contrast != _contrast;
+        _contrast = contrast; _animations = animations;
+        return changed;
+    }
+
+    // 非打包环境里 AccessibilitySettings 没有宿主窗口可挂，add_HighContrastChanged 会返回 ELEMENT_NOT_FOUND；
+    // SPI 读取不依赖任何 WinRT 宿主，随系统设置即时变化。
+    private static bool ReadHighContrast()
+    {
+        try
+        {
+            var info = new HighContrastInfo { Size = (uint)Marshal.SizeOf<HighContrastInfo>() };
+            return SystemParametersInfo(SpiGetHighContrast, info.Size, ref info, 0) && (info.Flags & HcfHighContrastOn) != 0;
+        }
+        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException or MarshalDirectiveException) { return false; }
+    }
+    private static bool ReadAnimations()
+    {
+        try { return !SystemParametersInfo(SpiGetClientAreaAnimation, 0, out bool enabled, 0) || enabled; }
+        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException or MarshalDirectiveException) { return true; }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HighContrastInfo { public uint Size; public uint Flags; public nint DefaultScheme; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfo(uint action, uint parameter, ref HighContrastInfo info, uint winIni);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfo(uint action, uint parameter, [MarshalAs(UnmanagedType.Bool)] out bool enabled, uint winIni);
+}
+
+/// <summary>外壳底色亮度验收口径：浅色必须够亮、深色必须够暗，取错字典会立刻暴露。</summary>
+internal static class StudioSurfaceTone
+{
+    internal const double LightFloor = 220, DarkCeiling = 40;
+    /// <summary>Rec.709 亮度（0–255）。</summary>
+    internal static double Brightness(global::Windows.UI.Color color) => 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
+    internal static bool IsLightSurface(global::Windows.UI.Color color) => Brightness(color) > LightFloor;
+    internal static bool IsDarkSurface(global::Windows.UI.Color color) => Brightness(color) < DarkCeiling;
+}
+
+/// <summary>Mica 随主题实时同步；原来只在构造时 new 一次 MicaBackdrop，主题永远停在启动值。</summary>
+internal sealed class ShellBackdrop : SystemBackdrop
+{
+    private readonly Microsoft.UI.Composition.SystemBackdrops.MicaKind _kind;
+    private Microsoft.UI.Composition.SystemBackdrops.MicaController? _controller;
+    private Microsoft.UI.Composition.SystemBackdrops.SystemBackdropConfiguration? _configuration;
+    private ElementTheme _theme = ElementTheme.Default;
+
+    internal ShellBackdrop(Microsoft.UI.Composition.SystemBackdrops.MicaKind kind) => _kind = kind;
+
+    protected override void OnTargetConnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
+    {
+        base.OnTargetConnected(target, xamlRoot);
+        _configuration = new() { IsInputActive = true };
+        _controller = new Microsoft.UI.Composition.SystemBackdrops.MicaController { Kind = _kind };
+        _controller.AddSystemBackdropTarget(target);
+        _controller.SetSystemBackdropConfiguration(_configuration);
+        ApplyTheme(_theme);
+    }
+
+    protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target)
+    {
+        base.OnTargetDisconnected(target);
+        _controller?.Dispose(); _controller = null; _configuration = null;
+    }
+
+    /// <summary>主题切换时实时改写 SystemBackdropConfiguration.Theme，不重建整个窗口。</summary>
+    internal void ApplyTheme(ElementTheme theme)
+    {
+        _theme = theme;
+        if (_configuration is null) return;
+        _configuration.IsHighContrast = StudioAccessibility.HighContrast;
+        _configuration.Theme = theme switch
+        {
+            ElementTheme.Light => Microsoft.UI.Composition.SystemBackdrops.SystemBackdropTheme.Light,
+            ElementTheme.Dark => Microsoft.UI.Composition.SystemBackdrops.SystemBackdropTheme.Dark,
+            _ => Microsoft.UI.Composition.SystemBackdrops.SystemBackdropTheme.Default
         };
     }
 }

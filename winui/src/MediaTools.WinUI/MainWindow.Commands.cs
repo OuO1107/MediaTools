@@ -37,7 +37,11 @@ public sealed partial class MainWindow
     private void InstallKeyboard()
     {
         CommandResults.SelectionChanged += OnCommandSelectionChanged;
-        CommandResults.PointerMoved += OnCommandPointerMoved;
+        // 不依赖 ListView 的 ItemClick：容器一旦被重建，tap 手势就作废（鼠标点了既不开也不关的根因）。
+        // 直接在最外层拿 Tapped（handledEventsToo），从命中元素向上找 ListViewItem 自己执行。
+        CommandResults.AddHandler(UIElement.TappedEvent, new TappedEventHandler(OnCommandTapped), true);
+        CommandQuery.LostFocus += OnCommandFocusLost;
+        CommandResults.LostFocus += OnCommandFocusLost;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(SearchTrigger, "Ctrl+K");
         var search = new KeyboardAccelerator { Key = VirtualKey.K, Modifiers = global::Windows.System.VirtualKeyModifiers.Control };
         search.Invoked += (_, args) =>
@@ -103,7 +107,9 @@ public sealed partial class MainWindow
         _previousFocus = FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as Control;
         Navigation.IsEnabled = false;
         CommandOverlay.Visibility = Visibility.Visible;
-        CommandPanel.Margin = new Thickness(16, Math.Clamp(ShellRoot.ActualHeight * .11, 28, 110), 16, 24);
+        // 下限抬高到标题栏高度 + 16：面板首行结果不能被系统非客户区吃掉点击。
+        double titleHeight = ShellRoot.RowDefinitions[0].Height.Value > 0 ? ShellRoot.RowDefinitions[0].Height.Value : 44;
+        CommandPanel.Margin = new Thickness(16, Math.Max(titleHeight + 16, Math.Clamp(ShellRoot.ActualHeight * .11, 28, 110)), 16, 24);
         AnimateCommandPanel();
         CommandQuery.Text = string.Empty;
         FilterCommands();
@@ -112,11 +118,17 @@ public sealed partial class MainWindow
     }
     private void CloseCommands()
     {
-        CommandOverlay.Visibility = Visibility.Collapsed;
-        Navigation.IsEnabled = true;
-        UpdateTitleBarRegions();
-        if (_previousFocus?.Focus(FocusState.Programmatic) != true) SearchTrigger.Focus(FocusState.Programmatic);
-        _previousFocus = null;
+        if (_commandsClosing) return;
+        _commandsClosing = true;
+        try
+        {
+            CommandOverlay.Visibility = Visibility.Collapsed;
+            Navigation.IsEnabled = true;
+            UpdateTitleBarRegions();
+            if (_previousFocus?.Focus(FocusState.Programmatic) != true) SearchTrigger.Focus(FocusState.Programmatic);
+            _previousFocus = null;
+        }
+        finally { _commandsClosing = false; }
     }
     private void OnCommandBackdropTapped(object sender, TappedRoutedEventArgs args)
     {
@@ -127,20 +139,41 @@ public sealed partial class MainWindow
     {
         if (CommandResults is not null) FilterCommands();
     }
-    private void OnCommandPointerMoved(object sender, PointerRoutedEventArgs args)
+    private void OnCommandTapped(object sender, TappedRoutedEventArgs args)
     {
+        if (CommandOverlay.Visibility != Visibility.Visible) return;
         for (DependencyObject? current = args.OriginalSource as DependencyObject; current is not null; current = VisualTreeHelper.GetParent(current))
         {
             if (current is not ListViewItem item) continue;
             int index = CommandResults.IndexFromContainer(item);
-            if (index >= 0 && index != CommandResults.SelectedIndex) CommandResults.SelectedIndex = index;
+            // 命中条目即执行；滚动条、空白留白都不在 ListViewItem 内，不会被误当成命令。
+            if (index >= 0 && index < CommandResults.Items.Count && CommandResults.Items[index] is StudioCommand command)
+            {
+                args.Handled = true;
+                ExecuteCommand(command);
+            }
             return;
         }
     }
     private void OnCommandSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
+        // 只改当前行的 ↵ 标志；绝不重建 ItemsSource，否则 press/release 之间条目被换掉会吃掉鼠标点击。
         if (CommandResults.ItemsSource is not IEnumerable<StudioCommand> commands) return;
-        foreach (StudioCommand command in commands) command.ReturnVisibility = ReferenceEquals(command, CommandResults.SelectedItem) ? Visibility.Visible : Visibility.Collapsed;
+        int selected = CommandResults.SelectedIndex;
+        int index = 0;
+        foreach (StudioCommand command in commands)
+            command.ReturnVisibility = index++ == selected ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void OnCommandFocusLost(object sender, RoutedEventArgs args)
+    {
+        if (_commandsClosing || CommandOverlay.Visibility != Visibility.Visible) return;
+        // 焦点迁移是异步的：等一帧再看焦点是否仍留在面板内，避免误关。
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (_commandsClosing || _isClosed || CommandOverlay.Visibility != Visibility.Visible || ShellRoot.XamlRoot is null) return;
+            if (FocusManager.GetFocusedElement(ShellRoot.XamlRoot) is DependencyObject focused && IsWithin(focused, CommandOverlay)) return;
+            CloseCommands();
+        });
     }
     private void FilterCommands()
     {
@@ -159,11 +192,11 @@ public sealed partial class MainWindow
     }
     private void ExecuteCommand(StudioCommand command)
     {
+        if (CommandOverlay.Visibility != Visibility.Visible) return;
         CloseCommands();
         try { command.Execute(); }
         catch (Exception error) { Host.ReportRuntimeFailure("命令执行失败。", error); ShowToast("操作未完成：" + error.Message); }
     }
-    private void OnCommandItemClick(object sender, ItemClickEventArgs args) { if (args.ClickedItem is StudioCommand command) ExecuteCommand(command); }
     private void OnCommandQueryKeyDown(object sender, KeyRoutedEventArgs args)
     {
         if (args.Key is VirtualKey.Down or VirtualKey.Up)
