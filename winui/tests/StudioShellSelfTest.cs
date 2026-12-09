@@ -1,3 +1,4 @@
+#nullable enable
 // 平台替身只隔离系统色读取与资源容器；颜色算法、任务与设置使用真实生产源码。
 using System;
 using System.Collections.Generic;

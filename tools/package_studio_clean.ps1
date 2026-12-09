@@ -173,6 +173,10 @@ $publishArgs = @(
     '--self-contained', 'true',
     '-p:Platform=x64',
     '-p:WindowsAppSDKSelfContained=true',
+    # 自包含必须同时关掉 Windows App SDK 引导器：留着它会在启动时去激活系统里的
+    # WindowsAppRuntime 框架包，与本目录自带的 WinUI 运行时混用，进程会卡死在
+    # `new Window()`（无窗口、无异常、诊断日志停在 App.MainWindow.begin）。
+    '-p:WindowsAppSdkBootstrapInitialize=false',
     '-p:PublishSingleFile=false',
     '-p:DebugType=None',
     '-p:GenerateDocumentationFile=false',
@@ -183,6 +187,25 @@ $publishArgs = @(
 & dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败，退出码 $LASTEXITCODE" }
 Write-Ok 'dotnet publish 完成'
+
+# WinUI 3 的 dotnet publish 不会把本工程的 resources.pri 与编译后的 .xbf 带进 -o 目录
+# （它们只在 bin\<Platform>\<Configuration>\<tfm>\<rid> 里），漏掉时程序一启动就在
+# AccentResources 读 App.Resources 时抛「Sequence contains no matching element」直接退出。
+# 这里从同一次发布的构建输出原样补齐，缺一个都不出包。
+$releaseOutput = Join-Path $winUiDir 'bin/x64/Release/net10.0-windows10.0.26100.0/win-x64'
+$appPri = Join-Path $releaseOutput 'MediaTools.WinUI.pri'
+if (-not (Test-Path -LiteralPath $appPri)) { throw "构建输出里找不到 MediaTools.WinUI.pri：$appPri" }
+Copy-Item -LiteralPath $appPri -Destination $OutputDirectory -Force
+$xbfFiles = @(Get-ChildItem -LiteralPath $releaseOutput -Recurse -Filter '*.xbf' -File -ErrorAction SilentlyContinue)
+if ($xbfFiles.Count -eq 0) { throw "构建输出里找不到任何 .xbf：$releaseOutput" }
+foreach ($xbf in $xbfFiles) {
+    $relative = [System.IO.Path]::GetRelativePath($releaseOutput, $xbf.FullName)
+    $target = Join-Path $OutputDirectory $relative
+    $parent = Split-Path -Parent $target
+    if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+    Copy-Item -LiteralPath $xbf.FullName -Destination $target -Force
+}
+Write-Ok "补齐 WinUI 资源：MediaTools.WinUI.pri + $($xbfFiles.Count) 个 .xbf"
 
 # ---------------------------------------------------------------- 4. 清理与门禁
 Write-Step '4/5 清理调试物 + 复核随包件'
@@ -213,6 +236,14 @@ $icon = Join-Path $OutputDirectory 'Assets\MediaTools.ico'
 if (-not (Test-Path -LiteralPath $icon)) { $problems.Add('出包缺少 Assets\MediaTools.ico') }
 if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.exe'))) {
     $problems.Add('出包缺少 MediaTools.WinUI.exe')
+}
+if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.pri'))) {
+    $problems.Add('出包缺少 MediaTools.WinUI.pri（WinUI 资源索引，缺了程序启动即崩）')
+}
+foreach ($xbf in @('App.xbf', 'MainWindow.xbf', 'Pages\HomePage.xbf', 'Themes\StudioTokens.xbf')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $xbf))) {
+        $problems.Add("出包缺少 $xbf（编译后的 XAML，缺了对应页面白屏或启动崩溃）")
+    }
 }
 # 干净电脑上没有这两个 exe 也必须能整理：它们绝不能是运行前提。
 foreach ($exe in @('ffmpeg.exe', 'ffprobe.exe')) {
