@@ -182,6 +182,7 @@ public sealed partial class MainWindow : Window
             TitleBarPaneToggleButton.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
             _layoutReady = true;
         }
+        if (!narrow && !Navigation.IsPaneOpen) Navigation.IsPaneOpen = true;
         bool compactSearch = ShellRoot.ActualWidth < 860 || (BackgroundTaskButton.Visibility == Visibility.Visible && ShellRoot.ActualWidth < 1080);
         SearchTrigger.Width = compactSearch ? 36 : 340;
         SearchTrigger.Padding = compactSearch ? new Thickness(0) : new Thickness(10, 0, 10, 0);
@@ -246,7 +247,14 @@ public sealed partial class MainWindow : Window
             AutomationProperties.SetName(BackgroundTaskButton, BackgroundTaskText.Text);
         }
         var boss = BossKey.Snapshot;
-        BossKeyStatusDot.Fill = (Brush)Application.Current.Resources[boss.Hidden ? "StudioWarningBrush" : boss.Connected && boss.Registered ? "StudioSuccessBrush" : "StudioTextTertiaryBrush"];
+        var statusColor = ((SolidColorBrush)StudioMotion.Brush(BossKeyStatusDot, boss.Hidden ? "StudioWarningBrush" : boss.Connected && boss.Registered ? "StudioSuccessBrush" : "StudioTextTertiaryBrush")).Color;
+        if (BossKeyStatusDot.Fill is not SolidColorBrush currentStatus || currentStatus.Color != statusColor)
+        {
+            var statusBrush = new SolidColorBrush((BossKeyStatusDot.Fill as SolidColorBrush)?.Color ?? statusColor);
+            BossKeyStatusDot.Fill = statusBrush;
+            StudioMotion.ColorTo(statusBrush, statusColor, 250);
+            StudioMotion.Glow(BossKeyStatusDot, statusColor, 8, boss.Connected);
+        }
         if (ToolTipService.GetToolTip(BossKeyNav) is ToolTip tip) tip.Content = "05 · 老板键 · " + boss.Lifecycle;
         if (changed) { if (task is not null) AnimateTaskPill(); else Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(TaskActivityDot).StopAnimation("Opacity"); UpdateLayout(); }
     }
@@ -315,6 +323,7 @@ public sealed partial class MainWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _isClosed = true;
+        AccentResources.ResourcesChanged -= OnShellAccentResourcesChanged;
         _shellTimer.Stop(); _saveTimer.Stop(); _toastTimer.Stop(); _toasts.Clear();
         Activated -= OnShellActivated; AppWindow.Closing -= OnAppWindowClosing; AppWindow.Changed -= OnAppWindowChanged;
         ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged; ShellRoot.Loaded -= OnShellLoaded; ShellRoot.SizeChanged -= OnShellSizeChanged;

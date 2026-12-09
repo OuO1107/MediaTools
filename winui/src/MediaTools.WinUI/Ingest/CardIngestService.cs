@@ -337,7 +337,8 @@ namespace MediaTools.WinUI.Ingest
                                 throw new IOException("校验路径越出本批源卡或目的地。");
                             progress(new IngestProgress(index, pending.Length, file.RelativePath, "SHA-256 校验", Path.GetDirectoryName(path) ?? string.Empty));
                             await using FileStream source = _openReadStream(file.Source);
-                            Sha256VerificationResult result = await Sha256IngestVerifier.VerifyAsync(source, file.Source, path, cancellation).ConfigureAwait(false);
+                            Sha256VerificationResult result = await Sha256IngestVerifier.VerifyAsync(source, file.Source, path, cancellation,
+                                (bytes, total) => progress(new IngestProgress(index, pending.Length, file.RelativePath, "SHA-256 校验", Path.GetDirectoryName(path) ?? string.Empty, bytes, total))).ConfigureAwait(false);
                             EnsureSourceIdentity(session);
                             file.SourceSha256 = result.SourceHash;
                             file.DestinationSha256 = result.DestinationHash;

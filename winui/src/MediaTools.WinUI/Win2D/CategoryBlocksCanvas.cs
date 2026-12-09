@@ -4,6 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.Diagnostics;
+using System.Numerics;
+using Microsoft.Graphics.Canvas.Brushes;
 using MediaTools.Modules.Sorter;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.Graphics.Canvas.Text;
@@ -25,6 +28,11 @@ public sealed class CategoryBlocksCanvas : UserControl
     private bool _running;
     private bool _grouped;
     private bool _subscribed;
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly List<double> _births = new();
+    private double _scanStarted;
+    private double _groupsStarted;
+    private bool _animating;
 
     public CategoryBlocksCanvas()
     {
@@ -37,26 +45,35 @@ public sealed class CategoryBlocksCanvas : UserControl
         MinHeight = 154;
     }
 
+    public bool IsEmpty => _items.Count == 0;
+
     public void SetItems(IEnumerable<MediaOrientation>? items, bool running = false)
     {
-        _items = (items ?? Array.Empty<MediaOrientation>()).Select(Map).ToArray();
+        var next = (items ?? Array.Empty<MediaOrientation>()).Select(Map).ToArray();
+        int unchanged = 0;
+        while (unchanged < next.Length && unchanged < _items.Count && next[unchanged] == _items[unchanged] && !_grouped) unchanged++;
+        if (_births.Count > unchanged) _births.RemoveRange(unchanged, _births.Count - unchanged);
+        while (_births.Count < next.Length) _births.Add(_clock.Elapsed.TotalMilliseconds);
+        _items = next;
         _groups = Array.Empty<CategoryBlockGroup>();
         _grouped = false;
-        _running = running;
+        SetRunning(running);
         _canvas.Invalidate();
     }
 
     public void SetGroups(IEnumerable<MediaFile>? files, bool running = false)
     {
         _groups = files is null ? Array.Empty<CategoryBlockGroup>() : CategoryBlockProjection.GroupFiles(files);
+        _groupsStarted = _clock.Elapsed.TotalMilliseconds;
         _items = _groups.SelectMany(group => group.Items).ToArray();
         _grouped = true;
-        _running = running;
+        SetRunning(running);
         _canvas.Invalidate();
     }
 
     public void SetRunning(bool running)
     {
+        if (running && !_running) _scanStarted = _clock.Elapsed.TotalMilliseconds;
         _running = running;
         _canvas.Invalidate();
     }
@@ -88,10 +105,12 @@ public sealed class CategoryBlocksCanvas : UserControl
         float height = (float)sender.ActualHeight;
         if (width <= 0 || height <= 0) return;
         var session = args.DrawingSession;
+        _animating = false;
         Color surface = ReadColor("StudioSurfaceInsetBrush", Color.FromArgb(255, 22, 22, 26));
         Color border = ReadColor("StudioBorderStrongBrush", Color.FromArgb(90, 255, 255, 255));
         Color primary = ReadColor("StudioTextPrimaryBrush", Color.FromArgb(255, 244, 244, 245));
         Color secondary = ReadColor("StudioTextSecondaryBrush", Color.FromArgb(255, 156, 156, 166));
+        Color accent = ReadColor("StudioAccentBrush", primary);
         session.Clear(surface);
         if (_items.Count == 0)
         {
@@ -112,12 +131,19 @@ public sealed class CategoryBlocksCanvas : UserControl
         {
             DrawItems(session, _items, width, height, primary);
         }
-        if (_running)
+        bool animationsEnabled = StudioMotion.Enabled;
+        if (_running && animationsEnabled)
         {
-            float scanX = (float)((DateTimeOffset.Now.ToUnixTimeMilliseconds() % 1500) / 1500d * width);
-            session.FillRectangle(new Rect(scanX - 24, 0, 48, height), Color.FromArgb(28, primary.R, primary.G, primary.B));
-            _canvas.Invalidate();
+            float scanY = (float)(((_clock.Elapsed.TotalMilliseconds - _scanStarted) % 1500) / 1500d * (height + 80)) - 80;
+            using var gradient = new CanvasLinearGradientBrush(sender, new[]
+            {
+                new CanvasGradientStop { Position = 0, Color = Color.FromArgb(0, accent.R, accent.G, accent.B) },
+                new CanvasGradientStop { Position = .5f, Color = Color.FromArgb(31, accent.R, accent.G, accent.B) },
+                new CanvasGradientStop { Position = 1, Color = Color.FromArgb(0, accent.R, accent.G, accent.B) }
+            }) { StartPoint = new Vector2(0, scanY), EndPoint = new Vector2(0, scanY + 80) };
+            session.FillRectangle(new Rect(0, scanY, width, 80), gradient);
         }
+        if (_subscribed && animationsEnabled && (_running || _animating)) _canvas.Invalidate();
     }
 
     private void DrawGrouped(Microsoft.Graphics.Canvas.CanvasDrawingSession session, float width, float height, Color primary, Color secondary)
@@ -131,8 +157,15 @@ public sealed class CategoryBlocksCanvas : UserControl
         using var path = new CanvasTextFormat { FontFamily = "Consolas", FontSize = 11,
             HorizontalAlignment = CanvasHorizontalAlignment.Right,
             WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
+        int groupIndex = 0;
         foreach (CategoryBlockGroup group in _groups.Take(12))
         {
+            double elapsed = _clock.Elapsed.TotalMilliseconds - _groupsStarted - groupIndex++ * 50;
+            float progress = StudioMotion.Enabled ? StudioMotion.Progress(elapsed / 400, false) : 1;
+            _animating |= progress < .999f;
+            var originalTransform = session.Transform;
+            session.Transform = Matrix3x2.CreateTranslation(0, 10 * (1 - progress)) * originalTransform;
+            using var groupLayer = session.CreateLayer(progress);
             string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(group.Name));
             if (string.IsNullOrEmpty(name)) name = group.Name;
             float available = Math.Max(0, width - 44);
@@ -153,6 +186,7 @@ public sealed class CategoryBlocksCanvas : UserControl
                 used += size + 4;
             }
             y += rows * 27 + 18;
+            session.Transform = originalTransform;
             if (y > height - 20) break;
         }
     }
@@ -161,12 +195,21 @@ public sealed class CategoryBlocksCanvas : UserControl
     {
         float x = 22;
         float y = startY ?? Math.Max(24, height / 2 - 10);
+        int itemIndex = 0;
         foreach (CategoryBlockKind item in items.Take(240))
         {
             float blockWidth = item switch { CategoryBlockKind.Horizontal => 36, CategoryBlockKind.Vertical => 11, _ => 20 };
             if (x + blockWidth > width - 22) { x = 22; y += 27; }
             if (y + 20 > height - 18) break;
             Color color = ColorFor(item, primary);
+            double elapsed = _grouped ? 400 : _clock.Elapsed.TotalMilliseconds - _births[itemIndex];
+            itemIndex++;
+            float opacity = StudioMotion.Enabled ? StudioMotion.Progress(elapsed / 250) : 1;
+            float scale = StudioMotion.Enabled ? .4f + .6f * StudioMotion.Progress(elapsed / 400, false) : 1;
+            _animating |= scale < .999f;
+            color.A = (byte)(color.A * opacity);
+            var originalTransform = session.Transform;
+            session.Transform = Matrix3x2.CreateScale(scale, new Vector2(x + blockWidth / 2, y + 10)) * originalTransform;
             if (item == CategoryBlockKind.Review)
             {
                 using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
@@ -176,6 +219,7 @@ public sealed class CategoryBlocksCanvas : UserControl
                 session.FillCircle(x + 10, y + 10, 10, color);
             else
                 session.FillRoundedRectangle(new Rect(x, y, blockWidth, 20), 3, 3, color);
+            session.Transform = originalTransform;
             x += blockWidth + 4;
         }
     }

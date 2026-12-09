@@ -53,7 +53,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
           <Button x:Name="TitleBarPaneToggleButton" Visibility="Collapsed" Click="OnTitleBarPaneToggleClick" Style="{StaticResource StudioTitleButtonStyle}" Padding="0" Width="28" AutomationProperties.Name="切换导航" AutomationProperties.AutomationId="TitleBarPaneToggleButton" ToolTipService.ToolTip="切换导航"><FontIcon Glyph="&#xE700;" FontSize="16" /></Button>
-          <Border Width="20" Height="20" CornerRadius="6" Background="{ThemeResource StudioTextPrimaryBrush}"><Border Width="8" Height="8" CornerRadius="2" Background="{ThemeResource StudioAccentBrush}" /></Border>
+          <Border Width="20" Height="20" CornerRadius="6" Background="{ThemeResource StudioTextPrimaryBrush}"><Border x:Name="AppAccentMark" Width="8" Height="8" CornerRadius="2" Background="{ThemeResource StudioAccentBrush}" /></Border>
           <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><TextBlock x:Name="AppNameText" Text="素材工作台" FontSize="12.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
           <TextBlock x:Name="BreadcrumbSeparator" Text="/" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
           <TextBlock x:Name="BreadcrumbText" Text="概览" FontSize="12.5" FontWeight="Medium" Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" /></StackPanel>

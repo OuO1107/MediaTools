@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Threading.Tasks;
+using System.Collections.Generic;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -24,13 +25,21 @@ public sealed partial class LutSplitPage
     private bool _valueMoved;
     private bool _editorClosing;
     private long _valueClickVersion;
+    private readonly HashSet<ToggleButton> _hoveredModes = new();
     private static bool ShiftHeld => (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & CoreVirtualKeyStates.Down) != 0;
     private void ConfigureStudioInteractions()
     {
+        foreach (var mode in new[] { ColorModeButton, LightModeButton, OriginalModeButton, RebuildModeButton })
+        {
+            mode.PointerEntered += (_, _) => { _hoveredModes.Add(mode); UpdateModeBrushes(); };
+            mode.PointerExited += (_, _) => { _hoveredModes.Remove(mode); UpdateModeBrushes(); };
+        }
         foreach (var capsule in new[] { ColorValueCapsule, LightValueCapsule, ProtectValueCapsule })
         {
-            capsule.PointerEntered += (_, _) => { var brush = (SolidColorBrush)StudioMotion.Brush(capsule, "StudioAccentBrush"); capsule.Background = new SolidColorBrush(brush.Color) { Opacity = .15 }; };
-            capsule.PointerExited += (_, _) => capsule.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            var local = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            capsule.Background = local;
+            capsule.PointerEntered += (_, _) => { var color = ((SolidColorBrush)StudioMotion.Brush(capsule, "StudioAccentBrush")).Color; color.A = 38; StudioMotion.ColorTo(local, color, 150); };
+            capsule.PointerExited += (_, _) => StudioMotion.ColorTo(local, Microsoft.UI.Colors.Transparent, 150);
         }
         LightSlider.Margin = ColorSlider.Margin = new Thickness(0, 0, 0, 6);
         KeyDown += OnStudioKeyDown; KeyUp += OnStudioKeyUp;
@@ -113,8 +122,8 @@ public sealed partial class LutSplitPage
     {
         if (_valueDragging is null) return;
         double distance=args.GetCurrentPoint(this).Position.X-_valueOrigin;
-        if (Math.Abs(distance)>2) _valueMoved=true;
-        if (_valueMoved) { var slider=ParameterSlider(_valueDragging.Tag); slider.Value=Stage4Interaction.Scrub(_valueStart,distance,slider.Maximum); }
+        if (Math.Abs(distance)>3) _valueMoved=true;
+        if (_valueMoved) { var slider=ParameterSlider(_valueDragging.Tag); slider.Value=Math.Clamp(Math.Round(_valueStart + distance * (ShiftHeld ? .2 : .8)), 0, slider.Maximum); }
         args.Handled=true;
     }
     private void OnValueReleased(object sender, PointerRoutedEventArgs args)
@@ -148,6 +157,21 @@ public sealed partial class LutSplitPage
     private void UpdateModeBrushes()
     {
         foreach (var button in new[] { ColorModeButton,LightModeButton,OriginalModeButton,RebuildModeButton })
-        { bool selected=button.IsChecked==true; button.Style=(Style)Resources[selected?"LutModeSelectedStyle":"LutModeStyle"]; }
+        {
+            bool selected = button.IsChecked == true, over = _hoveredModes.Contains(button);
+            var accent = ((SolidColorBrush)StudioMotion.Brush(button, "StudioAccentBrush")).Color;
+            var surface = ((SolidColorBrush)StudioMotion.Brush(button, "StudioSurfaceInsetBrush")).Color;
+            var background = selected ? global::Windows.UI.Color.FromArgb(255,
+                (byte)(accent.R * .14 + surface.R * .86), (byte)(accent.G * .14 + surface.G * .86), (byte)(accent.B * .14 + surface.B * .86)) : surface;
+            var outline = selected ? global::Windows.UI.Color.FromArgb(153, accent.R, accent.G, accent.B)
+                : ((SolidColorBrush)StudioMotion.Brush(button, over ? "StudioBorderStrongBrush" : "StudioBorderBrush")).Color;
+            var foreground = ((SolidColorBrush)StudioMotion.Brush(button, selected || over ? "StudioTextPrimaryBrush" : "StudioTextSecondaryBrush")).Color;
+            var fill = new SolidColorBrush((button.Background as SolidColorBrush)?.Color ?? background);
+            var edge = new SolidColorBrush((button.BorderBrush as SolidColorBrush)?.Color ?? outline);
+            var text = new SolidColorBrush((button.Foreground as SolidColorBrush)?.Color ?? foreground);
+            button.Background = fill; button.BorderBrush = edge; button.Foreground = text;
+            button.FontWeight = selected ? Microsoft.UI.Text.FontWeights.Medium : Microsoft.UI.Text.FontWeights.Normal;
+            StudioMotion.ColorTo(fill, background, 200); StudioMotion.ColorTo(edge, outline, 200); StudioMotion.ColorTo(text, foreground, 200);
+        }
     }
 }

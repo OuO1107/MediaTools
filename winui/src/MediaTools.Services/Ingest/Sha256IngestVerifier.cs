@@ -22,7 +22,7 @@ public static class Sha256IngestVerifier
     }
 
     public static async Task<Sha256VerificationResult> VerifyAsync(FileStream sourceStream, string source,
-        string destination, CancellationToken cancellation = default)
+        string destination, CancellationToken cancellation = default, Action<long, long>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(sourceStream);
         if (!sourceStream.CanRead || sourceStream.CanWrite)
@@ -31,9 +31,24 @@ public static class Sha256IngestVerifier
         long sourceLength = sourceStream.Length;
         await using var destinationStream = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read,
             1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        string sourceHash = Convert.ToHexString(await SHA256.HashDataAsync(sourceStream, cancellation).ConfigureAwait(false));
         long destinationLength = destinationStream.Length;
-        string destinationHash = Convert.ToHexString(await SHA256.HashDataAsync(destinationStream, cancellation).ConfigureAwait(false));
+        long total = sourceLength + destinationLength;
+        long bytesRead = 0;
+        async Task<string> HashAsync(Stream stream)
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buffer = new byte[1024 * 1024];
+            int count;
+            while ((count = await stream.ReadAsync(buffer, cancellation).ConfigureAwait(false)) > 0)
+            {
+                hash.AppendData(buffer, 0, count);
+                bytesRead += count;
+                progress?.Invoke(bytesRead, total);
+            }
+            return Convert.ToHexString(hash.GetHashAndReset());
+        }
+        string sourceHash = await HashAsync(sourceStream).ConfigureAwait(false);
+        string destinationHash = await HashAsync(destinationStream).ConfigureAwait(false);
         bool passed = sourceLength == destinationLength && sourceHash == destinationHash;
         return new(source, destination, sourceHash, destinationHash, sourceLength, destinationLength, passed,
             passed ? "SHA-256 与文件长度一致" : "SHA-256 或文件长度不一致");
