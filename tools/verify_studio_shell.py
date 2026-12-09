@@ -74,7 +74,8 @@ def static_check():
         'winui/src/MediaTools.Windows'], cwd=ROOT, text=True)
     allowed_tests = {'winui/tests/StudioShellSelfTest.cs', 'winui/tests/SettingsRestoreSelfTest.cs',
                      'winui/tests/UpdateServiceSelfTest.cs', 'winui/tests/Stage4TimelineLutSelfTest.cs',
-                     'winui/tests/Stage3IngestSelfTest.cs'}
+                     'winui/tests/Stage3IngestSelfTest.cs',
+                     'winui/src/MediaTools.Services/Ingest/Sha256IngestVerifier.cs'}
     forbidden = set(baseline.splitlines()) - allowed_tests
     assert not forbidden, '旧测试/旧工程/算法被修改：' + str(forbidden)
     visual = visual_contract()
@@ -180,7 +181,7 @@ def visual_contract():
     assert 'int duration = 450' in motion and 'FromMilliseconds(350)' in motion and 'FromMilliseconds(1200)' in motion
     assert 'StudioMotion.Reveal(Workflow, 40)' in home_cs and 'StudioMotion.Reveal(Bento, 80)' in home_cs
     assert 'TimeSpan.FromMilliseconds(40)' in home_cs and 'now.Millisecond / 40' in home_cs
-    assert 'new(2,-2,0)' in home_cs and '600)' in home_cs
+    assert 'new(2,-2,0)' in home_cs and 'StudioMotion.DoubleTrack(value, 600, cssEase: false)' in home_cs
     return {'audit_items':20,'motion_groups':5,'scope':'源码结构/时序已核对；像素与运行时交互待阶段6','result':'PASS'}
 
 

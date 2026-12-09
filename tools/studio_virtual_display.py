@@ -73,7 +73,9 @@ def virtual_display():
         user.GetMonitorInfoW(handle, ctypes.byref(info))
         device = devices.get(info.device, {})
         if device.get('device_id', '').lower() == 'root\\mttvdd' and 'MTT1337' in device.get('monitor_id', '') and 'VDD by MTT' in device.get('name', ''):
-            found.append(device | {'display': info.device, 'work': [info.work.left, info.work.top,
+            found.append(device | {'display': info.device, 'is_primary': bool(info.flags & 1),
+                          'monitor': [info.monitor.left, info.monitor.top, info.monitor.right, info.monitor.bottom],
+                          'work': [info.work.left, info.work.top,
                           info.work.right, info.work.bottom]})
         return True
     user.EnumDisplayMonitors(None, None, callback_type(callback), 0)

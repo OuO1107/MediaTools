@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -14,11 +15,17 @@ using global::Windows.UI.Core;
 namespace MediaTools.WinUI;
 
 /// <summary>后续阶段可用真实发现结果替换自己的命令组，不放演示草稿。</summary>
-internal sealed record StudioCommand(string Group, string Title, Action Execute, string Keywords = "")
+internal sealed record StudioCommand(string Group, string Title, Action Execute, string Keywords = "") : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
     public string Icon => Group == "页面" ? "\uE80F" : Group.Contains("草稿", StringComparison.Ordinal) ? "\uE714" : "\uE768";
     public Visibility GroupVisibility { get; init; } = Visibility.Collapsed;
-    public Visibility ReturnVisibility { get; init; } = Visibility.Visible;
+    private Visibility _returnVisibility = Visibility.Collapsed;
+    public Visibility ReturnVisibility
+    {
+        get => _returnVisibility;
+        set { if (_returnVisibility == value) return; _returnVisibility = value; PropertyChanged?.Invoke(this, new(nameof(ReturnVisibility))); }
+    }
     public override string ToString() => Title;
 }
 
@@ -29,6 +36,8 @@ public sealed partial class MainWindow
 
     private void InstallKeyboard()
     {
+        CommandResults.SelectionChanged += OnCommandSelectionChanged;
+        CommandResults.PointerMoved += OnCommandPointerMoved;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(SearchTrigger, "Ctrl+K");
         var search = new KeyboardAccelerator { Key = VirtualKey.K, Modifiers = global::Windows.System.VirtualKeyModifiers.Control };
         search.Invoked += (_, args) =>
@@ -117,6 +126,21 @@ public sealed partial class MainWindow
     private void OnCommandQueryChanged(object sender, TextChangedEventArgs args)
     {
         if (CommandResults is not null) FilterCommands();
+    }
+    private void OnCommandPointerMoved(object sender, PointerRoutedEventArgs args)
+    {
+        for (DependencyObject? current = args.OriginalSource as DependencyObject; current is not null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is not ListViewItem item) continue;
+            int index = CommandResults.IndexFromContainer(item);
+            if (index >= 0 && index != CommandResults.SelectedIndex) CommandResults.SelectedIndex = index;
+            return;
+        }
+    }
+    private void OnCommandSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (CommandResults.ItemsSource is not IEnumerable<StudioCommand> commands) return;
+        foreach (StudioCommand command in commands) command.ReturnVisibility = ReferenceEquals(command, CommandResults.SelectedItem) ? Visibility.Visible : Visibility.Collapsed;
     }
     private void FilterCommands()
     {

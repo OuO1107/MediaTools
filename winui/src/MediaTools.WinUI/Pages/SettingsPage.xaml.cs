@@ -38,6 +38,11 @@ namespace MediaTools.WinUI.Pages
                 foreach (var line in versionLines.Children)
                     if (line is TextBlock text && text.Text == "win-x64 · Dylan-1107/MediaTools") text.Visibility = Visibility.Collapsed;
             ShowSavedSettings();
+            foreach (Button button in new[] { AccentBlueButton, AccentTealButton, AccentOrangeButton, AccentVioletButton, AccentRoseButton, AccentYellowButton })
+            {
+                button.PointerEntered += (_, _) => StudioMotion.ScaleTo(button, 1.15f, 150, cssEase: true);
+                button.PointerExited += (_, _) => StudioMotion.ScaleTo(button, 1f, 150, cssEase: true);
+            }
             SettingsEditor.IsEnabled = _settings.CanSave;
             SettingsLocation.Text = _settings.FilePath ?? "本地设置目录不可用。";
             VersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);

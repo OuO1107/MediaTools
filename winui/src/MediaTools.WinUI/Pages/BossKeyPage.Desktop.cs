@@ -85,9 +85,17 @@ public sealed partial class BossKeyPage
         visual.Brush = effect;
         visual.Opacity = restoring ? 0 : 1;
         visual.Scale = restoring ? new Vector3(.84f, .84f, 1) : Vector3.One;
-        visual.Offset = new Vector3(0, restoring ? 28 : 0, 0);
+        visual.Offset = new Vector3(0, restoring ? 23.52f : 0, 0);
         ElementCompositionPreview.SetElementChildVisual(host, visual);
         if (!hidden && !restoring) return;
+        if (!StudioMotion.Enabled)
+        {
+            visual.Opacity = hidden ? 0 : 1;
+            visual.Scale = hidden ? new Vector3(.84f, .84f, 1) : Vector3.One;
+            visual.Offset = new Vector3(0, hidden ? 23.52f : 0, 0);
+            effect.Properties.InsertScalar("Blur.BlurAmount", hidden ? 6 : 0);
+            return;
+        }
 
         CubicBezierEasingFunction easing = compositor.CreateCubicBezierEasingFunction(new Vector2(.16f, 1), new Vector2(.3f, 1));
         _deskResources.Add(easing);
@@ -99,7 +107,7 @@ public sealed partial class BossKeyPage
         using Vector3KeyFrameAnimation scale = compositor.CreateVector3KeyFrameAnimation();
         scale.Duration = duration; scale.InsertKeyFrame(0, visual.Scale); scale.InsertKeyFrame(1, hidden ? new Vector3(.84f, .84f, 1) : Vector3.One, easing);
         using Vector3KeyFrameAnimation offset = compositor.CreateVector3KeyFrameAnimation();
-        offset.Duration = duration; offset.InsertKeyFrame(0, visual.Offset); offset.InsertKeyFrame(1, new Vector3(0, hidden ? 28 : 0, 0), easing);
+        offset.Duration = duration; offset.InsertKeyFrame(0, visual.Offset); offset.InsertKeyFrame(1, new Vector3(0, hidden ? 23.52f : 0, 0), easing);
         using CompositionScopedBatch batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
         effect.StartAnimation("Blur.BlurAmount", blur); visual.StartAnimation("Opacity", opacity);
         visual.StartAnimation("Scale", scale); visual.StartAnimation("Offset", offset);

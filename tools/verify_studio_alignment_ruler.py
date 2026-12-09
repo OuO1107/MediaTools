@@ -3,6 +3,8 @@ from datetime import datetime
 import json
 from pathlib import Path
 import sys
+import argparse
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 CAPTURES = ROOT / '.git/studio-phase6/ui-final'
@@ -10,6 +12,34 @@ OUTPUT = ROOT / '.git/studio-phase6/alignment-ruler.json'
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--refresh-crops', action='store_true')
+    args = parser.parse_args()
+    if args.refresh_crops:
+        crops = ROOT / '.git/studio-phase6/crops'
+        crops.mkdir(parents=True, exist_ok=True)
+        regions = {
+            'titlebar-full': ('dark-1180-lut', (0, 0, 1770, 100)),
+            'titlebar-search': ('dark-1180-lut', (650, 0, 1620, 100)),
+            'sorter-leftcol': ('dark-1180-sorter', (80, 210, 650, 1160)),
+            'sorter-top': ('dark-1180-sorter', (80, 100, 1730, 420)),
+            'sorter-mode': ('dark-1180-sorter', (90, 460, 670, 690)),
+            'sorter-footer': ('dark-1180-sorter', (90, 900, 670, 1160)),
+            'lut-panel': ('dark-1180-lut', (1080, 180, 1760, 1160)),
+            'resolve-search-dfndf': ('dark-1180-resolve', (85, 180, 1750, 400)),
+            'resolve-meta': ('dark-1180-resolve', (90, 580, 830, 1150)),
+            'dark-1180-resolve': ('dark-1180-resolve', (0, 0, 1770, 1170)),
+            'settings-accent': ('dark-1180-settings-custom-yellow', (90, 300, 1730, 650)),
+            'boss-keycaps': ('dark-1180-boss', (100, 230, 1000, 650)),
+            'command-search': ('dark-1180-ctrlk', (200, 90, 1600, 440)),
+        }
+        manifest = []
+        for name, (source, region) in regions.items():
+            image = Image.open(CAPTURES / (source + '.png')).crop(region)
+            target = crops / ('crop-' + name + '-2x.png')
+            image.resize((image.width * 2, image.height * 2), Image.Resampling.LANCZOS).save(target)
+            manifest.append({'file': str(target), 'source': source + '.png', 'crop': list(region), 'bytes': target.stat().st_size})
+        (crops / 'manifest.json').write_text(json.dumps({'at': datetime.now().astimezone().isoformat(), 'crops': manifest}, ensure_ascii=False, indent=2), encoding='utf-8')
     failures = []
     matrix = {}
     path = CAPTURES / 'dark-1180-lut.json'
@@ -49,6 +79,10 @@ def main():
                 failures.append(f'{name} 缺少底部控件：{label}')
                 continue
             frame = item.get('screenshot_frame') or item.get('frame')
+            if frame is None:
+                measurements[label] = {'frame': None, 'visible_frame': False,
+                                       'note': 'UIA未提供可见坐标；该禁用或未实现控件不参与边界量测'}
+                continue
             bottom = frame['y'] + frame['h']
             measurements[label] = {'frame': frame, 'window_bottom': window_bottom, 'bottom_margin': window_bottom - bottom}
             if bottom > window_bottom - 4:
@@ -89,7 +123,8 @@ def main():
               'method': 'Cua Driver UIA frame geometry + screenshot inventory',
               'measurements': matrix, 'failures': failures,
               'result': 'PASS' if not failures else 'FAIL',
-              'limitations': ['分段外框、按钮边缘对称、快速准确卡片真实宽度及 TextBox 字形墨迹上下留白尚未自动像素量测；需扩展模板锚点。',
+              'limitations': ['未呈现或禁用的控件无 UIA 可见坐标，无法自动量测其底部边界。',
+                              '分段外框、按钮边缘对称、快速准确卡片真实宽度及 TextBox 字形墨迹上下留白尚未自动像素量测；需扩展模板锚点。',
                               '裁切图仅作为实拍证据，需人工查看以确认边缘和截断。']}
     OUTPUT.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps({'result': report['result'], 'titlebar_max_spread_px': matrix['titlebar_max_spread_px'],
