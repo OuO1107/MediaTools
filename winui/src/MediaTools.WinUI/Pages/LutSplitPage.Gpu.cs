@@ -64,7 +64,7 @@ public sealed partial class LutSplitPage
         }
         // strength 必须显式给 1：模式和三个滑杆已经全部烘进 mapped，再由 0 强度二次混合会把效果抹平。
         byte[] rendered = await _gpuPreview!.RenderAsync(rgba, (int)width, (int)height, _cachedMapped, 1f);
-        return (ToBitmap(rgba, (int)width, (int)height), ToBitmap(rendered, (int)width, (int)height), _gpuPreview.ActiveBackend);
+        return (ToBitmap(rgba, (int)width, (int)height), ToBitmap(rendered, (int)width, (int)height), _gpuPreview.DisplayBackend);
     }
 
     private static WriteableBitmap ToBitmap(byte[] rgba, int width, int height)

@@ -28,6 +28,9 @@ def main():
     methods = '\n'.join(balanced(source, marker) for marker in (
         'internal static void ScaleTo(', 'internal static void Reveal(', 'internal static void Pulse('))
     enabled = re.search(r'internal static bool Enabled =>[^;]+;', source).group()
+    # 返工线1 把动画开关收敛到 StudioAccessibility（Win32 SPI 读取）：本隔离自测不复刻 P/Invoke，
+    # 只把「系统动画是否允许」这一处接成本测试开关，ScaleTo/Reveal/Pulse 的生产方法体仍逐字提取。
+    enabled = re.sub(r'StudioAccessibility\.AnimationsEnabled', 'HarnessAppearance.AnimationsEnabled', enabled)
     harness = r'''
 using System;
 using System.Collections.Generic;
@@ -89,6 +92,7 @@ static class ElementCompositionPreview {
     public static FakeVisual GetElementVisual(FrameworkElement element)=>element.Visual;
     public static void SetIsTranslationEnabled(FrameworkElement element,bool enabled) { }
 }
+static class HarnessAppearance { public static bool AnimationsEnabled = true; }
 static class Production {
     private static readonly ConditionalWeakTable<Button,PressState> PressStates=new();
     public static readonly List<float> Changes=new();
@@ -112,12 +116,12 @@ static class Program {
         button.Pointer(UIElement.PointerPressedEvent);button.Lost();Check(Production.Changes[^1]==1,"捕获丢失恢复终态");
         int count=Production.Changes.Count;button.Down(VirtualKey.Space);button.Down(VirtualKey.Space);button.Up(VirtualKey.Space);button.Up(VirtualKey.Space);
         Check(Production.Changes.Count==count+2,"键盘按压释放且去重");
-        Windows.UI.ViewManagement.UISettings.Allowed=false;
+        HarnessAppearance.AnimationsEnabled=false;
         var element=new FrameworkElement();Production.ScaleTo(element,.97f,200);Check(element.Visual.Scale.X==.97f && element.Visual.Starts==0,"系统动画关闭 ScaleTo 立即终态");
         element.Visual.Opacity=0;element.Visual.Properties.Translation=new(0,10,0);Production.Reveal(element,100,450);
         Check(element.Visual.Opacity==1 && element.Visual.Properties.Translation==Vector3.Zero && element.Visual.Starts==0,"系统动画关闭 Reveal 立即终态无延时");
         element.Visual.Opacity=.3f;Production.Pulse(element,true,1000);Check(element.Visual.Opacity==1 && element.Visual.Starts==0,"系统动画关闭 Pulse 停止呼吸并恢复终态");
-        Windows.UI.ViewManagement.UISettings.Allowed=true;Production.ScaleTo(element,1,200);Check(element.Visual.Starts==1,"系统动画启用正常启动动画");
+        HarnessAppearance.AnimationsEnabled=true;Production.ScaleTo(element,1,200);Check(element.Visual.Starts==1,"系统动画启用正常启动动画");
         Console.WriteLine($"PASS {checks}/{checks}");
     }
 }

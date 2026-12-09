@@ -383,9 +383,12 @@ public sealed class GpuLutPreviewEngine : IDisposable
     private D3D11LutRenderer? _gpu;
     private bool _disposed;
 
-    /// <summary>真实生效的后端：「D3D11-GPU (适配器名 · FL 11.0)」或「CPU 回退（原因）」，绝不假报。</summary>
+    /// <summary>真实生效的后端：GPU 就绪时为「D3D11-GPU (适配器名 · FL 11.0)」，回退后如实回到「CPU-SIMD」，绝不假报。</summary>
     public string ActiveBackend { get; private set; } = "CPU-SIMD";
     public string? LastFallbackReason { get; private set; }
+
+    /// <summary>给界面看的展示名：回退时补上「CPU 回退」与该原因；底层后端字段仍保持 CPU-SIMD 供金标自测判定。</summary>
+    public string DisplayBackend => LastFallbackReason is null ? ActiveBackend : "CPU 回退（" + LastFallbackReason + "）";
     public bool GpuActive => _gpu is not null;
     public int GpuFrameCount { get; private set; }
     public int CpuFrameCount { get; private set; }
@@ -399,7 +402,7 @@ public sealed class GpuLutPreviewEngine : IDisposable
             _gpu = new D3D11LutRenderer();
             _gpu.SelfTest();   // 构造期就证明「GPU 真的算了一帧」，杜绝静默不生效
             ActiveBackend = $"D3D11-GPU ({_gpu.AdapterName} · FL {_gpu.FeatureLevel})";
-            Log("GPU LUT 渲染器就绪：" + ActiveBackend);
+            // 正常 GPU 路径保持静默：日志只留给真实回退，便于在运行日志里一眼定位 CPU 兜底。
         }
         catch (Exception error) { FallBack(error.Message); }
     }
@@ -441,17 +444,27 @@ public sealed class GpuLutPreviewEngine : IDisposable
     {
         if (rendered.Length != width * height * 4) return $"GPU 回读长度异常（{rendered.Length} ≠ {width * height * 4}）。";
         int pixels = width * height;
-        bool allTransparent = true, allZero = true, identical = true;
+        bool allTransparent = true, allZero = true, identical = true, sourceOpaque = false;
         ReadOnlySpan<byte> input = source.Span;
         for (int index = 0; index < rendered.Length; index += 4)
         {
             if (rendered[index + 3] != 0) allTransparent = false;
+            if (input[index + 3] != 0) sourceOpaque = true;
             if (rendered[index] != 0 || rendered[index + 1] != 0 || rendered[index + 2] != 0) allZero = false;
             if (rendered[index] != input[index] || rendered[index + 1] != input[index + 1] || rendered[index + 2] != input[index + 2])
                 identical = false;
         }
-        if (allTransparent) return "GPU 回读整帧 alpha 全为 0（读回未初始化纹理），拒绝显示假结果。";
-        if (allZero && pixels > 0) return "GPU 回读整帧为全 0（Dispatch 未写输出）。";
+        // alpha 由引擎原样透传：只有源帧本来就不透明、回读却全透明，才是读回纹理没写。
+        if (allTransparent && sourceOpaque) return "GPU 回读整帧 alpha 全为 0（读回未初始化纹理），拒绝显示假结果。";
+        if (allZero && pixels > 0 && strength > 0.001f)
+        {
+            // 全 0 输出本身可能是合法调色结果（例如把整段压成黑的 LUT），
+            // 所以只在「CPU 同参数算出的画面并非全黑」时才判定 Dispatch 没写输出。
+            byte[] expected = RenderCpu(source, width, height, lut, strength);
+            for (int index = 0; index < expected.Length; index += 4)
+                if (expected[index] != 0 || expected[index + 1] != 0 || expected[index + 2] != 0)
+                    return "GPU 回读整帧为全 0（Dispatch 未写输出）。";
+        }
         if (!identical) return null;
         // 输出与输入逐字节相同：只有「恒等 LUT」或「强度 0」才是正确的。
         if (strength <= 0.001f) return null;
@@ -483,7 +496,7 @@ public sealed class GpuLutPreviewEngine : IDisposable
         string message = string.IsNullOrWhiteSpace(reason) ? "未知原因。" : reason.Trim();
         _gpu?.Dispose();
         _gpu = null;
-        ActiveBackend = "CPU 回退";
+        ActiveBackend = "CPU-SIMD";
         LastFallbackReason = message;
         Log("GPU LUT 回退 CPU-SIMD：" + message.Replace('\r', ' ').Replace('\n', ' '));
     }
