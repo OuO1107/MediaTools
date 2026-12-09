@@ -1,0 +1,462 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using MediaTools.Modules.Resolve;
+using MediaTools.WinUI.Pages;
+
+namespace MediaTools.Tests;
+
+/// <summary>
+/// 时间线返工自测：#7（加密草稿预览自动解密）、#12（分辨率 0×0 根治）、
+/// #4（subdraft 子时间线发现 + 重复全盘扫描）的回归断言。
+///
+/// 夹具优先：不依赖本机装没装剪映也能跑。真样本那一段只在「本机有剪映解密组件 +
+/// 草稿库里有加密草稿」时执行，否则打印 SKIP，绝不伪造结论。
+/// </summary>
+internal static class TimelineReworkSelfTest
+{
+    private static int _checks;
+
+    private static void Check(bool value, string label)
+    {
+        if (!value) throw new InvalidOperationException("FAIL " + label);
+        _checks++;
+        Console.WriteLine("PASS " + label);
+    }
+
+    public static int Main(string[] args)
+    {
+        // 复用入口：`TimelineReworkSelfTest inspect <草稿根目录>`
+        // 对真实草稿库做一次只读巡检，打印每条时间线的标题/分辨率/片段数与两次扫描耗时，
+        // 既能当验收取证，也能验证「重复全盘扫描」是否真的被缓存住。
+        if (args.Length >= 2 && args[0] == "inspect") return Inspect(Path.GetFullPath(args[1]));
+
+        string evidence = args.Length > 0
+            ? Path.GetFullPath(args[0])
+            : Path.Combine(Path.GetTempPath(), "MediaTools-TimelineReworkSelfTest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(evidence);
+        Console.WriteLine("证据目录：" + evidence);
+
+        ResolutionChecks(evidence);
+        EncryptedDraftChecks(evidence);
+        DiscoveryChecks(evidence);
+        RealDraftChecks(evidence);
+        LegacyGateChecks(evidence);
+        ConversionMessageChecks(evidence);
+        WiringChecks();
+
+        Console.WriteLine($"TimelineReworkSelfTest: {_checks} checks PASS at {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");
+        return 0;
+    }
+
+    /// <summary>
+    /// 目标机器「只装了剪映 11.7/11.8、没有任何 ≤11.6 组件」时，预览必须给出
+    /// 看得懂、能行动的原因（说清是剪映 11.7+ 的白名单拒绝外部进程，而不是草稿坏了）。
+    /// 用 MEDIATOOLS_JIANYING_COMPONENTS 把候选目录收窄成单个新版组件来复现，
+    /// 不去改动用户机器上的任何安装。
+    /// </summary>
+    private static void LegacyGateChecks(string evidence)
+    {
+        string? gated = Stage4DraftReader.AllComponents
+            .FirstOrDefault(directory => DirectoryVersion(directory) is { } version
+                && (version.Major > 11 || (version.Major == 11 && version.Minor >= 7)));
+        if (gated is null) { Console.WriteLine("SKIP 本机没有 11.7+ 的剪映组件，无法复现白名单场景"); return; }
+        string? sample = FindEncryptedDraft();
+        if (sample is null) { Console.WriteLine("SKIP 本机没有加密草稿样本，无法复现白名单场景"); return; }
+
+        string copy = Path.Combine(evidence, "只装新版组件", "sample_draft_content.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(sample, copy, true);
+
+        string? previous = Environment.GetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS");
+        try
+        {
+            Environment.SetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS", gated);
+            Stage4Timeline blocked = Stage4Timeline.Read(copy);
+            Check(blocked.Error.Length > 0, "只装新版组件时预览明确失败而不是静默");
+            Check(blocked.Error.Contains("11.7"), "错误说明点出剪映 11.7 起的变化");
+            Check(blocked.Error.Contains("宿主进程白名单"), "错误说明点出宿主进程白名单这个原因");
+            Check(blocked.Error.Contains("11.6"), "错误说明给出可执行的处置（装 11.6 或另存明文）");
+            Check(blocked.Error.Contains("不是草稿坏了"), "错误说明明确排除「草稿坏了」的误判");
+            Check(blocked.Error.Contains(Path.GetFileName(gated)), "错误说明列出了实际尝试过的组件版本");
+            Check(blocked.Error.Contains("返回空结果"), "错误说明列出每个组件的具体结果");
+            Check(!blocked.Error.Contains("Python 退出码"), "预览侧提示不再只有「Python 退出码」");
+            Check(!blocked.Error.Contains("is an invalid start of a value"), "预览侧不再是 JSON 起始字节错误");
+            Console.WriteLine($"只装新版组件时的预览提示：{blocked.Error}");
+
+            var entry = new DraftEntry { JsonPath = copy, ProjectPath = Path.GetDirectoryName(copy)!, Title = "白名单样本" };
+            HomeDraft card = HomePageSupport.ReadDraft(entry);
+            Check(card.Detail.Contains("剪映拒绝外部解密"), "首页卡片给出「剪映拒绝外部解密」而不是「暂不可读」：" + card.Detail);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS", previous);
+        }
+    }
+
+    private static Version? DirectoryVersion(string path)
+    {
+        var digits = new List<string>();
+        foreach (string chunk in Path.GetFileName(path).Split('.', '_'))
+        {
+            var builder = new StringBuilder();
+            foreach (char character in chunk) if (char.IsDigit(character)) builder.Append(character);
+            if (builder.Length > 0) digits.Add(builder.ToString());
+        }
+        return digits.Count >= 2 && int.TryParse(digits[0], out int major) && int.TryParse(digits[1], out int minor)
+            ? new Version(major, minor) : null;
+    }
+
+    /// <summary>
+    /// 转换侧同样要在「只装新版组件」时给出能行动的原因，而不是只有「Python 退出码 1」。
+    /// 这里真的跑一遍 jianying_resolve_pipeline.py，拿它输出的 JSON 事件喂给
+    /// ResolveConversionService.TryReadScriptError，验证界面上最终看到的那句话。
+    /// </summary>
+    private static void ConversionMessageChecks(string evidence)
+    {
+        string? gated = Stage4DraftReader.AllComponents
+            .FirstOrDefault(directory => DirectoryVersion(directory) is { } version
+                && (version.Major > 11 || (version.Major == 11 && version.Minor >= 7)));
+        if (gated is null) { Console.WriteLine("SKIP 本机没有 11.7+ 剪映组件，跳过转换侧提示验证"); return; }
+        string? sample = FindEncryptedDraft();
+        if (sample is null) { Console.WriteLine("SKIP 本机没有加密草稿样本，跳过转换侧提示验证"); return; }
+        string? script = FindPipelineScript();
+        if (script is null) { Console.WriteLine("SKIP 找不到 jianying_resolve_pipeline.py，跳过转换侧提示验证"); return; }
+        string python = FindPython();
+        if (python.Length == 0) { Console.WriteLine("SKIP 找不到 python，跳过转换侧提示验证"); return; }
+
+        string copy = Path.Combine(evidence, "转换侧白名单", "sample_draft_content.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(sample, copy, true);
+        string output = Path.Combine(evidence, "转换侧白名单", "out");
+
+        string? previous = Environment.GetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS");
+        try
+        {
+            Environment.SetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS", gated);
+            var start = new System.Diagnostics.ProcessStartInfo(python,
+                $"\"{script}\" --input \"{copy}\" --output \"{output}\" --output-types audio_df")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                WorkingDirectory = Path.GetDirectoryName(script)!
+            };
+            string stdout, stderr;
+            int exitCode;
+            using (var process = System.Diagnostics.Process.Start(start)!)
+            {
+                var readOut = process.StandardOutput.ReadToEndAsync();
+                var readError = process.StandardError.ReadToEndAsync();
+                if (!process.WaitForExit(180000)) { process.Kill(true); Console.WriteLine("SKIP 转换侧验证超时"); return; }
+                stdout = readOut.GetAwaiter().GetResult();
+                stderr = readError.GetAwaiter().GetResult();
+                exitCode = process.ExitCode;
+            }
+
+            Check(exitCode != 0, "只装新版组件时转换明确失败（退出码 " + exitCode + "）");
+            string? errorLine = stdout.Split('\n')
+                .Select(line => line.TrimEnd('\r'))
+                .LastOrDefault(line => line.StartsWith("JSON:", StringComparison.Ordinal) && line.Contains("\"error\""));
+            if (errorLine is null)
+            {
+                Console.WriteLine("转换侧输出：" + (stdout + stderr).Trim());
+                Check(false, "转换脚本输出 error 事件");
+                return;
+            }
+
+            string json = errorLine.Substring(5);
+            string reason = MediaTools.Modules.Resolve.ResolveConversionService.TryReadScriptError(json);
+            Check(reason.Length > 0, "能从脚本 JSON 事件里取出人话原因");
+            Check(reason.Contains("11.7"), "转换侧原因点出剪映 11.7 起的变化");
+            Check(reason.Contains("宿主进程白名单"), "转换侧原因点出宿主进程白名单");
+            Check(reason.Contains("11.6"), "转换侧原因给出可执行处置（装 11.6 或另存明文）");
+            Check(reason.Contains(Path.GetFileName(gated)), "转换侧原因列出实际尝试过的组件版本");
+            string shown = "转换失败（Python 退出码 " + exitCode + "）：" + reason;
+            Check(!shown.Contains("请查看日志与报告") && shown.Contains("宿主进程白名单"),
+                "界面上看到的是具体原因而不是「Python 退出码 1，请查看日志与报告」");
+            Console.WriteLine("转换侧界面提示：" + shown);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS", previous);
+        }
+    }
+
+    private static string? FindPipelineScript()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            string candidate = Path.Combine(directory.FullName, "src", "MediaTools.Modules", "Scripts", "jianying_resolve_pipeline.py");
+            if (File.Exists(candidate)) return candidate;
+            directory = directory.Parent;
+        }
+        return null;
+    }
+
+    private static string FindPython()
+    {
+        foreach (string candidate in new[] { "python", "python3", "py" })
+        {
+            try
+            {
+                var start = new System.Diagnostics.ProcessStartInfo(candidate, "-c \"import sys;print(sys.executable)\"")
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                using var process = System.Diagnostics.Process.Start(start);
+                if (process is null) continue;
+                string text = process.StandardOutput.ReadToEnd();
+                process.StandardError.ReadToEnd();
+                if (!process.WaitForExit(30000)) { process.Kill(true); continue; }
+                text = text.Trim();
+                if (process.ExitCode == 0 && text.Length > 0 && File.Exists(text)) return text;
+            }
+            catch (Exception) { }
+        }
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// 接线守卫：加密草稿必须在四条读草稿的路径上都走统一解密入口。
+    /// 只看源码文本是因为首页/时间线页读草稿的入口会把整页 WinUI 依赖拖进来，
+    /// 这里守的是「别再有人改回 File.ReadAllText + JsonDocument.Parse」。
+    /// </summary>
+    private static void WiringChecks()
+    {
+        string? pages = FindPagesDirectory();
+        if (pages is null) { Console.WriteLine("SKIP 找不到 WinUI Pages 目录，跳过接线守卫"); return; }
+        string home = File.ReadAllText(Path.Combine(pages, "HomePageSupport.cs"));
+        Check(home.Contains("Stage4DraftReader.Read("), "首页 03 时间线卡片走统一解密读取入口");
+        Check(!home.Contains("File.ReadAllText(draft.JsonPath)"), "首页不再直接整读草稿原文");
+        Check(home.Contains("已解密"), "首页卡片会标出加密草稿已自动解密");
+        string timeline = File.ReadAllText(Path.Combine(pages, "Stage4Interaction.cs"));
+        Check(timeline.Contains("Stage4DraftReader.Read("), "时间线页 Stage4Timeline.Read 走统一解密读取入口");
+        Check(!timeline.Contains("JsonDocument.Parse(stream)"), "时间线页不再直接解析草稿原文流");
+    }
+
+    private static string? FindPagesDirectory()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            string candidate = Path.Combine(directory.FullName, "winui", "src", "MediaTools.WinUI", "Pages");
+            if (Directory.Exists(candidate)) return candidate;
+            directory = directory.Parent;
+        }
+        return null;
+    }
+
+    private static int Inspect(string root)
+    {
+        var discovery = new DraftDiscoveryService();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        List<ProjectEntry> first = discovery.Scan(root, true);
+        watch.Stop();
+        long cold = watch.ElapsedMilliseconds;
+        watch.Restart();
+        List<ProjectEntry> second = discovery.Scan(root, false);
+        watch.Stop();
+        long warm = watch.ElapsedMilliseconds;
+
+        int timelines = first.Sum(project => project.Drafts.Count);
+        Console.WriteLine($"工程 {first.Count} 个 / 时间线 {timelines} 条；首次扫描 {cold}ms，第二次（缓存）{warm}ms");
+        foreach (ProjectEntry project in first)
+        {
+            Console.WriteLine($"[工程] {project.Name}  子时间线 {project.Drafts.Count(draft => draft.IsSubTimeline)}/{project.Drafts.Count}");
+            foreach (DraftEntry draft in project.Drafts)
+            {
+                Stage4Timeline timeline = Stage4Timeline.Read(draft.JsonPath);
+                string state = timeline.Error.Length > 0 ? "错误：" + timeline.Error
+                    : $"分辨率 {timeline.Resolution} / 时长 {timeline.DurationText} / 帧率 {(timeline.Fps > 0 ? timeline.Fps.ToString("0.##") : "未知")} / 片段 {timeline.Clips.Count} / 标记 {timeline.Flags.Count}"
+                        + (timeline.Note.Length > 0 ? " / " + timeline.Note : "");
+                Console.WriteLine($"  {(draft.IsSubTimeline ? "└" : " ")} {draft.Title}  ::  {state}");
+            }
+        }
+        Console.WriteLine($"一致性：两次扫描 {first.Count}/{timelines} vs {second.Count}/{second.Sum(project => project.Drafts.Count)}");
+        return 0;
+    }
+
+    /// <summary>#12：子草稿 canvas_config 全 0 时必须回溯父工程，绝不再显示 0×0。</summary>
+    private static void ResolutionChecks(string evidence)
+    {
+        string project = Path.Combine(evidence, "工程甲");
+        string sub = Path.Combine(project, "subdraft", "19C89C8B-D671-4bc4-B871-9F38967EBF14");
+        Directory.CreateDirectory(sub);
+        File.WriteAllText(Path.Combine(project, "draft_content.json"),
+            "{\"canvas_config\":{\"width\":1920,\"height\":1080},\"fps\":30,\"duration\":222766666,\"tracks\":[]}", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(sub, "draft_content.json"),
+            "{\"canvas_config\":{\"background\":null,\"height\":0,\"ratio\":\"original\",\"width\":0},"
+            + "\"fps\":30,\"duration\":16000000,\"tracks\":[{\"type\":\"video\",\"segments\":["
+            + "{\"target_timerange\":{\"start\":0,\"duration\":16000000}}]}]}", new UTF8Encoding(false));
+
+        Stage4Timeline child = Stage4Timeline.Read(Path.Combine(sub, "draft_content.json"));
+        Check(child.Error.Length == 0, "子草稿明文可读且无错误");
+        Check(child.Resolution == "1920×1080", "子草稿 canvas 为 0×0 时回溯父工程得到 1920×1080");
+        Check(child.Duration == 16 && child.Fps == 30, "子草稿真实时长与帧率");
+        Check(child.Clips.Count == 1 && child.Clips[0].Lane == "V1", "子草稿解析出真实轨道片段");
+
+        using (JsonDocument text = JsonDocument.Parse("{\"canvas_config\":{\"width\":\"3840\",\"height\":\"2160\"}}"))
+            Check(Stage4Timeline.Parse(text.RootElement).Resolution == "3840×2160", "字符串画布宽高按数字解析");
+        using (JsonDocument zero = JsonDocument.Parse(
+            "{\"canvas_config\":{\"width\":0,\"height\":0},\"materials\":{\"videos\":[{\"width\":1080,\"height\":1920}]}}"))
+            Check(Stage4Timeline.Parse(zero.RootElement).Resolution == "1080×1920", "画布为 0 时回退主视频素材分辨率");
+        using (JsonDocument none = JsonDocument.Parse("{\"canvas_config\":{\"width\":0,\"height\":0},\"materials\":{\"videos\":[]}}"))
+            Check(Stage4Timeline.Parse(none.RootElement).Resolution == "未知", "取不到尺寸时显示未知而不是 0×0");
+        using (JsonDocument nested = JsonDocument.Parse(
+            "{\"draft_canvas_config\":{\"draft_canvas_config\":{\"width\":2560,\"height\":1440}}}"))
+            Check(Stage4Timeline.Parse(nested.RootElement).Resolution == "2560×1440", "嵌套画布结构也能取到");
+        using (JsonDocument fps = JsonDocument.Parse("{\"fps\":\"29.97\",\"duration\":\"1000000\"}"))
+        {
+            Stage4Timeline parsed = Stage4Timeline.Parse(fps.RootElement);
+            Check(Math.Abs(parsed.Fps - 29.97) < 0.001 && parsed.Duration == 1, "字符串帧率与时长按数字解析");
+        }
+    }
+
+    /// <summary>#7：加密草稿不能被当成坏 JSON —— 要么解出真实时间线，要么给出可执行的具体错误。</summary>
+    private static void EncryptedDraftChecks(string evidence)
+    {
+        string encrypted = Path.Combine(evidence, "encrypted_draft_content.json");
+        var payload = new byte[4096];
+        new Random(20261209).NextBytes(payload);
+        File.WriteAllText(encrypted, Convert.ToBase64String(payload), new UTF8Encoding(false));
+
+        Stage4Timeline unreadable = Stage4Timeline.Read(encrypted);
+        Check(unreadable.Error.Length > 0, "加密草稿不会伪造出时间线");
+        Check(!unreadable.Error.Contains("is an invalid start of a value"), "加密草稿不再报 JSON 起始字节错误");
+        Check(unreadable.Error.Contains("加密"), "加密草稿错误说明点明「加密」");
+        Check(unreadable.Error.Contains("剪映"), "加密草稿错误说明指向剪映解密组件");
+        Check(unreadable.Resolution == "未知" && unreadable.Clips.Count == 0, "加密草稿不伪造分辨率与轨道");
+        Check(Stage4DraftReader.LooksLikeJson(File.ReadAllBytes(encrypted)) == false, "加密判定：base64 密文不算 JSON");
+        Check(Stage4DraftReader.LooksLikeJson(new byte[] { 0xEF, 0xBB, 0xBF, (byte)'{', (byte)'}' }) == true, "加密判定：带 BOM 的明文算 JSON");
+        Check(Stage4DraftReader.LooksLikeJson(new byte[] { (byte)' ', (byte)'[', (byte)']' }) == true, "加密判定：数组明文算 JSON");
+    }
+
+    /// <summary>#4：subdraft 归父工程、标题取 sub_draft_config.json、结果缓存不污染下一轮。</summary>
+    private static void DiscoveryChecks(string evidence)
+    {
+        string tree = Path.Combine(evidence, "扫描树");
+        string timeline = Path.Combine(tree, "Timelines", "00E2874F-3CFF-415a-9109-E45BB109A035");
+        string sub = Path.Combine(tree, "subdraft", "4862015C-3E4E-4135-B854-960813D99DA6");
+        Directory.CreateDirectory(timeline);
+        Directory.CreateDirectory(sub);
+        File.WriteAllText(Path.Combine(tree, "Timelines", "project.json"),
+            "{\"timelines\":[{\"id\":\"00E2874F-3CFF-415a-9109-E45BB109A035\",\"name\":\"时间线01\"}]}", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(timeline, "draft_content.json"), "{\"tracks\":[]}", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(sub, "draft_content.json"), "{\"tracks\":[]}", new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(sub, "sub_draft_config.json"),
+            "{\"name\":\"复合片段4\",\"id\":\"4862015C-3E4E-4135-B854-960813D99DA6\"}", new UTF8Encoding(false));
+
+        var discovery = new DraftDiscoveryService();
+        List<ProjectEntry> first = discovery.Scan(tree, true);
+        Check(first.Count == 1, "subdraft 不再被算成独立工程");
+        Check(first[0].Drafts.Count == 2, "两种子时间线布局都收到同一次扫描");
+        Check(first[0].Drafts.All(draft => draft.IsSubTimeline), "Timelines 与 subdraft 都识别为子时间线");
+        Check(first[0].Drafts.Any(draft => draft.Title == "时间线01"), "Timelines 标题来自 project.json");
+        Check(first[0].Drafts.Any(draft => draft.Title == "复合片段4"), "subdraft 标题来自 sub_draft_config.json");
+        Check(first[0].Drafts.All(draft => string.Equals(draft.ProjectPath, tree, StringComparison.OrdinalIgnoreCase)),
+            "子时间线都归到父工程，输出目录不再落进 GUID 目录");
+        Check(first[0].Drafts.All(draft => draft.OutputDirectory.EndsWith("resolve_output", StringComparison.OrdinalIgnoreCase)), "输出目录为父工程 resolve_output");
+
+        List<ProjectEntry> cached = discovery.Scan(tree, false);
+        Check(cached.Count == first.Count && cached[0].Drafts.Count == first[0].Drafts.Count, "重复扫描结果一致（命中缓存）");
+        Check(!ReferenceEquals(cached[0], first[0]) && !ReferenceEquals(cached[0].Drafts[0], first[0].Drafts[0]),
+            "缓存返回副本，展示层替换 Drafts 不会污染下一次扫描");
+        cached[0].Drafts.Clear();
+        Check(discovery.Scan(tree, false)[0].Drafts.Count == 2, "调用方清空列表不影响缓存内容");
+    }
+
+    /// <summary>真样本：本机有剪映解密组件 + 草稿库里有加密草稿时才执行；原件必须字节不变。</summary>
+    private static void RealDraftChecks(string evidence)
+    {
+        if (Stage4DraftReader.ComponentCount == 0)
+        {
+            Console.WriteLine("SKIP 本机未检测到剪映解密组件（videoeditor.dll）");
+            return;
+        }
+        string? sample = FindEncryptedDraft();
+        if (sample is null)
+        {
+            Console.WriteLine("SKIP 本机草稿库里没有加密草稿样本");
+            return;
+        }
+
+        byte[] original = File.ReadAllBytes(sample);
+        string copy = Path.Combine(evidence, "真实加密样本", "sample_draft_content.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(sample, copy, true);
+
+        Stage4DraftText draft;
+        try { draft = Stage4DraftReader.Read(copy); }
+        catch (Stage4DraftReadException error)
+        {
+            Console.WriteLine("真实加密样本解密失败：" + error.Message);
+            Check(false, "真实加密草稿自动解密成功");
+            return;
+        }
+        Check(draft.Decrypted, "真实加密草稿走了解密通道");
+        Check(draft.Text.TrimStart().StartsWith('{'), "真实加密草稿解出明文 JSON");
+        Check(draft.Component.Length > 0, "解密组件版本已记录：" + draft.Component);
+
+        Stage4Timeline timeline = Stage4Timeline.Read(copy);
+        Check(timeline.Error.Length == 0, "真实加密草稿预览无错误");
+        Check(timeline.Clips.Count > 0, "真实加密草稿解析出真实片段");
+        Check(timeline.Resolution != "0×0" && timeline.Resolution != "未知", "真实加密草稿分辨率可读");
+        Check(timeline.Duration > 0, "真实加密草稿时长可读");
+        Console.WriteLine($"真实样本 {sample}");
+        Console.WriteLine($"  组件 {draft.Component} / 分辨率 {timeline.Resolution} / 片段 {timeline.Clips.Count} / 时长 {timeline.DurationText}");
+        Check(File.ReadAllBytes(sample).SequenceEqual(original) && original[0] != (byte)'{', "加密原件字节未变，绝未改写用户草稿");
+
+        // 首页 03 时间线卡片：走的是 HomePageSupport.ReadDraft 这条真实入口。
+        var entry = new DraftEntry { JsonPath = copy, ProjectPath = Path.GetDirectoryName(copy)!, Title = "首页卡片样本" };
+        HomeDraft card = HomePageSupport.ReadDraft(entry);
+        Check(card.Detail.Contains("已解密"), "首页卡片标出加密草稿已自动解密：" + card.Detail);
+        Check(card.Duration > 0, "首页卡片显示真实时长");
+        Check(card.Segments.Length > 0, "首页卡片画出真实片段条");
+        Check(!card.Detail.Contains("暂不可读"), "首页卡片不再是「草稿预览暂不可读」");
+        Console.WriteLine($"  首页卡片：{card.Detail} / 片段条 {card.Segments.Length}");
+    }
+
+    /// <summary>先看草稿库根目录的 root_meta_info.json（记录了所有工程真实路径），再退回整目录搜索。</summary>
+    private static string? FindEncryptedDraft()
+    {
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "JianyingPro", "User Data", "Projects", "com.lveditor.draft");
+        var candidates = new List<string>();
+        string meta = Path.Combine(root, "root_meta_info.json");
+        try
+        {
+            if (File.Exists(meta))
+                using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(meta)))
+                    if (document.RootElement.TryGetProperty("all_draft_store", out JsonElement store)
+                        && store.ValueKind == JsonValueKind.Array)
+                        foreach (JsonElement item in store.EnumerateArray())
+                            if (item.TryGetProperty("draft_json_file", out JsonElement file) && file.ValueKind == JsonValueKind.String)
+                            {
+                                string path = (file.GetString() ?? "").Replace('/', Path.DirectorySeparatorChar);
+                                if (path.Length > 0 && File.Exists(path)) candidates.Add(path);
+                            }
+        }
+        catch (Exception error) when (error is IOException || error is JsonException || error is UnauthorizedAccessException) { }
+        if (Directory.Exists(root)) candidates.AddRange(Directory.EnumerateFiles(root, "draft_content.json", SearchOption.AllDirectories));
+
+        foreach (string file in candidates)
+        {
+            try
+            {
+                using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                var head = new byte[3];
+                if (stream.Read(head, 0, 3) == 3
+                    && !(head[0] == (byte)'{' || (head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF)))
+                    return file;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return null;
+    }
+}

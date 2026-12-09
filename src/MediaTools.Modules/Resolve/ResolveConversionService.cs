@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using MediaTools.Core;
 using MediaTools.Core.Logging;
 using MediaTools.Core.Platform;
@@ -137,16 +138,53 @@ namespace MediaTools.Modules.Resolve
                 ? "转换完成：" + output
                 : "Python 退出码 " + process.ExitCode + "，请查看日志与报告。";
 
-            // 失败时把脚本的 JSON 事件带进消息，省得用户去翻日志
+            // 失败时把脚本的 JSON 事件转成一句能行动的原因，而不是让用户只看到
+            // 「Python 退出码 1，请查看日志与报告」。改造前一律把 300 字原文 JSON 贴在
+            // 消息后面，脚本真正写的解释（例如剪映 11.7+ 拒绝外部进程解密）会被截断，
+            // 界面上就只剩「剪映草稿解密失败」一句无从下手的话。
             if (!result.Success && lastJsonEvent.Length > 0)
             {
                 string extra = lastJsonEvent.ToString();
-                if (extra.Length > 300) extra = extra.Substring(0, 300) + "...";
-                result.Message += " 详情：" + extra;
+                string reason = TryReadScriptError(extra);
+                if (reason.Length > 0)
+                {
+                    result.Message = "转换失败（Python 退出码 " + process.ExitCode + "）：" + reason;
+                }
+                else
+                {
+                    if (extra.Length > 300) extra = extra.Substring(0, 300) + "...";
+                    result.Message += " 详情：" + extra;
+                }
             }
 
             AppLog.Info(ModuleName, result.Message);
             return result;
+        }
+
+        /// <summary>
+        /// 从脚本最后一条 JSON 事件里取出 error.message；取不到返回空串。
+        /// 公开是为了让界面侧/自测能复用同一套「脚本 JSON → 人话」的翻译，
+        /// 避免每处调用方各写一份截断逻辑（过去就是这样把真正原因截掉的）。
+        /// </summary>
+        public static string TryReadScriptError(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return string.Empty;
+            try
+            {
+                using (JsonDocument document = JsonDocument.Parse(json))
+                {
+                    JsonElement root = document.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object) return string.Empty;
+                    JsonElement message;
+                    if (!root.TryGetProperty("message", out message) || message.ValueKind != JsonValueKind.String)
+                        return string.Empty;
+                    return (message.GetString() ?? string.Empty).Trim();
+                }
+            }
+            catch (JsonException)
+            {
+                return string.Empty;
+            }
         }
 
     }
