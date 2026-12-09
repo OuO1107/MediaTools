@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Xml.Linq;
 using MediaTools.Modules.Lut;
+using MediaTools.Services.Resolve;
 using MediaTools.WinUI.Pages;
 
 internal static class Stage4TimelineLutSelfTest

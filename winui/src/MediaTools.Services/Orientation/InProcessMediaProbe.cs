@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using FFmpeg.AutoGen;
+using MediaTools.Core.Logging;
 using MediaTools.Modules.Sorter.Probing;
 
 namespace MediaTools.Services.Orientation;
@@ -22,17 +23,12 @@ public static unsafe class InProcessMediaProbe
 {
     private static readonly object Gate = new();
     private static bool _initialized;
-    private static string? _runtimeDirectory;
+    private static bool _failureLogged;
 
     /// <summary>进程内 avformat 是否可用（随包 DLL 齐且能初始化）。</summary>
     public static bool IsAvailable
     {
         get { EnsureInitialized(); return _initialized; }
-    }
-
-    public static string? RuntimeDirectory
-    {
-        get { EnsureInitialized(); return _initialized ? _runtimeDirectory : null; }
     }
 
     private static void EnsureInitialized()
@@ -48,13 +44,19 @@ public static unsafe class InProcessMediaProbe
                 ffmpeg.RootPath = directory;
                 _ = ffmpeg.av_version_info();
                 ffmpeg.avformat_network_init();
-                _runtimeDirectory = directory;
                 _initialized = true;
             }
-            catch (Exception)
+            catch (Exception error) when (error is IOException or BadImageFormatException
+                or DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
             {
                 // 运行库缺件或版本不匹配：安全停用，由调用方判“待确认”，绝不猜方向。
+                // 但必须留一次痕迹，否则现场只看到“整批素材全部待确认”，查不出是运行库没加载。
                 _initialized = false;
+                if (!_failureLogged)
+                {
+                    _failureLogged = true;
+                    AppLog.Warn("Sorter", "进程内 avformat 不可用（" + directory + "）：" + error.Message + "；相关视频将留在原地待确认。");
+                }
             }
         }
     }
@@ -109,10 +111,11 @@ public static unsafe class InProcessMediaProbe
             result.Source = "avformat";
             return true;
         }
-        catch (Exception)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or BadImageFormatException or DllNotFoundException or EntryPointNotFoundException
+            or InvalidOperationException or NotSupportedException)
         {
-            // 原生调用失败绝不冒泡到扫描主流程。
-            result = new MediaProbeResult();
+            // 原生调用失败绝不冒泡到扫描主流程；result 已是新建的空结果，不需要再赋一次。
             return false;
         }
         finally

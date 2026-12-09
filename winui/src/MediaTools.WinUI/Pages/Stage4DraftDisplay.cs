@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.ComponentModel;
 using MediaTools.Modules.Resolve;
+using MediaTools.Services.Resolve;
 
 namespace MediaTools.WinUI.Pages;
 

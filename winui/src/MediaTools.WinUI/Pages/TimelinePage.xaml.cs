@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Resolve;
+using MediaTools.Services.Resolve;
 using MediaTools.WinUI.Settings;
 using MediaTools.WinUI.Win2D;
 using Microsoft.UI.Xaml;

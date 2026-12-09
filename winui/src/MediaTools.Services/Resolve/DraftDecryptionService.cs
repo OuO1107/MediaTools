@@ -1,0 +1,309 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace MediaTools.Services.Resolve;
+
+/// <summary>草稿读取失败。消息必须具体到「为什么解不开 + 该怎么办」，不许只吐一句异常。</summary>
+public sealed class Stage4DraftReadException : Exception
+{
+    /// <summary>给首页卡片这类窄位置用的短摘要（完整原因仍在 Message 里）。</summary>
+    public string Summary { get; }
+
+    public Stage4DraftReadException(string message) : this(message, "草稿预览暂不可读") { }
+
+    public Stage4DraftReadException(string message, string summary) : base(message) { Summary = summary; }
+}
+
+/// <summary>草稿明文 + 是否走过解密 + 用的是哪个版本的组件。</summary>
+public sealed record Stage4DraftText(string Text, bool Decrypted, string Component);
+
+/// <summary>
+/// 剪映草稿的「自动解密读取」通道：预览与列表元信息共用一条链路。
+///
+/// 为什么需要它：剪映把 draft_content.json / draft_meta_info.json 写成了
+/// base64 密文（首字节是 base64 字符而不是 '{'），WinUI 预览过去直接把原始文件
+/// 丢给 JsonDocument，必然得到 "'g' is an invalid start of a value"。
+///
+/// 解密怎么做：调用剪映自己安装的 videoeditor.dll 里的
+/// lvve::EncryptUtils::decrypt(std::string const&, std::string const&, bool&)，
+/// 原生细节在 <see cref="JianyingDecryptNative"/>。
+/// 关键坑：剪映从 11.7/11.8 起给解密接口加了宿主进程白名单
+/// （IsCryptoKeyStoreHostProcessAuthorized / isDecryptAuthorized，只放行
+/// JianyingPro.exe、CapCut.exe、vebun.exe 等自家已签名进程），外部进程调用
+/// 拿不到明文（可能 ok=true 但返回空串）。较早版本（实测 11.6.0.14508）没有这道
+/// 闸门，而且同样支持 v2 密文格式，所以这里按「旧版优先、逐个回退」的顺序试。
+///
+/// 三个硬约束：
+/// 1) 只读用户草稿，明文只进内存缓存，绝不改写加密原件、绝不在草稿目录里落文件；
+/// 2) 任何异常都收敛成 <see cref="Stage4DraftReadException"/>，不许把 UI 线程带崩；
+/// 3) 组件加载失败/拒绝时继续试下一个版本，最后给出具体原因清单。
+/// </summary>
+public static class Stage4DraftReader
+{
+    /// <summary>单个草稿的明文缓存条数上限（每条通常一两百 KB）。</summary>
+    private const int CacheLimit = 32;
+
+    /// <summary>
+    /// 草稿读取体积上限——<b>全应用唯一常量</b>。首页卡片、时间线预览、解密读取都走这一条，
+    /// 原来 32MB / 64MB 两套上限让同一份草稿在两个页面得到不同结论。
+    /// </summary>
+    public const long DraftReadLimit = 64L * 1024 * 1024;
+
+    /// <summary>
+    /// 显式指定解密组件目录（分号分隔），与 Python 管线同名同语义。
+    /// 用于剪映装在非常规位置、同时装了多个版本想固定用某一个，以及自动化验证
+    /// 「本机只装了 11.7/11.8」这类场景——不必去改动用户机器上的安装。
+    /// </summary>
+    public const string ComponentEnvironment = "MEDIATOOLS_JIANYING_COMPONENTS";
+
+    private static readonly object CacheGate = new();
+    private static readonly List<CacheEntry> Cache = new();
+    private static readonly object LocateGate = new();
+    private static string[]? _components;
+    private static string _preferred = "";
+
+    private sealed record CacheEntry(string Key, long Length, DateTime Modified, Stage4DraftText Value);
+
+    /// <summary>本机可用的剪映解密组件数量（0 表示没装剪映或组件不可用）。</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]   // 测试接缝：自测用它构造「本机没有解密组件」场景
+    public static int ComponentCount => LocateComponents().Length;
+
+    /// <summary>本机全部候选组件目录（已按版本从新到旧排序），供自测构造「只装某版本」场景。</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]   // 测试接缝：不是生产 API
+    public static string[] AllComponents => DiscoverComponents();
+
+    /// <summary>读草稿明文。加密草稿会自动解密；结果按「路径+长度+修改时间」在内存里缓存。</summary>
+    public static Stage4DraftText Read(string path)
+    {
+        // 唯一的文件级校验（存在/空/超限）都在这里；上层不要再各判一次，
+        // 否则同一份草稿会在首页与时间线页得到两个结论。
+        var info = new FileInfo(path);
+        if (!info.Exists) throw new Stage4DraftReadException("草稿文件不存在：" + path, "草稿已不在磁盘上");
+        if (info.Length == 0) throw new Stage4DraftReadException("草稿文件是空的：" + path, "草稿是空的");
+        if (info.Length > DraftReadLimit) throw new Stage4DraftReadException(
+            "草稿超过预览读取上限（" + DraftReadLimit / (1024 * 1024) + " MB），仍可使用原转换服务。", "草稿较大");
+
+        string key = path.ToLowerInvariant();
+        lock (CacheGate)
+            foreach (var entry in Cache)
+                if (entry.Key == key && entry.Length == info.Length && entry.Modified == info.LastWriteTimeUtc)
+                    return entry.Value;
+
+        byte[] payload = File.ReadAllBytes(path);
+        Stage4DraftText value;
+        if (LooksLikeJson(payload))
+        {
+            value = new Stage4DraftText(Decode(payload), false, "");
+        }
+        else
+        {
+            string text = Decrypt(payload, out string component);
+            value = new Stage4DraftText(text, true, component);
+        }
+
+        lock (CacheGate)
+        {
+            Cache.RemoveAll(entry => entry.Key == key);
+            Cache.Insert(0, new CacheEntry(key, info.Length, info.LastWriteTimeUtc, value));
+            while (Cache.Count > CacheLimit) Cache.RemoveAt(Cache.Count - 1);
+        }
+        return value;
+    }
+
+    /// <summary>草稿是否加密（首字节不是 '{' / '['，也不是带 BOM 的这两种）。</summary>
+    public static bool LooksLikeJson(ReadOnlySpan<byte> payload)
+    {
+        int index = 0;
+        if (payload.Length >= 3 && payload[0] == 0xEF && payload[1] == 0xBB && payload[2] == 0xBF) index = 3;
+        while (index < payload.Length && (payload[index] == (byte)' ' || payload[index] == (byte)'\t'
+            || payload[index] == (byte)'\r' || payload[index] == (byte)'\n')) index++;
+        return index < payload.Length && (payload[index] == (byte)'{' || payload[index] == (byte)'[');
+    }
+
+    private static string Decode(byte[] payload)
+    {
+        int start = payload.Length >= 3 && payload[0] == 0xEF && payload[1] == 0xBB && payload[2] == 0xBF ? 3 : 0;
+        return Encoding.UTF8.GetString(payload, start, payload.Length - start);
+    }
+
+    private static string Decrypt(byte[] payload, out string component)
+    {
+        string[] candidates = LocateComponents();
+        if (candidates.Length == 0)
+            throw new Stage4DraftReadException(
+                "草稿是加密的，本机没找到剪映解密组件（videoeditor.dll），所以解不开。"
+                + "加密草稿只能用剪映自己安装的解密组件来解，本工具不会、也不该自己实现这套密钥。"
+                + "请先安装剪映专业版；注意新版剪映（11.7 及以后）已经禁止别的程序调用它的解密组件，"
+                + "所以要预览现有的加密草稿，需要装一份 11.6 或更早版本的剪映，"
+                + "或者用剪映把该草稿另存成不加密的草稿。",
+                "加密草稿 · 本机缺剪映解密组件");
+
+        var reasons = new List<string>();
+        foreach (string directory in OrderCandidates(candidates))
+        {
+            string name = new DirectoryInfo(directory).Name;
+            lock (JianyingDecryptNative.SyncRoot)
+            {
+                // 注意：这里刻意不做「失败即永久拉黑」的负缓存。
+                // 某个组件在本次输入上解不出来，不代表它在另一份草稿上也解不出来
+                // （例如先把一段无效密文喂进来、后面才是真正的草稿）。加速靠
+                // OrderCandidates 的「已确认可用优先 + 旧版优先」，不靠拉黑。
+                try
+                {
+                    byte[] plain = JianyingDecryptNative.InvokeDecrypt(directory, payload);
+                    if (plain.Length > 0 && LooksLikeJson(plain))
+                    {
+                        _preferred = directory;
+                        component = name;
+                        return Decode(plain);
+                    }
+                    reasons.Add(name + "：" + (plain.Length == 0 ? "返回空结果（解密接口拒绝了外部进程）" : "返回内容不是 JSON（" + plain.Length + " 字节）"));
+                }
+                catch (Exception error)
+                {
+                    reasons.Add(name + "：" + error.Message);
+                }
+            }
+        }
+
+        throw new Stage4DraftReadException(
+            "草稿是加密的，本机找到了剪映解密组件，但它拒绝把明文交给别的程序。"
+            + "原因是大白话——剪映从 11.7 起给解密接口加了「宿主进程白名单」"
+            + "（IsCryptoKeyStoreHostProcessAuthorized / isDecryptAuthorized，只放行 "
+            + "JianyingPro.exe、CapCut.exe、vebun.exe 这些剪映自家的已签名进程），"
+            + "外部程序调用只会拿到空结果，所以这不是草稿坏了、也不是本工具没装好。"
+            + "解决办法：装一份 11.6 或更早版本的剪映（它对任何程序都照常解密，"
+            + "而且能解 11.7/11.8 写出的密文），或者用剪映打开该草稿另存成不加密草稿。"
+            + "逐个组件的结果：" + string.Join("；", reasons),
+            "加密草稿 · 剪映拒绝外部解密");
+    }
+
+    /// <summary>已确认可用的组件优先；其次旧版优先（11.7 起有宿主进程白名单）；同组内版本从新到旧。</summary>
+    private static IEnumerable<string> OrderCandidates(string[] candidates)
+    {
+        // 只对传进来的候选排序，绝不额外塞入 _preferred：
+        // 否则 MEDIATOOLS_JIANYING_COMPONENTS 指定的「只装 11.8」场景会被缓存里的
+        // 11.6 偷偷绕过，测出来的结论就是假的。
+        var ordered = new List<string>(candidates);
+        ordered.Sort((left, right) =>
+        {
+            if (left == _preferred) return -1;
+            if (right == _preferred) return 1;
+            bool leftOld = IsLegacyComponent(left), rightOld = IsLegacyComponent(right);
+            if (leftOld != rightOld) return leftOld ? -1 : 1;
+            return CompareVersion(right, left);
+        });
+        return ordered;
+    }
+
+    private static bool IsLegacyComponent(string directory)
+    {
+        int[] version = ParseVersion(new DirectoryInfo(directory).Name);
+        if (version.Length >= 2) return version[0] < 11 || (version[0] == 11 && version[1] < 7);
+        return false;
+    }
+
+    private static int CompareVersion(string left, string right)
+    {
+        int[] a = ParseVersion(new DirectoryInfo(left).Name), b = ParseVersion(new DirectoryInfo(right).Name);
+        for (int index = 0; index < Math.Max(a.Length, b.Length); index++)
+        {
+            int x = index < a.Length ? a[index] : 0, y = index < b.Length ? b[index] : 0;
+            if (x != y) return x.CompareTo(y);
+        }
+        return 0;
+    }
+
+    private static int[] ParseVersion(string name)
+    {
+        var parts = new List<int>();
+        foreach (string chunk in name.Split('.', '_'))
+        {
+            var digits = new StringBuilder();
+            foreach (char character in chunk) if (char.IsDigit(character)) digits.Append(character);
+            if (digits.Length > 0 && int.TryParse(digits.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)) parts.Add(value);
+        }
+        return parts.ToArray();
+    }
+
+    // ---------------- 组件发现 ----------------
+
+    private static string[] LocateComponents()
+    {
+        string[]? overridden = ComponentOverride();
+        if (overridden is not null) return overridden;
+        lock (LocateGate)
+        {
+            if (_components is not null) return _components;
+            _components = DiscoverComponents();
+            return _components;
+        }
+    }
+
+    /// <summary>MEDIATOOLS_JIANYING_COMPONENTS 显式指定的组件目录；未设置返回 null。</summary>
+    private static string[]? ComponentOverride()
+    {
+        string raw = Environment.GetEnvironmentVariable(ComponentEnvironment) ?? string.Empty;
+        if (raw.Trim().Length == 0) return null;
+        var found = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string item in raw.Replace('\r', ';').Replace('\n', ';').Split(';'))
+        {
+            string path = item.Trim().Trim('"');
+            if (path.Length == 0) continue;
+            // 覆盖项可能是组件目录本身，也可能是「安装根 + 版本子目录」的上一层。
+            foreach (string directory in ExpandDirectories(path, 0))
+                if (seen.Add(directory) && JianyingDecryptNative.HasComponent(directory)) found.Add(directory);
+        }
+        found.Sort((left, right) => CompareVersion(right, left));
+        return found.ToArray();
+    }
+
+    private static string[] DiscoverComponents()
+    {
+        lock (LocateGate)
+        {
+            var found = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string root in CandidateRoots())
+                foreach (string directory in ExpandDirectories(root, 0))
+                    if (seen.Add(directory) && JianyingDecryptNative.HasComponent(directory)) found.Add(directory);
+            found.Sort((left, right) => CompareVersion(right, left));
+            return found.ToArray();
+        }
+    }
+
+    private static IEnumerable<string> CandidateRoots()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (local.Length > 0)
+        {
+            yield return Path.Combine(local, "JianyingPro", "Apps");
+            yield return Path.Combine(local, "JianyingPro");
+            yield return Path.Combine(local, "Programs", "JianyingPro");
+        }
+        foreach (string variable in new[] { "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432" })
+        {
+            string? programFiles = Environment.GetEnvironmentVariable(variable);
+            if (!string.IsNullOrEmpty(programFiles)) yield return Path.Combine(programFiles, "JianyingPro");
+        }
+        foreach (string directory in JianyingDecryptNative.RegistryInstallRoots()) yield return directory;
+    }
+
+    /// <summary>把 root 自身与两层子目录都当候选，兼容 Apps\&lt;版本&gt; 与「安装目录\&lt;版本&gt;」两种布局。</summary>
+    private static IEnumerable<string> ExpandDirectories(string root, int depth)
+    {
+        if (!Directory.Exists(root)) yield break;
+        yield return root;
+        if (depth >= 2) yield break;
+        string[] children;
+        try { children = Directory.GetDirectories(root); } catch (IOException) { yield break; } catch (UnauthorizedAccessException) { yield break; }
+        foreach (string child in children)
+            foreach (string nested in ExpandDirectories(child, depth + 1)) yield return nested;
+    }
+}

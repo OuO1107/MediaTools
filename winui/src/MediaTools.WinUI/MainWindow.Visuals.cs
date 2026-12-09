@@ -5,7 +5,6 @@ using System.Numerics;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
@@ -427,55 +426,6 @@ internal static class StudioMotion
     }
 }
 
-/// <summary>系统外观单一入口：只读 Win32 SPI，不创建 WinRT 事件源（0x80070490 ELEMENT_NOT_FOUND 的根因）。</summary>
-internal static class StudioAccessibility
-{
-    private const uint SpiGetHighContrast = 0x0042;
-    private const uint SpiGetClientAreaAnimation = 0x1042;
-    private const uint HcfHighContrastOn = 0x00000001;
-    private static bool _contrast, _animations = true;
-
-    internal static bool HighContrast => _contrast;
-    internal static bool AnimationsEnabled => _animations;
-
-    static StudioAccessibility() => Refresh();
-
-    /// <summary>重新读取一次系统设置；返回高对比度开关是否发生变化（供 UI 线程轮询）。</summary>
-    internal static bool Refresh()
-    {
-        bool contrast = ReadHighContrast();
-        bool animations = ReadAnimations();
-        bool changed = contrast != _contrast;
-        _contrast = contrast; _animations = animations;
-        return changed;
-    }
-
-    // 非打包环境里 AccessibilitySettings 没有宿主窗口可挂，add_HighContrastChanged 会返回 ELEMENT_NOT_FOUND；
-    // SPI 读取不依赖任何 WinRT 宿主，随系统设置即时变化。
-    private static bool ReadHighContrast()
-    {
-        try
-        {
-            var info = new HighContrastInfo { Size = (uint)Marshal.SizeOf<HighContrastInfo>() };
-            return SystemParametersInfo(SpiGetHighContrast, info.Size, ref info, 0) && (info.Flags & HcfHighContrastOn) != 0;
-        }
-        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException or MarshalDirectiveException) { return false; }
-    }
-    private static bool ReadAnimations()
-    {
-        try { return !SystemParametersInfo(SpiGetClientAreaAnimation, 0, out bool enabled, 0) || enabled; }
-        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException or MarshalDirectiveException) { return true; }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct HighContrastInfo { public uint Size; public uint Flags; public nint DefaultScheme; }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SystemParametersInfo(uint action, uint parameter, ref HighContrastInfo info, uint winIni);
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SystemParametersInfo(uint action, uint parameter, [MarshalAs(UnmanagedType.Bool)] out bool enabled, uint winIni);
-}
-
 /// <summary>外壳底色亮度验收口径：浅色必须够亮、深色必须够暗，取错字典会立刻暴露。</summary>
 internal static class StudioSurfaceTone
 {
@@ -484,47 +434,6 @@ internal static class StudioSurfaceTone
     internal static double Brightness(global::Windows.UI.Color color) => 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
     internal static bool IsLightSurface(global::Windows.UI.Color color) => Brightness(color) > LightFloor;
     internal static bool IsDarkSurface(global::Windows.UI.Color color) => Brightness(color) < DarkCeiling;
-}
-
-/// <summary>Mica 随主题实时同步；原来只在构造时 new 一次 MicaBackdrop，主题永远停在启动值。</summary>
-internal sealed class ShellBackdrop : SystemBackdrop
-{
-    private readonly Microsoft.UI.Composition.SystemBackdrops.MicaKind _kind;
-    private Microsoft.UI.Composition.SystemBackdrops.MicaController? _controller;
-    private Microsoft.UI.Composition.SystemBackdrops.SystemBackdropConfiguration? _configuration;
-    private ElementTheme _theme = ElementTheme.Default;
-
-    internal ShellBackdrop(Microsoft.UI.Composition.SystemBackdrops.MicaKind kind) => _kind = kind;
-
-    protected override void OnTargetConnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
-    {
-        base.OnTargetConnected(target, xamlRoot);
-        _configuration = new() { IsInputActive = true };
-        _controller = new Microsoft.UI.Composition.SystemBackdrops.MicaController { Kind = _kind };
-        _controller.AddSystemBackdropTarget(target);
-        _controller.SetSystemBackdropConfiguration(_configuration);
-        ApplyTheme(_theme);
-    }
-
-    protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target)
-    {
-        base.OnTargetDisconnected(target);
-        _controller?.Dispose(); _controller = null; _configuration = null;
-    }
-
-    /// <summary>主题切换时实时改写 SystemBackdropConfiguration.Theme，不重建整个窗口。</summary>
-    internal void ApplyTheme(ElementTheme theme)
-    {
-        _theme = theme;
-        if (_configuration is null) return;
-        _configuration.IsHighContrast = StudioAccessibility.HighContrast;
-        _configuration.Theme = theme switch
-        {
-            ElementTheme.Light => Microsoft.UI.Composition.SystemBackdrops.SystemBackdropTheme.Light,
-            ElementTheme.Dark => Microsoft.UI.Composition.SystemBackdrops.SystemBackdropTheme.Dark,
-            _ => Microsoft.UI.Composition.SystemBackdrops.SystemBackdropTheme.Default
-        };
-    }
 }
 
 /// <summary>系统没有内置 WrapPanel，按文字自然宽度排版，行间和项间固定 6px。</summary>

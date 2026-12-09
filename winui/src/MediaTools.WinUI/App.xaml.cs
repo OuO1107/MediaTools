@@ -147,8 +147,9 @@ namespace MediaTools.WinUI
 
         private async Task RetryTrayAsync(Microsoft.UI.Dispatching.DispatcherQueue queue, TimeSpan delay)
         {
-            try { await Task.Delay(delay).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return; }
+            // Task.Delay(delay) 没有取消令牌，结构上不会抛 OperationCanceledException；
+            // 原来的 try/catch(OperationCanceledException) 只会掩盖“以后有人加了 token 却忘了处理”。
+            await Task.Delay(delay).ConfigureAwait(false);
             queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, CreateTray);
         }
 

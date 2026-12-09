@@ -754,46 +754,37 @@ namespace MediaTools.WinUI.Ingest
 
         // 手动整理页沿用旧协调器；在保存/重开收卡记录时关联独立结果，确保视频也有真实落点。
         // 仅读取一次收尾的结果 JSON，不打开素材、不生成哈希，也不注册撤销入口。
+        // 解析与两个候选目录（旧内部夹 + sorter-state\locations）都交给服务层 SortRecordReader，
+        // 这里只做“这条记录归不归本轮”的判定和逐文件状态回填。
         private static void RememberExtensionSortResults(IngestSession session)
         {
             foreach (string directory in session.Directories)
             {
-                // 旧版位置记录在素材根的 _extension_sort_results；现在统一落在
-                // %LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\locations，两处都读。
-                foreach (string results in new[]
-                {
-                    Path.Combine(directory, "_extension_sort_results"),
-                    SorterStatePaths.Locations(directory)
-                })
+                foreach (string results in SortRecordReader.Directories(directory))
                 {
                     if (!Directory.Exists(results)) continue;
                     EnsureNoLinks(results);
-                    foreach (string path in Directory.EnumerateFiles(results, "results-*.json").OrderBy(value => value, StringComparer.Ordinal))
+                    foreach (string path in SortRecordReader.Files(results))
                     {
                         if (session.SortManifestPaths.Contains(path, IngestFinalLocations.Comparer)) continue;
                         EnsureNoLinks(path);
-                        using var input = File.OpenRead(path);
-                        using var document = JsonDocument.Parse(input);
-                        JsonElement record = document.RootElement;
-                        if (record.GetProperty("RecordType").GetString() != "ExtensionSortResult"
-                            || record.GetProperty("UndoSupported").GetBoolean()
-                            || !IngestFinalLocations.Comparer.Equals(record.GetProperty("Root").GetString(), directory))
+                        SortRecord record = SortRecordReader.Read(path);
+                        if (!SortRecordReader.BelongsTo(record, directory))
                             throw new IOException("后缀整理结果不属于当前目录：" + path);
                         bool belongs = false;
-                        foreach (JsonElement outcome in record.GetProperty("Files").EnumerateArray())
+                        foreach (SortRecordFile outcome in record.Files)
                         {
-                            string source = outcome.GetProperty("Source").GetString() ?? string.Empty;
                             IngestFile? file = session.Files.FirstOrDefault(item => item.IsCopied
-                                && IngestFinalLocations.Comparer.Equals(item.CopyDestination, source));
+                                && IngestFinalLocations.Comparer.Equals(item.CopyDestination, outcome.Source));
                             if (file is null) continue;
                             belongs = true;
-                            file.SortHandled = outcome.GetProperty("Copied").GetBoolean();
-                            file.SortError = outcome.GetProperty("Error").GetString() ?? string.Empty;
+                            file.SortHandled = outcome.Copied;
+                            file.SortError = outcome.Error;
                         }
                         if (belongs)
                         {
                             session.SortManifestPaths.Add(path);
-                            session.SortStatus = record.GetProperty("Message").GetString() ?? "按后缀整理已结束";
+                            session.SortStatus = record.Message;
                         }
                     }
                 }

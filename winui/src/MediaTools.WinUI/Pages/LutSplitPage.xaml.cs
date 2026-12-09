@@ -46,6 +46,8 @@ namespace MediaTools.WinUI.Pages
         private bool _selecting;
         private bool _lutReady;
         private bool _previewPending;
+        // 预览失败文案：状态栏唯一写者 UpdatePreviewVisibility() 读它，失败后状态条不会闪一下就消失。
+        private string _previewFailure = string.Empty;
         private bool _videoReady;
         private bool _playing;
         private bool _updatingPosition;
@@ -369,7 +371,8 @@ namespace MediaTools.WinUI.Pages
         {
             _previewVersion++;
             _previewPending = HasReference && (_videoPath.Length == 0 ? _lutReady : _videoReady);
-            PreviewStateText.Text = _previewPending ? "更新中…" : string.Empty;
+            _previewFailure = string.Empty;
+            // 状态栏文案只由 UpdatePreviewVisibility() 写，这里不再预写一次「更新中…」。
             UpdatePreviewVisibility();
             // 不重启节拍、不清空上一张效果；持续拖动也会处理快照，滑杆不被后台预览锁住。
             if (_active && !IsLocked && _previewPending && _previewOperation is null) _previewTimer.Start();
@@ -415,7 +418,6 @@ namespace MediaTools.WinUI.Pages
         {
             if (IsLocked || _previewOperation is not null || !HasReference || _playing) return;
             _previewPending = false;
-            long version = _previewVersion;
             long referenceVersion = _referenceVersion;
             long position = _positionMilliseconds;
             long duration = _durationMilliseconds;
@@ -453,7 +455,6 @@ namespace MediaTools.WinUI.Pages
                         if (!Current()) return;
                         OriginalImage.Source = currentFrame;
                         ResultImage.Source = null;
-                        PreviewStateText.Text = FormatTime(position);
                         UpdatePreviewVisibility();
                         return;
                     }
@@ -465,19 +466,19 @@ namespace MediaTools.WinUI.Pages
                 ResultImage.Source = rendered.Preview;
                 RenderMsText.Text = $"{rendered.Backend} · {previewClock.ElapsedMilliseconds}ms";
                 ToolTipService.SetToolTip(RenderMsText, _gpuPreview?.LastFallbackReason ?? rendered.Backend);
-                PreviewStateText.Text = version != _previewVersion ? "更新中…"
-                    : video.Length > 0 ? FormatTime(position) : string.Empty;
                 UpdatePreviewVisibility();
             }
             catch (Exception error)
             {
-                if (Current()) { ShowError("预览失败", error.Message); PreviewStateText.Text = "预览失败"; }
+                if (Current()) { ShowError("预览失败", error.Message); _previewFailure = "预览失败"; }
             }
             finally
             {
                 CleanupPreview(directory);
                 _previewOperation = null;
                 UpdateControls();
+                // 必须重算一次状态栏：否则 processing 永远停在 true，界面一直显示「更新中…」。
+                UpdatePreviewVisibility();
             }
         }
 
@@ -712,8 +713,12 @@ namespace MediaTools.WinUI.Pages
             ResultEmptyText.Text = !HasReference ? "选择参考图片或视频" : !_lutReady && !original ? "选择 LUT" : "正在更新预览…";
             CompareButton.Content = _videoPath.Length > 0 ? "当前帧原图" : "原图";
             bool processing = _previewPending || _previewOperation is not null;
-            PreviewStateText.Text = processing ? "更新中…" : _playing ? "原片播放" : string.Empty;
-            PreviewStatusBar.Visibility = processing || _playing ? Visibility.Visible : Visibility.Collapsed;
+            // 状态栏文案的唯一写者：渲染中「更新中…」、播放中「原片播放」、失败「预览失败」，其余留空。
+            // 页面上任何地方都不许再直接写 PreviewStateText，否则会与这里互相覆盖（「更新中…」常驻的根因）。
+            PreviewStateText.Text = processing ? "更新中…" : _playing ? "原片播放"
+                : _previewFailure.Length > 0 ? _previewFailure : string.Empty;
+            PreviewStatusBar.Visibility = processing || _playing || _previewFailure.Length > 0
+                ? Visibility.Visible : Visibility.Collapsed;
             UpdateWipe();
         }
 
