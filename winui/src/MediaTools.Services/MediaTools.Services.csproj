@@ -24,7 +24,9 @@
     <Compile Include="Orientation\FastKeyframeExtractor.cs" />
     <Compile Include="Orientation\LosslessRotationFixer.cs" />
     <Compile Include="Orientation\AiOrientationSorterEngine.cs" />
+    <Compile Include="Orientation\InProcessMediaProbe.cs" />
     <Compile Include="Orientation\SorterService.Ai.cs" />
+    <Compile Include="Orientation\SorterService.Fast.cs" />
     <Compile Include="Lut\GpuLutPreviewEngine.cs" />
     <Compile Include="Lut\D3D11LutRenderer.cs" />
     <Compile Include="Ingest\Sha256IngestVerifier.cs" />
@@ -42,6 +44,9 @@
     <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SortManifestSession.cs" Link="Sorter\SortManifestSession.cs" />
     <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SortUndoService.cs" Link="Sorter\SortUndoService.cs" />
     <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterModels.cs" Link="Sorter\SorterModels.cs" />
+    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SortBatchNaming.cs" Link="Sorter\SortBatchNaming.cs" />
+    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterStatePaths.cs" Link="Sorter\SorterStatePaths.cs" />
+    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterStateMigration.cs" Link="Sorter\SorterStateMigration.cs" />
     <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\Probing\ContainerHeaderProbe.cs" Link="Sorter\Probing\ContainerHeaderProbe.cs" />
     <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\Probing\MediaProbeChain.cs" Link="Sorter\Probing\MediaProbeChain.cs" />
     <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\Probing\MediaProbeResult.cs" Link="Sorter\Probing\MediaProbeResult.cs" />

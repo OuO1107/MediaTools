@@ -80,6 +80,13 @@ def static_check():
                      'winui/src/MediaTools.Services/MediaTools.Services.csproj',
                      'winui/src/MediaTools.Services/Orientation/AiOrientationSorterEngine.cs',
                      'winui/src/MediaTools.Services/Orientation/FastKeyframeExtractor.cs',
+                     # 返工线3（整理页 #8/#9/#11）：整理服务与三处状态落盘必须一起改，
+                     # 否则“记录搬出素材根”只改一半会让一键撤销与收卡台投影对不上。
+                     'src/MediaTools.Modules/Sorter/SorterService.cs',
+                     'src/MediaTools.Modules/Sorter/SortManifestSession.cs',
+                     'src/MediaTools.Modules/Sorter/SortUndoService.cs',
+                     'src/MediaTools.Modules/Sorter/SorterModels.cs',
+                     'winui/src/MediaTools.Services/Orientation/LosslessRotationFixer.cs',
                      'winui/src/MediaTools.Services/Ingest/Sha256IngestVerifier.cs'}
     forbidden = set(baseline.splitlines()) - allowed_tests
     assert not forbidden, '旧测试/旧工程/算法被修改：' + str(forbidden)
@@ -90,7 +97,21 @@ def static_check():
                                     'Include="FFmpeg.AutoGen" Version="[8.0.0]"').replace(
                                     'Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="9.0.1.1"',
                                     'Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="[8.0.0]"')
-        assert (ROOT / services_project).read_text(encoding='utf-8') == expected, 'Services 工程仅允许核准的 FFmpeg ABI 版本修正'
+        # 返工线3 只允许“新增”编译项（进程内探测 / 快速模式 / 定版命名 / 状态目录 / 位置迁移）；
+        # 其余字节必须与上面核准的版本修正逐字一致。
+        approved_added = [
+            '    <Compile Include="Orientation\\InProcessMediaProbe.cs" />\n',
+            '    <Compile Include="Orientation\\SorterService.Fast.cs" />\n',
+            '    <Compile Include="..\\..\\..\\src\\MediaTools.Modules\\Sorter\\SortBatchNaming.cs" Link="Sorter\\SortBatchNaming.cs" />\n',
+            '    <Compile Include="..\\..\\..\\src\\MediaTools.Modules\\Sorter\\SorterStatePaths.cs" Link="Sorter\\SorterStatePaths.cs" />\n',
+            '    <Compile Include="..\\..\\..\\src\\MediaTools.Modules\\Sorter\\SorterStateMigration.cs" Link="Sorter\\SorterStateMigration.cs" />\n',
+        ]
+        current_project = (ROOT / services_project).read_text(encoding='utf-8')
+        stripped = current_project
+        for line in approved_added:
+            assert line in stripped, 'Services 工程缺少核准的新增编译项：' + line.strip()
+            stripped = stripped.replace(line, '', 1)
+        assert stripped == expected, 'Services 工程仅允许核准的 FFmpeg ABI 版本修正与整理闭包新增'
     visual = visual_contract()
     return {'theme_keys_each': len(keys['Light']), 'tokens_total': len(own_keys), 'pages': 7, 'dangling_studio_refs': 0, 'visual_contract': visual, 'result': 'PASS'}
 

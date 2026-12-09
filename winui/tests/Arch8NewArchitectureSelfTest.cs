@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Numerics;
 using System.Text;
 using MediaTools.Modules.Sorter;
+using MediaTools.Modules.Sorter.Probing;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
 using MediaTools.Services.Gpu;
@@ -29,7 +30,7 @@ internal static class Arch8NewArchitectureSelfTest
         string repository = FindRepository();
         if (args.Length > 0 && args[0] == "--b3")
         {
-            RunB3().GetAwaiter().GetResult();
+            RunB3(ffmpeg: null).GetAwaiter().GetResult();
             return 0;
         }
         if (args.Length > 0 && args[0] == "--b2")
@@ -46,6 +47,7 @@ internal static class Arch8NewArchitectureSelfTest
             throw new Exception("测试素材必须位于本仓库 .git 下。");
         evidence = Path.Combine(evidence, "e2e-" + DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(evidence);
+        UseEvidenceStateRoot(evidence);
         using var logFile = new StreamWriter(Path.Combine(evidence, "selftest.log")) { AutoFlush = true };
         void Log(string text) { Console.WriteLine(text); logFile.WriteLine(text); }
         Log("timestamp=" + DateTimeOffset.Now.ToString("o"));
@@ -201,19 +203,135 @@ internal static class Arch8NewArchitectureSelfTest
                 Path = photo, IsVideo = false, Group = "素材", GroupFolder = root, RelativePath = "photo.jpg"
             } });
             Check(imageCopy.Success && imageCopy.Copied == 1, "引擎直接入口复制图片");
+            // 定版命名：图片只按小写后缀一夹到底，不再套“图片RAW/后缀”两层。
+            Check(File.Exists(Path.Combine(root, "素材jpg", "photo.jpg")), "图片归类夹 = 批次名 + 小写后缀");
+            Check(!Directory.Exists(Path.Combine(root, "图片RAW")), "绝不创建 图片RAW 夹");
             using var manifest = JsonDocument.Parse(File.ReadAllText(imageCopy.ManifestPath));
-            Check(manifest.RootElement.GetProperty("SchemaVersion").GetInt32() == 1, "未修正副本保留旧版清单");
-            Check(new SortUndoService().Undo(imageCopy.ManifestPath, Log, null).Success, "旧版清单安全撤销兼容");
+            Check(manifest.RootElement.GetProperty("SchemaVersion").GetInt32() == 3, "清单升到 v3 并带 RootKey");
+            Check(manifest.RootElement.GetProperty("RootKey").GetString() == SorterStatePaths.RootKey(root), "清单 RootKey 与素材根一致");
+            Check(Path.GetFullPath(imageCopy.ManifestPath).StartsWith(
+                Path.GetFullPath(SorterStatePaths.ForRoot(root)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+                "清理单落在 sorter-state，不在素材根");
+            Check(!Directory.EnumerateDirectories(root).Any(name => Path.GetFileName(name).StartsWith("_")),
+                "素材根内 0 个 _xxx 内部夹");
+            Check(new SortUndoService().Undo(imageCopy.ManifestPath, Log, null).Success, "v3 清单安全撤销兼容");
+            Check(!File.Exists(Path.Combine(root, "素材jpg", "photo.jpg")), "撤销删净图片副本");
         }
-        string fastRoot = Path.Combine(evidence, "快速模式");
+
+        // ---------------- 快速模式：容器元数据判横/竖/方 + 定版命名 + 原件不动 + 可撤销 ----------------
+        string fastRoot = Path.Combine(evidence, "快速模式", "261207");
         Directory.CreateDirectory(fastRoot);
-        string fastSource = Path.Combine(fastRoot, "sample.jpg");
-        File.Copy(photo, fastSource);
-        SortResult fastPreview = service.Run(new SortRequest { Root = fastRoot, Mode = SortMode.Fast, DryRun = true }, Log);
-        Check(File.Exists(fastSource) && fastPreview.Copied == 0, "快速预览保留原文件");
-        SortResult fast = service.Run(fastRoot, new SorterOptions(), null, new ToolStatus(), null, Log, null);
-        Check(fast.Success && fast.Copied == 1 && !File.Exists(fastSource)
-            && File.Exists(Path.Combine(fastRoot, "快速模式jpg", "sample.jpg")) && fast.ManifestPath.Length == 0, "旧公开签名快速模式仍按后缀移动，不改变撤销口径");
+        string fastLandscape = Path.Combine(fastRoot, "landscape.mp4");
+        string fastPortrait = Path.Combine(fastRoot, "portrait.mp4");
+        string fastSquare = Path.Combine(fastRoot, "square.mp4");
+        string fastJpg = Path.Combine(fastRoot, "photo.jpg");
+        File.Copy(landscape, fastLandscape);
+        File.Copy(portrait, fastPortrait);
+        File.Copy(square, fastSquare);
+        File.Copy(photo, fastJpg);
+        File.WriteAllBytes(Path.Combine(fastRoot, "photo.ARW"), "快速模式 RAW 夹具"u8.ToArray());
+        string[] fastOriginals = Directory.GetFiles(fastRoot);
+        var fastBefore = fastOriginals.ToDictionary(path => path, Hash);
+
+        // 纯托管容器头先兜住最常见的三类容器（这也是“没装 ffprobe 也能分横竖方”的底气）。
+        Check(ContainerHeaderProbe.TryProbe(fastLandscape, out var headerProbe) && headerProbe.Ok
+            && headerProbe.Width == 960 && headerProbe.Height == 540, "快速模式容器头读出横版像素尺寸");
+        Check(ContainerHeaderProbe.TryProbe(fastPortrait, out var portraitProbe) && portraitProbe.Ok
+            && portraitProbe.Width == 540 && portraitProbe.Height == 960, "快速模式容器头读出竖版像素尺寸");
+
+        // ffprobe 指向不存在的文件：证明快速模式压根不依赖外部 ffprobe.exe。
+        var fastOptionsProbe = new SortRequest
+        {
+            Root = fastRoot, Mode = SortMode.Fast, DryRun = true, GroupMode = 1,
+            FfprobePath = Path.Combine(evidence, "no-such-ffprobe.exe"),
+            FfmpegPath = Path.Combine(evidence, "no-such-ffmpeg.exe")
+        };
+        SortResult fastPreview = service.Run(fastOptionsProbe, Log);
+        Check(fastPreview.Copied == 0 && fastOriginals.All(File.Exists), "快速预览不写副本、不动原件");
+        Check(fastPreview.HorizontalCount == 1 && fastPreview.VerticalCount == 1 && fastPreview.SquareCount == 1
+            && fastPreview.ImageRawCount == 2 && fastPreview.ReviewCount == 0,
+            "无 ffprobe 时快速模式仍分出 横1/竖1/方1/图片2");
+        Check(fastOriginals.All(path => Hash(path) == fastBefore[path]), "快速预览后原件字节不变");
+
+        SortResult fast = service.Run(fastRoot, new SorterOptions { GroupMode = 1 }, null, new ToolStatus(), null, Log, null);
+        Check(fast.Success && fast.Copied == 5, "快速模式写入 5 份分类副本");
+        Check(File.Exists(Path.Combine(fastRoot, "261207横版素材", "landscape.mp4")), "261207横版素材");
+        Check(File.Exists(Path.Combine(fastRoot, "261207竖版素材", "portrait.mp4")), "261207竖版素材");
+        Check(File.Exists(Path.Combine(fastRoot, "261207方版素材", "square.mp4")), "261207方版素材");
+        Check(File.Exists(Path.Combine(fastRoot, "261207jpg", "photo.jpg")), "261207jpg");
+        Check(File.Exists(Path.Combine(fastRoot, "261207arw", "photo.ARW")), "261207arw");
+        Check(fastOriginals.All(path => File.Exists(path) && Hash(path) == fastBefore[path]), "快速模式原件 100% 原位不动");
+        Check(!Directory.EnumerateDirectories(fastRoot, "*", SearchOption.AllDirectories)
+                .Any(dir => Path.GetFileName(dir).StartsWith('_')), "快速模式素材目录内 0 个 _xxx 内部夹");
+        Check(!Directory.EnumerateDirectories(fastRoot, "*", SearchOption.AllDirectories)
+                .Any(dir => Path.GetFileName(dir) == "图片RAW"), "快速模式 0 个 图片RAW");
+        Check(!Directory.EnumerateDirectories(fastRoot).Any(dir => Path.GetFileName(dir).Contains(' ')),
+            "归类夹名不含空格");
+        Check(fast.ManifestPath.Length > 0 && File.Exists(fast.ManifestPath)
+            && Path.GetFullPath(fast.ManifestPath).StartsWith(
+                Path.GetFullPath(SorterStatePaths.ForRoot(fastRoot)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+            "快速模式清单落在 sorter-state 并可撤销");
+        SortUndoResult fastUndo = new SortUndoService().Undo(fast.ManifestPath, Log, null);
+        Check(fastUndo.Success && fastUndo.RestoredCount == 0, "快速模式一键撤销成功");
+        Check(Directory.GetFiles(fastRoot, "*", SearchOption.AllDirectories).All(path => fastBefore.ContainsKey(path)),
+            "快速模式撤销删净全部副本");
+        Check(fastOriginals.All(path => File.Exists(path) && Hash(path) == fastBefore[path]), "快速模式撤销后原件 100% 一致");
+
+        // “261207 - 副本”这类资源管理器重名尾巴必须被剥掉，归类夹仍然叫 261207横版素材。
+        string dirtyRoot = Path.Combine(evidence, "快速模式副本", "261207 - 副本");
+        Directory.CreateDirectory(dirtyRoot);
+        File.Copy(landscape, Path.Combine(dirtyRoot, "landscape.mp4"));
+        File.Copy(photo, Path.Combine(dirtyRoot, "photo.jpg"));
+        SortResult dirty = service.Run(dirtyRoot, new SorterOptions { GroupMode = 1 }, null, new ToolStatus(), null, Log, null);
+        Check(dirty.Success && dirty.Copied == 2, "脏批次名也能整理");
+        Check(Directory.Exists(Path.Combine(dirtyRoot, "261207横版素材")) && Directory.Exists(Path.Combine(dirtyRoot, "261207jpg")),
+            "批次名 - 副本 被剥掉，归类夹仍是 261207横版素材 / 261207jpg");
+        Check(!Directory.EnumerateDirectories(dirtyRoot).Any(dir => Path.GetFileName(dir).Contains("副本")),
+            "归类夹名绝不带 - 副本");
+
+        // ---------------- 旧版三个内部夹：预览不动，正式整理一次性搬出素材根 ----------------
+        string legacyRoot = Path.Combine(evidence, "旧版内部夹", "261207");
+        Directory.CreateDirectory(Path.Combine(legacyRoot, "_orientation_sort_reports"));
+        File.WriteAllText(Path.Combine(legacyRoot, "_orientation_sort_reports", "old-report.csv"), "legacy-report");
+        Directory.CreateDirectory(Path.Combine(legacyRoot, "_extension_sort_results"));
+        File.WriteAllText(Path.Combine(legacyRoot, "_extension_sort_results", "results-old.json"), "{}");
+        Directory.CreateDirectory(Path.Combine(legacyRoot, "_orientation_sort_batches", "20260101-000000-" + new string('a', 32)));
+        File.Copy(photo, Path.Combine(legacyRoot, "a.jpg"));
+        service.Run(new SortRequest { Root = legacyRoot, Mode = SortMode.Fast, DryRun = true, GroupMode = 1 }, Log);
+        Check(Directory.Exists(Path.Combine(legacyRoot, "_orientation_sort_reports")),
+            "预览不迁移、不移动任何旧内部夹");
+        SortResult legacy = service.Run(legacyRoot, new SorterOptions { GroupMode = 1 }, null, new ToolStatus(), null, Log, null);
+        Check(legacy.Success && legacy.Copied == 1, "带旧内部夹的批次仍能正常整理");
+        Check(!SorterStatePaths.LegacyFolders.Any(name => Directory.Exists(Path.Combine(legacyRoot, name))),
+            "正式整理把三个旧内部夹全部搬出素材根");
+        Check(File.Exists(Path.Combine(SorterStatePaths.Reports(legacyRoot), "old-report.csv"))
+            && File.Exists(Path.Combine(SorterStatePaths.Locations(legacyRoot), "results-old.json"))
+            && Directory.Exists(Path.Combine(SorterStatePaths.Batches(legacyRoot),
+                "20260101-000000-" + new string('a', 32))),
+            "旧报告/位置记录/批次清单完整迁入 sorter-state（内容不改写）");
+
+        // ---------------- 准确模式缺模型：必须给明确人话原因，不许默默吞成 89 个待确认 ----------------
+        string brokenRoot = Path.Combine(evidence, "缺模型素材");
+        Directory.CreateDirectory(brokenRoot);
+        File.Copy(landscape, Path.Combine(brokenRoot, "landscape.mp4"));
+        File.Copy(photo, Path.Combine(brokenRoot, "photo.jpg"));
+        using (var missing = new AiOrientationSorterEngine(Path.Combine(evidence, "no-such-model.onnx"), ffmpeg, null, log: Log))
+        {
+            AiOrientationSorterEngine.EnvironmentReport report = missing.CheckEnvironment();
+            Check(!report.Ready && report.Message.Contains("orientation.onnx") && report.Message.Contains("快速模式"),
+                "缺模型的环境预检给出可执行的人话原因");
+            SortResult broken = missing.Run(brokenRoot, new[]
+            {
+                new MediaFile { Path = Path.Combine(brokenRoot, "landscape.mp4"), IsVideo = true, Group = "缺模型素材", GroupFolder = brokenRoot, RelativePath = "landscape.mp4" },
+                new MediaFile { Path = Path.Combine(brokenRoot, "photo.jpg"), IsVideo = false, Group = "缺模型素材", GroupFolder = brokenRoot, RelativePath = "photo.jpg" }
+            }, dryRun: true);
+            Check(!broken.Success && broken.Copied == 0, "缺模型时不复制任何文件");
+            Check(broken.Message.Contains("未找到 AI 方向模型"), "缺模型的首行原因直接说明缺什么");
+            Check(broken.ReviewCount == 1 && broken.ImageRawCount == 1, "缺模型仍照实统计图片 1 / 待确认 1");
+            Check(broken.Files.Single(file => file.IsVideo).ProbeSource == "environment-missing"
+                && broken.Files.Single(file => file.IsVideo).Category == MediaOrientation.Review,
+                "视频条目按环境缺失标记为待确认，原因集中在首屏一条");
+        }
         string modelHash = Hash(model);
         Check(modelHash == "cffe911c1dff47fbfbbd90110aaab9c07134645c460d35b3ae8832079bea91ba", "官方模型 SHA-256");
         File.WriteAllText(Path.Combine(evidence, "summary.json"), JsonSerializer.Serialize(new
@@ -227,20 +345,24 @@ internal static class Arch8NewArchitectureSelfTest
         }, JsonOptions));
         Log($"PASS assertions={_assertions}; originals={originals.Length}/{originals.Length}; timestamp={DateTimeOffset.Now:o}");
         int b1Assertions = _assertions;
-        if (b1Assertions != 69) throw new Exception("B1 基线断言数量变化。");
+        // 返工线 3 新增：定版命名 / 快速模式按容器元数据 / 0 个 _xxx 内部夹 / 0 个 图片RAW /
+        // 快速模式可撤销 / 旧内部夹迁移 / 缺模型给出人话原因，故基线从 69 提到 104。
+        if (b1Assertions != 104) throw new Exception("B1 基线断言数量变化。");
         RunB2(repository, args.Length > 3 ? args[3] : null);
         int b2Assertions = _assertions - b1Assertions;
         if (b2Assertions != 38) throw new Exception("B2 基线断言数量变化。");
-        RunB3().GetAwaiter().GetResult();
+        RunB3(ffmpeg).GetAwaiter().GetResult();
         Log($"PASS B1={b1Assertions}; B2={b2Assertions}; B3={_assertions - b1Assertions - b2Assertions}; total={_assertions}; timestamp={DateTimeOffset.Now:o}");
         return 0;
     }
 
-    private static async Task RunB3()
+    private static async Task RunB3(string? ffmpeg)
     {
+        ffmpeg ??= AiOrientationSorterEngine.ResolveTool(null, "ffmpeg.exe");
         string git = Path.GetFullPath(Run("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Trim());
         string evidence = Path.Combine(git, "studio-arch8-b3", "e2e-" + DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(evidence);
+        UseEvidenceStateRoot(evidence);
         using var log = new StreamWriter(Path.Combine(evidence, "selftest.log")) { AutoFlush = true };
         int beforeAssertions = _assertions;
         void Assert(bool condition, string message)
@@ -261,8 +383,15 @@ internal static class Arch8NewArchitectureSelfTest
             byte[] bytes = new byte[item.Item2];
             new Random(item.Item2).NextBytes(bytes);
             File.WriteAllBytes(path, bytes);
-            File.SetAttributes(path, FileAttributes.ReadOnly);
         }
+        // 快速模式已改成“按容器元数据判方向”：随机字节的假 mp4 会被正确地留在原地待确认，
+        // 于是“媒体已整理到最终位置”这条断言会失去意义。这里换成一段真实可解析的 mp4，
+        // 让收卡台仍然验证“整理后最终落点 ≠ 纯拷落点”这条链路。
+        // 用 -y 覆盖刚写的占位字节（-n 时 ffmpeg 只打印“已存在”却返回 0，坑过一次）。
+        Run(ffmpeg, "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=0x2f6fb2:s=320x240:r=25:d=1",
+            "-c:v", "libx264", "-g", "5", "-pix_fmt", "yuv420p", "-y", Path.Combine(source, "PRIVATE/b.MP4"));
+        foreach (string path in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+            File.SetAttributes(path, FileAttributes.ReadOnly);
         var before = Directory.GetFiles(source, "*", SearchOption.AllDirectories).ToDictionary(path => path, Hash);
         var sourceTimes = before.Keys.ToDictionary(path => path, File.GetLastWriteTimeUtc);
         Save("source-before.json", before);
@@ -282,9 +411,17 @@ internal static class Arch8NewArchitectureSelfTest
         Assert(!IngestResultPresentation.IsSuccessful(session), "尚未执行哈希时页面成功判定必须拒绝通过");
         var tasks = new IngestTaskCoordinator();
         await new IngestBatchProcessor(service, tasks).CompleteAsync(session, new SorterOptions(), progress.Add, CancellationToken.None);
-        Assert(session.AllVerified && session.VerificationState == IngestVerificationState.Passed, "阶段二整理后 SHA-256 真通过");
+        Assert(session.AllVerified && session.VerificationState == IngestVerificationState.Passed,
+            "阶段二整理后 SHA-256 真通过（状态 " + session.VerificationState
+            + "；投影错误：" + session.SortProjectionError + "；清单错误：" + session.ManifestError + "）");
         Assert(session.SortProjectionError.Length == 0 && session.ManifestError.Length == 0, "整理最终落点和清单可确认");
-        Assert(session.Files.Where(file => Path.GetExtension(file.Source) != ".XML").All(file => file.SortHandled && file.Destination != file.CopyDestination), "媒体已按后缀整理到最终位置");
+        Assert(session.Files.Where(file => Path.GetExtension(file.Source) != ".XML")
+            .All(file => file.SortHandled && file.FinalPaths.Any(path =>
+                !string.Equals(path, file.CopyDestination, StringComparison.OrdinalIgnoreCase))),
+            "媒体已按定版命名写入分类副本，原件仍在原位");
+        Assert(session.Files.Any(file => file.FinalPaths.Any(path =>
+                Path.GetFileName(Path.GetDirectoryName(path)!) == "落盘横版素材")),
+            "快速模式视频落点夹名 = 批次名 + 横版素材");
         Assert(session.Files.Single(file => Path.GetExtension(file.Source) == ".XML").Destination == Path.Combine(destination, "d.XML"), "XML 附件按选项保留");
         foreach (IngestFile file in session.Files)
         {
@@ -383,6 +520,7 @@ internal static class Arch8NewArchitectureSelfTest
         string git = Path.GetFullPath(Run("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Trim());
         string evidence = Path.Combine(git, "studio-arch8-b2", "e2e-" + DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(evidence);
+        UseEvidenceStateRoot(evidence);
         using var logFile = new StreamWriter(Path.Combine(evidence, "selftest.log")) { AutoFlush = true };
         void Log(string text) { Console.WriteLine(text); logFile.WriteLine(text); }
         int beforeAssertions = _assertions;
@@ -550,6 +688,14 @@ internal static class Arch8NewArchitectureSelfTest
         if (!condition) throw new Exception("断言失败：" + description);
         _assertions++;
     }
+
+    /// <summary>
+    /// 自测把整理状态根固定在本次证据目录下：既能验证“记录不落素材盘”，
+    /// 也不受本机 %LOCALAPPDATA%\MediaTools 的 ACL 影响。
+    /// 真实运行不设该变量，走的是定版默认路径 %LOCALAPPDATA%\MediaTools\sorter-state。
+    /// </summary>
+    private static void UseEvidenceStateRoot(string evidence)
+        => Environment.SetEnvironmentVariable("MEDIATOOLS_SORTER_STATE", Path.Combine(evidence, "sorter-state"));
 
     private static void Generate(string ffmpeg, string output, string source, string filter)
         => Run(ffmpeg, "-nostdin", "-v", "error", "-f", "lavfi", "-i", source, "-vf", filter,
