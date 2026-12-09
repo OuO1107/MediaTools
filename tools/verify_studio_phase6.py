@@ -82,4 +82,11 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    if len(sys.argv) == 3 and sys.argv[1] == '--sorter-c2':
+        phase3.c2.OUT = Path(sys.argv[2]).resolve()
+        phase3.c2.OUT.mkdir(parents=True, exist_ok=True)
+        result = phase3.c2.run()
+        (phase3.c2.OUT / 'archive-smoke.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        sys.exit(main())

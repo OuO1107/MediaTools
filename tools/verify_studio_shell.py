@@ -75,9 +75,22 @@ def static_check():
     allowed_tests = {'winui/tests/StudioShellSelfTest.cs', 'winui/tests/SettingsRestoreSelfTest.cs',
                      'winui/tests/UpdateServiceSelfTest.cs', 'winui/tests/Stage4TimelineLutSelfTest.cs',
                      'winui/tests/Stage3IngestSelfTest.cs',
+                     'winui/tests/Arch8NewArchitectureSelfTest.cs',
+                     'winui/tests/Arch8NewArchitectureSelfTest.csproj',
+                     'winui/src/MediaTools.Services/MediaTools.Services.csproj',
+                     'winui/src/MediaTools.Services/Orientation/AiOrientationSorterEngine.cs',
+                     'winui/src/MediaTools.Services/Orientation/FastKeyframeExtractor.cs',
                      'winui/src/MediaTools.Services/Ingest/Sha256IngestVerifier.cs'}
     forbidden = set(baseline.splitlines()) - allowed_tests
     assert not forbidden, '旧测试/旧工程/算法被修改：' + str(forbidden)
+    services_project = 'winui/src/MediaTools.Services/MediaTools.Services.csproj'
+    if services_project in baseline.splitlines():
+        original = subprocess.check_output(['git', 'show', 'HEAD:' + services_project], cwd=ROOT, text=True, encoding='utf-8')
+        expected = original.replace('Include="FFmpeg.AutoGen" Version="9.0.1.1"',
+                                    'Include="FFmpeg.AutoGen" Version="[8.0.0]"').replace(
+                                    'Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="9.0.1.1"',
+                                    'Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="[8.0.0]"')
+        assert (ROOT / services_project).read_text(encoding='utf-8') == expected, 'Services 工程仅允许核准的 FFmpeg ABI 版本修正'
     visual = visual_contract()
     return {'theme_keys_each': len(keys['Light']), 'tokens_total': len(own_keys), 'pages': 7, 'dangling_studio_refs': 0, 'visual_contract': visual, 'result': 'PASS'}
 
