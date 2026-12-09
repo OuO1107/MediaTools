@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.IO;
-using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using MediaTools.Modules.Lut;
@@ -19,6 +18,9 @@ public sealed partial class LutSplitPage
     private CubeLut? _cachedCube;
     private string _cachedCubePath = string.Empty;
     private DateTime _cachedCubeWrite;
+    // 映射结果按「cube + 模式 + 三个滑杆 + S-Log」缓存：连续拖滑杆时不再每次重算 64³ 映射。
+    private CubeLut? _cachedMapped;
+    private string _cachedMappingKey = string.Empty;
 
     private async Task<(WriteableBitmap Original, WriteableBitmap Preview, string Backend)> RenderGpuAsync(LutSplitRequest request)
     {
@@ -28,6 +30,8 @@ public sealed partial class LutSplitPage
             _gpuPreview?.Dispose();
             _gpuPreview = await Task.Run(() => new GpuLutPreviewEngine(enableGpu: enabled));
             _gpuEnabled = enabled;
+            _cachedMapped = null;
+            _cachedMappingKey = string.Empty;
         }
         var file = await StorageFile.GetFileFromPathAsync(request.ImagePath);
         using var stream = await file.OpenReadAsync();
@@ -45,39 +49,22 @@ public sealed partial class LutSplitPage
             _cachedCube = await Task.Run(() => CubeLut.Load(request.InputPath));
             _cachedCubePath = request.InputPath;
             _cachedCubeWrite = write;
+            _cachedMapped = null;
+            _cachedMappingKey = string.Empty;
         }
-        CubeLut mapped = await Task.Run(() => MapPreviewCube(_cachedCube, request));
-        byte[] rendered = await _gpuPreview.RenderAsync(rgba, (int)width, (int)height, mapped);
-        return (ToBitmap(rgba, (int)width, (int)height), ToBitmap(rendered, (int)width, (int)height), _gpuPreview.ActiveBackend);
-    }
-
-    private static CubeLut MapPreviewCube(CubeLut source, LutSplitRequest request)
-    {
-        var values = new Vector3[source.Values.Length];
-        float protect = request.Protect / 100f;
-        float color = Math.Clamp(request.ColorStrength / 100f * (1 - protect * .45f) * (request.SlogConservative ? .85f : 1), 0, 2);
-        float light = Math.Clamp(request.LightStrength / 100f * (1 - protect * .35f), 0, 2);
-        if (request.SlogConservative && request.Mode == "rebuild") light = Math.Min(light, .35f);
-        var weights = new Vector3(.2126f, .7152f, .0722f);
-        for (int index = 0; index < values.Length; index++)
+        var settings = new LutPreviewSettings(request.Mode, request.ColorStrength, request.LightStrength,
+            request.Protect, request.SlogConservative);
+        string key = string.Join('|', request.InputPath, write.Ticks, settings.Mode, settings.ColorStrength,
+            settings.LightStrength, settings.Protect, settings.SlogConservative);
+        if (_cachedMapped is null || _cachedMappingKey != key)
         {
-            var input = new Vector3(index % source.Size, index / source.Size % source.Size, index / (source.Size * source.Size)) / (source.Size - 1);
-            Vector3 output = Vector3.Clamp(source.Values[index], Vector3.Zero, Vector3.One);
-            float before = Vector3.Dot(input, weights), after = Vector3.Dot(output, weights);
-            Vector3 chroma = input + ((output - new Vector3(after)) - (input - new Vector3(before))) * color;
-            chroma += new Vector3(before - Vector3.Dot(chroma, weights));
-            float target = before + (after - before) * light;
-            Vector3 rebuilt = chroma + new Vector3(target - before);
-            rebuilt += new Vector3(target - Vector3.Dot(rebuilt, weights));
-            values[index] = Vector3.Clamp(request.Mode switch
-            {
-                "original" => output,
-                "color" => chroma,
-                "light" => input + new Vector3(target - before),
-                _ => rebuilt
-            }, Vector3.Zero, Vector3.One);
+            CubeLut source = _cachedCube;
+            _cachedMapped = await Task.Run(() => LutPreviewMapper.Map(source, settings));
+            _cachedMappingKey = key;
         }
-        return source with { Values = values };
+        // strength 必须显式给 1：模式和三个滑杆已经全部烘进 mapped，再由 0 强度二次混合会把效果抹平。
+        byte[] rendered = await _gpuPreview!.RenderAsync(rgba, (int)width, (int)height, _cachedMapped, 1f);
+        return (ToBitmap(rgba, (int)width, (int)height), ToBitmap(rendered, (int)width, (int)height), _gpuPreview.ActiveBackend);
     }
 
     private static WriteableBitmap ToBitmap(byte[] rgba, int width, int height)
