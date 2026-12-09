@@ -14,8 +14,16 @@ namespace MediaTools.BossKeyAgent
     {
         internal static int Run(string[] args)
         {
-            if (!OperatingSystem.IsWindows() || !BossKeyNative.IsElevated()
-                || !BossKeyLaunchParameters.TryParseArguments(args, out var parameters) || parameters is null) return 2;
+            if (!OperatingSystem.IsWindows() || !BossKeyNative.IsElevated())
+            {
+                Program.ReportStartupFailure("启动拒绝：需要 Windows 管理员令牌，未启动窗口控制或管道连接。");
+                return 2;
+            }
+            if (!BossKeyLaunchParameters.TryParseArguments(args, out var parameters) || parameters is null)
+            {
+                Program.ReportStartupFailure($"启动拒绝：定位参数无效，参数数量={args.Length}，未启动窗口控制或管道连接。");
+                return 2;
+            }
             int pid = parameters.MainPid;
             long ticks = parameters.MainStartTicksUtc;
             long hwnd = parameters.MainHwnd;
