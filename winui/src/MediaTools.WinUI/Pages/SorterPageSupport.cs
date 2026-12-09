@@ -47,7 +47,7 @@ namespace MediaTools.WinUI.Pages
                 bool sizeUnknown = false;
                 foreach (MediaFile file in files)
                 {
-                    int category = CategoryIndex(file);
+                    int category = file.CategorySlot;
                     counts[category]++;
                     sizes[category] += Math.Max(0, file.SourceLength);
                     sizeUnknown |= !file.SourceStateKnown;
@@ -70,15 +70,6 @@ namespace MediaTools.WinUI.Pages
             return size.ToString(unit == 0 ? "N0" : "0.##", CultureInfo.CurrentCulture) + " " + units[unit];
         }
 
-        private static int CategoryIndex(MediaFile file) => file.Review || file.Category == MediaOrientation.Review
-            ? 4 : !file.IsVideo ? 3 : file.Category switch
-            {
-                MediaOrientation.Horizontal => 0,
-                MediaOrientation.Vertical => 1,
-                MediaOrientation.Square => 2,
-                _ => 4
-            };
-
         public static SorterViewState ResolveResultState(SortResult result, bool cancellationRequested) => result.Success
             ? SorterViewState.Completed : cancellationRequested ? SorterViewState.Stopped : SorterViewState.Failed;
 
@@ -86,11 +77,7 @@ namespace MediaTools.WinUI.Pages
         {
             // 前四项仅用于识别分布；第五项在比例带外单独说明，绝不冒充复制成功数。
             var counts = new int[5];
-            foreach (MediaFile file in files)
-            {
-                int index = CategoryIndex(file);
-                counts[index]++;
-            }
+            foreach (MediaFile file in files) counts[file.CategorySlot]++;
             return counts;
         }
 

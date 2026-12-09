@@ -26,12 +26,17 @@ namespace MediaTools.Modules.Sorter
     {
         private sealed record Migration(string LegacyName, Func<string, string> Target);
 
-        private static readonly Migration[] Mappings =
+        /// <summary>三个旧内部夹 → 新状态子目录：唯一来源是 <see cref="SorterStatePaths.LegacyMappings"/>。</summary>
+        private static readonly Migration[] Mappings = BuildMappings();
+
+        private static Migration[] BuildMappings()
         {
-            new("_orientation_sort_batches", SorterStatePaths.Batches),
-            new("_orientation_sort_reports", SorterStatePaths.Reports),
-            new("_extension_sort_results", SorterStatePaths.Locations)
-        };
+            var mappings = new Migration[SorterStatePaths.LegacyMappings.Length];
+            for (int index = 0; index < mappings.Length; index++)
+                mappings[index] = new Migration(SorterStatePaths.LegacyMappings[index].Legacy,
+                    SorterStatePaths.LegacyMappings[index].Target);
+            return mappings;
+        }
 
         /// <summary>
         /// 尝试迁移；返回给用户看的中文说明（无需迁移时返回空串）。绝不抛出。
@@ -61,7 +66,7 @@ namespace MediaTools.Modules.Sorter
                             else MoveFile(entry, destination);
                             moved++;
                         }
-                        catch (Exception error)
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                         {
                             skipped++;
                             notes.Add($"旧目录 {mapping.LegacyName} 中的 {Path.GetFileName(entry)} 未能迁移：{error.Message}");
@@ -72,7 +77,8 @@ namespace MediaTools.Modules.Sorter
                     if (Directory.GetFileSystemEntries(source).Length == 0)
                     {
                         try { Directory.Delete(source, false); }
-                        catch (Exception error) { notes.Add($"空目录 {mapping.LegacyName} 未能移除：{error.Message}"); }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                        { notes.Add($"空目录 {mapping.LegacyName} 未能移除：{error.Message}"); }
                     }
                     string summary = $"旧整理目录 {mapping.LegacyName} 已迁出素材盘：移动 {moved} 项"
                         + (skipped > 0 ? $"，{skipped} 项因同名或失败原地保留" : string.Empty) + "。";

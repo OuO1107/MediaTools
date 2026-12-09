@@ -60,6 +60,10 @@ internal static class LutSplitReworkSelfTest
         string page = Read(Path.Combine(pages, "LutSplitPage.xaml.cs"));
         string gpu = Read(Path.Combine(pages, "LutSplitPage.Gpu.cs"));
         string engine = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/GpuLutPreviewEngine.cs"));
+        // 服务层已按职责拆成 5 个文件：引擎 / CUBE 数据 / 参数映射 / 拖放分派 / 抽帧阶梯。
+        // 断言跟着职责走，检查项一条不减（拆文件前它们都在 GpuLutPreviewEngine.cs 里）。
+        string cubeData = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/CubeLut.cs"));
+        string frameStair = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/LutFrameExtraction.cs"));
         string renderer = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/D3D11LutRenderer.cs"));
 
         // #4：整页/预览区/卡片三处都是拖放靶子，且处理器自己吃掉事件
@@ -82,15 +86,15 @@ internal static class LutSplitReworkSelfTest
             "#5 MaximumPosition 离片尾留安全余量");
         Check(page.Contains("LutFrameExtraction.TryExtract("), "#5 抽帧改走服务层容错阶梯");
         Check(!page.Contains("\"-hide_banner -loglevel error -nostdin -n -ss \""), "#5 页面里旧的单发 -ss 命令已移除");
-        Check(engine.Contains("public static long ClampToSafe") && engine.Contains("TailMarginMilliseconds = 500"),
+        Check(frameStair.Contains("public static long ClampToSafe") && frameStair.Contains("TailMarginMilliseconds = 500"),
             "#5 抽帧时间戳按 500ms 安全余量夹紧");
-        Check(engine.Contains("-err_detect ignore_err") && engine.Contains("+discardcorrupt"), "#5 ffmpeg 命令行带容错参数");
+        Check(frameStair.Contains("-err_detect ignore_err") && frameStair.Contains("+discardcorrupt"), "#5 ffmpeg 命令行带容错参数");
 
         // #6：模式/滑杆映射只有一份实现；渲染严格校验 + 结果自检 + 如实报后端
         Check(!gpu.Contains("MapPreviewCube") && gpu.Contains("LutPreviewMapper.Map(source, settings)"),
             "#6 页面不再自带一份模式映射，统一走 LutPreviewMapper");
         Check(gpu.Contains("RenderAsync(rgba, (int)width, (int)height, _cachedMapped, 1f)"), "#6 strength 显式传 1，不再依赖默认值");
-        Check(engine.Contains("MaxDeviationFromIdentity") && engine.Contains("GPU 输出与原图逐字节相同"),
+        Check(cubeData.Contains("MaxDeviationFromIdentity") && engine.Contains("GPU 输出与原图逐字节相同"),
             "#6 引擎有「输出等于输入」自检");
         Check(engine.Contains("GPU 回读整帧 alpha 全为 0") && engine.Contains("CPU 回退"), "#6 静默失败即回退 CPU 并如实报后端");
         Check(renderer.Contains("HRESULT=0x") && Regex.Matches(renderer, @"Check\(|NonNull\(|InvalidOperationException\(").Count >= 20,

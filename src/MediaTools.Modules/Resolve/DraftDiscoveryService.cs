@@ -24,7 +24,13 @@ namespace MediaTools.Modules.Resolve
         private const string SubDraftConfigName = "sub_draft_config.json";
 
         private static readonly string[] SkipFolders = { "Resources", "video", "common_attachment" };
-        private static readonly string[] SubTimelineMarkers = { "/timelines/", "/subdraft/" };
+
+        /// <summary>
+        /// 子时间线在磁盘上的两个标记（小写、正斜杠）：旧版多时间线 <c>Timelines/&lt;guid&gt;</c>
+        /// 与新版复合片段 <c>subdraft/&lt;guid&gt;</c>。这里是唯一权威定义，
+        /// 时间线预览侧（<c>DraftTimelineReader</c> 反推工程根）也读这一份，不许再抄一遍。
+        /// </summary>
+        public static readonly string[] SubTimelineMarkers = { "/timelines/", "/subdraft/" };
 
         /// <summary>
         /// 同一根目录的重复扫描结果缓存。改造前每次切页/连点扫描都整盘重走一遍
@@ -56,7 +62,12 @@ namespace MediaTools.Modules.Resolve
 
             string key;
             try { key = Path.GetFullPath(root); }
-            catch (Exception) { key = root; }
+            catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // 规范化失败才会落到这里：退回原始串当 key（缓存可能不命中，但不能静默当成功）。
+                AppLog.Warn(ModuleName, "草稿根路径无法规范化，缓存键退回原始串：" + root, error);
+                key = root;
+            }
 
             object gate;
             lock (CacheGate)
@@ -104,7 +115,12 @@ namespace MediaTools.Modules.Resolve
                 if (Directory.Exists(key)) return Directory.GetLastWriteTimeUtc(key);
                 if (File.Exists(key)) return File.GetLastWriteTimeUtc(key);
             }
-            catch (Exception) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // 戳不到就让缓存失效（返回 MinValue 永远对不上真实戳），但要留下一行话，
+                // 否则现场只看到“每次都要重新全盘扫描”。
+                AppLog.Warn(ModuleName, "读取草稿根时间戳失败，本次不命中扫描缓存：" + key, error);
+            }
             return DateTime.MinValue;
         }
 
@@ -140,8 +156,8 @@ namespace MediaTools.Modules.Resolve
 
         private List<ProjectEntry> ScanCore(string root)
         {
+            // 空 root 已由 Scan 判过；这里不再重复一次永不触发的判空。
             List<ProjectEntry> projects = new List<ProjectEntry>();
-            if (string.IsNullOrEmpty(root)) return projects;
 
             List<string> draftFiles = new List<string>();
             if (File.Exists(root) && Path.GetFileName(root).Equals(DraftFileName, StringComparison.OrdinalIgnoreCase))

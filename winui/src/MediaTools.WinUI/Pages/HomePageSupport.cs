@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using MediaTools.Modules.Resolve;
+using MediaTools.Services.Resolve;
 
 namespace MediaTools.WinUI.Pages;
 
@@ -26,9 +27,8 @@ internal static class HomePageSupport
     {
         try
         {
-            var file = new FileInfo(draft.JsonPath);
-            if (!file.Exists) return new(draft, "草稿已不在磁盘上 · 点击打开", 0, []);
-            if (file.Length > 32 * 1024 * 1024) return new(draft, "草稿较大 · 点击打开", 0, []);
+            // 不存在／空／超过读取上限的唯一判定在 Stage4DraftReader.Read 里（全应用一个上限常量），
+            // 这里不再自带 32MB 门槛——否则同一份草稿在首页与时间线页会得到两个结论。
             // 首页 03 时间线卡片必须走时间线页同一套解密读取入口。
             // 过去这里直接 File.ReadAllText + JsonDocument.Parse，加密草稿首字节是
             // base64 字符（'g' …），必然抛 JsonException，卡片就永远停在

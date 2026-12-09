@@ -20,8 +20,6 @@ public sealed class LosslessRotationFixer
     public LosslessRotationFixer(string? ffmpegPath)
         => _ffmpeg = string.IsNullOrWhiteSpace(ffmpegPath) ? string.Empty : Path.GetFullPath(ffmpegPath);
 
-    public bool IsAvailable => _ffmpeg.Length > 0 && File.Exists(_ffmpeg);
-
     public async Task<RotationFixResult> FixCopyAsync(string source, string destination,
         CancellationToken cancellation = default, int rotation = 0)
     {

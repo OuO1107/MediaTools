@@ -86,7 +86,7 @@ public sealed class AiOrientationSorterEngine : IDisposable
                 }
                 else { file.Category = MediaOrientation.Image; file.ProbeSource = "extension"; }
             }
-            FillCounts(result, files);
+            result.FillCounts(files);
             result.Success = false;
             result.Message = environment.Message;
             _log?.Invoke(result.Message);
@@ -94,6 +94,7 @@ public sealed class AiOrientationSorterEngine : IDisposable
         }
 
         int identified = 0;
+        var live = new int[5];
         foreach (MediaFile file in files)
         {
             if (isCancelled?.Invoke() == true) { result.Message = "准确模式已取消，未写入分类副本。"; return result; }
@@ -128,17 +129,17 @@ public sealed class AiOrientationSorterEngine : IDisposable
                 _log?.Invoke("准确识别/预检失败：" + file.Path + "：" + error.Message);
             }
             int done = ++identified;
-            var live = new int[5];
-            foreach (MediaFile counted in files) live[CategoryIndex(counted)]++;
+            // 增量计数：不再每个文件把整表重扫一遍（旧写法是 O(n²)）。
+            live[file.CategorySlot]++;
             progress?.Invoke(new SortProgress
             {
                 Percent = done * 50 / Math.Max(1, files.Count),
                 Message = $"AI 识别 {done}/{files.Count}",
-                Counts = live
+                Counts = (int[])live.Clone()
             });
         }
 
-        FillCounts(result, files);
+        result.FillCounts(files);
         result.RotationFixPlannedCount = files.Count(file => file.RotationFixPlanned && file.Error.Length == 0);
         result.Success = files.All(file => file.Error.Length == 0);
         if (!dryRun && files.Any(file => !file.Review && file.Error.Length == 0))
@@ -164,13 +165,11 @@ public sealed class AiOrientationSorterEngine : IDisposable
                     else session.CopyFile(file.Path, file.TargetPath);
                     result.Copied++;
                     int copied = ++completed;
-                    var live = new int[5];
-                    foreach (MediaFile counted in files) live[CategoryIndex(counted)]++;
                     progress?.Invoke(new SortProgress
                     {
                         Percent = 50 + copied * 50 / Math.Max(1, files.Count),
                         Message = $"分类副本已写入 {copied}",
-                        Counts = live
+                        Counts = (int[])live.Clone()
                     });
                 }
                 session.Finish(result.Success);
@@ -254,59 +253,16 @@ public sealed class AiOrientationSorterEngine : IDisposable
         return normalized;
     }
 
-    /// <summary>五项分类计数统一口径：横 / 竖 / 方 / 图片 / 待确认。页面与汇总都读同一函数。</summary>
-    public static int CategoryIndex(MediaFile file) => file.Category switch
-    {
-        MediaOrientation.Image => 3,
-        MediaOrientation.Horizontal => 0,
-        MediaOrientation.Vertical => 1,
-        MediaOrientation.Square => 2,
-        MediaOrientation.Review => 4,
-        _ => file.IsVideo ? 4 : 3
-    };
-
-    /// <summary>把真实五项计数写进结果；失败分支也必须调用，页面才能显示真数字而不是 000。</summary>
-    public static void FillCounts(SortResult result, IReadOnlyList<MediaFile> files)
-    {
-        result.HorizontalCount = files.Count(file => file.Category == MediaOrientation.Horizontal);
-        result.VerticalCount = files.Count(file => file.Category == MediaOrientation.Vertical);
-        result.SquareCount = files.Count(file => file.Category == MediaOrientation.Square);
-        result.ImageRawCount = files.Count(file => !file.IsVideo && file.Category != MediaOrientation.Review);
-        result.Review = result.ReviewCount = files.Count(file => file.Review || file.Category == MediaOrientation.Review);
-        result.Skipped = files.Count(file => file.Review || file.Error.Length > 0);
-    }
-
+    /// <summary>
+    /// 三级阶梯（容器头 → 进程内 avformat → 可选 ffprobe）唯一实现在 <see cref="MediaProbeLadder"/>，
+    /// 快速模式与这里共用同一条决策链；返回的 rotation 已经是显示旋转角。
+    /// </summary>
     private (int Width, int Height, int Rotation) ReadMetadata(string path)
     {
-        // 1) 纯托管容器头（mp4/mov/m4v/3gp/mkv/webm/avi）。
-        if (ContainerHeaderProbe.TryProbe(path, out MediaProbeResult metadata)
-            && metadata.Ok && !metadata.Review && metadata.Width > 0 && metadata.Height > 0)
-            return (metadata.Width, metadata.Height, (360 - metadata.Rotation % 360) % 360);
-        // 2) 进程内 avformat（随包的 avformat-62/avutil-60），彻底摆脱外部 ffprobe.exe。
-        if (InProcessMediaProbe.TryProbe(path, out MediaProbeResult inproc)
-            && inproc.Ok && inproc.Width > 0 && inproc.Height > 0)
-            return (inproc.Width, inproc.Height, (360 - inproc.Rotation % 360) % 360);
-        // 3) 只有前三步都判不出、且本机确实配置了 ffprobe 时，才起一次外部进程兜底。
-        if (string.IsNullOrWhiteSpace(_ffprobe))
+        MediaProbeResult? probed = MediaProbeLadder.Probe(path, _ffprobe);
+        if (probed is null)
             throw new IOException("无法在进程内读取视频画面尺寸（容器头与 avformat 均失败），请核对该文件是否损坏。");
-        var start = new ProcessStartInfo(_ffprobe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (string argument in new[] { "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:stream_tags=rotate:stream_side_data=rotation", "-of", "json", path }) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new IOException("无法启动 ffprobe。");
-        var stderr = process.StandardError.ReadToEndAsync();
-        string json = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        if (process.ExitCode != 0) throw new IOException("视频元数据读取失败：" + stderr.GetAwaiter().GetResult());
-        using var document = JsonDocument.Parse(json);
-        JsonElement stream = document.RootElement.GetProperty("streams")[0];
-        int width = stream.GetProperty("width").GetInt32(), height = stream.GetProperty("height").GetInt32();
-        if (width <= 0 || height <= 0) throw new IOException("视频像素尺寸无效。");
-        int rotation = 0;
-        if (stream.TryGetProperty("tags", out var tags) && tags.TryGetProperty("rotate", out var rotate))
-            int.TryParse(rotate.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out rotation);
-        if (stream.TryGetProperty("side_data_list", out var sideData))
-            foreach (JsonElement side in sideData.EnumerateArray())
-                if (side.TryGetProperty("rotation", out var value)) rotation = (int)Math.Round(value.GetDouble());
-        return (width, height, ((rotation % 360) + 360) % 360);
+        return (probed.Value.Width, probed.Value.Height, probed.Value.Rotation);
     }
 
     public static string ResolveTool(string? configured, string name)

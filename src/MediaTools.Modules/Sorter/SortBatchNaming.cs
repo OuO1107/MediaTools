@@ -10,6 +10,12 @@ namespace MediaTools.Modules.Sorter
     /// 主人定版的归类文件夹命名：<c>批次文件夹名 + 归类名</c>，直接相连，中间不加空格，
     /// 也绝不带 <c> - 副本 </c>。
     ///
+    /// <para><b>放置说明（终验审查 2.4 复核结论）</b>：曾评估下沉到 <c>MediaTools.Core</c>，
+    /// 但本类签名依赖 <see cref="MediaOrientation"/> / <see cref="MediaOrientationText"/>，
+    /// 而 Core 是被 Modules 引用的下层——下沉会形成 Core→Modules 的反向依赖、旧 WPF 工程直接编译失败。
+    /// 因此保留在 Modules：<b>本文件被 Modules 自动包含、又被 MediaTools.Services 以 Link 双重编译，
+    /// 任何改动都要两边一起验证</b>（命名规则本身仍只有这一份实现）。</para>
+    ///
     /// <para><b>为什么要剥掉脏尾巴</b>：资源管理器把同名文件夹复制到同一父目录时会自动改名成
     /// <c>261207 - 副本</c>。改造前 <c>BuildDestination</c> 直接拿 <see cref="DirectoryInfo.Name"/>
     /// 去拼目标目录，于是脏名被原样带进 <c>261207 - 副本arw</c>；同时日期分组正则

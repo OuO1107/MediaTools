@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaTools.Services.Resolve;
 
 namespace MediaTools.WinUI.Pages;
 

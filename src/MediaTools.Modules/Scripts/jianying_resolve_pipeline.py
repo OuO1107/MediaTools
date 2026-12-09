@@ -674,8 +674,6 @@ def convert_project(input_path, output_dir, output_types=None):
         log("草稿已加密，开始自动解密...")
         progress(20, "解密草稿（调用本机剪映自带的解密组件）...")
         decrypt_draft(draft_json, working_json)
-        if not is_json_file(working_json):
-            raise RuntimeError("剪映返回的解密结果不是合法 JSON，已停止转换。")
         log(f"已写出明文草稿：{working_json}")
 
     report = output_dir / f"{draft_name}_resolve.report.txt"

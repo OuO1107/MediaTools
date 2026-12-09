@@ -51,9 +51,6 @@ namespace MediaTools.Modules.Sorter
         public static bool SupportsExtension(string path)
             => ImageExtensions.Contains(Path.GetExtension(path)) || VideoExtensions.Contains(Path.GetExtension(path));
 
-        /// <summary>该后缀是否属于视频；供页面与服务共用同一份判定。</summary>
-        public static bool IsVideoExtension(string path) => VideoExtensions.Contains(Path.GetExtension(path));
-
         public List<MediaFile> Identify(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
             Action<string> log, Action<SortProgress> progress = null, Func<bool> isCancelled = null)
         {

@@ -27,10 +27,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="TimelineReworkSelfTest.cs" />
-    <Compile Include="../src/MediaTools.WinUI/Pages/Stage4Interaction.cs" Link="Pages/Stage4Interaction.cs" />
-    <!-- 首页 03 时间线卡片与时间线页共用同一套解密读取入口；两者都只依赖
-         System + MediaTools.Core + MediaTools.Modules.Resolve，不含 WinUI 类型，
-         所以能直接编进自测工程做真实运行时验证，而不是只做文本断言。 -->
+    <!-- 草稿解密/解析（Stage4DraftReader / Stage4Timeline / 原生互操作）已归位到
+         MediaTools.Services/Resolve，由下面的 ProjectReference 提供；这里不再 source-link
+         Pages/Stage4Interaction.cs（它现在只剩纯 UI 交互助手）。首页与时间线页的共享逻辑
+         仍是不含 WinUI 类型的纯源码，继续直接编进自测工程做真实运行时验证。 -->
     <Compile Include="../src/MediaTools.WinUI/Pages/HomePageSupport.cs" Link="Pages/HomePageSupport.cs" />
     <Compile Include="../src/MediaTools.WinUI/Pages/TimelinePageSupport.cs" Link="Pages/TimelinePageSupport.cs" />
   </ItemGroup>

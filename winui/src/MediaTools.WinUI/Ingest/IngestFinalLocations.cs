@@ -24,9 +24,12 @@ namespace MediaTools.WinUI.Ingest
         /// 记录是否属于本轮的“应用数据状态目录”：
         /// <c>%LOCALAPPDATA%\MediaTools\sorter-state\&lt;rootKey&gt;\{batches,locations}\...</c>。
         /// 整理记录搬出素材根后，不能再只靠“在素材根内”来判断归属。
+        /// 路径异常时返回 false，并通过 <paramref name="failure"/> 把真实原因带出去——
+        /// 静默判成“不属于本轮”会让收卡台少认一批记录却照样报成功。
         /// </summary>
-        internal static bool InStateRoot(string root, string path)
+        internal static bool InStateRoot(string root, string path, out string failure)
         {
+            failure = string.Empty;
             try
             {
                 string expected = Path.GetFullPath(SorterStatePaths.ForRoot(root));
@@ -39,12 +42,20 @@ namespace MediaTools.WinUI.Ingest
                 }
                 return false;
             }
-            catch (Exception) { return false; }
+            catch (Exception error) when (error is ArgumentException or NotSupportedException
+                or PathTooLongException or IOException or UnauthorizedAccessException)
+            {
+                failure = "状态目录归属判定失败：" + error.Message;
+                return false;
+            }
         }
 
         /// <summary>记录属于本轮（素材根内，或本根的 sorter-state 下）。</summary>
-        internal static bool BelongsToRound(string root, string path)
-            => Within(root, path) || InStateRoot(root, path);
+        internal static bool BelongsToRound(string root, string path, out string failure)
+        {
+            failure = string.Empty;
+            return Within(root, path) || InStateRoot(root, path, out failure);
+        }
 
         private sealed record Entry(string Kind, string Source, string Target, string State, string UndoState);
 
@@ -88,9 +99,13 @@ namespace MediaTools.WinUI.Ingest
                     string sortRoot = root.GetProperty("Root").GetString() ?? string.Empty;
                     // 1 = 旧位置记录/旧清单，2 = 含修正副本指纹，3 = 清单移入 sorter-state。
                     int schema = root.GetProperty("SchemaVersion").GetInt32();
+                    // 先算归属（顺带拿到路径异常的具体原因），再给出与原来一致的那句结论。
+                    bool belongsToRound = BelongsToRound(sortRoot, manifest, out string pathFailure);
                     if (schema is not (1 or 2 or 3) || !Path.IsPathFullyQualified(sortRoot)
                         || !session.Directories.Any(directory => Comparer.Equals(directory, sortRoot) || Within(sortRoot, directory))
-                        || !BelongsToRound(sortRoot, manifest)) throw new IOException("整理记录根目录与本轮不符。");
+                        || !belongsToRound)
+                        throw new IOException("整理记录根目录与本轮不符。"
+                            + (pathFailure.Length > 0 ? "（" + pathFailure + "）" : string.Empty));
                     string state = root.GetProperty("State").GetString() ?? string.Empty;
                     var entries = root.GetProperty("Entries").EnumerateArray().Select(value => new Entry(
                         value.GetProperty("Kind").GetString() ?? string.Empty,

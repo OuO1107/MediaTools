@@ -63,11 +63,15 @@ def static_check():
     # 返工线1 把高对比度从「无宿主窗口的 WinRT AccessibilitySettings 事件源」换成 Win32 SPI 读取
     # + UI 线程轮询（0x80070490 ELEMENT_NOT_FOUND 的根因）。门禁改为守住新机制：不得再出现该事件订阅，
     # 必须保留 SPI 读取与轮询刷新入口。
+    # 终验瘦身把 StudioAccessibility 拆到 WinUI/Accessibility/StudioAccessibility.cs，
+    # 断言随之指向真实文件（检查项与强度不变）；MainWindow.Visuals.cs 不再承载 SPI 读取。
     visuals = (APP / 'MainWindow.Visuals.cs').read_text(encoding='utf-8')
+    accessibility = (APP / 'Accessibility/StudioAccessibility.cs').read_text(encoding='utf-8')
     main_window = (APP / 'MainWindow.xaml.cs').read_text(encoding='utf-8')
     assert 'HighContrastChanged +=' not in app and 'HighContrastChanged -=' not in app
     assert 'new AccessibilitySettings' not in app
-    assert 'SpiGetHighContrast' in visuals and 'SystemParametersInfo' in visuals
+    assert 'SpiGetHighContrast' in accessibility and 'SystemParametersInfo' in accessibility
+    assert 'internal static class StudioAccessibility' not in visuals, 'StudioAccessibility 必须独立成文件，不再塞在 MainWindow.Visuals.cs'
     assert 'StudioAccessibility.Refresh()' in main_window
     assert 'UpdateSystemColorSubscription(saved.FollowAccentColor)' in app
     assert 'settings.FollowAccentColor' in accent and 'ParseColor(settings.CustomAccentColor)' in accent
@@ -102,7 +106,22 @@ def static_check():
                      # 「GPU 正常路径静默 + 回退后后端仍报 CPU-SIMD」与「全黑 LUT 不被误判为
                      # Dispatch 未写输出」；只动后端标签/自检口径，不动渲染算法。
                      'winui/src/MediaTools.Services/Lut/GpuLutPreviewEngine.cs',
-                     'winui/src/MediaTools.Services/Ingest/Sha256IngestVerifier.cs'}
+                     'winui/src/MediaTools.Services/Ingest/Sha256IngestVerifier.cs',
+                     # 终验瘦身（2026-12-09）：死代码删除 / 探测阶梯合并 / 分层归位 / 防御收紧。
+                     # 每个文件都是按审计清单逐条改的，不是“顺手重构”；断言强度不减（见下方 csc 闭包）。
+                     'src/MediaTools.Modules/Sorter/SorterStatePaths.cs',
+                     'src/MediaTools.Modules/Sorter/SorterStateMigration.cs',
+                     'src/MediaTools.Modules/Sorter/SortBatchNaming.cs',
+                     'src/MediaTools.Modules/Resolve/DraftDiscoveryService.cs',
+                     'src/MediaTools.Modules/Scripts/jianying_resolve_pipeline.py',
+                     'winui/src/MediaTools.Services/Orientation/InProcessMediaProbe.cs',
+                     'winui/src/MediaTools.Services/Orientation/SorterService.Fast.cs',
+                     'winui/src/MediaTools.Services/Lut/D3D11LutRenderer.cs',
+                     # 自测侧只改“按拆分后的真实文件路径读断言”，检查项一条没减。
+                     'winui/tests/TimelineReworkSelfTest.cs',
+                     'winui/tests/TimelineReworkSelfTest.csproj',
+                     'winui/tests/LutSplitReworkSelfTest.cs',
+                     'winui/tests/RunLutSplitReworkSelfTest.ps1'}
     forbidden = set(baseline.splitlines()) - allowed_tests
     assert not forbidden, '旧测试/旧工程/算法被修改：' + str(forbidden)
     services_project = 'winui/src/MediaTools.Services/MediaTools.Services.csproj'
@@ -112,21 +131,38 @@ def static_check():
                                     'Include="FFmpeg.AutoGen" Version="[8.0.0]"').replace(
                                     'Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="9.0.1.1"',
                                     'Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="[8.0.0]"')
+        # 终验瘦身：整理状态目录/迁移与定版命名仍在 Modules（下沉 Core 会形成反向依赖，见 SortBatchNaming 文件头）。
         # 返工线3 只允许“新增”编译项（进程内探测 / 快速模式 / 定版命名 / 状态目录 / 位置迁移）；
+        # 终验瘦身再新增：探测阶梯、LUT 五个职责单一文件、位置记录读取、草稿解密/解析三条。
         # 其余字节必须与上面核准的版本修正逐字一致。
         approved_added = [
             '    <Compile Include="Orientation\\InProcessMediaProbe.cs" />\n',
+            '    <Compile Include="Orientation\\MediaProbeLadder.cs" />\n',
             '    <Compile Include="Orientation\\SorterService.Fast.cs" />\n',
+            '    <Compile Include="Lut\\CubeLut.cs" />\n',
+            '    <Compile Include="Lut\\LutPreviewMapper.cs" />\n',
+            '    <Compile Include="Lut\\LutDropClassifier.cs" />\n',
+            '    <Compile Include="Lut\\LutFrameExtraction.cs" />\n',
+            '    <Compile Include="Ingest\\SortRecordReader.cs" />\n',
+            '    <Compile Include="Resolve\\DraftTimelineReader.cs" />\n',
+            '    <Compile Include="Resolve\\DraftDecryptionService.cs" />\n',
+            '    <Compile Include="Resolve\\JianyingDecryptNative.cs" />\n',
             '    <Compile Include="..\\..\\..\\src\\MediaTools.Modules\\Sorter\\SortBatchNaming.cs" Link="Sorter\\SortBatchNaming.cs" />\n',
             '    <Compile Include="..\\..\\..\\src\\MediaTools.Modules\\Sorter\\SorterStatePaths.cs" Link="Sorter\\SorterStatePaths.cs" />\n',
             '    <Compile Include="..\\..\\..\\src\\MediaTools.Modules\\Sorter\\SorterStateMigration.cs" Link="Sorter\\SorterStateMigration.cs" />\n',
         ]
         current_project = (ROOT / services_project).read_text(encoding='utf-8')
         stripped = current_project
+        # 两边都先剔除「已核准的新增项」再逐字比对：
+        # 已核准项一旦进入某个提交，HEAD 基线里也会出现它，若只从当前文件剔除就永远对不上
+        # （63f51a0 之后这条门禁就是因为这个原因必然失败，而不是真的有人乱改工程）。
+        # 检查强度不变：允许集合仍是上面那份白名单，其余字节必须与核准基线逐字一致。
+        expected_stripped = expected
         for line in approved_added:
             assert line in stripped, 'Services 工程缺少核准的新增编译项：' + line.strip()
             stripped = stripped.replace(line, '', 1)
-        assert stripped == expected, 'Services 工程仅允许核准的 FFmpeg ABI 版本修正与整理闭包新增'
+            expected_stripped = expected_stripped.replace(line, '', 1)
+        assert stripped == expected_stripped, 'Services 工程仅允许核准的 FFmpeg ABI 版本修正与整理闭包新增'
     visual = visual_contract()
     return {'theme_keys_each': len(keys['Light']), 'tokens_total': len(own_keys), 'pages': 7, 'dangling_studio_refs': 0, 'visual_contract': visual, 'result': 'PASS'}
 

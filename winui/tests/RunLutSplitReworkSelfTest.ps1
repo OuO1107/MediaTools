@@ -28,6 +28,10 @@ $references = Get-ChildItem (Join-Path $referenceRoot.FullName 'ref/net10.0') -F
     ForEach-Object { '-reference:"' + $_.FullName + '"' }
 $sources = @(
     (Join-Path $root 'winui/src/MediaTools.Services/Lut/GpuLutPreviewEngine.cs'),
+    (Join-Path $root 'winui/src/MediaTools.Services/Lut/CubeLut.cs'),
+    (Join-Path $root 'winui/src/MediaTools.Services/Lut/LutPreviewMapper.cs'),
+    (Join-Path $root 'winui/src/MediaTools.Services/Lut/LutDropClassifier.cs'),
+    (Join-Path $root 'winui/src/MediaTools.Services/Lut/LutFrameExtraction.cs'),
     (Join-Path $root 'winui/src/MediaTools.Services/Lut/D3D11LutRenderer.cs'),
     (Join-Path $PSScriptRoot 'LutSplitReworkSelfTest.cs')
 )
