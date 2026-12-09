@@ -74,13 +74,13 @@
         <ProgressRing x:Name="StartingRing" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
         <Button x:Name="StopButton" Content="停止并恢复" Click="OnStop" Style="{StaticResource BossKeySecondaryButtonStyle}" Visibility="Collapsed" />
         <Button x:Name="RestoreButton" Content="恢复本次隐藏" Click="OnRestore" Style="{StaticResource BossKeySecondaryButtonStyle}" />
-        <Border x:Name="HeaderStatusPill" Height="22" Padding="8,0" CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Tapped="OnStatusDetailsTapped" AutomationProperties.Name="守护状态与热键详情"><StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Ellipse x:Name="HeaderStatusDot" Width="6" Height="6" Fill="{ThemeResource StudioTextSecondaryBrush}" /><TextBlock x:Name="HeaderStatus" Text="未启动" FontFamily="{ThemeResource StudioMonoFontFamily}" FontSize="11" /></StackPanel><FlyoutBase.AttachedFlyout><Flyout x:Name="DetailsFlyout"><StackPanel Width="320" Spacing="8">
+        <Button x:Name="HeaderStatusPill" Height="22" MinHeight="0" Padding="8,0" CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Click="OnStatusDetailsTapped" AutomationProperties.Name="守护状态与热键详情"><StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Ellipse x:Name="HeaderStatusDot" Width="6" Height="6" Fill="{ThemeResource StudioTextSecondaryBrush}" /><TextBlock x:Name="HeaderStatus" Text="未启动" FontFamily="{ThemeResource StudioMonoFontFamily}" FontSize="11" /></StackPanel><FlyoutBase.AttachedFlyout><Flyout x:Name="DetailsFlyout"><StackPanel Width="320" Spacing="8">
           <InfoBar x:Name="ConnectionInfo" IsOpen="True" IsClosable="False"><TextBlock x:Name="StateDetailText" TextWrapping="Wrap" IsTextSelectionEnabled="True" /></InfoBar>
           <TextBlock x:Name="ActualKeyText" TextWrapping="Wrap" /><TextBlock x:Name="SavedKeyText" TextWrapping="Wrap" /><TextBlock x:Name="CandidateKeyText" TextWrapping="Wrap" />
           <Button x:Name="StartButton" Content="启动守护（需授权）" Click="OnStart" Style="{StaticResource BossKeySecondaryButtonStyle}" />
           <Button x:Name="RecordButton" Content="录制新热键" Click="OnRecord" Style="{StaticResource BossKeySecondaryButtonStyle}" /><Button x:Name="ApplyButton" Content="应用热键" Click="OnApply" Style="{StaticResource BossKeySecondaryButtonStyle}" />
           <TextBlock Text="标准权限无法可靠隐藏管理员窗口及其他程序托盘图标，须启动授权守护。托盘隐藏依赖Explorer，Win11 24H2起可能失效。" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-        </StackPanel></Flyout></FlyoutBase.AttachedFlyout></Border>
+        </StackPanel></Flyout></FlyoutBase.AttachedFlyout></Button>
       </StackPanel>
     </Grid>
     <ScrollViewer x:Name="BossWorkspace" Grid.Row="1" Padding="0,0,0,44" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
