@@ -105,6 +105,9 @@ def find_draft_json(input_path):
 COMPONENT_DLL_NAMES = ("videoeditor.dll",)
 COMPONENT_GLOB = "videoeditor.dll*"
 MAX_APP_DIR_DEPTH = 2
+# 显式指定解密组件目录（分号分隔）。现场遇到剪映装在非常规位置、或同时装了多个
+# 版本想固定用某一个时用；自动化验证「只装了某个版本」也靠它，不必去动机器上的安装。
+COMPONENT_ENV = "MEDIATOOLS_JIANYING_COMPONENTS"
 
 
 def _version_key(name):
@@ -179,8 +182,44 @@ def _reg_value(key, name):
         return None
 
 
+def _component_override_dirs():
+    """读取 MEDIATOOLS_JIANYING_COMPONENTS 指定的组件目录；未设置返回 None。"""
+    raw = (os.environ.get(COMPONENT_ENV) or "").strip()
+    if not raw:
+        return None
+    directories = []
+    for item in raw.replace("\r", ";").replace("\n", ";").split(";"):
+        item = item.strip().strip('"')
+        if not item:
+            continue
+        path = Path(item)
+        if path.exists():
+            directories.append(path)
+    return directories
+
+
 def jianying_component_candidates():
     """返回所有可能带 videoeditor.dll 的剪映组件目录，按版本从新到旧。"""
+    override = _component_override_dirs()
+    if override is not None:
+        found = []
+        for directory in override:
+            try:
+                if list(directory.glob(COMPONENT_GLOB)):
+                    found.append(directory)
+            except OSError:
+                continue
+            # 覆盖项本身也可能就是「安装根 + 版本子目录」的上一层，顺手展开一层。
+            for child in _expand_app_dirs(directory, 1):
+                if child != directory and child not in found:
+                    try:
+                        if list(child.glob(COMPONENT_GLOB)):
+                            found.append(child)
+                    except OSError:
+                        continue
+        found.sort(key=lambda p: (_version_key(p.name), _safe_mtime(p)), reverse=True)
+        return found
+
     local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
     roots = [
         Path(local) / "JianyingPro" / "Apps",
@@ -349,9 +388,11 @@ def decrypt_draft(encrypted_path, output_path):
 
     if not candidates:
         raise FileNotFoundError(
-            "本机未检测到可用的剪映解密组件（videoeditor.dll）。"
-            "加密草稿必须借助剪映自带的解密接口，请安装剪映专业版后重试；"
-            "也可以先用剪映打开该草稿并另存为不加密草稿。")
+            "本机未检测到剪映解密组件（videoeditor.dll），加密草稿无法解密。"
+            "加密草稿只能借用剪映自己安装的解密组件来解，本工具不会、也不该自己实现这套密钥。"
+            "请先安装剪映专业版；注意新版剪映（11.7 及以后）已经禁止其它程序调用它的解密组件，"
+            "所以要解现有的加密草稿，需要装一份 11.6 或更早版本的剪映，"
+            "或者用剪映打开该草稿、另存成不加密的草稿后再转换。")
 
     reasons = []
     for app_dir in candidates:
@@ -380,10 +421,14 @@ def decrypt_draft(encrypted_path, output_path):
         reasons.append("%s：%s" % (app_dir.name, detail))
 
     raise RuntimeError(
-        "剪映草稿解密失败：本机所有剪映解密组件都拒绝或无法解出明文。"
-        "剪映 11.8 起给解密接口加了宿主进程白名单（IsCryptoKeyStoreHostProcessAuthorized），"
-        "非剪映自身进程调用会拿到空结果；请安装或保留 11.6 及更早版本的剪映后再试。"
-        "逐个组件结果：" + "；".join(reasons))
+        "剪映草稿解密失败：本机找到了剪映解密组件，但它拒绝把明文交给别的程序。"
+        "原因是大白话——剪映从 11.7 起给解密接口加了「宿主进程白名单」"
+        "（IsCryptoKeyStoreHostProcessAuthorized / isDecryptAuthorized，只放行 "
+        "JianyingPro.exe、CapCut.exe、vebun.exe 这些剪映自家的已签名进程），"
+        "外部程序调用只会拿到空结果，所以这不是草稿坏了、也不是本工具没装好。"
+        "解决办法：装一份 11.6 或更早版本的剪映（它对任何程序都照常解密，而且能解 11.7/11.8 写出的密文），"
+        "或者用剪映打开该草稿另存成不加密草稿。"
+        "逐个组件的结果：" + "；".join(reasons))
 
 
 def run_converter(converter, draft_json, output_xml, report, include_audio=True):
