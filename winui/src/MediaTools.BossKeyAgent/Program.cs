@@ -23,17 +23,22 @@ namespace MediaTools.BossKeyAgent
                 // 主程序从进程退出/管道断开得到失败；不吞成成功或写旧日志。
                 Debug.WriteLine($"[BossKeyAgent] {error.GetType().Name}: 0x{error.HResult:X8}");
                 // 无控制台守护也保留真实失败原因，便于核验退出代码 1；不影响原退出结果。
-                try
-                {
-                    string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "MediaTools.WinUI", "StartupDiagnostics");
-                    Directory.CreateDirectory(folder);
-                    File.WriteAllText(Path.Combine(folder, $"bosskey-{DateTimeOffset.Now:yyyyMMdd-HHmmss}-p{Environment.ProcessId}.log"),
-                        $"{DateTimeOffset.Now:O}{Environment.NewLine}{error}");
-                }
-                catch (Exception) { /* 诊断写入失败仍按原路径返回失败码。 */ }
+                ReportStartupFailure(error.ToString());
                 return 1;
             }
+        }
+
+        internal static void ReportStartupFailure(string reason)
+        {
+            try
+            {
+                string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "MediaTools.WinUI", "StartupDiagnostics");
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(Path.Combine(folder, $"bosskey-{DateTimeOffset.Now:yyyyMMdd-HHmmss}-p{Environment.ProcessId}.log"),
+                    $"{DateTimeOffset.Now:O}{Environment.NewLine}{reason}");
+            }
+            catch (Exception) { }
         }
     }
 }

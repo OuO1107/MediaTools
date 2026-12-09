@@ -40,8 +40,23 @@ class VirtualUI(base.UI):
         self.scope['session'] = 'studio-phase6'
         self.display = virtual_display()
         self.sequence = len(list(RAW.glob('*.json')))
+        self.geometry()
+        USER.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+        USER.GetWindowLongPtrW.argtypes = [w.HWND, ctypes.c_int]
+        USER.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+        USER.SetWindowLongPtrW.argtypes = [w.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        style = USER.GetWindowLongPtrW(w.HWND(hwnd), -20)
+        USER.SetWindowLongPtrW(w.HWND(hwnd), -20, style | 0x08000000)
+        assert USER.GetWindowLongPtrW(w.HWND(hwnd), -20) & 0x08000000, '测试窗口 WS_EX_NOACTIVATE 未生效'
+        (RAW / 'background-window-guard.json').write_text(json.dumps({
+            'at': stamp(), 'pid': pid, 'hwnd': hwnd, 'original_exstyle': style,
+            'verified_exstyle': USER.GetWindowLongPtrW(w.HWND(hwnd), -20),
+            'scope': '仅已核验位于 VDD 的测试窗口生命周期，禁止窗口激活'}, ensure_ascii=False, indent=2), encoding='utf-8')
 
     def call(self, label, method, **kwargs):
+        if method in {'click', 'hotkey', 'press_key', 'type_text', 'scroll', 'drag'}:
+            assert kwargs.get('delivery_mode', 'background') == 'background', '验收禁止前台输入回退'
+            kwargs['delivery_mode'] = 'background'
         before = desktop_state()
         result = super().call(label, method, **kwargs)
         after = desktop_state()
@@ -53,6 +68,12 @@ class VirtualUI(base.UI):
         (RAW / f'{self.sequence:03}-{label}-proof.json').write_text(json.dumps(proof, indent=2), encoding='utf-8')
         assert not proof['test_window_is_foreground'], '测试窗口成为前台，停止取证'
         return result
+
+    def scroll(self, name, direction='down', amount=1):
+        state = self.state(name + '-before')
+        scrollbar = next(item for item in state['elements'] if item.get('role') == 'ScrollBar')
+        self.call(name, 'set_value', element_token=scrollbar['element_token'], value='100' if direction == 'down' else '0')
+        return self.state(name + '-after')
 
     def resize_virtual(self, width, height=780):
         left, top, _, _ = self.display['work']
@@ -307,7 +328,7 @@ def main():
                 input=json.dumps({'pid': ui.pid, 'session': 'studio-phase6'}).encode(), capture_output=True,
                 creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
         (OUT / 'close-result.json').write_bytes(result.stdout)
-        print(result.stdout.decode('utf-8'))
+        print(json.dumps({'exit_code': result.returncode, 'response': result.stdout.decode('utf-8')}, ensure_ascii=True))
         assert result.returncode == 0 and 'refused' not in result.stdout.decode('utf-8'), 'Cua未能退出进程'
     else:
         print(ui.state('manual-state')['tree_markdown'])

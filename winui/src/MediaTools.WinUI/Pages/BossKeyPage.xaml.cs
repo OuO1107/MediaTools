@@ -158,7 +158,7 @@ namespace MediaTools.WinUI.Pages
         }
         private async void OnStart(object sender, RoutedEventArgs args) => await RunAsync(_controller.StartAsync);
 
-        private void OnStatusDetailsTapped(object sender, TappedRoutedEventArgs args)
+        private void OnStatusDetailsTapped(object sender, RoutedEventArgs args)
             => FlyoutBase.ShowAttachedFlyout(HeaderStatusPill);
         private async void OnStop(object sender, RoutedEventArgs args) => await RunAsync(async () => {
             BossKeyPacket? result = await _controller.CommandAsync("stop");
