@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using MediaTools.Modules.Sorter;
+using MediaTools.Modules.Sorter.Probing;
 using MediaTools.Services.Gpu;
 
 namespace MediaTools.Services.Orientation;
@@ -163,9 +164,16 @@ public sealed class AiOrientationSorterEngine : IDisposable
         file.OrientationProbabilities = voted.Probabilities;
         file.Category = voted.Confidence < .70 ? MediaOrientation.Review
             : voted.HorizontalScore >= voted.VerticalScore ? MediaOrientation.Horizontal : MediaOrientation.Vertical;
-        file.DesiredRotation = file.Category == MediaOrientation.Vertical
-            ? (rotation % 180 == 90 ? rotation : 90) : (rotation % 180 == 0 ? rotation : 0);
+        file.DesiredRotation = DesiredRotation(width, height, rotation, file.Category);
         file.IdentifyMilliseconds = timer.Elapsed.TotalMilliseconds;
+    }
+
+    public static int DesiredRotation(int width, int height, int rotation, MediaOrientation category)
+    {
+        bool pixelsPortrait = height > width;
+        bool wantPortrait = category == MediaOrientation.Vertical;
+        int parity = pixelsPortrait == wantPortrait ? 0 : 90;
+        return rotation % 180 == parity ? rotation : parity;
     }
 
     public static float[] Normalize(KeyframeResult frame)
@@ -184,6 +192,9 @@ public sealed class AiOrientationSorterEngine : IDisposable
 
     private (int Width, int Height, int Rotation) ReadMetadata(string path)
     {
+        if (ContainerHeaderProbe.TryProbe(path, out MediaProbeResult metadata)
+            && metadata.Ok && !metadata.Review && metadata.Width > 0 && metadata.Height > 0)
+            return (metadata.Width, metadata.Height, (360 - metadata.Rotation % 360) % 360);
         var start = new ProcessStartInfo(_ffprobe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string argument in new[] { "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:stream_tags=rotate:stream_side_data=rotation", "-of", "json", path }) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new IOException("无法启动 ffprobe。");

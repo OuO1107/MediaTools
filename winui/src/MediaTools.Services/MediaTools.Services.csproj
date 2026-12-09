@@ -11,8 +11,8 @@
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <ProjectReference Include="..\MediaTools.Shared\MediaTools.Shared.csproj" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="[10.0.0]" />
-    <PackageReference Include="FFmpeg.AutoGen" Version="9.0.1.1" />
-    <PackageReference Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="9.0.1.1" />
+    <PackageReference Include="FFmpeg.AutoGen" Version="[8.0.0]" />
+    <PackageReference Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="[8.0.0]" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
     <PackageReference Include="System.Management" Version="10.0.0" />
   </ItemGroup>

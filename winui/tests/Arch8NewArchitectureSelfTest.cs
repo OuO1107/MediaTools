@@ -82,13 +82,19 @@ internal static class Arch8NewArchitectureSelfTest
         GpuAccelerationStatus status = gpu.Probe();
         Log($"GPU adapter={status.AdapterName}; DirectML={status.DirectMlAvailable}; D3D11={status.D3D11Available}");
         using var classifier = new OnnxOrientationClassifier(model, log: Log);
-        var extractor = new FastKeyframeExtractor(ffmpegPath: ffmpeg, ffprobePath: ffprobe);
+        var extractor = new FastKeyframeExtractor(log: Log, ffmpegPath: ffmpeg, ffprobePath: ffprobe);
+        Check(extractor.IsAvailable && Path.GetFullPath(extractor.RuntimeDirectory!) == Path.Combine(AppContext.BaseDirectory, "ffmpeg-shared"), "应用输出目录 shared 运行库真实加载");
+        Check(AiOrientationSorterEngine.DesiredRotation(960, 540, 90, MediaOrientation.Horizontal) == 0, "横像素横画面→0");
+        Check(AiOrientationSorterEngine.DesiredRotation(960, 540, 0, MediaOrientation.Vertical) == 90, "横像素竖画面→90");
+        Check(AiOrientationSorterEngine.DesiredRotation(540, 960, 90, MediaOrientation.Vertical) == 0, "竖像素竖画面→0");
+        Check(AiOrientationSorterEngine.DesiredRotation(540, 960, 0, MediaOrientation.Horizontal) == 90, "竖像素横画面→90");
         var inferenceReadings = new List<object>();
         foreach (string path in new[] { landscape, portrait, review })
         {
             var extraction = Stopwatch.StartNew();
             KeyframeResult frame = extractor.Extract(path, .50);
             extraction.Stop();
+            Check(frame.Decoder.StartsWith("FFmpeg.AutoGen", StringComparison.Ordinal), "进程内 FFmpeg.AutoGen 抽帧真实生效");
             float[] input = AiOrientationSorterEngine.Normalize(frame);
             Check(input.Any(value => value != 0), "真实非零张量");
             var timer = Stopwatch.StartNew();
@@ -98,6 +104,17 @@ internal static class Arch8NewArchitectureSelfTest
             inferenceReadings.Add(new { File = path, prediction, InferenceMilliseconds = timer.Elapsed.TotalMilliseconds, ExtractionMilliseconds = extraction.Elapsed.TotalMilliseconds, frame.Decoder });
             Check(prediction.UsedDirectMl, "真模型 DirectML 推理");
         }
+        KeyframeResult plainFrame = extractor.Extract(landscape, .50);
+        Check(plainFrame.Rgb.SequenceEqual(extractor.Extract(landscape, .50, applySlog: false).Rgb), "普通视频默认关闭 S-Log");
+        byte[] lookup = extractor.CreateSLogLookupTable();
+        KeyframeResult slogFrame = extractor.Extract(landscape, .50, applySlog: true);
+        Check(slogFrame.Rgb.SequenceEqual(plainFrame.Rgb.Select(value => lookup[value]))
+            && !slogFrame.Rgb.SequenceEqual(plainFrame.Rgb), "显式 S-Log 开关才应用 1D LUT");
+        string fullRange = Path.Combine(evidence, "full-range-mjpeg.avi");
+        Run(ffmpeg, "-nostdin", "-v", "error", "-i", landscape, "-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "-n", fullRange);
+        KeyframeResult fullRangeFrame = extractor.Extract(fullRange, .80);
+        Check(fullRangeFrame.Decoder.StartsWith("FFmpeg.AutoGen", StringComparison.Ordinal)
+            && fullRangeFrame.Rgb.Length == 384 * 384 * 3 && fullRangeFrame.Rgb.Any(value => value != 0), "YUVJ420P 全范围帧进程内缩放成功");
         using (var cpu = new OnnxOrientationClassifier(model, enableDirectMl: false, log: Log))
         {
             var timer = Stopwatch.StartNew();
@@ -123,13 +140,28 @@ internal static class Arch8NewArchitectureSelfTest
         Check(preview.HorizontalCount == 2 && preview.VerticalCount == 1 && preview.SquareCount == 1 && preview.ImageRawCount == 2 && preview.ReviewCount == 1, "真实五分类计数 2/1/1/2/1");
         Check(preview.Files.Single(file => file.Path == landscape).FramesUsed == 1, "0.92 智能早停真分支");
         Check(preview.Files.Single(file => file.Path == review).FramesUsed == 3, "低置信三帧投票真分支");
-        Check(preview.RotationFixPlannedCount >= 1 && preview.Files.Single(file => file.Path == wrong).RotationFixPlanned, "预判错误旋转修正数");
+        Check(preview.RotationFixPlannedCount == 1, "仅错误旋转文件需要修正");
+        Check(!preview.Files.Single(file => file.Path == portrait).RotationFixPlanned, "正立竖片不计划修正");
+        Check(preview.Files.Single(file => file.Path == wrong).RotationFixPlanned, "错误旋转明确计划修正");
+        Check(preview.Files.Single(file => file.Path == wrong).Rotation == 90, "容器头旋转方向与 ffprobe 一致");
+        using (var headerOnly = new AiOrientationSorterEngine(model, ffmpeg, model, log: Log))
+        {
+            SortResult headerPreview = headerOnly.Run(root, new[] { new MediaFile
+            {
+                Path = landscape, IsVideo = true, Group = "素材", GroupFolder = root, RelativePath = "landscape.mp4"
+            } }, dryRun: true);
+            Check(headerPreview.Success && headerPreview.HorizontalCount == 1, "ffprobe 配置为不可执行文件时常规容器仍在进程内完成识别");
+        }
         foreach (string path in originals) Check(Hash(path) == before[path], "DryRun 原件不变");
         SortResult result = service.Run(Request(false), Log);
         File.WriteAllText(Path.Combine(evidence, "actual.json"), JsonSerializer.Serialize(result, JsonOptions));
         Check(result.Success && result.Copied == 6 && result.ReviewCount == 1, "实际准确模式复制六份，人工项留原位");
         Check(result.RotationFixedCount == preview.RotationFixPlannedCount && result.RotationFixedFiles.Count == result.RotationFixedCount, "实际修正数和清单准确");
         MediaFile wrongFile = result.Files.Single(file => file.Path == wrong);
+        Check(wrongFile.RotationFixPlanned && result.RotationFixedFiles.Contains(wrongFile.TargetPath), "错误旋转副本列入实际修正清单");
+        MediaFile portraitFile = result.Files.Single(file => file.Path == portrait);
+        Check(!portraitFile.RotationFixPlanned && !result.RotationFixedFiles.Contains(portraitFile.TargetPath)
+            && Hash(portraitFile.TargetPath) == before[portrait], "正立竖片未修正且副本字节一致");
         string originalProbe = Run(ffprobe, "-v", "error", "-show_streams", "-of", "json", wrong);
         string correctedProbe = Run(ffprobe, "-v", "error", "-show_streams", "-of", "json", wrongFile.TargetPath);
         File.WriteAllText(Path.Combine(evidence, "wrong-before.ffprobe.json"), originalProbe);
@@ -194,11 +226,13 @@ internal static class Arch8NewArchitectureSelfTest
             OriginalHashesMatch = true, OriginalCount = originals.Length, SourceStream = sourceStreamHash, CopyStream = copyStreamHash
         }, JsonOptions));
         Log($"PASS assertions={_assertions}; originals={originals.Length}/{originals.Length}; timestamp={DateTimeOffset.Now:o}");
-        if (_assertions != 52) throw new Exception("B1 基线断言数量变化。");
+        int b1Assertions = _assertions;
+        if (b1Assertions != 69) throw new Exception("B1 基线断言数量变化。");
         RunB2(repository, args.Length > 3 ? args[3] : null);
-        if (_assertions != 90) throw new Exception("B1+B2 基线断言数量变化。");
+        int b2Assertions = _assertions - b1Assertions;
+        if (b2Assertions != 38) throw new Exception("B2 基线断言数量变化。");
         RunB3().GetAwaiter().GetResult();
-        Log($"PASS B1=52; B2=38; B3={_assertions - 90}; total={_assertions}; timestamp={DateTimeOffset.Now:o}");
+        Log($"PASS B1={b1Assertions}; B2={b2Assertions}; B3={_assertions - b1Assertions - b2Assertions}; total={_assertions}; timestamp={DateTimeOffset.Now:o}");
         return 0;
     }
 
