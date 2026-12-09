@@ -95,6 +95,13 @@ namespace MediaTools.Modules.Sorter
     {
         public int Percent { get; set; }
         public string Message { get; set; }
+
+        /// <summary>
+        /// 可选：本批当前五项分类实时计数（横版、竖版、方版、图片、待确认）。
+        /// 页面靠它把图例、占比条和画布同步刷成真实数字，而不是等整批结束才显示。
+        /// 为空表示这条进度不携带计数（例如单纯的心跳）。
+        /// </summary>
+        public int[] Counts { get; set; }
     }
 
     public class SortResult
