@@ -232,8 +232,15 @@ $modelOut = Join-Path $OutputDirectory 'Assets\Models\orientation.onnx'
 if (-not (Test-Path -LiteralPath $modelOut)) { $problems.Add('出包缺少 Assets\Models\orientation.onnx') }
 $bossKey = Join-Path $OutputDirectory 'bosskey-agent\MediaTools.BossKeyAgent.exe'
 if (-not (Test-Path -LiteralPath $bossKey)) { $problems.Add('出包缺少 bosskey-agent\MediaTools.BossKeyAgent.exe') }
+$agentCore = Join-Path $OutputDirectory 'bosskey-agent\coreclr.dll'
+if (-not (Test-Path -LiteralPath $agentCore)) { $problems.Add('出包缺少 bosskey-agent\coreclr.dll（守护进程又变成框架依赖，干净机会弹缺 .NET）') }
 $icon = Join-Path $OutputDirectory 'Assets\MediaTools.ico'
 if (-not (Test-Path -LiteralPath $icon)) { $problems.Add('出包缺少 Assets\MediaTools.ico') }
+foreach ($runtime in @('coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'Microsoft.UI.Xaml.dll', 'Microsoft.WindowsAppRuntime.dll')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $runtime))) {
+        $problems.Add("出包缺少 $runtime（主程序不是自包含，干净机需要预装 .NET / Windows App Runtime）")
+    }
+}
 if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.exe'))) {
     $problems.Add('出包缺少 MediaTools.WinUI.exe')
 }
@@ -287,6 +294,7 @@ $report += ("ffmpeg-shared：{0} 个 DLL，{1:N0} B（{2:N1} MiB）" -f $shipped
 $report += '最小必需运行库：' + ($ffmpegDlls -join '、')
 $report += '已剔除：avfilter-11.dll（94,231,040 B）、avdevice-62.dll（6,109,184 B），净省 100,340,224 B（95.7 MiB）'
 $report += '外部依赖：无。运行不要求目标机安装 .NET、Windows App SDK、ffmpeg.exe 或 ffprobe.exe。'
+$report += '自包含核对：主程序 coreclr/hostfxr/hostpolicy/Microsoft.UI.Xaml/Microsoft.WindowsAppRuntime 与 bosskey-agent\coreclr 均在包内。'
 $report += '整理记录位置：%LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\{batches,reports,locations}'
 $report += '素材盘内部夹：0 个（不再生成 _orientation_sort_batches / _orientation_sort_reports / _extension_sort_results）'
 $report += ''

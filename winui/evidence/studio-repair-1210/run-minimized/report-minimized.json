@@ -1,0 +1,15 @@
+{
+  "started": "2026-12-10 07:21:42 +08:00",
+  "pid": 15924,
+  "hwnd": 2295422,
+  "minimized": true,
+  "visible": true,
+  "modules": [],
+  "diagnostics": [
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T07:21:39.8796210+08:00 pid=15924 thread=2 Studio.Navigated timeline",
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T07:21:39.8881932+08:00 pid=15924 thread=2 Studio.Present.cloak",
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T07:21:39.9023333+08:00 pid=15924 thread=2 Studio.StartMinimized.no-activate",
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T07:21:40.0879206+08:00 pid=15924 thread=2 Studio.ShellLoaded page=timeline",
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T07:21:40.1114535+08:00 pid=15924 thread=2 Studio.Present.first-frame"
+  ]
+}

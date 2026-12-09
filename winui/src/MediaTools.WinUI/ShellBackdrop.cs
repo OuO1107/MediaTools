@@ -22,20 +22,36 @@ internal sealed class ShellBackdrop : SystemBackdrop
 
     internal ShellBackdrop(MicaKind kind) => _kind = kind;
 
+    /// <summary>控制器挂载失败过；窗口只需保留纯色表面，不能把异常抛回框架回调。</summary>
+    internal bool Failed { get; private set; }
+
     protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
     {
         base.OnTargetConnected(target, xamlRoot);
-        _configuration = new() { IsInputActive = true };
-        _controller = new MicaController { Kind = _kind };
-        _controller.AddSystemBackdropTarget(target);
-        _controller.SetSystemBackdropConfiguration(_configuration);
-        ApplyTheme(_theme);
+        try
+        {
+            _configuration = new() { IsInputActive = true };
+            _controller = new MicaController { Kind = _kind };
+            _controller.AddSystemBackdropTarget(target);
+            _controller.SetSystemBackdropConfiguration(_configuration);
+            ApplyTheme(_theme);
+        }
+        catch (Exception error)
+        {
+            Failed = true;
+            try { _controller?.Dispose(); } catch (Exception disposeError) when (disposeError is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            _controller = null;
+            _configuration = null;
+            StartupTrace.Failure("Studio.Backdrop.attach", error);
+        }
     }
 
     protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop target)
     {
         base.OnTargetDisconnected(target);
-        _controller?.Dispose(); _controller = null; _configuration = null;
+        try { _controller?.Dispose(); }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        _controller = null; _configuration = null;
     }
 
     /// <summary>主题切换时实时改写 SystemBackdropConfiguration.Theme，不重建整个窗口。</summary>

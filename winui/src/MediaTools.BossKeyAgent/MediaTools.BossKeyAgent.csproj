@@ -7,6 +7,9 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- 主程序通过计划任务拉起本进程；任务环境不保证能解析机器上的 .NET。
+         这里随 agent 一起带运行时，手动启动与任务启动走同一份本地运行时。 -->
+    <SelfContained>true</SelfContained>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
