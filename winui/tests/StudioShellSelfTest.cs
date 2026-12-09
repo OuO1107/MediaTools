@@ -86,9 +86,194 @@ internal static class StudioShellSelfTest
         Check(refused && service.Snapshot.Shell.LastPage == "lut", "保存失败保留会话快照");
         Check(before.SequenceEqual(File.ReadAllBytes(store.FilePath)), "保存失败保留原文件");
         Check(!Directory.EnumerateFiles(args[0], ".settings-*").Any(), "失败临时文件清理");
+
+        ShellContracts(args.Length > 1 ? args[1] : null);
         Console.WriteLine($"PASS_STUDIO_SHELL checks={_checks}; 平台资源替身不代替 WinUI 真机验收");
         return 0;
     }
+
+    /// <summary>
+    /// 返工 6 项的回归契约。这里断言的是"生产源码里必须存在/必须不存在什么"，
+    /// 因为 #1/#2/#10/拖放/老板键的真实效果要 WinUI 真机（截图+点击）才能验；
+    /// 静态契约负责的是"别把根因改回去"。
+    /// </summary>
+    private static void ShellContracts(string? rootHint)
+    {
+        string root = RepositoryRoot(rootHint);
+        string visuals = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.Visuals.cs");
+        string shell = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.xaml.cs");
+        string commands = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.Commands.cs");
+        string titleBar = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.TitleBar.cs");
+        string xaml = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.xaml");
+        string app = Source(root, @"winui\src\MediaTools.WinUI\App.xaml.cs");
+        string tokens = Source(root, @"winui\src\MediaTools.WinUI\Themes\StudioTokens.xaml");
+        string tray = Source(root, @"winui\src\MediaTools.WinUI\TrayApplicationIcon.cs");
+        string settings = Source(root, @"winui\src\MediaTools.WinUI\Pages\SettingsPage.xaml.cs");
+        string agent = Source(root, @"winui\src\MediaTools.BossKeyAgent\BossKeyAgentLoop.cs");
+        string controller = Source(root, @"winui\src\MediaTools.Windows\BossKeyController.cs");
+        string protocol = Source(root, @"winui\src\MediaTools.Windows\BossKeyProtocol.cs");
+        string launch = Source(root, @"winui\src\MediaTools.Windows\BossKeyLaunch.cs");
+
+        // ── #1 切页闪烁：缓存页绝不再被重置成 Opacity=0 ──
+        Check(visuals.Contains("if (!_revealedPages.Add(page.GetType())) return;", StringComparison.Ordinal),
+            "#1 缓存页回切直接返回，不再重放整页淡入");
+        Check(!visuals.Contains("Reveal(area, 40);", StringComparison.Ordinal),
+            "#1 页面容器不再用 450ms 整页 Reveal");
+        Check(visuals.Contains("internal static void Reveal(FrameworkElement element, int delay, int duration = 220, float y = 6",
+            StringComparison.Ordinal), "#1 入场动效默认降到 220ms/6px");
+        Check(tokens.Contains(@"Color=""#FFFAFAFA""", StringComparison.Ordinal)
+            && tokens.Contains(@"Color=""#FF0C0C0E""", StringComparison.Ordinal),
+            "#1 外壳底色改为不透明实色，切换空隙不透出 Mica/桌面");
+
+        // ── #2 浅色主题拼花：亮度验收 + 三处同步 ──
+        var lightWindow = ThemeColor(tokens, "Light", "StudioWindowBrush");
+        var darkWindow = ThemeColor(tokens, "Default", "StudioWindowBrush");
+        Check(lightWindow.A == 255 && darkWindow.A == 255, "#2 反差底色均为不透明");
+        Check(Brightness(lightWindow) > 220, $"#2 浅色外壳底色亮度 {Brightness(lightWindow):0.0} > 220");
+        Check(Brightness(darkWindow) < 40, $"#2 深色外壳底色亮度 {Brightness(darkWindow):0.0} < 40");
+        int applyAt = visuals.IndexOf("internal void ApplyShellSurfaces()", StringComparison.Ordinal);
+        Check(applyAt >= 0, "#2 新增 ApplyShellSurfaces 显式重设外壳底色");
+        string applyBody = visuals.Substring(applyAt, Math.Min(900, visuals.Length - applyAt));
+        Check(applyBody.Contains("ShellRoot.Background = window;", StringComparison.Ordinal)
+            && applyBody.Contains("Navigation.PaneBackground = window;", StringComparison.Ordinal),
+            "#2 根视觉树与导航轨底色同源同刷");
+        Check(titleBar.Contains("ApplyShellSurfaces();", StringComparison.Ordinal)
+            && titleBar.Contains("_backdrop?.ApplyTheme(ShellRoot.ActualTheme);", StringComparison.Ordinal),
+            "#2 主题变化同时刷新外壳表面与 Mica 主题");
+        Check(visuals.Contains("SystemBackdropConfiguration", StringComparison.Ordinal)
+            && visuals.Contains("_configuration.Theme = theme switch", StringComparison.Ordinal),
+            "#2 Mica 主题随切换实时改写，不再只在构造时建一次");
+        Check(app.Contains("_window.ApplyShellSurfaces();", StringComparison.Ordinal)
+            && app.Contains("_window.SyncBackdropTheme();", StringComparison.Ordinal),
+            "#2 运行期切主题也走同一条同步链");
+        Check(titleBar.Contains("StudioAccessibility.HighContrast", StringComparison.Ordinal)
+            && titleBar.Contains("bar.ButtonForegroundColor = primary;", StringComparison.Ordinal),
+            "#2 系统三键前景/悬浮色按主题显式给值");
+
+        // ── #10 Ctrl+K 面板鼠标点击 ──
+        Check(!commands.Contains("PointerMoved +=", StringComparison.Ordinal),
+            "#10 悬停不再改 SelectedIndex");
+        Check(commands.Contains("CommandResults.AddHandler(UIElement.TappedEvent", StringComparison.Ordinal),
+            "#10 点击改走不依赖容器复用的 Tapped 路径");
+        Check(!xaml.Contains("ItemClick=", StringComparison.Ordinal),
+            "#10 不再依赖会被容器重建吃掉的手势");
+        int selectionChangedAt = commands.IndexOf("private void OnCommandSelectionChanged", StringComparison.Ordinal);
+        string selectionBody = commands.Substring(selectionChangedAt, Math.Min(500, commands.Length - selectionChangedAt));
+        Check(!selectionBody.Contains("ItemsSource =", StringComparison.Ordinal),
+            "#10 SelectionChanged 不再重建 ItemsSource");
+        Check(selectionBody.Contains("index++ == selected", StringComparison.Ordinal),
+            "#10 ↵ 标志按选中下标原地更新");
+        Check(commands.Contains("_commandsClosing", StringComparison.Ordinal)
+            && commands.Contains("OnCommandFocusLost", StringComparison.Ordinal),
+            "#10 补 LostFocus 兜底，不再出现点了不关的死状态");
+        Check(commands.Contains("Math.Max(titleHeight + 16", StringComparison.Ordinal),
+            "#10 面板上沿避开系统非客户区");
+
+        // ── #4/#11 壳层拖放不越权 ──
+        Check(!shell.Contains("ShowToast(\"请拖入一个文件夹\")", StringComparison.Ordinal),
+            "#4 壳层不再弹「请拖入一个文件夹」");
+        Check(shell.Contains("if (args.Handled) return;", StringComparison.Ordinal),
+            "#4 子页面已处理的拖放壳层直接返回");
+        Check(shell.Contains("ContentFrame.Content is not Pages.LutSplitPage", StringComparison.Ordinal),
+            "#4 LUT 页由页面自行接管，壳层不抢");
+        Check(shell.Contains("NavigateTo(\"sorter\", folder.Path)", StringComparison.Ordinal),
+            "#4 概览页拖入文件夹仍正常载入素材整理");
+
+        // ── #3 老板键守护进程 ──
+        Check(!protocol.Contains("await stream.ReadExactlyAsync", StringComparison.Ordinal),
+            "#3 不再用 ReadExactlyAsync 把取消伪装成 EOF");
+        Check(protocol.Contains("ReadExactAsync", StringComparison.Ordinal)
+            && protocol.Contains("throw new EndOfStreamException", StringComparison.Ordinal),
+            "#3 取消与对端关闭分开处理");
+        Check(agent.Contains("catch (EndOfStreamException)", StringComparison.Ordinal)
+            && agent.Contains("catch (OperationCanceledException)", StringComparison.Ordinal),
+            "#3 握手异常不再冒到 catch-all 变成退出码 1");
+        Check(agent.Contains("BossKeyAgentExitException.HandshakeTimeoutExitCode", StringComparison.Ordinal),
+            "#3 握手超时有独立退出码 3");
+        Check(agent.Contains("RegisterScheduledTask(handoffDirectory)", StringComparison.Ordinal)
+            && launch.Contains("/RL", StringComparison.Ordinal) && launch.Contains("HIGHEST", StringComparison.Ordinal),
+            "#3 提权后自动按最高权限注册计划任务");
+        int agentBudget = SecondsNear(agent, "HelloBudget");
+        int controllerBudget = SecondsNear(controller, "HandshakeBudget");
+        Check(agentBudget >= 30 && controllerBudget > agentBudget,
+            $"#3 握手预算对齐：守护 {agentBudget}s < 控制器 {controllerBudget}s");
+        Check(controller.Contains("ResolveAgentPath()", StringComparison.Ordinal)
+            && controller.Contains("\"bosskey-agent\", \"MediaTools.BossKeyAgent.exe\"", StringComparison.Ordinal)
+            && controller.Contains("缺少bosskey-agent", StringComparison.Ordinal),
+            "#3 守护进程定位有多重兜底且保留可诊断文案");
+
+        // ── 运行日志三条失败 ──
+        Check(!app.Contains("new AccessibilitySettings()", StringComparison.Ordinal)
+            && !visuals.Contains("new global::Windows.UI.ViewManagement.AccessibilitySettings()", StringComparison.Ordinal),
+            "日志 高对比度不再在无窗口期创建/订阅 WinRT 事件源");
+        Check(visuals.Contains("SystemParametersInfo", StringComparison.Ordinal)
+            && visuals.Contains("SpiGetHighContrast", StringComparison.Ordinal),
+            "日志 高对比度改用 Win32 SPI + UI 线程轮询");
+        int activateAt = app.IndexOf("App.Activate", StringComparison.Ordinal);
+        int trayAt = app.IndexOf("App.TrayApplicationIcon", StringComparison.Ordinal);
+        Check(activateAt > 0 && trayAt > activateAt, "日志 托盘创建移到主窗 Activate 之后");
+        Check(tray.Contains("ExtractAssociatedIcon", StringComparison.Ordinal)
+            && tray.Contains("if (!File.Exists(path)) continue;", StringComparison.Ordinal),
+            "日志 托盘图标多重兜底，不再依赖固定 .ico");
+        Check(!settings.Contains("UseShellExecute = true", StringComparison.Ordinal)
+            && settings.Contains("explorer.exe", StringComparison.Ordinal)
+            && settings.Contains("throw new FileNotFoundException", StringComparison.Ordinal),
+            "日志 打开目录改用 explorer.exe 且路径不存在时给准确提示");
+    }
+
+    private static int SecondsNear(string source, string field)
+    {
+        int start = source.IndexOf(field, StringComparison.Ordinal);
+        if (start < 0) throw new Exception("源码缺少 " + field);
+        var match = System.Text.RegularExpressions.Regex.Match(source.Substring(start),
+            @"TimeSpan\.FromSeconds\((\d+)\)");
+        if (!match.Success) throw new Exception(field + " 不是 FromSeconds(常量)");
+        return int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string Source(string root, string relative)
+    {
+        string path = Path.Combine(root, relative);
+        if (!File.Exists(path)) throw new Exception("缺少生产源码：" + path);
+        return File.ReadAllText(path);
+    }
+
+    private static string RepositoryRoot(string? hint)
+    {
+        var starts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(hint)) starts.Add(hint!);
+        starts.Add(AppContext.BaseDirectory);
+        starts.Add(Directory.GetCurrentDirectory());
+        foreach (string start in starts)
+        {
+            DirectoryInfo? directory;
+            try { directory = new DirectoryInfo(Path.GetFullPath(start)); }
+            catch (Exception error) when (error is ArgumentException or PathTooLongException or NotSupportedException) { continue; }
+            for (int depth = 0; depth < 12 && directory is not null; depth++, directory = directory.Parent)
+                if (File.Exists(Path.Combine(directory.FullName, "winui", "src", "MediaTools.WinUI", "MainWindow.Visuals.cs")))
+                    return directory.FullName;
+        }
+        throw new Exception("找不到仓库根（需含 winui/src/MediaTools.WinUI/MainWindow.Visuals.cs）；可用第二个参数显式指定。");
+    }
+
+    /// <summary>主题字典里取指定键的颜色；只接受 #AARRGGBB 八位，半透明底色会直接越过 Check。</summary>
+    private static Color ThemeColor(string xamlText, string themeKey, string resourceKey)
+    {
+        int start = xamlText.IndexOf("<ResourceDictionary x:Key=\"" + themeKey + "\"", StringComparison.Ordinal);
+        if (start < 0) throw new Exception("缺少主题字典 " + themeKey);
+        int end = xamlText.IndexOf("</ResourceDictionary>", start, StringComparison.Ordinal);
+        if (end < 0) throw new Exception("主题字典 " + themeKey + " 未闭合");
+        string block = xamlText[start..end];
+        var match = System.Text.RegularExpressions.Regex.Match(block,
+            "<SolidColorBrush x:Key=\"" + resourceKey + "\" Color=\"#([0-9A-Fa-f]{8})\"");
+        if (!match.Success) throw new Exception($"{themeKey} 缺少八位不透明 {resourceKey}");
+        string hex = match.Groups[1].Value;
+        return Color.FromArgb(Convert.ToByte(hex[..2], 16), Convert.ToByte(hex[2..4], 16),
+            Convert.ToByte(hex[4..6], 16), Convert.ToByte(hex[6..8], 16));
+    }
+
+    /// <summary>与 MainWindow.Visuals.cs 里 StudioSurfaceTone 同口径的 Rec.709 亮度（0–255）。</summary>
+    private static double Brightness(Color color) => 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
 }
 
 namespace Windows.UI
