@@ -250,12 +250,17 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnScan(object sender, RoutedEventArgs args)
         {
-            if (!IsLocked) await DiscoverAsync(RootPathBox.Text);
+            // 显式点「扫描」= 用户要求重新发现，绕过结果缓存。
+            if (!IsLocked) await DiscoverAsync(RootPathBox.Text, true);
         }
 
-        private async Task DiscoverAsync(string path)
+        /// <summary>
+        /// 发现草稿。refresh=false 时走发现服务的结果缓存：切页/切草稿/重复拖入同一目录
+        /// 不再整盘重走 757 个草稿（日志里曾连续 9 次打印同一份扫描统计）。
+        /// </summary>
+        private async Task DiscoverAsync(string path, bool refresh = false)
         {
-            if (IsLocked) return;
+            if (IsLocked || _scanning) return;
             _scanning = true;
             PageFeedback.IsOpen = false;
             DraftList.ItemsSource = null;
@@ -275,7 +280,7 @@ namespace MediaTools.WinUI.Pages
                     if (!Directory.Exists(full) && !(File.Exists(full)
                         && Path.GetFileName(full).Equals("draft_content.json", StringComparison.OrdinalIgnoreCase)))
                         throw new ArgumentException("路径不存在，或不是目录／draft_content.json 文件。");
-                    var discovered = new DraftDiscoveryService().Scan(full);
+                    var discovered = new DraftDiscoveryService().Scan(full, refresh);
                     foreach (var project in discovered)
                         project.Drafts = project.Drafts.Select(draft => (DraftEntry)Stage4DraftDisplay.Create(draft)).ToList();
                     return discovered;

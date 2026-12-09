@@ -92,6 +92,17 @@ public sealed partial class TimelinePage
         DraftsEmptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         DraftsEmptyText.Text = "没有匹配的草稿";
     }
+    /// <summary>
+    /// 时间线提示栏文案。加密草稿自动解密成功后要把「已解密」这件事说出来，
+    /// 否则用户看到真实轨道却不知道原件是加密的，容易误判成原件被改写。
+    /// </summary>
+    private static string TimelineNoticeText(Stage4Timeline timeline)
+    {
+        if (timeline.Error.Length > 0) return timeline.Error;
+        bool missingWaveform = timeline.Clips.Any(clip => clip.Lane.StartsWith('A') && clip.Waveform.Count == 0);
+        string tail = missingWaveform ? "音频素材未提供波形数据；不使用模拟波形。" : "拖动标尺或轨道预览位置；转换中跟随服务进度。";
+        return timeline.Note.Length > 0 ? timeline.Note + "（原件未改动）；" + tail : tail;
+    }
     private async Task LoadSelectedTimelineAsync()
     {
         long version = ++_timelineVersion;
@@ -111,7 +122,7 @@ public sealed partial class TimelinePage
         ClipsText.Text = timeline.Clips.Count.ToString(CultureInfo.InvariantCulture);
         FlagsText.Text = timeline.Flags.Count == 0 ? "无" : timeline.Flags.Count.ToString(CultureInfo.InvariantCulture);
         FlagsText.Foreground = ResourceBrush(timeline.Flags.Count > 0 ? "StudioWarningBrush" : "StudioTextPrimaryBrush");
-        TimelineNotice.Text = timeline.Error.Length > 0 ? timeline.Error : timeline.Clips.Any(clip => clip.Lane.StartsWith('A') && clip.Waveform.Count == 0) ? "音频素材未提供波形数据；不使用模拟波形。" : "拖动标尺或轨道预览位置；转换中跟随服务进度。";
+        TimelineNotice.Text = TimelineNoticeText(timeline);
         DrawTimeline();
         if (_isActive && timeline.Clips.Any(clip=>clip.Lane.StartsWith('A') && clip.Waveform.Count==0)) _=LoadWaveformsAsync(timeline,version);
     }

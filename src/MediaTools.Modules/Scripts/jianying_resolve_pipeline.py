@@ -46,11 +46,34 @@ def progress(percent, message):
     )
 
 
+JSON_PREFIXES = (b"{", b"[")
+UTF8_BOM = b"\xef\xbb\xbf"
+
+
+def stripped_json_prefix(data):
+    """去掉 UTF-8 BOM 与前导空白后，返回明文 JSON 的首字节（不是 JSON 就返回空串）。
+
+    旧实现用 startswith(b"{") 判断解密是否成功，明文带 BOM 或被包成数组时会被
+    误判成「解密失败」——这是必错的判定，这里改成 BOM/空白/`{`/`[` 全部接受。
+    """
+    if not data:
+        return b""
+    head = data
+    if head.startswith(UTF8_BOM):
+        head = head[len(UTF8_BOM):]
+    head = head.lstrip(b" \t\r\n")
+    return head[:1]
+
+
+def looks_like_json(data):
+    return stripped_json_prefix(data) in JSON_PREFIXES
+
+
 def is_json_file(path):
+    """廉价判断草稿是否已是明文 JSON：只看头部，绝不整读大文件。"""
     try:
-        text = Path(path).read_text(encoding="utf-8-sig")
-        json.loads(text)
-        return True
+        with open(path, "rb") as stream:
+            return looks_like_json(stream.read(4096))
     except Exception:
         return False
 
@@ -69,24 +92,149 @@ def find_draft_json(input_path):
     return matches[0]
 
 
-def newest_jianying_app_dir():
-    root = Path(os.environ.get("LOCALAPPDATA", "")) / "JianyingPro" / "Apps"
-    if not root.exists():
-        root = Path.home() / "AppData" / "Local" / "JianyingPro" / "Apps"
-    if not root.exists():
-        raise FileNotFoundError("没有找到剪映安装目录")
-    candidates = [p for p in root.iterdir() if p.is_dir() and list(p.glob("videoeditor.dll_d_*"))]
-    if not candidates:
-        raise FileNotFoundError("剪映安装目录里没有找到 videoeditor.dll")
-    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-    return candidates[0]
+# ---------------------------------------------------------------------------
+# 剪映解密组件发现
+#
+# 关键结论（11.8.0.14778 实测）：剪映从 11.7/11.8 起给 EncryptUtils 加了宿主进程
+# 白名单（IsCryptoKeyStoreHostProcessAuthorized / isDecryptAuthorized，只放行
+# JianyingPro.exe、CapCut.exe、vebun.exe 等自家已签名进程）。外部进程调用
+# decrypt() 时不再给出明文——ok 可能仍为 True，但返回空串。
+# 因此必须「按版本逐个试」，而不是像旧实现那样只取最新版：
+# 旧实现 newest_jianying_app_dir() 永远挑最新安装，装了 11.8 就必然失败。
+# ---------------------------------------------------------------------------
+COMPONENT_DLL_NAMES = ("videoeditor.dll",)
+COMPONENT_GLOB = "videoeditor.dll*"
+MAX_APP_DIR_DEPTH = 2
 
 
-def prepare_dll_bridge(app_dir):
+def _version_key(name):
+    parts = []
+    for chunk in str(name).replace("_", ".").split("."):
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        if digits:
+            parts.append(int(digits))
+    return tuple(parts)
+
+
+def _expand_app_dirs(root, depth=0):
+    """把 root 自身与它下面若干层子目录都当成候选（兼容 Apps/<ver> 与 <安装目录>/<ver>）。"""
+    root = Path(root)
+    try:
+        if not root.is_dir():
+            return
+    except OSError:
+        return
+    yield root
+    if depth >= MAX_APP_DIR_DEPTH:
+        return
+    try:
+        children = sorted([p for p in root.iterdir() if p.is_dir()])
+    except OSError:
+        return
+    for child in children:
+        yield from _expand_app_dirs(child, depth + 1)
+
+
+def _registry_jianying_roots():
+    """从卸载表里捞自定义安装路径（便携版/装到 D 盘的用户靠这一条才能被发现）。"""
+    try:
+        import winreg
+    except Exception:
+        return []
+    locations = []
+    key_paths = (
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+    )
+    for hive, path in key_paths:
+        try:
+            with winreg.OpenKey(hive, path) as parent:
+                count = winreg.QueryInfoKey(parent)[0]
+                for index in range(count):
+                    try:
+                        name = winreg.EnumKey(parent, index)
+                        with winreg.OpenKey(parent, name) as item:
+                            display = str(_reg_value(item, "DisplayName") or "")
+                            if not ("剪映" in display or "jianying" in display.lower() or "capcut" in display.lower()):
+                                continue
+                            install = str(_reg_value(item, "InstallLocation") or "").strip()
+                            if install:
+                                locations.append(Path(install))
+                            icon = str(_reg_value(item, "DisplayIcon") or "").strip().strip('"')
+                            if icon:
+                                locations.append(Path(icon).parent)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return locations
+
+
+def _reg_value(key, name):
+    try:
+        import winreg
+        return winreg.QueryValueEx(key, name)[0]
+    except Exception:
+        return None
+
+
+def jianying_component_candidates():
+    """返回所有可能带 videoeditor.dll 的剪映组件目录，按版本从新到旧。"""
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    roots = [
+        Path(local) / "JianyingPro" / "Apps",
+        Path(local) / "JianyingPro",
+        Path(local) / "Programs" / "JianyingPro",
+    ]
+    for env in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
+        value = os.environ.get(env)
+        if value:
+            roots.append(Path(value) / "JianyingPro")
+    roots.extend(_registry_jianying_roots())
+
+    found = []
+    seen = set()
+    for root in roots:
+        for directory in _expand_app_dirs(root):
+            key = str(directory).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                if not list(directory.glob(COMPONENT_GLOB)):
+                    continue
+            except OSError:
+                continue
+            found.append(directory)
+    found.sort(key=lambda p: (_version_key(p.name), _safe_mtime(p)), reverse=True)
+    return found
+
+
+def _safe_mtime(path):
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def prepare_component_dir(app_dir):
+    """把 App 目录准备成可直接 LoadLibrary 的目录。
+
+    常规安装是 `videoeditor.dll_d_<hash>` 这种「藏起来」的名字，必须硬链/复制成
+    `videoeditor.dll` 才能加载；便携版安装（如 D:\\HRSoftstore\\Install\\JianyingPro）
+    里本来就是 `videoeditor.dll`，直接用原目录，不再造空的桥目录。
+    """
     app_dir = Path(app_dir)
+    disguised = list(app_dir.glob("*.dll_d_*"))
+    if not disguised:
+        if any((app_dir / name).exists() for name in COMPONENT_DLL_NAMES):
+            return app_dir
+        raise FileNotFoundError("组件目录里没有 videoeditor.dll：" + str(app_dir))
+
     bridge = Path(tempfile.gettempdir()) / ("jy_dll_bridge_" + app_dir.name)
     bridge.mkdir(parents=True, exist_ok=True)
-    for source in app_dir.glob("*.dll_d_*"):
+    for source in disguised:
         target_name = source.name.split(".dll_d_", 1)[0] + ".dll"
         target = bridge / target_name
         if target.exists():
@@ -129,39 +277,113 @@ class MsvcStringFactory:
         return ctypes.string_at(ptr, size)
 
 
-def decrypt_draft(encrypted_path, output_path):
-    app_dir = newest_jianying_app_dir()
-    bridge = prepare_dll_bridge(app_dir)
-    log(f"使用剪映解密组件：{app_dir}")
+class DecryptUnavailable(RuntimeError):
+    """组件级不可用（找不到 DLL / 没有导出符号 / 拒绝外部进程），换下一个版本继续试。"""
+
+
+# 同一次转换里记住已经验证可用的组件，避免每个草稿都重新加载 70MB 的 DLL。
+_RESOLVED_COMPONENT = None
+_REJECTED_COMPONENTS = {}
+
+
+def _load_decrypt_function(bridge):
+    dll_path = Path(bridge) / "videoeditor.dll"
+    if not dll_path.exists():
+        raise DecryptUnavailable("组件目录里没有 videoeditor.dll：" + str(dll_path))
     try:
-        os.add_dll_directory(str(bridge))
+        if hasattr(os, "add_dll_directory"):
+            os.add_dll_directory(str(bridge))
     except Exception:
         pass
     try:
         ctypes.WinDLL("kernel32").SetDllDirectoryW(str(bridge))
     except Exception:
         pass
-
-    dll_path = bridge / "videoeditor.dll"
-    if not dll_path.exists():
-        raise FileNotFoundError("没有找到 videoeditor.dll")
-
-    lib = ctypes.CDLL(str(dll_path))
-    fn = getattr(lib, EXPORT_DECRYPT)
+    try:
+        lib = ctypes.CDLL(str(dll_path))
+    except OSError as exc:
+        raise DecryptUnavailable("加载 videoeditor.dll 失败：" + str(exc))
+    try:
+        fn = getattr(lib, EXPORT_DECRYPT)
+    except AttributeError:
+        raise DecryptUnavailable(
+            "该版本 videoeditor.dll 没有 decrypt 导出符号，解密接口与工具不匹配。")
     fn.restype = None
-    fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_bool)]
+    fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                   ctypes.POINTER(ctypes.c_bool)]
+    return lib, fn
 
+
+def _decrypt_with(app_dir, data):
+    """用指定版本的组件解一段密文；解不出来返回空 bytes。"""
+    bridge = prepare_component_dir(app_dir)
+    lib, fn = _load_decrypt_function(bridge)  # 保持 lib 引用，卸载会崩
     factory = MsvcStringFactory()
     ret = ctypes.create_string_buffer(32)
-    encrypted = factory.make(Path(encrypted_path).read_bytes())
+    encrypted = factory.make(data)
     params = factory.make(b"{}")
     ok = ctypes.c_bool(False)
     fn(None, ctypes.byref(ret), ctypes.byref(encrypted), ctypes.byref(params), ctypes.byref(ok))
     plain = factory.read(ret)
-    if not ok.value or not plain.startswith(b"{"):
-        raise RuntimeError("剪映草稿解密失败")
-    Path(output_path).write_bytes(plain)
-    return output_path
+    return plain
+
+
+def decrypt_draft(encrypted_path, output_path):
+    """把剪映加密草稿解成明文 JSON。
+
+    按安装版本从新到旧逐个试：11.8 起组件会对外部进程返回空串，只有较早版本
+    （本机实测 11.6.0.14508）还能正常解密，而旧版同样支持 jianying_draft_encrypt_v2
+    密文格式，所以「用旧版组件解新版草稿」是可行的。
+    """
+    data = Path(encrypted_path).read_bytes()
+    if looks_like_json(data):
+        Path(output_path).write_bytes(data)
+        return output_path
+
+    global _RESOLVED_COMPONENT
+    candidates = []
+    if _RESOLVED_COMPONENT is not None:
+        candidates.append(Path(_RESOLVED_COMPONENT))
+    candidates.extend(d for d in jianying_component_candidates()
+                      if str(d).lower() not in {str(c).lower() for c in candidates})
+
+    if not candidates:
+        raise FileNotFoundError(
+            "本机未检测到可用的剪映解密组件（videoeditor.dll）。"
+            "加密草稿必须借助剪映自带的解密接口，请安装剪映专业版后重试；"
+            "也可以先用剪映打开该草稿并另存为不加密草稿。")
+
+    reasons = []
+    for app_dir in candidates:
+        name = str(app_dir)
+        if _REJECTED_COMPONENTS.get(name):
+            reasons.append("%s：%s" % (app_dir.name, _REJECTED_COMPONENTS[name]))
+            continue
+        log("尝试剪映解密组件：" + name)
+        try:
+            plain = _decrypt_with(app_dir, data)
+        except DecryptUnavailable as exc:
+            _REJECTED_COMPONENTS[name] = str(exc)
+            reasons.append("%s：%s" % (app_dir.name, exc))
+            continue
+        except Exception as exc:  # 组件内部崩溃也不能中断整条链路
+            _REJECTED_COMPONENTS[name] = "%s: %s" % (type(exc).__name__, exc)
+            reasons.append("%s：%s: %s" % (app_dir.name, type(exc).__name__, exc))
+            continue
+        if looks_like_json(plain):
+            _RESOLVED_COMPONENT = app_dir
+            log("使用剪映解密组件：%s（%s）" % (name, app_dir.name))
+            Path(output_path).write_bytes(plain)
+            return output_path
+        detail = "返回空结果" if not plain else "返回内容不是 JSON（%d 字节）" % len(plain)
+        _REJECTED_COMPONENTS[name] = detail
+        reasons.append("%s：%s" % (app_dir.name, detail))
+
+    raise RuntimeError(
+        "剪映草稿解密失败：本机所有剪映解密组件都拒绝或无法解出明文。"
+        "剪映 11.8 起给解密接口加了宿主进程白名单（IsCryptoKeyStoreHostProcessAuthorized），"
+        "非剪映自身进程调用会拿到空结果；请安装或保留 11.6 及更早版本的剪映后再试。"
+        "逐个组件结果：" + "；".join(reasons))
 
 
 def run_converter(converter, draft_json, output_xml, report, include_audio=True):
@@ -402,11 +624,13 @@ def convert_project(input_path, output_dir, output_types=None):
     progress(5, "读取草稿...")
     if is_json_file(draft_json):
         working_json = draft_json
-        log("草稿是明文 JSON。")
+        log("草稿是明文 JSON，无需解密。")
     else:
         log("草稿已加密，开始自动解密...")
-        progress(20, "解密草稿（需要剪映 videoeditor.dll）...")
+        progress(20, "解密草稿（调用本机剪映自带的解密组件）...")
         decrypt_draft(draft_json, working_json)
+        if not is_json_file(working_json):
+            raise RuntimeError("剪映返回的解密结果不是合法 JSON，已停止转换。")
         log(f"已写出明文草稿：{working_json}")
 
     report = output_dir / f"{draft_name}_resolve.report.txt"
