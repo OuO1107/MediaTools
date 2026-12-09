@@ -17,9 +17,7 @@ namespace MediaTools.WinUI
         private TrayApplicationIcon? _tray;
         private AccentResources? _accent;
         private readonly UISettings _uiSettings = StartupTrace.Create("App.UISettings", () => new UISettings());
-        private readonly AccessibilitySettings _accessibility = StartupTrace.Create("App.AccessibilitySettings", () => new AccessibilitySettings());
-        private bool _highContrastSubscribed;
-        private bool _systemColorsSubscribed;
+        private bool _systemColorsSubscribed, _systemColorsWanted, _appearanceReady, _startupLogged;
         internal SettingsService Settings { get; }
         internal bool TrayAvailable => _tray?.IsAvailable == true;
         internal string CurrentAccentColor => _accent?.CurrentColor ?? Settings.Snapshot.CustomAccentColor;
@@ -56,7 +54,6 @@ namespace MediaTools.WinUI
         {
             var saved = Settings.Snapshot;
             _accent?.Apply(saved);
-            UpdateSystemColorSubscription(saved.FollowAccentColor);
             if (_window?.Content is FrameworkElement root)
             {
                 root.RequestedTheme = saved.ThemeMode switch
@@ -65,7 +62,12 @@ namespace MediaTools.WinUI
                     "Dark" => ElementTheme.Dark,
                     _ => ElementTheme.Default
                 };
+                // RequestedTheme 只下发子树；承载它的元素自身解析期定值的 ThemeResource 不会重解析，
+                // 所以外壳底色、导航轨、Mica、标题栏必须显式重打一次（#2 拼花的根因）。
+                _window.ApplyShellSurfaces();
+                _window.SyncBackdropTheme();
             }
+            UpdateSystemColorSubscription(saved.FollowAccentColor);
         }
 
         internal void ApplyAccentPreview(string color)
@@ -88,31 +90,15 @@ namespace MediaTools.WinUI
                 _window = StartupTrace.Create("App.MainWindow", () => new MainWindow());
                 StartupTrace.Run("App.SetIcon", () => _window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MediaTools.ico")));
                 _window.Closed += OnWindowClosed;
-                try
-                {
-                    _accessibility.HighContrastChanged += OnHighContrastChanged;
-                    _highContrastSubscribed = true;
-                }
-                catch (Exception error)
-                {
-                    // 外观跟随是可选功能，订阅失败不能中断启动。
-                    ReportRuntimeFailure("高对比度变化监听失败；应用继续启动，自动跟随可能不可用。", error);
-                }
-                StartupTrace.Mark("App.AppearanceEvents.end");
-                try
-                {
-                    _tray = StartupTrace.Create("App.TrayApplicationIcon", () => new TrayApplicationIcon(_window.DispatcherQueue,
-                        () => _window?.ShowFromTray(), () => _window?.CloseForExit()));
-                }
-                catch (Exception error)
-                {
-                    ReportRuntimeFailure("托盘图标创建失败；窗口不会隐藏，关闭窗口将正常退出。", error);
-                }
+                // 高对比度监听不再订阅 WinRT AccessibilitySettings（无宿主窗口时必抛 0x80070490）；
+                // 改由主窗 UI 线程按 Win32 SPI 轮询，见 MainWindow.OnAppearanceTick。
                 StartupTrace.Run("App.ApplyTheme.before-activate", ApplyTheme);
+                StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
+                // 托盘在主窗 Show/Activate 之后创建：此前消息窗/通知区宿主都没就绪；失败按退避重试。
+                StartupTrace.Run("App.TrayApplicationIcon", () => CreateTray());
                 if (ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs()))
                     StartupTrace.Run("App.StartHidden", () => _window.AppWindow.Hide());
-                else StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
-                StartupTrace.Run("App.StartupAppLog", () => WriteLog("应用启动；托盘=" + TrayAvailable));
+                LogStartup();
                 StartupTrace.Mark("App.OnLaunched.end");
             }
             catch (Exception error)
@@ -122,15 +108,76 @@ namespace MediaTools.WinUI
             }
         }
 
+        /// <summary>外壳首次 Loaded 后回调：此时才允许订阅系统配色事件（事件源需要有宿主窗口）。</summary>
+        internal void OnShellReady(MainWindow window)
+        {
+            if (!ReferenceEquals(window, _window)) return;
+            _appearanceReady = true;
+            UpdateSystemColorSubscription(_systemColorsWanted);
+        }
+
+        // 通知区宿主可能在首帧还没就绪（Explorer 刚重启/多壳会话）：给足多次机会再判定失败。
+        private static readonly TimeSpan[] TrayRetryDelays = { TimeSpan.FromMilliseconds(600), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5) };
+        private int _trayAttempt;
+
+        private void CreateTray()
+        {
+            if (_tray is not null || _window is null) { LogStartup(); return; }
+            try
+            {
+                _tray = new TrayApplicationIcon(_window.DispatcherQueue,
+                    () => _window?.ShowFromTray(), () => _window?.CloseForExit());
+                LogStartup();
+            }
+            catch (Exception error)
+            {
+                int next = _trayAttempt + 1;
+                if (next <= TrayRetryDelays.Length) { _trayAttempt = next; ScheduleTrayRetry(next - 1); return; }
+                LogStartup();
+                ReportRuntimeFailure("托盘图标创建失败；窗口不会隐藏，关闭窗口将正常退出。", error);
+            }
+        }
+
+        private void ScheduleTrayRetry(int delayIndex)
+        {
+            Window? window = _window;
+            if (window is null || delayIndex < 0 || delayIndex >= TrayRetryDelays.Length) return;
+            _ = RetryTrayAsync(window.DispatcherQueue, TrayRetryDelays[delayIndex]);
+        }
+
+        private async Task RetryTrayAsync(Microsoft.UI.Dispatching.DispatcherQueue queue, TimeSpan delay)
+        {
+            try { await Task.Delay(delay).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, CreateTray);
+        }
+
+        private void LogStartup()
+        {
+            if (_startupLogged) return;
+            _startupLogged = true;
+            WriteLog("应用启动；托盘=" + TrayAvailable);
+        }
+
         private void OnSystemColorsChanged(UISettings sender, object args) => QueueAppearanceUpdate();
-        private void OnHighContrastChanged(AccessibilitySettings sender, object args) => QueueAppearanceUpdate();
 
         private void UpdateSystemColorSubscription(bool enabled)
         {
-            if (enabled == _systemColorsSubscribed) return;
-            if (enabled) _uiSettings.ColorValuesChanged += OnSystemColorsChanged;
-            else _uiSettings.ColorValuesChanged -= OnSystemColorsChanged;
-            _systemColorsSubscribed = enabled;
+            _systemColorsWanted = enabled;
+            // 未拿到宿主窗口前不订阅：WinRT 事件源此时没有 XamlRoot 可挂。
+            if (!_appearanceReady || enabled == _systemColorsSubscribed) return;
+            try
+            {
+                if (enabled) _uiSettings.ColorValuesChanged += OnSystemColorsChanged;
+                else _uiSettings.ColorValuesChanged -= OnSystemColorsChanged;
+                _systemColorsSubscribed = enabled;
+            }
+            catch (Exception error)
+            {
+                // 强调色跟随是可选增强；失败降级为"仅在下次主题应用时刷新"，不写运行失败日志。
+                _systemColorsSubscribed = false;
+                StartupTrace.Mark("App.SystemColors.degrade " + error.GetType().Name);
+            }
         }
 
         private void QueueAppearanceUpdate()
@@ -145,11 +192,6 @@ namespace MediaTools.WinUI
         {
             StartupTrace.Mark("App.WindowClosed.begin");
             UpdateSystemColorSubscription(false);
-            if (_highContrastSubscribed)
-            {
-                _accessibility.HighContrastChanged -= OnHighContrastChanged;
-                _highContrastSubscribed = false;
-            }
             _tray?.Dispose();
             _tray = null;
             _window = null;

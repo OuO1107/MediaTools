@@ -28,14 +28,19 @@ namespace MediaTools.BossKeyAgent
             }
         }
 
-        internal static void ReportStartupFailure(string reason)
+        internal static void ReportStartupFailure(string reason) => Write("bosskey", reason);
+
+        // 非致命的过程记录（例如计划任务自注册结果）与失败分开落盘，避免把正常结论写成崩溃。
+        internal static void ReportDiagnostic(string note) => Write("bosskey-task", note);
+
+        private static void Write(string prefix, string reason)
         {
             try
             {
                 string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "MediaTools.WinUI", "StartupDiagnostics");
                 Directory.CreateDirectory(folder);
-                File.WriteAllText(Path.Combine(folder, $"bosskey-{DateTimeOffset.Now:yyyyMMdd-HHmmss}-p{Environment.ProcessId}.log"),
+                File.WriteAllText(Path.Combine(folder, $"{prefix}-{DateTimeOffset.Now:yyyyMMdd-HHmmss}-p{Environment.ProcessId}.log"),
                     $"{DateTimeOffset.Now:O}{Environment.NewLine}{reason}");
             }
             catch (Exception) { }

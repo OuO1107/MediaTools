@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
@@ -110,6 +111,50 @@ namespace MediaTools.Windows.BossKey
                 return file;
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        }
+    }
+
+    // 计划任务自注册：仓库里原来只有 /Run，没有 /RL HIGHEST 的注册代码，任务权限级别不可控，
+    // 自动启动必然在 BossKeyAgentLoop 的环境门被判 2。这里补上注册，且只由已提权的守护进程调用。
+    internal static class BossKeyTaskRegistration
+    {
+        internal const string TaskName = "MediaTools-BossKeyAgent";
+        private const string HandoffFileName = "bosskey-launch.json";
+
+        internal static ProcessStartInfo Create(string executable, string handoffDirectory)
+        {
+            string task = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe");
+            var start = new ProcessStartInfo(task) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            start.ArgumentList.Add("/Create");
+            start.ArgumentList.Add("/TN"); start.ArgumentList.Add(TaskName);
+            start.ArgumentList.Add("/TR"); start.ArgumentList.Add($"\"{executable}\" --params-file \"{Path.Combine(handoffDirectory, HandoffFileName)}\"");
+            start.ArgumentList.Add("/SC"); start.ArgumentList.Add("ONCE");
+            start.ArgumentList.Add("/ST"); start.ArgumentList.Add("00:00");
+            start.ArgumentList.Add("/RL"); start.ArgumentList.Add("HIGHEST");
+            start.ArgumentList.Add("/F");
+            return start;
+        }
+
+        internal static bool TryCreate(string executable, string handoffDirectory, out string detail)
+        {
+            try
+            {
+                using Process? process = Process.Start(Create(executable, handoffDirectory));
+                if (process is null) { detail = "系统未返回 schtasks 句柄。"; return false; }
+                string output = process.StandardOutput.ReadToEnd();
+                string error = process.StandardError.ReadToEnd();
+                if (!process.WaitForExit(15000))
+                {
+                    try { process.Kill(true); } catch (Exception killError) when (killError is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+                    detail = "schtasks 注册超时。"; return false;
+                }
+                string trace = (output + error).Replace("\r\n", " ").Trim();
+                if (trace.Length > 400) trace = trace[..400];
+                detail = (process.ExitCode == 0 ? "退出码0；" : $"退出码{process.ExitCode}；") + trace;
+                return process.ExitCode == 0;
+            }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
+            { detail = "注册失败：" + error.Message; return false; }
         }
     }
 }

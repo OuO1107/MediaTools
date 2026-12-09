@@ -139,10 +139,15 @@ namespace MediaTools.Windows.BossKey
 
     public sealed class BossKeyAgentExitException : Exception
     {
+        /// <summary>守护进程在握手窗口内没等到 hello 就退出；与"未预期异常（1）"区分开。</summary>
+        public const int HandshakeTimeoutExitCode = 3;
         public int ExitCode { get; }
-        public BossKeyAgentExitException(int code) : base(code == BossKeyIdentityException.AgentExitCode
-            ? "小进程身份核验拒绝：账号/交互会话/主进程身份不匹配，不支持改账号授权。请用启动主界面的同一账号重试。"
-            : $"小进程在握手前已退出（代码{code}），不是握手超时。") => ExitCode = code;
+        public BossKeyAgentExitException(int code) : base(code switch
+        {
+            BossKeyIdentityException.AgentExitCode => "小进程身份核验拒绝：账号/交互会话/主进程身份不匹配，不支持改账号授权。请用启动主界面的同一账号重试。",
+            HandshakeTimeoutExitCode => "小进程未在握手窗口内完成 hello（代码3：握手等待超时），本次未注册热键，可直接重试。",
+            _ => $"小进程在握手前已退出（代码{code}），不是握手超时。"
+        }) => ExitCode = code;
     }
 
     public static class BossKeyWire
@@ -167,15 +172,40 @@ namespace MediaTools.Windows.BossKey
         public static async Task<BossKeyPacket> ReadAsync(Stream stream, CancellationToken token)
         {
             byte[] size = new byte[4];
-            await stream.ReadExactlyAsync(size, token).ConfigureAwait(false);
+            // 命名管道上被 token 取消的 ReadExactlyAsync 会读到 0 字节并抛 EndOfStreamException，
+            // 让"超时"伪装成"对端退出"。这里显式循环，把取消和对端关闭分开。
+            if (!await ReadExactAsync(stream, size, token).ConfigureAwait(false))
+                throw new EndOfStreamException("老板键对端已关闭管道。");
             int length = BinaryPrimitives.ReadInt32LittleEndian(size);
             if (length < 2 || length > MaximumFrame) throw new InvalidDataException("老板键消息长度无效。");
             byte[] bytes = new byte[length];
-            await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+            if (!await ReadExactAsync(stream, bytes, token).ConfigureAwait(false))
+                throw new EndOfStreamException("老板键对端在消息中途关闭管道。");
             BossKeyPacket packet = JsonSerializer.Deserialize<BossKeyPacket>(bytes, Options)
                 ?? throw new InvalidDataException("老板键消息为空。");
             packet.Validate();
             return packet;
+        }
+
+        /// <summary>读满缓冲；返回 false 表示对端在读完前关闭（真正的 EOF），取消一律抛 OperationCanceledException。</summary>
+        private static async Task<bool> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken token)
+        {
+            int offset = 0;
+            while (offset < buffer.Length)
+            {
+                token.ThrowIfCancellationRequested();
+                int read;
+                try { read = await stream.ReadAsync(buffer.AsMemory(offset), token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { throw; }
+                catch (IOException) when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
+                if (read == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    return false;
+                }
+                offset += read;
+            }
+            return true;
         }
     }
 }

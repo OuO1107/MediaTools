@@ -314,16 +314,38 @@ namespace MediaTools.WinUI.Pages
             catch (Exception error) { ShowLaunchError(error); }
         }
 
+        // 统一走 explorer.exe（UseShellExecute=false）：本进程里 UseShellExecute=true 的 ShellExecuteEx
+        // 路径会抛 InvalidOperationException(0x80131509)，跟"路径不存在/权限不足"完全无关。
         private static void OpenPath(string path)
         {
-            using var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-            if (process is null) throw new InvalidOperationException("系统未能打开目标。");
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("目标路径为空。", nameof(path));
+            if (Directory.Exists(path)) { LaunchExplorer(path, select: false); return; }
+            if (File.Exists(path)) { LaunchExplorer(path, select: true); return; }
+            throw new FileNotFoundException("目标路径不存在：" + path, path);
+        }
+
+        private static void LaunchExplorer(string path, bool select)
+        {
+            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "explorer.exe"))
+            {
+                UseShellExecute = false
+            };
+            start.ArgumentList.Add(select ? "/select," + path : path);
+            if (Process.Start(start) is { } process) process.Dispose();
+            else throw new InvalidOperationException("系统未能启动资源管理器。");
         }
 
         private void ShowLaunchError(Exception error)
         {
+            // 按异常类型给准确方向，不再一律让用户"查路径和权限"。
+            string advice = error switch
+            {
+                FileNotFoundException or DirectoryNotFoundException => "目标不存在，请先确认文件或目录已生成后重试。",
+                System.ComponentModel.Win32Exception win32 => $"系统拒绝打开（Windows 错误 {win32.NativeErrorCode}），请检查路径是否存在及目录权限。",
+                _ => "系统未能启动资源管理器，请重试。"
+            };
             _app.ReportRuntimeFailure("打开文件或目录失败。", error);
-            ShowError("打开失败，请检查路径是否存在及目录权限后重试。" + $"（0x{error.HResult:X8}）", "无法打开");
+            ShowError(advice + $"（0x{error.HResult:X8}）", "无法打开");
         }
 
         private void ShowError(string message, string title = "设置未保存", bool notify = true)
