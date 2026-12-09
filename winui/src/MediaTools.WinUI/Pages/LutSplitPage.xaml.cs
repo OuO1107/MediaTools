@@ -11,6 +11,7 @@ using MediaTools.Core;
 using MediaTools.Core.Platform;
 using MediaTools.Modules.Lut;
 using MediaTools.Modules.Scripting;
+using MediaTools.Services.Lut;
 using MediaTools.WinUI.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -30,10 +31,9 @@ namespace MediaTools.WinUI.Pages
     {
         private double _videoFps = 25;
         private long VideoStepMilliseconds => (long)Math.Ceiling(1000 / _videoFps);
-        private static readonly string[] ImageExtensions =
-            { ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp" };
-        private static readonly string[] VideoExtensions =
-            { ".mp4", ".mov", ".mkv", ".avi", ".m4v", ".webm", ".mts", ".m2ts" };
+        // 扩展名表只留一份：服务层 LutDropClassifier（拖放、选择器、测试共用同一张表）。
+        private static readonly string[] ImageExtensions = LutDropClassifier.ImageExtensions;
+        private static readonly string[] VideoExtensions = LutDropClassifier.VideoExtensions;
         private readonly SettingsService _settings;
         private readonly DispatcherTimer _previewTimer;
         private readonly DispatcherTimer _playbackTimer;
@@ -109,7 +109,7 @@ namespace MediaTools.WinUI.Pages
         private void UpdateControls()
         {
             PickLutButton.IsEnabled = !IsLocked;
-            LutDropZone.AllowDrop = !IsLocked;
+            LutDropZone.AllowDrop = PageRoot.AllowDrop = !IsLocked;
             foreach (ToggleButton button in new[] { ColorModeButton, LightModeButton, OriginalModeButton, RebuildModeButton })
                 button.IsEnabled = !IsLocked;
             ColorSlider.IsEnabled = !IsLocked;
@@ -165,32 +165,92 @@ namespace MediaTools.WinUI.Pages
             if (!_lutReady) LutInfoText.Text = "LUT 未加载";
         }
 
-        private void OnLutDragOver(object sender, DragEventArgs args)
+        // ——— #4 拖放：整页、预览区、LUT 卡片三个靶子共用同一套分派逻辑 ———
+
+        /// <summary>拖放悬停：必须就地 Handled，否则会冒泡到 MainWindow.ShellRoot 弹「请拖入一个文件夹」。</summary>
+        private void OnPageDragOver(object sender, DragEventArgs args)
         {
-            args.AcceptedOperation = !IsLocked && args.DataView.Contains(StandardDataFormats.StorageItems)
-                ? DataPackageOperation.Copy : DataPackageOperation.None;
             args.Handled = true;
+            bool accept = !IsLocked && args.DataView.Contains(StandardDataFormats.StorageItems);
+            args.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
+            args.DragUIOverride.Caption = IsLocked ? string.Empty : "松手即加载：.cube / 视频 / 图片";
+            args.DragUIOverride.IsCaptionVisible = !IsLocked;
+            HighlightDropTarget(accept);
         }
 
-        private async void OnLutDrop(object sender, DragEventArgs args)
+        private void OnViewportDragOver(object sender, DragEventArgs args) => OnPageDragOver(sender, args);
+
+        private void OnLutDragOver(object sender, DragEventArgs args) => OnPageDragOver(sender, args);
+
+        private void OnPageDragLeave(object sender, DragEventArgs args)
         {
             args.Handled = true;
+            HighlightDropTarget(false);
+        }
+
+        /// <summary>LUT 卡片命中拖放时也走同一套分派（旧实现只认单个 .cube，拖视频会报错）。</summary>
+        private void OnLutDrop(object sender, DragEventArgs args) => OnPageDrop(sender, args);
+
+        private void HighlightDropTarget(bool active)
+        {
+            if (!_ready) return;
+            if (active)
+            {
+                LutDropZone.BorderBrush = StudioMotion.Brush(LutDropZone, "StudioAccentBrush");
+                LutDropZone.BorderThickness = new Thickness(2);
+            }
+            else
+            {
+                // 清掉本地值，让 XAML 里的 ThemeResource 继续跟随主题切换。
+                LutDropZone.ClearValue(Border.BorderBrushProperty);
+                LutDropZone.ClearValue(Border.BorderThicknessProperty);
+            }
+        }
+
+        /// <summary>一次拖入 .cube / 视频 / 图片：先装 LUT 再装参考素材，其余文件计数忽略而不报错。</summary>
+        private async void OnPageDrop(object sender, DragEventArgs args)
+        {
+            args.Handled = true;   // 关键：就地吃掉，绝不让壳层接管
+            HighlightDropTarget(false);
             if (IsLocked) return;
+            if (!args.DataView.Contains(StandardDataFormats.StorageItems))
+            {
+                if (args.DataView.Contains(StandardDataFormats.Bitmap))
+                    ShowError("请先存成本地文件", "从浏览器直接拖入的图片数据无法读取，请先把图片另存为本地文件再拖进来。");
+                return;
+            }
             var deferral = args.GetDeferral();
-            string? path = null;
+            LutDropPlan? plan = null;
+            int count = 0;
             _selecting = true;
             UpdateControls();
             try
             {
-                if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
                 var items = await args.DataView.GetStorageItemsAsync();
-                if (items.Count == 1 && items[0] is StorageFile file
-                    && string.Equals(Path.GetExtension(file.Path), ".cube", StringComparison.OrdinalIgnoreCase)) path = file.Path;
-                else ShowError("无法加载 LUT", "请拖入一个 .cube 文件。");
+                var paths = new List<string>();
+                foreach (var item in items)
+                    if (item is StorageFile file && file.Path.Length > 0) paths.Add(file.Path);
+                count = items.Count;
+                if (paths.Count == 0)
+                {
+                    ShowError("无法使用拖入内容", "请拖入本地文件（.cube / 视频 / 图片）；文件夹请用左侧「素材整理」。");
+                    return;
+                }
+                plan = LutDropClassifier.Plan(paths);
+                if (!plan.Usable) { ShowError("不支持的文件", "只接受 .cube 与常见视频/图片格式。" + Environment.NewLine + LutDropClassifier.Hint); return; }
+                if (plan.Ignored > 0 || plan.Rejected > 0)
+                    DetailsText.Text = $"拖入 {count} 项：已取 1 个 LUT + {(plan.HasMedia ? "1 个参考素材" : "0 个参考素材")}，"
+                        + $"忽略 {plan.Ignored} 个多余文件、跳过 {plan.Rejected} 个不支持的类型。";
             }
             catch (Exception error) { ShowError("读取拖放文件失败", error.Message); }
             finally { _selecting = false; deferral.Complete(); UpdateControls(); }
-            if (path is not null && _active) await LoadLutAsync(path);
+            if (plan is null || !_active) return;
+            try
+            {
+                if (plan.LutPath is not null) await LoadLutAsync(plan.LutPath);
+                if (plan.MediaPath is not null) await OpenReferenceAsync(plan.MediaPath);
+            }
+            catch (Exception error) { ShowError("加载拖入文件失败", error.Message); }
         }
 
         private async void OnPickImage(object sender, RoutedEventArgs args)
@@ -200,6 +260,13 @@ namespace MediaTools.WinUI.Pages
             extensions.AddRange(VideoExtensions);
             string? path = await PickFileAsync(extensions);
             if (path is null || !_active) return;
+            await OpenReferenceAsync(path);
+        }
+
+        /// <summary>参考素材统一入口：选择器与拖放共用一份，避免两条路径行为漂移（#4 的老病根）。</summary>
+        private async Task OpenReferenceAsync(string path)
+        {
+            if (!_active) return;
             InvalidatePreview();
             CloseVideo();
             ClearPreview();
@@ -214,8 +281,7 @@ namespace MediaTools.WinUI.Pages
             WipeButton.IsChecked = _lutReady;
             ResultButton.IsChecked = false;
             TimeText.Text = string.Empty;
-            string extension = Path.GetExtension(path).ToLowerInvariant();
-            bool video = Array.IndexOf(VideoExtensions, extension) >= 0;
+            bool video = LutDropClassifier.IsVideo(path);
             VideoTransport.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
             TimeToolbar.Visibility = VideoTransport.Visibility;
             _selecting = true;
@@ -352,6 +418,7 @@ namespace MediaTools.WinUI.Pages
             long version = _previewVersion;
             long referenceVersion = _referenceVersion;
             long position = _positionMilliseconds;
+            long duration = _durationMilliseconds;
             string video = _videoPath;
             string directory = Path.Combine(Path.GetTempPath(), "MediaTools.WinUI", "LutPreview", Guid.NewGuid().ToString("N"));
             using var source = new CancellationTokenSource();
@@ -372,7 +439,7 @@ namespace MediaTools.WinUI.Pages
                     byte[]? cached = _videoFrame;
                     await Task.Run(() =>
                     {
-                        if (cached is null) ExtractVideoFrame(ffmpeg, video, position, frame, () => source.IsCancellationRequested);
+                        if (cached is null) ExtractVideoFrame(ffmpeg, video, position, duration, frame, () => source.IsCancellationRequested);
                         else { Directory.CreateDirectory(directory); File.WriteAllBytes(frame, cached); }
                     });
                     if (!Current()) return;
@@ -414,43 +481,20 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
-        private static void ExtractVideoFrame(ToolStatus ffmpeg, string video, long position, string output, Func<bool> cancelled)
+        /// <summary>
+        /// #5 根治第二层：交给服务层的「安全时间戳 + 六级容错」阶梯。
+        /// 旧实现把 -ss 放在 -i 前一次性输入定位且零容错，长视频尾 GOP 一坏就整帧失败并抛 NAL 报错。
+        /// </summary>
+        private static void ExtractVideoFrame(ToolStatus ffmpeg, string video, long position, long duration,
+            string output, Func<bool> cancelled)
         {
             if (!ffmpeg.Found) throw new InvalidOperationException("未找到 FFmpeg，请在工具设置中检查路径。");
             if (cancelled()) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-            string arguments = "-hide_banner -loglevel error -nostdin -n -ss "
-                + (position / 1000.0).ToString("0.000", CultureInfo.InvariantCulture)
-                + " -i " + LutSplitService.QuoteArgument(video)
-                + " -frames:v 1 -vf " + LutSplitService.QuoteArgument("scale='min(900,iw)':-2")
-                + " -threads 1 " + LutSplitService.QuoteArgument(output);
-            var lines = new Queue<string>();
-            object gate = new object();
-            void Log(string line) { lock (gate) { lines.Enqueue(line); while (lines.Count > 12) lines.Dequeue(); } }
-            RunningProcess process = ExternalProcessRunner.RunStreaming(ffmpeg.Path, arguments, null, Log, Log);
-            var timer = Stopwatch.StartNew();
-            while (!process.HasExited)
-            {
-                if (cancelled() || timer.Elapsed > TimeSpan.FromSeconds(30))
-                {
-                    process.Kill();
-                    var stopping = Stopwatch.StartNew();
-                    while (!process.HasExited && stopping.Elapsed < TimeSpan.FromSeconds(3)) Thread.Sleep(25);
-                    if (!process.HasExited) throw new IOException("FFmpeg 未确认退出，请先检查进程再重试。");
-                    process.WaitForExit();
-                    if (cancelled()) return;
-                    throw new TimeoutException("视频取帧超过 30 秒，请重试或更换视频。");
-                }
-                Thread.Sleep(25);
-            }
-            process.WaitForExit();
+            bool ok = LutFrameExtraction.TryExtract(ffmpeg.Path, video, position, duration, output,
+                LutFrameExtraction.DefaultMaxWidth, out string error, null, cancelled);
+            if (ok) return;
             if (cancelled()) return;
-            if (process.ExitCode != 0 || !File.Exists(output) || new FileInfo(output).Length == 0)
-            {
-                string details;
-                lock (gate) details = string.Join(Environment.NewLine, lines);
-                throw new IOException("视频当前帧提取失败。" + Environment.NewLine + details);
-            }
+            throw new IOException(error);
         }
 
         private void CleanupPreview(string directory)
@@ -540,7 +584,10 @@ namespace MediaTools.WinUI.Pages
             ShowError("视频播放失败", args.ErrorMessage + " 请检查系统解码支持或更换视频。");
         });
 
-        private long MaximumPosition => Math.Max(0, _durationMilliseconds - VideoStepMilliseconds);
+        // #5 根治第一层：位置绝不夹到「时长 − 1 帧」（那是文件最后一帧，长视频尾部常是没闭合的坏 GOP）。
+        // 至少留 3 帧或 500ms，抽帧侧再按 LutFrameExtraction.ClampToSafe 二次夹紧。
+        private long MaximumPosition => Math.Max(0,
+            _durationMilliseconds - Math.Max(3 * VideoStepMilliseconds, LutFrameExtraction.TailMarginMilliseconds));
 
         private void OnPlayPause(object sender, RoutedEventArgs args)
         {
