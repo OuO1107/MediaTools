@@ -28,6 +28,11 @@
   <ItemGroup>
     <Compile Include="TimelineReworkSelfTest.cs" />
     <Compile Include="../src/MediaTools.WinUI/Pages/Stage4Interaction.cs" Link="Pages/Stage4Interaction.cs" />
+    <!-- 首页 03 时间线卡片与时间线页共用同一套解密读取入口；两者都只依赖
+         System + MediaTools.Core + MediaTools.Modules.Resolve，不含 WinUI 类型，
+         所以能直接编进自测工程做真实运行时验证，而不是只做文本断言。 -->
+    <Compile Include="../src/MediaTools.WinUI/Pages/HomePageSupport.cs" Link="Pages/HomePageSupport.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Pages/TimelinePageSupport.cs" Link="Pages/TimelinePageSupport.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
