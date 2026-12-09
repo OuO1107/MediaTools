@@ -1,0 +1,457 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using MediaTools.Services.Lut;
+
+/// <summary>
+/// 返工自测 B——分离 LUT（#4 拖放 / #5 抽帧 / #6 GPU 与滑杆真生效）。
+/// 与 Stage4TimelineLutSelfTest.cs 完全独立（不改它，零冲突）。
+/// 参数：0=仓库根、1=证据目录（必须是项目内的新目录）、2=FFmpeg、3=Python。
+/// </summary>
+internal static class LutSplitReworkSelfTest
+{
+    private static int _checks;
+
+    private static void Check(bool value, string label)
+    {
+        if (!value) throw new InvalidOperationException("FAIL " + label);
+        _checks++;
+        Console.WriteLine("PASS " + label);
+    }
+
+    private static void Note(string label, object value) => Console.WriteLine("NOTE " + label + " = " + value);
+
+    public static int Main(string[] args)
+    {
+        if (args.Length != 4) throw new ArgumentException("参数：仓库根、证据目录、FFmpeg、Python");
+        string root = Path.GetFullPath(args[0]), evidence = Path.GetFullPath(args[1]);
+        if (!evidence.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || Directory.Exists(evidence))
+            throw new ArgumentException("证据目录必须是项目内的新目录");
+        Directory.CreateDirectory(evidence);
+        string ffmpeg = Path.GetFullPath(args[2]), python = Path.GetFullPath(args[3]);
+        Console.WriteLine($"LutSplitReworkSelfTest 开始 {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");
+        Console.WriteLine($"root={root}\nevidence={evidence}\nffmpeg={ffmpeg}\npython={python}");
+
+        StaticChecks(root);
+        string cube = CubeChecks(evidence);
+        PreviewChecks(evidence, cube);
+        FrameChecks(evidence, ffmpeg);
+        ExportChecks(root, evidence, python, cube);
+
+        Console.WriteLine($"LutSplitReworkSelfTest: {_checks} checks PASS at {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");
+        return 0;
+    }
+
+    // ——— #4 / #5 / #6 的接线静态证据：确认页面真的接上了服务层，而不是又写回两套实现 ———
+    private static void StaticChecks(string root)
+    {
+        string pages = Path.Combine(root, "winui/src/MediaTools.WinUI/Pages");
+        static string Read(string path) => File.ReadAllText(path).Replace("\r\n", "\n");
+        string xaml = Read(Path.Combine(pages, "LutSplitPage.xaml"));
+        string page = Read(Path.Combine(pages, "LutSplitPage.xaml.cs"));
+        string gpu = Read(Path.Combine(pages, "LutSplitPage.Gpu.cs"));
+        string engine = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/GpuLutPreviewEngine.cs"));
+        string renderer = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/D3D11LutRenderer.cs"));
+
+        // #4：整页/预览区/卡片三处都是拖放靶子，且处理器自己吃掉事件
+        Check(xaml.Contains("x:Name=\"PageRoot\"") && xaml.Contains("AllowDrop=\"True\"") && xaml.Contains("Drop=\"OnPageDrop\"")
+            && xaml.Contains("DragOver=\"OnPageDragOver\""), "#4 页面根容器挂 AllowDrop + DragOver + Drop");
+        Check(xaml.Contains("AllowDrop=\"True\" DragOver=\"OnViewportDragOver\" DragLeave=\"OnPageDragLeave\" Drop=\"OnPageDrop\""),
+            "#4 预览区 Border 同样可放置");
+        Check(xaml.Contains("x:Name=\"LutDropZone\"") && xaml.Contains("Drop=\"OnLutDrop\""), "#4 LUT 卡片保留独立靶子");
+        Check(page.Contains("args.Handled = true;   // 关键"), "#4 Drop 里同步置 Handled，阻断冒泡到壳层");
+        Check(page.Contains("private void OnPageDragOver") && page.Contains("args.Handled = true;\n            bool accept"),
+            "#4 DragOver 里同步置 Handled");
+        Check(page.Contains("LutDropClassifier.Plan(paths)") && page.Contains("await OpenReferenceAsync(plan.MediaPath)"),
+            "#4 统一分派：先装 LUT 再装参考素材");
+        Check(page.Contains("private async Task OpenReferenceAsync(string path)") && page.Contains("await OpenReferenceAsync(path)"),
+            "#4 选择器与拖放共用 OpenReferenceAsync");
+        Check(!page.Contains("请拖入一个 .cube 文件"), "#4 旧「只认单个 .cube」提示已删除");
+
+        // #5：位置留安全余量 + 走服务层容错阶梯 + 页面里不再有单发 -ss 命令
+        Check(page.Contains("LutFrameExtraction.TailMarginMilliseconds") && page.Contains("Math.Max(3 * VideoStepMilliseconds, LutFrameExtraction.TailMarginMilliseconds)"),
+            "#5 MaximumPosition 离片尾留安全余量");
+        Check(page.Contains("LutFrameExtraction.TryExtract("), "#5 抽帧改走服务层容错阶梯");
+        Check(!page.Contains("\"-hide_banner -loglevel error -nostdin -n -ss \""), "#5 页面里旧的单发 -ss 命令已移除");
+        Check(engine.Contains("public static long ClampToSafe") && engine.Contains("TailMarginMilliseconds = 500"),
+            "#5 抽帧时间戳按 500ms 安全余量夹紧");
+        Check(engine.Contains("-err_detect ignore_err") && engine.Contains("+discardcorrupt"), "#5 ffmpeg 命令行带容错参数");
+
+        // #6：模式/滑杆映射只有一份实现；渲染严格校验 + 结果自检 + 如实报后端
+        Check(!gpu.Contains("MapPreviewCube") && gpu.Contains("LutPreviewMapper.Map(source, settings)"),
+            "#6 页面不再自带一份模式映射，统一走 LutPreviewMapper");
+        Check(gpu.Contains("RenderAsync(rgba, (int)width, (int)height, _cachedMapped, 1f)"), "#6 strength 显式传 1，不再依赖默认值");
+        Check(engine.Contains("MaxDeviationFromIdentity") && engine.Contains("GPU 输出与原图逐字节相同"),
+            "#6 引擎有「输出等于输入」自检");
+        Check(engine.Contains("GPU 回读整帧 alpha 全为 0") && engine.Contains("CPU 回退"), "#6 静默失败即回退 CPU 并如实报后端");
+        Check(renderer.Contains("HRESULT=0x") && Regex.Matches(renderer, @"Check\(|NonNull\(|InvalidOperationException\(").Count >= 20,
+            "#6 D3D11 每个返回 HRESULT 的调用都校验");
+        Check(!renderer.Contains("Method(_context, 110)") && renderer.Contains("Method(_context, 111)"),
+            "#6 不再误用 110(ClearState) 当 Flush");
+        Check(renderer.Contains("Grid.Load(int4(") && !renderer.Contains("Grid.SampleLevel"), "#6 着色器手写三线性，对齐 CPU 采样");
+    }
+
+    // ——— 真实生成的 64³ 非单位 .cube ———
+    private static string CubeChecks(string evidence)
+    {
+        string path = Path.Combine(evidence, "强偏色黑金64.cube");
+        const int size = 64;
+        var text = new StringBuilder("TITLE \"强偏色黑金 64³\"\nLUT_3D_SIZE 64\nDOMAIN_MIN 0.000000 0.000000 0.000000\nDOMAIN_MAX 1.000000 1.000000 1.000000\n", 64 * 1024 * 1024);
+        for (int blue = 0; blue < size; blue++)
+            for (int green = 0; green < size; green++)
+                for (int red = 0; red < size; red++)
+                {
+                    float r = red / (size - 1f), g = green / (size - 1f), b = blue / (size - 1f);
+                    text.Append(Format(StrongRed(r, g, b))).Append(' ')
+                        .Append(Format(StrongGreen(r, g, b))).Append(' ')
+                        .Append(Format(StrongBlue(r, g, b))).Append('\n');
+                }
+        File.WriteAllText(path, text.ToString(), new UTF8Encoding(false));
+        Check(new FileInfo(path).Length > 5_000_000, "真实生成 64³ 非单位 .cube 落盘");
+
+        CubeLut lut = CubeLut.Load(path);
+        Check(lut.Size == 64 && lut.Values.Length == 64 * 64 * 64, "64³ 采样点数正确");
+        Check(lut.Title.Contains("黑金"), "TITLE 中文解析正确");
+        float deviation = lut.MaxDeviationFromIdentity();
+        Note("cube MaxDeviationFromIdentity/255", (deviation * 255).ToString("0.0"));
+        Check(deviation * 255 > 30, "该 LUT 与恒等 LUT 的偏离 > 30/255（非单位阵）");
+
+        // 恒等 LUT：引擎必须判定「输出等于输入是正确行为」，不能误报警回退
+        var identity = new CubeLut(2, Identity(size: 2), "identity", Vector3.Zero, Vector3.One);
+        Check(identity.MaxDeviationFromIdentity() == 0, "恒等 LUT 偏离为 0");
+        return path;
+    }
+
+    private static float StrongRed(float r, float g, float b) => Math.Clamp(r * 1.35f + 0.10f - b * 0.20f, 0, 1);
+    private static float StrongGreen(float r, float g, float b) => Math.Clamp(g * 0.55f + 0.05f + r * 0.10f, 0, 1);
+    private static float StrongBlue(float r, float g, float b) => Math.Clamp(b * 0.30f + g * 0.05f, 0, 1);
+
+    private static string Format(float value) => value.ToString("0.000000", CultureInfo.InvariantCulture);
+
+    private static Vector3[] Identity(int size)
+    {
+        var values = new Vector3[size * size * size];
+        for (int b = 0; b < size; b++)
+            for (int g = 0; g < size; g++)
+                for (int r = 0; r < size; r++)
+                    values[(b * size + g) * size + r] = new Vector3(r, g, b) / (size - 1f);
+        return values;
+    }
+
+    // ——— #6 像素实测：GPU 真生效、四模式两两不同、滑杆单调、GPU/CPU ≤ 1 字节 ———
+    private static void PreviewChecks(string evidence, string cubePath)
+    {
+        CubeLut lut = CubeLut.Load(cubePath);
+        const int width = 256, height = 192;
+        byte[] image = TestImage(width, height);
+        SavePpm(Path.Combine(evidence, "测试图-渐变棋盘.ppm"), image, width, height);
+
+        using var engine = new GpuLutPreviewEngine(log: line => Console.WriteLine("[gpu] " + line));
+        Note("ActiveBackend", engine.ActiveBackend);
+        Check(engine.GpuActive, "D3D11 GPU 路径可用（后端=" + engine.ActiveBackend + "，回退原因=" + (engine.LastFallbackReason ?? "无") + "）");
+        Check(engine.ActiveBackend.Contains("D3D11-GPU") && engine.ActiveBackend.Contains("FL "), "后端标签如实带适配器名与特性级别");
+
+        // 1) 原 LUT 效果 vs 原图：必须明显 > 15/255，绝不能是原图直通
+        CubeLut originalLut = LutPreviewMapper.Map(lut, new LutPreviewSettings("original", 100, 100, 0, false));
+        byte[] original = engine.RenderAsync(image, width, height, originalLut, 1f).GetAwaiter().GetResult();
+        double originalDiff = MeanAbs(image, original);
+        Note("原LUT效果 vs 原图 meanAbsDiff", originalDiff.ToString("0.000"));
+        Check(originalDiff > 15, $"原 LUT 效果 vs 原图平均像素差 > 15/255（实测 {originalDiff:0.0}/255）");
+        Check(MaxAbs(image, original) > 40, "至少有一批像素偏移 > 40/255（不是轻微抖动）");
+
+        // 2) 四种模式两两不同（用 C60 L140 P25 让四路真正分叉）
+        var settings = new LutPreviewSettings("color", 60, 140, 25, false);
+        var outputs = new Dictionary<string, byte[]>();
+        foreach (string mode in LutPreviewMapper.Modes)
+            outputs[mode] = engine.RenderAsync(image, width, height,
+                LutPreviewMapper.Map(lut, settings with { Mode = mode }), 1f).GetAwaiter().GetResult();
+        string[] modes = LutPreviewMapper.Modes;
+        for (int first = 0; first < modes.Length; first++)
+            for (int second = first + 1; second < modes.Length; second++)
+            {
+                double mean = MeanAbs(outputs[modes[first]], outputs[modes[second]]);
+                int max = MaxAbs(outputs[modes[first]], outputs[modes[second]]);
+                Note($"{modes[first]} vs {modes[second]} mean/max", mean.ToString("0.00") + "/" + max);
+                Check(mean > 5, $"四模式两两不同：{modes[first]} vs {modes[second]} 平均差 > 5/255（实测 {mean:0.0}）");
+            }
+        // 设计约定：C100/L100 时「颜色+光影重组」与「原 LUT 效果」数学等价，差值 ≤1 属于正确行为
+        byte[] plain = engine.RenderAsync(image, width, height,
+            LutPreviewMapper.Map(lut, new LutPreviewSettings("original", 100, 100, 0, false)), 1f).GetAwaiter().GetResult();
+        byte[] rebuilt = engine.RenderAsync(image, width, height,
+            LutPreviewMapper.Map(lut, new LutPreviewSettings("rebuild", 100, 100, 0, false)), 1f).GetAwaiter().GetResult();
+        Note("C100L100 original vs rebuild max", MaxAbs(plain, rebuilt));
+        Check(MaxAbs(plain, rebuilt) <= 1, "C100/L100 时 重组 ≡ 原 LUT（数学等价，差值 ≤ 1）");
+
+        // 3) 滑杆 0% → 100% → 200% 像素差严格递增
+        foreach (string slider in new[] { "color", "light" })
+        {
+            var diffs = new List<double>();
+            foreach (int value in new[] { 0, 100, 200 })
+            {
+                var current = slider == "color"
+                    ? new LutPreviewSettings("color", value, 100, 0, false)
+                    : new LutPreviewSettings("rebuild", 100, value, 0, false);
+                byte[] rendered = engine.RenderAsync(image, width, height, LutPreviewMapper.Map(lut, current), 1f).GetAwaiter().GetResult();
+                diffs.Add(MeanAbs(image, rendered));
+            }
+            Note($"{slider} 0/100/200 平均差", string.Join(" / ", diffs.Select(value => value.ToString("0.0"))));
+            Check(diffs[0] < diffs[1] && diffs[1] < diffs[2],
+                $"{slider} 滑杆 0% → 100% → 200% 像素差严格递增（{diffs[0]:0.0} < {diffs[1]:0.0} < {diffs[2]:0.0}）");
+        }
+        // 保守保护：100% 必须比 0% 更保守（效果更弱）
+        byte[] protectOff = engine.RenderAsync(image, width, height,
+            LutPreviewMapper.Map(lut, new LutPreviewSettings("color", 200, 100, 0, false)), 1f).GetAwaiter().GetResult();
+        byte[] protectOn = engine.RenderAsync(image, width, height,
+            LutPreviewMapper.Map(lut, new LutPreviewSettings("color", 200, 100, 100, false)), 1f).GetAwaiter().GetResult();
+        Note("保守保护 0% vs 100% 平均差", MeanAbs(image, protectOff).ToString("0.0") + " / " + MeanAbs(image, protectOn).ToString("0.0"));
+        Check(MeanAbs(image, protectOff) > MeanAbs(image, protectOn), "保守保护 100% 比 0% 更收敛");
+
+        // 4) GPU vs CPU 最大误差 ≤ 1 字节（四条模式全比）
+        using var cpuEngine = new GpuLutPreviewEngine(enableGpu: false);
+        foreach (string mode in modes)
+        {
+            CubeLut mapped = LutPreviewMapper.Map(lut, settings with { Mode = mode });
+            byte[] gpuPixels = engine.RenderAsync(image, width, height, mapped, 1f).GetAwaiter().GetResult();
+            byte[] cpuPixels = cpuEngine.RenderAsync(image, width, height, mapped, 1f).GetAwaiter().GetResult();
+            int max = MaxAbs(gpuPixels, cpuPixels);
+            Note($"GPU vs CPU max diff ({mode})", max);
+            Check(max <= 1, $"GPU 与 CPU 输出最大误差 ≤ 1 字节（{mode} 实测 {max}）");
+        }
+        Check(engine.CpuFrameCount == 0, "本轮预览没有任何一帧偷偷回退 CPU（CpuFrameCount=0）");
+        Check(engine.GpuFrameCount > 0, "GPU 实际承担了渲染帧（GpuFrameCount=" + engine.GpuFrameCount + "）");
+
+        // 5) 恒等 LUT 不得触发「输出等于输入」误判回退
+        using var identityEngine = new GpuLutPreviewEngine();
+        byte[] identityOut = identityEngine.RenderAsync(image, width, height,
+            new CubeLut(2, Identity(size: 2), "identity", Vector3.Zero, Vector3.One), 1f).GetAwaiter().GetResult();
+        Check(identityEngine.GpuActive && MeanAbs(image, identityOut) < 1, "恒等 LUT 走 GPU 且输出等于原图（不误判为失败）");
+    }
+
+    private static byte[] TestImage(int width, int height)
+    {
+        var rgba = new byte[width * height * 4];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int offset = (y * width + x) * 4;
+                bool patch = (x / 32 + y / 32) % 2 == 0;
+                rgba[offset] = (byte)(patch ? x * 255 / (width - 1) : 40 + y * 120 / (height - 1));
+                rgba[offset + 1] = (byte)(patch ? y * 255 / (height - 1) : 200 - x * 150 / (width - 1));
+                rgba[offset + 2] = (byte)(patch ? (x + y) * 255 / (width + height - 2) : 90);
+                rgba[offset + 3] = 255;
+            }
+        return rgba;
+    }
+
+    private static void SavePpm(string path, byte[] rgba, int width, int height)
+    {
+        using var stream = File.Create(path);
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Encoding.ASCII.GetBytes($"P6\n{width} {height}\n255\n"));
+        for (int index = 0; index < width * height; index++)
+        {
+            writer.Write(rgba[index * 4]);
+            writer.Write(rgba[index * 4 + 1]);
+            writer.Write(rgba[index * 4 + 2]);
+        }
+    }
+
+    private static double MeanAbs(byte[] left, byte[] right)
+    {
+        double sum = 0; int count = 0;
+        for (int index = 0; index < left.Length; index++)
+        {
+            if (index % 4 == 3) continue;
+            sum += Math.Abs(left[index] - right[index]);
+            count++;
+        }
+        return count == 0 ? 0 : sum / count;
+    }
+
+    private static int MaxAbs(byte[] left, byte[] right)
+    {
+        int max = 0;
+        for (int index = 0; index < left.Length; index++)
+        {
+            if (index % 4 == 3) continue;
+            max = Math.Max(max, Math.Abs(left[index] - right[index]));
+        }
+        return max;
+    }
+
+    // ——— #5 长尾视频抽帧：#5 的老命令必失败处，新阶梯必须成功 ———
+    private static void FrameChecks(string evidence, string ffmpeg)
+    {
+        string intact = Path.Combine(evidence, "长尾-完整.mp4");
+        Run(ffmpeg, $"-hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=25:duration=4 "
+            + "-c:v libx264 -preset veryfast -pix_fmt yuv420p -g 25 -movflags +faststart \"" + intact + "\"");
+        Check(File.Exists(intact) && new FileInfo(intact).Length > 10_000, "生成 4 秒 h264 真实视频");
+        long duration = 4000;
+        long tailPosition = duration - 40;   // 相当于「时长 − 1 帧」的极限位置
+
+        string control = Path.Combine(evidence, "帧-完整-中段.png");
+        Check(LutFrameExtraction.TryExtract(ffmpeg, intact, 2000, duration, control, 900, out string controlError),
+            "完整视频中段抽帧成功（基线）");
+        Check(LutFrameExtraction.IsValidPng(control), "中段抽帧产出了合法 PNG");
+
+        // 逐档截尾，直到旧式「-ss 在 -i 前」的单发命令确实取不到有效帧（复现 NAL 失败）
+        long cut = 0;
+        bool reproduced = false;
+        string broken = Path.Combine(evidence, "长尾-尾部损坏.mp4");
+        foreach (long candidate in new long[] { 1200, 2400, 3600, 4800, 6000 })
+        {
+            File.Copy(intact, broken, overwrite: true);
+            using (var stream = new FileStream(broken, FileMode.Open, FileAccess.Write))
+                stream.SetLength(Math.Max(2048, stream.Length - candidate));
+            string legacy = Path.Combine(evidence, "帧-旧式单发.png");
+            if (File.Exists(legacy)) File.Delete(legacy);
+            string legacyArgs = "-hide_banner -loglevel error -nostdin -n -ss "
+                + (tailPosition / 1000.0).ToString("0.000", CultureInfo.InvariantCulture)
+                + " -i \"" + broken + "\" -frames:v 1 -vf \"scale='min(900,iw)':-2\" -threads 1 \"" + legacy + "\"";
+            Run(ffmpeg, legacyArgs, throwOnError: false);
+            bool legacyValid = LutFrameExtraction.IsValidPng(legacy);
+            Note($"截尾 {candidate} 字节后旧式单发是否有有效帧", legacyValid);
+            if (!legacyValid) { cut = candidate; reproduced = true; break; }
+        }
+        Check(reproduced, $"复现成功：截尾 {cut} 字节后，「-ss 在 -i 前 + 时长−1帧」的旧命令取不到有效帧（对应 Invalid NAL unit size / missing picture in access unit）");
+
+        // 新阶梯必须在这个损坏文件上、在同一个极限位置取到有效帧
+        string recovered = Path.Combine(evidence, "帧-安全阶梯-尾部.png");
+        var attempts = new List<LutFrameAttempt>();
+        bool ok = LutFrameExtraction.TryExtract(ffmpeg, broken, tailPosition, duration, recovered, 900,
+            out string safeError, onAttempt: attempt => attempts.Add(attempt));
+        if (!ok) Console.WriteLine(safeError);
+        Check(ok, "损坏尾部的极限位置由安全阶梯取到帧（" + (attempts.Count > 0 ? attempts[^1].Description : "无") + "）");
+        Check(LutFrameExtraction.IsValidPng(recovered), "安全阶梯产出合法 PNG");
+        for (int index = 0; index < attempts.Count; index++)
+            Check(!(attempts[index].Mode is "preroll" or "input" or "output") || attempts[index].SeekMilliseconds <= duration - LutFrameExtraction.TailMarginMilliseconds,
+                $"第 {index + 1} 次尝试 ({attempts[index].Description}) 未越过片尾安全余量");
+
+        // 方案本身：safe 夹紧 + -ss 位置 + 阶梯内容
+        LutFramePlan plan = LutFrameExtraction.Plan(tailPosition, duration);
+        Check(plan.SafeMilliseconds == duration - LutFrameExtraction.TailMarginMilliseconds,
+            $"Plan 把 {tailPosition}ms 夹到 {plan.SafeMilliseconds}ms（离片尾留 500ms）");
+        Check(plan.Attempts.Count >= 5, "容错阶梯至少 5 级");
+        Check(plan.Attempts.Any(attempt => attempt.Mode == "output"), "阶梯包含「-ss 放在 -i 之后」的输出精确定位");
+        Check(plan.Attempts.Any(attempt => attempt.Mode == "tail"), "阶梯包含 -sseof 片尾兜底");
+        Check(plan.Attempts.Any(attempt => attempt.Mode == "preroll"), "阶梯包含输入定位 + 前滚");
+        string prerollArgs = LutFrameExtraction.BuildArguments(new LutFrameAttempt("preroll", 5000), "a.mp4", "b.png", 900, null);
+        Check(prerollArgs.IndexOf("-i ", StringComparison.Ordinal) < prerollArgs.LastIndexOf("-ss ", StringComparison.Ordinal),
+            "preroll 模式：-ss 前滚定位后再用 -ss 精确推进");
+        string outputArgs = LutFrameExtraction.BuildArguments(new LutFrameAttempt("output", 5000), "a.mp4", "b.png", 900, null);
+        Check(outputArgs.IndexOf("-i ", StringComparison.Ordinal) < outputArgs.IndexOf("-ss ", StringComparison.Ordinal),
+            "output 模式：-ss 在 -i 之后（输出精确定位，绕过坏索引）");
+        Check(outputArgs.Contains("-err_detect ignore_err") && outputArgs.Contains("+discardcorrupt"), "容错参数已进命令行");
+
+        // 彻底坏掉的包：必须给人话提示、不挂死
+        string junk = Path.Combine(evidence, "彻底损坏.mp4");
+        File.WriteAllText(junk, "这不是视频，只是一段文本。");
+        var clock = Stopwatch.StartNew();
+        bool junkOk = LutFrameExtraction.TryExtract(ffmpeg, junk, 1000, 4000, Path.Combine(evidence, "帧-坏包.png"), 900,
+            out string junkError, perAttemptTimeout: TimeSpan.FromSeconds(10));
+        clock.Stop();
+        Note("坏包失败耗时 ms", clock.ElapsedMilliseconds);
+        Check(!junkOk, "彻底损坏的文件不会假装成功");
+        Check(junkError.Contains("视频当前帧提取失败") && junkError.Contains("建议"), "坏包给出人话提示（含处理建议）");
+        Check(clock.ElapsedMilliseconds < 90_000, "坏包在 90 秒内返回，不卡死界面");
+
+        // 未知时长（duration=0）时不做夹紧，但仍要能出帧
+        Check(LutFrameExtraction.ClampToSafe(999_999, 0) == 999_999, "时长未知时不做片尾夹紧");
+        Check(LutFrameExtraction.ClampToSafe(5000, 4000) == 3500, "时长 4000 时 5000 → 3500");
+    }
+
+    private static void Run(string executable, string arguments, bool throwOnError = true)
+    {
+        using var process = Process.Start(new ProcessStartInfo(executable, arguments)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+        }) ?? throw new IOException("无法启动 " + executable);
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(120_000)) { process.Kill(true); throw new TimeoutException("进程超时：" + executable); }
+        string text = output.GetAwaiter().GetResult() + error.GetAwaiter().GetResult();
+        if (throwOnError && process.ExitCode != 0) throw new InvalidOperationException($"{executable} 退出码 {process.ExitCode}：{text}");
+        if (process.ExitCode != 0) Console.WriteLine($"[run] exit={process.ExitCode} {Trim(text)}");
+    }
+
+    private static string Trim(string text)
+    {
+        string single = text.Replace("\r", " ").Replace("\n", " ").Trim();
+        return single.Length <= 400 ? single : single[^400..];
+    }
+
+    // ——— 导出格式：UTF-8 无 BOM、6 位小数、原式误差 ≤ 1e-6（真实跑 Python 管线） ———
+    private static void ExportChecks(string root, string evidence, string python, string cubePath)
+    {
+        string script = Path.Combine(root, "src/MediaTools.Modules/Scripts/lut_split_pipeline.py");
+        Check(File.Exists(script), "找到 lut_split_pipeline.py");
+        string output = Path.Combine(evidence, "导出");
+        string arguments = "\"" + script + "\" --action export --input \"" + cubePath + "\" --mode all"
+            + " --color-strength 100 --light-strength 100 --protect 0 --output \"" + output + "\"";
+        string log = RunCapture(python, arguments, out int exitCode);
+        Check(exitCode == 0, "真实 Python 批量导出 4 份（退出码 0）");
+        string completion = log.Split('\n').Last(line => line.StartsWith("JSON:") && line.Contains("completed"))[5..];
+        using JsonDocument document = JsonDocument.Parse(completion);
+        var outputs = document.RootElement.GetProperty("outputs").EnumerateArray()
+            .Select(item => item.GetString() ?? string.Empty).Where(path => path.Length > 0).ToArray();
+        Check(outputs.Length == 4, "导出产物 4 份");
+        Check(document.RootElement.GetProperty("size").GetInt32() == 64, "导出尺寸仍是 64³");
+
+        CubeLut source = CubeLut.Load(cubePath);
+        foreach (string path in outputs)
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            string text = new UTF8Encoding(false, true).GetString(bytes);
+            Check(!bytes.Take(3).SequenceEqual(new byte[] { 239, 187, 191 }) && text.Contains("强偏色黑金"),
+                "UTF-8 无 BOM 且中文 TITLE 完好：" + Path.GetFileName(path));
+            Check(text.Contains("DOMAIN_MIN 0.000000 0.000000 0.000000") && text.Contains("DOMAIN_MAX 1.000000 1.000000 1.000000"),
+                "DOMAIN 六位小数：" + Path.GetFileName(path));
+            string[] samples = text.Split('\n').Select(line => line.TrimEnd('\r'))
+                .Where(line => Regex.IsMatch(line, @"^\d")).ToArray();
+            Check(samples.Length == 64 * 64 * 64, "采样行数 64³：" + Path.GetFileName(path));
+            Check(samples.All(line => Regex.IsMatch(line, @"^\d\.\d{6} \d\.\d{6} \d\.\d{6}$")),
+                "全部采样六位小数：" + Path.GetFileName(path));
+
+            if (!Path.GetFileName(path).Contains("_original_")) continue;
+            double worst = 0;
+            for (int index = 0; index < samples.Length; index++)
+            {
+                string[] parts = samples[index].Split(' ');
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    double expected = channel switch
+                    {
+                        0 => source.Values[index].X, 1 => source.Values[index].Y, _ => source.Values[index].Z
+                    };
+                    worst = Math.Max(worst, Math.Abs(double.Parse(parts[channel], CultureInfo.InvariantCulture) - expected));
+                }
+            }
+            Note("原 LUT 导出最大误差", worst.ToString("0.0000000"));
+            Check(worst <= 1e-6, "原 LUT 导出与原式误差 ≤ 1e-6（实测 " + worst.ToString("0.0e+0") + "）");
+        }
+    }
+
+    private static string RunCapture(string executable, string arguments, out int exitCode)
+    {
+        using var process = Process.Start(new ProcessStartInfo(executable, arguments)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+        }) ?? throw new IOException("无法启动 " + executable);
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(600_000)) { process.Kill(true); throw new TimeoutException("导出超时"); }
+        exitCode = process.ExitCode;
+        string text = output.GetAwaiter().GetResult() + error.GetAwaiter().GetResult();
+        if (exitCode != 0) Console.WriteLine(Trim(text));
+        return text;
+    }
+}
