@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Microsoft.UI.Xaml.Media.Animation;
 using global::Windows.ApplicationModel.DataTransfer;
 using global::Windows.Storage;
 
@@ -213,9 +214,24 @@ public sealed partial class HomePage : Page
     }
     private void AnimateFrames(bool over)
     {
-        bool wasHovered = _framesHovered; _framesHovered = over;
-        StudioMotion.Scale(LandscapeFrame, wasHovered ? new(66f/62,66f/62,1) : Vector3.One, over ? new(66f/62,66f/62,1) : Vector3.One, 600);
-        StudioMotion.Scale(PortraitFrame, wasHovered ? new(78f/72,78f/72,1) : Vector3.One, over ? new(78f/72,78f/72,1) : Vector3.One, 600);
+        _framesHovered = over;
+        double landscapeWidth = Frames.ActualWidth * (over ? .66 : .62);
+        double portraitHeight = Frames.ActualHeight * (over ? .78 : .72);
+        if (!StudioMotion.Enabled)
+        {
+            LandscapeFrame.Width = landscapeWidth; LandscapeFrame.Height = landscapeWidth * 9 / 16;
+            PortraitFrame.Height = portraitHeight; PortraitFrame.Width = portraitHeight * 9 / 16;
+            return;
+        }
+        var story = new Storyboard();
+        void Animate(FrameworkElement target, string property, double value)
+        {
+            var animation = StudioMotion.DoubleTrack(value, 600, cssEase: false);
+            Storyboard.SetTarget(animation, target); Storyboard.SetTargetProperty(animation, property); story.Children.Add(animation);
+        }
+        Animate(LandscapeFrame, "Width", landscapeWidth); Animate(LandscapeFrame, "Height", landscapeWidth * 9 / 16);
+        Animate(PortraitFrame, "Height", portraitHeight); Animate(PortraitFrame, "Width", portraitHeight * 9 / 16);
+        story.Begin();
     }
     private void OnCapacitySizeChanged(object sender, SizeChangedEventArgs args) => UpdateCapacity();
     private void UpdateCapacity()

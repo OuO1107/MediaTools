@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Shapes;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Navigation;
+using Microsoft.UI.Xaml.Media.Animation;
 using global::Windows.Foundation;
 
 namespace MediaTools.WinUI;
@@ -79,12 +80,21 @@ public sealed partial class MainWindow
         // 每次进入缓存页也重放；不依赖 WinUI 默认导航动画的固定时长。
         if (page is Pages.HomePage home) home.Reveal();
         else if (page is Pages.SettingsPage settings) settings.Reveal();
-        else StudioMotion.Reveal(page, 0);
+        else
+        {
+            var header = page.FindName("HeaderGrid") ?? page.FindName("PageHeader");
+            var workspace = page.FindName("ContentGrid") ?? page.FindName("WorkspaceGrid") ?? page.FindName("SorterWorkspace") ?? page.FindName("BossWorkspace");
+            if (header is FrameworkElement title) StudioMotion.Reveal(title, 0);
+            if (workspace is FrameworkElement area) StudioMotion.Reveal(area, 40);
+        }
     }
 
     private void InstallShellVisuals()
     {
         StudioMotion.Wire(ShellRoot);
+        AccentResources.ResourcesChanged += OnShellAccentResourcesChanged;
+        OnShellAccentResourcesChanged(null, EventArgs.Empty);
+        TaskActivityDot.Loaded += (_, _) => StudioMotion.Glow(TaskActivityDot, ((SolidColorBrush)StudioMotion.Brush(TaskActivityDot, "StudioAccentBrush")).Color, 8);
         foreach (var button in RailButtons)
         {
             var tip = new ToolTip { Content = ToolTipService.GetToolTip(button), Placement = PlacementMode.Right,
@@ -103,21 +113,32 @@ public sealed partial class MainWindow
         }
     }
 
+    private void OnShellAccentResourcesChanged(object? sender, EventArgs args)
+    {
+        if (AppAccentMark is null) return;
+        var target = StudioMotion.Brush(AppAccentMark, "StudioAccentBrush") as SolidColorBrush;
+        if (target is null) return;
+        var brush = new SolidColorBrush((AppAccentMark.Background as SolidColorBrush)?.Color ?? target.Color);
+        AppAccentMark.Background = brush;
+        StudioMotion.ColorTo(brush, target.Color, 250);
+    }
+
     private void AnimateCommandPanel()
     {
-        StudioMotion.Reveal(CommandOverlay, 0, 180, 0);
-        StudioMotion.Reveal(CommandPanel, 0, 220, -6);
+        StudioMotion.Reveal(CommandOverlay, 0, 180, 0, cssEase: true);
+        StudioMotion.Reveal(CommandPanel, 0, 220, -5.82f);
         StudioMotion.Scale(CommandPanel, new(.97f, .97f, 1), Vector3.One, 220);
     }
 
     private void AnimateTaskPill()
     {
-        StudioMotion.Reveal(BackgroundTaskButton, 0, 250, 6);
+        StudioMotion.Reveal(BackgroundTaskButton, 0, 250, 10);
         var visual = ElementCompositionPreview.GetElementVisual(TaskActivityDot);
         visual.StopAnimation("Opacity");
         if (!StudioMotion.Enabled) { visual.Opacity = 1; return; }
         var pulse = visual.Compositor.CreateScalarKeyFrameAnimation();
-        pulse.InsertKeyFrame(0, 1); pulse.InsertKeyFrame(.5f, .35f); pulse.InsertKeyFrame(1, 1);
+        var cssEase = visual.Compositor.CreateCubicBezierEasingFunction(new(.25f, .1f), new(.25f, 1));
+        pulse.InsertKeyFrame(0, 1); pulse.InsertKeyFrame(.5f, .3f, cssEase); pulse.InsertKeyFrame(1, 1, cssEase);
         pulse.Duration = TimeSpan.FromMilliseconds(1200);
         pulse.IterationBehavior = Microsoft.UI.Composition.AnimationIterationBehavior.Forever;
         visual.StartAnimation("Opacity", pulse);
@@ -128,7 +149,86 @@ public sealed partial class MainWindow
 internal static class StudioMotion
 {
     private static readonly ConditionalWeakTable<DependencyObject, object> Wired = new();
+    private static readonly ConditionalWeakTable<FrameworkElement, object> LoadObserved = new();
+    private static readonly ConditionalWeakTable<Button, PressState> PressStates = new();
+    private static readonly ConditionalWeakTable<Shape, Microsoft.UI.Composition.SpriteVisual> Glows = new();
+    private sealed class PressState { public bool PointerPressed; public bool KeyboardPressed; }
     internal static bool Enabled => new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+    internal static KeySpline Spline(bool cssEase = true) => new()
+    {
+        ControlPoint1 = cssEase ? new Point(.25, .1) : new Point(.16, 1),
+        ControlPoint2 = cssEase ? new Point(.25, 1) : new Point(.3, 1)
+    };
+    internal static float Progress(double fraction, bool cssEase = true)
+    {
+        double value = Math.Clamp(fraction, 0, 1);
+        double first = cssEase ? .25 : .16, second = cssEase ? .25 : .3;
+        double low = 0, high = 1;
+        for (int iteration = 0; iteration < 16; iteration++)
+        {
+            double position = (low + high) / 2, inverse = 1 - position;
+            double horizontal = 3 * inverse * inverse * position * first + 3 * inverse * position * position * second + position * position * position;
+            if (horizontal < value) low = position; else high = position;
+        }
+        double parameter = (low + high) / 2, remaining = 1 - parameter;
+        return (float)(3 * remaining * remaining * parameter * (cssEase ? .1 : 1) + 3 * remaining * parameter * parameter + parameter * parameter * parameter);
+    }
+    internal static DoubleAnimationUsingKeyFrames DoubleTrack(double value, int duration, bool cssEase = true)
+    {
+        var track = new DoubleAnimationUsingKeyFrames { EnableDependentAnimation = true };
+        track.KeyFrames.Add(new SplineDoubleKeyFrame { Value = value, KeyTime = TimeSpan.FromMilliseconds(Enabled ? duration : 0), KeySpline = Spline(cssEase) });
+        return track;
+    }
+    internal static void DoubleTo(DependencyObject target, string property, double value, int duration, bool cssEase = true)
+    {
+        var story = new Storyboard();
+        var track = DoubleTrack(value, duration, cssEase);
+        Storyboard.SetTarget(track, target); Storyboard.SetTargetProperty(track, property);
+        story.Children.Add(track); story.Begin();
+    }
+    internal static void ColorTo(SolidColorBrush brush, global::Windows.UI.Color color, int duration)
+    {
+        if (!Enabled) { brush.Color = color; return; }
+        var story = new Storyboard();
+        var track = new ColorAnimationUsingKeyFrames();
+        track.KeyFrames.Add(new SplineColorKeyFrame { Value = color, KeyTime = TimeSpan.FromMilliseconds(duration), KeySpline = Spline() });
+        Storyboard.SetTarget(track, brush); Storyboard.SetTargetProperty(track, "Color");
+        story.Children.Add(track); story.Begin();
+    }
+    internal static void Rotate(FrameworkElement element, bool expanded)
+    {
+        if (element.RenderTransform is not RotateTransform) element.RenderTransform = new RotateTransform();
+        element.RenderTransformOrigin = new Point(.5, .5);
+        DoubleTo(element.RenderTransform, "Angle", expanded ? 90 : 0, 200);
+    }
+    internal static void Pulse(FrameworkElement element, bool active, int milliseconds)
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        visual.StopAnimation("Opacity"); visual.Opacity = 1;
+        if (!active || !Enabled) return;
+        var ease = visual.Compositor.CreateCubicBezierEasingFunction(new(.25f, .1f), new(.25f, 1));
+        var pulse = visual.Compositor.CreateScalarKeyFrameAnimation();
+        pulse.InsertKeyFrame(0, 1); pulse.InsertKeyFrame(.5f, .3f, ease); pulse.InsertKeyFrame(1, 1, ease);
+        pulse.Duration = TimeSpan.FromMilliseconds(milliseconds);
+        pulse.IterationBehavior = Microsoft.UI.Composition.AnimationIterationBehavior.Forever;
+        visual.StartAnimation("Opacity", pulse);
+    }
+    internal static void Glow(Shape element, global::Windows.UI.Color color, float radius, bool active = true)
+    {
+        var parent = ElementCompositionPreview.GetElementVisual(element);
+        if (!Glows.TryGetValue(element, out var glow))
+        {
+            glow = parent.Compositor.CreateSpriteVisual();
+            glow.Shadow = parent.Compositor.CreateDropShadow();
+            Glows.Add(element, glow);
+            ElementCompositionPreview.SetElementChildVisual(element, glow);
+        }
+        glow.Size = new((float)element.ActualWidth, (float)element.ActualHeight);
+        glow.Opacity = active ? 1 : 0;
+        var shadow = (Microsoft.UI.Composition.DropShadow)glow.Shadow;
+        shadow.Color = color; shadow.BlurRadius = radius; shadow.Opacity = .65f;
+        shadow.Mask = element.GetAlphaMask();
+    }
     internal static Brush Brush(FrameworkElement owner, string key)
     {
         string theme = new global::Windows.UI.ViewManagement.AccessibilitySettings().HighContrast ? "HighContrast" : owner.ActualTheme == ElementTheme.Light ? "Light" : "Default";
@@ -136,13 +236,15 @@ internal static class StudioMotion
             if (dictionary.ThemeDictionaries.TryGetValue(theme, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush) return brush;
         return (Brush)Application.Current.Resources[key];
     }
-    internal static void Reveal(FrameworkElement element, int delay, int duration = 450, float y = 10)
+    internal static void Reveal(FrameworkElement element, int delay, int duration = 450, float y = 10, bool cssEase = false)
     {
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
         var visual = ElementCompositionPreview.GetElementVisual(element);
         visual.StopAnimation("Opacity"); visual.StopAnimation("Translation");
         if (!Enabled) { visual.Opacity = 1; visual.Properties.InsertVector3("Translation", Vector3.Zero); return; }
-        var ease = visual.Compositor.CreateCubicBezierEasingFunction(new(.16f, 1), new(.3f, 1));
+        var ease = cssEase
+            ? visual.Compositor.CreateCubicBezierEasingFunction(new(.25f, .1f), new(.25f, 1))
+            : visual.Compositor.CreateCubicBezierEasingFunction(new(.16f, 1), new(.3f, 1));
         var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
         fade.InsertKeyFrame(0, 0); fade.InsertKeyFrame(1, 1, ease);
         fade.Duration = TimeSpan.FromMilliseconds(duration); fade.DelayTime = TimeSpan.FromMilliseconds(delay);
@@ -182,11 +284,7 @@ internal static class StudioMotion
             shape.Stroke = brush;
             if (Enabled)
             {
-                var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-                var animation = new Microsoft.UI.Xaml.Media.Animation.ColorAnimation { To = color.Color, Duration = TimeSpan.FromMilliseconds(duration) };
-                Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, brush);
-                Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, "Color");
-                storyboard.Children.Add(animation); storyboard.Begin();
+                ColorTo(brush, color.Color, duration);
             }
             else brush.Color = color.Color;
         }
@@ -194,21 +292,66 @@ internal static class StudioMotion
     }
     internal static void Wire(DependencyObject root)
     {
-        if (root is ButtonBase button && !Wired.TryGetValue(root, out _))
+        if (root is FrameworkElement element && !LoadObserved.TryGetValue(element, out _))
+        {
+            LoadObserved.Add(element, new object());
+            element.Loaded += OnDynamicElementLoaded;
+            if (element is ListViewBase list)
+                list.ContainerContentChanging += (_, args) => { if (!args.InRecycleQueue) Wire(args.ItemContainer); };
+            if (element is ItemsRepeater repeater)
+                repeater.ElementPrepared += (_, args) => Wire(args.Element);
+            if (element is Button flyoutButton && flyoutButton.Flyout is Flyout flyout)
+                flyout.Opened += (_, _) => { if (flyout.Content is DependencyObject content) Wire(content); };
+        }
+        if (root is ToggleSwitch toggle && !ReferenceEquals(toggle.Style, Application.Current.Resources["StudioToggleSwitch"]))
+            toggle.Style = (Style)Application.Current.Resources["StudioToggleSwitch"];
+        if (root is Button button && !Wired.TryGetValue(root, out _))
         {
             Wired.Add(root, new object());
-            button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => Scale(button, Vector3.One, new(.97f, .97f, 1), 80)), true);
-            button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => Scale(button, new(.97f, .97f, 1), Vector3.One, 200)), true);
-            button.PointerCanceled += (_, _) => Scale(button, new(.97f, .97f, 1), Vector3.One, 200);
-            button.PointerCaptureLost += (_, _) => Scale(button, new(.97f, .97f, 1), Vector3.One, 200);
-            button.PointerExited += (_, _) => Scale(button, new(.97f, .97f, 1), Vector3.One, 200);
-            button.KeyDown += (_, args) => { if (args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) Scale(button, Vector3.One, new(.97f, .97f, 1), 80); };
-            button.KeyUp += (_, _) => Scale(button, new(.97f, .97f, 1), Vector3.One, 200);
-            // 模板里的本地 Border 原生 BrushTransition 负责颜色过渡，不改共享主题画刷。
             SetTransitions(button);
-            if (button is Button ordinary && (ordinary.Name is "SearchTrigger" || ordinary.Name.EndsWith("Tile", StringComparison.Ordinal) || ordinary.Name.StartsWith("Flow", StringComparison.Ordinal))) WireButtonColors(ordinary);
+            if (button.Name is "SearchTrigger" || button.Name.EndsWith("Tile", StringComparison.Ordinal) || button.Name.StartsWith("Flow", StringComparison.Ordinal)) WireButtonColors(button);
+            if (ShouldAnimatePress(button))
+            {
+            PressState state = PressStates.GetValue(button, _ => new PressState());
+            button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
+            { state.PointerPressed = true; AnimateButtonScale(button, .97f, 200); }), true);
+            button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
+            { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 200); }), true);
+            button.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 200); };
+            button.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 200); };
+            button.PointerExited += (_, _) => { if (state.PointerPressed && !button.IsPressed) { state.PointerPressed = false; AnimateButtonScale(button, 1f, 200); } };
+            button.KeyDown += (_, args) =>
+            { if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed) { state.KeyboardPressed = true; AnimateButtonScale(button, .97f, 200); } };
+            button.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; AnimateButtonScale(button, 1f, 200); };
+            // 模板里的本地 Border 原生 BrushTransition 负责颜色过渡，不改共享主题画刷。
+            }
         }
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) Wire(VisualTreeHelper.GetChild(root, i));
+    }
+    private static bool ShouldAnimatePress(Button button) =>
+        !button.Name.EndsWith("Tile", StringComparison.Ordinal)
+        && !button.Name.StartsWith("Flow", StringComparison.Ordinal)
+        && button.Name is not "SearchTrigger"
+        && !button.Name.StartsWith("Accent", StringComparison.Ordinal)
+        && !button.Name.StartsWith("Theme", StringComparison.Ordinal)
+        && !AutomationProperties.GetName(button).StartsWith("录制热键", StringComparison.Ordinal);
+    private static void OnDynamicElementLoaded(object sender, RoutedEventArgs args)
+    { if (sender is FrameworkElement element) Wire(element); }
+    private static void AnimateButtonScale(Button button, float target, int duration)
+        => ScaleTo(button, target, duration);
+    internal static void ScaleTo(FrameworkElement element, float target, int duration, bool cssEase = false)
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        visual.StopAnimation("Scale");
+        visual.CenterPoint = new((float)element.ActualWidth / 2, (float)element.ActualHeight / 2, 0);
+        if (!Enabled) { visual.Scale = new Vector3(target, target, 1); return; }
+        var animation = visual.Compositor.CreateVector3KeyFrameAnimation();
+        animation.InsertKeyFrame(0, visual.Scale);
+        animation.InsertKeyFrame(1, new Vector3(target, target, 1), cssEase
+            ? visual.Compositor.CreateCubicBezierEasingFunction(new(.25f, .1f), new(.25f, 1))
+            : visual.Compositor.CreateCubicBezierEasingFunction(new(.16f, 1), new(.3f, 1)));
+        animation.Duration = TimeSpan.FromMilliseconds(duration);
+        visual.StartAnimation("Scale", animation);
     }
     private static void SetTransitions(DependencyObject root)
     {
@@ -236,11 +379,7 @@ internal static class StudioMotion
             if (target is null) return;
             outline.Opacity = target.Opacity;
             if (!Enabled) { outline.Color = target.Color; return; }
-            var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-            var animation = new Microsoft.UI.Xaml.Media.Animation.ColorAnimation { To = target.Color, Duration = TimeSpan.FromMilliseconds(duration) };
-            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, outline);
-            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, "Color");
-            storyboard.Children.Add(animation); storyboard.Begin();
+            ColorTo(outline, target.Color, duration);
         }
         button.PointerEntered += (_, _) => Paint(true);
         button.PointerExited += (_, _) => Paint(false);

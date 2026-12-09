@@ -118,6 +118,11 @@ public sealed partial class SettingsPage
             preset.Ring.BorderBrush = selected ? StudioMotion.Brush(preset.Button, "StudioTextPrimaryBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             preset.Ring.BorderThickness = new Thickness(1.5);
         }
+        bool selectedPreset = presets.Any(preset => string.Equals(color, preset.Color, StringComparison.OrdinalIgnoreCase));
+        AccentColorPickerButton.BorderBrush = selectedPreset
+            ? new SolidColorBrush(Microsoft.UI.Colors.Transparent)
+            : StudioMotion.Brush(AccentColorPickerButton, "StudioTextPrimaryBrush");
+        AccentColorPickerButton.BorderThickness = selectedPreset ? new Thickness(0) : new Thickness(1.5);
     }
 
     private static Color ToColor(string value)
@@ -252,11 +257,13 @@ public sealed partial class SettingsPage
     {
         bool busy = state.State is UpdateState.Checking or UpdateState.Downloading;
         CheckUpdateButton.IsEnabled = !busy;
-        CheckUpdateButton.Content = state.State == UpdateState.Error ? "重试" : "检查更新";
+        CheckUpdateButton.Content = state.State == UpdateState.Checking ? "检查中…" : state.State == UpdateState.Error ? "重试" : "检查更新";
         // 错误原因只在下方错误卡显示一次；版本行只保留上次检查时间。
         UpdateStateText.Text = "win-x64 · Dylan-1107/MediaTools · " + (state.State == UpdateState.Error ? "检查未完成" : state.Message)
             + (state.CheckedAt is DateTimeOffset at ? " · " + at.ToLocalTime().ToString("MM-dd HH:mm") : "");
+        bool wasVisible = UpdateCard.Visibility == Visibility.Visible;
         UpdateCard.Visibility = state.State is UpdateState.Available or UpdateState.Downloading or UpdateState.ReadyToInstall or UpdateState.Error ? Visibility.Visible : Visibility.Collapsed;
+        if (!wasVisible && UpdateCard.Visibility == Visibility.Visible) StudioMotion.Reveal(UpdateCard, 0, 300);
         UpdateTitle.Text = state.State == UpdateState.Error ? state.Message : state.Release is UpdateRelease release ? "新版本 v" + release.Version : state.Message;
         UpdateTitle.Foreground = StudioMotion.Brush(UpdateTitle, state.State == UpdateState.Error ? "StudioErrorBrush" : "StudioTextPrimaryBrush");
         UpdateCard.Background = StudioMotion.Brush(UpdateCard, state.State == UpdateState.Error ? "StudioSurfaceInsetBrush" : "StudioAccentSubtleBrush");
@@ -280,13 +287,16 @@ public sealed partial class SettingsPage
     {
         StudioMotion.Wire(this);
         StudioMotion.Reveal(PageContent.Children[0] as FrameworkElement ?? PageContent, 0);
-        StudioMotion.Reveal(PageContent.Children[1] as FrameworkElement ?? PageContent, 40);
+        StudioMotion.Reveal(PageContent.Children[1] as FrameworkElement ?? PageContent, 0);
         // 设置组按 0/40/80ms 错峰，后续组保持 80ms，避免长页等待。
         if (SettingsEditor.Content is StackPanel groups)
         {
             int index = 0;
             foreach (var child in groups.Children)
-                if (child is Border panel) StudioMotion.Reveal(panel, Math.Min(index++, 2) * 40);
+            {
+                if (child is FrameworkElement part) StudioMotion.Reveal(part, Math.Min(index, 2) * 40);
+                if (child is Border) index++;
+            }
         }
     }
     private void ShowTokenState()

@@ -32,6 +32,13 @@ namespace MediaTools.WinUI.Pages
 
         private void ReportShellProgress(IngestProgress progress)
         {
+            lock (_speedGate)
+            {
+                string key = progress.Phase + ":" + progress.Index;
+                if (_speedKey != key) { _speedKey = key; _reportedFileBytes = 0; }
+                _reportedBytes += Math.Max(0, progress.BytesCopied - _reportedFileBytes);
+                _reportedFileBytes = progress.BytesCopied;
+            }
             _progress.Report(progress);
             double fraction = progress.TotalBytes > 0 ? Math.Clamp((double)progress.BytesCopied / progress.TotalBytes, 0, 1) : 0;
             double? percent = progress.Total > 0 ? progress.Phase.Contains("整理", StringComparison.Ordinal)
@@ -53,6 +60,13 @@ namespace MediaTools.WinUI.Pages
         private bool _previewValid = true;
         private RemovableDeviceWatcher? _deviceWatcher;
         private readonly Stopwatch _copyClock = new();
+        private long _lastSpeedBytes;
+        private long _lastSpeedTick;
+        private double _copySpeedBytesPerSecond;
+        private readonly object _speedGate = new();
+        private string _speedKey = string.Empty;
+        private long _reportedBytes;
+        private long _reportedFileBytes;
         private bool IsBusy => _cancellation is not null;
 
         public IngestPage()
@@ -598,6 +612,11 @@ namespace MediaTools.WinUI.Pages
             StageStateText.Text = "COPYING";
             HeaderStateText.Text = "COPYING";
             _copyClock.Restart();
+            _lastSpeedBytes = 0;
+            _lastSpeedTick = Stopwatch.GetTimestamp();
+            _copySpeedBytesPerSecond = 0;
+            lock (_speedGate) { _reportedBytes = 0; _reportedFileBytes = 0; _speedKey = string.Empty; }
+            SpeedText.Text = "0.0 MB/s · 0%";
             StageStateText.Foreground = ResourceBrush("StudioAccentBrush");
             CopyCounterLabel.Text = "当前文件";
             // 新批次／补拷不能沿用上一轮的「校验通过」提示。
@@ -638,6 +657,7 @@ namespace MediaTools.WinUI.Pages
             }
             IngestProgress? progress = _progress.Take();
             if (progress is null || _cancellation!.IsCancellationRequested) return;
+            UpdateTransferRate(progress);
             double fraction = progress.TotalBytes > 0 ? Math.Clamp((double)progress.BytesCopied / progress.TotalBytes, 0, 1) : 0;
             bool sorting = progress.Phase.Contains("整理", StringComparison.Ordinal);
             var bar = _backgroundSorting ? VerificationProgress : OperationProgress;
@@ -664,6 +684,29 @@ namespace MediaTools.WinUI.Pages
                 DestinationText.Text = progress.Directory;
                 CopiedCountText.Text = Math.Max(0, progress.Index).ToString("D3");
             }
+        }
+        private void UpdateTransferRate(IngestProgress progress)
+        {
+            long now = Stopwatch.GetTimestamp();
+            long bytes;
+            lock (_speedGate) bytes = _reportedBytes;
+            if (_lastSpeedTick == 0)
+            {
+                _lastSpeedTick = now;
+                _lastSpeedBytes = bytes;
+            }
+            double elapsed = (now - _lastSpeedTick) / (double)Stopwatch.Frequency;
+            if (elapsed >= .1)
+            {
+                double sample = (bytes - _lastSpeedBytes) / elapsed;
+                _copySpeedBytesPerSecond = _copySpeedBytesPerSecond == 0 ? sample : _copySpeedBytesPerSecond * .4 + sample * .6;
+                _lastSpeedBytes = bytes;
+                _lastSpeedTick = now;
+            }
+            double percent = progress.Total > 0
+                ? 100.0 * (progress.Index - 1 + (progress.TotalBytes > 0 ? Math.Clamp((double)progress.BytesCopied / progress.TotalBytes, 0, 1) : 0)) / progress.Total
+                : 0;
+            SpeedText.Text = $"{_copySpeedBytesPerSecond / 1048576:0.0} MB/s · {percent:0}%";
         }
 
         private void OnCancel(object sender, RoutedEventArgs args)

@@ -664,7 +664,9 @@ namespace MediaTools.WinUI.Pages
                 ? Visibility.Collapsed : Visibility.Visible;
             ResultEmptyText.Text = !HasReference ? "选择参考图片或视频" : !_lutReady && !original ? "选择 LUT" : "正在更新预览…";
             CompareButton.Content = _videoPath.Length > 0 ? "当前帧原图" : "原图";
-            if (_playing) PreviewStateText.Text = "原片播放";
+            bool processing = _previewPending || _previewOperation is not null;
+            PreviewStateText.Text = processing ? "更新中…" : _playing ? "原片播放" : string.Empty;
+            PreviewStatusBar.Visibility = processing || _playing ? Visibility.Visible : Visibility.Collapsed;
             UpdateWipe();
         }
 

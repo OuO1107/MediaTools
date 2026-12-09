@@ -118,12 +118,8 @@
           <Grid x:Name="Root" Background="Transparent" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0" Padding="{TemplateBinding Padding}">
             <VisualStateManager.VisualStateGroups>
               <VisualStateGroup x:Name="CheckStates">
-                <VisualState x:Name="Unchecked" />
-                <VisualState x:Name="Checked">
-                  <VisualState.Setters>
-                    <Setter Target="ArrowRotation.Angle" Value="90" />
-                  </VisualState.Setters>
-                </VisualState>
+                <VisualState x:Name="Unchecked"><Storyboard><DoubleAnimationUsingKeyFrames Storyboard.TargetName="ArrowRotation" Storyboard.TargetProperty="Angle"><SplineDoubleKeyFrame KeyTime="0:0:0.2" KeySpline="0.25,0.1,0.25,1" Value="0" /></DoubleAnimationUsingKeyFrames></Storyboard></VisualState>
+                <VisualState x:Name="Checked"><Storyboard><DoubleAnimationUsingKeyFrames Storyboard.TargetName="ArrowRotation" Storyboard.TargetProperty="Angle"><SplineDoubleKeyFrame KeyTime="0:0:0.2" KeySpline="0.25,0.1,0.25,1" Value="90" /></DoubleAnimationUsingKeyFrames></Storyboard></VisualState>
               </VisualStateGroup>
               <VisualStateGroup x:Name="CommonStates">
                 <VisualState x:Name="Normal" />

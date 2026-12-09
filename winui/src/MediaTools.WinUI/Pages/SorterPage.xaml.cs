@@ -394,6 +394,7 @@ namespace MediaTools.WinUI.Pages
         {
             args.AcceptedOperation = !IsLocked && args.DataView.Contains(StandardDataFormats.StorageItems)
                 ? DataPackageOperation.Copy : DataPackageOperation.None;
+            SetEmptyDropHighlight(args.AcceptedOperation != DataPackageOperation.None);
             // 包括忙时和非法载荷，页面都不把拖放冒泡成外壳的“仅验证”成功回执。
             args.Handled = true;
         }
@@ -401,6 +402,7 @@ namespace MediaTools.WinUI.Pages
         private async void OnPageDrop(object sender, DragEventArgs args)
         {
             args.Handled = true;
+            SetEmptyDropHighlight(false);
             if (IsLocked) return;
             if (!args.DataView.Contains(StandardDataFormats.StorageItems))
             {
@@ -430,6 +432,23 @@ namespace MediaTools.WinUI.Pages
                 deferral.Complete();
                 UpdateControls();
             }
+        }
+
+        private void OnVisualizationPointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+            => SetEmptyDropHighlight(true);
+
+        private void OnVisualizationPointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+            => SetEmptyDropHighlight(false);
+
+        private void OnPageDragLeave(object sender, DragEventArgs args) => SetEmptyDropHighlight(false);
+
+        private void SetEmptyDropHighlight(bool active)
+        {
+            bool show = active && VisualizationHost.IsEmpty;
+            var accent = (Microsoft.UI.Xaml.Media.SolidColorBrush)StudioMotion.Brush(EmptyDropHighlight, "StudioAccentBrush");
+            EmptyDropHighlight.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(accent.Color) { Opacity = .04 };
+            EmptyDropHighlight.BorderBrush = StudioMotion.Brush(EmptyDropHighlight, "StudioAccentBrush");
+            StudioMotion.DoubleTo(EmptyDropHighlight, "Opacity", show ? 1 : 0, 250);
         }
 
         private void SelectRoot(string path)

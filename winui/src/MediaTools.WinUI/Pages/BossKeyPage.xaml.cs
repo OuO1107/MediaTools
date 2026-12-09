@@ -71,6 +71,7 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
             _visible = false; _recordingGuard.Navigate(false); _timer.Stop();
+            StudioMotion.Pulse(RecordDot, false, 1000);
             if (_recording) _ = CancelRecordingAsync();
             base.OnNavigatedFrom(args);
         }
@@ -285,10 +286,14 @@ namespace MediaTools.WinUI.Pages
                 CapsPanel.Children.Add(new TextBlock { Text = "请按下新组合键…", FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
                 KeyStageGlow.Opacity = .28;
                 KeyHint.Text = "正在录制 · 按 Esc 或点空白处取消";
-                RecordDot.Fill = (Brush)Application.Current.Resources["StudioErrorBrush"];
+                RecordDot.Fill = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 255, 59, 48));
+                StudioMotion.Pulse(RecordDot, true, 1000);
+                StudioMotion.Glow(RecordDot, global::Windows.UI.Color.FromArgb(255, 255, 59, 48), 10);
                 return;
             }
             KeyStageGlow.Opacity = .14;
+            StudioMotion.Pulse(RecordDot, false, 1000);
+            StudioMotion.Glow(RecordDot, Microsoft.UI.Colors.Transparent, 10, false);
             RecordDot.Fill = (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"];
             foreach (string key in ChordKeys(_candidate))
             {
@@ -521,10 +526,7 @@ namespace MediaTools.WinUI.Pages
         }
         private static void AnimateCap(CompositeTransform transform, double offset)
         {
-            var storyboard = new Storyboard();
-            var animation = new DoubleAnimation { To = offset, Duration = TimeSpan.FromMilliseconds(80) };
-            Storyboard.SetTarget(animation, transform); Storyboard.SetTargetProperty(animation, "TranslateY");
-            storyboard.Children.Add(animation); storyboard.Begin();
+            StudioMotion.DoubleTo(transform, "TranslateY", offset, 80);
         }
 
         private async void OnApply(object sender, RoutedEventArgs args) => await RunAsync(async () => {

@@ -35,7 +35,7 @@ public sealed partial class TimelinePage
     private void OnToggleAdvanced(object sender, RoutedEventArgs args)
     {
         AdvancedPanel.Visibility = AdvancedPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        AdvancedArrow.Text = AdvancedPanel.Visibility == Visibility.Visible ? "▾" : "▸";
+        StudioMotion.Rotate(AdvancedArrow, AdvancedPanel.Visibility == Visibility.Visible);
     }
     private void OnToggleDetails(object sender, RoutedEventArgs args) => DetailsPanel.Visibility = DetailsPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
     private void OnDraftSearch(object sender, TextChangedEventArgs args)
@@ -236,12 +236,7 @@ public sealed partial class TimelinePage
     {
         DonePath.Text=output; DoneCard.Visibility=Visibility.Visible;
         if (!new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
-        DoneCard.RenderTransform = new TranslateTransform();
-        var story = new Storyboard();
-        var fade = new DoubleAnimation { From=0, To=1, Duration=new Duration(TimeSpan.FromMilliseconds(350)) };
-        Storyboard.SetTarget(fade, DoneCard); Storyboard.SetTargetProperty(fade,"Opacity"); story.Children.Add(fade);
-        var rise = new DoubleAnimation { From=10, To=0, Duration=new Duration(TimeSpan.FromMilliseconds(350)), EnableDependentAnimation=true, EasingFunction=new ExponentialEase { EasingMode=EasingMode.EaseOut, Exponent=5 } };
-        Storyboard.SetTarget(rise, DoneCard.RenderTransform); Storyboard.SetTargetProperty(rise,"Y"); story.Children.Add(rise); story.Begin();
+        StudioMotion.Reveal(DoneCard, 0, (int)TimeSpan.FromMilliseconds(350).TotalMilliseconds);
     }
     private void OnCopyOutput(object sender, RoutedEventArgs args)
     { if (string.IsNullOrWhiteSpace(_resultOutput)) return; var data=new DataPackage(); data.SetText(_resultOutput); Clipboard.SetContent(data); MainWindow.ActiveShell?.ShowToast("已复制输出路径"); }
