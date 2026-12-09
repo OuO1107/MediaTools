@@ -45,9 +45,40 @@ internal static class TimelineReworkSelfTest
         EncryptedDraftChecks(evidence);
         DiscoveryChecks(evidence);
         RealDraftChecks(evidence);
+        WiringChecks();
 
         Console.WriteLine($"TimelineReworkSelfTest: {_checks} checks PASS at {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");
         return 0;
+    }
+
+    /// <summary>
+    /// 接线守卫：加密草稿必须在四条读草稿的路径上都走统一解密入口。
+    /// 只看源码文本是因为首页/时间线页读草稿的入口会把整页 WinUI 依赖拖进来，
+    /// 这里守的是「别再有人改回 File.ReadAllText + JsonDocument.Parse」。
+    /// </summary>
+    private static void WiringChecks()
+    {
+        string? pages = FindPagesDirectory();
+        if (pages is null) { Console.WriteLine("SKIP 找不到 WinUI Pages 目录，跳过接线守卫"); return; }
+        string home = File.ReadAllText(Path.Combine(pages, "HomePageSupport.cs"));
+        Check(home.Contains("Stage4DraftReader.Read("), "首页 03 时间线卡片走统一解密读取入口");
+        Check(!home.Contains("File.ReadAllText(draft.JsonPath)"), "首页不再直接整读草稿原文");
+        Check(home.Contains("已解密"), "首页卡片会标出加密草稿已自动解密");
+        string timeline = File.ReadAllText(Path.Combine(pages, "Stage4Interaction.cs"));
+        Check(timeline.Contains("Stage4DraftReader.Read("), "时间线页 Stage4Timeline.Read 走统一解密读取入口");
+        Check(!timeline.Contains("JsonDocument.Parse(stream)"), "时间线页不再直接解析草稿原文流");
+    }
+
+    private static string? FindPagesDirectory()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            string candidate = Path.Combine(directory.FullName, "winui", "src", "MediaTools.WinUI", "Pages");
+            if (Directory.Exists(candidate)) return candidate;
+            directory = directory.Parent;
+        }
+        return null;
     }
 
     private static int Inspect(string root)
@@ -209,6 +240,15 @@ internal static class TimelineReworkSelfTest
         Console.WriteLine($"真实样本 {sample}");
         Console.WriteLine($"  组件 {draft.Component} / 分辨率 {timeline.Resolution} / 片段 {timeline.Clips.Count} / 时长 {timeline.DurationText}");
         Check(File.ReadAllBytes(sample).SequenceEqual(original) && original[0] != (byte)'{', "加密原件字节未变，绝未改写用户草稿");
+
+        // 首页 03 时间线卡片：走的是 HomePageSupport.ReadDraft 这条真实入口。
+        var entry = new DraftEntry { JsonPath = copy, ProjectPath = Path.GetDirectoryName(copy)!, Title = "首页卡片样本" };
+        HomeDraft card = HomePageSupport.ReadDraft(entry);
+        Check(card.Detail.Contains("已解密"), "首页卡片标出加密草稿已自动解密：" + card.Detail);
+        Check(card.Duration > 0, "首页卡片显示真实时长");
+        Check(card.Segments.Length > 0, "首页卡片画出真实片段条");
+        Check(!card.Detail.Contains("暂不可读"), "首页卡片不再是「草稿预览暂不可读」");
+        Console.WriteLine($"  首页卡片：{card.Detail} / 片段条 {card.Segments.Length}");
     }
 
     /// <summary>先看草稿库根目录的 root_meta_info.json（记录了所有工程真实路径），再退回整目录搜索。</summary>

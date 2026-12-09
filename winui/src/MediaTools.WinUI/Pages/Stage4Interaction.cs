@@ -260,7 +260,12 @@ internal sealed class Stage4Timeline
 /// <summary>草稿读取失败。消息必须具体到「为什么解不开 + 该怎么办」，不许只吐一句异常。</summary>
 internal sealed class Stage4DraftReadException : Exception
 {
-    internal Stage4DraftReadException(string message) : base(message) { }
+    /// <summary>给首页卡片这类窄位置用的短摘要（完整原因仍在 Message 里）。</summary>
+    internal string Summary { get; }
+
+    internal Stage4DraftReadException(string message) : this(message, "草稿预览暂不可读") { }
+
+    internal Stage4DraftReadException(string message, string summary) : base(message) { Summary = summary; }
 }
 
 internal sealed record Stage4DraftText(string Text, bool Decrypted, string Component);
@@ -367,7 +372,8 @@ internal static class Stage4DraftReader
             throw new Stage4DraftReadException(
                 "草稿是加密的：本机未检测到剪映解密组件（videoeditor.dll）。"
                 + "加密草稿必须借助剪映自带的解密接口，请安装剪映专业版后再预览；"
-                + "如果本机装的是 11.8 及以上版本，请再加装一份 11.6（该版本起解密接口对外部进程关闭）。");
+                + "如果本机装的是 11.8 及以上版本，请再加装一份 11.6（该版本起解密接口对外部进程关闭）。",
+                "加密草稿 · 本机缺剪映解密组件");
 
         var reasons = new List<string>();
         foreach (string directory in OrderCandidates(candidates))
@@ -401,7 +407,8 @@ internal static class Stage4DraftReader
             "草稿是加密的，但本机所有剪映解密组件都拒绝或解不出明文。"
             + "剪映 11.8 起给解密接口加了宿主进程白名单，只有剪映自身进程能解；"
             + "请安装或保留 11.6 及更早版本的剪映后再预览，或用剪映打开该草稿另存为不加密草稿。"
-            + "逐个组件结果：" + string.Join("；", reasons));
+            + "逐个组件结果：" + string.Join("；", reasons),
+            "加密草稿 · 剪映拒绝外部解密");
     }
 
     /// <summary>已确认可用的组件优先；其次旧版优先（11.7 起有宿主进程白名单）；同组内版本从新到旧。</summary>
