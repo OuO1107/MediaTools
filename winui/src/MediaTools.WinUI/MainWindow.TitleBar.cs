@@ -27,9 +27,10 @@ public sealed partial class MainWindow
     }
 
     private string _regionSignature = string.Empty;
+    private bool _titleBarRegionsFailed;
     private void UpdateTitleBarRegions()
     {
-        if (_isClosed || !ExtendsContentIntoTitleBar || ShellRoot.XamlRoot is null) return;
+        if (_isClosed || _titleBarRegionsFailed || !ExtendsContentIntoTitleBar || ShellRoot.XamlRoot is null) return;
         double scale = ShellRoot.XamlRoot.RasterizationScale;
         var bar = AppWindow.TitleBar;
         // 原生三键高度由系统/DPI 决定；按实读高度贴齐顶部，图标中线一致。
@@ -76,8 +77,17 @@ public sealed partial class MainWindow
             drag.Clear(); inputs.Clear();
             if (right > bar.LeftInset) inputs.Add(new RectInt32(bar.LeftInset, 0, right - bar.LeftInset, height));
         }
-        bar.SetDragRectangles(drag.ToArray());
-        _nonClient?.SetRegionRects(NonClientRegionKind.Passthrough, inputs.ToArray());
+        // 标题栏透传是可选增强：虚拟机上接口偶发拒绝时不能让 LayoutUpdated 把整个窗口带崩。
+        try
+        {
+            bar.SetDragRectangles(drag.ToArray());
+            _nonClient?.SetRegionRects(NonClientRegionKind.Passthrough, inputs.ToArray());
+        }
+        catch (Exception error)
+        {
+            _titleBarRegionsFailed = true;
+            StartupTrace.Failure("Studio.TitleBarRegions", error);
+        }
     }
 
     private void OnShellActivated(object sender, WindowActivatedEventArgs args)

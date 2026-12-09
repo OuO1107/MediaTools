@@ -21,6 +21,7 @@ public sealed partial class MainWindow : Window
 {
     private const string ShellTitle = "素材工作台";
     private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing;
+    private bool _bossHandshakeLogged, _bossRegisteredLogged;
     private string _currentPage = "home";
     private string? _taskPage;
     private readonly DispatcherTimer _shellTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
@@ -31,6 +32,7 @@ public sealed partial class MainWindow : Window
     private readonly global::Windows.UI.ViewManagement.UISettings _motionSettings = new();
     private double _normalWidth, _normalHeight;
     private ShellBackdrop? _backdrop;
+    private FirstFramePresenter? _firstFrame;
     private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, BossKeyNav, SettingsNav };
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
@@ -49,6 +51,7 @@ public sealed partial class MainWindow : Window
         BossKey = new(WinRT.Interop.WindowNative.GetWindowHandle(this), Host.Settings.FilePath is string path ? System.IO.Path.GetDirectoryName(path) : null);
         Updates = new(this);
         ConfigureBackdrop();
+        _firstFrame = new FirstFramePresenter(this, DispatcherQueue);
         ConfigureTitleBar();
         RestoreSize(saved.Maximized);
         ContentFrame.NavigationFailed += OnContentNavigationFailed;
@@ -71,7 +74,8 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
+            // 远程会话里系统材质不会生效；直接走纯色表面，少一条可能挂住内容岛的路径。
+            if (!FirstFramePresenter.IsRemoteSession && Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
             {
                 // 自持 SystemBackdropConfiguration，主题切换时实时改写，不再只建一次。
                 _backdrop = new ShellBackdrop(Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt);
@@ -100,6 +104,13 @@ public sealed partial class MainWindow : Window
     {
         _loaded = true;
         InstallShellVisuals();
+        if (_backdrop?.Failed == true)
+        {
+            SystemBackdrop = null;
+            _backdrop = null;
+            Host.ReportRuntimeFailure("云母材质在本次会话不可用，已使用安全表面色。",
+                new InvalidOperationException("Mica 控制器未能挂到窗口内容岛。"));
+        }
         // 首次真正可见后立刻把外壳底色/标题栏/Mica 打到当前主题，避免解析期定值残留。
         ApplyShellSurfaces();
         UpdateLayout();
@@ -272,6 +283,16 @@ public sealed partial class MainWindow : Window
             AutomationProperties.SetName(BackgroundTaskButton, BackgroundTaskText.Text);
         }
         var boss = BossKey.Snapshot;
+        if (boss.Connected && !_bossHandshakeLogged)
+        {
+            _bossHandshakeLogged = true;
+            Host.LogBossKey("握手成功：" + boss.Detail);
+        }
+        if (boss.Registered && !_bossRegisteredLogged)
+        {
+            _bossRegisteredLogged = true;
+            Host.LogBossKey("热键注册成功：" + boss.ActualChord);
+        }
         var statusColor = ((SolidColorBrush)StudioMotion.Brush(BossKeyStatusDot, boss.Hidden ? "StudioWarningBrush" : boss.Connected && boss.Registered ? "StudioSuccessBrush" : "StudioTextTertiaryBrush")).Color;
         if (BossKeyStatusDot.Fill is not SolidColorBrush currentStatus || currentStatus.Color != statusColor)
         {
@@ -363,6 +384,7 @@ public sealed partial class MainWindow : Window
         ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged; ShellRoot.Loaded -= OnShellLoaded; ShellRoot.SizeChanged -= OnShellSizeChanged;
         ContentFrame.NavigationFailed -= OnContentNavigationFailed;
         Updates.Dispose(); BossKey.Dispose(); ActiveShell = null;
+        _firstFrame?.Dispose(); _firstFrame = null;
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
 }

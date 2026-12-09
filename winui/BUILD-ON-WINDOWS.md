@@ -1,5 +1,11 @@
 # WinUI：办公室 Windows 验收（段 0 历史口径＋段 1 补充）
 
+- **2026-12-10 部署口径更新（`studio-repair-1210`）**：交付物改为**整目录自包含**。
+  `MediaTools.WinUI` 与 `MediaTools.BossKeyAgent` 都设 `SelfContained=true`，
+  主程序另设 `WindowsAppSDKSelfContained=true` + `WindowsAppSdkBootstrapInitialize=false`。
+  验收方直接拷贝 `src\MediaTools.WinUI\bin\x64\Release\net10.0-windows10.0.26100.0\win-x64\`
+  整个目录到干净机双击 `MediaTools.WinUI.exe` 即可，不再需要预装 .NET 或 Windows App Runtime。
+  下文第 7 节的 framework-dependent 发布步骤是段 0 历史口径，已被本条取代。
 - 任务：`tid-xc-winui-s0-1127`；源码基线：`278c1e4`。
 - 编写日期：2026-11-27（Asia/Shanghai，+08:00）。
 - **段 0 历史说明**：以下第 1–9 节保留段 0 最初验收清单；办公电脑段 0 已由王姐于 2026-11-27 真机复核（记录在 `~/workspace/fish/WINUI-S0-WINDOWS-VERIFY-1127.md`）。这不是本段重新实测的声明。

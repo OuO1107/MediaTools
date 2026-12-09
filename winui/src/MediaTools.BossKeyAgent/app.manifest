@@ -4,7 +4,9 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <!-- 仅此小进程请求 UAC；主 UI 不引用/自动拉起它，下一段再定通信。 -->
+        <!-- 仅此小进程请求 UAC；主 UI 不引用/自动拉起它。
+             2026-12-10：运行时已随进程自包含，但权限边界仍是 requireAdministrator：
+             非提权启动必须被拒绝，不能被排障时的临时 asInvoker 探针替代。 -->
         <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
       </requestedPrivileges>
     </security>

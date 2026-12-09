@@ -1,0 +1,60 @@
+{
+  "at": "2026-12-10 07:15:00 +08:00",
+  "emptyDotnetRoot": "D:\\muse\\MediaTools-studio-ui\\winui\\evidence\\studio-repair-1210\\agent-runtime\\empty-dotnet-root",
+  "steps": [
+    {
+      "label": "framework-dependent",
+      "exe": "D:\\muse\\MediaTools-studio-ui\\winui\\evidence\\studio-repair-1210\\agent-runtime\\agent-fd\\MediaTools.BossKeyAgent.exe",
+      "dialogs": [
+        "#32770|MediaTools.BossKeyAgent.exe"
+      ],
+      "exited": false,
+      "exitCode": "killed-after-dialog"
+    },
+    {
+      "label": "self-contained",
+      "exe": "D:\\muse\\MediaTools-studio-ui\\winui\\evidence\\studio-repair-1210\\agent-runtime\\agent-sc\\MediaTools.BossKeyAgent.exe",
+      "dialogs": [],
+      "exited": true,
+      "exitCode": 2
+    }
+  ],
+  "selfContainedRuntime": [
+    {
+      "name": "hostfxr.dll",
+      "present": true
+    },
+    {
+      "name": "hostpolicy.dll",
+      "present": true
+    },
+    {
+      "name": "coreclr.dll",
+      "present": true
+    },
+    {
+      "name": "System.Private.CoreLib.dll",
+      "present": true
+    }
+  ],
+  "frameworkRuntimeConfig": "{\r\n  \"runtimeOptions\": {\r\n    \"tfm\": \"net10.0\",\r\n    \"framework\": {\r\n      \"name\": \"Microsoft.NETCore.App\",\r\n      \"version\": \"10.0.0\"\r\n    },\r\n    \"configProperties\": {\r\n      \"System.Reflection.Metadata.MetadataUpdater.IsSupported\": false,\r\n      \"System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization\": false,\r\n      \"CSWINRT_USE_WINDOWS_UI_XAML_PROJECTIONS\": false\r\n    }\r\n  }\r\n}",
+  "selfContainedRuntimeConfig": "{\r\n  \"runtimeOptions\": {\r\n    \"tfm\": \"net10.0\",\r\n    \"includedFrameworks\": [\r\n      {\r\n        \"name\": \"Microsoft.NETCore.App\",\r\n        \"version\": \"10.0.15\"\r\n      }\r\n    ],\r\n    \"configProperties\": {\r\n      \"System.Reflection.Metadata.MetadataUpdater.IsSupported\": false,\r\n      \"System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization\": false,\r\n      \"CSWINRT_USE_WINDOWS_UI_XAML_PROJECTIONS\": false\r\n    }\r\n  }\r\n}",
+  "productionOutput": {
+    "dir": "D:\\muse\\MediaTools-studio-ui\\winui\\src\\MediaTools.BossKeyAgent\\bin\\x64\\Release\\net10.0-windows10.0.26100.0\\win-x64",
+    "runtime": [
+      {
+        "name": "hostfxr.dll",
+        "present": true
+      },
+      {
+        "name": "hostpolicy.dll",
+        "present": true
+      },
+      {
+        "name": "coreclr.dll",
+        "present": true
+      }
+    ],
+    "runtimeConfig": "{\r\n  \"runtimeOptions\": {\r\n    \"tfm\": \"net10.0\",\r\n    \"includedFrameworks\": [\r\n      {\r\n        \"name\": \"Microsoft.NETCore.App\",\r\n        \"version\": \"10.0.15\"\r\n      }\r\n    ],\r\n    \"configProperties\": {\r\n      \"System.Reflection.Metadata.MetadataUpdater.IsSupported\": false,\r\n      \"System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization\": false,\r\n      \"CSWINRT_USE_WINDOWS_UI_XAML_PROJECTIONS\": false\r\n    }\r\n  }\r\n}"
+  }
+}

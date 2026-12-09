@@ -1,0 +1,42 @@
+{
+  "started": "2026-12-10 07:10:46 +08:00",
+  "pid": 9760,
+  "hwnd": 18808872,
+  "dpi": 144,
+  "windowRect": [
+    40,
+    40,
+    1220,
+    840
+  ],
+  "captureRect": [
+    40,
+    40,
+    1220,
+    840
+  ],
+  "screenshot": "winui\\evidence\\studio-repair-1210\\run-selfcontained\\window.png",
+  "modules": [
+    {
+      "name": "coreclr.dll",
+      "path": "D:\\muse\\MediaTools-studio-ui\\winui\\src\\MediaTools.WinUI\\bin\\x64\\Release\\net10.0-windows10.0.26100.0\\win-x64\\coreclr.dll"
+    },
+    {
+      "name": "hostfxr.dll",
+      "path": "D:\\muse\\MediaTools-studio-ui\\winui\\src\\MediaTools.WinUI\\bin\\x64\\Release\\net10.0-windows10.0.26100.0\\win-x64\\hostfxr.dll"
+    },
+    {
+      "name": "hostpolicy.dll",
+      "path": "D:\\muse\\MediaTools-studio-ui\\winui\\src\\MediaTools.WinUI\\bin\\x64\\Release\\net10.0-windows10.0.26100.0\\win-x64\\hostpolicy.dll"
+    },
+    {
+      "name": "Microsoft.UI.Xaml.dll",
+      "path": "D:\\muse\\MediaTools-studio-ui\\winui\\src\\MediaTools.WinUI\\bin\\x64\\Release\\net10.0-windows10.0.26100.0\\win-x64\\Microsoft.UI.Xaml.dll"
+    },
+    {
+      "name": "Microsoft.WindowsAppRuntime.dll",
+      "path": "D:\\muse\\MediaTools-studio-ui\\winui\\src\\MediaTools.WinUI\\bin\\x64\\Release\\net10.0-windows10.0.26100.0\\win-x64\\Microsoft.WindowsAppRuntime.dll"
+    }
+  ],
+  "diagnostics": []
+}
