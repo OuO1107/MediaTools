@@ -90,7 +90,6 @@
       </Grid></Border></SplitView.Pane>
       <Frame x:Name="ContentFrame" CacheSize="7" Navigated="OnContentNavigated" />
     </SplitView>
-    <Canvas x:Name="NoiseLayer" Grid.RowSpan="2" Opacity="0.04" IsHitTestVisible="False" />
     <Grid x:Name="CommandOverlay" Grid.RowSpan="2" Visibility="Collapsed" Tapped="OnCommandBackdropTapped">
       <Grid.Background><AcrylicBrush TintColor="{ThemeResource StudioOverlayTintColor}" TintOpacity="0.55" FallbackColor="{ThemeResource StudioOverlayTintColor}" /></Grid.Background>
       <Border x:Name="CommandPanel" MaxWidth="560" Margin="16,80,16,24" HorizontalAlignment="Stretch" VerticalAlignment="Top" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderStrongBrush}" BorderThickness="1" CornerRadius="{StaticResource StudioCommandRadius}" Shadow="{StaticResource StudioOverlayShadow}" Translation="0,0,32">

@@ -143,3 +143,30 @@ UIA 继续更新，DWM 呈现的却是 backdrop 的白色兜底，所以窗口�
   256×256 噪点瓦片）再做去噪点层对照包。
 - R2 信：此前待决信 `letters/20261210T014805Z-zcode-home-Studio-C.txt`（HTTP 200）；
   本轮修复交付信 `letters/20261210T022311Z-zcode-home-Studio-C.txt`（HTTP 200）。
+
+## 七、Mica 排除后的噪点层对照（2026-12-10 11:00）
+
+王姐在 MTQA 复验 101707（去 Mica/SystemBackdrop）：
+
+- 应用日志 10:50:23.652 `窗口表面：纯色（Mica/SystemBackdrop 已禁用）`，
+  10:50:24.479 `首帧已显示：窗口已解除 cloak。`
+- StartupDiagnostics：`Studio.Backdrop.solid` → cloak → ShellLoaded → `first-frame`；
+  无 timeout / reattach。
+- PrintWindow 内容区非白 **2.72%**、标题区 1.88%，与 074446 的 2.57% 基本一致；整窗纯白。
+- 包 771 文件 / 574,632,994 B、模块归属、启动方式都一致；诊断全文在
+  `D:\muse\MediaTools-qa-baseline\guest-diag-r2.log` 的 10:53:24 段。
+- 结论：**Mica 线排除**，solid + first-frame 都在，像素仍不上屏。
+
+本轮只做噪点层单变量对照：
+
+- 从 `MainWindow.xaml` 删除 `NoiseLayer` Canvas；从 `MainWindow.Visuals.cs` 删除
+  `_noise`/`UpdateNoise()`；从 `MainWindow.xaml.cs`/`MainWindow.TitleBar.cs` 删除调用。
+- 启动写 `Studio.Noise.disabled` 和应用日志“窗口装饰：噪点层已禁用”。
+- Release Rebuild **0 警告 0 错误**（`build-r2-noise-off.log`）。
+- 新包 `dist/studio-clean-20261210-105836`，**771 文件 / 574,631,853 B**
+  （`package-r2-noise-off.log`）；074446/101707 均保留。
+- 开发 VM：`Studio.Noise.disabled` + `first-frame`；PrintWindow 内容区 **62.19%**；
+  应用日志有“窗口装饰：噪点层已禁用”（`vm/guest-evidence/run-105836/`）。
+
+下一步：王姐在 MTQA 复验 105836。若仍空白，下一嫌疑是 `CommandOverlay` 的 `AcrylicBrush`
+（默认 Collapsed，但画刷仍在视觉树里）或其它根级合成元素；继续单变量对照，不猜着大改。

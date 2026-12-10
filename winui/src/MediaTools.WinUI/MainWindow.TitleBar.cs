@@ -100,7 +100,6 @@ public sealed partial class MainWindow
     {
         // 主题一变就把外壳底色、标题栏一起打齐；只刷标题栏就是拼花的来源。
         ApplyShellSurfaces();
-        if (_loaded) UpdateNoise();
         if (!_isClosed) UpdateTitleBarColors();
     }
     private void UpdateTitleBarColors()
