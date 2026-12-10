@@ -1,0 +1,42 @@
+[
+  {
+    "path": "winui\\evidence\\studio-repair-1210-r3\\dev-off\\t18-screen.png",
+    "size": [
+      1024,
+      720
+    ],
+    "titleNonWhite": 100.0,
+    "contentNonWhite": 99.71,
+    "allNonWhite": 99.72
+  },
+  {
+    "path": "winui\\evidence\\studio-repair-1210-r3\\dev-passive\\t18-screen.png",
+    "size": [
+      1024,
+      720
+    ],
+    "titleNonWhite": 100.0,
+    "contentNonWhite": 99.71,
+    "allNonWhite": 99.72
+  },
+  {
+    "path": "winui\\evidence\\studio-repair-1210-r3\\dev-probe\\t18-screen.png",
+    "size": [
+      1024,
+      720
+    ],
+    "titleNonWhite": 99.97,
+    "contentNonWhite": 99.7,
+    "allNonWhite": 99.72
+  },
+  {
+    "path": "winui\\evidence\\studio-repair-1210-r3\\dev-probe\\diagnostics\\xaml-offscreen-p21684.png",
+    "size": [
+      1002,
+      708
+    ],
+    "titleNonWhite": 100.0,
+    "contentNonWhite": 99.76,
+    "allNonWhite": 99.78
+  }
+]

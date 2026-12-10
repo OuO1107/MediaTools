@@ -1,0 +1,970 @@
+替代口径，主人 2026-12-10 批准。时间：2026-12-10T14:47:57.1281942+08:00
+基线：3376a7e8fa21bc7ac2c7c2a55341b8ded18108ce
+
+查询原文：rg -n --with-filename --no-heading "OnLaunched|new MainWindow|ShowAtStartup|BeforeShow|AfterShow|CompositionTarget.Rendering|OnRendering" winui/src/MediaTools.WinUI
+
+命中：winui/src/MediaTools.WinUI\MainWindow.Startup.cs:14:    internal void ShowAtStartup()
+逐条源码核实：
+winui/src/MediaTools.WinUI\MainWindow.Startup.cs:13:     // 仅验收启动链设置此变量；在第一次显示之前定位，普通启动不改变位置。
+winui/src/MediaTools.WinUI\MainWindow.Startup.cs:14:     internal void ShowAtStartup()
+winui/src/MediaTools.WinUI\MainWindow.Startup.cs:15:     {
+
+命中：winui/src/MediaTools.WinUI\MainWindow.Startup.cs:17:        if (!cloakDisabled) _firstFrame?.BeforeShow();
+逐条源码核实：
+winui/src/MediaTools.WinUI\MainWindow.Startup.cs:16:         bool cloakDisabled = SafeMode.Has("no-cloak");
+winui/src/MediaTools.WinUI\MainWindow.Startup.cs:17:         if (!cloakDisabled) _firstFrame?.BeforeShow();
+winui/src/MediaTools.WinUI\MainWindow.Startup.cs:18:         string? initial = Environment.GetEnvironmentVariable("MEDIATOOLS_INITIAL_RECT");
+
+命中：winui/src/MediaTools.WinUI\MainWindow.Startup.cs:53:        else _firstFrame?.AfterShow();
+逐条源码核实：
+winui/src/MediaTools.WinUI\MainWindow.Startup.cs:52:         }
+winui/src/MediaTools.WinUI\MainWindow.Startup.cs:53:         else _firstFrame?.AfterShow();
+winui/src/MediaTools.WinUI\MainWindow.Startup.cs:54:     }
+
+命中：winui/src/MediaTools.WinUI\FirstFramePresenter.cs:56:    internal void BeforeShow()
+逐条源码核实：
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:55:
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:56:     internal void BeforeShow()
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:57:     {
+
+命中：winui/src/MediaTools.WinUI\FirstFramePresenter.cs:64:    internal void AfterShow()
+逐条源码核实：
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:63:
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:64:     internal void AfterShow()
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:65:     {
+
+命中：winui/src/MediaTools.WinUI\FirstFramePresenter.cs:68:        CompositionTarget.Rendering += OnRendering;
+逐条源码核实：
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:67:         _armed = true;
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:68:         CompositionTarget.Rendering += OnRendering;
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:69:         _timeout.Start();
+
+命中：winui/src/MediaTools.WinUI\FirstFramePresenter.cs:72:    private void OnRendering(object? sender, object args)
+逐条源码核实：
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:71:
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:72:     private void OnRendering(object? sender, object args)
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:73:     {
+
+命中：winui/src/MediaTools.WinUI\FirstFramePresenter.cs:119:        if (_armed) { CompositionTarget.Rendering -= OnRendering; _armed = false; }
+逐条源码核实：
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:118:         _timeout.Stop();
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:119:         if (_armed) { CompositionTarget.Rendering -= OnRendering; _armed = false; }
+winui/src/MediaTools.WinUI\FirstFramePresenter.cs:120:     }
+
+命中：winui/src/MediaTools.WinUI\App.xaml.cs:83:        protected override void OnLaunched(LaunchActivatedEventArgs args)
+逐条源码核实：
+winui/src/MediaTools.WinUI\App.xaml.cs:82:
+winui/src/MediaTools.WinUI\App.xaml.cs:83:         protected override void OnLaunched(LaunchActivatedEventArgs args)
+winui/src/MediaTools.WinUI\App.xaml.cs:84:         {
+
+命中：winui/src/MediaTools.WinUI\App.xaml.cs:85:            StartupTrace.Mark("App.OnLaunched.begin");
+逐条源码核实：
+winui/src/MediaTools.WinUI\App.xaml.cs:84:         {
+winui/src/MediaTools.WinUI\App.xaml.cs:85:             StartupTrace.Mark("App.OnLaunched.begin");
+winui/src/MediaTools.WinUI\App.xaml.cs:86:             try
+
+命中：winui/src/MediaTools.WinUI\App.xaml.cs:91:                _window = StartupTrace.Create("App.MainWindow", () => new MainWindow());
+逐条源码核实：
+winui/src/MediaTools.WinUI\App.xaml.cs:90:                 StartupTrace.Run("App.ApplyTheme.before-window", ApplyTheme);
+winui/src/MediaTools.WinUI\App.xaml.cs:91:                 _window = StartupTrace.Create("App.MainWindow", () => new MainWindow());
+winui/src/MediaTools.WinUI\App.xaml.cs:92:                 StartupTrace.Run("App.SetIcon", () => _window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MediaTools.ico")));
+
+命中：winui/src/MediaTools.WinUI\App.xaml.cs:97:                StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
+逐条源码核实：
+winui/src/MediaTools.WinUI\App.xaml.cs:96:                 StartupTrace.Run("App.ApplyTheme.before-activate", ApplyTheme);
+winui/src/MediaTools.WinUI\App.xaml.cs:97:                 StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
+winui/src/MediaTools.WinUI\App.xaml.cs:98:                 // 托盘在主窗 Show/Activate 之后创建：此前消息窗/通知区宿主都没就绪；失败按退避重试。
+
+命中：winui/src/MediaTools.WinUI\App.xaml.cs:108:                StartupTrace.Mark("App.OnLaunched.end");
+逐条源码核实：
+winui/src/MediaTools.WinUI\App.xaml.cs:107:                 LogStartup();
+winui/src/MediaTools.WinUI\App.xaml.cs:108:                 StartupTrace.Mark("App.OnLaunched.end");
+winui/src/MediaTools.WinUI\App.xaml.cs:109:             }
+
+命中：winui/src/MediaTools.WinUI\App.xaml.cs:112:                StartupTrace.Failure("App.OnLaunched.throw", error);
+逐条源码核实：
+winui/src/MediaTools.WinUI\App.xaml.cs:111:             {
+winui/src/MediaTools.WinUI\App.xaml.cs:112:                 StartupTrace.Failure("App.OnLaunched.throw", error);
+winui/src/MediaTools.WinUI\App.xaml.cs:113:                 throw;
+
+查询原文：rg -n --with-filename --no-heading "ShellRoot.Loaded|OnShellLoaded|ShellRoot.ActualWidth|ContentFrame.Navigate|OnContentNavigated|ContentFrame.Content|OnContentNavigationFailed|OnClosed|Dispose" winui/src/MediaTools.WinUI/MainWindow.xaml.cs
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:56:        ContentFrame.NavigationFailed += OnContentNavigationFailed;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:55:         RestoreSize(saved.Maximized);
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:56:         ContentFrame.NavigationFailed += OnContentNavigationFailed;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:57:         ShellRoot.Loaded += OnShellLoaded;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:57:        ShellRoot.Loaded += OnShellLoaded;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:56:         ContentFrame.NavigationFailed += OnContentNavigationFailed;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:57:         ShellRoot.Loaded += OnShellLoaded;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:58:         ShellRoot.SizeChanged += OnShellSizeChanged;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:63:        Closed += OnClosed;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:62:         AppWindow.Changed += OnAppWindowChanged;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:63:         Closed += OnClosed;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:64:         _shellTimer.Tick += OnShellTick;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:104:    private void OnShellLoaded(object sender, RoutedEventArgs args)
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:103:
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:104:     private void OnShellLoaded(object sender, RoutedEventArgs args)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:105:     {
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:143:            bool moved = ContentFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:142:         {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:143:             bool moved = ContentFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:144:             if (!moved) return false;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:172:    private void OnContentNavigated(object sender, NavigationEventArgs args)
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:171:
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:172:     private void OnContentNavigated(object sender, NavigationEventArgs args)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:173:     {
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:179:        if (ContentFrame.Content is Page current)
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:178:         if (page is not null) SyncNavigation(page);
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:179:         if (ContentFrame.Content is Page current)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:180:         {
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:188:    private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args)
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:187:
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:188:     private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:189:     {
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:204:        if (!_loaded || ShellRoot.ActualWidth <= 0) return;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:203:     {
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:204:         if (!_loaded || ShellRoot.ActualWidth <= 0) return;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:205:         bool narrow = ShellRoot.ActualWidth < 720;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:205:        bool narrow = ShellRoot.ActualWidth < 720;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:204:         if (!_loaded || ShellRoot.ActualWidth <= 0) return;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:205:         bool narrow = ShellRoot.ActualWidth < 720;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:206:         if (!_layoutReady || narrow != _narrow)
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:215:        bool compactSearch = ShellRoot.ActualWidth < 860 || (BackgroundTaskButton.Visibility == Visibility.Visible && ShellRoot.ActualWidth < 1080);
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:214:         if (!narrow && !Navigation.IsPaneOpen) Navigation.IsPaneOpen = true;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:215:         bool compactSearch = ShellRoot.ActualWidth < 860 || (BackgroundTaskButton.Visibility == Visibility.Visible && ShellRoot.ActualWidth < 1080);
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:216:         SearchTrigger.Width = compactSearch ? 36 : 340;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:221:        AppNameText.Visibility = ShellRoot.ActualWidth < 1000 ? Visibility.Collapsed : Visibility.Visible;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:220:         SearchHint.Visibility = SearchKeyHint.Visibility = compactSearch ? Visibility.Collapsed : Visibility.Visible;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:221:         AppNameText.Visibility = ShellRoot.ActualWidth < 1000 ? Visibility.Collapsed : Visibility.Visible;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:222:         BreadcrumbSeparator.Visibility = AppNameText.Visibility;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:223:        BreadcrumbText.Visibility = ShellRoot.ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:222:         BreadcrumbSeparator.Visibility = AppNameText.Visibility;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:223:         BreadcrumbText.Visibility = ShellRoot.ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:224:         CommandPanel.MaxHeight = Math.Max(180, ShellRoot.ActualHeight - 104);
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:226:        ToastText.MaxWidth = Math.Max(160, Math.Min(460, ShellRoot.ActualWidth - 140));
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:225:         CommandResults.MaxHeight = Math.Max(100, Math.Min(440, ShellRoot.ActualHeight - 190));
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:226:         ToastText.MaxWidth = Math.Max(160, Math.Min(460, ShellRoot.ActualWidth - 140));
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:227:         UpdateTitleBarRegions();
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:305:        && ContentFrame.Content is not Pages.LutSplitPage
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:304:     private bool ShellOwnsDrop => CommandOverlay.Visibility != Visibility.Visible
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:305:         && ContentFrame.Content is not Pages.LutSplitPage
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:306:         && ContentFrame.Content is not Pages.SorterPage;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:306:        && ContentFrame.Content is not Pages.SorterPage;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:305:         && ContentFrame.Content is not Pages.LutSplitPage
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:306:         && ContentFrame.Content is not Pages.SorterPage;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:307:
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:370:    private void OnClosed(object sender, WindowEventArgs args)
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:369:     internal void CloseForExit() { _exitRequested = true; Close(); }
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:370:     private void OnClosed(object sender, WindowEventArgs args)
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:371:     {
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:376:        ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged; ShellRoot.Loaded -= OnShellLoaded; ShellRoot.SizeChanged -= OnShellSizeChanged;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:375:         Activated -= OnShellActivated; AppWindow.Closing -= OnAppWindowClosing; AppWindow.Changed -= OnAppWindowChanged;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:376:         ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged; ShellRoot.Loaded -= OnShellLoaded; ShellRoot.SizeChanged -= OnShellSizeChanged;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:377:         ContentFrame.NavigationFailed -= OnContentNavigationFailed;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:377:        ContentFrame.NavigationFailed -= OnContentNavigationFailed;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:376:         ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged; ShellRoot.Loaded -= OnShellLoaded; ShellRoot.SizeChanged -= OnShellSizeChanged;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:377:         ContentFrame.NavigationFailed -= OnContentNavigationFailed;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:378:         Updates.Dispose(); BossKey.Dispose(); ActiveShell = null;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:378:        Updates.Dispose(); BossKey.Dispose(); ActiveShell = null;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:377:         ContentFrame.NavigationFailed -= OnContentNavigationFailed;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:378:         Updates.Dispose(); BossKey.Dispose(); ActiveShell = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:379:         _firstFrame?.Dispose(); _firstFrame = null;
+
+命中：winui/src/MediaTools.WinUI/MainWindow.xaml.cs:379:        _firstFrame?.Dispose(); _firstFrame = null;
+逐条源码核实：
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:378:         Updates.Dispose(); BossKey.Dispose(); ActiveShell = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:379:         _firstFrame?.Dispose(); _firstFrame = null;
+winui/src/MediaTools.WinUI/MainWindow.xaml.cs:380:     }
+
+查询原文：rg -n --with-filename --no-heading "StartupTrace\.|internal static void Mark|internal static void Failure|private static void Write|MEDIATOOLS_DIAGNOSTICS_DIRECTORY|Append\(|DwmGetWindowAttribute|DwmSetWindowAttribute|GetCloakState|LogWindowState|IsWindowVisible|IsIconic" winui/src/MediaTools.WinUI/App.xaml.cs winui/src/MediaTools.WinUI/FirstFramePresenter.cs
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:19:        private readonly UISettings _uiSettings = StartupTrace.Create("App.UISettings", () => new UISettings());
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:18:         private AccentResources? _accent;
+winui/src/MediaTools.WinUI/App.xaml.cs:19:         private readonly UISettings _uiSettings = StartupTrace.Create("App.UISettings", () => new UISettings());
+winui/src/MediaTools.WinUI/App.xaml.cs:20:         private bool _systemColorsSubscribed, _systemColorsWanted, _appearanceReady, _startupLogged;
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:28:        static App() => StartupTrace.Install();
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:27:
+winui/src/MediaTools.WinUI/App.xaml.cs:28:         static App() => StartupTrace.Install();
+winui/src/MediaTools.WinUI/App.xaml.cs:29:
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:32:            StartupTrace.Mark("App.ctor.begin");
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:31:         {
+winui/src/MediaTools.WinUI/App.xaml.cs:32:             StartupTrace.Mark("App.ctor.begin");
+winui/src/MediaTools.WinUI/App.xaml.cs:33:             StartupTrace.Mark("Studio.SafeMode " + SafeMode.Describe);
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:33:            StartupTrace.Mark("Studio.SafeMode " + SafeMode.Describe);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:32:             StartupTrace.Mark("App.ctor.begin");
+winui/src/MediaTools.WinUI/App.xaml.cs:33:             StartupTrace.Mark("Studio.SafeMode " + SafeMode.Describe);
+winui/src/MediaTools.WinUI/App.xaml.cs:34:             MediaTools.Core.Logging.AppLog.Info("WinUI", "安全模式：" + SafeMode.Describe);
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:36:            UnhandledException += (_, args) => StartupTrace.Failure("Application.UnhandledException", args.Exception, args.Message);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:35:             // 仅落盘，不设 Handled；保留原来的失败结果，不能用吞异常制造启动成功。
+winui/src/MediaTools.WinUI/App.xaml.cs:36:             UnhandledException += (_, args) => StartupTrace.Failure("Application.UnhandledException", args.Exception, args.Message);
+winui/src/MediaTools.WinUI/App.xaml.cs:37:             StartupTrace.Run("App.InitializeComponent", InitializeComponent);
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:37:            StartupTrace.Run("App.InitializeComponent", InitializeComponent);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:36:             UnhandledException += (_, args) => StartupTrace.Failure("Application.UnhandledException", args.Exception, args.Message);
+winui/src/MediaTools.WinUI/App.xaml.cs:37:             StartupTrace.Run("App.InitializeComponent", InitializeComponent);
+winui/src/MediaTools.WinUI/App.xaml.cs:38:             try
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:40:                StartupTrace.Mark("App.Settings.begin");
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:39:             {
+winui/src/MediaTools.WinUI/App.xaml.cs:40:                 StartupTrace.Mark("App.Settings.begin");
+winui/src/MediaTools.WinUI/App.xaml.cs:41:                 var data = Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged("MediaTools", "MediaTools.WinUI");
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:43:                StartupTrace.Mark("App.Settings.end");
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:42:                 Settings = new SettingsService(new JsonSettingsStore(data.LocalPath));
+winui/src/MediaTools.WinUI/App.xaml.cs:43:                 StartupTrace.Mark("App.Settings.end");
+winui/src/MediaTools.WinUI/App.xaml.cs:44:             }
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:47:                StartupTrace.Failure("App.Settings.read-only", error);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:46:             {
+winui/src/MediaTools.WinUI/App.xaml.cs:47:                 StartupTrace.Failure("App.Settings.read-only", error);
+winui/src/MediaTools.WinUI/App.xaml.cs:48:                 Debug.WriteLine("[WinUI.Settings.Load] " + error);
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:52:            StartupTrace.Mark("App.ctor.end");
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:51:             }
+winui/src/MediaTools.WinUI/App.xaml.cs:52:             StartupTrace.Mark("App.ctor.end");
+winui/src/MediaTools.WinUI/App.xaml.cs:53:         }
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:85:            StartupTrace.Mark("App.OnLaunched.begin");
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:84:         {
+winui/src/MediaTools.WinUI/App.xaml.cs:85:             StartupTrace.Mark("App.OnLaunched.begin");
+winui/src/MediaTools.WinUI/App.xaml.cs:86:             try
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:89:                _accent = StartupTrace.Create("App.AccentResources", () => new AccentResources(Resources));
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:88:                 // 在任何页面创建前发布原生强调色画刷，后续更新同一画刷使主按钮即时变色。
+winui/src/MediaTools.WinUI/App.xaml.cs:89:                 _accent = StartupTrace.Create("App.AccentResources", () => new AccentResources(Resources));
+winui/src/MediaTools.WinUI/App.xaml.cs:90:                 StartupTrace.Run("App.ApplyTheme.before-window", ApplyTheme);
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:90:                StartupTrace.Run("App.ApplyTheme.before-window", ApplyTheme);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:89:                 _accent = StartupTrace.Create("App.AccentResources", () => new AccentResources(Resources));
+winui/src/MediaTools.WinUI/App.xaml.cs:90:                 StartupTrace.Run("App.ApplyTheme.before-window", ApplyTheme);
+winui/src/MediaTools.WinUI/App.xaml.cs:91:                 _window = StartupTrace.Create("App.MainWindow", () => new MainWindow());
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:91:                _window = StartupTrace.Create("App.MainWindow", () => new MainWindow());
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:90:                 StartupTrace.Run("App.ApplyTheme.before-window", ApplyTheme);
+winui/src/MediaTools.WinUI/App.xaml.cs:91:                 _window = StartupTrace.Create("App.MainWindow", () => new MainWindow());
+winui/src/MediaTools.WinUI/App.xaml.cs:92:                 StartupTrace.Run("App.SetIcon", () => _window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MediaTools.ico")));
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:92:                StartupTrace.Run("App.SetIcon", () => _window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MediaTools.ico")));
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:91:                 _window = StartupTrace.Create("App.MainWindow", () => new MainWindow());
+winui/src/MediaTools.WinUI/App.xaml.cs:92:                 StartupTrace.Run("App.SetIcon", () => _window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MediaTools.ico")));
+winui/src/MediaTools.WinUI/App.xaml.cs:93:                 _window.Closed += OnWindowClosed;
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:96:                StartupTrace.Run("App.ApplyTheme.before-activate", ApplyTheme);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:95:                 // 改由主窗 UI 线程按 Win32 SPI 轮询，见 MainWindow.OnAppearanceTick。
+winui/src/MediaTools.WinUI/App.xaml.cs:96:                 StartupTrace.Run("App.ApplyTheme.before-activate", ApplyTheme);
+winui/src/MediaTools.WinUI/App.xaml.cs:97:                 StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:97:                StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:96:                 StartupTrace.Run("App.ApplyTheme.before-activate", ApplyTheme);
+winui/src/MediaTools.WinUI/App.xaml.cs:97:                 StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
+winui/src/MediaTools.WinUI/App.xaml.cs:98:                 // 托盘在主窗 Show/Activate 之后创建：此前消息窗/通知区宿主都没就绪；失败按退避重试。
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:101:                    StartupTrace.Mark("Studio.Tray.disabled");
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:100:                 {
+winui/src/MediaTools.WinUI/App.xaml.cs:101:                     StartupTrace.Mark("Studio.Tray.disabled");
+winui/src/MediaTools.WinUI/App.xaml.cs:102:                     MediaTools.Core.Logging.AppLog.Info("WinUI", "托盘：已禁用（安全模式）");
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:104:                else StartupTrace.Run("App.TrayApplicationIcon", () => CreateTray());
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:103:                 }
+winui/src/MediaTools.WinUI/App.xaml.cs:104:                 else StartupTrace.Run("App.TrayApplicationIcon", () => CreateTray());
+winui/src/MediaTools.WinUI/App.xaml.cs:105:                 if (ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs()))
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:106:                    StartupTrace.Run("App.StartHidden", () => _window.AppWindow.Hide());
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:105:                 if (ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs()))
+winui/src/MediaTools.WinUI/App.xaml.cs:106:                     StartupTrace.Run("App.StartHidden", () => _window.AppWindow.Hide());
+winui/src/MediaTools.WinUI/App.xaml.cs:107:                 LogStartup();
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:108:                StartupTrace.Mark("App.OnLaunched.end");
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:107:                 LogStartup();
+winui/src/MediaTools.WinUI/App.xaml.cs:108:                 StartupTrace.Mark("App.OnLaunched.end");
+winui/src/MediaTools.WinUI/App.xaml.cs:109:             }
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:112:                StartupTrace.Failure("App.OnLaunched.throw", error);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:111:             {
+winui/src/MediaTools.WinUI/App.xaml.cs:112:                 StartupTrace.Failure("App.OnLaunched.throw", error);
+winui/src/MediaTools.WinUI/App.xaml.cs:113:                 throw;
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:186:                StartupTrace.Mark("App.SystemColors.degrade " + error.GetType().Name);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:185:                 _systemColorsSubscribed = false;
+winui/src/MediaTools.WinUI/App.xaml.cs:186:                 StartupTrace.Mark("App.SystemColors.degrade " + error.GetType().Name);
+winui/src/MediaTools.WinUI/App.xaml.cs:187:             }
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:200:            StartupTrace.Mark("App.WindowClosed.begin");
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:199:         {
+winui/src/MediaTools.WinUI/App.xaml.cs:200:             StartupTrace.Mark("App.WindowClosed.begin");
+winui/src/MediaTools.WinUI/App.xaml.cs:201:             UpdateSystemColorSubscription(false);
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:206:            StartupTrace.Mark("App.WindowClosed.Exit");
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:205:             WriteLog("应用正常退出");
+winui/src/MediaTools.WinUI/App.xaml.cs:206:             StartupTrace.Mark("App.WindowClosed.Exit");
+winui/src/MediaTools.WinUI/App.xaml.cs:207:             Exit();
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:212:            StartupTrace.Failure("App.RuntimeFailure", error, message);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:211:         {
+winui/src/MediaTools.WinUI/App.xaml.cs:212:             StartupTrace.Failure("App.RuntimeFailure", error, message);
+winui/src/MediaTools.WinUI/App.xaml.cs:213:             RuntimeWarning = message + $"（0x{error.HResult:X8}）";
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:243:        internal static void Mark(string stage) => Write(stage, null, null);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:242:
+winui/src/MediaTools.WinUI/App.xaml.cs:243:         internal static void Mark(string stage) => Write(stage, null, null);
+winui/src/MediaTools.WinUI/App.xaml.cs:244:
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:245:        internal static void Failure(string stage, Exception? error, string? detail = null) => Write(stage, error, detail);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:244:
+winui/src/MediaTools.WinUI/App.xaml.cs:245:         internal static void Failure(string stage, Exception? error, string? detail = null) => Write(stage, error, detail);
+winui/src/MediaTools.WinUI/App.xaml.cs:246:
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:265:        private static void Write(string stage, Exception? error, string? detail)
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:264:
+winui/src/MediaTools.WinUI/App.xaml.cs:265:         private static void Write(string stage, Exception? error, string? detail)
+winui/src/MediaTools.WinUI/App.xaml.cs:266:         {
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:278:                    string? diagnostics = Environment.GetEnvironmentVariable("MEDIATOOLS_DIAGNOSTICS_DIRECTORY");
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:277:                     text += Environment.NewLine;
+winui/src/MediaTools.WinUI/App.xaml.cs:278:                     string? diagnostics = Environment.GetEnvironmentVariable("MEDIATOOLS_DIAGNOSTICS_DIRECTORY");
+winui/src/MediaTools.WinUI/App.xaml.cs:279:                     if (!string.IsNullOrWhiteSpace(diagnostics))
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:281:                        Append(diagnostics, text);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:280:                     {
+winui/src/MediaTools.WinUI/App.xaml.cs:281:                         Append(diagnostics, text);
+winui/src/MediaTools.WinUI/App.xaml.cs:282:                         return;
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:288:                        Append(Path.Combine(local, "MediaTools.WinUI", "StartupDiagnostics"), text);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:287:                         if (string.IsNullOrWhiteSpace(local)) throw new IOException("LocalApplicationData 为空。");
+winui/src/MediaTools.WinUI/App.xaml.cs:288:                         Append(Path.Combine(local, "MediaTools.WinUI", "StartupDiagnostics"), text);
+winui/src/MediaTools.WinUI/App.xaml.cs:289:                     }
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:293:                        Append(Path.Combine(Path.GetTempPath(), "MediaTools.WinUI-StartupDiagnostics"), fallback + text);
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:292:                         string fallback = $"{Prefix} primary-sink-failed HRESULT=0x{fileError.HResult:X8}" + Environment.NewLine;
+winui/src/MediaTools.WinUI/App.xaml.cs:293:                         Append(Path.Combine(Path.GetTempPath(), "MediaTools.WinUI-StartupDiagnostics"), fallback + text);
+winui/src/MediaTools.WinUI/App.xaml.cs:294:                     }
+
+命中：winui/src/MediaTools.WinUI/App.xaml.cs:303:        private static void Append(string directory, string text)
+逐条源码核实：
+winui/src/MediaTools.WinUI/App.xaml.cs:302:
+winui/src/MediaTools.WinUI/App.xaml.cs:303:         private static void Append(string directory, string text)
+winui/src/MediaTools.WinUI/App.xaml.cs:304:         {
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:51:        _stateTimer.Tick += (_, _) => { _stateTimer.Stop(); LogWindowState("first-frame+1s"); };
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:50:         _stateTimer.IsRepeating = false;
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:51:         _stateTimer.Tick += (_, _) => { _stateTimer.Stop(); LogWindowState("first-frame+1s"); };
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:52:     }
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:61:        StartupTrace.Mark("Studio.Present.cloak");
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:60:         _cloaked = true;
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:61:         StartupTrace.Mark("Studio.Present.cloak");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:62:     }
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:75:        if (_disposed || _frameSeen || !IsWindowVisible(_hwnd)) return;
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:74:         // cloak 期间窗口依然 WS_VISIBLE；还没真正显示时先不认帧。
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:75:         if (_disposed || _frameSeen || !IsWindowVisible(_hwnd)) return;
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:76:         _frameSeen = true;
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:80:        int cloaked = GetCloakState();
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:79:         _cloaked = !uncloaked;
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:80:         int cloaked = GetCloakState();
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:81:         StartupTrace.Mark("Studio.Present.first-frame");
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:81:        StartupTrace.Mark("Studio.Present.first-frame");
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:80:         int cloaked = GetCloakState();
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:81:         StartupTrace.Mark("Studio.Present.first-frame");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:82:         MediaTools.Core.Logging.AppLog.Info("WinUI",
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:84:        LogWindowState("first-frame");
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:83:             $"首帧已显示：解除cloak={(uncloaked ? "ok" : "failed")} DWM_CLOAKED={cloaked}");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:84:         LogWindowState("first-frame");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:85:         _stateTimer.Start();
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:94:        StartupTrace.Mark("Studio.Present.timeout");
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:93:         _cloaked = !uncloaked;
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:94:         StartupTrace.Mark("Studio.Present.timeout");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:95:         MediaTools.Core.Logging.AppLog.Info("WinUI",
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:96:            $"首帧超时：解除cloak={(uncloaked ? "ok" : "failed")} DWM_CLOAKED={GetCloakState()}");
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:95:         MediaTools.Core.Logging.AppLog.Info("WinUI",
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:96:             $"首帧超时：解除cloak={(uncloaked ? "ok" : "failed")} DWM_CLOAKED={GetCloakState()}");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:97:         LogWindowState("timeout");
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:97:        LogWindowState("timeout");
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:96:             $"首帧超时：解除cloak={(uncloaked ? "ok" : "failed")} DWM_CLOAKED={GetCloakState()}");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:97:         LogWindowState("timeout");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:98:         // 启动即隐藏（托盘）或最小化（--minimized）的窗口不做重挂，只把 cloak 摘掉。
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:99:        // 最小化窗口的 IsWindowVisible 仍为真，必须单独用 IsIconic 排除。
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:98:         // 启动即隐藏（托盘）或最小化（--minimized）的窗口不做重挂，只把 cloak 摘掉。
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:99:         // 最小化窗口的 IsWindowVisible 仍为真，必须单独用 IsIconic 排除。
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:100:         if (_recovered || !IsWindowVisible(_hwnd) || IsIconic(_hwnd)) return;
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:100:        if (_recovered || !IsWindowVisible(_hwnd) || IsIconic(_hwnd)) return;
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:99:         // 最小化窗口的 IsWindowVisible 仍为真，必须单独用 IsIconic 排除。
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:100:         if (_recovered || !IsWindowVisible(_hwnd) || IsIconic(_hwnd)) return;
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:101:         _recovered = true;
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:111:        StartupTrace.Mark("Studio.Present.reattach");
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:110:         RedrawWindow(_hwnd, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwErase | RdwFrame);
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:111:         StartupTrace.Mark("Studio.Present.reattach");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:112:         MediaTools.Core.Logging.AppLog.Info("WinUI", "首帧超时：已执行一次隐藏/显示重挂。");
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:113:        LogWindowState("reattach");
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:112:         MediaTools.Core.Logging.AppLog.Info("WinUI", "首帧超时：已执行一次隐藏/显示重挂。");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:113:         LogWindowState("reattach");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:114:     }
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:125:        try { return DwmSetWindowAttribute(_hwnd, DwmwaCloak, ref value, sizeof(int)) == 0; }
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:124:         int value = cloak ? 1 : 0;
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:125:         try { return DwmSetWindowAttribute(_hwnd, DwmwaCloak, ref value, sizeof(int)) == 0; }
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:126:         catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException) { return false; }
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:129:    private int GetCloakState()
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:128:
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:129:     private int GetCloakState()
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:130:     {
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:131:        try { return DwmGetWindowAttribute(_hwnd, DwmwaCloaked, out int value, sizeof(int)) == 0 ? value : -1; }
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:130:     {
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:131:         try { return DwmGetWindowAttribute(_hwnd, DwmwaCloaked, out int value, sizeof(int)) == 0 ? value : -1; }
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:132:         catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException) { return -2; }
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:135:    private void LogWindowState(string stage)
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:134:
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:135:     private void LogWindowState(string stage)
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:136:     {
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:139:            bool visible = IsWindowVisible(_hwnd);
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:138:         {
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:139:             bool visible = IsWindowVisible(_hwnd);
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:140:             bool iconic = IsIconic(_hwnd);
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:140:            bool iconic = IsIconic(_hwnd);
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:139:             bool visible = IsWindowVisible(_hwnd);
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:140:             bool iconic = IsIconic(_hwnd);
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:141:             long style = GetWindowLongPtr(_hwnd, GwlStyle).ToInt64();
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:151:                $"窗口状态[{stage}] hwnd=0x{_hwnd:X} root=0x{root:X} owner=0x{owner:X} visible={visible} iconic={iconic} cloaked={GetCloakState()} style=0x{style:X} ex=0x{exStyle:X} rect={bounds} client={width}x{height}");
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:150:             MediaTools.Core.Logging.AppLog.Info("WinUI",
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:151:                 $"窗口状态[{stage}] hwnd=0x{_hwnd:X} root=0x{root:X} owner=0x{owner:X} visible={visible} iconic={iconic} cloaked={GetCloakState()} style=0x{style:X} ex=0x{exStyle:X} rect={bounds} client={width}x{height}");
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:152:         }
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:171:    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:170:     [DllImport("dwmapi.dll")]
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:171:     private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:172:     [DllImport("dwmapi.dll")]
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:173:    private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:172:     [DllImport("dwmapi.dll")]
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:173:     private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:174:     [DllImport("user32.dll")]
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:178:    private static extern bool IsWindowVisible(nint hwnd);
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:177:     [return: MarshalAs(UnmanagedType.Bool)]
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:178:     private static extern bool IsWindowVisible(nint hwnd);
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:179:     [DllImport("user32.dll")]
+
+命中：winui/src/MediaTools.WinUI/FirstFramePresenter.cs:181:    private static extern bool IsIconic(nint hwnd);
+逐条源码核实：
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:180:     [return: MarshalAs(UnmanagedType.Bool)]
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:181:     private static extern bool IsIconic(nint hwnd);
+winui/src/MediaTools.WinUI/FirstFramePresenter.cs:182:     [DllImport("user32.dll")]
+
+查询原文：rg -n --with-filename --no-heading "safe-mode|OutputDirectory|Remove-Item|publish|SHA256" tools/package_studio_clean.ps1 winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:16:         不能只靠 package_studio_clean.ps1 的 publish 目录。 -->
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:15:          净机复验拿到的就是 dotnet build 的 bin 输出，因此这里必须让 build 本身自带运行时，
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:16:          不能只靠 package_studio_clean.ps1 的 publish 目录。 -->
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:17:     <SelfContained>true</SelfContained>
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:39:    <Content Include="Assets\noise.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:38:   <ItemGroup>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:39:     <Content Include="Assets\noise.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:40:     <Content Include="safe-mode.ini" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:40:    <Content Include="safe-mode.ini" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:39:     <Content Include="Assets\noise.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:40:     <Content Include="safe-mode.ini" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:41:     <Content Include="Assets\Models\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:41:    <Content Include="Assets\Models\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:40:     <Content Include="safe-mode.ini" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:41:     <Content Include="Assets\Models\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:42:     <!-- 只分发最小必需的 5 个 FFmpeg 8.0.1 shared DLL：解码 / 解封装 / 基础 / 缩放 / 重采样。
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:47:    <Content Include="Assets\ffmpeg-shared\avcodec-62.dll" Link="ffmpeg-shared\avcodec-62.dll" Condition="Exists('Assets\ffmpeg-shared\avcodec-62.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:46:          与 tools/package_studio_clean.ps1 里，出包时绝不允许静默少件。 -->
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:47:     <Content Include="Assets\ffmpeg-shared\avcodec-62.dll" Link="ffmpeg-shared\avcodec-62.dll" Condition="Exists('Assets\ffmpeg-shared\avcodec-62.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:48:     <Content Include="Assets\ffmpeg-shared\avformat-62.dll" Link="ffmpeg-shared\avformat-62.dll" Condition="Exists('Assets\ffmpeg-shared\avformat-62.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:48:    <Content Include="Assets\ffmpeg-shared\avformat-62.dll" Link="ffmpeg-shared\avformat-62.dll" Condition="Exists('Assets\ffmpeg-shared\avformat-62.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:47:     <Content Include="Assets\ffmpeg-shared\avcodec-62.dll" Link="ffmpeg-shared\avcodec-62.dll" Condition="Exists('Assets\ffmpeg-shared\avcodec-62.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:48:     <Content Include="Assets\ffmpeg-shared\avformat-62.dll" Link="ffmpeg-shared\avformat-62.dll" Condition="Exists('Assets\ffmpeg-shared\avformat-62.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:49:     <Content Include="Assets\ffmpeg-shared\avutil-60.dll" Link="ffmpeg-shared\avutil-60.dll" Condition="Exists('Assets\ffmpeg-shared\avutil-60.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:49:    <Content Include="Assets\ffmpeg-shared\avutil-60.dll" Link="ffmpeg-shared\avutil-60.dll" Condition="Exists('Assets\ffmpeg-shared\avutil-60.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:48:     <Content Include="Assets\ffmpeg-shared\avformat-62.dll" Link="ffmpeg-shared\avformat-62.dll" Condition="Exists('Assets\ffmpeg-shared\avformat-62.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:49:     <Content Include="Assets\ffmpeg-shared\avutil-60.dll" Link="ffmpeg-shared\avutil-60.dll" Condition="Exists('Assets\ffmpeg-shared\avutil-60.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:50:     <Content Include="Assets\ffmpeg-shared\swscale-9.dll" Link="ffmpeg-shared\swscale-9.dll" Condition="Exists('Assets\ffmpeg-shared\swscale-9.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:50:    <Content Include="Assets\ffmpeg-shared\swscale-9.dll" Link="ffmpeg-shared\swscale-9.dll" Condition="Exists('Assets\ffmpeg-shared\swscale-9.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:49:     <Content Include="Assets\ffmpeg-shared\avutil-60.dll" Link="ffmpeg-shared\avutil-60.dll" Condition="Exists('Assets\ffmpeg-shared\avutil-60.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:50:     <Content Include="Assets\ffmpeg-shared\swscale-9.dll" Link="ffmpeg-shared\swscale-9.dll" Condition="Exists('Assets\ffmpeg-shared\swscale-9.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:51:     <Content Include="Assets\ffmpeg-shared\swresample-6.dll" Link="ffmpeg-shared\swresample-6.dll" Condition="Exists('Assets\ffmpeg-shared\swresample-6.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:51:    <Content Include="Assets\ffmpeg-shared\swresample-6.dll" Link="ffmpeg-shared\swresample-6.dll" Condition="Exists('Assets\ffmpeg-shared\swresample-6.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:50:     <Content Include="Assets\ffmpeg-shared\swscale-9.dll" Link="ffmpeg-shared\swscale-9.dll" Condition="Exists('Assets\ffmpeg-shared\swscale-9.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:51:     <Content Include="Assets\ffmpeg-shared\swresample-6.dll" Link="ffmpeg-shared\swresample-6.dll" Condition="Exists('Assets\ffmpeg-shared\swresample-6.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:52:     <Content Include="Assets\MediaTools.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:52:    <Content Include="Assets\MediaTools.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:51:     <Content Include="Assets\ffmpeg-shared\swresample-6.dll" Link="ffmpeg-shared\swresample-6.dll" Condition="Exists('Assets\ffmpeg-shared\swresample-6.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:52:     <Content Include="Assets\MediaTools.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:53:   </ItemGroup>
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:69:           Text="缺少随包文件：@(_MissingAsset->'%(Identity)', '、')。请按 Assets\Models\SHA256SUMS.txt 与 Assets\ffmpeg-shared\SHA256SUMS.txt 校验补齐后重试；禁止产出缺件的安装包。" />
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:68:     <Error Condition="'@(_MissingAsset)' != ''"
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:69:            Text="缺少随包文件：@(_MissingAsset->'%(Identity)', '、')。请按 Assets\Models\SHA256SUMS.txt 与 Assets\ffmpeg-shared\SHA256SUMS.txt 校验补齐后重试；禁止产出缺件的安装包。" />
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:70:   </Target>
+
+命中：winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:71:  <!-- 段 5：build与publish分别完整分发helper；实际复制留Windows验收。 -->
+逐条源码核实：
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:70:   </Target>
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:71:   <!-- 段 5：build与publish分别完整分发helper；实际复制留Windows验收。 -->
+winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj:72:   <Target Name="StageBossKeyAgentBuild" AfterTargets="Build">
+
+命中：tools/package_studio_clean.ps1:15:      4. **可核对**：输出 SHA256SUMS.txt 与 build-report.txt，逐项列出字节数与哈希。
+逐条源码核实：
+tools/package_studio_clean.ps1:14:          .NET 运行时或 Windows App SDK。
+tools/package_studio_clean.ps1:15:       4. **可核对**：输出 SHA256SUMS.txt 与 build-report.txt，逐项列出字节数与哈希。
+tools/package_studio_clean.ps1:16:
+
+命中：tools/package_studio_clean.ps1:17:.PARAMETER OutputDirectory
+逐条源码核实：
+tools/package_studio_clean.ps1:16:
+tools/package_studio_clean.ps1:17: .PARAMETER OutputDirectory
+tools/package_studio_clean.ps1:18:     出包目录。默认 <仓库根>\dist\studio-clean-<yyyyMMdd-HHmmss>。
+
+命中：tools/package_studio_clean.ps1:21:    只做原料校验并打印清单，不执行 dotnet publish。
+逐条源码核实：
+tools/package_studio_clean.ps1:20: .PARAMETER ValidateOnly
+tools/package_studio_clean.ps1:21:     只做原料校验并打印清单，不执行 dotnet publish。
+tools/package_studio_clean.ps1:22:
+
+命中：tools/package_studio_clean.ps1:31:    [string]$OutputDirectory = '',
+逐条源码核实：
+tools/package_studio_clean.ps1:30: param(
+tools/package_studio_clean.ps1:31:     [string]$OutputDirectory = '',
+tools/package_studio_clean.ps1:32:     [switch]$ValidateOnly,
+
+命中：tools/package_studio_clean.ps1:64:        SumsFile = Join-Path $assetsDir 'ffmpeg-shared\SHA256SUMS.txt'
+逐条源码核实：
+tools/package_studio_clean.ps1:63:         Display  = "FFmpeg 运行库 $dll"
+tools/package_studio_clean.ps1:64:         SumsFile = Join-Path $assetsDir 'ffmpeg-shared\SHA256SUMS.txt'
+tools/package_studio_clean.ps1:65:         Name     = $dll
+
+命中：tools/package_studio_clean.ps1:71:    SumsFile = Join-Path $assetsDir 'Models\SHA256SUMS.txt'
+逐条源码核实：
+tools/package_studio_clean.ps1:70:     Display  = 'AI 方向模型 orientation.onnx'
+tools/package_studio_clean.ps1:71:     SumsFile = Join-Path $assetsDir 'Models\SHA256SUMS.txt'
+tools/package_studio_clean.ps1:72:     Name     = 'orientation.onnx'
+
+命中：tools/package_studio_clean.ps1:110:Write-Step '2/5 校验 SHA-256（对照各目录的 SHA256SUMS.txt）'
+逐条源码核实：
+tools/package_studio_clean.ps1:109: # ---------------------------------------------------------------- 2. 校验哈希
+tools/package_studio_clean.ps1:110: Write-Step '2/5 校验 SHA-256（对照各目录的 SHA256SUMS.txt）'
+tools/package_studio_clean.ps1:111: if ($SkipHashCheck) {
+
+命中：tools/package_studio_clean.ps1:131:            $actual = (Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash.ToLowerInvariant()
+逐条源码核实：
+tools/package_studio_clean.ps1:130:             }
+tools/package_studio_clean.ps1:131:             $actual = (Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash.ToLowerInvariant()
+tools/package_studio_clean.ps1:132:             if ($actual -ne $expected[$item.Name]) {
+
+命中：tools/package_studio_clean.ps1:148:    Write-Ok '原料校验通过（-ValidateOnly：未执行 dotnet publish）。'
+逐条源码核实：
+tools/package_studio_clean.ps1:147:     Write-Host ''
+tools/package_studio_clean.ps1:148:     Write-Ok '原料校验通过（-ValidateOnly：未执行 dotnet publish）。'
+tools/package_studio_clean.ps1:149:     exit 0
+
+命中：tools/package_studio_clean.ps1:153:if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+逐条源码核实：
+tools/package_studio_clean.ps1:152: # ---------------------------------------------------------------- 3. 发布
+tools/package_studio_clean.ps1:153: if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+tools/package_studio_clean.ps1:154:     $OutputDirectory = Join-Path $repoRoot ("dist/studio-clean-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+
+命中：tools/package_studio_clean.ps1:154:    $OutputDirectory = Join-Path $repoRoot ("dist/studio-clean-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+逐条源码核实：
+tools/package_studio_clean.ps1:153: if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+tools/package_studio_clean.ps1:154:     $OutputDirectory = Join-Path $repoRoot ("dist/studio-clean-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+tools/package_studio_clean.ps1:155: }
+
+命中：tools/package_studio_clean.ps1:156:$OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
+逐条源码核实：
+tools/package_studio_clean.ps1:155: }
+tools/package_studio_clean.ps1:156: $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
+tools/package_studio_clean.ps1:157: if (Test-Path -LiteralPath $OutputDirectory) {
+
+命中：tools/package_studio_clean.ps1:157:if (Test-Path -LiteralPath $OutputDirectory) {
+逐条源码核实：
+tools/package_studio_clean.ps1:156: $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
+tools/package_studio_clean.ps1:157: if (Test-Path -LiteralPath $OutputDirectory) {
+tools/package_studio_clean.ps1:158:     # 只清空本脚本自己命名的出包目录，绝不递归删别的路径。
+
+命中：tools/package_studio_clean.ps1:159:    if ((Split-Path -Leaf $OutputDirectory) -like 'studio-clean-*') {
+逐条源码核实：
+tools/package_studio_clean.ps1:158:     # 只清空本脚本自己命名的出包目录，绝不递归删别的路径。
+tools/package_studio_clean.ps1:159:     if ((Split-Path -Leaf $OutputDirectory) -like 'studio-clean-*') {
+tools/package_studio_clean.ps1:160:         Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
+
+命中：tools/package_studio_clean.ps1:160:        Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
+逐条源码核实：
+tools/package_studio_clean.ps1:159:     if ((Split-Path -Leaf $OutputDirectory) -like 'studio-clean-*') {
+tools/package_studio_clean.ps1:160:         Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
+tools/package_studio_clean.ps1:161:     }
+
+命中：tools/package_studio_clean.ps1:163:        throw "输出目录已存在且不是出包目录命名：$OutputDirectory"
+逐条源码核实：
+tools/package_studio_clean.ps1:162:     else {
+tools/package_studio_clean.ps1:163:         throw "输出目录已存在且不是出包目录命名：$OutputDirectory"
+tools/package_studio_clean.ps1:164:     }
+
+命中：tools/package_studio_clean.ps1:166:New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+逐条源码核实：
+tools/package_studio_clean.ps1:165: }
+tools/package_studio_clean.ps1:166: New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+tools/package_studio_clean.ps1:167:
+
+命中：tools/package_studio_clean.ps1:168:Write-Step "3/5 发布自包含程序 → $OutputDirectory"
+逐条源码核实：
+tools/package_studio_clean.ps1:167:
+tools/package_studio_clean.ps1:168: Write-Step "3/5 发布自包含程序 → $OutputDirectory"
+tools/package_studio_clean.ps1:169: $publishArgs = @(
+
+命中：tools/package_studio_clean.ps1:169:$publishArgs = @(
+逐条源码核实：
+tools/package_studio_clean.ps1:168: Write-Step "3/5 发布自包含程序 → $OutputDirectory"
+tools/package_studio_clean.ps1:169: $publishArgs = @(
+tools/package_studio_clean.ps1:170:     'publish', $projectFile,
+
+命中：tools/package_studio_clean.ps1:170:    'publish', $projectFile,
+逐条源码核实：
+tools/package_studio_clean.ps1:169: $publishArgs = @(
+tools/package_studio_clean.ps1:170:     'publish', $projectFile,
+tools/package_studio_clean.ps1:171:     '-c', 'Release',
+
+命中：tools/package_studio_clean.ps1:185:    '-o', $OutputDirectory
+逐条源码核实：
+tools/package_studio_clean.ps1:184:     '-m:1', '-nodeReuse:false',
+tools/package_studio_clean.ps1:185:     '-o', $OutputDirectory
+tools/package_studio_clean.ps1:186: )
+
+命中：tools/package_studio_clean.ps1:187:& dotnet @publishArgs
+逐条源码核实：
+tools/package_studio_clean.ps1:186: )
+tools/package_studio_clean.ps1:187: & dotnet @publishArgs
+tools/package_studio_clean.ps1:188: if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败，退出码 $LASTEXITCODE" }
+
+命中：tools/package_studio_clean.ps1:188:if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败，退出码 $LASTEXITCODE" }
+逐条源码核实：
+tools/package_studio_clean.ps1:187: & dotnet @publishArgs
+tools/package_studio_clean.ps1:188: if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败，退出码 $LASTEXITCODE" }
+tools/package_studio_clean.ps1:189: Write-Ok 'dotnet publish 完成'
+
+命中：tools/package_studio_clean.ps1:189:Write-Ok 'dotnet publish 完成'
+逐条源码核实：
+tools/package_studio_clean.ps1:188: if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败，退出码 $LASTEXITCODE" }
+tools/package_studio_clean.ps1:189: Write-Ok 'dotnet publish 完成'
+tools/package_studio_clean.ps1:190:
+
+命中：tools/package_studio_clean.ps1:191:# WinUI 3 的 dotnet publish 不会把本工程的 resources.pri 与编译后的 .xbf 带进 -o 目录
+逐条源码核实：
+tools/package_studio_clean.ps1:190:
+tools/package_studio_clean.ps1:191: # WinUI 3 的 dotnet publish 不会把本工程的 resources.pri 与编译后的 .xbf 带进 -o 目录
+tools/package_studio_clean.ps1:192: # （它们只在 bin\<Platform>\<Configuration>\<tfm>\<rid> 里），漏掉时程序一启动就在
+
+命中：tools/package_studio_clean.ps1:198:Copy-Item -LiteralPath $appPri -Destination $OutputDirectory -Force
+逐条源码核实：
+tools/package_studio_clean.ps1:197: if (-not (Test-Path -LiteralPath $appPri)) { throw "构建输出里找不到 MediaTools.WinUI.pri：$appPri" }
+tools/package_studio_clean.ps1:198: Copy-Item -LiteralPath $appPri -Destination $OutputDirectory -Force
+tools/package_studio_clean.ps1:199: $xbfFiles = @(Get-ChildItem -LiteralPath $releaseOutput -Recurse -Filter '*.xbf' -File -ErrorAction SilentlyContinue)
+
+命中：tools/package_studio_clean.ps1:203:    $target = Join-Path $OutputDirectory $relative
+逐条源码核实：
+tools/package_studio_clean.ps1:202:     $relative = [System.IO.Path]::GetRelativePath($releaseOutput, $xbf.FullName)
+tools/package_studio_clean.ps1:203:     $target = Join-Path $OutputDirectory $relative
+tools/package_studio_clean.ps1:204:     $parent = Split-Path -Parent $target
+
+命中：tools/package_studio_clean.ps1:215:    $path = Join-Path $OutputDirectory $name
+逐条源码核实：
+tools/package_studio_clean.ps1:214: foreach ($name in $junk) {
+tools/package_studio_clean.ps1:215:     $path = Join-Path $OutputDirectory $name
+tools/package_studio_clean.ps1:216:     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force; Write-Host "   已移除调试物 $name" }
+
+命中：tools/package_studio_clean.ps1:216:    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force; Write-Host "   已移除调试物 $name" }
+逐条源码核实：
+tools/package_studio_clean.ps1:215:     $path = Join-Path $OutputDirectory $name
+tools/package_studio_clean.ps1:216:     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force; Write-Host "   已移除调试物 $name" }
+tools/package_studio_clean.ps1:217: }
+
+命中：tools/package_studio_clean.ps1:218:Get-ChildItem -LiteralPath $OutputDirectory -Filter '*.pdb' -File -ErrorAction SilentlyContinue |
+逐条源码核实：
+tools/package_studio_clean.ps1:217: }
+tools/package_studio_clean.ps1:218: Get-ChildItem -LiteralPath $OutputDirectory -Filter '*.pdb' -File -ErrorAction SilentlyContinue |
+tools/package_studio_clean.ps1:219:     Where-Object { $_.Name -like 'DirectML*' } |
+
+命中：tools/package_studio_clean.ps1:220:    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+逐条源码核实：
+tools/package_studio_clean.ps1:219:     Where-Object { $_.Name -like 'DirectML*' } |
+tools/package_studio_clean.ps1:220:     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+tools/package_studio_clean.ps1:221:
+
+命中：tools/package_studio_clean.ps1:224:    $path = Join-Path $OutputDirectory "ffmpeg-shared\$dll"
+逐条源码核实：
+tools/package_studio_clean.ps1:223: foreach ($dll in $ffmpegDlls) {
+tools/package_studio_clean.ps1:224:     $path = Join-Path $OutputDirectory "ffmpeg-shared\$dll"
+tools/package_studio_clean.ps1:225:     if (-not (Test-Path -LiteralPath $path)) { $problems.Add("出包缺少 ffmpeg-shared\$dll") }
+
+命中：tools/package_studio_clean.ps1:228:    $path = Join-Path $OutputDirectory "ffmpeg-shared\$dll"
+逐条源码核实：
+tools/package_studio_clean.ps1:227: foreach ($dll in $forbiddenDlls) {
+tools/package_studio_clean.ps1:228:     $path = Join-Path $OutputDirectory "ffmpeg-shared\$dll"
+tools/package_studio_clean.ps1:229:     if (Test-Path -LiteralPath $path) { $problems.Add("出包不该含 ffmpeg-shared\$dll（多余 95.7 MiB）") }
+
+命中：tools/package_studio_clean.ps1:231:$modelOut = Join-Path $OutputDirectory 'Assets\Models\orientation.onnx'
+逐条源码核实：
+tools/package_studio_clean.ps1:230: }
+tools/package_studio_clean.ps1:231: $modelOut = Join-Path $OutputDirectory 'Assets\Models\orientation.onnx'
+tools/package_studio_clean.ps1:232: if (-not (Test-Path -LiteralPath $modelOut)) { $problems.Add('出包缺少 Assets\Models\orientation.onnx') }
+
+命中：tools/package_studio_clean.ps1:233:$bossKey = Join-Path $OutputDirectory 'bosskey-agent\MediaTools.BossKeyAgent.exe'
+逐条源码核实：
+tools/package_studio_clean.ps1:232: if (-not (Test-Path -LiteralPath $modelOut)) { $problems.Add('出包缺少 Assets\Models\orientation.onnx') }
+tools/package_studio_clean.ps1:233: $bossKey = Join-Path $OutputDirectory 'bosskey-agent\MediaTools.BossKeyAgent.exe'
+tools/package_studio_clean.ps1:234: if (-not (Test-Path -LiteralPath $bossKey)) { $problems.Add('出包缺少 bosskey-agent\MediaTools.BossKeyAgent.exe') }
+
+命中：tools/package_studio_clean.ps1:235:$agentCore = Join-Path $OutputDirectory 'bosskey-agent\coreclr.dll'
+逐条源码核实：
+tools/package_studio_clean.ps1:234: if (-not (Test-Path -LiteralPath $bossKey)) { $problems.Add('出包缺少 bosskey-agent\MediaTools.BossKeyAgent.exe') }
+tools/package_studio_clean.ps1:235: $agentCore = Join-Path $OutputDirectory 'bosskey-agent\coreclr.dll'
+tools/package_studio_clean.ps1:236: if (-not (Test-Path -LiteralPath $agentCore)) { $problems.Add('出包缺少 bosskey-agent\coreclr.dll（守护进程又变成框架依赖，干净机会弹缺 .NET）') }
+
+命中：tools/package_studio_clean.ps1:237:$icon = Join-Path $OutputDirectory 'Assets\MediaTools.ico'
+逐条源码核实：
+tools/package_studio_clean.ps1:236: if (-not (Test-Path -LiteralPath $agentCore)) { $problems.Add('出包缺少 bosskey-agent\coreclr.dll（守护进程又变成框架依赖，干净机会弹缺 .NET）') }
+tools/package_studio_clean.ps1:237: $icon = Join-Path $OutputDirectory 'Assets\MediaTools.ico'
+tools/package_studio_clean.ps1:238: if (-not (Test-Path -LiteralPath $icon)) { $problems.Add('出包缺少 Assets\MediaTools.ico') }
+
+命中：tools/package_studio_clean.ps1:240:    if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $runtime))) {
+逐条源码核实：
+tools/package_studio_clean.ps1:239: foreach ($runtime in @('coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'Microsoft.UI.Xaml.dll', 'Microsoft.WindowsAppRuntime.dll')) {
+tools/package_studio_clean.ps1:240:     if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $runtime))) {
+tools/package_studio_clean.ps1:241:         $problems.Add("出包缺少 $runtime（主程序不是自包含，干净机需要预装 .NET / Windows App Runtime）")
+
+命中：tools/package_studio_clean.ps1:244:if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.exe'))) {
+逐条源码核实：
+tools/package_studio_clean.ps1:243: }
+tools/package_studio_clean.ps1:244: if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.exe'))) {
+tools/package_studio_clean.ps1:245:     $problems.Add('出包缺少 MediaTools.WinUI.exe')
+
+命中：tools/package_studio_clean.ps1:247:if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.pri'))) {
+逐条源码核实：
+tools/package_studio_clean.ps1:246: }
+tools/package_studio_clean.ps1:247: if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.pri'))) {
+tools/package_studio_clean.ps1:248:     $problems.Add('出包缺少 MediaTools.WinUI.pri（WinUI 资源索引，缺了程序启动即崩）')
+
+命中：tools/package_studio_clean.ps1:251:    if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $xbf))) {
+逐条源码核实：
+tools/package_studio_clean.ps1:250: foreach ($xbf in @('App.xbf', 'MainWindow.xbf', 'Pages\HomePage.xbf', 'Themes\StudioTokens.xbf')) {
+tools/package_studio_clean.ps1:251:     if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $xbf))) {
+tools/package_studio_clean.ps1:252:         $problems.Add("出包缺少 $xbf（编译后的 XAML，缺了对应页面白屏或启动崩溃）")
+
+命中：tools/package_studio_clean.ps1:257:    if (Test-Path -LiteralPath (Join-Path $OutputDirectory $exe)) {
+逐条源码核实：
+tools/package_studio_clean.ps1:256: foreach ($exe in @('ffmpeg.exe', 'ffprobe.exe')) {
+tools/package_studio_clean.ps1:257:     if (Test-Path -LiteralPath (Join-Path $OutputDirectory $exe)) {
+tools/package_studio_clean.ps1:258:         Write-Host "   注意：出包里带了 $exe；整理流程不依赖它，可自行删除。" -ForegroundColor DarkYellow
+
+命中：tools/package_studio_clean.ps1:262:$shippedDlls = @(Get-ChildItem -LiteralPath (Join-Path $OutputDirectory 'ffmpeg-shared') -Filter '*.dll' -File -ErrorAction SilentlyContinue)
+逐条源码核实：
+tools/package_studio_clean.ps1:261:
+tools/package_studio_clean.ps1:262: $shippedDlls = @(Get-ChildItem -LiteralPath (Join-Path $OutputDirectory 'ffmpeg-shared') -Filter '*.dll' -File -ErrorAction SilentlyContinue)
+tools/package_studio_clean.ps1:263: if ($shippedDlls.Count -ne $ffmpegDlls.Count) {
+
+命中：tools/package_studio_clean.ps1:275:Write-Step '5/5 生成 SHA256SUMS.txt 与 build-report.txt'
+逐条源码核实：
+tools/package_studio_clean.ps1:274: # ---------------------------------------------------------------- 5. 清单与报告
+tools/package_studio_clean.ps1:275: Write-Step '5/5 生成 SHA256SUMS.txt 与 build-report.txt'
+tools/package_studio_clean.ps1:276: $files = Get-ChildItem -LiteralPath $OutputDirectory -Recurse -File |
+
+命中：tools/package_studio_clean.ps1:276:$files = Get-ChildItem -LiteralPath $OutputDirectory -Recurse -File |
+逐条源码核实：
+tools/package_studio_clean.ps1:275: Write-Step '5/5 生成 SHA256SUMS.txt 与 build-report.txt'
+tools/package_studio_clean.ps1:276: $files = Get-ChildItem -LiteralPath $OutputDirectory -Recurse -File |
+tools/package_studio_clean.ps1:277:     Sort-Object FullName
+
+命中：tools/package_studio_clean.ps1:279:    $relative = [System.IO.Path]::GetRelativePath($OutputDirectory, $file.FullName) -replace '\\', '/'
+逐条源码核实：
+tools/package_studio_clean.ps1:278: $lines = foreach ($file in $files) {
+tools/package_studio_clean.ps1:279:     $relative = [System.IO.Path]::GetRelativePath($OutputDirectory, $file.FullName) -replace '\\', '/'
+tools/package_studio_clean.ps1:280:     "$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $relative"
+
+命中：tools/package_studio_clean.ps1:280:    "$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $relative"
+逐条源码核实：
+tools/package_studio_clean.ps1:279:     $relative = [System.IO.Path]::GetRelativePath($OutputDirectory, $file.FullName) -replace '\\', '/'
+tools/package_studio_clean.ps1:280:     "$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $relative"
+tools/package_studio_clean.ps1:281: }
+
+命中：tools/package_studio_clean.ps1:282:Set-Content -LiteralPath (Join-Path $OutputDirectory 'SHA256SUMS.txt') -Value $lines -Encoding utf8NoBOM
+逐条源码核实：
+tools/package_studio_clean.ps1:281: }
+tools/package_studio_clean.ps1:282: Set-Content -LiteralPath (Join-Path $OutputDirectory 'SHA256SUMS.txt') -Value $lines -Encoding utf8NoBOM
+tools/package_studio_clean.ps1:283:
+
+命中：tools/package_studio_clean.ps1:289:$report += "出包目录：$OutputDirectory"
+逐条源码核实：
+tools/package_studio_clean.ps1:288: $report += "仓库根：$repoRoot"
+tools/package_studio_clean.ps1:289: $report += "出包目录：$OutputDirectory"
+tools/package_studio_clean.ps1:290: $report += "配置：Release / win-x64 / self-contained / WindowsAppSDKSelfContained=true"
+
+命中：tools/package_studio_clean.ps1:304:        'orientation.onnx' { Join-Path $OutputDirectory 'Assets\Models\orientation.onnx' }
+逐条源码核实：
+tools/package_studio_clean.ps1:303:     $outPath = switch ($item.Name) {
+tools/package_studio_clean.ps1:304:         'orientation.onnx' { Join-Path $OutputDirectory 'Assets\Models\orientation.onnx' }
+tools/package_studio_clean.ps1:305:         'MediaTools.ico' { Join-Path $OutputDirectory 'Assets\MediaTools.ico' }
+
+命中：tools/package_studio_clean.ps1:305:        'MediaTools.ico' { Join-Path $OutputDirectory 'Assets\MediaTools.ico' }
+逐条源码核实：
+tools/package_studio_clean.ps1:304:         'orientation.onnx' { Join-Path $OutputDirectory 'Assets\Models\orientation.onnx' }
+tools/package_studio_clean.ps1:305:         'MediaTools.ico' { Join-Path $OutputDirectory 'Assets\MediaTools.ico' }
+tools/package_studio_clean.ps1:306:         default { Join-Path $OutputDirectory "ffmpeg-shared\$($item.Name)" }
+
+命中：tools/package_studio_clean.ps1:306:        default { Join-Path $OutputDirectory "ffmpeg-shared\$($item.Name)" }
+逐条源码核实：
+tools/package_studio_clean.ps1:305:         'MediaTools.ico' { Join-Path $OutputDirectory 'Assets\MediaTools.ico' }
+tools/package_studio_clean.ps1:306:         default { Join-Path $OutputDirectory "ffmpeg-shared\$($item.Name)" }
+tools/package_studio_clean.ps1:307:     }
+
+命中：tools/package_studio_clean.ps1:309:        $report += ("  {0}  {1}  {2:N0} B" -f (Get-FileHash -LiteralPath $outPath -Algorithm SHA256).Hash.ToLowerInvariant(), $item.Name, (Get-Item -LiteralPath $outPath).Length)
+逐条源码核实：
+tools/package_studio_clean.ps1:308:     if (Test-Path -LiteralPath $outPath) {
+tools/package_studio_clean.ps1:309:         $report += ("  {0}  {1}  {2:N0} B" -f (Get-FileHash -LiteralPath $outPath -Algorithm SHA256).Hash.ToLowerInvariant(), $item.Name, (Get-Item -LiteralPath $outPath).Length)
+tools/package_studio_clean.ps1:310:     }
+
+命中：tools/package_studio_clean.ps1:312:Set-Content -LiteralPath (Join-Path $OutputDirectory 'build-report.txt') -Value $report -Encoding utf8NoBOM
+逐条源码核实：
+tools/package_studio_clean.ps1:311: }
+tools/package_studio_clean.ps1:312: Set-Content -LiteralPath (Join-Path $OutputDirectory 'build-report.txt') -Value $report -Encoding utf8NoBOM
+tools/package_studio_clean.ps1:313:
+
+命中：tools/package_studio_clean.ps1:316:Write-Host "   目录：$OutputDirectory"
+逐条源码核实：
+tools/package_studio_clean.ps1:315: Write-Ok '干净自包含安装包已生成'
+tools/package_studio_clean.ps1:316: Write-Host "   目录：$OutputDirectory"
+tools/package_studio_clean.ps1:317: Write-Host ("   总计：{0:N0} 个文件，{1:N1} MiB" -f $files.Count, ($totalBytes / 1MB))
