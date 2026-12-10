@@ -1,0 +1,76 @@
+rg -n --with-filename "param|throw|New-Item|try|catch|finally|PrintWindow|manifest|Process.*Start" winui/evidence/studio-repair-1210-r3/collect-render.ps1
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:2:param(
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:12:if (Test-Path -LiteralPath $OutDir) { throw "证据目录已存在，拒绝覆盖：$OutDir" }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:14:if (-not (Test-Path -LiteralPath $exe)) { throw "主程序缺失：$exe" }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:15:if (Get-ChildItem -LiteralPath $AppDir -Filter safe-mode.ini -Recurse -File) { throw '包内禁止带 safe-mode.ini' }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:16:if (Get-Process -Name MediaTools.WinUI -ErrorAction SilentlyContinue) { throw '已有 Studio 进程，请先由其所有者退出；脚本不杀既有进程' }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:18:if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw '应用取证须用普通用户执行；仅 trace-render.ps1 提权' }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:19:New-Item -ItemType Directory -Path $OutDir | Out-Null
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:21:New-Item -ItemType Directory -Path $diag | Out-Null
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:30:    public delegate bool EnumProc(IntPtr hwnd, IntPtr parameter);
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:31:    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr parameter);
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:36:    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:45:        EnumWindows((hwnd, parameter) => {
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:61:$manifest = [ordered]@{
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:71:try {
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:72:    $start = [Diagnostics.ProcessStartInfo]::new($exe)
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:79:    $process = [Diagnostics.Process]::Start($start)
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:80:    $manifest.pid = $process.Id
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:88:    if ($hwnd -eq [IntPtr]::Zero) { throw '25秒内没有找到本次进程可见主窗口' }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:89:    $manifest.hwnd = '0x{0:X}' -f $hwnd.ToInt64()
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:93:        if ($process.HasExited) { throw "应用提前退出：$($process.ExitCode)" }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:95:        if (-not [StudioRenderCapture]::GetWindowRect($hwnd, [ref]$rect)) { throw '读取窗口边界失败' }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:100:        $entry = [ordered]@{
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:111:            try {
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:114:                    try { $entry.printWindowOk = [StudioRenderCapture]::PrintWindow($hwnd, $dc, 2) }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:115:                    finally { $graphics.ReleaseHdc($dc) }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:119:                $entry[$kind] = @{ path = $file; sha256 = (Get-FileHash -LiteralPath $file).Hash }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:120:            } finally { $graphics.Dispose(); $image.Dispose() }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:122:        $manifest.captures += $entry
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:124:    try { $manifest.modules = @($process.Modules | Where-Object { $_.ModuleName -match 'Microsoft.UI|dcomp|dwm|dxgi|d3d11|WindowsAppRuntime' } | Select-Object ModuleName, FileName, @{n='version';e={$_.FileVersionInfo.FileVersion}}) }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:125:    catch { $manifest.errors += "模块列表：$($_.Exception.Message)" }
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:126:    $manifest.processAlive = -not $process.HasExited
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:127:    $manifest.status = 'captured'
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:128:} catch {
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:129:    $manifest.status = 'failed'
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:130:    $manifest.errors += $_.Exception.ToString()
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:131:    throw
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:132:} finally {
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:133:    $manifest.foregroundAfter = [StudioRenderCapture]::GetForegroundWindow().ToInt64()
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:134:    $manifest.finished = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(8)).ToString('O')
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:139:    $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $OutDir 'manifest.json') -Encoding utf8
+winui/evidence/studio-repair-1210-r3/collect-render.ps1:141:Write-Output (Join-Path $OutDir 'manifest.json')
+rg -n --with-filename "param|throw|New-Item|wpr.exe|stateFile|LASTEXITCODE" winui/evidence/studio-repair-1210-r3/trace-render.ps1
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:2:param(
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:9:if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw '仅系统 ETW 采集需要管理员；应用取证仍须普通用户' }
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:10:New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:11:$stateFile = Join-Path $OutDir 'trace-state.json'
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:14:    if (Test-Path -LiteralPath $stateFile) { throw '已有会话记录，拒绝重复开启' }
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:17:    New-Item -ItemType Directory -Path $scratch | Out-Null
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:19:    $state | ConvertTo-Json | Set-Content -LiteralPath $stateFile -Encoding utf8
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:20:    & wpr.exe -start XAMLActivity -start DesktopComposition -start GPU -filemode -recordtempto $scratch -instancename $instance *> $log
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:21:    $result = $LASTEXITCODE
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:24:    $state | ConvertTo-Json | Set-Content -LiteralPath $stateFile -Encoding utf8
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:25:    if ($result -ne 0) { throw "WPR 启动失败，退出码 $result；不取消其他会话，见 $log" }
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:27:    $state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:28:    if ($state.status -ne 'recording') { throw "会话不是 recording：$($state.status)" }
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:30:    if (Test-Path -LiteralPath $etl) { throw 'ETL 已存在，拒绝覆盖' }
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:31:    & wpr.exe -stop $etl 'Studio修C3 PID与HWND见同次manifest' -skipPdbGen -instancename $state.instance *>> $log
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:32:    $result = $LASTEXITCODE
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:36:    $state | ConvertTo-Json | Set-Content -LiteralPath $stateFile -Encoding utf8
+winui/evidence/studio-repair-1210-r3/trace-render.ps1:37:    if ($result -ne 0) { throw "WPR 停止失败，退出码 $result；不得改用全局 cancel，保留日志" }
+rg -n --with-filename "FW-STEP-START|collect-render|Out-File|FW-STEP-EXIT" [LOCAL_PATH]
+[LOCAL_PATH] L($m){ "$(Get-Date -Format HH:mm:ss) $m" | Out-File -FilePath $log -Append -Encoding utf8 }
+[LOCAL_PATH] "FW-STEP-START $Step"
+[LOCAL_PATH]        'passive-collect'   { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$tools\collect-render.ps1" -AppDir $app -OutDir "$base\passive-app" -Mode passive 2>&1 | ForEach-Object { L $_ } }
+[LOCAL_PATH]        'probe-collect'     { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$tools\collect-render.ps1" -AppDir $app -OutDir "$base\probe-app" -Mode probe 2>&1 | ForEach-Object { L $_ } }
+[LOCAL_PATH]    L "FW-STEP-EXIT $LASTEXITCODE"
+[LOCAL_PATH]    "$LASTEXITCODE" | Out-File -FilePath $done -Encoding ascii
+[LOCAL_PATH]    '-1' | Out-File -FilePath $done -Encoding ascii
+rg -n --with-filename "schtasks|task-started|Wait-Done|TIMEOUT" [LOCAL_PATH]
+[LOCAL_PATH]        schtasks /Delete /TN $tn /F 2>&1 | Out-Null
+[LOCAL_PATH]        schtasks /Run /TN $tn 2>&1 | Out-Null
+[LOCAL_PATH]        "task-started $tn"
+[LOCAL_PATH] Wait-Done($step, $timeoutSec) {
+[LOCAL_PATH]    L "step $step TIMEOUT after ${timeoutSec}s"
+[LOCAL_PATH]    Wait-Done $s.step $s.timeout
