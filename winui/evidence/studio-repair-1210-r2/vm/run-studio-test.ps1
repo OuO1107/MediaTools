@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$AppDir,
     [Parameter(Mandatory = $true)][string]$OutDir,
-    [int]$WaitSeconds = 25
+    [int]$WaitSeconds = 25,
+    [switch]$NoPin
 )
 
 $ErrorActionPreference = 'Stop'
@@ -115,13 +116,15 @@ while ((Get-Date) -lt $deadline -and -not $process.HasExited) {
     Start-Sleep -Milliseconds 250
 }
 if ($hwnd -eq [IntPtr]::Zero) {
-    $process.Kill($true)
+    $process.Kill()
     throw "window not found: $exe"
 }
 Step "window-found $($hwnd.ToInt64())"
 
-# Pin to a known position inside the 1024x768 screen.
-[StudioCapture]::SetWindowPos($hwnd, [IntPtr]::Zero, 40, 40, 900, 650, 0x0010) | Out-Null
+# Pin to a known position inside the 1024x768 screen unless testing the app's own default size.
+if (-not $NoPin) {
+    [StudioCapture]::SetWindowPos($hwnd, [IntPtr]::Zero, 40, 40, 900, 650, 0x0010) | Out-Null
+}
 Start-Sleep -Seconds 8
 
 $bounds = [StudioCapture]::GetWindowBounds($hwnd)
@@ -184,5 +187,5 @@ Step 'done-written'
 
 $process.CloseMainWindow() | Out-Null
 Step 'close-sent'
-if (-not $process.WaitForExit(6000)) { $process.Kill($true) }
+if (-not $process.WaitForExit(6000)) { $process.Kill() }
 Step 'closed'

@@ -105,7 +105,7 @@ public sealed partial class MainWindow
             var tip = new ToolTip { Content = ToolTipService.GetToolTip(button), Placement = PlacementMode.Right,
                 HorizontalOffset = 12, CornerRadius = new(6), Padding = new(9, 5, 9, 5),
                 Background = StudioMotion.Brush(button, "StudioTextPrimaryBrush"),
-                Foreground = StudioMotion.Brush(button, "StudioWindowBrush"), Shadow = new ThemeShadow(), Translation = new(0, 0, 16) };
+                Foreground = StudioMotion.Brush(button, "StudioWindowBrush") };
             ToolTipService.SetToolTip(button, tip);
             void Paint(bool over) => StudioMotion.TintShapes(button.Content as DependencyObject,
                 StudioMotion.Brush(button, over || button.IsChecked == true ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 200);
@@ -316,7 +316,6 @@ internal static class StudioMotion
         if (root is Button button && !Wired.TryGetValue(root, out _))
         {
             Wired.Add(root, new object());
-            SetTransitions(button);
             if (button.Name is "SearchTrigger" || button.Name.EndsWith("Tile", StringComparison.Ordinal) || button.Name.StartsWith("Flow", StringComparison.Ordinal)) WireButtonColors(button);
             if (ShouldAnimatePress(button))
             {
@@ -360,11 +359,6 @@ internal static class StudioMotion
             : visual.Compositor.CreateCubicBezierEasingFunction(new(.16f, 1), new(.3f, 1)));
         animation.Duration = TimeSpan.FromMilliseconds(duration);
         visual.StartAnimation("Scale", animation);
-    }
-    private static void SetTransitions(DependencyObject root)
-    {
-        if (root is Border border) border.BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(200) };
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) SetTransitions(VisualTreeHelper.GetChild(root, i));
     }
     private static void WireButtonColors(Button button)
     {
