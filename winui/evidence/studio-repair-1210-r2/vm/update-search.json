@@ -1,0 +1,13 @@
+﻿{
+    "started":  "2026-12-10 12:33:21 +08:00",
+    "searchOnly":  true,
+    "count":  5,
+    "titles":  [
+                   "Windows Security platform更新 - KB5007651（版本10.0.29628.1000）",
+                   "Windows 恶意软件删除工具 x64 - v5.148 (KB890830)",
+                   "Microsoft Defender Antivirus 的安全智能更新 - KB2267602（版本 1.465.28.0）- 当前频道（广泛）",
+                   "2026-12 .NET Framework 安全更新 (KB5137299)",
+                   "2026-12 安全更新(KB5135566) (26300.10248)"
+               ],
+    "finished":  "2026-12-10 12:33:26 +08:00"
+}

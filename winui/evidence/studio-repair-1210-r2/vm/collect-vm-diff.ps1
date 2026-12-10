@@ -76,7 +76,7 @@ try {
 } catch { $result.vcppError = $_.Exception.Message }
 
 try {
-    $result.hotfix = @(Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 10 HotFixID, InstalledOn)
+    $result.hotfix = @(Get-HotFix | Select-Object -First 20 HotFixID, InstalledOn)
 } catch { $result.hotfixError = $_.Exception.Message }
 
 try {

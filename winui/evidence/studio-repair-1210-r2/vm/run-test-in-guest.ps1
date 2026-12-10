@@ -6,6 +6,7 @@ param(
     [string]$RunName = 'run-074446',
     [ValidateSet('Highest', 'Limited')][string]$RunLevel = 'Highest',
     [switch]$TransparencyOff,
+    [switch]$NoPin,
     [int]$TimeoutSeconds = 180
 )
 
@@ -32,7 +33,7 @@ $session = New-PSSession -VMName $VMName -Credential $credential
 try {
     Write-Log "session ok, app=$GuestApp out=$guestOut"
     $result = Invoke-Command -Session $session -ScriptBlock {
-        param($taskName, $guestApp, $guestOut, $runLevel, $transparencyOff)
+        param($taskName, $guestApp, $guestOut, $runLevel, $transparencyOff, $noPin)
         if ($transparencyOff) {
             Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name EnableTransparency -Value 0 -Type DWord -Force
         }
@@ -42,13 +43,14 @@ try {
         New-Item -ItemType Directory -Force -Path $guestOut | Out-Null
         $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument (
             '-NoProfile -ExecutionPolicy Bypass -File C:\MediaToolsQA\run-studio-test.ps1 ' +
-            "-AppDir `"$guestApp`" -OutDir `"$guestOut`" -WaitSeconds 25")
+            "-AppDir `"$guestApp`" -OutDir `"$guestOut`" -WaitSeconds 25" +
+            $(if ($noPin) { ' -NoPin' } else { '' }))
         $principal = New-ScheduledTaskPrincipal -UserId 'qa' -LogonType Interactive -RunLevel $runLevel
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
         Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Force | Out-Null
         Start-ScheduledTask -TaskName $taskName
         [ordered]@{ task = $taskName; started = $true }
-    } -ArgumentList $taskName, $GuestApp, $guestOut, $RunLevel, [bool]$TransparencyOff
+    } -ArgumentList $taskName, $GuestApp, $guestOut, $RunLevel, [bool]$TransparencyOff, [bool]$NoPin
     Write-Log ("task started: " + ($result | ConvertTo-Json -Compress))
 
     $done = $false
