@@ -151,7 +151,6 @@
   <x:Double x:Key="StudioMaterialHeight">20</x:Double>
   <x:Double x:Key="StudioMaterialSquareSize">20</x:Double>
   <x:Double x:Key="StudioMaterialImageDiameter">20</x:Double>
-  <x:Double x:Key="StudioShadowDepth">32</x:Double>
   <x:Double x:Key="StudioToastDurationMilliseconds">2600</x:Double>
   <x:Double x:Key="StudioNavigationBreakpoint">720</x:Double>
   <x:Double x:Key="StudioSearchBreakpoint">860</x:Double>
@@ -218,5 +217,4 @@
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButtons"><ItemsRepeater x:Name="InnerRepeater" HorizontalAlignment="Stretch"><ItemsRepeater.Layout><StackLayout Orientation="Vertical" Spacing="6"/></ItemsRepeater.Layout></ItemsRepeater></ControlTemplate></Setter.Value></Setter>
   </Style>
-  <ThemeShadow x:Key="StudioOverlayShadow" />
 </ResourceDictionary>

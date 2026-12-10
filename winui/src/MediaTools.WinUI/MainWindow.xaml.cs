@@ -86,9 +86,11 @@ public sealed partial class MainWindow : Window
         MediaTools.Core.Logging.AppLog.Info("WinUI", "窗口表面：纯色（Mica/SystemBackdrop 已禁用）");
         MediaTools.Core.Logging.AppLog.Info("WinUI", "窗口装饰：噪点层已禁用");
         MediaTools.Core.Logging.AppLog.Info("WinUI", "窗口装饰：CommandOverlay 改用实色（Acrylic 已移除）");
+        MediaTools.Core.Logging.AppLog.Info("WinUI", "窗口装饰：ThemeShadow/BrushTransition 已移除");
         StartupTrace.Mark("Studio.Backdrop.solid");
         StartupTrace.Mark("Studio.Noise.disabled");
         StartupTrace.Mark("Studio.Overlay.solid");
+        StartupTrace.Mark("Studio.CompositionDecorators.disabled");
     }
 
     private void RestoreSize(bool maximized)
