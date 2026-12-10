@@ -1,0 +1,49 @@
+﻿[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.0873267+08:00 pid=41504 thread=2 App.static.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.0884590+08:00 pid=41504 thread=2 App.static.handlers-ready
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.0888890+08:00 pid=41504 thread=2 App.UISettings.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.0924412+08:00 pid=41504 thread=2 App.UISettings.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.0940212+08:00 pid=41504 thread=2 App.ctor.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.1040820+08:00 pid=41504 thread=2 Studio.SafeMode 无
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.1148998+08:00 pid=41504 thread=2 App.InitializeComponent.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.1176316+08:00 pid=41504 thread=2 App.InitializeComponent.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.1177579+08:00 pid=41504 thread=2 App.Settings.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.1511371+08:00 pid=41504 thread=2 App.Settings.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.1512568+08:00 pid=41504 thread=2 App.ctor.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.1944394+08:00 pid=41504 thread=2 App.OnLaunched.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.1945773+08:00 pid=41504 thread=2 App.AccentResources.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.2101380+08:00 pid=41504 thread=2 App.AccentResources.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.2102848+08:00 pid=41504 thread=2 App.ApplyTheme.before-window.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.2203868+08:00 pid=41504 thread=2 App.ApplyTheme.before-window.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.2205044+08:00 pid=41504 thread=2 App.MainWindow.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.2442681+08:00 pid=41504 thread=2 MainWindow.InitializeComponent.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.2861111+08:00 pid=41504 thread=2 MainWindow.InitializeComponent.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.3124304+08:00 pid=41504 thread=2 Studio.Backdrop.solid
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.3125214+08:00 pid=41504 thread=2 Studio.Noise.disabled
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.3125740+08:00 pid=41504 thread=2 Studio.Overlay.solid
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.3126234+08:00 pid=41504 thread=2 Studio.CompositionDecorators.disabled
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.4765852+08:00 pid=41504 thread=2 Studio.Navigated bosskey
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.4777240+08:00 pid=41504 thread=2 App.MainWindow.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.4778315+08:00 pid=41504 thread=2 App.SetIcon.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.4793189+08:00 pid=41504 thread=2 App.SetIcon.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.4797352+08:00 pid=41504 thread=2 App.ApplyTheme.before-activate.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.4814795+08:00 pid=41504 thread=2 App.ApplyTheme.before-activate.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.4817249+08:00 pid=41504 thread=2 App.Activate.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.4827139+08:00 pid=41504 thread=2 Studio.Present.cloak
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.4920053+08:00 pid=41504 thread=2 Studio.InitialRect.before-show 2620,60,1024,720
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.5022654+08:00 pid=41504 thread=2 App.Activate.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.5023996+08:00 pid=41504 thread=2 App.TrayApplicationIcon.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.5368662+08:00 pid=41504 thread=2 App.TrayApplicationIcon.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.5373868+08:00 pid=41504 thread=2 App.OnLaunched.end
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.7360308+08:00 pid=41504 thread=2 Studio.ShellLoaded page=bosskey
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:50.7749171+08:00 pid=41504 thread=2 Studio.Present.first-frame
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:52:58.1725732+08:00 pid=41504 thread=2 App.RuntimeFailure
+托盘图标创建失败；窗口不会隐藏，关闭窗口将正常退出。
+System.InvalidOperationException HRESULT=0x80131509
+System.InvalidOperationException: TryCreate failed.
+   at H.NotifyIcon.Core.TrayIcon.Create() in /_/src/libs/H.NotifyIcon/Core/TrayIcon.cs:line 332
+   at H.NotifyIcon.TaskbarIcon.ForceCreate(Boolean enablesEfficiencyMode) in /_/src/libs/H.NotifyIcon.Shared/TaskbarIcon.cs:line 128
+   at MediaTools.WinUI.TrayApplicationIcon..ctor(DispatcherQueue queue, Action show, Action exit)
+   at MediaTools.WinUI.App.CreateTray()
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:53:08.8308535+08:00 pid=41504 thread=2 App.WindowClosed.begin
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:53:08.8312307+08:00 pid=41504 thread=2 App.WindowClosed.Exit
+[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T14:53:08.8926193+08:00 pid=41504 thread=1 ProcessExit code=0
