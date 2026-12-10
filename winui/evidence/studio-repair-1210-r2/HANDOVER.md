@@ -108,6 +108,6 @@ MTQA：`[LOCAL_PATH]
 
 ## 8. Git / 发信
 
-- 功能提交 `27f5053`（去 ThemeShadow/BrushTransition），已推 `origin/feat/studio-ui-refactor`。
-- 交接文档提交见本次收尾推送；分支未合并。
-- 本单 R2 交接信：已发，key 见交卷回复（`letters/20261210T...-zcode-home-Studio-C.txt`）。
+- 功能提交 `27f5053`（去 ThemeShadow/BrushTransition），文档提交 `0c5db1a`，
+  均已推 `origin/feat/studio-ui-refactor`；分支未合并。
+- 本单 R2 交接信：已发，`letters/20261210T051642Z-zcode-home-Studio-C.txt`（HTTP 200）。
