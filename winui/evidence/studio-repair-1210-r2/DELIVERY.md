@@ -56,4 +56,4 @@
 
 ## 六、发信
 
-- 本单 R2 交接信：已发，key 见交卷回复。
+- 本单 R2 交接信：已发，`letters/20261210T051642Z-zcode-home-Studio-C.txt`（HTTP 200）。
