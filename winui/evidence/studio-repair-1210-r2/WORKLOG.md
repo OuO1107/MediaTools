@@ -173,3 +173,40 @@ UIA 继续更新，DWM 呈现的却是 backdrop 的白色兜底，所以窗口�
 
 - 对照提交 `3db79db`，已推 `origin/feat/studio-ui-refactor`；R2 对照交付信
   `letters/20261210T030241Z-zcode-home-Studio-C.txt`（HTTP 200）。
+
+## 八、噪点排除后的 Acrylic + 窗口状态对照（2026-12-10 11:26）
+
+王姐在 MTQA 复验 105836（去噪点层）：
+
+- 应用日志 11:15:38.822 `窗口装饰：噪点层已禁用`；StartupDiagnostics：
+  `Studio.Backdrop.solid` → `Studio.Noise.disabled` → cloak → ShellLoaded → `first-frame`，
+  无 timeout/reattach。
+- PrintWindow 内容区仍 **2.72%**，抓图与 101707 空白图 sha256 相同；整窗纯白。
+- 包 771 文件 / 574,631,853 B、模块归属、启动方式一致。
+- 结论：**噪点层线排除**，Mica/噪点两个单变量都无效。
+
+本轮改动：
+
+- `MainWindow.xaml` 的 `CommandOverlay`：`AcrylicBrush` → `SolidColorBrush`
+  （`StudioOverlayTintColor`，Opacity 0.55），消除 Acrylic 合成依赖。
+- `FirstFramePresenter` 增加窗口状态探针：真实 `SetCloak(false)` 结果、`DWMWA_CLOAKED`、
+  `HWND/root/owner/Visible/Iconic/style/exStyle/rect/client`，在 first-frame/+1s/timeout/reattach 落盘。
+- 启动应用日志新增 `窗口装饰：CommandOverlay 改用实色（Acrylic 已移除）`，StartupDiagnostics 新增
+  `Studio.Overlay.solid`。
+
+开发 VM 读数（正常）：
+
+```text
+窗口装饰：CommandOverlay 改用实色（Acrylic 已移除）
+首帧已显示：解除cloak=ok DWM_CLOAKED=0
+窗口状态[first-frame] hwnd=0x302BE root=0x302BE owner=0x0 visible=True iconic=False cloaked=0 style=0x14CF0000 ex=0x100 rect=40,40,940,690 client=884x642
+窗口状态[first-frame+1s] 同上
+```
+
+- Release Rebuild 0 警告 0 错误（`build-r2-acrylic-off.log`）。
+- 新包 `dist/studio-clean-20261210-112427`，771 文件 / 574,630,911 B
+  （`package-r2-acrylic-off.log`）；074446/101707/105836 均保留。
+- 开发 VM 内容区 **62.18%**（无 Acrylic/噪点），`vm/guest-evidence/run-112427/`。
+
+下一步：王姐在 MTQA 复验 112427，重点回传 `窗口状态` 四组读数。`visible=True/cloaked=0`
+仍空白则排除 cloak/句柄问题；`visible=False/cloaked!=0` 则直接修显示链。

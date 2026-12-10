@@ -2,63 +2,78 @@
 
 - 任务：`studio-repair-1210-r2`（短名 `Studio修C`）
 - 基线：`feat/studio-ui-refactor @ 35c4509`
-- 当前结论：101707（去 Mica/SystemBackdrop）在 MTQA 复验**仍未通过**；solid/first-frame 都在，
-  内容区仍 2.72%。Mica 线排除，按上一版约定进入**去噪点层**对照包 105836。
+- 当前结论：105836（去噪点层）在 MTQA **仍未通过**，噪点线排除。按约定进入下一轮：
+  把 `CommandOverlay` 的 `AcrylicBrush` 换成实色（唯一视觉变量），同时给应用加窗口状态探针，
+  用 MTQA 自己报出的 `visible/iconic/DWMWA_CLOAKED/style/rect` 判断 `MainWindowHandle=0`
+  是句柄怪癖还是窗口仍被 cloak/隐藏。
 
-## 一、MTQA 对 101707 的复验（王姐 2026-12-10 10:50）
+## 一、MTQA 对 105836 的复验（王姐 2026-12-10 11:15）
 
-- 应用日志有 `窗口表面：纯色（Mica/SystemBackdrop 已禁用）` 和 `首帧已显示：窗口已解除 cloak。`
-- StartupDiagnostics：`Studio.Backdrop.solid` → cloak → ShellLoaded → `first-frame`；无 timeout / reattach。
-- 单实例 WinUI pid 9836，BossKeyAgent 握手/热键都成功；包 771 文件 / 574,632,994 B，模块归属不变。
-- PrintWindow ok=True，**内容区非白 2.72%、标题区 1.88%**，与 074446 的 2.57% 基本一致；
-  整窗纯白，仅标题栏三键。截图：
-  `D:\muse\MediaTools-qa-baseline\evidence\screenshots\20261210\HEAD-04-retestC2-20261210.png`。
-- 诊断全文：`D:\muse\MediaTools-qa-baseline\guest-diag-r2.log`（10:53:24 段）。
+- 应用日志 11:15:38.822 `窗口装饰：噪点层已禁用`；StartupDiagnostics：
+  `Studio.Backdrop.solid` → `Studio.Noise.disabled` → cloak → ShellLoaded → `first-frame`；
+  无 timeout / reattach。
+- 单实例 WinUI pid 6952；包 771 文件 / 574,631,853 B；模块归属、启动方式、环境变量都一致。
+- PrintWindow ok=True，内容区非白 **2.72%**、标题区 1.88%；抓图与 101707 空白图 **sha256 相同**。
+- 截图：`D:\muse\MediaTools-qa-baseline\evidence\screenshots\20261210\HEAD-05-retestC3-20261210.png`。
+- 诊断全文：`D:\muse\MediaTools-qa-baseline\guest-diag-r2.log`（11:18:52 段）。
 
-## 二、本轮改动：噪点层对照
+## 二、本轮改动
 
-只动一个变量，验证 `NoiseLayer` 的 12 张 256×256 瓦片是否是内容岛不上屏的触发点：
+视觉变量只动一个：`CommandOverlay` 的 `AcrylicBrush` 改为无合成依赖的实色画刷：
 
-1. 从 `MainWindow.xaml` 删除 `<Canvas x:Name="NoiseLayer" .../>`。
-2. 从 `MainWindow.Visuals.cs` 删除 `_noise`、`_noiseColumns/_noiseRows`、`UpdateNoise()`，
-   不再创建任何噪点 `Image` 子元素。
-3. 删除 `MainWindow.xaml.cs` / `MainWindow.TitleBar.cs` 里的 `UpdateNoise()` 调用。
-4. 启动时同时写 `Studio.Noise.disabled` 和应用日志“窗口装饰：噪点层已禁用”。
-5. Mica 线保持上一版的纯色外壳，不回退。
+```xml
+<Grid.Background><SolidColorBrush Color="{ThemeResource StudioOverlayTintColor}" Opacity="0.55" /></Grid.Background>
+```
+
+同时给 `FirstFramePresenter` 加窗口状态探针（非行为改动）：
+
+- 记录真实 `SetCloak(false)` 结果和 `DWMWA_CLOAKED`；
+- 记录 `HWND / root / owner / IsWindowVisible / IsIconic / style / exStyle / windowRect / clientSize`；
+- 在 `first-frame`、`first-frame+1s`、`timeout`、`reattach` 各落一条应用日志。
+
+Mica 与噪点层继续保持上一版的移除状态，不回退。
 
 ## 三、复现条件与方法
 
 - 失败现场：MTQA（Win11 26300 / Hyper-V Video / 无独显 / 4 vCPU 8 GB），
-  计划任务 `MTVerify2-RetestC2`（qa / Highest / 无参数）；空白像素 2.72%。
-- 开发对照：`StudioReproR2`（Win11 26300 / Hyper-V Video / 无独显 / 2 vCPU 4 GB），
+  计划任务 `MTVerify2-RetestC3`（qa / Highest / 无参数）；空白像素 2.72%。
+- 开发对照：`StudioReproR2`（Win11 26300 / Hyper-V Video / 无独显 / 2 vCPU 4 GB）；
   同包正常；最小 WinUI 窗同机 49.03%。开发 VM 不能复现空白，定位以 MTQA 现场为准。
-- 取证工具：`vm/run-studio-test.ps1`、`vm/run-test-in-guest.ps1`、`vm/check-modules.ps1`、
-  `vm/analyze_capture.py`；失败现场与开发对照使用同一套 PrintWindow/像素口径。
+- 取证：同一套 `vm/run-studio-test.ps1` + `analyze_capture.py`；窗口状态由应用自己写进
+  `%APPDATA%\MediaTools\logs\2026-12-10.log`。
 
 ## 四、构建、出包、开发 VM 验证
 
 | 项 | 结果 | 证据 |
 | --- | --- | --- |
-| Release Rebuild | **0 警告 0 错误** | `build-r2-noise-off.log` |
-| 新对照包 | `dist/studio-clean-20261210-105836`，**771 文件 / 574,631,853 B** | `package-r2-noise-off.log`、`build-report.txt` |
-| 旧包 | `074446`、`101707` 均保留未覆盖 | dist 目录 |
-| 开发 VM | `Studio.Noise.disabled` + `first-frame`；PrintWindow 内容区 **62.19%**（去掉噪点纹理后自然低于 77.79%）；应用日志有“窗口装饰：噪点层已禁用” | `vm/guest-evidence/run-105836/` |
+| Release Rebuild | **0 警告 0 错误** | `build-r2-acrylic-off.log` |
+| 新对照包 | `dist/studio-clean-20261210-112427`，**771 文件 / 574,630,911 B** | `package-r2-acrylic-off.log`、`build-report.txt` |
+| 旧包 | `074446` / `101707` / `105836` 均保留未覆盖 | dist 目录 |
+| 开发 VM | `Studio.Overlay.solid` + `first-frame`；内容区 **62.18%** | `vm/guest-evidence/run-112427/` |
 
-## 五、请王姐复验 105836
+开发 VM 的应用日志关键读数：
 
-1. 取 `dist/studio-clean-20261210-105836\` 整个目录，拷到 MTQA，按原计划任务启动。
-2. 预期应用日志新增 `窗口装饰：噪点层已禁用`；StartupDiagnostics 有 `Studio.Noise.disabled`。
-3. 若窗口正常显示，说明噪点瓦片就是内容岛不上屏的触发点，后续再把噪点以更安全的方式（例如
-   内容后面的单层低透明度画刷）加回或直接去掉。
-4. 若仍纯白，请回传本次 StartupDiagnostics/应用日志/截图；下一轮同时查 `CommandOverlay` 的
-   `AcrylicBrush`（默认 Collapsed，但画刷仍在视觉树里）和 pid 9836 的
-   `MainWindowHandle=0`/`DWMWA_CLOAKED` 状态（窗口看得见但句柄为 0，需确认是否 cloak/宿主窗口问题），
-   继续做单变量对照。
+```text
+窗口装饰：CommandOverlay 改用实色（Acrylic 已移除）
+首帧已显示：解除cloak=ok DWM_CLOAKED=0
+窗口状态[first-frame] hwnd=0x302BE root=0x302BE owner=0x0 visible=True iconic=False cloaked=0 style=0x14CF0000 ex=0x100 rect=40,40,940,690 client=884x642
+窗口状态[first-frame+1s] ... visible=True iconic=False cloaked=0 ...
+```
+
+## 五、请王姐复验 112427
+
+1. 取 `dist/studio-clean-20261210-112427\` 整个目录，拷到 MTQA，按原计划任务启动。
+2. 预期应用日志新增 `窗口装饰：CommandOverlay 改用实色（Acrylic 已移除）`，以及
+   `窗口状态[first-frame] ...` / `[first-frame+1s] ...` 两条。
+3. 请把这四条读数原样回传：`visible=`、`iconic=`、`cloaked=`、`style=`/`ex=`、`rect=`/`client=`。
+   - 若 `visible=True iconic=False cloaked=0` 且窗口仍纯白：`MainWindowHandle=0` 是 WinUI 句柄怪癖，
+     继续查其它根级合成元素/页面呈现；
+   - 若 `visible=False` 或 `cloaked!=0`：说明窗口仍被 cloak/隐藏，下一轮直接修 uncloak/显示链。
+4. 若仍空白，请同时回传 StartupDiagnostics、应用日志全文和新截图。
 
 ## 六、状态
 
-- 应用源码改动只在 `winui/src/MediaTools.WinUI`；对照提交 `3db79db`，已推
-  `origin/feat/studio-ui-refactor`；**未合主线、未删分支**。
-- MTQA、`baseline-win11-ready`、脏样本原件、旧包 074446/101707 均未触碰。
+- 应用源码改动只在 `winui/src/MediaTools.WinUI`；分支 `feat/studio-ui-refactor`，
+  本轮提交/推送见交卷回复；**未合主线、未删分支**。
+- MTQA、`baseline-win11-ready`、脏样本原件、旧包均未触碰。
 - 开发复现 VM 已打检查点并关机。
-- R2 对照交付信：已发，key `letters/20261210T030241Z-zcode-home-Studio-C.txt`（HTTP 200）。
