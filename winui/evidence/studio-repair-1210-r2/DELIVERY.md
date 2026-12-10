@@ -67,7 +67,8 @@ UI 线程继续出帧、UIA 继续更新，DWM 呈现的却是 backdrop 的白�
 
 ## 六、边界与状态
 
-- 应用源码改动只在 `winui/src/MediaTools.WinUI`；分支 `feat/studio-ui-refactor`，提交见本次推送，
-  **未合主线、未删分支**。
+- 应用源码改动只在 `winui/src/MediaTools.WinUI`；修复提交 `3199899`，已推
+  `origin/feat/studio-ui-refactor`，**未合主线、未删分支**。
 - MTQA、`baseline-win11-ready`、脏样本原件、旧包 074446 均未触碰。
 - 开发复现 VM 已打检查点 `baseline-repro-074446`；新包验证后可关机保留。
+- R2 修复交付信：已发，key `letters/20261210T022311Z-zcode-home-Studio-C.txt`（HTTP 200）。

@@ -135,11 +135,11 @@ UIA 继续更新，DWM 呈现的却是 backdrop 的白色兜底，所以窗口�
 
 ## 六、当前状态与边界
 
-- 应用源码改动只在 `winui/src/MediaTools.WinUI`；分支 `feat/studio-ui-refactor`，提交见本次推送；
-  **未合主线、未删分支**。
+- 应用源码改动只在 `winui/src/MediaTools.WinUI`；修复提交 `3199899`，已推
+  `origin/feat/studio-ui-refactor`；**未合主线、未删分支**。
 - MTQA、`baseline-win11-ready`、脏样本原件、旧包 074446 均未触碰。
 - 开发复现 VM 已打检查点 `baseline-repro-074446`；新包验证后关机保留。
 - 下一步：王姐在 MTQA 复验新包；若仍空白，按交付文档第五节的下一嫌疑（NoiseLayer 12 张
   256×256 噪点瓦片）再做去噪点层对照包。
 - R2 信：此前待决信 `letters/20261210T014805Z-zcode-home-Studio-C.txt`（HTTP 200）；
-  本轮修复交付信见交卷回复。
+  本轮修复交付信 `letters/20261210T022311Z-zcode-home-Studio-C.txt`（HTTP 200）。
