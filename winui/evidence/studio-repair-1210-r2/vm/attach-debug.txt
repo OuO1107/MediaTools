@@ -1,0 +1,37 @@
+state:
+
+State : Running
+
+
+harddisks:
+
+ControllerType ControllerNumber ControllerLocation Path
+-------------- ---------------- ------------------ ----
+          SCSI                0                  0 D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r2\vm…
+
+
+dvds:
+
+ControllerNumber ControllerLocation Path
+---------------- ------------------ ----
+               0                  1 D:\muse\MediaTools-qa-baseline\installers\Win11_Chinese_Simplified_x64.iso
+
+
+vhd:
+
+Path       : D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r2\vm\answer.vhdx
+Attached   : False
+DiskNumber : 
+Size       : 67108864
+FileSize   : 37748736
+
+
+try add:
+add error: 
+after:
+
+ControllerType ControllerNumber ControllerLocation Path
+-------------- ---------------- ------------------ ----
+          SCSI                0                  0 D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r2\vm…
+
+

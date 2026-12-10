@@ -31,7 +31,6 @@ public sealed partial class MainWindow : Window
     private readonly Queue<StudioToast> _toasts = new();
     private readonly global::Windows.UI.ViewManagement.UISettings _motionSettings = new();
     private double _normalWidth, _normalHeight;
-    private ShellBackdrop? _backdrop;
     private FirstFramePresenter? _firstFrame;
     private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, BossKeyNav, SettingsNav };
     internal static MainWindow? ActiveShell { get; private set; }
@@ -72,24 +71,20 @@ public sealed partial class MainWindow : Window
 
     private void ConfigureBackdrop()
     {
+        // 干净 VM 上窗口级 Mica/SystemBackdrop 会静默接管内容岛目标：首帧已出、
+        // UIA 树和时间码都活着，但 DWM 只画了 backdrop 的白色兜底，内容像素不上屏。
+        // 这里统一使用应用自己的纯色外壳，不再创建任何 SystemBackdrop。
+        SystemBackdrop = null;
         try
         {
-            // 远程会话里系统材质不会生效；直接走纯色表面，少一条可能挂住内容岛的路径。
-            if (!FirstFramePresenter.IsRemoteSession && Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
-            {
-                // 自持 SystemBackdropConfiguration，主题切换时实时改写，不再只建一次。
-                _backdrop = new ShellBackdrop(Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt);
-                SystemBackdrop = _backdrop;
-            }
-            else ShellRoot.Background = StudioMotion.Brush(ShellRoot, "StudioSurfaceCardBrush");
+            ShellRoot.Background = StudioMotion.Brush(ShellRoot, "StudioWindowBrush");
         }
         catch (Exception error)
         {
-            SystemBackdrop = null;
-            _backdrop = null;
-            ShellRoot.Background = StudioMotion.Brush(ShellRoot, "StudioSurfaceCardBrush");
-            Host.ReportRuntimeFailure("云母材质不可用，已使用安全表面色。", error);
+            Host.ReportRuntimeFailure("外壳纯色表面不可用。", error);
         }
+        MediaTools.Core.Logging.AppLog.Info("WinUI", "窗口表面：纯色（Mica/SystemBackdrop 已禁用）");
+        StartupTrace.Mark("Studio.Backdrop.solid");
     }
 
     private void RestoreSize(bool maximized)
@@ -104,14 +99,7 @@ public sealed partial class MainWindow : Window
     {
         _loaded = true;
         InstallShellVisuals();
-        if (_backdrop?.Failed == true)
-        {
-            SystemBackdrop = null;
-            _backdrop = null;
-            Host.ReportRuntimeFailure("云母材质在本次会话不可用，已使用安全表面色。",
-                new InvalidOperationException("Mica 控制器未能挂到窗口内容岛。"));
-        }
-        // 首次真正可见后立刻把外壳底色/标题栏/Mica 打到当前主题，避免解析期定值残留。
+        // 首次真正可见后立刻把外壳底色/标题栏打到当前主题，避免解析期定值残留。
         ApplyShellSurfaces();
         UpdateLayout();
         UpdateTitleBarColors();

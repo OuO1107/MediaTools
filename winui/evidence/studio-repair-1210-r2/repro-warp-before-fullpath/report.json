@@ -1,0 +1,49 @@
+{
+  "started": "2026-12-10 08:58:59 +08:00",
+  "pid": 31212,
+  "hwnd": 25493948,
+  "dpi": 144,
+  "windowRect": [
+    40,
+    40,
+    1810,
+    1240
+  ],
+  "captureRect": [
+    40,
+    40,
+    1810,
+    1240
+  ],
+  "screenshot": "D:\\muse\\MediaTools-studio-ui\\winui\\evidence\\studio-repair-1210-r2\\repro-warp-before-fullpath\\window.png",
+  "modules": [
+    {
+      "name": "coreclr.dll",
+      "path": "D:\\muse\\MediaTools-studio-ui\\dist\\studio-clean-20261210-074446\\coreclr.dll"
+    },
+    {
+      "name": "hostfxr.dll",
+      "path": "D:\\muse\\MediaTools-studio-ui\\dist\\studio-clean-20261210-074446\\hostfxr.dll"
+    },
+    {
+      "name": "hostpolicy.dll",
+      "path": "D:\\muse\\MediaTools-studio-ui\\dist\\studio-clean-20261210-074446\\hostpolicy.dll"
+    },
+    {
+      "name": "Microsoft.UI.Xaml.dll",
+      "path": "D:\\muse\\MediaTools-studio-ui\\dist\\studio-clean-20261210-074446\\Microsoft.UI.Xaml.dll"
+    },
+    {
+      "name": "Microsoft.WindowsAppRuntime.dll",
+      "path": "D:\\muse\\MediaTools-studio-ui\\dist\\studio-clean-20261210-074446\\Microsoft.WindowsAppRuntime.dll"
+    }
+  ],
+  "foreignRuntimeModules": [],
+  "diagnostics": [
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T08:58:54.0148467+08:00 pid=31212 thread=2 Studio.Navigated bosskey",
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T08:58:54.0210313+08:00 pid=31212 thread=2 Studio.Present.cloak",
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T08:58:54.2440860+08:00 pid=31212 thread=2 Studio.ShellLoaded page=bosskey",
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T08:58:54.2682452+08:00 pid=31212 thread=2 Studio.Present.first-frame"
+  ],
+  "diagnosticsFile": "D:\\muse\\MediaTools-studio-ui\\winui\\evidence\\studio-repair-1210-r2\\repro-warp-before-fullpath\\diagnostics\\startup-20261210-085853.6375358-p31212.log"
+}

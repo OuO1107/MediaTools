@@ -68,6 +68,7 @@ internal sealed class FirstFramePresenter : IDisposable
         SetCloak(false);
         _cloaked = false;
         StartupTrace.Mark("Studio.Present.first-frame");
+        MediaTools.Core.Logging.AppLog.Info("WinUI", "首帧已显示：窗口已解除 cloak。");
     }
 
     private void OnTimeout()
@@ -77,6 +78,7 @@ internal sealed class FirstFramePresenter : IDisposable
         SetCloak(false);
         _cloaked = false;
         StartupTrace.Mark("Studio.Present.timeout");
+        MediaTools.Core.Logging.AppLog.Info("WinUI", "首帧超时：已解除 cloak。");
         // 启动即隐藏（托盘）或最小化（--minimized）的窗口不做重挂，只把 cloak 摘掉。
         // 最小化窗口的 IsWindowVisible 仍为真，必须单独用 IsIconic 排除。
         if (_recovered || !IsWindowVisible(_hwnd) || IsIconic(_hwnd)) return;
@@ -91,6 +93,7 @@ internal sealed class FirstFramePresenter : IDisposable
         ShowWindow(_hwnd, SwShowNoActivate);
         RedrawWindow(_hwnd, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwErase | RdwFrame);
         StartupTrace.Mark("Studio.Present.reattach");
+        MediaTools.Core.Logging.AppLog.Info("WinUI", "首帧超时：已执行一次隐藏/显示重挂。");
     }
 
     private void StopWatching()

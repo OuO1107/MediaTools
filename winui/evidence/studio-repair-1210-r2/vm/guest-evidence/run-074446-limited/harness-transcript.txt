@@ -1,0 +1,18 @@
+﻿**********************
+Windows PowerShell 脚本开始
+开始时间: 20261210093800
+用户名: STUDIOREPROR2\qa
+RunAs 用户: STUDIOREPROR2\qa
+配置名称: 
+计算机: STUDIOREPROR2 (Microsoft Windows NT 10.0.26300.0)
+主机应用程序: powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\MediaToolsQA\run-studio-test.ps1 -AppDir C:\MediaToolsQA\app074446 -OutDir C:\MediaToolsQA\evidence\run-074446-limited -WaitSeconds 25
+进程 ID: 5860
+PSVersion: 5.1.26100.9818
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.9818
+BuildVersion: 10.0.26100.9818
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************

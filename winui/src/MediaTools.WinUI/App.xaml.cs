@@ -63,9 +63,8 @@ namespace MediaTools.WinUI
                     _ => ElementTheme.Default
                 };
                 // RequestedTheme 只下发子树；承载它的元素自身解析期定值的 ThemeResource 不会重解析，
-                // 所以外壳底色、导航轨、Mica、标题栏必须显式重打一次（#2 拼花的根因）。
+                // 所以外壳底色、导航轨、标题栏必须显式重打一次（#2 拼花的根因）。
                 _window.ApplyShellSurfaces();
-                _window.SyncBackdropTheme();
             }
             UpdateSystemColorSubscription(saved.FollowAccentColor);
         }

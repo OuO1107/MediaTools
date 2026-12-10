@@ -1,0 +1,104 @@
+=== VMs ===
+
+Name                          State Generation Path
+----                          ----- ---------- ----
+MediaTools-QA-CleanWin-Base Running          2 E:\MediaTools-QA-VM\base\MediaTools-QA-CleanWin-Base
+StudioReproR2                   Off          2 D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r2\vm\Stu…
+
+
+=== VM StudioReproR2 ===
+
+ParentCheckpointId                  : 
+ParentCheckpointName                : 
+VMName                              : StudioReproR2
+VMId                                : f38ea032-705a-47a8-9ff4-4beb51539d1c
+CheckpointFileLocation              : D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r2\vm\StudioReproR2
+ConfigurationLocation               : D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r2\vm\StudioReproR2
+GuestStatePath                      : D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r2\vm\StudioReproR2\Virtual Machines\F38EA032-705A-47A8-9FF4-4BEB51539D1C.vmgs
+SmartPagingFileInUse                : False
+SmartPagingFilePath                 : D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r2\vm\StudioReproR2
+SnapshotFileLocation                : D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r2\vm\StudioReproR2
+AutomaticStartAction                : StartIfRunning
+AutomaticStartDelay                 : 0
+AutomaticStopAction                 : Save
+AutomaticCriticalErrorAction        : Pause
+AutomaticCriticalErrorActionTimeout : 30
+AutomaticCheckpointsEnabled         : True
+CPUUsage                            : 0
+MemoryAssigned                      : 0
+MemoryDemand                        : 0
+MemoryStatus                        : 
+NumaAligned                         : 
+NumaNodesCount                      : 1
+NumaSocketCount                     : 1
+Heartbeat                           : 
+IntegrationServicesState            : 
+IntegrationServicesVersion          : 0.0
+Uptime                              : 00:00:00
+OperationalStatus                   : {Ok}
+PrimaryOperationalStatus            : Ok
+SecondaryOperationalStatus          : 
+StatusDescriptions                  : {正常运行}
+PrimaryStatusDescription            : 正常运行
+SecondaryStatusDescription          : 
+Status                              : 正常运行
+ReplicationHealth                   : NotApplicable
+ReplicationMode                     : None
+ReplicationState                    : Disabled
+ResourceMeteringEnabled             : False
+CheckpointType                      : Standard
+EnhancedSessionTransportType        : VMBus
+Groups                              : {}
+Version                             : 12.0
+VirtualMachineType                  : RealizedVirtualMachine
+VirtualMachineSubType               : Generation2
+GuestStateIsolationType             : Disabled
+Notes                               : 
+State                               : Off
+ComPorts                            : {COM 1, COM 2}
+ComPort1                            : VMComPort (Name = 'COM 1', VMName = 'StudioReproR2') [Id = 'Microsoft:F38EA032-705A-47A8-9FF4-4BEB51539D1C\8E3A359F-559A-4B6A-98A9-1690A6100ED7\0', VMId = 'f38ea032-705a-47a8-9ff4-4beb51539d1c']
+ComPort2                            : VMComPort (Name = 'COM 2', VMName = 'StudioReproR2') [Id = 'Microsoft:F38EA032-705A-47A8-9FF4-4BEB51539D1C\8E3A359F-559A-4B6A-98A9-1690A6100ED7\1', VMId = 'f38ea032-705a-47a8-9ff4-4beb51539d1c']
+DVDDrives                           : {}
+FibreChannelHostBusAdapters         : {}
+FloppyDrive                         : 
+HardDrives                          : {硬盘驱动器 on SCSI controller number 0 at location 0}
+RemoteFxAdapter                     : 
+VMIntegrationService                : {来宾服务接口, 检测信号, 键值对交换, 关闭…}
+DynamicMemoryEnabled                : True
+MemoryMaximum                       : 1099511627776
+MemoryMinimum                       : 536870912
+MemoryStartup                       : 4294967296
+ProcessorCount                      : 1
+BatteryPassthroughEnabled           : True
+Generation                          : 2
+IsClustered                         : False
+ParentSnapshotId                    : 
+ParentSnapshotName                  : 
+Path                                : D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r2\vm\StudioReproR2
+SizeOfSystemFiles                   : 73728
+GuestControlledCacheTypes           : False
+LowMemoryMappedIoSpace              : 134217728
+HighMemoryMappedIoSpace             : 536870912
+HighMemoryMappedIoBaseAddress       : 68182605824
+LockOnDisconnect                    : Off
+CreationTime                        : 2026/12/10 9:03:04
+Id                                  : f38ea032-705a-47a8-9ff4-4beb51539d1c
+Name                                : StudioReproR2
+NetworkAdapters                     : {网络适配器}
+CimSession                          : CimSession: .
+ComputerName                        : 16SUPER
+IsDeleted                           : False
+
+
+=== files ===
+
+Name                    Length  LastWriteTime
+----                    ------  -------------
+StudioReproR2                   2026/12/10 9:03:04
+answer-autounattend.iso 67584   2026/12/10 2:43:55
+create-vm.log           180     2026/12/10 9:03:02
+create-vm.ps1           2828    2026/12/10 9:02:45
+debug-state.txt         5110    2026/12/10 9:03:18
+StudioReproR2.vhdx      4194304 2026/12/10 9:03:01
+
+
