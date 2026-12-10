@@ -55,7 +55,8 @@
 
 ## 六、状态
 
-- 应用源码改动只在 `winui/src/MediaTools.WinUI`；分支 `feat/studio-ui-refactor`，本轮提交/推送见
-  交卷回复；**未合主线、未删分支**。
+- 应用源码改动只在 `winui/src/MediaTools.WinUI`；对照提交 `3db79db`，已推
+  `origin/feat/studio-ui-refactor`；**未合主线、未删分支**。
 - MTQA、`baseline-win11-ready`、脏样本原件、旧包 074446/101707 均未触碰。
 - 开发复现 VM 已打检查点并关机。
+- R2 对照交付信：已发，key `letters/20261210T030241Z-zcode-home-Studio-C.txt`（HTTP 200）。

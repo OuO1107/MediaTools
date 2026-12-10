@@ -170,3 +170,6 @@ UIA 继续更新，DWM 呈现的却是 backdrop 的白色兜底，所以窗口�
 
 下一步：王姐在 MTQA 复验 105836。若仍空白，下一嫌疑是 `CommandOverlay` 的 `AcrylicBrush`
 （默认 Collapsed，但画刷仍在视觉树里）或其它根级合成元素；继续单变量对照，不猜着大改。
+
+- 对照提交 `3db79db`，已推 `origin/feat/studio-ui-refactor`；R2 对照交付信
+  `letters/20261210T030241Z-zcode-home-Studio-C.txt`（HTTP 200）。
