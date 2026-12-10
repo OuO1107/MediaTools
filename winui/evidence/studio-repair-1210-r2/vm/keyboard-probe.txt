@@ -1,0 +1,28 @@
+vm=
+kb=
+
+Name               ReturnType Parameters                           Qualifiers
+----               ---------- ----------                           ----------
+RequestStateChange     UInt32 {RequestedState, TimeoutPeriod, Job} {Description, ModelCorrespondence, ValueMap, Values…}
+SetPowerState          UInt32 {PowerState, Time}                   {Description}
+Reset                  UInt32 {}                                   {Description, Bypass_GetObject, Implemented, Overrid…
+EnableDevice           UInt32 {Enabled}                            {Description}
+OnlineDevice           UInt32 {Online}                             {Description}
+QuiesceDevice          UInt32 {Quiesce}                            {Description}
+SaveProperties         UInt32 {}                                   {Description}
+RestoreProperties      UInt32 {}                                   {Description}
+PressKey               UInt32 {KeyCode}                            {Bypass_GetObject, Implemented, ValueMap}
+ReleaseKey             UInt32 {KeyCode}                            {Bypass_GetObject, Implemented, ValueMap}
+TypeKey                UInt32 {KeyCode}                            {Bypass_GetObject, Implemented, ValueMap}
+IsKeyPressed           UInt32 {KeyCode, KeyState}                  {Bypass_GetObject, Implemented, ValueMap}
+TypeText               UInt32 {AsciiText}                          {Bypass_GetObject, Implemented, ValueMap}
+TypeCtrlAltDel         UInt32 {}                                   {Bypass_GetObject, Implemented, ValueMap}
+TypeScancodes          UInt32 {Scancodes}                          {Bypass_GetObject, Implemented, ValueMap}
+
+
+
+State  : Running
+Uptime : 00:02:15.1490000
+Status : 正常运行
+
+

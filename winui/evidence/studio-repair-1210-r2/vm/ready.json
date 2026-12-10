@@ -1,0 +1,26 @@
+{
+  "vm": "StudioReproR2",
+  "readyAt": "2026-12-10 10:17:50 +08:00",
+  "state": "Running",
+  "guest": {
+    "computer": "STUDIOREPROR2",
+    "user": "qa",
+    "done": true,
+    "os": {
+      "Caption": "Microsoft Windows 11 专业版",
+      "BuildNumber": "26300",
+      "Version": "10.0.26300"
+    },
+    "video": [
+      {
+        "Name": "Microsoft Hyper-V Video",
+        "DriverVersion": "10.0.26100.1150",
+        "Status": "OK"
+      }
+    ],
+    "sessionId": 0,
+    "PSComputerName": "StudioReproR2",
+    "RunspaceId": "cc15a0a9-32de-4cbb-b93e-fd02fbe1f82a",
+    "PSShowComputerName": true
+  }
+}

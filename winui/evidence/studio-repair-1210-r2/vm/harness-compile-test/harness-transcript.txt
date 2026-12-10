@@ -1,0 +1,30 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261210093738
+Username: 16super\L
+RunAs User: 16super\L
+Configuration Name: 
+Machine: 16SUPER (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File [LOCAL_PATH] -AppDir C:\nope -OutDir [LOCAL_PATH] -WaitSeconds 1
+Process ID: 2512
+PSVersion: 5.1.26100.9818
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.9818
+BuildVersion: 10.0.26100.9818
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+PS>TerminatingError(): "missing C:\nope\MediaTools.WinUI.exe"
+missing C:\nope\MediaTools.WinUI.exe
+At [LOCAL_PATH] char:43
++ if (-not (Test-Path -LiteralPath $exe)) { throw "missing $exe" }
++                                           ~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (missing C:\nope\MediaTools.WinUI.exe:String) [], RuntimeException
+    + FullyQualifiedErrorId : missing C:\nope\MediaTools.WinUI.exe
+
+**********************
+Windows PowerShell transcript end
+End time: 20261210093739
+**********************
