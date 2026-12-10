@@ -74,8 +74,9 @@ MTQA 已知 WAR 是 1.7(7000.785.2325.0)、1.8(8000.994.2142.0)、2.5.1.0、2.7.
 
 ## 六、状态
 
-- 应用源码改动只在 `winui/src/MediaTools.WinUI`；分支 `feat/studio-ui-refactor`，
-  本轮提交/推送见交卷回复；**未合主线、未删分支**。
+- 应用源码改动只在 `winui/src/MediaTools.WinUI`；矩阵提交 `221138d`，已推
+  `origin/feat/studio-ui-refactor`；**未合主线、未删分支**。
 - `safe-mode.ini` 是对照包专用开关，定位完成后应删除或清空；不影响正式产品设计。
 - MTQA、`baseline-win11-ready`、脏样本原件、旧包均未触碰。
 - 开发复现 VM 已打检查点并关机。
+- R2 矩阵交付信：已发，key `letters/20261210T035457Z-zcode-home-Studio-C.txt`（HTTP 200）。
