@@ -1,0 +1,182 @@
+{
+  "started": "2026-12-10T14:55:28.3986700+08:00",
+  "machine": "16SUPER",
+  "mode": "probe",
+  "appDir": "[LOCAL_PATH]",
+  "exeSha256": "CDB61FA92642CF1386FAF6A37B303E6A92296EBA537795D6330EB514013E57E7",
+  "managedSha256": "7153B80B5CEAAEB1542EF66622F2FD4C1B2D59DCADEC21A30C53F56E2B0E348C",
+  "qpcStart": 451353022272,
+  "qpcFrequency": 10000000,
+  "foregroundBefore": 1902652,
+  "captures": [
+    {
+      "second": 4,
+      "qpc": 451400621560,
+      "time": "2026-12-10T14:55:33.1663029+08:00",
+      "rect": [
+        2620,
+        60,
+        3644,
+        780
+      ],
+      "dpi": 144,
+      "visible": true,
+      "iconic": false,
+      "cloaked": 0,
+      "cloakHresult": "0x00000000",
+      "printWindowOk": true,
+      "printwindow": {
+        "sha256": "FDF80268277C6CFF0DB6B6F11675899D348A2B91BD86D6349F21068962AF6634",
+        "path": "[LOCAL_PATH]"
+      },
+      "screen": {
+        "sha256": "AC12FB8C70C9C93EC4AC4A41B84E5F64264C4E2C042CF4B9F2913244F5A5B164",
+        "path": "[LOCAL_PATH]"
+      }
+    },
+    {
+      "second": 8,
+      "qpc": 451439920183,
+      "time": "2026-12-10T14:55:37.0961608+08:00",
+      "rect": [
+        2620,
+        60,
+        3644,
+        780
+      ],
+      "dpi": 144,
+      "visible": true,
+      "iconic": false,
+      "cloaked": 0,
+      "cloakHresult": "0x00000000",
+      "printWindowOk": true,
+      "printwindow": {
+        "sha256": "FDF80268277C6CFF0DB6B6F11675899D348A2B91BD86D6349F21068962AF6634",
+        "path": "[LOCAL_PATH]"
+      },
+      "screen": {
+        "sha256": "83D5495CC3B78889A3790D6025D3423A29F08EE4BBFA5F11E29D7A2CB9CD1577",
+        "path": "[LOCAL_PATH]"
+      }
+    },
+    {
+      "second": 18,
+      "qpc": 451540740190,
+      "time": "2026-12-10T14:55:47.1781702+08:00",
+      "rect": [
+        2620,
+        60,
+        3644,
+        780
+      ],
+      "dpi": 144,
+      "visible": true,
+      "iconic": false,
+      "cloaked": 0,
+      "cloakHresult": "0x00000000",
+      "printWindowOk": true,
+      "printwindow": {
+        "sha256": "FDF80268277C6CFF0DB6B6F11675899D348A2B91BD86D6349F21068962AF6634",
+        "path": "[LOCAL_PATH]"
+      },
+      "screen": {
+        "sha256": "55EEFF43A0FC2997CBC0A6B65253AE7BD2A2146329B5B63D1A469F8860781E37",
+        "path": "[LOCAL_PATH]"
+      }
+    }
+  ],
+  "errors": [],
+  "pid": 21684,
+  "hwnd": "0x300226",
+  "modules": [
+    {
+      "ModuleName": "Microsoft.WindowsAppRuntime.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "2.7"
+    },
+    {
+      "ModuleName": "Microsoft.UI.Xaml.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "3.2.0.2511 (D98F5FF9B47F(ContainerAdministrator)-693f472aeaf89c6dff66256ee6fcd453e5d553b8)"
+    },
+    {
+      "ModuleName": "Microsoft.UI.Windowing.Core.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "12.7.0.0"
+    },
+    {
+      "ModuleName": "d3d11.dll",
+      "FileName": "C:\\Windows\\SYSTEM32\\d3d11.dll",
+      "version": "10.0.26100.9818 (WinBuild.160101.0800)"
+    },
+    {
+      "ModuleName": "dwmapi.dll",
+      "FileName": "C:\\Windows\\SYSTEM32\\dwmapi.dll",
+      "version": "10.0.26100.8875 (WinBuild.160101.0800)"
+    },
+    {
+      "ModuleName": "dcomp.dll",
+      "FileName": "C:\\Windows\\SYSTEM32\\dcomp.dll",
+      "version": "10.0.26100.9818 (WinBuild.160101.0800)"
+    },
+    {
+      "ModuleName": "dxgi.dll",
+      "FileName": "C:\\Windows\\SYSTEM32\\dxgi.dll",
+      "version": "10.0.26100.9818 (WinBuild.160101.0800)"
+    },
+    {
+      "ModuleName": "Microsoft.UI.Xaml.Controls.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "3.3.0.0 (37B7FAA2AEDA(ContainerAdministrator)-c348621ff67f9e2f245467a98ff6c0215299e8a6)"
+    },
+    {
+      "ModuleName": "Microsoft.UI.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "12.7.0.0"
+    },
+    {
+      "ModuleName": "dcompi.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "12.7.0.0"
+    },
+    {
+      "ModuleName": "Microsoft.UI.Composition.OSSupport.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "12.7.0.0"
+    },
+    {
+      "ModuleName": "dwmcorei.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "12.7.0.0"
+    },
+    {
+      "ModuleName": "D3DCOMPILER_47.dll",
+      "FileName": "C:\\Windows\\SYSTEM32\\D3DCOMPILER_47.dll",
+      "version": "10.0.26100.9974 (WinBuild.160101.0800)"
+    },
+    {
+      "ModuleName": "Microsoft.UI.Input.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "12.7.0.0"
+    },
+    {
+      "ModuleName": "Microsoft.UI.Windowing.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "12.7.0.0"
+    },
+    {
+      "ModuleName": "Microsoft.UI.Xaml.Phone.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "3.2.0.2511 (D98F5FF9B47F(ContainerAdministrator)-693f472aeaf89c6dff66256ee6fcd453e5d553b8)"
+    },
+    {
+      "ModuleName": "Microsoft.UI.Xaml.Internal.dll",
+      "FileName": "[LOCAL_PATH]",
+      "version": "12.7.0.0"
+    }
+  ],
+  "processAlive": true,
+  "status": "captured",
+  "foregroundAfter": 1902652,
+  "finished": "2026-12-10T14:55:47.2686111+08:00"
+}

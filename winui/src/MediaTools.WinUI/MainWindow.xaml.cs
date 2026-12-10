@@ -32,6 +32,7 @@ public sealed partial class MainWindow : Window
     private readonly global::Windows.UI.ViewManagement.UISettings _motionSettings = new();
     private double _normalWidth, _normalHeight;
     private FirstFramePresenter? _firstFrame;
+    private RenderPipelineDiagnostics? _renderDiagnostics;
     private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, BossKeyNav, SettingsNav };
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
@@ -116,6 +117,7 @@ public sealed partial class MainWindow : Window
         _ = Updates.StartAutomaticCheckAsync();
         if (Host.Settings.LoadError is string error) ShowToast(error, ToastSeverity.Error);
         StartupTrace.Mark("Studio.ShellLoaded page=" + _currentPage);
+        _renderDiagnostics ??= RenderPipelineDiagnostics.TryStart(this, ShellRoot, ContentFrame);
     }
 
     private void OnAppearanceTick(object? sender, object args)
@@ -377,6 +379,7 @@ public sealed partial class MainWindow : Window
         ContentFrame.NavigationFailed -= OnContentNavigationFailed;
         Updates.Dispose(); BossKey.Dispose(); ActiveShell = null;
         _firstFrame?.Dispose(); _firstFrame = null;
+        _renderDiagnostics?.Dispose(); _renderDiagnostics = null;
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
 }

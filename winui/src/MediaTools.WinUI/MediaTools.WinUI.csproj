@@ -37,7 +37,6 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets\noise.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="safe-mode.ini" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Models\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- 只分发最小必需的 5 个 FFmpeg 8.0.1 shared DLL：解码 / 解封装 / 基础 / 缩放 / 重采样。
          不再用 *.dll 通配：avfilter-11.dll（94,231,040 B）与 avdevice-62.dll（6,109,184 B）

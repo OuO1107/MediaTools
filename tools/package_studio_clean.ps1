@@ -155,13 +155,7 @@ if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
 }
 $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $OutputDirectory) {
-    # 只清空本脚本自己命名的出包目录，绝不递归删别的路径。
-    if ((Split-Path -Leaf $OutputDirectory) -like 'studio-clean-*') {
-        Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
-    }
-    else {
-        throw "输出目录已存在且不是出包目录命名：$OutputDirectory"
-    }
+    throw "输出目录已存在，拒绝覆盖旧包：$OutputDirectory"
 }
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 
@@ -220,6 +214,9 @@ Get-ChildItem -LiteralPath $OutputDirectory -Filter '*.pdb' -File -ErrorAction S
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 
 $problems = New-Object System.Collections.Generic.List[string]
+if (@(Get-ChildItem -LiteralPath $OutputDirectory -Filter 'safe-mode.ini' -Recurse -File).Count -gt 0) {
+    $problems.Add('出包禁止包含 safe-mode.ini')
+}
 foreach ($dll in $ffmpegDlls) {
     $path = Join-Path $OutputDirectory "ffmpeg-shared\$dll"
     if (-not (Test-Path -LiteralPath $path)) { $problems.Add("出包缺少 ffmpeg-shared\$dll") }
