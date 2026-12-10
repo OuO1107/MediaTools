@@ -13,7 +13,8 @@ public sealed partial class MainWindow
     // 仅验收启动链设置此变量；在第一次显示之前定位，普通启动不改变位置。
     internal void ShowAtStartup()
     {
-        _firstFrame?.BeforeShow();
+        bool cloakDisabled = SafeMode.Has("no-cloak");
+        if (!cloakDisabled) _firstFrame?.BeforeShow();
         string? initial = Environment.GetEnvironmentVariable("MEDIATOOLS_INITIAL_RECT");
         // Cua 常驻驱动不会继承调用者的新环境；等价参数让它直接拥有测试进程。
         const string prefix = "--studio-initial-rect=";
@@ -44,7 +45,12 @@ public sealed partial class MainWindow
         }
         else if (!string.IsNullOrEmpty(initial)) AppWindow.Show(false);
         else Activate();
-        _firstFrame?.AfterShow();
+        if (cloakDisabled)
+        {
+            StartupTrace.Mark("Studio.Present.cloak-disabled");
+            MediaTools.Core.Logging.AppLog.Info("WinUI", "首帧守卫：已禁用 cloak");
+        }
+        else _firstFrame?.AfterShow();
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

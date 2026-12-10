@@ -30,6 +30,8 @@ namespace MediaTools.WinUI
         public App()
         {
             StartupTrace.Mark("App.ctor.begin");
+            StartupTrace.Mark("Studio.SafeMode " + SafeMode.Describe);
+            MediaTools.Core.Logging.AppLog.Info("WinUI", "安全模式：" + SafeMode.Describe);
             // 仅落盘，不设 Handled；保留原来的失败结果，不能用吞异常制造启动成功。
             UnhandledException += (_, args) => StartupTrace.Failure("Application.UnhandledException", args.Exception, args.Message);
             StartupTrace.Run("App.InitializeComponent", InitializeComponent);
@@ -94,7 +96,12 @@ namespace MediaTools.WinUI
                 StartupTrace.Run("App.ApplyTheme.before-activate", ApplyTheme);
                 StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
                 // 托盘在主窗 Show/Activate 之后创建：此前消息窗/通知区宿主都没就绪；失败按退避重试。
-                StartupTrace.Run("App.TrayApplicationIcon", () => CreateTray());
+                if (SafeMode.Has("no-tray"))
+                {
+                    StartupTrace.Mark("Studio.Tray.disabled");
+                    MediaTools.Core.Logging.AppLog.Info("WinUI", "托盘：已禁用（安全模式）");
+                }
+                else StartupTrace.Run("App.TrayApplicationIcon", () => CreateTray());
                 if (ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs()))
                     StartupTrace.Run("App.StartHidden", () => _window.AppWindow.Hide());
                 LogStartup();

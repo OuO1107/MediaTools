@@ -213,3 +213,41 @@ UIA 继续更新，DWM 呈现的却是 backdrop 的白色兜底，所以窗口�
 
 - 对照提交 `c0a7d60`，已推 `origin/feat/studio-ui-refactor`；R2 对照交付信
   `letters/20261210T032839Z-zcode-home-Studio-C.txt`（HTTP 200）。
+
+## 九、Acrylic 排除后的 safe-mode 矩阵 + VM 差异（2026-12-10 11:52）
+
+王姐在 MTQA 复验 112427（Acrylic 改实色）：
+
+- 窗口状态原样：`visible=True iconic=False cloaked=0 style=0x14CF0000 ex=0x100
+  rect=52,52,1076,772 client=1008x712`；`解除cloak=ok DWM_CLOAKED=0`。
+- 应用日志有 solid/noise/overlay/first-frame/老板键；PrintWindow 内容区仍 **2.72%**，
+  抓图与 101707/105836 空白图 sha256 相同。
+- 包 771 / 574,630,911 B，模块/环境/启动方式一致。
+- 结论：**Acrylic 线排除**；窗口没有被 cloak/隐藏，`MainWindowHandle=0` 是 WinUI 句柄怪癖。
+
+本轮不再只换单个视觉层，改为 safe-mode 矩阵包 114623：
+
+- 包根 `safe-mode.ini` 默认 `no-titlebar`；可改 `no-cloak` / `no-motion` / `no-tray`，
+  或四项全关。应用启动写 `安全模式：<flags>`。
+- `SafeMode` 开关接入：
+  - `ConfigureTitleBar`：`no-titlebar` → 系统默认标题栏，跳过 `SetTitleBar`/InputNonClient；
+  - `ShowAtStartup`：`no-cloak` → 跳过 FirstFramePresenter cloak/uncloak；
+  - `StudioMotion.Enabled`/`Glow`：`no-motion` → 关动画/SpriteVisual 投影；
+  - `App.OnLaunched`：`no-tray` → 跳过托盘创建。
+- 开发 VM 验证：默认 no-titlebar 60.37%、no-cloak 62.18%、no-motion 62.17%、
+  safeall（四项全关）正常；截图在 `vm/guest-evidence/run-114623-*`。
+- Release Rebuild 0 警告 0 错误（`build-r2-safe-matrix.log`）。
+- 新包 `dist/studio-clean-20261210-114623`，772 文件 / 574,632,176 B
+  （`package-r2-safe-matrix.log`）；旧包均保留。
+
+VM 差异采集：
+
+- 新增 `vm/collect-vm-diff.ps1`，采集 OS/UBR、CPU/内存、显卡、DPI/主题/透明、DWM 注册表、
+  WAR 包、.NET/VC++、HotFix、DWM 模块版本、Defender、应用设置文件清单。
+- 开发 VM 基线 `vm/vm-diff-dev.json`：26300/UBR 9974、Hyper-V Video 10.0.26100.1150、
+  1024×768、WAR 1.6(6000.424.1611.0)/1.8(8000.731.1532.0)/2.5.1.0/2.7.2.0、
+  enableTransparency=0、appsUseLightTheme=1。
+- MTQA 已知 WAR 是 1.7(7000.785.2325.0)/1.8(8000.994.2142.0)/2.5.1.0/2.7.2.0；
+  待王姐跑同一采集器回传 JSON 后逐项对比。
+
+下一步：王姐按 DELIVERY 第四节顺序跑矩阵并回传；哪个变体先出内容，就锁定对应根特性。

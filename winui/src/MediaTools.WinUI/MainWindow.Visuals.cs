@@ -158,7 +158,7 @@ internal static class StudioMotion
     private static readonly ConditionalWeakTable<Button, PressState> PressStates = new();
     private static readonly ConditionalWeakTable<Shape, Microsoft.UI.Composition.SpriteVisual> Glows = new();
     private sealed class PressState { public bool PointerPressed; public bool KeyboardPressed; }
-    internal static bool Enabled => StudioAccessibility.AnimationsEnabled;
+    internal static bool Enabled => !SafeMode.Has("no-motion") && StudioAccessibility.AnimationsEnabled;
     internal static KeySpline Spline(bool cssEase = true) => new()
     {
         ControlPoint1 = cssEase ? new Point(.25, .1) : new Point(.16, 1),
@@ -220,6 +220,7 @@ internal static class StudioMotion
     }
     internal static void Glow(Shape element, global::Windows.UI.Color color, float radius, bool active = true)
     {
+        if (SafeMode.Has("no-motion")) return;
         var parent = ElementCompositionPreview.GetElementVisual(element);
         if (!Glows.TryGetValue(element, out var glow))
         {

@@ -2,79 +2,80 @@
 
 - 任务：`studio-repair-1210-r2`（短名 `Studio修C`）
 - 基线：`feat/studio-ui-refactor @ 35c4509`
-- 当前结论：105836（去噪点层）在 MTQA **仍未通过**，噪点线排除。按约定进入下一轮：
-  把 `CommandOverlay` 的 `AcrylicBrush` 换成实色（唯一视觉变量），同时给应用加窗口状态探针，
-  用 MTQA 自己报出的 `visible/iconic/DWMWA_CLOAKED/style/rect` 判断 `MainWindowHandle=0`
-  是句柄怪癖还是窗口仍被 cloak/隐藏。
+- 当前结论：112427（Acrylic 改实色）在 MTQA 仍空白 **2.72%**；窗口状态为
+  `visible=True iconic=False cloaked=0`，所以 `MainWindowHandle=0` 是 WinUI 句柄怪癖，
+  不是 cloak/隐藏。Mica、噪点、Acrylic 三条线全部排除。
+- 下一轮不再只换单个视觉层：出 **safe-mode 矩阵包 114623**，同一包用 `safe-mode.ini`
+  切换 `no-titlebar` / `no-cloak` / `no-motion` / `no-tray`，同时采集开发 VM 与 MTQA 的
+  系统/驱动/组件差异。
 
-## 一、MTQA 对 105836 的复验（王姐 2026-12-10 11:15）
+## 一、MTQA 对 112427 的复验（王姐 2026-12-10 11:38）
 
-- 应用日志 11:15:38.822 `窗口装饰：噪点层已禁用`；StartupDiagnostics：
-  `Studio.Backdrop.solid` → `Studio.Noise.disabled` → cloak → ShellLoaded → `first-frame`；
-  无 timeout / reattach。
-- 单实例 WinUI pid 6952；包 771 文件 / 574,631,853 B；模块归属、启动方式、环境变量都一致。
-- PrintWindow ok=True，内容区非白 **2.72%**、标题区 1.88%；抓图与 101707 空白图 **sha256 相同**。
-- 截图：`D:\muse\MediaTools-qa-baseline\evidence\screenshots\20261210\HEAD-05-retestC3-20261210.png`。
-- 诊断全文：`D:\muse\MediaTools-qa-baseline\guest-diag-r2.log`（11:18:52 段）。
+- 窗口状态原样回传：
+  `visible=True iconic=False cloaked=0 style=0x14CF0000 ex=0x100 rect=52,52,1076,772 client=1008x712`；
+  `解除cloak=ok DWM_CLOAKED=0`。
+- 应用日志有 `窗口表面：纯色`、`窗口装饰：噪点层已禁用`、`窗口装饰：CommandOverlay 改用实色`、
+  首帧、老板键握手/热键；StartupDiagnostics 无 timeout/reattach。
+- PrintWindow 内容区非白 **2.72%**，抓图与 101707/105836 空白图 sha256 相同；
+  截图 `HEAD-06-retestC4-20261210.png`。
+- 包 771 文件 / 574,630,911 B、模块归属、环境变量、启动方式均一致。
+- 诊断全文：`D:\muse\MediaTools-qa-baseline\guest-diag-r2.log`（11:4x 段）。
 
-## 二、本轮改动
+## 二、safe-mode 矩阵包 114623
 
-视觉变量只动一个：`CommandOverlay` 的 `AcrylicBrush` 改为无合成依赖的实色画刷：
+包根带 `safe-mode.ini`，应用启动时读取并写日志 `安全模式：<flags>`：
 
-```xml
-<Grid.Background><SolidColorBrush Color="{ThemeResource StudioOverlayTintColor}" Opacity="0.55" /></Grid.Background>
-```
+| 变体 | safe-mode.ini 内容 | 用途 |
+| --- | --- | --- |
+| 默认 | `no-titlebar` | 去掉 `ExtendsContentIntoTitleBar`/`SetTitleBar`/InputNonClient，查自定义标题栏 |
+| 2 | `no-cloak` | 跳过 FirstFramePresenter 的 cloak/uncloak，查首显守卫 |
+| 3 | `no-motion` | `StudioMotion.Enabled=false`、Glow 不建 SpriteVisual，查合成动画/投影 |
+| 4 | `no-tray` | 跳过托盘图标创建 |
+| 5（兜底） | `no-titlebar` + `no-cloak` + `no-motion` + `no-tray` | 全部根级特性关闭 |
 
-同时给 `FirstFramePresenter` 加窗口状态探针（非行为改动）：
+开发复现 VM 已验证 1/2/3/5 四个组合都能正常起窗、显示首页（截图在
+`vm/guest-evidence/run-114623-titlebar|nocloak|nomotion|safeall/`）。
 
-- 记录真实 `SetCloak(false)` 结果和 `DWMWA_CLOAKED`；
-- 记录 `HWND / root / owner / IsWindowVisible / IsIconic / style / exStyle / windowRect / clientSize`；
-- 在 `first-frame`、`first-frame+1s`、`timeout`、`reattach` 各落一条应用日志。
+## 三、开发 VM 与 MTQA 差异采集
 
-Mica 与噪点层继续保持上一版的移除状态，不回退。
+新增 `vm/collect-vm-diff.ps1`，采集 OS/UBR、CPU/内存、显卡/驱动、DPI/主题/透明、
+DWM 注册表、Windows App Runtime 包、.NET/VC++、HotFix、DWM 模块版本、Defender、
+应用设置文件清单。开发 VM 基线已生成：
+`winui/evidence/studio-repair-1210-r2/vm/vm-diff-dev.json`。
 
-## 三、复现条件与方法
+开发 VM 已知值：26300 / UBR 9974 / Hyper-V Video 10.0.26100.1150 / 1024×768 /
+WAR 1.6(6000.424.1611.0)、1.8(8000.731.1532.0)、2.5.1.0、2.7.2.0 /
+`enableTransparency=0`、`appsUseLightTheme=1`。
+MTQA 已知 WAR 是 1.7(7000.785.2325.0)、1.8(8000.994.2142.0)、2.5.1.0、2.7.2.0；
+其它项待采集后对比。
 
-- 失败现场：MTQA（Win11 26300 / Hyper-V Video / 无独显 / 4 vCPU 8 GB），
-  计划任务 `MTVerify2-RetestC3`（qa / Highest / 无参数）；空白像素 2.72%。
-- 开发对照：`StudioReproR2`（Win11 26300 / Hyper-V Video / 无独显 / 2 vCPU 4 GB）；
-  同包正常；最小 WinUI 窗同机 49.03%。开发 VM 不能复现空白，定位以 MTQA 现场为准。
-- 取证：同一套 `vm/run-studio-test.ps1` + `analyze_capture.py`；窗口状态由应用自己写进
-  `%APPDATA%\MediaTools\logs\2026-12-10.log`。
+## 四、请王姐在 MTQA 上按顺序复验
 
-## 四、构建、出包、开发 VM 验证
+1. 默认 `no-titlebar`：整目录启动，应用日志应出现 `安全模式：no-titlebar`、
+   `标题栏：使用系统默认（自定义标题栏已禁用）`；看是否正常显示。
+2. 若仍空白：把包根 `safe-mode.ini` 改成 `no-cloak`，重跑；日志应出现
+   `安全模式：no-cloak`、`首帧守卫：已禁用 cloak`。
+3. 若仍空白：改成 `no-motion` 重跑；日志应出现 `安全模式：no-motion`。
+4. 若仍空白：改成四行 `no-titlebar` / `no-cloak` / `no-motion` / `no-tray` 全关组合重跑。
+5. 每个变体请回传：应用日志 `安全模式：...` 行、PrintWindow ok/像素、截图；哪个变体先出内容，
+   就说明那一项是触发点。
+6. 另请把 `vm/collect-vm-diff.ps1` 拷到 MTQA 运行，回传 `vm-diff.json`（与
+   `vm-diff-dev.json` 对比；重点看 WAR 1.6/1.7/1.8 版本、DWM 模块版本、VC++、透明/主题、
+   HotFix、应用 settings.json）。
+
+## 五、构建与包
 
 | 项 | 结果 | 证据 |
 | --- | --- | --- |
-| Release Rebuild | **0 警告 0 错误** | `build-r2-acrylic-off.log` |
-| 新对照包 | `dist/studio-clean-20261210-112427`，**771 文件 / 574,630,911 B** | `package-r2-acrylic-off.log`、`build-report.txt` |
-| 旧包 | `074446` / `101707` / `105836` 均保留未覆盖 | dist 目录 |
-| 开发 VM | `Studio.Overlay.solid` + `first-frame`；内容区 **62.18%** | `vm/guest-evidence/run-112427/` |
-
-开发 VM 的应用日志关键读数：
-
-```text
-窗口装饰：CommandOverlay 改用实色（Acrylic 已移除）
-首帧已显示：解除cloak=ok DWM_CLOAKED=0
-窗口状态[first-frame] hwnd=0x302BE root=0x302BE owner=0x0 visible=True iconic=False cloaked=0 style=0x14CF0000 ex=0x100 rect=40,40,940,690 client=884x642
-窗口状态[first-frame+1s] ... visible=True iconic=False cloaked=0 ...
-```
-
-## 五、请王姐复验 112427
-
-1. 取 `dist/studio-clean-20261210-112427\` 整个目录，拷到 MTQA，按原计划任务启动。
-2. 预期应用日志新增 `窗口装饰：CommandOverlay 改用实色（Acrylic 已移除）`，以及
-   `窗口状态[first-frame] ...` / `[first-frame+1s] ...` 两条。
-3. 请把这四条读数原样回传：`visible=`、`iconic=`、`cloaked=`、`style=`/`ex=`、`rect=`/`client=`。
-   - 若 `visible=True iconic=False cloaked=0` 且窗口仍纯白：`MainWindowHandle=0` 是 WinUI 句柄怪癖，
-     继续查其它根级合成元素/页面呈现；
-   - 若 `visible=False` 或 `cloaked!=0`：说明窗口仍被 cloak/隐藏，下一轮直接修 uncloak/显示链。
-4. 若仍空白，请同时回传 StartupDiagnostics、应用日志全文和新截图。
+| Release Rebuild | **0 警告 0 错误** | `build-r2-safe-matrix.log` |
+| 新矩阵包 | `dist/studio-clean-20261210-114623`，**772 文件 / 574,632,176 B** | `package-r2-safe-matrix.log`、`build-report.txt` |
+| 旧包 | 074446 / 101707 / 105836 / 112427 均保留未覆盖 | dist 目录 |
+| VM 差异基线 | `vm/vm-diff-dev.json` | 本单新增 |
 
 ## 六、状态
 
-- 应用源码改动只在 `winui/src/MediaTools.WinUI`；对照提交 `c0a7d60`，已推
-  `origin/feat/studio-ui-refactor`；**未合主线、未删分支**。
+- 应用源码改动只在 `winui/src/MediaTools.WinUI`；分支 `feat/studio-ui-refactor`，
+  本轮提交/推送见交卷回复；**未合主线、未删分支**。
+- `safe-mode.ini` 是对照包专用开关，定位完成后应删除或清空；不影响正式产品设计。
 - MTQA、`baseline-win11-ready`、脏样本原件、旧包均未触碰。
 - 开发复现 VM 已打检查点并关机。
-- R2 对照交付信：已发，key `letters/20261210T032839Z-zcode-home-Studio-C.txt`（HTTP 200）。

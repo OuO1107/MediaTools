@@ -16,6 +16,13 @@ public sealed partial class MainWindow
     private InputNonClientPointerSource? _nonClient;
     private void ConfigureTitleBar()
     {
+        if (SafeMode.Has("no-titlebar"))
+        {
+            ExtendsContentIntoTitleBar = false;
+            StartupTrace.Mark("Studio.TitleBar.system");
+            MediaTools.Core.Logging.AppLog.Info("WinUI", "标题栏：使用系统默认（自定义标题栏已禁用）");
+            return;
+        }
         if (!AppWindowTitleBar.IsCustomizationSupported()) return;
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;

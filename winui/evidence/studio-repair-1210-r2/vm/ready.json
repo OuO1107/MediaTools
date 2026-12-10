@@ -1,6 +1,6 @@
 {
   "vm": "StudioReproR2",
-  "readyAt": "2026-12-10 11:25:05 +08:00",
+  "readyAt": "2026-12-10 11:47:04 +08:00",
   "state": "Running",
   "guest": {
     "computer": "STUDIOREPROR2",
@@ -20,7 +20,7 @@
     ],
     "sessionId": 0,
     "PSComputerName": "StudioReproR2",
-    "RunspaceId": "ecd5b037-6097-4be2-97e1-59e7c5bde62d",
+    "RunspaceId": "282db387-1e4b-47ac-bf0b-1307fc0cd88d",
     "PSShowComputerName": true
   }
 }
