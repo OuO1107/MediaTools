@@ -106,8 +106,6 @@ public sealed partial class MainWindow
         VerifyShellSurfaceTone(theme, window);
     }
 
-    internal void SyncBackdropTheme() => _backdrop?.ApplyTheme(ShellRoot.ActualTheme);
-
     // 运行期验收：浅色底亮度必须 >220、深色底 <40，取错字典（拼花）当场暴露而不是靠肉眼。
     private bool _surfaceToneReported;
     private void VerifyShellSurfaceTone(ElementTheme theme, Brush brush)

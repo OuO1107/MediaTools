@@ -98,9 +98,8 @@ public sealed partial class MainWindow
     }
     private void OnShellActualThemeChanged(FrameworkElement sender, object args)
     {
-        // 主题一变就把外壳底色、Mica、标题栏三件事一起打齐；只刷标题栏就是拼花的来源。
+        // 主题一变就把外壳底色、标题栏一起打齐；只刷标题栏就是拼花的来源。
         ApplyShellSurfaces();
-        _backdrop?.ApplyTheme(ShellRoot.ActualTheme);
         if (_loaded) UpdateNoise();
         if (!_isClosed) UpdateTitleBarColors();
     }

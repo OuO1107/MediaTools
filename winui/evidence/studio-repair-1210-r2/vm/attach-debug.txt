@@ -1,0 +1,37 @@
+state:
+
+State : Running
+
+
+harddisks:
+
+ControllerType ControllerNumber ControllerLocation Path
+-------------- ---------------- ------------------ ----
+          SCSI                0                  0 [LOCAL_PATH]
+
+
+dvds:
+
+ControllerNumber ControllerLocation Path
+---------------- ------------------ ----
+               0                  1 [LOCAL_PATH]
+
+
+vhd:
+
+Path       : [LOCAL_PATH]
+Attached   : False
+DiskNumber : 
+Size       : 67108864
+FileSize   : 37748736
+
+
+try add:
+add error: 
+after:
+
+ControllerType ControllerNumber ControllerLocation Path
+-------------- ---------------- ------------------ ----
+          SCSI                0                  0 [LOCAL_PATH]
+
+

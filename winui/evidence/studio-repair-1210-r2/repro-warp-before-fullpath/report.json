@@ -1,0 +1,49 @@
+{
+  "started": "2026-12-10 08:58:59 +08:00",
+  "pid": 31212,
+  "hwnd": 25493948,
+  "dpi": 144,
+  "windowRect": [
+    40,
+    40,
+    1810,
+    1240
+  ],
+  "captureRect": [
+    40,
+    40,
+    1810,
+    1240
+  ],
+  "screenshot": "[LOCAL_PATH]",
+  "modules": [
+    {
+      "name": "coreclr.dll",
+      "path": "[LOCAL_PATH]"
+    },
+    {
+      "name": "hostfxr.dll",
+      "path": "[LOCAL_PATH]"
+    },
+    {
+      "name": "hostpolicy.dll",
+      "path": "[LOCAL_PATH]"
+    },
+    {
+      "name": "Microsoft.UI.Xaml.dll",
+      "path": "[LOCAL_PATH]"
+    },
+    {
+      "name": "Microsoft.WindowsAppRuntime.dll",
+      "path": "[LOCAL_PATH]"
+    }
+  ],
+  "foreignRuntimeModules": [],
+  "diagnostics": [
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T08:58:54.0148467+08:00 pid=31212 thread=2 Studio.Navigated bosskey",
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T08:58:54.0210313+08:00 pid=31212 thread=2 Studio.Present.cloak",
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T08:58:54.2440860+08:00 pid=31212 thread=2 Studio.ShellLoaded page=bosskey",
+    "[DEBUG-tid-xc-winui-startcrash-1129] 2026-12-10T08:58:54.2682452+08:00 pid=31212 thread=2 Studio.Present.first-frame"
+  ],
+  "diagnosticsFile": "[LOCAL_PATH]"
+}

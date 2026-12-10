@@ -1,0 +1,13 @@
+# Repro VM disks / installers / copied packages are local-only.
+vm/*.vhdx
+vm/*.avhdx
+vm/*.zip
+vm/*.exe
+vm/*.iso
+vm/*.pid
+vm/minimal-engine-run.log
+vm/StudioReproR2/
+vm/StudioReproR2-os/
+vm/dism-scratch/
+minimal/bin/
+minimal/obj/
