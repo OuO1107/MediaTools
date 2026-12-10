@@ -1,0 +1,2 @@
+﻿2026-12-10T17:00:00.4709779+08:00 pid=32724 TRACE-ENTRY ps=5.1.26100.9818 action=start out=[LOCAL_PATH]
+2026-12-10T17:00:00.5163122+08:00 pid=32724 TRACE-ERROR System.Management.Automation.RuntimeException: 仅系统 ETW 采集需要管理员；应用取证仍须普通用户

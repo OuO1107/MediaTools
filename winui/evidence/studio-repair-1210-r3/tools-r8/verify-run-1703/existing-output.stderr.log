@@ -1,0 +1,10 @@
+证据目录已存在，拒绝覆盖：[LOCAL_PATH]
+isting-output
+所在位置 [LOCAL_PATH] 字符: 39
++ if (Test-Path -LiteralPath $OutDir) { throw "证据目录已存在，拒绝覆盖：$OutDir" }
++                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (证据目录已存在，拒绝覆盖：D:...existing-output:String) [], RuntimeExce
+ption
+    + FullyQualifiedErrorId : 证据目录已存在，拒绝覆盖：[LOCAL_PATH]
+r3\tools-r8\    verify-run-1703\existing-output
+ 

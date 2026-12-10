@@ -2,6 +2,8 @@
 
 日期：2026-12-10，Asia/Shanghai。FLEET-TASK-ID：studio-repair-1210-r3；会话：01a25e95-48fd-7ae0-8374-f25e74acc506。
 
+2026-12-10 R8更正：145153工具旁包的两脚本在MTQA的Windows PowerShell5.1因无BOM解析失败，不能再用该旧ZIP；当前原路径工具已返修，改用 `DELIVERY-r8.md` 的证据和新版工具。主应用145153包未变；MTQA首轮未获得足够渲染证据，C仍未定位。
+
 **第一段走路线2，诊断包已出；C未修复，等待王姐MTQA取证。** 当前会话没有Hyper-V管理权限，没有创建/改动VM；没有操作MTQA或基线快照。
 
 ## 包与取证工具
