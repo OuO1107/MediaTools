@@ -251,3 +251,6 @@ VM 差异采集：
   待王姐跑同一采集器回传 JSON 后逐项对比。
 
 下一步：王姐按 DELIVERY 第四节顺序跑矩阵并回传；哪个变体先出内容，就锁定对应根特性。
+
+- 矩阵提交 `221138d`，已推 `origin/feat/studio-ui-refactor`；R2 矩阵交付信
+  `letters/20261210T035457Z-zcode-home-Studio-C.txt`（HTTP 200）。
