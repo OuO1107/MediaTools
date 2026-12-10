@@ -1,0 +1,9 @@
+主程序缺失：D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r3\tools-r8\verify-run-1703\absent-app\Media
+Tools.WinUI.exe
+所在位置 D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r3\collect-render.ps1:23 字符: 43
++ if (-not (Test-Path -LiteralPath $exe)) { throw "主程序缺失：$exe" }
++                                           ~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (主程序缺失：D:\muse\M...Tools.WinUI.exe:String) [], RuntimeException
+    + FullyQualifiedErrorId : 主程序缺失：D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r3\tools-r8\ve
+rify-    run-1703\absent-app\MediaTools.WinUI.exe
+ 

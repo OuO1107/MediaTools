@@ -65,6 +65,12 @@ WPR 使用 XAMLActivity、DesktopComposition、GPU 内置 profile 和独立 inst
 
 离屏 RenderTargetBitmap 不是屏幕抓图，对独立 Composition 或其他特殊表面可能有捕获限制；空离屏图单独不能判渲染树为空。截图像素继续沿用第 2 轮 analyze_capture.py（窗口裁剪：标题前44行，内容第44行到底，RGB 任一分量<245算非白）；深色主题的非白率不能和 MTQA 浅色 2.72%直接比较。新包若尺寸/DPI不同，要保留 manifest 原值，不能用改尺寸制造相同百分比。
 
+## R8 工具返修补充（2026-12-10）
+
+Windows PowerShell 5.1 现可解析两脚本。每次 collect 会在目标OutDir旁产生唯一 `*.collect-entry.*.log`，即使参数、包路径、权限等前置检查失败也会留下入口和错误；trace 会产生 `trace-<action>-entry.*.log`。两份 side log 都要连同原目录整份回传。collect 记录每个 t4/t8/t18 PrintWindow / screen 调用前后状态；若有 BEGIN 无 END，结合进程状态及对应屏幕抓图再判是否停在该调用，不把超时当作事实。
+
+上轮资料没有两个 collect 对应的 `fw-passive-collect.log` / `fw-probe-collect.log`，故无法从回传证明客机 wrapper 被启动。等价 wrapper 在本机 PS 5.1 实测，即使 collect 因旧编码解析失败，外层也会写 START、解析错误、EXIT 1、DONE 和 done 文件。宿主驱动的 `task-started` 是无条件输出，schtasks 输出/返回码被丢弃，180秒仅是等待 done 文件的时长；**因此既有资料不能确定上轮具体是哪一步令外层日志缺失，也不能声称是 collect 脚本解析失败导致。** 重跑时请另回传该两步的 schtasks Create/Run 实际返回码与错误、任务最终状态/LastTaskResult、TaskScheduler Operational 对应时段事件；不要提供凭据。若 `fw-step` 的 START 仍不存在，这些信息用于区分任务注册失败、未启动或客机入口/日志目录异常。
+
 ## 官方 API 核实来源
 
 Microsoft Learn：

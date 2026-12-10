@@ -1,0 +1,10 @@
+证据目录已存在，拒绝覆盖：D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r3\tools-r8\verify-run-1703\ex
+isting-output
+所在位置 D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r3\collect-render.ps1:21 字符: 39
++ if (Test-Path -LiteralPath $OutDir) { throw "证据目录已存在，拒绝覆盖：$OutDir" }
++                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (证据目录已存在，拒绝覆盖：D:...existing-output:String) [], RuntimeExce
+ption
+    + FullyQualifiedErrorId : 证据目录已存在，拒绝覆盖：D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-
+r3\tools-r8\    verify-run-1703\existing-output
+ 

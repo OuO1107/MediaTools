@@ -1,0 +1,24 @@
+﻿{
+    "time":  "2026-12-10T16:59:20.9942601+08:00",
+    "version":  "5.1.26100.9818",
+    "codePage":  936,
+    "phase":  "after",
+    "scripts":  [
+                    {
+                        "name":  "trace-render.ps1",
+                        "sha256":  "175F86D4329CC9C5B47D9899DB42431FE4160F4DC975D7B88383C2F3178CD353",
+                        "prefix":  "EF-BB-BF",
+                        "errors":  [
+
+                                   ]
+                    },
+                    {
+                        "name":  "collect-render.ps1",
+                        "sha256":  "29A4A60BD052ECEB08963BA4276B8340B929CC5B4495C0A686AB515DFB559CBE",
+                        "prefix":  "EF-BB-BF",
+                        "errors":  [
+
+                                   ]
+                    }
+                ]
+}

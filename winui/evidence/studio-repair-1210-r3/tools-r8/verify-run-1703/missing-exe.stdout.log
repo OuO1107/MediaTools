@@ -1,0 +1,2 @@
+2026-12-10T17:10:07.4433787+08:00 pid=39888 COLLECT-ENTRY ps=5.1.26100.9818 mode=passive out=D:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r3\tools-r8\verify-run-1703\missing-exe
+2026-12-10T17:10:07.4905688+08:00 pid=39888 COLLECT-ERROR System.Management.Automation.RuntimeException: Ö÷³ÌÐòÈ±Ê§£ºD:\muse\MediaTools-studio-ui\winui\evidence\studio-repair-1210-r3\tools-r8\verify-run-1703\absent-app\MediaTools.WinUI.exe
