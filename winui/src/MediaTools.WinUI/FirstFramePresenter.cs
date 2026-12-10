@@ -16,16 +16,22 @@ namespace MediaTools.WinUI;
 internal sealed class FirstFramePresenter : IDisposable
 {
     private const int DwmwaCloak = 13;
+    private const int DwmwaCloaked = 14;
     private const uint SwHide = 0;
     private const uint SwShowNoActivate = 4;
     private const uint RdwInvalidate = 0x0001;
     private const uint RdwErase = 0x0004;
     private const uint RdwFrame = 0x0400;
     private const int SmRemoteSession = 0x1000;
+    private const int GwlStyle = -16;
+    private const int GwlExStyle = -20;
+    private const uint GwOwner = 4;
+    private const uint GaRoot = 2;
 
     private readonly nint _hwnd;
     private readonly DispatcherQueueTimer _timeout;
     private readonly DispatcherQueueTimer _reattach;
+    private readonly DispatcherQueueTimer _stateTimer;
     private bool _cloaked, _frameSeen, _recovered, _armed, _disposed;
 
     internal FirstFramePresenter(Window window, DispatcherQueue queue)
@@ -39,6 +45,10 @@ internal sealed class FirstFramePresenter : IDisposable
         _reattach.Interval = TimeSpan.FromMilliseconds(120);
         _reattach.IsRepeating = false;
         _reattach.Tick += (_, _) => Reattach();
+        _stateTimer = queue.CreateTimer();
+        _stateTimer.Interval = TimeSpan.FromSeconds(1);
+        _stateTimer.IsRepeating = false;
+        _stateTimer.Tick += (_, _) => { _stateTimer.Stop(); LogWindowState("first-frame+1s"); };
     }
 
     internal static bool IsRemoteSession => GetSystemMetrics(SmRemoteSession) != 0;
@@ -65,20 +75,26 @@ internal sealed class FirstFramePresenter : IDisposable
         if (_disposed || _frameSeen || !IsWindowVisible(_hwnd)) return;
         _frameSeen = true;
         StopWatching();
-        SetCloak(false);
-        _cloaked = false;
+        bool uncloaked = SetCloak(false);
+        _cloaked = !uncloaked;
+        int cloaked = GetCloakState();
         StartupTrace.Mark("Studio.Present.first-frame");
-        MediaTools.Core.Logging.AppLog.Info("WinUI", "首帧已显示：窗口已解除 cloak。");
+        MediaTools.Core.Logging.AppLog.Info("WinUI",
+            $"首帧已显示：解除cloak={(uncloaked ? "ok" : "failed")} DWM_CLOAKED={cloaked}");
+        LogWindowState("first-frame");
+        _stateTimer.Start();
     }
 
     private void OnTimeout()
     {
         if (_disposed || _frameSeen) return;
         StopWatching();
-        SetCloak(false);
-        _cloaked = false;
+        bool uncloaked = SetCloak(false);
+        _cloaked = !uncloaked;
         StartupTrace.Mark("Studio.Present.timeout");
-        MediaTools.Core.Logging.AppLog.Info("WinUI", "首帧超时：已解除 cloak。");
+        MediaTools.Core.Logging.AppLog.Info("WinUI",
+            $"首帧超时：解除cloak={(uncloaked ? "ok" : "failed")} DWM_CLOAKED={GetCloakState()}");
+        LogWindowState("timeout");
         // 启动即隐藏（托盘）或最小化（--minimized）的窗口不做重挂，只把 cloak 摘掉。
         // 最小化窗口的 IsWindowVisible 仍为真，必须单独用 IsIconic 排除。
         if (_recovered || !IsWindowVisible(_hwnd) || IsIconic(_hwnd)) return;
@@ -94,6 +110,7 @@ internal sealed class FirstFramePresenter : IDisposable
         RedrawWindow(_hwnd, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwErase | RdwFrame);
         StartupTrace.Mark("Studio.Present.reattach");
         MediaTools.Core.Logging.AppLog.Info("WinUI", "首帧超时：已执行一次隐藏/显示重挂。");
+        LogWindowState("reattach");
     }
 
     private void StopWatching()
@@ -109,17 +126,51 @@ internal sealed class FirstFramePresenter : IDisposable
         catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException) { return false; }
     }
 
+    private int GetCloakState()
+    {
+        try { return DwmGetWindowAttribute(_hwnd, DwmwaCloaked, out int value, sizeof(int)) == 0 ? value : -1; }
+        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException) { return -2; }
+    }
+
+    private void LogWindowState(string stage)
+    {
+        try
+        {
+            bool visible = IsWindowVisible(_hwnd);
+            bool iconic = IsIconic(_hwnd);
+            long style = GetWindowLongPtr(_hwnd, GwlStyle).ToInt64();
+            long exStyle = GetWindowLongPtr(_hwnd, GwlExStyle).ToInt64();
+            nint owner = GetWindow(_hwnd, GwOwner);
+            nint root = GetAncestor(_hwnd, GaRoot);
+            bool rectOk = GetWindowRect(_hwnd, out NativeRect rect);
+            bool clientOk = GetClientRect(_hwnd, out NativeRect client);
+            int width = clientOk ? client.Right - client.Left : -1;
+            int height = clientOk ? client.Bottom - client.Top : -1;
+            string bounds = rectOk ? $"{rect.Left},{rect.Top},{rect.Right},{rect.Bottom}" : "none";
+            MediaTools.Core.Logging.AppLog.Info("WinUI",
+                $"窗口状态[{stage}] hwnd=0x{_hwnd:X} root=0x{root:X} owner=0x{owner:X} visible={visible} iconic={iconic} cloaked={GetCloakState()} style=0x{style:X} ex=0x{exStyle:X} rect={bounds} client={width}x{height}");
+        }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Info("WinUI",
+                $"窗口状态[{stage}] 读取失败：{error.GetType().Name} 0x{error.HResult:X8}");
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         StopWatching();
         _reattach.Stop();
+        _stateTimer.Stop();
         if (_cloaked) { SetCloak(false); _cloaked = false; }
     }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")]
@@ -134,4 +185,18 @@ internal sealed class FirstFramePresenter : IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool RedrawWindow(nint hwnd, IntPtr update, IntPtr region, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint GetWindowLongPtr(nint hwnd, int index);
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint hwnd, uint flags);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(nint hwnd, out NativeRect rect);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(nint hwnd, out NativeRect rect);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
 }
