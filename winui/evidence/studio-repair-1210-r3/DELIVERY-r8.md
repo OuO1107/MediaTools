@@ -28,3 +28,10 @@
 R8增加入口side log、异常记录、WPR启停边界及每张图采集前后标记，不更改截图算法或应用代码。任务按替代口径核查：主人2026-12-10批准的 rg 调用链与逐条源码行号，查询原文/要点见 `tools-r8/calls.txt`、`tools-r8/WORKLOG.md`；不称CodeGraph或查图通过。
 
 当前成果在 `feat/studio-ui-refactor`；尚未合并主线，也未删除分支。工作树后续提交/推送状态以本目录信件回执与Git记录为准。
+
+## 提交与通知
+
+- 提交 `a23fdd46f0751a2ce677f438cfbefe5624fd9020` 已推送至既有 `origin/feat/studio-ui-refactor`；包含仅工具与证据/文档的改动，未改应用代码。分支未合并。
+- R2待决信已发（HTTP 200）：`letters/20261210T091810Z-codex-home-Studio-C3.txt`。
+- 待决群播报已发，messageId `1893`。
+- 已请求王姐重跑；若仍缺外层日志，补回任务Create/Run结果、LastTaskResult和TaskScheduler事件，以查明具体调度失败点。
