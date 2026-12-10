@@ -9,7 +9,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Shapes;
@@ -22,32 +21,8 @@ namespace MediaTools.WinUI;
 
 public sealed partial class MainWindow
 {
-    private readonly BitmapImage _noise = new(new Uri("ms-appx:///Assets/noise.png"));
-    private int _noiseColumns, _noiseRows;
     // 首次入场才播淡入；缓存页回切一律直落终态，绝不把 Opacity 打回 0（全 7 页闪屏的根因）。
     private readonly HashSet<Type> _revealedPages = new();
-
-    private void UpdateNoise()
-    {
-        bool contrast = StudioAccessibility.HighContrast;
-        NoiseLayer.Visibility = contrast ? Visibility.Collapsed : Visibility.Visible;
-        if (contrast) return;
-        int columns = (int)Math.Ceiling(ShellRoot.ActualWidth / 256);
-        int rows = (int)Math.Ceiling(ShellRoot.ActualHeight / 256);
-        NoiseLayer.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, ShellRoot.ActualWidth, ShellRoot.ActualHeight) };
-        if (columns == _noiseColumns && rows == _noiseRows) return;
-        _noiseColumns = columns; _noiseRows = rows;
-        NoiseLayer.Children.Clear();
-        // WinUI ImageBrush 没有 TileMode；复用一张位图按原像素平铺，不增加图形依赖。
-        for (int y = 0; y < rows; y++)
-            for (int x = 0; x < columns; x++)
-            {
-                var tile = new Image { Source = _noise, Width = 256, Height = 256, Stretch = Stretch.None };
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(tile, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-                Canvas.SetLeft(tile, x * 256); Canvas.SetTop(tile, y * 256);
-                NoiseLayer.Children.Add(tile);
-            }
-    }
 
     private void AnimateToast(bool entering)
     {
