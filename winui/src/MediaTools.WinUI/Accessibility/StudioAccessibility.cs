@@ -11,7 +11,7 @@ namespace MediaTools.WinUI;
 /// 会返回 0x80070490 ELEMENT_NOT_FOUND，这是本次返工的根因）。
 ///
 /// 独立成文件的原因：它是「高对比度/系统动画开关」的唯一事实来源，被外壳的
-/// 噪点层、窗口表面、动效开关多处引用，与「小窗视觉工具函数」不是一件事，放一起不好审。
+/// 窗口表面、动效开关多处引用，与「小窗视觉工具函数」不是一件事，放一起不好审。
 /// </summary>
 internal static class StudioAccessibility
 {

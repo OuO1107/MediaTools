@@ -84,7 +84,9 @@ public sealed partial class MainWindow : Window
             Host.ReportRuntimeFailure("外壳纯色表面不可用。", error);
         }
         MediaTools.Core.Logging.AppLog.Info("WinUI", "窗口表面：纯色（Mica/SystemBackdrop 已禁用）");
+        MediaTools.Core.Logging.AppLog.Info("WinUI", "窗口装饰：噪点层已禁用");
         StartupTrace.Mark("Studio.Backdrop.solid");
+        StartupTrace.Mark("Studio.Noise.disabled");
     }
 
     private void RestoreSize(bool maximized)
@@ -116,8 +118,7 @@ public sealed partial class MainWindow : Window
     {
         if (_isClosed) return;
         if (!StudioAccessibility.Refresh()) return;
-        // 高对比度变化：重算噪点层与外壳表面，标题栏三键前景也随之切换。
-        UpdateNoise();
+        // 高对比度变化：重算外壳表面，标题栏三键前景也随之切换。
         ApplyShellSurfaces();
         UpdateTitleBarColors();
         Host.ApplyTheme();
@@ -219,7 +220,6 @@ public sealed partial class MainWindow : Window
         CommandPanel.MaxHeight = Math.Max(180, ShellRoot.ActualHeight - 104);
         CommandResults.MaxHeight = Math.Max(100, Math.Min(440, ShellRoot.ActualHeight - 190));
         ToastText.MaxWidth = Math.Max(160, Math.Min(460, ShellRoot.ActualWidth - 140));
-        UpdateNoise();
         UpdateTitleBarRegions();
     }
 
