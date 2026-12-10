@@ -50,8 +50,10 @@
 2. 预期应用日志新增 `窗口装饰：噪点层已禁用`；StartupDiagnostics 有 `Studio.Noise.disabled`。
 3. 若窗口正常显示，说明噪点瓦片就是内容岛不上屏的触发点，后续再把噪点以更安全的方式（例如
    内容后面的单层低透明度画刷）加回或直接去掉。
-4. 若仍纯白，请回传本次 StartupDiagnostics/应用日志/截图；下一嫌疑是 `CommandOverlay` 的
-   `AcrylicBrush`（虽然默认 Collapsed，但画刷仍在视觉树里）或其它根级合成元素，继续做单变量对照。
+4. 若仍纯白，请回传本次 StartupDiagnostics/应用日志/截图；下一轮同时查 `CommandOverlay` 的
+   `AcrylicBrush`（默认 Collapsed，但画刷仍在视觉树里）和 pid 9836 的
+   `MainWindowHandle=0`/`DWMWA_CLOAKED` 状态（窗口看得见但句柄为 0，需确认是否 cloak/宿主窗口问题），
+   继续做单变量对照。
 
 ## 六、状态
 
