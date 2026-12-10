@@ -210,3 +210,6 @@ UIA 继续更新，DWM 呈现的却是 backdrop 的白色兜底，所以窗口�
 
 下一步：王姐在 MTQA 复验 112427，重点回传 `窗口状态` 四组读数。`visible=True/cloaked=0`
 仍空白则排除 cloak/句柄问题；`visible=False/cloaked!=0` 则直接修显示链。
+
+- 对照提交 `c0a7d60`，已推 `origin/feat/studio-ui-refactor`；R2 对照交付信
+  `letters/20261210T032839Z-zcode-home-Studio-C.txt`（HTTP 200）。

@@ -73,7 +73,8 @@ Mica 与噪点层继续保持上一版的移除状态，不回退。
 
 ## 六、状态
 
-- 应用源码改动只在 `winui/src/MediaTools.WinUI`；分支 `feat/studio-ui-refactor`，
-  本轮提交/推送见交卷回复；**未合主线、未删分支**。
+- 应用源码改动只在 `winui/src/MediaTools.WinUI`；对照提交 `c0a7d60`，已推
+  `origin/feat/studio-ui-refactor`；**未合主线、未删分支**。
 - MTQA、`baseline-win11-ready`、脏样本原件、旧包均未触碰。
 - 开发复现 VM 已打检查点并关机。
+- R2 对照交付信：已发，key `letters/20261210T032839Z-zcode-home-Studio-C.txt`（HTTP 200）。
