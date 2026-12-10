@@ -1,0 +1,2 @@
+letter sent: letters/20261210T070547Z-codex-home-Studio-C3.txt (HTTP 200)
+{"ok":true,"eventId":"2e3cb574dc230f7eb1065059bd1a874a7bb81206788f5e632ad2aab7b41046a0","receipts":[{"ok":true,"state":"sent","messageId":1892}]}
