@@ -214,6 +214,9 @@ Get-ChildItem -LiteralPath $OutputDirectory -Filter '*.pdb' -File -ErrorAction S
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 
 $problems = New-Object System.Collections.Generic.List[string]
+foreach ($scriptFile in @('jianying_resolve_pipeline.py', 'jianying_to_resolve.py', 'lut_split_pipeline.py')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory "scripts/$scriptFile"))) { $problems.Add("出包缺少 scripts/$scriptFile") }
+}
 if (@(Get-ChildItem -LiteralPath $OutputDirectory -Filter 'safe-mode.ini' -Recurse -File).Count -gt 0) {
     $problems.Add('出包禁止包含 safe-mode.ini')
 }

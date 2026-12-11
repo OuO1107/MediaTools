@@ -171,37 +171,6 @@ public sealed partial class SettingsPage
         PageContent.MaxWidth = 780 + PageContent.Padding.Left + PageContent.Padding.Right;
         PageContent.Width = Math.Max(0, ActualWidth - 14);
     }
-    private void OnWorkspaceLostFocus(object sender, RoutedEventArgs args) => SaveWorkspace(sender as TextBox);
-    private void OnWorkspaceKeyDown(object sender, KeyRoutedEventArgs args)
-    { if (args.Key == global::Windows.System.VirtualKey.Enter) { args.Handled = true; SaveWorkspace(sender as TextBox); } }
-    private void SaveWorkspace(TextBox? input)
-    {
-        if (_updating || input is null) return;
-        string value = input.Text.Trim();
-        try
-        {
-            if (value.Length > 0 && (!Path.IsPathFullyQualified(value) || !Directory.Exists(value)))
-                throw new InvalidOperationException("请选择现有的本地目录。");
-            var saved = _settings.Snapshot.Workspace;
-            string previous = input == DraftRootBox ? saved.DraftRoot : saved.IngestDestinationRoot;
-            if (value == previous) return;
-            SaveSettings(candidate => { if (input == DraftRootBox) candidate.Workspace.DraftRoot = value; else candidate.Workspace.IngestDestinationRoot = value; });
-        }
-        catch (Exception) { ShowSavedSettings(); ShowError("目录不可用，已恢复上次设置。", "路径未保存"); }
-    }
-    private async void OnChooseWorkspace(object sender, RoutedEventArgs args)
-    {
-        if (_choosingTool || sender is not Button button) return;
-        _choosingTool = true; button.IsEnabled = false;
-        try
-        {
-            var picker = new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
-            var folder = await picker.PickSingleFolderAsync();
-            if (folder is not null) { var input = button.Tag as string == "draft" ? DraftRootBox : IngestRootBox; input.Text = folder.Path; SaveWorkspace(input); }
-        }
-        catch (Exception) { ShowError("无法选择目录，请重试。", "目录未保存"); }
-        finally { _choosingTool = false; button.IsEnabled = true; }
-    }
     private async Task ProbeToolsAsync()
     {
         if (_probing) return;
@@ -286,15 +255,15 @@ public sealed partial class SettingsPage
     internal void Reveal()
     {
         StudioMotion.Wire(this);
-        StudioMotion.Reveal(PageContent.Children[0] as FrameworkElement ?? PageContent, 0);
-        StudioMotion.Reveal(PageContent.Children[1] as FrameworkElement ?? PageContent, 0);
+        StudioMotion.Reveal(PageContent.Children[0] as FrameworkElement ?? PageContent, 0, fadeIn: false);
+        StudioMotion.Reveal(PageContent.Children[1] as FrameworkElement ?? PageContent, 0, fadeIn: false);
         // 设置组按 0/40/80ms 错峰，后续组保持 80ms，避免长页等待。
         if (SettingsEditor.Content is StackPanel groups)
         {
             int index = 0;
             foreach (var child in groups.Children)
             {
-                if (child is FrameworkElement part) StudioMotion.Reveal(part, Math.Min(index, 2) * 40);
+                if (child is FrameworkElement part) StudioMotion.Reveal(part, Math.Min(index, 2) * 40, fadeIn: false);
                 if (child is Border) index++;
             }
         }

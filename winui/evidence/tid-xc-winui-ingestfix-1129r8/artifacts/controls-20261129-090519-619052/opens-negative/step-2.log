@@ -1,2 +1,0 @@
-PASS 先完整拷贝且无目标读回，显式核验才通过
-PASS 27 assertions；仅 Linux 隔离生产服务测试，不代表 Windows／真卡验收。

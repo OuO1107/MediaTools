@@ -22,7 +22,7 @@ namespace MediaTools.WinUI.Ingest
             Action<IngestProgress> progress, CancellationToken cancellation, SettingsService? settings = null)
         {
             _tasks.Register(_service, session);
-            session.VerificationState = IngestVerificationState.NotStarted;
+            session.VerificationState = IngestVerificationState.Skipped;
             session.VerificationError = string.Empty;
             // XML 等附件照原收卡选项保留；它们不属于媒体分类，也不应反复出现“继续整理”。
             foreach (var file in session.Files.Where(file => session.Options.CopyAndSort && file.IsCopied
@@ -85,8 +85,10 @@ namespace MediaTools.WinUI.Ingest
                 }
             }
             await _service.PersistAsync(session);
-            progress(new(1, 1, string.Empty, "后台整理已结束，正在 SHA-256 校验", session.Directories.LastOrDefault() ?? string.Empty));
-            await _tasks.VerifyAsync(_service, session, progress, cancellation);
+            session.VerificationState = IngestVerificationState.Skipped;
+            session.VerificationError = string.Empty;
+            await _service.PersistAsync(session);
+            progress(new(1, 1, string.Empty, "本批已结束", session.Directories.LastOrDefault() ?? string.Empty));
         }
     }
 }

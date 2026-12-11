@@ -99,7 +99,7 @@ public sealed partial class TimelinePage
     /// </summary>
     private static string TimelineNoticeText(Stage4Timeline timeline)
     {
-        if (timeline.Error.Length > 0) return timeline.Error;
+        if (timeline.Error.Length > 0) return TimelinePageSupport.DescribeFailure(timeline.Error);
         bool missingWaveform = timeline.Clips.Any(clip => clip.Lane.StartsWith('A') && clip.Waveform.Count == 0);
         string tail = missingWaveform ? "音频素材未提供波形数据；不使用模拟波形。" : "拖动标尺或轨道预览位置；转换中跟随服务进度。";
         return timeline.Note.Length > 0 ? timeline.Note + "（原件未改动）；" + tail : tail;

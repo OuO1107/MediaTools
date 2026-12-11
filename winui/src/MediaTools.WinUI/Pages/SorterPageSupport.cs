@@ -17,16 +17,13 @@ namespace MediaTools.WinUI.Pages
     {
         public static string DescribeOptions(SorterOptions options)
         {
-            string mode = options.OrientationMode == 1 ? "准确" : "快速";
             string group = options.GroupMode switch
             {
                 1 => "整个选中目录一组",
                 2 => "按日期分组",
                 _ => "自动识别日期文件夹"
             };
-            return $"模式：{mode}　·　分组：{group}\n"
-                + $"并发：{options.Workers}　·　抽帧：{options.AccurateSamples} 帧（仅准确模式）　·　核验后删除原件："
-                + (options.DeleteOriginalsAfterVerify ? "开启" : "关闭");
+            return $"按后缀分类　·　分组：{group}\n同卷移动，跨卷复制后删除源文件；同名保留原件。";
         }
 
         // 最近目录/清单是索引，不影响识别；其它页面选项变化均废弃事前扫描。
@@ -54,8 +51,9 @@ namespace MediaTools.WinUI.Pages
                 }
                 string Describe(int index) => counts[index].ToString("N0") + " 个 · " + FormatBytes(sizes[index]);
                 groups.Add(new SorterScanGroup(group.Name,
-                    "横版  " + Describe(0), "竖版  " + Describe(1), "方版  " + Describe(2), "图片  " + Describe(3),
-                    (counts[4] > 0 ? "无法识别／需人工确认  " + Describe(4) : string.Empty)
+                    $"视频  {files.Count(file => file.IsVideo):N0} 个 · {FormatBytes(files.Where(file => file.IsVideo).Sum(file => file.SourceLength))}",
+                    string.Empty, string.Empty, "图片  " + Describe(3),
+                    (files.Any(file => file.Error.Length > 0) ? "部分文件无法读取，请核对。" : string.Empty)
                     + (sizeUnknown ? "\n部分文件体量未能确认。" : string.Empty)));
             }
             return groups;
@@ -77,36 +75,23 @@ namespace MediaTools.WinUI.Pages
         {
             // 前四项仅用于识别分布；第五项在比例带外单独说明，绝不冒充复制成功数。
             var counts = new int[5];
-            foreach (MediaFile file in files) counts[file.CategorySlot]++;
+            foreach (MediaFile file in files) counts[file.Review || file.Error.Length > 0 ? 4 : file.IsVideo ? 0 : 3]++;
             return counts;
         }
 
         public static string DescribeCategories(IEnumerable<MediaFile> files)
         {
-            int horizontal = 0, vertical = 0, square = 0, image = 0, unknown = 0, review = 0;
-            foreach (MediaFile file in files)
-            {
-                if (!file.IsVideo) { image++; continue; }
-                switch (file.Category)
-                {
-                    case MediaOrientation.Horizontal: horizontal++; break;
-                    case MediaOrientation.Vertical: vertical++; break;
-                    case MediaOrientation.Square: square++; break;
-                    case MediaOrientation.Review: review++; break;
-                    default: unknown++; break;
-                }
-            }
-            return $"识别统计：横版 {horizontal}　·　竖版 {vertical}　·　方版 {square}　·　图片 {image}\n"
-                + $"无法识别 {unknown}　·　待确认分类 {review}（识别数，不代表成功搬运数）";
+            int[] counts = GetCategoryCounts(files);
+            return $"后缀统计：视频 {counts[0]}　·　图片/RAW {counts[3]}　·　需处理 {counts[4]}";
         }
 
         public static string DescribeResult(SortResult result)
         {
             // 准确模式中断且没收到 RESULT 时，默认零不是实际已执行数量。
             if (!result.Success)
-                return result.Message + "\n整理未完成，最终复制/跳过/人工确认计数未知；请保留清单核对已执行项。";
+                return result.Message + $"\n已整理 {result.Copied} 项；请保留结果记录，处理失败项后重试。";
             string warning = ReportWarning(result);
-            return $"复制 {result.Copied}　·　跳过 {result.Skipped}　·　需人工确认 {result.Review}"
+            return $"已整理 {result.Copied}　·　跳过 {result.Skipped}　·　需人工确认 {result.Review}"
                 + (warning.Length > 0 ? "\n" + warning : string.Empty);
         }
 
@@ -158,7 +143,7 @@ namespace MediaTools.WinUI.Pages
         /// 运行中的实时计数文案。五项与已写入副本分开说，避免“识别数”被当成“复制成功数”。
         /// </summary>
         public static string DescribeLiveCounts(IReadOnlyList<int> counts, int copied, bool running)
-            => $"识别 {counts.Sum()} 项 · 已写入副本 {copied} 项 · 待确认 {counts[4]} 项"
+            => $"本批 {counts.Sum()} 项 · 已整理 {copied} 项 · 需处理 {counts[4]} 项"
                 + (running ? "（进行中，数字持续刷新）" : string.Empty);
     }
 

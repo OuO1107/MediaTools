@@ -34,8 +34,10 @@ internal static class LutSplitReworkSelfTest
     {
         if (args.Length != 4) throw new ArgumentException("参数：仓库根、证据目录、FFmpeg、Python");
         string root = Path.GetFullPath(args[0]), evidence = Path.GetFullPath(args[1]);
-        if (!evidence.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || Directory.Exists(evidence))
-            throw new ArgumentException("证据目录必须是项目内的新目录");
+        string archive = root + "-archive" + Path.DirectorySeparatorChar;
+        if ((!evidence.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            && !evidence.StartsWith(archive, StringComparison.OrdinalIgnoreCase)) || Directory.Exists(evidence))
+            throw new ArgumentException("证据目录必须是本项目或其外部归档目录内的新目录");
         Directory.CreateDirectory(evidence);
         string ffmpeg = Path.GetFullPath(args[2]), python = Path.GetFullPath(args[3]);
         Console.WriteLine($"LutSplitReworkSelfTest 开始 {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");

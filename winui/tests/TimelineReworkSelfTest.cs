@@ -441,6 +441,8 @@ internal static class TimelineReworkSelfTest
     /// <summary>先看草稿库根目录的 root_meta_info.json（记录了所有工程真实路径），再退回整目录搜索。</summary>
     private static string? FindEncryptedDraft()
     {
+        string? supplied = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_DRAFT");
+        if (!string.IsNullOrWhiteSpace(supplied)) return File.Exists(supplied) ? supplied : throw new FileNotFoundException("指定的测试草稿不存在", supplied);
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "JianyingPro", "User Data", "Projects", "com.lveditor.draft");
         var candidates = new List<string>();

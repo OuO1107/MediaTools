@@ -1,9 +1,0 @@
-Microsoft.UI.Xaml.dll=C:\MediaToolsQA\app074446\Microsoft.UI.Xaml.dll
-Microsoft.UI.Xaml.Controls.dll=C:\MediaToolsQA\app074446\Microsoft.UI.Xaml.Controls.dll
-Microsoft.WindowsAppRuntime.dll=C:\MediaToolsQA\app074446\Microsoft.WindowsAppRuntime.dll
-Microsoft.UI.Composition.OSSupport.dll=C:\MediaToolsQA\app074446\Microsoft.UI.Composition.OSSupport.dll
-dcompi.dll=C:\MediaToolsQA\app074446\dcompi.dll
-dwmcorei.dll=C:\MediaToolsQA\app074446\dwmcorei.dll
-d3d11.dll=C:\Windows\SYSTEM32\d3d11.dll
-d3d10warp.dll=C:\Windows\SYSTEM32\d3d10warp.dll
-dxgi.dll=C:\Windows\SYSTEM32\dxgi.dll

@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Hosting;
 
 namespace MediaTools.WinUI;
 
@@ -33,6 +34,7 @@ internal sealed class FirstFramePresenter : IDisposable
     private readonly DispatcherQueueTimer _reattach;
     private readonly DispatcherQueueTimer _stateTimer;
     private bool _cloaked, _frameSeen, _recovered, _armed, _disposed;
+    private bool _contentReady, _releasing;
 
     internal FirstFramePresenter(Window window, DispatcherQueue queue)
     {
@@ -65,14 +67,34 @@ internal sealed class FirstFramePresenter : IDisposable
     {
         if (_disposed || _armed) return;
         _armed = true;
-        CompositionTarget.Rendering += OnRendering;
+        CompositionTarget.Rendered += OnRendered;
         _timeout.Start();
     }
 
-    private void OnRendering(object? sender, object args)
+    internal void ContentReady()
     {
-        // cloak 期间窗口依然 WS_VISIBLE；还没真正显示时先不认帧。
-        if (_disposed || _frameSeen || !IsWindowVisible(_hwnd)) return;
+        if (_disposed) return;
+        _contentReady = true;
+        StartupTrace.Mark("Studio.Present.content-ready");
+    }
+
+    private async void OnRendered(object? sender, RenderedEventArgs args)
+    {
+        if (_disposed || _frameSeen || _releasing || !_contentReady || !IsWindowVisible(_hwnd)) return;
+        _releasing = true;
+        try
+        {
+            if (Application.Current is App && MainWindow.ActiveShell?.Content is UIElement content)
+                await ElementCompositionPreview.GetElementVisual(content).Compositor.RequestCommitAsync();
+            if (_disposed) return;
+            DwmFlush();
+        }
+        catch (Exception error)
+        {
+            StartupTrace.Failure("Studio.Present.commit-failed", error);
+            _releasing = false;
+            return;
+        }
         _frameSeen = true;
         StopWatching();
         bool uncloaked = SetCloak(false);
@@ -116,7 +138,7 @@ internal sealed class FirstFramePresenter : IDisposable
     private void StopWatching()
     {
         _timeout.Stop();
-        if (_armed) { CompositionTarget.Rendering -= OnRendering; _armed = false; }
+        if (_armed) { CompositionTarget.Rendered -= OnRendered; _armed = false; }
     }
 
     private bool SetCloak(bool cloak)
@@ -167,6 +189,8 @@ internal sealed class FirstFramePresenter : IDisposable
         if (_cloaked) { SetCloak(false); _cloaked = false; }
     }
 
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
     [DllImport("dwmapi.dll")]

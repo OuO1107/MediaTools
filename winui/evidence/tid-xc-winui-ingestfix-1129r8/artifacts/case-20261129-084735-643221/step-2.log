@@ -1,2 +1,0 @@
-PASS 旧版坏项清单先显式续验补元数据，再零读回补拷
-PASS 13 assertions；仅 Linux 隔离生产服务测试，不代表 Windows／真卡验收。
