@@ -49,6 +49,7 @@ namespace MediaTools.WinUI.Pages
         private string _runLogPath = string.Empty;
         private bool _openingReport;
         private string _root;
+        private IReadOnlyCollection<string>? _selectedFiles;
         private string _manifestPath;
         private bool _manifestUndone;
         private bool _selecting;
@@ -93,16 +94,19 @@ namespace MediaTools.WinUI.Pages
         private void OnWorkspaceSizeChanged(object sender, SizeChangedEventArgs args)
         {
             bool narrow = args.NewSize.Width < 760;
-            SorterWorkspace.Height = narrow ? double.NaN : Math.Clamp(args.NewSize.Height - 190, 500, 680);
+            SorterWorkspace.Height = double.NaN;
             SorterWorkspace.ColumnDefinitions[0].Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(args.NewSize.Width < 1080 ? 268 : 308);
             SorterWorkspace.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             SorterWorkspace.RowDefinitions.Clear();
             SorterWorkspace.RowDefinitions.Add(new RowDefinition { Height = narrow ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
             if (narrow) SorterWorkspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetRow(ScanResultsPanel, narrow ? 1 : 0);
-            Grid.SetColumn(ScanResultsPanel, narrow ? 0 : 1);
-            ScanResultsPanel.MinHeight = narrow ? 460 : 0;
-            WorkspaceScroll.VerticalScrollBarVisibility = narrow ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+            Grid.SetRow(VisualizationPanel, narrow ? 1 : 0);
+            Grid.SetColumn(VisualizationPanel, narrow ? 0 : 1);
+            VisualizationHost.Height = Math.Clamp(args.NewSize.Height - 300, 310, 600);
+            Grid.SetRow(ScanResultsPanel, 1);
+            Grid.SetColumn(ScanResultsPanel, 0);
+            ScanResultsPanel.MinHeight = 0;
+            WorkspaceScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             ((Grid)Content).Padding = narrow ? new Thickness(14, 18, 14, 30) : args.NewSize.Width < 1080 ? new Thickness(22, 24, 22, 36) : new Thickness(38, 30, 38, 44);
         }
 
@@ -158,6 +162,9 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 var saved = _settings.Snapshot;
+                ModeSelector.Visibility = Visibility.Collapsed;
+                FixRotationPanel.Visibility = Visibility.Collapsed;
+                DeleteOriginalsToggle.Visibility = Visibility.Collapsed;
                 ModeSelector.SelectedIndex = saved.Sorter.OrientationMode;
                 GroupSelector.SelectedIndex = saved.Sorter.GroupMode;
                 WorkersInput.Value = saved.Sorter.Workers;
@@ -220,7 +227,7 @@ namespace MediaTools.WinUI.Pages
                 else
                     VisualizationHost.SetItems(_lastResultFiles.Select(file => file.Review || file.Category == MediaOrientation.Review
                         ? MediaOrientation.Review
-                        : file.IsVideo ? file.Category : MediaOrientation.Image));
+                        : file.IsVideo ? MediaOrientation.Horizontal : MediaOrientation.Image));
             }
         }
 
@@ -383,7 +390,7 @@ namespace MediaTools.WinUI.Pages
                 _lastResultFiles.Count == 0 ? "本批没有可显示的分类块" : null);
             VisualizationHost.SetItems(result.Files.Select(file => file.Review || file.Category == MediaOrientation.Review
                 ? MediaOrientation.Review
-                : file.IsVideo ? file.Category : MediaOrientation.Image));
+                : file.IsVideo ? MediaOrientation.Horizontal : MediaOrientation.Image));
             if (ViewModeSelector.SelectedIndex == 1)
                 VisualizationHost.SetGroups(_lastResultFiles);
             SkippedNotice.Message = result.Skipped.ToString("N0") + " 个文件；本次未复制。";
@@ -462,21 +469,55 @@ namespace MediaTools.WinUI.Pages
             if (IsLocked) return;
             if (!args.DataView.Contains(StandardDataFormats.StorageItems))
             {
-                ShowPageError("未选择目录", "请一次拖入一个文件夹，不接受文件或文本。");
+                MediaTools.Core.Logging.AppLog.Info("素材整理", "拖放已拒绝：不支持的载荷类型");
+                ShowPageError("未选择素材", "请拖入一个本地文件夹或同目录的多个素材文件。");
                 return;
             }
             var deferral = args.GetDeferral();
+            bool filesSelected = false;
+            bool folderSelected = false;
             _selecting = true;
             UpdateControls();
             try
             {
                 var items = await args.DataView.GetStorageItemsAsync();
-                if (items.Count != 1 || items[0] is not StorageFolder folder || string.IsNullOrWhiteSpace(folder.Path))
+                foreach (var item in items)
+                    MediaTools.Core.Logging.AppLog.Info("素材整理", $"拖放接收 路径={item.Path} 类型={(item is StorageFolder ? "文件夹" : items.Count > 1 ? "多文件" : "单文件")} 文件数={items.Count}");
+                if (items.Count == 1 && items[0] is StorageFolder folder && !string.IsNullOrWhiteSpace(folder.Path))
                 {
-                    ShowPageError("未选择目录", "请一次拖入一个本地文件夹，不接受单个文件或多个目录。");
+                    SelectRoot(folder.Path);
+                    folderSelected = true;
+                }
+                else if (items.Count > 0 && items.All(item => item is StorageFile && !string.IsNullOrWhiteSpace(item.Path)))
+                {
+                    string[] paths = items.Select(item => Path.GetFullPath(item.Path)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                    string? parent = Path.GetDirectoryName(paths[0]);
+                    if (parent is null || paths.Any(path => !string.Equals(Path.GetDirectoryName(path), parent, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        MediaTools.Core.Logging.AppLog.Info("素材整理", "拖放已拒绝：文件来自不同目录");
+                        ShowPageError("文件来自不同目录", "请一次拖入同一个目录里的素材；未处理任何文件。");
+                        return;
+                    }
+                    string[] supported = paths.Where(SorterService.SupportsExtension).ToArray();
+                    foreach (string path in paths.Except(supported, StringComparer.OrdinalIgnoreCase))
+                        MediaTools.Core.Logging.AppLog.Info("素材整理", "拖放已忽略不支持文件：" + path);
+                    if (supported.Length == 0)
+                    {
+                        ShowPageError("不支持的文件", "只接受常见视频、图片和 RAW 素材，快捷方式与文本不会处理。");
+                        return;
+                    }
+                    SelectRoot(parent);
+                    _selectedFiles = supported;
+                    RootPathText.Text = parent + $"（仅拖入的 {supported.Length} 个文件）";
+                    MediaTools.Core.Logging.AppLog.Info("素材整理", $"已选择文件：白名单={supported.Length}，等待手动扫描或整理");
+                    filesSelected = true;
+                }
+                else
+                {
+                    MediaTools.Core.Logging.AppLog.Info("素材整理", "拖放已拒绝：多个目录或混合载荷");
+                    ShowPageError("未选择素材", "请拖入一个本地文件夹或同目录的多个素材文件，不混合文件和目录。");
                     return;
                 }
-                SelectRoot(folder.Path);
             }
             catch (Exception error)
             {
@@ -488,6 +529,7 @@ namespace MediaTools.WinUI.Pages
                 deferral.Complete();
                 UpdateControls();
             }
+            if (filesSelected || folderSelected) StatusText.Text = "目录已就绪，点击事前扫描或开始整理。";
         }
 
         private void OnVisualizationPointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
@@ -517,6 +559,7 @@ namespace MediaTools.WinUI.Pages
             if (!string.Equals(_root, path, StringComparison.OrdinalIgnoreCase))
                 InvalidateScan("目标目录已改变，需重新扫描；也可直接开始整理。");
             _root = path;
+            _selectedFiles = null;
             _scanPreview = Array.Empty<MediaFile>();
             ShowState(SorterViewState.Waiting);
             ShowPaths();
@@ -524,13 +567,7 @@ namespace MediaTools.WinUI.Pages
             PersistRecentPaths();
             RefreshOptions();
             StatusText.Text = "目录已就绪。";
-            // 拖入/选完目录立刻把空态换成“正在读取目录”，并自动跑一次事前扫描，
-            // 让页面显示真实的待处理文件分布，而不是继续顶着“拖入素材文件夹”。
-            if (_isActive && !IsLocked && _settings.CanSave)
-            {
-                VisualizationHost.SetPlaceholder(CategoryPlaceholder.Running, "正在读取目录并统计待处理素材…");
-                DispatcherQueue.TryEnqueue(() => { _ = ScanAsync(true); });
-            }
+            VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty, "目录已就绪，点击事前扫描或开始整理。");
         }
 
         private string CurrentScanSignature() => SorterPageSupport.CreateScanSignature(_root,
@@ -552,16 +589,13 @@ namespace MediaTools.WinUI.Pages
             if (hadScan) ScanStateText.Text = message;
         }
 
-        private async void OnScan(object sender, RoutedEventArgs args) => await ScanAsync(false);
+        private async void OnScan(object sender, RoutedEventArgs args) => await ScanAsync();
 
-        /// <summary>
-        /// 事前扫描。<paramref name="auto"/> 为真表示这是“选完/拖完目录后自动跑一次”，
-        /// 目的只是让页面立刻显示真实的待处理分布，而不是留着“拖入素材文件夹”空态。
-        /// </summary>
-        private async Task ScanAsync(bool auto)
+        private async Task ScanAsync()
         {
             if (IsLocked || !_settings.CanSave || string.IsNullOrWhiteSpace(_root)) return;
             string root = _root;
+            string[]? selectedFiles = _selectedFiles?.ToArray();
             SorterOptions options = _settings.CreateSorterOptions();
             // 整理沿用已验的自动定位口径，不借恢复扫描改变原直跑工具选择。
             ToolOptions tools = new ToolOptions();
@@ -583,7 +617,7 @@ namespace MediaTools.WinUI.Pages
                     ToolStatus python = ToolLocator.LocatePython(tools, probeVersion: false);
                     ToolStatus ffprobe = ToolLocator.LocateFfprobe(tools, probeVersion: false);
                     ScanSummary summary = sorter.Scan(root, options, python, ffprobe, feedback.Log,
-                        progress => ReportShellProgress(feedback, progress), () => cancellation.IsCancellationRequested);
+                        progress => ReportShellProgress(feedback, progress), () => cancellation.IsCancellationRequested, selectedFiles);
                     return (Summary: summary, Groups: SorterPageSupport.BuildScanGroups(summary));
                 });
                 cancellation.Token.ThrowIfCancellationRequested();
@@ -634,7 +668,8 @@ namespace MediaTools.WinUI.Pages
             VisualizationHost.SetPlaceholder(CategoryPlaceholder.Results);
             VisualizationHost.SetItems(files.Select(file => file.Review || file.Category == MediaOrientation.Review
                 ? MediaOrientation.Review
-                : file.IsVideo ? file.Category : MediaOrientation.Image));
+                : file.IsVideo ? MediaOrientation.Horizontal : MediaOrientation.Image));
+            if (ViewModeSelector.SelectedIndex == 1) VisualizationHost.SetGroups(files);
             int[] counts = SorterPageSupport.GetCategoryCounts(files);
             RenderCounts(counts, 0, false);
             CategoriesText.Text = "待处理分布：" + SorterPageSupport.DescribeLiveCounts(counts, 0, false);
@@ -676,7 +711,7 @@ namespace MediaTools.WinUI.Pages
                     Log("目标目录：" + root);
                     Log(reusedScan ? "将尝试复用事前扫描会话；执行前由服务重新核验文件状态，实际命中见缓存日志。" : "本次直接整理，未复用事前扫描。");
                 });
-                SortResult result = await _tasks.SortAsync(sorter, root, options, null,
+                SortResult result = await _tasks.SortAsync(sorter, root, options, _selectedFiles,
                     progress => ReportShellProgress(feedback, progress), Log, cancellation.Token);
                 outcome = result.Message;
                 _progressTimer.Stop();
@@ -952,14 +987,6 @@ namespace MediaTools.WinUI.Pages
             StatusText.Text = _viewState == SorterViewState.Scanning ? "正在取消扫描，未整理文件。"
                 : "正在请求安全停止，请等待当前文件处理结束；已完成项保留在清单中。";
             UpdateControls();
-        }
-
-        private void RememberManifest(string path)
-        {
-            _manifestPath = path;
-            _manifestUndone = false;
-            ManifestLabel.Text = "本次整理清单（撤销前由服务核验）";
-            ShowPaths();
         }
 
         private void PersistRecentPaths()

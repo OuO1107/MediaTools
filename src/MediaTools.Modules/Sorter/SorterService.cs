@@ -16,13 +16,7 @@ namespace MediaTools.Modules.Sorter
     /// <summary>
     /// 素材整理服务。
     ///
-    /// <para><b>WinUI 宿主（定义 MEDIATOOLS_AI_SORTER）</b>：快速模式也按容器元数据判方向，
-    /// 见 <c>SorterService.Fast.cs</c>；准确模式见 <c>SorterService.Ai.cs</c>。
-    /// 两条路径都只写分类副本、都经 <see cref="SortManifestSession"/> 落可撤销清单，
-    /// 记录全部存在 <c>%LOCALAPPDATA%\MediaTools\sorter-state</c>，素材盘里不留内部夹。</para>
-    ///
-    /// <para><b>旧 WPF 宿主（未定义该宏）</b>：保留原有的“按后缀移动、不提供撤销”实现，
-    /// 以免旧外壳编译失败；该路径不再是发货路径。</para>
+    /// <para>按后缀分类；同卷移动，跨卷复制后删除源文件。同名不覆盖，不探测方向或校验内容。</para>
     /// </summary>
     public partial class SorterService
     {
@@ -54,14 +48,7 @@ namespace MediaTools.Modules.Sorter
         public List<MediaFile> Identify(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
             Action<string> log, Action<SortProgress> progress = null, Func<bool> isCancelled = null)
         {
-#if MEDIATOOLS_AI_SORTER
-            if (options.OrientationMode == 1)
-                return RunAccurate(root, options, ffprobe, progress, log, isCancelled, null, true).Files;
-            // 快速模式也要真实分类，才能事前扫描出横/竖/方分布。
-            return RunFast(root, options, progress, log, isCancelled, null, true).Files;
-#else
             return Enumerate(root, options.GroupMode, null, log, progress, isCancelled, new List<string>());
-#endif
         }
 
         public ScanSummary Scan(string root, SorterOptions options, ToolStatus ffprobe, Action<string> log)
@@ -71,41 +58,9 @@ namespace MediaTools.Modules.Sorter
             Action<string> log) => Scan(root, options, python, ffprobe, log, null, null);
 
         public ScanSummary Scan(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
-            Action<string> log, Action<SortProgress> progress, Func<bool> isCancelled)
+            Action<string> log, Action<SortProgress> progress, Func<bool> isCancelled,
+            IEnumerable<string> selectedFiles = null)
         {
-#if MEDIATOOLS_AI_SORTER
-            if (options.OrientationMode == 1)
-                return ScanAccurate(root, options, ffprobe, log, progress, isCancelled);
-            var fastSummary = new ScanSummary();
-            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
-            {
-                fastSummary.Message = "目录不存在：" + root;
-                return fastSummary;
-            }
-            ExtensionSortResult fastPreview;            try { fastPreview = RunFast(root, options, progress, log, isCancelled, null, true); }
-            catch (OperationCanceledException) { fastSummary.Message = "扫描已取消。"; return fastSummary; }
-            fastSummary.Files.AddRange(fastPreview.Files);
-            fastSummary.TotalFiles = fastPreview.Files.Count;
-            fastSummary.ReviewCount = fastPreview.ReviewCount;
-            fastSummary.FfprobeAvailable = false;
-            foreach (var group in fastPreview.Files.GroupBy(file => file.Group))
-                fastSummary.Groups.Add(new GroupSummary
-                {
-                    Name = group.Key, Folder = group.First().GroupFolder,
-                    VideoCount = group.Count(file => file.IsVideo), ImageCount = group.Count(file => !file.IsVideo),
-                    Horizontal = group.Count(file => file.Category == MediaOrientation.Horizontal),
-                    Vertical = group.Count(file => file.Category == MediaOrientation.Vertical),
-                    Square = group.Count(file => file.Category == MediaOrientation.Square),
-                    Review = group.Count(file => file.Review || file.Error.Length > 0),
-                    Status = "快速模式（容器元数据）"
-                });
-            // 既有整理页把非空 Message 当作扫描失败；正常说明只写日志。
-            fastSummary.Message = fastPreview.EnumerationErrors.Count > 0
-                ? "枚举失败：" + string.Join("；", fastPreview.EnumerationErrors) : string.Empty;
-            log?.Invoke($"快速扫描：{fastSummary.TotalFiles} 个素材；视频读容器头判横/竖/方，图片只按后缀归类。"
-                + fastSummary.Message);
-            return fastSummary;
-#else
             var summary = new ScanSummary();
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
             {
@@ -113,7 +68,8 @@ namespace MediaTools.Modules.Sorter
                 return summary;
             }
             var errors = new List<string>();
-            var files = Enumerate(root, options.GroupMode, null, log, progress, isCancelled, errors);
+            var allowed = selectedFiles == null ? null : new HashSet<string>(selectedFiles.Select(Path.GetFullPath), PathComparer);
+            var files = Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, errors);
             summary.Files.AddRange(files);
             summary.TotalFiles = files.Count;
             summary.ReviewCount = files.Count(file => file.Error.Length > 0) + errors.Count;
@@ -128,7 +84,6 @@ namespace MediaTools.Modules.Sorter
             summary.Message = errors.Count > 0 ? "枚举失败：" + string.Join("；", errors) : string.Empty;
             log?.Invoke($"按后缀扫描：{files.Count} 个素材；照片和视频均不识别方向。" + summary.Message);
             return summary;
-#endif
         }
 
         public SortResult Preview(string root, SorterOptions options, ToolStatus ffprobe,
@@ -138,11 +93,6 @@ namespace MediaTools.Modules.Sorter
         public SortResult Preview(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
             Action<SortProgress> progress, Action<string> log, Func<bool> isCancelled)
         {
-#if MEDIATOOLS_AI_SORTER
-            if (options.OrientationMode == 1)
-                return RunAccurate(root, options, ffprobe, progress, log, isCancelled, null, true);
-            return RunFast(root, options, progress, log, isCancelled, null, true);
-#else
             var result = new ExtensionSortResult();
             var files = Enumerate(root, options.GroupMode, null, log, progress, isCancelled, result.EnumerationErrors);
             result.Files.AddRange(files);
@@ -160,19 +110,13 @@ namespace MediaTools.Modules.Sorter
             result.Success = result.Review == 0;
             result.Message = $"预览：按后缀将移动 {result.Outcomes.Count(item => item.Error.Length == 0)} 个，失败/冲突 {result.Review} 项；未移动文件。";
             return result;
-#endif
         }
 
         public SortResult Run(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
             Action<SortProgress> progress, Action<string> log, Func<bool> isCancelled,
             IReadOnlyCollection<string> onlyFiles = null)
         {
-#if MEDIATOOLS_AI_SORTER
-            if (options.OrientationMode == 1)
-                return RunAccurate(root, options, ffprobe, progress, log, isCancelled, onlyFiles, options.DryRun);
-            // 快速模式：容器元数据判横/竖/方 + 定版命名 + 只写副本 + 可撤销清单。
-            return RunFast(root, options, progress, log, isCancelled, onlyFiles, options.DryRun);
-#else
+            if (options.DryRun) return Preview(root, options, python, ffprobe, progress, log, isCancelled);
             LastManifestPath = LastReportPath = options.LastManifestPath = string.Empty;
             LastPythonLaunchAttempts = LastCacheInvalidations = 0;
             root = SortManifestStore.CanonicalRoot(root);
@@ -260,7 +204,6 @@ namespace MediaTools.Modules.Sorter
             }
             SortManifestStore.SafeLog(log, $"文件动作耗时 {actionMilliseconds:F1} ms；结果/报告 {timer.Elapsed.TotalMilliseconds - actionMilliseconds:F1} ms；顺序移动（同卷 rename，跨卷复制删源）；{result.Message}");
             return result;
-#endif
         }
 
         private static List<MediaFile> Enumerate(string root, int groupMode, HashSet<string> allowed,
@@ -280,6 +223,18 @@ namespace MediaTools.Modules.Sorter
                     Path = path, IsVideo = video, Category = video ? MediaOrientation.Unknown : MediaOrientation.Image,
                     ProbeSource = "extension-only", Error = isLink ? "重解析点未读取，未移动。" : string.Empty
                 };
+                if (!isLink)
+                {
+                    try
+                    {
+                        var info = new FileInfo(path);
+                        file.SourceLength = info.Length;
+                        file.SourceLastWriteUtcTicks = info.LastWriteTimeUtc.Ticks;
+                        file.SourceStateKnown = true;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    { file.Error = "文件大小无法读取：" + error.Message; }
+                }
                 string relative = Path.GetRelativePath(root, path);
                 string first = relative.Split(Path.DirectorySeparatorChar)[0];
                 if (groupMode == 1 || dateRegex.IsMatch(rootName))
@@ -289,6 +244,7 @@ namespace MediaTools.Modules.Sorter
                 else if (groupMode != 2)
                 { file.Group = rootName; file.GroupFolder = root; file.RelativePath = relative; }
                 else return;
+                file.TargetPath = BuildDestination(file);
                 files.Add(file);
             }
             if (allowed != null)
@@ -354,12 +310,10 @@ namespace MediaTools.Modules.Sorter
             return false;
         }
 
-#if !MEDIATOOLS_AI_SORTER
-        // ------- 旧 WPF 宿主专用：按后缀移动、不提供撤销。WinUI 构建不编译这一段。 -------
+        // ------- 后缀整理的目标路径与文件动作 -------
 
         private static string BuildDestination(MediaFile file)
-            => Path.Combine(file.GroupFolder, new DirectoryInfo(file.GroupFolder).Name
-                + Path.GetExtension(file.Path).TrimStart('.').ToLowerInvariant(), file.RelativePath);
+            => Path.Combine(file.GroupFolder, SortBatchNaming.ExtensionFolderName(file.GroupFolder, file.Path), file.RelativePath);
 
         private static void MoveToDestination(string source, string target, ExtensionSortOutcome outcome)
         {
@@ -439,7 +393,6 @@ namespace MediaTools.Modules.Sorter
             foreach (string error in result.EnumerationErrors) writer.WriteLine(",,,,,,," + Csv(error));
             return path;
         }
-#endif
 
         private static string Csv(string value) => string.IsNullOrEmpty(value) ? string.Empty
             : "\"" + value.Replace("\"", "\"\"") + "\"";

@@ -132,7 +132,7 @@ namespace MediaTools.Modules.Lut
             // 正常完成与剪映管线一致：排空异步输出，才能读取末条 JSON。
             process.WaitForExit();
             if (process.ExitCode != 0 || scriptError.Length > 0)
-                return Failure((scriptError.Length > 0 ? scriptError : "Python 退出码 " + process.ExitCode + "，请展开处理日志。")
+                return Failure((scriptError.Length > 0 ? scriptError : "Python 未能完成运行（退出码 " + process.ExitCode + "）。" + DependencyHint)
                     + "\n解释器：" + python.Path, Details());
             return ReadCompletion(request, completion, Details());
         }

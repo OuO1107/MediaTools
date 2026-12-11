@@ -91,6 +91,14 @@ namespace MediaTools.WinUI.Pages
             base.OnNavigatedTo(args);
             _active = true;
             _compare.Enter();
+            if (_inputPath.Length == 0)
+            {
+                var recent = _settings.Snapshot.Workspace;
+                if (File.Exists(recent.LutPath)) await LoadLutAsync(recent.LutPath);
+                else if (!string.IsNullOrWhiteSpace(recent.LutPath)) ShowError("上次 LUT 不可用", "文件已移动或磁盘离线，请重新选择 LUT。");
+                if (File.Exists(recent.ReferencePath)) await OpenReferenceAsync(recent.ReferencePath);
+                else if (!string.IsNullOrWhiteSpace(recent.ReferencePath)) ShowError("上次参考素材不可用", "文件已移动或磁盘离线，请重新选择参考素材。");
+            }
             if (_videoPath.Length > 0 && _player is null)
             {
                 _selecting = true;
@@ -150,21 +158,31 @@ namespace MediaTools.WinUI.Pages
             LutHeaderGridSize.Visibility = Visibility.Collapsed;
             ClearPreview();
             LutInfoText.Text = "正在校验…";
-            await RunOperationAsync(Capture("inspect"), async result =>
+            try
             {
+                CubeLut cube = await Task.Run(() => CubeLut.Load(path));
+                if (!_active) return;
                 _lutReady = true;
+                RememberMedia(lut: path);
                 _compare.Select("wipe");
                 CompareButton.IsChecked = false;
                 WipeButton.IsChecked = true;
                 ResultButton.IsChecked = false;
-                string domain=await Task.Run(()=>Stage4CubeMetadata.Domain(path));
-                if (!_active) return;
-                LutInfoText.Text = $"{result.Size}×{result.Size}×{result.Size} · {domain}";
-                LutHeaderGridSizeText.Text = $"{result.Size}³";
+                string domain = FormattableString.Invariant($"DOMAIN {cube.DomainMin.X} {cube.DomainMin.Y} {cube.DomainMin.Z} → {cube.DomainMax.X} {cube.DomainMax.Y} {cube.DomainMax.Z}");
+                MediaTools.Core.Logging.AppLog.Info("LUT", $"cube解析成功 路径={path} LUT_3D_SIZE={cube.Size} domain={domain}");
+                LutInfoText.Text = $"{cube.Size}×{cube.Size}×{cube.Size} · {domain}";
+                LutHeaderGridSizeText.Text = $"{cube.Size}³";
                 LutHeaderGridSize.Visibility = Visibility.Visible;
+                StatusText.Text = "LUT 已加载。";
                 QueuePreview();
-            });
-            if (!_lutReady) LutInfoText.Text = "LUT 未加载";
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or OverflowException)
+            {
+                _lutReady = false;
+                LutInfoText.Text = "LUT 未加载";
+                MediaTools.Core.Logging.AppLog.Warn("LUT", $"cube解析失败 路径={path} 原因={error.Message}", error);
+                ShowError("LUT 解析失败", error.Message);
+            }
         }
 
         // ——— #4 拖放：整页、预览区、LUT 卡片三个靶子共用同一套分派逻辑 ———
@@ -231,7 +249,10 @@ namespace MediaTools.WinUI.Pages
                 var items = await args.DataView.GetStorageItemsAsync();
                 var paths = new List<string>();
                 foreach (var item in items)
+                {
+                    MediaTools.Core.Logging.AppLog.Info("LUT", $"拖放接收 路径={item.Path} 类型={(item is StorageFile ? Path.GetExtension(item.Path) : "文件夹")} 总数={items.Count}");
                     if (item is StorageFile file && file.Path.Length > 0) paths.Add(file.Path);
+                }
                 count = items.Count;
                 if (paths.Count == 0)
                 {
@@ -239,7 +260,14 @@ namespace MediaTools.WinUI.Pages
                     return;
                 }
                 plan = LutDropClassifier.Plan(paths);
-                if (!plan.Usable) { ShowError("不支持的文件", "只接受 .cube 与常见视频/图片格式。" + Environment.NewLine + LutDropClassifier.Hint); return; }
+                if (!plan.Usable)
+                {
+                    MediaTools.Core.Logging.AppLog.Info("LUT", "拖放已拒绝：不支持的文件类型；" + string.Join(" | ", paths));
+                    ShowError("不支持的文件", "只接受 .cube 与常见视频/图片格式。" + Environment.NewLine + LutDropClassifier.Hint);
+                    return;
+                }
+                if (plan.Rejected > 0)
+                    MediaTools.Core.Logging.AppLog.Info("LUT", $"拖放已忽略不支持类型 {plan.Rejected} 项");
                 if (plan.Ignored > 0 || plan.Rejected > 0)
                     DetailsText.Text = $"拖入 {count} 项：已取 1 个 LUT + {(plan.HasMedia ? "1 个参考素材" : "0 个参考素材")}，"
                         + $"忽略 {plan.Ignored} 个多余文件、跳过 {plan.Rejected} 个不支持的类型。";
@@ -302,11 +330,22 @@ namespace MediaTools.WinUI.Pages
                     BitmapImage original = await ReadBitmapAsync(path);
                     if (_active) OriginalImage.Source = original;
                 }
+                RememberMedia(reference: path);
             }
             catch (Exception error) { ShowError("参考素材打开失败", error.Message); }
             finally { _selecting = false; UpdateControls(); }
             if (_active) QueuePreview();
             UpdatePreviewVisibility();
+        }
+
+        private void RememberMedia(string? lut = null, string? reference = null)
+        {
+            if (!_settings.CanSave) return;
+            var saved = _settings.Snapshot;
+            if (lut is not null) saved.Workspace.LutPath = lut;
+            if (reference is not null) saved.Workspace.ReferencePath = reference;
+            try { _settings.Save(saved); }
+            catch (Exception error) { ShowError("上次路径未保存", error.Message); }
         }
 
         private async Task<string?> PickFileAsync(IEnumerable<string> extensions)
@@ -439,11 +478,21 @@ namespace MediaTools.WinUI.Pages
                     ToolStatus ffmpeg = ToolLocator.LocateFfmpeg(_settings.Snapshot.Tools, probeVersion: false);
                     string frame = Path.Combine(directory, "frame.png");
                     byte[]? cached = _videoFrame;
+                    var extractionLog = new List<string>();
                     await Task.Run(() =>
                     {
-                        if (cached is null) ExtractVideoFrame(ffmpeg, video, position, duration, frame, () => source.IsCancellationRequested);
+                        if (cached is null) ExtractVideoFrame(ffmpeg, video, position, duration, frame, () => source.IsCancellationRequested, line =>
+                        {
+                            extractionLog.Add(line);
+                            MediaTools.Core.Logging.AppLog.Info("LUT抽帧", line);
+                        });
                         else { Directory.CreateDirectory(directory); File.WriteAllBytes(frame, cached); }
                     });
+                    if (extractionLog.Count > 0 && _active)
+                    {
+                        string existing = DetailsText.Text == "暂无处理日志。" ? string.Empty : DetailsText.Text;
+                        DetailsText.Text = existing + (existing.Length > 0 ? "\n" : string.Empty) + string.Join("\n", extractionLog);
+                    }
                     if (!Current()) return;
                     byte[] frameBytes = cached ?? await File.ReadAllBytesAsync(frame, source.Token);
                     if (!Current()) return;
@@ -487,14 +536,21 @@ namespace MediaTools.WinUI.Pages
         /// 旧实现把 -ss 放在 -i 前一次性输入定位且零容错，长视频尾 GOP 一坏就整帧失败并抛 NAL 报错。
         /// </summary>
         private static void ExtractVideoFrame(ToolStatus ffmpeg, string video, long position, long duration,
-            string output, Func<bool> cancelled)
+            string output, Func<bool> cancelled, Action<string> log)
         {
-            if (!ffmpeg.Found) throw new InvalidOperationException("未找到 FFmpeg，请在工具设置中检查路径。");
+            if (!ffmpeg.Found)
+            {
+                string message = "抽帧失败：未找到 FFmpeg，请在工具设置中检查路径。";
+                log(message);
+                throw new InvalidOperationException("未找到 FFmpeg，请在工具设置中检查路径。");
+            }
             if (cancelled()) return;
+            log($"抽帧开始：路径={video} 目标={position}ms 时长={duration}ms");
             bool ok = LutFrameExtraction.TryExtract(ffmpeg.Path, video, position, duration, output,
-                LutFrameExtraction.DefaultMaxWidth, out string error, null, cancelled);
+                LutFrameExtraction.DefaultMaxWidth, out string error, log, cancelled);
             if (ok) return;
             if (cancelled()) return;
+            log("抽帧最终失败：" + error);
             throw new IOException(error);
         }
 
@@ -540,6 +596,12 @@ namespace MediaTools.WinUI.Pages
             if (!_active || path != _videoPath || referenceVersion != _referenceVersion) return;
             var properties = await file.Properties.RetrievePropertiesAsync(new[] { "System.Video.FrameRate" });
             if (!_active || path != _videoPath || referenceVersion != _referenceVersion) return;
+            var videoProperties = await file.Properties.GetVideoPropertiesAsync();
+            var encoding = await file.Properties.RetrievePropertiesAsync(new[] { "System.Video.Compression" });
+            if (!_active || path != _videoPath || referenceVersion != _referenceVersion) return;
+            string codec = encoding.TryGetValue("System.Video.Compression", out object? compression) && compression is not null
+                ? compression.ToString() ?? "系统未提供" : "系统未提供";
+            MediaTools.Core.Logging.AppLog.Info("LUT", $"视频探测 来源=Windows.Storage 路径={path} 宽={videoProperties.Width} 高={videoProperties.Height} 编码={codec} 时长毫秒={videoProperties.Duration.TotalMilliseconds:0.###}");
             _videoFps = properties.TryGetValue("System.Video.FrameRate", out object? rate) && rate is uint frameRate && frameRate > 0 ? frameRate / 1000.0 : 25;
             _player = new MediaPlayer { AutoPlay = false };
             _player.CommandManager.IsEnabled = false;
@@ -696,11 +758,6 @@ namespace MediaTools.WinUI.Pages
             AutomationProperties.SetName(PlayPauseButton, "播放参考视频");
         }
 
-        private void OnCompareChanged(object sender, RoutedEventArgs args)
-        {
-            if (_ready) UpdatePreviewVisibility();
-        }
-
         private void UpdatePreviewVisibility()
         {
             if (CompareButton.IsChecked == true && _compare.Mode != "original") _compare.Select("original");
@@ -710,9 +767,13 @@ namespace MediaTools.WinUI.Pages
             ResultImage.Visibility = !_playing && !original ? Visibility.Visible : Visibility.Collapsed;
             ResultEmptyText.Visibility = _playing || (original ? OriginalImage.Source : ResultImage.Source) is not null
                 ? Visibility.Collapsed : Visibility.Visible;
-            ResultEmptyText.Text = !HasReference ? "选择参考图片或视频" : !_lutReady && !original ? "选择 LUT" : "正在更新预览…";
-            CompareButton.Content = _videoPath.Length > 0 ? "当前帧原图" : "原图";
             bool processing = _previewPending || _previewOperation is not null;
+            ResultEmptyText.Text = !HasReference ? "选择参考图片或视频"
+                : processing ? "正在更新预览…"
+                : _previewFailure.Length > 0 ? "预览失败，请查看上方提示"
+                : !_lutReady && !original ? "选择 LUT"
+                : "暂无预览，请重新选择参考素材";
+            CompareButton.Content = _videoPath.Length > 0 ? "当前帧原图" : "原图";
             // 状态栏文案的唯一写者：渲染中「更新中…」、播放中「原片播放」、失败「预览失败」，其余留空。
             // 页面上任何地方都不许再直接写 PreviewStateText，否则会与这里互相覆盖（「更新中…」常驻的根因）。
             PreviewStateText.Text = processing ? "更新中…" : _playing ? "原片播放"

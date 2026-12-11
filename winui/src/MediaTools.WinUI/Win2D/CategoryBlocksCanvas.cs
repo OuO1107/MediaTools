@@ -37,6 +37,7 @@ public enum CategoryPlaceholder
 public sealed class CategoryBlocksCanvas : UserControl
 {
     private readonly CanvasControl _canvas = new();
+    private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private IReadOnlyList<CategoryBlockKind> _items = Array.Empty<CategoryBlockKind>();
     private IReadOnlyList<CategoryBlockGroup> _groups = Array.Empty<CategoryBlockGroup>();
     private bool _running;
@@ -54,7 +55,11 @@ public sealed class CategoryBlocksCanvas : UserControl
     {
         _canvas.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
         _canvas.Draw += OnDraw;
-        Content = _canvas;
+        _scroll.Content = _canvas;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_scroll, "CategoryResultsScroll");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_scroll, "素材分组结果");
+        Content = _scroll;
+        SizeChanged += (_, _) => UpdateContentHeight();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         ActualThemeChanged += (_, _) => _canvas.Invalidate();
@@ -84,6 +89,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         _groups = Array.Empty<CategoryBlockGroup>();
         _grouped = false;
         SetRunning(running);
+        UpdateContentHeight();
         _canvas.Invalidate();
     }
 
@@ -94,7 +100,27 @@ public sealed class CategoryBlocksCanvas : UserControl
         _items = _groups.SelectMany(group => group.Items).ToArray();
         _grouped = true;
         SetRunning(running);
+        UpdateContentHeight();
         _canvas.Invalidate();
+    }
+
+    private void UpdateContentHeight()
+    {
+        double width = Math.Max(80, ActualWidth - 60);
+        double Rows(IReadOnlyList<CategoryBlockKind> items)
+        {
+            double used = 0;
+            int rows = 1;
+            foreach (CategoryBlockKind item in items)
+            {
+                double size = item == CategoryBlockKind.Horizontal ? 36 : item == CategoryBlockKind.Vertical ? 11 : 20;
+                if (used + size > width) { rows++; used = 0; }
+                used += size + 4;
+            }
+            return rows * 27;
+        }
+        _canvas.Width = Math.Max(80, ActualWidth - 16);
+        _canvas.Height = Math.Max(310, _grouped ? 40 + _groups.Sum(group => Rows(group.Items) + 76) : 48 + Rows(_items));
     }
 
     public void SetRunning(bool running)
@@ -169,7 +195,7 @@ public sealed class CategoryBlocksCanvas : UserControl
             {
                 DrawUploadGlyph(session, width / 2, height / 2 - 24, border, primary);
                 session.DrawText("拖入素材文件夹", new Rect(24, height / 2 + 18, Math.Max(0, width - 48), 24), primary, title);
-                session.DrawText("或点击这里选择 · 按容器元数据分出横版／竖版／方版，图片按后缀归类",
+                session.DrawText(_placeholderDetail.Length > 0 ? _placeholderDetail : "或点击这里选择 · 图片和视频只按后缀归类",
                     new Rect(24, height / 2 + 48, Math.Max(0, width - 48), 40), secondary, caption);
             }
         }
@@ -205,10 +231,9 @@ public sealed class CategoryBlocksCanvas : UserControl
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
         using var path = new CanvasTextFormat { FontFamily = "Consolas", FontSize = 11,
-            HorizontalAlignment = CanvasHorizontalAlignment.Right,
-            WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
+            WordWrapping = CanvasWordWrapping.EmergencyBreak, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
         int groupIndex = 0;
-        foreach (CategoryBlockGroup group in _groups.Take(12))
+        foreach (CategoryBlockGroup group in _groups)
         {
             double elapsed = _clock.Elapsed.TotalMilliseconds - _groupsStarted - groupIndex++ * 50;
             float progress = StudioMotion.Enabled ? StudioMotion.Progress(elapsed / 400, false) : 1;
@@ -219,17 +244,15 @@ public sealed class CategoryBlocksCanvas : UserControl
             string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(group.Name));
             if (string.IsNullOrEmpty(name)) name = group.Name;
             float available = Math.Max(0, width - 44);
-            using var title = new CanvasTextLayout(session, name, folder, available * .45f, 20);
-            float titleWidth = Math.Min((float)title.LayoutBounds.Width, available * .45f);
+            using var title = new CanvasTextLayout(session, name, folder, Math.Max(0, available - 70), 20);
             session.DrawTextLayout(title, 22, y, primary);
-            session.DrawText($"{group.Items.Count} 项", new Rect(30 + titleWidth, y + 2, available * .2f, 18), secondary, label);
-            float pathX = 38 + titleWidth + available * .2f;
-            session.DrawText("→ " + group.Name, new Rect(pathX, y + 2, Math.Max(0, width - 22 - pathX), 18), secondary, path);
-            y += 28;
+            session.DrawText($"{group.Items.Count} 项", new Rect(width - 78, y + 2, 56, 18), secondary, label);
+            session.DrawText("→ " + group.Target, new Rect(22, y + 24, available, 30), secondary, path);
+            y += 58;
             DrawItems(session, group.Items, width, height, primary, y);
             float used = 0;
             int rows = 1;
-            foreach (CategoryBlockKind item in group.Items.Take(240))
+            foreach (CategoryBlockKind item in group.Items)
             {
                 float size = item == CategoryBlockKind.Horizontal ? 36 : item == CategoryBlockKind.Vertical ? 11 : 20;
                 if (used + size > width - 44) { rows++; used = 0; }
@@ -237,16 +260,15 @@ public sealed class CategoryBlocksCanvas : UserControl
             }
             y += rows * 27 + 18;
             session.Transform = originalTransform;
-            if (y > height - 20) break;
         }
     }
 
     private void DrawItems(Microsoft.Graphics.Canvas.CanvasDrawingSession session, IReadOnlyList<CategoryBlockKind> items, float width, float height, Color primary, float? startY = null)
     {
         float x = 22;
-        float y = startY ?? Math.Max(24, height / 2 - 10);
+        float y = startY ?? 24;
         int itemIndex = 0;
-        foreach (CategoryBlockKind item in items.Take(240))
+        foreach (CategoryBlockKind item in items)
         {
             float blockWidth = item switch { CategoryBlockKind.Horizontal => 36, CategoryBlockKind.Vertical => 11, _ => 20 };
             if (x + blockWidth > width - 22) { x = 22; y += 27; }

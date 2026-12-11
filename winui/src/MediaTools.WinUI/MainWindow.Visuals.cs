@@ -63,8 +63,8 @@ public sealed partial class MainWindow
         {
             var header = page.FindName("HeaderGrid") ?? page.FindName("PageHeader");
             var workspace = page.FindName("ContentGrid") ?? page.FindName("WorkspaceGrid") ?? page.FindName("SorterWorkspace") ?? page.FindName("BossWorkspace");
-            if (header is FrameworkElement title) StudioMotion.Reveal(title, 0, 200, 4);
-            if (workspace is FrameworkElement area) StudioMotion.Reveal(area, 40, 200, 4);
+            if (header is FrameworkElement title) StudioMotion.Reveal(title, 0, 200, 4, fadeIn: false);
+            if (workspace is FrameworkElement area) StudioMotion.Reveal(area, 40, 200, 4, fadeIn: false);
         }
     }
 
@@ -244,11 +244,12 @@ internal static class StudioMotion
             if (dictionary.ThemeDictionaries.TryGetValue(name, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush) return brush;
         return (Brush)Application.Current.Resources[key];
     }
-    internal static void Reveal(FrameworkElement element, int delay, int duration = 220, float y = 6, bool cssEase = false)
+    internal static void Reveal(FrameworkElement element, int delay, int duration = 220, float y = 6, bool cssEase = false, bool fadeIn = true)
     {
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
         var visual = ElementCompositionPreview.GetElementVisual(element);
         visual.StopAnimation("Opacity"); visual.StopAnimation("Translation");
+        visual.Opacity = 1;
         if (!Enabled) { visual.Opacity = 1; visual.Properties.InsertVector3("Translation", Vector3.Zero); return; }
         var ease = cssEase
             ? visual.Compositor.CreateCubicBezierEasingFunction(new(.25f, .1f), new(.25f, 1))
@@ -260,7 +261,8 @@ internal static class StudioMotion
         var slide = visual.Compositor.CreateVector3KeyFrameAnimation();
         slide.InsertKeyFrame(0, new(0, y, 0)); slide.InsertKeyFrame(1, Vector3.Zero, ease);
         slide.Duration = fade.Duration; slide.DelayTime = fade.DelayTime; slide.DelayBehavior = fade.DelayBehavior;
-        visual.StartAnimation("Opacity", fade); visual.StartAnimation("Translation", slide);
+        if (fadeIn) visual.StartAnimation("Opacity", fade);
+        visual.StartAnimation("Translation", slide);
     }
     internal static void Scale(FrameworkElement element, Vector3 from, Vector3 to, int duration)
     {

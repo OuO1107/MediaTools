@@ -1,7 +1,0 @@
-# 本目录留报告、截图、日志；A/B 发布出来的运行库副本不入库（可由报告里的命令复现）。
-agent-runtime/agent-fd/
-agent-runtime/agent-sc/
-agent-runtime/agent-framework-dependent/
-applog-probe/bin/
-applog-probe/obj/
-diagtest*/

@@ -1,9 +1,0 @@
-主程序缺失：[LOCAL_PATH]
-Tools.WinUI.exe
-所在位置 [LOCAL_PATH] 字符: 43
-+ if (-not (Test-Path -LiteralPath $exe)) { throw "主程序缺失：$exe" }
-+                                           ~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : OperationStopped: (主程序缺失：[LOCAL_PATH] [], RuntimeException
-    + FullyQualifiedErrorId : 主程序缺失：[LOCAL_PATH]
-rify-    run-1703\absent-app\MediaTools.WinUI.exe
- 

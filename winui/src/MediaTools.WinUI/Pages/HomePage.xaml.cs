@@ -11,6 +11,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.UI.Xaml.Media.Animation;
 using global::Windows.ApplicationModel.DataTransfer;
@@ -27,9 +28,13 @@ public sealed partial class HomePage : Page
     private HomeDraft[] _drafts = [];
     private string _chord = string.Empty;
     private double _capacity;
+    private readonly Image _draftCover = new() { Height = 72, Stretch = Stretch.UniformToFill, Visibility = Visibility.Collapsed };
     public HomePage()
     {
         InitializeComponent();
+        if (DraftTile.Content is StackPanel draftPanel)
+            draftPanel.Children.Insert(draftPanel.Children.IndexOf(DraftCanvas), _draftCover);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_draftCover, "最近草稿真实封面");
         NavigationCacheMode = NavigationCacheMode.Required;
         SizeChanged += (_, _) => ApplyLayout();
         ActualThemeChanged += (_, _) => { MiniKeys.Children.Clear(); ShowStatus(); DrawDraft(); };
@@ -67,11 +72,11 @@ public sealed partial class HomePage : Page
             var data = await Task.Run(() =>
             {
                 var cards = CardIngestService.GetRemovableDrives();
-                string name = "尚未插入存储卡", detail = "先极速拷，再后台校验", capacity = "等待插入存储卡"; double used = 0;
+                string name = "尚未插入存储卡", detail = "拷入素材，可选按后缀整理", capacity = "等待插入存储卡"; double used = 0;
                 if (cards.Count > 0)
                 {
                     var first = cards[0]; name = first.DisplayName;
-                    try { var drive = new DriveInfo(first.Root); long total = drive.TotalSize; used = total > 0 ? 100.0 * (total - drive.AvailableFreeSpace) / total : 0; detail = $"{total / 1073741824.0:0.#} GB · 先极速拷，再后台校验"; capacity = $"卷容量已用 {used:0}%"; }
+                    try { var drive = new DriveInfo(first.Root); long total = drive.TotalSize; used = total > 0 ? 100.0 * (total - drive.AvailableFreeSpace) / total : 0; detail = $"{total / 1073741824.0:0.#} GB · 拷入后可选整理"; capacity = $"卷容量已用 {used:0}%"; }
                     catch (IOException) { capacity = "存储卡已移除"; } catch (UnauthorizedAccessException) { capacity = "卷容量暂不可读"; }
                 }
                 var drafts = draftsDue ? HomePageSupport.ReadDrafts(settings.Workspace.DraftRoot) : null;
@@ -85,6 +90,7 @@ public sealed partial class HomePage : Page
                 _drafts = data.drafts; _lastDraftRead = DateTime.Now;
                 DraftName.Text = _drafts.FirstOrDefault()?.Entry.Title ?? "尚未发现剪映草稿";
                 DraftDetail.Text = _drafts.FirstOrDefault()?.Detail ?? "剪映转达芬奇";
+                await ShowDraftCoverAsync(_drafts.FirstOrDefault());
                 MainWindow.ActiveShell?.ReplaceCommands("home-drafts", _drafts.Select(d => new StudioCommand("剪映草稿", d.Entry.Title, () => MainWindow.ActiveShell?.NavigateTo("timeline", d.Entry.JsonPath), d.Entry.ProjectPath)));
                 DrawDraft();
             }
@@ -148,6 +154,32 @@ public sealed partial class HomePage : Page
             Canvas.SetLeft(block, segment.Start / draft.Duration * width); Canvas.SetTop(block, segment.Row * 16); DraftCanvas.Children.Add(block);
         }
     }
+    private async Task ShowDraftCoverAsync(HomeDraft? draft)
+    {
+        _draftCover.Source = null;
+        _draftCover.Visibility = Visibility.Collapsed;
+        string? path = draft?.CoverPath;
+        if (path is null)
+        {
+            MediaTools.Core.Logging.AppLog.Info("首页03卡", $"草稿={draft?.Entry.Title ?? "无"} 封面来源=无可用草稿封面");
+            return;
+        }
+        try
+        {
+            StorageFile file = await StorageFile.GetFileFromPathAsync(path);
+            using var stream = await file.OpenReadAsync();
+            var bitmap = new BitmapImage { DecodePixelWidth = 480 };
+            await bitmap.SetSourceAsync(stream);
+            if (_drafts.FirstOrDefault() != draft) return;
+            _draftCover.Source = bitmap;
+            _draftCover.Visibility = Visibility.Visible;
+            MediaTools.Core.Logging.AppLog.Info("首页03卡", $"草稿={draft!.Entry.Title} 封面来源={path} 解码尺寸={bitmap.PixelWidth}x{bitmap.PixelHeight}");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("首页03卡", $"封面读取失败：{path} 原因={error.Message}");
+        }
+    }
     private void OnDraftCanvasSizeChanged(object sender, SizeChangedEventArgs args) => DrawDraft();
     private void OnNavigate(object sender, RoutedEventArgs args) { if (sender is Button { Tag: string page }) MainWindow.ActiveShell?.NavigateTo(page); }
     private void OnRecentDraft(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.NavigateTo("timeline", _drafts.FirstOrDefault()?.Entry.JsonPath);
@@ -186,7 +218,7 @@ public sealed partial class HomePage : Page
     private static void Place(FrameworkElement element, int row, int column, int span = 1) { Grid.SetRow(element, row); Grid.SetColumn(element, column); Grid.SetRowSpan(element, span); }
 
     internal void Reveal()
-    { StudioMotion.Reveal(GreetingGrid, 0); StudioMotion.Reveal(Workflow, 40); StudioMotion.Reveal(Bento, 80); }
+    { StudioMotion.Reveal(GreetingGrid, 0, fadeIn: false); StudioMotion.Reveal(Workflow, 40, fadeIn: false); StudioMotion.Reveal(Bento, 80, fadeIn: false); }
     private bool _cardMotionInstalled;
     private void InstallCardMotion()
     {

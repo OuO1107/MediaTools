@@ -141,9 +141,14 @@ namespace MediaTools.Windows.BossKey
     {
         /// <summary>守护进程在握手窗口内没等到 hello 就退出；与"未预期异常（1）"区分开。</summary>
         public const int HandshakeTimeoutExitCode = 3;
+        public const int ElevationRequiredExitCode = 4;
+        public const int InvalidParametersExitCode = 5;
         public int ExitCode { get; }
         public BossKeyAgentExitException(int code) : base(code switch
         {
+            ElevationRequiredExitCode => "老板键没有获得管理员授权。请点“启动守护”，在 Windows 授权窗口选择“是”；取消授权时不会注册快捷键。",
+            InvalidParametersExitCode => "老板键启动信息无效。请退出应用后重新打开；仍失败时请重新解压完整候选包，不要单独复制小进程。",
+            2 => "老板键小进程未能启动。请退出应用后重新打开，并在 Windows 授权窗口选择“是”；仍失败时请保留诊断日志。",
             BossKeyIdentityException.AgentExitCode => "小进程身份核验拒绝：账号/交互会话/主进程身份不匹配，不支持改账号授权。请用启动主界面的同一账号重试。",
             HandshakeTimeoutExitCode => "小进程未在握手窗口内完成 hello（代码3：握手等待超时），本次未注册热键，可直接重试。",
             _ => $"小进程在握手前已退出（代码{code}），不是握手超时。"

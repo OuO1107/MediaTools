@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using MediaTools.WinUI.Pages;
@@ -28,11 +29,13 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer _appearanceTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(700) };
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromMilliseconds(2600) };
+    private readonly DispatcherTimer _renderWarmupTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly Queue<StudioToast> _toasts = new();
     private readonly global::Windows.UI.ViewManagement.UISettings _motionSettings = new();
     private double _normalWidth, _normalHeight;
     private FirstFramePresenter? _firstFrame;
     private RenderPipelineDiagnostics? _renderDiagnostics;
+    private long _navigationStarted;
     private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, BossKeyNav, SettingsNav };
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
@@ -66,6 +69,7 @@ public sealed partial class MainWindow : Window
         _appearanceTimer.Tick += OnAppearanceTick;
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveShellPreferences(); };
         _toastTimer.Tick += OnToastTimeout;
+        _renderWarmupTimer.Tick += OnRenderWarmupTick;
         InstallKeyboard();
         NavigateTo(saved.LastPage);
     }
@@ -98,7 +102,11 @@ public sealed partial class MainWindow : Window
     {
         double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        AppWindow.Resize(new SizeInt32(Math.Min(area.Width, (int)Math.Round(_normalWidth * scale)), Math.Min(area.Height, (int)Math.Round(_normalHeight * scale))));
+        var size = new SizeInt32(Math.Min(area.Width, (int)Math.Round(_normalWidth * scale)), Math.Min(area.Height, (int)Math.Round(_normalHeight * scale)));
+        var position = AppWindow.Position;
+        int x = Math.Clamp(position.X, area.X, area.X + area.Width - size.Width);
+        int y = Math.Clamp(position.Y, area.Y, area.Y + area.Height - size.Height);
+        AppWindow.MoveAndResize(new RectInt32(x, y, size.Width, size.Height));
         if (maximized && AppWindow.Presenter is OverlappedPresenter presenter) presenter.Maximize();
     }
 
@@ -117,7 +125,25 @@ public sealed partial class MainWindow : Window
         _ = Updates.StartAutomaticCheckAsync();
         if (Host.Settings.LoadError is string error) ShowToast(error, ToastSeverity.Error);
         StartupTrace.Mark("Studio.ShellLoaded page=" + _currentPage);
+        _renderWarmupTimer.Start();
         _renderDiagnostics ??= RenderPipelineDiagnostics.TryStart(this, ShellRoot, ContentFrame);
+    }
+
+    private async void OnRenderWarmupTick(object? sender, object args)
+    {
+        _renderWarmupTimer.Stop();
+        _renderWarmupTimer.Tick -= OnRenderWarmupTick;
+        try
+        {
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(ShellRoot);
+            StartupTrace.Mark($"Studio.RenderWarmup.completed size={bitmap.PixelWidth}x{bitmap.PixelHeight}");
+            if (bitmap.PixelWidth > 0 && bitmap.PixelHeight > 0) _firstFrame?.ContentReady();
+        }
+        catch (Exception error)
+        {
+            StartupTrace.Failure("Studio.RenderWarmup.failed", error);
+        }
     }
 
     private void OnAppearanceTick(object? sender, object args)
@@ -142,6 +168,7 @@ public sealed partial class MainWindow : Window
         if (type is null) return false;
         if (ContentFrame.CurrentSourcePageType != type || parameter is not null)
         {
+            _navigationStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             bool moved = ContentFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
             if (!moved) return false;
         }
@@ -184,7 +211,8 @@ public sealed partial class MainWindow : Window
             current.Loaded += OnPageVisualsLoaded;
             if (current.IsLoaded) OnPageVisualsLoaded(current, new RoutedEventArgs());
         }
-        StartupTrace.Mark("Studio.Navigated " + page);
+        double milliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(_navigationStarted).TotalMilliseconds;
+        StartupTrace.Mark("duration=" + milliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "ms Studio.Navigated " + page);
     }
 
     private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args)
@@ -373,7 +401,8 @@ public sealed partial class MainWindow : Window
     {
         _isClosed = true;
         AccentResources.ResourcesChanged -= OnShellAccentResourcesChanged;
-        _shellTimer.Stop(); _appearanceTimer.Stop(); _saveTimer.Stop(); _toastTimer.Stop(); _toasts.Clear();
+        _shellTimer.Stop(); _appearanceTimer.Stop(); _saveTimer.Stop(); _toastTimer.Stop(); _renderWarmupTimer.Stop(); _toasts.Clear();
+        _renderWarmupTimer.Tick -= OnRenderWarmupTick;
         Activated -= OnShellActivated; AppWindow.Closing -= OnAppWindowClosing; AppWindow.Changed -= OnAppWindowChanged;
         ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged; ShellRoot.Loaded -= OnShellLoaded; ShellRoot.SizeChanged -= OnShellSizeChanged;
         ContentFrame.NavigationFailed -= OnContentNavigationFailed;

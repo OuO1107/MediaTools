@@ -1,4 +1,0 @@
-准备完成：270 文件，4355695782 字节。[LOCAL_PATH]
-{"ElapsedMilliseconds":69817.9288,"Success":true,"ClassifiedFiles":270,"ArchivedFiles":270,"ReadBytes":4355695782,"WriteBytes":4356027864,"Evidence":"[LOCAL_PATH]"}
-准备完成：270 文件，4355695782 字节。[LOCAL_PATH]
-{"ElapsedMilliseconds":44814.2243,"Success":true,"ClassifiedFiles":270,"ArchivedFiles":270,"ReadBytes":4355695782,"WriteBytes":4356027864,"Evidence":"[LOCAL_PATH]"}

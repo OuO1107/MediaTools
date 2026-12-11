@@ -54,8 +54,11 @@ internal sealed class RenderPipelineDiagnostics : IDisposable
     private void OnTick(object? sender, object args)
     {
         Sample();
-        if (_probe && _samples == 6) _ = ProbeCommitAsync();
-        if (_probe && _samples == 11) _ = ProbeBitmapAsync();
+        if (_probe && _samples == 6) Log("Commit.skipped", "C4单因素诊断：本包probe仅执行离屏渲染，不请求合成提交");
+        if (_probe && _samples == 11)
+        {
+            _ = ProbeBitmapAsync();
+        }
         if (_samples >= 31) Dispose();
     }
 
@@ -115,47 +118,16 @@ internal sealed class RenderPipelineDiagnostics : IDisposable
         return $"nodes={nodes} loaded={loaded} nonzeroLayout={nonzero} nonemptyTextBlocks={text} capped={pending.Count > 0}";
     }
 
-    private async Task ProbeCommitAsync()
-    {
-        Log("Commit.begin", "主动探针；完成不等于屏幕呈现");
-        try
-        {
-            Task action = ElementCompositionPreview.GetElementVisual(_root).Compositor.RequestCommitAsync().AsTask();
-            if (await Task.WhenAny(action, Task.Delay(5000)) != action) Log("Commit.timeout", "5秒尚未完成；不取消底层提交，继续观察迟到结果");
-            await action;
-            Log("Commit.completed", "HRESULT=0x00000000；仅表示请求完成，须关联ETW");
-        }
-        catch (Exception error) { Failure("Commit.failed", error); }
-    }
-
     private async Task ProbeBitmapAsync()
     {
-        Log("Bitmap.begin", "主动离屏探针；不是桌面截图");
+        Log("Bitmap.begin", "C4单因素诊断：只执行RenderTargetBitmap.RenderAsync，不读取或编码像素");
         try
         {
-            string? directory = Environment.GetEnvironmentVariable("MEDIATOOLS_DIAGNOSTICS_DIRECTORY");
-            if (string.IsNullOrWhiteSpace(directory)) { Log("Bitmap.skipped", "缺少显式诊断目录"); return; }
             var bitmap = new RenderTargetBitmap();
             Task action = bitmap.RenderAsync(_root).AsTask();
             if (await Task.WhenAny(action, Task.Delay(5000)) != action) Log("Bitmap.timeout", "5秒尚未完成；继续观察迟到结果");
             await action;
-            var pixels = await bitmap.GetPixelsAsync();
-            byte[] bytes = new byte[pixels.Length];
-            using (var reader = DataReader.FromBuffer(pixels)) reader.ReadBytes(bytes);
-            using var stream = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-                (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, 96, 96, bytes);
-            await encoder.FlushAsync();
-            stream.Seek(0);
-            using var pngReader = new DataReader(stream.GetInputStreamAt(0));
-            await pngReader.LoadAsync((uint)stream.Size);
-            byte[] png = new byte[stream.Size];
-            pngReader.ReadBytes(png);
-            Directory.CreateDirectory(directory);
-            string path = Path.Combine(directory, $"xaml-offscreen-p{Environment.ProcessId}.png");
-            await File.WriteAllBytesAsync(path, png);
-            Log("Bitmap.completed", $"HRESULT=0x00000000 width={bitmap.PixelWidth} height={bitmap.PixelHeight} bytes={bytes.Length} path={path}");
+            Log("Bitmap.completed", $"HRESULT=0x00000000 width={bitmap.PixelWidth} height={bitmap.PixelHeight}; pixels-not-read");
         }
         catch (Exception error) { Failure("Bitmap.failed", error); }
     }

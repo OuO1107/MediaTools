@@ -1,2 +1,0 @@
-PASS 同尺寸篡改持续检测其他文件，逐项隔离重拷再验
-PASS 20 assertions；仅 Linux 隔离生产服务测试，不代表 Windows／真卡验收。

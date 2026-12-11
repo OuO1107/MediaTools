@@ -2,7 +2,7 @@
   <!--
     时间线返工自测（#7 加密草稿预览 / #12 分辨率回退 / #4 subdraft 发现）。
 
-    为什么单独建工程而不是沿用 winui/tests/RunStage4TimelineLutSelfTest.ps1：
+    使用正常 MSBuild 测试工程：
     那个脚手架用 csc 手工编译，只加框架引用；本分支的 MediaTools.Services 已经
     依赖 Vortice / OnnxRuntime / FFmpeg.AutoGen，WinUI 页还依赖 WindowsAppSDK 投影，
     手工引用的清单早已对不上（先于本次改动就是这样）。这里改成正常 MSBuild 工程 +
@@ -32,6 +32,7 @@
          Pages/Stage4Interaction.cs（它现在只剩纯 UI 交互助手）。首页与时间线页的共享逻辑
          仍是不含 WinUI 类型的纯源码，继续直接编进自测工程做真实运行时验证。 -->
     <Compile Include="../src/MediaTools.WinUI/Pages/HomePageSupport.cs" Link="Pages/HomePageSupport.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Pages/Stage4DraftDisplay.cs" Link="Pages/Stage4DraftDisplay.cs" />
     <Compile Include="../src/MediaTools.WinUI/Pages/TimelinePageSupport.cs" Link="Pages/TimelinePageSupport.cs" />
   </ItemGroup>
   <ItemGroup>

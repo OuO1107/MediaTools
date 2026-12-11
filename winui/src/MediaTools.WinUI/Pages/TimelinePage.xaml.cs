@@ -66,7 +66,12 @@ namespace MediaTools.WinUI.Pages
             if (!IsLocked)
             {
                 if (args.Parameter is string path && !string.IsNullOrWhiteSpace(path)) _pendingDraft = path;
-                else if (string.IsNullOrWhiteSpace(RootPathBox.Text)) RootPathBox.Text = _settings.Snapshot.Workspace.DraftRoot;
+                else if (string.IsNullOrWhiteSpace(RootPathBox.Text))
+                {
+                    RootPathBox.Text = _settings.Snapshot.Workspace.DraftRoot;
+                    if (Directory.Exists(RootPathBox.Text) || File.Exists(RootPathBox.Text)) _pendingDraft = RootPathBox.Text;
+                    else if (RootPathBox.Text.Length > 0) ShowPageError("上次草稿目录不可用", "请重新选择目录；其他路径设置已保留。");
+                }
             }
             if (IsBusy) _progressTimer.Start();
             _pythonCheckPending = true;
@@ -284,17 +289,23 @@ namespace MediaTools.WinUI.Pages
                     var discovered = new DraftDiscoveryService().Scan(full, refresh);
                     foreach (var project in discovered)
                         project.Drafts = project.Drafts.Select(draft => (DraftEntry)Stage4DraftDisplay.Create(draft)).ToList();
-                    return discovered;
+                    return (full, projects: discovered);
                 });
-                var drafts = TimelinePageSupport.Flatten(projects);
+                HomePageSupport.SetActiveDraftRoot(projects.full);
+                var saved = _settings.Snapshot;
+                saved.Workspace.DraftRoot = projects.full;
+                if (_settings.CanSave) _settings.Save(saved);
+                var drafts = TimelinePageSupport.Flatten(projects.projects);
                 _drafts = drafts;
                 DraftList.ItemsSource = drafts;
                 DraftSearch.PlaceholderText = $"搜索 {drafts.Count} 个草稿";
                 if (drafts.Count == 1) DraftList.SelectedIndex = 0;
+                else DraftList.SelectedItem = drafts.FirstOrDefault(draft => string.Equals(draft.JsonPath,
+                    saved.Workspace.LastSelectedDraft, StringComparison.OrdinalIgnoreCase));
                 DraftList.Visibility = drafts.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
                 DraftsEmptyText.Visibility = drafts.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                 DraftsEmptyText.Text = "没有发现可选草稿。请检查路径、读取权限与 4 层深度限制。";
-                StatusText.Text = $"发现 {projects.Count} 个工程、{drafts.Count} 条时间线。";
+                StatusText.Text = $"发现 {projects.projects.Count} 个工程、{drafts.Count} 条时间线。";
             }
             catch (Exception error)
             {
@@ -313,6 +324,13 @@ namespace MediaTools.WinUI.Pages
 
         private void OnDraftSelectionChanged(object sender, SelectionChangedEventArgs args)
         {
+            if (_settings is not null && _settings.CanSave && DraftList.SelectedItem is DraftEntry selected)
+            {
+                var saved = _settings.Snapshot;
+                saved.Workspace.LastSelectedDraft = selected.JsonPath;
+                try { _settings.Save(saved); }
+                catch (Exception error) { ShowPageError("草稿选择未记住", error.Message); }
+            }
             foreach (var draft in _drafts.OfType<Stage4DraftDisplay>()) draft.Select(draft==DraftList.SelectedItem);
             ShowSelectedDraft();
             _ = LoadSelectedTimelineAsync();
@@ -404,6 +422,7 @@ namespace MediaTools.WinUI.Pages
                 _progressTimer.Stop();
                 UpdateControls();
                 bool cancelled = cancellationObserved != 0;
+                feedback.Log(result.Message);
                 ResultText.Text = TimelinePageSupport.DescribeResult(result,
                     cancelled || result.Success && cancellation.IsCancellationRequested, output);
                 bool needsAttention = feedback.FirstProblem.Length > 0;
@@ -417,11 +436,11 @@ namespace MediaTools.WinUI.Pages
                     ResultFeedback.Severity = needsAttention ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
                     ResultFeedback.Title = needsAttention ? "服务返回成功，但有异常提示" : "服务已完成，请核对 XML 与报告";
                 }
-                ResultFeedback.Message = result.Message;
+                ResultFeedback.Message = result.Success ? (needsAttention ? "输出包含提示，请核对 XML 和报告；详细记录可展开诊断。" : string.Empty)
+                    : TimelinePageSupport.DescribeFailure(result.Message);
                 ResultFeedback.IsOpen = true;
                 StatusText.Text = ResultFeedback.Title;
-                if (needsAttention) ResultText.Text += "\n服务提示：" + feedback.FirstProblem;
-                DetailsPanel.Visibility = !result.Success || needsAttention ? Visibility.Visible : Visibility.Collapsed;
+                DetailsPanel.Visibility = Visibility.Collapsed;
                 DraftTag.Text = cancelled || cancellation.IsCancellationRequested ? "CANCELLED" : result.Success ? "RESOLVE READY" : "FAILED";
                 if (result.Success && !cancelled && !cancellation.IsCancellationRequested)
                 {
@@ -469,7 +488,7 @@ namespace MediaTools.WinUI.Pages
             ResultFeedback.IsOpen = true;
             ResultText.Text = message;
             StatusText.Text = title;
-            DetailsPanel.Visibility = Visibility.Visible;
+            DetailsPanel.Visibility = Visibility.Collapsed;
             DraftTag.Text = severity == InfoBarSeverity.Warning ? "CANCELLED" : "FAILED";
         }
 

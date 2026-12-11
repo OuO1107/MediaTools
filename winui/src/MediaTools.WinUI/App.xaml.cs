@@ -52,6 +52,8 @@ namespace MediaTools.WinUI
             StartupTrace.Mark("App.ctor.end");
         }
 
+        private string? _loggedTheme;
+
         internal void ApplyTheme()
         {
             var saved = Settings.Snapshot;
@@ -67,6 +69,13 @@ namespace MediaTools.WinUI
                 // RequestedTheme 只下发子树；承载它的元素自身解析期定值的 ThemeResource 不会重解析，
                 // 所以外壳底色、导航轨、标题栏必须显式重打一次（#2 拼花的根因）。
                 _window.ApplyShellSurfaces();
+                string theme = saved.ThemeMode + "/" + root.ActualTheme;
+                if (_loggedTheme != theme)
+                {
+                    _loggedTheme = theme;
+                    StartupTrace.Mark("Studio.ThemeChanged requested=" + saved.ThemeMode + " actual=" + root.ActualTheme);
+                    MediaTools.Core.Logging.AppLog.Info("WinUI", "主题切换：" + theme);
+                }
             }
             UpdateSystemColorSubscription(saved.FollowAccentColor);
         }

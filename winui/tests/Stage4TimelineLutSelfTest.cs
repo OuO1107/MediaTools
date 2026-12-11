@@ -22,7 +22,7 @@ internal static class Stage4TimelineLutSelfTest
     {
         if (args.Length!=4) throw new ArgumentException("参数：项目目录、隔离证据目录、Python、FFmpeg");
         string root=Path.GetFullPath(args[0]), evidence=Path.GetFullPath(args[1]);
-        if (!evidence.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) || Directory.Exists(evidence)) throw new ArgumentException("证据目录必须是项目内新目录");
+        if ((!evidence.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) && !evidence.StartsWith(root+"-archive"+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)) || Directory.Exists(evidence)) throw new ArgumentException("证据目录必须是本项目或其外部归档目录内的新目录");
         Directory.CreateDirectory(evidence);
         Check(Stage4Interaction.Percent(52,852,52)==0,"时间线起点映射");
         Check(Stage4Interaction.Percent(452,852,52)==50,"时间线中心映射");
@@ -88,7 +88,8 @@ internal static class Stage4TimelineLutSelfTest
         var lines=new StringBuilder("TITLE \"中文原始\"\nLUT_3D_SIZE 2\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n");
         for(int blue=0;blue<2;blue++) for(int green=0;green<2;green++) for(int red=0;red<2;red++) lines.AppendLine($"{red} {green} {blue}");
         File.WriteAllText(input,lines.ToString(),new UTF8Encoding(false)); byte[] original=SHA256.HashData(File.ReadAllBytes(input));
-        Check(Stage4CubeMetadata.Domain(input)=="DOMAIN 0 0 0 → 1 1 1","LUT域元信息读原始头不虚构");
+        var cubeDomain = MediaTools.Services.Lut.CubeLut.Load(input);
+        Check(cubeDomain.DomainMin == System.Numerics.Vector3.Zero && cubeDomain.DomainMax == System.Numerics.Vector3.One,"LUT域元信息取统一解析结果不虚构");
         string output=Path.Combine(evidence,"exports"),script=Path.Combine(root,"src/MediaTools.Modules/Scripts/lut_split_pipeline.py");
         var request=new LutSplitRequest("export",input,output,"all");
         var first=Run(python,LutSplitService.CreateArguments(script,request)); if(first.ExitCode!=0) Console.WriteLine(first.Output); Check(first.ExitCode==0,"真实Python批量导出4份");
