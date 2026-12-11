@@ -114,7 +114,6 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
             _active = false;
-            _cardStatistics?.Cancel();
             _deviceWatcher?.Dispose(); _deviceWatcher = null;
             _timer.Stop();
             base.OnNavigatedFrom(args);
@@ -355,46 +354,12 @@ namespace MediaTools.WinUI.Pages
         }
 
         private async void OnRefreshDrives(object sender, RoutedEventArgs args) => await RefreshDrivesAsync();
-        private CancellationTokenSource? _cardStatistics;
 
-        private async void OnDriveChanged(object sender, SelectionChangedEventArgs args)
+        private void OnDriveChanged(object sender, SelectionChangedEventArgs args)
         {
             UpdateControls();
-            _cardStatistics?.Cancel();
             if (DriveSelector.SelectedItem is not RemovableCard card) return;
-            using var cancellation = new CancellationTokenSource();
-            _cardStatistics = cancellation;
-            DrivesText.Text = card.SpaceText + "\n卡内文件数：统计中…";
-            try
-            {
-                int count = await Task.Run(() =>
-                {
-                    int total = 0;
-                    var pending = new System.Collections.Generic.Stack<string>();
-                    pending.Push(card.Root);
-                    while (pending.Count > 0)
-                    {
-                        cancellation.Token.ThrowIfCancellationRequested();
-                        foreach (var item in new DirectoryInfo(pending.Pop()).EnumerateFileSystemInfos())
-                        {
-                            cancellation.Token.ThrowIfCancellationRequested();
-                            if ((item.Attributes & System.IO.FileAttributes.ReparsePoint) != 0) continue;
-                            if ((item.Attributes & System.IO.FileAttributes.Directory) != 0) pending.Push(item.FullName);
-                            else total++;
-                        }
-                    }
-                    return total;
-                });
-                if (!cancellation.IsCancellationRequested && ReferenceEquals(DriveSelector.SelectedItem, card))
-                    DrivesText.Text = card.SpaceText + $"\n卡内文件数：{count:N0} 个（不跟随链接）";
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                if (!cancellation.IsCancellationRequested)
-                    DrivesText.Text = card.SpaceText + "\n文件数未统计完整，请检查存储卡连接与读取权限。";
-            }
-            finally { if (ReferenceEquals(_cardStatistics, cancellation)) _cardStatistics = null; }
+            DrivesText.Text = card.SpaceText + "\n文件数：点击开始收卡后统计。";
         }
         private void OnResultDirectoryChanged(object sender, SelectionChangedEventArgs args) => UpdateControls();
 
@@ -471,6 +436,7 @@ namespace MediaTools.WinUI.Pages
             if (_nextService is not null) { _service = _nextService; _nextService = null; }
             bool openAfter = OpenAfterBox.IsOn;
             BeginOperation("正在准备；随后枚举卡内全部文件…");
+            DrivesText.Text = card.SpaceText + "\n正在准备本批文件清单…";
             _sortOptions = _settings.CreateSorterOptions();
             _session = null;
             CopiedCountText.Text = "000";
@@ -730,6 +696,8 @@ namespace MediaTools.WinUI.Pages
             {
                 StatusText.Text = message;
                 CopiedCountText.Text = Math.Max(0, progress.Index).ToString("D3");
+                if (progress.Total > 0 && DriveSelector.SelectedItem is RemovableCard card)
+                    DrivesText.Text = card.SpaceText + $"\n本批文件数：{progress.Total:N0} 个（不含已跳过项）";
             }
         }
         private void UpdateTransferRate(IngestProgress progress)
@@ -789,6 +757,10 @@ namespace MediaTools.WinUI.Pages
             CopyCounterLabel.Text = "已拷入";
             CopiedCountText.Text = copied.ToString("D3");
             int totalFiles = session.Files.Count(file => !file.IsDirectory);
+            DrivesText.Text = (DriveSelector.SelectedItem is RemovableCard card && card.Root == session.SourceRoot
+                ? card.SpaceText : "本批来源：" + session.SourceRoot)
+                + (session.EnumerationComplete ? $"\n本批文件数：{totalFiles:N0} 个（不含已跳过项）"
+                    : $"\n本批已列出 {totalFiles:N0} 个文件，枚举未完成。");
             int bad = session.Files.Count(file => file.State == IngestState.Corrupt);
             int failedCopy = session.Files.Count(file => file.State is IngestState.Failed or IngestState.Unsupported or IngestState.Conflict or IngestState.Cancelled);
             bool successful = IngestResultPresentation.IsSuccessful(session);
