@@ -160,8 +160,11 @@ namespace MediaTools.WinUI.Ingest
                         file.SourceSha256 = file.DestinationSha256 = string.Empty;
                         file.DestinationCreationTimeUtcTicks = file.DestinationLastWriteTimeUtcTicks = 0;
                         file.DestinationAttributes = 0;
-                        session.VerificationState = IngestVerificationState.Incomplete;
-                        session.VerificationError = "最终位置已更新，请继续校验；撤销不读取或改写收卡校验数据。";
+                        if (session.VerificationState != IngestVerificationState.Skipped)
+                        {
+                            session.VerificationState = IngestVerificationState.Incomplete;
+                            session.VerificationError = "历史批次的最终位置已更新，请核对原记录。";
+                        }
                     }
                 }
             }

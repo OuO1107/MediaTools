@@ -104,18 +104,23 @@ public static class LutFrameExtraction
         string? directory = Path.GetDirectoryName(outputPath);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         LutFramePlan plan = Plan(position, duration);
+        log?.Invoke($"抽帧容错策略：路径={videoPath} 目标={position}ms 安全值={plan.SafeMilliseconds}ms 时长={duration}ms；片尾安全余量={TailMarginMilliseconds}ms，前滚定位，忽略损坏包解码，失败后逐级回退。");
         TimeSpan timeout = perAttemptTimeout ?? TimeSpan.FromSeconds(duration > 0 && duration < 60_000 ? 30 : 45);
         var failures = new List<string>();
         string tail = string.Empty;
+        int attemptIndex = 0;
         foreach (LutFrameAttempt attempt in plan.Attempts)
         {
             if (cancelled?.Invoke() == true) return false;
+            attemptIndex++;
+            log?.Invoke($"抽帧尝试 {attemptIndex}/{plan.Attempts.Count}：{attempt.Description}");
             onAttempt?.Invoke(attempt);
             DeleteQuietly(outputPath);
             string arguments = BuildArguments(attempt, videoPath, outputPath, maxWidth, null);
             if (Run(ffmpegPath, arguments, timeout, cancelled, out tail, log) && IsValidPng(outputPath))
             {
                 log?.Invoke($"抽帧成功：{attempt.Description}（目标 {position}ms，安全值 {plan.SafeMilliseconds}ms）");
+                if (attemptIndex > 1) log?.Invoke($"抽帧回退成功：第{attemptIndex}级，{attempt.Description}");
                 return true;
             }
             failures.Add($"{attempt.Description} → {(tail.Length > 0 ? tail : "无有效输出")}");

@@ -80,15 +80,30 @@ namespace MediaTools.WinUI.Pages
 
         public static string DescribeResult(ConvertResult result, bool cancelled, string output)
         {
-            string target = "本次输出目录：" + output;
             if (result.Success)
-                return "转换服务已返回成功。\n" + result.Message + "\n" + target
-                    + (cancelled ? "\n取消请求晚于服务完成；本次未回滚，也不自动打开目录。" : string.Empty)
-                    + "\n请核对 XML 与报告；这不代表达芬奇导入及全部剪映效果已验证。";
-            return (cancelled ? "已取消（服务已返回，未核验部分产物）。" : "转换失败，可能已有部分输出。")
-                + "\n" + result.Message + "\n" + target
-                + "\n未提供完整产物计数，不自动删除或回滚。请核对日志与目录，未完成文件不要直接导入。"
-                + (cancelled ? "\n既有服务只请求结束进程树，未确认所有子进程已退出；重试前请先核对。" : string.Empty);
+                return "转换已完成，请核对输出目录中的 XML 与报告。"
+                    + (cancelled ? "\n收到较晚的取消请求，本次不自动打开目录。" : string.Empty)
+                    + "\n服务未提供本次产物数量；达芬奇导入效果需在达芬奇中检查。";
+            return cancelled ? "转换已取消，部分输出可能保留；检查输出目录后再重试。"
+                : "本次转换未完成；部分输出可能保留，请处理上方原因后重试。";
+        }
+
+        public static string DescribeFailure(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return "转换器未返回原因，请展开诊断并保留输出目录后重试。";
+            if (message.Contains("videoeditor.dll", StringComparison.OrdinalIgnoreCase))
+                return "此草稿已加密，本机缺少可用的剪映解密组件。请用剪映导出不加密的草稿后重试。";
+            if (message.Contains("解密") || message.Contains("加密"))
+                return "此草稿无法解密。请用剪映导出不加密的草稿后重试。";
+            if (message.Contains("未找到 Python") || message.Contains("Python 检查") || message.Contains("Python 无法"))
+                return "Python 不可用，请到设置中选择可运行的 Python 3.10 或更新版本。";
+            if (message.Contains("无法创建输出目录") || message.Contains("拒绝访问") || message.Contains("Access", StringComparison.OrdinalIgnoreCase))
+                return "无法写入输出目录，请选择有写入权限的文件夹后重试。";
+            if (message.Contains("未找到 jianying_resolve_pipeline.py"))
+                return "转换组件缺失，请重新解压完整的 Studio 安装包后重试。";
+            string first = message.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)[0];
+            if (first.Length <= 100 && !first.Contains(":\\") && !first.Contains("{\"")) return first;
+            return "转换器未能完成此草稿，请展开诊断查看具体原因后重试。";
         }
     }
 

@@ -1,9 +1,0 @@
-  正在确定要还原的项目…
-  已还原 D:\muse\Orca\MediaTools\fastsort-1206\docs\evidence-fastsort-1206\benchmark\FastSortOfficeBenchmark.csproj (用时 59 毫秒)。
-  FastSortOfficeBenchmark -> D:\muse\Orca\MediaTools\fastsort-1206\docs\evidence-fastsort-1206\benchmark\bin\Release\net10.0-windows\FastSortBenchmark.dll
-
-已成功生成。
-    0 个警告
-    0 个错误
-
-已用时间 00:00:00.83

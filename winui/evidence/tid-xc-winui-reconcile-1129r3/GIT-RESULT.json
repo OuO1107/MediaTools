@@ -1,9 +1,0 @@
-{
-  "at": "2026-11-29T14:21:36.934144+08:00",
-  "source_commit": "28922490d3fdda50bc02b68777f144c2c65a6868",
-  "delivery": "/home/hatch/workspace/fish/wt-mediatools-winui/DELIVERY-xc-winui-reconcile-1129r3.md",
-  "stage_policy": "后续只提交本轮交付、结单审计与评审，不再改生产文件。",
-  "global_status_board": "已接活；本单不可写，由王姐侧推进待验收",
-  "full_windows_build": "未运行",
-  "push_or_merge": "未执行"
-}

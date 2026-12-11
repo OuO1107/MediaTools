@@ -170,10 +170,6 @@ namespace MediaTools.WinUI.Pages
         private async void OnToggle(object sender, RoutedEventArgs args) => await RunAsync(async () => {
             ShowCommand(await _controller.CommandAsync("toggle"));
         });
-        private void OnBoundSelectionChanged(object sender, SelectionChangedEventArgs args)
-        {
-            if (_controller is not null) UpdateControls();
-        }
         private async void OnBindForeground(object sender, RoutedEventArgs args) => await RunAsync(async () => {
             long generation = _recordingGuard.Generation;
             for (int seconds = 3; seconds > 0; seconds--)
@@ -221,14 +217,6 @@ namespace MediaTools.WinUI.Pages
                 Notice($"目标窗口已更新 / 共绑定 {_pickerSelection.Count} 个窗口", InfoBarSeverity.Success);
             }
         });
-        private async void OnRemoveBinding(object sender, RoutedEventArgs args)
-        {
-            if (BoundWindowsList.SelectedItem is not BossKeyBinding selected) return;
-            await RunAsync(async () => {
-                await _controller.RemoveBindingAsync(selected.Id);
-                Notice("已解除绑定并保存。", InfoBarSeverity.Success);
-            });
-        }
         private async void OnProtectionChanged(object sender, RoutedEventArgs args)
         {
             if (_updatingOptions || _controller is null) return;

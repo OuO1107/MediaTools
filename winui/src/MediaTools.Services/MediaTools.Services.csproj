@@ -21,13 +21,6 @@
       Condition="Exists('..\MediaTools.WinUI\Assets\Models\orientation.onnx')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="Gpu\GpuAccelerationService.cs" />
     <Compile Include="Gpu\OnnxOrientationClassifier.cs" />
-    <Compile Include="Orientation\FastKeyframeExtractor.cs" />
-    <Compile Include="Orientation\LosslessRotationFixer.cs" />
-    <Compile Include="Orientation\AiOrientationSorterEngine.cs" />
-    <Compile Include="Orientation\InProcessMediaProbe.cs" />
-    <Compile Include="Orientation\MediaProbeLadder.cs" />
-    <Compile Include="Orientation\SorterService.Ai.cs" />
-    <Compile Include="Orientation\SorterService.Fast.cs" />
     <Compile Include="Lut\GpuLutPreviewEngine.cs" />
     <Compile Include="Lut\CubeLut.cs" />
     <Compile Include="Lut\LutPreviewMapper.cs" />
@@ -53,9 +46,6 @@
     <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SortBatchNaming.cs" Link="Sorter\SortBatchNaming.cs" />
     <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterStatePaths.cs" Link="Sorter\SorterStatePaths.cs" />
     <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterStateMigration.cs" Link="Sorter\SorterStateMigration.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\Probing\ContainerHeaderProbe.cs" Link="Sorter\Probing\ContainerHeaderProbe.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\Probing\MediaProbeChain.cs" Link="Sorter\Probing\MediaProbeChain.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\Probing\MediaProbeResult.cs" Link="Sorter\Probing\MediaProbeResult.cs" />
     <Compile Include="..\..\..\src\MediaTools.Modules\Shared\PythonProgress.cs" Link="Scripting\PythonProgress.cs" />
   </ItemGroup>
   <!-- 段 4：转换与发现沿用原服务；纯模型只编译一处，不引入 UI 依赖。 -->
@@ -73,10 +63,5 @@
   <ItemGroup>
     <Compile Include="..\..\..\src\MediaTools.Modules\Lut\LutSplitService.cs" Link="Lut\LutSplitService.cs" />
     <Content Include="..\..\..\src\MediaTools.Modules\Scripts\lut_split_pipeline.py" Link="scripts\lut_split_pipeline.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
-  <!-- SorterOptions / AppSettings 等设置模型只在 Shared 编译，经项目引用共享。 -->
-  <ItemGroup>
-    <Content Include="..\..\..\src\MediaTools.Modules\Scripts\sort_selected_folder_by_orientation.py" Link="scripts\sort_selected_folder_by_orientation.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\..\..\src\MediaTools.Modules\Scripts\sort_manifest.py" Link="scripts\sort_manifest.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

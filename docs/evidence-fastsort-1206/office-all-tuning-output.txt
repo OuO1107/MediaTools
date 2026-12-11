@@ -1,2 +1,0 @@
-准备完成：618 文件，21969559816 字节。D:\muse\MediaTools-fastsort-1206\measurements\current-all618-w1\photos
-{"ElapsedMilliseconds":361716.2616,"Success":true,"ClassifiedFiles":480,"ArchivedFiles":480,"ReadBytes":21969187446,"WriteBytes":21969763005,"Evidence":"D:\\muse\\MediaTools-fastsort-1206\\measurements\\current-all618-w1\\timing.json"}

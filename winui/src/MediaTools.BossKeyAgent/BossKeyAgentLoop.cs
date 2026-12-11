@@ -23,12 +23,12 @@ namespace MediaTools.BossKeyAgent
             if (!OperatingSystem.IsWindows() || !BossKeyNative.IsElevated())
             {
                 Program.ReportStartupFailure("启动拒绝：需要 Windows 管理员令牌，未启动窗口控制或管道连接。");
-                return 2;
+                return BossKeyAgentExitException.ElevationRequiredExitCode;
             }
             if (!BossKeyLaunchParameters.TryParseArguments(args, out var parameters) || parameters is null)
             {
                 Program.ReportStartupFailure($"启动拒绝：定位参数无效，参数数量={args.Length}，未启动窗口控制或管道连接。");
-                return 2;
+                return BossKeyAgentExitException.InvalidParametersExitCode;
             }
             // 计划任务自注册要用到交接文件所在目录；四个位置参数的旧入口没有目录，注册时跳过。
             string? handoffDirectory = args.Length == 2 && args[0] == "--params-file"

@@ -16,9 +16,11 @@ using MediaTools.Services.Ingest;
 
 namespace MediaTools.WinUI.Ingest
 {
-    internal sealed record RemovableCard(string Root, string Label)
+    internal sealed record RemovableCard(string Root, string Label, long Capacity = 0, long Available = 0)
     {
         public string DisplayName => Root + "  " + Label;
+        public string Title => string.IsNullOrWhiteSpace(Label) ? "存储卡" : Label;
+        public string SpaceText => $"容量 {Capacity / 1073741824.0:0.##} GiB · 已用 {(Capacity - Available) / 1073741824.0:0.##} GiB";
     }
 
     internal enum IngestState { Pending, Copying, Copied, Verifying, Verified, Corrupt, Conflict, Failed, Cancelled, Unsupported }
@@ -104,7 +106,7 @@ namespace MediaTools.WinUI.Ingest
     }
 
     internal sealed record IngestProgress(int Index, int Total, string RelativePath, string Phase, string Directory,
-        long BytesCopied = 0, long TotalBytes = 0);
+        long BytesCopied = 0, long TotalBytes = 0, long BatchCopiedBytes = 0, long BatchTotalBytes = 0);
 
     internal sealed class IngestProgressBuffer
     {
@@ -194,7 +196,7 @@ namespace MediaTools.WinUI.Ingest
                 try
                 {
                     if (drive.DriveType == DriveType.Removable && drive.IsReady)
-                        cards.Add(new RemovableCard(drive.Name, drive.VolumeLabel));
+                        cards.Add(new RemovableCard(drive.Name, drive.VolumeLabel, drive.TotalSize, drive.AvailableFreeSpace));
                 }
                 catch (IOException) { /* 检测过程中拔卡：该盘不列为可用，不读其目录。 */ }
                 catch (UnauthorizedAccessException) { /* 无权读卷元数据：不列为可用。 */ }
@@ -488,7 +490,7 @@ namespace MediaTools.WinUI.Ingest
                                 IsDirectory = isDirectory, State = IngestState.Unsupported,
                                 Error = "不跟随重解析点；请人工核对卡内此项。" });
                         else if (isDirectory) complete &= Scan(session, path, cancellation);
-                        else session.Files.Add(new IngestFile { Source = path, RelativePath = relative });
+                        else session.Files.Add(new IngestFile { Source = path, RelativePath = relative, SourceSize = new FileInfo(path).Length });
                     }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                     {
@@ -515,7 +517,7 @@ namespace MediaTools.WinUI.Ingest
             bool ownsTemporary = false;
             file.Error = string.Empty;
             file.SourceSha256 = file.DestinationSha256 = string.Empty;
-            file.SourceSize = file.DestinationSize = 0;
+            file.DestinationSize = 0;
             file.DestinationCreationTimeUtcTicks = file.DestinationLastWriteTimeUtcTicks = 0;
             file.DestinationAttributes = 0;
             try
@@ -545,7 +547,10 @@ namespace MediaTools.WinUI.Ingest
                 EnsureNoLinks(parent);
                 temporary = Path.Combine(parent, ".收卡-" + Guid.NewGuid().ToString("N") + ".tmp");
                 file.State = IngestState.Copying;
-                progress(new IngestProgress(index, session.Files.Count, file.RelativePath, "拷贝", directory));
+                long batchTotal = session.Files.Sum(item => item.SourceSize);
+                long batchCopied = session.Files.Where(item => item.IsCopied).Sum(item => item.SourceSize);
+                progress(new IngestProgress(index, session.Files.Count, file.RelativePath, "拷贝", directory,
+                    0, file.SourceSize, batchCopied, batchTotal));
                 // FileShare.Read 拒绝并发写源文件；只读打开，永不回写时间戳或删除源。
                 await using var source = _openReadStream(file.Source);
                 EnsureSourceIdentity(session);
@@ -563,7 +568,7 @@ namespace MediaTools.WinUI.Ingest
                         await output.WriteAsync(buffer.AsMemory(0, count), cancellation).ConfigureAwait(false);
                         bytes += count;
                         progress(new IngestProgress(index, session.Files.Count, file.RelativePath, "拷贝", directory,
-                            bytes, file.SourceSize));
+                            bytes, file.SourceSize, batchCopied + bytes, batchTotal));
                     }
                     file.DestinationSize = bytes;
                     await output.FlushAsync(cancellation).ConfigureAwait(false);
@@ -747,7 +752,7 @@ namespace MediaTools.WinUI.Ingest
             RememberExtensionSortResults(session);
             IngestFinalLocations.Refresh(session);
             if (session.VerificationState is not (IngestVerificationState.Running or IngestVerificationState.Incomplete
-                or IngestVerificationState.Passed or IngestVerificationState.Failed))
+                or IngestVerificationState.Passed or IngestVerificationState.Failed or IngestVerificationState.Skipped))
                 session.VerificationState = IngestVerificationState.NotStarted;
             return session;
         });
@@ -801,7 +806,7 @@ namespace MediaTools.WinUI.Ingest
             }
             catch (Exception error) { session.ManifestError = "整理结果关联失败：" + error.Message + "\n"; }
             if (session.VerificationState is not (IngestVerificationState.Running or IngestVerificationState.Incomplete
-                or IngestVerificationState.Passed or IngestVerificationState.Failed))
+                or IngestVerificationState.Passed or IngestVerificationState.Failed or IngestVerificationState.Skipped))
                 session.VerificationState = IngestVerificationState.NotStarted;
             string[] previous = session.ManifestPaths
                 .Where(path => !session.OwnedManifestPaths.Values.Any(owned => string.Equals(owned, path, PathComparison))).ToArray();
@@ -819,9 +824,9 @@ namespace MediaTools.WinUI.Ingest
                     EnsureNoLinks(path);
                     var manifest = new
                     {
-                        Version = 6, VerificationPolicy = "SHA256", session.Options, session.SkippedXml, session.SkippedThumbnails, session.SkippedSystem,
+                        Version = 6, VerificationPolicy = session.VerificationState == IngestVerificationState.Skipped ? "None" : "Legacy", session.Options, session.SkippedXml, session.SkippedThumbnails, session.SkippedSystem,
                         session.SkippedSystemUncountedDirectories, session.SkippedSummary, session.SortStatus, session.SortManifestPaths,
-                        SourceFingerprintStage = "纯拷不计算哈希；整理后逐文件 SHA-256 与长度核验", session.Id,
+                        SourceFingerprintStage = "按原始字节拷贝，可选按后缀整理；本轮不计算哈希、不校验内容", session.Id,
                         session.SourceRoot, session.SourceVolumeIdentity, session.SourceChanged, session.StartedAt, UpdatedAt = _now(),
                         session.ExplicitDestination, session.EnumerationComplete, session.Cancelled, session.Error,
                         session.CopyFinished, session.CopiedCount, session.AllCopied,

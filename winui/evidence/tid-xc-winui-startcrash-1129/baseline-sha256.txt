@@ -1,4 +1,0 @@
-5a530a32b5097dc1cdfc58abdf5bdc08cb70678539103b3fa2db4c9b5c676a1c  /home/hatch/workspace/fish/build-final-1129.log
-3633f6efde74b74188e2481fd6af17150284ca5bb564a1dc9ed6de393c28388b  winui/src/MediaTools.WinUI/App.xaml.cs
-882c27071d2e8fae9c0f455a74e26b115bc80bf2b5fc075cbb7ddbd25b87a3df  winui/src/MediaTools.WinUI/MainWindow.xaml.cs
-3f2ccad12fc8fbe8554c52e268a6418b22502d75a90e47176d6ca0610f43e726  winui/src/MediaTools.WinUI/MediaTools.WinUI.csproj

@@ -1,6 +1,0 @@
-{
-  "result": "PASS_NON_WINDOWS_ONLY",
-  "checks": 572,
-  "failures": [],
-  "report": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/audit-20261129-090743-526443.json"
-}

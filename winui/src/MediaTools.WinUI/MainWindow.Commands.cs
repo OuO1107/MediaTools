@@ -40,8 +40,6 @@ public sealed partial class MainWindow
         // 不依赖 ListView 的 ItemClick：容器一旦被重建，tap 手势就作废（鼠标点了既不开也不关的根因）。
         // 直接在最外层拿 Tapped（handledEventsToo），从命中元素向上找 ListViewItem 自己执行。
         CommandResults.AddHandler(UIElement.TappedEvent, new TappedEventHandler(OnCommandTapped), true);
-        CommandQuery.LostFocus += OnCommandFocusLost;
-        CommandResults.LostFocus += OnCommandFocusLost;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(SearchTrigger, "Ctrl+K");
         var search = new KeyboardAccelerator { Key = VirtualKey.K, Modifiers = global::Windows.System.VirtualKeyModifiers.Control };
         search.Invoked += (_, args) =>
@@ -77,9 +75,11 @@ public sealed partial class MainWindow
 
     private void OnShellPreviewKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        bool commandShortcut = args.Key == VirtualKey.K && KeyDown(VirtualKey.Control);
+        if (commandShortcut && args.KeyStatus.WasKeyDown) { args.Handled = true; return; }
         if (CommandOverlay.Visibility == Visibility.Visible)
         {
-            if (args.Key == VirtualKey.Escape) { CloseCommands(); args.Handled = true; }
+            if (args.Key == VirtualKey.Escape || commandShortcut) { CloseCommands(); args.Handled = true; }
             return;
         }
         if (ContentFrame.Content is Pages.BossKeyPage { IsRecordingHotkey: true }) return;
@@ -107,6 +107,7 @@ public sealed partial class MainWindow
         _previousFocus = FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as Control;
         Navigation.IsEnabled = false;
         CommandOverlay.Visibility = Visibility.Visible;
+        MediaTools.Core.Logging.AppLog.Info("命令面板", "Ctrl+K / 搜索入口打开，原页=" + _currentPage);
         // 下限抬高到标题栏高度 + 16：面板首行结果不能被系统非客户区吃掉点击。
         double titleHeight = ShellRoot.RowDefinitions[0].Height.Value > 0 ? ShellRoot.RowDefinitions[0].Height.Value : 44;
         CommandPanel.Margin = new Thickness(16, Math.Max(titleHeight + 16, Math.Clamp(ShellRoot.ActualHeight * .11, 28, 110)), 16, 24);
@@ -116,7 +117,8 @@ public sealed partial class MainWindow
         UpdateTitleBarRegions();
         CommandQuery.Focus(FocusState.Programmatic);
     }
-    private void CloseCommands()
+    private void OnCommandCloseClick(object sender, RoutedEventArgs args) => CloseCommands();
+    private void CloseCommands(bool restoreFocus = true)
     {
         if (_commandsClosing) return;
         _commandsClosing = true;
@@ -125,14 +127,14 @@ public sealed partial class MainWindow
             CommandOverlay.Visibility = Visibility.Collapsed;
             Navigation.IsEnabled = true;
             UpdateTitleBarRegions();
-            if (_previousFocus?.Focus(FocusState.Programmatic) != true) SearchTrigger.Focus(FocusState.Programmatic);
+            if (restoreFocus && _previousFocus?.Focus(FocusState.Programmatic) != true) SearchTrigger.Focus(FocusState.Programmatic);
             _previousFocus = null;
         }
         finally { _commandsClosing = false; }
     }
     private void OnCommandBackdropTapped(object sender, TappedRoutedEventArgs args)
     {
-        if (ReferenceEquals(args.OriginalSource, CommandOverlay)) CloseCommands();
+        if (args.OriginalSource is DependencyObject target && !IsWithin(target, CommandPanel)) CloseCommands();
         args.Handled = true;
     }
     private void OnCommandQueryChanged(object sender, TextChangedEventArgs args)
@@ -150,7 +152,7 @@ public sealed partial class MainWindow
             if (index >= 0 && index < CommandResults.Items.Count && CommandResults.Items[index] is StudioCommand command)
             {
                 args.Handled = true;
-                ExecuteCommand(command);
+                ExecuteCommand(command, "mouse/click");
             }
             return;
         }
@@ -163,17 +165,6 @@ public sealed partial class MainWindow
         int index = 0;
         foreach (StudioCommand command in commands)
             command.ReturnVisibility = index++ == selected ? Visibility.Visible : Visibility.Collapsed;
-    }
-    private void OnCommandFocusLost(object sender, RoutedEventArgs args)
-    {
-        if (_commandsClosing || CommandOverlay.Visibility != Visibility.Visible) return;
-        // 焦点迁移是异步的：等一帧再看焦点是否仍留在面板内，避免误关。
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            if (_commandsClosing || _isClosed || CommandOverlay.Visibility != Visibility.Visible || ShellRoot.XamlRoot is null) return;
-            if (FocusManager.GetFocusedElement(ShellRoot.XamlRoot) is DependencyObject focused && IsWithin(focused, CommandOverlay)) return;
-            CloseCommands();
-        });
     }
     private void FilterCommands()
     {
@@ -189,10 +180,13 @@ public sealed partial class MainWindow
         CommandResults.ItemsSource = filtered.Select((command, index) => command with { GroupVisibility = index == 0 || filtered[index - 1].Group != command.Group ? Visibility.Visible : Visibility.Collapsed }).ToArray();
         CommandResults.SelectedIndex = filtered.Length > 0 ? 0 : -1;
         CommandEmptyText.Visibility = filtered.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (CommandOverlay.Visibility == Visibility.Visible)
+            MediaTools.Core.Logging.AppLog.Info("命令面板", $"搜索关键词={query} 命中数={filtered.Length}");
     }
-    private void ExecuteCommand(StudioCommand command)
+    private void ExecuteCommand(StudioCommand command, string source)
     {
         if (CommandOverlay.Visibility != Visibility.Visible) return;
+        MediaTools.Core.Logging.AppLog.Info("命令面板", $"执行来源={source} 目标={command.Title} 原页={_currentPage}");
         CloseCommands();
         try { command.Execute(); }
         catch (Exception error) { Host.ReportRuntimeFailure("命令执行失败。", error); ShowToast("操作未完成：" + error.Message); }
@@ -213,7 +207,7 @@ public sealed partial class MainWindow
     }
     private void OnCommandListKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Enter && CommandResults.SelectedItem is StudioCommand command) { ExecuteCommand(command); args.Handled = true; }
+        if (args.Key == VirtualKey.Enter && CommandResults.SelectedItem is StudioCommand command) { ExecuteCommand(command, "keyboard/enter"); args.Handled = true; }
         else if (args.Key == VirtualKey.Escape) { CloseCommands(); args.Handled = true; }
     }
 }

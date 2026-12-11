@@ -59,6 +59,9 @@ namespace MediaTools.WinUI.Settings
             Shell.Height = double.IsFinite(Shell.Height) ? Math.Clamp(Shell.Height, 360, 2160) : 800;
             Workspace ??= new WorkspaceOptions();
             Workspace.DraftRoot = Workspace.DraftRoot?.Trim() ?? string.Empty;
+            Workspace.LastSelectedDraft = Workspace.LastSelectedDraft?.Trim() ?? string.Empty;
+            Workspace.LutPath = Workspace.LutPath?.Trim() ?? string.Empty;
+            Workspace.ReferencePath = Workspace.ReferencePath?.Trim() ?? string.Empty;
             Workspace.IngestDestinationRoot = Workspace.IngestDestinationRoot?.Trim() ?? string.Empty;
             Updates ??= new UpdateOptions();
             if (Updates.Channel is not ("Stable" or "Prerelease")) Updates.Channel = "Stable";
@@ -134,6 +137,9 @@ namespace MediaTools.WinUI.Settings
     {
         public string DraftRoot { get; set; } = string.Empty;
         public string IngestDestinationRoot { get; set; } = string.Empty;
+        public string LastSelectedDraft { get; set; } = string.Empty;
+        public string LutPath { get; set; } = string.Empty;
+        public string ReferencePath { get; set; } = string.Empty;
         public WorkspaceOptions Copy() => (WorkspaceOptions)MemberwiseClone();
     }
 

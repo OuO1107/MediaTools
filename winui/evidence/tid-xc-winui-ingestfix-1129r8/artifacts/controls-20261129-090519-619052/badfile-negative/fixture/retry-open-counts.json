@@ -1,8 +1,0 @@
-{
-  "Source": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/controls-20261129-090519-619052/badfile-negative/fixture/corrupt-retry/source/0.bin",
-  "Destination": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/controls-20261129-090519-619052/badfile-negative/fixture/corrupt-retry/destination/2611/261129/0.bin",
-  "CorruptBackup": "/home/hatch/workspace/fish/wt-mediatools-winui/winui/evidence/tid-xc-winui-ingestfix-1129r8/artifacts/controls-20261129-090519-619052/badfile-negative/fixture/corrupt-retry/destination/2611/261129/0.bin.\u6536\u5361\u574F\u526F\u672C-5be4ae9bcc044371a629bc98ab1cddf0",
-  "sourceOpens": 1,
-  "destinationOpens": 0,
-  "backupOpens": 0
-}

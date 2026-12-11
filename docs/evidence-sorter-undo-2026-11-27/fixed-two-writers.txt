@@ -1,1 +1,0 @@
-{"state": "Passed", "evidence": "D:\\muse\\MediaTools\\.workbuddy-ai\\evidence\\sorter-undo-p1-fixed\\20261127-045035-2d3bf6c6d1b0453c942fd750f6e59d47\\evidence.json", "passed": 1}

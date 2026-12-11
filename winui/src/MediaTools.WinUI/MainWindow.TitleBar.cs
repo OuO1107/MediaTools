@@ -99,7 +99,12 @@ public sealed partial class MainWindow
 
     private void OnShellActivated(object sender, WindowActivatedEventArgs args)
     {
-        if (_isClosed || args.WindowActivationState == WindowActivationState.Deactivated) return;
+        if (_isClosed) return;
+        if (args.WindowActivationState == WindowActivationState.Deactivated)
+        {
+            if (CommandOverlay.Visibility == Visibility.Visible) CloseCommands(restoreFocus: false);
+            return;
+        }
         ApplyShellSurfaces();
         UpdateTitleBarColors();
     }

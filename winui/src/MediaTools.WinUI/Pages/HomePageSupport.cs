@@ -10,16 +10,26 @@ using MediaTools.Services.Resolve;
 namespace MediaTools.WinUI.Pages;
 
 internal sealed record HomeSegment(int Row, double Start, double Duration);
-internal sealed record HomeDraft(DraftEntry Entry, string Detail, double Duration, HomeSegment[] Segments);
+internal sealed record HomeDraft(DraftEntry Entry, string Detail, double Duration, HomeSegment[] Segments)
+{
+    internal string? CoverPath => Stage4DraftDisplay.FindCover(Entry);
+}
 
 /// <summary>从既有发现服务读取摘要；没有真实轨道就留空。</summary>
 internal static class HomePageSupport
 {
+    private static string? _activeDraftRoot;
+    internal static void SetActiveDraftRoot(string root)
+    {
+        _activeDraftRoot = string.IsNullOrWhiteSpace(root) ? null : Path.GetFullPath(root.Trim());
+    }
+
     internal static string DefaultDraftRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "JianyingPro", "User Data", "Projects", "com.lveditor.draft");
     internal static HomeDraft[] ReadDrafts(string root)
     {
-        var drafts = TimelinePageSupport.Flatten(new DraftDiscoveryService().Scan(string.IsNullOrWhiteSpace(root) ? DefaultDraftRoot : root));
+        string selectedRoot = _activeDraftRoot ?? (string.IsNullOrWhiteSpace(root) ? DefaultDraftRoot : root);
+        var drafts = TimelinePageSupport.Flatten(new DraftDiscoveryService().Scan(selectedRoot));
         return drafts.OrderByDescending(d => d.Modified).Take(12).Select(ReadDraft).ToArray();
     }
     /// <summary>首页卡片读取单条草稿。internal 是为了让自测工程能对它做真实运行时验证。</summary>

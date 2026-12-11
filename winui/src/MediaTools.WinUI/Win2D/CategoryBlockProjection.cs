@@ -10,7 +10,10 @@ namespace MediaTools.WinUI.Win2D;
 
 internal enum CategoryBlockKind { Horizontal, Vertical, Square, Image, Review }
 
-internal sealed record CategoryBlockGroup(string Name, IReadOnlyList<CategoryBlockKind> Items);
+internal sealed record CategoryBlockGroup(string Name, IReadOnlyList<CategoryBlockKind> Items)
+{
+    public string Target { get; init; } = string.Empty;
+}
 
 /// <summary>把服务返回的实际分类映射到画布几何；不探测媒体内容，也不补猜未知方向。</summary>
 internal static class CategoryBlockProjection
@@ -19,13 +22,7 @@ internal static class CategoryBlockProjection
     {
         if (file.Review || file.Category == MediaOrientation.Review) return CategoryBlockKind.Review;
         if (!file.IsVideo) return CategoryBlockKind.Image;
-        return file.Category switch
-        {
-            MediaOrientation.Horizontal => CategoryBlockKind.Horizontal,
-            MediaOrientation.Vertical => CategoryBlockKind.Vertical,
-            MediaOrientation.Square => CategoryBlockKind.Square,
-            _ => CategoryBlockKind.Review
-        };
+        return CategoryBlockKind.Horizontal;
     }
 
     public static IReadOnlyList<CategoryBlockKind> ProjectFiles(IEnumerable<MediaFile> files) =>
@@ -33,7 +30,7 @@ internal static class CategoryBlockProjection
 
     public static IReadOnlyList<CategoryBlockGroup> GroupFiles(IEnumerable<MediaFile> files) => files
         .GroupBy(GroupKey, StringComparer.OrdinalIgnoreCase)
-        .Select(group => new CategoryBlockGroup(group.Key, ProjectFiles(group)))
+        .Select(group => new CategoryBlockGroup(Path.GetFileName(group.Key), ProjectFiles(group)) { Target = group.Key })
         .ToArray();
 
     public static IReadOnlyList<double> NormalizeShares(IEnumerable<double>? values)
@@ -48,6 +45,7 @@ internal static class CategoryBlockProjection
 
     private static string GroupKey(MediaFile file)
     {
+        if (!string.IsNullOrWhiteSpace(file.TargetPath)) return Path.GetDirectoryName(file.TargetPath) ?? file.TargetPath;
         if (!string.IsNullOrWhiteSpace(file.GroupFolder)) return Path.TrimEndingDirectorySeparator(file.GroupFolder);
         if (!string.IsNullOrWhiteSpace(file.Group)) return file.Group;
         if (!string.IsNullOrWhiteSpace(file.Path)) return Path.GetDirectoryName(file.Path) ?? file.Path;

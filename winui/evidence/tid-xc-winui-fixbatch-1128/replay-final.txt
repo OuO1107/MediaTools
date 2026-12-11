@@ -1,4 +1,0 @@
-PASS 识别62/62后尚未搬运：整批进度=40
-PASS 同一复制统计出现次数=1
-复制 167　·　跳过 0　·　需人工确认 0
-证据：winui/evidence/tid-xc-winui-fixbatch-1128/repro-after-20261128-220008-419521.json
