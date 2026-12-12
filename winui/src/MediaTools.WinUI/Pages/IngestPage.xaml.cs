@@ -74,6 +74,7 @@ namespace MediaTools.WinUI.Pages
         {
             StartupTrace.Mark("IngestPage.ctor.begin");
             StartupTrace.Run("IngestPage.InitializeComponent", InitializeComponent);
+            UiErrorBlackBox.Attach(this, "收卡台");
             NavigationCacheMode = NavigationCacheMode.Required;
             PageFeedback.Closed += (_, _) => PageFeedback.Visibility = Visibility.Collapsed;
             ActualThemeChanged += (_, _) =>
@@ -343,6 +344,8 @@ namespace MediaTools.WinUI.Pages
                 var cards = await Task.Run(CardIngestService.GetRemovableDrives);
                 DrivesText.Text = cards.Count == 0 ? "未发现就绪的可移动盘。" : $"已发现 {cards.Count} 张存储卡。";
                 DriveSelector.ItemsSource = cards;
+                StudioAutomationIds.Hook(DriveSelector, "IngestDrive",
+                    item => (item as RemovableCard)?.Root, item => (item as RemovableCard)?.DisplayName);
                 DriveSelector.SelectedItem = cards.FirstOrDefault(card => card.Root == selected) ?? cards.FirstOrDefault();
             }
             catch (Exception error)
@@ -749,6 +752,8 @@ namespace MediaTools.WinUI.Pages
             var badFiles = session.Files.Where(IngestResultPresentation.HasProblem)
                 .Select(file => new IngestFileRow(file)).ToList();
             ResultsList.ItemsSource = badFiles;
+            StudioAutomationIds.Hook(ResultsList, "IngestRetry", item => (item as IngestFileRow)?.RelativePath,
+                item => (item as IngestFileRow)?.RelativePath);
             ResultsPanel.Visibility = !IsBusy && badFiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             ResultsList.Visibility = badFiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             EmptyResultsText.Visibility = Visibility.Collapsed;
@@ -773,8 +778,13 @@ namespace MediaTools.WinUI.Pages
             VerificationStatusText.Text = session.VerificationError;
             ManifestText.Text = session.SkippedSummary;
             string? selected = ResultDirectorySelector.SelectedItem as string;
-            ResultDirectorySelector.ItemsSource = session.Directories.ToArray();
-            ResultDirectorySelector.SelectedItem = IngestResultPresentation.ActualDestination(session, selected);
+                ResultDirectorySelector.ItemsSource = session.Directories.ToArray();
+                foreach (var directory in session.Directories)
+                    if (ResultDirectorySelector.ContainerFromItem(directory) is ComboBoxItem container)
+                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(container,
+                            StudioAutomationIds.ForPath("IngestResultDirectory", directory));
+                ResultDirectorySelector.SelectedItem = IngestResultPresentation.ActualDestination(session, selected);
+
             bool enteringCompletion = CompletionPanel.Visibility != Visibility.Visible;
             CompletionPanel.Visibility = IsBusy ? Visibility.Collapsed : Visibility.Visible;
             if (enteringCompletion) Stage3Motion.Enter(CompletionPanel, 350);
@@ -880,6 +890,7 @@ namespace MediaTools.WinUI.Pages
         internal IngestFile File { get; }
         internal IngestFileRow(IngestFile file) { File = file; }
         public string RelativePath => File.RelativePath;
+        public string AutomationId => global::MediaTools.WinUI.Pages.StudioAutomationIds.ForStableKey("IngestRetry", File.RelativePath.Replace('\\', '/').ToUpperInvariant());
         public string Destination => File.Destination;
         public string ResultText => File.State == IngestState.Corrupt ? "历史校验坏项，需人工处理" : File.ResultText;
         public string FailureText => File.State == IngestState.Corrupt

@@ -98,7 +98,10 @@ public sealed partial class SettingsPage
             {
                 var requested = new MissingMedia(video.IsChecked == true && !results[0].Found,
                     video.IsChecked == true && !results[1].Found, model.IsChecked == true);
-                string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools", "Dependencies");
+                string local = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                    ? global::MediaTools.Core.AppPaths.TestRoot
+                    : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string cache = Path.Combine(local, "MediaTools", "Dependencies");
                 var progress = new Progress<string>(message => { if (_configuration == source) DependencyStatus.Text = message; });
                 ConfigureToolsButton.Content = "取消下载";
                 ConfigureToolsButton.IsEnabled = true;

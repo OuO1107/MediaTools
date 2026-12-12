@@ -72,6 +72,8 @@ namespace MediaTools.WinUI.Settings
         /// <summary>返回回滚动作；只有设置保存成功后调用方才丢弃它。</summary>
         internal Action SetEnabled(bool enabled)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                throw new InvalidOperationException("自动化隔离期间禁止修改系统开机启动。");
             object? scheduler = null;
             object? root = null;
             var changes = new List<(string Path, string Xml)>();

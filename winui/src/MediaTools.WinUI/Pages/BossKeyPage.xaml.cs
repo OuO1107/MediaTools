@@ -53,6 +53,7 @@ namespace MediaTools.WinUI.Pages
         public BossKeyPage()
         {
             InitializeComponent();
+            UiErrorBlackBox.Attach(this, "老板键");
             ActualThemeChanged += (_, _) => { _displayedChord = null; _deskBindings = null; UpdateControls(); };
             NavigationCacheMode = NavigationCacheMode.Required;
             _controller = MainWindow.ActiveShell?.BossKey ?? throw new InvalidOperationException("主窗口老板键宿主尚未就绪。");
@@ -141,7 +142,9 @@ namespace MediaTools.WinUI.Pages
             HeaderStatusPill.Background = new SolidColorBrush(ThemeColor(state.Hidden ? "StudioWarningBrush" : state.Connected && state.Registered ? "StudioSuccessBrush" : "StudioTextSecondaryBrush")) { Opacity = .08 };
             StartingRing.IsActive = state.Lifecycle == "启动中";
             StartingRing.Visibility = StartingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
-            StartButton.IsEnabled = !_busy && !_recording && state.CanStart && _controller.Preferences.LoadError is null;
+            bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            StartButton.IsEnabled = !testIsolation && !_busy && !_recording && state.CanStart && _controller.Preferences.LoadError is null;
+            if (testIsolation) AutomationProperties.SetName(StartButton, "自动化隔离模式已禁用老板键提权启动");
             StopButton.IsEnabled = !_busy && !_recording && state.Connected;
             StartButton.Visibility = state.Connected ? Visibility.Collapsed : Visibility.Visible;
             StopButton.Visibility = state.Connected ? Visibility.Visible : Visibility.Collapsed;
@@ -156,11 +159,13 @@ namespace MediaTools.WinUI.Pages
             ToggleButton.IsEnabled = !_busy && !_recording && state.Connected && !state.Hidden;
             bool editable = !_busy && !_recording && !state.Hidden && _controller.Preferences.CanSave && !_controller.Preferences.RequiresHotkeyRebind;
             RebindLegacyButton.IsEnabled = editable && state.Connected;
-            BoundWindowsList.IsEnabled = editable;
-            PresetList.IsEnabled = PresetNameBox.IsEnabled = SavePresetButton.IsEnabled = editable;
-            RenamePresetButton.IsEnabled = DeletePresetButton.IsEnabled = editable && _controller.Preferences.SelectedPresetId.Length != 0;
-            BindForegroundButton.IsEnabled = ChooseWindowButton.IsEnabled = editable && state.Connected;
-            RestoreOnExitSwitch.IsEnabled = HideSelfSwitch.IsEnabled = HideTraySwitch.IsEnabled = PauseAudioSwitch.IsEnabled = MatchProcessSwitch.IsEnabled = editable;
+            BoundWindowsList.IsEnabled = editable && !testIsolation;
+            PresetList.IsEnabled = editable && !testIsolation;
+            PresetNameBox.IsEnabled = SavePresetButton.IsEnabled = !testIsolation && editable;
+            RenamePresetButton.IsEnabled = DeletePresetButton.IsEnabled = !testIsolation && editable && _controller.Preferences.SelectedPresetId.Length != 0;
+            BindForegroundButton.IsEnabled = ChooseWindowButton.IsEnabled = editable && state.Connected && !testIsolation;
+            RestoreOnExitSwitch.IsEnabled = HideSelfSwitch.IsEnabled = HideTraySwitch.IsEnabled = PauseAudioSwitch.IsEnabled = editable;
+            MatchProcessSwitch.IsEnabled = editable && !testIsolation;
             _updatingOptions = true;
             BossKeyOptions options = _controller.Preferences.Options;
             RestoreOnExitSwitch.IsOn = options.RestoreOnExit;
@@ -180,13 +185,24 @@ namespace MediaTools.WinUI.Pages
                 _displayedBindings = bindings;
                 BoundWindowsList.ItemsSource = bindings.Select(binding => new
                 {
+                    Binding = binding,
                     binding.Id, Title = string.IsNullOrWhiteSpace(binding.Title) ? binding.ProcessName : binding.Title,
                     Initial = binding.ProcessName.Length > 0 ? System.Globalization.StringInfo.GetNextTextElement(binding.ProcessName) : "窗",
+                    AutomationId = StudioAutomationIds.ForStableKey("BossBinding", binding.Id),
+                    RemoveAutomationId = StudioAutomationIds.ForStableKey("BossBindingRemove", binding.Id),
                     AccentBrush = StudioMotion.Brush(this, "StudioAccentBrush"),
                     ProcessDetail = binding.ProcessName + (binding.Handle == 0 ? " · 待定位" : $" · PID {binding.ProcessId}")
                 }).ToArray();
+                StudioAutomationIds.Hook(BoundWindowsList, "BossBinding",
+                    item => item.GetType().GetProperty("Binding")?.GetValue(item) is BossKeyBinding binding
+                        ? binding.Id : null,
+                    item => item.GetType().GetProperty("Title")?.GetValue(item) as string);
             }
-            MatchProcessSwitch.IsEnabled = editable;
+            MatchProcessSwitch.IsEnabled = editable && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            RestoreOnExitSwitch.IsEnabled &= !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            HideSelfSwitch.IsEnabled &= !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            HideTraySwitch.IsEnabled &= !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            PauseAudioSwitch.IsEnabled &= !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
             RenderPresets(state.Connected ? state.Presets : _controller.Preferences.Presets,
                 state.Connected ? state.SelectedPresetId : _controller.Preferences.SelectedPresetId);
             BossKeyChord display = _candidate != _controller.Preferences.Saved ? _candidate
@@ -225,7 +241,10 @@ namespace MediaTools.WinUI.Pages
         private async void OnToggle(object sender, RoutedEventArgs args) => await RunAsync(async () => {
             ShowCommand(await _controller.CommandAsync("toggle"));
         });
-        private async void OnBindForeground(object sender, RoutedEventArgs args) => await RunAsync(async () => {
+        private async void OnBindForeground(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { Notice("隔离测试期间已停用前台窗口绑定。", InfoBarSeverity.Informational); return; }
+            await RunAsync(async () => {
             long generation = _recordingGuard.Generation;
             for (int seconds = 3; seconds > 0; seconds--)
             {
@@ -238,8 +257,12 @@ namespace MediaTools.WinUI.Pages
             if (result?.Ok != true || result.Candidates.Length != 1) { ShowCommand(result); return; }
             await _controller.AddBindingAsync(result.Candidates[0]);
             Notice("窗口已绑定并保存。", InfoBarSeverity.Success);
-        });
-        private async void OnChooseWindow(object sender, RoutedEventArgs args) => await RunAsync(async () => {
+            });
+        }
+        private async void OnChooseWindow(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { Notice("隔离测试期间已停用真实窗口枚举。", InfoBarSeverity.Informational); return; }
+            await RunAsync(async () => {
             long generation = _recordingGuard.Generation;
             BossKeyPacket? result = await _controller.CommandAsync("enumerate");
             if (!_recordingGuard.CanComplete(generation)) return;
@@ -271,7 +294,8 @@ namespace MediaTools.WinUI.Pages
                 await _controller.SetBindingsAsync(selected);
                 Notice($"目标窗口已更新 / 共绑定 {_pickerSelection.Count} 个窗口", InfoBarSeverity.Success);
             }
-        });
+            });
+        }
         private async void OnProtectionChanged(object sender, RoutedEventArgs args)
         {
             if (_updatingOptions || _controller is null) return;
@@ -301,7 +325,7 @@ namespace MediaTools.WinUI.Pages
             Grid.SetColumnSpan(HeaderActions, headerWrapped ? 2 : 1);
             HeaderActions.HorizontalAlignment = headerWrapped ? HorizontalAlignment.Left : HorizontalAlignment.Right;
             BossLayout.ColumnDefinitions[0].Width = stacked ? new GridLength(1, GridUnitType.Star) : new GridLength(1.2, GridUnitType.Star);
-            BossLayout.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
+            BossLayout.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             Grid.SetRow(ControlColumn, stacked ? 1 : 0);
             Grid.SetColumn(ControlColumn, stacked ? 0 : 1);
             KeyColumn.Visibility = ControlColumn.Visibility = Visibility.Visible;
@@ -434,7 +458,11 @@ namespace MediaTools.WinUI.Pages
             if (_displayedPresets.Length == presets.Length && _displayedPresets.Zip(presets).All(pair => pair.First.Id == pair.Second.Id && pair.First.Name == pair.Second.Name && pair.First.TargetWindows.SequenceEqual(pair.Second.TargetWindows)) && _displayedPresetId == selectedId && PresetList.ItemsSource is not null) return;
             _displayedPresets = presets;
             _displayedPresetId = selectedId;
-            PresetList.ItemsSource = presets.Select(p => new { p.Id, p.Name, IsSelected = p.Id == selectedId }).ToArray();
+            PresetList.ItemsSource = presets.Select(p => new
+            {
+                p.Id, p.Name, IsSelected = p.Id == selectedId,
+                AutomationId = StudioAutomationIds.ForStableKey("BossPreset", p.Id)
+            }).ToArray();
             PresetList.ItemTemplate = (DataTemplate)Resources["BossKeyPresetTemplate"];
         }
 
@@ -453,6 +481,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnSavePreset(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { Notice("隔离测试期间禁止新增场景。", InfoBarSeverity.Informational); return; }
             string name = PresetNameBox.Text.Trim();
             if (name.Length == 0) { Notice("请先填写场景名称。", InfoBarSeverity.Warning); return; }
             await RunAsync(async () => {
@@ -466,6 +495,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnRenamePreset(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { Notice("隔离测试期间禁止修改场景。", InfoBarSeverity.Informational); return; }
             string id = _controller.Preferences.SelectedPresetId;
             string name = PresetNameBox.Text.Trim();
             if (name.Length == 0) return;
@@ -478,6 +508,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnDeletePreset(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { Notice("隔离测试期间禁止改动场景。", InfoBarSeverity.Informational); return; }
             string id = _controller.Preferences.SelectedPresetId;
             if (string.IsNullOrEmpty(id)) return;
             await RunAsync(async () => {
@@ -493,6 +524,9 @@ namespace MediaTools.WinUI.Pages
             string query = WindowSearchBox.Text.Trim();
             _updatingPicker = true;
             WindowPickerList.ItemsSource = _pickerCandidates.Where(b => query.Length == 0 || b.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            StudioAutomationIds.Hook(WindowPickerList, "BossCandidate",
+                item => item is BossKeyBinding binding ? StudioAutomationIds.ForWindow("Window", binding) : null,
+                item => item is BossKeyBinding binding ? binding.Title : null);
             foreach (BossKeyBinding binding in (BossKeyBinding[])WindowPickerList.ItemsSource)
                 if (_pickerSelection.Contains(binding.Id)) WindowPickerList.SelectedItems.Add(binding);
             WindowSelectionCount.Text = $"已选 {_pickerSelection.Count} 个窗口";
@@ -511,6 +545,7 @@ namespace MediaTools.WinUI.Pages
         private void OnWindowPickerCompleted(object sender, RoutedEventArgs args) { _pickerAccepted = true; WindowPickerDialog.Hide(); }
         private void OnRemoveTarget(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { Notice("隔离测试期间禁止修改老板键绑定。", InfoBarSeverity.Informational); return; }
             if (sender is Button { Tag: string id }) _ = RunAsync(async () => await _controller.RemoveBindingAsync(id));
         }
 

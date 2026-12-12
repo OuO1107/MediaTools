@@ -1,4 +1,5 @@
 using System;
+#nullable enable
 using System.IO;
 
 namespace MediaTools.Core
@@ -9,12 +10,29 @@ namespace MediaTools.Core
     public static class AppPaths
     {
         private static readonly object Sync = new object();
-        private static string _appFolder;
+        private static string? _appFolder;
+        private static readonly string _testRoot = ResolveTestRoot();
+
+        /// <summary>仅自动化启动生效的隔离根目录；路径错误时启动即失败，绝不静默改写正式配置。</summary>
+        public static string TestRoot => _testRoot;
+        public static bool IsTestIsolationEnabled => _testRoot.Length > 0;
+
+        private static string ResolveTestRoot()
+        {
+            string? configured = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT");
+            if (string.IsNullOrWhiteSpace(configured)) return string.Empty;
+            string root = Path.GetFullPath(configured.Trim());
+            string? drive = Path.GetPathRoot(root);
+            if (string.IsNullOrWhiteSpace(drive)
+                || Path.TrimEndingDirectorySeparator(root).Equals(Path.TrimEndingDirectorySeparator(drive), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("MEDIATOOLS_TEST_ROOT 必须指向专用测试目录，不能是磁盘根目录。");
+            return root;
+        }
 
         // 改造前：LogFolder 每次访问都 Path.Combine + Directory.CreateDirectory（一次系统调用）。
         // 日志写入热路径上每行都会摸一次 LogFolder → LogPath，5000 行就是 5000 次多余的建目录。
         // 现在只在首次创建，之后直接返回缓存路径。
-        private static string _logFolder;
+        private static string? _logFolder;
 
         // volatile：无锁快速路径读它，写入方（持锁）先写 _logFolder 再置位，release/acquire 语义保证
         // 读到 true 时一定也能看到 _logFolder，避免弱内存序平台（如 ARM64）上的重排。
@@ -31,7 +49,7 @@ namespace MediaTools.Core
             public LogPathCache(string day, string path) { Day = day; Path = path; }
         }
 
-        private static volatile LogPathCache _logPathCache;
+        private static volatile LogPathCache? _logPathCache;
 
         public const string AppName = "MediaTools";
         public const string DisplayName = "素材工作台";
@@ -45,12 +63,14 @@ namespace MediaTools.Core
                 {
                     if (string.IsNullOrEmpty(_appFolder))
                     {
-                        _appFolder = Path.Combine(
-                            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                            AppName);
+                        _appFolder = IsTestIsolationEnabled
+                            ? Path.Combine(TestRoot, "Roaming", AppName)
+                            : Path.Combine(
+                                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                                AppName);
                         Directory.CreateDirectory(_appFolder);
                     }
-                    return _appFolder;
+                    return _appFolder!;
                 }
             }
         }
@@ -73,19 +93,21 @@ namespace MediaTools.Core
                 // 现在用静态 bool 缓存「已确保存在」状态，只在首次建目录；之后零系统调用。
                 if (_logFolderEnsured)
                 {
-                    return _logFolder;
+                    return _logFolder!;
                 }
 
                 lock (Sync)
                 {
                     if (!_logFolderEnsured)
                     {
-                        string path = Path.Combine(AppFolder, "logs");
+                        string path = IsTestIsolationEnabled
+                            ? Path.Combine(TestRoot, "Logs")
+                            : Path.Combine(AppFolder, "logs");
                         Directory.CreateDirectory(path);
                         _logFolder = path;
                         _logFolderEnsured = true;
                     }
-                    return _logFolder;
+                    return _logFolder!;
                 }
             }
         }
@@ -97,7 +119,7 @@ namespace MediaTools.Core
                 // 改造前每次调用都 DateTime.Now.ToString("yyyy-MM-dd") 再拼接，热路径上每行一次。
                 // 现在按天缓存：同一天直接返回缓存的完整路径，跨天（或首次）才重算。
                 string today = DateTime.Now.ToString("yyyy-MM-dd");
-                LogPathCache cache = _logPathCache;
+                LogPathCache? cache = _logPathCache;
                 if (cache != null && cache.Day == today)
                 {
                     return cache.Path;
@@ -111,7 +133,7 @@ namespace MediaTools.Core
                         cache = new LogPathCache(today, Path.Combine(LogFolder, today + ".log"));
                         _logPathCache = cache;
                     }
-                    return cache.Path;
+                    return cache!.Path;
                 }
             }
         }

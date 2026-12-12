@@ -75,6 +75,7 @@ namespace MediaTools.WinUI.Pages
         public SorterPage()
         {
             InitializeComponent();
+            UiErrorBlackBox.Attach(this, "素材整理");
             SizeChanged += OnWorkspaceSizeChanged;
             // Frame 清空历史不影响 Required 缓存；离开再进入仍是同一个写者及同一份结果。
             NavigationCacheMode = NavigationCacheMode.Required;
@@ -615,6 +616,8 @@ namespace MediaTools.WinUI.Pages
                 _scanSignature = signature;
                 _scanPreview = summary.Files.ToArray();
                 ScanGroups.ItemsSource = scan.Groups;
+                StudioAutomationIds.Hook(ScanGroups, "SorterGroup", item => (item as SorterScanGroup)?.Name,
+                    item => (item as SorterScanGroup)?.Name);
                 ScanStateText.Text = $"扫描完成 · {summary.TotalFiles:N0} 个文件 · {summary.Groups.Count:N0} 个分组 · 需确认 {summary.ReviewCount:N0}";
                 StatusText.Text = "扫描完成，未整理文件。";
             }

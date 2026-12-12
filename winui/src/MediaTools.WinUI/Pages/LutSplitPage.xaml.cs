@@ -44,6 +44,8 @@ namespace MediaTools.WinUI.Pages
         private bool _active;
         private bool _selecting;
         private bool _lutReady;
+        private int _lutVersion;
+        private bool _loadingLut;
         private bool _previewPending;
         // 预览失败文案：状态栏唯一写者 UpdatePreviewVisibility() 读它，失败后状态条不会闪一下就消失。
         private string _previewFailure = string.Empty;
@@ -59,7 +61,7 @@ namespace MediaTools.WinUI.Pages
         private string _imagePath = string.Empty;
         private string _videoPath = string.Empty;
 
-        private bool IsLocked => _selecting || _operation is not null;
+        private bool IsLocked => _selecting || _loadingLut || _operation is not null;
         private bool HasReference => _imagePath.Length > 0 || _videoPath.Length > 0;
         private ToggleButton SelectedModeButton => OriginalModeButton.IsChecked == true ? OriginalModeButton
             : LightModeButton.IsChecked == true ? LightModeButton : RebuildModeButton.IsChecked == true ? RebuildModeButton : ColorModeButton;
@@ -68,6 +70,7 @@ namespace MediaTools.WinUI.Pages
         public LutSplitPage()
         {
             StartupTrace.Run("Lut.InitializeComponent", InitializeComponent);
+            UiErrorBlackBox.Attach(this, "分离 LUT");
             HeaderActions.VerticalAlignment = VerticalAlignment.Bottom;
             foreach (var action in HeaderActions.Children)
                 if (action is Button button) { button.Height = button.MinHeight = 27; button.Padding = new Thickness(10, 0, 10, 0); button.FontSize = 12; button.CornerRadius = new CornerRadius(8); }
@@ -148,6 +151,9 @@ namespace MediaTools.WinUI.Pages
 
         private async Task LoadLutAsync(string path)
         {
+            int version = ++_lutVersion;
+            _loadingLut = true;
+            UpdateControls();
             PauseVideo();
             InvalidatePreview();
             _inputPath = path;
@@ -160,7 +166,7 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 CubeLut cube = await Task.Run(() => CubeLut.Load(path));
-                if (!_active) return;
+                if (version != _lutVersion || !_active) return;
                 _lutReady = true;
                 RememberMedia(lut: path);
                 _compare.Select("wipe");
@@ -177,10 +183,19 @@ namespace MediaTools.WinUI.Pages
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or OverflowException)
             {
+                if (version != _lutVersion || !_active) return;
                 _lutReady = false;
                 LutInfoText.Text = "LUT 未加载";
                 MediaTools.Core.Logging.AppLog.Warn("LUT", $"cube解析失败 路径={path} 原因={error.Message}", error);
                 ShowError("LUT 解析失败", error.Message);
+            }
+            finally
+            {
+                if (version == _lutVersion)
+                {
+                    _loadingLut = false;
+                    UpdateControls();
+                }
             }
         }
 
@@ -833,6 +848,8 @@ namespace MediaTools.WinUI.Pages
             PageFeedback.IsOpen = false;
             OperationProgress.IsIndeterminate = true;
             OperationProgress.Visibility = Visibility.Visible;
+            CancelButton.Visibility = Visibility.Visible;
+            CancelButton.IsEnabled = true;
             StatusText.Text = request.Action == "inspect" ? "正在加载 LUT…" : "正在导出 LUT…";
             DetailsText.Text = string.Empty;
             UpdateControls();
@@ -874,6 +891,8 @@ namespace MediaTools.WinUI.Pages
             {
                 _operation = null;
                 OperationProgress.Visibility = Visibility.Collapsed;
+                CancelButton.Visibility = Visibility.Collapsed;
+                CancelButton.IsEnabled = false;
                 if (_active && _lutReady && HasReference) QueuePreview();
                 UpdateControls();
             }
@@ -902,6 +921,7 @@ namespace MediaTools.WinUI.Pages
 
         private void ShowError(string title, string message)
         {
+            MediaTools.Core.Logging.AppLog.Warn("LUT.UI", title + "：" + message);
             PageFeedback.Title = title;
             PageFeedback.Message = message;
             PageFeedback.Severity = InfoBarSeverity.Error;

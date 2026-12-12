@@ -10,6 +10,7 @@ using MediaTools.WinUI.Ingest;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
@@ -32,6 +33,7 @@ public sealed partial class HomePage : Page
     public HomePage()
     {
         InitializeComponent();
+        UiErrorBlackBox.Attach(this, "概览");
         if (DraftTile.Content is StackPanel draftPanel)
             draftPanel.Children.Insert(draftPanel.Children.IndexOf(DraftCanvas), _draftCover);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_draftCover, "最近草稿真实封面");
@@ -91,7 +93,7 @@ public sealed partial class HomePage : Page
                 DraftName.Text = _drafts.FirstOrDefault()?.Entry.Title ?? "尚未发现剪映草稿";
                 DraftDetail.Text = _drafts.FirstOrDefault()?.Detail ?? "剪映转达芬奇";
                 await ShowDraftCoverAsync(_drafts.FirstOrDefault());
-                MainWindow.ActiveShell?.ReplaceCommands("home-drafts", _drafts.Select(d => new StudioCommand("剪映草稿", d.Entry.Title, () => MainWindow.ActiveShell?.NavigateTo("timeline", d.Entry.JsonPath), d.Entry.ProjectPath)));
+                MainWindow.ActiveShell?.ReplaceCommands("home-drafts", _drafts.Select(d => new StudioCommand("剪映草稿", d.Entry.Title, () => MainWindow.ActiveShell?.NavigateTo("timeline", d.Entry.JsonPath), d.Entry.ProjectPath, "draft:" + d.Entry.JsonPath)));
                 DrawDraft();
             }
             ShowStatus();
@@ -105,7 +107,7 @@ public sealed partial class HomePage : Page
         var resources = Application.Current.Resources;
         foreach (var dictionary in resources.MergedDictionaries)
         {
-            string theme = new global::Windows.UI.ViewManagement.AccessibilitySettings().HighContrast
+            string theme = MediaTools.WinUI.StudioAccessibility.HighContrast
                 ? "HighContrast" : ActualTheme == ElementTheme.Light ? "Light" : "Default";
             if (dictionary.ThemeDictionaries.TryGetValue(theme, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush) return brush;
             if (dictionary.TryGetValue(key, out var direct) && direct is Brush directBrush) return directBrush;
