@@ -1,0 +1,134 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+internal static class StudioLauncher
+{
+    private const string Title = "素材工作台";
+    private const string Family = "Microsoft.WindowsAppRuntime.2_8wekyb3d8bbwe";
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetPackagesByPackageFamily(string family, ref uint count, [Out] IntPtr[] names,
+        ref uint length, IntPtr buffer);
+
+    private static bool HasWindowsRuntime()
+    {
+        uint count = 0, length = 0;
+        if (GetPackagesByPackageFamily(Family, ref count, null, ref length, IntPtr.Zero) != 122) return false;
+        var names = new IntPtr[count];
+        IntPtr buffer = Marshal.AllocHGlobal(checked((int)length * 2));
+        try
+        {
+            if (GetPackagesByPackageFamily(Family, ref count, names, ref length, buffer) != 0) return false;
+            for (int index = 0; index < count; index++)
+            {
+                string[] fields = Marshal.PtrToStringUni(names[index]).Split('_');
+                Version version;
+                if (fields.Length > 2 && fields[2] == "x64" && Version.TryParse(fields[1], out version)
+                    && version >= new Version(2, 7, 0, 0)) return true;
+            }
+            return false;
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    private static bool HasDotnet()
+    {
+        using (var registry = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32))
+        using (var installed = registry.OpenSubKey(@"SOFTWARE\dotnet\Setup\InstalledVersions\x64"))
+        {
+            string root = installed == null ? null : installed.GetValue("InstallLocation") as string;
+            if (string.IsNullOrEmpty(root)) root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet");
+            string shared = Path.Combine(root, "shared", "Microsoft.NETCore.App");
+            return Directory.Exists(shared) && Directory.EnumerateDirectories(shared, "10.0.*").Any(folder =>
+                !Path.GetFileName(folder).Contains("-") && File.Exists(Path.Combine(folder, "coreclr.dll")));
+        }
+    }
+
+    private static async Task InstallAsync(string name, string url, string checksum, string arguments, Label status)
+    {
+        string file = Path.Combine(Path.GetTempPath(), "MediaTools-" + Guid.NewGuid().ToString("N") + ".exe");
+        try
+        {
+            status.Text = "正在下载 " + name;
+            using (var client = new WebClient())
+            {
+                client.DownloadProgressChanged += (sender, args) => status.Text = "正在下载 " + name + "   " + args.ProgressPercentage + "%";
+                await client.DownloadFileTaskAsync(new Uri(url), file);
+            }
+            using (var hash = SHA256.Create())
+            using (var stream = File.OpenRead(file))
+            {
+                string actual = BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "");
+                if (!actual.Equals(checksum, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(name + " 校验失败，已停止安装。");
+                status.Text = "正在安装 " + name;
+                using (var installer = Process.Start(new ProcessStartInfo(file, arguments)
+                { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden }))
+                {
+                    await Task.Run(() => installer.WaitForExit());
+                    if (installer.ExitCode == 3010) throw new InvalidOperationException("运行库安装后需要重启电脑。");
+                    if (installer.ExitCode != 0) throw new InvalidOperationException(name + " 安装失败，退出码 " + installer.ExitCode);
+                }
+            }
+        }
+        finally { File.Delete(file); }
+    }
+
+    private static bool Prepare(bool dotnet, bool windows)
+    {
+        ServicePointManager.SecurityProtocol = SecurityProtocolType.SystemDefault;
+        string missing = string.Join("、", new[] { dotnet ? null : ".NET 10", windows ? null : "Windows App Runtime 2.7" }.Where(name => name != null));
+        if (MessageBox.Show("此电脑需要 " + missing + "。从微软下载并安装后打开素材工作台？", Title,
+            MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return false;
+        bool ready = false;
+        using (var dialog = new Form { Text = Title, Width = 420, Height = 116, StartPosition = FormStartPosition.CenterScreen,
+            FormBorderStyle = FormBorderStyle.FixedDialog, ControlBox = false })
+        {
+            var status = new Label { Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleCenter };
+            dialog.Controls.Add(status);
+            dialog.Shown += async (sender, args) =>
+            {
+                try
+                {
+                    if (!dotnet) await InstallAsync(".NET 10", "https://download.microsoft.com/download/ffd45c1d-8bfb-4336-b17b-9b4d099046f1/820034e4-4b5b-422a-80a6-8b3ffafbf58d/dotnet-runtime-10.0.15-win-x64.exe",
+                        "59B0DA003D18B76E8DCC0DC05BF7E54A0E6E83E7C569D57E1EE5C270664BB128", "/install /passive /norestart", status);
+                    if (!windows) await InstallAsync("Windows App Runtime 2.7", "https://aka.ms/windowsappsdk/2.7/2.7.0/windowsappruntimeinstall-x64.exe",
+                        "ed1ac8aa9497473389a288017c7fc352c382ba8df6c08f36ddb5815bff283b2a", "--quiet", status);
+                    if (!HasWindowsRuntime() || !HasDotnet()) throw new InvalidOperationException("未检测到运行库，请重启后重试。");
+                    ready = true;
+                }
+                catch (Exception error) { MessageBox.Show(dialog, error.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                finally { dialog.Close(); }
+            };
+            dialog.ShowDialog();
+        }
+        return ready;
+    }
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        try
+        {
+            bool dotnet = HasDotnet(), windows = HasWindowsRuntime();
+            if (args.Length == 1 && args[0] == "--check") return (dotnet ? 0 : 1) + (windows ? 0 : 2);
+            Application.EnableVisualStyles();
+            if ((!dotnet || !windows) && !Prepare(dotnet, windows)) return 1;
+            string directory = AppDomain.CurrentDomain.BaseDirectory;
+            using (Process.Start(new ProcessStartInfo(Path.Combine(directory, "MediaTools.WinUI.exe"))
+                { WorkingDirectory = directory, UseShellExecute = false })) return 0;
+        }
+        catch (Exception error)
+        {
+            if (args.Length == 0) MessageBox.Show(error.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 4;
+        }
+    }
+}

@@ -144,10 +144,10 @@ public sealed partial class SettingsPage
             OnnxModelPath = settings.OnnxModelPath
         };
         GpuAccelerationStatus status = await Task.Run(service.Probe);
-        string model = string.IsNullOrWhiteSpace(settings.OnnxModelPath)
-            ? Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx") : settings.OnnxModelPath;
+        string model = ResolveModel(settings);
         string modelStatus = await Task.Run(() =>
         {
+            if (!File.Exists(model)) return "准确方向识别需要模型，可在下方一键配置。";
             try
             {
                 using var classifier = new OnnxOrientationClassifier(model, settings.GpuAccelerationEnabled);
@@ -185,6 +185,7 @@ public sealed partial class SettingsPage
             if (tools.FfprobePath != current.FfprobePath || tools.FfmpegPath != current.FfmpegPath)
             { _probing = false; await ProbeToolsAsync(); return; }
             ShowProbe(results[0], FfprobeStatus, FfprobePathText); ShowProbe(results[1], FfmpegStatus, FfmpegPathText);
+            if (_configuration is null) DependencyStatus.Text = DescribeTools(results[1].Found, results[0].Found, File.Exists(ResolveModel(_settings.Snapshot)));
         }
         finally { _probing = false; }
     }

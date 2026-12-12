@@ -6,7 +6,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using MediaTools.Services.Gpu;
+#if MEDIATOOLS_BUNDLED_MEDIA
 using MediaTools.Services.Orientation;
+#endif
 
 namespace MediaTools.Modules.Sorter
 {
@@ -60,9 +62,13 @@ namespace MediaTools.Modules.Sorter
 
         private OrientationPrediction PredictFrame(string path, double duration, double fraction, Func<bool>? isCancelled)
         {
-            byte[] rgb = !File.Exists(_options.FfmpegPath) && InProcessMediaProbe.IsAvailable
+            byte[] rgb =
+#if MEDIATOOLS_BUNDLED_MEDIA
+                !File.Exists(_options.FfmpegPath) && InProcessMediaProbe.IsAvailable
                 ? new FastKeyframeExtractor().Extract(path, fraction, isCancelled).Rgb
-                : ReadFrame(path, duration * fraction, isCancelled);
+                :
+#endif
+                ReadFrame(path, duration * fraction, isCancelled);
             var normalized = new float[rgb.Length];
             float[] means = { 0.485f, 0.456f, 0.406f };
             float[] deviations = { 0.229f, 0.224f, 0.225f };
