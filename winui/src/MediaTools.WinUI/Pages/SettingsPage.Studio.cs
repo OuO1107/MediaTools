@@ -2,6 +2,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using MediaTools.WinUI.Settings;
@@ -212,17 +213,44 @@ public sealed partial class SettingsPage
     {
         if (sender is ToggleButton { Tag: string channel }) SaveSettings(c => c.Updates.Channel = channel);
     }
-    private async void OnCheckUpdate(object sender, RoutedEventArgs args) { if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.CheckAsync(); }
-    private async void OnDownloadUpdate(object sender, RoutedEventArgs args) { if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.DownloadAsync(); }
-    private async void OnInstallUpdate(object sender, RoutedEventArgs args) { if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.InstallAsync(); }
-    private void OnCancelUpdate(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.Updates.CancelDownload();
+    private async void OnCheckUpdate(object sender, RoutedEventArgs args)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            ShowError("隔离测试期间已停用在线更新。");
+            return;
+        }
+        if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.CheckAsync();
+    }
+    private async void OnDownloadUpdate(object sender, RoutedEventArgs args)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowError("隔离测试期间已停用在线更新下载。"); return; }
+        if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.DownloadAsync();
+    }
+    private async void OnInstallUpdate(object sender, RoutedEventArgs args)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowError("隔离测试期间已停用程序安装。"); return; }
+        if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.InstallAsync();
+    }
+    private void OnCancelUpdate(object sender, RoutedEventArgs args)
+    {
+        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) MainWindow.ActiveShell?.Updates.CancelDownload();
+    }
     private void OnSkipUpdate(object sender, RoutedEventArgs args)
     {
         var updates = MainWindow.ActiveShell?.Updates;
         if (updates?.Snapshot.Release is UpdateRelease release && SaveSettings(c => c.Updates.SkippedVersion = release.Version.Value)) updates.MarkSkipped();
     }
     private void OnOpenReleases(object sender, RoutedEventArgs args)
-    { try { OpenPath(GitHubReleaseSource.ReleasesPage); } catch (Exception error) { ShowLaunchError(error); } }
+    {
+        try
+        {
+            var start = new ProcessStartInfo(GitHubReleaseSource.ReleasesPage) { UseShellExecute = true };
+            if (Process.Start(start) is { } process) process.Dispose();
+            else throw new InvalidOperationException("系统未能启动默认浏览器。");
+        }
+        catch (Exception error) { ShowLaunchError(error); }
+    }
     private void ShowUpdate(UpdateSnapshot state)
     {
         bool busy = state.State is UpdateState.Checking or UpdateState.Downloading;

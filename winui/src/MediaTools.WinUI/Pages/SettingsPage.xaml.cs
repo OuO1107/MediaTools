@@ -34,9 +34,7 @@ namespace MediaTools.WinUI.Pages
             _app = (App)Application.Current;
             _settings = _app.Settings;
             InitializeComponent();
-            if (UpdateStateText.Parent is StackPanel versionLines)
-                foreach (var line in versionLines.Children)
-                    if (line is TextBlock text && text.Text == "win-x64 · Dylan-1107/MediaTools") text.Visibility = Visibility.Collapsed;
+            UiErrorBlackBox.Attach(this, "设置");
             ShowSavedSettings();
             foreach (Button button in new[] { AccentBlueButton, AccentTealButton, AccentOrangeButton, AccentVioletButton, AccentRoseButton, AccentYellowButton })
             {
@@ -46,7 +44,6 @@ namespace MediaTools.WinUI.Pages
             SettingsEditor.IsEnabled = _settings.CanSave;
             SettingsLocation.Text = _settings.FilePath ?? "本地设置目录不可用。";
             VersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
-            IngestRootBox.PlaceholderText = Ingest.CardIngestService.DefaultDestinationRoot;
             CurrentVersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
             SizeChanged += (_, _) => ApplyPageLayout();
             Loaded += OnPageLoaded;
@@ -93,8 +90,6 @@ namespace MediaTools.WinUI.Pages
                 StartWithWindowsToggle.IsOn = saved.Startup.StartWithWindows;
                 StartMinimizedToggle.IsOn = saved.Startup.StartMinimized;
                 CloseToTrayToggle.IsOn = saved.Startup.MinimizeToTrayOnClose;
-                DraftRootBox.Text = saved.Workspace.DraftRoot;
-                IngestRootBox.Text = saved.Workspace.IngestDestinationRoot;
                 AutoUpdateToggle.IsOn = saved.Updates.AutoCheckUpdates;
                 StableChannel.IsChecked = saved.Updates.Channel != "Prerelease";
                 PrereleaseChannel.IsChecked = !StableChannel.IsChecked;
@@ -178,6 +173,12 @@ namespace MediaTools.WinUI.Pages
         private async void OnStartWithWindowsToggled(object sender, RoutedEventArgs args)
         {
             if (_updating || _changingStartup || !_settings.CanSave) return;
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                ShowSavedSettings();
+                ShowError("自动化隔离期间禁止修改系统开机启动。", "隔离保护");
+                return;
+            }
             bool enabled = StartWithWindowsToggle.IsOn;
             _changingStartup = true;
             SettingsEditor.IsEnabled = false;
@@ -332,7 +333,7 @@ namespace MediaTools.WinUI.Pages
 
         private static void LaunchExplorer(string path, bool select)
         {
-            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "explorer.exe"))
+            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
             {
                 UseShellExecute = false
             };

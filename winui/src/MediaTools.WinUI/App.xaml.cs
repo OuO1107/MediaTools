@@ -31,17 +31,41 @@ namespace MediaTools.WinUI
             StartupTrace.Mark("App.ctor.begin");
             StartupTrace.Mark("Studio.SafeMode " + SafeMode.Describe);
             MediaTools.Core.Logging.AppLog.Info("WinUI", "安全模式：" + SafeMode.Describe);
-            // 仅落盘，不设 Handled；保留原来的失败结果，不能用吞异常制造启动成功。
-            UnhandledException += (_, args) => StartupTrace.Failure("Application.UnhandledException", args.Exception, args.Message);
+            // 仅静默落盘，不设 Handled；保留原来的失败结果，不能用吞异常制造启动成功。
+            UnhandledException += (_, args) =>
+            {
+                StartupTrace.Failure("Application.UnhandledException", args.Exception, args.Message);
+                UiErrorBlackBox.RecordUnhandled(args.Exception, args.Message);
+            };
             StartupTrace.Run("App.InitializeComponent", InitializeComponent);
             try
             {
                 StartupTrace.Mark("App.Settings.begin");
-                var data = Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged("MediaTools", "MediaTools.WinUI");
-                string legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MediaTools", "settings.json");
-                if (LegacySettingsMigration.Import(legacy, data.LocalPath, guardLegacyInstance: true))
-                    RuntimeWarning = "已导入旧设置，原文件未改。请在老板键页核对窗口及热键。";
-                Settings = new SettingsService(new JsonSettingsStore(data.LocalPath));
+                string settingsPath;
+                if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                {
+                    settingsPath = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "Local", "MediaTools.WinUI");
+                    StartupTrace.Mark("Studio.TestIsolation enabled");
+                    StartupTrace.Mark("Studio.TestIsolation.BossKeyAutoStartSkipped");
+                }
+                else
+                {
+                    var data = Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged("MediaTools", "MediaTools.WinUI");
+                    string legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MediaTools", "settings.json");
+                    if (LegacySettingsMigration.Import(legacy, data.LocalPath, guardLegacyInstance: true))
+                        RuntimeWarning = "已导入旧设置，原文件未改。请在老板键页核对窗口及热键。";
+                    settingsPath = data.LocalPath;
+                }
+                if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                {
+                    MediaTools.Windows.BossKey.BossKeyController.TestIsolationProbe = () => MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+                    string testRoot = MediaTools.Core.AppPaths.TestRoot;
+                    Environment.SetEnvironmentVariable("MEDIATOOLS_SORTER_STATE", Path.Combine(testRoot, "sorter-state"));
+                    Environment.SetEnvironmentVariable("MEDIA_TOOLS_DRAFT_ROOT", Path.Combine(testRoot, "Drafts"));
+                    Environment.SetEnvironmentVariable("MEDIA_TOOLS_DISABLE_UPDATES", "1");
+                    Environment.SetEnvironmentVariable("MEDIA_TOOLS_TEST_NO_BOSSKEY", "1");
+                }
+                Settings = new SettingsService(new JsonSettingsStore(settingsPath));
                 StartupTrace.Mark("App.Settings.end CanSave=" + Settings.CanSave);
             }
             catch (Exception error)
@@ -244,10 +268,17 @@ namespace MediaTools.WinUI
         {
             Mark("App.static.begin");
             AppDomain.CurrentDomain.UnhandledException += (_, args) =>
-                Failure("AppDomain.UnhandledException", args.ExceptionObject as Exception,
-                    "IsTerminating=" + args.IsTerminating);
+            {
+                Exception? error = args.ExceptionObject as Exception;
+                string detail = "IsTerminating=" + args.IsTerminating;
+                Failure("AppDomain.UnhandledException", error, detail);
+                UiErrorBlackBox.RecordUnhandled(error, detail);
+            };
             TaskScheduler.UnobservedTaskException += (_, args) =>
+            {
                 Failure("TaskScheduler.UnobservedTaskException", args.Exception);
+                UiErrorBlackBox.RecordUnhandled(args.Exception, "TaskScheduler.UnobservedTaskException");
+            };
             AppDomain.CurrentDomain.ProcessExit += (_, _) => Mark("ProcessExit code=" + Environment.ExitCode);
             Mark("App.static.handlers-ready");
         }
@@ -291,6 +322,11 @@ namespace MediaTools.WinUI
                     if (!string.IsNullOrWhiteSpace(diagnostics))
                     {
                         Append(diagnostics, text);
+                        return;
+                    }
+                    if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                    {
+                        Append(Path.Combine(MediaTools.Core.AppPaths.TestRoot, "StartupDiagnostics"), text);
                         return;
                     }
                     try

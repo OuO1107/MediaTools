@@ -24,8 +24,10 @@ internal static class HomePageSupport
         _activeDraftRoot = string.IsNullOrWhiteSpace(root) ? null : Path.GetFullPath(root.Trim());
     }
 
-    internal static string DefaultDraftRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "JianyingPro", "User Data", "Projects", "com.lveditor.draft");
+    internal static string DefaultDraftRoot => Environment.GetEnvironmentVariable("MEDIA_TOOLS_DRAFT_ROOT") is string testRoot && testRoot.Length > 0
+        ? testRoot
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "JianyingPro", "User Data", "Projects", "com.lveditor.draft");
     internal static HomeDraft[] ReadDrafts(string root)
     {
         string selectedRoot = _activeDraftRoot ?? (string.IsNullOrWhiteSpace(root) ? DefaultDraftRoot : root);

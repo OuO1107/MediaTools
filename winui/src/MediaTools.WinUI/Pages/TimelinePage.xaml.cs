@@ -34,6 +34,7 @@ namespace MediaTools.WinUI.Pages
         private bool _selecting;
         private bool _opening;
         private bool _isActive;
+        private bool _loadingSettings = true;
         private string _resultOutput = string.Empty;
         private string? _pendingDraft;
         private bool _canvasResourcesSubscribed;
@@ -44,14 +45,15 @@ namespace MediaTools.WinUI.Pages
         public TimelinePage()
         {
             InitializeComponent();
+            UiErrorBlackBox.Attach(this, "时间线转换");
             _settings = ((App)Application.Current).Settings;
             var saved = _settings.Snapshot;
-            if (saved.LegacyMigration is not null)
-            {
-                TimecodeBox.SelectedIndex = saved.Resolve.TimecodeMode == 1 ? 1 : 0;
-                OpenAfterBox.IsOn = saved.Resolve.OpenOutputAfterConvert;
-                OutputPathBox.Text = saved.Resolve.OutputDirectory ?? string.Empty;
-            }
+            TimecodeBox.SelectedIndex = saved.Resolve.TimecodeMode == 1 ? 1 : 0;
+            OpenAfterBox.IsOn = saved.Resolve.OpenOutputAfterConvert;
+            OutputPathBox.Text = saved.Resolve.OutputDirectory ?? string.Empty;
+            _loadingSettings = false;
+            TimecodeBox.SelectionChanged += OnTimecodeChanged;
+            OpenAfterBox.Toggled += OnOpenAfterToggled;
             TimelineBoard.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
             NavigationCacheMode = NavigationCacheMode.Required;
             _progressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
@@ -254,6 +256,8 @@ namespace MediaTools.WinUI.Pages
                 var drafts = TimelinePageSupport.Flatten(projects.projects);
                 _drafts = drafts;
                 DraftList.ItemsSource = drafts;
+                StudioAutomationIds.Hook(DraftList, "TimelineDraft", item => (item as DraftEntry)?.JsonPath,
+                    item => (item as DraftEntry)?.DisplayTitle);
                 DraftSearch.PlaceholderText = $"搜索 {drafts.Count} 个草稿";
                 if (drafts.Count == 1) DraftList.SelectedIndex = 0;
                 else DraftList.SelectedItem = drafts.FirstOrDefault(draft => string.Equals(draft.JsonPath,
@@ -293,10 +297,34 @@ namespace MediaTools.WinUI.Pages
             UpdateControls();
         }
 
+        private void OnTimecodeChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (_loadingSettings || IsLocked || TimecodeBox.SelectedIndex < 0) return;
+            SaveResolveSettings();
+        }
+
+        private void OnOpenAfterToggled(object sender, RoutedEventArgs args)
+        {
+            if (_loadingSettings || IsLocked) return;
+            SaveResolveSettings();
+        }
+
         private void OnOutputPathChanged(object sender, TextChangedEventArgs args)
         {
             // InitializeComponent 期间控件可能尚未全部赋值。
             if (DraftList is not null && OutputPreviewText is not null) ShowSelectedDraft();
+            if (!_loadingSettings && !IsLocked) SaveResolveSettings();
+        }
+
+        private void SaveResolveSettings()
+        {
+            if (!_settings.CanSave) return;
+            var saved = _settings.Snapshot;
+            saved.Resolve.TimecodeMode = TimecodeBox.SelectedIndex == 1 ? 1 : 0;
+            saved.Resolve.OutputDirectory = OutputPathBox.Text.Trim();
+            saved.Resolve.OpenOutputAfterConvert = OpenAfterBox.IsOn;
+            try { _settings.Save(saved); }
+            catch (Exception error) { ShowPageError("转换设置未保存", error.Message); }
         }
 
         private void ShowSelectedDraft()
@@ -316,6 +344,7 @@ namespace MediaTools.WinUI.Pages
         private async void OnConvert(object sender, RoutedEventArgs args)
         {
             if (IsLocked || DraftList.SelectedItem is not DraftEntry draft) return;
+            SaveResolveSettings();
             // 启动时快照；切页与后续编辑都不能改写运行中的参数或结果路径。
             ResolveOptions options = TimelinePageSupport.CreateOptions(RootPathBox.Text,
                 TimecodeBox.SelectedIndex, OutputPathBox.Text, OpenAfterBox.IsOn);
