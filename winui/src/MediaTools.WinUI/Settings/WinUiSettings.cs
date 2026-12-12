@@ -8,9 +8,38 @@ using MediaTools.Core.Settings;
 
 namespace MediaTools.WinUI.Settings
 {
-    /// <summary>新宿主自己的设置；只复用已存在的整理字段，不读取旧版配置。</summary>
+    public sealed class LegacyPendingBinding
+    {
+        public int Index { get; set; }
+        public string Reason { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string ProcessPath { get; set; } = "";
+        public JsonElement Original { get; set; }
+        public string ResolvedBindingId { get; set; } = "";
+        public override string ToString() => $"{Index + 1}. {Title} · {Reason}";
+        public LegacyPendingBinding Copy() => (LegacyPendingBinding)MemberwiseClone();
+    }
+
+    public sealed class LegacyMigrationRecord
+    {
+        public string SourcePath { get; set; } = "";
+        public string OriginalJson { get; set; } = "";
+        public JsonElement BossKeyCandidate { get; set; }
+        public bool HotkeyNeedsRebind { get; set; }
+        public bool StartupHandoffPending { get; set; }
+        public LegacyPendingBinding[] PendingBindings { get; set; } = Array.Empty<LegacyPendingBinding>();
+        public LegacyMigrationRecord Copy()
+        {
+            var copy = (LegacyMigrationRecord)MemberwiseClone();
+            copy.PendingBindings = Array.ConvertAll(PendingBindings, item => item.Copy());
+            return copy;
+        }
+    }
+
     public sealed class WinUiSettings
     {
+        public LegacyMigrationRecord? LegacyMigration { get; set; }
+        public ResolveOptions Resolve { get; set; } = new();
         public int Version { get; set; } = 1;
         public string ThemeMode { get; set; } = "System";
         public bool FollowAccentColor { get; set; } = true;
@@ -46,6 +75,7 @@ namespace MediaTools.WinUI.Settings
             Tools.FfprobePath = Tools.FfprobePath?.Trim() ?? string.Empty;
             Tools.FfmpegPath = Tools.FfmpegPath?.Trim() ?? string.Empty;
             Sorter ??= new SorterOptions();
+            Resolve ??= new ResolveOptions();
             Sorter.OrientationMode = Sorter.OrientationMode == 1 ? 1 : 0;
             Sorter.GroupMode = Sorter.GroupMode is >= 0 and <= 2 ? Sorter.GroupMode : 0;
             Sorter.Workers = Math.Clamp(Sorter.Workers, 1, 32);
@@ -73,6 +103,9 @@ namespace MediaTools.WinUI.Settings
             return new WinUiSettings
             {
                 Version = Version,
+                LegacyMigration = LegacyMigration?.Copy(),
+                Resolve = new ResolveOptions { DraftRoot = Resolve.DraftRoot, TimecodeMode = Resolve.TimecodeMode,
+                    OutputDirectory = Resolve.OutputDirectory, OpenOutputAfterConvert = Resolve.OpenOutputAfterConvert },
                 ThemeMode = ThemeMode,
                 FollowAccentColor = FollowAccentColor,
                 CustomAccentColor = CustomAccentColor,
@@ -111,6 +144,8 @@ namespace MediaTools.WinUI.Settings
                 LastRoot = source.LastRoot,
                 LastManifestPath = source.LastManifestPath,
                 OrientationMode = source.OrientationMode,
+                SortByOrientation = source.SortByOrientation,
+                FfprobePath = source.FfprobePath,
                 GroupMode = source.GroupMode,
                 Workers = source.Workers,
                 AccurateSamples = source.AccurateSamples,

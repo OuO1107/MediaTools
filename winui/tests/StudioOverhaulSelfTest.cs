@@ -1,5 +1,11 @@
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Sorter;
+using MediaTools.Modules.Lut;
+using MediaTools.Modules.Resolve;
+using MediaTools.Windows.BossKey;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
 using MediaTools.WinUI.Ingest;
 using MediaTools.WinUI.Pages;
 using MediaTools.WinUI.Settings;
@@ -42,7 +48,8 @@ internal static class StudioOverhaulSelfTest
             var transfer = progress.Where(item => item.BatchTotalBytes > 0).ToArray();
             Check(transfer.Length > 1 && transfer.All(item => item.BatchTotalBytes == 8 * 1024 * 1024 + 37), label + "整批字节分母一致");
             Check(transfer.Zip(transfer.Skip(1)).All(pair => pair.First.BatchCopiedBytes <= pair.Second.BatchCopiedBytes), label + "进度单调递增");
-            await new IngestBatchProcessor(service).CompleteAsync(session, new SorterOptions { GroupMode = 1 }, progress.Add, CancellationToken.None);
+            await new IngestBatchProcessor(service).CompleteAsync(session, new SorterOptions { GroupMode = 1, SortByOrientation = true }, progress.Add, CancellationToken.None);
+            Check(session.Files.All(file => sort ? file.Destination != file.CopyDestination : file.Destination == file.CopyDestination), label + "独立于手动方向模式");
             Check(session.VerificationState == IngestVerificationState.Skipped, label + "后处理跳过校验");
             Check(session.Files.All(file => file.SourceSha256.Length == 0 && file.DestinationSha256.Length == 0), label + "没有计算媒体SHA");
             Check(IngestResultPresentation.IsSuccessful(session), label + "未校验也正常成功");
@@ -100,6 +107,94 @@ internal static class StudioOverhaulSelfTest
         settings.Save(candidate);
         var restarted = new SettingsService(new JsonSettingsStore(settingsDirectory)).Snapshot;
         Check(restarted.Workspace.LastSelectedDraft == candidate.Workspace.LastSelectedDraft && restarted.Workspace.LutPath == candidate.Workspace.LutPath && restarted.Workspace.ReferencePath == candidate.Workspace.ReferencePath, "新设置服务实例恢复草稿和LUT路径");
+        Check(!restarted.Sorter.SortByOrientation, "旧配置和新用户默认按后缀");
+        candidate.Sorter.SortByOrientation = true;
+        candidate.Sorter.OrientationMode = 1;
+        candidate.Sorter.DeleteOriginalsAfterVerify = true;
+        settings.Save(candidate);
+        var retained = new SettingsService(new JsonSettingsStore(settingsDirectory)).CreateSorterOptions();
+        Check(retained.SortByOrientation && retained.OrientationMode == 1 && !retained.DeleteOriginalsAfterVerify, "方向模式可记忆，隐藏删原值不生效");
+        CheckDirection(fixture);
+        CheckExports(fixture);
+        CheckLegacy(fixture);
         Console.WriteLine($"全部通过：{_checks} 项；夹具与输出：{fixture}");
+    }
+
+    private static void CheckDirection(string fixture)
+    {
+        string root = Directory.CreateDirectory(Path.Combine(fixture, "方向")).FullName;
+        var sorter = new SorterService();
+        var options = new SorterOptions { SortByOrientation = true, EnableDirectMl = false, GroupMode = 1, Workers = 2 };
+        foreach (string size in new[] { "320x180", "180x320", "180x180" })
+        {
+            var start = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, CreateNoWindow = true };
+            foreach (string argument in new[] { "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=" + size + ":rate=5", "-t", "1", Path.Combine(root, size + ".mp4") })
+                start.ArgumentList.Add(argument);
+            using var process = Process.Start(start)!;
+            process.WaitForExit();
+            Check(process.ExitCode == 0, "生成独立视频样本 " + size);
+        }
+        static string Digest(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+        var original = Directory.GetFiles(root).ToDictionary(path => path, Digest);
+        var scan = sorter.Scan(root, options, null, Console.WriteLine);
+        Check(SorterPageSupport.GetCategoryCounts(scan.Files).SequenceEqual(new[] { 1, 1, 1, 0, 0 }) && original.Keys.All(File.Exists), "快速扫描横竖方分布正确，源文件保留");
+        var result = sorter.Run(root, options, null, Console.WriteLine, () => false);
+        Check(result.Success && result.Copied == 3 && result.Files.All(file => Digest(file.TargetPath) == original[file.Path]
+            && Digest(file.OriginalArchivePath) == original[file.Path]), "方向分类与归档两份 SHA256 相同 " + result.Message);
+        Check(File.Exists(result.ManifestPath) && File.Exists(result.ReportPath) && !Directory.EnumerateDirectories(root, "_*").Any(), "清单和报告保存在应用记录目录");
+        Check(new SortUndoService().CanUndo(result.ManifestPath, out _) && sorter.Scan(root, options, null, Console.WriteLine).TotalFiles == 0,
+            "有已执行动作时允许撤销，重复扫描跳过归档和分类目录");
+        var undo = new SortUndoService().Undo(result.ManifestPath, Console.WriteLine, () => false);
+        Check(undo.Success && undo.RestoredCount == 3 && original.All(pair => Digest(pair.Key) == pair.Value)
+            && result.Files.All(file => !File.Exists(file.TargetPath)), "按清单撤销并复核源哈希 " + undo.Message);
+        options.OrientationMode = 1;
+        var selected = new[] { original.Keys.First() };
+        var accurate = sorter.Scan(root, options, null, null, Console.WriteLine, null, null, selected).Files.Single();
+        Console.WriteLine($"ONNX {accurate.ProbeSource} score={accurate.AiConfidence} {accurate.Error}");
+        Check(accurate.ProbeSource is "onnx_agrees_metadata_v1" or "visual_conflict_review" or "visual_low_confidence_review" && accurate.AiConfidence > 0,
+            "准确模式对所选单个视频实际推理");
+        var offline = new OrientationSortOptions { OrientationMode = OrientationDetectionMode.Accurate,
+            FfprobePath = Path.Combine(root, "无探测器.exe"), FfmpegPath = Path.Combine(root, "无抽帧器.exe"),
+            EnableDirectMl = false, Log = Console.WriteLine };
+        var native = new OrientationSortService().Identify(root, offline, selected).Single();
+        Console.WriteLine($"随包库 ONNX {native.OrientationSource} score={native.VisualScore} ffprobe={native.FfprobeProcesses} {native.Error}");
+        Check(native.FfprobeProcesses == 0 && native.Width == accurate.Width && native.Height == accurate.Height && native.VisualScore > 0,
+            "没有外部命令时使用随包库读取尺寸并抽帧推理");
+        options.OnnxModelPath = Path.Combine(root, "不存在.onnx");
+        var unavailable = sorter.Run(root, options, null, Console.WriteLine, () => false, selected);
+        Check(unavailable.Review == 1 && unavailable.Copied == 0 && original.All(pair => Digest(pair.Key) == pair.Value), "缺少模型时原件留在原位");
+        Check(!new SortUndoService().CanUndo(unavailable.ManifestPath, out _), "整批待确认不显示撤销");
+    }
+
+    private static void CheckExports(string fixture)
+    {
+        string cube = Path.Combine(fixture, "input.cube");
+        File.WriteAllText(cube, "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+        var split = new LutSplitService().Run(new LutSplitRequest("export", cube, Path.Combine(fixture, "exports"), "all"));
+        Check(split.Success && split.Outputs.Count == 4 && split.Outputs.All(File.Exists), "LUT 四路导出 " + split.Message);
+        string draft = Path.Combine(fixture, "draft_content.json");
+        File.WriteAllText(draft, """{"fps":25,"width":0,"height":0,"tracks":[],"materials":{}}""");
+        var conversion = new ResolveConversionService().Convert(new ResolveConversionRequest { InputPath = draft,
+            OutputDirectory = Path.Combine(fixture, "xml"), OutputTypes = "audio_df,audio_comp,video_df" });
+        Check(conversion.Success && File.Exists(conversion.SummaryPath) && File.Exists(conversion.Summary.FinalXml)
+            && File.Exists(conversion.Summary.BackupXml) && File.Exists(conversion.Summary.PureVideoXml), "明文草稿导出三种 XML 和摘要 " + conversion.Message);
+    }
+
+    private static void CheckLegacy(string fixture)
+    {
+        string source = Path.Combine(fixture, "legacy.json"), destination = Path.Combine(fixture, "new-settings");
+        string original = JsonSerializer.Serialize(new { SettingsVersion = 1, Startup = new { StartWithWindows = true },
+            BossKeyRaw = JsonSerializer.Serialize(new { SettingsVersion = 5, Hotkey = new { Modifiers = 2, Key = 123 },
+                BoundWindows = new[] { new { Title = "缺少身份" } } }) });
+        File.WriteAllText(source, original);
+        Check(LegacySettingsMigration.Import(source, destination) && !LegacySettingsMigration.Import(source, destination)
+            && File.ReadAllText(source) == original, "旧配置仅首次导入且保留原件");
+        var settings = new JsonSettingsStore(destination).Load();
+        Check(settings.LegacyMigration is { HotkeyNeedsRebind: true, StartupHandoffPending: true, PendingBindings.Length: 1 }
+            && !settings.Startup.StartWithWindows, "旧自启等待确认，缺少身份的目标等待重绑");
+        var preferences = new BossKeyPreferences(destination);
+        Check(preferences.RequiresHotkeyRebind && preferences.LoadError != null && preferences.CanSave, "旧 F12 不会自动注册");
+        preferences.Save(BossKeyChord.Default);
+        Check(!preferences.RequiresHotkeyRebind && new BossKeyPreferences(destination).LoadError is null, "重新录键后允许启动");
     }
 }

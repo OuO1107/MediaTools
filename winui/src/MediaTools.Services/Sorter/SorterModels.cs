@@ -93,6 +93,7 @@ namespace MediaTools.Modules.Sorter
 
     public class SortProgress
     {
+        public bool IsBatchProgress { get; set; }
         public int Percent { get; set; }
         public string Message { get; set; }
 
@@ -153,7 +154,6 @@ namespace MediaTools.Modules.Sorter
                     case 3: image++; break;
                     default: review++; break;
                 }
-                if (file.CategorySlot != 4 && file.Error.Length > 0) review++;
             }
             HorizontalCount = horizontal;
             VerticalCount = vertical;
@@ -202,7 +202,8 @@ namespace MediaTools.Modules.Sorter
         /// 各写了一份，同一份文件集可能算出不同下标。现在画布、图例、服务统计、进度条都读这里。
         /// 判定顺序：复核标记或 Review 分类 → 4；其余按分类；分类未知时视频算待确认、其余算图片。
         /// </summary>
-        public int CategorySlot => Review || Category == MediaOrientation.Review ? 4
+        public int CategorySlot => Review || Category == MediaOrientation.Review || Error.Length > 0 ? 4
+            : ProbeSource == "extension-only" && IsVideo ? 0
             : Category switch
             {
                 MediaOrientation.Horizontal => 0,

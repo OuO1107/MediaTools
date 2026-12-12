@@ -48,8 +48,9 @@ namespace MediaTools.WinUI.Ingest
                     await _tasks.MutateAsync(async () =>
                     {
                         var sorter = new SorterService();
-                        var result = (ExtensionSortResult)await Task.Run(() => sorter.Run(directory,
-                            WinUiSettings.CopySorter(options), null, null,
+                        var batchOptions = WinUiSettings.CopySorter(options);
+                        batchOptions.SortByOrientation = false;
+                        var result = (ExtensionSortResult)await Task.Run(() => sorter.Run(directory, batchOptions,
                             value => progress(new(value.Percent + 1, 101, value.Message, "按后缀整理", directory)),
                             _ => { }, () => cancellation.IsCancellationRequested, batch));
                         if (result.LocationRecordPath.Length > 0)

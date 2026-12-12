@@ -21,6 +21,8 @@
       Condition="Exists('..\MediaTools.WinUI\Assets\Models\orientation.onnx')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="Gpu\GpuAccelerationService.cs" />
     <Compile Include="Gpu\OnnxOrientationClassifier.cs" />
+    <Compile Include="Orientation\FastKeyframeExtractor.cs" />
+    <Compile Include="Orientation\InProcessMediaProbe.cs" />
     <Compile Include="Lut\GpuLutPreviewEngine.cs" />
     <Compile Include="Lut\CubeLut.cs" />
     <Compile Include="Lut\LutPreviewMapper.cs" />
@@ -39,29 +41,37 @@
   </ItemGroup>
   <!-- 显式闭包：不得替换为 src/**/*.cs 或目录级通配；不链接任何 WPF 宿主。 -->
   <ItemGroup>
-    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterService.cs" Link="Sorter\SorterService.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SortManifestSession.cs" Link="Sorter\SortManifestSession.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SortUndoService.cs" Link="Sorter\SortUndoService.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterModels.cs" Link="Sorter\SorterModels.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SortBatchNaming.cs" Link="Sorter\SortBatchNaming.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterStatePaths.cs" Link="Sorter\SorterStatePaths.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Sorter\SorterStateMigration.cs" Link="Sorter\SorterStateMigration.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Shared\PythonProgress.cs" Link="Scripting\PythonProgress.cs" />
+    <Compile Include="Sorter\SorterService.cs" />
+    <Compile Include="Sorter\SortManifestSession.cs" />
+    <Compile Include="Sorter\SortUndoService.cs" />
+    <Compile Include="Sorter\SorterModels.cs" />
+    <Compile Include="Sorter\SortBatchNaming.cs" />
+    <Compile Include="Sorter\SorterStatePaths.cs" />
+    <Compile Include="Sorter\SorterStateMigration.cs" />
+    <Compile Include="Sorter\SortManifestProtocol.cs" />
+    <Compile Include="Sorter\OrientationContentAnalyzer.cs" />
+    <Compile Include="Sorter\OrientationFileSafety.cs" />
+    <Compile Include="Sorter\OrientationMetadataProbe.cs" />
+    <Compile Include="Sorter\OrientationSortModels.cs" />
+    <Compile Include="Sorter\OrientationSortService.cs" />
+    <Compile Include="Sorter\Probing\ContainerHeaderProbe.cs" />
+    <Compile Include="Sorter\Probing\MediaProbeChain.cs" />
+    <Compile Include="Sorter\Probing\MediaProbeResult.cs" />
   </ItemGroup>
   <!-- 段 4：转换与发现沿用原服务；纯模型只编译一处，不引入 UI 依赖。 -->
   <ItemGroup>
-    <Compile Include="..\..\..\src\MediaTools.Modules\Resolve\DraftDiscoveryService.cs" Link="Resolve\DraftDiscoveryService.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Resolve\ResolveConversionService.cs" Link="Resolve\ResolveConversionService.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Modules\Resolve\ResolveModels.cs" Link="Resolve\ResolveModels.cs" />
+    <Compile Include="Resolve\DraftDiscoveryService.cs" />
+    <Compile Include="Resolve\ResolveConversionService.cs" />
+    <Compile Include="Resolve\ResolveModels.cs" />
+    <Compile Include="Resolve\ResolveJson.cs" />
+    <Compile Include="Resolve\ResolveTimelineConverter.cs" />
+    <Compile Include="Resolve\ResolveXmlPatcher.cs" />
+    <Compile Include="Resolve\JianyingDraftDecryptor.cs" />
     <Compile Include="Resolve\DraftTimelineReader.cs" />
     <Compile Include="Resolve\DraftDecryptionService.cs" />
     <Compile Include="Resolve\JianyingDecryptNative.cs" />
-    <Content Include="..\..\..\src\MediaTools.Modules\Scripts\jianying_resolve_pipeline.py" Link="scripts\jianying_resolve_pipeline.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\..\..\src\MediaTools.Modules\Scripts\jianying_to_resolve.py" Link="scripts\jianying_to_resolve.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <!-- LUT 第一段：仅链接无 UI 服务，像素算法沿用独立 Python 脚本。 -->
   <ItemGroup>
-    <Compile Include="..\..\..\src\MediaTools.Modules\Lut\LutSplitService.cs" Link="Lut\LutSplitService.cs" />
-    <Content Include="..\..\..\src\MediaTools.Modules\Scripts\lut_split_pipeline.py" Link="scripts\lut_split_pipeline.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Include="Lut\LutSplitService.cs" />
   </ItemGroup>
 </Project>

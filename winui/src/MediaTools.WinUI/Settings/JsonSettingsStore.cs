@@ -27,7 +27,7 @@ namespace MediaTools.WinUI.Settings
             try
             {
                 using var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                if (stream.Length > 65536)
+                if (stream.Length > 4 * 1024 * 1024)
                 {
                     throw new InvalidDataException("设置文件过大，已停止读取，原文件未改动。");
                 }
@@ -66,6 +66,8 @@ namespace MediaTools.WinUI.Settings
                 using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     JsonSerializer.Serialize(stream, candidate, JsonOptions);
+                    if (stream.Length > 4 * 1024 * 1024)
+                        throw new InvalidDataException("设置结果过大，原文件未改动。");
                     stream.Flush(flushToDisk: true);
                 }
                 // 同目录替换：写入失败时，上一份完整设置仍在；不先删除目标文件。

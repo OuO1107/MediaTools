@@ -23,6 +23,7 @@ namespace MediaTools.WinUI.Pages
                 2 => "按日期分组",
                 _ => "自动识别日期文件夹"
             };
+            if (options.SortByOrientation) return $"按方向分类（{(options.OrientationMode == 1 ? "准确" : "快速")}） · 分组：{group}\n校验后归档原件，待确认项留在原地。";
             return $"按后缀分类　·　分组：{group}\n同卷移动，跨卷复制后删除源文件；同名保留原件。";
         }
 
@@ -30,7 +31,8 @@ namespace MediaTools.WinUI.Pages
         public static string CreateScanSignature(string root, SorterOptions options, bool openOutput, ToolOptions? tools = null) =>
             string.Join("\n", root.TrimEnd('\\', '/'),
                 options.OrientationMode, options.GroupMode, options.Workers, options.AccurateSamples,
-                options.DeleteOriginalsAfterVerify, openOutput, tools?.PythonPath, tools?.FfprobePath, tools?.FfmpegPath);
+                options.SortByOrientation, options.EnableDirectMl, options.OnnxModelPath,
+                options.DeleteOriginalsAfterVerify, openOutput, tools?.FfprobePath, tools?.FfmpegPath);
 
         public static IReadOnlyList<SorterScanGroup> BuildScanGroups(ScanSummary summary)
         {
@@ -50,6 +52,12 @@ namespace MediaTools.WinUI.Pages
                     sizeUnknown |= !file.SourceStateKnown;
                 }
                 string Describe(int index) => counts[index].ToString("N0") + " 个 · " + FormatBytes(sizes[index]);
+                if (group.Status == "按方向整理")
+                {
+                    groups.Add(new SorterScanGroup(group.Name, "横版  " + Describe(0), "竖版  " + Describe(1),
+                        "方版  " + Describe(2), "图片  " + Describe(3), "待确认  " + Describe(4)));
+                    continue;
+                }
                 groups.Add(new SorterScanGroup(group.Name,
                     $"视频  {files.Count(file => file.IsVideo):N0} 个 · {FormatBytes(files.Where(file => file.IsVideo).Sum(file => file.SourceLength))}",
                     string.Empty, string.Empty, "图片  " + Describe(3),
@@ -75,9 +83,15 @@ namespace MediaTools.WinUI.Pages
         {
             // 前四项仅用于识别分布；第五项在比例带外单独说明，绝不冒充复制成功数。
             var counts = new int[5];
-            foreach (MediaFile file in files) counts[file.Review || file.Error.Length > 0 ? 4 : file.IsVideo ? 0 : 3]++;
+            foreach (MediaFile file in files) counts[file.CategorySlot]++;
             return counts;
         }
+
+        public static MediaOrientation VisualCategory(MediaFile file) => file.CategorySlot switch
+        {
+            0 => MediaOrientation.Horizontal, 1 => MediaOrientation.Vertical, 2 => MediaOrientation.Square,
+            3 => MediaOrientation.Image, _ => MediaOrientation.Review
+        };
 
         public static string DescribeCategories(IEnumerable<MediaFile> files)
         {
@@ -276,7 +290,12 @@ namespace MediaTools.WinUI.Pages
                 // 五项实时计数单独留存：页面按 120ms 节拍取用，不跟着消息文本走。
                 if (value.Counts is { Length: >= 5 } counts) _counts = (int[])counts.Clone();
                 string message = value.Message ?? string.Empty;
-                if (message.StartsWith("识别 ", StringComparison.Ordinal))
+                if (value.IsBatchProgress || message.StartsWith("按后缀整理 ", StringComparison.Ordinal))
+                {
+                    _percent = Math.Clamp(value.Percent, _percent, 99);
+                    _pending = new SorterProgressView(_percent, message, false);
+                }
+                else if (message.StartsWith("识别 ", StringComparison.Ordinal))
                     SetProgress(1, 0, _accurate ? 5 : 40, message,
                         _accurate ? "准备内容识别（预检）：" : "识别：");
                 else if (message.StartsWith("识别方向 ", StringComparison.Ordinal) && !_executing)

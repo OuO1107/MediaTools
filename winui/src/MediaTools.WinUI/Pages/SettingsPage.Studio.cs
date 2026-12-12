@@ -178,13 +178,13 @@ public sealed partial class SettingsPage
         try
         {
             var tools = _settings.Snapshot.Tools;
-            var results = await Task.WhenAll(Task.Run(() => SettingsPageSupport.Probe(tools, "python")),
+            var results = await Task.WhenAll(
                 Task.Run(() => SettingsPageSupport.Probe(tools, "ffprobe")), Task.Run(() => SettingsPageSupport.Probe(tools, "ffmpeg")));
             // 探测期间路径变更时丢弃旧结果，下一次按最新设置重查。
             var current = _settings.Snapshot.Tools;
-            if (tools.PythonPath != current.PythonPath || tools.FfprobePath != current.FfprobePath || tools.FfmpegPath != current.FfmpegPath)
+            if (tools.FfprobePath != current.FfprobePath || tools.FfmpegPath != current.FfmpegPath)
             { _probing = false; await ProbeToolsAsync(); return; }
-            ShowProbe(results[0], PythonStatus, PythonPathText); ShowProbe(results[1], FfprobeStatus, FfprobePathText); ShowProbe(results[2], FfmpegStatus, FfmpegPathText);
+            ShowProbe(results[0], FfprobeStatus, FfprobePathText); ShowProbe(results[1], FfmpegStatus, FfmpegPathText);
         }
         finally { _probing = false; }
     }

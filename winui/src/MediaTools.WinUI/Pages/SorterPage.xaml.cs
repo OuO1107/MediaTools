@@ -52,6 +52,8 @@ namespace MediaTools.WinUI.Pages
         private IReadOnlyCollection<string>? _selectedFiles;
         private string _manifestPath;
         private bool _manifestUndone;
+        private bool _canUndo;
+        private int _manifestCheck;
         private bool _selecting;
         private bool _confirming;
         private bool _isActive;
@@ -152,7 +154,7 @@ namespace MediaTools.WinUI.Pages
             _root = _tasks.RecentRoot;
             _manifestPath = _tasks.RecentManifest;
             _manifestUndone = _tasks.RecentUndone;
-            ManifestLabel.Text = _manifestUndone ? "此清单已撤销" : "最近一批整理清单（含收卡后台整理，可撤销）";
+            ManifestLabel.Text = _manifestUndone ? "此清单已撤销" : "最近一批整理清单";
             ShowPaths();
         }
 
@@ -162,10 +164,9 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 var saved = _settings.Snapshot;
-                ModeSelector.Visibility = Visibility.Collapsed;
                 FixRotationPanel.Visibility = Visibility.Collapsed;
                 DeleteOriginalsToggle.Visibility = Visibility.Collapsed;
-                ModeSelector.SelectedIndex = saved.Sorter.OrientationMode;
+                ModeSelector.SelectedIndex = saved.Sorter.SortByOrientation ? saved.Sorter.OrientationMode + 1 : 0;
                 GroupSelector.SelectedIndex = saved.Sorter.GroupMode;
                 WorkersInput.Value = saved.Sorter.Workers;
                 SamplesSelector.SelectedIndex = Array.IndexOf(SampleCounts, saved.Sorter.AccurateSamples);
@@ -204,7 +205,7 @@ namespace MediaTools.WinUI.Pages
         private void OnFixRotationToggled(object sender, RoutedEventArgs args)
         {
             if (_updatingSettings) return;
-            if (ModeSelector.SelectedIndex != 1 && FixRotationToggle.IsOn)
+            if (ModeSelector.SelectedIndex != 2 && FixRotationToggle.IsOn)
             {
                 _updatingSettings = true;
                 FixRotationToggle.IsOn = false;
@@ -225,9 +226,7 @@ namespace MediaTools.WinUI.Pages
                 if (ViewModeSelector.SelectedIndex == 1)
                     VisualizationHost.SetGroups(_lastResultFiles);
                 else
-                    VisualizationHost.SetItems(_lastResultFiles.Select(file => file.Review || file.Category == MediaOrientation.Review
-                        ? MediaOrientation.Review
-                        : file.IsVideo ? MediaOrientation.Horizontal : MediaOrientation.Image));
+                    VisualizationHost.SetItems(_lastResultFiles.Select(SorterPageSupport.VisualCategory));
             }
         }
 
@@ -255,7 +254,10 @@ namespace MediaTools.WinUI.Pages
                 return;
             }
             var candidate = _settings.Snapshot;
-            candidate.Sorter.OrientationMode = ModeSelector.SelectedIndex;
+            bool modeChanged = candidate.Sorter.SortByOrientation != (ModeSelector.SelectedIndex > 0)
+                || candidate.Sorter.OrientationMode != (ModeSelector.SelectedIndex == 2 ? 1 : 0);
+            candidate.Sorter.SortByOrientation = ModeSelector.SelectedIndex > 0;
+            candidate.Sorter.OrientationMode = ModeSelector.SelectedIndex == 2 ? 1 : 0;
             candidate.Sorter.GroupMode = GroupSelector.SelectedIndex;
             candidate.Sorter.Workers = (int)WorkersInput.Value;
             candidate.Sorter.AccurateSamples = SampleCounts[SamplesSelector.SelectedIndex];
@@ -269,6 +271,7 @@ namespace MediaTools.WinUI.Pages
             {
                 _settings.Save(candidate);
                 ValidateScan();
+                if (modeChanged) ShowState(SorterViewState.Waiting);
                 SamplesSelector.IsEnabled = candidate.Sorter.OrientationMode == 1;
                 UpdateControls();
                 PageFeedback.IsOpen = false;
@@ -284,6 +287,19 @@ namespace MediaTools.WinUI.Pages
         {
             RootPathText.Text = string.IsNullOrWhiteSpace(_root) ? "尚未选择目录" : _root;
             ManifestPathText.Text = string.IsNullOrWhiteSpace(_manifestPath) ? "暂无清单" : _manifestPath;
+            _canUndo = false;
+            int check = ++_manifestCheck;
+            if (!_manifestUndone && !string.IsNullOrWhiteSpace(_manifestPath)) _ = CheckUndoAsync(_manifestPath, check);
+        }
+
+        private async Task CheckUndoAsync(string path, int check)
+        {
+            string reason = string.Empty;
+            bool available = await Task.Run(() => new SortUndoService().CanUndo(path, out reason));
+            if (check != _manifestCheck || path != _manifestPath || _manifestUndone) return;
+            _canUndo = available;
+            ManifestLabel.Text = available ? "最近一批整理清单（可撤销）" : reason;
+            UpdateControls();
         }
 
         /// <summary>
@@ -388,9 +404,7 @@ namespace MediaTools.WinUI.Pages
             _lastResultFiles = result.Files.ToArray();
             VisualizationHost.SetPlaceholder(CategoryPlaceholder.Results,
                 _lastResultFiles.Count == 0 ? "本批没有可显示的分类块" : null);
-            VisualizationHost.SetItems(result.Files.Select(file => file.Review || file.Category == MediaOrientation.Review
-                ? MediaOrientation.Review
-                : file.IsVideo ? MediaOrientation.Horizontal : MediaOrientation.Image));
+            VisualizationHost.SetItems(result.Files.Select(SorterPageSupport.VisualCategory));
             if (ViewModeSelector.SelectedIndex == 1)
                 VisualizationHost.SetGroups(_lastResultFiles);
             SkippedNotice.Message = result.Skipped.ToString("N0") + " 个文件；本次未复制。";
@@ -413,18 +427,23 @@ namespace MediaTools.WinUI.Pages
             PickFolderButton.IsEnabled = !IsLocked;
             ScanButton.IsEnabled = !IsLocked && _settings.CanSave && !string.IsNullOrWhiteSpace(_root);
             StartButton.IsEnabled = !IsLocked && _settings.CanSave && !string.IsNullOrWhiteSpace(_root);
-            UndoButton.IsEnabled = !IsLocked && !_manifestUndone && !string.IsNullOrWhiteSpace(_manifestPath);
+            UndoButton.IsEnabled = !IsLocked && !_manifestUndone && _canUndo;
             bool canCancel = IsBusy && _viewState is SorterViewState.Scanning or SorterViewState.Running or SorterViewState.Undoing;
             CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
             CancelButton.IsEnabled = canCancel && !_cancellation!.IsCancellationRequested;
             ModeSelector.IsEnabled = !IsLocked && _settings.CanSave;
+            bool direction = ModeSelector.SelectedIndex > 0;
+            VideoLabel.Text = direction ? "横版" : "视频";
+            VerticalGroup.Visibility = SquareGroup.Visibility = direction ? Visibility.Visible : Visibility.Collapsed;
+            ModeHint.Text = direction ? "视频分横、竖、方版，图片按后缀。核验后归档原件，拿不准的留在原地。" : "图片、RAW 和视频按文件后缀归类";
+            MoveHint.Visibility = direction ? Visibility.Collapsed : Visibility.Visible;
             GroupSelector.IsEnabled = !IsLocked && _settings.CanSave;
             AdvancedExpander.IsEnabled = !IsLocked && _settings.CanSave;
-            FixRotationToggle.IsEnabled = !IsLocked && _settings.CanSave && ModeSelector.SelectedIndex == 1;
+            FixRotationToggle.IsEnabled = !IsLocked && _settings.CanSave && ModeSelector.SelectedIndex == 2;
             OpenOutputCheck.IsEnabled = !IsLocked && _settings.CanSave;
             OpenCsvReportButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_fileReportPath);
             OpenRunLogButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_runLogPath);
-            UndoButton.Visibility = !IsLocked && !_manifestUndone && !string.IsNullOrWhiteSpace(_manifestPath)
+            UndoButton.Visibility = UndoButton.IsEnabled
                 ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -597,8 +616,6 @@ namespace MediaTools.WinUI.Pages
             string root = _root;
             string[]? selectedFiles = _selectedFiles?.ToArray();
             SorterOptions options = _settings.CreateSorterOptions();
-            // 整理沿用已验的自动定位口径，不借恢复扫描改变原直跑工具选择。
-            ToolOptions tools = new ToolOptions();
             SorterViewState priorState = _viewState;
             double priorProgress = OperationProgress.Value;
             bool priorIndeterminate = OperationProgress.IsIndeterminate;
@@ -614,9 +631,7 @@ namespace MediaTools.WinUI.Pages
                 ScanStateText.Text = "正在扫描…";
                 var scan = await Task.Run(() =>
                 {
-                    ToolStatus python = ToolLocator.LocatePython(tools, probeVersion: false);
-                    ToolStatus ffprobe = ToolLocator.LocateFfprobe(tools, probeVersion: false);
-                    ScanSummary summary = sorter.Scan(root, options, python, ffprobe, feedback.Log,
+                    ScanSummary summary = sorter.Scan(root, options, null, null, feedback.Log,
                         progress => ReportShellProgress(feedback, progress), () => cancellation.IsCancellationRequested, selectedFiles);
                     return (Summary: summary, Groups: SorterPageSupport.BuildScanGroups(summary));
                 });
@@ -627,7 +642,7 @@ namespace MediaTools.WinUI.Pages
                 _scanSignature = signature;
                 _scanPreview = summary.Files.ToArray();
                 ScanGroups.ItemsSource = scan.Groups;
-                ScanStateText.Text = $"扫描可复用 · {summary.TotalFiles:N0} 个文件 · {summary.Groups.Count:N0} 个分组 · 需确认 {summary.ReviewCount:N0}";
+                ScanStateText.Text = $"扫描完成 · {summary.TotalFiles:N0} 个文件 · {summary.Groups.Count:N0} 个分组 · 需确认 {summary.ReviewCount:N0}";
                 StatusText.Text = "扫描完成，未整理文件。";
             }
             catch (OperationCanceledException)
@@ -666,9 +681,7 @@ namespace MediaTools.WinUI.Pages
             if (files.Count == 0) return;
             _lastResultFiles = files;
             VisualizationHost.SetPlaceholder(CategoryPlaceholder.Results);
-            VisualizationHost.SetItems(files.Select(file => file.Review || file.Category == MediaOrientation.Review
-                ? MediaOrientation.Review
-                : file.IsVideo ? MediaOrientation.Horizontal : MediaOrientation.Image));
+            VisualizationHost.SetItems(files.Select(SorterPageSupport.VisualCategory));
             if (ViewModeSelector.SelectedIndex == 1) VisualizationHost.SetGroups(files);
             int[] counts = SorterPageSupport.GetCategoryCounts(files);
             RenderCounts(counts, 0, false);
@@ -688,7 +701,7 @@ namespace MediaTools.WinUI.Pages
             _scanService = null;
             _scanSignature = string.Empty;
             ScanGroups.ItemsSource = null;
-            ScanStateText.Text = reusedScan ? "将尝试复用事前扫描；实际命中见服务日志，再次整理前可重新扫描。" : "本次直接整理，未复用事前扫描。";
+            ScanStateText.Text = reusedScan ? "执行前重新核对本批素材。" : "本次直接整理。";
             int revision = _tasks.Revision;
             var feedback = new SorterFeedback(options.OrientationMode == 1, options.DeleteOriginalsAfterVerify);
             using var runReport = new SorterRunReport();
@@ -709,7 +722,7 @@ namespace MediaTools.WinUI.Pages
                     try { logFolder = AppPaths.LogFolder; runReport.Start(logFolder); }
                     catch (Exception error) { runReport.RecordError("应用日志目录不可用：" + error.Message); }
                     Log("目标目录：" + root);
-                    Log(reusedScan ? "将尝试复用事前扫描会话；执行前由服务重新核验文件状态，实际命中见缓存日志。" : "本次直接整理，未复用事前扫描。");
+                    Log(SorterPageSupport.DescribeOptions(options));
                 });
                 SortResult result = await _tasks.SortAsync(sorter, root, options, _selectedFiles,
                     progress => ReportShellProgress(feedback, progress), Log, cancellation.Token);
@@ -819,7 +832,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnUndo(object sender, RoutedEventArgs args)
         {
-            if (IsLocked || _manifestUndone || string.IsNullOrWhiteSpace(_manifestPath)) return;
+            if (IsLocked || !_canUndo || _manifestUndone || string.IsNullOrWhiteSpace(_manifestPath)) return;
             string manifest = _manifestPath;
             int revision = _tasks.Revision;
             bool approved;

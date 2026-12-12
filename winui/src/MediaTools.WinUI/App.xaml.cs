@@ -22,7 +22,6 @@ namespace MediaTools.WinUI
         internal bool TrayAvailable => _tray?.IsAvailable == true;
         internal string CurrentAccentColor => _accent?.CurrentColor ?? Settings.Snapshot.CustomAccentColor;
         internal string? RuntimeWarning { get; private set; }
-        // 与整理/转换已复用的 AppLog 保持同一日志目录；不读取旧设置文件。
         internal string LogDirectory => MediaTools.Core.AppPaths.LogFolder;
 
         static App() => StartupTrace.Install();
@@ -39,6 +38,9 @@ namespace MediaTools.WinUI
             {
                 StartupTrace.Mark("App.Settings.begin");
                 var data = Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged("MediaTools", "MediaTools.WinUI");
+                string legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MediaTools", "settings.json");
+                if (LegacySettingsMigration.Import(legacy, data.LocalPath, guardLegacyInstance: true))
+                    RuntimeWarning = "已导入旧设置，原文件未改。请在老板键页核对窗口及热键。";
                 Settings = new SettingsService(new JsonSettingsStore(data.LocalPath));
                 StartupTrace.Mark("App.Settings.end");
             }
@@ -46,7 +48,7 @@ namespace MediaTools.WinUI
             {
                 StartupTrace.Failure("App.Settings.read-only", error);
                 Debug.WriteLine("[WinUI.Settings.Load] " + error);
-                Settings = SettingsService.ReadOnly(
+                Settings = SettingsService.ReadOnly(error is InvalidDataException ? error.Message :
                     $"设置读取失败（0x{error.HResult:X8}）。请检查本地设置文件及目录权限，修复后重启。原文件未改动。");
             }
             StartupTrace.Mark("App.ctor.end");

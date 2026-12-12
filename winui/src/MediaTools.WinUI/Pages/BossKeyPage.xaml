@@ -73,26 +73,37 @@
       <StackPanel x:Name="HeaderActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
         <ProgressRing x:Name="StartingRing" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
         <Button x:Name="StopButton" Content="停止并恢复" Click="OnStop" Style="{StaticResource BossKeySecondaryButtonStyle}" Visibility="Collapsed" />
-        <Button x:Name="RestoreButton" Content="恢复本次隐藏" Click="OnRestore" Style="{StaticResource BossKeySecondaryButtonStyle}" />
+        <Button x:Name="RestoreButton" Content="恢复本次隐藏" Click="OnRestore" Style="{StaticResource BossKeySecondaryButtonStyle}" Visibility="Collapsed" AutomationProperties.AutomationId="RestoreButton" />
+        <Button x:Name="StartButton" Content="启动守护（需授权）" Click="OnStart" Style="{StaticResource BossKeyPrimaryButtonStyle}" AutomationProperties.AutomationId="StartButton" />
         <Button x:Name="HeaderStatusPill" Height="22" MinHeight="0" Padding="8,0" CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Click="OnStatusDetailsTapped" AutomationProperties.Name="守护状态与热键详情"><StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Ellipse x:Name="HeaderStatusDot" Width="6" Height="6" Fill="{ThemeResource StudioTextSecondaryBrush}" /><TextBlock x:Name="HeaderStatus" Text="未启动" FontFamily="{ThemeResource StudioMonoFontFamily}" FontSize="11" /></StackPanel><FlyoutBase.AttachedFlyout><Flyout x:Name="DetailsFlyout"><StackPanel Width="320" Spacing="8">
           <InfoBar x:Name="ConnectionInfo" IsOpen="True" IsClosable="False"><TextBlock x:Name="StateDetailText" TextWrapping="Wrap" IsTextSelectionEnabled="True" /></InfoBar>
           <TextBlock x:Name="ActualKeyText" TextWrapping="Wrap" /><TextBlock x:Name="SavedKeyText" TextWrapping="Wrap" /><TextBlock x:Name="CandidateKeyText" TextWrapping="Wrap" />
-          <Button x:Name="StartButton" Content="启动守护（需授权）" Click="OnStart" Style="{StaticResource BossKeySecondaryButtonStyle}" />
           <Button x:Name="RecordButton" Content="录制新热键" Click="OnRecord" Style="{StaticResource BossKeySecondaryButtonStyle}" /><Button x:Name="ApplyButton" Content="应用热键" Click="OnApply" Style="{StaticResource BossKeySecondaryButtonStyle}" />
-          <TextBlock Text="标准权限无法可靠隐藏管理员窗口及其他程序托盘图标，须启动授权守护。托盘隐藏依赖Explorer，Win11 24H2起可能失效。" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
         </StackPanel></Flyout></FlyoutBase.AttachedFlyout></Button>
       </StackPanel>
     </Grid>
     <ScrollViewer x:Name="BossWorkspace" Grid.Row="1" Padding="0,0,0,44" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="12">
         <InfoBar x:Name="ActionInfo" IsOpen="False" IsClosable="True" Title="操作反馈" />
+        <InfoBar x:Name="CompatibilityInfo" IsOpen="False" IsClosable="False" Severity="Warning" Message="托盘隐藏依赖资源管理器，Windows 11 24H2 及以上版本可能失效。" />
+        <StackPanel x:Name="LegacyPanel" Spacing="8" Visibility="Collapsed">
+          <TextBlock Text="旧版窗口需要重新绑定" Style="{StaticResource BossKeyLabelStyle}" />
+          <ComboBox x:Name="PendingWindows" HorizontalAlignment="Stretch" AutomationProperties.Name="待重新绑定的旧版窗口" />
+          <Button x:Name="RebindLegacyButton" Content="为选中项重新绑定窗口" Click="OnRebindLegacy" Style="{StaticResource BossKeySecondaryButtonStyle}" />
+        </StackPanel>
         <Grid x:Name="BossLayout" ColumnSpacing="12" RowSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="1.2*" /><ColumnDefinition Width="1*" /></Grid.ColumnDefinitions>
           <StackPanel x:Name="KeyColumn" Spacing="12">
             <Border x:Name="KeyStage" Style="{StaticResource BossKeyCardStyle}" MinHeight="250" Padding="16,30" Tapped="OnKeyStageTapped">
               <Grid><Border x:Name="KeyStageGlow" Opacity="0.14"><Border.Background><RadialGradientBrush Center="0.5,1" GradientOrigin="0.5,1" RadiusX="0.6" RadiusY="0.7"><GradientStop Color="{Binding Color, Source={StaticResource StudioAccentBrush}}" /><GradientStop Offset="0.7" Color="Transparent" /></RadialGradientBrush></Border.Background></Border>
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"><StackPanel x:Name="CapsPanel" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MinHeight="86" />
                   <Grid ColumnSpacing="8" HorizontalAlignment="Center" Margin="0,22,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Ellipse x:Name="RecordDot" Width="8" Height="8" Fill="{ThemeResource StudioTextTertiaryBrush}" /><TextBlock x:Name="KeyHint" Grid.Column="1" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" /></Grid>
-                  <StackPanel x:Name="CandidateActions" Orientation="Horizontal" Spacing="8" Margin="0,14,0,0" Visibility="Collapsed"><Border Height="22" Padding="8,0" CornerRadius="6" Background="{ThemeResource StudioWarningSubtleBrush}" BorderBrush="{ThemeResource StudioWarningBorderBrush}" BorderThickness="1"><TextBlock x:Name="CandidateBadge" VerticalAlignment="Center" Foreground="{ThemeResource StudioWarningBrush}" FontSize="11" FontFamily="{ThemeResource StudioMonoFontFamily}" /></Border><Button Content="应用热键" Click="OnApply" Style="{StaticResource BossKeySecondaryButtonStyle}" /><Button Content="放弃" Click="OnDiscardCandidate" Style="{StaticResource BossKeySecondaryButtonStyle}" /></StackPanel>
+                  <StackPanel x:Name="CandidateActions" Spacing="8" Margin="0,14,0,0" Visibility="Collapsed">
+                    <TextBlock x:Name="CandidateBadge" HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource StudioWarningBrush}" FontSize="12" FontFamily="{ThemeResource StudioMonoFontFamily}" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                      <Button x:Name="ApplyCandidateButton" Content="应用热键" Click="OnApply" Style="{StaticResource BossKeyPrimaryButtonStyle}" />
+                      <Button x:Name="DiscardCandidateButton" Content="放弃" Click="OnDiscardCandidate" Style="{StaticResource BossKeySecondaryButtonStyle}" />
+                    </StackPanel>
+                  </StackPanel>
                 </StackPanel>
               </Grid>
             </Border>
@@ -108,7 +119,7 @@
               <Grid ColumnSpacing="7" Margin="0,10,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                 <Button x:Name="ChooseWindowButton" HorizontalAlignment="Stretch" Click="OnChooseWindow" Style="{StaticResource BossKeySecondaryButtonStyle}"><StackPanel Orientation="Horizontal" Spacing="7"><FontIcon Glyph="&#xE737;" FontSize="16" /><TextBlock Text="多选窗口" FontSize="12" /></StackPanel></Button>
                 <Button x:Name="BindForegroundButton" Grid.Column="1" Content="3秒追加前台" HorizontalAlignment="Stretch" Click="OnBindForeground" Style="{StaticResource BossKeySecondaryButtonStyle}" />
-                <Button x:Name="ToggleButton" Grid.Column="2" Content="隐藏全部" HorizontalAlignment="Stretch" Click="OnToggle" Style="{StaticResource BossKeyPrimaryButtonStyle}" />
+                <Button x:Name="ToggleButton" Grid.Column="2" Content="隐藏全部" HorizontalAlignment="Stretch" Click="OnToggle" Style="{StaticResource BossKeyPrimaryButtonStyle}" AutomationProperties.AutomationId="ToggleButton" />
               </Grid>
             </StackPanel></Border>
             <Border Grid.Row="1" Style="{StaticResource BossKeyCardStyle}"><StackPanel>
@@ -116,7 +127,7 @@
               <Grid Padding="0,12" ColumnSpacing="14"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="34" /></Grid.ColumnDefinitions><StackPanel Spacing="2"><TextBlock Text="隐藏时暂停媒体声音" FontSize="13" FontWeight="Medium" TextWrapping="Wrap" /><TextBlock Text="静音已绑定窗口对应的音频" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" /></StackPanel><ToggleSwitch x:Name="PauseAudioSwitch" Grid.Column="1" Style="{StaticResource BossKeyPillSwitchStyle}" Toggled="OnProtectionChanged" AutomationProperties.Name="隐藏时暂停媒体声音" /></Grid>
               <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource StudioBorderBrush}"><Grid Padding="0,12" ColumnSpacing="14"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="34" /></Grid.ColumnDefinitions><StackPanel Spacing="2"><TextBlock Text="退出时自动恢复所有隐藏窗口" FontSize="13" FontWeight="Medium" TextWrapping="Wrap" /><TextBlock Text="强烈建议保持开启" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" /></StackPanel><ToggleSwitch x:Name="RestoreOnExitSwitch" Grid.Column="1" Style="{StaticResource BossKeyPillSwitchStyle}" Toggled="OnProtectionChanged" AutomationProperties.Name="退出时自动恢复所有隐藏窗口" /></Grid></Border>
               <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource StudioBorderBrush}"><Grid Padding="0,12" ColumnSpacing="14"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="34" /></Grid.ColumnDefinitions><StackPanel Spacing="2"><TextBlock Text="隐藏时同时隐藏本程序窗口" FontSize="13" FontWeight="Medium" TextWrapping="Wrap" /><TextBlock Text="连同素材工作台一起隐身" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" /></StackPanel><ToggleSwitch x:Name="HideSelfSwitch" Grid.Column="1" Style="{StaticResource BossKeyPillSwitchStyle}" Toggled="OnProtectionChanged" AutomationProperties.Name="隐藏时同时隐藏本程序窗口" /></Grid></Border>
-              <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource StudioBorderBrush}"><Grid Padding="0,12" ColumnSpacing="14"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="34" /></Grid.ColumnDefinitions><StackPanel Spacing="2"><TextBlock Text="隐藏其他程序的托盘图标" FontSize="13" FontWeight="Medium" TextWrapping="Wrap" /><TextBlock Text="实验性 · Win11 24H2 可能失效" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" /></StackPanel><ToggleSwitch x:Name="HideTraySwitch" Grid.Column="1" Style="{StaticResource BossKeyPillSwitchStyle}" Toggled="OnProtectionChanged" AutomationProperties.Name="隐藏其他程序的托盘图标" /></Grid></Border>
+              <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource StudioBorderBrush}"><Grid Padding="0,12" ColumnSpacing="14"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="34" /></Grid.ColumnDefinitions><TextBlock Text="隐藏其他程序的托盘图标" FontSize="13" FontWeight="Medium" TextWrapping="Wrap" /><ToggleSwitch x:Name="HideTraySwitch" Grid.Column="1" Style="{StaticResource BossKeyPillSwitchStyle}" Toggled="OnProtectionChanged" AutomationProperties.Name="隐藏其他程序的托盘图标" /></Grid></Border>
             </StackPanel></Border>
           </Grid>
         </Grid>

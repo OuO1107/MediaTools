@@ -70,14 +70,14 @@ namespace MediaTools.Modules.Sorter
     }
 
     /// <summary>全程持主锁；实际写者独占 writer，准确模式仅向真实子进程交棒。</summary>
-    public sealed class SortManifestSession : IDisposable
+    public sealed partial class SortManifestSession : IDisposable
     {
+        private readonly object _mutex = new();
         private readonly FileStream _lock;
         private FileStream? _writerLock;
         private SortManifest _manifest;
         private bool _disposed;
         private bool _faulted;
-        private bool _writerLost;
         public string ManifestPath { get; }
 
         private SortManifestSession(string path, SortManifest manifest, FileStream batchLock, FileStream writerLock)
@@ -242,6 +242,11 @@ namespace MediaTools.Modules.Sorter
 
         public void Finish(bool success)
         {
+            lock (_mutex) FinishLocked(success);
+        }
+
+        private void FinishLocked(bool success)
+        {
             RequireWriter();
             // 必须从磁盘读取，不能把一次落盘失败后仅存在于内存的 Applied 写回去。
             Reload();
@@ -253,54 +258,30 @@ namespace MediaTools.Modules.Sorter
             Save();
         }
 
-        // RunStreaming 会同步写 stdin；必须在调用它之前让出 writer，主锁仍由本会话持有。
-        internal void ReleaseWriterForPython()
-        {
-            FileStream writer = RequireWriter();
-            _writerLock = null;
-            try { writer.Dispose(); }
-            catch (Exception ex)
-            {
-                _writerLost = true;
-                _faulted = true;
-                throw new SortManifestException("写者锁交棒失败，本会话已永久封闭。", ManifestPath, ex);
-            }
-        }
-
-        internal void ReacquireWriterAfterPython()
-        {
-            ThrowIfClosed();
-            if (_writerLock != null)
-                throw new SortManifestException("尚未让出写者锁，不能重复接棒。", ManifestPath);
-            try { _writerLock = SortManifestStore.AcquireWriterLock(ManifestPath); }
-            catch (Exception ex)
-            {
-                // 不排队、不重试；连 Finish(false) 也不能再读写，避免旧内存覆盖其他写者。
-                _writerLost = true;
-                _faulted = true;
-                throw new SortManifestException("写者锁无法重取，本会话已永久封闭：" + ex.Message, ManifestPath, ex);
-            }
-        }
-
         private void Save()
         {
             RequireWriter();
-            SortManifestStore.Save(ManifestPath, _manifest);
+            var snapshot = _manifest.State == "Running" ? new SortManifest
+            {
+                SchemaVersion = _manifest.SchemaVersion, RunId = _manifest.RunId, Root = _manifest.Root,
+                RootKey = _manifest.RootKey, CreatedAt = _manifest.CreatedAt,
+                State = "Interrupted", Entries = _manifest.Entries
+            } : _manifest;
+            try { SortManifestStore.Save(ManifestPath, snapshot); }
+            catch { _faulted = true; throw; }
         }
 
         private FileStream RequireWriter()
         {
             ThrowIfClosed();
             if (_writerLock == null)
-                throw new SortManifestException("写者锁已交给 Python，本会话不能执行文件动作或读写记录。", ManifestPath);
+                throw new SortManifestException("写者锁不可用，已停止整理。", ManifestPath);
             return _writerLock;
         }
 
         private void ThrowIfClosed()
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_writerLost)
-                throw new SortManifestException("写者锁已失去，本会话已永久封闭，禁止文件动作、重读及结束补记。", ManifestPath);
         }
 
         public void Dispose()
@@ -674,10 +655,21 @@ namespace MediaTools.Modules.Sorter
                     file.Flush(true);
                 }
                 // 同目录替换，不退化为先删旧文件再写新文件；失败留下旧记录和临时证据。
-                if (location.Kind == LocationKind.StateRoot) CheckStatePath(path);
-                else CheckPath(manifest.Root, path, true);
-                if (Attributes(path) != null) File.Replace(temporary, path, null);
-                else File.Move(temporary, path, false);
+                for (int attempt = 0; ; attempt++)
+                {
+                    if (location.Kind == LocationKind.StateRoot) { CheckStatePath(temporary); CheckStatePath(path); }
+                    else { CheckPath(manifest.Root, temporary, true); CheckPath(manifest.Root, path, true); }
+                    try
+                    {
+                        if (Attributes(path) != null) File.Replace(temporary, path, null);
+                        else File.Move(temporary, path, false);
+                        break;
+                    }
+                    catch (IOException error) when (attempt < 5 && (error.HResult & 0xffff) is 32 or 33 or 1175)
+                    {
+                        System.Threading.Thread.Sleep(50);
+                    }
+                }
             }
             catch (Exception ex)
             {

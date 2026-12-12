@@ -14,47 +14,6 @@ namespace MediaTools.WinUI.Pages
     /// <summary>只整理显示数据与启动快照；不扫描文件、不运行转换。</summary>
     internal static class TimelinePageSupport
     {
-        public const string PythonLocationHint = "请在设置的外部工具组检查 Python 路径，需要可运行的 Python 3.10+；不会下载或安装依赖。";
-
-        public static ToolStatus ProbePython(ToolOptions tools, Func<bool>? isCancelled = null)
-        {
-            if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
-            string configured = tools.PythonPath?.Trim() ?? string.Empty;
-            ToolStatus python = configured.Length > 0
-                ? new ToolStatus { Path = configured, Found = File.Exists(configured) }
-                : ToolLocator.LocatePython(tools, probeVersion: false);
-            if (!python.Found)
-            {
-                python.Impact = (configured.Length > 0 ? "设置中的 Python 路径不存在。" : "未找到 Python。") + PythonLocationHint;
-                return python;
-            }
-            // 实际启动而非只看文件存在／缓存的 --version；可识别应用商店占位符和坏解释器。
-            ProcessResult probe = ExternalProcessRunner.Run(python.Path,
-                "-c \"import sys; print('Python ' + '.'.join(map(str, sys.version_info[:3]))); sys.exit(0 if sys.version_info >= (3, 10) else 3)\"",
-                null, 3000, isCancelled);
-            if (probe.Cancelled) throw new OperationCanceledException();
-            return EvaluatePython(python, probe);
-        }
-
-        public static ToolStatus EvaluatePython(ToolStatus candidate, ProcessResult probe)
-        {
-            string versionText = probe.Stdout.Trim();
-            Match version = Regex.Match(versionText, @"^Python (\d+)\.(\d+)\.\d+$", RegexOptions.CultureInvariant);
-            bool recent = version.Success && int.TryParse(version.Groups[1].Value, out int major)
-                && int.TryParse(version.Groups[2].Value, out int minor) && (major > 3 || major == 3 && minor >= 10);
-            bool ready = candidate.Found && probe.Failure == ProcessFailureReason.None
-                && probe.ExitCode == 0 && !probe.TimedOut && !probe.Cancelled && recent;
-            string reason = probe.TimedOut ? "Python 检查超时。"
-                : probe.Failure == ProcessFailureReason.LaunchFailed ? "Python 无法启动：" + probe.LaunchError + "。"
-                : version.Success && !recent ? "Python 版本过低，需要 3.10+。"
-                : "Python 未能通过运行检查。";
-            return new ToolStatus
-            {
-                Path = candidate.Path, Found = ready, Version = versionText,
-                Impact = ready ? string.Empty : reason + PythonLocationHint
-            };
-        }
-
         // 旧服务把目录拼进双引号参数；用同目录的“.”避免尾反斜杠转义结束引号。
         public static string NormalizeOutputForService(string output) =>
             output.EndsWith('\\') ? output + "." : output;
@@ -91,16 +50,14 @@ namespace MediaTools.WinUI.Pages
         public static string DescribeFailure(string message)
         {
             if (string.IsNullOrWhiteSpace(message)) return "转换器未返回原因，请展开诊断并保留输出目录后重试。";
+            if (message.Contains("11.7") || message.Contains("11.8") || message.Contains("拒绝外部"))
+                return "剪映 11.7 及以后版本可能拒绝外部解密。请用剪映另存明文草稿再转换。";
             if (message.Contains("videoeditor.dll", StringComparison.OrdinalIgnoreCase))
                 return "此草稿已加密，本机缺少可用的剪映解密组件。请用剪映导出不加密的草稿后重试。";
             if (message.Contains("解密") || message.Contains("加密"))
                 return "此草稿无法解密。请用剪映导出不加密的草稿后重试。";
-            if (message.Contains("未找到 Python") || message.Contains("Python 检查") || message.Contains("Python 无法"))
-                return "Python 不可用，请到设置中选择可运行的 Python 3.10 或更新版本。";
             if (message.Contains("无法创建输出目录") || message.Contains("拒绝访问") || message.Contains("Access", StringComparison.OrdinalIgnoreCase))
                 return "无法写入输出目录，请选择有写入权限的文件夹后重试。";
-            if (message.Contains("未找到 jianying_resolve_pipeline.py"))
-                return "转换组件缺失，请重新解压完整的 Studio 安装包后重试。";
             string first = message.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)[0];
             if (first.Length <= 100 && !first.Contains(":\\") && !first.Contains("{\"")) return first;
             return "转换器未能完成此草稿，请展开诊断查看具体原因后重试。";
