@@ -64,6 +64,7 @@ namespace MediaTools.WinUI.Pages
 
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
+            _configuration?.Cancel();
             if (MainWindow.ActiveShell is MainWindow shell) shell.Updates.Changed -= ShowUpdate;
             if (_hasAccentPreview) { _app.ApplyTheme(); _hasAccentPreview = false; }
             TokenPassword.Password = string.Empty;
@@ -124,12 +125,6 @@ namespace MediaTools.WinUI.Pages
                 _ = ProbeGpuAccelerationAsync();
         }
 
-        private void OnOnnxModelExpanderClick(object sender, RoutedEventArgs args)
-        {
-            OnnxModelOptions.Visibility = OnnxModelOptions.Visibility == Visibility.Visible
-                ? Visibility.Collapsed : Visibility.Visible;
-        }
-
         private void OnOnnxModelPathLostFocus(object sender, RoutedEventArgs args) => SaveOnnxModelPath();
 
         private void OnOnnxModelPathKeyDown(object sender, KeyRoutedEventArgs args)
@@ -143,6 +138,7 @@ namespace MediaTools.WinUI.Pages
         {
             if (_updating || !_settings.CanSave) return;
             string path = OnnxModelPathBox.Text.Trim();
+            if (path == _settings.Snapshot.OnnxModelPath) return;
             if (path.Length > 0 && (!Path.IsPathFullyQualified(path) || !File.Exists(path)
                 || !Path.GetExtension(path).Equals(".onnx", StringComparison.OrdinalIgnoreCase)))
             {

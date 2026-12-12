@@ -11,14 +11,11 @@
     <ApplicationIcon>Assets\MediaTools.ico</ApplicationIcon>
     <WindowsPackageType>None</WindowsPackageType>
     <EnableMsixTooling>false</EnableMsixTooling>
-    <!-- 交付形态固定为“整目录自包含”：目标机不预装 .NET，也不预装 Windows App Runtime。
-         净机复验拿到的就是 dotnet build 的 bin 输出，因此这里必须让 build 本身自带运行时，
-         不能只靠 package_studio_clean.ps1 的 publish 目录。 -->
-    <SelfContained>true</SelfContained>
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained Condition="'$(MediaToolsLite)' != 'true'">true</SelfContained>
+    <WindowsAppSDKSelfContained Condition="'$(MediaToolsLite)' != 'true'">true</WindowsAppSDKSelfContained>
     <!-- 自包含时不能再跑引导器：引导器会去激活系统里的 WindowsAppRuntime 框架包，
          与目录内自带的 XAML 运行时混用。 -->
-    <WindowsAppSdkBootstrapInitialize>false</WindowsAppSdkBootstrapInitialize>
+    <WindowsAppSdkBootstrapInitialize Condition="'$(MediaToolsLite)' != 'true'">false</WindowsAppSdkBootstrapInitialize>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="[2.7.0]" />
@@ -37,6 +34,9 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets\noise.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\MediaTools.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MediaToolsLite)' != 'true'">
     <Content Include="Assets\Models\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- 只分发最小必需的 5 个 FFmpeg 8.0.1 shared DLL：解码 / 解封装 / 基础 / 缩放 / 重采样。
          不再用 *.dll 通配：avfilter-11.dll（94,231,040 B）与 avdevice-62.dll（6,109,184 B）
@@ -48,10 +48,9 @@
     <Content Include="Assets\ffmpeg-shared\avutil-60.dll" Link="ffmpeg-shared\avutil-60.dll" Condition="Exists('Assets\ffmpeg-shared\avutil-60.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\ffmpeg-shared\swscale-9.dll" Link="ffmpeg-shared\swscale-9.dll" Condition="Exists('Assets\ffmpeg-shared\swscale-9.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\ffmpeg-shared\swresample-6.dll" Link="ffmpeg-shared\swresample-6.dll" Condition="Exists('Assets\ffmpeg-shared\swresample-6.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\MediaTools.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- 出包门禁：缺任一随包件就红，绝不静默产出半残包（干净电脑上会表现为“模型缺失/运行库缺失”）。 -->
-  <Target Name="VerifyBundledRuntimes" BeforeTargets="Publish">
+  <Target Name="VerifyBundledRuntimes" BeforeTargets="Publish" Condition="'$(MediaToolsLite)' != 'true'">
     <ItemGroup>
       <_RequiredAsset Include="Assets\Models\orientation.onnx" />
       <_RequiredAsset Include="Assets\ffmpeg-shared\avcodec-62.dll" />
@@ -68,7 +67,7 @@
            Text="缺少随包文件：@(_MissingAsset->'%(Identity)', '、')。请按 Assets\Models\SHA256SUMS.txt 与 Assets\ffmpeg-shared\SHA256SUMS.txt 校验补齐后重试；禁止产出缺件的安装包。" />
   </Target>
   <!-- 段 5：build与publish分别完整分发helper；实际复制留Windows验收。 -->
-  <Target Name="StageBossKeyAgentBuild" AfterTargets="Build">
+  <Target Name="StageBossKeyAgentBuild" AfterTargets="Build" Condition="'$(MediaToolsLite)' != 'true'">
     <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64">
       <Output TaskParameter="TargetOutputs" ItemName="_BossKeyAgentTarget" />
     </MSBuild>
@@ -81,7 +80,20 @@
     <Error Condition="'@(_BossKeyAgentFiles)' == ''" Text="老板键小进程输出缺失，拒绝生成不完整分发。" />
     <Copy SourceFiles="@(_BossKeyAgentFiles)" DestinationFiles="@(_BossKeyAgentFiles->'$(OutDir)bosskey-agent\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
-  <Target Name="StageBossKeyAgentPublish" AfterTargets="Publish">
+  <Target Name="StageBossKeyAgentPublish" AfterTargets="Publish" Condition="'$(MediaToolsLite)' != 'true'">
     <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="Publish" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64;PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)bosskey-agent\'))" />
+  </Target>
+  <Target Name="StageLiteRuntime" AfterTargets="ComputeFilesToPublish" Condition="'$(MediaToolsLite)' == 'true'">
+    <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64">
+      <Output TaskParameter="TargetOutputs" ItemName="_LiteAgent" />
+    </MSBuild>
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'onnxruntime' or '%(Filename)' == 'onnxruntime_providers_shared' or '%(Filename)' == 'DirectML' or '%(Filename)' == 'DirectML.Debug' or '%(Filename)' == 'Microsoft.Windows.AI.MachineLearning' or '%(Extension)' == '.pdb' or '%(Extension)' == '.lib'" />
+      <ResolvedFileToPublish Include="@(_LiteAgent)" RelativePath="MediaTools.BossKeyAgent.dll" CopyToPublishDirectory="PreserveNewest" />
+      <_LiteResources Include="$(TargetDir)MediaTools.WinUI.pri;$(TargetDir)**\*.xbf" />
+      <ResolvedFileToPublish Include="@(_LiteResources)" CopyToPublishDirectory="PreserveNewest">
+        <RelativePath>%(_LiteResources.RecursiveDir)%(_LiteResources.Filename)%(_LiteResources.Extension)</RelativePath>
+      </ResolvedFileToPublish>
+    </ItemGroup>
   </Target>
 </Project>

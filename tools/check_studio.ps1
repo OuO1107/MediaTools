@@ -1,4 +1,4 @@
-param([ValidateSet('build','tests','all')][string]$Step = 'all')
+param([ValidateSet('build','tests','download','all')][string]$Step = 'all')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 Push-Location $root
@@ -13,6 +13,10 @@ try {
         $code = $LASTEXITCODE
         "$(Get-Date -Format o) exit=$code" | Add-Content $log
         if ($code -ne 0) { throw "$Name 失败，详见 $log" }
+    }
+    if ($Step -eq 'download') {
+        Invoke-StudioCheck 'download' @('run','--project','winui/tests/StudioOverhaulSelfTest.csproj','-c','Release','--',"$output/tools",'--download')
+        return
     }
     if ($Step -ne 'tests') {
         Invoke-StudioCheck 'build' @('build','winui/MediaTools.WinUI.sln','-c','Release','-p:Platform=x64','-m:1','--nologo','-v','minimal')

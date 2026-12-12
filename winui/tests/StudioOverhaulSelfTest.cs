@@ -1,4 +1,6 @@
 using MediaTools.Core.Settings;
+using MediaTools.Services;
+using MediaTools.Services.Gpu;
 using MediaTools.Modules.Sorter;
 using MediaTools.Modules.Lut;
 using MediaTools.Modules.Resolve;
@@ -14,6 +16,10 @@ using MediaTools.WinUI.Win2D;
 internal static class StudioOverhaulSelfTest
 {
     private static int _checks;
+    private sealed class NoDownload : IProgress<string>
+    {
+        public void Report(string message) => throw new InvalidOperationException("已缓存的文件不应重新下载。" + message);
+    }
     private static void Check(bool passed, string message)
     {
         if (!passed) throw new InvalidOperationException(message);
@@ -23,8 +29,46 @@ internal static class StudioOverhaulSelfTest
 
     public static async Task Main(string[] args)
     {
-        string fixture = Path.GetFullPath(args.Single());
+        string fixture = Path.GetFullPath(args[0]);
         Directory.CreateDirectory(fixture);
+        if (args.Length == 2 && args[1] == "--download")
+        {
+            var paths = await MediaDependencies.DownloadAsync(new(true, true, true), fixture,
+                new Progress<string>(Console.WriteLine), CancellationToken.None);
+            var downloaded = new ToolOptions { FfmpegPath = paths.Ffmpeg!, FfprobePath = paths.Ffprobe! };
+            Check(SettingsPageSupport.Probe(downloaded, "ffmpeg").Found, "下载并启动 FFmpeg");
+            Check(SettingsPageSupport.Probe(downloaded, "ffprobe").Found, "下载并启动 ffprobe");
+            using var classifier = new OnnxOrientationClassifier(paths.Model!, false);
+            Check(classifier.ModelPath == paths.Model, "下载并加载方向识别模型");
+            var cached = await MediaDependencies.DownloadAsync(new(true, true, true), fixture, new NoDownload(), CancellationToken.None);
+            Check(cached == paths, "缓存三份哈希匹配后直接复用");
+            var dependencyStore = new JsonSettingsStore(Path.Combine(fixture, "settings"));
+            var dependencyService = new SettingsService(dependencyStore);
+            var configured = dependencyService.Snapshot;
+            configured.Tools = downloaded;
+            configured.OnnxModelPath = paths.Model!;
+            dependencyService.Save(configured);
+            var reloadedTools = new SettingsService(dependencyStore).CreateSorterOptions();
+            Check(reloadedTools.FfmpegPath == paths.Ffmpeg && reloadedTools.FfprobePath == paths.Ffprobe && reloadedTools.OnnxModelPath == paths.Model,
+                "配置保存后重读，方向整理拿到三个实际路径");
+            return;
+        }
+        if (args.Length != 1) throw new ArgumentException("请指定测试目录。");
+        string tools = Path.Combine(fixture, "local-tools");
+        Directory.CreateDirectory(Path.Combine(tools, "bin"));
+        Check(MediaDependencies.FindLocal(tools).Empty, "空目录不会覆盖已配置工具");
+        string probeFile = Path.Combine(tools, "bin", "ffprobe.exe");
+        File.WriteAllText(probeFile, "");
+        Check(MediaDependencies.FindLocal(tools) == new MediaPaths(Ffprobe: probeFile), "仅选择目录中找到的工具");
+        Check(MediaDependencies.FindLocal(AppContext.BaseDirectory).Model is not null, "识别原版的模型目录");
+        Check((await MediaDependencies.DownloadAsync(new(false, false, false), tools, null, CancellationToken.None)).Empty,
+            "依赖齐全时不联网、不下载");
+        try
+        {
+            await MediaDependencies.DownloadAsync(new(true, true, true), tools, null, new CancellationToken(true));
+            throw new InvalidOperationException("取消未生效");
+        }
+        catch (OperationCanceledException) { Check(!Directory.EnumerateFiles(tools).Any(), "撤销下载没有残留文件"); }
         Environment.SetEnvironmentVariable("MEDIATOOLS_SORTER_STATE", Path.Combine(fixture, "sorter-state"));
         DateTimeOffset clock = new(2026, 12, 11, 20, 0, 0, TimeSpan.FromHours(8));
         Check(!IngestResultPresentation.HasProblem(new IngestFile()), "等待中的文件不是终态问题");

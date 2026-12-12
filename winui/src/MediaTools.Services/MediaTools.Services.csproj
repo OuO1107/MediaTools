@@ -4,6 +4,7 @@
     <RootNamespace>MediaTools.Services</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);MEDIATOOLS_AI_SORTER</DefineConstants>
+    <DefineConstants Condition="'$(MediaToolsLite)' != 'true'">$(DefineConstants);MEDIATOOLS_BUNDLED_MEDIA</DefineConstants>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
@@ -11,18 +12,15 @@
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <ProjectReference Include="..\MediaTools.Shared\MediaTools.Shared.csproj" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="[10.0.0]" />
-    <PackageReference Include="FFmpeg.AutoGen" Version="[8.0.0]" />
-    <PackageReference Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="[8.0.0]" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
     <PackageReference Include="System.Management" Version="10.0.0" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\MediaTools.WinUI\Assets\Models\orientation.onnx" Link="Assets\Models\orientation.onnx"
-      Condition="Exists('..\MediaTools.WinUI\Assets\Models\orientation.onnx')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      Condition="'$(MediaToolsLite)' != 'true' and Exists('..\MediaTools.WinUI\Assets\Models\orientation.onnx')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Include="MediaDependencies.cs" />
     <Compile Include="Gpu\GpuAccelerationService.cs" />
     <Compile Include="Gpu\OnnxOrientationClassifier.cs" />
-    <Compile Include="Orientation\FastKeyframeExtractor.cs" />
-    <Compile Include="Orientation\InProcessMediaProbe.cs" />
     <Compile Include="Lut\GpuLutPreviewEngine.cs" />
     <Compile Include="Lut\CubeLut.cs" />
     <Compile Include="Lut\LutPreviewMapper.cs" />
@@ -70,6 +68,11 @@
     <Compile Include="Resolve\DraftTimelineReader.cs" />
     <Compile Include="Resolve\DraftDecryptionService.cs" />
     <Compile Include="Resolve\JianyingDecryptNative.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FFmpeg.AutoGen" Version="[8.0.0]" Condition="'$(MediaToolsLite)' != 'true'" />
+    <PackageReference Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="[8.0.0]" Condition="'$(MediaToolsLite)' != 'true'" />
+    <Compile Include="Orientation\FastKeyframeExtractor.cs;Orientation\InProcessMediaProbe.cs" Condition="'$(MediaToolsLite)' != 'true'" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Lut\LutSplitService.cs" />

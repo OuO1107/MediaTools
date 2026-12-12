@@ -4,6 +4,7 @@
     <Content Include="../src/MediaTools.WinUI/Assets/ffmpeg-shared/avcodec-62.dll;../src/MediaTools.WinUI/Assets/ffmpeg-shared/avformat-62.dll;../src/MediaTools.WinUI/Assets/ffmpeg-shared/avutil-60.dll;../src/MediaTools.WinUI/Assets/ffmpeg-shared/swresample-6.dll;../src/MediaTools.WinUI/Assets/ffmpeg-shared/swscale-9.dll" Link="ffmpeg-shared/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj"/>
     <Compile Include="StudioOverhaulSelfTest.cs"/>
+    <Compile Include="../src/MediaTools.WinUI/Pages/SettingsPageSupport.cs" Link="SettingsPageSupport.cs"/>
     <Compile Include="../src/MediaTools.WinUI/Settings/LegacySettingsMigration.cs" Link="Settings/LegacySettingsMigration.cs"/>
     <Compile Include="../src/MediaTools.Windows/BossKeyProtocol.cs;../src/MediaTools.Windows/BossKeyPreferences.cs" Link="BossKey/%(Filename)%(Extension)"/>
     <Compile Include="../src/MediaTools.WinUI/Ingest/*.cs" Link="Ingest/%(Filename)%(Extension)"/>
