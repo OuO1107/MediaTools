@@ -188,6 +188,18 @@ namespace MediaTools.WinUI.Pages
             Action? rollback = null;
             try
             {
+                if (enabled && _settings.Snapshot.LegacyMigration is { StartupHandoffPending: true })
+                {
+                    var confirm = new ContentDialog
+                    {
+                        XamlRoot = XamlRoot, Title = "接管旧版开机启动？",
+                        Content = "将停用旧版自启并启用 Studio，避免两个版本一起启动。",
+                        PrimaryButtonText = "接管", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
+                    };
+                    if (await confirm.ShowAsync() == ContentDialogResult.Primary) await LegacyStartupHandoff.CompleteAsync(_settings);
+                    ShowSavedSettings();
+                    return;
+                }
                 // COM 枚举/注册不占 UI 线程；期间禁用本页编辑，保存仍取最新完整快照。
                 rollback = await Task.Run(() => new StartupRegistration().SetEnabled(enabled));
                 if (SaveSettings(candidate => candidate.Startup.StartWithWindows = enabled)) rollback = null;
@@ -244,7 +256,6 @@ namespace MediaTools.WinUI.Pages
         private void ShowTools(ToolOptions tools)
         {
             // 只查路径，不启动用户选择的程序。定位沿用转换页/旧版的共用实现。
-            ShowTool(tools.PythonPath, ToolLocator.LocatePython(tools, probeVersion: false), PythonStatus, PythonPathText);
             ShowTool(tools.FfprobePath, ToolLocator.LocateFfprobe(tools, probeVersion: false), FfprobeStatus, FfprobePathText);
             ShowTool(tools.FfmpegPath, ToolLocator.LocateFfmpeg(tools, probeVersion: false), FfmpegStatus, FfmpegPathText);
         }
@@ -288,8 +299,7 @@ namespace MediaTools.WinUI.Pages
 
         private void SaveToolPath(string tool, string path) => SaveSettings(candidate =>
         {
-            if (tool == "python") candidate.Tools.PythonPath = path;
-            else if (tool == "ffprobe") candidate.Tools.FfprobePath = path;
+            if (tool == "ffprobe") candidate.Tools.FfprobePath = path;
             else if (tool == "ffmpeg") candidate.Tools.FfmpegPath = path;
         });
 

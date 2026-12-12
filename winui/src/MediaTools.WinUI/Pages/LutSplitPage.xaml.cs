@@ -10,7 +10,6 @@ using System.Threading.Tasks;
 using MediaTools.Core;
 using MediaTools.Core.Platform;
 using MediaTools.Modules.Lut;
-using MediaTools.Modules.Scripting;
 using MediaTools.Services.Lut;
 using MediaTools.WinUI.Settings;
 using Microsoft.UI.Xaml;
@@ -840,8 +839,7 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 using var shellTask = MainWindow.ActiveShell?.Tasks.Begin("lut", request.Action == "inspect" ? "加载 LUT" : "导出 LUT");
-                ToolStatus python = LutSplitService.LocatePython(_settings.Snapshot.Tools);
-                var progress = new Progress<PythonProgress>(value =>
+                IProgress<LutProgress> progress = new Progress<LutProgress>(value =>
                 {
                     shellTask?.Report(value.Percent, value.Message);
                     if (!_active || _operation != source || source.IsCancellationRequested) return;
@@ -849,8 +847,8 @@ namespace MediaTools.WinUI.Pages
                     OperationProgress.Value = value.Percent;
                     StatusText.Text = value.Message;
                 });
-                LutSplitResult result = await Task.Run(() => new LutSplitService().Run(request, python,
-                    value => ((IProgress<PythonProgress>)progress).Report(value), () => source.IsCancellationRequested));
+                LutSplitResult result = await Task.Run(() => new LutSplitService().Run(request,
+                    progress.Report, () => source.IsCancellationRequested));
                 if (!_active) return;
                 DetailsText.Text = result.Details.Length > 0 ? result.Details : result.Message;
                 if (source.IsCancellationRequested)

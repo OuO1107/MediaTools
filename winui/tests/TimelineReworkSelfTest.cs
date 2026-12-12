@@ -112,11 +112,6 @@ internal static class TimelineReworkSelfTest
             ? new Version(major, minor) : null;
     }
 
-    /// <summary>
-    /// 转换侧同样要在「只装新版组件」时给出能行动的原因，而不是只有「Python 退出码 1」。
-    /// 这里真的跑一遍 jianying_resolve_pipeline.py，拿它输出的 JSON 事件喂给
-    /// ResolveConversionService.TryReadScriptError，验证界面上最终看到的那句话。
-    /// </summary>
     private static void ConversionMessageChecks(string evidence)
     {
         string? gated = Stage4DraftReader.AllComponents
@@ -125,10 +120,6 @@ internal static class TimelineReworkSelfTest
         if (gated is null) { Console.WriteLine("SKIP 本机没有 11.7+ 剪映组件，跳过转换侧提示验证"); return; }
         string? sample = FindEncryptedDraft();
         if (sample is null) { Console.WriteLine("SKIP 本机没有加密草稿样本，跳过转换侧提示验证"); return; }
-        string? script = FindPipelineScript();
-        if (script is null) { Console.WriteLine("SKIP 找不到 jianying_resolve_pipeline.py，跳过转换侧提示验证"); return; }
-        string python = FindPython();
-        if (python.Length == 0) { Console.WriteLine("SKIP 找不到 python，跳过转换侧提示验证"); return; }
 
         string copy = Path.Combine(evidence, "转换侧白名单", "sample_draft_content.json");
         Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
@@ -139,48 +130,19 @@ internal static class TimelineReworkSelfTest
         try
         {
             Environment.SetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS", gated);
-            var start = new System.Diagnostics.ProcessStartInfo(python,
-                $"\"{script}\" --input \"{copy}\" --output \"{output}\" --output-types audio_df")
+            var result = new MediaTools.Modules.Resolve.ResolveConversionService().Convert(new MediaTools.Modules.Resolve.ResolveConversionRequest
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                WorkingDirectory = Path.GetDirectoryName(script)!
-            };
-            string stdout, stderr;
-            int exitCode;
-            using (var process = System.Diagnostics.Process.Start(start)!)
-            {
-                var readOut = process.StandardOutput.ReadToEndAsync();
-                var readError = process.StandardError.ReadToEndAsync();
-                if (!process.WaitForExit(180000)) { process.Kill(true); Console.WriteLine("SKIP 转换侧验证超时"); return; }
-                stdout = readOut.GetAwaiter().GetResult();
-                stderr = readError.GetAwaiter().GetResult();
-                exitCode = process.ExitCode;
-            }
-
-            Check(exitCode != 0, "只装新版组件时转换明确失败（退出码 " + exitCode + "）");
-            string? errorLine = stdout.Split('\n')
-                .Select(line => line.TrimEnd('\r'))
-                .LastOrDefault(line => line.StartsWith("JSON:", StringComparison.Ordinal) && line.Contains("\"error\""));
-            if (errorLine is null)
-            {
-                Console.WriteLine("转换侧输出：" + (stdout + stderr).Trim());
-                Check(false, "转换脚本输出 error 事件");
-                return;
-            }
-
-            string json = errorLine.Substring(5);
-            string reason = MediaTools.Modules.Resolve.ResolveConversionService.TryReadScriptError(json);
-            Check(reason.Length > 0, "能从脚本 JSON 事件里取出人话原因");
+                InputPath = copy, OutputDirectory = output, OutputTypes = "audio_df"
+            });
+            Check(!result.Success, "只装新版组件时转换明确失败");
+            string reason = result.Message;
+            Check(reason.Length > 0, "C# 转换服务返回失败原因");
             Check(reason.Contains("11.7"), "转换侧原因点出剪映 11.7 起的变化");
             Check(reason.Contains("宿主进程白名单"), "转换侧原因点出宿主进程白名单");
             Check(reason.Contains("11.6"), "转换侧原因给出可执行处置（装 11.6 或另存明文）");
             Check(reason.Contains(Path.GetFileName(gated)), "转换侧原因列出实际尝试过的组件版本");
-            string shown = "转换失败（Python 退出码 " + exitCode + "）：" + reason;
-            Check(!shown.Contains("请查看日志与报告") && shown.Contains("宿主进程白名单"),
-                "界面上看到的是具体原因而不是「Python 退出码 1，请查看日志与报告」");
+            string shown = MediaTools.WinUI.Pages.TimelinePageSupport.DescribeFailure(reason);
+            Check(shown.Contains("11.7") && shown.Contains("明文"), "界面明确给出版本和处理方式");
             Console.WriteLine("转换侧界面提示：" + shown);
         }
         finally
@@ -189,38 +151,6 @@ internal static class TimelineReworkSelfTest
         }
     }
 
-    private static string? FindPipelineScript()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            string candidate = Path.Combine(directory.FullName, "src", "MediaTools.Modules", "Scripts", "jianying_resolve_pipeline.py");
-            if (File.Exists(candidate)) return candidate;
-            directory = directory.Parent;
-        }
-        return null;
-    }
-
-    private static string FindPython()
-    {
-        foreach (string candidate in new[] { "python", "python3", "py" })
-        {
-            try
-            {
-                var start = new System.Diagnostics.ProcessStartInfo(candidate, "-c \"import sys;print(sys.executable)\"")
-                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-                using var process = System.Diagnostics.Process.Start(start);
-                if (process is null) continue;
-                string text = process.StandardOutput.ReadToEnd();
-                process.StandardError.ReadToEnd();
-                if (!process.WaitForExit(30000)) { process.Kill(true); continue; }
-                text = text.Trim();
-                if (process.ExitCode == 0 && text.Length > 0 && File.Exists(text)) return text;
-            }
-            catch (Exception) { }
-        }
-        return string.Empty;
-    }
 
     /// <summary>
     /// 接线守卫：加密草稿必须在四条读草稿的路径上都走统一解密入口。

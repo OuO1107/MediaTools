@@ -20,9 +20,7 @@ internal static class CategoryBlockProjection
 {
     public static CategoryBlockKind Project(MediaFile file)
     {
-        if (file.Review || file.Category == MediaOrientation.Review) return CategoryBlockKind.Review;
-        if (!file.IsVideo) return CategoryBlockKind.Image;
-        return CategoryBlockKind.Horizontal;
+        return (CategoryBlockKind)file.CategorySlot;
     }
 
     public static IReadOnlyList<CategoryBlockKind> ProjectFiles(IEnumerable<MediaFile> files) =>

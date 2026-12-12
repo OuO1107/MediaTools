@@ -49,8 +49,9 @@ namespace MediaTools.WinUI.Settings
             options.EnableDirectMl = _current.GpuAccelerationEnabled && options.EnableDirectMl;
             options.OnnxModelPath = string.IsNullOrWhiteSpace(_current.OnnxModelPath)
                 ? options.OnnxModelPath : _current.OnnxModelPath;
-            options.FfmpegPath = string.IsNullOrWhiteSpace(options.FfmpegPath)
-                ? _current.Tools.FfmpegPath : options.FfmpegPath;
+            options.FfprobePath = _current.Tools.FfprobePath;
+            if (!string.IsNullOrWhiteSpace(_current.Tools.FfmpegPath)) options.FfmpegPath = _current.Tools.FfmpegPath;
+            options.DeleteOriginalsAfterVerify = false;
             return options;
         }
     }

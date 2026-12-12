@@ -126,9 +126,6 @@ namespace MediaTools.WinUI.Ingest
             {
                 SortResult result = await Task.Run(() =>
                 {
-                    var tools = new ToolOptions();
-                    var python = ToolLocator.LocatePython(tools, probeVersion: false);
-                    var ffprobe = ToolLocator.LocateFfprobe(tools, probeVersion: false);
                     bool checkpointed = false;
                     void Checkpoint()
                     {
@@ -143,7 +140,7 @@ namespace MediaTools.WinUI.Ingest
                             }
                         checkpointed = true;
                     }
-                    return sorter.Run(root, options, python, ffprobe, value => { Checkpoint(); progress(value); },
+                    return sorter.Run(root, options, value => { Checkpoint(); progress(value); },
                         message => { Checkpoint(); log(message); }, () => cancellation.IsCancellationRequested, onlyFiles!);
                 });
                 foreach (var item in Sessions) IngestFinalLocations.RememberCandidates(item.Session, result);
@@ -159,6 +156,7 @@ namespace MediaTools.WinUI.Ingest
                             item.Session.SortManifestPaths.Add(sorter.LastManifestPath);
                     Remember(root, sorter.LastManifestPath);
                 }
+                else if (!options.SortByOrientation && !options.DryRun) Remember(root, string.Empty);
             }
         }, cancellation);
     }

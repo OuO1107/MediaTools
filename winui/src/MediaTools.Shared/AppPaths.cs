@@ -116,16 +116,9 @@ namespace MediaTools.Core
             }
         }
 
-        /// <summary>程序所在目录（Python 脚本与 ffprobe 的默认查找位置）。</summary>
         public static string BaseDirectory
         {
             get { return AppDomain.CurrentDomain.BaseDirectory; }
-        }
-
-        /// <summary>随程序一起分发的 Python 脚本目录：程序目录\scripts</summary>
-        public static string ScriptsFolder
-        {
-            get { return Path.Combine(BaseDirectory, "scripts"); }
         }
 
         /// <summary>随程序一起分发的外部工具目录：程序目录\tools</summary>
@@ -134,15 +127,5 @@ namespace MediaTools.Core
             get { return Path.Combine(BaseDirectory, "tools"); }
         }
 
-        public static string FindScript(string fileName)
-        {
-            string bundled = Path.Combine(ScriptsFolder, fileName);
-            if (File.Exists(bundled)) return bundled;
-
-            // 开发态回退：源码树里的脚本
-            string dev = Path.Combine(BaseDirectory, "..", "MediaTools.Modules", "Scripts", fileName);
-            if (File.Exists(dev)) return Path.GetFullPath(dev);
-            return null;
-        }
     }
 }
