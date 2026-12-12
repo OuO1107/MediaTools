@@ -18,6 +18,8 @@ def require(condition, message):
 def inspect():
     tree = ET.parse(PAGE_XAML).getroot()
     code = PAGE_CS.read_text(encoding="utf-8-sig")
+    parent_map = {child: parent for parent in tree.iter() for child in parent}
+
     def names_in_scope(parent):
         found = {}
         for node in parent:
@@ -42,6 +44,20 @@ def inspect():
     for name, action in actions.items():
         button = nodes[name]
         require(button.tag == P + "Button" and button.get("Click") == action and button.get("Content"), name)
+    preset_actions = {"PresetNameBox": None, "SavePresetButton": "OnSavePreset",
+                      "RenamePresetButton": "OnRenamePreset", "DeletePresetButton": "OnDeletePreset"}
+    for name, action in preset_actions.items():
+        node = nodes[name]
+        require(node.tag in (P + "TextBox", P + "Button"), name)
+        current = node
+        while current is not None:
+            require(current.get("Visibility") != "Collapsed", name + " 被折叠隐藏")
+            current = parent_map.get(current)
+        if action:
+            require(node.tag == P + "Button" and node.get("Click") == action and node.get("Content"), name)
+        actions[name] = action
+    require("PresetManagementBorder" in nodes, "场景管理区域缺少可见性验收锚点")
+    require(nodes["PresetManagementBorder"].get("Visibility") != "Collapsed", "场景管理区域被隐藏")
     for text in ("button.Click += OnRecord", "AutomationProperties.SetName(button,", "HotkeyCapButton_",
                  "cancel.Click += OnRecord", "args.Key == VirtualKey.Escape", "state.HiddenCount",
                  "ToggleButton.Visibility = state.Connected && !state.Hidden", "RestoreButton.Visibility = state.Connected && state.Hidden",

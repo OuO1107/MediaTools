@@ -29,7 +29,6 @@ namespace MediaTools.Modules.Sorter
         public OrientationDetectionMode OrientationMode { get; set; } = OrientationDetectionMode.Fast;
         public string DateFolderRegex { get; set; } = @"^\d{4,6}$";
         public int Workers { get; set; } = 8;
-        public int AccurateSamples { get; set; } = 5;
         public bool SkipExisting { get; set; }
         public bool OverwriteMismatched { get; set; }
         public bool DeleteOriginalsAfterVerify { get; set; }
@@ -45,7 +44,6 @@ namespace MediaTools.Modules.Sorter
             GroupMode = (OrientationGroupMode)settings.GroupMode,
             OrientationMode = settings.OrientationMode == 1 ? OrientationDetectionMode.Accurate : OrientationDetectionMode.Fast,
             Workers = settings.Workers,
-            AccurateSamples = settings.AccurateSamples,
             DeleteOriginalsAfterVerify = settings.DeleteOriginalsAfterVerify,
             OnnxModelPath = settings.OnnxModelPath,
             EnableDirectMl = settings.EnableDirectMl,

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace MediaTools.Services.Resolve;
@@ -125,15 +126,48 @@ public static class Stage4DraftReader
         return index < payload.Length && (payload[index] == (byte)'{' || payload[index] == (byte)'[');
     }
 
+    internal static void DecryptToFile(string encryptedPath, string outputPath, string appsDirectory,
+        Action<string>? log, Func<bool>? isCancelled)
+    {
+        FileInfo encrypted = new FileInfo(encryptedPath);
+        if (!encrypted.Exists) throw new FileNotFoundException("草稿文件不存在。", encryptedPath);
+        if (encrypted.Length == 0) throw new InvalidDataException("加密草稿文件为空。");
+        if (encrypted.Length > 256L * 1024 * 1024)
+            throw new InvalidDataException("草稿超过解密 ABI 的 256 MiB 边界。");
+        byte[] payload = File.ReadAllBytes(encryptedPath);
+        if (payload.LongLength > 256L * 1024 * 1024)
+            throw new InvalidDataException("草稿超过解密 ABI 的 256 MiB 边界。");
+        string[] candidates = string.IsNullOrWhiteSpace(appsDirectory)
+            ? LocateComponents()
+            : FindComponents(appsDirectory);
+        string plain = Decrypt(payload, out string component, candidates, isCancelled);
+        if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+        File.WriteAllText(outputPath, plain, new UTF8Encoding(false));
+        log?.Invoke("使用剪映解密组件：" + component);
+    }
+
+    private static string[] FindComponents(string appsDirectory)
+    {
+        string root = Path.GetFullPath(appsDirectory);
+        if (!Directory.Exists(root)) throw new DirectoryNotFoundException("没有找到剪映安装目录：" + root);
+        var found = new List<string>();
+        if (JianyingDecryptNative.HasComponent(root)) found.Add(root);
+        found.AddRange(Directory.EnumerateDirectories(root)
+            .Where(JianyingDecryptNative.HasComponent)
+            .OrderByDescending(Directory.GetLastWriteTimeUtc));
+        return found.ToArray();
+    }
+
     private static string Decode(byte[] payload)
     {
         int start = payload.Length >= 3 && payload[0] == 0xEF && payload[1] == 0xBB && payload[2] == 0xBF ? 3 : 0;
         return Encoding.UTF8.GetString(payload, start, payload.Length - start);
     }
 
-    private static string Decrypt(byte[] payload, out string component)
+    private static string Decrypt(byte[] payload, out string component, string[]? candidates = null,
+        Func<bool>? isCancelled = null)
     {
-        string[] candidates = LocateComponents();
+        candidates ??= LocateComponents();
         if (candidates.Length == 0)
             throw new Stage4DraftReadException(
                 "草稿是加密的，本机没找到剪映解密组件（videoeditor.dll），所以解不开。"
@@ -147,7 +181,9 @@ public static class Stage4DraftReader
         foreach (string directory in OrderCandidates(candidates))
         {
             string name = new DirectoryInfo(directory).Name;
-            lock (JianyingDecryptNative.SyncRoot)
+            while (!System.Threading.Monitor.TryEnter(JianyingDecryptNative.SyncRoot, 100))
+                if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+            try
             {
                 // 注意：这里刻意不做「失败即永久拉黑」的负缓存。
                 // 某个组件在本次输入上解不出来，不代表它在另一份草稿上也解不出来
@@ -155,6 +191,7 @@ public static class Stage4DraftReader
                 // OrderCandidates 的「已确认可用优先 + 旧版优先」，不靠拉黑。
                 try
                 {
+                    if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
                     byte[] plain = JianyingDecryptNative.InvokeDecrypt(directory, payload);
                     if (plain.Length > 0 && LooksLikeJson(plain))
                     {
@@ -164,11 +201,13 @@ public static class Stage4DraftReader
                     }
                     reasons.Add(name + "：" + (plain.Length == 0 ? "返回空结果（解密接口拒绝了外部进程）" : "返回内容不是 JSON（" + plain.Length + " 字节）"));
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception error)
                 {
                     reasons.Add(name + "：" + error.Message);
                 }
             }
+            finally { System.Threading.Monitor.Exit(JianyingDecryptNative.SyncRoot); }
         }
 
         throw new Stage4DraftReadException(

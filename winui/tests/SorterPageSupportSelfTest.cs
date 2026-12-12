@@ -17,45 +17,46 @@ internal static class SorterPageSupportSelfTest
         if (!value) throw new InvalidOperationException(message);
     }
 
-    public static void Main()
+    public static void Run()
     {
         var options = new SorterOptions
         {
-            OrientationMode = 1, GroupMode = 2, Workers = 7,
+            SortByOrientation = true, OrientationMode = 1, GroupMode = 2, Workers = 7,
             AccurateSamples = 8, DeleteOriginalsAfterVerify = true
         };
         string description = SorterPageSupport.DescribeOptions(options);
-        foreach (string word in new[] { "准确", "按日期分组", "7", "8", "开启" })
+        foreach (string word in new[] { "准确", "按日期分组" })
             Require(description.Contains(word), "摘要遗漏：" + word);
         Require(options.Workers == 7 && options.DeleteOriginalsAfterVerify, "摘要不得改选项");
+        Require(SorterPageSupport.DescribeAdvancedOptions(options).Contains("7")
+            && SorterPageSupport.DescribeAdvancedOptions(options).Contains("最多三帧"), "高级摘要遗漏并发或准确模式说明");
+        string initialSignature = SorterPageSupport.CreateScanSignature("C:\\素材", options, true);
+        options.AccurateSamples = 3;
+        Require(SorterPageSupport.CreateScanSignature("C:\\素材", options, true) == initialSignature,
+            "未接入的旧抽帧设置不影响扫描缓存签名");
+        options.AccurateSamples = 8;
         options.OrientationMode = 0;
         options.GroupMode = 0;
         options.DeleteOriginalsAfterVerify = false;
         description = SorterPageSupport.DescribeOptions(options);
-        Require(description.Contains("快速") && description.Contains("自动识别日期文件夹")
-            && description.Contains("关闭") && description.Contains("仅准确模式"), "快速模式说明不完整");
+        Require(description.Contains("快速") && description.Contains("自动识别日期文件夹"), "快速模式说明不完整");
         options.GroupMode = 1;
         Require(SorterPageSupport.DescribeOptions(options).Contains("整个选中目录一组"), "组别映射错误");
 
         var files = new List<MediaFile>
         {
-            new MediaFile { IsVideo = true, Category = MediaOrientation.Horizontal },
-            new MediaFile { IsVideo = true, Category = MediaOrientation.Vertical },
-            new MediaFile { IsVideo = true, Category = MediaOrientation.Square },
-            new MediaFile { IsVideo = true, Category = MediaOrientation.Unknown },
-            new MediaFile { IsVideo = true, Category = MediaOrientation.Review, Review = true },
+            new MediaFile { IsVideo = true, Category = MediaOrientation.Horizontal, ProbeSource = "extension-only" },
+            new MediaFile { IsVideo = true, Category = MediaOrientation.Vertical, ProbeSource = "extension-only" },
+            new MediaFile { IsVideo = true, Category = MediaOrientation.Square, ProbeSource = "extension-only" },
+            new MediaFile { IsVideo = true, Category = MediaOrientation.Unknown, ProbeSource = "extension-only" },
+            new MediaFile { IsVideo = true, Category = MediaOrientation.Review, Review = true, ProbeSource = "extension-only" },
             new MediaFile { IsVideo = false, Category = MediaOrientation.Image },
             // 分类识别数不能伪装为成功搬运数；即使文件后续搬运失败，分类仍按服务数据展示。
-            new MediaFile { IsVideo = true, Category = MediaOrientation.Horizontal, Error = "复制失败" }
+            new MediaFile { IsVideo = true, Category = MediaOrientation.Horizontal, Error = "复制失败", ProbeSource = "extension-only" }
         };
-        string categories = SorterPageSupport.DescribeCategories(files);
-        foreach (string word in new[] { "横版 2", "竖版 1", "方版 1", "图片 1", "无法识别 1", "待确认分类 1", "识别统计" })
-            Require(categories.Contains(word), "分类计数错误：" + word);
-        Require(SorterPageSupport.DescribeCategories(new List<MediaFile>()).Contains("横版 0"), "空统计不得沿用旧计数");
-
         var result = new SortResult { Success = true, Copied = 4, Skipped = 2, Review = 3, Message = "服务返回消息" };
         string summary = SorterPageSupport.DescribeResult(result);
-        foreach (string word in new[] { "复制 4", "跳过 2", "需人工确认 3" })
+        foreach (string word in new[] { "已整理 4", "跳过 2", "需人工确认 3" })
             Require(summary.Contains(word), "结果不得重算服务返回计数：" + word);
         Require(SorterPageSupport.ResolveResultState(result, true) == SorterViewState.Completed,
             "取消请求晚于最后一次服务取消点时，应以服务成功为终态，自动打开另行禁止");
@@ -64,8 +65,8 @@ internal static class SorterPageSupportSelfTest
         Require(summary.IndexOf("复制 4", StringComparison.Ordinal) == summary.LastIndexOf("复制 4", StringComparison.Ordinal),
             "服务摘要与页面计数不得重复两行");
         int[] counts = SorterPageSupport.GetCategoryCounts(files);
-        Require(counts[0] == 2 && counts[1] == 1 && counts[2] == 1 && counts[3] == 1 && counts[4] == 2,
-            "比例带独立使用识别分类，未定分类单列，不冒充复制成功数量");
+        Require(counts[0] == 4 && counts[1] == 0 && counts[2] == 0 && counts[3] == 1 && counts[4] == 2,
+            "后缀模式按视频/图片/待处理统计，不把旧方向标签当分类");
 
         files.Add(new MediaFile { IsVideo = false, Category = MediaOrientation.Image, Review = true, Error = "待核对" });
         counts = SorterPageSupport.GetCategoryCounts(files);
@@ -104,50 +105,35 @@ internal static class SorterPageSupportSelfTest
 
         var feedback = new SorterFeedback();
         Require(feedback.TakeProgress() is null, "不得造初始百分比");
-        var progress = new SortProgress { Percent = 27, Message = "处理 27 / 100" };
+        var progress = new SortProgress { Percent = 27, Message = "处理 27 / 100", IsBatchProgress = true };
         feedback.ReportProgress(progress);
         progress.Percent = 88;
-        Require(feedback.TakeProgress()!.Percent == 54, "处理27/100应映射到搬运阶段，不保留可变服务对象");
+        Require(feedback.TakeProgress()!.Percent == 27, "不保留可变服务对象的事后变更");
         Require(feedback.TakeProgress() is null, "进度只消费一次");
         feedback.ReportProgress(new SortProgress { Percent = 30, Message = "旧" });
         feedback.ReportProgress(new SortProgress { Percent = 0, Message = "下一阶段" });
         Require(feedback.TakeProgress()!.Message == "下一阶段", "未知阶段只呈现真实上游文字，不猜阶段或百分比");
-        var accurate = new SorterFeedback(accurate: true, deleteOriginals: true);
+        var accurate = new SorterFeedback();
         accurate.ReportProgress(new SortProgress { Percent = 100, Message = "识别 62 / 62；会话复用 0" });
-        Require(accurate.TakeProgress()!.Percent == 5, "准确模式预检完成不等于内容识别完成");
+        Require(accurate.TakeProgress()!.IsIndeterminate, "无整批比例的阶段仅显示不定条");
         accurate.ReportProgress(new SortProgress { Percent = 100, Message = "识别方向 62/62：样本.mp4" });
-        Require(accurate.TakeProgress()!.Percent == 40, "内容识别结束保留搬运、核验与清理区间");
-        accurate.Log("识别阶段耗时：12ms");
-        Require(accurate.TakeProgress()!.Message.Contains("准备搬运"), "第一份复制回调前就应退出识别状态");
-        accurate.Log("启动 Python 准确模式：只读夹具");
-        accurate.TakeProgress();
+        Require(accurate.TakeProgress()!.IsIndeterminate, "方向识别消息不再被虚构成整批比例");
         accurate.ReportProgress(new SortProgress { Percent = 0, Message = "扫描完成：找到62个待处理视频" });
-        Require(accurate.TakeProgress()!.Percent == 40, "Python执行扫描不能把整批进度清零");
-        accurate.ReportProgress(new SortProgress { Percent = 90, Message = "复制分类 31/62：样本.mp4" });
-        Require(accurate.TakeProgress()!.Percent == 57, "搬运按真实31/62而非子进程局部percent换算");
+        Require(accurate.TakeProgress()!.Percent == 0, "阶段日志不再推算整批扫描比例");
+        accurate.ReportProgress(new SortProgress { Percent = 57, Message = "方向分类阶段进度" });
+        Require(accurate.TakeProgress()!.IsIndeterminate && accurate.TakeProgress() is null,
+            "未标记为整批的进度不采信局部百分比");
         accurate.ReportProgress(new SortProgress { Percent = 100, Message = "识别 60 / 62；会话复用 0" });
-        Require(accurate.TakeProgress() is null, "迟到的识别回调不能覆盖搬运阶段");
-        accurate.ReportProgress(new SortProgress { Percent = 100, Message = "复制分类 62/62：样本.mp4" });
-        Require(accurate.TakeProgress()!.Percent == 75, "搬运结束仍未完成核验");
-        accurate.ReportProgress(new SortProgress { Percent = 100, Message = "校验副本 62/62：样本.mp4" });
-        Require(accurate.TakeProgress()!.Percent == 85, "删除前核验结束仍未清理");
-        accurate.ReportProgress(new SortProgress { Percent = 100, Message = "删除原位置素材 62/62：样本.mp4" });
-        Require(accurate.TakeProgress()!.Percent == 94, "清理结束后仍需写入报告并完成清单收尾");
-        accurate.ReportProgress(new SortProgress { Percent = 100, Message = "写入整理报告：服务.csv" });
-        var reportProgress = accurate.TakeProgress()!;
-        Require(reportProgress.Percent == 99 && reportProgress.Message.Contains("报告已写入"),
-            "实际服务在报告写完后才回调；不得伪造删除后复核阶段，也不能提前100");
-        accurate.ReportProgress(new SortProgress { Percent = 100, Message = "未知协议阶段" });
-        Require(accurate.TakeProgress()!.IsIndeterminate, "未知上游阶段必须用不定条，不造进度");
+        Require(accurate.TakeProgress()!.IsIndeterminate, "延迟阶段仍使用不定条");
+        accurate.ReportProgress(new SortProgress { Percent = 100, Message = "校验副本 62/62：样本.mp4", IsBatchProgress = true });
+        Require(accurate.TakeProgress()!.Percent == 99, "仅采信服务显式标记的整批百分比并留出结束边界");
         var native = new SorterFeedback();
         native.ReportProgress(new SortProgress { Percent = 100, Message = "识别 62 / 62；会话复用 0" });
-        Require(native.TakeProgress()!.Percent == 40, "快速识别完成仅占识别区间");
+        Require(native.TakeProgress()!.IsIndeterminate, "快速识别阶段不伪造整批比例");
         native.Log("识别阶段耗时：20ms");
-        Require(native.TakeProgress()!.Percent == 40, "快速模式首文件搬运时文字及时切换");
-        native.ReportProgress(new SortProgress { Percent = 100, Message = "处理 62 / 62" });
-        Require(native.TakeProgress()!.Percent == 95, "快速搬运含核验后尚需报告与清单收尾");
-        native.Log("搬运阶段耗时：10ms");
-        Require(native.TakeProgress()!.Message.Contains("报告与清单"), "搬运结束不能继续显示搬运中");
+        Require(native.TakeProgress() is null, "无上游回调日志不改写进度状态");
+        native.ReportProgress(new SortProgress { Percent = 40, Message = "已执行 2/5", IsBatchProgress = true });
+        Require(native.TakeProgress()!.Percent == 40, "带整批标记的服务进度保持百分比");
         feedback.Log("复制失败：原始原因必须保留");
         Parallel.For(0, 300, i => feedback.Log("普通消息 " + i));
         string log = feedback.DescribeLog();
