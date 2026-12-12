@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
 using MediaTools.Windows.BossKey;
+using MediaTools.WinUI.Settings;
 using VirtualKey = global::Windows.System.VirtualKey;
 using global::Windows.UI.Core;
 
@@ -24,6 +25,7 @@ namespace MediaTools.WinUI.Pages
     public sealed partial class BossKeyPage : Page
     {
         private readonly BossKeyController _controller;
+        private readonly SettingsService _settings = ((App)Application.Current).Settings;
         private readonly DispatcherQueueTimer _timer;
         private BossKeyChord _candidate;
         private bool _recording;
@@ -60,7 +62,43 @@ namespace MediaTools.WinUI.Pages
             _timer.Tick += (_, _) => UpdateControls();
             Unloaded += (_, _) => { ClearDeskVisuals(); _deskBindings = null; };
             if (_controller.Preferences.LoadError is string error) Notice(error, InfoBarSeverity.Error);
+            RefreshPendingWindows();
             UpdateControls();
+        }
+
+        private void RefreshPendingWindows()
+        {
+            var pending = _settings.Snapshot.LegacyMigration?.PendingBindings
+                .Where(item => string.IsNullOrEmpty(item.ResolvedBindingId)).ToArray() ?? Array.Empty<LegacyPendingBinding>();
+            PendingWindows.ItemsSource = pending;
+            PendingWindows.SelectedIndex = pending.Length > 0 ? 0 : -1;
+            LegacyPanel.Visibility = pending.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private async void OnRebindLegacy(object sender, RoutedEventArgs args)
+        {
+            if (PendingWindows.SelectedItem is not LegacyPendingBinding pending) return;
+            await RunAsync(async () =>
+            {
+                long generation = _recordingGuard.Generation;
+                var result = await _controller.CommandAsync("enumerate");
+                if (!_recordingGuard.CanComplete(generation)) return;
+                if (result?.Ok != true) { ShowCommand(result); return; }
+                var list = new ListView { ItemsSource = result.Candidates, DisplayMemberPath = "Display", MaxHeight = 320 };
+                var dialog = new ContentDialog { XamlRoot = XamlRoot, Content = list, Title = "选择要重新绑定的窗口",
+                    PrimaryButtonText = "绑定", CloseButtonText = "取消", IsPrimaryButtonEnabled = false };
+                list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedItem is BossKeyBinding;
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary || list.SelectedItem is not BossKeyBinding chosen
+                    || !_recordingGuard.CanComplete(generation)) return;
+                BossKeyBinding? FindBinding() => _controller.Preferences.Bindings.FirstOrDefault(item =>
+                    item.Handle == chosen.Handle && item.ProcessId == chosen.ProcessId && item.ProcessStartTicks == chosen.ProcessStartTicks);
+                if (FindBinding() is null) await _controller.AddBindingAsync(chosen);
+                var saved = _settings.Snapshot;
+                saved.LegacyMigration!.PendingBindings.First(item => item.Index == pending.Index).ResolvedBindingId =
+                    FindBinding()?.Id ?? throw new InvalidOperationException("绑定未保存，请重试。");
+                _settings.Save(saved);
+                RefreshPendingWindows();
+            });
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs args)
@@ -83,9 +121,11 @@ namespace MediaTools.WinUI.Pages
             ConnectionInfo.Message = string.Empty;
             StateDetailText.Text = state.Lifecycle == "未启动" ? string.Empty
                 : state.Detail + (state.Error != 0 ? $" Windows错误：{state.Error}。" : "");
+            if (state.Hidden) StateDetailText.Text += $"已隐藏 {state.HiddenCount} 个窗口。";
             ConnectionInfo.Severity = state.Connected && state.Registered ? InfoBarSeverity.Success
                 : state.Lifecycle is "提权被拒" or "连接中断" ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
-            SavedKeyText.Text = _controller.Preferences.LoadError is not null
+            SavedKeyText.Text = _controller.Preferences.RequiresHotkeyRebind ? "旧热键待重录：" + _controller.Preferences.Saved
+                : _controller.Preferences.LoadError is not null
                 ? "已保存：读取失败，无法确认；临时默认：" + _controller.Preferences.Saved
                 : (_controller.Preferences.HasSaved ? "已保存：" : "默认热键（尚未保存）：") + _controller.Preferences.Saved;
             ActualKeyText.Text = state.Connected && state.Registered
@@ -105,14 +145,18 @@ namespace MediaTools.WinUI.Pages
             StopButton.IsEnabled = !_busy && !_recording && state.Connected;
             StartButton.Visibility = state.Connected ? Visibility.Collapsed : Visibility.Visible;
             StopButton.Visibility = state.Connected ? Visibility.Visible : Visibility.Collapsed;
-            RecordButton.IsEnabled = !_busy && state.Lifecycle != "启动中" && _controller.Preferences.CanSave;
+            RecordButton.IsEnabled = !_busy && (_recording || (state.Lifecycle != "启动中" && _controller.Preferences.CanSave));
             RecordButton.Content = _recording ? "取消录制" : "录制新热键";
-            ApplyButton.IsEnabled = !_busy && !_recording && _candidate.IsValid && _controller.Preferences.CanSave
+            ApplyCandidateButton.IsEnabled = ApplyButton.IsEnabled = !_busy && !_recording && _candidate.IsValid && _controller.Preferences.CanSave
                 && state.Lifecycle != "启动中" && state.Lifecycle != "连接中断";
-            RestoreButton.IsEnabled = !_busy && !_recording && state.Connected;
-            ToggleButton.IsEnabled = !_busy && !_recording && state.Connected;
-            ToggleButton.Content = state.Hidden ? "全部恢复" : "隐藏全部";
-            bool editable = !_busy && !_recording && !state.Hidden && _controller.Preferences.CanSave;
+            DiscardCandidateButton.IsEnabled = !_busy && !_recording;
+            RestoreButton.Visibility = state.Connected && state.Hidden ? Visibility.Visible : Visibility.Collapsed;
+            ToggleButton.Visibility = state.Connected && !state.Hidden ? Visibility.Visible : Visibility.Collapsed;
+            RestoreButton.IsEnabled = !_busy && !_recording && state.Connected && state.Hidden;
+            ToggleButton.IsEnabled = !_busy && !_recording && state.Connected && !state.Hidden;
+            bool editable = !_busy && !_recording && !state.Hidden && _controller.Preferences.CanSave && !_controller.Preferences.RequiresHotkeyRebind;
+            RebindLegacyButton.IsEnabled = editable && state.Connected;
+            BoundWindowsList.IsEnabled = editable;
             PresetList.IsEnabled = PresetNameBox.IsEnabled = SavePresetButton.IsEnabled = editable;
             RenamePresetButton.IsEnabled = DeletePresetButton.IsEnabled = editable && _controller.Preferences.SelectedPresetId.Length != 0;
             BindForegroundButton.IsEnabled = ChooseWindowButton.IsEnabled = editable && state.Connected;
@@ -122,6 +166,7 @@ namespace MediaTools.WinUI.Pages
             RestoreOnExitSwitch.IsOn = options.RestoreOnExit;
             HideSelfSwitch.IsOn = options.HideSelf;
             HideTraySwitch.IsOn = options.HideTray;
+            CompatibilityInfo.IsOpen = options.HideTray;
             MatchProcessSwitch.IsOn = options.MatchByProcessName;
             PauseAudioSwitch.IsOn = options.PauseMedia;
             _updatingOptions = false;
@@ -132,15 +177,25 @@ namespace MediaTools.WinUI.Pages
             BoundWindowsList.Visibility = bindings.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             if (!_displayedBindings.SequenceEqual(bindings))
             {
-                string? selected = (BoundWindowsList.SelectedItem as BossKeyBinding)?.Id;
                 _displayedBindings = bindings;
-                BoundWindowsList.ItemsSource = bindings.Select(b => new { b.Id, b.Title, Initial = b.Title.Length > 0 ? b.Title[..1] : "窗", AccentBrush = StudioMotion.Brush(this, "StudioAccentBrush"), ProcessDetail = $"{b.ProcessName} · PID {b.ProcessId}" }).ToArray();
-                BoundWindowsList.SelectedItem = bindings.FirstOrDefault(b => b.Id == selected);
+                BoundWindowsList.ItemsSource = bindings.Select(binding => new
+                {
+                    binding.Id, Title = string.IsNullOrWhiteSpace(binding.Title) ? binding.ProcessName : binding.Title,
+                    Initial = binding.ProcessName.Length > 0 ? System.Globalization.StringInfo.GetNextTextElement(binding.ProcessName) : "窗",
+                    AccentBrush = StudioMotion.Brush(this, "StudioAccentBrush"),
+                    ProcessDetail = binding.ProcessName + (binding.Handle == 0 ? " · 待定位" : $" · PID {binding.ProcessId}")
+                }).ToArray();
             }
             MatchProcessSwitch.IsEnabled = editable;
             RenderPresets(state.Connected ? state.Presets : _controller.Preferences.Presets,
                 state.Connected ? state.SelectedPresetId : _controller.Preferences.SelectedPresetId);
-            RenderKeyCaps();
+            BossKeyChord display = _candidate != _controller.Preferences.Saved ? _candidate
+                : state.Connected && (state.Registered || state.Suspended) ? state.ActualChord : _controller.Preferences.Saved;
+            CapsPanel.Opacity = state.Connected || _recording ? 1 : .7;
+            RenderKeyCaps(display);
+            if (!_recording && _candidate == _controller.Preferences.Saved)
+                KeyHint.Text = state.Connected && state.Registered ? $"点击键帽录制新热键 · 当前 {state.ActualChord}"
+                    : "点击键帽录制新热键 · 尚未注册";
             RenderDesk(bindings, state.Hidden);
         }
 
@@ -259,21 +314,28 @@ namespace MediaTools.WinUI.Pages
             if (stacked) BossLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
 
-        private void RenderKeyCaps()
+        private void RenderKeyCaps(BossKeyChord display)
         {
             double viewportHeight = XamlRoot?.Size.Height ?? 800;
-            double capSize = Math.Clamp(viewportHeight * .085, 54, 78);
-            if (_displayedChord == _candidate && _displayedSavedChord == _controller.Preferences.Saved && _displayedRecording == _recording && Math.Abs(_displayedCapSize - capSize) < .01) return;
+            int keyCount = ChordKeys(display).Count();
+            double available = KeyStage.ActualWidth > 0 ? KeyStage.ActualWidth - 36 : 400;
+            double capSize = Math.Clamp(Math.Min(viewportHeight * .085, (available - 22 * (keyCount - 1)) / keyCount), 36, 78);
+            CapsPanel.Spacing = 5;
+            CandidateActions.Visibility = !_recording && _candidate != _controller.Preferences.Saved ? Visibility.Visible : Visibility.Collapsed;
+            if (_displayedChord == display && _displayedSavedChord == _controller.Preferences.Saved && _displayedRecording == _recording && Math.Abs(_displayedCapSize - capSize) < .01) return;
             _displayedCapSize = capSize;
-            _displayedChord = _candidate;
+            _displayedChord = display;
             _displayedSavedChord = _controller.Preferences.Saved;
             _displayedRecording = _recording;
             CapsPanel.Children.Clear();
             if (_recording)
             {
-                CapsPanel.Children.Add(new TextBlock { Text = "请按下新组合键…", FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+                var cancel = new Button { Content = "取消录制", Style = (Style)Resources["BossKeySecondaryButtonStyle"] };
+                cancel.Click += OnRecord;
+                AutomationProperties.SetAutomationId(cancel, "CancelRecording");
+                CapsPanel.Children.Add(cancel);
                 KeyStageGlow.Opacity = .28;
-                KeyHint.Text = "正在录制 · 按 Esc 或点空白处取消";
+                KeyHint.Text = "请按新组合键 · Esc 取消";
                 RecordDot.Fill = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 255, 59, 48));
                 StudioMotion.Pulse(RecordDot, true, 1000);
                 StudioMotion.Glow(RecordDot, global::Windows.UI.Color.FromArgb(255, 255, 59, 48), 10);
@@ -283,7 +345,7 @@ namespace MediaTools.WinUI.Pages
             StudioMotion.Pulse(RecordDot, false, 1000);
             StudioMotion.Glow(RecordDot, Microsoft.UI.Colors.Transparent, 10, false);
             RecordDot.Fill = (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"];
-            foreach (string key in ChordKeys(_candidate))
+            foreach (string key in ChordKeys(display))
             {
                 bool modifier = key is "Ctrl" or "Alt" or "Shift" or "Win";
                 var face = new Grid { Width = capSize, Height = capSize };
@@ -296,6 +358,7 @@ namespace MediaTools.WinUI.Pages
                 cap.Children.Add(side);
                 var button = new Button { Content = face, Tag = key, Width = capSize, Height = capSize, Padding = new Thickness(0), RenderTransform = transform, Style = (Style)Resources[modifier ? "BossKeyModifierCapStyle" : "BossKeyPrimaryCapStyle"] };
                 AutomationProperties.SetName(button, "录制热键 " + key);
+                AutomationProperties.SetAutomationId(button, "HotkeyCapButton_" + key);
                 button.PointerPressed += (_, _) => AnimateCap(transform, 6);
                 button.PointerReleased += (_, _) => AnimateCap(transform, 0);
                 button.PointerCanceled += (_, _) => AnimateCap(transform, 0);
@@ -305,11 +368,8 @@ namespace MediaTools.WinUI.Pages
                 CapsPanel.Children.Add(new TextBlock { Text = "+", FontSize = 18, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)Application.Current.Resources["StudioTextSecondaryBrush"] });
             }
             if (CapsPanel.Children.Count > 0) CapsPanel.Children.RemoveAt(CapsPanel.Children.Count - 1);
-            KeyHint.Text = _candidate == _controller.Preferences.Saved
-                ? "点击键帽录制新热键 · 现在就按 " + _controller.Preferences.Saved + " 试试"
-                : "候选未应用 · 确认后点「应用热键」生效";
+            KeyHint.Text = "候选未应用 · 确认后点「应用热键」生效";
             CandidateBadge.Text = "候选：" + _candidate;
-            CandidateActions.Visibility = _candidate == _controller.Preferences.Saved ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private static IEnumerable<string> ChordKeys(BossKeyChord chord)
@@ -329,7 +389,7 @@ namespace MediaTools.WinUI.Pages
                 if (element is Button) return;
                 element = VisualTreeHelper.GetParent(element);
             }
-            if (!_recording) OnRecord(sender, new RoutedEventArgs());
+            if (RecordButton.IsEnabled) OnRecord(sender, new RoutedEventArgs());
         }
 
         private void OnDiscardCandidate(object sender, RoutedEventArgs args)
@@ -456,6 +516,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnRecord(object sender, RoutedEventArgs args)
         {
+            if (!RecordButton.IsEnabled) return;
             if (_recording) { await CancelRecordingAsync(); return; }
             await RunAsync(async () => {
                 long navigationGeneration = _recordingGuard.Generation;
@@ -528,6 +589,11 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 _controller.Preferences.Save(candidate);
+                if (_settings.Snapshot is { LegacyMigration.HotkeyNeedsRebind: true } saved)
+                {
+                    saved.LegacyMigration.HotkeyNeedsRebind = false;
+                    _settings.Save(saved);
+                }
                 Notice(online ? "热键已注册并保存。" : "热键已保存，但小进程未启动，尚未注册。", InfoBarSeverity.Success);
             }
             catch (Exception error)

@@ -2,7 +2,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using Vortice.DXGI;
@@ -61,7 +60,8 @@ public sealed class OnnxOrientationClassifier : IDisposable
             using var options = new SessionOptions();
             _session = new InferenceSession(ModelPath, options);
         }
-        _ = Predict(new float[3 * 384 * 384]);
+        try { _ = Predict(new float[3 * 384 * 384]); }
+        catch { _session?.Dispose(); throw; }
     }
 
     public OrientationPrediction Predict(float[] normalizedNchwRgb)
@@ -76,7 +76,7 @@ public sealed class OnnxOrientationClassifier : IDisposable
             try
             {
                 using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> output = _session.Run(new[] { named });
-                scores = output.First().AsTensor<float>().ToArray();
+                scores = output[0].AsTensor<float>().ToArray();
             }
             catch (OnnxRuntimeException error) when (UsedDirectMl)
             {
@@ -87,7 +87,7 @@ public sealed class OnnxOrientationClassifier : IDisposable
                 UsedDirectMl = false;
                 AdapterName = "CPU";
                 using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> output = _session.Run(new[] { named });
-                scores = output.First().AsTensor<float>().ToArray();
+                scores = output[0].AsTensor<float>().ToArray();
             }
             if (scores.Length != 4) throw new InvalidDataException("方向模型必须输出 4 项分类分数。");
             float max = scores.Max();

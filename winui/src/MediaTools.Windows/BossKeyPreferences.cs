@@ -100,9 +100,10 @@ namespace MediaTools.Windows.BossKey
         public string SelectedPresetId { get; private set; } = "";
         public BossKeyOptions Options { get; private set; } = new();
         public BossKeyChord Saved { get; private set; } = BossKeyChord.Default;
-        public string? LoadError { get; }
+        public string? LoadError { get; private set; }
+        public bool RequiresHotkeyRebind { get; private set; }
         public bool HasSaved { get; private set; }
-        public bool CanSave => _file is not null && LoadError is null;
+        public bool CanSave => _file is not null && (LoadError is null || RequiresHotkeyRebind);
 
         public BossKeyPreferences(string? directory)
         {
@@ -110,11 +111,22 @@ namespace MediaTools.Windows.BossKey
             _file = Path.Combine(directory, "bosskey.json");
             try
             {
-                var document = JsonSerializer.Deserialize<Document>(File.ReadAllText(_file), new JsonSerializerOptions {
+                JsonElement config;
+                bool migrated = false;
+                try { config = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(_file)); }
+                catch (FileNotFoundException)
+                {
+                    using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "settings.json")));
+                    if (!settings.RootElement.TryGetProperty("LegacyMigration", out var record) || record.ValueKind != JsonValueKind.Object
+                        || !record.TryGetProperty("BossKeyCandidate", out var candidate)) return;
+                    config = candidate.Clone();
+                    migrated = true;
+                }
+                var document = config.Deserialize<Document>(new JsonSerializerOptions {
                     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
                 });
                 if (document is null || document.Version is not (1 or 2 or 4) || document.Options is null
-                    || !new BossKeyChord(document.Modifiers, document.Key).IsValid)
+                    || (!migrated && !new BossKeyChord(document.Modifiers, document.Key).IsValid))
                     throw new InvalidDataException("老板键文件版本或组合无效。");
                 BossKeyBinding[] bindings = document.TargetWindows ?? document.Bindings ?? Array.Empty<BossKeyBinding>();
                 // 早期单目标字段自动扩为集合，保留热键与保护配置。
@@ -128,15 +140,20 @@ namespace MediaTools.Windows.BossKey
                 Saved = new BossKeyChord(document.Modifiers, document.Key);
                 _bindings = bindings.ToArray();
                 Options = document.Options;
+                if (!config.TryGetProperty(nameof(Document.Options), out var options)
+                    || !options.TryGetProperty(nameof(BossKeyOptions.MatchByProcessName), out _))
+                    Options = Options with { MatchByProcessName = document.Version == 4 };
                 _presets = presets.Select(p => p with { TargetWindows = p.TargetWindows.ToArray() }).ToArray();
                 SelectedPresetId = document.SelectedPresetId ?? "";
                 HasSaved = true;
-                if (document.Version != 4 || document.Binding is not null || document.TargetWindows is null)
+                RequiresHotkeyRebind = migrated && !Saved.IsValid;
+                if (RequiresHotkeyRebind) LoadError = "旧热键不可用，请录制并应用新热键后再启动守护。";
+                else if (!migrated && (document.Version != 4 || document.Binding is not null || document.TargetWindows is null))
                     Save(Saved, _bindings, Options, _presets, SelectedPresetId);
             }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
             { LoadError = $"老板键文件读取失败（0x{error.HResult:X8}）；原文件未改，修复后重启。"; }
         }
 
@@ -174,6 +191,8 @@ namespace MediaTools.Windows.BossKey
                 _presets = presetCopy;
                 SelectedPresetId = selectedPresetId;
                 HasSaved = true;
+                RequiresHotkeyRebind = false;
+                LoadError = null;
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }

@@ -214,8 +214,8 @@ Get-ChildItem -LiteralPath $OutputDirectory -Filter '*.pdb' -File -ErrorAction S
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 
 $problems = New-Object System.Collections.Generic.List[string]
-foreach ($scriptFile in @('jianying_resolve_pipeline.py', 'jianying_to_resolve.py', 'lut_split_pipeline.py')) {
-    if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory "scripts/$scriptFile"))) { $problems.Add("出包缺少 scripts/$scriptFile") }
+if (Get-ChildItem -LiteralPath $OutputDirectory -Filter '*.py' -Recurse -File) {
+    $problems.Add('生产包不能包含 Python 脚本')
 }
 if (@(Get-ChildItem -LiteralPath $OutputDirectory -Filter 'safe-mode.ini' -Recurse -File).Count -gt 0) {
     $problems.Add('出包禁止包含 safe-mode.ini')
@@ -293,7 +293,7 @@ $report += ("总字节：{0:N0}（{1:N1} MiB）" -f $totalBytes, ($totalBytes / 
 $report += ("ffmpeg-shared：{0} 个 DLL，{1:N0} B（{2:N1} MiB）" -f $shippedDlls.Count, $ffmpegBytes, ($ffmpegBytes / 1MB))
 $report += '最小必需运行库：' + ($ffmpegDlls -join '、')
 $report += '已剔除：avfilter-11.dll（94,231,040 B）、avdevice-62.dll（6,109,184 B），净省 100,340,224 B（95.7 MiB）'
-$report += '外部依赖：无。运行不要求目标机安装 .NET、Windows App SDK、ffmpeg.exe 或 ffprobe.exe。'
+$report += '主程序自带 .NET、Windows App SDK。方向整理可使用随包库。视频 LUT 抽帧需要 FFmpeg，相机时间码读取需要 ffprobe，加密草稿需要兼容的剪映组件。'
 $report += '自包含核对：主程序 coreclr/hostfxr/hostpolicy/Microsoft.UI.Xaml/Microsoft.WindowsAppRuntime 与 bosskey-agent\coreclr 均在包内。'
 $report += '整理记录位置：%LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\{batches,reports,locations}'
 $report += '素材盘内部夹：0 个（不再生成 _orientation_sort_batches / _orientation_sort_reports / _extension_sort_results）'

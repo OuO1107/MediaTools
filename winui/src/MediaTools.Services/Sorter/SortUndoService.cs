@@ -22,6 +22,28 @@ namespace MediaTools.Modules.Sorter
     /// <summary>先模拟全部逆操作，再逐步重新核对、无覆盖执行；不递归清理任何目录。</summary>
     public sealed class SortUndoService
     {
+        public bool CanUndo(string manifestPath, out string reason)
+        {
+            try
+            {
+                SortManifest manifest = SortManifestStore.Load(SortManifestStore.AbsolutePath(manifestPath));
+                if (manifest.Entries.Exists(entry => entry.State == "Pending" || entry.UndoState == "Pending"))
+                    reason = "存在未确认的动作，请保留记录人工核对。";
+                else if (manifest.State is not ("Completed" or "Interrupted" or "UndoStopped"))
+                    reason = manifest.State == "Undone" ? "本批次已经撤销。" : "本批次尚未结束。";
+                else if (!manifest.Entries.Exists(entry => entry.State == "Applied" && entry.UndoState != "Applied"))
+                    reason = "本批次没有可撤销的动作。";
+                else reason = string.Empty;
+                return reason.Length == 0;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+                or ArgumentException or InvalidOperationException or FormatException or OverflowException)
+            {
+                reason = "整理记录不可撤销：" + error.Message;
+                return false;
+            }
+        }
+
         public SortUndoResult Undo(string? manifestPath, Action<string>? log, Func<bool>? isCancelled)
         {
             SortUndoResult result = new SortUndoResult { ManifestPath = manifestPath ?? string.Empty };
@@ -136,7 +158,7 @@ namespace MediaTools.Modules.Sorter
         private static void DeleteVerifiedCopy(SortManifest manifest, SortManifestEntry entry)
         {
             using (FileStream source = new FileStream(entry.Source, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (SafeFileHandle targetHandle = CreateFileW(entry.Target, 0x80000000u | 0x00010000u,
+            using (SafeFileHandle targetHandle = CreateFileW(OrientationFileSafety.ToNativePath(entry.Target), 0x80000000u | 0x00010000u,
                 0x00000001u, IntPtr.Zero, 3, 0x00200000u, IntPtr.Zero))
             {
                 if (targetHandle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error(), "无法独占校验并删除分类副本：" + entry.Target);

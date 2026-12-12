@@ -13,11 +13,6 @@ using MediaTools.Core.Settings;
 
 namespace MediaTools.Modules.Sorter
 {
-    /// <summary>
-    /// 素材整理服务。
-    ///
-    /// <para>按后缀分类；同卷移动，跨卷复制后删除源文件。同名不覆盖，不探测方向或校验内容。</para>
-    /// </summary>
     public partial class SorterService
     {
         // 保留已有调用接口；探测不再启动外部进程。
@@ -48,7 +43,7 @@ namespace MediaTools.Modules.Sorter
         public List<MediaFile> Identify(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
             Action<string> log, Action<SortProgress> progress = null, Func<bool> isCancelled = null)
         {
-            return Enumerate(root, options.GroupMode, null, log, progress, isCancelled, new List<string>());
+            return Scan(root, options, python, ffprobe, log, progress, isCancelled).Files;
         }
 
         public ScanSummary Scan(string root, SorterOptions options, ToolStatus ffprobe, Action<string> log)
@@ -69,20 +64,26 @@ namespace MediaTools.Modules.Sorter
             }
             var errors = new List<string>();
             var allowed = selectedFiles == null ? null : new HashSet<string>(selectedFiles.Select(Path.GetFullPath), PathComparer);
-            var files = Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, errors);
+            var files = options.SortByOrientation
+                ? new OrientationSortService().Identify(root, DirectionOptions(options, log), allowed,
+                    value => ReportDirection(value, progress), isCancelled).Select(ProjectPlan).ToList()
+                : Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, errors);
             summary.Files.AddRange(files);
             summary.TotalFiles = files.Count;
-            summary.ReviewCount = files.Count(file => file.Error.Length > 0) + errors.Count;
+            summary.ReviewCount = files.Count(file => file.Review || file.Error.Length > 0) + errors.Count;
             foreach (var group in files.GroupBy(file => file.Group))
                 summary.Groups.Add(new GroupSummary
                 {
                     Name = group.Key, Folder = group.First().GroupFolder,
                     VideoCount = group.Count(file => file.IsVideo), ImageCount = group.Count(file => !file.IsVideo),
-                    Review = group.Count(file => file.Error.Length > 0), Status = "按后缀整理"
+                    Horizontal = group.Count(file => file.Category == MediaOrientation.Horizontal),
+                    Vertical = group.Count(file => file.Category == MediaOrientation.Vertical),
+                    Square = group.Count(file => file.Category == MediaOrientation.Square),
+                    Review = group.Count(file => file.Review || file.Error.Length > 0), Status = options.SortByOrientation ? "按方向整理" : "按后缀整理"
                 });
             // 既有整理页把非空 Message 当作扫描失败；正常说明只写日志。
             summary.Message = errors.Count > 0 ? "枚举失败：" + string.Join("；", errors) : string.Empty;
-            log?.Invoke($"按后缀扫描：{files.Count} 个素材；照片和视频均不识别方向。" + summary.Message);
+            log?.Invoke((options.SortByOrientation ? "按方向扫描" : "按后缀扫描") + $"：{files.Count} 个素材。" + summary.Message);
             return summary;
         }
 
@@ -93,6 +94,7 @@ namespace MediaTools.Modules.Sorter
         public SortResult Preview(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
             Action<SortProgress> progress, Action<string> log, Func<bool> isCancelled)
         {
+            if (options.SortByOrientation) return RunDirection(root, options, progress, log, isCancelled, null, true);
             var result = new ExtensionSortResult();
             var files = Enumerate(root, options.GroupMode, null, log, progress, isCancelled, result.EnumerationErrors);
             result.Files.AddRange(files);
@@ -112,13 +114,18 @@ namespace MediaTools.Modules.Sorter
             return result;
         }
 
+        public SortResult Run(string root, SorterOptions options, Action<SortProgress> progress,
+            Action<string> log, Func<bool> isCancelled, IReadOnlyCollection<string> onlyFiles = null)
+            => Run(root, options, null, null, progress, log, isCancelled, onlyFiles);
+
         public SortResult Run(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
             Action<SortProgress> progress, Action<string> log, Func<bool> isCancelled,
             IReadOnlyCollection<string> onlyFiles = null)
         {
-            if (options.DryRun) return Preview(root, options, python, ffprobe, progress, log, isCancelled);
             LastManifestPath = LastReportPath = options.LastManifestPath = string.Empty;
             LastPythonLaunchAttempts = LastCacheInvalidations = 0;
+            if (options.SortByOrientation) return RunDirection(root, options, progress, log, isCancelled, onlyFiles, options.DryRun);
+            if (options.DryRun) return Preview(root, options, python, ffprobe, progress, log, isCancelled);
             root = SortManifestStore.CanonicalRoot(root);
             var result = new ExtensionSortResult();
             // null 表示全量；空集合表示本轮没有文件，绝不能退化为全量整理。
@@ -206,6 +213,67 @@ namespace MediaTools.Modules.Sorter
             return result;
         }
 
+        private static OrientationSortOptions DirectionOptions(SorterOptions options, Action<string> log)
+        {
+            var tools = new ToolOptions { FfmpegPath = options.FfmpegPath, FfprobePath = options.FfprobePath };
+            var direction = OrientationSortOptions.FromSettings(options, tools);
+            direction.DeleteOriginalsAfterVerify = false;
+            direction.Log = log;
+            var probe = ToolLocator.LocateFfprobe(tools, false);
+            var decoder = ToolLocator.LocateFfmpeg(tools, false);
+            if (probe.Found) direction.FfprobePath = probe.Path;
+            if (decoder.Found) direction.FfmpegPath = decoder.Path;
+            return direction;
+        }
+
+        private static MediaFile ProjectPlan(OrientationSortPlan plan) => new()
+        {
+            Path = plan.Source, Group = plan.GroupName, GroupFolder = plan.GroupFolder,
+            RelativePath = Path.GetRelativePath(plan.GroupFolder, plan.Source),
+            IsVideo = VideoExtensions.Contains(Path.GetExtension(plan.Source)),
+            TargetPath = plan.Destination, ProbeSource = plan.OrientationSource,
+            OriginalArchivePath = plan.Status == "original_archived" ? plan.ArchiveDestination ?? string.Empty : string.Empty,
+            SourceLength = plan.SourceLength, SourceStateKnown = plan.SourceLength >= 0,
+            SourceLastWriteUtcTicks = DateTime.UnixEpoch.Ticks + plan.SourceMtimeNanoseconds / 100,
+            Width = plan.Width ?? 0, Height = plan.Height ?? 0, Rotation = plan.Rotation,
+            DisplayWidth = plan.DisplayWidth ?? 0, DisplayHeight = plan.DisplayHeight ?? 0,
+            AiConfidence = plan.VisualScore, IdentifyMilliseconds = plan.IdentifyMilliseconds,
+            VisualMilliseconds = plan.VisualMilliseconds, FfprobeProcesses = plan.FfprobeProcesses,
+            Review = plan.Review, Error = plan.Error,
+            Category = plan.Category switch
+            {
+                "horizontal" => MediaOrientation.Horizontal, "vertical" => MediaOrientation.Vertical,
+                "square" => MediaOrientation.Square, "image" => MediaOrientation.Image, _ => MediaOrientation.Review
+            }
+        };
+
+        private static void ReportDirection(OrientationSortProgress value, Action<SortProgress> progress) =>
+            progress?.Invoke(new SortProgress { Percent = (int)value.Percent, Message = value.Message, IsBatchProgress = true });
+
+        private SortResult RunDirection(string root, SorterOptions options, Action<SortProgress> progress,
+            Action<string> log, Func<bool> cancelled, IReadOnlyCollection<string> files, bool preview)
+        {
+            var service = new OrientationSortService();
+            var direction = DirectionOptions(options, log);
+            void Report(OrientationSortProgress value) => ReportDirection(value, progress);
+            var batch = preview ? service.Preview(root, direction, files, Report, cancelled)
+                : service.Run(root, direction, files, progress: Report, isCancelled: cancelled,
+                    manifestCreated: path =>
+                    {
+                        LastManifestPath = options.LastManifestPath = path;
+                        log?.Invoke("方向整理清单：" + path);
+                    });
+            LastReportPath = batch.ReportPath;
+            var result = new SortResult
+            {
+                DryRun = preview, Success = batch.Success, Message = batch.Message, ManifestPath = batch.ManifestPath,
+                ReportPath = batch.ReportPath, Copied = batch.Copied, Review = batch.Review, Skipped = batch.Skipped,
+                Files = batch.Plans.Select(ProjectPlan).ToList()
+            };
+            result.FillCounts(result.Files);
+            return result;
+        }
+
         private static List<MediaFile> Enumerate(string root, int groupMode, HashSet<string> allowed,
             Action<string> log, Action<SortProgress> progress, Func<bool> isCancelled, List<string> errors)
         {
@@ -289,7 +357,7 @@ namespace MediaTools.Modules.Sorter
         /// 二次扫描时跳过“已经整理过”的目录，避免把自己刚建好的归类夹再当素材切一层。
         /// 现在同时认三种形态：旧内部夹、旧“裸后缀”夹、定版“批次名+归类名”夹。
         /// </summary>
-        private static bool IsCategoryFolder(string name, string batchName)
+        internal static bool IsCategoryFolder(string name, string batchName)
         {
             // 任何下划线前缀目录都不再是素材目录（旧内部夹迁移前后的统一护栏）。
             if (name.StartsWith('_')) return true;

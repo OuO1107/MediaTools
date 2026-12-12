@@ -102,9 +102,6 @@ internal static class StudioShellSelfTest
     {
         string root = RepositoryRoot(rootHint);
         string visuals = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.Visuals.cs");
-        // 终验瘦身把 ShellBackdrop（Mica 主题同步）拆出 MainWindow.Visuals.cs：
-        // 断言跟着真实文件走，检查项不变（原来这两句都能在 visuals 里找到）。
-        string backdrop = Source(root, @"winui\src\MediaTools.WinUI\ShellBackdrop.cs");
         // StudioAccessibility（Win32 SPI 读高对比度/动画开关）同样独立成文件：
         // 断言指向真实文件，检查项不变。
         string accessibility = Source(root, @"winui\src\MediaTools.WinUI\Accessibility\StudioAccessibility.cs");
@@ -144,15 +141,11 @@ internal static class StudioShellSelfTest
         Check(applyBody.Contains("ShellRoot.Background = window;", StringComparison.Ordinal)
             && applyBody.Contains("Navigation.PaneBackground = window;", StringComparison.Ordinal),
             "#2 根视觉树与导航轨底色同源同刷");
-        Check(titleBar.Contains("ApplyShellSurfaces();", StringComparison.Ordinal)
-            && titleBar.Contains("_backdrop?.ApplyTheme(ShellRoot.ActualTheme);", StringComparison.Ordinal),
-            "#2 主题变化同时刷新外壳表面与 Mica 主题");
-        Check(backdrop.Contains("SystemBackdropConfiguration", StringComparison.Ordinal)
-            && backdrop.Contains("_configuration.Theme = theme switch", StringComparison.Ordinal),
-            "#2 Mica 主题随切换实时改写，不再只在构造时建一次");
-        Check(app.Contains("_window.ApplyShellSurfaces();", StringComparison.Ordinal)
-            && app.Contains("_window.SyncBackdropTheme();", StringComparison.Ordinal),
-            "#2 运行期切主题也走同一条同步链");
+        Check(shell.Contains("ShellRoot.ActualThemeChanged += OnShellActualThemeChanged;", StringComparison.Ordinal)
+            && titleBar.Contains("ApplyShellSurfaces();", StringComparison.Ordinal), "#2 主题变化刷新外壳表面");
+        Check(shell.Contains("SystemBackdrop = null;", StringComparison.Ordinal)
+            && !shell.Contains("new MicaBackdrop", StringComparison.Ordinal), "#2 纯色外壳保持关闭窗口级背景");
+        Check(app.Contains("_window.ApplyShellSurfaces();", StringComparison.Ordinal), "#2 运行期切主题同步外壳底色");
         Check(titleBar.Contains("StudioAccessibility.HighContrast", StringComparison.Ordinal)
             && titleBar.Contains("bar.ButtonForegroundColor = primary;", StringComparison.Ordinal),
             "#2 系统三键前景/悬浮色按主题显式给值");
@@ -171,8 +164,10 @@ internal static class StudioShellSelfTest
         Check(selectionBody.Contains("index++ == selected", StringComparison.Ordinal),
             "#10 ↵ 标志按选中下标原地更新");
         Check(commands.Contains("_commandsClosing", StringComparison.Ordinal)
-            && commands.Contains("OnCommandFocusLost", StringComparison.Ordinal),
-            "#10 补 LostFocus 兜底，不再出现点了不关的死状态");
+            && commands.Contains("args.TrySetNewFocusedElement(CommandQuery)", StringComparison.Ordinal)
+            && commands.Contains("if (args.Key == VirtualKey.Escape || commandShortcut) { CloseCommands();", StringComparison.Ordinal)
+            && commands.Contains("!IsWithin(target, CommandPanel)) CloseCommands();", StringComparison.Ordinal),
+            "#10 焦点留在面板，Esc、快捷键或点击遮罩均关闭面板");
         Check(commands.Contains("Math.Max(titleHeight + 16", StringComparison.Ordinal),
             "#10 面板上沿避开系统非客户区");
 

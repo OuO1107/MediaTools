@@ -1,0 +1,594 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+namespace MediaTools.Modules.Sorter
+{
+    public sealed class OrientationSortService
+    {
+        private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
+        private static readonly HashSet<string> Videos = new HashSet<string>(new[]
+        {
+            ".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".wmv", ".mpg", ".mpeg", ".mts", ".m2ts", ".3gp", ".flv", ".ts", ".vob", ".rm", ".rmvb"
+        }, Paths);
+        private static readonly HashSet<string> Images = new HashSet<string>(new[]
+        {
+            ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif", ".dng", ".arw", ".cr2", ".cr3", ".nef", ".orf", ".rw2", ".raf", ".srw", ".pef"
+        }, Paths);
+        private static readonly IReadOnlyDictionary<string, string> Categories = new Dictionary<string, string>
+        {
+            ["horizontal"] = "横版素材", ["vertical"] = "竖版素材", ["square"] = "方版素材", ["review"] = "需人工确认", ["unknown"] = "无法识别"
+        };
+
+        public IReadOnlyList<OrientationSortPlan> Identify(string root, OrientationSortOptions options,
+            IReadOnlyCollection<string>? sources = null, Action<OrientationSortProgress>? progress = null, Func<bool>? isCancelled = null)
+        {
+            root = Validate(root, options, false, true);
+            var reporter = new Reporter(progress);
+            return BuildPlans(root, options, sources, null, reporter, isCancelled, false);
+        }
+
+        public OrientationSortResult Preview(string root, OrientationSortOptions options,
+            IReadOnlyCollection<string>? sources = null, Action<OrientationSortProgress>? progress = null, Func<bool>? isCancelled = null)
+        {
+            root = Validate(root, options, false, false);
+            var reporter = new Reporter(progress);
+            IReadOnlyList<OrientationSortPlan> plans = BuildPlans(root, options, sources, null, reporter, isCancelled, false);
+            var result = new OrientationSortResult { Plans = plans, ExitCode = 0 };
+            result.ReportPath = WriteReport(root, options.ReportDirectory, plans);
+            reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
+            if (plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan))) result.ExitCode = 1;
+            Complete(result);
+            return result;
+        }
+
+        public OrientationSortResult Run(string root, OrientationSortOptions options,
+            IReadOnlyCollection<string>? sources = null, IReadOnlyCollection<OrientationSortPlan>? identified = null,
+            SortManifestSession? manifest = null, Action<OrientationSortProgress>? progress = null, Func<bool>? isCancelled = null,
+            Action<string>? manifestCreated = null)
+        {
+            root = Validate(root, options, true, false);
+            if (sources != null && identified != null) throw new ArgumentException("sources 与 identified 必须互斥。");
+            if (manifest != null && !SortManifestStore.SamePath(root, manifest.Root)) throw new ArgumentException("清单根目录不一致。", nameof(manifest));
+            var result = new OrientationSortResult();
+            bool ownsManifest = manifest == null;
+            var reporter = new Reporter(progress);
+            try
+            {
+                CheckCancelled(isCancelled);
+                manifest ??= SortManifestSession.Create(root);
+                result.ManifestPath = manifest.ManifestPath;
+                manifest.EnsureWritable();
+                manifestCreated?.Invoke(result.ManifestPath);
+                IReadOnlyList<OrientationSortPlan> plans = BuildPlans(root, options, sources, identified, reporter, isCancelled, true);
+                result.Plans = plans;
+                Parallel(plans, options.Workers, isCancelled, plan =>
+                {
+                    CopyPlan(plan, options, manifest, isCancelled);
+                    reporter.Advance("copy", "复制分类：" + Path.GetFileName(plan.Source), 0, plans.Count);
+                });
+                (result.Verified, result.MissingOrBad) = Verify(plans, reporter, isCancelled);
+                if (options.DeleteOriginalsAfterVerify && result.MissingOrBad == 0)
+                    (result.Deleted, result.DeleteSkipped) = DeleteOriginals(plans, options.OrientationMode, manifest, reporter, isCancelled);
+                if (!options.DeleteOriginalsAfterVerify || result.MissingOrBad == 0)
+                {
+                    result.ReportPath = WriteReport(root, options.ReportDirectory, plans);
+                    reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
+                }
+                result.ExitCode = result.MissingOrBad == 0 && !manifest.HasPending
+                    && !plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan)) ? 0 : 1;
+            }
+            catch (OperationCanceledException) { result.ExitCode = 130; result.Message = "整理已取消；保留清单及尚未确认的 Pending 动作。"; }
+            catch (Exception error) { result.ExitCode = 1; result.Message = "整理失败，保留清单供检查：" + error.Message; }
+            finally
+            {
+                if (ownsManifest && manifest != null)
+                {
+                    try { manifest.Finish(result.ExitCode == 0); }
+                    catch (Exception error) { result.ExitCode = 1; result.Message += "；无法保存批次结束状态：" + error.Message; }
+                    finally { manifest.Dispose(); }
+                }
+            }
+            Complete(result);
+            return result;
+        }
+
+        public static IReadOnlyList<string> ReadSourcesJson(string root, string json)
+        {
+            root = SortManifestStore.CanonicalRoot(root);
+            using JsonDocument document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array) throw new ArgumentException("来源清单必须是 JSON 数组。");
+            return document.RootElement.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String
+                ? SortManifestStore.CheckPath(root, item.GetString()!) : throw new ArgumentException("来源清单必须包含字符串。")).Distinct(Paths).ToArray();
+        }
+
+        public static IReadOnlyList<OrientationSortPlan> ReadIdentifiedJson(string root, string json)
+        {
+            root = SortManifestStore.CanonicalRoot(root);
+            List<OrientationSortPlan> plans = JsonSerializer.Deserialize<List<OrientationSortPlan>>(json)
+                ?? throw new ArgumentException("识别清单必须是 JSON 数组。");
+            var seen = new HashSet<string>(Paths);
+            var result = new List<OrientationSortPlan>();
+            foreach (OrientationSortPlan plan in plans)
+            {
+                if (plan == null) throw new ArgumentException("识别清单条目必须是对象。");
+                plan.Source = SortManifestStore.CheckPath(root, plan.Source);
+                if (seen.Add(plan.Source)) result.Add(plan);
+            }
+            return result;
+        }
+
+        public static void WriteIdentifyJson(TextWriter output, IEnumerable<OrientationSortPlan> plans)
+        {
+            ArgumentNullException.ThrowIfNull(output);
+            foreach (OrientationSortPlan plan in plans) output.WriteLine(JsonSerializer.Serialize(plan));
+            output.Flush();
+        }
+
+        private static string Validate(string root, OrientationSortOptions options, bool execute, bool identify)
+        {
+            ArgumentNullException.ThrowIfNull(options);
+            root = SortManifestStore.CanonicalRoot(root);
+            if (!Enum.IsDefined(options.GroupMode) || !Enum.IsDefined(options.OrientationMode)) throw new ArgumentException("分组或方向模式无效。");
+            _ = new Regex(options.DateFolderRegex, RegexOptions.None, TimeSpan.FromSeconds(2));
+            if (execute && options.OverwriteMismatched) throw new ArgumentException("执行时不允许覆盖已有分类件。");
+            if (!execute && options.DeleteOriginalsAfterVerify) throw new ArgumentException("删除原件只能用于执行模式。");
+            if (string.IsNullOrWhiteSpace(options.FfprobePath)) throw new ArgumentException("ffprobe 路径不能为空。");
+            if (!identify)
+            {
+                if (string.IsNullOrWhiteSpace(options.ReportDirectory) || Path.IsPathRooted(options.ReportDirectory))
+                    throw new ArgumentException("报告目录必须是根目录内的相对路径。");
+                ReportFolder(root, options.ReportDirectory);
+            }
+            return root;
+        }
+
+        private static IReadOnlyList<OrientationSortPlan> BuildPlans(string root, OrientationSortOptions options,
+            IReadOnlyCollection<string>? sources, IReadOnlyCollection<OrientationSortPlan>? identified,
+            Reporter reporter, Func<bool>? isCancelled, bool execute)
+        {
+            reporter.Emit("scan", "正在扫描素材文件...", 0, 0);
+            var inherited = new Dictionary<string, OrientationSortPlan>(Paths);
+            if (identified != null)
+                foreach (OrientationSortPlan plan in identified)
+                {
+                    if (plan == null) throw new ArgumentException("识别清单包含空条目。");
+                    string source = SortManifestStore.CheckPath(root, plan.Source);
+                    inherited.TryAdd(source, plan);
+                }
+            IEnumerable<string> input = identified != null ? inherited.Keys : sources ?? Enumerate(root, reporter, isCancelled);
+            var pattern = new Regex(options.DateFolderRegex, RegexOptions.None, TimeSpan.FromSeconds(2));
+            string[] selected = input.Select(path => SortManifestStore.CheckPath(root, path)).Distinct(Paths)
+                .Where(path => SorterService.SupportsExtension(path) && Group(root, path, pattern, options.GroupMode) != null).ToArray();
+            reporter.SetTotal((long)selected.Length * (execute ? options.DeleteOriginalsAfterVerify ? 4 : 3 : 1) + 1);
+            reporter.Emit("scan", $"扫描完成：找到 {selected.Length} 个待处理素材", 0, selected.Length);
+            var plans = new OrientationSortPlan[selected.Length];
+            using var analyzer = new OrientationContentAnalyzer(options);
+            Parallel(Enumerable.Range(0, selected.Length), options.Workers, isCancelled, index =>
+            {
+                string source = selected[index];
+                plans[index] = MakePlan(root, source, options, pattern, inherited.GetValueOrDefault(source), analyzer, isCancelled);
+                reporter.Advance("identify", "识别方向：" + Path.GetFileName(source), 0, selected.Length);
+            });
+            return plans;
+        }
+
+        private static IReadOnlyCollection<string> Enumerate(string root, Reporter reporter, Func<bool>? isCancelled)
+        {
+            var result = new List<string>();
+            var directories = new Stack<string>();
+            directories.Push(root);
+            int checkedFiles = 0;
+            while (directories.Count > 0)
+            {
+                CheckCancelled(isCancelled);
+                string directory = directories.Pop();
+                SortManifestStore.CheckPath(root, Path.Combine(directory, ".orientation-path-check"));
+                foreach (string child in Directory.EnumerateDirectories(directory))
+                {
+                    if (SorterService.IsCategoryFolder(Path.GetFileName(child), Path.GetFileName(directory))) continue;
+                    directories.Push(SortManifestStore.CheckPath(root, child));
+                }
+                foreach (string file in Directory.EnumerateFiles(directory))
+                {
+                    CheckCancelled(isCancelled);
+                    checkedFiles++;
+                    if (checkedFiles % 128 == 0) reporter.Emit("scan", $"枚举素材目录：已检查 {checkedFiles} 个文件", checkedFiles, 0);
+                    string extension = Path.GetExtension(file);
+                    if (Videos.Contains(extension) || Images.Contains(extension)) result.Add(SortManifestStore.CheckPath(root, file));
+                }
+            }
+            result.Sort(Paths);
+            reporter.Emit("scan", $"枚举完成：检查 {checkedFiles} 个文件，找到 {result.Count} 个素材", checkedFiles, checkedFiles);
+            return result;
+        }
+
+        private static (string Name, string Folder, string Relative)? Group(string root, string source, Regex pattern, OrientationGroupMode mode)
+        {
+            string rootName = new DirectoryInfo(root).Name.Trim();
+            if (rootName.Length == 0) rootName = "已选文件夹";
+            string relative = Path.GetRelativePath(root, source);
+            if (mode == OrientationGroupMode.Selected || pattern.IsMatch(new DirectoryInfo(root).Name)) return (rootName, root, relative);
+            string[] parts = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (parts.Length > 1 && pattern.IsMatch(parts[0]))
+            {
+                string folder = Path.Combine(root, parts[0]);
+                return (parts[0], folder, Path.GetRelativePath(folder, source));
+            }
+            return mode == OrientationGroupMode.Date ? null : (rootName, root, relative);
+        }
+
+        private static OrientationSortPlan MakePlan(string root, string source, OrientationSortOptions options, Regex pattern,
+            OrientationSortPlan? inherited, OrientationContentAnalyzer analyzer, Func<bool>? isCancelled)
+        {
+            CheckCancelled(isCancelled);
+            var group = Group(root, source, pattern, options.GroupMode)!.Value;
+            var timer = Stopwatch.StartNew();
+            var plan = new OrientationSortPlan { Source = source, GroupName = group.Name, GroupFolder = group.Folder, OrientationSource = OrientationRecognitionPolicy.Metadata };
+            (plan.SourceLength, plan.SourceMtimeNanoseconds) = SourceState(source);
+            bool image = Images.Contains(Path.GetExtension(source));
+            if (inherited != null)
+            {
+                plan.Width = inherited.Width; plan.Height = inherited.Height; plan.Rotation = inherited.Rotation;
+                plan.DisplayWidth = inherited.DisplayWidth; plan.DisplayHeight = inherited.DisplayHeight;
+                plan.Category = inherited.Category ?? "review";
+                plan.OrientationSource = string.IsNullOrEmpty(inherited.OrientationSource) ? "session_identify" : inherited.OrientationSource;
+                plan.Error = inherited.Error ?? string.Empty;
+                if (inherited.Review || !(Categories.ContainsKey(plan.Category) || plan.Category == "image")) plan.Category = "review";
+                if (!image && plan.Category != "review")
+                {
+                    if (!IsAxis(plan.Category) || !OrientationRecognitionPolicy.Accepts(plan.OrientationSource, options.OrientationMode))
+                    { plan.Category = "review"; plan.Error = "识别清单不含当前模式的有效结论，原位保留待人工确认"; }
+                }
+                if (plan.SourceLength < 0 || inherited.SourceLength != plan.SourceLength || inherited.SourceMtimeNanoseconds != plan.SourceMtimeNanoseconds)
+                { plan.Category = "review"; plan.Error = "source changed after session identify; manual review required"; }
+            }
+            else if (image) { plan.Category = "image"; plan.OrientationSource = "extension"; }
+            else
+            {
+                OrientationMetadata metadata = OrientationMetadataProbe.Probe(source, options.FfprobePath, isCancelled);
+                plan.FfprobeProcesses = metadata.InProcess ? 0 : 1; plan.Width = metadata.Width; plan.Height = metadata.Height;
+                plan.Rotation = metadata.Rotation; plan.Error = metadata.Error;
+                plan.DisplayWidth = metadata.DisplayWidth; plan.DisplayHeight = metadata.DisplayHeight;
+                if (metadata.Rotation is 90 or 270) (plan.DisplayWidth, plan.DisplayHeight) = (plan.DisplayHeight, plan.DisplayWidth);
+                plan.Category = Classify(plan.DisplayWidth, plan.DisplayHeight);
+                if (options.OrientationMode == OrientationDetectionMode.Accurate)
+                {
+                    var visualTimer = Stopwatch.StartNew();
+                    OrientationContentResult content = analyzer.Detect(source, metadata.DurationSeconds, isCancelled);
+                    plan.VisualMilliseconds = visualTimer.Elapsed.TotalMilliseconds;
+                    plan.VisualRotation = content.Rotation; plan.VisualScore = Math.Round(content.Score, 2);
+                    string visualError = string.Empty;
+                    if (!content.Sideways.HasValue)
+                    {
+                        bool unavailable = content.Error.StartsWith("accurate mode unavailable:", StringComparison.Ordinal);
+                        plan.Category = "review";
+                        plan.OrientationSource = unavailable ? "accurate_unavailable_review" : "visual_low_confidence_review";
+                        visualError = (unavailable ? "准确模式内容核查不可用，回退人工确认，原位保留；" : "内容核查拿不准，原位保留待人工确认；") + content.Error;
+                    }
+                    else if (content.Error.Length > 0 || plan.Category == "unknown" || plan.Rotation is not (0 or 90 or 180 or 270))
+                    {
+                        plan.Category = "review"; plan.OrientationSource = "metadata_unknown_review";
+                        visualError = content.Error.Length > 0 ? content.Error : "invalid metadata dimensions or rotation; manual review required";
+                    }
+                    else
+                    {
+                        bool sideways = content.Sideways.Value != (plan.Rotation is 90 or 270);
+                        string visualCategory = sideways ? plan.Category == "horizontal" ? "vertical" : plan.Category == "vertical" ? "horizontal" : "square" : plan.Category;
+                        if (visualCategory != plan.Category)
+                        {
+                            visualError = $"accurate mode conflict: metadata {plan.Category}, visual {visualCategory}; 原位保留待人工确认";
+                            plan.Category = "review"; plan.OrientationSource = "visual_conflict_review";
+                        }
+                        else plan.OrientationSource = OrientationRecognitionPolicy.OnnxAgreesMetadata;
+                    }
+                    if (visualError.Length > 0) plan.Error = (plan.Error + "; " + visualError).Trim(';', ' ');
+                }
+            }
+            if (image)
+            {
+                plan.Width = plan.Height = plan.DisplayWidth = plan.DisplayHeight = null;
+                plan.Rotation = 0; plan.OrientationSource = "extension";
+                if (plan.Category != "review") plan.Category = "image";
+            }
+            if (plan.Error.Length > 0 || plan.Category == "unknown") plan.Category = "review";
+            plan.CategoryName = plan.Category == "image" ? Path.GetExtension(source).Substring(1).ToLowerInvariant() : Categories[plan.Category];
+            string batchName = SortBatchNaming.BaseName(group.Folder);
+            plan.Destination = Path.Combine(group.Folder, batchName + plan.CategoryName, group.Relative);
+            plan.ArchiveDestination = Path.Combine(group.Folder, batchName + "原素材", group.Relative);
+            if (plan.Category == "review") { KeepForReview(plan, plan.Error); plan.ArchiveDestination = null; }
+            else if (File.Exists(plan.Destination) || Directory.Exists(plan.Destination))
+                plan.Status = new FileInfo(source).Length == new FileInfo(plan.Destination).Length ? "exists_same_size"
+                    : options.SkipExisting ? "exists_different_size_skipped" : "exists_different_size_not_copied";
+            plan.IdentifyMilliseconds = timer.Elapsed.TotalMilliseconds;
+            return plan;
+        }
+
+        private static string Classify(int? width, int? height) => width is null or <= 0 || height is null or <= 0 ? "unknown"
+            : width > height ? "horizontal" : height > width ? "vertical" : "square";
+
+        private static bool IsAxis(string category) => category is "horizontal" or "vertical" or "square";
+        private static bool IsReview(OrientationSortPlan plan) => plan.Category is "review" or "unknown";
+
+        private static (long Length, long Nanoseconds) SourceState(string path)
+        {
+            try
+            {
+                var file = new FileInfo(path);
+                return file.Exists ? (file.Length, checked((file.LastWriteTimeUtc.Ticks - DateTime.UnixEpoch.Ticks) * 100)) : (-1, -1);
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is OverflowException) { return (-1, -1); }
+        }
+
+        private static bool Matches(OrientationSortPlan plan) => plan.SourceLength >= 0
+            && SourceState(plan.Source) == (plan.SourceLength, plan.SourceMtimeNanoseconds);
+
+        private static void KeepForReview(OrientationSortPlan plan, string? error = null)
+        {
+            plan.Category = "review"; plan.CategoryName = "需人工确认（原位保留）"; plan.Review = true;
+            plan.Status = "manual_review_original_kept"; plan.Destination = plan.Source;
+            plan.Error = error ?? "source changed before or during write; manual review required";
+        }
+
+        private static void CopyPlan(OrientationSortPlan plan, OrientationSortOptions options, SortManifestSession manifest, Func<bool>? isCancelled)
+        {
+            CheckCancelled(isCancelled);
+            manifest.EnsureWritable();
+            if (IsReview(plan)) { KeepForReview(plan, plan.Error); return; }
+            if (Videos.Contains(Path.GetExtension(plan.Source)) && (!IsAxis(plan.Category)
+                || !OrientationRecognitionPolicy.Accepts(plan.OrientationSource, options.OrientationMode)))
+            { KeepForReview(plan, "视频缺少当前策略的有效识别结论，原位保留待人工确认"); return; }
+            if (!Matches(plan)) { KeepForReview(plan); return; }
+            if (SortManifestStore.SamePath(plan.Source, plan.Destination)) return;
+            manifest.CheckPaths(plan.Source, plan.Destination);
+            if (Exists(plan.Destination)) { ExistingCopy(plan, options, manifest, isCancelled); return; }
+            SortFileIdentity expected = SortManifestStore.ReadIdentity(plan.Source);
+            if (!Matches(plan)) { KeepForReview(plan); return; }
+            Directory.CreateDirectory(Path.GetDirectoryName(plan.Destination)!);
+            int entry = manifest.Begin("Copy", plan.Source, plan.Destination, expected.Sha256, expected.Length);
+            manifest.EnsureWritable();
+            manifest.CheckPaths(plan.Source, plan.Destination);
+            FileStream target;
+            try { target = new FileStream(plan.Destination, FileMode.CreateNew, FileAccess.Write, FileShare.Read); }
+            catch (IOException error) when (IsAlreadyExists(error))
+            {
+                manifest.Mark(entry, "NotApplied");
+                ExistingCopy(plan, options, manifest, isCancelled);
+                return;
+            }
+            using (target)
+            {
+                using var source = new FileStream(plan.Source, FileMode.Open, FileAccess.Read, FileShare.Read);
+                source.CopyTo(target);
+                target.Flush(true);
+            }
+            File.SetLastWriteTimeUtc(plan.Destination, File.GetLastWriteTimeUtc(plan.Source));
+            File.SetLastAccessTimeUtc(plan.Destination, File.GetLastAccessTimeUtc(plan.Source));
+            File.SetAttributes(plan.Destination, File.GetAttributes(plan.Source));
+            if (SortManifestStore.ReadIdentity(plan.Destination) != expected)
+            {
+                plan.Status = "copy_verification_failed"; plan.Error = "分类副本 SHA256 核验失败，保留 Pending，原件不动";
+                throw new IOException(plan.Error);
+            }
+            manifest.Mark(entry, "Applied");
+            plan.Status = "copied"; plan.WasCopied = true;
+            if (!Matches(plan)) { KeepForReview(plan); return; }
+            if (!options.DeleteOriginalsAfterVerify) Archive(plan, manifest, isCancelled);
+        }
+
+        private static bool Exists(string path)
+        {
+            try { _ = File.GetAttributes(path); return true; }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
+        }
+
+        private static bool IsAlreadyExists(IOException error) => (error.HResult & 0xffff) is 80 or 183;
+
+        private static void ExistingCopy(OrientationSortPlan plan, OrientationSortOptions options, SortManifestSession manifest, Func<bool>? isCancelled)
+        {
+            if (File.Exists(plan.Destination) && new FileInfo(plan.Destination).Length == new FileInfo(plan.Source).Length)
+            {
+                plan.Status = "exists_same_size";
+                if (!options.DeleteOriginalsAfterVerify) Archive(plan, manifest, isCancelled);
+            }
+            else plan.Status = "exists_different_size_not_copied";
+        }
+
+        private static bool Archive(OrientationSortPlan plan, SortManifestSession manifest, Func<bool>? isCancelled)
+        {
+            if (IsReview(plan) || plan.ArchiveDestination == null) return false;
+            CheckCancelled(isCancelled);
+            manifest.EnsureWritable();
+            manifest.CheckPaths(plan.Source, plan.Destination);
+            manifest.CheckPaths(plan.Source, plan.ArchiveDestination);
+            if (!Matches(plan) || !File.Exists(plan.Destination))
+            { plan.Status = "archive_source_or_copy_unverified"; plan.Error = "分类副本或原件状态无法确认，原件保留原位"; return false; }
+            SortFileIdentity expected = SortManifestStore.ReadIdentity(plan.Source);
+            if (SortManifestStore.ReadIdentity(plan.Destination) != expected)
+            { plan.Status = "archive_existing_copy_content_mismatch"; plan.Error = "分类副本 SHA256 不匹配，原件保留原位"; return false; }
+            if (!Matches(plan)) { KeepForReview(plan); return false; }
+            Directory.CreateDirectory(Path.GetDirectoryName(plan.ArchiveDestination)!);
+            int entry = manifest.Begin("Archive", plan.Source, plan.ArchiveDestination, expected.Sha256, expected.Length);
+            manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.ArchiveDestination);
+            try { OrientationFileSafety.CreateHardLink(plan.Source, plan.ArchiveDestination); }
+            catch (Win32Exception error) when (error.NativeErrorCode is 80 or 183)
+            {
+                manifest.Mark(entry, "NotApplied"); plan.Status = "archive_target_exists_source_kept";
+                plan.Error = "原素材归置目标已存在，未覆盖，源文件保留"; return false;
+            }
+            try
+            {
+                if (!Matches(plan)) throw new IOException("归置前原件状态改变");
+                manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.Destination);
+                manifest.CommitRemoval(entry, () => OrientationFileSafety.VerifiedRemove(manifest.Root, plan.Source, plan.ArchiveDestination, expected, true));
+            }
+            catch (Exception error)
+            {
+                plan.Status = "archive_failed"; plan.Error = "原素材归置未确认完成，保留 Pending: " + error.Message;
+                throw;
+            }
+            plan.Status = "original_archived";
+            return true;
+        }
+
+        private static (int Ok, int Bad) Verify(IReadOnlyList<OrientationSortPlan> plans, Reporter reporter, Func<bool>? isCancelled)
+        {
+            int ok = 0, bad = 0;
+            for (int index = 0; index < plans.Count; index++)
+            {
+                CheckCancelled(isCancelled);
+                OrientationSortPlan plan = plans[index];
+                bool sourceOk = plan.Status == "original_archived"
+                    ? plan.ArchiveDestination != null && File.Exists(plan.ArchiveDestination) && !Exists(plan.Source)
+                        && File.Exists(plan.Destination) && new FileInfo(plan.ArchiveDestination).Length == new FileInfo(plan.Destination).Length
+                    : File.Exists(plan.Destination) && File.Exists(plan.Source)
+                        && new FileInfo(plan.Source).Length == new FileInfo(plan.Destination).Length;
+                if (sourceOk) ok++; else bad++;
+                reporter.Advance("verify", "校验副本：" + Path.GetFileName(plan.Source), index + 1, plans.Count);
+            }
+            return (ok, bad);
+        }
+
+        private static (int Deleted, int Skipped) DeleteOriginals(IReadOnlyList<OrientationSortPlan> plans,
+            OrientationDetectionMode mode, SortManifestSession manifest, Reporter reporter, Func<bool>? isCancelled)
+        {
+            int deleted = 0, skipped = 0;
+            for (int index = 0; index < plans.Count; index++)
+            {
+                CheckCancelled(isCancelled);
+                OrientationSortPlan plan = plans[index];
+                try
+                {
+                    if (IsReview(plan) || !Videos.Contains(Path.GetExtension(plan.Source)))
+                    { skipped++; if (IsReview(plan)) KeepForReview(plan, plan.Error); else plan.Status = "image_original_kept"; continue; }
+                    if (!OrientationRecognitionPolicy.Accepts(plan.OrientationSource, mode))
+                    { skipped++; KeepForReview(plan, "视频缺少当前策略的有效识别结论，原位保留待人工确认"); continue; }
+                    if (SortManifestStore.SamePath(plan.Source, plan.Destination)) { skipped++; continue; }
+                    manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.Destination);
+                    if (!Matches(plan) || !File.Exists(plan.Destination)) { skipped++; continue; }
+                    SortFileIdentity expected = SortManifestStore.ReadIdentity(plan.Source);
+                    if (SortManifestStore.ReadIdentity(plan.Destination) != expected)
+                    { plan.Status = "delete_copy_content_mismatch"; plan.Error = "分类副本 SHA256 不匹配，未删除原件"; skipped++; continue; }
+                    int entry = manifest.Begin("Delete", plan.Source, plan.Destination, expected.Sha256, expected.Length);
+                    try
+                    {
+                        if (!Matches(plan)) throw new SortFileVerificationException("删除前原件状态改变");
+                        manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.Destination);
+                        manifest.CommitRemoval(entry, () => OrientationFileSafety.VerifiedRemove(manifest.Root, plan.Source, plan.Destination, expected));
+                    }
+                    catch (SortFileVerificationException)
+                    {
+                        manifest.Mark(entry, "NotApplied"); plan.Status = "delete_verification_changed";
+                        plan.Error = "删除前文件发生变化，未删除原件"; skipped++; continue;
+                    }
+                    plan.Status = "original_deleted_after_verify"; deleted++;
+                }
+                finally { reporter.Advance("delete", "删除原位置素材：" + Path.GetFileName(plan.Source), index + 1, plans.Count); }
+            }
+            return (deleted, skipped);
+        }
+
+        private static string ReportFolder(string root, string relative) => relative == "_orientation_sort_reports"
+            ? SortManifestStore.CheckStatePath(SorterStatePaths.Reports(root))
+            : SortManifestStore.CheckPath(root, Path.Combine(root, relative));
+
+        private static string WriteReport(string root, string relative, IReadOnlyList<OrientationSortPlan> plans)
+        {
+            bool local = relative == "_orientation_sort_reports";
+            string directory = ReportFolder(root, relative);
+            Directory.CreateDirectory(directory);
+            string file = Path.Combine(directory, "orientation_sort_"
+                + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + "_" + Guid.NewGuid().ToString("N") + ".csv");
+            string path = local ? SortManifestStore.CheckStatePath(file) : SortManifestStore.CheckPath(root, file);
+            using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
+            writer.WriteLine("group_name,group_folder,category_name,status,width,height,rotation,display_width,display_height,orientation_source,visual_rotation,visual_score,source,destination,archive_destination,error");
+            foreach (OrientationSortPlan plan in plans)
+            {
+                object?[] fields = { plan.GroupName, plan.GroupFolder, plan.CategoryName, plan.Status, plan.Width, plan.Height, plan.Rotation,
+                    plan.DisplayWidth, plan.DisplayHeight, plan.OrientationSource, plan.VisualRotation, plan.VisualScore, plan.Source, plan.Destination,
+                    plan.Status == "original_archived" ? plan.ArchiveDestination : string.Empty, plan.Error };
+                writer.WriteLine(string.Join(",", fields.Select(value => Csv(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty))));
+            }
+            return path;
+        }
+
+        private static string Csv(string value) => value.IndexOfAny(new[] { ',', '"', '\n', '\r' }) < 0 ? value : "\"" + value.Replace("\"", "\"\"") + "\"";
+
+        private static void Complete(OrientationSortResult result)
+        {
+            result.Copied = result.Plans.Count(plan => plan.WasCopied);
+            result.Skipped = result.Plans.Count(plan => !plan.WasCopied && plan.Category != "review");
+            result.Review = result.Plans.Count(plan => plan.Category == "review");
+            result.StatusCounts = result.Plans.GroupBy(plan => plan.Status).ToDictionary(group => group.Key, group => group.Count());
+            result.Summary = result.Plans.GroupBy(plan => plan.GroupName).ToDictionary(group => group.Key,
+                group => (IReadOnlyDictionary<string, int>)group.GroupBy(plan => plan.CategoryName).ToDictionary(category => category.Key, category => category.Count()));
+            result.Success = result.ExitCode == 0;
+            if (result.Message.Length == 0) result.Message = $"方向整理{(result.Success ? "完成" : "未全部完成")}：复制 {result.Copied}，跳过 {result.Skipped}，待确认 {result.Review}。";
+        }
+
+        private static void CheckCancelled(Func<bool>? isCancelled)
+        {
+            if (isCancelled?.Invoke() == true) throw new OperationCanceledException("用户已取消。");
+        }
+
+        private static void Parallel<T>(IEnumerable<T> items, int workers, Func<bool>? isCancelled, Action<T> action)
+        {
+            try
+            {
+                System.Threading.Tasks.Parallel.ForEach(items, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(workers, 1, 32) }, (item, state) =>
+                {
+                    if (state.ShouldExitCurrentIteration) return;
+                    try { CheckCancelled(isCancelled); action(item); }
+                    catch { state.Stop(); throw; }
+                });
+            }
+            catch (AggregateException error)
+            {
+                Exception[] failures = error.Flatten().InnerExceptions.ToArray();
+                Exception failure = failures.FirstOrDefault(item => item is not OperationCanceledException) ?? failures[0];
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+                throw;
+            }
+        }
+
+        private sealed class Reporter
+        {
+            private readonly object _mutex = new object();
+            private readonly Action<OrientationSortProgress>? _progress;
+            private readonly Dictionary<string, int> _stageCounts = new Dictionary<string, int>();
+            private long _completed, _total;
+
+            internal Reporter(Action<OrientationSortProgress>? progress) { _progress = progress; }
+            internal void SetTotal(long total) { lock (_mutex) _total = total; }
+            internal void Emit(string stage, string message, int current, int total)
+            {
+                lock (_mutex) _progress?.Invoke(new OrientationSortProgress
+                {
+                    Stage = stage, Message = message, Current = current, Total = total, Completed = _completed, TotalUnits = _total,
+                    Percent = _total == 0 ? 0 : Math.Min(100, Math.Round(_completed * 100.0 / _total, 1))
+                });
+            }
+            internal void Advance(string stage, string message, int current, int total)
+            {
+                lock (_mutex)
+                {
+                    _completed++;
+                    int stageCount = _stageCounts.GetValueOrDefault(stage) + 1;
+                    _stageCounts[stage] = stageCount;
+                    Emit(stage, message, current == 0 ? stageCount : current, total);
+                }
+            }
+        }
+    }
+}

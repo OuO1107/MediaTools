@@ -4,20 +4,11 @@
     <RootNamespace>MediaTools.Shared</RootNamespace>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
-  <!-- 纯源码白名单：保留旧命名空间，不引用旧 Core 程序集，也不复制源码。 -->
   <ItemGroup>
-    <Compile Include="..\..\..\src\MediaTools.Core\Settings\AppSettings.cs" Link="Settings\AppSettings.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Core\AppPaths.cs" Link="AppPaths.cs" />
-    <Compile Include="..\..\..\src\MediaTools.Core\Logging\AppLog.cs" Link="Logging\AppLog.cs" />
-    <Compile
-      Include="..\..\..\src\MediaTools.Core\Platform\ExternalProcessRunner.cs"
-      Link="Platform\ExternalProcessRunner.cs"
-    />
-    <Compile Include="..\..\..\src\MediaTools.Core\Platform\ToolLocator.cs" Link="Platform\ToolLocator.cs" />
+    <Compile Include="Settings\AppSettings.cs" />
+    <Compile Include="AppPaths.cs" />
+    <Compile Include="Logging\AppLog.cs" />
+    <Compile Include="Platform\ExternalProcessRunner.cs" />
+    <Compile Include="Platform\ToolLocator.cs" />
   </ItemGroup>
-  <!--
-    AppPaths/AppLog 是 Sorter 的必要传递依赖，但仍带旧目录语义。
-    第 0 段宿主不调用它们、不读取旧设置。设置/日志隔离须在接业务前另定，
-    不链接 SettingsStore，也不以改旧源码或复制替身绕过。
-  -->
 </Project>

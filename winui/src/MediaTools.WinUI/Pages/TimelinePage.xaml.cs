@@ -26,8 +26,6 @@ namespace MediaTools.WinUI.Pages
     {
         private readonly SettingsService _settings;
         private readonly DispatcherTimer _progressTimer;
-        private bool _checkingPython;
-        private bool _pythonCheckPending;
         private CancellationTokenSource? _cancellation;
         private TimelineFeedback? _feedback;
         private StudioTaskHandle? _shellTask;
@@ -41,12 +39,19 @@ namespace MediaTools.WinUI.Pages
         private bool _canvasResourcesSubscribed;
 
         private bool IsBusy => _cancellation is not null;
-        private bool IsLocked => IsBusy || _scanning || _selecting || _opening || _checkingPython;
+        private bool IsLocked => IsBusy || _scanning || _selecting || _opening;
 
         public TimelinePage()
         {
             InitializeComponent();
             _settings = ((App)Application.Current).Settings;
+            var saved = _settings.Snapshot;
+            if (saved.LegacyMigration is not null)
+            {
+                TimecodeBox.SelectedIndex = saved.Resolve.TimecodeMode == 1 ? 1 : 0;
+                OpenAfterBox.IsOn = saved.Resolve.OpenOutputAfterConvert;
+                OutputPathBox.Text = saved.Resolve.OutputDirectory ?? string.Empty;
+            }
             TimelineBoard.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
             NavigationCacheMode = NavigationCacheMode.Required;
             _progressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
@@ -74,48 +79,7 @@ namespace MediaTools.WinUI.Pages
                 }
             }
             if (IsBusy) _progressTimer.Start();
-            _pythonCheckPending = true;
             UpdateControls();
-        }
-
-        private async Task CheckPythonAsync()
-        {
-            _checkingPython = true;
-            PythonFeedback.Title = "正在检查 Python…";
-            PythonFeedback.Severity = InfoBarSeverity.Informational;
-            PythonFeedback.Message = string.Empty;
-            PythonFeedback.IsOpen = true;
-            UpdateControls();
-            try
-            {
-                ToolOptions tools = _settings.Snapshot.Tools;
-                ToolStatus python = await Task.Run(() => TimelinePageSupport.ProbePython(tools));
-                ShowPythonStatus(python);
-            }
-            catch (Exception error)
-            {
-                ShowPythonStatus(new ToolStatus { Impact = "Python 检查失败：" + error.Message + " " + TimelinePageSupport.PythonLocationHint });
-            }
-            finally
-            {
-                _checkingPython = false;
-                UpdateControls();
-            }
-        }
-
-        private void ShowPythonStatus(ToolStatus python)
-        {
-            PythonFeedback.Title = "Python 不可用，时间线转换无法开始";
-            PythonFeedback.Message = python.Impact;
-            PythonFeedback.Severity = InfoBarSeverity.Warning;
-            PythonFeedback.IsOpen = !python.Found;
-        }
-
-        private void OnGoSettings(object sender, RoutedEventArgs args)
-        {
-            if (IsLocked) return;
-            if (Frame.Navigate(typeof(SettingsPage), "tools")) Frame.BackStack.Clear();
-            else ShowPageError("无法打开设置", "请从侧栏打开设置的外部工具组。");
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs args)
@@ -140,7 +104,6 @@ namespace MediaTools.WinUI.Pages
 
         private void UpdateControls()
         {
-            GoSettingsButton.IsEnabled = !IsLocked;
             RootPathBox.IsEnabled = !IsLocked;
             PickRootButton.IsEnabled = !IsLocked;
             ScanButton.IsEnabled = !IsLocked;
@@ -150,18 +113,11 @@ namespace MediaTools.WinUI.Pages
             OutputPathBox.IsEnabled = !IsLocked;
             PickOutputButton.IsEnabled = !IsLocked;
             OpenAfterBox.IsEnabled = !IsLocked;
-            // 保留可点入口；启动时再次检查当前设置，缺工具时明示并由既有服务拒绝。
             ConvertButton.IsEnabled = !IsLocked && DraftList.SelectedItem is DraftEntry;
             CancelButton.Visibility = _converting ? Visibility.Visible : Visibility.Collapsed;
             CancelButton.IsEnabled = _converting && IsBusy && !_cancellation!.IsCancellationRequested;
             OpenOutputButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_resultOutput);
-            // 所有操作解锁都经过这里；忙时回页的检查挂起到空闲，不改本次转换快照。
-            if (_isActive && _pythonCheckPending && !IsLocked)
-            {
-                _pythonCheckPending = false;
-                _ = CheckPythonAsync();
-            }
-            else if (_isActive && _pendingDraft is string path && !IsLocked)
+            if (_isActive && _pendingDraft is string path && !IsLocked)
             {
                 _pendingDraft = null; RootPathBox.Text = path; _ = DiscoverAsync(path);
             }
@@ -365,7 +321,6 @@ namespace MediaTools.WinUI.Pages
                 TimecodeBox.SelectedIndex, OutputPathBox.Text, OpenAfterBox.IsOn);
             string output = TimelinePageSupport.OutputFor(draft, options.OutputDirectory);
             ToolOptions tools = _settings.Snapshot.Tools;
-            ToolStatus? pythonStatus = null;
             var cancellation = new CancellationTokenSource();
             var feedback = new TimelineFeedback();
             int cancellationObserved = 0;
@@ -398,17 +353,16 @@ namespace MediaTools.WinUI.Pages
                 ConvertResult result = await Task.Run(() =>
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
-                    // 旧服务以命令行传参，拒绝引号／换行；输出必须是完整本地路径。
                     if (output.IndexOfAny(new[] { '"', '\r', '\n' }) >= 0
                         || draft.JsonPath.IndexOfAny(new[] { '"', '\r', '\n' }) >= 0
                         || !Path.IsPathFullyQualified(output))
                         throw new ArgumentException("输出目录须为完整路径，路径不能含引号或换行。");
-                    options.OutputDirectory = TimelinePageSupport.NormalizeOutputForService(output);
-                    ToolStatus python = TimelinePageSupport.ProbePython(tools, () => cancellation.IsCancellationRequested);
-                    pythonStatus = python;
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    if (!python.Found) feedback.Log(python.Impact);
-                    return new ResolveConversionService().Convert(draft, options, python,
+                    return new ResolveConversionService().Convert(new ResolveConversionRequest
+                        {
+                            InputPath = draft.JsonPath, OutputDirectory = output,
+                            OutputTypes = options.TimecodeMode == 1 ? "audio_comp" : "audio_df",
+                            FfprobePath = ToolLocator.LocateFfprobe(tools, false).Path
+                        },
                         progress => { feedback.ReportProgress(progress); _shellTask?.Report(progress.Percent <= 0 ? null : progress.Percent, progress.Message); }, feedback.Log, () =>
                         {
                             if (!cancellation.IsCancellationRequested) return false;
@@ -416,7 +370,6 @@ namespace MediaTools.WinUI.Pages
                             return true;
                         });
                 });
-                if (pythonStatus is not null) ShowPythonStatus(pythonStatus);
                 // 服务返回即结束可取消阶段；打开目录期间不能再改写转换状态。
                 _converting = false;
                 _progressTimer.Stop();
