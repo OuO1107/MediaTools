@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Services.Updates;
+using MediaTools.Core;
 using Microsoft.UI.Xaml;
 
 namespace MediaTools.WinUI;
@@ -29,13 +30,14 @@ internal sealed class StudioUpdateCoordinator : IDisposable, IUpdateInstallHost
     {
         _shell = shell; _app = (App)Application.Current;
         if (_app.Settings.FilePath is string path) TokenStore = new(Path.GetDirectoryName(path)!);
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string local = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? global::MediaTools.Core.AppPaths.TestRoot : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         _source = new(CurrentVersion, () => TokenStore?.Read());
         _service = new(_source, CurrentVersion, Path.Combine(local, "MediaTools", "updates"));
         _service.Changed += OnChanged;
     }
     internal async Task StartAutomaticCheckAsync()
     {
+        if (string.Equals(Environment.GetEnvironmentVariable("MEDIA_TOOLS_DISABLE_UPDATES"), "1", StringComparison.Ordinal)) return;
         try
         {
             await Task.Delay(3000, _lifetime.Token);

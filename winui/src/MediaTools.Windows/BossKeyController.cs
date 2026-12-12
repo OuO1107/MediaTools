@@ -44,6 +44,8 @@ namespace MediaTools.Windows.BossKey
         public BossKeyPreferences Preferences { get; }
         public BossKeyViewState Snapshot { get { lock (_stateLock) return _state; } }
         internal Task AutomaticStart { get; }
+        public static Func<bool>? TestIsolationProbe { get; set; }
+        private static bool TestIsolationEnabled => TestIsolationProbe?.Invoke() == true;
 
         public BossKeyController(nint window, string? settingsDirectory)
             : this(window, settingsDirectory, null, TimeSpan.FromSeconds(20)) { }
@@ -58,8 +60,9 @@ namespace MediaTools.Windows.BossKey
             _automaticStartTimeout = automaticStartTimeout;
             Preferences = new BossKeyPreferences(settingsDirectory);
             _ = WatchAsync();
-            // 唯一窗口级实例只在构造时排队一次；不阻塞主窗启动，不在看护或离页时重试。
-            AutomaticStart = Task.Run(TryAutomaticStartAsync);
+            // 测试根内绝不触发用户计划任务、提权守护或管理员恢复账本。
+            AutomaticStart = TestIsolationEnabled
+                ? Task.CompletedTask : Task.Run(TryAutomaticStartAsync);
         }
 
         internal static ProcessStartInfo ScheduledTaskStartInfo()
@@ -193,6 +196,8 @@ namespace MediaTools.Windows.BossKey
 
         public async Task StartAsync()
         {
+            if (TestIsolationEnabled)
+                throw new InvalidOperationException("自动化隔离模式下已禁用老板键提权守护。");
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -359,7 +364,8 @@ namespace MediaTools.Windows.BossKey
                             BossKeyPacket status = await ExchangeAsync("ping").ConfigureAwait(false);
                             State("运行中", status.Detail, true, false, status);
                         }
-                        else ReapExited(); // 仅保留手动runas断联后的旧进程防重拉守卫。
+                        else if (!TestIsolationEnabled)
+                            ReapExited(); // 仅保留手动runas断联后的旧进程防重拉守卫。
                     }
                     catch (Exception error) { Disconnect("看护检测断联：" + Describe(error)); }
                     finally { _gate.Release(); }

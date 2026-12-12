@@ -24,6 +24,8 @@ public sealed partial class MainWindow : Window
     private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
     private string _currentPage = "home";
+    internal string CurrentPageForDiagnostics => _currentPage;
+    internal string FocusedControlForDiagnostics => GetFocusedControlName();
     private string? _taskPage;
     private readonly DispatcherTimer _shellTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly DispatcherTimer _appearanceTimer = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -278,6 +280,26 @@ public sealed partial class MainWindow : Window
         {
             if (!_saveFailed) { _saveFailed = true; Host.ReportRuntimeFailure("外壳偏好保存失败，本次继续使用；原设置未覆盖。", error); ShowToast("偏好未保存，请检查设置文件权限"); }
         }
+    }
+
+    private string GetFocusedControlName()
+    {
+        try
+        {
+            DependencyObject? current = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as DependencyObject;
+            while (current is not null && current != ShellRoot)
+            {
+                if (current is FrameworkElement element)
+                {
+                    string id = AutomationProperties.GetAutomationId(element);
+                    if (!string.IsNullOrWhiteSpace(id)) return id;
+                    if (!string.IsNullOrWhiteSpace(element.Name)) return element.Name;
+                }
+                current = VisualTreeHelper.GetParent(current);
+            }
+        }
+        catch (Exception error) { StartupTrace.Failure("Studio.FocusedControl", error); }
+        return "未知";
     }
 
     private void OnThemeClick(object sender, RoutedEventArgs args) => ToggleTheme();

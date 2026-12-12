@@ -22,7 +22,7 @@ public sealed record LutDropPlan(string? LutPath, string? MediaPath, bool MediaI
 /// </summary>
 public static class LutDropClassifier
 {
-    public static readonly string[] CubeExtensions = { ".cube", ".3dl" };
+    public static readonly string[] CubeExtensions = { ".cube" };
     public static readonly string[] ImageExtensions =
         { ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".gif", ".avif" };
     public static readonly string[] VideoExtensions =

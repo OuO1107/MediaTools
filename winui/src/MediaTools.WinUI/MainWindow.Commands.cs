@@ -7,6 +7,8 @@ using System.Linq;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
+using MediaTools.WinUI.Pages;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using VirtualKey = global::Windows.System.VirtualKey;
@@ -15,7 +17,7 @@ using global::Windows.UI.Core;
 namespace MediaTools.WinUI;
 
 /// <summary>后续阶段可用真实发现结果替换自己的命令组，不放演示草稿。</summary>
-internal sealed record StudioCommand(string Group, string Title, Action Execute, string Keywords = "") : INotifyPropertyChanged
+internal sealed record StudioCommand(string Group, string Title, Action Execute, string Keywords = "", string AutomationKey = "", string AutomationId = "", string AutomationName = "") : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     public string Icon => Group == "页面" ? "\uE80F" : Group.Contains("草稿", StringComparison.Ordinal) ? "\uE714" : "\uE768";
@@ -168,7 +170,8 @@ public sealed partial class MainWindow
     }
     private void FilterCommands()
     {
-        var commands = StudioPages.Order.Select(page => new StudioCommand("页面", StudioPages.Title(page), () => NavigateTo(page), page)).ToList();
+        var commands = StudioPages.Order.Select(page => new StudioCommand("页面", StudioPages.Title(page), () => NavigateTo(page), page,
+            "page:" + page)).ToList();
         commands.Add(new("操作", "切换深色 / 浅色", ToggleTheme, "theme"));
         commands.Add(new("操作", "录制新的老板键", () =>
         {
@@ -176,8 +179,21 @@ public sealed partial class MainWindow
         }, "热键"));
         commands.AddRange(_commandProviders.Values.SelectMany(value => value));
         string query = CommandQuery.Text.Trim();
-        var filtered = commands.Where(c => c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) || c.Keywords.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        CommandResults.ItemsSource = filtered.Select((command, index) => command with { GroupVisibility = index == 0 || filtered[index - 1].Group != command.Group ? Visibility.Visible : Visibility.Collapsed }).ToArray();
+        var filtered = commands.Where(c => c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            || c.Keywords.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || c.AutomationKey.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToArray();
+        var visible = filtered.Select((command, index) => command with { GroupVisibility = index == 0 || filtered[index - 1].Group != command.Group ? Visibility.Visible : Visibility.Collapsed }).ToArray();
+        for (int index = 0; index < visible.Length; index++)
+        {
+            string key = visible[index].AutomationKey.Length == 0
+                ? string.Join("\n", visible[index].Group, visible[index].Title, visible[index].Keywords) : visible[index].AutomationKey;
+            visible[index] = visible[index] with
+            {
+                AutomationId = StudioAutomationIds.ForStableKey("StudioCommandItem", key),
+                AutomationName = visible[index].Title
+            };
+        }
+        CommandResults.ItemsSource = visible;
         CommandResults.SelectedIndex = filtered.Length > 0 ? 0 : -1;
         CommandEmptyText.Visibility = filtered.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (CommandOverlay.Visibility == Visibility.Visible)
