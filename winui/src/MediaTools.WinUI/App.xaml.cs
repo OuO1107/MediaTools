@@ -42,7 +42,7 @@ namespace MediaTools.WinUI
                 if (LegacySettingsMigration.Import(legacy, data.LocalPath, guardLegacyInstance: true))
                     RuntimeWarning = "已导入旧设置，原文件未改。请在老板键页核对窗口及热键。";
                 Settings = new SettingsService(new JsonSettingsStore(data.LocalPath));
-                StartupTrace.Mark("App.Settings.end");
+                StartupTrace.Mark("App.Settings.end CanSave=" + Settings.CanSave);
             }
             catch (Exception error)
             {
@@ -144,6 +144,7 @@ namespace MediaTools.WinUI
             {
                 _tray = new TrayApplicationIcon(_window.DispatcherQueue,
                     () => _window?.ShowFromTray(), () => _window?.CloseForExit());
+                StartupTrace.Mark("App.TrayAvailable=" + TrayAvailable);
                 LogStartup();
             }
             catch (Exception error)

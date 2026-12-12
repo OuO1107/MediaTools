@@ -157,7 +157,8 @@ $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $OutputDirectory) {
     throw "输出目录已存在，拒绝覆盖旧包：$OutputDirectory"
 }
-New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+. (Join-Path $PSScriptRoot 'studio_publish_directory.ps1')
+New-StudioPublishDirectory -Path $OutputDirectory
 
 Write-Step "3/5 发布自包含程序 → $OutputDirectory"
 $publishArgs = @(
@@ -273,6 +274,7 @@ Write-Ok '成品复核通过：5 个 FFmpeg DLL / 模型 / 老板键 / 图标 / 
 
 # ---------------------------------------------------------------- 5. 清单与报告
 Write-Step '5/5 生成 SHA256SUMS.txt 与 build-report.txt'
+Assert-StudioPublishIntegrity -Path $OutputDirectory
 $files = Get-ChildItem -LiteralPath $OutputDirectory -Recurse -File |
     Sort-Object FullName
 $lines = foreach ($file in $files) {

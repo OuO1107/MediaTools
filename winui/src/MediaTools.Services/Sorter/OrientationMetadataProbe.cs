@@ -8,7 +8,9 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+#if MEDIATOOLS_BUNDLED_MEDIA
 using MediaTools.Services.Orientation;
+#endif
 
 namespace MediaTools.Modules.Sorter
 {
@@ -23,6 +25,7 @@ namespace MediaTools.Modules.Sorter
         internal static OrientationMetadata Probe(string path, string ffprobe, Func<bool>? isCancelled)
         {
             if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+#if MEDIATOOLS_BUNDLED_MEDIA
             if (!File.Exists(ffprobe) && InProcessMediaProbe.IsAvailable)
             {
                 if (InProcessMediaProbe.TryProbe(path, out var stream))
@@ -30,6 +33,7 @@ namespace MediaTools.Modules.Sorter
                         { DurationSeconds = stream.DurationSeconds, InProcess = true };
                 return new OrientationMetadata(null, null, 0, null, null, stream.Error ?? "无法读取视频方向，请人工确认。") { InProcess = true };
             }
+#endif
             try
             {
                 var start = new ProcessStartInfo(ffprobe)
