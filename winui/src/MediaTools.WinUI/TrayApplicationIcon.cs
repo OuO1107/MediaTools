@@ -30,7 +30,8 @@ namespace MediaTools.WinUI
             _image = LoadIcon();
             _tray = new TaskbarIcon
             {
-                Id = new Guid("36676754-123C-4A4A-B0B0-3A8BEE33E66B"),
+                Id = TrayRegistrationId.FromExecutable(Environment.ProcessPath
+                    ?? throw new InvalidOperationException("无法确定主程序路径，不能创建托盘标识。")),
                 ToolTipText = "素材工作台",
                 Icon = _image,
                 ContextMenuMode = ContextMenuMode.PopupMenu,

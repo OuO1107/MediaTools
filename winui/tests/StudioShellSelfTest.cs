@@ -4,7 +4,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using MediaTools.WinUI;
 using MediaTools.WinUI.Settings;
 using Microsoft.UI.Xaml;
@@ -89,6 +92,7 @@ internal static class StudioShellSelfTest
         Check(!Directory.EnumerateFiles(args[0], ".settings-*").Any(), "失败临时文件清理");
 
         ShellContracts(args.Length > 1 ? args[1] : null);
+        SorterPageSupportSelfTest.Run();
         Console.WriteLine($"PASS_STUDIO_SHELL checks={_checks}; 平台资源替身不代替 WinUI 真机验收");
         return 0;
     }
@@ -217,11 +221,53 @@ internal static class StudioShellSelfTest
         Check(tray.Contains("ExtractAssociatedIcon", StringComparison.Ordinal)
             && tray.Contains("if (!File.Exists(path)) continue;", StringComparison.Ordinal),
             "日志 托盘图标多重兜底，不再依赖固定 .ico");
+        string fixedTrayId = "36676754-123C-4A4A-B0B0-3A8BEE33E66B";
+        Check(!tray.Contains(fixedTrayId, StringComparison.Ordinal)
+            && tray.Contains("TrayRegistrationId.FromExecutable", StringComparison.Ordinal),
+            "托盘注册标识由当前程序路径生成，不在不同安装路径间冲突");
+        string trayPath = Path.GetFullPath(Path.Combine(root, "MediaTools.WinUI.exe")).ToUpperInvariant();
+        byte[] trayHash = SHA256.HashData(Encoding.UTF8.GetBytes(trayPath));
+        byte[] secondTrayHash = SHA256.HashData(Encoding.UTF8.GetBytes(trayPath));
+        trayHash[6] = (byte)((trayHash[6] & 0x0F) | 0x80);
+        trayHash[8] = (byte)((trayHash[8] & 0x3F) | 0x80);
+        secondTrayHash[6] = (byte)((secondTrayHash[6] & 0x0F) | 0x80);
+        secondTrayHash[8] = (byte)((secondTrayHash[8] & 0x3F) | 0x80);
+        Guid trayId = new Guid(trayHash.AsSpan(0, 16));
+        Check(trayId == TrayRegistrationId.FromExecutable(Path.Combine(root, "MediaTools.WinUI.exe")),
+            "产品托盘标识与 SHA256 路径算法一致");
+        Check(trayId == new Guid(secondTrayHash.AsSpan(0, 16)), "同一托盘程序路径重复计算获得稳定标识");
+        byte[] liteHash = SHA256.HashData(Encoding.UTF8.GetBytes(Path.Combine(Path.GetDirectoryName(trayPath)!, "lite", "MediaTools.WinUI.exe").ToUpperInvariant()));
+        liteHash[6] = (byte)((liteHash[6] & 0x0F) | 0x80);
+        liteHash[8] = (byte)((liteHash[8] & 0x3F) | 0x80);
+        Check(trayId != new Guid(liteHash.AsSpan(0, 16)), "独立轻量包路径获得独立托盘标识");
         Check(!settings.Contains("UseShellExecute = true", StringComparison.Ordinal)
             && settings.Contains("explorer.exe", StringComparison.Ordinal)
             && settings.Contains("throw new FileNotFoundException", StringComparison.Ordinal),
             "日志 打开目录改用 explorer.exe 且路径不存在时给准确提示");
+        XDocument bossKeyPage = XDocument.Load(Path.Combine(root, @"winui\src\MediaTools.WinUI\Pages\BossKeyPage.xaml"));
+        XNamespace xamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
+        foreach (string name in new[] { "PresetNameBox", "SavePresetButton", "RenamePresetButton", "DeletePresetButton" })
+        {
+            XElement? control = bossKeyPage.Root!.DescendantsAndSelf()
+                .SingleOrDefault(element => (string?)element.Attribute(xamlNamespace + "Name") == name);
+            Check(control is not null && !control.Ancestors().Any(ancestor =>
+                    string.Equals((string?)ancestor.Attribute("Visibility"), "Collapsed", StringComparison.Ordinal)),
+                "老板键场景管理入口保持可见：" + name);
+        }
+        string sorterPage = Source(root, @"winui\src\MediaTools.WinUI\Pages\SorterPage.xaml");
+        foreach (string name in new[] { "SamplesSelector", "FixRotationPanel", "DeleteOriginalsToggle" })
+            Check(!sorterPage.Contains($"x:Name=\"{name}\"", StringComparison.Ordinal), "整理页不显示废弃控件：" + name);
+        string sorterSupport = Source(root, @"winui\src\MediaTools.WinUI\Pages\SorterPageSupport.cs");
+        Check(!sorterSupport.Contains("options.AccurateSamples", StringComparison.Ordinal),
+            "扫描签名不依赖未接入的抽帧设置");
+        string bossKeyUiCheck = Source(root, @"winui\tools\verify_bosskey_ui_v2.py");
+        Check(bossKeyUiCheck.Contains("PresetManagementBorder", StringComparison.Ordinal)
+            && bossKeyUiCheck.Contains("SavePresetButton", StringComparison.Ordinal)
+            && bossKeyUiCheck.Contains("RenamePresetButton", StringComparison.Ordinal)
+            && bossKeyUiCheck.Contains("DeletePresetButton", StringComparison.Ordinal),
+            "老板键接线检查覆盖场景管理控件");
     }
+
 
     private static int SecondsNear(string source, string field)
     {

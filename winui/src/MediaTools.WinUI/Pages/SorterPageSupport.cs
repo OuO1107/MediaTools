@@ -6,7 +6,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Sorter;
 
@@ -27,12 +26,15 @@ namespace MediaTools.WinUI.Pages
             return $"按后缀分类　·　分组：{group}\n同卷移动，跨卷复制后删除源文件；同名保留原件。";
         }
 
+        public static string DescribeAdvancedOptions(SorterOptions options) =>
+            $"方向识别并发数：{Math.Clamp(options.Workers, 1, 32)}；ONNX 按实际置信度自动核验最多三帧。";
+
         // 最近目录/清单是索引，不影响识别；其它页面选项变化均废弃事前扫描。
         public static string CreateScanSignature(string root, SorterOptions options, bool openOutput, ToolOptions? tools = null) =>
             string.Join("\n", root.TrimEnd('\\', '/'),
-                options.OrientationMode, options.GroupMode, options.Workers, options.AccurateSamples,
+                options.OrientationMode, options.GroupMode, options.Workers,
                 options.SortByOrientation, options.EnableDirectMl, options.OnnxModelPath,
-                options.DeleteOriginalsAfterVerify, openOutput, tools?.FfprobePath, tools?.FfmpegPath);
+                openOutput, tools?.FfprobePath, tools?.FfmpegPath);
 
         public static IReadOnlyList<SorterScanGroup> BuildScanGroups(ScanSummary summary)
         {
@@ -93,17 +95,16 @@ namespace MediaTools.WinUI.Pages
             3 => MediaOrientation.Image, _ => MediaOrientation.Review
         };
 
-        public static string DescribeCategories(IEnumerable<MediaFile> files)
-        {
-            int[] counts = GetCategoryCounts(files);
-            return $"后缀统计：视频 {counts[0]}　·　图片/RAW {counts[3]}　·　需处理 {counts[4]}";
-        }
-
         public static string DescribeResult(SortResult result)
         {
             // 准确模式中断且没收到 RESULT 时，默认零不是实际已执行数量。
             if (!result.Success)
+            {
+                if (result.Copied == 0 && result.Skipped == 0 && result.Review == 0
+                    && result.Message.Contains("已取消", StringComparison.Ordinal))
+                    return result.Message + "\n执行计数未知；请保留清单并逐项核对后重试。";
                 return result.Message + $"\n已整理 {result.Copied} 项；请保留结果记录，处理失败项后重试。";
+            }
             string warning = ReportWarning(result);
             return $"已整理 {result.Copied}　·　跳过 {result.Skipped}　·　需人工确认 {result.Review}"
                 + (warning.Length > 0 ? "\n" + warning : string.Empty);
@@ -260,25 +261,14 @@ namespace MediaTools.WinUI.Pages
         private readonly object _gate = new object();
         private readonly Queue<string> _lines = new Queue<string>();
         private SorterProgressView? _pending;
-        private readonly bool _accurate;
-        private readonly bool _deleteOriginals;
-        private bool _executing;
         private int _percent;
-        private int _stage;
         private int _totalLines;
         private string _firstProblem = string.Empty;
-        private static readonly Regex Counter = new Regex(@"(\d+)\s*/\s*(\d+)", RegexOptions.CultureInvariant);
 
         private int[]? _counts;
 
         /// <summary>最近一条携带五项计数的进度快照；UI 线程定时取用，避免跨线程刷界面。</summary>
         public int[]? LatestCounts { get { lock (_gate) return _counts; } }
-
-        public SorterFeedback(bool accurate = false, bool deleteOriginals = false)
-        {
-            _accurate = accurate;
-            _deleteOriginals = deleteOriginals;
-        }
 
         public int RetainedLineCount { get { lock (_gate) return _lines.Count; } }
         public string FirstProblem { get { lock (_gate) return _firstProblem; } }
@@ -290,66 +280,15 @@ namespace MediaTools.WinUI.Pages
                 // 五项实时计数单独留存：页面按 120ms 节拍取用，不跟着消息文本走。
                 if (value.Counts is { Length: >= 5 } counts) _counts = (int[])counts.Clone();
                 string message = value.Message ?? string.Empty;
-                if (value.IsBatchProgress || message.StartsWith("按后缀整理 ", StringComparison.Ordinal))
+                if (value.IsBatchProgress)
                 {
                     _percent = Math.Clamp(value.Percent, _percent, 99);
                     _pending = new SorterProgressView(_percent, message, false);
                 }
-                else if (message.StartsWith("识别 ", StringComparison.Ordinal))
-                    SetProgress(1, 0, _accurate ? 5 : 40, message,
-                        _accurate ? "准备内容识别（预检）：" : "识别：");
-                else if (message.StartsWith("识别方向 ", StringComparison.Ordinal) && !_executing)
-                    SetProgress(2, _accurate ? 5 : 0, 40, message, "内容识别：");
-                else if (message.StartsWith("处理 ", StringComparison.Ordinal))
-                    SetProgress(3, 40, 95, message, "搬运与核验：");
-                else if (message.StartsWith("复制分类 ", StringComparison.Ordinal))
-                {
-                    _executing = true;
-                    SetProgress(3, 40, 75, message, "搬运：");
-                }
-                else if (message.StartsWith("校验副本 ", StringComparison.Ordinal))
-                    SetProgress(4, 75, _deleteOriginals ? 85 : 90, message, "核验：");
-                else if (message.StartsWith("删除原位置素材 ", StringComparison.Ordinal))
-                {
-                    SetProgress(5, 85, 94, message, "核验后清理：");
-                }
-                else if (message.StartsWith("写入整理报告", StringComparison.Ordinal))
-                    SetBoundary(7, 99, "报告已写入，正在完成清单收尾…");
-                else if (_executing && (message.StartsWith("扫描", StringComparison.Ordinal)
-                    || message.StartsWith("识别方向", StringComparison.Ordinal)))
-                    SetBoundary(3, 40, "正在准备搬运…");
-                else if (message.StartsWith("枚举", StringComparison.Ordinal)
-                    || message.StartsWith("扫描", StringComparison.Ordinal))
-                    SetBoundary(0, 0, message);
                 else
-                    // 不认识的上游消息没有可信全程分母：显示真实文字与不定条，不猜百分比。
+                    // 进度源未提供整批比例时显示不定条，不从消息文本推算百分比。
                     _pending = new SorterProgressView(_percent, message, true);
             }
-        }
-
-        private void SetProgress(int stage, int start, int end, string message, string label)
-        {
-            if (stage < _stage) return; // 并发识别的迟到回调不能把搬运阶段拉回去。
-            Match counter = Counter.Match(message);
-            int current = 0, total = 0;
-            bool known = counter.Success && int.TryParse(counter.Groups[1].Value, out current)
-                && int.TryParse(counter.Groups[2].Value, out total) && total > 0 && current <= total;
-            int candidate = start;
-            if (known) candidate += (int)((end - start) * (double)current / total);
-            // 回调中的100只属于某个阶段；清单收尾未返回前上限99。
-            int next = Math.Clamp(Math.Max(_percent, candidate), 0, 99);
-            if (stage == _stage && known && candidate < _percent) return;
-            _stage = stage;
-            _percent = next;
-            _pending = new SorterProgressView(next, label + message, !known);
-        }
-
-        private void SetBoundary(int stage, int percent, string message)
-        {
-            if (stage < _stage) return;
-            _stage = stage;
-            _percent = Math.Max(_percent, percent);
-            _pending = new SorterProgressView(_percent, message, true);
         }
 
         public SorterProgressView? PeekProgress() { lock (_gate) return _pending; }
@@ -369,15 +308,6 @@ namespace MediaTools.WinUI.Pages
             if (string.IsNullOrWhiteSpace(line)) return;
             lock (_gate)
             {
-                if (line.StartsWith("识别阶段耗时：", StringComparison.Ordinal))
-                    SetBoundary(3, 40, "识别已结束，正在准备搬运与核验…");
-                else if (line.StartsWith("启动 Python 准确模式：", StringComparison.Ordinal))
-                {
-                    _executing = true;
-                    SetBoundary(3, 40, "正在准备搬运与核验…");
-                }
-                else if (line.StartsWith("搬运阶段耗时：", StringComparison.Ordinal))
-                    SetBoundary(7, 95, "搬运与核验已结束，正在保存报告与清单…");
                 if (_firstProblem.Length == 0 && (line.Contains("失败") || line.Contains("异常")
                     || line.Contains("不可用") || line.Contains("回退") || line.Contains("拒绝")
                     || line.Contains("未能") || line.Contains("内容不同")))

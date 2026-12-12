@@ -53,7 +53,6 @@ public static class StudioTrayDesktop
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags, int left, int top, uint data, nuint extra);
     [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, nuint extra);
     [DllImport("user32.dll")] private static extern bool PeekMessage(out Message message, nint window, uint first, uint last, uint remove);
-
     public static void Click(bool right, bool twice)
     {
         for (int index = 0; index < (twice ? 2 : 1); index++)

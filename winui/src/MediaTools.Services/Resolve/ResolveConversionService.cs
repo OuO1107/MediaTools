@@ -56,15 +56,8 @@ namespace MediaTools.Modules.Resolve
                     log?.Invoke("草稿已加密，开始自动解密...");
                     ReportProgress(progress, isCancelled, 20, "解密草稿（需要剪映 videoeditor.dll）...");
                     workingJson = Path.Combine(outputDirectory, draftName + "_draft_content.decrypted.json");
-                    if (string.IsNullOrWhiteSpace(request.JianyingAppsDirectory) && new FileInfo(draftJson).Length <= Stage4DraftReader.DraftReadLimit)
-                    {
-                        var draft = Stage4DraftReader.Read(draftJson);
-                        ResolveJson.CheckCancelled(isCancelled);
-                        if (!draft.Decrypted) throw new InvalidDataException("草稿 JSON 无效，请检查草稿是否完整。");
-                        log?.Invoke("使用剪映组件：" + draft.Component);
-                        File.WriteAllText(workingJson, draft.Text, new UTF8Encoding(false));
-                    }
-                    else JianyingDraftDecryptor.Decrypt(draftJson, workingJson, request.JianyingAppsDirectory, workRoot, log, isCancelled);
+                    Stage4DraftReader.DecryptToFile(draftJson, workingJson,
+                        request.JianyingAppsDirectory, log, isCancelled);
                     log?.Invoke("已写出明文草稿：" + workingJson);
                 }
                 var summary = new ResolveConversionSummary { Draft = draftJson, Decrypted = workingJson };
@@ -158,12 +151,12 @@ namespace MediaTools.Modules.Resolve
         {
             try
             {
-                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path, new UTF8Encoding(false, true)),
+                using FileStream stream = File.OpenRead(path);
+                using JsonDocument document = JsonDocument.Parse(stream,
                     new JsonDocumentOptions { MaxDepth = 1024 });
                 return true;
             }
             catch (JsonException) { return false; }
-            catch (DecoderFallbackException) { return false; }
         }
 
         private static void ExportBase(string draft, string xml, string report, ResolveTimelineOptions options,

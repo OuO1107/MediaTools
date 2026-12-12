@@ -109,24 +109,23 @@ internal static class StudioOverhaulSelfTest
         File.WriteAllBytes(Path.Combine(sorterRoot, "photo.JPG"), new byte[77]);
         var sorter = new SorterService();
         var options = new SorterOptions { GroupMode = 1, OrientationMode = 1 };
-        ScanSummary scan = sorter.Scan(sorterRoot, options, null, null, _ => { }, null, null);
+        ScanSummary scan = sorter.Scan(sorterRoot, options, _ => { });
         Check(scan.Files.Count == 2 && scan.Files.All(file => file.SourceStateKnown) && scan.Files.Sum(file => file.SourceLength) == 200, "不解码也能读取正确体积");
         Check(SorterPageSupport.GetCategoryCounts(scan.Files).SequenceEqual(new[] { 1, 0, 0, 1, 0 }), "未知方向视频按后缀计入视频");
         Check(CategoryBlockProjection.GroupFiles(scan.Files).All(group => group.Target.Length > 0) && CategoryBlockProjection.Project(scan.Files.First(file => file.IsVideo)) != CategoryBlockKind.Review, "分组目标路径和视频色块正确");
-        Check(sorter.Scan(sorterRoot, options, null, null, _ => { }, null, null, Array.Empty<string>()).Files.Count == 0, "空白名单扫描不读取全目录");
-        Check(sorter.Scan(sorterRoot, options, null, null, _ => { }, null, null, new[] { Path.Combine(sorterRoot, "photo.JPG") }).Files.Single().SourceLength == 77, "白名单扫描只显示所选文件");
-        SortResult empty = sorter.Run(sorterRoot, options, null, null, null, _ => { }, null, Array.Empty<string>());
+        Check(sorter.Scan(sorterRoot, options, _ => { }, selectedFiles: Array.Empty<string>()).Files.Count == 0, "空白名单扫描不读取全目录");
+        Check(sorter.Scan(sorterRoot, options, _ => { }, selectedFiles: new[] { Path.Combine(sorterRoot, "photo.JPG") }).Files.Single().SourceLength == 77, "白名单扫描只显示所选文件");
+        SortResult empty = sorter.Run(sorterRoot, options, null, _ => { }, null, Array.Empty<string>());
         Check(empty.Files.Count == 0 && File.Exists(Path.Combine(sorterRoot, "clip.MOV")), "空白名单不退化为全目录");
-        SortResult moved = sorter.Run(sorterRoot, options, null, null, null, _ => { }, null, new[] { Path.Combine(sorterRoot, "clip.MOV") });
+        SortResult moved = sorter.Run(sorterRoot, options, null, _ => { }, null, new[] { Path.Combine(sorterRoot, "clip.MOV") });
         Check(moved.Success && moved.Copied == 1 && File.Exists(Path.Combine(sorterRoot, "photo.JPG")), "白名单真实整理不动未选文件");
-        Check(sorter.LastPythonLaunchAttempts == 0, "旧准确模式设置不启动方向识别");
         string conflictRoot = Path.Combine(fixture, "261211 - 副本");
         Directory.CreateDirectory(Path.Combine(conflictRoot, "261211mp4"));
         string conflictSource = Path.Combine(conflictRoot, "same.mp4");
         string conflictTarget = Path.Combine(conflictRoot, "261211mp4", "same.mp4");
         File.WriteAllBytes(conflictSource, new byte[11]);
         File.WriteAllBytes(conflictTarget, new byte[23]);
-        SortResult conflict = sorter.Run(conflictRoot, options, null, null, null, _ => { }, null);
+        SortResult conflict = sorter.Run(conflictRoot, options, null, _ => { }, null);
         Check(!conflict.Success && conflict.Copied == 0 && new FileInfo(conflictSource).Length == 11 && new FileInfo(conflictTarget).Length == 23, "同名冲突不覆盖也不删除源文件");
         Check(conflict.Files.Single().TargetPath == conflictTarget, "目标目录复用既有批次名清理规则");
         string cancelRoot = Path.Combine(fixture, "cancel");
@@ -180,20 +179,20 @@ internal static class StudioOverhaulSelfTest
         }
         static string Digest(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         var original = Directory.GetFiles(root).ToDictionary(path => path, Digest);
-        var scan = sorter.Scan(root, options, null, Console.WriteLine);
+        var scan = sorter.Scan(root, options, Console.WriteLine);
         Check(SorterPageSupport.GetCategoryCounts(scan.Files).SequenceEqual(new[] { 1, 1, 1, 0, 0 }) && original.Keys.All(File.Exists), "快速扫描横竖方分布正确，源文件保留");
         var result = sorter.Run(root, options, null, Console.WriteLine, () => false);
         Check(result.Success && result.Copied == 3 && result.Files.All(file => Digest(file.TargetPath) == original[file.Path]
             && Digest(file.OriginalArchivePath) == original[file.Path]), "方向分类与归档两份 SHA256 相同 " + result.Message);
         Check(File.Exists(result.ManifestPath) && File.Exists(result.ReportPath) && !Directory.EnumerateDirectories(root, "_*").Any(), "清单和报告保存在应用记录目录");
-        Check(new SortUndoService().CanUndo(result.ManifestPath, out _) && sorter.Scan(root, options, null, Console.WriteLine).TotalFiles == 0,
+        Check(new SortUndoService().CanUndo(result.ManifestPath, out _) && sorter.Scan(root, options, Console.WriteLine).TotalFiles == 0,
             "有已执行动作时允许撤销，重复扫描跳过归档和分类目录");
         var undo = new SortUndoService().Undo(result.ManifestPath, Console.WriteLine, () => false);
         Check(undo.Success && undo.RestoredCount == 3 && original.All(pair => Digest(pair.Key) == pair.Value)
             && result.Files.All(file => !File.Exists(file.TargetPath)), "按清单撤销并复核源哈希 " + undo.Message);
         options.OrientationMode = 1;
         var selected = new[] { original.Keys.First() };
-        var accurate = sorter.Scan(root, options, null, null, Console.WriteLine, null, null, selected).Files.Single();
+        var accurate = sorter.Scan(root, options, Console.WriteLine, selectedFiles: selected).Files.Single();
         Console.WriteLine($"ONNX {accurate.ProbeSource} score={accurate.AiConfidence} {accurate.Error}");
         Check(accurate.ProbeSource is "onnx_agrees_metadata_v1" or "visual_conflict_review" or "visual_low_confidence_review" && accurate.AiConfidence > 0,
             "准确模式对所选单个视频实际推理");

@@ -15,12 +15,8 @@ namespace MediaTools.Modules.Sorter
 {
     public partial class SorterService
     {
-        // 保留已有调用接口；探测不再启动外部进程。
-        public int LastPythonLaunchAttempts { get; private set; }
-        public int LastCacheInvalidations { get; private set; }
         public string LastManifestPath { get; private set; } = string.Empty;
         public string LastReportPath { get; private set; } = string.Empty;
-        public void ClearSessionCache() { }
 
         private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
             ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -40,20 +36,14 @@ namespace MediaTools.Modules.Sorter
         public static bool SupportsExtension(string path)
             => ImageExtensions.Contains(Path.GetExtension(path)) || VideoExtensions.Contains(Path.GetExtension(path));
 
-        public List<MediaFile> Identify(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
-            Action<string> log, Action<SortProgress> progress = null, Func<bool> isCancelled = null)
+        public List<MediaFile> Identify(string root, SorterOptions options, Action<string> log,
+            Action<SortProgress> progress = null, Func<bool> isCancelled = null)
         {
-            return Scan(root, options, python, ffprobe, log, progress, isCancelled).Files;
+            return Scan(root, options, log, progress, isCancelled).Files;
         }
 
-        public ScanSummary Scan(string root, SorterOptions options, ToolStatus ffprobe, Action<string> log)
-            => Scan(root, options, null, ffprobe, log, null, null);
-
-        public ScanSummary Scan(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
-            Action<string> log) => Scan(root, options, python, ffprobe, log, null, null);
-
-        public ScanSummary Scan(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
-            Action<string> log, Action<SortProgress> progress, Func<bool> isCancelled,
+        public ScanSummary Scan(string root, SorterOptions options, Action<string> log,
+            Action<SortProgress> progress = null, Func<bool> isCancelled = null,
             IEnumerable<string> selectedFiles = null)
         {
             var summary = new ScanSummary();
@@ -87,12 +77,8 @@ namespace MediaTools.Modules.Sorter
             return summary;
         }
 
-        public SortResult Preview(string root, SorterOptions options, ToolStatus ffprobe,
-            Action<SortProgress> progress, Action<string> log, Func<bool> isCancelled)
-            => Preview(root, options, null, ffprobe, progress, log, isCancelled);
-
-        public SortResult Preview(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
-            Action<SortProgress> progress, Action<string> log, Func<bool> isCancelled)
+        public SortResult Preview(string root, SorterOptions options, Action<SortProgress> progress,
+            Action<string> log, Func<bool> isCancelled)
         {
             if (options.SortByOrientation) return RunDirection(root, options, progress, log, isCancelled, null, true);
             var result = new ExtensionSortResult();
@@ -116,16 +102,10 @@ namespace MediaTools.Modules.Sorter
 
         public SortResult Run(string root, SorterOptions options, Action<SortProgress> progress,
             Action<string> log, Func<bool> isCancelled, IReadOnlyCollection<string> onlyFiles = null)
-            => Run(root, options, null, null, progress, log, isCancelled, onlyFiles);
-
-        public SortResult Run(string root, SorterOptions options, ToolStatus python, ToolStatus ffprobe,
-            Action<SortProgress> progress, Action<string> log, Func<bool> isCancelled,
-            IReadOnlyCollection<string> onlyFiles = null)
         {
             LastManifestPath = LastReportPath = options.LastManifestPath = string.Empty;
-            LastPythonLaunchAttempts = LastCacheInvalidations = 0;
             if (options.SortByOrientation) return RunDirection(root, options, progress, log, isCancelled, onlyFiles, options.DryRun);
-            if (options.DryRun) return Preview(root, options, python, ffprobe, progress, log, isCancelled);
+            if (options.DryRun) return Preview(root, options, progress, log, isCancelled);
             root = SortManifestStore.CanonicalRoot(root);
             var result = new ExtensionSortResult();
             // null 表示全量；空集合表示本轮没有文件，绝不能退化为全量整理。
@@ -185,8 +165,8 @@ namespace MediaTools.Modules.Sorter
                     if (done == files.Count || Stopwatch.GetElapsedTime(lastProgress).TotalMilliseconds >= 100)
                     {
                         lastProgress = Stopwatch.GetTimestamp();
-                        try { progress?.Invoke(new SortProgress { Percent = done * 100 / files.Count,
-                            Message = $"按后缀整理 {done} / {files.Count}" }); }
+                        try { progress?.Invoke(new SortProgress { Percent = done * 100 / Math.Max(files.Count, 1),
+                            Message = $"按后缀整理 {done} / {files.Count}", IsBatchProgress = true }); }
                         catch (Exception error) { SortManifestStore.SafeLog(log, "进度显示失败：" + error.Message); }
                     }
                 }
@@ -209,6 +189,7 @@ namespace MediaTools.Modules.Sorter
                 result.Success = false;
                 result.Message += " 报告保存失败：" + error.Message;
             }
+            log?.Invoke("整理批次收尾完成。");
             SortManifestStore.SafeLog(log, $"文件动作耗时 {actionMilliseconds:F1} ms；结果/报告 {timer.Elapsed.TotalMilliseconds - actionMilliseconds:F1} ms；顺序移动（同卷 rename，跨卷复制删源）；{result.Message}");
             return result;
         }
@@ -263,6 +244,7 @@ namespace MediaTools.Modules.Sorter
                         LastManifestPath = options.LastManifestPath = path;
                         log?.Invoke("方向整理清单：" + path);
                     });
+            if (!preview) SortManifestStore.SafeLog(log, "方向整理完成；整理批次收尾完成。");
             LastReportPath = batch.ReportPath;
             var result = new SortResult
             {
