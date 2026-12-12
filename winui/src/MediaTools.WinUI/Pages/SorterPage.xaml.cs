@@ -36,8 +36,7 @@ namespace MediaTools.WinUI.Pages
         private void ReportShellProgress(SorterFeedback feedback, SortProgress progress)
         {
             feedback.ReportProgress(progress);
-            // 现有后缀整理服务直接提供整批百分比；旧页面的方向识别阶段映射不认识该消息。
-            if (progress.Message?.StartsWith("按后缀整理 ", StringComparison.Ordinal) == true)
+            if (progress.IsBatchProgress)
                 _shellTask?.Report(Math.Clamp(progress.Percent, 0, 99), progress.Message);
             else if (feedback.PeekProgress() is { } view)
                 _shellTask?.Report(view.IsIndeterminate ? null : view.Percent, view.Message);
@@ -61,7 +60,6 @@ namespace MediaTools.WinUI.Pages
         private bool _updatingSettings = true;
         private IReadOnlyList<MediaFile> _lastResultFiles = Array.Empty<MediaFile>();
         private SorterViewState _viewState = SorterViewState.Waiting;
-        private static readonly int[] SampleCounts = { 3, 5, 8, 10 };
         private int[] _liveCounts = new int[5];
         private int _liveCopied;
 
@@ -164,16 +162,12 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 var saved = _settings.Snapshot;
-                FixRotationPanel.Visibility = Visibility.Collapsed;
-                DeleteOriginalsToggle.Visibility = Visibility.Collapsed;
+                WorkersInput.Value = saved.Sorter.Workers;
+                WorkersInput.IsEnabled = !IsLocked && _settings.CanSave;
+                AdvancedHint.Text = SorterPageSupport.DescribeAdvancedOptions(saved.Sorter);
                 ModeSelector.SelectedIndex = saved.Sorter.SortByOrientation ? saved.Sorter.OrientationMode + 1 : 0;
                 GroupSelector.SelectedIndex = saved.Sorter.GroupMode;
-                WorkersInput.Value = saved.Sorter.Workers;
-                SamplesSelector.SelectedIndex = Array.IndexOf(SampleCounts, saved.Sorter.AccurateSamples);
-                SamplesSelector.IsEnabled = saved.Sorter.OrientationMode == 1;
-                DeleteOriginalsToggle.IsOn = saved.Sorter.DeleteOriginalsAfterVerify;
                 OpenOutputCheck.IsOn = saved.SorterOpenOutputFolder;
-                FixRotationToggle.IsOn = saved.Sorter.FixWrongRotation && saved.Sorter.OrientationMode == 1;
             }
             finally { _updatingSettings = false; }
             ValidateScan();
@@ -183,12 +177,26 @@ namespace MediaTools.WinUI.Pages
         }
 
         private void OnOptionSelectionChanged(object sender, SelectionChangedEventArgs args) => SaveOptions();
-        private void OnOptionToggled(object sender, RoutedEventArgs args) => SaveOptions();
         private void OnOpenOutputChanged(object sender, RoutedEventArgs args) => SaveOptions();
 
         private void OnAdvancedToggle(object sender, RoutedEventArgs args)
         {
             AdvancedBody.Visibility = AdvancedExpander.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnWorkersChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+        {
+            if (_updatingSettings || IsLocked || !_settings.CanSave) return;
+            if (!double.IsFinite(args.NewValue) || args.NewValue != Math.Truncate(args.NewValue)
+                || args.NewValue < 1 || args.NewValue > 32)
+            {
+                RefreshOptions();
+                ShowPageError("设置未保存", "方向识别并发数须为 1–32 的整数，已恢复上次设置。");
+                return;
+            }
+            var candidate = _settings.Snapshot;
+            candidate.Sorter.Workers = (int)args.NewValue;
+            SavePageOptions(candidate);
         }
 
         private void OnVisualizationTapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs args)
@@ -200,20 +208,6 @@ namespace MediaTools.WinUI.Pages
                 return;
             }
             if (_lastResultFiles.Count == 0 && !IsLocked) OnPickFolder(sender, new RoutedEventArgs());
-        }
-
-        private void OnFixRotationToggled(object sender, RoutedEventArgs args)
-        {
-            if (_updatingSettings) return;
-            if (ModeSelector.SelectedIndex != 2 && FixRotationToggle.IsOn)
-            {
-                _updatingSettings = true;
-                FixRotationToggle.IsOn = false;
-                _updatingSettings = false;
-                ShowPageError("仅准确模式可用", "无损修正错误旋转标签需要准确模式的画面识别。当前整理不会改写旋转矩阵。");
-                return;
-            }
-            SaveOptions();
         }
 
         private void OnViewModeChanged(object sender, SelectionChangedEventArgs args)
@@ -230,40 +224,22 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
-        private void OnWorkersChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
-        {
-            if (_updatingSettings || IsLocked || !_settings.CanSave) return;
-            if (!double.IsFinite(args.NewValue) || args.NewValue != Math.Truncate(args.NewValue))
-            {
-                RefreshOptions();
-                ShowPageError("设置未保存", "并发数量须为1–32的整数，已恢复上次设置。");
-                return;
-            }
-            SaveOptions();
-        }
-
         private void SaveOptions()
         {
             if (_updatingSettings || IsLocked || !_settings.CanSave) return;
-            if (ModeSelector.SelectedIndex < 0 || GroupSelector.SelectedIndex < 0 || SamplesSelector.SelectedIndex < 0) return;
-            if (!double.IsFinite(WorkersInput.Value) || WorkersInput.Value != Math.Truncate(WorkersInput.Value)
-                || WorkersInput.Value < 1 || WorkersInput.Value > 32)
-            {
-                RefreshOptions();
-                ShowPageError("设置未保存", "并发数量须为1–32的整数，已恢复上次设置。");
-                return;
-            }
+            if (ModeSelector.SelectedIndex < 0 || GroupSelector.SelectedIndex < 0) return;
             var candidate = _settings.Snapshot;
             bool modeChanged = candidate.Sorter.SortByOrientation != (ModeSelector.SelectedIndex > 0)
                 || candidate.Sorter.OrientationMode != (ModeSelector.SelectedIndex == 2 ? 1 : 0);
             candidate.Sorter.SortByOrientation = ModeSelector.SelectedIndex > 0;
             candidate.Sorter.OrientationMode = ModeSelector.SelectedIndex == 2 ? 1 : 0;
             candidate.Sorter.GroupMode = GroupSelector.SelectedIndex;
-            candidate.Sorter.Workers = (int)WorkersInput.Value;
-            candidate.Sorter.AccurateSamples = SampleCounts[SamplesSelector.SelectedIndex];
-            candidate.Sorter.DeleteOriginalsAfterVerify = DeleteOriginalsToggle.IsOn;
-            candidate.Sorter.FixWrongRotation = FixRotationToggle.IsOn && candidate.Sorter.OrientationMode == 1;
             candidate.SorterOpenOutputFolder = OpenOutputCheck.IsOn;
+            SavePageOptions(candidate, modeChanged);
+        }
+
+        private void SavePageOptions(WinUiSettings candidate, bool modeChanged = false)
+        {
             // 选项保存也补写页面最新索引，修复此前最近记录保存失败后的断档。
             candidate.Sorter.LastRoot = _root;
             candidate.Sorter.LastManifestPath = _manifestUndone ? string.Empty : _manifestPath;
@@ -272,7 +248,6 @@ namespace MediaTools.WinUI.Pages
                 _settings.Save(candidate);
                 ValidateScan();
                 if (modeChanged) ShowState(SorterViewState.Waiting);
-                SamplesSelector.IsEnabled = candidate.Sorter.OrientationMode == 1;
                 UpdateControls();
                 PageFeedback.IsOpen = false;
             }
@@ -439,7 +414,6 @@ namespace MediaTools.WinUI.Pages
             MoveHint.Visibility = direction ? Visibility.Collapsed : Visibility.Visible;
             GroupSelector.IsEnabled = !IsLocked && _settings.CanSave;
             AdvancedExpander.IsEnabled = !IsLocked && _settings.CanSave;
-            FixRotationToggle.IsEnabled = !IsLocked && _settings.CanSave && ModeSelector.SelectedIndex == 2;
             OpenOutputCheck.IsEnabled = !IsLocked && _settings.CanSave;
             OpenCsvReportButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_fileReportPath);
             OpenRunLogButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_runLogPath);
@@ -601,7 +575,6 @@ namespace MediaTools.WinUI.Pages
         private void InvalidateScan(string message)
         {
             bool hadScan = _scanService is not null || ScanGroups.ItemsSource is not null;
-            _scanService?.ClearSessionCache();
             _scanService = null;
             _scanSignature = string.Empty;
             ScanGroups.ItemsSource = null;
@@ -622,7 +595,7 @@ namespace MediaTools.WinUI.Pages
             Visibility priorVisibility = OperationProgress.Visibility;
             InvalidateScan("正在重新扫描…");
             var sorter = new SorterService();
-            var feedback = new SorterFeedback(options.OrientationMode == 1);
+            var feedback = new SorterFeedback();
             try
             {
                 string signature = CurrentScanSignature();
@@ -631,7 +604,7 @@ namespace MediaTools.WinUI.Pages
                 ScanStateText.Text = "正在扫描…";
                 var scan = await Task.Run(() =>
                 {
-                    ScanSummary summary = sorter.Scan(root, options, null, null, feedback.Log,
+                    ScanSummary summary = sorter.Scan(root, options, feedback.Log,
                         progress => ReportShellProgress(feedback, progress), () => cancellation.IsCancellationRequested, selectedFiles);
                     return (Summary: summary, Groups: SorterPageSupport.BuildScanGroups(summary));
                 });
@@ -703,7 +676,7 @@ namespace MediaTools.WinUI.Pages
             ScanGroups.ItemsSource = null;
             ScanStateText.Text = reusedScan ? "执行前重新核对本批素材。" : "本次直接整理。";
             int revision = _tasks.Revision;
-            var feedback = new SorterFeedback(options.OrientationMode == 1, options.DeleteOriginalsAfterVerify);
+            var feedback = new SorterFeedback();
             using var runReport = new SorterRunReport();
             void Log(string line) { feedback.Log(line); runReport.Log(line); }
             _fileReportPath = _runLogPath = string.Empty;

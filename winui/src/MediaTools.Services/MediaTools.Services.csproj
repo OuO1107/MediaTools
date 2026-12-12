@@ -64,7 +64,6 @@
     <Compile Include="Resolve\ResolveJson.cs" />
     <Compile Include="Resolve\ResolveTimelineConverter.cs" />
     <Compile Include="Resolve\ResolveXmlPatcher.cs" />
-    <Compile Include="Resolve\JianyingDraftDecryptor.cs" />
     <Compile Include="Resolve\DraftTimelineReader.cs" />
     <Compile Include="Resolve\DraftDecryptionService.cs" />
     <Compile Include="Resolve\JianyingDecryptNative.cs" />

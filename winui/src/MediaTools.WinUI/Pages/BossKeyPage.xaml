@@ -121,6 +121,19 @@
                 <Button x:Name="BindForegroundButton" Grid.Column="1" Content="3秒追加前台" HorizontalAlignment="Stretch" Click="OnBindForeground" Style="{StaticResource BossKeySecondaryButtonStyle}" />
                 <Button x:Name="ToggleButton" Grid.Column="2" Content="隐藏全部" HorizontalAlignment="Stretch" Click="OnToggle" Style="{StaticResource BossKeyPrimaryButtonStyle}" AutomationProperties.AutomationId="ToggleButton" />
               </Grid>
+              <Border x:Name="PresetManagementBorder" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
+                <StackPanel Spacing="7">
+                  <TextBlock Text="场景管理" Style="{StaticResource BossKeyLabelStyle}" />
+                  <Grid ColumnSpacing="7"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBox x:Name="PresetNameBox" PlaceholderText="场景名称" Height="32" MinHeight="32" VerticalContentAlignment="Center" AutomationProperties.Name="场景名称" />
+                    <Button x:Name="SavePresetButton" Grid.Column="1" Content="保存为新场景" Click="OnSavePreset" Style="{StaticResource BossKeyPrimaryButtonStyle}" />
+                  </Grid>
+                  <Grid ColumnSpacing="7"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Button x:Name="RenamePresetButton" Content="重命名所选场景" Click="OnRenamePreset" Style="{StaticResource BossKeySecondaryButtonStyle}" />
+                    <Button x:Name="DeletePresetButton" Grid.Column="1" Content="删除所选场景" Click="OnDeletePreset" Style="{StaticResource BossKeySecondaryButtonStyle}" />
+                  </Grid>
+                </StackPanel>
+              </Border>
             </StackPanel></Border>
             <Border Grid.Row="1" Style="{StaticResource BossKeyCardStyle}"><StackPanel>
               <TextBlock Text="退出与隐身保护" Style="{StaticResource BossKeyLabelStyle}" Margin="0,0,0,4" />
@@ -133,7 +146,6 @@
         </Grid>
       </StackPanel>
     </ScrollViewer>
-    <StackPanel Visibility="Collapsed"><TextBox x:Name="PresetNameBox" /><Button x:Name="SavePresetButton" Click="OnSavePreset" /><Button x:Name="RenamePresetButton" Click="OnRenamePreset" /><Button x:Name="DeletePresetButton" Click="OnDeletePreset" /></StackPanel>
     <ContentDialog x:Name="WindowPickerDialog" Padding="0" DefaultButton="None" CornerRadius="14" AutomationProperties.Name="多选窗口">
       <ContentDialog.Resources><Thickness x:Key="ContentDialogPadding">0</Thickness><x:Double x:Key="ContentDialogMinWidth">560</x:Double><x:Double x:Key="ContentDialogMaxWidth">560</x:Double></ContentDialog.Resources>
       <Grid MinWidth="280" MaxWidth="560"><Grid.RowDefinitions><RowDefinition Height="50" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>

@@ -23,6 +23,43 @@ build.log
 
 # 运行时产物：设置、日志、报告都写在 AppData，这里只防误提交
 *.log
+*.tmp
+*.part
+
+# 本地密钥、凭据与用户数据
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.token
+*.secret
+*.secrets
+*secret*
+*credential*
+*.sqlite
+*.sqlite3
+*.db
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+.npmrc
+.pypirc
+.git-credentials
+
+# 大体积素材与本地宣传视频工程
+promo-video/
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.m4v
+*.webm
+*.mts
+*.m2ts
 
 # AI 助手的本地工作记录（每日工作日志、任务状态）
 # 属于本机工作状态而非项目资产，不进版本历史。

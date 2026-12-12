@@ -153,6 +153,8 @@ public static class JianyingDecryptNative
     /// <summary>按 MSVC x64 std::string 的布局（buf[16] + size@16 + capacity@24，SSO 阈值 15）写实参。</summary>
     private static IntPtr WriteMsvcString(IntPtr target, byte[] data)
     {
+        if (data.LongLength > 256L * 1024 * 1024)
+            throw new InvalidDataException("剪映解密输入超过 256 MiB ABI 安全边界。");
         IntPtr heapBuffer = IntPtr.Zero;
         if (data.Length <= 15)
         {
@@ -176,7 +178,13 @@ public static class JianyingDecryptNative
     {
         long size = Marshal.ReadInt64(source, 16);
         long capacity = Marshal.ReadInt64(source, 24);
-        if (size <= 0 || size > 256L * 1024 * 1024) return Array.Empty<byte>();
+        if (size == 0) return Array.Empty<byte>();
+        if (size < 0 || size > 256L * 1024 * 1024)
+            throw new InvalidDataException("剪映返回内容超过 256 MiB 解密 ABI 安全边界。");
+        if (capacity < size || capacity < 0)
+            throw new InvalidDataException("剪映返回的 std::string 容量小于内容长度。");
+        if (capacity > 15 && Marshal.ReadIntPtr(source) == IntPtr.Zero)
+            throw new InvalidDataException("剪映返回的 std::string 堆地址为空。");
         IntPtr pointer = capacity <= 15 ? source : new IntPtr(Marshal.ReadInt64(source, 0));
         var buffer = new byte[size];
         Marshal.Copy(pointer, buffer, 0, (int)size);

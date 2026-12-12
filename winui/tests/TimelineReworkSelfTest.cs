@@ -48,6 +48,7 @@ internal static class TimelineReworkSelfTest
         RealDraftChecks(evidence);
         LegacyGateChecks(evidence);
         ConversionMessageChecks(evidence);
+        ConversionDecryptBoundaryChecks(evidence);
         WiringChecks();
 
         Console.WriteLine($"TimelineReworkSelfTest: {_checks} checks PASS at {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");
@@ -96,6 +97,48 @@ internal static class TimelineReworkSelfTest
         finally
         {
             Environment.SetEnvironmentVariable("MEDIATOOLS_JIANYING_COMPONENTS", previous);
+        }
+    }
+
+    private static void ConversionDecryptBoundaryChecks(string evidence)
+    {
+        string root = Path.Combine(evidence, "解密入口边界");
+        Directory.CreateDirectory(root);
+        string input = Path.Combine(root, "encrypted.json");
+        File.WriteAllText(input, "encrypted-fixture", Encoding.ASCII);
+        byte[] original = File.ReadAllBytes(input);
+        string emptyComponents = Path.Combine(root, "empty-components");
+        Directory.CreateDirectory(emptyComponents);
+        var request = new ResolveConversionRequest
+        {
+            InputPath = input, OutputDirectory = Path.Combine(root, "out"),
+            JianyingAppsDirectory = emptyComponents, OutputTypes = "audio_df"
+        };
+        var service = new ResolveConversionService();
+        ConvertResult missing = service.Convert(request);
+        Check(!missing.Success && missing.Message.Contains("没找到剪映解密组件"),
+            "显式空组件目录不回退到本机已安装组件");
+        Check(original.SequenceEqual(File.ReadAllBytes(input)), "组件缺失时密文原件字节不变");
+        Check(!Directory.EnumerateFiles(request.OutputDirectory).Any(), "解密失败不生成虚假明文或 XML");
+        ConvertResult cancelled = service.Convert(request, isCancelled: () => true);
+        Check(!cancelled.Success && cancelled.Message.Contains("已取消"), "转换取消保留取消语义");
+        try
+        {
+            using (var stream = new FileStream(input, FileMode.Create, FileAccess.Write))
+            {
+                stream.WriteByte((byte)'g');
+                stream.SetLength(256L * 1024 * 1024 + 1);
+            }
+            byte[] before;
+            using (FileStream stream = File.OpenRead(input)) before = System.Security.Cryptography.SHA256.HashData(stream);
+            ConvertResult oversized = service.Convert(request);
+            Check(!oversized.Success && oversized.Message.Contains("256 MiB"), "大密文在读取和原生组件加载前拒绝");
+            using (FileStream stream = File.OpenRead(input))
+                Check(before.SequenceEqual(System.Security.Cryptography.SHA256.HashData(stream)), "大密文拒绝后原件哈希不变");
+        }
+        finally
+        {
+            File.Delete(input);
         }
     }
 
