@@ -529,6 +529,7 @@ namespace MediaTools.WinUI.Pages
 
         private void ShowPageError(string title, string message)
         {
+            UiErrorBlackBox.Record("时间线转换", (Exception?)null, "错误提示=" + title + "：" + message);
             PageFeedback.Title = title;
             PageFeedback.Message = message;
             PageFeedback.IsOpen = true;
