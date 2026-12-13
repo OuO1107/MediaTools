@@ -414,6 +414,8 @@ internal static class TimelineReworkSelfTest
     /// <summary>先看草稿库根目录的 root_meta_info.json（记录了所有工程真实路径），再退回整目录搜索。</summary>
     private static string? FindEncryptedDraft()
     {
+        // 隔离运行不探测个人草稿库，也不读取外部指定的加密草稿。
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"))) return null;
         string? supplied = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_DRAFT");
         if (!string.IsNullOrWhiteSpace(supplied)) return File.Exists(supplied) ? supplied : throw new FileNotFoundException("指定的测试草稿不存在", supplied);
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
