@@ -1,53 +1,57 @@
 # 交接状态
 
-最后更新：2026-12-13 09:10（中国标准时间 UTC+08）
+最后更新：2026-12-13 10:18（中国标准时间 UTC+08）
 
-## 当前成果
+## 当前结论
+
+**当前不能宣布完工或实机验收通过。** 实机 UIA Runner 曾被误覆盖；已无原文件可恢复，现有重建版经过语法解析，但独立静态审计发现其仍有多个阻断，未运行任何产品/UIA。
 
 - 仓库：`D:\muse\MediaTools-debug`
 - 分支：`feat/studio-merge-b-1212`
-- 已提交：`77edcb5` 阶段一产品源码、`9f6125c` 黑匣子线索改进、`3053e83` 和 `3ca75ae` 交接状态（均本地，未推送）。
-- 最近一次 Release x64 构建与 `tools\check_studio.ps1 -Step all` 通过，0 警告、0 错误；证据：`evidence\20261213-090305`。此后有更多未提交源码改动，需再构建和自检。
-- 项目既有发布流程产生的隔离包：`evidence\ui-package-clean-20261213-0800`，764 文件、547.9 MiB；校验过原料哈希。它对应较早源码，不是当前未提交门禁版本，未启动。
-- 两份真实卡测试副本在 `evidence\ui-20261213-real-card-prep\card-copies`，与来源 hash 清单一致；G: 原件未改动。
-- 当前无 `MediaTools.WinUI` 或 `BossKeyAgent` 运行。
+- 本地已提交 5 次：`77edcb5`、`9f6125c`、`3053e83`、`3ca75ae`、`65dc5d1`。未推送、未合并。
+- 最近已通过的构建/自检证据：`evidence\20261213-100821`，Release x64 构建为 0 警告/0 错误，项目原有 `tools\check_studio.ps1 -Step all` 全项通过。但后续源码改动仍未再次构建，所以不是最终验证。
+- 既有 Release 包：`evidence\ui-package-clean-20261213-0800`，764 文件/547.9 MiB，EXE SHA256 在其 `SHA256SUMS.txt` 中。该包是旧源码，尚未运行，不能用于当前门禁验收。
+- 本机无 `MediaTools.WinUI` 或 `BossKeyAgent` 进程。真实卡样本副本哈希与字节数复核一致；没有执行真实卡收卡或改动 G:。
 
-## 绝对红线
+## 严重 Runner 事故
 
-1. G:、本机真实素材、正式草稿和设置只读，不得改写、覆盖、移动、删除、格式化。真实素材如需用于测试，先 Copy 小样到本项目独立临时测试根，总量不超过 1GB；禁止硬/软链接。收卡 `StartAsync` 会递归枚举源卷，绝不以 G: 启动收卡。
-2. 不启动剪映/达芬奇等大型 GUI。任何整理/撤销/导出/写出只能对本项目隔离副本；最终测试自动清理副本，保留日志、截图、hash 报告。
-3. `MEDIATOOLS_TEST_ROOT` 必须由启动器在创建应用进程前设置。隔离设置、日志、缓存、草稿与素材路径都必须在该根下；不使用不带隔离环境的普通 smoke 脚本启动。
-4. 禁止假 PASS、删减/放宽测试、改 `.csproj` 发布配置；老板键 UAC/守护/快捷键、真实文件 Picker 目标、删除/托盘退出默认隔离，除非已在唯一本项目 mock fixture 情境明确确认。
-5. 同时最多 4 个子代理。真实 UIA 验收和打包前审计必须由未参与实现的独立代理做。施工者只做轻度构建/启动自检，不自报验收通过。
-6. 只在此分支本地提交；不推送、不合并。
+`tools\verify_studio_ui.ps1` 唯一原始未跟踪副本被子代理误写为 `# Placeholder`。本机临时文件、编辑器缓存、可访问历史副本均未找到，卷影副本不可读取。当前文件为重新编写的候选版（约 35 KB）；PowerShell 7 AST 可解析，但独立只读审计结论为**暂不能启动**。主要问题：
 
-## 严重交付事故：UIA Runner 已丢失
+1. 页面控件 AutomationId/ControlType 与当前 XAML 不符；`LutPage` 根映射已修，Home 的 `Greeting/ClockText` 无显式 AutomationId 且以空 Name 匹配不可靠，`ToggleSwitch`/Expander UIA 类型不确定或错误，BossKey 静态 Flyout 控件在查找前未正确展开。
+2. Runner 只做宽屏浅色基本控件存在性/截图，不是用户要求的逐页全部控件、宽/窄×浅/深矩阵，也没有完整空操作、连点和执行中切页边界检查。当前剩余内容明确标 `NOT_RUN`，不代表完整验收。
+3. Runner 的结束计数曾因 PowerShell 变量作用域问题会报告为 0；已补 Script 变量但须再次独立审计。
+4. 结果表中的截图保存 PASS 只能证明文件保存，不是布局验收；代码已改为另列 `layout-correctness=NOT_RUN`，仍需审计输出。
+5. 发布包/夹具/TestRoot 虽做字符串边界和部分重解析检查，但硬链接以及早期目录创建失败清理/进程关闭验证仍需审计确认。
+6. Run 前置准备部分仍在主 try 之外；异常时证据/状态输出的完整性需审计。
 
-唯一未跟踪脚本 `tools\verify_studio_ui.ps1` 被子代理误覆盖为 `# Placeholder`（13 字节，SHA256 `325DC75E7B981686A2A309727E8E8843F0E6BFD80657CBA141BAB0643CEC344F`）。该脚本没有 Git 历史；本地临时目录、编辑器缓存及可访问的历史副本搜索未找到恢复副本，卷影副本也不可访问。必须先按原任务验收要求重新重建完整 Runner 并做独立只读审计，才能启动任何产品。当前脚本不可运行，绝不能报告恢复或验收完成。
+**严禁运行当前 Runner。** 不得从旧的会话记忆拼写/伪造完整Runner来跳过独立审计。
 
-此外，先前 Runner 在被覆盖前已由独立审计确认：存在读取 G: 原件的哈希/长度/存在性代码、硬编码 PASS、错映射、未定义变量/函数、异常恢复与 TestRoot 清理不可靠、布局矩阵不完整等。**重建时必须删除全部真实 G: 运行时 I/O，把真实卡项目记 `NOT_RUN`；只允许通过已有小样副本，或完全不测真实素材。** 准备文件 `tools\ui-verification\PrepareFixtures.ps1` 仍存在，可重用前须静态审查。
+## 静态清单
 
-## 未完成/已知阻断
+`UI_INVENTORY.md` 已完成一次静态整理、未提交、仍待复核；仅代表源码，不代表行为/运行验收。当前小计：概览 9、收卡台 19、素材整理 24、时间线转换 20、LUT 35、老板键 29、设置 45。清单复核发现并补计了 4 个可关闭 InfoBar；收卡 `IngestLiveRows` 明确 `SelectionMode=None`，不计可交互端点。页面/动态项和Selector子项仍需独立复核。
 
-- `UI_INVENTORY.md` 未完成修订。独立静态盘点的初步固定交互定义计数为：概览 9、收卡 18、整理 22、时间线 18、LUT 31、老板键 27、设置 45。需按当前 XAML 第二次核对，补遗漏并纠正 Sorter 旧控件说明。数字只代表静态定义，不能写成实测通过。
-- 当前未提交门禁改动（`git status` 检查所有 `M` 文件）：限制 TestRoot 不得与 AppData/LocalAppData/ProgramData/EXE 重叠、检查重解析点；隔离模式拒绝收卡开始/重拷/继续整理、Sorter 根越界/整理/撤销、Timeline 输入/输出越界和转换；禁止老板键录制/应用/配置写入与代理 Native 恢复账本、Token、系统自启、更新、依赖/GPU 探测、路径重置；LUT 缓存在 TestRoot、仅允许加载 TestRoot 内媒体、禁止导出；BossKey Agent 诊断使用注入的隔离诊断目录。
-- 最新用户态构建验证在这些未提交修改完成前未执行。此前最新全量自检 `evidence\20261213-090305` 通过，但不能代表当前状态。
-- 仍需检查隔离目录里的所有破坏性控件，包括撤销、导出、Explorer打开等是否关闭/验证到路径；发生在 TestRoot 中的模拟输出也须确认仅含 disposable fixture。
-- 设置隔离时手动编辑区 `ShowTools` 若执行，虽只做定位/状态更新但可能读取 PATH 外部程序路径；当前 Loaded 下 ProbeTools/GPU 已禁用，仍须确认无后台探测。
-- App 启动日志路径会按隔离根处理；`MEDIATOOLS_TEST_NO_BOSSKEY` 在 App 子进程中已有守卫且 Watcher 不调用 `ReapExited`。必须用静态+实机证据验证，不假定安全。
-- UI 实机验收、四组主题/宽窄截图、Pickers、逐控件 UIA 模式/连续点击/空操作/切页中取消、最终包冷启动均未进行。
-- `MORNING_REPORT.md` 未创建。
+## 当前未提交源码改动范围
 
-## 下一步顺序
+包括 AppPaths 新边界检查、启动/Agent诊断目录隔离、Settings只读模拟状态、Timeline/Sorter/Ingest/LUT/BossKey 的隔离门禁、草稿目录禁跟随重解析点、UIA列表和日志相关修正。最近独立审计仍确认至少以下尚未解除的边界：
 
-1. 先确认 Runner 搜索代理结果；若无恢复副本，重新编写全新 Runner（在实施前核对仓库/网上成熟 UIA 工具，不可从原内存猜写），严格禁止 G: 访问，且每个页面逐项精确 locator、测试状态真实断言、所有子目录在 finally 安全清理。
-2. 完成 `UI_INVENTORY.md` 的逐条当前 XAML 静态校对/固定端点数第二核验。独立代理检查当前产品隔离门禁，特别是 `IsPathWithinTestRoot` 组件语义、路径兄弟/根边界、真实副本与破坏性操作限制。
-3. 先核验项目工具自检是否会改当前工作树产品文件；随后运行 Release x64 + `tools\check_studio.ps1 -Step all`，修复任何构建错误并重复全量自检。当前无产品残留进程。
-4. 只在 Runner 被独立审计为安全后，用最终源码的既有 Release 打包流程生成新独立包。独立验收人对其按文档完整实测并保留真实截图与命令结果；打包前再派独立代理挑刺。
-5. 完成真实证据后清理 TestRoot 测试副本，重新验证 G: 只读副本 hash 与正式素材未变，更新本文件、撰写通俗 `MORNING_REPORT.md` 并本地提交。
+- **Timeline 转换仍存在服务级根外素材风险，当前页面代码已改为隔离模式完全禁止 Convert，并在音频波形加载中跳过；不允许测试点击转换。** 草稿内媒体路径可引用 G:，Resolve 服务/ffprobe 会读素材；加密草稿解密会扫描真实剪映组件目录。因此转换保持 `NOT_RUN`。
+- `IsPathWithinTestRoot` 使用规范化字符串边界加重解析点检查，未验证硬链接/物理别名。
+- Settings `ShowSavedSettings` 的隔离内存快照对某些只读文本/显示仍需静态复核；不得让任何实际保存调用越过 `SettingsService.SaveSettings` 门禁。
+- LUT 预览目录路径链需再次核验 `Temp` 下重解析组件；导入和预览仅限 TestRoot 合成 fixture。
+- BossKeyAgent 日志已有 diagnostics 环境目录支持，但单独启动且未继承变量时仍有生产目录fallback；测试不得启动 Agent。
+- App `OnShellLoaded` 仍调用 Updates coordinator，但 coordinator 隔离模式必须确认不触网络/读 Token。
 
-## 最近验证（北京时间）
+以上未提交源码近期最近一次全量验证 `evidence\20261213-100821` 通过；其后仍有源码变更，需要再跑 Build/Selftest。**运行 `check_studio.ps1 -Step all` 前先核对其不触 G:：独立代理曾指出 TimelineReworkSelfTest 会遍历本机剪映注册/草稿库并尝试 AppData 日志写入；如用户红线要求本轮一律不碰 G: 或正式草稿，该自检目前不可盲跑，先需在隔离模式/测试替身中修复这些测试副作用并由独立审计确认。**
 
-- `09:03:05` 最新一次当时工作树的 Release x64 构建及既有全量自检成功，0 警告/0 错误；细节在 `evidence\20261213-090305`。
-- `09:01` 发现 Runner 覆盖事故，立即停用 Runner；目前无恢复副本。
-- `UI_INVENTORY.md` 与 `PrepareFixtures.ps1` 均未实机验收；产品/UI 当前未启动。
+## 下一步（按序）
+
+1. 当前无Runner恢复副本；重建工作先依成熟现有项目检查和原验收任务要求完成设计、安全检查，再重建 Runner。任何 G: 硬编码路径、源文件 hash/长度/存在性查询代码都不得放入可运行路径。
+2. 完成安全 Runner 独立静态审计：限定唯一 Package 根、精确 AutomationId+ControlType（无ID须唯一 Name/父项 locator）、组件扫描/打开外部路径禁用、页面四向矩阵逐项或真实地标NOT_RUN、异常 cleanup/env restore可靠且不得遗漏结果证据。
+3. 独立静态门禁审计当前产品改动并修复剩余高风险；验证真实卡副本仅作普通文件复制，最终整理源必须明确到TestRoot copy；转换写入只有完整白名单与可控输出成立时方可测，否则 NOT_RUN。
+4. 独立核实项目原有自检的注册表/AppData/剪映访问副作用后，才能决定运行全量原有命令。再运行 Release x64 全量 build/selftest；不得删减/放宽测试。通过后本地阶段提交。
+5. 以最终源码重新走 `package_studio_clean.ps1` 生成包；包启动只从新 Runner+新包运行。独立验收代理逐页 UIA 核查并截图（hover/pressed/focus/深浅/宽窄）；另派独立打包前审计人挑刺。
+6. 所有副本清理并复核只读来源后更新本文件和 `MORNING_REPORT.md`，仅本地提交，不推送、不合并。
+
+## 最终守则
+
+G:、真实素材、正式配置始终只读。错误状态如实报告；没验过只能说“已改，未验”。独立验收完成前不写“通过/完成”。
