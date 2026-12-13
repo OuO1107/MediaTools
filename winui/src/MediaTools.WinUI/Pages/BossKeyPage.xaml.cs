@@ -217,6 +217,8 @@ namespace MediaTools.WinUI.Pages
 
         private void Notice(string message, InfoBarSeverity severity)
         {
+            if (severity == InfoBarSeverity.Error)
+                UiErrorBlackBox.Record("老板键", (Exception?)null, "错误提示=" + message);
             ActionInfo.Message = message; ActionInfo.Severity = severity; ActionInfo.IsOpen = true;
         }
         private async Task RunAsync(Func<Task> action)

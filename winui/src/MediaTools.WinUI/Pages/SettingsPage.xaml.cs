@@ -357,6 +357,7 @@ namespace MediaTools.WinUI.Pages
 
         private void ShowError(string message, string title = "设置未保存", bool notify = true)
         {
+            UiErrorBlackBox.Record("设置", (Exception?)null, "错误提示=" + title + "：" + message);
             SettingsFeedback.Title = title;
             SettingsFeedback.Message = message;
             SettingsFeedback.IsOpen = true;
