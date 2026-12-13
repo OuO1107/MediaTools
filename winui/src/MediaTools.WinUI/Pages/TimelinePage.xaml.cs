@@ -50,6 +50,8 @@ namespace MediaTools.WinUI.Pages
             var saved = _settings.Snapshot;
             TimecodeBox.SelectedIndex = saved.Resolve.TimecodeMode == 1 ? 1 : 0;
             OpenAfterBox.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.Resolve.OpenOutputAfterConvert;
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                ToolTipService.SetToolTip(OpenAfterBox, "隔离模式不自动打开输出目录");
             OutputPathBox.Text = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                 ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "TimelineOutput")
                 : saved.Resolve.OutputDirectory ?? string.Empty;
@@ -123,15 +125,24 @@ namespace MediaTools.WinUI.Pages
             OutputPathBox.IsEnabled = !IsLocked && !testIsolation;
             PickOutputButton.IsEnabled = !IsLocked && !testIsolation;
             OpenAfterBox.IsEnabled = !IsLocked && !testIsolation;
-            ConvertButton.IsEnabled = !IsLocked && !testIsolation && DraftList.SelectedItem is DraftEntry;
+            ConvertButton.IsEnabled = !IsLocked && DraftList.SelectedItem is DraftEntry draft
+                && (!testIsolation || CanConvertTestDraft(draft));
             CancelButton.Visibility = _converting ? Visibility.Visible : Visibility.Collapsed;
             CancelButton.IsEnabled = _converting && IsBusy && !_cancellation!.IsCancellationRequested;
-            OpenOutputButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_resultOutput);
+            OpenOutputButton.IsEnabled = !testIsolation && !IsLocked && !string.IsNullOrWhiteSpace(_resultOutput);
+            DoneOpenOutputButton.IsEnabled = !testIsolation;
             if (_isActive && _pendingDraft is string path && !IsLocked)
             {
                 _pendingDraft = null; RootPathBox.Text = path; _ = DiscoverAsync(path);
             }
         }
+
+        // 只放行已成功预览的隔离草稿。点击后服务会重新读取原件并逐项检查媒体引用。
+        private bool CanConvertTestDraft(DraftEntry draft) =>
+            draft is Stage4DraftDisplay display && display.Timeline.Error.Length == 0
+            && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(RootPathBox.Text)
+            && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(draft.JsonPath)
+            && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(OutputPathBox.Text);
 
         private async void OnPickRoot(object sender, RoutedEventArgs args)
         {
@@ -319,7 +330,6 @@ namespace MediaTools.WinUI.Pages
 
         private void OnTimecodeChanged(object sender, SelectionChangedEventArgs args)
         {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { TimecodeBox.SelectedIndex = _settings.Snapshot.Resolve.TimecodeMode == 1 ? 1 : 0; return; }
             if (_loadingSettings || IsLocked || TimecodeBox.SelectedIndex < 0) return;
             SaveResolveSettings();
         }
@@ -381,27 +391,26 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnConvert(object sender, RoutedEventArgs args)
         {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            if (IsLocked || DraftList.SelectedItem is not DraftEntry draft) return;
+            bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            if (testIsolation && !CanConvertTestDraft(draft))
             {
-                ShowPageError("隔离模式未启用时间线转换", "转换会读取草稿引用的媒体并写入多个文件；本轮未调用转换服务。");
+                ShowPageError("隔离草稿不可转换", "请重新发现 TestRoot 内的明文草稿，并检查隔离输出目录。");
                 return;
             }
-            if (IsLocked || DraftList.SelectedItem is not DraftEntry draft) return;
             if (!Directory.Exists(RootPathBox.Text))
             {
                 ShowPageError("草稿根目录不可用", "请先发现测试根内的夹具草稿。");
                 return;
             }
-            string output = string.Empty;
             SaveResolveSettings();
             // 启动时快照；切页与后续编辑都不能改写运行中的参数或结果路径。
             ResolveOptions options = TimelinePageSupport.CreateOptions(RootPathBox.Text,
-                TimecodeBox.SelectedIndex, global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                TimecodeBox.SelectedIndex, testIsolation
                     ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "TimelineOutput") : OutputPathBox.Text,
-                !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && OpenAfterBox.IsOn);
-            output = TimelinePageSupport.OutputFor(draft, options.OutputDirectory);
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(output))
+                !testIsolation && OpenAfterBox.IsOn);
+            string output = TimelinePageSupport.OutputFor(draft, options.OutputDirectory);
+            if (testIsolation && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(output))
             {
                 ShowPageError("转换输出不在测试隔离区", "测试草稿解析出的输出路径越出 TestRoot，已阻止写入。");
                 return;
@@ -448,7 +457,7 @@ namespace MediaTools.WinUI.Pages
                             InputPath = draft.JsonPath,
                             OutputDirectory = output,
                             OutputTypes = options.TimecodeMode == 1 ? "audio_comp" : "audio_df",
-                            FfprobePath = ToolLocator.LocateFfprobe(tools, false).Path
+                            FfprobePath = testIsolation ? string.Empty : ToolLocator.LocateFfprobe(tools, false).Path
                         },
                         progress => { feedback.ReportProgress(progress); _shellTask?.Report(progress.Percent <= 0 ? null : progress.Percent, progress.Message); }, feedback.Log, () =>
                         {
@@ -555,7 +564,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnOpenOutput(object sender, RoutedEventArgs args)
         {
-            if (IsLocked || string.IsNullOrWhiteSpace(_resultOutput)) return;
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || IsLocked || string.IsNullOrWhiteSpace(_resultOutput)) return;
             _opening = true;
             UpdateControls();
             try { await OpenDirectoryAsync(_resultOutput); }

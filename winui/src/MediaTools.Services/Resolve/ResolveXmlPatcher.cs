@@ -9,6 +9,8 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+using MediaTools.Core;
+using MediaTools.Core.Platform;
 
 namespace MediaTools.Modules.Resolve
 {
@@ -18,8 +20,22 @@ namespace MediaTools.Modules.Resolve
             bool dropFrame, Action<string> log, Func<bool> isCancelled)
         {
             ResolveJson.CheckCancelled(isCancelled);
-            XDocument document = XDocument.Load(inputXml);
-            foreach (XElement url in document.Descendants("pathurl")) url.Value = EncodeUrl(DecodeUrl(url.Value));
+            ResolveJson.CheckOutput(inputXml, ".xml");
+            ResolveJson.CheckOutput(outputXml, ".xml");
+            bool isolated = AppPaths.IsTestIsolationEnabled;
+            XDocument document;
+            if (isolated)
+            {
+                using var stream = File.OpenRead(inputXml);
+                using var reader = System.Xml.XmlReader.Create(stream, new System.Xml.XmlReaderSettings { XmlResolver = null });
+                document = XDocument.Load(reader);
+            }
+            else document = XDocument.Load(inputXml);
+            foreach (XElement url in document.Descendants("pathurl"))
+            {
+                string path = DecodeUrl(url.Value);
+                url.Value = EncodeUrl(isolated ? ResolveJson.CheckMedia(path) : path);
+            }
             Dictionary<string, XElement> definitions = document.Descendants("file").Where(file => file.HasElements)
                 .GroupBy(file => (string)file.Attribute("id"), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => new XElement(group.Last()), StringComparer.Ordinal);
@@ -46,6 +62,16 @@ namespace MediaTools.Modules.Resolve
             }
             var cache = new Dictionary<string, string>(StringComparer.Ordinal);
             bool probeUnavailable = false;
+            if (isolated)
+            {
+                // 不信任草稿、请求或隔离设置指定的程序，也不通过当前工作目录猜测可执行文件。
+                ToolStatus probe = ToolLocator.LocateFfprobe(null, probeVersion: false);
+                probeUnavailable = !probe.Found || !Path.IsPathFullyQualified(probe.Path)
+                    || probe.Path.StartsWith(@"\\", StringComparison.Ordinal)
+                    || Path.GetFullPath(probe.Path).StartsWith(AppPaths.TestRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+                if (probeUnavailable) log?.Invoke("警告：没有可用的本机 ffprobe，素材时间码留空。");
+                else ffprobe = probe.Path;
+            }
             foreach (XElement file in document.Descendants("file").Where(item => item.HasElements))
             {
                 ResolveJson.CheckCancelled(isCancelled);
@@ -86,6 +112,7 @@ namespace MediaTools.Modules.Resolve
             ResolveJson.CheckCancelled(isCancelled);
             ResolveTimelineConverter.SaveXml(document, outputXml);
             string[] paths = document.Descendants("pathurl").Select(url => DecodeUrl(url.Value)).Distinct(StringComparer.Ordinal)
+                .Select(path => isolated ? ResolveJson.CheckMedia(path) : path)
                 .OrderBy(path => path, StringComparer.Ordinal).ToArray();
             string[] missing = paths.Where(path => !File.Exists(path) && !Directory.Exists(path)).ToArray();
             statistics.Clips = document.Descendants("clipitem").Count();
@@ -116,21 +143,33 @@ namespace MediaTools.Modules.Resolve
             unavailable = false;
             try
             {
+                bool isolated = AppPaths.IsTestIsolationEnabled;
                 var start = new ProcessStartInfo(ffprobe) {
                     UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
-                    RedirectStandardOutput = true, RedirectStandardError = true,
+                    RedirectStandardInput = isolated, RedirectStandardOutput = true, RedirectStandardError = true,
                     StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
                 };
-                foreach (string argument in new[] { "-v", "error", "-print_format", "json", "-show_format", "-show_streams", localPath })
+                // 只把已检查的文件内容送入探测器，防止媒体清单再按文件名或网址打开其他引用。
+                if (isolated)
+                {
+                    start.ArgumentList.Add("-protocol_whitelist");
+                    start.ArgumentList.Add("pipe");
+                    start.Environment.Remove("FFREPORT");
+                }
+                foreach (string argument in new[] { "-v", "error", "-print_format", "json", "-show_format", "-show_streams", isolated ? "pipe:0" : localPath })
                     start.ArgumentList.Add(argument);
+                using FileStream media = isolated ? File.OpenRead(ResolveJson.CheckMedia(localPath)) : null;
                 using Process process = Process.Start(start);
                 Task<string> stdout = process.StandardOutput.ReadToEndAsync();
                 Task<string> stderr = process.StandardError.ReadToEndAsync();
                 try
                 {
+                    Task input = isolated ? FeedProbeAsync(media, process.StandardInput.BaseStream) : Task.CompletedTask;
                     while (!process.WaitForExit(100)) ResolveJson.CheckCancelled(isCancelled);
                     ResolveJson.CheckCancelled(isCancelled);
                     process.WaitForExit();
+                    try { input.GetAwaiter().GetResult(); }
+                    catch (IOException) when (process.ExitCode == 0) { /* 探测器读够头部后可能提前关闭管道。 */ }
                     string output = stdout.GetAwaiter().GetResult();
                     string error = stderr.GetAwaiter().GetResult();
                     if (process.ExitCode != 0)
@@ -167,6 +206,11 @@ namespace MediaTools.Modules.Resolve
                 log?.Invoke("警告：素材时间码读取失败：" + localPath + "；" + exception.Message);
                 return string.Empty;
             }
+        }
+
+        private static async Task FeedProbeAsync(Stream source, Stream input)
+        {
+            using (input) await source.CopyToAsync(input).ConfigureAwait(false);
         }
 
         private static string DecodeUrl(string url)

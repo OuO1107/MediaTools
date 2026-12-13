@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using MediaTools.Core;
 using MediaTools.Core.Logging;
 using MediaTools.Core.Settings;
 using MediaTools.Services.Resolve;
@@ -25,7 +26,8 @@ namespace MediaTools.Modules.Resolve
             options ??= new ResolveOptions();
             return Convert(new ResolveConversionRequest {
                 InputPath = draft.JsonPath,
-                OutputDirectory = string.IsNullOrEmpty(options.OutputDirectory) ? draft.OutputDirectory : options.OutputDirectory,
+                OutputDirectory = !AppPaths.IsTestIsolationEnabled && string.IsNullOrEmpty(options.OutputDirectory)
+                    ? draft.OutputDirectory : options.OutputDirectory,
                 OutputTypes = options.TimecodeMode == 1 ? "audio_comp" : "audio_df"
             }, progress, log, isCancelled);
         }
@@ -44,13 +46,19 @@ namespace MediaTools.Modules.Resolve
                 string draftDirectory = Path.GetDirectoryName(draftJson);
                 string draftName = Path.GetFileName(draftJson) == "draft_content.json"
                     ? new DirectoryInfo(draftDirectory).Name : Path.GetFileNameWithoutExtension(draftJson);
-                string outputDirectory = string.IsNullOrEmpty(request.OutputDirectory) ? draftDirectory : Path.GetFullPath(request.OutputDirectory);
+                bool isolated = AppPaths.IsTestIsolationEnabled;
+                string outputDirectory = string.IsNullOrEmpty(request.OutputDirectory)
+                    ? (isolated ? Path.Combine(AppPaths.TestRoot, "TimelineOutput") : draftDirectory)
+                    : Path.GetFullPath(request.OutputDirectory);
+                ResolveJson.CheckOutput(outputDirectory);
                 result.OutputDirectory = outputDirectory;
-                Directory.CreateDirectory(outputDirectory);
+                // 隔离时等明文与媒体全部校验后再由 Export 创建目录，解析失败也不尝试解密。
+                if (!isolated) Directory.CreateDirectory(outputDirectory);
                 string workRoot = Path.Combine(outputDirectory, ".resolve-work");
                 ReportProgress(progress, isCancelled, 5, "读取草稿...");
                 string workingJson = draftJson;
-                if (IsPlainJson(draftJson)) log?.Invoke("草稿是明文 JSON。");
+                if (isolated) log?.Invoke("隔离转换只解析明文 JSON，不加载剪映组件。");
+                else if (IsPlainJson(draftJson)) log?.Invoke("草稿是明文 JSON。");
                 else
                 {
                     log?.Invoke("草稿已加密，开始自动解密...");
@@ -62,9 +70,10 @@ namespace MediaTools.Modules.Resolve
                 }
                 var summary = new ResolveConversionSummary { Draft = draftJson, Decrypted = workingJson };
                 string report = Path.Combine(outputDirectory, draftName + "_resolve.report.txt");
-                string ffprobe = ResolveXmlPatcher.FindFfprobe(request.FfprobePath);
+                string ffprobe = isolated ? string.Empty : ResolveXmlPatcher.FindFfprobe(request.FfprobePath);
                 string temporaryDirectory = Path.GetFullPath(Path.Combine(workRoot, "xml_" + Guid.NewGuid().ToString("N")));
-                Directory.CreateDirectory(temporaryDirectory);
+                ResolveJson.CheckOutput(temporaryDirectory);
+                if (!isolated) Directory.CreateDirectory(temporaryDirectory);
                 try
                 {
                     bool needsAudio = outputTypes.Contains("audio_df") || outputTypes.Contains("audio_comp");
@@ -181,6 +190,8 @@ namespace MediaTools.Modules.Resolve
 
         private static void PointReportAtFinalXml(string report, string xml)
         {
+            ResolveJson.CheckOutput(report, ".report.txt");
+            ResolveJson.CheckOutput(xml, ".xml");
             string[] lines = File.ReadAllLines(report, Encoding.UTF8);
             for (int index = 0; index < lines.Length; index++)
                 if (lines[index].StartsWith("XML: ", StringComparison.Ordinal)) lines[index] = "XML: " + xml;
@@ -189,6 +200,7 @@ namespace MediaTools.Modules.Resolve
 
         private static void WriteSummary(string path, ResolveConversionSummary summary)
         {
+            ResolveJson.CheckOutput(path, "_resolve_summary.json");
             var payload = new Dictionary<string, object> {
                 ["draft"] = summary.Draft, ["decrypted"] = summary.Decrypted,
                 ["final_xml"] = summary.FinalXml, ["backup_xml"] = summary.BackupXml,
@@ -206,9 +218,15 @@ namespace MediaTools.Modules.Resolve
             string absoluteRoot = Path.GetFullPath(workRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (!absoluteDirectory.StartsWith(absoluteRoot, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("临时输出目录越界，拒绝清理。");
+            ResolveJson.CheckOutput(absoluteDirectory);
+            if (AppPaths.IsTestIsolationEnabled && !Directory.Exists(absoluteDirectory)) return;
             try
             {
-                foreach (string file in Directory.EnumerateFiles(absoluteDirectory, "*.xml", SearchOption.TopDirectoryOnly)) File.Delete(file);
+                foreach (string file in Directory.EnumerateFiles(absoluteDirectory, "*.xml", SearchOption.TopDirectoryOnly))
+                {
+                    ResolveJson.CheckOutput(file, ".xml");
+                    File.Delete(file);
+                }
                 Directory.Delete(absoluteDirectory);
                 if (!Directory.EnumerateFileSystemEntries(workRoot).Any()) Directory.Delete(workRoot);
             }
