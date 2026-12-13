@@ -134,11 +134,7 @@ namespace MediaTools.Modules.Sorter
         }
 
         /// <summary>
-        /// 五项分类计数的<b>唯一实现</b>（横版/竖版/方版/图片/待确认）。快速模式与准确模式共用，
-        /// 之前两份实现口径不同（图片是否排除错误项、跳过是否计入错误项），页面却用同一张图例展示。
-        /// 统一口径：前三项与图片按 <see cref="MediaFile.CategorySlot"/> 归桶（一份表）；
-        /// 「待确认/跳过」= 归不到分类的，<b>或该文件带错误说明</b>——带错误的文件仍留在它的分类桶里，
-        /// 同时必须被算作待确认，否则“有失败项却报成功”就会出现（旧快速模式口径的问题）。
+        /// 用 <see cref="MediaFile.CategorySlot"/> 汇总图例。实际复制、跳过和人工确认数由整理服务提供。
         /// </summary>
         public void FillCounts(IReadOnlyList<MediaFile> files)
         {
@@ -159,8 +155,7 @@ namespace MediaTools.Modules.Sorter
             VerticalCount = vertical;
             SquareCount = square;
             ImageRawCount = image;
-            Review = ReviewCount = review;
-            Skipped = review;
+            ReviewCount = review;
         }
     }
 
