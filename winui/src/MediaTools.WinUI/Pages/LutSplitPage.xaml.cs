@@ -120,9 +120,8 @@ namespace MediaTools.WinUI.Pages
 
         private void UpdateControls()
         {
-            PickLutButton.IsEnabled = !IsLocked && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            PickLutButton.IsEnabled = !IsLocked;
             LutDropZone.AllowDrop = PageRoot.AllowDrop = !IsLocked;
-            bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
             foreach (ToggleButton button in new[] { ColorModeButton, LightModeButton, OriginalModeButton, RebuildModeButton })
                 button.IsEnabled = !IsLocked;
             ColorSlider.IsEnabled = !IsLocked;
@@ -130,11 +129,10 @@ namespace MediaTools.WinUI.Pages
             ProtectSlider.IsEnabled = !IsLocked;
             SlogBox.IsEnabled = !IsLocked;
             ResetButton.IsEnabled = !IsLocked;
-            PickImageButton.IsEnabled = !IsLocked && !testIsolation;
+            PickImageButton.IsEnabled = !IsLocked;
             CompareButton.IsEnabled = !IsLocked && HasReference;
             RefreshButton.IsEnabled = !IsLocked && _lutReady && HasReference;
-            ExportButton.IsEnabled = !IsLocked && !testIsolation && _lutReady;
-            ExportAllButton.IsEnabled = !IsLocked && !testIsolation && _lutReady;
+            ExportButton.IsEnabled = ExportAllButton.IsEnabled = !IsLocked && _lutReady;
             GoSettingsButton.IsEnabled = !IsLocked;
             PlayPauseButton.IsEnabled = !IsLocked && _videoReady;
             PreviousFrameButton.IsEnabled = !IsLocked && _videoReady;
@@ -145,16 +143,14 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnPickLut(object sender, RoutedEventArgs args)
         {
-            if (IsLocked || global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-            string? path = await PickFileAsync(new[] { ".cube" });
+            if (IsLocked) return;
+            string? path = await PickFileAsync(new[] { ".cube" }, _settings.Snapshot.Workspace.LutPath);
             if (path is not null && _active) await LoadLutAsync(path);
         }
 
         private async Task LoadLutAsync(string path)
         {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                ? !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path)
-                : false)
+            if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(path))
             {
                 ShowError("LUT 不在测试隔离区", "隔离模式只允许读取本项目 TestRoot 内的测试 LUT。");
                 return;
@@ -312,10 +308,10 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnPickImage(object sender, RoutedEventArgs args)
         {
-            if (IsLocked || global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+            if (IsLocked) return;
             var extensions = new List<string>(ImageExtensions);
             extensions.AddRange(VideoExtensions);
-            string? path = await PickFileAsync(extensions);
+            string? path = await PickFileAsync(extensions, _settings.Snapshot.Workspace.ReferencePath);
             if (path is null || !_active) return;
             await OpenReferenceAsync(path);
         }
@@ -381,9 +377,19 @@ namespace MediaTools.WinUI.Pages
             catch (Exception error) { ShowError("上次路径未保存", error.Message); }
         }
 
-        private async Task<string?> PickFileAsync(IEnumerable<string> extensions)
+        private async Task<string?> PickFileAsync(IEnumerable<string> extensions, string samplePath)
         {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return null;
+            // 只替换系统选择器，解析、预览和导出仍走相同的业务逻辑。
+            if (AppPaths.IsTestIsolationEnabled)
+            {
+                if (AppPaths.IsPathWithinTestRoot(samplePath) && File.Exists(samplePath))
+                {
+                    foreach (string extension in extensions)
+                        if (extension.Equals(Path.GetExtension(samplePath), StringComparison.OrdinalIgnoreCase)) return samplePath;
+                }
+                ShowError("未找到测试素材", "请检查隔离配置中的文件，或从测试目录拖入素材。");
+                return null;
+            }
             _selecting = true;
             _previewTimer.Stop();
             PauseVideo();
@@ -827,29 +833,8 @@ namespace MediaTools.WinUI.Pages
             UpdateWipe();
         }
 
-        private async void OnExport(object sender, RoutedEventArgs args)
-        {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-            {
-                if (!_lutReady || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(_inputPath)) return;
-                string output = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "LutOutput",
-                    LutSplitService.SuggestedFileName(_inputPath, Mode, (int)Math.Round(ColorSlider.Value),
-                        (int)Math.Round(LightSlider.Value), (int)Math.Round(ProtectSlider.Value)));
-                await RunOperationAsync(Capture("export", output), result =>
-                {
-                    StatusText.Text = result.Message;
-                    DetailsText.Text += "\n" + string.Join("\n", result.Outputs);
-                    return Task.CompletedTask;
-                });
-                return;
-            }
-            await ExportAsync(all: false);
-        }
-        private async void OnExportAll(object sender, RoutedEventArgs args)
-        {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-            await ExportAsync(all: true);
-        }
+        private async void OnExport(object sender, RoutedEventArgs args) => await ExportAsync(all: false);
+        private async void OnExportAll(object sender, RoutedEventArgs args) => await ExportAsync(all: true);
 
         private async Task ExportAsync(bool all)
         {
@@ -861,7 +846,13 @@ namespace MediaTools.WinUI.Pages
             string? output = null;
             try
             {
-                if (all)
+                if (AppPaths.IsTestIsolationEnabled)
+                {
+                    string folder = Path.Combine(AppPaths.TestRoot, "LutOutput", Guid.NewGuid().ToString("N"));
+                    output = all ? folder : Path.Combine(folder, LutSplitService.SuggestedFileName(_inputPath, Mode,
+                        (int)Math.Round(ColorSlider.Value), (int)Math.Round(LightSlider.Value), (int)Math.Round(ProtectSlider.Value)));
+                }
+                else if (all)
                 {
                     var picker = new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
                     output = (await picker.PickSingleFolderAsync())?.Path;
