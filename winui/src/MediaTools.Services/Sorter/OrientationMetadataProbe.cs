@@ -41,6 +41,7 @@ namespace MediaTools.Modules.Sorter
                     UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
                     RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
                 };
+                OrientationFileSafety.RestrictIsolatedProcess(start);
                 foreach (string argument in new[] { "-v", "error", "-select_streams", "v:0", "-show_entries",
                     "stream=width,height,duration,sample_aspect_ratio,display_aspect_ratio:stream_tags=rotate:stream_side_data=rotation,displaymatrix:format=duration", "-of", "json", path })
                     start.ArgumentList.Add(argument);
@@ -64,6 +65,10 @@ namespace MediaTools.Modules.Sorter
                 return Parse(json.Length == 0 ? "{}" : json);
             }
             catch (OperationCanceledException) { throw; }
+            catch (System.ComponentModel.Win32Exception error) when (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                throw new IOException("无法启动隔离区内的 ffprobe：" + error.Message, error);
+            }
             catch (Exception error) { return new OrientationMetadata(null, null, 0, null, null, error.Message); }
         }
 

@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using MediaTools.Core;
 
 namespace MediaTools.Modules.Sorter
 {
@@ -138,6 +139,9 @@ namespace MediaTools.Modules.Sorter
         private static string Validate(string root, OrientationSortOptions options, bool execute, bool identify)
         {
             ArgumentNullException.ThrowIfNull(options);
+            SorterService.RequireIsolatedInputRoot(root);
+            if (AppPaths.IsTestIsolationEnabled && (options.DeleteOriginalsAfterVerify || options.ReportDirectory != "_orientation_sort_reports"))
+                throw new IOException("隔离模式禁止删除原件或自定义方向报告目录。");
             root = SortManifestStore.CanonicalRoot(root);
             if (!Enum.IsDefined(options.GroupMode) || !Enum.IsDefined(options.OrientationMode)) throw new ArgumentException("分组或方向模式无效。");
             _ = new Regex(options.DateFolderRegex, RegexOptions.None, TimeSpan.FromSeconds(2));
@@ -159,6 +163,8 @@ namespace MediaTools.Modules.Sorter
         {
             reporter.Emit("scan", "正在扫描素材文件...", 0, 0);
             var inherited = new Dictionary<string, OrientationSortPlan>(Paths);
+            if (AppPaths.IsTestIsolationEnabled && identified != null)
+                throw new IOException("隔离模式必须重新识别样本，不能复用外部识别清单。");
             if (identified != null)
                 foreach (OrientationSortPlan plan in identified)
                 {
@@ -170,6 +176,23 @@ namespace MediaTools.Modules.Sorter
             var pattern = new Regex(options.DateFolderRegex, RegexOptions.None, TimeSpan.FromSeconds(2));
             string[] selected = input.Select(path => SortManifestStore.CheckPath(root, path)).Distinct(Paths)
                 .Where(path => SorterService.SupportsExtension(path) && Group(root, path, pattern, options.GroupMode) != null).ToArray();
+            if (AppPaths.IsTestIsolationEnabled)
+            {
+                foreach (string source in selected)
+                {
+                    CheckCancelled(isCancelled);
+                    OrientationFileSafety.RequireIndependentFile(source);
+                }
+                if (selected.Any(path => Videos.Contains(Path.GetExtension(path))))
+                {
+                    options.FfprobePath = OrientationFileSafety.IsolatedResource(options.FfprobePath, "ffprobe.exe");
+                    if (options.OrientationMode == OrientationDetectionMode.Accurate)
+                    {
+                        options.FfmpegPath = OrientationFileSafety.IsolatedResource(options.FfmpegPath, "ffmpeg.exe");
+                        options.OnnxModelPath = OrientationFileSafety.IsolatedResource(options.OnnxModelPath, "orientation.onnx");
+                    }
+                }
+            }
             reporter.SetTotal((long)selected.Length * (execute ? options.DeleteOriginalsAfterVerify ? 4 : 3 : 1) + 1);
             reporter.Emit("scan", $"扫描完成：找到 {selected.Length} 个待处理素材", 0, selected.Length);
             var plans = new OrientationSortPlan[selected.Length];
@@ -306,6 +329,12 @@ namespace MediaTools.Modules.Sorter
             string batchName = SortBatchNaming.BaseName(group.Folder);
             plan.Destination = Path.Combine(group.Folder, batchName + plan.CategoryName, group.Relative);
             plan.ArchiveDestination = Path.Combine(group.Folder, batchName + "原素材", group.Relative);
+            if (AppPaths.IsTestIsolationEnabled && plan.Category != "review")
+            {
+                // 分类目录可能在枚举时被跳过，读取同名文件大小前仍须检查整条目标路径。
+                OrientationFileSafety.CheckIsolatedTarget(root, plan.Destination);
+                OrientationFileSafety.CheckIsolatedTarget(root, plan.ArchiveDestination);
+            }
             if (plan.Category == "review") { KeepForReview(plan, plan.Error); plan.ArchiveDestination = null; }
             else if (File.Exists(plan.Destination) || Directory.Exists(plan.Destination))
                 plan.Status = new FileInfo(source).Length == new FileInfo(plan.Destination).Length ? "exists_same_size"
@@ -348,6 +377,11 @@ namespace MediaTools.Modules.Sorter
             if (Videos.Contains(Path.GetExtension(plan.Source)) && (!IsAxis(plan.Category)
                 || !OrientationRecognitionPolicy.Accepts(plan.OrientationSource, options.OrientationMode)))
             { KeepForReview(plan, "视频缺少当前策略的有效识别结论，原位保留待人工确认"); return; }
+            if (AppPaths.IsTestIsolationEnabled)
+            {
+                OrientationFileSafety.RequireIndependentFile(SortManifestStore.CheckPath(manifest.Root, plan.Source));
+                OrientationFileSafety.CheckIsolatedTarget(manifest.Root, plan.Destination);
+            }
             if (!Matches(plan)) { KeepForReview(plan); return; }
             if (SortManifestStore.SamePath(plan.Source, plan.Destination)) return;
             manifest.CheckPaths(plan.Source, plan.Destination);

@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using Vortice.DXGI;
@@ -15,6 +16,30 @@ public sealed record OrientationPrediction(OrientationDecision Decision, float H
 /// <summary>服务实例持有单一预热会话；RGB 输入使用 ImageNet 均值和方差标准化。</summary>
 public sealed class OnnxOrientationClassifier : IDisposable
 {
+#if !MEDIATOOLS_BUNDLED_MEDIA
+    // 轻量版复用当前 WinUI 已激活的应用框架，避免命中旧版 Windows 的同名占位库。
+    private static readonly Lazy<string> FrameworkRuntime = new(() =>
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        var xaml = process.Modules.Cast<System.Diagnostics.ProcessModule>().FirstOrDefault(module =>
+            module.ModuleName.Equals("Microsoft.UI.Xaml.dll", StringComparison.OrdinalIgnoreCase));
+        if (xaml is null) throw new InvalidOperationException("未找到已加载的 Windows 应用框架。");
+        string path = Path.Combine(Path.GetDirectoryName(xaml.FileName)!, "onnxruntime.dll");
+        if (!File.Exists(path)) throw new FileNotFoundException("应用框架缺少方向识别组件，请修复 Windows App Runtime 2.7。", path);
+        var assembly = typeof(OrtEnv).Assembly;
+        var library = NativeLibrary.Load(path, assembly,
+            DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32);
+        if (!NativeLibrary.TryGetExport(library, "OrtGetApiBase", out _))
+        {
+            NativeLibrary.Free(library);
+            throw new InvalidOperationException("应用框架中的方向识别组件版本不兼容。");
+        }
+        // 模型检查、扫描和整理共用同一托管程序集，原生句柄随进程存活。
+        OrtEnv.DisableDllImportResolver = true;
+        NativeLibrary.SetDllImportResolver(assembly, (name, _, _) => name == "onnxruntime" ? library : IntPtr.Zero);
+        return path;
+    });
+#endif
     private readonly object _gate = new();
     private readonly Action<string>? _log;
     private InferenceSession? _session;
@@ -28,6 +53,10 @@ public sealed class OnnxOrientationClassifier : IDisposable
         ModelPath = Path.GetFullPath(modelPath);
         _log = log;
         if (!File.Exists(ModelPath)) throw new FileNotFoundException("方向识别 ONNX 模型不存在。", ModelPath);
+#if !MEDIATOOLS_BUNDLED_MEDIA
+        string runtime = FrameworkRuntime.Value;
+        _log?.Invoke("方向识别运行库：" + runtime);
+#endif
         if (enableDirectMl)
         {
             try

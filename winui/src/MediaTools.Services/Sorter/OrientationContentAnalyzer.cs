@@ -39,10 +39,18 @@ namespace MediaTools.Modules.Sorter
                                 ? Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx") : _options.OnnxModelPath;
                             _classifier = new OnnxOrientationClassifier(model, _options.EnableDirectMl, _options.Log);
                         }
-                        catch (Exception error) { _preflightError = error.Message; }
+                        catch (Exception error)
+                        {
+                            _preflightError = MediaTools.Core.AppPaths.IsTestIsolationEnabled ? error.GetBaseException().Message : error.Message;
+                        }
                         _preflightDone = true;
                     }
-                    if (_preflightError.Length > 0) return Unavailable(_preflightError);
+                    if (_preflightError.Length > 0)
+                    {
+                        if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                            throw new InvalidOperationException("隔离方向识别无法加载 ONNX 模型或运行库：" + _preflightError);
+                        return Unavailable(_preflightError);
+                    }
                 }
                 if (!double.IsFinite(durationSeconds) || durationSeconds <= 0) return Unavailable("视频时长不可用，无法定位抽帧。");
                 OrientationPrediction first = PredictFrame(path, durationSeconds, 0.5, isCancelled);
@@ -57,7 +65,14 @@ namespace MediaTools.Modules.Sorter
                     sideways.HasValue ? string.Empty : "ONNX 方向识别置信度不足，需人工确认。");
             }
             catch (OperationCanceledException) { throw; }
-            catch (Exception error) { return Unavailable(error.Message); }
+            catch (System.ComponentModel.Win32Exception error) when (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                throw new IOException("无法启动隔离区内的 FFmpeg：" + error.Message, error);
+            }
+            catch (Exception error) when (_preflightError.Length == 0 || !MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                return Unavailable(error.Message);
+            }
         }
 
         private OrientationPrediction PredictFrame(string path, double duration, double fraction, Func<bool>? isCancelled)
@@ -87,6 +102,7 @@ namespace MediaTools.Modules.Sorter
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
+            OrientationFileSafety.RestrictIsolatedProcess(start);
             foreach (string argument in new[] { "-hide_banner", "-v", "error", "-nostdin", "-ss",
                 seconds.ToString("0.######", CultureInfo.InvariantCulture), "-noautorotate", "-i", path,
                 "-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", "1", "-vf", "scale=416:416:flags=bilinear,crop=384:384",
