@@ -18,8 +18,21 @@ namespace MediaTools.WinUI.Ingest
         private readonly object _sync = new();
         private readonly List<(CardIngestService Service, IngestSession Session)> _sessions = new();
         private CancellationTokenSource? _reader;
+        private readonly Dictionary<long, string> _writerNames = new();
+        private long _writerSequence;
         private int _writers;
         public bool IsMutating { get { lock (_sync) return _writers > 0; } }
+        public string ActiveTaskName
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    using var names = _writerNames.Values.GetEnumerator();
+                    return names.MoveNext() ? names.Current : string.Empty;
+                }
+            }
+        }
         public string RecentRoot { get; private set; } = string.Empty;
         public string RecentManifest { get; private set; } = string.Empty;
         public bool RecentUndone { get; private set; }
@@ -52,9 +65,16 @@ namespace MediaTools.WinUI.Ingest
             Changed?.Invoke();
         }
 
-        public async Task<T> MutateAsync<T>(Func<Task<T>> operation, CancellationToken cancellation)
+        public async Task<T> MutateAsync<T>(Func<Task<T>> operation, CancellationToken cancellation, string taskName = "后台整理")
         {
-            lock (_sync) { _writers++; _reader?.Cancel(); }
+            long writerId;
+            lock (_sync)
+            {
+                writerId = ++_writerSequence;
+                _writerNames.Add(writerId, taskName);
+                _writers++;
+                _reader?.Cancel();
+            }
             Changed?.Invoke();
             bool entered = false;
             try
@@ -77,7 +97,11 @@ namespace MediaTools.WinUI.Ingest
                 finally
                 {
                     if (entered) _gate.Release();
-                    lock (_sync) _writers--;
+                    lock (_sync)
+                    {
+                        _writerNames.Remove(writerId);
+                        _writers--;
+                    }
                     Changed?.Invoke();
                 }
             }
@@ -158,6 +182,6 @@ namespace MediaTools.WinUI.Ingest
                 }
                 else if (!options.SortByOrientation && !options.DryRun) Remember(root, string.Empty);
             }
-        }, cancellation);
+        }, cancellation, "素材整理");
     }
 }

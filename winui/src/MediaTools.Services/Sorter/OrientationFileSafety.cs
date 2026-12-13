@@ -28,6 +28,18 @@ namespace MediaTools.Modules.Sorter
                 throw new IOException("隔离模式只接受独立文件副本，拒绝链接：" + path);
         }
 
+        // 同卷重命名不扫描视频正文。只在移动原件时用文件标识、创建及写入时间，副本和删除仍逐字节校验。
+        internal static SortFileIdentity RenameIdentity(string path)
+        {
+            using SafeFileHandle handle = Open(path, false, false);
+            if (!GetFileInformationByHandle(handle, out FileInformation info)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            if ((info.Attributes & 0x410) != 0 || info.Links != 1 || (info.IndexHigh | info.IndexLow) == 0)
+                throw new IOException("无法确认独立文件标识，原件保留：" + path);
+            long length = ((long)info.SizeHigh << 32) | info.SizeLow;
+            string key = $"{info.Volume:x8}{info.IndexHigh:x8}{info.IndexLow:x8}{info.Creation.dwHighDateTime:x8}{info.Creation.dwLowDateTime:x8}{info.Write.dwHighDateTime:x8}{info.Write.dwLowDateTime:x8}";
+            return new SortFileIdentity(length, key);
+        }
+
         internal static void CheckIsolatedTarget(string root, string path)
         {
             SortManifestStore.CheckPath(root, path);

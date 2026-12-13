@@ -45,8 +45,11 @@ namespace MediaTools.WinUI.Pages
         private SorterService? _scanService;
         private string _scanSignature = string.Empty;
         private IReadOnlyList<MediaFile> _scanPreview = Array.Empty<MediaFile>();
-        private string _fileReportPath = string.Empty;
+        private string _markdownReportPath = string.Empty;
         private string _runLogPath = string.Empty;
+        private string _previousMarkdownReportPath = string.Empty;
+        private string _previousReportRoot = string.Empty;
+        private string _currentReportRoot = string.Empty;
         private bool _openingReport;
         private string _root;
         private IReadOnlyCollection<string>? _selectedFiles;
@@ -443,8 +446,26 @@ namespace MediaTools.WinUI.Pages
             GroupSelector.IsEnabled = !IsLocked && _settings.CanSave;
             AdvancedExpander.IsEnabled = !IsLocked && _settings.CanSave;
             OpenOutputCheck.IsEnabled = !testIsolation && !IsLocked && _settings.CanSave;
-            OpenCsvReportButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_fileReportPath);
             OpenRunLogButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_runLogPath);
+            bool currentReport = !string.IsNullOrWhiteSpace(_markdownReportPath)
+                && string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_currentReportRoot), StringComparison.OrdinalIgnoreCase);
+            bool previousReport = !string.IsNullOrWhiteSpace(_previousMarkdownReportPath)
+                && string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_previousReportRoot), StringComparison.OrdinalIgnoreCase);
+            OpenMarkdownReportButton.IsEnabled = !IsLocked && (currentReport || previousReport);
+            if (_tasks.IsMutating && !IsBusy)
+            {
+                StatusText.Text = _tasks.ActiveTaskName switch
+                {
+                    "收卡拷贝" => "收卡正在拷贝，本次整理已锁定；完成后可继续。",
+                    "收卡补拷" => "收卡补拷进行中，本次整理已锁定；完成后可继续。",
+                    "收卡后台整理" => "收卡后台整理进行中，本次整理已锁定；完成后可继续。",
+                    "素材整理撤销" => "素材整理撤销进行中，请等待完成。",
+                    _ => "后台任务进行中，本次整理已锁定；完成后可继续。"
+                };
+                if (_viewState == SorterViewState.Waiting) StatusText.Text = _tasks.ActiveTaskName == "收卡后台整理"
+                    ? "收卡后台素材整理进行中，本次整理已锁定；完成后可继续。"
+                    : StatusText.Text;
+            }
             if (testIsolation) OpenOutputCheck.IsOn = false;
             UndoButton.Visibility = UndoButton.IsEnabled
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -726,12 +747,13 @@ namespace MediaTools.WinUI.Pages
             var feedback = new SorterFeedback();
             using var runReport = new SorterRunReport();
             void Log(string line) { feedback.Log(line); runReport.Log(line); }
-            _fileReportPath = _runLogPath = string.Empty;
-            CsvReportNameText.Text = "本次逐文件 CSV 尚未生成";
+            _markdownReportPath = _runLogPath = string.Empty;
+            MarkdownReportNameText.Text = "本次整理报告正在生成…";
             RunLogNameText.Text = "正在准备运行日志 CSV…";
             ExtensionSortResult? extensionResult = null;
             string outcome = "整理未返回完整结果。";
             string reportPath = string.Empty;
+            string markdownReportPath = string.Empty;
             string logFolder = string.Empty;
             string resultDetails = string.Empty;
             bool showDetails = false;
@@ -747,8 +769,13 @@ namespace MediaTools.WinUI.Pages
                 });
                 SortResult result = await _tasks.SortAsync(sorter, root, options, _selectedFiles,
                     progress => ReportShellProgress(feedback, progress), Log, cancellation.Token);
+                _previousMarkdownReportPath = result.MarkdownReportPath;
+                _previousReportRoot = root;
+                _currentReportRoot = root;
+                OpenMarkdownReportButton.IsEnabled = !string.IsNullOrWhiteSpace(_previousMarkdownReportPath);
                 extensionResult = result as ExtensionSortResult;
                 outcome = result.Message;
+                markdownReportPath = result.MarkdownReportPath;
                 _progressTimer.Stop();
                 string fileProblems = SorterPageSupport.DescribeFileProblems(result.Files);
                 reportPath = result.ReportPath;
@@ -802,6 +829,7 @@ namespace MediaTools.WinUI.Pages
                     {
                         // 服务报告已写、清单收尾抛错时也只引用本批确切路径，绝不猜最新文件。
                         if (reportPath.Length == 0) reportPath = sorter.LastReportPath;
+                        if (markdownReportPath.Length == 0) markdownReportPath = sorter.LastMarkdownReportPath;
                         if (!string.IsNullOrWhiteSpace(reportPath))
                         {
                             Log("逐文件报告：" + reportPath);
@@ -810,11 +838,12 @@ namespace MediaTools.WinUI.Pages
                         Log("本次结果：" + outcome);
                         runReport.Dispose();
                     });
-                    _fileReportPath = runReport.FileReportPath;
+                    _markdownReportPath = markdownReportPath;
                     _runLogPath = runReport.LogPath;
-                    CsvReportNameText.Text = _fileReportPath.Length > 0 ? Path.GetFileName(_fileReportPath) : "本次未生成可留存的逐文件 CSV";
+                    MarkdownReportNameText.Text = _markdownReportPath.Length > 0 ? Path.GetFileName(_markdownReportPath) : "本次未生成 Markdown 整理报告";
                     RunLogNameText.Text = _runLogPath.Length > 0
                         ? Path.GetFileName(_runLogPath) + (runReport.LogIncomplete ? "（不完整）" : string.Empty) : "运行日志 CSV 未生成";
+                    OpenMarkdownReportButton.Content = _markdownReportPath.Length > 0 ? "MD 报告" : "MD 报告未生成";
                     OpenRunLogButton.Content = "运行日志";
                     Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OpenRunLogButton,
                         runReport.LogIncomplete ? "打开不完整的运行日志 CSV，部分日志未保存" : "打开与本次页面服务日志同源的完整 CSV，包括已省略的历史行");
@@ -917,7 +946,7 @@ namespace MediaTools.WinUI.Pages
                         manifest, feedback.Log, () => cancellation.IsCancellationRequested));
                     _tasks.Remember(_root, manifest, undone.Success);
                     return undone;
-                }, cancellation.Token);
+                }, cancellation.Token, "素材整理撤销");
                 SyncSharedManifest();
                 ShowState(result.Success ? SorterViewState.Undone : SorterViewState.Failed);
                 ResultText.Text = SorterPageSupport.DescribeUndo(result.Success, result.RestoredCount, result.Message);
@@ -1009,7 +1038,8 @@ namespace MediaTools.WinUI.Pages
             {
                 OperationProgress.IsIndeterminate = progress.IsIndeterminate;
                 OperationProgress.Value = progress.Percent;
-                StatusText.Text = progress.Message;
+                StatusText.Text = _tasks.IsMutating && _tasks.ActiveTaskName.StartsWith("收卡", StringComparison.Ordinal)
+                    ? _tasks.ActiveTaskName + "进行中，本次整理已锁定；完成后可继续。" : progress.Message;
             }
             // 五项计数、占比条与画布在运行过程中就实时刷新，不再等整批结束。
             if (_feedback.LatestCounts is { } counts && counts.Sum() > 0)
@@ -1062,10 +1092,20 @@ namespace MediaTools.WinUI.Pages
             DetailsExpander.IsExpanded = expand;
         }
 
-        private async void OnOpenCsvReport(object sender, RoutedEventArgs args) => await OpenReportAsync(_fileReportPath);
-        private async void OnOpenRunLog(object sender, RoutedEventArgs args) => await OpenReportAsync(_runLogPath);
+        private async void OnOpenMarkdownReport(object sender, RoutedEventArgs args)
+        {
+            string path = !string.IsNullOrWhiteSpace(_markdownReportPath) ? _markdownReportPath : _previousMarkdownReportPath;
+            if (!string.IsNullOrWhiteSpace(_previousReportRoot)
+                && !string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_previousReportRoot), StringComparison.OrdinalIgnoreCase))
+            {
+                ShowPageError("无法打开 Markdown 报告", "当前目录与最近一次报告所属目录不同；请先选择原目录或重新整理。");
+                return;
+            }
+            await OpenReportAsync(path, "Markdown");
+        }
+        private async void OnOpenRunLog(object sender, RoutedEventArgs args) => await OpenReportAsync(_runLogPath, "运行日志");
 
-        private async Task OpenReportAsync(string path)
+        private async Task OpenReportAsync(string path, string format)
         {
             if (IsLocked || string.IsNullOrWhiteSpace(path)) return;
             _openingReport = true;
@@ -1080,7 +1120,7 @@ namespace MediaTools.WinUI.Pages
                     using Process? opened = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
                 });
             }
-            catch (Exception error) { ShowPageError("打开 CSV 报告失败", error.Message + " 路径：" + path); }
+            catch (Exception error) { ShowPageError("打开" + format + "报告失败", error.Message + " 路径：" + path); }
             finally { _openingReport = false; UpdateControls(); }
         }
 

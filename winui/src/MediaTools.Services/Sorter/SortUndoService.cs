@@ -90,7 +90,12 @@ namespace MediaTools.Modules.Sorter
                         Directory.CreateDirectory(Path.GetDirectoryName(entry.Source)
                             ?? throw new IOException("原件路径缺少父目录：" + entry.Source));
                         CheckStep(manifest, entry);
-                        File.Move(entry.Target, entry.Source, false);
+                        if (entry.RenameId is null) File.Move(entry.Target, entry.Source, false);
+                        else
+                        {
+                            int error = SorterService.Rename(entry.Target, entry.Source);
+                            if (error != 0) throw new IOException($"同卷恢复失败（{error}），未覆盖原路径。");
+                        }
                         result.RestoredCount++;
                         SortManifestStore.RequireIdentity(entry.Source, entry);
                         SortManifestStore.RequireAbsent(entry.Target);
@@ -220,6 +225,15 @@ namespace MediaTools.Modules.Sorter
                 if (entry.State != "Applied" || entry.UndoState == "Applied") continue;
                 string source = SortManifestStore.CheckPath(manifest.Root, entry.Source);
                 string target = SortManifestStore.CheckPath(manifest.Root, entry.Target);
+                if (entry.RenameId != null)
+                {
+                    if (state.ContainsKey(target) || state.ContainsKey(source)) throw new IOException("重命名记录包含重复路径。");
+                    SortManifestStore.RequireIdentity(target, entry);
+                    SortManifestStore.RequireAbsent(source);
+                    state[target] = null;
+                    state[source] = new SortFileIdentity(entry.Length, entry.RenameId);
+                    continue;
+                }
                 RequireVirtualIdentity(ReadVirtual(state, target), target, entry);
                 SortFileIdentity? sourceState = ReadVirtual(state, source);
                 if (entry.Kind == "Copy")

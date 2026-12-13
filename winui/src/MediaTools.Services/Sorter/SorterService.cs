@@ -18,6 +18,10 @@ namespace MediaTools.Modules.Sorter
     {
         public string LastManifestPath { get; private set; } = string.Empty;
         public string LastReportPath { get; private set; } = string.Empty;
+        public string LastMarkdownReportPath { get; private set; } = string.Empty;
+        private readonly object _countsGate = new();
+        private int[] _lastLiveCounts = new int[5];
+        public int[] LastLiveCounts { get { lock (_countsGate) return (int[])_lastLiveCounts.Clone(); } }
 
         private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
             ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -108,6 +112,7 @@ namespace MediaTools.Modules.Sorter
             }
             result.Review = result.Outcomes.Count(item => item.Error.Length > 0) + result.EnumerationErrors.Count;
             result.ReportPath = WriteReport(root, result);
+            result.MarkdownReportPath = WriteMarkdownReport(root, result);
             result.Success = result.Review == 0;
             result.Message = $"预览：按后缀将移动 {result.Outcomes.Count(item => item.Error.Length == 0)} 个，失败/冲突 {result.Review} 项；未移动文件。";
             return result;
@@ -125,11 +130,19 @@ namespace MediaTools.Modules.Sorter
                 if (onlyFiles != null)
                     foreach (string path in onlyFiles) SortManifestStore.CheckPath(root, path);
             }
-            LastManifestPath = LastReportPath = options.LastManifestPath = string.Empty;
+            LastManifestPath = LastReportPath = LastMarkdownReportPath = options.LastManifestPath = string.Empty;
+            lock (_countsGate) _lastLiveCounts = new int[5];
             if (options.SortByOrientation) return RunDirection(root, options, progress, log, isCancelled, onlyFiles, options.DryRun);
             if (options.DryRun) return Preview(root, options, progress, log, isCancelled);
             root = SortManifestStore.CanonicalRoot(root);
             var result = new ExtensionSortResult();
+            void ReportCounts(IReadOnlyList<MediaFile> current)
+            {
+                int[] counts = new int[5];
+                foreach (MediaFile item in current) counts[item.CategorySlot]++;
+                lock (_countsGate) _lastLiveCounts = counts;
+                progress?.Invoke(new SortProgress { Counts = counts });
+            }
             // null 表示全量；空集合表示本轮没有文件，绝不能退化为全量整理。
             HashSet<string> allowed = onlyFiles == null ? null
                 : new HashSet<string>(onlyFiles.Select(Path.GetFullPath), PathComparer);
@@ -137,6 +150,7 @@ namespace MediaTools.Modules.Sorter
             try { files = Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, result.EnumerationErrors); }
             catch (OperationCanceledException) { result.Message = "整理已取消；未开始移动。"; return result; }
             result.Files.AddRange(files);
+            ReportCounts(files);
             foreach (MediaFile file in files)
                 result.Outcomes.Add(new ExtensionSortOutcome(file.Path, BuildDestination(file)) { Error = file.Error });
 
@@ -214,7 +228,13 @@ namespace MediaTools.Modules.Sorter
             catch (Exception error)
             {
                 result.Success = false;
-                result.Message += " 报告保存失败：" + error.Message;
+                result.Message += " CSV 报告保存失败：" + error.Message;
+            }
+            try { LastMarkdownReportPath = result.MarkdownReportPath = WriteMarkdownReport(root, result); }
+            catch (Exception error)
+            {
+                result.Success = false;
+                result.Message += " Markdown 报告保存失败：" + error.Message;
             }
             log?.Invoke("整理批次收尾完成。");
             SortManifestStore.SafeLog(log, $"文件动作耗时 {actionMilliseconds:F1} ms；结果/报告 {timer.Elapsed.TotalMilliseconds - actionMilliseconds:F1} ms；顺序移动（同卷 rename，跨卷复制删源）；{result.Message}");
@@ -258,14 +278,18 @@ namespace MediaTools.Modules.Sorter
         };
 
         private static void ReportDirection(OrientationSortProgress value, Action<SortProgress> progress) =>
-            progress?.Invoke(new SortProgress { Percent = (int)value.Percent, Message = value.Message, IsBatchProgress = true });
+            progress?.Invoke(new SortProgress { Percent = (int)value.Percent, Message = value.Message, IsBatchProgress = true, Counts = value.Counts });
 
         private SortResult RunDirection(string root, SorterOptions options, Action<SortProgress> progress,
             Action<string> log, Func<bool> cancelled, IReadOnlyCollection<string> files, bool preview)
         {
             var service = new OrientationSortService();
             var direction = DirectionOptions(options, log);
-            void Report(OrientationSortProgress value) => ReportDirection(value, progress);
+            void Report(OrientationSortProgress value)
+            {
+                if (value.Counts is { } counts) lock (_countsGate) _lastLiveCounts = counts;
+                ReportDirection(value, progress);
+            }
             var batch = preview ? service.Preview(root, direction, files, Report, cancelled)
                 : service.Run(root, direction, files, progress: Report, isCancelled: cancelled,
                     manifestCreated: path =>
@@ -275,10 +299,12 @@ namespace MediaTools.Modules.Sorter
                     });
             if (!preview) SortManifestStore.SafeLog(log, AppPaths.IsTestIsolationEnabled ? batch.Message : "方向整理完成；整理批次收尾完成。");
             LastReportPath = batch.ReportPath;
+            LastMarkdownReportPath = batch.MarkdownReportPath;
             var result = new SortResult
             {
                 DryRun = preview, Success = batch.Success, Message = batch.Message, ManifestPath = batch.ManifestPath,
-                ReportPath = batch.ReportPath, Copied = batch.Copied, Review = batch.Review, Skipped = batch.Skipped,
+                ReportPath = batch.ReportPath, MarkdownReportPath = batch.MarkdownReportPath,
+                Copied = batch.Copied, Review = batch.Review, Skipped = batch.Skipped,
                 Files = batch.Plans.Select(ProjectPlan).ToList()
             };
             result.FillCounts(result.Files);
@@ -445,7 +471,7 @@ namespace MediaTools.Modules.Sorter
             File.Delete(path);
         }
 
-        private static int Rename(string source, string target)
+        internal static int Rename(string source, string target)
             => MoveFileEx(ToNativePath(source), ToNativePath(target), 0) ? 0 : Marshal.GetLastWin32Error();
 
         private static string ToNativePath(string path)
@@ -474,6 +500,35 @@ namespace MediaTools.Modules.Sorter
             foreach (string error in result.EnumerationErrors) writer.WriteLine(",,,,,,," + Csv(error));
             return path;
         }
+
+        private static string WriteMarkdownReport(string root, ExtensionSortResult result)
+        {
+            string directory = SorterStatePaths.Reports(root);
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "sorter_summary_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)
+                + "_" + Guid.NewGuid().ToString("N") + ".md");
+            using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
+            writer.WriteLine("# 素材整理报告");
+            writer.WriteLine();
+            writer.WriteLine("- 时间：" + DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture));
+            writer.WriteLine("- 目录：" + MarkdownCell(root));
+            writer.WriteLine("- 状态：" + (result.Success ? "完成" : "未全部完成"));
+            writer.WriteLine("- 移动：" + result.Copied + "；未移动：" + result.Skipped + "；失败/未完成：" + result.Review);
+            writer.WriteLine("- 逐文件明细：" + MarkdownCell(result.ReportPath));
+            writer.WriteLine();
+            writer.WriteLine("| 后缀 | 文件 | 结果 | 移动方式 | 说明 |");
+            writer.WriteLine("| --- | --- | --- | --- | --- |");
+            foreach (ExtensionSortOutcome item in result.Outcomes)
+                writer.WriteLine("| " + MarkdownCell(Path.GetExtension(item.Source)) + " | " + MarkdownCell(item.Source)
+                    + " | " + (item.Copied ? "已移动" : item.Error.Length > 0 ? "失败/保留" : "未移动")
+                    + " | " + MarkdownCell(item.MoveMethod) + " | " + MarkdownCell(item.Error) + " |");
+            foreach (string error in result.EnumerationErrors)
+                writer.WriteLine("| 目录 |  | 失败 |  | " + MarkdownCell(error) + " |");
+            return path;
+        }
+
+        private static string MarkdownCell(string value) => (value ?? string.Empty).Replace("|", "\\|")
+            .Replace("\r", " ").Replace("\n", " ").Replace("`", "\\`");
 
         private static string Csv(string value) => string.IsNullOrEmpty(value) ? string.Empty
             : "\"" + value.Replace("\"", "\"\"") + "\"";

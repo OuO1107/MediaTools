@@ -60,7 +60,12 @@ internal static class StudioOverhaulSelfTest
         string probeFile = Path.Combine(tools, "bin", "ffprobe.exe");
         File.WriteAllText(probeFile, "");
         Check(MediaDependencies.FindLocal(tools) == new MediaPaths(Ffprobe: probeFile), "仅选择目录中找到的工具");
+#if MEDIATOOLS_LITE_SELFTEST
+        Check(!File.Exists(Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx")), "轻量测试输出不携带方向模型");
+        Check(!Directory.Exists(Path.Combine(AppContext.BaseDirectory, "ffmpeg-shared")), "轻量测试输出不携带 FFmpeg 共享库目录");
+#else
         Check(MediaDependencies.FindLocal(AppContext.BaseDirectory).Model is not null, "识别原版的模型目录");
+#endif
         Check((await MediaDependencies.DownloadAsync(new(false, false, false), tools, null, CancellationToken.None)).Empty,
             "依赖齐全时不联网、不下载");
         try
@@ -91,6 +96,8 @@ internal static class StudioOverhaulSelfTest
             Check(IngestResultPresentation.RetainedCopyPercent(session) == 100, label + "结果百分比按本批真实拷入计算");
             var transfer = progress.Where(item => item.BatchTotalBytes > 0).ToArray();
             Check(transfer.Length > 1 && transfer.All(item => item.BatchTotalBytes == 8 * 1024 * 1024 + 37), label + "整批字节分母一致");
+            Check(transfer.Length > 2 && transfer[0].BatchCopiedBytes == 0 && transfer[1].BatchCopiedBytes > 0
+                && transfer.Last().BatchCopiedBytes == 8 * 1024 * 1024 + 37, label + "首条进度及时启动、随后增长并达到整批总字节");
             Check(transfer.Zip(transfer.Skip(1)).All(pair => pair.First.BatchCopiedBytes <= pair.Second.BatchCopiedBytes), label + "进度单调递增");
             await new IngestBatchProcessor(service).CompleteAsync(session, new SorterOptions { GroupMode = 1, SortByOrientation = true }, progress.Add, CancellationToken.None);
             Check(session.Files.All(file => sort ? file.Destination != file.CopyDestination : file.Destination == file.CopyDestination), label + "独立于手动方向模式");
@@ -119,6 +126,8 @@ internal static class StudioOverhaulSelfTest
         Check(empty.Files.Count == 0 && File.Exists(Path.Combine(sorterRoot, "clip.MOV")), "空白名单不退化为全目录");
         SortResult moved = sorter.Run(sorterRoot, options, null, _ => { }, null, new[] { Path.Combine(sorterRoot, "clip.MOV") });
         Check(moved.Success && moved.Copied == 1 && File.Exists(Path.Combine(sorterRoot, "photo.JPG")), "白名单真实整理不动未选文件");
+        Check(moved.MarkdownReportPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+            && File.ReadAllText(moved.MarkdownReportPath).StartsWith("# 素材整理报告", StringComparison.Ordinal), "按后缀整理也生成可读 MD 报告");
         string conflictRoot = Path.Combine(fixture, "261211 - 副本");
         Directory.CreateDirectory(Path.Combine(conflictRoot, "261211mp4"));
         string conflictSource = Path.Combine(conflictRoot, "same.mp4");
@@ -157,10 +166,52 @@ internal static class StudioOverhaulSelfTest
         settings.Save(candidate);
         var retained = new SettingsService(new JsonSettingsStore(settingsDirectory)).CreateSorterOptions();
         Check(retained.SortByOrientation && retained.OrientationMode == 1 && !retained.DeleteOriginalsAfterVerify, "方向模式可记忆，隐藏删原值不生效");
+        await CheckTaskCoordination();
         CheckDirection(fixture);
         CheckExports(fixture);
         CheckLegacy(fixture);
         Console.WriteLine($"全部通过：{_checks} 项；夹具与输出：{fixture}");
+    }
+
+    private static (int ExitCode, string Output, string Error) RunMediaTool(string tool, params string[] arguments)
+    {
+        var start = new ProcessStartInfo(tool)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        foreach (string argument in arguments) start.ArgumentList.Add(argument);
+        using var process = Process.Start(start) ?? throw new IOException("无法启动本机媒体工具：" + tool);
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
+    }
+
+    private static async Task CheckTaskCoordination()
+    {
+        var tasks = new IngestTaskCoordinator();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<int> sorting = tasks.MutateAsync(async () =>
+        {
+            entered.SetResult();
+            await release.Task;
+            return 1;
+        }, CancellationToken.None, "素材整理");
+        await entered.Task;
+        Check(tasks.IsMutating && tasks.ActiveTaskName == "素材整理", "素材整理期间收卡写锁和任务名可见");
+        bool ingestStarted = false;
+        Task<int> ingest = tasks.MutateAsync(() =>
+        {
+            ingestStarted = true;
+            return Task.FromResult(2);
+        }, CancellationToken.None, "收卡拷贝");
+        Check(tasks.IsMutating && tasks.ActiveTaskName == "素材整理" && !ingestStarted,
+            "整理持锁时收卡排队且不会并行写入");
+        release.SetResult();
+        Check(await sorting == 1 && await ingest == 2 && !tasks.IsMutating && tasks.ActiveTaskName.Length == 0,
+            "前一任务完成后收卡顺序取得写锁并释放");
     }
 
     private static void CheckDirection(string fixture)
@@ -168,47 +219,99 @@ internal static class StudioOverhaulSelfTest
         string root = Directory.CreateDirectory(Path.Combine(fixture, "方向")).FullName;
         var sorter = new SorterService();
         var options = new SorterOptions { SortByOrientation = true, EnableDirectMl = false, GroupMode = 1, Workers = 2 };
+        string camera = Path.Combine(root, "320x180.mp4");
         foreach (string size in new[] { "320x180", "180x320", "180x180" })
         {
-            var start = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string argument in new[] { "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=" + size + ":rate=5", "-t", "1", Path.Combine(root, size + ".mp4") })
-                start.ArgumentList.Add(argument);
-            using var process = Process.Start(start)!;
-            process.WaitForExit();
-            Check(process.ExitCode == 0, "生成独立视频样本 " + size);
+            string path = Path.Combine(root, size + ".mp4");
+            var arguments = new List<string> { "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=" + size + ":rate=5", "-t", "1" };
+            if (size == "320x180") arguments.AddRange(new[] { "-c:v", "libx264", "-profile:v", "high422", "-pix_fmt", "yuv422p10le" });
+            arguments.Add(path);
+            var generated = RunMediaTool("ffmpeg", arguments.ToArray());
+            Check(generated.ExitCode == 0, "生成独立视频样本 " + size + " " + generated.Error);
         }
+        var cameraFormat = RunMediaTool("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=profile,pix_fmt",
+            "-of", "default=noprint_wrappers=1", camera);
+        Check(cameraFormat.ExitCode == 0 && cameraFormat.Output.Contains("pix_fmt=yuv422p10le", StringComparison.OrdinalIgnoreCase),
+            "ffprobe 确认相机样本为真实 10bit 4:2:2 MP4");
+        string rotatedPath = Path.Combine(root, "rotated.mp4");
+        var rotatedGeneration = RunMediaTool("ffmpeg", "-nostdin", "-v", "error", "-display_rotation:v:0", "90", "-i", camera,
+            "-map", "0:v:0", "-c", "copy", "-movflags", "+faststart", rotatedPath);
+        Check(rotatedGeneration.ExitCode == 0, "生成带 90 度容器显示矩阵的 MP4 " + rotatedGeneration.Error);
+        var rotationProbe = RunMediaTool("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream_side_data=rotation",
+            "-of", "default=noprint_wrappers=1", rotatedPath);
+        Check(rotationProbe.ExitCode == 0 && rotationProbe.Output.Contains("rotation=90", StringComparison.Ordinal), "ffprobe 确认相机样本容器旋转矩阵为 90 度");
+
         static string Digest(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         var original = Directory.GetFiles(root).ToDictionary(path => path, Digest);
         var scan = sorter.Scan(root, options, Console.WriteLine);
-        Check(SorterPageSupport.GetCategoryCounts(scan.Files).SequenceEqual(new[] { 1, 1, 1, 0, 0 }) && original.Keys.All(File.Exists), "快速扫描横竖方分布正确，源文件保留");
-        var result = sorter.Run(root, options, null, Console.WriteLine, () => false);
-        Check(result.Success && result.Copied == 3 && result.Files.All(file => Digest(file.TargetPath) == original[file.Path]
-            && Digest(file.OriginalArchivePath) == original[file.Path]), "方向分类与归档两份 SHA256 相同 " + result.Message);
-        Check(File.Exists(result.ManifestPath) && File.Exists(result.ReportPath) && !Directory.EnumerateDirectories(root, "_*").Any(), "清单和报告保存在应用记录目录");
-        Check(new SortUndoService().CanUndo(result.ManifestPath, out _) && sorter.Scan(root, options, Console.WriteLine).TotalFiles == 0,
-            "有已执行动作时允许撤销，重复扫描跳过归档和分类目录");
-        var undo = new SortUndoService().Undo(result.ManifestPath, Console.WriteLine, () => false);
-        Check(undo.Success && undo.RestoredCount == 3 && original.All(pair => Digest(pair.Key) == pair.Value)
-            && result.Files.All(file => !File.Exists(file.TargetPath)), "按清单撤销并复核源哈希 " + undo.Message);
+        MediaFile rotated = scan.Files.Single(file => Path.GetFileName(file.Path) == "rotated.mp4");
+        Console.WriteLine("快速扫描分类=" + string.Join(",", SorterPageSupport.GetCategoryCounts(scan.Files))
+            + "；旋转源=" + rotated.ProbeSource + "；角度=" + rotated.Rotation + "；显示尺寸=" + rotated.DisplayWidth + "x" + rotated.DisplayHeight
+            + "；错误=" + rotated.Error);
+        Check(SorterPageSupport.GetCategoryCounts(scan.Files).SequenceEqual(new[] { 1, 2, 1, 0, 0 })
+            && rotated.Rotation == 90 && rotated.DisplayWidth == 180 && rotated.DisplayHeight == 320 && original.Keys.All(File.Exists),
+            "快速扫描按容器旋转将横竖方正确归类，且原件完整保留");
+        var liveProgress = new List<SortProgress>();
+        var result = sorter.Run(root, options, liveProgress.Add, Console.WriteLine, () => false);
+        Check(result.Success && result.Copied == 4 && result.Files.All(file => Digest(file.TargetPath) == original[file.Path]
+            && file.OriginalArchivePath.Length == 0 && !File.Exists(file.Path) && file.FfprobeProcesses == 0), "同卷直接重命名，内容 SHA256 不变且未启动 ffprobe " + result.Message);
+        var countedUpdates = liveProgress.Where(item => item.Counts is { Length: >= 5 } counts && counts.Sum() > 0).ToArray();
+        Check(countedUpdates.Length > 0 && countedUpdates[0].Counts!.Sum() == 1 && countedUpdates[^1].Counts!.Sum() == 4,
+            "整理过程从首条素材起实时报告五项计数");
+        Check(result.MarkdownReportPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+            && File.ReadAllText(result.MarkdownReportPath).StartsWith("# 方向整理报告", StringComparison.Ordinal), "方向整理生成结构化 Markdown 报告");
+        Check(File.Exists(result.ManifestPath) && File.Exists(result.ReportPath) && !Directory.EnumerateDirectories(root, "_*", SearchOption.TopDirectoryOnly).Any(), "清单和明细报告保存在应用记录目录");
+        var undoService = new SortUndoService();
+        string conflictPath = original.Keys.First();
+        byte[] conflictBytes = { 7, 3, 1, 9 };
+        File.WriteAllBytes(conflictPath, conflictBytes);
+        var rejectedUndo = undoService.Undo(result.ManifestPath, Console.WriteLine, () => false);
+        Check(!rejectedUndo.Success && rejectedUndo.RestoredCount == 0 && File.ReadAllBytes(conflictPath).SequenceEqual(conflictBytes)
+            && result.Files.All(file => File.Exists(file.TargetPath)), "同名原路径出现外部文件时撤销前置校验拒绝覆盖且完整保留分类件");
+        File.Delete(conflictPath);
+        Check(undoService.CanUndo(result.ManifestPath, out _) && sorter.Scan(root, options, Console.WriteLine).TotalFiles == 0,
+            "清除合成冲突后可撤销，重复扫描跳过分类目录");
+        var undo = undoService.Undo(result.ManifestPath, Console.WriteLine, () => false);
+        Check(undo.Success && undo.RestoredCount == 4 && original.All(pair => Digest(pair.Key) == pair.Value)
+            && result.Files.All(file => !File.Exists(file.TargetPath)), "按同卷重命名清单撤销并复核全部源哈希 " + undo.Message);
+
+        var selected = new[] { camera };
         options.OrientationMode = 1;
-        var selected = new[] { original.Keys.First() };
+#if MEDIATOOLS_LITE_SELFTEST
+        Check(!File.Exists(Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx"))
+            && !File.Exists(Path.Combine(AppContext.BaseDirectory, "ffmpeg-shared", "avcodec-62.dll")), "轻量模式运行目录缺少模型和 FFmpeg 共享库");
+        var noModel = sorter.Scan(root, options, Console.WriteLine, selectedFiles: selected).Files.Single();
+        Check(noModel.ProbeSource == "accurate_unavailable_review" && noModel.Review && noModel.AiConfidence == 0
+            && noModel.Error.Contains("模型不存在", StringComparison.Ordinal), "轻量包缺模型时只标人工确认，不猜方向");
+        var unavailable = sorter.Run(root, options, null, Console.WriteLine, () => false, selected);
+        Check(unavailable.Review == 1 && unavailable.Copied == 0 && File.Exists(camera), "轻量包缺模型执行准确整理时原件留在原位");
+        string runtimeGateModel = Path.Combine(root, "model-runtime-unavailable.onnx");
+        File.WriteAllBytes(runtimeGateModel, Array.Empty<byte>());
+        options.OnnxModelPath = runtimeGateModel;
+        var noRuntime = sorter.Scan(root, options, Console.WriteLine, selectedFiles: selected).Files.Single();
+        Console.WriteLine($"轻量包无框架 ONNX runtime {noRuntime.ProbeSource} score={noRuntime.AiConfidence} {noRuntime.Error}");
+        Check(noRuntime.ProbeSource == "accurate_unavailable_review" && noRuntime.Review && noRuntime.AiConfidence == 0
+            && noRuntime.Error.Contains("Windows 应用框架", StringComparison.Ordinal), "轻量模式缺运行库时回退人工确认，不分类、不搬动");
+#else
         var accurate = sorter.Scan(root, options, Console.WriteLine, selectedFiles: selected).Files.Single();
         Console.WriteLine($"ONNX {accurate.ProbeSource} score={accurate.AiConfidence} {accurate.Error}");
-        Check(accurate.ProbeSource is "onnx_agrees_metadata_v1" or "visual_conflict_review" or "visual_low_confidence_review" && accurate.AiConfidence > 0,
-            "准确模式对所选单个视频实际推理");
+        Check(accurate.ProbeSource is "onnx_agrees_metadata_v1" or "visual_conflict_review" or "visual_low_confidence_review"
+            && accurate.AiConfidence > 0, "准确模式对真实相机 10bit 4:2:2 MP4 实际推理");
         var offline = new OrientationSortOptions { OrientationMode = OrientationDetectionMode.Accurate,
             FfprobePath = Path.Combine(root, "无探测器.exe"), FfmpegPath = Path.Combine(root, "无抽帧器.exe"),
             EnableDirectMl = false, Log = Console.WriteLine };
         var native = new OrientationSortService().Identify(root, offline, selected).Single();
         Console.WriteLine($"随包库 ONNX {native.OrientationSource} score={native.VisualScore} ffprobe={native.FfprobeProcesses} {native.Error}");
         Check(native.FfprobeProcesses == 0 && native.Width == accurate.Width && native.Height == accurate.Height && native.VisualScore > 0,
-            "没有外部命令时使用随包库读取尺寸并抽帧推理");
+            "无外部命令时随包库可读取 10bit 422 尺寸并抽帧推理");
         options.OnnxModelPath = Path.Combine(root, "不存在.onnx");
         var unavailable = sorter.Run(root, options, null, Console.WriteLine, () => false, selected);
-        Check(unavailable.Review == 1 && unavailable.Copied == 0 && original.All(pair => Digest(pair.Key) == pair.Value), "缺少模型时原件留在原位");
+        Check(unavailable.Review == 1 && unavailable.Copied == 0 && File.Exists(camera), "缺少模型时原件留在原位");
+#endif
         Check(unavailable.ReviewCount == 1 && unavailable.Skipped == 0, "人工确认项不重复计入已跳过");
         Check(!new SortUndoService().CanUndo(unavailable.ManifestPath, out _), "整批待确认不显示撤销");
     }
+
 
     private static void CheckExports(string fixture)
     {

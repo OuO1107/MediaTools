@@ -6,6 +6,8 @@ using System.IO;
 using System.IO.Pipes;
 using System.Security.Principal;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Runtime.InteropServices;
 using MediaTools.Windows.BossKey;
 
 namespace MediaTools.BossKeyAgent
@@ -51,6 +53,7 @@ namespace MediaTools.BossKeyAgent
             using var exitGuard = new BossKeyNative.ExitGuard(session.RestoreForExit);
             // PeekMessage先建立本线程消息队列；所有注册与释放始终留在这一线程。
             BossKeyNative.PeekMessage(out _, 0, 0, 0, 0);
+            Task<BossKeyBinding[]>? refresh = null;
             bool greeted = false;
             int previousId = 0;
             try
@@ -65,7 +68,13 @@ namespace MediaTools.BossKeyAgent
                         {
                             if (parent.HasExited || exitGuard.Ending) return 0;
                             Pump(session);
-                            Thread.Sleep(10);
+                            if (refresh is { IsCompleted: true })
+                            {
+                                if (refresh.IsCompletedSuccessfully) native.Targets.Refresh(refresh.Result);
+                                else _ = refresh.Exception;
+                                refresh = null;
+                            }
+                            MsgWaitForMultipleObjectsEx(0, 0, 10, 0x04FF, 4);
                         }
                         try { request = pending.GetAwaiter().GetResult(); }
                         catch (OperationCanceledException)
@@ -118,10 +127,12 @@ namespace MediaTools.BossKeyAgent
                         case "toggle": session.ToggleAll(); break;
                         case "restore": session.Restore(); break;
                         case "stop": session.Close(); break;
-                        case "configure": session.Configure(request.Bindings, request.Options, request.Presets, request.SelectedPresetId); break;
+                        case "configure": refresh = null; session.Configure(request.Bindings, request.Options, request.Presets, request.SelectedPresetId); break;
                         case "enumerate": candidates = session.Enumerate(); break;
                         case "foreground": candidates = session.Foreground(); break;
-                        case "ping": session.Refresh(); break;
+                        case "ping":
+                            if (refresh is null && !session.HasHidden) refresh = Task.Run(session.Enumerate);
+                            break;
                         default: throw new InvalidDataException("老板键命令不允许。");
                     }
                     using var writing = new CancellationTokenSource(TimeSpan.FromSeconds(2));
@@ -155,11 +166,14 @@ namespace MediaTools.BossKeyAgent
             worker.Start();
         }
 
+        [DllImport("user32.dll")]
+        private static extern uint MsgWaitForMultipleObjectsEx(uint count, nint handles, uint timeout, uint mask, uint flags);
+
         private static void Pump(BossKeySession session)
         {
             while (BossKeyNative.PeekMessage(out BossKeyNative.Message message, 0, 0, 0, 1))
             {
-                if (message.Id == 0x0312) session.Toggle((int)message.WParam); // WM_HOTKEY
+                if (message.Id == 0x0312) session.Toggle((int)message.WParam);
                 else BossKeyNative.DispatchMessage(ref message);
             }
         }

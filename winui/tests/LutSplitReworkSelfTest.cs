@@ -7,15 +7,15 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using MediaTools.Modules.Lut;
 using MediaTools.Services.Lut;
 
 /// <summary>
 /// 返工自测 B——分离 LUT（#4 拖放 / #5 抽帧 / #6 GPU 与滑杆真生效）。
 /// 与 Stage4TimelineLutSelfTest.cs 完全独立（不改它，零冲突）。
-/// 参数：0=仓库根、1=证据目录（必须是项目内的新目录）、2=FFmpeg、3=Python。
+/// 参数：0=仓库根、1=证据目录（必须是项目内的新目录）、2=FFmpeg。
 /// </summary>
 internal static class LutSplitReworkSelfTest
 {
@@ -32,22 +32,22 @@ internal static class LutSplitReworkSelfTest
 
     public static int Main(string[] args)
     {
-        if (args.Length != 4) throw new ArgumentException("参数：仓库根、证据目录、FFmpeg、Python");
+        if (args.Length != 3) throw new ArgumentException("参数：仓库根、证据目录、FFmpeg");
         string root = Path.GetFullPath(args[0]), evidence = Path.GetFullPath(args[1]);
         string archive = root + "-archive" + Path.DirectorySeparatorChar;
         if ((!evidence.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             && !evidence.StartsWith(archive, StringComparison.OrdinalIgnoreCase)) || Directory.Exists(evidence))
             throw new ArgumentException("证据目录必须是本项目或其外部归档目录内的新目录");
         Directory.CreateDirectory(evidence);
-        string ffmpeg = Path.GetFullPath(args[2]), python = Path.GetFullPath(args[3]);
+        string ffmpeg = Path.GetFullPath(args[2]);
         Console.WriteLine($"LutSplitReworkSelfTest 开始 {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");
-        Console.WriteLine($"root={root}\nevidence={evidence}\nffmpeg={ffmpeg}\npython={python}");
+        Console.WriteLine($"root={root}\nevidence={evidence}\nffmpeg={ffmpeg}");
 
         StaticChecks(root);
         string cube = CubeChecks(evidence);
         PreviewChecks(evidence, cube);
         FrameChecks(evidence, ffmpeg);
-        ExportChecks(root, evidence, python, cube);
+        ExportChecks(evidence, cube);
 
         Console.WriteLine($"LutSplitReworkSelfTest: {_checks} checks PASS at {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");
         return 0;
@@ -61,8 +61,9 @@ internal static class LutSplitReworkSelfTest
         string xaml = Read(Path.Combine(pages, "LutSplitPage.xaml"));
         string page = Read(Path.Combine(pages, "LutSplitPage.xaml.cs"));
         string gpu = Read(Path.Combine(pages, "LutSplitPage.Gpu.cs"));
+        string frameRenderer = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/LutFrameRenderer.cs"));
         string engine = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/GpuLutPreviewEngine.cs"));
-        // 服务层已按职责拆成 5 个文件：引擎 / CUBE 数据 / 参数映射 / 拖放分派 / 抽帧阶梯。
+        // 服务层按职责拆成引擎 / 帧渲染器 / CUBE 数据 / 参数映射 / 拖放分派 / 抽帧阶梯。
         // 断言跟着职责走，检查项一条不减（拆文件前它们都在 GpuLutPreviewEngine.cs 里）。
         string cubeData = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/CubeLut.cs"));
         string frameStair = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/LutFrameExtraction.cs"));
@@ -93,9 +94,10 @@ internal static class LutSplitReworkSelfTest
         Check(frameStair.Contains("-err_detect ignore_err") && frameStair.Contains("+discardcorrupt"), "#5 ffmpeg 命令行带容错参数");
 
         // #6：模式/滑杆映射只有一份实现；渲染严格校验 + 结果自检 + 如实报后端
-        Check(!gpu.Contains("MapPreviewCube") && gpu.Contains("LutPreviewMapper.Map(source, settings)"),
-            "#6 页面不再自带一份模式映射，统一走 LutPreviewMapper");
-        Check(gpu.Contains("RenderAsync(rgba, (int)width, (int)height, _cachedMapped, 1f)"), "#6 strength 显式传 1，不再依赖默认值");
+        Check(!gpu.Contains("MapPreviewCube") && frameRenderer.Contains("LutPreviewMapper.Map(source, settings, token)")
+            && page.Contains("LutVideoPreview.PlayAsync") && page.Contains("PresentFrameAsync"),
+            "#6 播放、暂停和静态预览共用帧渲染器与参数映射");
+        Check(frameRenderer.Contains("frame.Rgba, frame.Width, frame.Height, _mapped, 1f"), "#6 strength 显式传 1，不再依赖默认值");
         Check(cubeData.Contains("MaxDeviationFromIdentity") && engine.Contains("GPU 输出与原图逐字节相同"),
             "#6 引擎有「输出等于输入」自检");
         Check(engine.Contains("GPU 回读整帧 alpha 全为 0") && engine.Contains("CPU 回退"), "#6 静默失败即回退 CPU 并如实报后端");
@@ -395,25 +397,18 @@ internal static class LutSplitReworkSelfTest
         return single.Length <= 400 ? single : single[^400..];
     }
 
-    // ——— 导出格式：UTF-8 无 BOM、6 位小数、原式误差 ≤ 1e-6（真实跑 Python 管线） ———
-    private static void ExportChecks(string root, string evidence, string python, string cubePath)
+    // ——— C# 导出格式：UTF-8 无 BOM、6 位小数、原式误差 ≤ 1e-6 ———
+    private static void ExportChecks(string evidence, string cubePath)
     {
-        string script = Path.Combine(root, "src/MediaTools.Modules/Scripts/lut_split_pipeline.py");
-        Check(File.Exists(script), "找到 lut_split_pipeline.py");
-        string output = Path.Combine(evidence, "导出");
-        string arguments = "\"" + script + "\" --action export --input \"" + cubePath + "\" --mode all"
-            + " --color-strength 100 --light-strength 100 --protect 0 --output \"" + output + "\"";
-        string log = RunCapture(python, arguments, out int exitCode);
-        Check(exitCode == 0, "真实 Python 批量导出 4 份（退出码 0）");
-        string completion = log.Split('\n').Last(line => line.StartsWith("JSON:") && line.Contains("completed"))[5..];
-        using JsonDocument document = JsonDocument.Parse(completion);
-        var outputs = document.RootElement.GetProperty("outputs").EnumerateArray()
-            .Select(item => item.GetString() ?? string.Empty).Where(path => path.Length > 0).ToArray();
-        Check(outputs.Length == 4, "导出产物 4 份");
-        Check(document.RootElement.GetProperty("size").GetInt32() == 64, "导出尺寸仍是 64³");
-
         CubeLut source = CubeLut.Load(cubePath);
-        foreach (string path in outputs)
+        string output = Path.Combine(evidence, "导出");
+        var result = new LutSplitService().Run(new LutSplitRequest("export", cubePath, output, "all",
+            ColorStrength: 100, LightStrength: 100, Protect: 0));
+        Check(result.Success, "C# LUT 服务真实导出 4 种模式（" + result.Message + "）");
+        Check(result.Outputs.Count == 4, "C# 导出产物 4 份");
+        Check(result.Size == 64, "导出尺寸仍是 64³");
+
+        foreach (string path in result.Outputs)
         {
             byte[] bytes = File.ReadAllBytes(path);
             string text = new UTF8Encoding(false, true).GetString(bytes);
@@ -444,20 +439,5 @@ internal static class LutSplitReworkSelfTest
             Note("原 LUT 导出最大误差", worst.ToString("0.0000000"));
             Check(worst <= 1e-6, "原 LUT 导出与原式误差 ≤ 1e-6（实测 " + worst.ToString("0.0e+0") + "）");
         }
-    }
-
-    private static string RunCapture(string executable, string arguments, out int exitCode)
-    {
-        using var process = Process.Start(new ProcessStartInfo(executable, arguments)
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
-        }) ?? throw new IOException("无法启动 " + executable);
-        Task<string> output = process.StandardOutput.ReadToEndAsync();
-        Task<string> error = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(600_000)) { process.Kill(true); throw new TimeoutException("导出超时"); }
-        exitCode = process.ExitCode;
-        string text = output.GetAwaiter().GetResult() + error.GetAwaiter().GetResult();
-        if (exitCode != 0) Console.WriteLine(Trim(text));
-        return text;
     }
 }

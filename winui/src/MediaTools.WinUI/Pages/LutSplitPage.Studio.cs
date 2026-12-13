@@ -53,7 +53,14 @@ public sealed partial class LutSplitPage
     private void LeaveStudioPage()
     {
         _active=false; _compare.Leave(); _wipeDragging=false; _valueDragging=null; _valueClickVersion++;
-        _previewTimer.Stop(); _playbackTimer.Stop(); _operation?.Cancel(); InvalidatePreview(); CloseVideo();
+        _previewDebounce?.Cancel(); _previewDebounce = null;
+        _operation?.Cancel(); InvalidatePreview(); CloseVideo();
+        _cachedFrame = null;
+        if (_frameRenderer is { } renderer)
+        {
+            _frameRenderer = null;
+            _ = Task.Run(async () => await renderer.DisposeAsync());
+        }
         OriginalImage.Source=null; ResultImage.Source=null;
     }
     private bool InputFocused() => FocusManager.GetFocusedElement(XamlRoot) is TextBox or NumberBox or PasswordBox;
@@ -91,15 +98,15 @@ public sealed partial class LutSplitPage
     {
         if (Viewport is null) return;
         double width=Viewport.ActualWidth, height=Viewport.ActualHeight, split=width*_compare.Split/100;
-        bool wipe=_compare.VisibleMode=="wipe" && !_playing;
+        bool wipe=_compare.VisibleMode=="wipe";
         ResultImage.Clip=wipe ? new RectangleGeometry { Rect=new Rect(split,0,Math.Max(0,width-split),height) } : null;
         WipeOverlay.Visibility=wipe && HasReference ? Visibility.Visible:Visibility.Collapsed;
         WipeLine.Height=height; Canvas.SetLeft(WipeLine,split-1); Canvas.SetLeft(WipeKnob,split-14); Canvas.SetTop(WipeKnob,height/2-14);
-        OriginalPill.Visibility=HasReference && _compare.VisibleMode!="result" && !_playing ? Visibility.Visible : Visibility.Collapsed;
-        EffectPill.Visibility=HasReference && _compare.VisibleMode!="original" && !_playing ? Visibility.Visible : Visibility.Collapsed;
+        OriginalPill.Visibility=HasReference && _compare.VisibleMode!="result" ? Visibility.Visible : Visibility.Collapsed;
+        EffectPill.Visibility=HasReference && _compare.VisibleMode!="original" ? Visibility.Visible : Visibility.Collapsed;
     }
     private void OnWipePressed(object sender, PointerRoutedEventArgs args)
-    { if (_compare.VisibleMode!="wipe" || _playing) return; _wipeDragging=true; Viewport.CapturePointer(args.Pointer); MoveWipe(args); }
+    { if (_compare.VisibleMode!="wipe") return; _wipeDragging=true; Viewport.CapturePointer(args.Pointer); MoveWipe(args); }
     private void OnWipeMoved(object sender, PointerRoutedEventArgs args) { if (_wipeDragging) MoveWipe(args); }
     private void OnWipeReleased(object sender, PointerRoutedEventArgs args) { _wipeDragging=false; Viewport.ReleasePointerCaptures(); }
     private void MoveWipe(PointerRoutedEventArgs args) { _compare.Move(Stage4Interaction.Percent(args.GetCurrentPoint(Viewport).Position.X,Viewport.ActualWidth)); UpdateWipe(); args.Handled=true; }
