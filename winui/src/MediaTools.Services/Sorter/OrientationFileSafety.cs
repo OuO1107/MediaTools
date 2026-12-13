@@ -2,7 +2,9 @@
 
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using MediaTools.Core;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
@@ -16,6 +18,48 @@ namespace MediaTools.Modules.Sorter
 
     internal static class OrientationFileSafety
     {
+        // 只核对隔离区内预先放入的文件，归档时由服务自己创建的临时硬链接仍走原核验流程。
+        internal static void RequireIndependentFile(string path)
+        {
+            using SafeFileHandle handle = Open(path, false, false);
+            if (!GetFileInformationByHandle(handle, out FileInformation info))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "无法核对隔离文件身份：" + path);
+            if ((info.Attributes & (uint)(FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 || info.Links != 1)
+                throw new IOException("隔离模式只接受独立文件副本，拒绝链接：" + path);
+        }
+
+        internal static void CheckIsolatedTarget(string root, string path)
+        {
+            SortManifestStore.CheckPath(root, path);
+            if (File.Exists(path)) RequireIndependentFile(path);
+        }
+
+        internal static string IsolatedResource(string configured, string name)
+        {
+            string expected = Path.Combine(AppPaths.TestRoot, "Tools", name);
+            // 选项未配置时，原服务会填入不带路径的 ffprobe 或 ffmpeg，绝不能交给系统搜索。
+            if (!string.IsNullOrWhiteSpace(configured) && configured != Path.GetFileNameWithoutExtension(name)
+                && (!Path.IsPathFullyQualified(configured) || !SortManifestStore.SamePath(configured, expected)))
+                throw new IOException("隔离方向识别仅允许使用 TestRoot/Tools 下的 " + name + "。");
+            string path = SortManifestStore.CheckPath(AppPaths.TestRoot, expected);
+            if (!File.Exists(path)) throw new FileNotFoundException("隔离方向识别缺少 TestRoot/Tools/" + name + "。", path);
+            RequireIndependentFile(path);
+            return path;
+        }
+
+        internal static void RestrictIsolatedProcess(ProcessStartInfo start)
+        {
+            if (!AppPaths.IsTestIsolationEnabled) return;
+            start.WorkingDirectory = Path.GetDirectoryName(start.FileName)!;
+            start.Environment.Remove("FFREPORT");
+            start.Environment["TEMP"] = start.Environment["TMP"] = AppPaths.TestRoot;
+            // 仅解封装实际媒体文件，拒绝通过播放列表或网络协议再打开其他来源。
+            start.ArgumentList.Add("-protocol_whitelist");
+            start.ArgumentList.Add("file");
+            start.ArgumentList.Add("-format_whitelist");
+            start.ArgumentList.Add("mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,mpeg,mpegts,flv,rm");
+        }
+
         internal static void CreateHardLink(string source, string target)
         {
             if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("当前平台未实现受保护的原件归置。");
