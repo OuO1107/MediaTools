@@ -90,6 +90,7 @@ namespace MediaTools.Modules.Sorter
         public long Completed { get; init; }
         public long TotalUnits { get; init; }
         public double Percent { get; init; }
+        public int[]? Counts { get; init; }
     }
 
     public sealed class OrientationSortResult
@@ -104,6 +105,7 @@ namespace MediaTools.Modules.Sorter
         public int Deleted { get; internal set; }
         public int DeleteSkipped { get; internal set; }
         public string ReportPath { get; internal set; } = string.Empty;
+        public string MarkdownReportPath { get; internal set; } = string.Empty;
         public string ManifestPath { get; internal set; } = string.Empty;
         public string Message { get; internal set; } = string.Empty;
         public IReadOnlyList<OrientationSortPlan> Plans { get; internal set; } = Array.Empty<OrientationSortPlan>();

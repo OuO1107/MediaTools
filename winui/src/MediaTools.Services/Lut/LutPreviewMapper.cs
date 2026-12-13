@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Numerics;
+using System.Threading;
 
 namespace MediaTools.Services.Lut;
 
@@ -23,7 +24,7 @@ public static class LutPreviewMapper
     public static string NormalizeMode(string? mode) =>
         mode is "color" or "light" or "original" or "rebuild" ? mode : "color";
 
-    public static CubeLut Map(CubeLut source, LutPreviewSettings settings)
+    public static CubeLut Map(CubeLut source, LutPreviewSettings settings, CancellationToken cancellationToken = default)
     {
         // CubeLut 是非空 record，两个调用点都来自已判空的 _cachedCube；这里不再重复 ThrowIfNull。
         string mode = NormalizeMode(settings.Mode);
@@ -36,6 +37,7 @@ public static class LutPreviewMapper
         var values = new Vector3[source.Values.Length];
         for (int index = 0; index < values.Length; index++)
         {
+            if ((index & 0x1fff) == 0) cancellationToken.ThrowIfCancellationRequested();
             var input = new Vector3(index % size, index / size % size, index / (size * size)) / (size - 1);
             Vector3 output = Vector3.Clamp(source.Values[index], Vector3.Zero, Vector3.One);
             float before = Vector3.Dot(input, weights), after = Vector3.Dot(output, weights);

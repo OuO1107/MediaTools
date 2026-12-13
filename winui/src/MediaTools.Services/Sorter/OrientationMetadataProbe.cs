@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using MediaTools.Modules.Sorter.Probing;
 #if MEDIATOOLS_BUNDLED_MEDIA
 using MediaTools.Services.Orientation;
 #endif
@@ -25,6 +26,12 @@ namespace MediaTools.Modules.Sorter
         internal static OrientationMetadata Probe(string path, string ffprobe, Func<bool>? isCancelled)
         {
             if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+            // 常见容器先用进程内头部解析，失败才回落原有探测链；快速模式不启动逐文件子进程。
+            if (ContainerHeaderProbe.TryProbe(path, out MediaProbeResult header))
+                return new OrientationMetadata(header.Width, header.Height, header.Rotation,
+                    header.DisplayWidth > 0 ? header.DisplayWidth : header.Width,
+                    header.DisplayHeight > 0 ? header.DisplayHeight : header.Height, string.Empty)
+                    { InProcess = true, DurationSeconds = header.DurationSeconds };
 #if MEDIATOOLS_BUNDLED_MEDIA
             if (!File.Exists(ffprobe) && InProcessMediaProbe.IsAvailable)
             {

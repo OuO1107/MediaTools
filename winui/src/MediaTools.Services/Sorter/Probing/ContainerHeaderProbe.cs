@@ -124,6 +124,18 @@ namespace MediaTools.Modules.Sorter.Probing
             {
                 Box trak;
                 if (!TryReadBox(stream, moovEnd, out trak)) break;
+                if (trak.Type == "mvhd" && trak.End - trak.PayloadStart >= 20)
+                {
+                    var header = new byte[32];
+                    int size = (int)Math.Min(trak.End - trak.PayloadStart, header.Length);
+                    if (TryReadExact(stream, trak.PayloadStart, header, size) && (header[0] == 0 || (header[0] == 1 && size >= 32)))
+                    {
+                        long scale = ReadUInt32BE(header, header[0] == 1 ? 20 : 12);
+                        long duration = header[0] == 1 ? ReadInt64BE(header, 24) : ReadUInt32BE(header, 16);
+                        if (scale > 0 && duration > 0 && duration != uint.MaxValue)
+                            result.DurationSeconds = (double)duration / scale;
+                    }
+                }
                 if (trak.Type == "trak")
                 {
                     int width, height, rotation;
@@ -210,8 +222,8 @@ namespace MediaTools.Modules.Sorter.Probing
         /// version 1 的时间字段是 8 字节，所以后面所有偏移 +12。
         ///
         /// 旋转角由 matrix 的前两个元素 (a, b) 推出：矩阵是 16.16 定点数，
-        /// 0°→(1,0)、90°→(0,1)、180°→(-1,0)、270°→(0,-1)，
-        /// 所以 atan2(b, a) 就是旋转角。
+        /// 0°→(1,0)、90°→(0,-1)、180°→(-1,0)、270°→(0,1)，
+        /// MP4 显示角与矩阵方向相反，所以旋转角为 -atan2(b, a)。
         /// </summary>
         private static bool TryParseTkhd(FileStream stream, Box box, out int width, out int height, out int rotation)
         {
@@ -272,7 +284,7 @@ namespace MediaTools.Modules.Sorter.Probing
         {
             rotation = 0;
             if (a == 0 && b == 0) return false;
-            double degrees = Math.Atan2(b, a) * 180.0 / Math.PI;
+            double degrees = -Math.Atan2(b, a) * 180.0 / Math.PI;
             if (degrees < 0) degrees += 360.0;
             int snapped = (int)Math.Round(degrees / 90.0) * 90;
             if (Math.Abs(degrees - snapped) > 0.5) return false;

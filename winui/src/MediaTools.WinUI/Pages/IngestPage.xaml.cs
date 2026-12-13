@@ -41,9 +41,7 @@ namespace MediaTools.WinUI.Pages
                 _reportedFileBytes = progress.BytesCopied;
             }
             _progress.Report(progress);
-            double fraction = progress.TotalBytes > 0 ? Math.Clamp((double)progress.BytesCopied / progress.TotalBytes, 0, 1) : 0;
-            double? percent = progress.Total > 0 ? progress.Phase.Contains("整理", StringComparison.Ordinal)
-                ? Math.Clamp(progress.Index - 1, 0, 100) : 100.0 * (progress.Index - 1 + fraction) / progress.Total : null;
+            double? percent = progress.Total > 0 ? TransferPercent(progress) : null;
             _shellTask?.Report(percent, progress.Phase);
         }
         private CancellationTokenSource? _cancellation;
@@ -404,8 +402,30 @@ namespace MediaTools.WinUI.Pages
                     && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(card.Root));
             if (testIsolation)
                 AutomationProperties.SetName(StartButton, "复制隔离目录样本");
+            if (StartButton.IsEnabled) AutomationProperties.SetName(StartButton, testIsolation ? "复制隔离目录样本" : "开始收卡");
             CopyXmlBox.IsEnabled = available && _settings.CanSave && !testIsolation;
             CopyAndSortToggle.IsEnabled = available && _settings.CanSave && !testIsolation;
+            if (!IsBusy && _tasks.IsMutating && !_backgroundSorting)
+            {
+                string active = _tasks.ActiveTaskName;
+                CompletionTitleText.Text = active.Length == 0 ? "后台任务占用中" : active + "进行中";
+                FooterMessageText.Text = active == "素材整理" ? "素材整理进行中，完成后可收卡。"
+                    : active == "素材整理撤销" ? "素材整理撤销进行中，完成后可收卡。"
+                    : "后台任务正在执行，完成后可开始收卡。";
+                StageStateText.Text = HeaderStateText.Text = "任务互斥中";
+                FooterPercentText.Text = "—";
+                SpeedText.Text = string.Empty;
+            }
+            else if (!IsBusy)
+            {
+                bool completed = _session is not null && (IngestResultPresentation.IsSuccessful(_session)
+                    || _session.IsolationProjectionSkipped && _session.AllCopied && _session.ManifestError.Length == 0);
+                StageStateText.Text = HeaderStateText.Text = _session is null ? "就绪"
+                    : completed ? "已完成" : _session.Cancelled ? "已取消" : "未完成";
+                FooterMessageText.Text = _session is null ? "选择来源卡后开始拷入，拷贝期间请保持连接。"
+                    : completed ? "本批完成，可打开目的地" : "请核对未完成项，已拷入文件保留";
+                if (_session is not null) FooterPercentText.Text = $"{IngestResultPresentation.RetainedCopyPercent(_session):0}%";
+            }
             StartButton.Visibility = IsBusy ? Visibility.Collapsed : Visibility.Visible;
             DriveSelector.IsEnabled = testIsolation && _testCard is not null
                 ? available && !_refreshing : available && !_refreshing && !testIsolation;
@@ -497,7 +517,7 @@ namespace MediaTools.WinUI.Pages
                 var options = new IngestOptions(testIsolation ? false : CopyXmlBox.IsOn,
                     testIsolation ? false : CopyAndSortToggle.IsOn);
                 _session = await _tasks.MutateAsync(() => _service.StartAsync(card.Root, destination,
-                    ReportShellProgress, _cancellation!.Token, explicitDestination, options), _cancellation!.Token);
+                    ReportShellProgress, _cancellation!.Token, explicitDestination, options), _cancellation!.Token, "收卡拷贝");
                 await CompleteCopyAsync(openAfter);
             }
             catch (Exception error)
@@ -542,7 +562,7 @@ namespace MediaTools.WinUI.Pages
                 {
                     await _service.RetryAsync(_session, row.File, ReportShellProgress, _cancellation!.Token);
                     return true;
-                }, _cancellation!.Token);
+                }, _cancellation!.Token, "收卡补拷");
                 await CompleteCopyAsync(openAfter);
             }
             catch (Exception error) { ShowError("重拷失败", error.Message); }

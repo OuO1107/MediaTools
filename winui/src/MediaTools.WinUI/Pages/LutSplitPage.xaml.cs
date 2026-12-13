@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Threading;
@@ -16,12 +15,9 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Windows.Storage.Pickers;
 using global::Windows.ApplicationModel.DataTransfer;
-using global::Windows.Media.Core;
-using global::Windows.Media.Playback;
 using global::Windows.Storage;
 
 namespace MediaTools.WinUI.Pages
@@ -35,11 +31,12 @@ namespace MediaTools.WinUI.Pages
         private static readonly string[] VideoExtensions = LutDropClassifier.VideoExtensions;
         private readonly SettingsService _settings;
         private readonly DispatcherTimer _previewTimer;
-        private readonly DispatcherTimer _playbackTimer;
         private CancellationTokenSource? _operation;
         private CancellationTokenSource? _previewOperation;
-        private MediaPlayer? _player;
-        private MediaSource? _mediaSource;
+        private CancellationTokenSource? _previewDebounce;
+        private CancellationTokenSource? _playbackOperation;
+        private CancellationTokenSource? _probeOperation;
+        private ToolStatus? _ffmpeg;
         private bool _ready;
         private bool _active;
         private bool _selecting;
@@ -54,7 +51,6 @@ namespace MediaTools.WinUI.Pages
         private bool _updatingPosition;
         private long _previewVersion;
         private long _referenceVersion;
-        private byte[]? _videoFrame;
         private long _positionMilliseconds;
         private long _durationMilliseconds;
         private string _inputPath = string.Empty;
@@ -80,8 +76,6 @@ namespace MediaTools.WinUI.Pages
             NavigationCacheMode = NavigationCacheMode.Required;
             _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
             _previewTimer.Tick += OnPreviewTick;
-            _playbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
-            _playbackTimer.Tick += OnPlaybackTick;
             _ready = true;
             StartupTrace.Run("Lut.ConfigureStudioInteractions", ConfigureStudioInteractions);
             StartupTrace.Run("Lut.UpdateParameterText", UpdateParameterText);
@@ -93,22 +87,24 @@ namespace MediaTools.WinUI.Pages
             base.OnNavigatedTo(args);
             _active = true;
             _compare.Enter();
-            if (_inputPath.Length == 0 && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            if (_inputPath.Length == 0 && !HasReference)
             {
                 var recent = _settings.Snapshot.Workspace;
-                if (File.Exists(recent.LutPath)) await LoadLutAsync(recent.LutPath);
+                bool Allowed(string path) => !AppPaths.IsTestIsolationEnabled || AppPaths.IsPathWithinTestRoot(path);
+                if (Allowed(recent.LutPath) && File.Exists(recent.LutPath)) await LoadLutAsync(recent.LutPath);
                 else if (!string.IsNullOrWhiteSpace(recent.LutPath)) ShowError("上次 LUT 不可用", "文件已移动或磁盘离线，请重新选择 LUT。");
-                if (File.Exists(recent.ReferencePath)) await OpenReferenceAsync(recent.ReferencePath);
+                if (_active && Allowed(recent.ReferencePath) && File.Exists(recent.ReferencePath)) await OpenReferenceAsync(recent.ReferencePath);
                 else if (!string.IsNullOrWhiteSpace(recent.ReferencePath)) ShowError("上次参考素材不可用", "文件已移动或磁盘离线，请重新选择参考素材。");
             }
-            if (_videoPath.Length > 0 && _player is null)
+            else if (_videoPath.Length > 0 && !_videoReady)
             {
                 _selecting = true;
                 try { await OpenVideoAsync(); }
+                catch (OperationCanceledException) { return; }
                 catch (Exception error) { ShowError("视频打开失败", error.Message); }
                 finally { _selecting = false; }
             }
-            if (_lutReady && HasReference) QueuePreview();
+            if (_active && HasReference) QueuePreview();
             UpdateControls();
         }
 
@@ -138,7 +134,8 @@ namespace MediaTools.WinUI.Pages
             PreviousFrameButton.IsEnabled = !IsLocked && _videoReady;
             NextFrameButton.IsEnabled = !IsLocked && _videoReady;
             PositionSlider.IsEnabled = !IsLocked && _videoReady;
-            if (_active && !IsLocked && _previewPending && _previewOperation is null) _previewTimer.Start();
+            if (_active && !IsLocked && _previewPending && _previewOperation is null
+                && _previewDebounce is null && !_previewTimer.IsEnabled) _previewTimer.Start();
         }
 
         private async void OnPickLut(object sender, RoutedEventArgs args)
@@ -164,6 +161,7 @@ namespace MediaTools.WinUI.Pages
             LutPathText.Text = Path.GetFileName(path);
             ToolTipService.SetToolTip(LutPathText, path);
             _lutReady = false;
+            _cachedCube = null;
             LutHeaderGridSize.Visibility = Visibility.Collapsed;
             ClearPreview();
             LutInfoText.Text = "正在校验…";
@@ -171,6 +169,7 @@ namespace MediaTools.WinUI.Pages
             {
                 CubeLut cube = await Task.Run(() => CubeLut.Load(path));
                 if (version != _lutVersion || !_active) return;
+                _cachedCube = cube;
                 _lutReady = true;
                 RememberMedia(lut: path);
                 _compare.Select("wipe");
@@ -328,6 +327,7 @@ namespace MediaTools.WinUI.Pages
             if (!_active) return;
             InvalidatePreview();
             CloseVideo();
+            _cachedFrame = null;
             ClearPreview();
             _positionMilliseconds = 0;
             _durationMilliseconds = 0;
@@ -356,11 +356,10 @@ namespace MediaTools.WinUI.Pages
                 else
                 {
                     _imagePath = path;
-                    BitmapImage original = await ReadBitmapAsync(path);
-                    if (_active) OriginalImage.Source = original;
                 }
                 RememberMedia(reference: path);
             }
+            catch (OperationCanceledException) { return; }
             catch (Exception error) { ShowError("参考素材打开失败", error.Message); }
             finally { _selecting = false; UpdateControls(); }
             if (_active) QueuePreview();
@@ -423,6 +422,7 @@ namespace MediaTools.WinUI.Pages
         {
             foreach (ToggleButton button in new[] { ColorModeButton, LightModeButton, OriginalModeButton, RebuildModeButton })
                 button.IsChecked = button == selected;
+            UpdateModeBrushes();
         }
 
         private void OnSlogChanged(object sender, RoutedEventArgs args) => ParametersChanged();
@@ -431,8 +431,35 @@ namespace MediaTools.WinUI.Pages
         {
             if (!_ready) return;
             PauseVideo(queuePreview: false);
+            _previewDebounce?.Cancel();
+            var debounce = _previewDebounce = new CancellationTokenSource();
+            _previewTimer.Stop();
+            _previewOperation?.Cancel();
             UpdateParameterText();
-            QueuePreview();
+            QueuePreview(defer: true);
+            if (_active && _previewPending && _lutReady && !IsLocked)
+                _ = DebouncePreviewAsync(debounce);
+            else
+            {
+                if (ReferenceEquals(_previewDebounce, debounce)) _previewDebounce = null;
+                debounce.Dispose();
+            }
+        }
+
+        private async Task DebouncePreviewAsync(CancellationTokenSource debounce)
+        {
+            try
+            {
+                await Task.Delay(140, debounce.Token);
+                if (ReferenceEquals(_previewDebounce, debounce) && _active && _previewPending && !IsLocked)
+                    _previewTimer.Start();
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                if (ReferenceEquals(_previewDebounce, debounce)) _previewDebounce = null;
+                debounce.Dispose();
+            }
         }
 
         private void UpdateParameterText()
@@ -443,25 +470,26 @@ namespace MediaTools.WinUI.Pages
             PreviewModeText.Text = SelectedModeButton.Content as string ?? "当前模式";
             EffectPillText.Text = $"{PreviewModeText.Text} · C{ColorSlider.Value:0} L{LightSlider.Value:0} P{ProtectSlider.Value:0}";
             PreviewModeFoot.Text="MODE: " + EffectPillText.Text + (SlogBox.IsOn ? " · S-Log" : "");
-            UpdateModeBrushes();
         }
 
-        private void QueuePreview()
+        private void QueuePreview(bool defer = false)
         {
             _previewVersion++;
-            _previewPending = HasReference && (_videoPath.Length == 0 ? _lutReady : _videoReady);
+            _previewOperation?.Cancel();
+            _previewTimer.Stop();
+            _previewPending = _active && HasReference && (_videoPath.Length == 0 || _videoReady);
             _previewFailure = string.Empty;
-            // 状态栏文案只由 UpdatePreviewVisibility() 写，这里不再预写一次「更新中…」。
+            // 连续拖动时由 ParametersChanged 的 140ms 防抖触发；打开素材、暂停和刷新仍立即排队。
+            if (_previewPending && !defer && !IsLocked) _previewTimer.Start();
             UpdatePreviewVisibility();
-            // 不重启节拍、不清空上一张效果；持续拖动也会处理快照，滑杆不被后台预览锁住。
-            if (_active && !IsLocked && _previewPending && _previewOperation is null) _previewTimer.Start();
         }
 
         private void InvalidatePreview()
         {
             _previewVersion++;
             _referenceVersion++;
-            _videoFrame = null;
+            _previewDebounce?.Cancel();
+            _previewDebounce = null;
             _previewPending = false;
             _previewOperation?.Cancel();
             _previewTimer.Stop();
@@ -483,7 +511,14 @@ namespace MediaTools.WinUI.Pages
         private async void OnPreviewTick(object? sender, object args)
         {
             _previewTimer.Stop();
-            if (_active && !IsLocked && _previewPending) await PreviewAsync();
+            if (!_active || IsLocked || !_previewPending) return;
+            if (_playing)
+            {
+                _playbackSettings = CurrentSettings();
+                _previewPending = false;
+                UpdatePreviewVisibility();
+            }
+            else if (_previewOperation is null) await PreviewAsync();
         }
 
         private void OnRefresh(object sender, RoutedEventArgs args)
@@ -497,94 +532,53 @@ namespace MediaTools.WinUI.Pages
         {
             if (IsLocked || _previewOperation is not null || !HasReference || _playing) return;
             _previewPending = false;
-            long referenceVersion = _referenceVersion;
-            long position = _positionMilliseconds;
-            long duration = _durationMilliseconds;
-            string video = _videoPath;
-            string previewRoot = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Temp", "MediaTools.WinUI", "LutPreview")
-                : Path.Combine(Path.GetTempPath(), "MediaTools.WinUI", "LutPreview");
-            string directory = Path.Combine(previewRoot, Guid.NewGuid().ToString("N"));
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                && (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(previewRoot)
-                    || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(directory)))
-            {
-                ShowError("预览目录不安全", "临时预览只能写入 TestRoot。");
-                return;
-            }
+            long referenceVersion = _referenceVersion, version = _previewVersion;
             using var source = new CancellationTokenSource();
-            var previewClock = Stopwatch.StartNew();
             _previewOperation = source;
-            LutSplitRequest request = Capture("preview", directory);
-            bool applyLut = _lutReady;
-            // 同一参考帧允许显示处理中间的参数快照；引用/模式已切换的结果一律丢弃。
-            bool Current() => _active && !source.IsCancellationRequested
-                && referenceVersion == _referenceVersion && request.Mode == Mode;
+            bool Current() => _active && !source.IsCancellationRequested && version == _previewVersion
+                && referenceVersion == _referenceVersion && !_playing;
             try
             {
                 using var shellTask = MainWindow.ActiveShell?.Tasks.Begin("lut", "LUT 预览");
-                if (video.Length > 0)
+                string image = _imagePath, video = _videoPath;
+                long position = _positionMilliseconds, duration = _durationMilliseconds;
+                var frame = _cachedFrame;
+                if (frame is null || frame.PositionMs != position)
                 {
-                    ToolStatus ffmpeg = ToolLocator.LocateFfmpeg(_settings.Snapshot.Tools, probeVersion: false);
-                    string frame = Path.Combine(directory, "frame.png");
-                    byte[]? cached = _videoFrame;
-                    var extractionLog = new List<string>();
-                    await Task.Run(() =>
+                    var ffmpeg = _ffmpeg;
+                    frame = await Task.Run(async () =>
                     {
-                        if (cached is null) ExtractVideoFrame(ffmpeg, video, position, duration, frame, () => source.IsCancellationRequested, line =>
+                        if (video.Length == 0) return await DecodeImageAsync(image, 0, source.Token);
+                        if (ffmpeg is null) throw new IOException("未找到 FFmpeg，请在工具设置中检查路径。");
+                        string root = AppPaths.IsTestIsolationEnabled ? Path.Combine(AppPaths.TestRoot, "Temp") : Path.GetTempPath();
+                        string directory = Path.Combine(root, "MediaTools.WinUI", "LutPreview", Guid.NewGuid().ToString("N"));
+                        if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(directory))
+                            throw new IOException("临时预览只能写入 TestRoot。");
+                        string png = Path.Combine(directory, "frame.png");
+                        try
                         {
-                            extractionLog.Add(line);
-                            MediaTools.Core.Logging.AppLog.Info("LUT抽帧", line);
-                        });
-                        else { Directory.CreateDirectory(directory); File.WriteAllBytes(frame, cached); }
-                    });
-                    if (extractionLog.Count > 0 && _active)
-                    {
-                        string existing = DetailsText.Text == "暂无处理日志。" ? string.Empty : DetailsText.Text;
-                        DetailsText.Text = existing + (existing.Length > 0 ? "\n" : string.Empty) + string.Join("\n", extractionLog);
-                    }
-                    if (!Current()) return;
-                    byte[] frameBytes = cached ?? await File.ReadAllBytesAsync(frame, source.Token);
-                    if (!Current()) return;
-                    _videoFrame = frameBytes;
-                    request = request with { ImagePath = frame };
-                    if (!applyLut)
-                    {
-                        BitmapImage currentFrame = await ReadBitmapAsync(frame);
-                        if (!Current()) return;
-                        OriginalImage.Source = currentFrame;
-                        ResultImage.Source = null;
-                        UpdatePreviewVisibility();
-                        return;
-                    }
+                            ExtractVideoFrame(ffmpeg, video, position, duration, png, () => source.IsCancellationRequested,
+                                line => MediaTools.Core.Logging.AppLog.Info("LUT抽帧", line));
+                            source.Token.ThrowIfCancellationRequested();
+                            return await DecodeImageAsync(png, position, source.Token);
+                        }
+                        finally { CleanupPreview(directory); }
+                    }, source.Token);
                 }
-                if (!Current()) return;
-                var rendered = await RenderGpuAsync(request);
-                if (!Current()) return;
-                OriginalImage.Source = rendered.Original;
-                ResultImage.Source = rendered.Preview;
-                RenderMsText.Text = $"{rendered.Backend} · {previewClock.ElapsedMilliseconds}ms";
-                ToolTipService.SetToolTip(RenderMsText, _gpuPreview?.LastFallbackReason ?? rendered.Backend);
-                UpdatePreviewVisibility();
+                if (Current()) await PresentFrameAsync(frame, CurrentSettings(), source.Token);
             }
+            catch (OperationCanceledException) when (source.IsCancellationRequested) { }
             catch (Exception error)
             {
                 if (Current()) { ShowError("预览失败", error.Message); _previewFailure = "预览失败"; }
             }
             finally
             {
-                CleanupPreview(directory);
                 _previewOperation = null;
-                UpdateControls();
-                // 必须重算一次状态栏：否则 processing 永远停在 true，界面一直显示「更新中…」。
-                UpdatePreviewVisibility();
+                if (_active) { UpdateControls(); UpdatePreviewVisibility(); }
             }
         }
 
-        /// <summary>
-        /// #5 根治第二层：交给服务层的「安全时间戳 + 六级容错」阶梯。
-        /// 旧实现把 -ss 放在 -i 前一次性输入定位且零容错，长视频尾 GOP 一坏就整帧失败并抛 NAL 报错。
-        /// </summary>
         private static void ExtractVideoFrame(ToolStatus ffmpeg, string video, long position, long duration,
             string output, Func<bool> cancelled, Action<string> log)
         {
@@ -604,7 +598,7 @@ namespace MediaTools.WinUI.Pages
             throw new IOException(error);
         }
 
-        private void CleanupPreview(string directory)
+        private static void CleanupPreview(string directory)
         {
             // 只清理本次 GUID 目录的已知文件，不递归删除其它内容。
             try
@@ -618,131 +612,86 @@ namespace MediaTools.WinUI.Pages
             }
             catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
             {
-                DetailsText.Text += "\n临时预览清理失败：" + directory + "\n" + error.Message;
-                if (_active)
-                {
-                    PageFeedback.Title = "临时预览未清理";
-                    PageFeedback.Message = "处理日志中保留了位置。";
-                    PageFeedback.Severity = InfoBarSeverity.Warning;
-                    PageFeedback.IsOpen = true;
-                }
+                MediaTools.Core.Logging.AppLog.Warn("LUT", "临时预览清理失败：" + directory, error);
             }
-        }
-
-        private static async Task<BitmapImage> ReadBitmapAsync(string path)
-        {
-            StorageFile file = await StorageFile.GetFileFromPathAsync(path);
-            using var stream = await file.OpenReadAsync();
-            var bitmap = new BitmapImage { DecodePixelWidth = 900 };
-            await bitmap.SetSourceAsync(stream);
-            return bitmap;
         }
 
         private async Task OpenVideoAsync()
         {
             string path = _videoPath;
             long referenceVersion = _referenceVersion;
-            StorageFile file = await StorageFile.GetFileFromPathAsync(path);
-            if (!_active || path != _videoPath || referenceVersion != _referenceVersion) return;
-            var properties = await file.Properties.RetrievePropertiesAsync(new[] { "System.Video.FrameRate" });
-            if (!_active || path != _videoPath || referenceVersion != _referenceVersion) return;
-            var videoProperties = await file.Properties.GetVideoPropertiesAsync();
-            var encoding = await file.Properties.RetrievePropertiesAsync(new[] { "System.Video.Compression" });
-            if (!_active || path != _videoPath || referenceVersion != _referenceVersion) return;
-            string codec = encoding.TryGetValue("System.Video.Compression", out object? compression) && compression is not null
-                ? compression.ToString() ?? "系统未提供" : "系统未提供";
-            MediaTools.Core.Logging.AppLog.Info("LUT", $"视频探测 来源=Windows.Storage 路径={path} 宽={videoProperties.Width} 高={videoProperties.Height} 编码={codec} 时长毫秒={videoProperties.Duration.TotalMilliseconds:0.###}");
-            _videoFps = properties.TryGetValue("System.Video.FrameRate", out object? rate) && rate is uint frameRate && frameRate > 0 ? frameRate / 1000.0 : 25;
-            _player = new MediaPlayer { AutoPlay = false };
-            _player.CommandManager.IsEnabled = false;
-            _player.MediaOpened += OnVideoOpened;
-            _player.MediaEnded += OnVideoEnded;
-            _player.MediaFailed += OnVideoFailed;
-            _mediaSource = MediaSource.CreateFromStorageFile(file);
-            VideoPlayer.SetMediaPlayer(_player);
-            _player.Source = _mediaSource;
+            var tools = _settings.Snapshot.Tools;
+            using var source = new CancellationTokenSource();
+            _probeOperation = source;
+            try
+            {
+                var ffmpeg = await Task.Run(() => ToolLocator.LocateFfmpeg(tools, false), source.Token);
+                if (!ffmpeg.Found) throw new IOException("未找到 FFmpeg，请在工具设置中检查路径。");
+                var info = await LutVideoPreview.ProbeAsync(ffmpeg.Path, path, source.Token);
+                if (!_active || source.IsCancellationRequested || referenceVersion != _referenceVersion) return;
+                _ffmpeg = ffmpeg;
+                _videoFps = info.Fps;
+                _durationMilliseconds = info.DurationMs;
+                _positionMilliseconds = Math.Clamp(_positionMilliseconds, 0, MaximumPosition);
+                _updatingPosition = true;
+                PositionSlider.Maximum = Math.Max(1, MaximumPosition);
+                SyncPosition();
+                _videoReady = true;
+            }
+            finally { if (_probeOperation == source) _probeOperation = null; }
         }
 
-        private void OnVideoOpened(MediaPlayer sender, object args) => DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!_active || sender != _player) return;
-            InvalidatePreview();
-            _durationMilliseconds = Math.Max(0, (long)sender.PlaybackSession.NaturalDuration.TotalMilliseconds);
-            _videoReady = true;
-            _positionMilliseconds = Math.Clamp(_positionMilliseconds, 0, MaximumPosition);
-            sender.PlaybackSession.Position = TimeSpan.FromMilliseconds(_positionMilliseconds);
-            _updatingPosition = true;
-            PositionSlider.Maximum = Math.Max(1, MaximumPosition);
-            PositionSlider.Value = _positionMilliseconds;
-            _updatingPosition = false;
-            UpdateTimeText();
-            UpdateControls();
-            QueuePreview();
-        });
-
-        private void OnVideoEnded(MediaPlayer sender, object args) => DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!_active || sender != _player) return;
-            PauseVideo();
-            _positionMilliseconds = MaximumPosition;
-            SetPosition(_positionMilliseconds);
-        });
-
-        private void OnVideoFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args) => DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!_active || sender != _player) return;
-            PauseVideo();
-            _videoReady = false;
-            UpdateControls();
-            ShowError("视频播放失败", args.ErrorMessage + " 请检查系统解码支持或更换视频。");
-        });
-
-        // #5 根治第一层：位置绝不夹到「时长 − 1 帧」（那是文件最后一帧，长视频尾部常是没闭合的坏 GOP）。
-        // 至少留 3 帧或 500ms，抽帧侧再按 LutFrameExtraction.ClampToSafe 二次夹紧。
         private long MaximumPosition => Math.Max(0,
             _durationMilliseconds - Math.Max(3 * VideoStepMilliseconds, LutFrameExtraction.TailMarginMilliseconds));
 
-        private void OnPlayPause(object sender, RoutedEventArgs args)
+        private async void OnPlayPause(object sender, RoutedEventArgs args)
         {
-            if (IsLocked || !_videoReady || _player is null) return;
+            if (IsLocked || !_videoReady || _ffmpeg is null) return;
+            if (_playing) { PauseVideo(); return; }
+            InvalidatePreview();
+            using var playback = new CancellationTokenSource();
+            _playbackOperation = playback;
+            _playing = true;
+            _previewFailure = string.Empty;
+            _playbackSettings = CurrentSettings();
+            PlayPauseIcon.Symbol = Symbol.Pause;
+            AutomationProperties.SetName(PlayPauseButton, "暂停参考视频并更新效果");
+            UpdatePreviewVisibility();
             try
             {
-                if (_playing) PauseVideo();
-                else
+                long start = _positionMilliseconds >= MaximumPosition ? 0 : _positionMilliseconds;
+                await foreach (var frame in LutVideoPreview.PlayAsync(_ffmpeg.Path, _videoPath, start, playback.Token))
                 {
-                    InvalidatePreview();
-                    if (_positionMilliseconds >= MaximumPosition) _player.PlaybackSession.Position = TimeSpan.Zero;
-                    _playing = true;
-                    PlayPauseIcon.Symbol = Symbol.Pause;
-                    AutomationProperties.SetName(PlayPauseButton, "暂停参考视频并更新效果");
-                    _player.Play();
-                    _playbackTimer.Start();
-                    UpdatePreviewVisibility();
+                    playback.Token.ThrowIfCancellationRequested();
+                    bool first = OriginalImage.Source is null || (_lutReady && ResultImage.Source is null);
+                    await PresentFrameAsync(frame, _playbackSettings, playback.Token);
+                    playback.Token.ThrowIfCancellationRequested();
+                    _positionMilliseconds = frame.PositionMs;
+                    SyncPosition();
+                    if (first) UpdatePreviewVisibility();
                 }
             }
-            catch (Exception error) { PauseVideo(); ShowError("视频播放失败", error.Message); }
+            catch (OperationCanceledException) when (playback.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                if (_active && playback == _playbackOperation) ShowError("视频播放失败", error.Message);
+            }
+            finally
+            {
+                if (playback == _playbackOperation) PauseVideo();
+            }
         }
 
         private void PauseVideo(bool queuePreview = true)
         {
-            if (!_playing || _player is null) return;
-            _player.Pause();
-            _positionMilliseconds = Math.Clamp((long)_player.PlaybackSession.Position.TotalMilliseconds, 0, MaximumPosition);
+            if (!_playing) return;
             _playing = false;
-            _playbackTimer.Stop();
+            _playbackOperation?.Cancel();
+            _playbackOperation = null;
             PlayPauseIcon.Symbol = Symbol.Play;
             AutomationProperties.SetName(PlayPauseButton, "播放参考视频");
-            SyncPosition();
-            InvalidatePreview();
             if (queuePreview) QueuePreview();
             else UpdatePreviewVisibility();
-        }
-
-        private void OnPlaybackTick(object? sender, object args)
-        {
-            if (!_active || !_playing || _player is null) return;
-            _positionMilliseconds = Math.Clamp((long)_player.PlaybackSession.Position.TotalMilliseconds, 0, MaximumPosition);
-            SyncPosition();
         }
 
         private void SyncPosition()
@@ -767,55 +716,34 @@ namespace MediaTools.WinUI.Pages
 
         private void StepVideo(int direction)
         {
-            if (IsLocked || !_videoReady || _player is null) return;
-            PauseVideo(queuePreview: false);
+            if (IsLocked || !_videoReady) return;
             SetPosition(Stage4Interaction.FramePosition(_positionMilliseconds, direction, _videoFps, _durationMilliseconds));
         }
 
         private void SetPosition(long milliseconds)
         {
-            if (IsLocked || !_videoReady || _player is null) return;
-            try
-            {
-                PauseVideo(queuePreview: false);
-                InvalidatePreview();
-                _positionMilliseconds = Math.Clamp(milliseconds, 0, MaximumPosition);
-                _player.PlaybackSession.Position = TimeSpan.FromMilliseconds(_positionMilliseconds);
-                SyncPosition();
-                QueuePreview();
-            }
-            catch (Exception error) { ShowError("视频定位失败", error.Message); }
+            if (IsLocked || !_videoReady) return;
+            PauseVideo(queuePreview: false);
+            _positionMilliseconds = Math.Clamp(milliseconds, 0, MaximumPosition);
+            SyncPosition();
+            QueuePreview();
         }
 
         private void CloseVideo()
         {
-            _playbackTimer.Stop();
-            if (_player is not null)
-            {
-                if (_playing) _positionMilliseconds = Math.Clamp((long)_player.PlaybackSession.Position.TotalMilliseconds, 0, MaximumPosition);
-                _player.MediaOpened -= OnVideoOpened;
-                _player.MediaEnded -= OnVideoEnded;
-                _player.MediaFailed -= OnVideoFailed;
-                VideoPlayer.SetMediaPlayer(null);
-                _player.Dispose();
-                _player = null;
-            }
-            _mediaSource?.Dispose();
-            _mediaSource = null;
+            _probeOperation?.Cancel();
+            PauseVideo(queuePreview: false);
             _videoReady = false;
-            _playing = false;
-            PlayPauseIcon.Symbol = Symbol.Play;
-            AutomationProperties.SetName(PlayPauseButton, "播放参考视频");
+            _ffmpeg = null;
         }
 
         private void UpdatePreviewVisibility()
         {
             if (CompareButton.IsChecked == true && _compare.Mode != "original") _compare.Select("original");
             bool original = _compare.VisibleMode == "original";
-            VideoPlayer.Visibility = _playing ? Visibility.Visible : Visibility.Collapsed;
-            OriginalImage.Visibility = !_playing && (original || _compare.VisibleMode == "wipe") ? Visibility.Visible : Visibility.Collapsed;
-            ResultImage.Visibility = !_playing && !original ? Visibility.Visible : Visibility.Collapsed;
-            ResultEmptyText.Visibility = _playing || (original ? OriginalImage.Source : ResultImage.Source) is not null
+            OriginalImage.Visibility = original || _compare.VisibleMode == "wipe" ? Visibility.Visible : Visibility.Collapsed;
+            ResultImage.Visibility = !original ? Visibility.Visible : Visibility.Collapsed;
+            ResultEmptyText.Visibility = (original ? OriginalImage.Source : ResultImage.Source) is not null
                 ? Visibility.Collapsed : Visibility.Visible;
             bool processing = _previewPending || _previewOperation is not null;
             ResultEmptyText.Text = !HasReference ? "选择参考图片或视频"
@@ -824,9 +752,7 @@ namespace MediaTools.WinUI.Pages
                 : !_lutReady && !original ? "选择 LUT"
                 : "暂无预览，请重新选择参考素材";
             CompareButton.Content = _videoPath.Length > 0 ? "当前帧原图" : "原图";
-            // 状态栏文案的唯一写者：渲染中「更新中…」、播放中「原片播放」、失败「预览失败」，其余留空。
-            // 页面上任何地方都不许再直接写 PreviewStateText，否则会与这里互相覆盖（「更新中…」常驻的根因）。
-            PreviewStateText.Text = processing ? "更新中…" : _playing ? "原片播放"
+            PreviewStateText.Text = processing ? "更新中…" : _playing ? "播放中"
                 : _previewFailure.Length > 0 ? _previewFailure : string.Empty;
             PreviewStatusBar.Visibility = processing || _playing || _previewFailure.Length > 0
                 ? Visibility.Visible : Visibility.Collapsed;

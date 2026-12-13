@@ -46,9 +46,19 @@ namespace MediaTools.Modules.Sorter
             var reporter = new Reporter(progress);
             IReadOnlyList<OrientationSortPlan> plans = BuildPlans(root, options, sources, null, reporter, isCancelled, false);
             var result = new OrientationSortResult { Plans = plans, ExitCode = 0 };
-            result.ReportPath = WriteReport(root, options.ReportDirectory, plans);
-            reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
-            if (plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan))) result.ExitCode = 1;
+            try
+            {
+                result.ReportPath = WriteReport(root, options.ReportDirectory, plans);
+                result.MarkdownReportPath = WriteMarkdownReport(root, options.ReportDirectory, plans, result.ReportPath);
+                reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
+            }
+            catch (Exception error)
+            {
+                result.ExitCode = 1;
+                result.Message = "方向整理报告生成失败：" + error.Message;
+            }
+            if (plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan))
+                || result.ReportPath.Length == 0 || result.MarkdownReportPath.Length == 0) result.ExitCode = 1;
             Complete(result);
             return result;
         }
@@ -75,19 +85,29 @@ namespace MediaTools.Modules.Sorter
                 result.Plans = plans;
                 Parallel(plans, options.Workers, isCancelled, plan =>
                 {
+                    int previous = Slot(plan);
                     CopyPlan(plan, options, manifest, isCancelled);
-                    reporter.Advance("copy", "复制分类：" + Path.GetFileName(plan.Source), 0, plans.Count);
+                    reporter.Advance("copy", (plan.Status == "moved" ? "移动分类：" : "处理分类：") + Path.GetFileName(plan.Source), 0, plans.Count, Slot(plan), previous);
                 });
                 (result.Verified, result.MissingOrBad) = Verify(plans, reporter, isCancelled);
                 if (options.DeleteOriginalsAfterVerify && result.MissingOrBad == 0)
                     (result.Deleted, result.DeleteSkipped) = DeleteOriginals(plans, options.OrientationMode, manifest, reporter, isCancelled);
                 if (!options.DeleteOriginalsAfterVerify || result.MissingOrBad == 0)
                 {
-                    result.ReportPath = WriteReport(root, options.ReportDirectory, plans);
-                    reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
+                    try
+                    {
+                        result.ReportPath = WriteReport(root, options.ReportDirectory, plans);
+                        result.MarkdownReportPath = WriteMarkdownReport(root, options.ReportDirectory, plans, result.ReportPath);
+                        reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
+                    }
+                    catch (Exception error)
+                    {
+                        result.Message = "方向整理报告生成失败：" + error.Message;
+                    }
                 }
                 result.ExitCode = result.MissingOrBad == 0 && !manifest.HasPending
-                    && !plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan)) ? 0 : 1;
+                    && !plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan))
+                    && result.ReportPath.Length > 0 && result.MarkdownReportPath.Length > 0 ? 0 : 1;
             }
             catch (OperationCanceledException) { result.ExitCode = 130; result.Message = "整理已取消；保留清单及尚未确认的 Pending 动作。"; }
             catch (Exception error) { result.ExitCode = 1; result.Message = "整理失败，保留清单供检查：" + error.Message; }
@@ -201,7 +221,7 @@ namespace MediaTools.Modules.Sorter
             {
                 string source = selected[index];
                 plans[index] = MakePlan(root, source, options, pattern, inherited.GetValueOrDefault(source), analyzer, isCancelled);
-                reporter.Advance("identify", "识别方向：" + Path.GetFileName(source), 0, selected.Length);
+                reporter.Advance("identify", "识别方向：" + Path.GetFileName(source), 0, selected.Length, Slot(plans[index]));
             });
             return plans;
         }
@@ -336,7 +356,8 @@ namespace MediaTools.Modules.Sorter
                 OrientationFileSafety.CheckIsolatedTarget(root, plan.ArchiveDestination);
             }
             if (plan.Category == "review") { KeepForReview(plan, plan.Error); plan.ArchiveDestination = null; }
-            else if (File.Exists(plan.Destination) || Directory.Exists(plan.Destination))
+            else if (Directory.Exists(plan.Destination)) KeepForReview(plan, "分类目标已被同名目录占用。");
+            else if (File.Exists(plan.Destination))
                 plan.Status = new FileInfo(source).Length == new FileInfo(plan.Destination).Length ? "exists_same_size"
                     : options.SkipExisting ? "exists_different_size_skipped" : "exists_different_size_not_copied";
             plan.IdentifyMilliseconds = timer.Elapsed.TotalMilliseconds;
@@ -385,6 +406,28 @@ namespace MediaTools.Modules.Sorter
             if (!Matches(plan)) { KeepForReview(plan); return; }
             if (SortManifestStore.SamePath(plan.Source, plan.Destination)) return;
             manifest.CheckPaths(plan.Source, plan.Destination);
+            if (!options.DeleteOriginalsAfterVerify && options.OrientationMode == OrientationDetectionMode.Fast)
+            {
+                if (Exists(plan.Destination)) { KeepForReview(plan, "分类目标已存在，未覆盖，源文件保留。"); return; }
+                CheckCancelled(isCancelled);
+                Directory.CreateDirectory(Path.GetDirectoryName(plan.Destination)!);
+                SortFileIdentity identity = OrientationFileSafety.RenameIdentity(plan.Source);
+                int move = manifest.BeginRename(plan.Source, plan.Destination, identity);
+                manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.Destination);
+                if (!Matches(plan) || OrientationFileSafety.RenameIdentity(plan.Source) != identity)
+                { manifest.Mark(move, "NotApplied"); KeepForReview(plan); return; }
+                int error = SorterService.Rename(plan.Source, plan.Destination);
+                if (error == 0)
+                {
+                    if (OrientationFileSafety.RenameIdentity(plan.Destination) != identity || Exists(plan.Source))
+                        throw new IOException("移动后文件身份发生变化，请保留清单核对。");
+                    manifest.Mark(move, "Applied");
+                    plan.Status = "moved"; plan.WasCopied = true; plan.ArchiveDestination = null;
+                    return;
+                }
+                manifest.Mark(move, "NotApplied");
+                if (error != 17) { KeepForReview(plan, "同盘移动失败，未覆盖目标，原件保留。" + new Win32Exception(error).Message); return; }
+            }
             if (Exists(plan.Destination)) { ExistingCopy(plan, options, manifest, isCancelled); return; }
             SortFileIdentity expected = SortManifestStore.ReadIdentity(plan.Source);
             if (!Matches(plan)) { KeepForReview(plan); return; }
@@ -483,13 +526,15 @@ namespace MediaTools.Modules.Sorter
             {
                 CheckCancelled(isCancelled);
                 OrientationSortPlan plan = plans[index];
-                bool sourceOk = plan.Status == "original_archived"
+                bool sourceOk = plan.Status == "moved"
+                    ? !Exists(plan.Source) && File.Exists(plan.Destination) && new FileInfo(plan.Destination).Length == plan.SourceLength
+                    : plan.Status == "original_archived"
                     ? plan.ArchiveDestination != null && File.Exists(plan.ArchiveDestination) && !Exists(plan.Source)
                         && File.Exists(plan.Destination) && new FileInfo(plan.ArchiveDestination).Length == new FileInfo(plan.Destination).Length
                     : File.Exists(plan.Destination) && File.Exists(plan.Source)
                         && new FileInfo(plan.Source).Length == new FileInfo(plan.Destination).Length;
                 if (sourceOk) ok++; else bad++;
-                reporter.Advance("verify", "校验副本：" + Path.GetFileName(plan.Source), index + 1, plans.Count);
+                reporter.Advance("verify", "校验分类：" + Path.GetFileName(plan.Source), index + 1, plans.Count);
             }
             return (ok, bad);
         }
@@ -533,6 +578,11 @@ namespace MediaTools.Modules.Sorter
             return (deleted, skipped);
         }
 
+        private static int Slot(OrientationSortPlan plan) => plan.Category switch
+        {
+            "horizontal" => 0, "vertical" => 1, "square" => 2, "image" => 3, _ => 4
+        };
+
         private static string ReportFolder(string root, string relative) => relative == "_orientation_sort_reports"
             ? SortManifestStore.CheckStatePath(SorterStatePaths.Reports(root))
             : SortManifestStore.CheckPath(root, Path.Combine(root, relative));
@@ -557,6 +607,36 @@ namespace MediaTools.Modules.Sorter
             return path;
         }
 
+        private static string WriteMarkdownReport(string root, string relative, IReadOnlyList<OrientationSortPlan> plans, string csvPath)
+        {
+            string directory = ReportFolder(root, relative);
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "orientation_summary_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)
+                + "_" + Guid.NewGuid().ToString("N") + ".md");
+            string safePath = relative == "_orientation_sort_reports" ? SortManifestStore.CheckStatePath(path) : SortManifestStore.CheckPath(root, path);
+            using var writer = new StreamWriter(new FileStream(safePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
+            writer.WriteLine("# 方向整理报告");
+            writer.WriteLine();
+            writer.WriteLine("- 时间：" + DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture));
+            writer.WriteLine("- 目录：" + MarkdownCell(root));
+            writer.WriteLine("- 总计：" + plans.Count + "；待确认：" + plans.Count(plan => IsReview(plan)));
+            writer.WriteLine("- 逐文件明细：" + MarkdownCell(csvPath));
+            writer.WriteLine();
+            writer.WriteLine("| 分类 | 数量 | 文件 | 识别来源 | 说明 |");
+            writer.WriteLine("| --- | ---: | --- | --- | --- |");
+            foreach (IGrouping<string, OrientationSortPlan> group in plans.GroupBy(plan => plan.CategoryName))
+            {
+                writer.WriteLine("| " + MarkdownCell(group.Key) + " | " + group.Count() + " |  |  |  |");
+                foreach (OrientationSortPlan plan in group)
+                    writer.WriteLine("|  |  | " + MarkdownCell(plan.Source) + " | " + MarkdownCell(plan.OrientationSource)
+                        + " | " + MarkdownCell(plan.Error) + " |");
+            }
+            return safePath;
+        }
+
+        private static string MarkdownCell(string value) => (value ?? string.Empty).Replace("|", "\\|")
+            .Replace("\r", " ").Replace("\n", " ").Replace("`", "\\`");
+
         private static string Csv(string value) => value.IndexOfAny(new[] { ',', '"', '\n', '\r' }) < 0 ? value : "\"" + value.Replace("\"", "\"\"") + "\"";
 
         private static void Complete(OrientationSortResult result)
@@ -568,7 +648,7 @@ namespace MediaTools.Modules.Sorter
             result.Summary = result.Plans.GroupBy(plan => plan.GroupName).ToDictionary(group => group.Key,
                 group => (IReadOnlyDictionary<string, int>)group.GroupBy(plan => plan.CategoryName).ToDictionary(category => category.Key, category => category.Count()));
             result.Success = result.ExitCode == 0;
-            if (result.Message.Length == 0) result.Message = $"方向整理{(result.Success ? "完成" : "未全部完成")}：复制 {result.Copied}，跳过 {result.Skipped}，待确认 {result.Review}。";
+            if (result.Message.Length == 0) result.Message = $"方向整理{(result.Success ? "完成" : "未全部完成")}：已分类 {result.Copied}，跳过 {result.Skipped}，待确认 {result.Review}。";
         }
 
         private static void CheckCancelled(Func<bool>? isCancelled)
@@ -605,18 +685,22 @@ namespace MediaTools.Modules.Sorter
 
             internal Reporter(Action<OrientationSortProgress>? progress) { _progress = progress; }
             internal void SetTotal(long total) { lock (_mutex) _total = total; }
+            private readonly int[] _counts = new int[5];
             internal void Emit(string stage, string message, int current, int total)
             {
                 lock (_mutex) _progress?.Invoke(new OrientationSortProgress
                 {
                     Stage = stage, Message = message, Current = current, Total = total, Completed = _completed, TotalUnits = _total,
+                    Counts = stage == "scan" ? null : (int[])_counts.Clone(),
                     Percent = _total == 0 ? 0 : Math.Min(100, Math.Round(_completed * 100.0 / _total, 1))
                 });
             }
-            internal void Advance(string stage, string message, int current, int total)
+            internal void Advance(string stage, string message, int current, int total, int slot = -1, int previous = -1)
             {
                 lock (_mutex)
                 {
+                    if (previous >= 0) _counts[previous]--;
+                    if (slot >= 0) _counts[slot]++;
                     _completed++;
                     int stageCount = _stageCounts.GetValueOrDefault(stage) + 1;
                     _stageCounts[stage] = stageCount;

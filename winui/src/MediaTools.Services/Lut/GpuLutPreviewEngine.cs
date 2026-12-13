@@ -2,6 +2,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace MediaTools.Services.Lut;
@@ -39,8 +40,9 @@ public sealed class GpuLutPreviewEngine : IDisposable
     }
 
     public Task<byte[]> RenderAsync(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut,
-        float strength = 1f) => Task.Run(() =>
+        float strength = 1f, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (width <= 0 || height <= 0 || rgba.Length != checked(width * height * 4))
             throw new ArgumentException("RGBA 缓冲区尺寸无效。", nameof(rgba));
         if (!float.IsFinite(strength) || strength is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(strength));
@@ -52,26 +54,30 @@ public sealed class GpuLutPreviewEngine : IDisposable
             throw new ArgumentException("LUT 网格或定义域无效。", nameof(lut));
         lock (_gate)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_gpu is not null)
             {
                 try
                 {
                     byte[] gpu = _gpu.Render(rgba, width, height, lut, strength);
-                    string? invalid = Validate(gpu, rgba, width, height, lut, strength);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string? invalid = Validate(gpu, rgba, width, height, lut, strength, cancellationToken);
                     if (invalid is null) { GpuFrameCount++; return gpu; }
                     FallBack(invalid);
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception error) { FallBack(error.Message); }
             }
+            cancellationToken.ThrowIfCancellationRequested();
             CpuFrameCount++;
-            return RenderCpu(rgba, width, height, lut, strength);
+            return RenderCpu(rgba, width, height, lut, strength, cancellationToken);
         }
-    });
+    }, cancellationToken);
 
     /// <summary>结果自检：GPU 回读必须「有像素、与输入不同（非恒等 LUT 时）、不透明」，否则视为 GPU 路径失效。</summary>
     private static string? Validate(byte[] rendered, ReadOnlyMemory<byte> source, int width, int height,
-        CubeLut lut, float strength)
+        CubeLut lut, float strength, CancellationToken cancellationToken)
     {
         if (rendered.Length != width * height * 4) return $"GPU 回读长度异常（{rendered.Length} ≠ {width * height * 4}）。";
         int pixels = width * height;
@@ -79,6 +85,7 @@ public sealed class GpuLutPreviewEngine : IDisposable
         ReadOnlySpan<byte> input = source.Span;
         for (int index = 0; index < rendered.Length; index += 4)
         {
+            if ((index & 0x3fff) == 0) cancellationToken.ThrowIfCancellationRequested();
             if (rendered[index + 3] != 0) allTransparent = false;
             if (input[index + 3] != 0) sourceOpaque = true;
             if (rendered[index] != 0 || rendered[index + 1] != 0 || rendered[index + 2] != 0) allZero = false;
@@ -91,10 +98,13 @@ public sealed class GpuLutPreviewEngine : IDisposable
         {
             // 全 0 输出本身可能是合法调色结果（例如把整段压成黑的 LUT），
             // 所以只在「CPU 同参数算出的画面并非全黑」时才判定 Dispatch 没写输出。
-            byte[] expected = RenderCpu(source, width, height, lut, strength);
+            byte[] expected = RenderCpu(source, width, height, lut, strength, cancellationToken);
             for (int index = 0; index < expected.Length; index += 4)
+            {
+                if ((index & 0x3fff) == 0) cancellationToken.ThrowIfCancellationRequested();
                 if (expected[index] != 0 || expected[index + 1] != 0 || expected[index + 2] != 0)
                     return "GPU 回读整帧为全 0（Dispatch 未写输出）。";
+            }
         }
         if (!identical) return null;
         // 输出与输入逐字节相同：只有「恒等 LUT」或「强度 0」才是正确的。
@@ -105,10 +115,12 @@ public sealed class GpuLutPreviewEngine : IDisposable
             : $"GPU 输出与原图逐字节相同，但该 LUT 最大偏离 {deviation * 255:0.0}/255 —— 说明着色器没真正参与计算。";
     }
 
-    private static byte[] RenderCpu(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut, float strength)
+    private static byte[] RenderCpu(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut,
+        float strength, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         byte[] result = rgba.ToArray();
-        Parallel.For(0, width * height, index =>
+        Parallel.For(0, width * height, new ParallelOptions { CancellationToken = cancellationToken }, index =>
         {
             int offset = index * 4;
             Vector3 source = new(result[offset] / 255f, result[offset + 1] / 255f, result[offset + 2] / 255f);

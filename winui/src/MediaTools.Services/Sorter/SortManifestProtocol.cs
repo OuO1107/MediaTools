@@ -34,13 +34,19 @@ namespace MediaTools.Modules.Sorter
         }
 
         public int Begin(string kind, string source, string target, string sha256, long length)
+            => BeginCore(kind, source, target, sha256, length, null);
+
+        internal int BeginRename(string source, string target, SortFileIdentity identity)
+            => BeginCore("Archive", source, target, string.Empty, identity.Length, identity.Sha256);
+
+        private int BeginCore(string kind, string source, string target, string sha256, long length, string? renameId)
         {
             lock (_mutex)
             {
                 EnsureWritable();
                 if (kind != "Copy" && kind != "Archive" && kind != "Delete") throw new ArgumentException("无效的整理动作。", nameof(kind));
-                if (length < 0 || sha256 == null || sha256.Length != 64
-                    || !System.Text.RegularExpressions.Regex.IsMatch(sha256, "^[0-9a-f]{64}$"))
+                if (length < 0 || (renameId is null && (sha256 == null || sha256.Length != 64
+                    || !System.Text.RegularExpressions.Regex.IsMatch(sha256, "^[0-9a-f]{64}$"))))
                     throw new ArgumentException("SHA256 或长度无效。");
                 CheckPaths(source, target);
                 source = SortManifestStore.AbsolutePath(source);
@@ -53,7 +59,7 @@ namespace MediaTools.Modules.Sorter
                 var pending = new SortManifestEntry
                 {
                     Id = _manifest.Entries.Count + 1, Kind = kind, Source = source, Target = target,
-                    Sha256 = sha256, Length = length, State = "Pending", UndoState = "None"
+                    Sha256 = sha256, RenameId = renameId, Length = length, State = "Pending", UndoState = "None"
                 };
                 _manifest.Entries.Add(pending);
                 Save();

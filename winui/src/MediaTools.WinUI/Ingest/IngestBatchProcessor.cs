@@ -76,7 +76,7 @@ namespace MediaTools.WinUI.Ingest
                             catch (Exception error) { session.SortStatus += "；设置未保存：" + error.Message; }
                         }
                         return result;
-                    }, cancellation);
+                    }, cancellation, "收卡后台整理");
                 }
                 catch (Exception error)
                 {

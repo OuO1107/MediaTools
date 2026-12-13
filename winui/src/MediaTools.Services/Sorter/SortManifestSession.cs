@@ -315,6 +315,8 @@ namespace MediaTools.Modules.Sorter
         public string Source { get; set; } = string.Empty;
         public string Target { get; set; } = string.Empty;
         public string Sha256 { get; set; } = string.Empty;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? RenameId { get; set; }
         public long Length { get; set; }
         public string State { get; set; } = string.Empty;
         public string UndoState { get; set; } = string.Empty;
@@ -458,8 +460,8 @@ namespace MediaTools.Modules.Sorter
 
         internal static void RequireIdentity(string path, SortManifestEntry entry)
         {
-            SortFileIdentity actual = ReadIdentity(path);
-            if (actual.Length != entry.Length || actual.Sha256 != entry.Sha256)
+            SortFileIdentity actual = entry.RenameId is null ? ReadIdentity(path) : OrientationFileSafety.RenameIdentity(path);
+            if (actual.Length != entry.Length || actual.Sha256 != (entry.RenameId ?? entry.Sha256))
                 throw new IOException("文件内容已变化，拒绝操作：" + path);
         }
 
@@ -578,12 +580,17 @@ namespace MediaTools.Modules.Sorter
                 foreach (JsonElement item in value.GetProperty("Entries").EnumerateArray())
                 {
                     bool transformed = schema >= 2 && item.TryGetProperty("SourceSha256", out _);
-                    if (transformed)
+                    bool renamed = schema >= 3 && item.TryGetProperty("RenameId", out _);
+                    if (renamed)
+                        RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState", "RenameId");
+                    else if (transformed)
                         RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState", "SourceSha256", "SourceLength");
                     else RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState");
                     SortManifestEntry entry = manifest.Entries[index++];
                     if (entry == null || entry.Id != index || !IsOneOf(entry.Kind, "Copy", "Archive", "Delete")
-                        || entry.Length < 0 || entry.Sha256 == null || entry.Sha256.Length != 64 || !IsLowerHex(entry.Sha256)
+                        || entry.Length < 0 || (renamed
+                            ? entry.Kind != "Archive" || entry.Sha256 != "" || entry.RenameId?.Length != 56 || !IsLowerHex(entry.RenameId)
+                            : entry.Sha256 == null || entry.Sha256.Length != 64 || !IsLowerHex(entry.Sha256))
                         || !IsOneOf(entry.State, "Pending", "Applied", "NotApplied")
                         || !IsOneOf(entry.UndoState, "None", "Pending", "Applied"))
                         throw new IOException("操作记录损坏，第 " + index + " 项。");
