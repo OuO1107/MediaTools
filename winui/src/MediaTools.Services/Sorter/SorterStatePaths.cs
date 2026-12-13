@@ -98,9 +98,18 @@ namespace MediaTools.Modules.Sorter
                 WarnIgnored(configured, error.Message);
                 return DefaultRoot;
             }
-            if (IsValidOverride(candidate)) return candidate;
-            WarnIgnored(configured, "必须是绝对路径、末段名为 sorter-state，且不能是驱动器根");
-            return DefaultRoot;
+                if (IsValidOverride(candidate))
+                {
+                    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"))
+                        && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(candidate))
+                        throw new InvalidOperationException("隔离模式的整理状态目录必须位于 TestRoot 内。");
+                    return candidate;
+                }
+                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT")))
+                    throw new InvalidOperationException("隔离模式拒绝无效的整理状态目录，不回退到正式状态目录。");
+                WarnIgnored(configured, "必须是绝对路径、末段名为 sorter-state，且不能是驱动器根");
+                return DefaultRoot;
+
         }
 
         private static void WarnIgnored(string configured, string reason)

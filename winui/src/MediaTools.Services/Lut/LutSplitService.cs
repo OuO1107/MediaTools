@@ -76,6 +76,18 @@ namespace MediaTools.Modules.Lut
             try
             {
                 ValidateRequest(request);
+                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT")))
+                {
+                    if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(request.InputPath))
+                        throw new IOException("隔离模式的 LUT 输入必须位于 TestRoot。");
+                    if (request.Action == "preview"
+                        && (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(request.ImagePath)
+                            || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(request.OutputPath)))
+                        throw new IOException("隔离模式的预览素材及临时输出必须位于 TestRoot。");
+                    if (request.Action == "export"
+                        && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(request.OutputPath))
+                        throw new IOException("隔离模式的 LUT 导出必须位于 TestRoot。");
+                }
                 Check();
                 string source = InputFile(request.InputPath);
                 var sources = new List<string> { source };
@@ -118,8 +130,14 @@ namespace MediaTools.Modules.Lut
                     }
                     Check();
                     string parent = Path.GetDirectoryName(outputs[0])!;
+                    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"))
+                        && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(parent))
+                        throw new IOException("隔离模式的 LUT 产物目录越出 TestRoot。");
                     Directory.CreateDirectory(parent);
                     stagingDirectory = Path.Combine(parent, ".lut-split-" + Guid.NewGuid().ToString("N"));
+                    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"))
+                        && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(stagingDirectory))
+                        throw new IOException("隔离模式的 LUT 暂存目录越出 TestRoot。");
                     Directory.CreateDirectory(stagingDirectory);
                     for (int index = 0; index < outputs.Count; index++)
                         staged.Add(Path.Combine(stagingDirectory, index.ToString(CultureInfo.InvariantCulture) + Path.GetExtension(outputs[index])));

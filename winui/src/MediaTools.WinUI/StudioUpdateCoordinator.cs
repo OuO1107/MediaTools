@@ -31,13 +31,14 @@ internal sealed class StudioUpdateCoordinator : IDisposable, IUpdateInstallHost
         _shell = shell; _app = (App)Application.Current;
         if (_app.Settings.FilePath is string path) TokenStore = new(Path.GetDirectoryName(path)!);
         string local = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? global::MediaTools.Core.AppPaths.TestRoot : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        _source = new(CurrentVersion, () => TokenStore?.Read());
+        _source = new(CurrentVersion, () => global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? null : TokenStore?.Read());
         _service = new(_source, CurrentVersion, Path.Combine(local, "MediaTools", "updates"));
         _service.Changed += OnChanged;
     }
     internal async Task StartAutomaticCheckAsync()
     {
-        if (string.Equals(Environment.GetEnvironmentVariable("MEDIA_TOOLS_DISABLE_UPDATES"), "1", StringComparison.Ordinal)) return;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            || string.Equals(Environment.GetEnvironmentVariable("MEDIA_TOOLS_DISABLE_UPDATES"), "1", StringComparison.Ordinal)) return;
         try
         {
             await Task.Delay(3000, _lifetime.Token);

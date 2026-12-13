@@ -24,6 +24,7 @@ namespace MediaTools.WinUI.Settings
 
         public WinUiSettings Load()
         {
+            EnsureNoReparsePaths(FilePath);
             try
             {
                 using var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -50,8 +51,25 @@ namespace MediaTools.WinUI.Settings
             }
         }
 
+        private static void EnsureNoReparsePaths(string path)
+        {
+            if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+            string full = Path.GetFullPath(path);
+            if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(full))
+                throw new IOException("隔离设置路径越出 TestRoot，拒绝读取或写入。");
+            string? cursor = full;
+            while (cursor is not null)
+            {
+                if ((File.Exists(cursor) || Directory.Exists(cursor))
+                    && (File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("隔离设置路径包含重解析点，拒绝读取或写入。");
+                cursor = Path.GetDirectoryName(cursor);
+            }
+        }
+
         public void Save(WinUiSettings settings)
         {
+            EnsureNoReparsePaths(FilePath);
             var candidate = settings.Copy();
             if (candidate.Version != 1)
             {

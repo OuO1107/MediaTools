@@ -78,6 +78,11 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnRebindLegacy(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                Notice("隔离测试期间禁止窗口绑定迁移。", InfoBarSeverity.Informational);
+                return;
+            }
             if (PendingWindows.SelectedItem is not LegacyPendingBinding pending) return;
             await RunAsync(async () =>
             {
@@ -120,6 +125,10 @@ namespace MediaTools.WinUI.Pages
             BossKeyViewState state = _controller.Snapshot;
             ConnectionInfo.Title = state.Lifecycle;
             ConnectionInfo.Message = string.Empty;
+            bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            if (testIsolation && _recording) { _recording = false; _candidate = _controller.Preferences.Saved; }
+            if (testIsolation) state = new BossKeyViewState("隔离模式", "老板键控制与热键已禁用；不会读取或恢复正式窗口。", false, false,
+                _controller.Preferences.Saved, false, false, false, true, 0);
             StateDetailText.Text = state.Lifecycle == "未启动" ? string.Empty
                 : state.Detail + (state.Error != 0 ? $" Windows错误：{state.Error}。" : "");
             if (state.Hidden) StateDetailText.Text += $"已隐藏 {state.HiddenCount} 个窗口。";
@@ -142,29 +151,31 @@ namespace MediaTools.WinUI.Pages
             HeaderStatusPill.Background = new SolidColorBrush(ThemeColor(state.Hidden ? "StudioWarningBrush" : state.Connected && state.Registered ? "StudioSuccessBrush" : "StudioTextSecondaryBrush")) { Opacity = .08 };
             StartingRing.IsActive = state.Lifecycle == "启动中";
             StartingRing.Visibility = StartingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
-            bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
             StartButton.IsEnabled = !testIsolation && !_busy && !_recording && state.CanStart && _controller.Preferences.LoadError is null;
             if (testIsolation) AutomationProperties.SetName(StartButton, "自动化隔离模式已禁用老板键提权启动");
-            StopButton.IsEnabled = !_busy && !_recording && state.Connected;
+            StopButton.IsEnabled = !testIsolation && !_busy && !_recording && state.Connected;
             StartButton.Visibility = state.Connected ? Visibility.Collapsed : Visibility.Visible;
             StopButton.Visibility = state.Connected ? Visibility.Visible : Visibility.Collapsed;
-            RecordButton.IsEnabled = !_busy && (_recording || (state.Lifecycle != "启动中" && _controller.Preferences.CanSave));
+            if (testIsolation) StopButton.Visibility = Visibility.Collapsed;
+            RecordButton.IsEnabled = !testIsolation && !_busy && (_recording || (state.Lifecycle != "启动中" && _controller.Preferences.CanSave));
+            if (testIsolation) AutomationProperties.SetName(RecordButton, "自动化隔离模式已禁用热键录制");
             RecordButton.Content = _recording ? "取消录制" : "录制新热键";
-            ApplyCandidateButton.IsEnabled = ApplyButton.IsEnabled = !_busy && !_recording && _candidate.IsValid && _controller.Preferences.CanSave
+            ApplyCandidateButton.IsEnabled = ApplyButton.IsEnabled = !testIsolation && !_busy && !_recording && _candidate.IsValid && _controller.Preferences.CanSave
                 && state.Lifecycle != "启动中" && state.Lifecycle != "连接中断";
-            DiscardCandidateButton.IsEnabled = !_busy && !_recording;
+            DiscardCandidateButton.IsEnabled = !testIsolation && !_busy && !_recording;
             RestoreButton.Visibility = state.Connected && state.Hidden ? Visibility.Visible : Visibility.Collapsed;
             ToggleButton.Visibility = state.Connected && !state.Hidden ? Visibility.Visible : Visibility.Collapsed;
+            if (testIsolation) ToggleButton.Visibility = Visibility.Collapsed;
             RestoreButton.IsEnabled = !_busy && !_recording && state.Connected && state.Hidden;
             ToggleButton.IsEnabled = !_busy && !_recording && state.Connected && !state.Hidden;
             bool editable = !_busy && !_recording && !state.Hidden && _controller.Preferences.CanSave && !_controller.Preferences.RequiresHotkeyRebind;
-            RebindLegacyButton.IsEnabled = editable && state.Connected;
+            RebindLegacyButton.IsEnabled = editable && state.Connected && !testIsolation;
             BoundWindowsList.IsEnabled = editable && !testIsolation;
             PresetList.IsEnabled = editable && !testIsolation;
             PresetNameBox.IsEnabled = SavePresetButton.IsEnabled = !testIsolation && editable;
             RenamePresetButton.IsEnabled = DeletePresetButton.IsEnabled = !testIsolation && editable && _controller.Preferences.SelectedPresetId.Length != 0;
             BindForegroundButton.IsEnabled = ChooseWindowButton.IsEnabled = editable && state.Connected && !testIsolation;
-            RestoreOnExitSwitch.IsEnabled = HideSelfSwitch.IsEnabled = HideTraySwitch.IsEnabled = PauseAudioSwitch.IsEnabled = editable;
+            RestoreOnExitSwitch.IsEnabled = HideSelfSwitch.IsEnabled = HideTraySwitch.IsEnabled = PauseAudioSwitch.IsEnabled = editable && !testIsolation;
             MatchProcessSwitch.IsEnabled = editable && !testIsolation;
             _updatingOptions = true;
             BossKeyOptions options = _controller.Preferences.Options;
@@ -217,8 +228,6 @@ namespace MediaTools.WinUI.Pages
 
         private void Notice(string message, InfoBarSeverity severity)
         {
-            if (severity == InfoBarSeverity.Error)
-                UiErrorBlackBox.Record("老板键", (Exception?)null, "错误提示=" + message);
             ActionInfo.Message = message; ActionInfo.Severity = severity; ActionInfo.IsOpen = true;
         }
         private async Task RunAsync(Func<Task> action)
@@ -233,16 +242,24 @@ namespace MediaTools.WinUI.Pages
 
         private void OnStatusDetailsTapped(object sender, RoutedEventArgs args)
             => FlyoutBase.ShowAttachedFlyout(HeaderStatusPill);
-        private async void OnStop(object sender, RoutedEventArgs args) => await RunAsync(async () => {
+        private async void OnStop(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+            await RunAsync(async () => {
             BossKeyPacket? result = await _controller.CommandAsync("stop");
             ShowCommand(result);
-        });
-        private async void OnRestore(object sender, RoutedEventArgs args) => await RunAsync(async () => {
-            ShowCommand(await _controller.CommandAsync("restore"));
-        });
-        private async void OnToggle(object sender, RoutedEventArgs args) => await RunAsync(async () => {
-            ShowCommand(await _controller.CommandAsync("toggle"));
-        });
+            });
+        }
+        private async void OnRestore(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+            await RunAsync(async () => { ShowCommand(await _controller.CommandAsync("restore")); });
+        }
+        private async void OnToggle(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+            await RunAsync(async () => { ShowCommand(await _controller.CommandAsync("toggle")); });
+        }
         private async void OnBindForeground(object sender, RoutedEventArgs args)
         {
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { Notice("隔离测试期间已停用前台窗口绑定。", InfoBarSeverity.Informational); return; }
@@ -300,6 +317,11 @@ namespace MediaTools.WinUI.Pages
         }
         private async void OnProtectionChanged(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                UpdateControls();
+                return;
+            }
             if (_updatingOptions || _controller is null) return;
             var options = new BossKeyOptions {
                 RestoreOnExit = RestoreOnExitSwitch.IsOn, HideSelf = HideSelfSwitch.IsOn, HideTray = HideTraySwitch.IsOn,
@@ -420,6 +442,7 @@ namespace MediaTools.WinUI.Pages
 
         private void OnDiscardCandidate(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             _candidate = _controller.Preferences.Saved;
             UpdateControls();
             Notice("已放弃更改 · 当前仍为 " + _candidate, InfoBarSeverity.Informational);
@@ -470,6 +493,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnSelectPreset(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             if (sender is not FrameworkElement { Tag: string id }) return;
             BossKeyPreset? preset = _controller.Preferences.Presets.FirstOrDefault(p => p.Id == id);
             if (preset is null) return;
@@ -553,6 +577,13 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnRecord(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                _recording = false;
+                _candidate = _controller.Preferences.Saved;
+                Notice("隔离测试期间禁止录制或修改老板键。", InfoBarSeverity.Informational);
+                return;
+            }
             if (!RecordButton.IsEnabled) return;
             if (_recording) { await CancelRecordingAsync(); return; }
             await RunAsync(async () => {
@@ -615,7 +646,14 @@ namespace MediaTools.WinUI.Pages
             StudioMotion.DoubleTo(transform, "TranslateY", offset, 80);
         }
 
-        private async void OnApply(object sender, RoutedEventArgs args) => await RunAsync(async () => {
+        private async void OnApply(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                Notice("隔离测试期间禁止应用或保存老板键。", InfoBarSeverity.Informational);
+                return;
+            }
+            await RunAsync(async () => {
             BossKeyChord candidate = _candidate;
             bool online = _controller.Snapshot.Connected;
             if (online)
@@ -638,6 +676,7 @@ namespace MediaTools.WinUI.Pages
                 Notice((online ? "本次热键已生效，但未保存；重启可能回到旧键。" : "热键未保存，原设置未改变。")
                     + $" 写入错误：0x{error.HResult:X8}。", InfoBarSeverity.Error);
             }
-        });
+            });
+        }
     }
 }

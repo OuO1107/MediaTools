@@ -49,8 +49,10 @@ namespace MediaTools.WinUI.Pages
             _settings = ((App)Application.Current).Settings;
             var saved = _settings.Snapshot;
             TimecodeBox.SelectedIndex = saved.Resolve.TimecodeMode == 1 ? 1 : 0;
-            OpenAfterBox.IsOn = saved.Resolve.OpenOutputAfterConvert;
-            OutputPathBox.Text = saved.Resolve.OutputDirectory ?? string.Empty;
+            OpenAfterBox.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.Resolve.OpenOutputAfterConvert;
+            OutputPathBox.Text = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "TimelineOutput")
+                : saved.Resolve.OutputDirectory ?? string.Empty;
             _loadingSettings = false;
             TimecodeBox.SelectionChanged += OnTimecodeChanged;
             OpenAfterBox.Toggled += OnOpenAfterToggled;
@@ -72,7 +74,12 @@ namespace MediaTools.WinUI.Pages
             }
             if (!IsLocked)
             {
-                if (args.Parameter is string path && !string.IsNullOrWhiteSpace(path)) _pendingDraft = path;
+                if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                {
+                    RootPathBox.Text = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Drafts");
+                    _pendingDraft = RootPathBox.Text;
+                }
+                else if (args.Parameter is string path && !string.IsNullOrWhiteSpace(path)) _pendingDraft = path;
                 else if (string.IsNullOrWhiteSpace(RootPathBox.Text))
                 {
                     RootPathBox.Text = _settings.Snapshot.Workspace.DraftRoot;
@@ -106,16 +113,17 @@ namespace MediaTools.WinUI.Pages
 
         private void UpdateControls()
         {
-            RootPathBox.IsEnabled = !IsLocked;
-            PickRootButton.IsEnabled = !IsLocked;
-            ScanButton.IsEnabled = !IsLocked;
+            bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            RootPathBox.IsEnabled = !IsLocked && !testIsolation;
+            PickRootButton.IsEnabled = !IsLocked && !testIsolation;
+            ScanButton.IsEnabled = !IsLocked && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(RootPathBox.Text);
             DraftList.IsEnabled = !IsLocked;
             DraftSearch.IsEnabled = !IsLocked;
             TimecodeBox.IsEnabled = !IsLocked;
-            OutputPathBox.IsEnabled = !IsLocked;
-            PickOutputButton.IsEnabled = !IsLocked;
-            OpenAfterBox.IsEnabled = !IsLocked;
-            ConvertButton.IsEnabled = !IsLocked && DraftList.SelectedItem is DraftEntry;
+            OutputPathBox.IsEnabled = !IsLocked && !testIsolation;
+            PickOutputButton.IsEnabled = !IsLocked && !testIsolation;
+            OpenAfterBox.IsEnabled = !IsLocked && !testIsolation;
+            ConvertButton.IsEnabled = !IsLocked && !testIsolation && DraftList.SelectedItem is DraftEntry;
             CancelButton.Visibility = _converting ? Visibility.Visible : Visibility.Collapsed;
             CancelButton.IsEnabled = _converting && IsBusy && !_cancellation!.IsCancellationRequested;
             OpenOutputButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_resultOutput);
@@ -127,7 +135,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnPickRoot(object sender, RoutedEventArgs args)
         {
-            if (IsLocked) return;
+            if (IsLocked || global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             string? path = await PickFolderAsync();
             if (path is not null)
             {
@@ -138,7 +146,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnPickOutput(object sender, RoutedEventArgs args)
         {
-            if (IsLocked) return;
+            if (IsLocked || global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             string? path = await PickFolderAsync();
             if (path is not null) OutputPathBox.Text = path;
         }
@@ -176,6 +184,11 @@ namespace MediaTools.WinUI.Pages
         {
             args.Handled = true;
             if (IsLocked) return;
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                ShowPageError("隔离模式未接收外部草稿", "请使用本项目测试根中的预置草稿；未读取拖入内容。");
+                return;
+            }
             if (!args.DataView.Contains(StandardDataFormats.StorageItems))
             {
                 ShowPageError("未发现草稿", "请拖入一个目录或 draft_content.json 文件，不接受文本。");
@@ -224,6 +237,12 @@ namespace MediaTools.WinUI.Pages
         /// </summary>
         private async Task DiscoverAsync(string path, bool refresh = false)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path))
+            {
+                ShowPageError("草稿目录不在测试隔离区", "隔离模式只允许读取本项目 TestRoot 内的测试草稿。");
+                return;
+            }
             if (IsLocked || _scanning) return;
             _scanning = true;
             PageFeedback.IsOpen = false;
@@ -284,7 +303,8 @@ namespace MediaTools.WinUI.Pages
 
         private void OnDraftSelectionChanged(object sender, SelectionChangedEventArgs args)
         {
-            if (_settings is not null && _settings.CanSave && DraftList.SelectedItem is DraftEntry selected)
+            if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                && _settings is not null && _settings.CanSave && DraftList.SelectedItem is DraftEntry selected)
             {
                 var saved = _settings.Snapshot;
                 saved.Workspace.LastSelectedDraft = selected.JsonPath;
@@ -299,18 +319,26 @@ namespace MediaTools.WinUI.Pages
 
         private void OnTimecodeChanged(object sender, SelectionChangedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { TimecodeBox.SelectedIndex = _settings.Snapshot.Resolve.TimecodeMode == 1 ? 1 : 0; return; }
             if (_loadingSettings || IsLocked || TimecodeBox.SelectedIndex < 0) return;
             SaveResolveSettings();
         }
 
         private void OnOpenAfterToggled(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { OpenAfterBox.IsOn = false; return; }
             if (_loadingSettings || IsLocked) return;
             SaveResolveSettings();
         }
 
         private void OnOutputPathChanged(object sender, TextChangedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                string safe = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "TimelineOutput");
+                if (!string.Equals(OutputPathBox.Text, safe, StringComparison.OrdinalIgnoreCase)) OutputPathBox.Text = safe;
+                return;
+            }
             // InitializeComponent 期间控件可能尚未全部赋值。
             if (DraftList is not null && OutputPreviewText is not null) ShowSelectedDraft();
             if (!_loadingSettings && !IsLocked) SaveResolveSettings();
@@ -319,6 +347,16 @@ namespace MediaTools.WinUI.Pages
         private void SaveResolveSettings()
         {
             if (!_settings.CanSave) return;
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                var current = _settings.Snapshot;
+                current.Resolve.TimecodeMode = TimecodeBox.SelectedIndex == 1 ? 1 : 0;
+                current.Resolve.OutputDirectory = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "TimelineOutput");
+                current.Resolve.OpenOutputAfterConvert = false;
+                try { _settings.Save(current); }
+                catch (Exception error) { ShowPageError("转换设置未保存", error.Message); }
+                return;
+            }
             var saved = _settings.Snapshot;
             saved.Resolve.TimecodeMode = TimecodeBox.SelectedIndex == 1 ? 1 : 0;
             saved.Resolve.OutputDirectory = OutputPathBox.Text.Trim();
@@ -343,12 +381,31 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnConvert(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                ShowPageError("隔离模式未启用时间线转换", "转换会读取草稿引用的媒体并写入多个文件；本轮未调用转换服务。");
+                return;
+            }
             if (IsLocked || DraftList.SelectedItem is not DraftEntry draft) return;
+            if (!Directory.Exists(RootPathBox.Text))
+            {
+                ShowPageError("草稿根目录不可用", "请先发现测试根内的夹具草稿。");
+                return;
+            }
+            string output = string.Empty;
             SaveResolveSettings();
             // 启动时快照；切页与后续编辑都不能改写运行中的参数或结果路径。
             ResolveOptions options = TimelinePageSupport.CreateOptions(RootPathBox.Text,
-                TimecodeBox.SelectedIndex, OutputPathBox.Text, OpenAfterBox.IsOn);
-            string output = TimelinePageSupport.OutputFor(draft, options.OutputDirectory);
+                TimecodeBox.SelectedIndex, global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                    ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "TimelineOutput") : OutputPathBox.Text,
+                !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && OpenAfterBox.IsOn);
+            output = TimelinePageSupport.OutputFor(draft, options.OutputDirectory);
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(output))
+            {
+                ShowPageError("转换输出不在测试隔离区", "测试草稿解析出的输出路径越出 TestRoot，已阻止写入。");
+                return;
+            }
             ToolOptions tools = _settings.Snapshot.Tools;
             var cancellation = new CancellationTokenSource();
             var feedback = new TimelineFeedback();
@@ -388,7 +445,8 @@ namespace MediaTools.WinUI.Pages
                         throw new ArgumentException("输出目录须为完整路径，路径不能含引号或换行。");
                     return new ResolveConversionService().Convert(new ResolveConversionRequest
                         {
-                            InputPath = draft.JsonPath, OutputDirectory = output,
+                            InputPath = draft.JsonPath,
+                            OutputDirectory = output,
                             OutputTypes = options.TimecodeMode == 1 ? "audio_comp" : "audio_df",
                             FfprobePath = ToolLocator.LocateFfprobe(tools, false).Path
                         },
@@ -529,7 +587,6 @@ namespace MediaTools.WinUI.Pages
 
         private void ShowPageError(string title, string message)
         {
-            UiErrorBlackBox.Record("时间线转换", (Exception?)null, "错误提示=" + title + "：" + message);
             PageFeedback.Title = title;
             PageFeedback.Message = message;
             PageFeedback.IsOpen = true;

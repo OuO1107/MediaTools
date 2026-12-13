@@ -32,6 +32,8 @@ namespace MediaTools.Windows.BossKey
             : this(window, pid, CurrentSid(), CurrentSession(), RecoveryDirectory(CurrentSid(), CurrentSession())) { }
         private static string RecoveryDirectory(string sid, int session)
         {
+            if (string.Equals(Environment.GetEnvironmentVariable("MEDIA_TOOLS_TEST_NO_BOSSKEY"), "1", StringComparison.Ordinal))
+                throw new InvalidOperationException("隔离测试禁止启动老板键代理或打开正式恢复账本。");
             // 不能把提权恢复指令放在普通权限可替换的用户目录。安全根直接建在 ProgramData 下。
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MediaTools.BossKeyRecovery");
             foreach (string path in new[] { root, Path.Combine(root, sid), Path.Combine(root, sid, session.ToString(System.Globalization.CultureInfo.InvariantCulture)) })
@@ -259,6 +261,8 @@ namespace MediaTools.Windows.BossKey
         public static string RecoverOwnWindow(nint window, out bool? hidden)
         {
             hidden = null;
+            if (string.Equals(Environment.GetEnvironmentVariable("MEDIA_TOOLS_TEST_NO_BOSSKEY"), "1", StringComparison.Ordinal))
+                return "隔离测试期间未调用窗口自救。";
             // 普通权限自救不打开 helper 的恢复账本，也不竞争其持锁文件。
             bool Owns() => WindowOwner(window, Environment.ProcessId);
             if (!Owns()) return "主窗口已关闭，未执行恢复。";

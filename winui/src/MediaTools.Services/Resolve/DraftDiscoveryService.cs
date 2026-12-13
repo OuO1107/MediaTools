@@ -59,7 +59,10 @@ namespace MediaTools.Modules.Resolve
         public List<ProjectEntry> Scan(string root, bool refresh)
         {
             if (string.IsNullOrEmpty(root)) return new List<ProjectEntry>();
-
+            if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("草稿根必须是完整路径。", nameof(root));
+            if (!Directory.Exists(root)
+                && !(File.Exists(root) && Path.GetFileName(root).Equals(DraftFileName, StringComparison.OrdinalIgnoreCase)))
+                throw new DirectoryNotFoundException("草稿根不存在。" + root);
             string key;
             try { key = Path.GetFullPath(root); }
             catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
@@ -210,7 +213,15 @@ namespace MediaTools.Modules.Resolve
             string[] files;
             try { files = Directory.GetFiles(directory, DraftFileName); }
             catch { files = new string[0]; }
-            found.AddRange(files);
+            foreach (string file in files)
+            {
+                try
+                {
+                    if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0) found.Add(file);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
 
             string[] children;
             try { children = Directory.GetDirectories(directory); }
@@ -220,6 +231,13 @@ namespace MediaTools.Modules.Resolve
             {
                 string name = Path.GetFileName(child);
                 if (IsSkipped(name)) continue;
+                try
+                {
+                    if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0) continue;
+                }
+                catch (FileNotFoundException) { continue; }
+                catch (IOException) { continue; }
+                catch (UnauthorizedAccessException) { continue; }
                 Collect(child, depth + 1, found);
             }
         }
