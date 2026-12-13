@@ -45,10 +45,6 @@ namespace MediaTools.WinUI.Pages
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
             {
                 AccentFollowToggle.IsEnabled = false;
-                AccentColorPickerButton.IsEnabled = false;
-                foreach (Button colorButton in new[] { AccentBlueButton, AccentTealButton, AccentOrangeButton, AccentVioletButton, AccentRoseButton, AccentYellowButton }) colorButton.IsEnabled = true;
-                AccentHexBox.IsEnabled = true;
-                ThemeSelector.IsEnabled = true;
                 GpuAccelerationToggle.IsEnabled = false;
                 ConfigureToolsButton.IsEnabled = false;
                 StartWithWindowsToggle.IsEnabled = false;

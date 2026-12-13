@@ -26,12 +26,6 @@ public sealed partial class SettingsPage
 
     private void ShowAccentSettings(WinUiSettings saved)
     {
-        bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
-        if (testIsolation)
-        {
-            saved = new WinUiSettings { FollowAccentColor = false, CustomAccentColor = AccentColorSettings.DefaultColor,
-                GpuAccelerationEnabled = false };
-        }
         _updatingAccentControls = true;
         AccentFollowToggle.IsOn = saved.FollowAccentColor;
         GpuAccelerationToggle.IsOn = saved.GpuAccelerationEnabled;
