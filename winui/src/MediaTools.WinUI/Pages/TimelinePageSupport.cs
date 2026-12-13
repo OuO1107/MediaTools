@@ -96,14 +96,14 @@ namespace MediaTools.WinUI.Pages
         public void Log(string line)
         {
             if (string.IsNullOrWhiteSpace(line)) return;
-            // 转换器的整行零警告摘要不是异常；正数摘要和其它告警仍须保留。
-            bool hasWarning = line.Contains("warning", StringComparison.OrdinalIgnoreCase)
-                && !Regex.IsMatch(line, @"^\s*Warnings:\s*0\s*$",
+            // 仅排除转换器两种完整的零警告摘要，同一行还有其他提示时仍按原规则处理。
+            bool hasWarning = (line.Contains("警告") || line.Contains("warning", StringComparison.OrdinalIgnoreCase))
+                && !Regex.IsMatch(line, @"^\s*(?:Warnings:\s*0|基础 XML 已生成；片段 \d+，标记 \d+，警告 0。)\s*$",
                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             lock (_gate)
             {
                 if (_firstProblem.Length == 0 && (line.Contains("失败") || line.Contains("异常")
-                    || line.Contains("未找到") || line.Contains("缺失") || line.Contains("警告")
+                    || line.Contains("未找到") || line.Contains("缺失")
                     || line.Contains("回退") || line.Contains("不匹配")
                     || line.Contains("error", StringComparison.OrdinalIgnoreCase)
                     || hasWarning))

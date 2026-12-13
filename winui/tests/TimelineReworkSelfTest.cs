@@ -42,6 +42,7 @@ internal static class TimelineReworkSelfTest
         Directory.CreateDirectory(evidence);
         Console.WriteLine("证据目录：" + evidence);
 
+        ConversionFeedbackChecks();
         ResolutionChecks(evidence);
         EncryptedDraftChecks(evidence);
         DiscoveryChecks(evidence);
@@ -153,6 +154,20 @@ internal static class TimelineReworkSelfTest
         }
         return digits.Count >= 2 && int.TryParse(digits[0], out int major) && int.TryParse(digits[1], out int minor)
             ? new Version(major, minor) : null;
+    }
+
+    private static void ConversionFeedbackChecks()
+    {
+        const string summary = "基础 XML 已生成；片段 2，标记 0，警告 0。";
+        var feedback = new TimelineFeedback();
+        feedback.Log(summary);
+        Check(feedback.FirstProblem.Length == 0 && feedback.DescribeLog().Contains(summary),
+            "中文零警告摘要保留在日志中，不触发异常提示");
+        feedback.Log("基础 XML 已生成；片段 2，标记 0，警告 1。");
+        Check(feedback.FirstProblem.Contains("警告 1"), "后续真实警告仍可见");
+        var mixed = new TimelineFeedback();
+        mixed.Log(summary + "警告：媒体路径不存在。");
+        Check(mixed.FirstProblem.Contains("媒体路径不存在"), "同一行后面的警告仍可见");
     }
 
     private static void ConversionMessageChecks(string evidence)
