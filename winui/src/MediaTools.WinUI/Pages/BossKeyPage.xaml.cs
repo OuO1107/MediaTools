@@ -62,7 +62,8 @@ namespace MediaTools.WinUI.Pages
             _timer.Interval = TimeSpan.FromMilliseconds(400);
             _timer.Tick += (_, _) => UpdateControls();
             Unloaded += (_, _) => { ClearDeskVisuals(); _deskBindings = null; };
-            if (_controller.Preferences.LoadError is string error) Notice(error, InfoBarSeverity.Error);
+            if (_controller.Preferences.LoadError is string error)
+                Notice(error, _controller.Preferences.IsIsolatedReadOnly ? InfoBarSeverity.Informational : InfoBarSeverity.Error);
             RefreshPendingWindows();
             UpdateControls();
         }
@@ -134,7 +135,8 @@ namespace MediaTools.WinUI.Pages
             if (state.Hidden) StateDetailText.Text += $"已隐藏 {state.HiddenCount} 个窗口。";
             ConnectionInfo.Severity = state.Connected && state.Registered ? InfoBarSeverity.Success
                 : state.Lifecycle is "提权被拒" or "连接中断" ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
-            SavedKeyText.Text = _controller.Preferences.RequiresHotkeyRebind ? "旧热键待重录：" + _controller.Preferences.Saved
+            SavedKeyText.Text = _controller.Preferences.IsIsolatedReadOnly ? "隔离模式下未读取已保存的热键"
+                : _controller.Preferences.RequiresHotkeyRebind ? "旧热键待重录：" + _controller.Preferences.Saved
                 : _controller.Preferences.LoadError is not null
                 ? "已保存：读取失败，无法确认；临时默认：" + _controller.Preferences.Saved
                 : (_controller.Preferences.HasSaved ? "已保存：" : "默认热键（尚未保存）：") + _controller.Preferences.Saved;
