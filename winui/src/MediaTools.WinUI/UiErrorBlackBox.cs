@@ -16,8 +16,8 @@ namespace MediaTools.WinUI;
 internal static class UiErrorBlackBox
 {
     private static readonly object Gate = new();
-    private static string _lastClickPage = string.Empty;
-    private static string _lastClickControl = string.Empty;
+    private static string _lastPointerPage = string.Empty;
+    private static string _lastPointerControl = string.Empty;
 
     internal static void Attach(Page page, string pageName)
     {
@@ -28,7 +28,7 @@ internal static class UiErrorBlackBox
                 current = VisualTreeHelper.GetParent(current))
             {
                 if (current is not FrameworkElement control || !IsInteractive(control)) continue;
-                Capture(pageName, control);
+                CapturePointer(pageName, control);
                 return;
             }
         }), handledEventsToo: true);
@@ -38,13 +38,13 @@ internal static class UiErrorBlackBox
         or PasswordBox or ComboBox or Slider or NumberBox or ListView or GridView or RadioButtons
         or ToggleSwitch or SelectorItem;
 
-    private static void Capture(string page, FrameworkElement control)
+    private static void CapturePointer(string page, FrameworkElement control)
     {
         string id = AutomationProperties.GetAutomationId(control);
         if (string.IsNullOrWhiteSpace(id)) id = control.Name;
         if (string.IsNullOrWhiteSpace(id)) id = control.GetType().Name;
-        System.Threading.Volatile.Write(ref _lastClickControl, id);
-        System.Threading.Volatile.Write(ref _lastClickPage, page);
+        System.Threading.Volatile.Write(ref _lastPointerControl, id);
+        System.Threading.Volatile.Write(ref _lastPointerPage, page);
     }
 
     internal static void Record(string page, string control, Exception error)
@@ -52,11 +52,14 @@ internal static class UiErrorBlackBox
 
     internal static void RecordUnhandled(Exception? error, string? detail = null)
     {
-        string page = System.Threading.Volatile.Read(ref _lastClickPage);
-        string control = System.Threading.Volatile.Read(ref _lastClickControl);
+        string page = System.Threading.Volatile.Read(ref _lastPointerPage);
+        string control = System.Threading.Volatile.Read(ref _lastPointerControl);
         if (page.Length == 0) page = "应用";
         if (control.Length == 0) control = "未知";
-        Record(page, error ?? new InvalidOperationException(detail ?? "未知异常"), "控件=" + control + (string.IsNullOrWhiteSpace(detail) ? string.Empty : Environment.NewLine + detail));
+        string pointerHint = page == "应用" && control == "未知" ? string.Empty
+            : Environment.NewLine + "最近指针目标（仅供排查线索，不能归因为异常来源）=" + page + "/" + control;
+        Record("应用", error ?? new InvalidOperationException(detail ?? "未知异常"),
+            (string.IsNullOrWhiteSpace(detail) ? string.Empty : detail) + pointerHint);
     }
 
     internal static void Record(string page, Exception? error, string? detail = null)

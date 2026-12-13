@@ -872,6 +872,7 @@ namespace MediaTools.WinUI.Pages
 
         private void ShowError(string title, string message)
         {
+            UiErrorBlackBox.Record("收卡台", (Exception?)null, "错误提示=" + title + "：" + message);
             PageFeedback.Title = title;
             PageFeedback.Message = message;
             PageFeedback.Visibility = Visibility.Visible;
