@@ -19,6 +19,7 @@ namespace MediaTools.WinUI.Ingest
 
         public Task<IngestSession?> LoadLatestAsync() => Task.Run(async () =>
         {
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"))) return null;
             if (!Directory.Exists(_dataDirectory)) return null;
             EnsureNoLinks(_dataDirectory);
             var latest = Directory.EnumerateFiles(_dataDirectory, "收卡记录-*.json")

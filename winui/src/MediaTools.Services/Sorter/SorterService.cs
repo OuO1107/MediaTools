@@ -103,6 +103,20 @@ namespace MediaTools.Modules.Sorter
         public SortResult Run(string root, SorterOptions options, Action<SortProgress> progress,
             Action<string> log, Func<bool> isCancelled, IReadOnlyCollection<string> onlyFiles = null)
         {
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT")))
+            {
+                string testRoot = Path.GetFullPath(global::MediaTools.Core.AppPaths.TestRoot);
+                string sorterRoot = Path.GetFullPath(Path.Combine(testRoot, "SorterInput"));
+                if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(root)
+                    || !string.Equals(Path.GetFullPath(root), sorterRoot, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("隔离模式只允许整理固定 TestRoot/SorterInput 样本目录。");
+                if (options.SortByOrientation) throw new IOException("隔离模式暂只允许按后缀整理样本；方向整理可能启动外部工具。");
+                if (onlyFiles is not null && onlyFiles.Any(path => !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path)))
+                    throw new IOException("隔离模式的来源文件必须位于 TestRoot 内。");
+                string stateRoot = Path.GetFullPath(SorterStatePaths.StateRoot);
+                if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(stateRoot))
+                    throw new IOException("隔离模式整理状态目录越出 TestRoot。");
+            }
             LastManifestPath = LastReportPath = options.LastManifestPath = string.Empty;
             if (options.SortByOrientation) return RunDirection(root, options, progress, log, isCancelled, onlyFiles, options.DryRun);
             if (options.DryRun) return Preview(root, options, progress, log, isCancelled);

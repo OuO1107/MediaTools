@@ -105,12 +105,34 @@ namespace MediaTools.Windows.BossKey
         public bool HasSaved { get; private set; }
         public bool CanSave => _file is not null && (LoadError is null || RequiresHotkeyRebind);
 
+        private static void EnsureTestPath(string path)
+        {
+            string full = Path.GetFullPath(path);
+            string root = global::MediaTools.Core.AppPaths.TestRoot;
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("隔离老板键设置路径越出 TestRoot。");
+            for (string? cursor = Path.GetDirectoryName(full); cursor is not null; cursor = Path.GetDirectoryName(cursor))
+            {
+                if ((Directory.Exists(cursor) || File.Exists(cursor))
+                    && (File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("隔离老板键设置路径包含重解析点。");
+                if (cursor.Equals(root, StringComparison.OrdinalIgnoreCase)) return;
+            }
+            throw new IOException("隔离老板键设置路径根校验失败。");
+        }
+
         public BossKeyPreferences(string? directory)
         {
             if (directory is null) { LoadError = "隔离设置目录不可用；老板键设置不能保存。"; return; }
             _file = Path.Combine(directory, "bosskey.json");
             try
             {
+                if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                {
+                    EnsureTestPath(_file);
+                    LoadError = "隔离模式老板键已关闭；不读取或修改真实偏好。";
+                    return;
+                }
                 JsonElement config;
                 bool migrated = false;
                 try { config = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(_file)); }
@@ -154,7 +176,7 @@ namespace MediaTools.Windows.BossKey
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
-            { LoadError = $"老板键文件读取失败（0x{error.HResult:X8}）；原文件未改，修复后重启。"; }
+            { LoadError = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? "隔离模式老板键已关闭。" : $"老板键文件读取失败（0x{error.HResult:X8}）；原文件未改，修复后重启。"; }
         }
 
         public void Save(BossKeyChord chord) => Save(chord, _bindings, Options, _presets, SelectedPresetId);
@@ -164,6 +186,8 @@ namespace MediaTools.Windows.BossKey
 
         private void Save(BossKeyChord chord, BossKeyBinding[] bindings, BossKeyOptions options, BossKeyPreset[] presets, string selectedPresetId)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                throw new InvalidOperationException("隔离模式禁止保存老板键偏好。");
             if (!CanSave || _file is null) throw new InvalidOperationException(LoadError ?? "老板键设置不可写。");
             if (!chord.IsValid) throw new ArgumentException("热键无效。", nameof(chord));
             ArgumentNullException.ThrowIfNull(options);

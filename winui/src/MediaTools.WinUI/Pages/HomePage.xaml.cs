@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Globalization;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -73,7 +74,8 @@ public sealed partial class HomePage : Page
             bool draftsDue = DateTime.Now - _lastDraftRead > TimeSpan.FromSeconds(30);
             var data = await Task.Run(() =>
             {
-                var cards = CardIngestService.GetRemovableDrives();
+                var cards = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                    ? (IReadOnlyList<RemovableCard>)Array.Empty<RemovableCard>() : CardIngestService.GetRemovableDrives();
                 string name = "尚未插入存储卡", detail = "拷入素材，可选按后缀整理", capacity = "等待插入存储卡"; double used = 0;
                 if (cards.Count > 0)
                 {
@@ -81,7 +83,8 @@ public sealed partial class HomePage : Page
                     try { var drive = new DriveInfo(first.Root); long total = drive.TotalSize; used = total > 0 ? 100.0 * (total - drive.AvailableFreeSpace) / total : 0; detail = $"{total / 1073741824.0:0.#} GB · 拷入后可选整理"; capacity = $"卷容量已用 {used:0}%"; }
                     catch (IOException) { capacity = "存储卡已移除"; } catch (UnauthorizedAccessException) { capacity = "卷容量暂不可读"; }
                 }
-                var drafts = draftsDue ? HomePageSupport.ReadDrafts(settings.Workspace.DraftRoot) : null;
+                var drafts = draftsDue ? HomePageSupport.ReadDrafts(global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                    ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Drafts") : settings.Workspace.DraftRoot) : null;
                 return (cards.Count, name, detail, capacity, used, drafts);
             });
             if (!_active) return;
@@ -160,7 +163,7 @@ public sealed partial class HomePage : Page
     {
         _draftCover.Source = null;
         _draftCover.Visibility = Visibility.Collapsed;
-        string? path = draft?.CoverPath;
+        string? path = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? null : draft?.CoverPath;
         if (path is null)
         {
             MediaTools.Core.Logging.AppLog.Info("首页03卡", $"草稿={draft?.Entry.Title ?? "无"} 封面来源=无可用草稿封面");
@@ -187,9 +190,16 @@ public sealed partial class HomePage : Page
     private void OnRecentDraft(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.NavigateTo("timeline", _drafts.FirstOrDefault()?.Entry.JsonPath);
     private void OnFolderDragOver(object sender, DragEventArgs args)
     { args.Handled = true; args.AcceptedOperation = args.DataView.Contains(StandardDataFormats.StorageItems) ? DataPackageOperation.Copy : DataPackageOperation.None; }
-    private async void OnFolderDrop(object sender, DragEventArgs args)
-    {
-        args.Handled = true; var deferral = args.GetDeferral();
+        private async void OnFolderDrop(object sender, DragEventArgs args)
+        {
+            args.Handled = true;
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                MainWindow.ActiveShell?.ShowToast("隔离模式未接收外部素材目录。");
+                return;
+            }
+            var deferral = args.GetDeferral();
+
         try
         {
             if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;

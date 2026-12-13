@@ -108,6 +108,16 @@ public sealed partial class TimelinePage
     {
         long version = ++_timelineVersion;
         var draft = DraftList.SelectedItem as DraftEntry;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            && (draft is null || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(draft.JsonPath)))
+        {
+            _timeline = new Stage4Timeline();
+            DraftTitle.Text = "尚未选择草稿";
+            TimelineNotice.Text = "从本项目测试目录中选择草稿。";
+            ClipsText.Text = "0";
+            DrawTimeline();
+            return;
+        }
         var timeline = draft is Stage4DraftDisplay display ? display.Timeline : draft is null ? new Stage4Timeline() : await Task.Run(() => Stage4Timeline.Read(draft.JsonPath));
         if (version != _timelineVersion) return;
         _timeline = timeline;
@@ -129,6 +139,7 @@ public sealed partial class TimelinePage
     }
     private async Task LoadWaveformsAsync(Stage4Timeline timeline,long version)
     {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
         using var source=new CancellationTokenSource(); _waveformOperation=source;
         var ffmpeg=ToolLocator.LocateFfmpeg(_settings.Snapshot.Tools,probeVersion:false);
         try

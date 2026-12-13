@@ -293,6 +293,8 @@ namespace MediaTools.Windows.BossKey
         public async Task SaveSceneConfigurationAsync(BossKeyBinding[] bindings, BossKeyOptions options,
             BossKeyPreset[] presets, string selectedPresetId)
         {
+            if (TestIsolationEnabled)
+                throw new InvalidOperationException("自动化隔离模式下已禁用老板键配置保存。");
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {

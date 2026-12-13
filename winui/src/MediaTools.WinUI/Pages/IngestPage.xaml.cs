@@ -10,6 +10,7 @@ using MediaTools.WinUI.Ingest;
 using MediaTools.WinUI.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Windows.Storage.Pickers;
@@ -59,6 +60,7 @@ namespace MediaTools.WinUI.Pages
         private bool _backgroundSorting;
         private bool _updatingSuffix;
         private bool _previewValid = true;
+        private RemovableCard? _testCard;
         private RemovableDeviceWatcher? _deviceWatcher;
         private readonly Stopwatch _copyClock = new();
         private long _lastSpeedBytes;
@@ -83,7 +85,12 @@ namespace MediaTools.WinUI.Pages
                 else StageStateText.Foreground = ResourceBrush(IsBusy ? "StudioAccentBrush" : "StudioTextSecondaryBrush");
             };
             _settings = ((App)Application.Current).Settings;
-            _destinationRoot = _settings.Snapshot.Workspace.IngestDestinationRoot;
+            string configuredDestination = _settings.Snapshot.Workspace.IngestDestinationRoot;
+            _destinationRoot = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                ? global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(configuredDestination)
+                    ? configuredDestination
+                    : Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "CardDestination")
+                : configuredDestination;
             _service = StartupTrace.Create("IngestPage.CardIngestService", CreateIngestService);
             StartupTrace.Run("IngestPage.RefreshOptions", RefreshOptions);
             _tasks.Changed += OnSharedTaskChanged;
@@ -98,7 +105,8 @@ namespace MediaTools.WinUI.Pages
         {
             base.OnNavigatedTo(args);
             _active = true;
-            if (_deviceWatcher is null && MainWindow.ActiveShell is { } shell)
+            if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                && _deviceWatcher is null && MainWindow.ActiveShell is { } shell)
                 _deviceWatcher = new RemovableDeviceWatcher(WinRT.Interop.WindowNative.GetWindowHandle(shell),
                     () => DispatcherQueue.TryEnqueue(() => { if (_active && !IsBusy) _ = RefreshDrivesAsync(); }));
             if (!IsBusy && !_opening && !_tasks.IsMutating && _destinationRoot != _settings.Snapshot.Workspace.IngestDestinationRoot)
@@ -109,7 +117,19 @@ namespace MediaTools.WinUI.Pages
             }
             if (!IsBusy && !_opening) RefreshOptions();
             _timer.Start();
-            if (!IsBusy) { ShowPreview(); _ = RefreshDrivesAsync(); }
+            if (!IsBusy)
+            {
+                ShowPreview();
+                if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                {
+                    string source = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "CardSource");
+                    _testCard = new RemovableCard(source, "隔离样本");
+                    DriveSelector.ItemsSource = new[] { _testCard };
+                    DriveSelector.SelectedItem = _testCard;
+                    DrivesText.Text = Directory.Exists(source) ? "已载入测试目录样本。" : "缺少测试目录样本。";
+                }
+                else _ = RefreshDrivesAsync();
+            }
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs args)
@@ -181,7 +201,13 @@ namespace MediaTools.WinUI.Pages
         }
 
         private CardIngestService CreateIngestService() => new CardIngestService(
-            destinationRoot: string.IsNullOrWhiteSpace(_destinationRoot) ? null : _destinationRoot,
+            destinationRoot: global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                ? global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(_destinationRoot)
+                    ? _destinationRoot
+                    : Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "CardDestination")
+                : string.IsNullOrWhiteSpace(_destinationRoot) ? null : _destinationRoot,
+            now: null,
+            readSourceIdentity: global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? _ => "ISOLATED-TEST-CARD" : null,
             dataDirectory: _settings.FilePath is null ? null : Path.GetDirectoryName(_settings.FilePath));
 
         private async void OnPickDestination(object sender, RoutedEventArgs args)
@@ -277,7 +303,7 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 var candidate = _settings.Snapshot;
-                candidate.IngestOpenOutputFolder = OpenAfterBox.IsOn;
+                candidate.IngestOpenOutputFolder = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? false : OpenAfterBox.IsOn;
                 _settings.Save(candidate);
             }
             catch (Exception error)
@@ -298,9 +324,9 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 var saved = _settings.Snapshot;
-                OpenAfterBox.IsOn = saved.IngestOpenOutputFolder;
+                OpenAfterBox.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.IngestOpenOutputFolder;
                 CopyXmlBox.IsOn = saved.IngestCopyXml;
-                CopyAndSortToggle.IsOn = saved.IngestCopyAndSort;
+                CopyAndSortToggle.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.IngestCopyAndSort;
             }
             finally { _updatingOptions = false; }
         }
@@ -313,7 +339,7 @@ namespace MediaTools.WinUI.Pages
             {
                 var candidate = _settings.Snapshot;
                 candidate.IngestCopyXml = CopyXmlBox.IsOn;
-                candidate.IngestCopyAndSort = CopyAndSortToggle.IsOn;
+                candidate.IngestCopyAndSort = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? false : CopyAndSortToggle.IsOn;
                 _settings.Save(candidate);
             }
             catch (Exception error)
@@ -334,6 +360,7 @@ namespace MediaTools.WinUI.Pages
 
         private async Task RefreshDrivesAsync()
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             if (IsBusy || _refreshing || _opening || _selectingDestination) return;
             _refreshing = true;
             DrivesText.Text = "正在查询可移动盘…";
@@ -369,29 +396,37 @@ namespace MediaTools.WinUI.Pages
         private void UpdateControls()
         {
             if (StartButton is null || _settings is null) return;
+            bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
             bool available = !IsBusy && !_opening && !_selectingDestination;
             StartButton.IsEnabled = available && !_refreshing && _settings.CanSave && !_tasks.IsMutating
-                && _previewValid && DriveSelector.SelectedItem is RemovableCard;
-            CopyXmlBox.IsEnabled = CopyAndSortToggle.IsEnabled = available && _settings.CanSave;
+                && _previewValid && DriveSelector.SelectedItem is RemovableCard card
+                && (!testIsolation || _testCard is not null && card == _testCard
+                    && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(card.Root));
+            if (testIsolation)
+                AutomationProperties.SetName(StartButton, "复制隔离目录样本");
+            CopyXmlBox.IsEnabled = available && _settings.CanSave && !testIsolation;
+            CopyAndSortToggle.IsEnabled = available && _settings.CanSave && !testIsolation;
             StartButton.Visibility = IsBusy ? Visibility.Collapsed : Visibility.Visible;
-            DriveSelector.IsEnabled = RefreshButton.IsEnabled = available && !_refreshing;
-            PickDestinationButton.IsEnabled = ResetDestinationButton.IsEnabled = available;
-            ProjectSuffixBox.IsEnabled = available;
-            OpenAfterBox.IsEnabled = available && _settings.CanSave;
+            DriveSelector.IsEnabled = testIsolation && _testCard is not null
+                ? available && !_refreshing : available && !_refreshing && !testIsolation;
+            RefreshButton.IsEnabled = available && !_refreshing && !testIsolation;
+            PickDestinationButton.IsEnabled = ResetDestinationButton.IsEnabled = available && !testIsolation;
+            ProjectSuffixBox.IsEnabled = available && !testIsolation;
+            OpenAfterBox.IsEnabled = available && _settings.CanSave && !testIsolation;
             CancelButton.Visibility = IsBusy ? Visibility.Visible : Visibility.Collapsed;
             CancelButton.IsEnabled = IsBusy && !_cancellation!.IsCancellationRequested;
             ResultsList.IsEnabled = available;
             // 后台整理时允许打开实际文件夹。
             bool canOpen = (!IsBusy || _backgroundSorting) && !_opening && !_selectingDestination;
-            ResultDirectorySelector.IsEnabled = canOpen;
-            OpenFolderButton.IsEnabled = canOpen && ResultDirectorySelector.SelectedItem is string;
-            LoadManifestButton.IsEnabled = available && _settings.FilePath is not null && !_tasks.IsMutating;
-            bool canContinueSorting = _session is not null && IngestResultPresentation.CanContinueSorting(_session);
+            ResultDirectorySelector.IsEnabled = canOpen && !testIsolation;
+            OpenFolderButton.IsEnabled = canOpen && !testIsolation && ResultDirectorySelector.SelectedItem is string;
+            LoadManifestButton.IsEnabled = available && _settings.FilePath is not null && !_tasks.IsMutating && !testIsolation;
+            bool canContinueSorting = !testIsolation && _session is not null && IngestResultPresentation.CanContinueSorting(_session);
             ContinueVerificationButton.Content = "继续整理";
             ContinueVerificationButton.Visibility = canContinueSorting && !IsBusy ? Visibility.Visible : Visibility.Collapsed;
             ContinueVerificationButton.IsEnabled = available && !_tasks.IsMutating && canContinueSorting;
             CancelButtonText.Text = _backgroundSorting ? "停止后台任务" : "取消拷贝";
-            GoSorterButton.IsEnabled = canOpen && _session?.CopyFinished == true
+            GoSorterButton.IsEnabled = canOpen && !testIsolation && _session?.CopyFinished == true
                 && ResultDirectorySelector.SelectedItem is string;
             SourceSafetyText.Visibility = IsBusy || (_session is not null && !IngestResultPresentation.IsSuccessful(_session))
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -401,6 +436,13 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnStart(object sender, RoutedEventArgs args)
         {
+            bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            if (testIsolation && (_testCard is null || DriveSelector.SelectedItem is not RemovableCard selected
+                || selected != _testCard || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(selected.Root)))
+            {
+                ShowError("测试样本不可用", "收卡测试只使用本项目 TestRoot/CardSource 中的文件。");
+                return;
+            }
             if (IsBusy || _refreshing || _opening || _selectingDestination || !_settings.CanSave || !_previewValid
                 || _tasks.IsMutating || DriveSelector.SelectedItem is not RemovableCard card) return;
             if (_destinationRoot != _settings.Snapshot.Workspace.IngestDestinationRoot)
@@ -430,7 +472,7 @@ namespace MediaTools.WinUI.Pages
                 return;
             }
             // 加后缀会使用服务既有自定义入口；仍保留自动模式的缺根拒绝，不补建默认素材根目录。
-            if (_customDestination is null && !Directory.Exists(string.IsNullOrWhiteSpace(_destinationRoot)
+            if (!testIsolation && _customDestination is null && !Directory.Exists(string.IsNullOrWhiteSpace(_destinationRoot)
                 ? CardIngestService.DefaultDestinationRoot : _destinationRoot))
             {
                 ShowError("目的地根目录不可用", "请先连接目的盘并检查素材根目录，或更改为可用目的地。尚未枚举卡内文件。");
@@ -452,7 +494,8 @@ namespace MediaTools.WinUI.Pages
             EmptyResultsText.Visibility = Visibility.Visible;
             try
             {
-                var options = new IngestOptions(CopyXmlBox.IsOn, CopyAndSortToggle.IsOn);
+                var options = new IngestOptions(testIsolation ? false : CopyXmlBox.IsOn,
+                    testIsolation ? false : CopyAndSortToggle.IsOn);
                 _session = await _tasks.MutateAsync(() => _service.StartAsync(card.Root, destination,
                     ReportShellProgress, _cancellation!.Token, explicitDestination, options), _cancellation!.Token);
                 await CompleteCopyAsync(openAfter);
@@ -468,6 +511,11 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnRetry(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                ShowError("隔离模式未启用补拷", "不会读取或拷贝任何来源文件。");
+                return;
+            }
             if (IsBusy || _opening || _selectingDestination || _session is null || sender is not Button button
                 || button.Tag is not IngestFileRow row || !row.File.CanRetry) return;
             string destination = _session.ExplicitDestination ?? _service.GetDestination(DateTimeOffset.Now);
@@ -568,6 +616,11 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnContinueVerification(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                ShowError("隔离模式未启用继续整理", "不会移动任何来源文件。");
+                return;
+            }
             if (IsBusy || _opening || _selectingDestination || _session is null
                 || !IngestResultPresentation.CanContinueSorting(_session)) return;
             BeginOperation("正在继续本轮后缀整理；已拷入文件可打开使用。");
@@ -592,6 +645,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnLoadManifest(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             if (IsBusy || _opening || _selectingDestination) return;
             _selectingDestination = true;
             UpdateControls();
@@ -769,6 +823,8 @@ namespace MediaTools.WinUI.Pages
             int bad = session.Files.Count(file => file.State == IngestState.Corrupt);
             int failedCopy = session.Files.Count(file => file.State is IngestState.Failed or IngestState.Unsupported or IngestState.Conflict or IngestState.Cancelled);
             bool successful = IngestResultPresentation.IsSuccessful(session);
+            if (session.IsolationProjectionSkipped && session.ManifestError.Length == 0)
+                CompletionTitleText.Text = "隔离样本收卡完成";
             CopySummaryText.Text = $"拷贝：{(session.AllCopied && bad == 0 ? "完成" : session.CopyFinished ? "已结束，存在未完成项" : "未完成")}（{copied}／{totalFiles} 个文件，共 {session.Files.Where(file => file.IsCopied).Sum(file => file.SourceSize):N0} 字节）"
                 + (!session.EnumerationComplete ? "\n枚举不完整，文件数不是卡内全部数量。" : string.Empty)
                 + (failedCopy > 0 ? $"\n未拷入／需人工处理 {failedCopy} 项；同名文件不覆盖。" : string.Empty)
@@ -788,16 +844,19 @@ namespace MediaTools.WinUI.Pages
             bool enteringCompletion = CompletionPanel.Visibility != Visibility.Visible;
             CompletionPanel.Visibility = IsBusy ? Visibility.Collapsed : Visibility.Visible;
             if (enteringCompletion) Stage3Motion.Enter(CompletionPanel, 350);
-            CompletionTitleText.Text = successful ? "收卡完成" : badFiles.Count > 0 ? $"存在 {badFiles.Count} 个未完成项目"
+            CompletionTitleText.Text = session.IsolationProjectionSkipped && session.ManifestError.Length == 0
+                ? "隔离样本收卡完成"
+                : successful ? "收卡完成" : badFiles.Count > 0 ? $"存在 {badFiles.Count} 个未完成项目"
                 : IngestResultPresentation.CanContinueSorting(session) ? "拷贝已结束，整理尚未完成" : "收卡仍有未完成事项";
-            CompletionIcon.Glyph = successful ? "\uE73E" : "\uE7BA";
-            var resultBrush = ResourceBrush(successful ? "StudioSuccessBrush" : "StudioWarningBrush");
+            bool displayedSuccessful = successful || session.IsolationProjectionSkipped && session.AllCopied && session.ManifestError.Length == 0;
+            CompletionIcon.Glyph = displayedSuccessful ? "\uE73E" : "\uE7BA";
+            var resultBrush = ResourceBrush(displayedSuccessful ? "StudioSuccessBrush" : "StudioWarningBrush");
             CompletionIcon.Foreground = CompletionTitleText.Foreground = resultBrush;
             // 标签只在真实 Passed 时显示 VERIFIED；当前服务一般会返回 Skipped。
             HeaderStateText.Text = StageStateText.Text = IsBusy ? (_backgroundSorting ? "整理中" : "拷贝中")
-                : successful ? "已完成" : session.Cancelled ? "已取消" : "未完成";
+                : displayedSuccessful ? "已完成" : session.Cancelled ? "已取消" : "未完成";
             FooterMessageText.Text = IsBusy ? (_backgroundSorting ? "正在按后缀整理本批文件" : "正在拷贝，源卡保持连接")
-                : successful ? "本批完成，可打开目的地" : "请核对未完成项，已拷入文件保留";
+                : displayedSuccessful ? "本批完成，可打开目的地" : "请核对未完成项，已拷入文件保留";
             VerificationSummaryText.Text = "本批不执行媒体校验。";
             if (!IsBusy)
             {
@@ -808,17 +867,25 @@ namespace MediaTools.WinUI.Pages
             }
             StageStateText.Foreground = resultBrush;
             StatusText.Visibility = Visibility.Visible;
-            StatusText.Text = successful ? "拷贝完成，可打开文件夹或去素材整理。"
+            StatusText.Text = session.IsolationProjectionSkipped && session.ManifestError.Length == 0
+                ? "隔离样本已拷入；历史整理记录关联已跳过。"
+                : successful ? "拷贝完成，可打开文件夹或去素材整理。"
                 : "请核对下方结果；可重拷项逐个补拷，未整理完的文件可继续整理。";
             string error = session.Error + (session.ManifestError.Length > 0 ? "\n" + session.ManifestError : string.Empty)
                 + (session.SortProjectionError.Length > 0 ? "\n整理结果：" + session.SortProjectionError : string.Empty)
                 + (session.VerificationError.Length > 0 ? "\n历史校验：" + session.VerificationError : string.Empty);
             if (!string.IsNullOrWhiteSpace(error)) ShowError("收卡存在未完成事项", error);
+            else if (session.IsolationProjectionSkipped)
+            {
+                PageFeedback.Severity = InfoBarSeverity.Informational;
+                ShowError("隔离测试结果", "仅跳过正式素材整理历史关联；本轮收卡账本已写入 TestRoot。");
+            }
             else if (successful) HideFeedback();
         }
 
         private async void OnOpenFolder(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             if ((IsBusy && !_backgroundSorting) || _opening || _selectingDestination
                 || ResultDirectorySelector.SelectedItem is not string directory) return;
             await OpenDirectoryAsync(directory);
@@ -845,6 +912,7 @@ namespace MediaTools.WinUI.Pages
 
         private void OnGoSorter(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             if ((IsBusy && !_backgroundSorting) || _opening || _selectingDestination || _session?.CopyFinished != true
                 || IngestResultPresentation.ActualDestination(_session, ResultDirectorySelector.SelectedItem as string) is not string directory) return;
             try
@@ -872,7 +940,6 @@ namespace MediaTools.WinUI.Pages
 
         private void ShowError(string title, string message)
         {
-            UiErrorBlackBox.Record("收卡台", (Exception?)null, "错误提示=" + title + "：" + message);
             PageFeedback.Title = title;
             PageFeedback.Message = message;
             PageFeedback.Visibility = Visibility.Visible;

@@ -110,14 +110,47 @@ namespace MediaTools.Modules.Resolve
             }
         }
 
+        private static IEnumerable<string> FindDraftInTree(string directory)
+        {
+            IEnumerable<string> files;
+            try { files = Directory.EnumerateFiles(directory, "draft_content.json", SearchOption.TopDirectoryOnly); }
+            catch (IOException) { yield break; }
+            catch (UnauthorizedAccessException) { yield break; }
+            foreach (string file in files)
+            {
+                bool safe;
+                try { safe = (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0; }
+                catch (IOException) { continue; }
+                catch (UnauthorizedAccessException) { continue; }
+                if (safe) yield return file;
+            }
+            foreach (string child in Directory.EnumerateDirectories(directory, "*", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0) continue;
+                }
+                catch (IOException) { continue; }
+                catch (UnauthorizedAccessException) { continue; }
+                foreach (string nested in FindDraftInTree(child)) yield return nested;
+            }
+        }
+
         internal static string FindDraft(string input)
         {
             string full = Path.GetFullPath(input);
-            if (File.Exists(full)) return full;
+            if (File.Exists(full))
+            {
+                if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("草稿文件是重解析点，拒绝跟随。" + full);
+                return full;
+            }
+            if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("草稿目录是重解析点，拒绝跟随。" + full);
             string direct = Path.Combine(full, "draft_content.json");
             if (File.Exists(direct)) return direct;
             if (!Directory.Exists(full)) throw new DirectoryNotFoundException("草稿目录不存在：" + full);
-            string match = Directory.EnumerateFiles(full, "draft_content.json", SearchOption.AllDirectories)
+            string match = FindDraftInTree(full)
                 .OrderBy(path => path.Length).FirstOrDefault();
             return match ?? throw new FileNotFoundException("没有找到 draft_content.json", input);
         }

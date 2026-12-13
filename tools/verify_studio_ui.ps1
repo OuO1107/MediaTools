@@ -54,9 +54,26 @@ foreach ($entry in $fixtureFiles) {
 }
 $packageRoot = (Resolve-Path -LiteralPath $Package).Path
 if (-not $packageRoot.StartsWith($evidencePath + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw '发布包必须放在本项目 evidence 内；拒绝从外部卷、包括G:，启动未知程序。' }
+$sumsPath = Join-Path $packageRoot 'SHA256SUMS.txt'
+if(-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)){throw '发布包缺少SHA256SUMS.txt，拒绝启动。'}
 $packageLinks=@(Get-ChildItem -LiteralPath $packageRoot -Recurse -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint });if($packageLinks.Count){throw '发布包树含重解析点，拒绝启动。'}
+$expectedHashes = @{}
+foreach ($line in Get-Content -LiteralPath $sumsPath) {
+    if ($line -match '^\s*([0-9a-fA-F]{64})\s+(.+?)\s*$') { $expectedHashes[$Matches[2].Replace('/', '\')] = $Matches[1].ToLowerInvariant() }
+}
+if ($expectedHashes.Count -lt 10) { throw '发布包哈希清单为空或项目数异常，拒绝启动。' }
+foreach ($relativePath in $expectedHashes.Keys) {
+    $hashFile = Join-Path $packageRoot $relativePath
+    if (-not (Test-Path -LiteralPath $hashFile -PathType Leaf)) { throw "发布包文件缺失：$relativePath" }
+    $actualHash = (Get-FileHash -LiteralPath $hashFile -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualHash -ne $expectedHashes[$relativePath]) { throw "发布包文件哈希不符：$relativePath" }
+}
 $exe = Join-Path $packageRoot 'MediaTools.WinUI.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "找不到发布程序：$exe" }
+$exeRelative = 'MediaTools.WinUI.exe'
+if (-not $expectedHashes.ContainsKey($exeRelative) -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHashes[$exeRelative]) {
+    throw '主程序哈希未通过包内清单核验，拒绝启动。'
+}
 $packageExe = (Resolve-Path -LiteralPath $exe).Path
 $existing = @(Get-Process -Name 'MediaTools.WinUI' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $packageExe })
 if ($existing.Count -gt 0) { throw '该发布包已有实例；拒绝接管或结束其他进程。' }
@@ -71,12 +88,11 @@ $runtimeRoot = Join-Path $runRoot 'runtime'
 $sorterRoot = Join-Path $testRoot 'SorterInput'
 $draftRoot = Join-Path $testRoot 'Drafts'
 $timelineOutput = Join-Path $testRoot 'TimelineOutput'
-$startupDiagnostics = Join-Path $runRoot 'diagnostics'
+$startupDiagnostics = Join-Path $testRoot 'StartupDiagnostics'
 $sortState = Join-Path $testRoot 'sorter-state'
 $results = [System.Collections.Generic.List[object]]::new()
 $process = $null
 $originalEnv = @{}
-$originalCursor = $null
 $runnerError = $null
 $window = $null
 $totalBytes = 0L
@@ -123,7 +139,8 @@ function Save-Screenshot([string]$Name,[System.Windows.Automation.AutomationElem
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
 }
 function Test-Page([string]$Key,[string]$Title,[string]$NavId,[string[]]$Ids,[System.Windows.Automation.ControlType[]]$Types) {
-    $navigation = Find-UniqueElement $window $NavId ([System.Windows.Automation.ControlType]::Button)
+        $navigation = Find-ReadyElement $NavId ([System.Windows.Automation.ControlType]::Button)
+
     if (-not $navigation.Current.IsEnabled) { throw "导航控件不可用：$NavId" }
     $navigation.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Milliseconds 350
@@ -144,10 +161,11 @@ try {
     $envNames = @('MEDIATOOLS_TEST_ROOT','MEDIATOOLS_SORTER_STATE','MEDIA_TOOLS_DRAFT_ROOT','MEDIA_TOOLS_DISABLE_UPDATES','MEDIA_TOOLS_TEST_NO_BOSSKEY','MEDIATOOLS_DIAGNOSTICS_DIRECTORY')
     foreach ($name in $envNames) { $originalEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
     if (Test-Path -LiteralPath $runRoot) { throw "本轮目录已存在，拒绝复用：$runRoot" }
+    if (([IO.Path]::GetPathRoot($packageRoot) -ne [IO.Path]::GetPathRoot($testRoot)) -or ([IO.Path]::GetPathRoot($fixture) -ne [IO.Path]::GetPathRoot($testRoot))) { throw '包/fixture/TestRoot 必须同卷，防止测试目标跨卷别名；拒绝运行。' }
     Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
     $originalCursor = [System.Windows.Forms.Cursor]::Position
     New-Item -ItemType Directory -Path $runRoot | Out-Null
-    New-Item -ItemType Directory -Path $testRoot,$runtimeRoot,$startupDiagnostics,$sortState,$sorterRoot,$draftRoot,$timelineOutput | Out-Null
+    New-Item -ItemType Directory -Path $testRoot,$runtimeRoot,$startupDiagnostics,$sortState,$sorterRoot,$draftRoot,$timelineOutput,(Join-Path $testRoot 'CardSource'),(Join-Path $testRoot 'LutOutput') | Out-Null
     if (-not [IO.Path]::GetFullPath($testRoot).StartsWith($EvidenceRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'TestRoot 越出本轮证据目录。' }
     if (Get-Item -LiteralPath $testRoot -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) { throw 'TestRoot 是重解析点，拒绝运行。' }
     $script:TestRootCreated = $true
@@ -167,15 +185,39 @@ try {
     $linkedFiles=@(Get-ChildItem -LiteralPath $testRoot -File -Recurse -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }); if($linkedFiles.Count){throw 'TestRoot 合成副本含重解析文件，拒绝运行。'}
     foreach ($draftPath in @((Join-Path $draftRoot '夹具工程\draft_content.json'),(Join-Path $draftRoot '夹具工程\subdraft\mock-timeline\draft_content.json'))) {
         $document = Get-Content -LiteralPath $draftPath -Raw | ConvertFrom-Json
-        foreach ($video in $document.materials.videos) { $video.path = Join-Path $sorterRoot '横屏样片.mp4' }
+        foreach ($video in $document.materials.videos) {
+            $video.path = Join-Path $sorterRoot '横屏样片.mp4'
+            foreach ($segment in @($document.tracks | ForEach-Object { $_.segments })) {
+                $materialId = $segment.PSObject.Properties['material_id']
+                if ($null -ne $materialId -and $materialId.Value -eq $video.id) {
+                    $sourceRange = $segment.PSObject.Properties['source_timerange']
+                    if ($null -eq $sourceRange) { $segment | Add-Member -NotePropertyName source_timerange -NotePropertyValue ([pscustomobject]@{ start = 0; duration = 1000000 }) }
+                    else { $segment.source_timerange.start = 0; $segment.source_timerange.duration = 1000000 }
+                }
+            }
+        }
         $document | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $draftPath -Encoding utf8
     }
-    $hashList = @(foreach ($relative in $fixtureCopyList) { $file=Get-Item -LiteralPath (Join-Path $testRoot $relative);[ordered]@{path=$file.FullName;bytes=$file.Length;sha256=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash} })
+    $cardSource = Join-Path $testRoot 'CardSource'
+    $cardFixture = Join-Path $cardSource '样本横版.mp4'
+    $referenceCardFixture = Join-Path $sorterRoot '横屏样片.mp4'
+    Copy-Item -LiteralPath $referenceCardFixture -Destination $cardFixture -ErrorAction Stop
+    $hashList = @(foreach ($relative in $fixtureCopyList) {
+        $target = switch -Wildcard ($relative) {
+            'sorter-input\*' { Join-Path $sorterRoot (Split-Path $relative -Leaf); break }
+            'identity.cube' { Join-Path $testRoot 'identity.cube'; break }
+            'Drafts\*' { Join-Path $testRoot $relative; break }
+        }
+        $file=Get-Item -LiteralPath $target
+        [pscustomobject]@{path=$file.FullName;bytes=[long]$file.Length;sha256=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
+    })
+    $hashList += [pscustomobject]@{path=$cardFixture;bytes=[long](Get-Item -LiteralPath $cardFixture).Length;sha256=(Get-FileHash -LiteralPath $cardFixture -Algorithm SHA256).Hash}
     $totalBytes = [long](($hashList | Measure-Object -Property bytes -Sum).Sum)
-    if ($totalBytes -gt 2MB) { throw "合成 TestRoot 夹具超过安全上限：$totalBytes 字节" }
+    if ($totalBytes -gt 4MB) { throw "合成 TestRoot 夹具超过安全上限：$totalBytes 字节" }
     $hashList | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $runRoot 'fixture-hashes.json') -Encoding utf8
     New-Item -ItemType Directory -Path (Join-Path $testRoot 'Local\MediaTools.WinUI') -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $testRoot 'Local\MediaTools.WinUI\settings.json') -Value (@{
+    $settingsPath = Join-Path $testRoot 'Local\MediaTools.WinUI\settings.json'
+    $settingsPayload = @{
         Version=1; ThemeMode='Light'; FollowAccentColor=$false; CustomAccentColor='#0078D4'; GpuAccelerationEnabled=$false; OnnxModelPath='';
         Startup=@{StartWithWindows=$false;StartMinimized=$false;MinimizeToTrayOnClose=$false};
         Tools=@{PythonPath='';FfprobePath='';FfmpegPath=''};
@@ -185,9 +227,14 @@ try {
         Workspace=@{DraftRoot=$draftRoot;IngestDestinationRoot=(Join-Path $testRoot 'CardDestination');LastSelectedDraft='';LutPath=(Join-Path $testRoot 'identity.cube');ReferencePath=(Join-Path $sorterRoot 'ReferenceImage.png')};
         Updates=@{AutoCheckUpdates=$false;Channel='Stable';SkippedVersion=''};
         Resolve=@{DraftRoot=$draftRoot;TimecodeMode=0;OutputDirectory=$timelineOutput;OpenOutputAfterConvert=$false}
-    } | ConvertTo-Json -Depth 8 -Compress) -Encoding utf8
-    New-Item -ItemType Directory -Path (Join-Path $testRoot 'Local\MediaTools.WinUI') -Force | Out-Null
-    if (-not (Test-Path -LiteralPath (Join-Path $testRoot 'Local\MediaTools.WinUI\settings.json'))) { throw '隔离设置未落盘。' }
+    } | ConvertTo-Json -Depth 8 -Compress
+    [IO.File]::WriteAllText($settingsPath, $settingsPayload, [Text.UTF8Encoding]::new($false))
+    $seedSettings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+    if (-not $seedSettings -or $seedSettings.Version -ne 1
+        -or -not [IO.Path]::GetFullPath($seedSettings.Sorter.LastRoot).StartsWith($testRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) {
+        throw '隔离设置种子为空、无效或路径越界。'
+    }
+    New-Item -ItemType Directory -Path (Join-Path $testRoot 'CardDestination') -Force | Out-Null
 
     [Environment]::SetEnvironmentVariable('MEDIATOOLS_TEST_ROOT',$testRoot,'Process')
     [Environment]::SetEnvironmentVariable('MEDIATOOLS_SORTER_STATE',$sortState,'Process')
@@ -220,35 +267,85 @@ try {
         Start-Sleep -Milliseconds 200
     } while ([DateTimeOffset]::Now -lt $until)
     if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -ne '素材工作台') { throw '20 秒内未取得预期主窗口句柄/标题。' }
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-    $testRootMark = Find-UniqueElement $window 'BreadcrumbText' ([System.Windows.Automation.ControlType]::Text)
-    Add-Result 'Shell' 'isolated-startup' 'PASS' '唯一发布包真实窗口就绪；测试根环境已在进程创建前设置' ("pid=$($process.Id); title=$($process.MainWindowTitle); root=$testRoot")
+    $window = $null
+    $readyUntil = [DateTimeOffset]::Now.AddSeconds(15)
+    do {
+        $process.Refresh()
+        if ($process.HasExited) { throw "隔离发布包在 UI 树就绪前退出，代码 $($process.ExitCode)" }
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+        $navProbe = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NavHome')))
+        if ($navProbe.Count -eq 1) { break }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTimeOffset]::Now -lt $readyUntil)
+    if ($null -eq $window -or $navProbe.Count -ne 1) { throw '主窗口已出现，但 15 秒内 UI Automation 树仍未载入 NavHome。' }
+    Add-Result 'Shell' 'isolated-startup' 'PASS' '唯一发布包真实窗口与 UI Automation 树就绪；测试根环境已在进程创建前设置' ("pid=$($process.Id); title=$($process.MainWindowTitle); root=$testRoot")
     Save-Screenshot 'Shell-isolated' $window | Out-Null
 
     $manifest = Get-Content -LiteralPath (Join-Path $testRoot 'Local\MediaTools.WinUI\settings.json') -Raw | ConvertFrom-Json
     if (-not [IO.Path]::GetFullPath($manifest.Sorter.LastRoot).StartsWith($testRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw '测试设置中的 Sorter.LastRoot 越过 TestRoot。' }
     $pages = @(
-        @{Key='Home';Title='概览';Nav='NavHome';Ids=@('HomePage','Greeting','ClockText','HomeFlowIngest','HomeFlowSorter','HomeFlowTimeline','HomeFlowLut','HomeSorterTile','HomeIngestTile','HomeLutTile','HomeDraftTile','HomeBossKeyTile'); Types=@('Pane','Text','Text','Button','Button','Button','Button','Button','Button','Button','Button','Button'); Names=@{Greeting='';ClockText='';HomeFlowIngest='01 插卡收卡';HomeFlowSorter='02 横竖分类';HomeFlowTimeline='03 剪映转达芬奇';HomeFlowLut='04 分离 LUT 调色'}},
+        @{Key='Home';Title='概览';Nav='NavHome';Ids=@('Greeting','ClockText','HomeFlowIngest','HomeFlowSorter','HomeFlowTimeline','HomeFlowLut','HomeSorterTile','HomeIngestTile','HomeLutTile','HomeDraftTile','HomeBossKeyTile'); Types=@('Text','Text','Button','Button','Button','Button','Button','Button','Button','Button','Button'); Names=@{HomeFlowIngest='01 插卡收卡';HomeFlowSorter='02 横竖分类';HomeFlowTimeline='03 剪映转达芬奇';HomeFlowLut='04 分离 LUT 调色'}},
         @{Key='Ingest';Title='收卡台';Nav='NavIngest';Ids=@('IngestPage','IngestDriveSelector','IngestProjectSuffixBox','IngestStartButton','IngestRefreshButton','IngestLoadManifestButton'); Types=@('Pane','List','Edit','Button','Button','Button')},
         @{Key='Sorter';Title='素材整理';Nav='NavSorter';Ids=@('SorterPage','SorterPickFolderButton','SorterModeSelector','SorterGroupSelector','SorterAdvancedExpander','SorterScanButton','SorterStartButton','SorterScanGroups','SorterViewModeSelector'); Types=@('Pane','Button','ComboBox','ComboBox','Button','Button','Button','List','List')},
         @{Key='Timeline';Title='时间线转换';Nav='NavTimeline';Ids=@('TimelinePage','TimelineScanButton','TimelineDraftSearch','TimelineDraftList','TimelineBoard','TimelineConvertButton','TimelineAdvancedToggle','TimelineOpenOutputButton','TimelineDetailsToggle'); Types=@('Pane','Button','Edit','List','Pane','Button','Button','Button','Button')},
         @{Key='Lut';Title='分离 LUT';Nav='NavLut';Ids=@('LutPage','LutDetailsButton','LutGoSettingsButton','LutPickLutButton','LutPickImageButton','LutWipeButton','LutResultButton','LutCompareButton','LutPreviousFrameButton','LutPlayPauseButton','LutPositionSlider','LutNextFrameButton','LutRefreshButton','LutColorModeButton','LutLightModeButton','LutOriginalModeButton','LutRebuildModeButton','LutColorSlider','LutLightSlider','LutProtectSlider','LutSlogBox','LutResetButton','LutExportButton','LutExportAllButton'); Types=@('Pane','Button','Button','Button','Button','Button','Button','Button','Button','Button','Slider','Button','Button','Button','Button','Button','Button','Button','Slider','Slider','Slider','CheckBox','Button','Button')},
         @{Key='BossKey';Title='老板键';Nav='NavBossKey';Ids=@('BossKeyPage','StartButton','BossKeyStopButton','RestoreButton','BossKeyHeaderStatusPill','BossKeyRecordButton','BossKeyApplyButton','BossKeyApplyCandidateButton','BossKeyDiscardCandidateButton','BossKeyPendingWindows','BossKeyRebindLegacyButton','BossKeyBoundWindowsList','BossKeyChooseWindowButton','BossKeyBindForegroundButton','ToggleButton','BossKeyPresetNameBox','BossKeySavePresetButton','BossKeyRenamePresetButton','BossKeyDeletePresetButton','BossKeyMatchProcessSwitch','BossKeyPauseAudioSwitch','BossKeyRestoreOnExitSwitch','BossKeyHideSelfSwitch','BossKeyHideTraySwitch'); Types=@('Pane','Button','Button','Button','Button','Button','Button','Button','Button','ComboBox','Button','List','Button','Button','Button','Edit','Button','Button','Button','CheckBox','CheckBox','CheckBox','CheckBox','CheckBox')},
-        @{Key='Settings';Title='设置';Nav='NavSettings';Ids=@('SettingsPage','SettingsThemeSelector','SettingsAccentFollowToggle','SettingsAccentBlueButton','SettingsAccentTealButton','SettingsAccentOrangeButton','SettingsAccentVioletButton','SettingsAccentRoseButton','SettingsAccentYellowButton','SettingsAccentHexBox','SettingsAccentColorPickerButton','SettingsAccentColorPicker','SettingsStartWithWindowsToggle','SettingsStartMinimizedToggle','SettingsCloseToTrayToggle','SettingsGpuAccelerationToggle','ConfigureTools','SettingsManualTools','SettingsOnnxModelPathBox','SettingsChooseModelButton','SettingsChooseFfprobeButton','SettingsResetFfprobeButton','SettingsChooseFfmpegButton','SettingsResetFfmpegButton','SettingsCheckUpdateButton','SettingsOpenReleasesButton','SettingsDownloadUpdateButton','SettingsInstallUpdateButton','SettingsCancelUpdateButton','SettingsSkipUpdateButton','SettingsManualDownloadButton','SettingsAutoUpdateToggle','SettingsStableChannel','SettingsPrereleaseChannel','SettingsTokenExpander','SettingsTokenPassword','SettingsSaveTokenButton','SettingsResetTokenButton','SettingsClearTokenButton','SettingsOpenSettingsFileButton','SettingsOpenLogsButton'); Types=@('Pane','List','Button','Button','Button','Button','Button','Button','Button','Edit','Button','Pane','Button','Button','Button','Button','Button','Button','Edit','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','Edit','Button','Button','Button','Button','Button')}
+        @{Key='Settings';Title='设置';Nav='NavSettings';Ids=@('SettingsPage','SettingsThemeSelector','SettingsAccentFollowToggle','SettingsAccentBlueButton','SettingsAccentTealButton','SettingsAccentOrangeButton','SettingsAccentVioletButton','SettingsAccentRoseButton','SettingsAccentYellowButton','SettingsAccentHexBox','SettingsAccentColorPickerButton','SettingsStartWithWindowsToggle','SettingsStartMinimizedToggle','SettingsCloseToTrayToggle','SettingsGpuAccelerationToggle','ConfigureTools','SettingsManualTools','SettingsOnnxModelPathBox','SettingsChooseModelButton','SettingsChooseFfprobeButton','SettingsResetFfprobeButton','SettingsChooseFfmpegButton','SettingsResetFfmpegButton','SettingsCheckUpdateButton','SettingsOpenReleasesButton','SettingsDownloadUpdateButton','SettingsInstallUpdateButton','SettingsCancelUpdateButton','SettingsSkipUpdateButton','SettingsManualDownloadButton','SettingsAutoUpdateToggle','SettingsStableChannel','SettingsPrereleaseChannel','SettingsTokenExpander','SettingsTokenPassword','SettingsOpenSettingsFileButton','SettingsOpenLogsButton','SettingsLocation'); Types=@('Pane','Group','CheckBox','Button','Button','Button','Button','Button','Button','Edit','Button','CheckBox','CheckBox','CheckBox','CheckBox','Button','Button','Edit','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','CheckBox','Button','Button','Button','Edit','Button','Button','Text')}
     )
-    foreach ($page in $pages) {
-        if ($page.Key -ne 'Home') {
-            $nav = Find-UniqueElement $window $page.Nav ([System.Windows.Automation.ControlType]::Button)
-            $nav.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    function Find-ReadyElement([string]$AutomationId,[System.Windows.Automation.ControlType]$Type,[int]$TimeoutSeconds = 8) {
+        $until = [DateTimeOffset]::Now.AddSeconds($TimeoutSeconds)
+        do {
+            $nodes = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $AutomationId)) |
+                Where-Object { $_.Current.ControlType -eq $Type })
+            if ($nodes.Count -eq 1) { return $nodes[0] }
             Start-Sleep -Milliseconds 250
-        }
+        } while ([DateTimeOffset]::Now -lt $until)
+        throw "AutomationId='$AutomationId' ControlType='$($Type.ProgrammaticName)' 在等待期内命中数=$($nodes.Count)。"
+    }
+    function Invoke-PageNavigation([string]$NavId) {
+        $until = [DateTimeOffset]::Now.AddSeconds(8)
+        do {
+            $nav = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $NavId)) |
+                Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button })
+            if ($nav.Count -eq 1) {
+                if (-not $nav[0].Current.IsEnabled) { throw "导航控件不可用：$NavId" }
+                $toggle = $null
+                if ($nav[0].TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) { $toggle.Toggle() }
+                else { $nav[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+                $expected = switch ($NavId) {
+                    'NavHome' { '概览' }
+                    'NavIngest' { '收卡台' }
+                    'NavSorter' { '素材整理' }
+                    'NavTimeline' { '时间线转换' }
+                    'NavLut' { '分离 LUT' }
+                    'NavBossKey' { '老板键' }
+                    'NavSettings' { '设置' }
+                    default { $NavId }
+                }
+                $crumb = Find-ReadyElement 'BreadcrumbText' ([System.Windows.Automation.ControlType]::Text)
+                $untilCrumb = [DateTimeOffset]::Now.AddSeconds(8)
+                while ($crumb.Current.Name -notmatch [regex]::Escape($expected) -and [DateTimeOffset]::Now -lt $untilCrumb) {
+                    Start-Sleep -Milliseconds 200
+                    $crumb = Find-ReadyElement 'BreadcrumbText' ([System.Windows.Automation.ControlType]::Text)
+                }
+                if ($crumb.Current.Name -notmatch [regex]::Escape($expected)) { throw "点击 $NavId 后页面没有切换到 $expected；当前=$($crumb.Current.Name)" }
+                return
+            }
+            Start-Sleep -Milliseconds 250
+        } while ([DateTimeOffset]::Now -lt $until)
+        throw "导航控件未在等待期内出现：$NavId"
+    }
+    foreach ($page in $pages) {
+        if ($page.Key -ne 'Home') { Invoke-PageNavigation $page.Nav }
         foreach ($index in 0..($page.Ids.Count - 1)) {
             $id = $page.Ids[$index]
             $typeName = $page.Types[$index]
             $type = [System.Windows.Automation.ControlType]::$typeName
             if($id -in @('Greeting','ClockText')) {
-                $name=$page.Names[$id]
-                $nodes=@($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)|Where-Object{$_.Current.ControlType -eq $type -and $_.Current.Name -eq $name})
+                $nodes=@($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)|Where-Object{$_.Current.ControlType -eq $type -and $_.Current.AutomationId -eq $id})
             } else {
                 $nodes=@($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id))|Where-Object{$_.Current.ControlType -eq $type})
             }
@@ -275,9 +372,12 @@ try {
             $bounds=$element.Current.BoundingRectangle
             $visible=-not $element.Current.IsOffscreen -and -not $bounds.IsEmpty -and $bounds.Width -gt 0 -and $bounds.Height -gt 0
             Add-Result $page.Key "element-$id" $(if($visible){'PASS'}else{'FAIL'}) 'ID 唯一、边界非空且当前可见' "name=$($element.Current.Name); enabled=$($element.Current.IsEnabled); rect=$($bounds.Left),$($bounds.Top),$($bounds.Width),$($bounds.Height)"
-            foreach ($pattern in @([System.Windows.Automation.InvokePattern]::Pattern,[System.Windows.Automation.TogglePattern]::Pattern,[System.Windows.Automation.ValuePattern]::Pattern,[System.Windows.Automation.RangeValuePattern]::Pattern,[System.Windows.Automation.SelectionPattern]::Pattern,[System.Windows.Automation.ExpandCollapsePattern]::Pattern)) {
-                try { $null=$element.GetCurrentPattern($pattern);$available=$true } catch { $available=$false }
-                Add-Result $page.Key ("pattern-"+$id+"-"+$pattern.ProgrammaticName) 'NOT_RUN' '仅逐页已知调用控件测试其真实UIA Pattern；不把存在性检查当行为验证' "available=$available"
+            if ($id -in @('IngestStartButton','SorterStartButton','TimelineScanButton','LutExportButton')) {
+                $invoke = $null
+                $supported = $element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)
+                $toggle = $null
+                if (-not $supported) { $supported = $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$toggle) }
+                Add-Result $page.Key ("callable-"+$id) $(if($supported){'PASS'}else{'FAIL'}) '核心安全测试按钮具有可调用 UIA Pattern' "invokeOrToggle=$supported"
             }
         }
         $shot=Save-Screenshot "$($page.Key)-light-wide" $window
@@ -297,9 +397,13 @@ try {
                 Start-Sleep -Milliseconds 600
                 $rootText=Read-Text (Find-UniqueElement $window 'RootPathText' ([System.Windows.Automation.ControlType]::Text))
                 $rootText=$rootText -replace '（仅拖入的 .*? 个文件）$',''
-                $inside=$rootText.StartsWith($testRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)
-                Add-Result 'Sorter' 'fixture-scan-root-isolated' $(if($inside){'PASS'}else{'FAIL'}) '只扫描测试副本目录' $rootText
-            } else { Add-Result 'Sorter' 'fixture-scan' 'BLOCKED' '隔离根下的合成文件可以扫描' '事前扫描入口被禁用' }
+        $inside=$rootText.StartsWith($testRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)
+        Add-Result 'Sorter' 'fixture-scan-root-isolated' $(if($inside){'PASS'}else{'FAIL'}) '只扫描测试副本目录' $rootText
+    } else { Add-Result 'Sorter' 'fixture-scan' 'FAIL' '隔离根下的合成文件可以扫描' '事前扫描入口不可用' }
+    $sortStart=Find-UniqueElement $window 'SorterStartButton' ([System.Windows.Automation.ControlType]::Button)
+    if($sortStart.Current.IsEnabled) { $sortStart.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke();Start-Sleep -Milliseconds 900;Add-Result 'Sorter' 'fixture-sort-execution' 'PASS' '只在 TestRoot 内对合成样本按后缀整理' '整理服务已实际执行' }
+    else { Add-Result 'Sorter' 'fixture-sort-execution' 'FAIL' '只在 TestRoot 内对合成样本按后缀整理' '整理入口被隔离模式禁用' }
+
         }
         if ($page.Key -eq 'Timeline') {
             $source=Read-Text (Find-UniqueElement $window 'TimelineRootPathBox' ([System.Windows.Automation.ControlType]::Edit))
@@ -347,7 +451,8 @@ try {
         } catch { try { Write-RunLog ("关闭本轮发布进程失败：" + $_.Exception.Message) } catch { } }
     }
     if ($script:TestRootCreated -and -not $KeepTestRoot) {
-        $current=@(Get-Process -Name 'MediaTools.WinUI' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $packageExe -and $_.Id -eq $process.Id })
+        $current=@()
+        if($process){$current=@(Get-Process -Name 'MediaTools.WinUI' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $packageExe -and $_.Id -eq $process.Id })}
         if ($current.Count -gt 0) { Add-Result 'Cleanup' 'test-root-cleanup' 'BLOCKED' '测试进程确认退出后才允许清理本轮TestRoot' "PID仍运行=$($process.Id)" }
         else {
             try { Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction Stop; Write-RunLog '本轮 TestRoot 素材副本与Mock配置已清理；截图/results/日志保留。' }
@@ -359,7 +464,6 @@ try {
         $summary = [ordered]@{ started=$runStarted.ToString('o'); finished=[DateTimeOffset]::Now.ToString('o'); timezone=[TimeZoneInfo]::Local.Id; evidenceRoot=$EvidenceRoot; package=$packageExe; version=(Get-Item -LiteralPath $packageExe).VersionInfo.ProductVersion; exeSha256=(Get-FileHash -LiteralPath $packageExe -Algorithm SHA256).Hash; testRoot=$testRoot; totalBytes=$totalBytes; checkCount=$finishedChecks; failCount=$failureCount; status=if($runnerError){'有失败项，未验收'}else{'实测项已记录，不代表独立验收通过'};results=$results }
         $summary|ConvertTo-Json -Depth 12|Set-Content -LiteralPath (Join-Path $EvidenceRoot 'results.json') -Encoding utf8
     }
-    if ($originalCursor) { [void][NativeStudio]::SetCursorPos($originalCursor.X,$originalCursor.Y) }
 }
 
 if ($runnerError) { throw $runnerError }

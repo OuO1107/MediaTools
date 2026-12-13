@@ -74,7 +74,7 @@ internal static class UiErrorBlackBox
             text.AppendLine(new string('-', 72));
             string directory = MediaTools.Core.AppPaths.IsTestIsolationEnabled
                 ? MediaTools.Core.AppPaths.TestRoot
-                : AppContext.BaseDirectory;
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools.WinUI", "Logs");
             lock (Gate)
             {
                 Directory.CreateDirectory(directory);

@@ -41,7 +41,7 @@
 
 静态非交互 AutomationId：Page `HomePage`；只读文本 `HomeCardName`、`HomeDraftName`、`HomeDraftDetail`。`HomePage.xaml.cs` 另运行时插入最近草稿封面 Image，未给其 AutomationId；不计固定交互端点。
 
-### 2. 收卡台（20）
+### 2. 收卡台（19）
 
 源码：`D:\muse\MediaTools-debug\winui\src\MediaTools.WinUI\Pages\IngestPage.xaml`、`IngestPage.xaml.cs`。
 
@@ -271,10 +271,10 @@
 ### XAML 中静态声明的 Flyout / Dialog
 
 - LUT“处理日志”按钮 `LutDetailsButton` 附有静态 Flyout，内容为滚动区与日志文本 `DetailsText`；本次不推断 Flyout 内部 UIA 树。
-- 老板键 `BossKeyHeaderStatusPill` 的状态 Flyout 静态含状态/候选文本、`BossKeyRecordButton` 与 `BossKeyApplyButton`；两个按钮分别独立计入老板键 28 项。
-- 老板键 `BossKeyWindowPickerDialog` 是 XAML 静态 `ContentDialog`，AutomationId 如此；其搜索框、列表、“清空”、“完成”静态子项独立计入老板键 28 项。它的实际显示条件、候选内容和隔离状态未测。
+- 老板键 `BossKeyHeaderStatusPill` 的状态 Flyout 静态含状态/候选文本、`BossKeyRecordButton` 与 `BossKeyApplyButton`；两个按钮分别独立计入老板键固定端点小计。
+- 老板键 `BossKeyWindowPickerDialog` 是 XAML 静态 `ContentDialog`，AutomationId 如此；其搜索框、列表、“清空”、“完成”静态子项独立计入老板键固定端点小计。它的实际显示条件、候选内容和隔离状态未测。
 - 设置颜色选择器 Flyout 静态含 `SettingsAccentColorPicker`；颜色变更事件接线可见，但运行时展开和结果未测。
-- 设置令牌操作 Flyout 静态含状态文本、保存/重设/清除三个按钮；三个按钮分别独立计入设置页。没有读取或输入任何令牌。
+- 设置令牌操作 Flyout 静态含状态文本、保存/重设/清除三个按钮；三个按钮分别独立计入设置页固定端点小计。没有读取或输入任何令牌。
 
 ### 代码运行时创建的 Dialog / Picker
 
