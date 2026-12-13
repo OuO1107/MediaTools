@@ -172,12 +172,19 @@ namespace MediaTools.WinUI.Pages
         public string Error { get; private set; } = string.Empty;
         public bool LogIncomplete { get; private set; }
 
+        private static void CheckReportPath(string path)
+        {
+            if (MediaTools.Core.AppPaths.IsTestIsolationEnabled && !MediaTools.Core.AppPaths.IsPathWithinTestRoot(path))
+                throw new IOException("隔离报告和运行日志仅允许使用 TestRoot 内的无链接路径。");
+        }
+
         public void Start(string directory)
         {
             lock (_gate)
             {
                 try
                 {
+                    CheckReportPath(directory);
                     Directory.CreateDirectory(directory);
                     string path = Path.Combine(directory, "sorter_run_" + UniqueStamp() + ".csv");
                     _writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
@@ -223,6 +230,8 @@ namespace MediaTools.WinUI.Pages
             if (string.IsNullOrWhiteSpace(source)) return;
             try
             {
+                CheckReportPath(source);
+                CheckReportPath(directory);
                 Directory.CreateDirectory(directory);
                 // 服务源名已带唯一批次标识；完整保留，再加留存标识以支持同一批重复留存。
                 string destination = Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + "_" + UniqueStamp() + ".csv");
