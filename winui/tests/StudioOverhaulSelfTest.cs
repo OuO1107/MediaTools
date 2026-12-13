@@ -206,6 +206,7 @@ internal static class StudioOverhaulSelfTest
         options.OnnxModelPath = Path.Combine(root, "不存在.onnx");
         var unavailable = sorter.Run(root, options, null, Console.WriteLine, () => false, selected);
         Check(unavailable.Review == 1 && unavailable.Copied == 0 && original.All(pair => Digest(pair.Key) == pair.Value), "缺少模型时原件留在原位");
+        Check(unavailable.ReviewCount == 1 && unavailable.Skipped == 0, "人工确认项不重复计入已跳过");
         Check(!new SortUndoService().CanUndo(unavailable.ManifestPath, out _), "整批待确认不显示撤销");
     }
 
