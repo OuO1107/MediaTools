@@ -1,0 +1,80 @@
+#nullable enable
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace MediaTools.Services.Lut;
+
+public sealed record LutRenderedFrame(byte[] OriginalBgra, byte[]? PreviewBgra, int Width, int Height, string Backend);
+
+/// <summary>播放和暂停共用同一帧、色表与颜色转换。WinUI 只接收可直接提交的预乘 BGRA。</summary>
+public sealed class LutFrameRenderer : IAsyncDisposable
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private GpuLutPreviewEngine? _engine;
+    private bool _enabled;
+    private CubeLut? _source;
+    private CubeLut? _mapped;
+    private LutPreviewSettings _settings;
+    private bool _disposed;
+
+    public Task<LutRenderedFrame> RenderAsync(LutVideoFrame frame, CubeLut? source, LutPreviewSettings settings,
+        bool enableGpu, CancellationToken token) => Task.Run(async () =>
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (frame.Width <= 0 || frame.Height <= 0 || frame.Rgba.Length != checked(frame.Width * frame.Height * 4))
+                throw new ArgumentException("参考帧尺寸与像素数据不符。", nameof(frame));
+            byte[] original = ToBgra(frame.Rgba, token);
+            if (source is null) return new LutRenderedFrame(original, null, frame.Width, frame.Height, "原图");
+            if (_mapped is null || !ReferenceEquals(source, _source) || _settings != settings)
+            {
+                _mapped = LutPreviewMapper.Map(source, settings, token);
+                _source = source;
+                _settings = settings;
+            }
+            token.ThrowIfCancellationRequested();
+            if (_engine is null || _enabled != enableGpu)
+            {
+                _engine?.Dispose();
+                _engine = new GpuLutPreviewEngine(enableGpu: enableGpu);
+                _enabled = enableGpu;
+            }
+            // 模式和滑杆已应用到色表。这里只做一次全强度采样。
+            byte[] graded = await _engine.RenderAsync(frame.Rgba, frame.Width, frame.Height, _mapped, 1f, token).ConfigureAwait(false);
+            return new LutRenderedFrame(original, ToBgra(graded, token), frame.Width, frame.Height, _engine.DisplayBackend);
+        }
+        finally { _gate.Release(); }
+    }, token);
+
+    private static byte[] ToBgra(byte[] rgba, CancellationToken token)
+    {
+        var pixels = GC.AllocateUninitializedArray<byte>(rgba.Length);
+        for (int offset = 0; offset < rgba.Length; offset += 4)
+        {
+            if ((offset & 0xffff) == 0) token.ThrowIfCancellationRequested();
+            int alpha = rgba[offset + 3];
+            pixels[offset] = (byte)(rgba[offset + 2] * alpha / 255);
+            pixels[offset + 1] = (byte)(rgba[offset + 1] * alpha / 255);
+            pixels[offset + 2] = (byte)(rgba[offset] * alpha / 255);
+            pixels[offset + 3] = (byte)alpha;
+        }
+        return pixels;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _engine?.Dispose();
+            _engine = null;
+            _mapped = _source = null;
+        }
+        finally { _gate.Release(); }
+    }
+}

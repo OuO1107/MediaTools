@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using MediaTools.Services.Gpu;
 #if MEDIATOOLS_BUNDLED_MEDIA
 using MediaTools.Services.Orientation;
@@ -52,7 +53,10 @@ namespace MediaTools.Modules.Sorter
                         return Unavailable(_preflightError);
                     }
                 }
-                if (!double.IsFinite(durationSeconds) || durationSeconds <= 0) return Unavailable("视频时长不可用，无法定位抽帧。");
+                if (!double.IsFinite(durationSeconds) || durationSeconds <= 0)
+                    durationSeconds = ProbeDuration(path, isCancelled);
+                if (!double.IsFinite(durationSeconds) || durationSeconds <= 0)
+                    return Unavailable("视频时长不可用，无法定位抽帧；请检查媒资容器和解码工具配置。");
                 OrientationPrediction first = PredictFrame(path, durationSeconds, 0.5, isCancelled);
                 OrientationPrediction prediction = first.Confidence >= 0.92 ? first
                     : OnnxOrientationClassifier.Vote(first,
@@ -69,10 +73,69 @@ namespace MediaTools.Modules.Sorter
             {
                 throw new IOException("无法启动隔离区内的 FFmpeg：" + error.Message, error);
             }
-            catch (Exception error) when (_preflightError.Length == 0 || !MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            catch (Exception error)
             {
-                return Unavailable(error.Message);
+                return Unavailable("媒资解码/分析失败：" + error.GetBaseException().Message);
             }
+        }
+
+        private double ProbeDuration(string path, Func<bool>? isCancelled)
+        {
+            if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+#if MEDIATOOLS_BUNDLED_MEDIA
+            if (InProcessMediaProbe.TryProbe(path, out var media) && media.DurationSeconds > 0)
+                return media.DurationSeconds;
+#endif
+            try
+            {
+                var start = new ProcessStartInfo(_options.FfprobePath)
+                {
+                    UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true,
+                    StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8
+                };
+                OrientationFileSafety.RestrictIsolatedProcess(start);
+                foreach (string argument in new[] { "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration:format=duration", "-of", "json", path })
+                    start.ArgumentList.Add(argument);
+                using var process = Process.Start(start) ?? throw new IOException("无法启动 ffprobe 查询准确模式抽帧时长。");
+                var output = process.StandardOutput.ReadToEndAsync();
+                var error = process.StandardError.ReadToEndAsync();
+                var timer = Stopwatch.StartNew();
+                while (!process.WaitForExit(100))
+                {
+                    bool cancelled = isCancelled?.Invoke() == true;
+                    if (!cancelled && timer.ElapsedMilliseconds < 15000) continue;
+                    try { process.Kill(true); } catch (InvalidOperationException) { }
+                    if (!process.WaitForExit(3000)) throw new IOException("ffprobe 停止后未能确认退出。");
+                    if (cancelled) throw new OperationCanceledException();
+                    throw new IOException("ffprobe 查询准确模式抽帧时长超过 15 秒。");
+                }
+                string json = output.GetAwaiter().GetResult();
+                string stderr = error.GetAwaiter().GetResult().Trim();
+                if (process.ExitCode != 0) throw new IOException("ffprobe 无法读取准确模式抽帧时长：" + stderr);
+                using JsonDocument document = JsonDocument.Parse(json);
+                if (document.RootElement.TryGetProperty("streams", out JsonElement streams)
+                    && streams.ValueKind == JsonValueKind.Array && streams.GetArrayLength() > 0
+                    && TryDuration(streams[0], out double streamDuration)) return streamDuration;
+                if (document.RootElement.TryGetProperty("format", out JsonElement format)
+                    && TryDuration(format, out double formatDuration)) return formatDuration;
+                throw new IOException(stderr.Length > 0 ? "ffprobe 未返回有效的视频时长：" + stderr : "ffprobe 未返回有效的视频时长。");
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException
+                or JsonException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                throw new IOException("准确模式无法定位视频抽帧位置：" + error.Message, error);
+            }
+        }
+
+        private static bool TryDuration(JsonElement element, out double duration)
+        {
+            duration = 0;
+            return element.ValueKind == JsonValueKind.Object
+                && element.TryGetProperty("duration", out JsonElement value)
+                && double.TryParse(value.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out duration)
+                && double.IsFinite(duration) && duration > 0;
         }
 
         private OrientationPrediction PredictFrame(string path, double duration, double fraction, Func<bool>? isCancelled)

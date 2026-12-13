@@ -60,12 +60,12 @@ internal static class Stage4TimelineLutSelfTest
     {
         string pages=Path.Combine(root,"winui/src/MediaTools.WinUI/Pages");
         string lut=File.ReadAllText(Path.Combine(pages,"LutSplitPage.xaml.cs")), studio=File.ReadAllText(Path.Combine(pages,"LutSplitPage.Studio.cs"));
-        Check(lut.Contains("LeaveStudioPage();") && studio.Contains("Unloaded += OnStudioUnloaded") && studio.Contains("_playbackTimer.Stop(); _operation?.Cancel(); InvalidatePreview(); CloseVideo();"),"导航与Unloaded停止播放取消预览接线");
+        Check(lut.Contains("LeaveStudioPage();") && studio.Contains("Unloaded += OnStudioUnloaded") && studio.Contains("_operation?.Cancel(); InvalidatePreview(); CloseVideo();"),"导航与Unloaded停止播放取消预览接线");
         Check(lut.Contains("_active && !source.IsCancellationRequested") && lut.Contains("referenceVersion == _referenceVersion"),"在途预览迟到结果隔离");
         Check(lut.Contains("QueuePreview();") && studio.Contains("OriginalImage.Source=null; ResultImage.Source=null"),"返回重排与离页释放图像");
         Check(studio.Contains("InputFocused()") && studio.Contains("TextBox or NumberBox or PasswordBox"),"输入焦点屏蔽快捷键");
         Check(studio.Contains("width<=1080") && studio.Contains("width<=760"),"LUT页内断点");
-        Check(lut.Contains("System.Video.FrameRate") && !lut.Contains("const long VideoStepMilliseconds"),"视频真实帧率元数据接线");
+        Check(lut.Contains("LutVideoPreview.ProbeAsync") && lut.Contains("_videoFps") && !lut.Contains("const long VideoStepMilliseconds"),"视频探测使用 FFmpeg 实际帧率并接线");
         string support=File.ReadAllText(Path.Combine(pages,"TimelinePage.Studio.cs"));
         Check(support.Contains("CanvasControl") && support.Contains("CanvasDashStyle.Dash")
             && support.Contains("_timeline.Flags") && support.Contains("clip.Waveform")

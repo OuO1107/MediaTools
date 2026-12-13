@@ -38,11 +38,20 @@ internal static class Stage5BossKeyMultiTargetSelfTest
         internal readonly List<string> Calls = new();
         internal readonly List<int> MutedProcessIds = new();
         internal long FailRestoreHandle;
+        internal int CaptureCount, EnumerationCount, EnumerationDelayMs;
+        internal ManualResetEventSlim? PrepareEntered;
+        internal ManualResetEventSlim? ReleasePrepare;
         public bool HasEffects { get; private set; }
-        public BossKeyBinding[] Enumerate() => Windows.ToArray();
+        public BossKeyBinding[] Enumerate()
+        {
+            EnumerationCount++;
+            if (EnumerationDelayMs > 0) Thread.Sleep(EnumerationDelayMs);
+            return Windows.ToArray();
+        }
         public BossKeyBinding? GetOwnWindow() => null;
         public bool Capture(BossKeyBinding window, out BossKeyWindowSnapshot? snapshot, out int error)
         {
+            CaptureCount++;
             snapshot = new BossKeyWindowSnapshot(window, Visible[window.Handle]); error = 0; return true;
         }
         public bool Hide(BossKeyWindowSnapshot snapshot, out int error)
@@ -61,6 +70,8 @@ internal static class Stage5BossKeyMultiTargetSelfTest
             {
                 MutedProcessIds.AddRange(windows.Select(window => window.ProcessId).Distinct());
                 HasEffects = true;
+                PrepareEntered?.Set();
+                ReleasePrepare?.Wait(TimeSpan.FromSeconds(2));
             }
             return "";
         }
@@ -75,6 +86,7 @@ internal static class Stage5BossKeyMultiTargetSelfTest
         private readonly Dictionary<int, BossKeyChord> _registered = new();
         public BossKeyTargets Targets { get; } = new(actions);
         public bool IsVisible => true;
+        public int RegisteredId => _registered.Keys.Single();
         public bool FailNextRegistration { get; set; }
         public bool Register(int id, BossKeyChord chord, out int error)
         {
@@ -195,6 +207,54 @@ internal static class Stage5BossKeyMultiTargetSelfTest
         Check(platform.Targets.Restore(out _, out _) && !actions.Visible[saved[0].Handle], "原本不可见的目标恢复后保持不可见");
     }
 
+    private static void ImmediateHotkeyTransition()
+    {
+        BossKeyBinding[] windows = { Window(21, "editor.exe", 2021), Window(22, "audio.exe", 2022) };
+        var actions = new WindowActions { Windows = windows, PrepareEntered = new ManualResetEventSlim(), ReleasePrepare = new ManualResetEventSlim() };
+        foreach (BossKeyBinding window in windows) actions.Visible[window.Handle] = true;
+        var platform = new Platform(actions);
+        var session = new BossKeySession(platform);
+        actions.EnumerationDelayMs = 250;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        platform.Targets.Configure(windows, new BossKeyOptions { PauseMedia = true });
+        double configureMs = watch.Elapsed.TotalMilliseconds;
+        session.Apply(BossKeyChord.Default);
+        int captures = actions.CaptureCount, enumerations = actions.EnumerationCount, id = platform.RegisteredId;
+        session.Toggle(id + 1);
+        Check(actions.Visible.Values.All(value => value), "过期热键编号不触发隐藏");
+        watch.Restart();
+        session.Toggle(id);
+        double hideMs = watch.Elapsed.TotalMilliseconds;
+        Check(hideMs < 500 && actions.CaptureCount == captures && actions.EnumerationCount == enumerations
+            && actions.Visible.Values.All(value => !value),
+            "热键只操作绑定时缓存的 HWND/恢复快照，不在热路径重新枚举或捕获窗口");
+        Check(actions.PrepareEntered!.Wait(TimeSpan.FromSeconds(2)), "静音保护在窗口隐藏后由后台任务启动");
+        try
+        {
+            watch.Restart();
+            session.Toggle(id);
+            double restoreMs = watch.Elapsed.TotalMilliseconds;
+            Check(restoreMs < 500 && actions.Visible.Values.All(value => value) && actions.HasEffects,
+                "后台保护仍阻塞时第二次热键立即恢复全部缓存窗口");
+            bool matched = true;
+            watch.Restart();
+            for (int i = 0; i < 100; i++)
+            {
+                session.Toggle(id);
+                matched &= actions.Visible.Values.All(value => value == (i % 2 == 1));
+            }
+            double burstMs = watch.Elapsed.TotalMilliseconds;
+            Console.WriteLine($"模拟双窗 枚举延迟={actions.EnumerationDelayMs}ms 配置={configureMs:F3}ms 隐藏={hideMs:F3}ms 阻塞中恢复={restoreMs:F3}ms 连按100次={burstMs:F3}ms 新增枚举={actions.EnumerationCount - enumerations} 新增捕获={actions.CaptureCount - captures}");
+            Check(matched && burstMs < 500 && actions.EnumerationCount == enumerations && actions.CaptureCount == captures,
+                "阻塞中连按100次每次可见性正确且不走慢路径");
+        }
+        finally { actions.ReleasePrepare!.Set(); platform.Targets.DrainEffects(); }
+        Check(!platform.Targets.HasHidden && !actions.HasEffects && actions.MutedProcessIds.Count == 0
+            && actions.Visible.Values.All(value => value) && actions.Calls.Count(call => call == "prepare") == 1,
+            "静音任务解除后仍保留最终恢复状态且不补做过期静音");
+        session.Close();
+    }
+
     private static void Protocol()
     {
         var preset = new BossKeyPreset { Name = "常用组合", TargetWindows = new[] { Window(1, "editor.exe", 1001) } };
@@ -216,6 +276,7 @@ internal static class Stage5BossKeyMultiTargetSelfTest
     {
         Preferences(args[0]);
         Targets();
+        ImmediateHotkeyTransition();
         Protocol();
         Wire();
         Console.WriteLine($"阶段5老板键多目标自测：{_assertions} assertions PASS。");

@@ -109,13 +109,14 @@ namespace MediaTools.Windows.BossKey
         }
         public void Checkpoint()
         {
-            if (!Targets.HasHidden) { _recovery.Save(null); return; }
+            var windows = Targets.RecoveryWindows;
+            if (windows.Length == 0 && !HasEffects) { _recovery.Save(null); return; }
             var document = new RecoveryDocument(1, _sid, _session, _retryOnStartup, Targets.Options,
-                Targets.RecoveryWindows.Select(w => new RecoveryWindow(w.Window, (SavedWindow)w.State)).ToArray(),
+                windows.Select(w => new RecoveryWindow(w.Window, (SavedWindow)w.State)).ToArray(),
                 _tray.ToArray(), _audio.Export());
             _recovery.Save(JsonSerializer.Serialize(document, RecoveryJson));
         }
-        public void Dispose() => _recovery.Dispose();
+        public void Dispose() { Targets.DrainEffects(); _recovery.Dispose(); }
         private bool OwnsWindow => IsWindow(_window) && GetWindowThreadProcessId(_window, out uint pid) != 0 && pid == _pid;
         public bool IsVisible => OwnsWindow && IsWindowVisible(_window);
         public bool Register(int id, BossKeyChord chord, out int error)
@@ -130,6 +131,45 @@ namespace MediaTools.Windows.BossKey
 
         public bool Hide(out int error, out string detail) => Targets.Hide(out error, out detail);
         public bool Restore(out int error, out string detail) => Targets.Restore(out error, out detail);
+        // 绑定时已核验路径、会话及用户。切换时用 PID、进程创建时间和窗口类排除句柄复用。
+        private static int CachedIdentity(BossKeyBinding window)
+        {
+            nint hwnd = (nint)window.Handle;
+            if (!WindowOwner(hwnd, window.ProcessId)) return 1400;
+            using SafeProcessHandle process = OpenProcess(0x1000, false, window.ProcessId);
+            if (process.IsInvalid || !GetProcessTimes(process, out long created, out _, out _, out _)) return 5;
+            var name = new StringBuilder(257);
+            return DateTime.FromFileTimeUtc(created).Ticks == window.ProcessStartTicks
+                && GetClassName(hwnd, name, name.Capacity) != 0 && name.ToString() == window.ClassName
+                && WindowOwner(hwnd, window.ProcessId) ? 0 : 1400;
+        }
+        public bool CaptureImmediate(BossKeyBinding window, out BossKeyWindowSnapshot? snapshot, out int error)
+            => CapturePlacement(window, CachedIdentity(window), out snapshot, out error);
+        public bool HideImmediate(BossKeyWindowSnapshot snapshot, out int error)
+        {
+            nint hwnd = (nint)snapshot.Window.Handle;
+            error = CachedIdentity(snapshot.Window);
+            if (error != 0) return false;
+            // ShowWindowAsync 返回是否成功投递，失败的窗口不能记入已隐藏列表或静音。
+            if (ShowWindowAsync(hwnd, 0)) return true;
+            error = Marshal.GetLastWin32Error();
+            if (error == 0) error = 31;
+            return false;
+        }
+        public bool RestoreImmediate(BossKeyWindowSnapshot snapshot, out int error)
+        {
+            error = CachedIdentity(snapshot.Window);
+            if (error == 1400) { error = 0; return true; }
+            if (error != 0) return false;
+            var saved = (SavedWindow)snapshot.State;
+            Placement placement = saved.Placement;
+            placement.Flags |= 4;
+            nint hwnd = (nint)snapshot.Window.Handle;
+            if (!SetWindowPlacement(hwnd, ref placement) || !ShowWindowAsync(hwnd, (int)placement.ShowCommand))
+            { error = Marshal.GetLastWin32Error(); return false; }
+            if (saved.Foreground) SetForegroundWindow(hwnd);
+            return true;
+        }
         private sealed record SavedWindow(Placement Placement, bool Foreground);
 
         private BossKeyBinding? ReadWindow(nint window, bool includeOwn = false)
@@ -213,7 +253,11 @@ namespace MediaTools.Windows.BossKey
         }
         public bool Capture(BossKeyBinding window, out BossKeyWindowSnapshot? snapshot, out int error)
         {
-            snapshot = null; error = Identity(window);
+            return CapturePlacement(window, Identity(window), out snapshot, out error);
+        }
+        private static bool CapturePlacement(BossKeyBinding window, int identity, out BossKeyWindowSnapshot? snapshot, out int error)
+        {
+            snapshot = null; error = identity;
             if (error != 0 || !IsWindowVisible((nint)window.Handle)) return false;
             Placement placement = new() { Length = (uint)Marshal.SizeOf<Placement>() };
             if (!GetWindowPlacement((nint)window.Handle, ref placement)) { error = Marshal.GetLastWin32Error(); return false; }
@@ -1011,7 +1055,7 @@ namespace MediaTools.Windows.BossKey
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
         [DllImport("user32.dll", SetLastError = true)] private static extern bool GetWindowPlacement(nint hwnd, ref Placement placement);
         [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowPlacement(nint hwnd, ref Placement placement);
-        [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
+        [DllImport("user32.dll", SetLastError = true)] private static extern bool ShowWindowAsync(nint hwnd, int command);
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
         [DllImport("user32.dll")] public static extern bool PeekMessage(out Message message, nint hwnd, uint minimum, uint maximum, uint remove);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint pid);
