@@ -81,6 +81,15 @@ public static class Stage4DraftReader
     /// <summary>读草稿明文。加密草稿会自动解密；结果按「路径+长度+修改时间」在内存里缓存。</summary>
     public static Stage4DraftText Read(string path)
     {
+        bool testIsolation = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"));
+        if (testIsolation)
+        {
+            if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path))
+                throw new Stage4DraftReadException("隔离模式只允许读取 TestRoot 内的草稿。", "草稿不在测试隔离区");
+            if (!LooksLikePlainJson(path))
+                throw new Stage4DraftReadException("隔离模式只允许读取测试目录中的明文 JSON；不会加载剪映安装组件。", "隔离测试期间不读取加密草稿");
+        }
+
         // 唯一的文件级校验（存在/空/超限）都在这里；上层不要再各判一次，
         // 否则同一份草稿会在首页与时间线页得到两个结论。
         var info = new FileInfo(path);
@@ -114,6 +123,21 @@ public static class Stage4DraftReader
             while (Cache.Count > CacheLimit) Cache.RemoveAt(Cache.Count - 1);
         }
         return value;
+    }
+
+    private static bool LooksLikePlainJson(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Span<byte> prefix = stackalloc byte[3];
+            int read = stream.Read(prefix);
+            return read > 0 && LooksLikeJson(prefix[..read]);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     /// <summary>草稿是否加密（首字节不是 '{' / '['，也不是带 BOM 的这两种）。</summary>
@@ -274,6 +298,7 @@ public static class Stage4DraftReader
 
     private static string[] LocateComponents()
     {
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"))) return Array.Empty<string>();
         string[]? overridden = ComponentOverride();
         if (overridden is not null) return overridden;
         lock (LocateGate)
@@ -305,6 +330,7 @@ public static class Stage4DraftReader
 
     private static string[] DiscoverComponents()
     {
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"))) return Array.Empty<string>();
         lock (LocateGate)
         {
             var found = new List<string>();

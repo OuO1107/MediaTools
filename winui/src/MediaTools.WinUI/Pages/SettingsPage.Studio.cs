@@ -26,6 +26,12 @@ public sealed partial class SettingsPage
 
     private void ShowAccentSettings(WinUiSettings saved)
     {
+        bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+        if (testIsolation)
+        {
+            saved = new WinUiSettings { FollowAccentColor = false, CustomAccentColor = AccentColorSettings.DefaultColor,
+                GpuAccelerationEnabled = false };
+        }
         _updatingAccentControls = true;
         AccentFollowToggle.IsOn = saved.FollowAccentColor;
         GpuAccelerationToggle.IsOn = saved.GpuAccelerationEnabled;
@@ -60,7 +66,10 @@ public sealed partial class SettingsPage
         CommitAccentHex();
     }
 
-    private void OnAccentHexLostFocus(object sender, RoutedEventArgs args) => CommitAccentHex();
+    private void OnAccentHexLostFocus(object sender, RoutedEventArgs args)
+    {
+        CommitAccentHex();
+    }
 
     private void CommitAccentHex()
     {
@@ -139,6 +148,7 @@ public sealed partial class SettingsPage
     {
         long version = ++_gpuProbeVersion;
         var settings = _settings.Snapshot;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
         var service = new GpuAccelerationService
         {
             EnableGpuAcceleration = settings.GpuAccelerationEnabled,
@@ -208,9 +218,18 @@ public sealed partial class SettingsPage
         border.BorderBrush = StudioMotion.Brush(status, ready ? "StudioSuccessBorderBrush" : "StudioWarningBorderBrush");
         status.VerticalAlignment = VerticalAlignment.Center;
     }
-    private void OnAutoUpdateToggled(object sender, RoutedEventArgs args) => SaveSettings(c => c.Updates.AutoCheckUpdates = AutoUpdateToggle.IsOn);
+    private void OnAutoUpdateToggled(object sender, RoutedEventArgs args)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            AutoUpdateToggle.IsOn = false;
+            return;
+        }
+        SaveSettings(c => c.Updates.AutoCheckUpdates = AutoUpdateToggle.IsOn);
+    }
     private void OnUpdateChannelClick(object sender, RoutedEventArgs args)
     {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowSavedSettings(); return; }
         if (sender is ToggleButton { Tag: string channel }) SaveSettings(c => c.Updates.Channel = channel);
     }
     private async void OnCheckUpdate(object sender, RoutedEventArgs args)
@@ -238,6 +257,7 @@ public sealed partial class SettingsPage
     }
     private void OnSkipUpdate(object sender, RoutedEventArgs args)
     {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
         var updates = MainWindow.ActiveShell?.Updates;
         if (updates?.Snapshot.Release is UpdateRelease release && SaveSettings(c => c.Updates.SkippedVersion = release.Version.Value)) updates.MarkSkipped();
     }
@@ -299,6 +319,14 @@ public sealed partial class SettingsPage
     }
     private void ShowTokenState()
     {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            TokenStatus.Text = "隔离测试期间已停用访问令牌";
+            TokenEntry.Visibility = Visibility.Collapsed;
+            ResetTokenButton.Visibility = ClearTokenButton.Visibility = Visibility.Collapsed;
+            TokenPassword.Password = string.Empty;
+            return;
+        }
         var store = MainWindow.ActiveShell?.Updates.TokenStore;
         bool configured = store?.IsConfigured == true;
         TokenStatus.Text = store is null ? "本地设置目录不可用" : configured ? "已配置 · Windows 当前用户加密" : "未配置";
@@ -306,13 +334,24 @@ public sealed partial class SettingsPage
         ResetTokenButton.Visibility = ClearTokenButton.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
         TokenPassword.Password = string.Empty;
     }
-    private void OnResetToken(object sender, RoutedEventArgs args) { TokenEntry.Visibility = Visibility.Visible; TokenPassword.Password = string.Empty; }
+    private void OnResetToken(object sender, RoutedEventArgs args)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+        TokenEntry.Visibility = Visibility.Visible;
+        TokenPassword.Password = string.Empty;
+    }
     private void OnTokenLostFocus(object sender, RoutedEventArgs args)
     {
-        if (!string.IsNullOrWhiteSpace(TokenPassword.Password)) OnSaveToken(sender, args);
+        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            && !string.IsNullOrWhiteSpace(TokenPassword.Password)) OnSaveToken(sender, args);
     }
     private void OnSaveToken(object sender, RoutedEventArgs args)
     {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            TokenPassword.Password = string.Empty;
+            return;
+        }
         try
         {
             var store = MainWindow.ActiveShell?.Updates.TokenStore ?? throw new InvalidOperationException();
@@ -324,6 +363,7 @@ public sealed partial class SettingsPage
     }
     private void OnClearToken(object sender, RoutedEventArgs args)
     {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
         try { MainWindow.ActiveShell?.Updates.TokenStore?.Clear(); ShowTokenState(); MainWindow.ActiveShell?.ShowToast("访问令牌已清除"); }
         catch (Exception) { ShowError("无法清除访问令牌，请检查本地目录权限。", "清除失败"); }
     }

@@ -93,15 +93,17 @@ namespace MediaTools.WinUI.Ingest
         public bool Cancelled { get; set; }
         public string Error { get; set; } = string.Empty;
         public string ManifestError { get; set; } = string.Empty;
+        public bool IsolationProjectionSkipped { get; set; }
         public bool CopyFinished { get; set; }
         public IngestVerificationState VerificationState { get; set; } = IngestVerificationState.NotStarted;
         public string VerificationError { get; set; } = string.Empty;
         public int CopiedCount => Files.Count(file => file.IsCopied);
         public bool AllCopied => CopyFinished && EnumerationComplete && Error.Length == 0
+            && (IsolationProjectionSkipped || ManifestError.Length == 0)
             && Files.All(file => file.IsCopied);
         public bool CanContinueVerification => CopyFinished && VerificationState is IngestVerificationState.Incomplete or IngestVerificationState.Failed;
-        public bool AllVerified => AllCopied && VerificationState == IngestVerificationState.Passed
-            && ManifestError.Length == 0 && SortProjectionError.Length == 0 && ManifestPaths.Count > 0
+        public bool AllVerified => AllCopied && (IsolationProjectionSkipped || VerificationState == IngestVerificationState.Passed)
+            && ManifestError.Length == 0 && SortProjectionError.Length == 0 && (IsolationProjectionSkipped || ManifestPaths.Count > 0)
             && Files.All(file => file.State == IngestState.Verified);
     }
 
@@ -387,6 +389,19 @@ namespace MediaTools.WinUI.Ingest
 
         private void ValidateRoots(string source, string? explicitDestination)
         {
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT")))
+            {
+                string testRoot = global::MediaTools.Core.AppPaths.TestRoot;
+                string isolatedDestination = explicitDestination ?? _destinationRoot;
+                if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(source)
+                    || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(isolatedDestination)
+                    || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(_dataDirectory))
+                    throw new IOException("隔离模式的收卡来源、目的地和记录目录必须全部位于 TestRoot。");
+                if (!IsWithin(testRoot, Path.GetFullPath(isolatedDestination)))
+                    throw new IOException("隔离模式的收卡目的地必须位于 TestRoot 内。");
+                if (IsWithin(source, isolatedDestination) || IsWithin(isolatedDestination, source))
+                    throw new IOException("隔离模式的测试来源与收卡目的地不得相互包含。");
+            }
             if (explicitDestination is null && !Directory.Exists(_destinationRoot))
                 throw new DirectoryNotFoundException("目的地根目录不可用：" + _destinationRoot + "。请检查 F 盘与目录；不会改存其他位置。");
             if (!Directory.Exists(source)) throw new DirectoryNotFoundException("源卡不可用：" + source);
@@ -660,6 +675,9 @@ namespace MediaTools.WinUI.Ingest
                 SkippedSystemUncountedDirectories = version >= 4 ? root.GetProperty("SkippedSystemUncountedDirectories").GetInt32() : 0,
                 SortStatus = Text(root, "SortStatus")
             };
+            if (root.TryGetProperty("IsolationProjectionSkipped", out JsonElement isolationSkipped)
+                && isolationSkipped.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                session.IsolationProjectionSkipped = isolationSkipped.GetBoolean();
             if (version >= 4)
                 foreach (var value in root.GetProperty("SortManifestPaths").EnumerateArray())
                     session.SortManifestPaths.Add(NormalizeDestination(value.GetString() ?? string.Empty));
@@ -801,10 +819,17 @@ namespace MediaTools.WinUI.Ingest
             session.ManifestError = string.Empty;
             try
             {
-                RememberExtensionSortResults(session);
-                IngestFinalLocations.Refresh(session);
+                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT")))
+                    session.IsolationProjectionSkipped = true;
+                else
+                {
+                    RememberExtensionSortResults(session);
+                    IngestFinalLocations.Refresh(session);
+                }
             }
             catch (Exception error) { session.ManifestError = "整理结果关联失败：" + error.Message + "\n"; }
+            if (session.IsolationProjectionSkipped && session.VerificationState == IngestVerificationState.NotStarted)
+                session.VerificationState = IngestVerificationState.Skipped;
             if (session.VerificationState is not (IngestVerificationState.Running or IngestVerificationState.Incomplete
                 or IngestVerificationState.Passed or IngestVerificationState.Failed or IngestVerificationState.Skipped))
                 session.VerificationState = IngestVerificationState.NotStarted;
@@ -829,6 +854,7 @@ namespace MediaTools.WinUI.Ingest
                         SourceFingerprintStage = "按原始字节拷贝，可选按后缀整理；本轮不计算哈希、不校验内容", session.Id,
                         session.SourceRoot, session.SourceVolumeIdentity, session.SourceChanged, session.StartedAt, UpdatedAt = _now(),
                         session.ExplicitDestination, session.EnumerationComplete, session.Cancelled, session.Error,
+                        session.IsolationProjectionSkipped,
                         session.CopyFinished, session.CopiedCount, session.AllCopied,
                         VerificationState = session.VerificationState.ToString(), session.VerificationError,
                         DateDirectories = session.Directories, PreviousManifests = previous,

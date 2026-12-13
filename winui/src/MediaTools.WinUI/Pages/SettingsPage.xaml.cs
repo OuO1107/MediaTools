@@ -42,9 +42,31 @@ namespace MediaTools.WinUI.Pages
                 button.PointerExited += (_, _) => StudioMotion.ScaleTo(button, 1f, 150, cssEase: true);
             }
             SettingsEditor.IsEnabled = _settings.CanSave;
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                AccentFollowToggle.IsEnabled = false;
+                AccentColorPickerButton.IsEnabled = false;
+                foreach (Button colorButton in new[] { AccentBlueButton, AccentTealButton, AccentOrangeButton, AccentVioletButton, AccentRoseButton, AccentYellowButton }) colorButton.IsEnabled = true;
+                AccentHexBox.IsEnabled = true;
+                ThemeSelector.IsEnabled = true;
+                GpuAccelerationToggle.IsEnabled = false;
+                ConfigureToolsButton.IsEnabled = false;
+                StartWithWindowsToggle.IsEnabled = false;
+                StartMinimizedToggle.IsEnabled = false;
+                CloseToTrayToggle.IsEnabled = false;
+                AutoUpdateToggle.IsEnabled = false;
+                StableChannel.IsEnabled = PrereleaseChannel.IsEnabled = false;
+                CheckUpdateButton.IsEnabled = OpenReleasesButton.IsEnabled = false;
+                TokenExpander.IsEnabled = false;
+                TokenEntry.Visibility = Visibility.Collapsed;
+                ResetTokenButton.Visibility = ClearTokenButton.Visibility = Visibility.Collapsed;
+                OnnxModelPathBox.IsEnabled = false;
+                ManualTools.IsEnabled = false;
+            }
             SettingsLocation.Text = _settings.FilePath ?? "本地设置目录不可用。";
             VersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
             CurrentVersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) UpdateCard.Visibility = Visibility.Collapsed;
             SizeChanged += (_, _) => ApplyPageLayout();
             Loaded += OnPageLoaded;
             if (_settings.LoadError is not null) ShowError(_settings.LoadError, "设置只读", notify: false);
@@ -54,16 +76,18 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedTo(NavigationEventArgs args)
         {
             base.OnNavigatedTo(args);
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             _bringToolsIntoView = args.Parameter is string section && section == "tools";
             if (MainWindow.ActiveShell is MainWindow shell) { shell.Updates.Changed += ShowUpdate; ShowUpdate(shell.Updates.Snapshot); }
-            ShowTokenState();
+            if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) ShowTokenState();
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
             _configuration?.Cancel();
             if (MainWindow.ActiveShell is MainWindow shell) shell.Updates.Changed -= ShowUpdate;
-            if (_hasAccentPreview) { _app.ApplyTheme(); _hasAccentPreview = false; }
+            if (_hasAccentPreview && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) _app.ApplyTheme();
+            _hasAccentPreview = false;
             TokenPassword.Password = string.Empty;
             base.OnNavigatedFrom(args);
         }
@@ -71,8 +95,11 @@ namespace MediaTools.WinUI.Pages
         private void OnPageLoaded(object sender, RoutedEventArgs args)
         {
             ApplyPageLayout();
-            _ = ProbeToolsAsync();
-            _ = ProbeGpuAccelerationAsync();
+            if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                _ = ProbeToolsAsync();
+                _ = ProbeGpuAccelerationAsync();
+            }
             if (_bringToolsIntoView)
             {
                 _bringToolsIntoView = false;
@@ -86,16 +113,55 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 var saved = _settings.Snapshot;
+                if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                {
+                    saved.ThemeMode = _settings.Snapshot.ThemeMode;
+                    saved.CustomAccentColor = _settings.Snapshot.CustomAccentColor;
+                    saved.FollowAccentColor = false;
+                    saved.Startup = new StartupOptions { StartWithWindows = false, StartMinimized = false, MinimizeToTrayOnClose = false };
+                    saved.Tools = new ToolOptions { FfmpegPath = string.Empty, FfprobePath = string.Empty };
+                    saved.Updates = new UpdateOptions { AutoCheckUpdates = false, Channel = "Stable", SkippedVersion = string.Empty };
+                    saved.OnnxModelPath = string.Empty;
+                    saved.Workspace = new WorkspaceOptions
+                    {
+                        DraftRoot = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Drafts"),
+                        IngestDestinationRoot = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "CardDestination"),
+                        LastSelectedDraft = string.Empty, LutPath = string.Empty, ReferencePath = string.Empty
+                    };
+                    saved.Resolve = new ResolveOptions { DraftRoot = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Drafts"),
+                        OutputDirectory = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "TimelineOutput"), OpenOutputAfterConvert = false };
+                    saved.Sorter.LastRoot = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "SorterInput");
+                    saved.Sorter.LastManifestPath = string.Empty;
+                    saved.Sorter.DeleteOriginalsAfterVerify = false;
+                    saved.SorterOpenOutputFolder = false;
+                    saved.IngestOpenOutputFolder = false;
+                    saved.IngestCopyXml = false;
+                    saved.IngestCopyAndSort = false;
+                }
                 ThemeSelector.SelectedIndex = saved.ThemeMode == "Light" ? 1 : saved.ThemeMode == "Dark" ? 2 : 0;
                 StartWithWindowsToggle.IsOn = saved.Startup.StartWithWindows;
+                StartWithWindowsToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
                 StartMinimizedToggle.IsOn = saved.Startup.StartMinimized;
                 CloseToTrayToggle.IsOn = saved.Startup.MinimizeToTrayOnClose;
-                AutoUpdateToggle.IsOn = saved.Updates.AutoCheckUpdates;
+                StartMinimizedToggle.IsEnabled = CloseToTrayToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+                AutoUpdateToggle.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.Updates.AutoCheckUpdates;
+                AutoUpdateToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
                 StableChannel.IsChecked = saved.Updates.Channel != "Prerelease";
                 PrereleaseChannel.IsChecked = !StableChannel.IsChecked;
-                ShowTools(saved.Tools);
+                StableChannel.IsEnabled = PrereleaseChannel.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+                if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                {
+                    TokenEntry.Visibility = Visibility.Collapsed;
+                    ResetTokenButton.Visibility = Visibility.Collapsed;
+                    ClearTokenButton.Visibility = Visibility.Collapsed;
+                }
+                if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) ShowTools(saved.Tools);
+                else
+                {
+                    DependencyStatus.Text = "隔离测试期间已停用工具探测";
+                    FfmpegPathText.Text = FfprobePathText.Text = OnnxModelPathBox.Text = string.Empty;
+                }
                 ShowAccentSettings(saved);
-                OnnxModelPathBox.Text = saved.OnnxModelPath;
             }
             finally { _updating = false; }
         }
@@ -109,12 +175,13 @@ namespace MediaTools.WinUI.Pages
 
         private void OnAccentFollowToggled(object sender, RoutedEventArgs args)
         {
-            if (_updating || !_settings.CanSave) return;
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || _updating || !_settings.CanSave) return;
             SaveSettings(candidate => candidate.FollowAccentColor = AccentFollowToggle.IsOn, appearance: true);
         }
 
         private void OnGpuAccelerationToggled(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowSavedSettings(); return; }
             if (_updating || !_settings.CanSave) return;
             if (SaveSettings(candidate => candidate.GpuAccelerationEnabled = GpuAccelerationToggle.IsOn))
                 _ = ProbeGpuAccelerationAsync();
@@ -124,6 +191,7 @@ namespace MediaTools.WinUI.Pages
 
         private void OnOnnxModelPathKeyDown(object sender, KeyRoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { args.Handled = true; OnnxModelPathBox.Text = string.Empty; return; }
             if (args.Key != VirtualKey.Enter) return;
             args.Handled = true;
             SaveOnnxModelPath();
@@ -131,6 +199,11 @@ namespace MediaTools.WinUI.Pages
 
         private void SaveOnnxModelPath()
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                OnnxModelPathBox.Text = string.Empty;
+                return;
+            }
             if (_updating || !_settings.CanSave) return;
             string path = OnnxModelPathBox.Text.Trim();
             if (path == _settings.Snapshot.OnnxModelPath) return;
@@ -147,6 +220,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnChooseOnnxModel(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             if (_choosingTool) return;
             _choosingTool = true;
             try
@@ -154,7 +228,7 @@ namespace MediaTools.WinUI.Pages
                 var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
                 picker.FileTypeFilter.Add(".onnx");
                 var file = await picker.PickSingleFileAsync();
-                if (file is not null)
+                if (file is not null && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
                 {
                     OnnxModelPathBox.Text = file.Path;
                     SaveOnnxModelPath();
@@ -165,10 +239,16 @@ namespace MediaTools.WinUI.Pages
         }
 
         private void OnStartMinimizedToggled(object sender, RoutedEventArgs args)
-            => SaveSettings(candidate => candidate.Startup.StartMinimized = StartMinimizedToggle.IsOn);
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowSavedSettings(); return; }
+            SaveSettings(candidate => candidate.Startup.StartMinimized = StartMinimizedToggle.IsOn);
+        }
 
         private void OnCloseToTrayToggled(object sender, RoutedEventArgs args)
-            => SaveSettings(candidate => candidate.Startup.MinimizeToTrayOnClose = CloseToTrayToggle.IsOn);
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowSavedSettings(); return; }
+            SaveSettings(candidate => candidate.Startup.MinimizeToTrayOnClose = CloseToTrayToggle.IsOn);
+        }
 
         private async void OnStartWithWindowsToggled(object sender, RoutedEventArgs args)
         {
@@ -176,6 +256,7 @@ namespace MediaTools.WinUI.Pages
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
             {
                 ShowSavedSettings();
+                StartWithWindowsToggle.IsEnabled = false;
                 ShowError("自动化隔离期间禁止修改系统开机启动。", "隔离保护");
                 return;
             }
@@ -211,7 +292,7 @@ namespace MediaTools.WinUI.Pages
             finally
             {
                 _changingStartup = false;
-                SettingsEditor.IsEnabled = _settings.CanSave;
+                SettingsEditor.IsEnabled = _settings.CanSave && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
             }
         }
 
@@ -225,7 +306,8 @@ namespace MediaTools.WinUI.Pages
             catch (Exception error) when (error is IOException or UnauthorizedAccessException
                 or JsonException or InvalidOperationException or NotSupportedException)
             {
-                _app.ReportRuntimeFailure("更改未保存，已恢复上次设置。", error);
+                if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                    _app.ReportRuntimeFailure("更改未保存，已恢复上次设置。", error);
                 // 不在 RadioButtons 的 SelectionChanged 内同步改回 SelectedIndex；
                 // 控件内部还未完成选择，重入会留下旧索引与新按钮不一致。
                 // 等本次选择完成后，再统一回放已保存快照。
@@ -238,7 +320,8 @@ namespace MediaTools.WinUI.Pages
                 try { _app.ApplyTheme(); }
                 catch (Exception error)
                 {
-                    _app.ReportRuntimeFailure("外观已保存但应用失败，请重启后重试。", error);
+                    if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                        _app.ReportRuntimeFailure("外观已保存但应用失败，请重启后重试。", error);
                     ShowSavedSettings();
                     ShowError("外观已保存，但当前窗口应用失败。请重启后重试。" + $"（0x{error.HResult:X8}）", "外观应用失败");
                     return true;
@@ -246,7 +329,9 @@ namespace MediaTools.WinUI.Pages
             }
             ShowSavedSettings();
             SettingsFeedback.IsOpen = false;
-            _ = ProbeToolsAsync();
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                ToolTipService.SetToolTip(SettingsLocation, "隔离设置只保存在本轮 TestRoot 中。");
+            else _ = ProbeToolsAsync();
             return true;
         }
 
@@ -271,6 +356,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnChooseTool(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             if (_choosingTool || !_settings.CanSave || sender is not Button button || button.Tag is not string tool) return;
             _choosingTool = true;
             button.IsEnabled = false;
@@ -291,6 +377,7 @@ namespace MediaTools.WinUI.Pages
 
         private void OnResetTool(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             if (sender is Button button && button.Tag is string tool) SaveToolPath(tool, string.Empty);
         }
 
@@ -302,6 +389,7 @@ namespace MediaTools.WinUI.Pages
 
         private void OnOpenLogsFolder(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             try
             {
                 Directory.CreateDirectory(_app.LogDirectory);
@@ -312,6 +400,7 @@ namespace MediaTools.WinUI.Pages
 
         private void OnOpenSettingsFile(object sender, RoutedEventArgs args)
         {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             if (_settings.FilePath is not string file || !File.Exists(file))
             {
                 ShowError("设置文件尚未生成。首次成功更改设置后即可打开；原文件没有被创建或覆盖。", "设置文件不存在");
@@ -357,7 +446,6 @@ namespace MediaTools.WinUI.Pages
 
         private void ShowError(string message, string title = "设置未保存", bool notify = true)
         {
-            UiErrorBlackBox.Record("设置", (Exception?)null, "错误提示=" + title + "：" + message);
             SettingsFeedback.Title = title;
             SettingsFeedback.Message = message;
             SettingsFeedback.IsOpen = true;

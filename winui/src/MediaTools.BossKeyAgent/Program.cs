@@ -37,6 +37,15 @@ namespace MediaTools.BossKeyAgent
         {
             try
             {
+                string? diagnostics = Environment.GetEnvironmentVariable("MEDIATOOLS_DIAGNOSTICS_DIRECTORY");
+                if (string.Equals(Environment.GetEnvironmentVariable("MEDIA_TOOLS_TEST_NO_BOSSKEY"), "1", StringComparison.Ordinal)) return;
+                if (!string.IsNullOrWhiteSpace(diagnostics))
+                {
+                    Directory.CreateDirectory(diagnostics);
+                    File.WriteAllText(Path.Combine(diagnostics, $"{prefix}-{DateTimeOffset.Now:yyyyMMdd-HHmmss}-p{Environment.ProcessId}.log"),
+                        $"{DateTimeOffset.Now:O}{Environment.NewLine}{reason}");
+                    return;
+                }
                 string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "MediaTools.WinUI", "StartupDiagnostics");
                 Directory.CreateDirectory(folder);

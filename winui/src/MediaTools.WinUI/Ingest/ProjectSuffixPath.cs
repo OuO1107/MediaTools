@@ -68,9 +68,10 @@ namespace MediaTools.WinUI.Ingest
         }
 
         public static bool IsSuccessful(IngestSession session) => session.AllCopied && !session.Cancelled && !session.SourceChanged
-            && session.ManifestError.Length == 0 && session.SortProjectionError.Length == 0 && session.VerificationError.Length == 0
-            && session.VerificationState is not (IngestVerificationState.Failed or IngestVerificationState.Incomplete or IngestVerificationState.Running)
-            && !session.Files.Any(HasProblem) && !CanContinueSorting(session);
+            && (session.IsolationProjectionSkipped || session.ManifestError.Length == 0)
+            && session.SortProjectionError.Length == 0 && session.VerificationError.Length == 0
+            && (session.IsolationProjectionSkipped || session.VerificationState is not (IngestVerificationState.Failed or IngestVerificationState.Incomplete or IngestVerificationState.Running))
+            && !session.Files.Any(HasProblem) && (session.IsolationProjectionSkipped || !CanContinueSorting(session));
 
         public static string? ActualDestination(IngestSession session, string? selected) => session.Directories
             .FirstOrDefault(directory => string.Equals(directory, selected, StringComparison.OrdinalIgnoreCase))

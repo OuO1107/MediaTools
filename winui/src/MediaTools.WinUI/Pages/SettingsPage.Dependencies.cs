@@ -46,6 +46,11 @@ public sealed partial class SettingsPage
 
     private async void OnConfigureTools(object sender, RoutedEventArgs args)
     {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            ShowError("隔离测试期间已停用工具配置、下载和外部目录选择。", "隔离保护");
+            return;
+        }
         if (_configuration != null) { _configuration.Cancel(); return; }
         if (_choosingTool || !_settings.CanSave) return;
         using var source = new CancellationTokenSource();

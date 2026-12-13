@@ -17,16 +17,65 @@ namespace MediaTools.Core
         public static string TestRoot => _testRoot;
         public static bool IsTestIsolationEnabled => _testRoot.Length > 0;
 
+        /// <summary>仅允许隔离操作的根路径位于测试目录内，且路径链上没有目录联接。</summary>
+        public static bool IsPathWithinTestRoot(string path)
+        {
+            if (!IsTestIsolationEnabled || string.IsNullOrWhiteSpace(path)) return false;
+            try
+            {
+                string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                string root = Path.TrimEndingDirectorySeparator(TestRoot);
+                if (!fullPath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                string? cursor = fullPath;
+                while (cursor is not null && !cursor.Equals(root, StringComparison.OrdinalIgnoreCase))
+                {
+                    if ((Directory.Exists(cursor) || File.Exists(cursor))
+                        && (File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0) return false;
+                    cursor = Path.GetDirectoryName(cursor);
+                }
+                return cursor is not null && (File.GetAttributes(root) & FileAttributes.ReparsePoint) == 0;
+            }
+            catch { return false; }
+        }
+
         private static string ResolveTestRoot()
         {
             string? configured = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT");
             if (string.IsNullOrWhiteSpace(configured)) return string.Empty;
-            string root = Path.GetFullPath(configured.Trim());
+            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured.Trim()));
             string? drive = Path.GetPathRoot(root);
             if (string.IsNullOrWhiteSpace(drive)
-                || Path.TrimEndingDirectorySeparator(root).Equals(Path.TrimEndingDirectorySeparator(drive), StringComparison.OrdinalIgnoreCase))
+                || root.Equals(Path.TrimEndingDirectorySeparator(drive), StringComparison.OrdinalIgnoreCase))
+
                 throw new InvalidOperationException("MEDIATOOLS_TEST_ROOT 必须指向专用测试目录，不能是磁盘根目录。");
+            if (File.Exists(root)) throw new InvalidOperationException("MEDIATOOLS_TEST_ROOT 必须是目录，不能是文件路径。");
+            string[] protectedRoots =
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                AppContext.BaseDirectory
+            };
+            foreach (string protectedPath in protectedRoots)
+            {
+                if (string.IsNullOrWhiteSpace(protectedPath)) continue;
+                string fullProtected = Path.TrimEndingDirectorySeparator(Path.GetFullPath(protectedPath));
+                if (IsSameOrWithin(root, fullProtected) || IsSameOrWithin(fullProtected, root))
+                    throw new InvalidOperationException("MEDIATOOLS_TEST_ROOT 不能与正式配置、公共数据或程序目录重叠。");
+            }
+            for (string? cursor = root; cursor is not null; cursor = Path.GetDirectoryName(cursor))
+            {
+                if (Directory.Exists(cursor) && (File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("MEDIATOOLS_TEST_ROOT 路径不能包含符号链接或目录联接。");
+            }
             return root;
+        }
+
+        private static bool IsSameOrWithin(string path, string root)
+        {
+            if (path.Equals(root, StringComparison.OrdinalIgnoreCase)) return true;
+            return path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
 
         // 改造前：LogFolder 每次访问都 Path.Combine + Directory.CreateDirectory（一次系统调用）。

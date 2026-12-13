@@ -6,6 +6,8 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
+using MediaTools.Core.Settings;
+using MediaTools.Modules.Resolve;
 using MediaTools.WinUI.Settings;
 using global::Windows.UI.ViewManagement;
 
@@ -45,8 +47,37 @@ namespace MediaTools.WinUI
                 if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
                 {
                     settingsPath = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "Local", "MediaTools.WinUI");
+                    Directory.CreateDirectory(settingsPath);
+                    string settingsFile = Path.Combine(settingsPath, "settings.json");
+                    if (!File.Exists(settingsFile) || new FileInfo(settingsFile).Length == 0)
+                    {
+                        var defaults = new WinUiSettings
+                        {
+                            ThemeMode = "Light",
+                            FollowAccentColor = false,
+                            CustomAccentColor = AccentColorSettings.DefaultColor,
+                            Startup = new StartupOptions { StartWithWindows = false, StartMinimized = false, MinimizeToTrayOnClose = false },
+                            Updates = new UpdateOptions { AutoCheckUpdates = false, Channel = "Stable", SkippedVersion = string.Empty },
+                            Tools = new ToolOptions { PythonPath = string.Empty, FfmpegPath = string.Empty, FfprobePath = string.Empty },
+                            Workspace = new WorkspaceOptions
+                            {
+                                DraftRoot = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "Drafts"),
+                                IngestDestinationRoot = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "CardDestination")
+                            },
+                            Resolve = new ResolveOptions
+                            {
+                                DraftRoot = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "Drafts"),
+                                OutputDirectory = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "TimelineOutput"),
+                                OpenOutputAfterConvert = false
+                            }
+                        };
+                        new JsonSettingsStore(settingsPath).Save(defaults);
+                        StartupTrace.Mark("Studio.TestIsolation.seededEmptySettings");
+                    }
                     StartupTrace.Mark("Studio.TestIsolation enabled");
                     StartupTrace.Mark("Studio.TestIsolation.BossKeyAutoStartSkipped");
+                    Environment.SetEnvironmentVariable("MEDIATOOLS_DIAGNOSTICS_DIRECTORY",
+                        Path.Combine(MediaTools.Core.AppPaths.TestRoot, "StartupDiagnostics"));
                 }
                 else
                 {
@@ -62,6 +93,7 @@ namespace MediaTools.WinUI
                     string testRoot = MediaTools.Core.AppPaths.TestRoot;
                     Environment.SetEnvironmentVariable("MEDIATOOLS_SORTER_STATE", Path.Combine(testRoot, "sorter-state"));
                     Environment.SetEnvironmentVariable("MEDIA_TOOLS_DRAFT_ROOT", Path.Combine(testRoot, "Drafts"));
+                    Environment.SetEnvironmentVariable("MEDIATOOLS_DIAGNOSTICS_DIRECTORY", Path.Combine(testRoot, "StartupDiagnostics"));
                     Environment.SetEnvironmentVariable("MEDIA_TOOLS_DISABLE_UPDATES", "1");
                     Environment.SetEnvironmentVariable("MEDIA_TOOLS_TEST_NO_BOSSKEY", "1");
                 }
@@ -319,14 +351,18 @@ namespace MediaTools.WinUI
                         text += Environment.NewLine + $"{error.GetType().FullName} HRESULT=0x{error.HResult:X8}" + Environment.NewLine + error;
                     text += Environment.NewLine;
                     string? diagnostics = Environment.GetEnvironmentVariable("MEDIATOOLS_DIAGNOSTICS_DIRECTORY");
+                    if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                    {
+                        string isolatedDiagnostics = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "StartupDiagnostics");
+                        if (!string.IsNullOrWhiteSpace(diagnostics)
+                            && !Path.GetFullPath(diagnostics).Equals(Path.GetFullPath(isolatedDiagnostics), StringComparison.OrdinalIgnoreCase))
+                            throw new IOException("隔离模式诊断目录必须位于本轮 TestRoot。");
+                        Append(isolatedDiagnostics, text);
+                        return;
+                    }
                     if (!string.IsNullOrWhiteSpace(diagnostics))
                     {
                         Append(diagnostics, text);
-                        return;
-                    }
-                    if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-                    {
-                        Append(Path.Combine(MediaTools.Core.AppPaths.TestRoot, "StartupDiagnostics"), text);
                         return;
                     }
                     try
