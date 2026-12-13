@@ -101,6 +101,7 @@ namespace MediaTools.Windows.BossKey
         public BossKeyOptions Options { get; private set; } = new();
         public BossKeyChord Saved { get; private set; } = BossKeyChord.Default;
         public string? LoadError { get; private set; }
+        public bool IsIsolatedReadOnly { get; }
         public bool RequiresHotkeyRebind { get; private set; }
         public bool HasSaved { get; private set; }
         public bool CanSave => _file is not null && (LoadError is null || RequiresHotkeyRebind);
@@ -130,6 +131,7 @@ namespace MediaTools.Windows.BossKey
                 if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
                 {
                     EnsureTestPath(_file);
+                    IsIsolatedReadOnly = true;
                     LoadError = "隔离模式老板键已关闭；不读取或修改真实偏好。";
                     return;
                 }
