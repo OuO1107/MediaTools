@@ -29,6 +29,9 @@ public sealed partial class LutSplitPage
     private static bool ShiftHeld => (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & CoreVirtualKeyStates.Down) != 0;
     private void ConfigureStudioInteractions()
     {
+        // 构造阶段页面尚未继承窗口主题，挂入可视树后再取实际色值。
+        Loaded += (_, _) => UpdateModeBrushes(animate: false);
+        ActualThemeChanged += (_, _) => UpdateModeBrushes(animate: false);
         foreach (var mode in new[] { ColorModeButton, LightModeButton, OriginalModeButton, RebuildModeButton })
         {
             mode.PointerEntered += (_, _) => { _hoveredModes.Add(mode); UpdateModeBrushes(); };
@@ -154,8 +157,9 @@ public sealed partial class LutSplitPage
     }
     private void OnVideoWheel(object sender, PointerRoutedEventArgs args)
     { StepVideo(Math.Sign(args.GetCurrentPoint(PositionSlider).Properties.MouseWheelDelta)*(ShiftHeld?10:1)); args.Handled=true; }
-    private void UpdateModeBrushes()
+    private void UpdateModeBrushes(bool animate = true)
     {
+        if (!IsLoaded) return;
         foreach (var button in new[] { ColorModeButton,LightModeButton,OriginalModeButton,RebuildModeButton })
         {
             bool selected = button.IsChecked == true, over = _hoveredModes.Contains(button);
@@ -166,12 +170,17 @@ public sealed partial class LutSplitPage
             var outline = selected ? global::Windows.UI.Color.FromArgb(153, accent.R, accent.G, accent.B)
                 : ((SolidColorBrush)StudioMotion.Brush(button, over ? "StudioBorderStrongBrush" : "StudioBorderBrush")).Color;
             var foreground = ((SolidColorBrush)StudioMotion.Brush(button, selected || over ? "StudioTextPrimaryBrush" : "StudioTextSecondaryBrush")).Color;
-            var fill = new SolidColorBrush((button.Background as SolidColorBrush)?.Color ?? background);
-            var edge = new SolidColorBrush((button.BorderBrush as SolidColorBrush)?.Color ?? outline);
-            var text = new SolidColorBrush((button.Foreground as SolidColorBrush)?.Color ?? foreground);
-            button.Background = fill; button.BorderBrush = edge; button.Foreground = text;
+            SolidColorBrush ChangeBrush(Brush previous, global::Windows.UI.Color target)
+            {
+                if (!animate || previous is not SolidColorBrush current) return new SolidColorBrush(target);
+                var brush = new SolidColorBrush(current.Color);
+                StudioMotion.ColorTo(brush, target, 200);
+                return brush;
+            }
+            button.Background = ChangeBrush(button.Background, background);
+            button.BorderBrush = ChangeBrush(button.BorderBrush, outline);
+            button.Foreground = ChangeBrush(button.Foreground, foreground);
             button.FontWeight = selected ? Microsoft.UI.Text.FontWeights.Medium : Microsoft.UI.Text.FontWeights.Normal;
-            StudioMotion.ColorTo(fill, background, 200); StudioMotion.ColorTo(edge, outline, 200); StudioMotion.ColorTo(text, foreground, 200);
         }
     }
 }
