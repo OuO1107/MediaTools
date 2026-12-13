@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using MediaTools.Core;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
 
@@ -36,6 +37,16 @@ namespace MediaTools.Modules.Sorter
         public static bool SupportsExtension(string path)
             => ImageExtensions.Contains(Path.GetExtension(path)) || VideoExtensions.Contains(Path.GetExtension(path));
 
+        public static bool IsIsolatedInputRoot(string root) => AppPaths.IsTestIsolationEnabled
+            && AppPaths.IsPathWithinTestRoot(root) && Path.IsPathFullyQualified(root)
+            && PathComparer.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)), Path.Combine(AppPaths.TestRoot, "SorterInput"));
+
+        internal static void RequireIsolatedInputRoot(string root)
+        {
+            if (AppPaths.IsTestIsolationEnabled && !IsIsolatedInputRoot(root))
+                throw new IOException("隔离模式只允许扫描和整理固定 TestRoot/SorterInput 样本目录。");
+        }
+
         public List<MediaFile> Identify(string root, SorterOptions options, Action<string> log,
             Action<SortProgress> progress = null, Func<bool> isCancelled = null)
         {
@@ -46,6 +57,7 @@ namespace MediaTools.Modules.Sorter
             Action<SortProgress> progress = null, Func<bool> isCancelled = null,
             IEnumerable<string> selectedFiles = null)
         {
+            RequireIsolatedInputRoot(root);
             var summary = new ScanSummary();
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
             {
@@ -80,6 +92,7 @@ namespace MediaTools.Modules.Sorter
         public SortResult Preview(string root, SorterOptions options, Action<SortProgress> progress,
             Action<string> log, Func<bool> isCancelled)
         {
+            RequireIsolatedInputRoot(root);
             if (options.SortByOrientation) return RunDirection(root, options, progress, log, isCancelled, null, true);
             var result = new ExtensionSortResult();
             var files = Enumerate(root, options.GroupMode, null, log, progress, isCancelled, result.EnumerationErrors);
@@ -103,19 +116,14 @@ namespace MediaTools.Modules.Sorter
         public SortResult Run(string root, SorterOptions options, Action<SortProgress> progress,
             Action<string> log, Func<bool> isCancelled, IReadOnlyCollection<string> onlyFiles = null)
         {
-            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT")))
+            RequireIsolatedInputRoot(root);
+            if (AppPaths.IsTestIsolationEnabled)
             {
-                string testRoot = Path.GetFullPath(global::MediaTools.Core.AppPaths.TestRoot);
-                string sorterRoot = Path.GetFullPath(Path.Combine(testRoot, "SorterInput"));
-                if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(root)
-                    || !string.Equals(Path.GetFullPath(root), sorterRoot, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("隔离模式只允许整理固定 TestRoot/SorterInput 样本目录。");
-                if (options.SortByOrientation) throw new IOException("隔离模式暂只允许按后缀整理样本；方向整理可能启动外部工具。");
-                if (onlyFiles is not null && onlyFiles.Any(path => !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path)))
-                    throw new IOException("隔离模式的来源文件必须位于 TestRoot 内。");
-                string stateRoot = Path.GetFullPath(SorterStatePaths.StateRoot);
-                if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(stateRoot))
-                    throw new IOException("隔离模式整理状态目录越出 TestRoot。");
+                // 写入前同时核对分批目录和报告目录，不能在文件已移动后才发现状态路径越界。
+                _ = SorterStatePaths.Reports(root);
+                _ = options.SortByOrientation ? SorterStatePaths.Batches(root) : SorterStatePaths.Locations(root);
+                if (onlyFiles != null)
+                    foreach (string path in onlyFiles) SortManifestStore.CheckPath(root, path);
             }
             LastManifestPath = LastReportPath = options.LastManifestPath = string.Empty;
             if (options.SortByOrientation) return RunDirection(root, options, progress, log, isCancelled, onlyFiles, options.DryRun);
@@ -161,6 +169,11 @@ namespace MediaTools.Modules.Sorter
                     if (outcome.Error.Length > 0) continue;
                     string parent = Path.GetDirectoryName(outcome.Target);
                     if (directoryErrors.TryGetValue(parent, out string directoryError)) throw new IOException(directoryError);
+                    if (AppPaths.IsTestIsolationEnabled)
+                    {
+                        OrientationFileSafety.RequireIndependentFile(SortManifestStore.CheckPath(root, file.Path));
+                        OrientationFileSafety.CheckIsolatedTarget(root, outcome.Target);
+                    }
                     if (File.Exists(outcome.Target) || Directory.Exists(outcome.Target))
                         throw new IOException("分类目标已存在，未读取内容、未覆盖：" + outcome.Target);
                     MoveToDestination(file.Path, outcome.Target, outcome);
@@ -214,6 +227,8 @@ namespace MediaTools.Modules.Sorter
             var direction = OrientationSortOptions.FromSettings(options, tools);
             direction.DeleteOriginalsAfterVerify = false;
             direction.Log = log;
+            // 隔离模式只在识别视频时核对本轮工具，禁止探测正式设置、程序目录或 PATH。
+            if (AppPaths.IsTestIsolationEnabled) return direction;
             var probe = ToolLocator.LocateFfprobe(tools, false);
             var decoder = ToolLocator.LocateFfmpeg(tools, false);
             if (probe.Found) direction.FfprobePath = probe.Path;
@@ -258,7 +273,7 @@ namespace MediaTools.Modules.Sorter
                         LastManifestPath = options.LastManifestPath = path;
                         log?.Invoke("方向整理清单：" + path);
                     });
-            if (!preview) SortManifestStore.SafeLog(log, "方向整理完成；整理批次收尾完成。");
+            if (!preview) SortManifestStore.SafeLog(log, AppPaths.IsTestIsolationEnabled ? batch.Message : "方向整理完成；整理批次收尾完成。");
             LastReportPath = batch.ReportPath;
             var result = new SortResult
             {
@@ -282,6 +297,8 @@ namespace MediaTools.Modules.Sorter
                 string extension = Path.GetExtension(path);
                 bool video = VideoExtensions.Contains(extension);
                 if (!video && !ImageExtensions.Contains(extension)) return;
+                if (AppPaths.IsTestIsolationEnabled)
+                    OrientationFileSafety.RequireIndependentFile(SortManifestStore.CheckPath(root, path));
                 var file = new MediaFile
                 {
                     Path = path, IsVideo = video, Category = video ? MediaOrientation.Unknown : MediaOrientation.Image,

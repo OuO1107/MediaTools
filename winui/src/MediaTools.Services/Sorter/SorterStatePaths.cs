@@ -63,6 +63,13 @@ namespace MediaTools.Modules.Sorter
             get
             {
                 string? configured = Environment.GetEnvironmentVariable(OverrideEnvironment);
+                if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                {
+                    string path = (configured ?? string.Empty).Trim().Trim('"');
+                    if (!IsValidOverride(path) || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path))
+                        throw new InvalidOperationException("隔离模式需要 TestRoot 内有效的 sorter-state 目录，不回退到正式状态目录。");
+                    return SortManifestStore.CheckPath(global::MediaTools.Core.AppPaths.TestRoot, path, allowBatch: true);
+                }
                 if (!string.IsNullOrWhiteSpace(configured)) return ResolveOverride(configured!);
                 return DefaultRoot;
             }
@@ -98,18 +105,9 @@ namespace MediaTools.Modules.Sorter
                 WarnIgnored(configured, error.Message);
                 return DefaultRoot;
             }
-                if (IsValidOverride(candidate))
-                {
-                    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"))
-                        && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(candidate))
-                        throw new InvalidOperationException("隔离模式的整理状态目录必须位于 TestRoot 内。");
-                    return candidate;
-                }
-                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT")))
-                    throw new InvalidOperationException("隔离模式拒绝无效的整理状态目录，不回退到正式状态目录。");
-                WarnIgnored(configured, "必须是绝对路径、末段名为 sorter-state，且不能是驱动器根");
-                return DefaultRoot;
-
+            if (IsValidOverride(candidate)) return candidate;
+            WarnIgnored(configured, "必须是绝对路径、末段名为 sorter-state，且不能是驱动器根");
+            return DefaultRoot;
         }
 
         private static void WarnIgnored(string configured, string reason)
@@ -140,13 +138,19 @@ namespace MediaTools.Modules.Sorter
         /// <summary>某一素材根的状态根。</summary>
         public static string ForRoot(string root) => Path.Combine(StateRoot, RootKey(root));
 
+        private static string StateDirectory(string root, string name)
+        {
+            string path = Path.Combine(ForRoot(root), name);
+            return global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? SortManifestStore.CheckStatePath(path) : path;
+        }
+
         /// <summary>整理清单（可撤销批次）目录。</summary>
-        public static string Batches(string root) => Path.Combine(ForRoot(root), "batches");
+        public static string Batches(string root) => StateDirectory(root, "batches");
 
         /// <summary>逐文件 CSV 报告目录。</summary>
-        public static string Reports(string root) => Path.Combine(ForRoot(root), "reports");
+        public static string Reports(string root) => StateDirectory(root, "reports");
 
         /// <summary>快速模式位置记录目录。</summary>
-        public static string Locations(string root) => Path.Combine(ForRoot(root), "locations");
+        public static string Locations(string root) => StateDirectory(root, "locations");
     }
 }
