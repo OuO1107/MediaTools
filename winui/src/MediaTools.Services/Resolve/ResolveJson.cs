@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MediaTools.Core;
 
 namespace MediaTools.Modules.Resolve
 {
@@ -138,6 +139,17 @@ namespace MediaTools.Modules.Resolve
 
         internal static string FindDraft(string input)
         {
+            if (AppPaths.IsTestIsolationEnabled)
+            {
+                // 隔离转换只读选中的草稿文件，不递归查找，也不接受任意 JSON 作为输入。
+                string draft = TestPath(input, "草稿");
+                if (!Path.GetFileName(draft).Equals("draft_content.json", StringComparison.OrdinalIgnoreCase)
+                    || !File.Exists(draft))
+                    throw new InvalidDataException("隔离转换只接受 TestRoot 内已有的 draft_content.json。");
+                if (new FileInfo(draft).Length > MediaTools.Services.Resolve.Stage4DraftReader.DraftReadLimit)
+                    throw new InvalidDataException("草稿超过隔离读取上限。");
+                return draft;
+            }
             string full = Path.GetFullPath(input);
             if (File.Exists(full))
             {
@@ -155,10 +167,56 @@ namespace MediaTools.Modules.Resolve
             return match ?? throw new FileNotFoundException("没有找到 draft_content.json", input);
         }
 
+        private static string TestPath(string path, string kind)
+        {
+            // 不接受 UNC、设备路径、驱动器相对路径或文件的备用数据流。
+            if (!Path.IsPathFullyQualified(path) || path[0] is '\\' or '/' || path.IndexOf(':', 2) >= 0)
+                throw new InvalidDataException($"隔离{kind}必须使用本地文件路径。");
+            string full = Path.GetFullPath(path);
+            if (!AppPaths.IsPathWithinTestRoot(full))
+                throw new InvalidDataException($"隔离{kind}路径越出 TestRoot 或包含链接，已停止转换。");
+            return full;
+        }
+
+        internal static void CheckOutput(string path, string suffix = null)
+        {
+            if (!AppPaths.IsTestIsolationEnabled) return;
+            string root = Path.Combine(AppPaths.TestRoot, "TimelineOutput");
+            string full = Path.TrimEndingDirectorySeparator(TestPath(path, "输出"));
+            if (!(suffix == null && full.Equals(root, StringComparison.OrdinalIgnoreCase))
+                && (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                    || suffix != null && !full.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("隔离转换只能在 TestRoot 的 TimelineOutput 目录写入指定类型的产物。");
+        }
+
+        internal static string CheckMedia(string path)
+        {
+            if (!ResolveTimelineConverter.HasMediaExtension(path))
+                throw new InvalidDataException("隔离转换只接受支持的音视频文件引用。");
+            string full = TestPath(path, "媒体");
+            if (!File.Exists(full)) throw new InvalidDataException("草稿引用的隔离媒体不存在，请检查测试样本。");
+            return full;
+        }
+
         internal static string NormalizePath(string path, string draftDirectory)
         {
             if (string.IsNullOrWhiteSpace(path)) return null;
             path = path.Trim();
+            if (AppPaths.IsTestIsolationEnabled)
+            {
+                // 只解码本地文件 URI，不展开环境变量、用户目录或网络协议。
+                if (path.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!Uri.TryCreate(path, UriKind.Absolute, out Uri uri) || !uri.IsFile
+                        || (uri.Host.Length != 0 && !uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+                        || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+                        throw new InvalidDataException("隔离媒体引用不是本地文件。");
+                    path = Uri.UnescapeDataString(uri.AbsolutePath);
+                    if (Regex.IsMatch(path, @"^/[A-Za-z]:/")) path = path.Substring(1);
+                }
+                else if (!Path.IsPathRooted(path)) path = Path.Combine(draftDirectory, path);
+                return CheckMedia(path);
+            }
             if (path.StartsWith("file://", StringComparison.Ordinal))
             {
                 var uri = new Uri(path);

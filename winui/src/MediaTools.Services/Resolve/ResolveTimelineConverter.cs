@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using MediaTools.Core;
 
 namespace MediaTools.Modules.Resolve
 {
@@ -24,6 +25,8 @@ namespace MediaTools.Modules.Resolve
             ".aac", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".ogg", ".wav", ".wma"
         };
 
+        internal static bool HasMediaExtension(string path) => MediaExtensions.Contains(Path.GetExtension(path));
+
         public ResolveTimelineExportResult Export(string draftJson, string outputXml, string reportPath,
             ResolveTimelineOptions options = null, Func<bool> isCancelled = null)
         {
@@ -33,12 +36,16 @@ namespace MediaTools.Modules.Resolve
                 ? Path.Combine(Path.GetDirectoryName(draftPath), new DirectoryInfo(Path.GetDirectoryName(draftPath)).Name + "_resolve.xml")
                 : Path.GetFullPath(outputXml);
             reportPath = string.IsNullOrEmpty(reportPath) ? Path.ChangeExtension(outputXml, ".report.txt") : Path.GetFullPath(reportPath);
+            ResolveJson.CheckOutput(outputXml, ".xml");
+            ResolveJson.CheckOutput(reportPath, ".report.txt");
             options ??= new ResolveTimelineOptions();
             ValidateOptions(options);
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(draftPath, Encoding.UTF8),
                 new JsonDocumentOptions { MaxDepth = 1024 });
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("draft_content.json 不是 JSON 对象。");
+            if (AppPaths.IsTestIsolationEnabled)
+                CheckMediaReferences(document.RootElement, Path.GetDirectoryName(draftPath), isCancelled);
             Timeline timeline = BuildTimeline(document.RootElement, draftPath, options, isCancelled);
             XDocument xml = BuildXml(timeline, isCancelled);
             Directory.CreateDirectory(Path.GetDirectoryName(outputXml));
@@ -202,6 +209,26 @@ namespace MediaTools.Modules.Resolve
             return "other";
         }
 
+        // 同一素材可能同时有本地路径、备用地址和嵌套引用，不能只检查最终选中的第一个。
+        private static void CheckMediaReferences(JsonElement element, string draftDirectory, Func<bool> isCancelled)
+        {
+            if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement item in element.EnumerateArray()) CheckMediaReferences(item, draftDirectory, isCancelled);
+            }
+            else if (element.ValueKind == JsonValueKind.Object)
+            {
+                ResolveJson.CheckCancelled(isCancelled);
+                foreach (JsonProperty property in element.EnumerateObject())
+                {
+                    if (property.Value.ValueKind == JsonValueKind.String && Array.IndexOf(MediaPathKeys, property.Name) >= 0)
+                        ResolveJson.NormalizePath(property.Value.GetString(), draftDirectory);
+                    else if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                        CheckMediaReferences(property.Value, draftDirectory, isCancelled);
+                }
+            }
+        }
+
         private static string FindMediaPath(JsonElement element)
         {
             foreach (string key in MediaPathKeys)
@@ -212,7 +239,7 @@ namespace MediaTools.Modules.Resolve
                 if (path.StartsWith("file://", StringComparison.Ordinal) || path.StartsWith("http://", StringComparison.Ordinal)
                     || path.StartsWith("https://", StringComparison.Ordinal) || path.Contains('\\') || path.Contains('/')
                     || Regex.IsMatch(path, @"[A-Za-z]:[\\/]")) return value.GetString();
-                if (MediaExtensions.Contains(Path.GetExtension(path.Replace('\\', '/')))) return value.GetString();
+                if (HasMediaExtension(path.Replace('\\', '/'))) return value.GetString();
             }
             if (element.ValueKind == JsonValueKind.Object)
                 foreach (JsonProperty property in element.EnumerateObject())
@@ -466,6 +493,7 @@ namespace MediaTools.Modules.Resolve
 
         internal static void SaveXml(XDocument document, string output)
         {
+            ResolveJson.CheckOutput(output, ".xml");
             using XmlWriter writer = XmlWriter.Create(output, new XmlWriterSettings {
                 Encoding = new UTF8Encoding(false), Indent = true, IndentChars = "  ", NewLineChars = "\n", NewLineHandling = NewLineHandling.Entitize
             });
@@ -490,6 +518,7 @@ namespace MediaTools.Modules.Resolve
                 lines.Add("Warnings:");
                 lines.AddRange(timeline.Warnings.Select(warning => "- " + warning));
             }
+            ResolveJson.CheckOutput(reportPath, ".report.txt");
             File.WriteAllText(reportPath, string.Join("\n", lines) + "\n", new UTF8Encoding(false));
         }
 
