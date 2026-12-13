@@ -160,7 +160,8 @@ public sealed partial class TimelinePage
     {
         double width = args.NewSize.Width;
         bool narrow = width <= 760;
-        PageRoot.Padding = width <= 760 ? new Thickness(14,18,14,30) : width <= 1080 ? new Thickness(22,24,22,36) : new Thickness(38,30,38,44);
+        // 滚动视口止于底部单行通知上方，避免遮住状态和结果。
+        PageRoot.Padding = narrow ? new Thickness(14,18,14,68) : width <= 1080 ? new Thickness(22,24,22,68) : new Thickness(38,30,38,68);
         DraftColumn.Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(width <= 1080 ? 236 : 288);
         SettingsColumn.Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         Grid.SetRow(SettingsCard, narrow ? 1 : 0); Grid.SetColumn(SettingsCard, narrow ? 0 : 1);
@@ -212,12 +213,19 @@ public sealed partial class TimelinePage
         const float leftMargin = 52;
         float laneWidth = width - leftMargin;
         string[] lanes = { "T1", "V2", "V1", "A1", "A2" };
-        for (int tick = 0; tick <= 6; tick++)
+        // 刻度按轨道分段映射。短片显示毫秒，保证相邻刻度不会被截成同一秒。
+        double duration = _timeline.Duration;
+        int intervals = Math.Clamp((int)(laneWidth / 80), 1, 6);
+        string format = duration < 10 ? @"mm\:ss\.fff" : duration >= 3600 ? @"hh\:mm\:ss" : @"mm\:ss";
+        for (int tick = 0; tick <= intervals; tick++)
         {
-            double fraction = .06 + tick * .146;
-            float x = (float)(leftMargin + laneWidth * fraction);
-            string time = TimeSpan.FromSeconds(_timeline.Duration * fraction).ToString(@"mm\:ss", CultureInfo.InvariantCulture);
-            session.DrawText(time, new Rect(Math.Clamp(x - 14, leftMargin, width - 32), 5, 32, 16), tertiary, labelFormat);
+            double fraction = (double)tick / intervals;
+            float x = leftMargin + laneWidth * (float)fraction;
+            var elapsed = TimeSpan.FromSeconds(duration * fraction);
+            string time = elapsed.ToString(format, CultureInfo.InvariantCulture);
+            float labelWidth = time.Length * 6 + 4;
+            float labelX = Math.Max(leftMargin + 3, Math.Min(x - labelWidth / 2, width - labelWidth));
+            session.DrawText(time, new Rect(labelX, 5, labelWidth, 16), tertiary, labelFormat);
             session.DrawLine(x, 22, x, height - 4, border, .7f);
         }
 
