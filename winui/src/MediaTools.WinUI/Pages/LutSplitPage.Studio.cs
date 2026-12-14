@@ -89,7 +89,7 @@ public sealed partial class LutSplitPage
     private void OnStageSizeChanged(object sender, SizeChangedEventArgs args)
     {
         double width=args.NewSize.Width; bool stacked=width<=1080;
-        PageRoot.Padding=width<=760 ? new Thickness(14,18,14,30) : stacked ? new Thickness(22,24,22,36) : new Thickness(38,30,38,44);
+        PageRoot.Padding=width<=760 ? new Thickness(14,14,14,24) : stacked ? new Thickness(20,16,20,28) : new Thickness(28,16,28,32);
         ControlsColumn.Width=stacked ? new GridLength(0) : new GridLength(330);
         Grid.SetColumn(ControlsPanel,stacked?0:1); Grid.SetRow(ControlsPanel,stacked?1:0);
         bool narrow=width<=760;

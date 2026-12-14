@@ -143,8 +143,8 @@ namespace MediaTools.WinUI.Pages
             if (PageContent is null || ContentGrid is null) return;
             double width = args.NewSize.Width;
             bool narrow = width < 760;
-            PageContent.Padding = width >= 1080 ? new Thickness(38, 30, 38, 44)
-                : narrow ? new Thickness(14, 18, 14, 30) : new Thickness(22, 24, 22, 36);
+            PageContent.Padding = width >= 1080 ? new Thickness(28, 16, 28, 32)
+                : narrow ? new Thickness(14, 14, 14, 24) : new Thickness(20, 16, 20, 28);
             SourceColumn.Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(width >= 1080 ? 340 : 268);
             MonitorColumn.Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             Grid.SetRow(MonitorPanel, narrow ? 1 : 0);

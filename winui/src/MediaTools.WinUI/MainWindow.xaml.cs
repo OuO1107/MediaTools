@@ -21,7 +21,7 @@ namespace MediaTools.WinUI;
 public sealed partial class MainWindow : Window
 {
     private const string ShellTitle = "素材工作台";
-    private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing;
+    private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing, _sidebarOpen;
     private bool _draining, _readyToClose;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
     private string _currentPage = "home";
@@ -40,6 +40,7 @@ public sealed partial class MainWindow : Window
     private RenderPipelineDiagnostics? _renderDiagnostics;
     private long _navigationStarted;
     private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, BossKeyNav, SettingsNav };
+    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopBossKeyNav };
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
@@ -193,6 +194,9 @@ public sealed partial class MainWindow : Window
         _currentPage = page;
         BreadcrumbText.Text = StudioPages.Title(page);
         foreach (var button in RailButtons) button.IsChecked = (string)button.Tag == page;
+        foreach (var button in TopNavButtons) button.IsChecked = (string)button.Tag == page;
+        MoveNavIndicator(page, animate: _loaded);
+        UpdateSettingsButtonVisual();
         ContentFrame.BackStack.Clear();
         RequestSave();
     }
@@ -201,6 +205,13 @@ public sealed partial class MainWindow : Window
     {
         if (sender is ToggleButton button) NavigateTo((string)button.Tag);
     }
+
+    private void OnTopNavClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is ToggleButton button) NavigateTo((string)button.Tag);
+    }
+
+    private void OnSettingsButtonClick(object sender, RoutedEventArgs args) => NavigateTo("settings");
 
     private void OnContentNavigated(object sender, NavigationEventArgs args)
     {
@@ -225,36 +236,52 @@ public sealed partial class MainWindow : Window
         Host.ReportRuntimeFailure("页面打开失败：" + args.SourcePageType.Name, args.Exception);
         SyncNavigation(_currentPage);
     }
-    private void OnTitleBarPaneToggleClick(object sender, RoutedEventArgs args) { Navigation.IsPaneOpen = !Navigation.IsPaneOpen; RequestSave(); }
-    private void OnPaneClosed(SplitView sender, object args) => RequestSave();
+    private void OnTitleBarPaneToggleClick(object sender, RoutedEventArgs args)
+    {
+        _sidebarOpen = !_sidebarOpen;
+        UpdateNavigationMode();
+        RequestSave();
+    }
+
+    private void OnPaneClosed(SplitView sender, object args)
+    {
+        if (_narrow && _sidebarOpen)
+        {
+            _sidebarOpen = false;
+            UpdateNavigationMode();
+        }
+        RequestSave();
+    }
+
     private void OnShellSizeChanged(object sender, SizeChangedEventArgs args) { UpdateLayout(); RequestSave(); }
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
-        if (_loaded) { UpdateLayout(); RequestSave(); }
+        if (_loaded) { SyncWindowCaptionState(); UpdateLayout(); RequestSave(); }
+    }
+
+    private void UpdateNavigationMode()
+    {
+        Navigation.DisplayMode = _narrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
+        Navigation.IsPaneOpen = _sidebarOpen;
+        bool showTopNav = !_sidebarOpen && ShellRoot.ActualWidth >= 760;
+        CenterNavCapsule.Visibility = showTopNav ? Visibility.Visible : Visibility.Collapsed;
+        BreadcrumbGroup.Visibility = _sidebarOpen && ShellRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
+        MoveNavIndicator(_currentPage, animate: false);
+        UpdateTitleBarRegions();
     }
 
     private void UpdateLayout()
     {
         if (!_loaded || ShellRoot.ActualWidth <= 0) return;
         bool narrow = ShellRoot.ActualWidth < 720;
-        if (!_layoutReady || narrow != _narrow)
+        if (!_layoutReady)
         {
-            _narrow = narrow;
-            Navigation.DisplayMode = narrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
-            Navigation.IsPaneOpen = !narrow || (!_layoutReady && Host.Settings.Snapshot.Shell.NarrowPaneOpen);
-            TitleBarPaneToggleButton.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+            _sidebarOpen = Host.Settings.Snapshot.Shell.NarrowPaneOpen;
             _layoutReady = true;
         }
-        if (!narrow && !Navigation.IsPaneOpen) Navigation.IsPaneOpen = true;
-        bool compactSearch = ShellRoot.ActualWidth < 860 || (BackgroundTaskButton.Visibility == Visibility.Visible && ShellRoot.ActualWidth < 1080);
-        SearchTrigger.Width = compactSearch ? 36 : 340;
-        SearchTrigger.Padding = compactSearch ? new Thickness(0) : new Thickness(10, 0, 10, 0);
-        SearchIcon.HorizontalAlignment = compactSearch ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        Grid.SetColumnSpan(SearchIcon, compactSearch ? 3 : 1);
-        SearchHint.Visibility = SearchKeyHint.Visibility = compactSearch ? Visibility.Collapsed : Visibility.Visible;
-        AppNameText.Visibility = ShellRoot.ActualWidth < 1000 ? Visibility.Collapsed : Visibility.Visible;
-        BreadcrumbSeparator.Visibility = AppNameText.Visibility;
-        BreadcrumbText.Visibility = ShellRoot.ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
+        _narrow = narrow;
+        AppNameText.Visibility = ShellRoot.ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateNavigationMode();
         CommandPanel.MaxHeight = Math.Max(180, ShellRoot.ActualHeight - 104);
         CommandResults.MaxHeight = Math.Max(100, Math.Min(440, ShellRoot.ActualHeight - 190));
         ToastText.MaxWidth = Math.Max(160, Math.Min(460, ShellRoot.ActualWidth - 140));
@@ -277,7 +304,7 @@ public sealed partial class MainWindow : Window
         }
         settings.Shell.Width = _normalWidth; settings.Shell.Height = _normalHeight;
         settings.Shell.LastPage = _currentPage;
-        if (_narrow) settings.Shell.NarrowPaneOpen = Navigation.IsPaneOpen;
+        settings.Shell.NarrowPaneOpen = _sidebarOpen;
         try { Host.Settings.SaveDeferred(settings); _saveFailed = false; }
         catch (Exception error)
         {
@@ -348,11 +375,12 @@ public sealed partial class MainWindow : Window
             StudioMotion.ColorTo(statusBrush, statusColor, 250);
             StudioMotion.Glow(BossKeyStatusDot, statusColor, 8, boss.Connected);
         }
-        if (ToolTipService.GetToolTip(BossKeyNav) is ToolTip tip) tip.Content = "05 · 老板键 · " + boss.Lifecycle;
+        if (TopBossKeyStatusDot is not null) TopBossKeyStatusDot.Fill = BossKeyStatusDot.Fill;
+        if (ToolTipService.GetToolTip(TopBossKeyNav) is ToolTip topTip) topTip.Content = "老板键 · " + boss.Lifecycle;
         if (changed) { if (task is not null) AnimateTaskPill(); else Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(TaskActivityDot).StopAnimation("Opacity"); UpdateLayout(); }
     }
     private void OnBackgroundTaskClick(object sender, RoutedEventArgs args) { if (_taskPage is not null) NavigateTo(_taskPage); }
-    internal void SetUpdateAvailable(bool available) => DispatcherQueue.TryEnqueue(() => UpdateStatusDot.Visibility = available ? Visibility.Visible : Visibility.Collapsed);
+    internal void SetUpdateAvailable(bool available) => DispatcherQueue.TryEnqueue(() => { var v = available ? Visibility.Visible : Visibility.Collapsed; UpdateStatusDot.Visibility = v; if (SidebarUpdateStatusDot is not null) SidebarUpdateStatusDot.Visibility = v; });
 
     // 壳层只做"概览页拖入文件夹 → 打开素材整理"这一条分派；其余落点一律交还当前页面，
     // 绝不弹「请拖入一个文件夹」，也不再从壳层强跳页面（#4/#11 的唯一来源）。
