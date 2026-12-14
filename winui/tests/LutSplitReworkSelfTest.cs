@@ -136,7 +136,41 @@ internal static class LutSplitReworkSelfTest
         // 恒等 LUT：引擎必须判定「输出等于输入是正确行为」，不能误报警回退
         var identity = new CubeLut(2, Identity(size: 2), "identity", Vector3.Zero, Vector3.One);
         Check(identity.MaxDeviationFromIdentity() == 0, "恒等 LUT 偏离为 0");
+        CubeRoundTripChecks(evidence);
         return path;
+    }
+
+    private static void CubeRoundTripChecks(string evidence)
+    {
+        const string header = "LUT_3D_SIZE 2\n";
+        const string nodes = "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+        var service = new LutSplitService();
+        string path = Path.Combine(evidence, "域测试.cube");
+        string output = Path.Combine(evidence, "重读.cube");
+        foreach (string bad in new[] { "LUT_3D_SIZE", "DOMAIN_MIN 0", "LUT_3D_SIZE 9999999", nodes,
+            header + "DOMAIN_MAX 0 1 1\n" + nodes, header + "NaN 0 0\n" + nodes[6..],
+            header + nodes + "1 1 1\n", header + nodes[..12] })
+        {
+            File.WriteAllText(path, bad);
+            string message = string.Empty;
+            try { CubeLut.Load(path); }
+            catch (InvalidDataException error) { message = error.Message; }
+            var rejected = service.Run(new("export", path, output));
+            Check(message.Contains("行") && !rejected.Success && rejected.Message.Contains(message) && !File.Exists(output),
+                "预览与导出同时拒绝无效 CUBE 并报告行号：" + message);
+        }
+        File.WriteAllText(path, header + "DOMAIN_MAX 2 2 2\n" + nodes);
+        var source = CubeLut.Load(path);
+        foreach (string mode in LutPreviewMapper.Modes)
+        {
+            var live = LutPreviewMapper.Map(source, new(mode, 134, 79, 31, true));
+            var result = service.Run(new("export", path, output, mode, 134, 79, 31, true, Overwrite: true));
+            var reloaded = CubeLut.Load(output);
+            Check(result.Success && reloaded.DomainMax == source.DomainMax && new[] { 0f, .75f, 2f }.All(point =>
+                Vector3.Distance(GpuLutPreviewEngine.Sample(live, new Vector3(point)),
+                    GpuLutPreviewEngine.Sample(reloaded, new Vector3(point))) <= 1e-6f),
+                mode + " 非标准定义域端点及内部采样导出重读一致");
+        }
     }
 
     private static float StrongRed(float r, float g, float b) => Math.Clamp(r * 1.35f + 0.10f - b * 0.20f, 0, 1);

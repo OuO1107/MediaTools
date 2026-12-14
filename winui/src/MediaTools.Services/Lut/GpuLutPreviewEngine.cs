@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,10 +47,13 @@ public sealed class GpuLutPreviewEngine : IDisposable
         if (!float.IsFinite(strength) || strength is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(strength));
         ArgumentNullException.ThrowIfNull(lut);
         if (lut.Size < 2 || lut.Values is null || lut.Values.LongLength != (long)lut.Size * lut.Size * lut.Size
-            || !Finite(lut.DomainMin) || !Finite(lut.DomainMax)
-            || lut.DomainMax.X <= lut.DomainMin.X || lut.DomainMax.Y <= lut.DomainMin.Y || lut.DomainMax.Z <= lut.DomainMin.Z
-            || lut.Values.Any(value => !Finite(value)))
+            || !CubeLut.ValidDomain(lut.DomainMin, lut.DomainMax))
             throw new ArgumentException("LUT 网格或定义域无效。", nameof(lut));
+        for (int index = 0; index < lut.Values.Length; index++)
+        {
+            if ((index & 8191) == 0) cancellationToken.ThrowIfCancellationRequested();
+            if (!Finite(lut.Values[index])) throw new ArgumentException("LUT 采样点无效。", nameof(lut));
+        }
         lock (_gate)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -148,6 +150,11 @@ public sealed class GpuLutPreviewEngine : IDisposable
     {
         try { _log?.Invoke(message); }
         catch (Exception) { }
+    }
+
+    internal void ReleaseMedia()
+    {
+        lock (_gate) _gpu?.ReleaseMedia();
     }
 
     public void Dispose()

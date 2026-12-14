@@ -276,6 +276,25 @@ internal static class BossKeyAutoControllerSelfTest
         catch (Exception) { }
         Check(missingAgentNamed || File.Exists(BossKeyController.ResolveAgentPath()),
             "守护进程定位失败时文案仍可诊断（或真实存在可直接启动）");
+        if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            Check(MediaTools.Core.AppPaths.IsPathWithinTestRoot(args[0]), "夹具目录在隔离根内");
+            BossKeyController.TestIsolationProbe = () => MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            int triggered = 0;
+            using var controller = new BossKeyController(0, args[0], _ => { triggered++; return Task.CompletedTask; }, TimeSpan.FromSeconds(1));
+            await controller.AutomaticStart;
+            await Task.Delay(1150);
+            Check(triggered == 0 && !controller.Snapshot.Connected && controller.Preferences.IsIsolatedReadOnly,
+                "隔离模式启动和看护均不触发任务");
+            Check(!Directory.Exists(args[0]), "隔离模式不创建交接文件或设置目录");
+            var state = new BossKeyViewState("运行中", "占用", true, false, BossKeyChord.Default, false, false, false, false, 1409);
+            Check(state.Summary == "未注册" && !state.IsArmed, "连接成功但注册失败不能显示守护中");
+            Check((state with { Suspended = true }).Summary == "已暂停", "录制暂停状态独立显示");
+            Check((state with { Connected = false, Lifecycle = "连接中断" }).Summary == "连接中断", "断连不能显示守护中");
+            Check((state with { Registered = true }).Summary == "守护中" && (state with { Hidden = true }).Summary == "已隐藏", "注册和隐藏状态分别显示");
+            Console.WriteLine($"隔离控制器夹具：{_count} assertions PASS，未创建管道或启动进程。");
+            return 0;
+        }
         Directory.CreateDirectory(args[0]);
         await Failures(args[0]); await Connected(args[0]); await UnconfirmedDisconnect(args[0]); await Disconnects(args[0]);
         Console.WriteLine($"自动启动controller夹具：{_count} assertions PASS；真实管道仅用于本机夹具，不是Windows身份/计划任务验证。");

@@ -41,8 +41,10 @@ public sealed partial class LutSplitPage
 
     private async Task PresentFrameAsync(LutVideoFrame frame, LutPreviewSettings settings, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if (!_active || Shutdown.IsCancellationRequested) return;
         var clock = Stopwatch.StartNew();
-        var renderer = _frameRenderer ??= new LutFrameRenderer();
+        var renderer = _frameRenderer ??= new LutFrameRenderer(Shutdown);
         var rendered = await renderer.RenderAsync(frame, _lutReady ? _cachedCube : null, settings,
             _settings.Snapshot.GpuAccelerationEnabled, token);
         token.ThrowIfCancellationRequested();

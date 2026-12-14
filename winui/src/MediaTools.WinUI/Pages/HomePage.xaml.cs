@@ -122,8 +122,8 @@ public sealed partial class HomePage : Page
         if (!_active || MainWindow.ActiveShell is not MainWindow shell) return;
         ShowClock();
         var boss = shell.BossKey.Snapshot;
-        BossState.Text = boss.Hidden ? "已隐藏" : boss.Connected ? "守护中" : "未启动";
-        BossState.Foreground = ResourceBrush(boss.Hidden ? "StudioWarningBrush" : boss.Connected ? "StudioSuccessBrush" : "StudioTextSecondaryBrush");
+        BossState.Text = boss.Summary;
+        BossState.Foreground = ResourceBrush(boss.SummaryBrush);
         var bindings = boss.Bindings;
         BossTarget.Text = bindings.Length > 0 ? $"→ {bindings[0].Title} 等 {bindings.Length} 个窗口" : "→ 未绑定窗口";
         string chord = (boss.Connected && boss.Registered ? boss.ActualChord : shell.BossKey.Preferences.Saved).ToString();

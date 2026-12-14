@@ -2,10 +2,10 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
-using System.Threading;
-using MediaTools.Core.Platform;
+using MediaTools.Services.Resolve;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Resolve;
 
@@ -40,11 +40,29 @@ namespace MediaTools.WinUI.Pages
         public static string DescribeResult(ConvertResult result, bool cancelled, string output)
         {
             if (result.Success)
-                return "转换已完成，请核对输出目录中的 XML 与报告。"
-                    + (cancelled ? "\n收到较晚的取消请求，本次不自动打开目录。" : string.Empty)
-                    + "\n服务未提供本次产物数量；达芬奇导入效果需在达芬奇中检查。";
-            return cancelled ? "转换已取消，部分输出可能保留；检查输出目录后再重试。"
-                : "本次转换未完成；部分输出可能保留，请处理上方原因后重试。";
+                return "转换已完成，请核对新版本目录中的 XML 与报告。达芬奇导入效果需在达芬奇中检查。"
+                    + (cancelled ? "\n收到较晚的取消请求，本次不自动打开目录。" : string.Empty);
+            return cancelled ? "转换已取消，未发布本次结果。" : "转换失败，未发布本次结果，请处理上方原因后重试。";
+        }
+
+        public static TimeSpan RulerTime(long microseconds, int tick, int intervals)
+        {
+            decimal position = tick == intervals ? microseconds : (decimal)microseconds * tick / intervals;
+            return TimeSpan.FromTicks(checked((long)Math.Round(position / 1000, MidpointRounding.AwayFromZero) * TimeSpan.TicksPerMillisecond));
+        }
+
+        public static (string[] Rows, int Hidden) PreviewLanes(IEnumerable<Stage4Clip> clips)
+        {
+            var lanes = clips.Select(clip => clip.Lane).Distinct().ToArray();
+            // 五行沿用原布局，额外轨道优先填空，再扩展到八行，更多的明确提示。
+            var rows = new List<string> { "T1", "V2", "V1", "A1", "A2" };
+            if (lanes.Any(lane => !rows.Contains(lane)))
+            {
+                var selected = lanes.OrderBy(lane => int.Parse(lane.AsSpan(1), CultureInfo.InvariantCulture)).Take(8);
+                rows = selected.OrderBy(lane => lane[0] switch { 'T' => 0, 'V' => 1, _ => 2 })
+                    .ThenBy(lane => int.Parse(lane.AsSpan(1), CultureInfo.InvariantCulture) * (lane[0] == 'V' ? -1 : 1)).ToList();
+            }
+            return (rows.ToArray(), Math.Max(0, lanes.Length - rows.Count));
         }
 
         public static string DescribeFailure(string message)
@@ -96,17 +114,14 @@ namespace MediaTools.WinUI.Pages
         public void Log(string line)
         {
             if (string.IsNullOrWhiteSpace(line)) return;
-            // 仅排除转换器两种完整的零警告摘要，同一行还有其他提示时仍按原规则处理。
-            bool hasWarning = (line.Contains("警告") || line.Contains("warning", StringComparison.OrdinalIgnoreCase))
-                && !Regex.IsMatch(line, @"^\s*(?:Warnings:\s*0|基础 XML 已生成；片段 \d+，标记 \d+，警告 0。)\s*$",
-                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            // 成功日志后面常跟任意文件名，只识别消息前缀。零警告必须整行匹配。
+            const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+            bool problem = Regex.IsMatch(line,
+                @"^\s*(?:warnings?\b|errors?\b|警告|转换(?:调用)?失败|失败|异常|错误|未找到|缺失|回退|不匹配|基础 XML 已生成；片段 \d+，标记 \d+，警告 )", options)
+                && !Regex.IsMatch(line, @"^\s*(?:Warnings:\s*0|基础 XML 已生成；片段 \d+，标记 \d+，警告 0。)\s*$", options);
             lock (_gate)
             {
-                if (_firstProblem.Length == 0 && (line.Contains("失败") || line.Contains("异常")
-                    || line.Contains("未找到") || line.Contains("缺失")
-                    || line.Contains("回退") || line.Contains("不匹配")
-                    || line.Contains("error", StringComparison.OrdinalIgnoreCase)
-                    || hasWarning))
+                if (_firstProblem.Length == 0 && problem)
                     _firstProblem = Limit(line, 2048);
                 _totalLines++;
                 _lines.Enqueue(Limit(line, 512));

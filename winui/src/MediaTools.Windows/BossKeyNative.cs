@@ -103,7 +103,7 @@ namespace MediaTools.Windows.BossKey
                     || string.IsNullOrEmpty(a.DeviceId) || string.IsNullOrEmpty(a.InstanceId)))
                 throw new InvalidDataException("老板键恢复账本身份、版本或内容无效；原文件保留，停止启动。");
             _retryOnStartup = saved.RetryOnStartup;
-            Targets.LoadRecoveryOptions(saved.Options);
+            Targets.LoadRecoveryOptions(saved.Options, saved.RetryOnStartup);
             Targets.LoadRecovery(saved.Windows.Select(w => new BossKeyWindowSnapshot(w.Window, w.State)).ToArray());
             _tray.AddRange(saved.Tray); _audio.Load(saved.Audio);
         }
@@ -149,7 +149,7 @@ namespace MediaTools.Windows.BossKey
         {
             nint hwnd = (nint)snapshot.Window.Handle;
             error = CachedIdentity(snapshot.Window);
-            if (error != 0) return false;
+            if (error != 0 || !IsWindowVisible(hwnd)) return false;
             // ShowWindowAsync 返回是否成功投递，失败的窗口不能记入已隐藏列表或静音。
             if (ShowWindowAsync(hwnd, 0)) return true;
             error = Marshal.GetLastWin32Error();
@@ -169,6 +169,11 @@ namespace MediaTools.Windows.BossKey
             { error = Marshal.GetLastWin32Error(); return false; }
             if (saved.Foreground) SetForegroundWindow(hwnd);
             return true;
+        }
+        public bool IsRestoreConfirmed(BossKeyWindowSnapshot snapshot)
+        {
+            int identity = CachedIdentity(snapshot.Window);
+            return identity == 1400 || (identity == 0 && IsWindowVisible((nint)snapshot.Window.Handle));
         }
         private sealed record SavedWindow(Placement Placement, bool Foreground);
 

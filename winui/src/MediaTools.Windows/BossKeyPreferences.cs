@@ -156,12 +156,10 @@ namespace MediaTools.Windows.BossKey
                 // 早期单目标字段自动扩为集合，保留热键与保护配置。
                 if (bindings.Length == 0 && document.Binding is not null)
                     bindings = new[] { document.Binding };
-                BossKeyPacket.ValidateBindings(bindings);
                 BossKeyPreset[] presets = document.Presets ?? Array.Empty<BossKeyPreset>();
-                BossKeyPacket validation = new() { Kind = "configure", Presets = presets,
-                    SelectedPresetId = document.SelectedPresetId ?? "" };
-                validation.Validate();
-                Saved = new BossKeyChord(document.Modifiers, document.Key);
+                var chord = new BossKeyChord(document.Modifiers, document.Key);
+                BossKeyWire.ValidateConfiguration(bindings, document.Options, presets, document.SelectedPresetId ?? "", chord);
+                Saved = chord;
                 _bindings = bindings.ToArray();
                 Options = document.Options;
                 if (!config.TryGetProperty(nameof(Document.Options), out var options)
@@ -177,7 +175,8 @@ namespace MediaTools.Windows.BossKey
             }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
+            catch (InvalidDataException error) { LoadError = $"{error.Message}原文件未改，修复后重启。"; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
             { LoadError = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? "隔离模式老板键已关闭。" : $"老板键文件读取失败（0x{error.HResult:X8}）；原文件未改，修复后重启。"; }
         }
 
@@ -193,9 +192,7 @@ namespace MediaTools.Windows.BossKey
             if (!CanSave || _file is null) throw new InvalidOperationException(LoadError ?? "老板键设置不可写。");
             if (!chord.IsValid) throw new ArgumentException("热键无效。", nameof(chord));
             ArgumentNullException.ThrowIfNull(options);
-            BossKeyPacket.ValidateBindings(bindings);
-            var validation = new BossKeyPacket { Kind = "configure", Presets = presets, SelectedPresetId = selectedPresetId };
-            validation.Validate();
+            BossKeyWire.ValidateConfiguration(bindings, options, presets, selectedPresetId, chord);
             BossKeyBinding[] copy = bindings.ToArray();
             BossKeyPreset[] presetCopy = presets.Select(p => p with { TargetWindows = p.TargetWindows.ToArray() }).ToArray();
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);

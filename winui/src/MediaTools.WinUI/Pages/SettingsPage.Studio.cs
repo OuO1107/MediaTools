@@ -178,7 +178,7 @@ public sealed partial class SettingsPage
     }
     private async Task ProbeToolsAsync()
     {
-        if (_probing) return;
+        if (_probing || !IsLoaded || MainWindow.ActiveShell?.Tasks.Shutdown.IsCancellationRequested == true) return;
         _probing = true;
         try
         {
@@ -253,7 +253,7 @@ public sealed partial class SettingsPage
     {
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
         var updates = MainWindow.ActiveShell?.Updates;
-        if (updates?.Snapshot.Release is UpdateRelease release && SaveSettings(c => c.Updates.SkippedVersion = release.Version.Value)) updates.MarkSkipped();
+        if (updates?.Snapshot.Release is UpdateRelease release && SaveSettings(c => c.Updates.SkippedVersion = release.Version.Value, immediate: true)) updates.MarkSkipped();
     }
     private void OnOpenReleases(object sender, RoutedEventArgs args)
     {

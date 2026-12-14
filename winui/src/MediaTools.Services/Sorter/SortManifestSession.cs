@@ -8,6 +8,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MediaTools.Services.Ingest;
 
 namespace MediaTools.Modules.Sorter
 {
@@ -15,6 +16,7 @@ namespace MediaTools.Modules.Sorter
     public sealed class ExtensionSortResult : SortResult
     {
         public string LocationRecordPath { get; internal set; } = string.Empty;
+        internal string IntentId { get; set; } = string.Empty;
         public List<ExtensionSortOutcome> Outcomes { get; } = new();
         public List<string> EnumerationErrors { get; } = new();
     }
@@ -27,21 +29,33 @@ namespace MediaTools.Modules.Sorter
         public bool Copied { get; internal set; }
         public string MoveMethod { get; internal set; } = string.Empty;
         public bool RetainedCopy { get; internal set; }
+        public bool Cancelled { get; internal set; }
         public string Archive { get; internal set; } = string.Empty;
         public string Error { get; internal set; } = string.Empty;
     }
 
     internal static class ExtensionSortRecord
     {
+        // 先独立发布完整意图。旧读者只看 results-*.json，不会把 Pending 当作结果。
+        internal static string Begin(string root, ExtensionSortResult result)
+        {
+            string directory = SortManifestStore.CheckStatePath(SorterStatePaths.Locations(root));
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "pending-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+                + "-" + Guid.NewGuid().ToString("N") + ".json");
+            result.IntentId = Publish(path, new
+            {
+                SchemaVersion = 1, RecordType = "ExtensionSortIntent", UndoSupported = false,
+                Root = root, CreatedAt = DateTimeOffset.Now, State = "Pending", Files = result.Outcomes
+            });
+            return path;
+        }
+
         internal static string Save(string root, ExtensionSortResult result)
         {
-            // 位置记录改存 %LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\locations；
-            // 素材根里绝不新建 _extension_sort_results。
-            string directory = SorterStatePaths.Locations(root);
-            Directory.CreateDirectory(directory);
-            string path = Path.Combine(directory, "results-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
-                + "-" + Guid.NewGuid().ToString("N") + ".json");
-            // SchemaVersion 1 是既有只读位置投影协议。记录独立存放且无指纹，绝不交给撤销器。
+            string pending = SortManifestStore.CheckStatePath(result.LocationRecordPath);
+            string path = Path.Combine(SorterStatePaths.Locations(root), "results-" + Path.GetFileName(pending)["pending-".Length..]);
+            // 保持既有位置投影协议；该记录不能用于撤销。
             var entries = result.Outcomes.SelectMany(item =>
             {
                 var actions = new List<object>();
@@ -49,14 +63,42 @@ namespace MediaTools.Modules.Sorter
                 if (item.Archive.Length > 0) actions.Add(new { Kind = "Archive", item.Source, Target = item.Archive, State = "Applied", UndoState = "None" });
                 return actions;
             }).ToArray();
-            using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-            JsonSerializer.Serialize(output, new
+            Publish(path, new
             {
                 SchemaVersion = 1, RecordType = "ExtensionSortResult", UndoSupported = false,
-                Root = root, CreatedAt = DateTimeOffset.Now, State = result.Success ? "Completed" : "Interrupted", result.Message,
-                Entries = entries, Files = result.Outcomes, Errors = result.EnumerationErrors
+                Root = root, CreatedAt = DateTimeOffset.Now, State = result.Success ? "Completed" : "Interrupted",
+                result.Message, result.Cancelled, Entries = entries, Files = result.Outcomes, Errors = result.EnumerationErrors
             });
+            // 正式结果优先。清理失败仍可按相同的批次后缀核对两份记录。
+            try
+            {
+                using var intent = IngestFileIdentity.LockForMove(pending, result.IntentId);
+                OrientationFileSafety.RemoveTemporary(intent.SafeFileHandle);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            { result.Message += " 已保存结果，移动意图暂未清理：" + pending; }
             return path;
+        }
+
+        private static string Publish(string path, object record)
+        {
+            string temporary = SortManifestStore.CheckStatePath(path + ".tmp-" + Guid.NewGuid().ToString("N"));
+            using var output = OrientationFileSafety.CreateTemporary(temporary);
+            bool published = false;
+            try
+            {
+                string id = IngestFileIdentity.Read(output.SafeFileHandle);
+                JsonSerializer.Serialize(output, record);
+                output.Flush(true);
+                IngestFileIdentity.Move(output, SortManifestStore.CheckStatePath(path));
+                published = true;
+                return id;
+            }
+            finally
+            {
+                // 只处置本次独占创建的句柄，绝不再按路径查找和删除。
+                if (!published) OrientationFileSafety.RemoveTemporary(output.SafeFileHandle);
+            }
         }
     }
 
@@ -78,6 +120,7 @@ namespace MediaTools.Modules.Sorter
         private SortManifest _manifest;
         private bool _disposed;
         private bool _faulted;
+        private SortActionJournal? _journal;
         public string ManifestPath { get; }
 
         private SortManifestSession(string path, SortManifest manifest, FileStream batchLock, FileStream writerLock)
@@ -95,6 +138,7 @@ namespace MediaTools.Modules.Sorter
             FileStream? writerLock = null;
             try
             {
+                SorterService.RequireIsolatedInputRoot(root!);
                 root = SortManifestStore.CanonicalRoot(root);
                 string runId = Guid.NewGuid().ToString("N");
                 // 批次清单改存 %LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\batches；
@@ -114,7 +158,7 @@ namespace MediaTools.Modules.Sorter
                     CreatedAt = DateTimeOffset.Now, State = "Running", Entries = new List<SortManifestEntry>()
                 };
                 SortManifestSession session = new SortManifestSession(path, manifest, batchLock, writerLock);
-                session.Save();
+                session._journal = new SortActionJournal(path, manifest);
                 return session;
             }
             catch (Exception ex)
@@ -154,8 +198,9 @@ namespace MediaTools.Modules.Sorter
                     Sha256 = corrected.Sha256, Length = corrected.Length,
                     SourceSha256 = original.Sha256, SourceLength = original.Length, State = "Pending", UndoState = "None"
                 };
+                CheckTopology(entry.Source, entry.Target);
                 _manifest.Entries.Add(entry);
-                Save();
+                Record(entry, "Begin");
                 SortManifestStore.RequireSourceIdentity(source, entry);
                 SortManifestStore.RequireAbsent(target);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -167,7 +212,7 @@ namespace MediaTools.Modules.Sorter
                 SortManifestStore.RequireIdentity(target, entry);
                 SortManifestStore.RequireSourceIdentity(source, entry);
                 entry.State = "Applied";
-                Save();
+                Record(entry, "Applied");
             }
             catch (Exception error)
             {
@@ -198,8 +243,9 @@ namespace MediaTools.Modules.Sorter
                     Id = _manifest.Entries.Count + 1, Kind = kind, Source = source, Target = target,
                     Sha256 = identity.Sha256, Length = identity.Length, State = "Pending", UndoState = "None"
                 };
+                CheckTopology(entry.Source, entry.Target);
                 _manifest.Entries.Add(entry);
-                Save();
+                Record(entry, "Begin");
                 // Pending 已落盘后再次检查。失败不猜测动作是否发生，保留 Pending 供人工处理。
                 SortManifestStore.CheckPath(_manifest.Root, source);
                 SortManifestStore.CheckPath(_manifest.Root, target);
@@ -213,7 +259,7 @@ namespace MediaTools.Modules.Sorter
                 if (kind == "Copy") SortManifestStore.RequireIdentity(source, entry);
                 else SortManifestStore.RequireAbsent(source);
                 entry.State = "Applied";
-                Save();
+                Record(entry, "Applied");
             }
             catch (Exception ex)
             {
@@ -231,6 +277,8 @@ namespace MediaTools.Modules.Sorter
                 if (loaded.RunId != _manifest.RunId || !SortManifestStore.SamePath(loaded.Root, _manifest.Root)
                     || loaded.CreatedAt != _manifest.CreatedAt)
                     throw new IOException("整理记录身份已改变。");
+                _journal?.Dispose();
+                _journal = null;
                 _manifest = loaded;
             }
             catch (Exception ex)
@@ -255,20 +303,18 @@ namespace MediaTools.Modules.Sorter
             if (success && (_faulted || _manifest.Entries.Exists(e => e.State == "Pending")))
                 throw new SortManifestException("存在未确认动作，不能标记整理成功。", ManifestPath);
             _manifest.State = success ? "Completed" : "Interrupted";
-            Save();
+            SortActionJournal.Finish(ManifestPath, _manifest);
         }
 
-        private void Save()
+        private void Record(SortManifestEntry entry, string state)
         {
             RequireWriter();
-            var snapshot = _manifest.State == "Running" ? new SortManifest
+            try { (_journal ?? throw new IOException("整理日志已关闭。")).Append(entry, state); }
+            catch (Exception error)
             {
-                SchemaVersion = _manifest.SchemaVersion, RunId = _manifest.RunId, Root = _manifest.Root,
-                RootKey = _manifest.RootKey, CreatedAt = _manifest.CreatedAt,
-                State = "Interrupted", Entries = _manifest.Entries
-            } : _manifest;
-            try { SortManifestStore.Save(ManifestPath, snapshot); }
-            catch { _faulted = true; throw; }
+                _faulted = true;
+                throw new SortManifestException("整理日志保存失败：" + error.Message, ManifestPath, error);
+            }
         }
 
         private FileStream RequireWriter()
@@ -289,8 +335,12 @@ namespace MediaTools.Modules.Sorter
             if (_disposed) return;
             _disposed = true;
             // 不在 Dispose 中写盘；按 writer → 主锁的逆序释放，封闭会话也不补记。
-            try { _writerLock?.Dispose(); }
-            finally { _lock.Dispose(); }
+            try { _journal?.Dispose(); }
+            finally
+            {
+                try { _writerLock?.Dispose(); }
+                finally { _lock.Dispose(); }
+            }
         }
     }
 
@@ -299,6 +349,8 @@ namespace MediaTools.Modules.Sorter
         public SortManifest() { }
         public int SchemaVersion { get; set; }
         public string RunId { get; set; } = string.Empty;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? JournalId { get; set; }
         public string Root { get; set; } = string.Empty;
         /// <summary>素材根的 16 位哈希索引（SchemaVersion 3 起）；用于校验清单确实属于该根。</summary>
         public string RootKey { get; set; } = string.Empty;
@@ -392,10 +444,9 @@ namespace MediaTools.Modules.Sorter
             if (relative == "." || relative == ".." || Path.IsPathRooted(relative)
                 || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                 throw new IOException("路径越出整理根目录或指向根目录：" + path);
-            string first = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-            // 内部状态目录已搬出素材根，因此素材根内任何下划线前缀目录都不再是合法文件动作目标。
-            // 既挡住旧遗留，也挡住新逻辑误把记录写回素材目录。
-            if (!allowBatch && first.StartsWith('_'))
+            // 仅保留已知状态目录。相机文件 _DSC*.ARW 和用户目录 _外景 均为合法素材。
+            if (!allowBatch && relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Any(part => SorterStatePaths.LegacyFolders.Contains(part, StringComparer.OrdinalIgnoreCase)))
                 throw new IOException("文件动作不能指向素材根内的内部/批次目录：" + path);
             CheckNoReparse(full);
             return full;
@@ -493,6 +544,14 @@ namespace MediaTools.Modules.Sorter
         internal static Location ResolveLocation(string path)
         {
             path = AbsolutePath(path);
+            if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                string input = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "SorterInput");
+                string expected = SorterStatePaths.Batches(input);
+                if (!MediaTools.Core.AppPaths.IsPathWithinTestRoot(path)
+                    || !string.Equals(Path.GetDirectoryName(Path.GetDirectoryName(path)), expected, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("隔离撤销只允许 SorterInput 的状态清单。");
+            }
             if (Path.GetFileName(path) != "manifest.json") throw new IOException("记录文件名必须是 manifest.json。");
             string? batch = Path.GetDirectoryName(path);
             string? container = batch == null ? null : Path.GetDirectoryName(batch);
@@ -539,7 +598,12 @@ namespace MediaTools.Modules.Sorter
                     || schemaElement.ValueKind != JsonValueKind.Number || !schemaElement.TryGetInt32(out int schema)
                     || (schema != 1 && schema != 2 && schema != CurrentSchemaVersion))
                     throw new IOException("未知整理记录版本。");
-                if (schema >= CurrentSchemaVersion)
+                if (schema == CurrentSchemaVersion && value.TryGetProperty("JournalId", out var journal))
+                {
+                    if (journal.ValueKind != JsonValueKind.String) throw new IOException("清单日志字段无效。");
+                    RequireProperties(value, "SchemaVersion", "RunId", "Root", "RootKey", "CreatedAt", "State", "Entries", "JournalId");
+                }
+                else if (schema >= CurrentSchemaVersion)
                     RequireProperties(value, "SchemaVersion", "RunId", "Root", "RootKey", "CreatedAt", "State", "Entries");
                 else RequireProperties(value, "SchemaVersion", "RunId", "Root", "CreatedAt", "State", "Entries");
                 SortManifest? manifest = JsonSerializer.Deserialize<SortManifest>(value.GetRawText(), JsonOptions);
@@ -547,6 +611,7 @@ namespace MediaTools.Modules.Sorter
                 string? batchName = Path.GetFileName(Path.GetDirectoryName(path));
                 if (!IsRunId(manifest.RunId) || batchName == null || !batchName.EndsWith("-" + manifest.RunId, StringComparison.Ordinal))
                     throw new IOException("RunId 与批次目录不匹配。");
+                SorterService.RequireIsolatedInputRoot(manifest.Root);
                 string canonical = CanonicalRoot(manifest.Root);
                 if (location.Kind == LocationKind.LegacyInRoot)
                 {
@@ -574,11 +639,16 @@ namespace MediaTools.Modules.Sorter
                 if (!IsOneOf(manifest.State, "Running", "Completed", "Interrupted", "Undoing", "Undone", "UndoStopped")
                     || manifest.Entries == null || value.GetProperty("Entries").ValueKind != JsonValueKind.Array)
                     throw new IOException("批次状态或 Entries 无效。");
+                // 先核对原始 JSON 的字段，再对重放后的完整动作序列执行同一套校验。
+                JsonElement snapshot = value.GetProperty("Entries");
+                int snapshotCount = manifest.Entries.Count;
+                SortActionJournal.Replay(path, manifest);
                 int index = 0;
                 bool seenUndone = false;
                 HashSet<string> filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (JsonElement item in value.GetProperty("Entries").EnumerateArray())
+                while (index < manifest.Entries.Count)
                 {
+                    JsonElement item = index < snapshotCount ? snapshot[index] : JsonSerializer.SerializeToElement(manifest.Entries[index]);
                     bool transformed = schema >= 2 && item.TryGetProperty("SourceSha256", out _);
                     bool renamed = schema >= 3 && item.TryGetProperty("RenameId", out _);
                     if (renamed)

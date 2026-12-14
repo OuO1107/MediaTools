@@ -109,7 +109,7 @@ internal static class SettingsRestoreSelfTest
         File.WriteAllText(example.Tools.FfmpegPath, "只做定位，不执行");
         service.Save(example);
         var consumed = new SettingsService(store).Snapshot.Tools;
-        Check(ToolLocator.LocatePython(consumed, false).Path == example.Tools.PythonPath, "转换共用定位器消费保存后的 PythonPath");
+        Check(consumed.PythonPath == example.Tools.PythonPath, "原生转换仍保留历史 PythonPath，不启动解释器");
         Check(ToolLocator.LocateFfprobe(consumed, false).Path == example.Tools.FfprobePath, "共用定位器消费 FfprobePath");
         Check(ToolLocator.LocateFfmpeg(consumed, false).Path == example.Tools.FfmpegPath, "共用定位器消费 FfmpegPath");
         File.Delete(example.Tools.PythonPath); File.Delete(example.Tools.FfprobePath); File.Delete(example.Tools.FfmpegPath);
@@ -117,8 +117,8 @@ internal static class SettingsRestoreSelfTest
         try
         {
             Environment.SetEnvironmentVariable("PATH", "");
-            Check(!ToolLocator.LocatePython(consumed, false).Found && !ToolLocator.LocateFfprobe(consumed, false).Found
-                && !ToolLocator.LocateFfmpeg(consumed, false).Found, "三工具缺失不启动程序、不抛异常");
+            Check(!ToolLocator.LocateFfprobe(consumed, false).Found && !ToolLocator.LocateFfmpeg(consumed, false).Found,
+                "FFprobe、FFmpeg 缺失不启动程序、不抛异常");
         }
         finally { Environment.SetEnvironmentVariable("PATH", previousPath); }
 

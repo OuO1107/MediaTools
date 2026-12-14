@@ -20,6 +20,27 @@ internal static class CardIngestSelfTest
     private static void Ignore(IngestProgress progress) { }
     private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
+    private static void CreateFixtureLink(string link, string target)
+    {
+        try { File.CreateSymbolicLink(link, target); }
+        catch (IOException error) when (OperatingSystem.IsWindows() && (error.HResult & 0xffff) == 1314)
+        {
+            // 无文件符号链接特权时，使用指向同一个隔离根内目录的 NTFS 联接点验证拒绝路径。
+            string directory = Path.GetDirectoryName(target)!;
+            if (!MediaTools.Core.AppPaths.IsPathWithinTestRoot(directory) || !MediaTools.Core.AppPaths.IsPathWithinTestRoot(link)) throw;
+            var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
+            { UseShellExecute = false, CreateNoWindow = true };
+            start.Environment["LINK_FIXTURE"] = link;
+            start.Environment["TARGET_FIXTURE"] = directory;
+            foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
+                "New-Item -ItemType Junction -Path $env:LINK_FIXTURE -Target $env:TARGET_FIXTURE -ErrorAction Stop | Out-Null" }) start.ArgumentList.Add(arg);
+            using var process = System.Diagnostics.Process.Start(start)!;
+            if (!process.WaitForExit(10000) || process.ExitCode != 0) throw;
+            Console.WriteLine("本机没有文件符号链接权限，已创建隔离目录联接点。");
+        }
+        Check((File.GetAttributes(link) & FileAttributes.ReparsePoint) != 0, "试验对象必须是真实重解析点");
+    }
+
     public static async Task<int> Main(string[] args)
     {
         string fixture = Path.GetFullPath(args.Single());
@@ -81,8 +102,12 @@ internal static class CardIngestSelfTest
         File.Delete(retryFile.Destination); // 仅删除隔离夹具目标，模拟人工处理冲突。
         await service.RetryAsync(conflict, retryFile, Ignore, CancellationToken.None);
         Check(retryFile.State == IngestState.Copied && conflict.Files[1].State == IngestState.Conflict, "只重拷选中一项且不自动校验");
-        await service.VerifyAsync(conflict, Ignore, CancellationToken.None);
-        Check(retryFile.State == IngestState.Verified && !conflict.AllVerified, "选中项校验通过不掩盖其他冲突");
+        bool batchRejected = false;
+        try { await service.VerifyAsync(conflict, Ignore, CancellationToken.None); }
+        catch (InvalidOperationException) { batchRejected = true; }
+        var verified = await MediaTools.Services.Ingest.Sha256IngestVerifier.VerifyAsync(retryFile.Source, retryFile.Destination);
+        Check(batchRejected && verified.Passed && retryFile.State == IngestState.Copied && !conflict.AllVerified,
+            "选中项单独校验通过，整批仍有冲突，拒绝显示整批通过");
         Check(Hash(conflict.Files[1].Destination) == unaffected && Hash(firstManifest) == manifestBefore, "不碰其他目标与旧清单");
         bool rejected = false;
         try { await service.RetryAsync(conflict, new IngestFile { State = IngestState.Failed }, Ignore, CancellationToken.None); }
@@ -103,7 +128,9 @@ internal static class CardIngestSelfTest
         Check(cancelled.AllVerified, "补拷后仍须独立校验才通过");
 
         File.WriteAllText(Path.Combine(another, "corrupt.bin"), "拷完后的损坏必须被后台校验检出");
-        IngestSession corrupted = await service.StartAsync(another, day, Ignore, CancellationToken.None);
+        string corruptTarget = Path.Combine(fixture, "corrupt-target");
+        IngestSession corrupted = await service.StartAsync(another, corruptTarget, Ignore, CancellationToken.None, corruptTarget);
+        Check(corrupted.AllCopied, "坏件试验独立于前一批同名 big.bin，全部副本已发布");
         string corruptPath = corrupted.Files.Single(f => f.RelativePath == "corrupt.bin").Destination;
         byte[] corruptBytes = File.ReadAllBytes(corruptPath);
         corruptBytes[0] ^= 0xFF;
@@ -129,8 +156,9 @@ internal static class CardIngestSelfTest
             && !Directory.Exists(Path.Combine(fixture, "missing-root")), "目的地根不存在明确失败，不扫描不换盘");
         IngestSession overlap = await service.StartAsync(root, day, Ignore, CancellationToken.None);
         Check(overlap.Files.Count == 0 && overlap.Error.Contains("相互包含"), "阻止读写相互包含的路径");
-        IngestSession rootOverlap = await service.StartAsync(Path.GetPathRoot(fixture)!, day, Ignore, CancellationToken.None);
-        Check(rootOverlap.Files.Count == 0 && rootOverlap.Error.Contains("相互包含"), "盘根末尾分隔符不能绕过相互包含防护");
+        string parentWithSeparator = Path.TrimEndingDirectorySeparator(fixture) + Path.DirectorySeparatorChar;
+        IngestSession rootOverlap = await service.StartAsync(parentWithSeparator, day, Ignore, CancellationToken.None);
+        Check(rootOverlap.Files.Count == 0 && rootOverlap.Error.Contains("相互包含"), "带末尾分隔符的源目录不能绕过相互包含防护");
         var beforeScan = new CancellationTokenSource(); beforeScan.Cancel();
         IngestSession scanCancelled = await service.StartAsync(source, day, Ignore, beforeScan.Token);
         Check(!scanCancelled.EnumerationComplete && scanCancelled.Cancelled && !scanCancelled.AllVerified, "枚举前取消不伪造全量完成");
@@ -188,15 +216,15 @@ internal static class CardIngestSelfTest
             && Path.GetDirectoryName(rollover.Files[1].Destination) == service.GetDestination(clock), "逐文件实际日期落点");
 
         string links = Path.Combine(fixture, "links"); Directory.CreateDirectory(links);
-        File.CreateSymbolicLink(Path.Combine(links, "outside.txt"), original.Keys.First());
+        CreateFixtureLink(Path.Combine(links, "outside.txt"), original.Keys.First());
         IngestSession linked = await service.StartAsync(links, service.GetDestination(clock), Ignore, CancellationToken.None);
         Check(linked.Files.Single().State == IngestState.Unsupported && !linked.AllVerified, "不跟随源重解析点");
         string linkDestSource = Path.Combine(fixture, "link-destination-source"); Directory.CreateDirectory(linkDestSource);
         File.WriteAllText(Path.Combine(linkDestSource, "redirected.txt"), "不要写出目的地");
         string outside = Path.Combine(fixture, "outside"); Directory.CreateDirectory(outside);
-        File.CreateSymbolicLink(Path.Combine(service.GetDestination(clock), "redirected.txt"), Path.Combine(outside, "victim.txt"));
+        CreateFixtureLink(Path.Combine(service.GetDestination(clock), "redirected.txt"), Path.Combine(outside, "victim.txt"));
         IngestSession targetLink = await service.StartAsync(linkDestSource, service.GetDestination(clock), Ignore, CancellationToken.None);
-        Check(!targetLink.AllVerified && !File.Exists(Path.Combine(outside, "victim.txt")), "目标重解析点拒绝写出日期夹");
+        Check(!targetLink.AllCopied && !targetLink.AllVerified && !Directory.EnumerateFileSystemEntries(outside).Any(), "目标重解析点拒绝写出日期夹");
         Check(original.All(pair => Hash(pair.Key) == pair.Value), "所有源夹具经全部路径后哈希不变");
         Console.WriteLine($"PASS {_assertions} assertions：隔离临时文件服务自测；不是真卡或 Windows 验收。");
         return 0;

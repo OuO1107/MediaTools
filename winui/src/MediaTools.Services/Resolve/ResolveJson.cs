@@ -73,6 +73,47 @@ namespace MediaTools.Modules.Resolve
             return null;
         }
 
+        internal static double ProjectFps(JsonElement draft)
+        {
+            foreach (var node in new[] { draft, Get(draft, "config"), Get(draft, "project_settings"), Get(draft, "sequence"), Get(draft, "timeline") })
+                foreach (string key in new[] { "fps", "frame_rate", "framerate" })
+                {
+                    JsonElement value = Get(node, key);
+                    if (value.ValueKind is JsonValueKind.Number or JsonValueKind.String && Number(value) is double fps && fps is >= 1 and <= 240)
+                        return fps;
+                }
+            return 30;
+        }
+
+        internal static bool Enabled(JsonElement item)
+        {
+            foreach (string key in new[] { "enable", "enabled", "visible", "is_visible" })
+                if (Get(item, key).ValueKind == JsonValueKind.False) return false;
+            return true;
+        }
+
+        internal static bool Audible(JsonElement item)
+        {
+            foreach (string key in new[] { "mute", "muted", "is_mute", "is_muted" })
+                if (Get(item, key).ValueKind == JsonValueKind.True) return false;
+            foreach (string key in new[] { "volume", "audio_volume", "sound_volume" })
+                if (Number(Get(item, key)) is <= 0.0001) return false;
+            return true;
+        }
+
+        internal static string EffectLabel(string section) => section switch
+        {
+            "transitions" => "转场", "masks" or "common_mask" => "蒙版", "effects" or "filters" => "滤镜",
+            "video_effects" or "audio_effects" => "效果", "stickers" => "贴纸", "templates" => "剪映模板",
+            "drafts" or "subdrafts" or "compound_clips" => "复合片段",
+            "speeds" => "变速", _ => ""
+        };
+
+        internal static bool IsCompound(JsonElement item) => Get(item, "is_compound").ValueKind == JsonValueKind.True
+            || FirstString(item, new[] { "draft_id", "subdraft_id", "compound_id" }) != null
+            || Get(item, "draft").ValueKind == JsonValueKind.Object
+            || FirstValue(item, "type") is "compound" or "compound_clip" or "subdraft";
+
         internal static long Integer(JsonElement value, long fallback = 0)
         {
             double? number = Number(value);

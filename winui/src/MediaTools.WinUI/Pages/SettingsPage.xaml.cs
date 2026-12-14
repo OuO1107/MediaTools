@@ -72,14 +72,25 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedTo(NavigationEventArgs args)
         {
             base.OnNavigatedTo(args);
+            _settings.DeferredSaveFailed += OnDeferredSaveFailed;
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             _bringToolsIntoView = args.Parameter is string section && section == "tools";
             if (MainWindow.ActiveShell is MainWindow shell) { shell.Updates.Changed += ShowUpdate; ShowUpdate(shell.Updates.Snapshot); }
             if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) ShowTokenState();
         }
 
+        private void OnDeferredSaveFailed(Exception error) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!IsLoaded) return;
+            ShowSavedSettings();
+            try { _app.ApplyTheme(); }
+            catch (Exception themeError) { _app.ReportRuntimeFailure("恢复外观失败。", themeError); }
+            ShowError("偏好更改未写入，已恢复上次保存的设置。" + error.Message, "保存失败", notify: false);
+        });
+
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
+            _settings.DeferredSaveFailed -= OnDeferredSaveFailed;
             _configuration?.Cancel();
             if (MainWindow.ActiveShell is MainWindow shell) shell.Updates.Changed -= ShowUpdate;
             if (_hasAccentPreview && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) _app.ApplyTheme();
@@ -103,7 +114,7 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
-        private void ShowSavedSettings()
+        private void ShowSavedSettings(bool refreshTools = true)
         {
             _updating = true;
             try
@@ -151,7 +162,10 @@ namespace MediaTools.WinUI.Pages
                     ResetTokenButton.Visibility = Visibility.Collapsed;
                     ClearTokenButton.Visibility = Visibility.Collapsed;
                 }
-                if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) ShowTools(saved.Tools);
+                if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                {
+                    if (refreshTools) ShowTools(saved.Tools);
+                }
                 else
                 {
                     DependencyStatus.Text = "隔离测试期间已停用工具探测";
@@ -276,7 +290,7 @@ namespace MediaTools.WinUI.Pages
                 }
                 // COM 枚举/注册不占 UI 线程；期间禁用本页编辑，保存仍取最新完整快照。
                 rollback = await Task.Run(() => new StartupRegistration().SetEnabled(enabled));
-                if (SaveSettings(candidate => candidate.Startup.StartWithWindows = enabled)) rollback = null;
+                if (SaveSettings(candidate => candidate.Startup.StartWithWindows = enabled, immediate: true)) rollback = null;
                 else await Task.Run(rollback);
             }
             catch (Exception error)
@@ -292,14 +306,18 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
-        private bool SaveSettings(Action<WinUiSettings> change, bool appearance = false)
+        private bool SaveSettings(Action<WinUiSettings> change, bool appearance = false, bool immediate = false, bool refreshTools = false)
         {
             // 初始化/恢复快照触发的事件不能反向覆盖其他段。
             if (_updating || !_settings.CanSave) return false;
             var candidate = _settings.Snapshot;
             change(candidate);
-            try { _settings.Save(candidate); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            try
+            {
+                if (immediate) _settings.Save(candidate);
+                else _settings.SaveDeferred(candidate);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
                 or JsonException or InvalidOperationException or NotSupportedException)
             {
                 if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
@@ -307,7 +325,7 @@ namespace MediaTools.WinUI.Pages
                 // 不在 RadioButtons 的 SelectionChanged 内同步改回 SelectedIndex；
                 // 控件内部还未完成选择，重入会留下旧索引与新按钮不一致。
                 // 等本次选择完成后，再统一回放已保存快照。
-                DispatcherQueue.TryEnqueue(ShowSavedSettings);
+                DispatcherQueue.TryEnqueue(() => ShowSavedSettings());
                 ShowError($"更改未保存，已恢复上次设置。请检查本地目录权限或磁盘空间后重试。（0x{error.HResult:X8}）");
                 return false;
             }
@@ -323,11 +341,11 @@ namespace MediaTools.WinUI.Pages
                     return true;
                 }
             }
-            ShowSavedSettings();
+            ShowSavedSettings(refreshTools);
             SettingsFeedback.IsOpen = false;
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
                 ToolTipService.SetToolTip(SettingsLocation, "隔离设置只保存在本轮 TestRoot 中。");
-            else _ = ProbeToolsAsync();
+            else if (refreshTools) _ = ProbeToolsAsync();
             return true;
         }
 
@@ -381,7 +399,7 @@ namespace MediaTools.WinUI.Pages
         {
             if (tool == "ffprobe") candidate.Tools.FfprobePath = path;
             else if (tool == "ffmpeg") candidate.Tools.FfmpegPath = path;
-        });
+        }, refreshTools: true);
 
         private void OnOpenLogsFolder(object sender, RoutedEventArgs args)
         {

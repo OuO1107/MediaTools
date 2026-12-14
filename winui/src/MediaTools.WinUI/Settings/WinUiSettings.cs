@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediaTools.Core.Settings;
@@ -14,6 +15,7 @@ namespace MediaTools.WinUI.Settings
         public string Reason { get; set; } = "";
         public string Title { get; set; } = "";
         public string ProcessPath { get; set; } = "";
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public JsonElement Original { get; set; }
         public string ResolvedBindingId { get; set; } = "";
         public override string ToString() => $"{Index + 1}. {Title} · {Reason}";
@@ -24,12 +26,20 @@ namespace MediaTools.WinUI.Settings
     {
         public string SourcePath { get; set; } = "";
         public string OriginalJson { get; set; } = "";
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public JsonElement BossKeyCandidate { get; set; }
         public bool HotkeyNeedsRebind { get; set; }
         public bool StartupHandoffPending { get; set; }
         public LegacyPendingBinding[] PendingBindings { get; set; } = Array.Empty<LegacyPendingBinding>();
+        internal void Validate()
+        {
+            if (PendingBindings is null || Array.Exists(PendingBindings, item => item is null))
+                throw new InvalidDataException("旧设置待迁移绑定包含空列表或空项，已切换为只读，原文件未改动。");
+        }
+
         public LegacyMigrationRecord Copy()
         {
+            Validate();
             var copy = (LegacyMigrationRecord)MemberwiseClone();
             copy.PendingBindings = Array.ConvertAll(PendingBindings, item => item.Copy());
             return copy;
@@ -60,8 +70,18 @@ namespace MediaTools.WinUI.Settings
         public WorkspaceOptions Workspace { get; set; } = new WorkspaceOptions();
         public UpdateOptions Updates { get; set; } = new UpdateOptions();
 
+        // 仅可编辑的快照引用初始版本，内部版本不可变，不写入 JSON。
+        internal WinUiSettings? Baseline { get; set; }
+        internal WinUiSettings Snapshot()
+        {
+            var copy = Copy();
+            copy.Baseline = this;
+            return copy;
+        }
+
         public void Normalize()
         {
+            LegacyMigration?.Validate();
             if (ThemeMode is not ("System" or "Light" or "Dark"))
             {
                 ThemeMode = "System";
@@ -145,6 +165,7 @@ namespace MediaTools.WinUI.Settings
                 LastManifestPath = source.LastManifestPath,
                 OrientationMode = source.OrientationMode,
                 SortByOrientation = source.SortByOrientation,
+                DryRun = source.DryRun,
                 FfprobePath = source.FfprobePath,
                 GroupMode = source.GroupMode,
                 Workers = source.Workers,

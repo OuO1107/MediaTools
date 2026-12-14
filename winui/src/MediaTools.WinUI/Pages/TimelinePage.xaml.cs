@@ -39,8 +39,10 @@ namespace MediaTools.WinUI.Pages
         private string? _pendingDraft;
         private bool _canvasResourcesSubscribed;
 
+        private long _operationVersion;
+        private static CancellationToken Shutdown => MainWindow.ActiveShell?.Tasks.Shutdown ?? CancellationToken.None;
         private bool IsBusy => _cancellation is not null;
-        private bool IsLocked => IsBusy || _scanning || _selecting || _opening;
+        private bool IsLocked => IsBusy || _scanning || _selecting || _opening || Shutdown.IsCancellationRequested;
 
         public TimelinePage()
         {
@@ -118,7 +120,7 @@ namespace MediaTools.WinUI.Pages
             bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
             RootPathBox.IsEnabled = !IsLocked && !testIsolation;
             PickRootButton.IsEnabled = !IsLocked && !testIsolation;
-            ScanButton.IsEnabled = !IsLocked && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(RootPathBox.Text);
+            ScanButton.IsEnabled = !IsLocked && (!testIsolation || global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(RootPathBox.Text));
             DraftList.IsEnabled = !IsLocked;
             DraftSearch.IsEnabled = !IsLocked;
             TimecodeBox.IsEnabled = !IsLocked;
@@ -130,7 +132,7 @@ namespace MediaTools.WinUI.Pages
             CancelButton.Visibility = _converting ? Visibility.Visible : Visibility.Collapsed;
             CancelButton.IsEnabled = _converting && IsBusy && !_cancellation!.IsCancellationRequested;
             OpenOutputButton.IsEnabled = !testIsolation && !IsLocked && !string.IsNullOrWhiteSpace(_resultOutput);
-            DoneOpenOutputButton.IsEnabled = !testIsolation;
+            DoneOpenOutputButton.IsEnabled = OpenOutputButton.IsEnabled;
             if (_isActive && _pendingDraft is string path && !IsLocked)
             {
                 _pendingDraft = null; RootPathBox.Text = path; _ = DiscoverAsync(path);
@@ -256,7 +258,9 @@ namespace MediaTools.WinUI.Pages
             }
             if (IsLocked || _scanning) return;
             _scanning = true;
-            PageFeedback.IsOpen = false;
+            var shutdown = Shutdown;
+            ResetDraftResult();
+            _drafts = new();
             DraftList.ItemsSource = null;
             DraftList.Visibility = Visibility.Collapsed;
             DraftsEmptyText.Text = "正在发现草稿…";
@@ -276,13 +280,26 @@ namespace MediaTools.WinUI.Pages
                         throw new ArgumentException("路径不存在，或不是目录／draft_content.json 文件。");
                     var discovered = new DraftDiscoveryService().Scan(full, refresh);
                     foreach (var project in discovered)
-                        project.Drafts = project.Drafts.Select(draft => (DraftEntry)Stage4DraftDisplay.Create(draft)).ToList();
+                    {
+                        for (int index = 0; index < project.Drafts.Count; index++)
+                        {
+                            shutdown.ThrowIfCancellationRequested();
+                            var draft = project.Drafts[index];
+                            try { project.Drafts[index] = Stage4DraftDisplay.Create(draft); }
+                            catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                            {
+                                // 单项失败保留列表位置，选中时可以看到原因。
+                                draft.Subtitle = "预览失败：" + error.Message;
+                            }
+                        }
+                    }
                     return (full, projects: discovered);
-                });
+                }, shutdown);
+                if (shutdown.IsCancellationRequested) return;
                 HomePageSupport.SetActiveDraftRoot(projects.full);
                 var saved = _settings.Snapshot;
                 saved.Workspace.DraftRoot = projects.full;
-                if (_settings.CanSave) _settings.Save(saved);
+                if (_settings.CanSave) _settings.SaveDeferred(saved);
                 var drafts = TimelinePageSupport.Flatten(projects.projects);
                 _drafts = drafts;
                 DraftList.ItemsSource = drafts;
@@ -297,6 +314,7 @@ namespace MediaTools.WinUI.Pages
                 DraftsEmptyText.Text = "没有发现可选草稿。请检查路径、读取权限与 4 层深度限制。";
                 StatusText.Text = $"发现 {projects.projects.Count} 个工程、{drafts.Count} 条时间线。";
             }
+            catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }
             catch (Exception error)
             {
                 DraftsEmptyText.Text = "发现失败，请检查路径后重试。";
@@ -312,14 +330,34 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
+        private void ResetDraftResult()
+        {
+            _operationVersion++;
+            _resultOutput = string.Empty;
+            _feedback = null;
+            PageFeedback.IsOpen = ResultFeedback.IsOpen = false;
+            PageFeedback.Title = PageFeedback.Message = ResultFeedback.Title = ResultFeedback.Message = string.Empty;
+            StatusText.Text = CurrentItemText.Text = ResultOutputText.Text = DetailsText.Text = DonePath.Text = string.Empty;
+            ResultText.Text = "等待转换";
+            DetailsPanel.Visibility = DoneCard.Visibility = ResultOutputText.Visibility = Visibility.Collapsed;
+            if (!_scanning)
+            {
+                OperationProgress.Visibility = Visibility.Collapsed;
+                OperationProgress.IsIndeterminate = false;
+                OperationProgress.Value = 0;
+            }
+        }
+
         private void OnDraftSelectionChanged(object sender, SelectionChangedEventArgs args)
         {
+            if (_loadingSettings || Shutdown.IsCancellationRequested) return;
+            ResetDraftResult();
             if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                 && _settings is not null && _settings.CanSave && DraftList.SelectedItem is DraftEntry selected)
             {
                 var saved = _settings.Snapshot;
                 saved.Workspace.LastSelectedDraft = selected.JsonPath;
-                try { _settings.Save(saved); }
+                try { _settings.SaveDeferred(saved); }
                 catch (Exception error) { ShowPageError("草稿选择未记住", error.Message); }
             }
             foreach (var draft in _drafts.OfType<Stage4DraftDisplay>()) draft.Select(draft==DraftList.SelectedItem);
@@ -363,7 +401,7 @@ namespace MediaTools.WinUI.Pages
                 current.Resolve.TimecodeMode = TimecodeBox.SelectedIndex == 1 ? 1 : 0;
                 current.Resolve.OutputDirectory = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "TimelineOutput");
                 current.Resolve.OpenOutputAfterConvert = false;
-                try { _settings.Save(current); }
+                try { _settings.SaveDeferred(current); }
                 catch (Exception error) { ShowPageError("转换设置未保存", error.Message); }
                 return;
             }
@@ -371,7 +409,7 @@ namespace MediaTools.WinUI.Pages
             saved.Resolve.TimecodeMode = TimecodeBox.SelectedIndex == 1 ? 1 : 0;
             saved.Resolve.OutputDirectory = OutputPathBox.Text.Trim();
             saved.Resolve.OpenOutputAfterConvert = OpenAfterBox.IsOn;
-            try { _settings.Save(saved); }
+            try { _settings.SaveDeferred(saved); }
             catch (Exception error) { ShowPageError("转换设置未保存", error.Message); }
         }
 
@@ -380,7 +418,8 @@ namespace MediaTools.WinUI.Pages
             if (DraftList.SelectedItem is DraftEntry draft)
             {
                 SelectedDraftText.Text = draft.DisplayTitle + "\n草稿：" + draft.JsonPath;
-                OutputPreviewText.Text = "实际输出目录：" + TimelinePageSupport.OutputFor(draft, OutputPathBox.Text);
+                OutputPreviewText.Text = _resultOutput.Length > 0 ? "本次输出目录：" + _resultOutput
+                    : "将在此目录新建版本：" + TimelinePageSupport.OutputFor(draft, OutputPathBox.Text);
             }
             else
             {
@@ -398,9 +437,9 @@ namespace MediaTools.WinUI.Pages
                 ShowPageError("隔离草稿不可转换", "请重新发现 TestRoot 内的明文草稿，并检查隔离输出目录。");
                 return;
             }
-            if (!Directory.Exists(RootPathBox.Text))
+            if (!Directory.Exists(RootPathBox.Text) && !File.Exists(RootPathBox.Text))
             {
-                ShowPageError("草稿根目录不可用", "请先发现测试根内的夹具草稿。");
+                ShowPageError("草稿根目录不可用", "请重新选择草稿或草稿目录。");
                 return;
             }
             SaveResolveSettings();
@@ -416,14 +455,21 @@ namespace MediaTools.WinUI.Pages
                 return;
             }
             ToolOptions tools = _settings.Snapshot.Tools;
-            var cancellation = new CancellationTokenSource();
+            var shutdown = Shutdown;
+            if (shutdown.IsCancellationRequested) return;
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
+            long operation = ++_operationVersion;
+            string jsonPath = draft.JsonPath;
+            bool IsCurrent() => operation == _operationVersion && DraftList.SelectedItem is DraftEntry selected
+                && string.Equals(jsonPath, selected.JsonPath, StringComparison.OrdinalIgnoreCase);
             var feedback = new TimelineFeedback();
             int cancellationObserved = 0;
             _cancellation = cancellation;
             _converting = true;
-            ResetClipSweep();
+            ResetClipSweep(beginConversion: true);
             _feedback = feedback;
-            _resultOutput = string.Empty;
+            _resultOutput = DonePath.Text = string.Empty;
+            ShowSelectedDraft();
             PageFeedback.IsOpen = false;
             ResultFeedback.IsOpen = false;
             ResultText.Text = "正在转换所选时间线，最终结果尚未返回。";
@@ -445,6 +491,7 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 _shellTask = MainWindow.ActiveShell?.Tasks.Begin("timeline", "时间线转换");
+                cancellation.Token.ThrowIfCancellationRequested();
                 ConvertResult result = await Task.Run(() =>
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
@@ -454,7 +501,7 @@ namespace MediaTools.WinUI.Pages
                         throw new ArgumentException("输出目录须为完整路径，路径不能含引号或换行。");
                     return new ResolveConversionService().Convert(new ResolveConversionRequest
                         {
-                            InputPath = draft.JsonPath,
+                            InputPath = jsonPath,
                             OutputDirectory = output,
                             OutputTypes = options.TimecodeMode == 1 ? "audio_comp" : "audio_df",
                             FfprobePath = testIsolation ? string.Empty : ToolLocator.LocateFfprobe(tools, false).Path
@@ -465,12 +512,13 @@ namespace MediaTools.WinUI.Pages
                             Interlocked.Exchange(ref cancellationObserved, 1);
                             return true;
                         });
-                });
+                }, cancellation.Token);
+                if (!IsCurrent()) return;
                 // 服务返回即结束可取消阶段；打开目录期间不能再改写转换状态。
                 _converting = false;
                 _progressTimer.Stop();
                 UpdateControls();
-                bool cancelled = cancellationObserved != 0;
+                bool cancelled = !result.Success && cancellationObserved != 0;
                 feedback.Log(result.Message);
                 ResultText.Text = TimelinePageSupport.DescribeResult(result,
                     cancelled || result.Success && cancellation.IsCancellationRequested, output);
@@ -478,7 +526,7 @@ namespace MediaTools.WinUI.Pages
                 if (!result.Success)
                 {
                     ResultFeedback.Severity = cancelled ? InfoBarSeverity.Warning : InfoBarSeverity.Error;
-                    ResultFeedback.Title = cancelled ? "转换已取消，部分输出未核验" : "转换失败，不能视为完成";
+                    ResultFeedback.Title = cancelled ? "转换已取消，未发布本次结果" : "转换失败，不能视为完成";
                 }
                 else
                 {
@@ -490,35 +538,39 @@ namespace MediaTools.WinUI.Pages
                 ResultFeedback.IsOpen = true;
                 StatusText.Text = ResultFeedback.Title;
                 DetailsPanel.Visibility = Visibility.Collapsed;
-                DraftTag.Text = cancelled || cancellation.IsCancellationRequested ? "CANCELLED" : result.Success ? "RESOLVE READY" : "FAILED";
-                if (result.Success && !cancelled && !cancellation.IsCancellationRequested)
+                DraftTag.Text = result.Success ? "RESOLVE READY" : cancelled ? "CANCELLED" : "FAILED";
+                if (result.Success)
                 {
                     _scrubPercent = 100;
-                    ShowDoneCard(output);
+                    _resultOutput = result.OutputDirectory;
+                    ShowDoneCard(options.TimecodeMode == 1 ? result.Summary.BackupXml : result.Summary.FinalXml);
                     MainWindow.ActiveShell?.ShowToast(needsAttention ? "转换返回成功，请核对异常日志与输出" : "XML 已生成，请在达芬奇：文件 → 导入 → 时间线");
                 }
                 // 不用成功 Toast 掩盖失败；取消请求即使较晚到达也不自动打开。
                 if (result.Success && !cancellation.IsCancellationRequested && options.OpenOutputAfterConvert)
-                    await OpenDirectoryAsync(output);
+                    await OpenDirectoryAsync(_resultOutput);
             }
             catch (OperationCanceledException)
             {
-                ShowStoppedResult("转换启动前已取消", "尚未调用转换服务；没有开始本次转换。", InfoBarSeverity.Warning);
+                if (IsCurrent()) ShowStoppedResult("转换启动前已取消", "尚未调用转换服务；没有开始本次转换。", InfoBarSeverity.Warning);
             }
             catch (Exception error)
             {
                 feedback.Log("转换调用失败：" + error.Message);
-                ShowStoppedResult("转换调用失败", error.Message
-                    + "\n可能已有部分输出，未提供完整产物计数；不会自动清理，请检查后再导入。", InfoBarSeverity.Error);
+                if (IsCurrent()) ShowStoppedResult("转换调用失败", error.Message, InfoBarSeverity.Error);
             }
             finally
             {
                 _progressTimer.Stop();
-                DetailsText.Text = feedback.DescribeLog();
-                if (DetailsText.Text.Length == 0) DetailsText.Text = "服务未提供更多日志，请查看上方结果与输出目录。";
-                _resultOutput = output;
                 _shellTask?.Dispose(); _shellTask = null;
-                ResultOutputText.Text = "本次输出目录：" + _resultOutput;
+                if (IsCurrent())
+                {
+                    DetailsText.Text = feedback.DescribeLog();
+                    if (DetailsText.Text.Length == 0) DetailsText.Text = "服务未提供更多日志，请查看上方结果。";
+                    ResultOutputText.Text = _resultOutput.Length == 0 ? string.Empty : "本次输出目录：" + _resultOutput;
+                    ResultOutputText.Visibility = _resultOutput.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+                    ShowSelectedDraft();
+                }
                 OperationProgress.Visibility = Visibility.Collapsed;
                 _feedback = null;
                 _converting = false;
@@ -558,7 +610,7 @@ namespace MediaTools.WinUI.Pages
         {
             if (!_converting) return;
             _cancellation?.Cancel();
-            StatusText.Text = "已请求取消，正在等待服务返回；部分输出保留，未确认子进程完全退出。";
+            StatusText.Text = "已请求取消，正在等待服务确认本次是否已发布。";
             UpdateControls();
         }
 
@@ -577,6 +629,7 @@ namespace MediaTools.WinUI.Pages
 
         private async Task OpenDirectoryAsync(string path)
         {
+            if (Shutdown.IsCancellationRequested) return;
             try
             {
                 await Task.Run(() =>
