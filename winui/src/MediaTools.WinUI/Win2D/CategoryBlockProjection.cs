@@ -13,6 +13,8 @@ internal enum CategoryBlockKind { Horizontal, Vertical, Square, Image, Review }
 internal sealed record CategoryBlockGroup(string Name, IReadOnlyList<CategoryBlockKind> Items)
 {
     public string Target { get; init; } = string.Empty;
+    public IReadOnlyList<MediaFile> Files { get; init; } = Array.Empty<MediaFile>();
+    public long TotalBytes { get; init; }
 }
 
 /// <summary>把服务返回的实际分类映射到画布几何；不探测媒体内容，也不补猜未知方向。</summary>
@@ -26,10 +28,28 @@ internal static class CategoryBlockProjection
     public static IReadOnlyList<CategoryBlockKind> ProjectFiles(IEnumerable<MediaFile> files) =>
         files.Select(Project).ToArray();
 
-    public static IReadOnlyList<CategoryBlockGroup> GroupFiles(IEnumerable<MediaFile> files) => files
-        .GroupBy(GroupKey, StringComparer.OrdinalIgnoreCase)
-        .Select(group => new CategoryBlockGroup(Path.GetFileName(group.Key), ProjectFiles(group)) { Target = group.Key })
-        .ToArray();
+    public static IReadOnlyList<CategoryBlockGroup> GroupFiles(IEnumerable<MediaFile> files, int sortMode = 0)
+    {
+        var groups = files
+            .GroupBy(GroupKey, StringComparer.OrdinalIgnoreCase)
+            .Select(group =>
+            {
+                var fileList = group.ToArray();
+                return new CategoryBlockGroup(Path.GetFileName(group.Key), ProjectFiles(fileList))
+                {
+                    Target = group.Key,
+                    Files = fileList,
+                    TotalBytes = fileList.Sum(f => Math.Max(0, f.SourceLength))
+                };
+            });
+        return (sortMode switch
+        {
+            1 => groups.OrderByDescending(g => g.Items.Count).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase),
+            2 => groups.OrderByDescending(g => g.TotalBytes).ThenByDescending(g => g.Items.Count),
+            3 => groups.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase),
+            _ => groups
+        }).ToArray();
+    }
 
     public static IReadOnlyList<double> NormalizeShares(IEnumerable<double>? values)
     {

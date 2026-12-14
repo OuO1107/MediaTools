@@ -123,6 +123,9 @@ namespace MediaTools.WinUI.Pages
             ScanButton.IsEnabled = !IsLocked && (!testIsolation || global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(RootPathBox.Text));
             DraftList.IsEnabled = !IsLocked;
             DraftSearch.IsEnabled = !IsLocked;
+            if (DraftSortBox is not null) DraftSortBox.IsEnabled = !IsLocked;
+            if (FilterAllButton is not null) FilterAllButton.IsEnabled = FilterReadyButton.IsEnabled = FilterFlagsButton.IsEnabled = !IsLocked;
+            if (ExpandTracksButton is not null) ExpandTracksButton.IsEnabled = !IsLocked;
             TimecodeBox.IsEnabled = !IsLocked;
             OutputPathBox.IsEnabled = !IsLocked && !testIsolation;
             PickOutputButton.IsEnabled = !IsLocked && !testIsolation;
@@ -143,7 +146,7 @@ namespace MediaTools.WinUI.Pages
 
         // 只放行已成功预览的隔离草稿。点击后服务会重新读取原件并逐项检查媒体引用。
         private bool CanConvertTestDraft(DraftEntry draft) =>
-            draft is Stage4DraftDisplay display && display.Timeline.Error.Length == 0
+            draft is Stage4DraftDisplay display && !display.HasError
             && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(RootPathBox.Text)
             && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(draft.JsonPath)
             && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(OutputPathBox.Text);
@@ -291,7 +294,7 @@ namespace MediaTools.WinUI.Pages
                             catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
                             {
                                 // 单项失败保留列表位置，选中时可以看到原因。
-                                draft.Subtitle = "预览失败：" + error.Message;
+                                project.Drafts[index] = Stage4DraftDisplay.CreateFallback(draft, error.Message);
                             }
                         }
                     }
@@ -304,16 +307,11 @@ namespace MediaTools.WinUI.Pages
                 if (_settings.CanSave) _settings.SaveDeferred(saved);
                 var drafts = TimelinePageSupport.Flatten(projects.projects);
                 _drafts = drafts;
-                DraftList.ItemsSource = drafts;
-                StudioAutomationIds.Hook(DraftList, "TimelineDraft", item => (item as DraftEntry)?.JsonPath,
-                    item => (item as DraftEntry)?.DisplayTitle);
                 DraftSearch.PlaceholderText = $"搜索 {drafts.Count} 个草稿";
-                if (drafts.Count == 1) DraftList.SelectedIndex = 0;
-                else DraftList.SelectedItem = drafts.FirstOrDefault(draft => string.Equals(draft.JsonPath,
-                    saved.Workspace.LastSelectedDraft, StringComparison.OrdinalIgnoreCase));
-                DraftList.Visibility = drafts.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-                DraftsEmptyText.Visibility = drafts.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-                DraftsEmptyText.Text = "没有发现可选草稿。请检查路径、读取权限与 4 层深度限制。";
+                string rememberedPath = saved.Workspace.LastSelectedDraft;
+                ApplyDraftFilterAndSort(preferSelectedPath: drafts.Count == 1 ? drafts[0].JsonPath : rememberedPath);
+                if (drafts.Count == 0)
+                    DraftsEmptyText.Text = "没有发现可选草稿。请检查路径、读取权限与 4 层深度限制。";
                 StatusText.Text = $"发现 {projects.projects.Count} 个工程、{drafts.Count} 条时间线。";
             }
             catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }

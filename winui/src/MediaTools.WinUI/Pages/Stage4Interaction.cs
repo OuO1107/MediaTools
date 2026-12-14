@@ -45,7 +45,7 @@ internal sealed class Stage4CompareState
     internal bool OriginalHeld { get; private set; }
     internal bool Active { get; private set; }
     internal string VisibleMode => OriginalHeld ? "original" : Mode;
-    internal void Select(string mode) { if (mode is "wipe" or "original" or "result") Mode = mode; }
+    internal void Select(string mode) { if (mode is "wipe" or "side" or "original" or "result") Mode = mode; }
     internal void Move(double percent) => Split = Math.Clamp(percent, 5, 95);
     internal void Center() => Split = 50;
     internal void Hold(bool held) => OriginalHeld = Active && held;

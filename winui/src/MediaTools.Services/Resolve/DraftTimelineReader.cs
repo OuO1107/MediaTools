@@ -57,6 +57,11 @@ public sealed class Stage4Timeline
         { return new() { Error = "草稿读取失败：" + error.Message }; }
     }
 
+    // 剪映会为带类型的空轨省略 segments。显式写入 null 或错误类型仍按坏轨处理。
+    public static bool IsEmptyTrack(JsonElement track) =>
+        ResolveJson.Get(track, "type") is { ValueKind: JsonValueKind.String } type && !string.IsNullOrWhiteSpace(type.GetString())
+        && !track.TryGetProperty("segments", out _);
+
     public static Stage4Timeline Parse(JsonElement root) => Parse(root, null);
 
     public static Stage4Timeline Parse(JsonElement root, string? path)
@@ -78,9 +83,10 @@ public sealed class Stage4Timeline
         if (root.TryGetProperty("tracks", out var tracks) && tracks.ValueKind == JsonValueKind.Array)
             foreach (var track in tracks.EnumerateArray())
             {
-                if (track.ValueKind != JsonValueKind.Object || !track.TryGetProperty("segments", out var segments)
-                    || segments.ValueKind != JsonValueKind.Array)
+                var segments = ResolveJson.Get(track, "segments");
+                if (segments.ValueKind != JsonValueKind.Array)
                 {
+                    if (IsEmptyTrack(track)) continue;
                     result.Error = "草稿含无效轨道，请检查轨道列表。";
                     continue;
                 }

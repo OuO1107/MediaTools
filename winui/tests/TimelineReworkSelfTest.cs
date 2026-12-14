@@ -37,9 +37,18 @@ internal static class TimelineReworkSelfTest
         // 既能当验收取证，也能验证「重复全盘扫描」是否真的被缓存住。
         if (args.Length >= 2 && args[0] == "inspect") return Inspect(Path.GetFullPath(args[1]));
 
+        // 隔离时 TEMP 可以独立于 TestRoot，读写夹具必须放在同一个受保护的根目录内。
+        string testRoot = MediaTools.Core.AppPaths.TestRoot;
         string evidence = args.Length > 0
             ? Path.GetFullPath(args[0])
-            : Path.Combine(Path.GetTempPath(), "MediaTools-TimelineReworkSelfTest-" + Guid.NewGuid().ToString("N"));
+            : Path.Combine(testRoot.Length > 0 ? testRoot : Path.GetTempPath(), "MediaTools-TimelineReworkSelfTest-" + Guid.NewGuid().ToString("N"));
+        if (testRoot.Length > 0)
+        {
+            Directory.CreateDirectory(testRoot);
+            if (!Path.TrimEndingDirectorySeparator(evidence).Equals(testRoot, StringComparison.OrdinalIgnoreCase)
+                && !MediaTools.Core.AppPaths.IsPathWithinTestRoot(evidence))
+                throw new InvalidOperationException("隔离自测的证据目录必须在 TestRoot 内且不能包含链接。");
+        }
         Directory.CreateDirectory(evidence);
         Console.WriteLine("证据目录：" + evidence);
 
@@ -404,6 +413,18 @@ internal static class TimelineReworkSelfTest
         Check(child.Duration == 16 && child.Fps == 30, "子草稿真实时长与帧率");
         Check(child.Clips.Count == 1 && child.Clips[0].Lane == "V1", "子草稿解析出真实轨道片段");
 
+        using (var emptyTrack = JsonDocument.Parse("""{"tracks":[{"type":"video"},{"type":"video","segments":[{"target_timerange":{"duration":1000000}}]}]}"""))
+        {
+            var preview = Stage4Timeline.Parse(emptyTrack.RootElement);
+            Check(preview.Error.Length == 0 && preview.Clips.Count == 1 && preview.Duration == 1,
+                "空视频轨省略 segments 时保留后续有效片段");
+        }
+        foreach (string badTrack in new[] { "null", "{}", "{\"type\":\"video\",\"segments\":null}", "{\"type\":\"video\",\"segments\":{}}" })
+        {
+            using var damaged = JsonDocument.Parse("{\"tracks\":[" + badTrack + "]}");
+            Check(Stage4Timeline.Parse(damaged.RootElement).Error.Contains("无效轨道"), "损坏轨道仍然报错：" + badTrack);
+        }
+
         using (JsonDocument text = JsonDocument.Parse("{\"canvas_config\":{\"width\":\"3840\",\"height\":\"2160\"}}"))
             Check(Stage4Timeline.Parse(text.RootElement).Resolution == "3840×2160", "字符串画布宽高按数字解析");
         using (JsonDocument zero = JsonDocument.Parse(
@@ -510,6 +531,24 @@ internal static class TimelineReworkSelfTest
         Check(draft.Component.Length > 0, "解密组件版本已记录：" + draft.Component);
 
         Stage4Timeline timeline = Stage4Timeline.Read(copy);
+        if (timeline.Error.Length > 0)
+        {
+            Console.Error.WriteLine($"真实加密草稿预览失败（已解析 {timeline.Clips.Count} 个片段）：{timeline.Error}");
+            using var document = JsonDocument.Parse(draft.Text, new JsonDocumentOptions { MaxDepth = 1024 });
+            if (document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty("tracks", out var tracks)
+                && tracks.ValueKind == JsonValueKind.Array)
+            {
+                int index = 0;
+                foreach (var track in tracks.EnumerateArray())
+                {
+                    index++;
+                    if (track.ValueKind != JsonValueKind.Object) { Console.Error.WriteLine($"第 {index} 轨为 {track.ValueKind}"); continue; }
+                    if (track.TryGetProperty("segments", out var segments) && segments.ValueKind == JsonValueKind.Array) continue;
+                    track.TryGetProperty("type", out var type);
+                    Console.Error.WriteLine($"第 {index} 轨类型 {type}，segments 为 {segments.ValueKind}");
+                }
+            }
+        }
         Check(timeline.Error.Length == 0, "真实加密草稿预览无错误");
         Check(timeline.Clips.Count > 0, "真实加密草稿解析出真实片段");
         Check(timeline.Resolution != "0×0" && timeline.Resolution != "未知", "真实加密草稿分辨率可读");

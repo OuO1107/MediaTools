@@ -61,6 +61,7 @@ namespace MediaTools.WinUI.Pages
         private string _videoPath = string.Empty;
 
         private bool IsLocked => Shutdown.IsCancellationRequested || _selecting || _loadingLut || _operation is not null;
+        private bool IsBuiltInSlog3Active => BuiltInLuts.IsBuiltInCubePath(_inputPath);
         private bool HasReference => _imagePath.Length > 0 || _videoPath.Length > 0;
         private ToggleButton SelectedModeButton => OriginalModeButton.IsChecked == true ? OriginalModeButton
             : LightModeButton.IsChecked == true ? LightModeButton : RebuildModeButton.IsChecked == true ? RebuildModeButton : ColorModeButton;
@@ -77,6 +78,7 @@ namespace MediaTools.WinUI.Pages
             _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
             _previewTimer.Tick += OnPreviewTick;
             _ready = true;
+            ActualThemeChanged += (_, _) => UpdateSlog3BaseVisual();
             StartupTrace.Run("Lut.ConfigureStudioInteractions", ConfigureStudioInteractions);
             StartupTrace.Run("Lut.UpdateParameterText", UpdateParameterText);
             StartupTrace.Run("Lut.UpdateControls", UpdateControls);
@@ -101,6 +103,11 @@ namespace MediaTools.WinUI.Pages
             {
                 var recent = _settings.Snapshot.Workspace;
                 bool Allowed(string path) => !AppPaths.IsTestIsolationEnabled || AppPaths.IsPathWithinTestRoot(path);
+                if (!string.IsNullOrWhiteSpace(recent.LutFolder) && Allowed(recent.LutFolder) && Directory.Exists(recent.LutFolder))
+                {
+                    _lutLibraryFolder = recent.LutFolder;
+                    RefreshSiblingCubes(string.Empty);
+                }
                 if (Allowed(recent.LutPath) && File.Exists(recent.LutPath))
                 {
                     await LoadLutAsync(recent.LutPath);
@@ -138,24 +145,40 @@ namespace MediaTools.WinUI.Pages
 
         private void UpdateControls()
         {
+            string mode = Mode;
+            bool colorActive = mode is "color" or "rebuild";
+            bool lightActive = mode is "light" or "rebuild";
+            bool protectActive = mode is "color" or "light" or "rebuild";
+            bool slogActive = mode is "color" or "rebuild";
+
             PickLutButton.IsEnabled = !IsLocked;
+            PickLutFolderButton.IsEnabled = !IsLocked && !AppPaths.IsTestIsolationEnabled;
+            // 浮层方向键盲刷预览期间保持触发钮启用，避免 WinUI 禁用宿主按钮时自动收起 Flyout。
+            LutSwitcherButton.IsEnabled = _flyoutOpen || !IsLocked;
+            PrevCubeButton.IsEnabled = NextCubeButton.IsEnabled = !IsLocked && _siblingCubes.Count >= 2;
+            Slog3BaseToggle.IsEnabled = !IsLocked && !IsBuiltInSlog3Active;
+            UpdateSlog3BaseVisual();
             LutDropZone.AllowDrop = PageRoot.AllowDrop = !IsLocked;
             foreach (ToggleButton button in new[] { ColorModeButton, LightModeButton, OriginalModeButton, RebuildModeButton })
                 button.IsEnabled = !IsLocked;
-            ColorSlider.IsEnabled = !IsLocked;
-            LightSlider.IsEnabled = !IsLocked;
-            ProtectSlider.IsEnabled = !IsLocked;
-            SlogBox.IsEnabled = !IsLocked;
+            ColorSlider.IsEnabled = !IsLocked && colorActive;
+            LightSlider.IsEnabled = !IsLocked && lightActive;
+            ProtectSlider.IsEnabled = !IsLocked && protectActive;
+            SlogBox.IsEnabled = !IsLocked && slogActive;
             ResetButton.IsEnabled = !IsLocked;
             PickImageButton.IsEnabled = !IsLocked;
+            ZoomToggleButton.IsEnabled = !IsLocked && HasReference;
+            SideBySideButton.IsEnabled = !IsLocked && HasReference;
+            HoldOriginalButton.IsEnabled = !IsLocked && HasReference;
             CompareButton.IsEnabled = !IsLocked && HasReference;
-            RefreshButton.IsEnabled = !IsLocked && _lutReady && HasReference;
+            RefreshButton.IsEnabled = !IsLocked && (_lutReady || _slog3BaseEnabled) && HasReference;
             ExportButton.IsEnabled = ExportAllButton.IsEnabled = !IsLocked && _lutReady;
             GoSettingsButton.IsEnabled = !IsLocked;
             PlayPauseButton.IsEnabled = !IsLocked && _videoReady;
             PreviousFrameButton.IsEnabled = !IsLocked && _videoReady;
             NextFrameButton.IsEnabled = !IsLocked && _videoReady;
             PositionSlider.IsEnabled = !IsLocked && _videoReady;
+            UpdateChannelStates();
             if (_active && !IsLocked && _previewPending && _previewOperation is null
                 && _previewDebounce is null && !_previewTimer.IsEnabled) _previewTimer.Start();
         }
@@ -167,7 +190,7 @@ namespace MediaTools.WinUI.Pages
             if (path is not null && _active) await LoadLutAsync(path);
         }
 
-        private async Task LoadLutAsync(string path, bool restoring = false)
+        private async Task LoadLutAsync(string path, bool restoring = false, bool fromFlyoutPreview = false)
         {
             if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(path))
             {
@@ -186,12 +209,37 @@ namespace MediaTools.WinUI.Pages
             PageFeedback.IsOpen = false;
             DetailsText.Text = StatusText.Text = string.Empty;
             _inputPath = path;
-            LutPathText.Text = Path.GetFileName(path);
+            bool isBuiltIn = BuiltInLuts.IsBuiltInCubePath(path);
+            bool disabledPreSlog3 = false;
+            if (isBuiltIn && _slog3BaseEnabled)
+            {
+                _slog3BaseEnabled = false;
+                disabledPreSlog3 = true;
+            }
+            bool switchedToOriginal = false;
+            if (isBuiltIn && !restoring && Mode == "color")
+            {
+                // 内置 Sony S-Log3 官方还原 LUT 核心是 Rec.709 影调曲线，若停留在「只保留颜色」会剥离明暗曲线导致画面依然发灰。
+                foreach (ToggleButton button in new[] { ColorModeButton, LightModeButton, OriginalModeButton, RebuildModeButton })
+                    button.IsChecked = button == OriginalModeButton;
+                switchedToOriginal = true;
+            }
+            if (!restoring && !fromFlyoutPreview)
+            {
+                if (switchedToOriginal && disabledPreSlog3)
+                    MainWindow.ActiveShell?.ShowToast("已切至「原 LUT 效果」完整还原 S-Log3，并自动锁定前置还原防止双重叠加");
+                else if (switchedToOriginal)
+                    MainWindow.ActiveShell?.ShowToast("已切至「原 LUT 效果」以完整呈现 S-Log3 影调与色彩还原");
+                else if (disabledPreSlog3)
+                    MainWindow.ActiveShell?.ShowToast("已载入内置 S-Log3 还原 LUT，自动锁定前置还原防止双重叠加");
+            }
+            LutPathText.Text = BuiltInLuts.FormatDisplayName(path);
             ToolTipService.SetToolTip(LutPathText, path);
+            UpdateSlog3BaseVisual();
             _lutReady = false;
             _cachedCube = null;
             LutHeaderGridSize.Visibility = Visibility.Collapsed;
-            ClearPreview();
+            if (!fromFlyoutPreview) ClearPreview();
             LutInfoText.Text = "正在校验…";
             try
             {
@@ -203,18 +251,19 @@ namespace MediaTools.WinUI.Pages
                 _lutReady = true;
                 if (!restoring)
                 {
-                    RememberMedia(lut: path);
-                    _compare.Select("wipe");
-                    CompareButton.IsChecked = false;
-                    WipeButton.IsChecked = true;
-                    ResultButton.IsChecked = false;
+                    if (!fromFlyoutPreview) RememberMedia(lut: path);
+                    if (_compare.Mode == "original") _compare.Select("wipe");
+                    SyncCompareButtons();
                 }
                 string domain = FormattableString.Invariant($"DOMAIN {cube.DomainMin.X} {cube.DomainMin.Y} {cube.DomainMin.Z} → {cube.DomainMax.X} {cube.DomainMax.Y} {cube.DomainMax.Z}");
                 MediaTools.Core.Logging.AppLog.Info("LUT", $"cube解析成功 路径={path} LUT_3D_SIZE={cube.Size} domain={domain}");
                 LutInfoText.Text = $"{cube.Size}×{cube.Size}×{cube.Size} · {domain}";
                 LutHeaderGridSizeText.Text = $"{cube.Size}³";
                 LutHeaderGridSize.Visibility = Visibility.Visible;
-                StatusText.Text = "LUT 已加载。";
+                StatusText.Text = isBuiltIn ? "内置 Sony 官方还原 LUT 已加载。" : "LUT 已加载。";
+                if (fromFlyoutPreview) UpdateLutHeaderIndexOnly(path);
+                else RefreshSiblingCubes(path);
+                UpdateParameterText();
                 QueuePreview();
             }
             catch (OperationCanceledException) when (source.IsCancellationRequested || Shutdown.IsCancellationRequested) { }
@@ -226,9 +275,9 @@ namespace MediaTools.WinUI.Pages
                 _inputPath = string.Empty;
                 _cachedCube = null;
                 _compare.Select("original");
-                CompareButton.IsChecked = true;
-                WipeButton.IsChecked = ResultButton.IsChecked = false;
+                SyncCompareButtons();
                 StatusText.Text = "LUT 解析失败，请重新选择。";
+                UpdateParameterText();
                 if (HasReference) QueuePreview();
                 LutInfoText.Text = "LUT 未加载";
                 MediaTools.Core.Logging.AppLog.Warn("LUT", $"cube解析失败 路径={path} 原因={error.Message}", error);
@@ -253,7 +302,7 @@ namespace MediaTools.WinUI.Pages
             args.Handled = true;
             bool accept = !IsLocked && args.DataView.Contains(StandardDataFormats.StorageItems);
             args.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
-            args.DragUIOverride.Caption = IsLocked ? string.Empty : "松手即加载：.cube / 视频 / 图片";
+            args.DragUIOverride.Caption = IsLocked ? string.Empty : "松手即加载：.cube / LUT 文件夹 / 视频 / 图片";
             args.DragUIOverride.IsCaptionVisible = !IsLocked;
             HighlightDropTarget(accept);
         }
@@ -306,6 +355,7 @@ namespace MediaTools.WinUI.Pages
             }
             var deferral = args.GetDeferral();
             LutDropPlan? plan = null;
+            string? droppedFolder = null;
             int count = 0;
             _selecting = true;
             UpdateControls();
@@ -317,37 +367,43 @@ namespace MediaTools.WinUI.Pages
                 {
                     MediaTools.Core.Logging.AppLog.Info("LUT", $"拖放接收 路径={item.Path} 类型={(item is StorageFile ? Path.GetExtension(item.Path) : "文件夹")} 总数={items.Count}");
                     if (item is StorageFile file && file.Path.Length > 0) paths.Add(file.Path);
+                    else if (item is StorageFolder folder && droppedFolder is null && folder.Path.Length > 0) droppedFolder = folder.Path;
                 }
                 count = items.Count;
-                if (paths.Count == 0)
+                if (paths.Count == 0 && droppedFolder is null)
                 {
-                    ShowError("无法使用拖入内容", "请拖入本地文件（.cube / 视频 / 图片）；文件夹请用左侧「素材整理」。");
+                    ShowError("无法使用拖入内容", "请拖入本地 .cube 文件、LUT 文件夹或参考视频/图片。");
                     return;
                 }
-                plan = LutDropClassifier.Plan(paths);
-                if (!plan.Usable)
+                if (paths.Count > 0)
                 {
-                    MediaTools.Core.Logging.AppLog.Info("LUT", "拖放已拒绝：不支持的文件类型；" + string.Join(" | ", paths));
-                    ShowError("不支持的文件", "只接受 .cube 与常见视频/图片格式。" + Environment.NewLine + LutDropClassifier.Hint);
-                    return;
+                    plan = LutDropClassifier.Plan(paths);
+                    if (!plan.Usable && droppedFolder is null)
+                    {
+                        MediaTools.Core.Logging.AppLog.Info("LUT", "拖放已拒绝：不支持的文件类型；" + string.Join(" | ", paths));
+                        ShowError("不支持的文件", "只接受 .cube、LUT 文件夹与常见视频/图片格式。" + Environment.NewLine + LutDropClassifier.Hint);
+                        return;
+                    }
+                    if (plan.Rejected > 0)
+                        MediaTools.Core.Logging.AppLog.Info("LUT", $"拖放已忽略不支持类型 {plan.Rejected} 项");
+                    if (plan.Ignored > 0 || plan.Rejected > 0)
+                        DetailsText.Text = $"拖入 {count} 项：已取 1 个 LUT + {(plan.HasMedia ? "1 个参考素材" : "0 个参考素材")}，"
+                            + $"忽略 {plan.Ignored} 个多余文件、跳过 {plan.Rejected} 个不支持的类型。";
                 }
-                if (plan.Rejected > 0)
-                    MediaTools.Core.Logging.AppLog.Info("LUT", $"拖放已忽略不支持类型 {plan.Rejected} 项");
-                if (plan.Ignored > 0 || plan.Rejected > 0)
-                    DetailsText.Text = $"拖入 {count} 项：已取 1 个 LUT + {(plan.HasMedia ? "1 个参考素材" : "0 个参考素材")}，"
-                        + $"忽略 {plan.Ignored} 个多余文件、跳过 {plan.Rejected} 个不支持的类型。";
             }
             catch (Exception error) { ShowError("读取拖放文件失败", error.Message); }
             finally { _selecting = false; deferral.Complete(); UpdateControls(); }
-            if (plan is null || !_active) return;
+            if ((plan is null && droppedFolder is null) || !_active) return;
             try
             {
-                if (plan.LutPath is not null)
+                if (droppedFolder is not null)
+                    await ImportLutFolderAsync(droppedFolder, loadFirst: plan?.LutPath is null);
+                if (plan?.LutPath is not null)
                 {
                     await LoadLutAsync(plan.LutPath);
                     if (!_lutReady) return;
                 }
-                if (plan.MediaPath is not null) await OpenReferenceAsync(plan.MediaPath);
+                if (plan?.MediaPath is not null) await OpenReferenceAsync(plan.MediaPath);
             }
             catch (Exception error) { ShowError("加载拖入文件失败", error.Message); }
         }
@@ -382,14 +438,13 @@ namespace MediaTools.WinUI.Pages
             _videoPath = string.Empty;
             ReferenceNameText.Text = Path.GetFileName(path);
             ToolTipService.SetToolTip(ReferenceNameText, path);
-            CompareButton.IsChecked = !_lutReady;
-            _compare.Select(_lutReady ? "wipe" : "original");
-            WipeButton.IsChecked = _lutReady;
-            ResultButton.IsChecked = false;
+            if (!_lutReady && !_slog3BaseEnabled) _compare.Select("original");
+            else if (_compare.Mode == "original") _compare.Select("wipe");
+            SyncCompareButtons();
             TimeText.Text = string.Empty;
             bool video = LutDropClassifier.IsVideo(path);
             VideoTransport.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
-            TimeToolbar.Visibility = VideoTransport.Visibility;
+            StaticFootHint.Visibility = video ? Visibility.Collapsed : Visibility.Visible;
             long navigation = _navigationVersion;
             _selecting = true;
             UpdateControls();
@@ -414,12 +469,13 @@ namespace MediaTools.WinUI.Pages
             UpdatePreviewVisibility();
         }
 
-        private void RememberMedia(string? lut = null, string? reference = null)
+        private void RememberMedia(string? lut = null, string? reference = null, string? lutFolder = null)
         {
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || !_settings.CanSave) return;
             var saved = _settings.Snapshot;
             if (lut is not null) saved.Workspace.LutPath = lut;
             if (reference is not null) saved.Workspace.ReferencePath = reference;
+            if (lutFolder is not null) saved.Workspace.LutFolder = lutFolder;
             try { _settings.SaveDeferred(saved); }
             catch (Exception error) { ShowError("上次路径未保存", error.Message); }
         }
@@ -458,7 +514,20 @@ namespace MediaTools.WinUI.Pages
                 (int)Math.Round(ProtectSlider.Value), SlogBox.IsOn,
                 action == "preview" ? _imagePath : string.Empty);
 
-        private void OnParameterChanged(object sender, RangeBaseValueChangedEventArgs args) => ParametersChanged();
+        private void OnParameterChanged(object sender, RangeBaseValueChangedEventArgs args)
+        {
+            if (!_ready || _snappingSlider) return;
+            // 颜色/光影滑杆在 100% 基准点附近 ±3% 自动磁吸（按住 Shift 绕过以做精细微调）。
+            if (!ShiftHeld && sender is Slider slider && (slider == ColorSlider || slider == LightSlider)
+                && Math.Abs(args.NewValue - 100) is > 0 and <= 3
+                && Math.Abs(args.NewValue - args.OldValue) > 1.5)
+            {
+                _snappingSlider = true;
+                slider.Value = 100;
+                _snappingSlider = false;
+            }
+            ParametersChanged();
+        }
         private void OnModeChanged(object sender, RoutedEventArgs args)
         {
             if (!_ready || IsLocked || sender is not ToggleButton selected) return;
@@ -470,7 +539,7 @@ namespace MediaTools.WinUI.Pages
         {
             foreach (ToggleButton button in new[] { ColorModeButton, LightModeButton, OriginalModeButton, RebuildModeButton })
                 button.IsChecked = button == selected;
-            UpdateModeBrushes();
+            UpdateControls();
         }
 
         private void OnSlogChanged(object sender, RoutedEventArgs args) => ParametersChanged();
@@ -510,14 +579,39 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
+        private static string ModeTitle(string mode) => mode switch
+        {
+            "color" => "只保留颜色",
+            "light" => "只保留光影",
+            "rebuild" => "颜色＋光影重组",
+            "original" => "原 LUT 效果",
+            _ => "只保留颜色"
+        };
+
         private void UpdateParameterText()
         {
             ColorValueText.Text = $"{ColorSlider.Value:0}%";
             LightValueText.Text = $"{LightSlider.Value:0}%";
             ProtectValueText.Text = $"{ProtectSlider.Value:0}%";
-            PreviewModeText.Text = SelectedModeButton.Content as string ?? "当前模式";
-            EffectPillText.Text = $"{PreviewModeText.Text} · C{ColorSlider.Value:0} L{LightSlider.Value:0} P{ProtectSlider.Value:0}";
-            PreviewModeFoot.Text="MODE: " + EffectPillText.Text + (SlogBox.IsOn ? " · S-Log" : "");
+            string title = ModeTitle(Mode);
+            PreviewModeText.Text = title;
+            string summary = !_lutReady && _slog3BaseEnabled
+                ? "S-Log3 → Rec.709 官方还原"
+                : Mode switch
+                {
+                    "original" => title,
+                    "color" => $"{title} · C{ColorSlider.Value:0}" + (ProtectSlider.Value > 0 ? $" P{ProtectSlider.Value:0}" : ""),
+                    "light" => $"{title} · L{LightSlider.Value:0}" + (ProtectSlider.Value > 0 ? $" P{ProtectSlider.Value:0}" : ""),
+                    _ => $"{title} · C{ColorSlider.Value:0} L{LightSlider.Value:0}" + (ProtectSlider.Value > 0 ? $" P{ProtectSlider.Value:0}" : "")
+                };
+            EffectPillText.Text = _slog3BaseEnabled && _lutReady ? summary + " · S-Log3还原" : summary;
+            SideEffectPillText.Text = EffectPillText.Text;
+            PreviewModeFoot.Text = EffectPillText.Text + (SlogBox.IsOn && Mode is "color" or "rebuild" ? " · S-Log保护" : "");
+            UpdateSlog3BaseVisual();
+            ExportFileNamePreview.Text = _lutReady && _inputPath.Length > 0
+                ? LutSplitService.SuggestedFileName(_inputPath, Mode, (int)Math.Round(ColorSlider.Value), (int)Math.Round(LightSlider.Value), (int)Math.Round(ProtectSlider.Value))
+                : "加载 .cube 后预览输出文件名";
+            UpdateChannelStates();
         }
 
         private void QueuePreview(bool defer = false)
@@ -546,8 +640,8 @@ namespace MediaTools.WinUI.Pages
         private void OnReset(object sender, RoutedEventArgs args)
         {
             if (IsLocked) return;
+            // 重置只还原通道滑杆与 S-Log 开关，不偷偷切走用户当前选中的分离模式。
             _ready = false;
-            SelectMode(OriginalModeButton);
             ColorSlider.Value = 100;
             LightSlider.Value = 100;
             ProtectSlider.Value = 0;
@@ -754,7 +848,13 @@ namespace MediaTools.WinUI.Pages
         }
 
         private void UpdateTimeText() => TimeText.Text = $"{FormatTime(_positionMilliseconds)} / {FormatTime(_durationMilliseconds)}";
-        private static string FormatTime(long milliseconds) => TimeSpan.FromMilliseconds(milliseconds).ToString(@"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture);
+        private static string FormatTime(long milliseconds)
+        {
+            var span = TimeSpan.FromMilliseconds(milliseconds);
+            return span.TotalHours >= 1
+                ? span.ToString(@"hh\:mm\:ss\.ff", CultureInfo.InvariantCulture)
+                : span.ToString(@"mm\:ss\.ff", CultureInfo.InvariantCulture);
+        }
 
         private void OnPositionChanged(object sender, RangeBaseValueChangedEventArgs args)
         {
@@ -792,21 +892,23 @@ namespace MediaTools.WinUI.Pages
         {
             if (CompareButton.IsChecked == true && _compare.Mode != "original") _compare.Select("original");
             bool original = _compare.VisibleMode == "original";
+            bool side = _compare.VisibleMode == "side";
             OriginalImage.Visibility = original || _compare.VisibleMode == "wipe" ? Visibility.Visible : Visibility.Collapsed;
-            ResultImage.Visibility = !original ? Visibility.Visible : Visibility.Collapsed;
-            ResultEmptyText.Visibility = (original ? OriginalImage.Source : ResultImage.Source) is not null
-                ? Visibility.Collapsed : Visibility.Visible;
+            ResultImage.Visibility = !original && !side ? Visibility.Visible : Visibility.Collapsed;
+            bool hasFrame = (original ? OriginalImage.Source : ResultImage.Source) is not null;
+            EmptyDropCue.Visibility = hasFrame ? Visibility.Collapsed : Visibility.Visible;
             bool processing = _previewPending || _previewOperation is not null;
-            ResultEmptyText.Text = !HasReference ? "选择参考图片或视频"
+            ResultEmptyText.Text = !HasReference ? "拖入视频、图片、.cube 或 LUT 文件夹到此区域，或点上方导入"
                 : processing ? "正在更新预览…"
                 : _previewFailure.Length > 0 ? "预览失败，请查看上方提示"
-                : !_lutReady && !original ? "选择 LUT"
+                : !_lutReady && !_slog3BaseEnabled && !original ? "请选择 .cube、导入目录或开启 S-Log3 还原"
                 : "暂无预览，请重新选择参考素材";
-            CompareButton.Content = _videoPath.Length > 0 ? "当前帧原图" : "原图";
+            CompareButton.Content = _videoPath.Length > 0 ? "原帧" : "原图";
             PreviewStateText.Text = processing ? "更新中…" : _playing ? "播放中"
                 : _previewFailure.Length > 0 ? _previewFailure : string.Empty;
             PreviewStatusBar.Visibility = processing || _playing || _previewFailure.Length > 0
                 ? Visibility.Visible : Visibility.Collapsed;
+            ApplyZoomMode();
             UpdateWipe();
         }
 
@@ -854,6 +956,10 @@ namespace MediaTools.WinUI.Pages
             {
                 StatusText.Text = result.Message;
                 DetailsText.Text += "\n" + string.Join("\n", result.Outputs);
+                _lastExportPath = result.Outputs.Count == 1 ? result.Outputs[0]
+                    : (result.Outputs.Count > 0 ? Path.GetDirectoryName(result.Outputs[0]) ?? output : output);
+                OpenOutputButton.Visibility = !string.IsNullOrWhiteSpace(_lastExportPath) && !AppPaths.IsTestIsolationEnabled
+                    ? Visibility.Visible : Visibility.Collapsed;
                 return Task.CompletedTask;
             });
         }
@@ -930,6 +1036,9 @@ namespace MediaTools.WinUI.Pages
         {
             OriginalImage.Source = null;
             ResultImage.Source = null;
+            OriginalSideImage.Source = null;
+            ResultSideImage.Source = null;
+            UpdateDeltaScope(Array.Empty<byte>(), null);
             UpdatePreviewVisibility();
         }
 

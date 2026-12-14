@@ -80,6 +80,23 @@
     <Error Condition="'@(_BossKeyAgentFiles)' == ''" Text="老板键小进程输出缺失，拒绝生成不完整分发。" />
     <Copy SourceFiles="@(_BossKeyAgentFiles)" DestinationFiles="@(_BossKeyAgentFiles->'$(OutDir)bosskey-agent\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
+  <!-- Lite 本地开发构建也把 BossKeyAgent.dll 一并拷到输出目录，避免 apphost 缺 dll 导致启动守护直接秒退。 -->
+  <Target Name="StageBossKeyAgentLiteBuild" AfterTargets="Build" Condition="'$(MediaToolsLite)' == 'true'">
+    <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64;MediaToolsLite=true">
+      <Output TaskParameter="TargetOutputs" ItemName="_LiteBuildAgent" />
+    </MSBuild>
+    <PropertyGroup>
+      <_LiteBuildAgentDir>@(_LiteBuildAgent->'%(RootDir)%(Directory)')</_LiteBuildAgentDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_LiteBuildAgentFiles Include="$(_LiteBuildAgentDir)MediaTools.BossKeyAgent.dll" />
+      <_LiteBuildAgentFiles Include="$(_LiteBuildAgentDir)MediaTools.BossKeyAgent.exe" />
+      <_LiteBuildAgentFiles Include="$(_LiteBuildAgentDir)MediaTools.BossKeyAgent.deps.json" />
+      <_LiteBuildAgentFiles Include="$(_LiteBuildAgentDir)MediaTools.BossKeyAgent.runtimeconfig.json" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(_LiteBuildAgentDir)MediaTools.BossKeyAgent.dll')" Text="Lite 构建缺少 MediaTools.BossKeyAgent.dll：$(_LiteBuildAgentDir)" />
+    <Copy SourceFiles="@(_LiteBuildAgentFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
   <Target Name="StageBossKeyAgentPublish" AfterTargets="Publish" Condition="'$(MediaToolsLite)' != 'true'">
     <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="Publish" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64;PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)bosskey-agent\'))" />
   </Target>

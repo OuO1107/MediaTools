@@ -98,7 +98,11 @@ namespace MediaTools.Modules.Resolve
                 string trackName = ResolveJson.FirstValue(track, "name", "id");
                 if (string.IsNullOrEmpty(trackName)) trackName = "Track " + trackIndex;
                 JsonElement segments = ResolveJson.Get(track, "segments");
-                if (segments.ValueKind != JsonValueKind.Array) { damaged++; continue; }
+                if (segments.ValueKind != JsonValueKind.Array)
+                {
+                    if (!MediaTools.Services.Resolve.Stage4Timeline.IsEmptyTrack(track)) damaged++;
+                    continue;
+                }
                 int segmentIndex = 0;
                 foreach (JsonElement segment in segments.EnumerateArray())
                 {

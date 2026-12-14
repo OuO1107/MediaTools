@@ -111,8 +111,10 @@ namespace MediaTools.WinUI.Settings
             Workspace.DraftRoot = Workspace.DraftRoot?.Trim() ?? string.Empty;
             Workspace.LastSelectedDraft = Workspace.LastSelectedDraft?.Trim() ?? string.Empty;
             Workspace.LutPath = Workspace.LutPath?.Trim() ?? string.Empty;
+            Workspace.LutFolder = Workspace.LutFolder?.Trim() ?? string.Empty;
             Workspace.ReferencePath = Workspace.ReferencePath?.Trim() ?? string.Empty;
             Workspace.IngestDestinationRoot = Workspace.IngestDestinationRoot?.Trim() ?? string.Empty;
+            Workspace.FavoriteLuts = NormalizePathList(Workspace.FavoriteLuts);
             Updates ??= new UpdateOptions();
             if (Updates.Channel is not ("Stable" or "Prerelease")) Updates.Channel = "Stable";
             Updates.SkippedVersion ??= string.Empty;
@@ -156,6 +158,23 @@ namespace MediaTools.WinUI.Settings
             };
         }
 
+        private static List<string> NormalizePathList(List<string>? paths)
+        {
+            var result = new List<string>();
+            if (paths is null) return result;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string? raw in paths)
+            {
+                string trimmed = raw?.Trim() ?? string.Empty;
+                if (trimmed.Length > 0 && seen.Add(trimmed))
+                {
+                    result.Add(trimmed);
+                    if (result.Count >= 200) break;
+                }
+            }
+            return result;
+        }
+
         // 任务启动时取副本，不能让将来的后台整理读取正在编辑的对象。
         public static SorterOptions CopySorter(SorterOptions source)
         {
@@ -195,8 +214,15 @@ namespace MediaTools.WinUI.Settings
         public string IngestDestinationRoot { get; set; } = string.Empty;
         public string LastSelectedDraft { get; set; } = string.Empty;
         public string LutPath { get; set; } = string.Empty;
+        public string LutFolder { get; set; } = string.Empty;
         public string ReferencePath { get; set; } = string.Empty;
-        public WorkspaceOptions Copy() => (WorkspaceOptions)MemberwiseClone();
+        public List<string> FavoriteLuts { get; set; } = new();
+        public WorkspaceOptions Copy()
+        {
+            var copy = (WorkspaceOptions)MemberwiseClone();
+            copy.FavoriteLuts = FavoriteLuts is null ? new List<string>() : new List<string>(FavoriteLuts);
+            return copy;
+        }
     }
 
     public sealed class UpdateOptions

@@ -173,8 +173,9 @@ public sealed partial class SettingsPage
     {
         bool narrow = ActualWidth < 760, wide = ActualWidth >= 1080;
         PageContent.Padding = narrow ? new(14,14,14,24) : wide ? new(28,16,28,32) : new(20,16,20,28);
-        PageContent.MaxWidth = 780 + PageContent.Padding.Left + PageContent.Padding.Right;
-        PageContent.Width = Math.Max(0, ActualWidth - 14);
+        double maxWidth = 800 + PageContent.Padding.Left + PageContent.Padding.Right;
+        PageContent.MaxWidth = maxWidth;
+        PageContent.Width = Math.Min(maxWidth, Math.Max(0, ActualWidth - 16));
     }
     private async Task ProbeToolsAsync()
     {

@@ -76,6 +76,7 @@ namespace MediaTools.WinUI.Pages
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             _bringToolsIntoView = args.Parameter is string section && section == "tools";
             if (MainWindow.ActiveShell is MainWindow shell) { shell.Updates.Changed += ShowUpdate; ShowUpdate(shell.Updates.Snapshot); }
+            ShowWorkspaceOverview(_settings.Snapshot);
             if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) ShowTokenState();
         }
 
@@ -145,7 +146,7 @@ namespace MediaTools.WinUI.Pages
                     saved.IngestCopyXml = false;
                     saved.IngestCopyAndSort = false;
                 }
-                ThemeSelector.SelectedIndex = saved.ThemeMode == "Light" ? 1 : saved.ThemeMode == "Dark" ? 2 : 0;
+                SyncThemeSelection(saved.ThemeMode);
                 StartWithWindowsToggle.IsOn = saved.Startup.StartWithWindows;
                 StartWithWindowsToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
                 StartMinimizedToggle.IsOn = saved.Startup.StartMinimized;
@@ -172,8 +173,74 @@ namespace MediaTools.WinUI.Pages
                     FfmpegPathText.Text = FfprobePathText.Text = OnnxModelPathBox.Text = string.Empty;
                 }
                 ShowAccentSettings(saved);
+                ShowWorkspaceOverview(saved);
             }
             finally { _updating = false; }
+        }
+
+        private void ShowWorkspaceOverview(WinUiSettings saved)
+        {
+            if (WorkspaceIngestPathText is null) return;
+            bool isolated = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            void BindRow(TextBlock text, Button openBtn, Button clearBtn, string path, string fallback)
+            {
+                bool has = !string.IsNullOrWhiteSpace(path);
+                text.Text = has ? path : fallback;
+                ToolTipService.SetToolTip(text, has ? path : fallback);
+                openBtn.IsEnabled = !isolated && has && (Directory.Exists(path) || File.Exists(path));
+                clearBtn.IsEnabled = !isolated && _settings.CanSave && has;
+            }
+            BindRow(WorkspaceIngestPathText, OpenWorkspaceIngestButton, ClearWorkspaceIngestButton,
+                saved.Workspace.IngestDestinationRoot, "未自定义（按默认收卡根目录）");
+            BindRow(WorkspaceDraftPathText, OpenWorkspaceDraftButton, ClearWorkspaceDraftButton,
+                saved.Workspace.DraftRoot, "尚未记忆剪映草稿目录");
+            BindRow(WorkspaceLutPathText, OpenWorkspaceLutButton, ClearWorkspaceLutButton,
+                saved.Workspace.LutFolder, "尚未导入 LUT 文件夹库");
+            BindRow(WorkspaceSorterPathText, OpenWorkspaceSorterButton, ClearWorkspaceSorterButton,
+                saved.Sorter.LastRoot, "尚未记忆素材整理目录");
+        }
+
+        private void OnOpenWorkspacePath(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || sender is not Button { Tag: string key }) return;
+            var saved = _settings.Snapshot;
+            string path = key switch
+            {
+                "ingest" => saved.Workspace.IngestDestinationRoot,
+                "draft" => saved.Workspace.DraftRoot,
+                "lut" => saved.Workspace.LutFolder,
+                "sorter" => saved.Sorter.LastRoot,
+                _ => string.Empty
+            };
+            if (string.IsNullOrWhiteSpace(path)) return;
+            try { OpenPath(path); }
+            catch (Exception error) { ShowLaunchError(error); }
+        }
+
+        private void OnClearWorkspacePath(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || !_settings.CanSave || sender is not Button { Tag: string key }) return;
+            bool ok = SaveSettings(candidate =>
+            {
+                switch (key)
+                {
+                    case "ingest": candidate.Workspace.IngestDestinationRoot = string.Empty; break;
+                    case "draft": candidate.Workspace.DraftRoot = string.Empty; candidate.Workspace.LastSelectedDraft = string.Empty; break;
+                    case "lut": candidate.Workspace.LutFolder = string.Empty; break;
+                    case "sorter": candidate.Sorter.LastRoot = string.Empty; break;
+                }
+            });
+            if (ok) MainWindow.ActiveShell?.ShowToast("已清除该工作区路径记忆");
+        }
+
+        private void OnOpenShortcutsFromSettings(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.OpenShortcuts();
+
+        internal void SyncThemeSelection(string mode)
+        {
+            bool wasUpdating = _updating;
+            _updating = true;
+            try { ThemeSelector.SelectedIndex = mode == "Light" ? 1 : mode == "Dark" ? 2 : 0; }
+            finally { _updating = wasUpdating; }
         }
 
         private void OnThemeChanged(object sender, SelectionChangedEventArgs args)

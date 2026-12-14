@@ -224,6 +224,70 @@ namespace MediaTools.Windows.BossKey
         public BossKeyBinding? GetForeground() => ReadWindow(GetForegroundWindow());
         public BossKeyBinding? GetOwnWindow() => ReadWindow(_window, true);
 
+        /// <summary>普通权限本地窗口枚举：未启动提权守护时也允许用户提前勾选并保存普通权限应用，启动守护后立即生效。</summary>
+        public static BossKeyBinding[] EnumerateLocalWindows(nint excludeWindow)
+        {
+            if (string.Equals(Environment.GetEnvironmentVariable("MEDIA_TOOLS_TEST_NO_BOSSKEY"), "1", StringComparison.Ordinal))
+                return Array.Empty<BossKeyBinding>();
+            string sid = CurrentSid();
+            int session = CurrentSession();
+            int selfPid = Environment.ProcessId;
+            var result = new List<BossKeyBinding>();
+            EnumWindows((window, _) =>
+            {
+                if (result.Count >= 128) return false;
+                BossKeyBinding? binding = ReadLocalWindow(window, excludeWindow, selfPid, sid, session);
+                if (binding is not null) result.Add(binding);
+                return true;
+            }, 0);
+            return result.ToArray();
+        }
+
+        public static BossKeyBinding? GetLocalForegroundWindow(nint excludeWindow)
+        {
+            if (string.Equals(Environment.GetEnvironmentVariable("MEDIA_TOOLS_TEST_NO_BOSSKEY"), "1", StringComparison.Ordinal))
+                return null;
+            return ReadLocalWindow(GetForegroundWindow(), excludeWindow, Environment.ProcessId, CurrentSid(), CurrentSession());
+        }
+
+        private static BossKeyBinding? ReadLocalWindow(nint window, nint excludeWindow, int excludePid, string sid, int session)
+        {
+            if (window == 0 || !IsWindow(window) || !IsWindowVisible(window)
+                || window == GetShellWindow() || window == GetDesktopWindow()
+                || GetAncestor(window, 2) != window || window == excludeWindow) return null;
+            var title = new StringBuilder(513);
+            GetWindowText(window, title, title.Capacity);
+            if (title.Length == 0) return null;
+            var name = new StringBuilder(257);
+            GetClassName(window, name, name.Capacity);
+            GetWindowThreadProcessId(window, out uint pid);
+            if (pid == 0 || pid == excludePid) return null;
+            try
+            {
+                using Process process = Process.GetProcessById((int)pid);
+                if (process.SessionId != session) return null;
+                using SafeProcessHandle handle = OpenProcess(0x1000, false, (int)pid);
+                if (handle.IsInvalid || !OpenProcessToken(handle, 8, out SafeAccessTokenHandle token)) return null;
+                using (token)
+                using (var identity = new WindowsIdentity(token.DangerousGetHandle()))
+                    if (identity.User?.Value != sid) return null;
+                var path = new StringBuilder(1025); uint length = 1024;
+                if (!QueryFullProcessImageName(handle, 0, path, ref length)) return null;
+                var binding = new BossKeyBinding
+                {
+                    Handle = window.ToInt64(),
+                    ProcessId = (int)pid,
+                    ProcessStartTicks = process.StartTime.ToUniversalTime().Ticks,
+                    ProcessPath = path.ToString(),
+                    Title = title.ToString(),
+                    ClassName = name.ToString()
+                };
+                return binding.IsValid ? binding : null;
+            }
+            catch (Exception error) when (error is Win32Exception or InvalidOperationException or ArgumentException)
+            { return null; }
+        }
+
         // 0=原实例；1400=原窗口/进程已消失；其他错误保留恢复账本，不碰替身。
         private static int Identity(BossKeyBinding window)
         {
