@@ -131,7 +131,9 @@ namespace MediaTools.WinUI.Pages
                 && (!testIsolation || CanConvertTestDraft(draft));
             CancelButton.Visibility = _converting ? Visibility.Visible : Visibility.Collapsed;
             CancelButton.IsEnabled = _converting && IsBusy && !_cancellation!.IsCancellationRequested;
-            OpenOutputButton.IsEnabled = !testIsolation && !IsLocked && !string.IsNullOrWhiteSpace(_resultOutput);
+            bool hasOutput = !string.IsNullOrWhiteSpace(_resultOutput);
+            OpenOutputButton.IsEnabled = !testIsolation && !IsLocked && hasOutput;
+            OpenOutputButton.Visibility = hasOutput ? Visibility.Visible : Visibility.Collapsed;
             DoneOpenOutputButton.IsEnabled = OpenOutputButton.IsEnabled;
             if (_isActive && _pendingDraft is string path && !IsLocked)
             {
@@ -338,7 +340,8 @@ namespace MediaTools.WinUI.Pages
             PageFeedback.IsOpen = ResultFeedback.IsOpen = false;
             PageFeedback.Title = PageFeedback.Message = ResultFeedback.Title = ResultFeedback.Message = string.Empty;
             StatusText.Text = CurrentItemText.Text = ResultOutputText.Text = DetailsText.Text = DonePath.Text = string.Empty;
-            ResultText.Text = "等待转换";
+            ResultText.Text = string.Empty;
+            ResultText.Visibility = CurrentItemText.Visibility = Visibility.Collapsed;
             DetailsPanel.Visibility = DoneCard.Visibility = ResultOutputText.Visibility = Visibility.Collapsed;
             if (!_scanning)
             {
@@ -473,9 +476,11 @@ namespace MediaTools.WinUI.Pages
             PageFeedback.IsOpen = false;
             ResultFeedback.IsOpen = false;
             ResultText.Text = "正在转换所选时间线，最终结果尚未返回。";
+            ResultText.Visibility = Visibility.Visible;
             ResultOutputText.Text = "本次计划输出目录：" + output;
             ResultOutputText.Visibility = Visibility.Visible;
             CurrentItemText.Text = "当前项：" + draft.DisplayTitle + "\n" + draft.JsonPath;
+            CurrentItemText.Visibility = Visibility.Visible;
             StatusText.Text = "正在准备转换工具…";
             DetailsText.Text = "等待服务日志…";
             DetailsPanel.Visibility = Visibility.Collapsed;
@@ -588,6 +593,7 @@ namespace MediaTools.WinUI.Pages
             ResultFeedback.Message = message;
             ResultFeedback.IsOpen = true;
             ResultText.Text = message;
+            ResultText.Visibility = string.IsNullOrWhiteSpace(message) ? Visibility.Collapsed : Visibility.Visible;
             StatusText.Text = title;
             DetailsPanel.Visibility = Visibility.Collapsed;
             DraftTag.Text = severity == InfoBarSeverity.Warning ? "CANCELLED" : "FAILED";

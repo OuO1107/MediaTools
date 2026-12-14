@@ -174,7 +174,7 @@ public sealed partial class TimelinePage
         double width = args.NewSize.Width;
         bool narrow = width <= 760;
         // 滚动视口止于底部单行通知上方，避免遮住状态和结果。
-        PageRoot.Padding = narrow ? new Thickness(14,18,14,68) : width <= 1080 ? new Thickness(22,24,22,68) : new Thickness(38,30,38,68);
+        PageRoot.Padding = narrow ? new Thickness(14,14,14,28) : width <= 1080 ? new Thickness(20,16,20,28) : new Thickness(28,16,28,32);
         DraftColumn.Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(width <= 1080 ? 236 : 288);
         SettingsColumn.Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         Grid.SetRow(SettingsCard, narrow ? 1 : 0); Grid.SetColumn(SettingsCard, narrow ? 0 : 1);
