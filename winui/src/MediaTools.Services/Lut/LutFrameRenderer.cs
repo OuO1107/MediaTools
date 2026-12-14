@@ -16,15 +16,28 @@ public sealed class LutFrameRenderer : IAsyncDisposable
     private CubeLut? _source;
     private CubeLut? _mapped;
     private LutPreviewSettings _settings;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private readonly CancellationTokenRegistration _shutdown;
+
+    public LutFrameRenderer(CancellationToken shutdown = default)
+    {
+        _shutdown = shutdown.Register(static state => { _ = ((LutFrameRenderer)state!).DisposeAsync(); }, this);
+    }
 
     public Task<LutRenderedFrame> RenderAsync(LutVideoFrame frame, CubeLut? source, LutPreviewSettings settings,
         bool enableGpu, CancellationToken token) => Task.Run(async () =>
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            token.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_engine is not null && _enabled != enableGpu)
+            {
+                _engine.Dispose();
+                _engine = null;
+            }
             if (frame.Width <= 0 || frame.Height <= 0 || frame.Rgba.Length != checked(frame.Width * frame.Height * 4))
                 throw new ArgumentException("参考帧尺寸与像素数据不符。", nameof(frame));
             byte[] original = ToBgra(frame.Rgba, token);
@@ -36,9 +49,8 @@ public sealed class LutFrameRenderer : IAsyncDisposable
                 _settings = settings;
             }
             token.ThrowIfCancellationRequested();
-            if (_engine is null || _enabled != enableGpu)
+            if (_engine is null)
             {
-                _engine?.Dispose();
                 _engine = new GpuLutPreviewEngine(enableGpu: enableGpu);
                 _enabled = enableGpu;
             }
@@ -64,13 +76,31 @@ public sealed class LutFrameRenderer : IAsyncDisposable
         return pixels;
     }
 
-    public async ValueTask DisposeAsync()
+    public async Task ReleaseMediaAsync()
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_disposed) return;
-            _disposed = true;
+            _mapped = _source = null;
+            if (_engine is { GpuActive: false })
+            {
+                // 设备移除后本次会话回退 CPU，重新进页才重新尝试硬件，不逐帧重试。
+                _engine.Dispose();
+                _engine = null;
+            }
+            else _engine?.ReleaseMedia();
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // 先拒绝排队中的旧请求，再等待正在使用 GPU 的一帧结束。
+        _disposed = true;
+        _shutdown.Unregister();
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
             _engine?.Dispose();
             _engine = null;
             _mapped = _source = null;

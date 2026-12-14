@@ -53,10 +53,11 @@ namespace MediaTools.WinUI.Ingest
     /// <summary>页面的成功、异常与恢复入口共用同一套真实结果判定。</summary>
     internal static class IngestResultPresentation
     {
-        public static bool HasProblem(IngestFile file) => file.State is IngestState.Failed or IngestState.Conflict or IngestState.Cancelled or IngestState.Unsupported or IngestState.Corrupt
+        public static bool HasProblem(IngestFile file) => file.State is IngestState.Failed or IngestState.Conflict or IngestState.Cancelled or IngestState.Unsupported or IngestState.Missing or IngestState.Corrupt
             || file.Error.Length > 0 || file.SortError.Length > 0;
 
-        public static bool CanContinueSorting(IngestSession session) => session.Options.CopyAndSort
+        public static bool CanContinueSorting(IngestSession session) => session.Options.CopyAndSort && !session.ReadOnly
+            && session.SortProjectionError.Length == 0 && session.LocationError.Length == 0 && session.ManifestError.Length == 0
             && !session.Files.Any(file => file.State == IngestState.Corrupt)
             && session.Files.Any(file => file.IsCopied && !file.SortHandled);
 
@@ -68,10 +69,10 @@ namespace MediaTools.WinUI.Ingest
         }
 
         public static bool IsSuccessful(IngestSession session) => session.AllCopied && !session.Cancelled && !session.SourceChanged
-            && (session.IsolationProjectionSkipped || session.ManifestError.Length == 0)
+            && !session.ReadOnly && session.ManifestError.Length == 0 && session.LocationError.Length == 0
             && session.SortProjectionError.Length == 0 && session.VerificationError.Length == 0
-            && (session.IsolationProjectionSkipped || session.VerificationState is not (IngestVerificationState.Failed or IngestVerificationState.Incomplete or IngestVerificationState.Running))
-            && !session.Files.Any(HasProblem) && (session.IsolationProjectionSkipped || !CanContinueSorting(session));
+            && session.VerificationState is not (IngestVerificationState.Failed or IngestVerificationState.Incomplete or IngestVerificationState.Running)
+            && !session.Files.Any(HasProblem) && !CanContinueSorting(session);
 
         public static string? ActualDestination(IngestSession session, string? selected) => session.Directories
             .FirstOrDefault(directory => string.Equals(directory, selected, StringComparison.OrdinalIgnoreCase))

@@ -10,7 +10,7 @@ using MediaTools.Modules.Sorter;
 namespace MediaTools.Services.Ingest;
 
 /// <summary>收尾记录里的一行（只读）：原路径、是否已复制、失败原因。</summary>
-public sealed record SortRecordFile(string Source, bool Copied, string Error);
+public sealed record SortRecordFile(string Source, bool Copied, string Error, string Target = "");
 
 /// <summary>一次“后缀整理收尾”的只读投影（<c>results-*.json</c>）。</summary>
 public sealed record SortRecord(string FilePath, string Root, string Message, IReadOnlyList<SortRecordFile> Files)
@@ -68,7 +68,8 @@ public static class SortRecordReader
         foreach (JsonElement outcome in record.GetProperty("Files").EnumerateArray())
             files.Add(new SortRecordFile(outcome.GetProperty("Source").GetString() ?? string.Empty,
                 outcome.GetProperty("Copied").GetBoolean(),
-                outcome.GetProperty("Error").GetString() ?? string.Empty));
+                outcome.GetProperty("Error").GetString() ?? string.Empty,
+                outcome.TryGetProperty("Target", out var target) ? target.GetString() ?? string.Empty : string.Empty));
         return new SortRecord(path, root, message, files) { RecordType = recordType, UndoSupported = undoSupported };
     }
 

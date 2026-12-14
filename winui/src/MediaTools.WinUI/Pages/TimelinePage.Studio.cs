@@ -31,6 +31,8 @@ public sealed partial class TimelinePage
     private List<DraftEntry> _drafts = new();
     private Stage4Timeline _timeline = new();
     private long _timelineVersion;
+    private string[] _previewRows = [];
+    private string _hiddenLanes = "";
     private bool _scrubbing;
     private double _scrubPercent;
     private CancellationTokenSource? _waveformOperation;
@@ -38,12 +40,12 @@ public sealed partial class TimelinePage
     private readonly HashSet<(string Lane, double Start)> _pendingClips = new();
     private DispatcherTimer? _clipSweepTimer;
 
-    private void ResetClipSweep()
+    private void ResetClipSweep(bool beginConversion = false)
     {
         _clipSweepTimer?.Stop();
         _clipCompletedAt.Clear();
         _pendingClips.Clear();
-        if (_converting)
+        if (beginConversion)
             foreach (var clip in _timeline.Clips) _pendingClips.Add((clip.Lane, clip.Start));
     }
 
@@ -106,41 +108,49 @@ public sealed partial class TimelinePage
     }
     private async Task LoadSelectedTimelineAsync()
     {
+        var shutdown = Shutdown;
+        if (shutdown.IsCancellationRequested) return;
         long version = ++_timelineVersion;
-        var draft = DraftList.SelectedItem as DraftEntry;
-        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-            && (draft is null || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(draft.JsonPath)))
-        {
-            _timeline = new Stage4Timeline();
-            DraftTitle.Text = "尚未选择草稿";
-            TimelineNotice.Text = "从本项目测试目录中选择草稿。";
-            ClipsText.Text = "0";
-            DrawTimeline();
-            return;
-        }
-        var timeline = draft is Stage4DraftDisplay display ? display.Timeline : draft is null ? new Stage4Timeline() : await Task.Run(() => Stage4Timeline.Read(draft.JsonPath));
-        if (version != _timelineVersion) return;
-        _timeline = timeline;
-        ResetClipSweep();
         _waveformOperation?.Cancel();
+        _scrubbing = false;
         _scrubPercent = 0;
-        DraftTitle.Text = draft?.DisplayTitle ?? "选择草稿";
+        ResetClipSweep();
+        var draft = DraftList.SelectedItem as DraftEntry;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && draft != null
+            && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(draft.JsonPath)) draft = null;
+        DraftTitle.Text = draft?.DisplayTitle ?? "尚未选择草稿";
         DraftTag.Text = "剪映草稿";
-        DoneCard.Visibility = Visibility.Collapsed;
+        _timeline = new Stage4Timeline();
+        DrawTimeline();
+        Stage4Timeline timeline;
+        try
+        {
+            timeline = draft is Stage4DraftDisplay display ? display.Timeline : draft is null ? _timeline
+                : await Task.Run(() => Stage4Timeline.Read(draft.JsonPath), shutdown);
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { return; }
+        if (version != _timelineVersion || shutdown.IsCancellationRequested) return;
+        _timeline = timeline;
+        var preview = TimelinePageSupport.PreviewLanes(timeline.Clips);
+        _previewRows = preview.Rows;
+        _hiddenLanes = preview.Hidden == 0 ? "" : $"另有 {preview.Hidden} 条轨道未显示。";
+        TimelineBoard.Height = Math.Max(190, 26 + _previewRows.Length * 34);
         DurationText.Text = timeline.Duration > 0 ? timeline.DurationText : "未知";
         FpsText.Text = timeline.Fps > 0 ? timeline.Fps.ToString("0.##", CultureInfo.InvariantCulture) : "未知";
         ResolutionText.Text = timeline.Resolution;
         ClipsText.Text = timeline.Clips.Count.ToString(CultureInfo.InvariantCulture);
         FlagsText.Text = timeline.Flags.Count == 0 ? "无" : timeline.Flags.Count.ToString(CultureInfo.InvariantCulture);
         FlagsText.Foreground = ResourceBrush(timeline.Flags.Count > 0 ? "StudioWarningBrush" : "StudioTextPrimaryBrush");
-        TimelineNotice.Text = TimelineNoticeText(timeline);
+        TimelineNotice.Text = draft is null ? "请选择草稿。" : draft is not Stage4DraftDisplay && draft.Subtitle.StartsWith("预览失败", StringComparison.Ordinal)
+            ? draft.Subtitle : _hiddenLanes + TimelineNoticeText(timeline);
         DrawTimeline();
         if (_isActive && timeline.Clips.Any(clip=>clip.Lane.StartsWith('A') && clip.Waveform.Count==0)) _=LoadWaveformsAsync(timeline,version);
     }
     private async Task LoadWaveformsAsync(Stage4Timeline timeline,long version)
     {
-        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-        using var source=new CancellationTokenSource(); _waveformOperation=source;
+        var shutdown = Shutdown;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || shutdown.IsCancellationRequested) return;
+        using var source=CancellationTokenSource.CreateLinkedTokenSource(shutdown); _waveformOperation=source;
         var ffmpeg=ToolLocator.LocateFfmpeg(_settings.Snapshot.Tools,probeVersion:false);
         try
         {
@@ -152,8 +162,11 @@ public sealed partial class TimelinePage
                 if (source.IsCancellationRequested || version!=_timelineVersion || !_isActive) return;
                 timeline.Clips[index]=clip with { Waveform=samples }; DrawTimeline();
             }
-            TimelineNotice.Text=timeline.Clips.Any(clip=>clip.Lane.StartsWith('A')&&clip.Waveform.Count==0) ? "部分音频素材不可读，未使用模拟波形。" : "真实音频峰值波形 · 拖动标尺或轨道预览位置";
+            if (timeline.Error.Length == 0)
+                TimelineNotice.Text = _hiddenLanes + (timeline.Clips.Any(clip=>clip.Lane.StartsWith('A')&&clip.Waveform.Count==0)
+                    ? "部分音频素材不可读，未使用模拟波形。" : "真实音频峰值波形 · 拖动标尺或轨道预览位置");
         }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
         finally { if (_waveformOperation==source) _waveformOperation=null; }
     }
     private void OnStageSizeChanged(object sender, SizeChangedEventArgs args)
@@ -212,7 +225,7 @@ public sealed partial class TimelinePage
 
         const float leftMargin = 52;
         float laneWidth = width - leftMargin;
-        string[] lanes = { "T1", "V2", "V1", "A1", "A2" };
+        string[] lanes = _previewRows;
         // 刻度按轨道分段映射。短片显示毫秒，保证相邻刻度不会被截成同一秒。
         double duration = _timeline.Duration;
         int intervals = Math.Clamp((int)(laneWidth / 80), 1, 6);
@@ -221,7 +234,7 @@ public sealed partial class TimelinePage
         {
             double fraction = (double)tick / intervals;
             float x = leftMargin + laneWidth * (float)fraction;
-            var elapsed = TimeSpan.FromSeconds(duration * fraction);
+            var elapsed = TimelinePageSupport.RulerTime(_timeline.DurationMicroseconds, tick, intervals);
             string time = elapsed.ToString(format, CultureInfo.InvariantCulture);
             float labelWidth = time.Length * 6 + 4;
             float labelX = Math.Max(leftMargin + 3, Math.Min(x - labelWidth / 2, width - labelWidth));
@@ -262,14 +275,15 @@ public sealed partial class TimelinePage
 
         using var dashed = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
         using var flagFormat = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 9, WordWrapping = CanvasWordWrapping.NoWrap };
+        float flagTop = 24 + 34 * Math.Max(0, Array.IndexOf(lanes, "V1"));
         foreach (var flag in _timeline.Flags)
         {
             float x = leftMargin + (float)(flag.Start / _timeline.Duration * laneWidth);
-            session.DrawLine(x, 92, x, 126, warning, 1, dashed);
+            session.DrawLine(x, flagTop, x, flagTop + 34, warning, 1, dashed);
             float labelWidth = Math.Min(112, Math.Max(46, flag.Label.Length * 8 + 8));
             float labelX = Math.Min(x + 3, width - labelWidth);
-            session.FillRoundedRectangle(new Rect(labelX, 94, labelWidth, 18), 3, 3, warning);
-            session.DrawText(flag.Label, new Rect(labelX + 4, 95, labelWidth - 8, 16), ReadColor("StudioWindowBrush"), flagFormat);
+            session.FillRoundedRectangle(new Rect(labelX, flagTop + 2, labelWidth, 18), 3, 3, warning);
+            session.DrawText(flag.Label, new Rect(labelX + 4, flagTop + 3, labelWidth - 8, 16), ReadColor("StudioWindowBrush"), flagFormat);
         }
 
         float playhead = leftMargin + laneWidth * (float)(_scrubPercent / 100);
@@ -279,9 +293,9 @@ public sealed partial class TimelinePage
 
     private static Color LaneColor(string lane, Color accent, Color warning) => lane switch
     {
-        "T1" => warning,
-        "V2" => accent,
+        _ when lane.StartsWith('T') => warning,
         "V1" => Color.FromArgb(190, accent.R, accent.G, accent.B),
+        _ when lane.StartsWith('V') => accent,
         "A1" => ReadColor("StudioSuccessBrush"),
         _ => ReadColor("StudioTextSecondaryBrush")
     };
@@ -312,6 +326,29 @@ public sealed partial class TimelinePage
         if (!new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
         StudioMotion.Reveal(DoneCard, 0, (int)TimeSpan.FromMilliseconds(350).TotalMilliseconds);
     }
-    private void OnCopyOutput(object sender, RoutedEventArgs args)
-    { if (string.IsNullOrWhiteSpace(_resultOutput)) return; var data=new DataPackage(); data.SetText(_resultOutput); Clipboard.SetContent(data); MainWindow.ActiveShell?.ShowToast("已复制输出路径"); }
+    private async void OnCopyOutput(object sender, RoutedEventArgs args)
+    {
+        string path = DonePath.Text;
+        if (IsLocked || string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            if (!File.Exists(path)) throw new IOException("本次导出的 XML 已移动或不可用，请核对输出目录。");
+            var data = new DataPackage();
+            data.SetText(path);
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path)) throw new IOException("输出路径超出隔离目录。");
+                // 同一窗口站的虚拟桌面共享剪贴板，隔离验收只读回数据包，保留本机剪贴板。
+                string text = await data.GetView().GetTextAsync();
+                string target = System.IO.Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, $"clipboard-{Guid.NewGuid():N}.txt");
+                await using var file = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true);
+                await file.WriteAsync(System.Text.Encoding.UTF8.GetBytes(text));
+                MainWindow.ActiveShell?.ShowToast("输出路径已写入隔离目录，系统剪贴板未改动。");
+                return;
+            }
+            Clipboard.SetContent(data);
+            MainWindow.ActiveShell?.ShowToast("已复制输出路径");
+        }
+        catch (Exception error) { ShowPageError("复制输出路径失败", error.Message); }
+    }
 }

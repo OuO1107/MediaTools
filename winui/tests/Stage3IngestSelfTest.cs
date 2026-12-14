@@ -78,7 +78,7 @@ internal static class Stage3IngestSelfTest
         var result = CopiedSession();
         Check(IngestResultPresentation.IsSuccessful(result), "完整复制且真实校验通过时允许成功");
         result.VerificationState = IngestVerificationState.NotStarted;
-        Check(!IngestResultPresentation.IsSuccessful(result), "纯拷完成但未校验不能冒充成功");
+        Check(IngestResultPresentation.IsSuccessful(result) && !result.AllVerified, "完整纯拷允许成功，未执行校验不得显示通过");
         result.VerificationState = IngestVerificationState.Passed;
         result.Files[0].State = IngestState.Corrupt;
         Check(result.AllCopied && !IngestResultPresentation.IsSuccessful(result) && IngestResultPresentation.HasProblem(result.Files[0]),
@@ -88,7 +88,9 @@ internal static class Stage3IngestSelfTest
             IngestState.Failed, IngestState.Cancelled, IngestState.Unsupported })
         {
             result.Files[0].State = state;
-            Check(IngestResultPresentation.HasProblem(result.Files[0]) && !IngestResultPresentation.IsSuccessful(result), "未完成状态阻止成功：" + state);
+            bool terminalProblem = state is not (IngestState.Pending or IngestState.Copying);
+            Check(IngestResultPresentation.HasProblem(result.Files[0]) == terminalProblem
+                && !IngestResultPresentation.IsSuccessful(result), "所有未完成状态阻止成功，只有终态错误列为问题：" + state);
         }
         result = CopiedSession();
         result.Files[0].Error = "复制错误";
@@ -124,7 +126,8 @@ internal static class Stage3IngestSelfTest
         await File.WriteAllBytesAsync(original, payload);
         IngestSession copied = await service.StartAsync(source, project.FinalPath, _ => { }, CancellationToken.None,
             project.ExplicitDestination, new IngestOptions(CopyAndSort: false));
-        Check(!IngestResultPresentation.IsSuccessful(copied), "纯拷阶段不伪造校验通过");
+        Check(IngestResultPresentation.IsSuccessful(copied) && !copied.AllVerified
+            && copied.VerificationState == IngestVerificationState.NotStarted, "纯拷成功，校验仍未开始");
         await service.VerifyAsync(copied, _ => { }, CancellationToken.None);
         Check(copied.AllCopied && IngestResultPresentation.IsSuccessful(copied), "真实服务完成后缀目录复制");
         Check(copied.ExplicitDestination == project.FinalPath && copied.Directories.Single() == project.FinalPath, "Start 的后缀目的地写入 Session 与实际目录");

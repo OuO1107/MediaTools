@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
 {
     private const string ShellTitle = "素材工作台";
     private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing;
+    private bool _draining, _readyToClose;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
     private string _currentPage = "home";
     internal string CurrentPageForDiagnostics => _currentPage;
@@ -50,6 +51,7 @@ public sealed partial class MainWindow : Window
         StartupTrace.Run("MainWindow.InitializeComponent", InitializeComponent);
         Title = ShellTitle;
         ActiveShell = this;
+        Host.Settings.DeferredSaveFailed += OnPreferenceSaveFailed;
         var saved = Host.Settings.Snapshot.Shell;
         _normalWidth = saved.Width; _normalHeight = saved.Height;
         // 构造不提权，沿用窗口级守护的单一生命周期。
@@ -259,9 +261,10 @@ public sealed partial class MainWindow : Window
         UpdateTitleBarRegions();
     }
 
-    private void RequestSave() { if (_loaded && !_isClosed) { _saveTimer.Stop(); _saveTimer.Start(); } }
+    private void RequestSave() { if (_loaded && !_isClosed && !_draining) { _saveTimer.Stop(); _saveTimer.Start(); } }
     private void SaveShellPreferences()
     {
+        if (!Host.Settings.CanSave) return;
         var settings = Host.Settings.Snapshot;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -275,7 +278,7 @@ public sealed partial class MainWindow : Window
         settings.Shell.Width = _normalWidth; settings.Shell.Height = _normalHeight;
         settings.Shell.LastPage = _currentPage;
         if (_narrow) settings.Shell.NarrowPaneOpen = Navigation.IsPaneOpen;
-        try { Host.Settings.Save(settings); _saveFailed = false; }
+        try { Host.Settings.SaveDeferred(settings); _saveFailed = false; }
         catch (Exception error)
         {
             if (!_saveFailed) { _saveFailed = true; Host.ReportRuntimeFailure("外壳偏好保存失败，本次继续使用；原设置未覆盖。", error); ShowToast("偏好未保存，请检查设置文件权限"); }
@@ -307,7 +310,7 @@ public sealed partial class MainWindow : Window
     {
         var saved = Host.Settings.Snapshot;
         saved.ThemeMode = ShellRoot.ActualTheme == ElementTheme.Dark ? "Light" : "Dark";
-        try { Host.Settings.Save(saved); Host.ApplyTheme(); }
+        try { Host.Settings.SaveDeferred(saved); Host.ApplyTheme(); }
         catch (Exception error) { Host.ReportRuntimeFailure("主题保存失败，保留原主题。", error); ShowToast("主题未保存，保留原主题"); }
     }
 
@@ -406,10 +409,47 @@ public sealed partial class MainWindow : Window
         _toastTimer.Start();
     }
 
+    private void OnPreferenceSaveFailed(Exception error) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_isClosed || _saveFailed) return;
+        _saveFailed = true;
+        ShowToast("偏好未保存，请检查设置文件。", ToastSeverity.Error, error.Message);
+    });
+
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        if (_readyToClose) return;
+        args.Cancel = true;
+        if (_draining) return;
+        if (Settings.ShellBehavior.CloseToTray(Host.Settings.Snapshot.Startup, Host.TrayAvailable, _exitRequested))
+        {
+            SaveShellPreferences();
+            AppWindow.Hide();
+            return;
+        }
+        CloseForExit();
+    }
+
+    internal async void CloseForExit()
+    {
+        if (_draining || _isClosed) return;
+        _exitRequested = _draining = true;
+        _saveTimer.Stop();
+        ShellRoot.IsHitTestVisible = false;
         SaveShellPreferences();
-        if (Settings.ShellBehavior.CloseToTray(Host.Settings.Snapshot.Startup, Host.TrayAvailable, _exitRequested)) { args.Cancel = true; AppWindow.Hide(); }
+        // 让本次 Closing 先返回，继续分发页面收尾所需的 UI 消息。
+        await System.Threading.Tasks.Task.Yield();
+        try
+        {
+            await Tasks.StopAsync();
+            await Host.Settings.FlushAsync();
+        }
+        catch (Exception error)
+        {
+            Host.ReportRuntimeFailure("退出前未能保存全部状态。", error);
+        }
+        _readyToClose = true;
+        Close();
     }
     internal void ShowFromTray()
     {
@@ -418,10 +458,10 @@ public sealed partial class MainWindow : Window
         if (AppWindow.Presenter is OverlappedPresenter presenter && presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
         Activate();
     }
-    internal void CloseForExit() { _exitRequested = true; Close(); }
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _isClosed = true;
+        Host.Settings.DeferredSaveFailed -= OnPreferenceSaveFailed;
         AccentResources.ResourcesChanged -= OnShellAccentResourcesChanged;
         _shellTimer.Stop(); _appearanceTimer.Stop(); _saveTimer.Stop(); _toastTimer.Stop(); _renderWarmupTimer.Stop(); _toasts.Clear();
         _renderWarmupTimer.Tick -= OnRenderWarmupTick;

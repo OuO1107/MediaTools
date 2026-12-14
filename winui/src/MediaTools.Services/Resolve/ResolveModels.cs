@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace MediaTools.Modules.Resolve
 {
@@ -87,6 +89,53 @@ namespace MediaTools.Modules.Resolve
         public string FfprobePath { get; set; } = string.Empty;
         public string JianyingAppsDirectory { get; set; } = string.Empty;
         public ResolveTimelineOptions Timeline { get; set; } = new ResolveTimelineOptions();
+    }
+
+    // XMEML 用整数 timebase 和 ntsc 表示速率。切点、源入出点和时间码必须使用同一个有理数。
+    internal readonly record struct ResolveFrameRate(int Timebase, bool Ntsc)
+    {
+        internal static ResolveFrameRate FromFps(double fps)
+        {
+            int nominal = Math.Max(1, checked((int)Math.Round(fps)));
+            bool ntsc = nominal is 24 or 30 or 48 or 60 or 120 && Math.Abs(fps - nominal * 1000.0 / 1001) < .02;
+            return new ResolveFrameRate(nominal, ntsc);
+        }
+
+        internal int DropCount => Ntsc && Timebase is 30 or 60 ? Timebase / 15 : 0;
+
+        private decimal ExactFrames(long microseconds) => (decimal)microseconds * Timebase / (Ntsc ? 1_001_000 : 1_000_000);
+        internal long Frames(long microseconds) => checked((long)Math.Round(ExactFrames(microseconds), MidpointRounding.ToEven));
+        internal long FramesFloor(long microseconds) => checked((long)Math.Floor(ExactFrames(microseconds)));
+
+        internal bool TryReadTimecode(string text, out long frame)
+        {
+            frame = 0;
+            if (!Regex.IsMatch(text, @"\A[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2,3}\z")) return false;
+            int hours = int.Parse(text.AsSpan(0, 2), CultureInfo.InvariantCulture);
+            int minutes = int.Parse(text.AsSpan(3, 2), CultureInfo.InvariantCulture);
+            int seconds = int.Parse(text.AsSpan(6, 2), CultureInfo.InvariantCulture);
+            int frames = int.Parse(text.AsSpan(9), CultureInfo.InvariantCulture);
+            if (hours >= 24 || minutes >= 60 || seconds >= 60 || frames >= Timebase) return false;
+            int drop = text[8] == ';' ? DropCount : 0;
+            if (text[8] == ';' && (drop == 0 || (minutes % 10 != 0 && seconds == 0 && frames < drop))) return false;
+            int totalMinutes = hours * 60 + minutes;
+            frame = (totalMinutes * 60L + seconds) * Timebase + frames - drop * (totalMinutes - totalMinutes / 10);
+            return true;
+        }
+
+        internal string FormatTimecode(long frame, bool dropFrame)
+        {
+            // 输出模式只改变显示编号，源帧序号和素材速率保持不变。
+            int drop = dropFrame ? DropCount : 0;
+            if (drop > 0)
+            {
+                int tenMinutes = 600 * Timebase - 9 * drop;
+                long minutes = frame / tenMinutes * 9 + Math.Max(0, frame % tenMinutes - drop) / (60 * Timebase - drop);
+                frame += drop * minutes;
+            }
+            long seconds = frame / Timebase;
+            return FormattableString.Invariant($"{seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}{(drop > 0 ? ';' : ':')}{frame % Timebase:00}");
+        }
     }
 
     public sealed class ResolveTimelineOptions

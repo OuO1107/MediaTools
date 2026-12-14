@@ -68,6 +68,7 @@ namespace MediaTools.Modules.Sorter
         [JsonPropertyName("orientation_source")] public string OrientationSource { get; set; } = string.Empty;
         [JsonPropertyName("visual_rotation")] public int VisualRotation { get; set; }
         [JsonPropertyName("visual_score")] public double VisualScore { get; set; }
+        [JsonPropertyName("frames_used")] public int FramesUsed { get; set; }
         [JsonPropertyName("review")] public bool Review { get; set; }
         [JsonPropertyName("error")] public string Error { get; set; } = string.Empty;
         [JsonPropertyName("source_length")] public long SourceLength { get; set; } = -1;
@@ -91,6 +92,7 @@ namespace MediaTools.Modules.Sorter
         public long TotalUnits { get; init; }
         public double Percent { get; init; }
         public int[]? Counts { get; init; }
+        public int Copied { get; init; }
     }
 
     public sealed class OrientationSortResult

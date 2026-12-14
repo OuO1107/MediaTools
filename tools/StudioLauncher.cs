@@ -72,13 +72,19 @@ internal static class StudioLauncher
                 using (var installer = Process.Start(new ProcessStartInfo(file, arguments)
                 { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden }))
                 {
-                    await Task.Run(() => installer.WaitForExit());
+                    if (installer == null) throw new InvalidOperationException(name + " 安装程序未能启动。");
+                    if (!await Task.Run(() => installer.WaitForExit(5 * 60 * 1000)))
+                    {
+                        // 运行库安装由系统管理。超时后不终止进程，也不删除仍在使用的安装包。
+                        file = null;
+                        throw new TimeoutException(name + " 安装等待超过 5 分钟，安装程序可能仍在运行。请稍后重新打开启动器检查运行库状态。");
+                    }
                     if (installer.ExitCode == 3010) throw new InvalidOperationException("运行库安装后需要重启电脑。");
                     if (installer.ExitCode != 0) throw new InvalidOperationException(name + " 安装失败，退出码 " + installer.ExitCode);
                 }
             }
         }
-        finally { File.Delete(file); }
+        finally { if (file != null) File.Delete(file); }
     }
 
     private static bool Prepare(bool dotnet, bool windows)

@@ -36,7 +36,7 @@ namespace MediaTools.Modules.Sorter
                 else reason = string.Empty;
                 return reason.Length == 0;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or Win32Exception
                 or ArgumentException or InvalidOperationException or FormatException or OverflowException)
             {
                 reason = "整理记录不可撤销：" + error.Message;
@@ -50,6 +50,8 @@ namespace MediaTools.Modules.Sorter
             SortManifest? manifest = null;
             FileStream? batchLock = null;
             FileStream? writerLock = null;
+            SortActionJournal? journal = null;
+            int retryCandidate = 0;
             bool started = false;
             int confirmed = 0;
             try
@@ -73,16 +75,20 @@ namespace MediaTools.Modules.Sorter
                 Preflight(manifest, isCancelled);
                 CheckCancelled(isCancelled);
                 manifest.State = "Undoing";
+                journal = new SortActionJournal(manifestPath, manifest);
                 started = true;
-                SortManifestStore.Save(manifestPath, manifest);
                 for (int index = manifest.Entries.Count - 1; index >= 0; index--)
                 {
                     SortManifestEntry entry = manifest.Entries[index];
                     if (entry.State != "Applied" || entry.UndoState == "Applied") continue;
                     CheckCancelled(isCancelled);
                     CheckStep(manifest, entry);
-                    entry.UndoState = "Pending";
-                    SortManifestStore.Save(manifestPath, manifest);
+                    if (retryCandidate != entry.Id)
+                    {
+                        entry.UndoState = "Pending";
+                        journal.Append(entry, "Pending");
+                        retryCandidate = entry.Id;
+                    }
                     // 写 Pending 也有时间窗口，文件动作前再核对一次。
                     CheckStep(manifest, entry);
                     if (entry.Kind == "Archive")
@@ -90,12 +96,8 @@ namespace MediaTools.Modules.Sorter
                         Directory.CreateDirectory(Path.GetDirectoryName(entry.Source)
                             ?? throw new IOException("原件路径缺少父目录：" + entry.Source));
                         CheckStep(manifest, entry);
-                        if (entry.RenameId is null) File.Move(entry.Target, entry.Source, false);
-                        else
-                        {
-                            int error = SorterService.Rename(entry.Target, entry.Source);
-                            if (error != 0) throw new IOException($"同卷恢复失败（{error}），未覆盖原路径。");
-                        }
+                        OrientationFileSafety.RestoreArchive(manifest.Root, entry);
+                        retryCandidate = 0;
                         result.RestoredCount++;
                         SortManifestStore.RequireIdentity(entry.Source, entry);
                         SortManifestStore.RequireAbsent(entry.Target);
@@ -106,6 +108,7 @@ namespace MediaTools.Modules.Sorter
                             ?? throw new IOException("原件路径缺少父目录：" + entry.Source));
                         CheckStep(manifest, entry);
                         File.Copy(entry.Target, entry.Source, false);
+                        retryCandidate = 0;
                         result.RestoredCount++;
                         SortManifestStore.RequireIdentity(entry.Source, entry);
                         SortManifestStore.RequireIdentity(entry.Target, entry);
@@ -114,18 +117,26 @@ namespace MediaTools.Modules.Sorter
                     {
                         // Copy 记录只会在新建副本时产生；原件已安全恢复或从未移走才允许删除。
                         DeleteVerifiedCopy(manifest, entry);
+                        retryCandidate = 0;
                         SortManifestStore.RequireAbsent(entry.Target);
                         SortManifestStore.RequireSourceIdentity(entry.Source, entry);
                     }
                     entry.UndoState = "Applied";
-                    SortManifestStore.Save(manifestPath, manifest);
+                    var next = index > 0 ? manifest.Entries[index - 1] : null;
+                    if (journal.ConfirmRenameAndPrepareNext(entry, next)) retryCandidate = entry.Id - 1;
                     confirmed++;
                     SortManifestStore.SafeLog(log, "已确认撤销第 " + entry.Id + " 项（" + entry.Kind + "）。");
                 }
+                journal.Dispose();
+                manifest = SortManifestStore.Load(manifestPath);
+                if (manifest.Entries.Exists(e => e.State == "Pending" || (e.State == "Applied" && e.UndoState != "Applied")))
+                    throw new IOException("撤销日志未完整确认，保留清单供核对。");
                 manifest.State = "Undone";
-                SortManifestStore.Save(manifestPath, manifest);
+                SortActionJournal.Finish(manifestPath, manifest);
                 result.Success = true;
                 result.Message = "撤销完成：本次恢复 " + result.RestoredCount + " 个原件，确认 " + confirmed + " 项逆操作。";
+                if (manifest.Entries.Exists(e => e.RenameId != null && e.State == "Applied"))
+                    result.Message += "快速同卷移动只恢复位置，不校验文件内容。";
             }
             catch (Exception ex)
             {
@@ -135,11 +146,23 @@ namespace MediaTools.Modules.Sorter
                     try
                     {
                         // 不写回内存状态：文件成功但 Applied 落盘失败时，磁盘 Pending 必须保留。
+                        journal?.Dispose();
                         SortManifest persisted = SortManifestStore.Load(manifestPath);
                         if (persisted.RunId != manifest.RunId || !SortManifestStore.SamePath(persisted.Root, manifest.Root))
                             throw new IOException("记录身份已变化，未覆盖。");
+                        // 只有系统调用未返回成功，且两端仍满足原动作的完整前置条件时才解除 Pending。
+                        // 存档/删源恢复要求原位仍空，副本删除要求原件和分类件的 SHA 全部匹配。
+                        if (retryCandidate > 0 && retryCandidate <= persisted.Entries.Count)
+                        {
+                            SortManifestEntry pending = persisted.Entries[retryCandidate - 1];
+                            if (pending.UndoState == "Pending")
+                            {
+                                try { CheckStep(persisted, pending); pending.UndoState = "None"; }
+                                catch (Exception checkError) { stopFailure = "；未能证明动作未执行：" + checkError.Message; }
+                            }
+                        }
                         persisted.State = "UndoStopped";
-                        SortManifestStore.Save(manifestPath, persisted);
+                        SortActionJournal.Finish(manifestPath, persisted);
                     }
                     catch (Exception recordError)
                     {
@@ -151,8 +174,12 @@ namespace MediaTools.Modules.Sorter
             }
             finally
             {
-                try { writerLock?.Dispose(); }
-                finally { batchLock?.Dispose(); }
+                try { journal?.Dispose(); }
+                finally
+                {
+                    try { writerLock?.Dispose(); }
+                    finally { batchLock?.Dispose(); }
+                }
             }
             SortManifestStore.SafeLog(log, result.Message);
             return result;
@@ -225,6 +252,10 @@ namespace MediaTools.Modules.Sorter
                 if (entry.State != "Applied" || entry.UndoState == "Applied") continue;
                 string source = SortManifestStore.CheckPath(manifest.Root, entry.Source);
                 string target = SortManifestStore.CheckPath(manifest.Root, entry.Target);
+                if (MediaTools.Core.AppPaths.IsTestIsolationEnabled && File.Exists(target))
+                    OrientationFileSafety.RequireIndependentFile(target);
+                if (entry.Kind != "Delete" && (!state.ContainsKey(target) || File.Exists(target)))
+                    OrientationFileSafety.CheckRemovalAccess(target, deleting: entry.Kind == "Copy");
                 if (entry.RenameId != null)
                 {
                     if (state.ContainsKey(target) || state.ContainsKey(source)) throw new IOException("重命名记录包含重复路径。");
@@ -273,6 +304,7 @@ namespace MediaTools.Modules.Sorter
         /// <summary>只返回最新创建的批次路径，哪怕文件缺失、损坏、已撤销；从不回退更早批次。</summary>
         public static string FindLatestManifest(string root)
         {
+            SorterService.RequireIsolatedInputRoot(root);
             root = SortManifestStore.CanonicalRoot(root);
             // 新批次在 %LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\batches；
             // 迁移前的旧批次仍在素材根的 _orientation_sort_batches，两者都要能找到。
@@ -281,7 +313,7 @@ namespace MediaTools.Modules.Sorter
                 Path.Combine(root, SortManifestStore.BatchFolder), true);
             string newest = string.Empty;
             DateTime newestTime = DateTime.MinValue;
-            foreach (string batches in new[] { current, legacy })
+            foreach (string batches in MediaTools.Core.AppPaths.IsTestIsolationEnabled ? new[] { current } : new[] { current, legacy })
             {
                 if (!Directory.Exists(batches)) continue;
                 foreach (string directory in Directory.GetDirectories(batches))

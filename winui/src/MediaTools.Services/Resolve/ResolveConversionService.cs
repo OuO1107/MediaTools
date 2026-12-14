@@ -36,6 +36,8 @@ namespace MediaTools.Modules.Resolve
             Action<string> log = null, Func<bool> isCancelled = null)
         {
             var result = new ConvertResult();
+            string staging = null;
+            var ownedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 if (request == null || string.IsNullOrWhiteSpace(request.InputPath))
@@ -51,10 +53,24 @@ namespace MediaTools.Modules.Resolve
                     ? (isolated ? Path.Combine(AppPaths.TestRoot, "TimelineOutput") : draftDirectory)
                     : Path.GetFullPath(request.OutputDirectory);
                 ResolveJson.CheckOutput(outputDirectory);
-                result.OutputDirectory = outputDirectory;
-                // 隔离时等明文与媒体全部校验后再由 Export 创建目录，解析失败也不尝试解密。
-                if (!isolated) Directory.CreateDirectory(outputDirectory);
-                string workRoot = Path.Combine(outputDirectory, ".resolve-work");
+                // 工作目录与最终版本是同卷兄弟。提交前任何路径（包括解密副本）都不写入旧版本。
+                string batch = Guid.NewGuid().ToString("N");
+                string version = Path.Combine(outputDirectory, $"{draftName}_{DateTime.Now:yyyyMMdd-HHmmss}_{batch[..8]}");
+                staging = Path.Combine(outputDirectory, ".resolve-work-" + batch);
+                ResolveJson.CheckOutput(version);
+                ResolveJson.CheckOutput(staging);
+                if (Directory.Exists(staging)) throw new IOException("临时目录已存在，请重试。");
+                var outputs = new List<string>();
+                string Stage(string suffix, bool publish = true)
+                {
+                    string file = Path.Combine(staging, draftName + suffix);
+                    ResolveJson.CheckOutput(file);
+                    ownedFiles.Add(file);
+                    if (publish) outputs.Add(file);
+                    return file;
+                }
+                string Published(string file) => Path.Combine(version, Path.GetFileName(file));
+
                 ReportProgress(progress, isCancelled, 5, "读取草稿...");
                 string workingJson = draftJson;
                 if (isolated) log?.Invoke("隔离转换只解析明文 JSON，不加载剪映组件。");
@@ -63,84 +79,97 @@ namespace MediaTools.Modules.Resolve
                 {
                     log?.Invoke("草稿已加密，开始自动解密...");
                     ReportProgress(progress, isCancelled, 20, "解密草稿（需要剪映 videoeditor.dll）...");
-                    workingJson = Path.Combine(outputDirectory, draftName + "_draft_content.decrypted.json");
+                    Directory.CreateDirectory(staging);
+                    workingJson = Stage("_draft_content.decrypted.json");
                     Stage4DraftReader.DecryptToFile(draftJson, workingJson,
                         request.JianyingAppsDirectory, log, isCancelled);
-                    log?.Invoke("已写出明文草稿：" + workingJson);
                 }
-                var summary = new ResolveConversionSummary { Draft = draftJson, Decrypted = workingJson };
-                string report = Path.Combine(outputDirectory, draftName + "_resolve.report.txt");
-                string ffprobe = isolated ? string.Empty : ResolveXmlPatcher.FindFfprobe(request.FfprobePath);
-                string temporaryDirectory = Path.GetFullPath(Path.Combine(workRoot, "xml_" + Guid.NewGuid().ToString("N")));
-                ResolveJson.CheckOutput(temporaryDirectory);
-                if (!isolated) Directory.CreateDirectory(temporaryDirectory);
-                try
+                var summary = new ResolveConversionSummary {
+                    Draft = draftJson, Decrypted = workingJson == draftJson ? draftJson : Published(workingJson)
+                };
+                var probe = new ResolveMediaProbe(request.FfprobePath, log);
+                bool needsAudio = outputTypes.Contains("audio_df") || outputTypes.Contains("audio_comp");
+                if (needsAudio)
                 {
-                    bool needsAudio = outputTypes.Contains("audio_df") || outputTypes.Contains("audio_comp");
-                    if (needsAudio)
+                    ReportProgress(progress, isCancelled, 35, "生成基础 XML...");
+                    string baseXml = Stage("_resolve_base.xml", false);
+                    string report = Stage("_resolve.report.txt");
+                    string df = outputTypes.Contains("audio_df") ? Stage("_resolve_带音频_DF最终版.xml") : null;
+                    string comp = outputTypes.Contains("audio_comp") ? Stage("_resolve_带音频_偏移补偿备用.xml") : null;
+                    summary.Report = Published(report);
+                    ExportBase(workingJson, baseXml, report, request.Timeline, true, probe, draftJson, Published(df ?? comp), log, isCancelled);
+                    if (df != null)
                     {
-                        ReportProgress(progress, isCancelled, 35, "生成基础 XML...");
-                        string baseXml = Path.Combine(temporaryDirectory, draftName + "_resolve_base.xml");
-                        ExportBase(workingJson, baseXml, report, request.Timeline, true, log, isCancelled);
-                        log?.Invoke("修正带音频 XML 的达芬奇媒体路径、音视频声明和相机 DF 时间码...");
-                        if (outputTypes.Contains("audio_df"))
-                        {
-                            ReportProgress(progress, isCancelled, 55, "写入达芬奇媒体路径与 DF 时间码...");
-                            summary.FinalXml = Path.Combine(outputDirectory, draftName + "_resolve_带音频_DF最终版.xml");
-                            summary.FinalStats = ResolveXmlPatcher.Patch(baseXml, summary.FinalXml, ffprobe, true, log, isCancelled);
-                        }
-                        if (outputTypes.Contains("audio_comp"))
-                        {
-                            ReportProgress(progress, isCancelled, 70, "生成偏移补偿备用 XML...");
-                            summary.BackupXml = Path.Combine(outputDirectory, draftName + "_resolve_带音频_偏移补偿备用.xml");
-                            summary.BackupStats = ResolveXmlPatcher.Patch(baseXml, summary.BackupXml, ffprobe, false, log, isCancelled);
-                        }
-                        PointReportAtFinalXml(report, string.IsNullOrEmpty(summary.FinalXml) ? summary.BackupXml : summary.FinalXml);
+                        ReportProgress(progress, isCancelled, 55, "写入达芬奇媒体路径与源时间码...");
+                        summary.FinalXml = Published(df);
+                        summary.FinalStats = ResolveXmlPatcher.Patch(baseXml, df, true, log, isCancelled);
                     }
-                    if (outputTypes.Contains("video_df"))
+                    if (comp != null)
                     {
-                        ReportProgress(progress, isCancelled, 80, "生成纯视频 XML...");
-                        string baseXml = Path.Combine(temporaryDirectory, draftName + "_resolve_video_base.xml");
-                        string videoReport = Path.Combine(outputDirectory, draftName + "_resolve_video.report.txt");
-                        ExportBase(workingJson, baseXml, videoReport, request.Timeline, false, log, isCancelled);
-                        log?.Invoke("修正不带内嵌音频 XML 的达芬奇媒体路径和相机 DF 时间码...");
-                        summary.PureVideoXml = Path.Combine(outputDirectory, draftName + "_resolve_纯视频测试.xml");
-                        summary.VideoStats = ResolveXmlPatcher.Patch(baseXml, summary.PureVideoXml, ffprobe, true, log, isCancelled);
-                        PointReportAtFinalXml(videoReport, summary.PureVideoXml);
-                        if (!needsAudio) report = videoReport;
+                        ReportProgress(progress, isCancelled, 70, "生成偏移补偿备用 XML...");
+                        summary.BackupXml = Published(comp);
+                        summary.BackupStats = ResolveXmlPatcher.Patch(baseXml, comp, false, log, isCancelled);
                     }
+                    File.Delete(baseXml);
                 }
-                finally
+                if (outputTypes.Contains("video_df"))
                 {
-                    CleanupTemporaryXml(temporaryDirectory, workRoot, log);
+                    ReportProgress(progress, isCancelled, 80, "生成纯视频 XML...");
+                    string baseXml = Stage("_resolve_video_base.xml", false);
+                    string report = Stage("_resolve_video.report.txt");
+                    string video = Stage("_resolve_纯视频测试.xml");
+                    summary.PureVideoXml = Published(video);
+                    if (!needsAudio) summary.Report = Published(report);
+                    ExportBase(workingJson, baseXml, report, request.Timeline, false, probe, draftJson, summary.PureVideoXml, log, isCancelled);
+                    summary.VideoStats = ResolveXmlPatcher.Patch(baseXml, video, true, log, isCancelled);
+                    File.Delete(baseXml);
                 }
                 ReportProgress(progress, isCancelled, 90, "写出转换摘要...");
-                summary.Report = report;
-                string summaryPath = Path.Combine(outputDirectory, draftName + "_resolve_summary.json");
+                string summaryPath = Stage("_resolve_summary.json");
                 WriteSummary(summaryPath, summary);
+                var sizes = outputs.ToDictionary(path => path, path => new FileInfo(path).Length);
+                ReportProgress(progress, isCancelled, 95, "核对本次产物...");
+                foreach (string file in outputs)
+                {
+                    ResolveJson.CheckOutput(file);
+                    using var stream = File.OpenRead(file);
+                    if (stream.Length == 0 || stream.Length != sizes[file])
+                        throw new InvalidDataException("本次产物为空或已被修改：" + Path.GetFileName(file));
+                }
+                if (Directory.EnumerateFileSystemEntries(staging).Count() != outputs.Count)
+                    throw new IOException("临时目录包含未预期的文件，未发布。");
                 ResolveJson.CheckCancelled(isCancelled);
-                result.Summary = summary;
-                result.SummaryPath = summaryPath;
+                Directory.Move(staging, version);
                 result.Success = true;
-                result.Message = "转换完成：" + outputDirectory;
+                result.Summary = summary;
+                result.SummaryPath = Published(summaryPath);
+                result.OutputDirectory = version;
+                result.Message = "转换完成：" + version;
                 log?.Invoke("转换完成。");
                 log?.Invoke("推荐导入：" + (!string.IsNullOrEmpty(summary.FinalXml) ? summary.FinalXml
                     : !string.IsNullOrEmpty(summary.BackupXml) ? summary.BackupXml : summary.PureVideoXml));
                 progress?.Invoke(new ConvertProgress { Percent = 100, Message = "转换完成" });
                 AppLog.Info(ModuleName, result.Message);
             }
+            catch (Exception exception) when (result.Success)
+            {
+                // 已提交，迟到的取消或通知异常不能把成功改成失败。
+                AppLog.Warn(ModuleName, "新版本已发布，完成通知未送达。", exception);
+            }
             catch (OperationCanceledException)
             {
-                result.Success = false;
-                result.Message = "已取消。已写出的部分产物保留在输出目录，未核验。";
+                result.Message = "已取消，未发布本次转换结果。";
                 log?.Invoke(result.Message);
             }
             catch (Exception exception)
             {
-                result.Success = false;
                 result.Message = "转换失败：" + exception.Message;
                 log?.Invoke(result.Message);
                 AppLog.Error(ModuleName, result.Message, exception);
+            }
+            finally
+            {
+                if (!result.Success && ownedFiles.Count > 0) CleanupStaging(staging, ownedFiles, log);
             }
             return result;
         }
@@ -169,33 +198,25 @@ namespace MediaTools.Modules.Resolve
         }
 
         private static void ExportBase(string draft, string xml, string report, ResolveTimelineOptions options,
-            bool includeAudio, Action<string> log, Func<bool> isCancelled)
+            bool includeAudio, ResolveMediaProbe probe, string originalDraft, string publishedXml,
+            Action<string> log, Func<bool> isCancelled)
         {
             options ??= new ResolveTimelineOptions();
-            ResolveTimelineExportResult exported = new ResolveTimelineConverter().Export(draft, xml, report,
+            ResolveTimelineExportResult exported = new ResolveTimelineConverter().ExportCore(draft, xml, report,
                 new ResolveTimelineOptions {
                     Fps = options.Fps, Width = options.Width, Height = options.Height,
                     IncludeMarkers = options.IncludeMarkers, IncludeVideoAudio = includeAudio && options.IncludeVideoAudio
-                }, isCancelled);
+                }, isCancelled, probe, originalDraft, publishedXml);
             log?.Invoke("基础 XML 已生成；片段 " + (exported.VideoClips + exported.AudioClips)
                 + "，标记 " + exported.Markers + "，警告 " + exported.Warnings + "。");
-            if (exported.Warnings > 0) log?.Invoke("警告：草稿有不完整迁移的内容，详见报告：" + exported.ReportPath);
+            if (exported.Warnings > 0) log?.Invoke("警告：存在未完整迁移的内容，详见报告：" + Path.GetFileName(exported.ReportPath));
         }
 
         private static void ReportProgress(Action<ConvertProgress> progress, Func<bool> isCancelled, int percent, string message)
         {
             ResolveJson.CheckCancelled(isCancelled);
             progress?.Invoke(new ConvertProgress { Percent = percent, Message = message });
-        }
-
-        private static void PointReportAtFinalXml(string report, string xml)
-        {
-            ResolveJson.CheckOutput(report, ".report.txt");
-            ResolveJson.CheckOutput(xml, ".xml");
-            string[] lines = File.ReadAllLines(report, Encoding.UTF8);
-            for (int index = 0; index < lines.Length; index++)
-                if (lines[index].StartsWith("XML: ", StringComparison.Ordinal)) lines[index] = "XML: " + xml;
-            File.WriteAllText(report, string.Join("\n", lines) + "\n", new UTF8Encoding(false));
+            ResolveJson.CheckCancelled(isCancelled);
         }
 
         private static void WriteSummary(string path, ResolveConversionSummary summary)
@@ -212,28 +233,24 @@ namespace MediaTools.Modules.Resolve
             File.WriteAllText(path, JsonSerializer.Serialize(payload, SummaryJsonOptions), new UTF8Encoding(false));
         }
 
-        private static void CleanupTemporaryXml(string directory, string workRoot, Action<string> log)
+        private static void CleanupStaging(string directory, IEnumerable<string> files, Action<string> log)
         {
-            string absoluteDirectory = Path.GetFullPath(directory);
-            string absoluteRoot = Path.GetFullPath(workRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (!absoluteDirectory.StartsWith(absoluteRoot, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("临时输出目录越界，拒绝清理。");
-            ResolveJson.CheckOutput(absoluteDirectory);
-            if (AppPaths.IsTestIsolationEnabled && !Directory.Exists(absoluteDirectory)) return;
-            try
+            if (!Directory.Exists(directory)) return;
+            // 只清理由本批生成且仍位于临时目录内的文件，不递归删除意外出现的条目。
+            foreach (string path in files)
             {
-                foreach (string file in Directory.EnumerateFiles(absoluteDirectory, "*.xml", SearchOption.TopDirectoryOnly))
+                try
                 {
-                    ResolveJson.CheckOutput(file, ".xml");
-                    File.Delete(file);
+                    ResolveJson.CheckOutput(path);
+                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) break;
+                    File.Delete(path);
                 }
-                Directory.Delete(absoluteDirectory);
-                if (!Directory.EnumerateFileSystemEntries(workRoot).Any()) Directory.Delete(workRoot);
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                { log?.Invoke("警告：临时文件清理失败：" + error.Message); }
             }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
-            {
-                log?.Invoke("警告：临时 XML 清理失败：" + exception.Message);
-            }
+            try { ResolveJson.CheckOutput(directory); Directory.Delete(directory); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            { log?.Invoke("警告：临时目录未清理：" + directory + "；" + error.Message); }
         }
     }
 }

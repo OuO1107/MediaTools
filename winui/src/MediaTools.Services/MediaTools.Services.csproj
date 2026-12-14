@@ -29,6 +29,7 @@
     <Compile Include="Lut\LutVideoPreview.cs" />
     <Compile Include="Lut\LutFrameRenderer.cs" />
     <Compile Include="Lut\D3D11LutRenderer.cs" />
+    <Compile Include="Ingest\IngestFileIdentity.cs" />
     <Compile Include="Ingest\Sha256IngestVerifier.cs" />
     <Compile Include="Ingest\SortRecordReader.cs" />
     <Compile Include="Updates\SemVersion.cs" />

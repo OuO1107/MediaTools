@@ -31,6 +31,7 @@ internal static class TimelineReworkSelfTest
 
     public static int Main(string[] args)
     {
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
         // 复用入口：`TimelineReworkSelfTest inspect <草稿根目录>`
         // 对真实草稿库做一次只读巡检，打印每条时间线的标题/分辨率/片段数与两次扫描耗时，
         // 既能当验收取证，也能验证「重复全盘扫描」是否真的被缓存住。
@@ -46,10 +47,18 @@ internal static class TimelineReworkSelfTest
         ResolutionChecks(evidence);
         EncryptedDraftChecks(evidence);
         DiscoveryChecks(evidence);
-        RealDraftChecks(evidence);
-        LegacyGateChecks(evidence);
-        ConversionMessageChecks(evidence);
-        ConversionDecryptBoundaryChecks(evidence);
+        if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            Console.WriteLine("SKIP 隔离运行不发现本机组件、不访问真实草稿。改验明文限制与隔离转换边界。");
+            IsolatedDraftChecks(evidence);
+        }
+        else
+        {
+            RealDraftChecks(evidence);
+            LegacyGateChecks(evidence);
+            ConversionMessageChecks(evidence);
+            ConversionDecryptBoundaryChecks(evidence);
+        }
         WiringChecks();
 
         Console.WriteLine($"TimelineReworkSelfTest: {_checks} checks PASS at {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");
@@ -101,6 +110,96 @@ internal static class TimelineReworkSelfTest
         }
     }
 
+    private static void IsolatedDraftChecks(string evidence)
+    {
+        string dir = Path.Combine(evidence, "隔离读写");
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "draft_content.json");
+        string output = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "TimelineOutput", Guid.NewGuid().ToString("N"));
+        File.WriteAllText(path, "encrypted-fixture");
+        var service = new ResolveConversionService();
+        var request = new ResolveConversionRequest { InputPath = path, OutputDirectory = output };
+        var log = new List<string>();
+        var rejected = service.Convert(request, log: log.Add);
+        Check(!rejected.Success && log.Any(line => line.Contains("不加载剪映组件")), "隔离转换不加载本机组件");
+        Check(!Directory.Exists(output) && File.ReadAllText(path) == "encrypted-fixture", "隔离拒绝后没有发布且原件不变");
+        File.WriteAllText(path, """{"fps":25,"tracks":[null]}""");
+        var stamp = File.GetLastWriteTimeUtc(path);
+        var discovery = new DraftDiscoveryService();
+        var draft = discovery.Scan(dir).Single().Drafts.Single();
+        var before = Stage4Timeline.Read(path);
+        Check(before.Error.Contains("轨道") && HomePageSupport.ReadDraft(draft).Detail.Contains("轨道"), "坏轨道只影响该草稿");
+        File.WriteAllText(path, """{"fps":30,"tracks":[null]}""");
+        File.SetLastWriteTimeUtc(path, stamp);
+        draft = discovery.Scan(dir, true).Single().Drafts.Single();
+        Check(before.Fps == 25 && Stage4DraftDisplay.Create(draft).Timeline.Fps == 30, "同长度同时间戳的显式重扫会重新读取");
+        Check(!service.Convert(request).Success && !Directory.Exists(output), "无有效内容不发布空序列");
+        File.WriteAllText(path, """{"tracks":[{"type":"text","segments":[{"target_timerange":{"duration":4004000}}]}]}""");
+        var first = service.Convert(request);
+        Check(first.Success && File.Exists(first.SummaryPath) && File.Exists(first.Summary.Report)
+            && File.Exists(first.Summary.FinalXml), "仅有可保留标记时仍可发布完整版本");
+        var hashes = Directory.GetFiles(first.OutputDirectory).ToDictionary(f => f, f => System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)));
+        bool cancel = false;
+        var cancelled = service.Convert(request, p => cancel = p.Percent == 90, isCancelled: () => cancel);
+        Check(!cancelled.Success && cancelled.Message.Contains("已取消") && Directory.GetDirectories(output).Length == 1,
+            "提交前取消不留下第二个版本或暂存");
+        Check(hashes.All(pair => pair.Value.SequenceEqual(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(pair.Key)))),
+            "同名取消后旧 XML、报告和摘要哈希不变");
+        var second = service.Convert(request);
+        Check(second.Success && second.OutputDirectory != first.OutputDirectory, "同名重试发布不同版本");
+        SourceBoundaryChecks(dir, request, service);
+        File.WriteAllText(request.InputPath, JsonSerializer.Serialize(new {
+            fps = 25, materials = new { videos = new[] { new { id = "g", is_compound = true, draft_id = "child" } } },
+            tracks = new[] { new { type = "video", segments = new[] { new { id = "嵌套镜头", material_id = "g",
+                target_timerange = new { start = 0, duration = 1000000 } } } } }
+        }));
+        var compound = service.Convert(request);
+        Check(compound.Success && File.ReadAllText(compound.Summary.Report).Contains("无法等效还原复合片段")
+            && System.Xml.Linq.XDocument.Load(compound.Summary.FinalXml).Descendants("marker").Any(m => m.Value.Contains("复合片段")),
+            "复合片段缺媒体时在报告和 XML 中说明无法还原");
+        request.Timeline.IncludeMarkers = false;
+        var empty = service.Convert(request);
+        Check(!empty.Success && empty.Message.Contains("复合片段") && empty.Message.Contains("嵌套镜头"),
+            "关闭标记后没有可发布内容仍提示复合片段");
+    }
+
+    private static void SourceBoundaryChecks(string dir, ResolveConversionRequest request, ResolveConversionService service)
+    {
+        // 空媒体专验探测失效时的草稿时长上限，不能从片段出点反推文件长度。
+        string media = Path.Combine(dir, "限长.mp4");
+        File.WriteAllBytes(media, Array.Empty<byte>());
+        object Shot(string id, long start, long source) => new {
+            id, material_id = "m", target_timerange = new { start, duration = 2002000 },
+            source_timerange = new { start = source, duration = 2002000 }
+        };
+        void WriteShots(long lastSource) => File.WriteAllText(request.InputPath, JsonSerializer.Serialize(new {
+            fps = 59.94, materials = new { videos = new[] { new { id = "m", path = media, duration = 4004000 } } },
+            tracks = new[] { new { type = "video", segments = new[] { Shot("开场", 0, 0), Shot("末镜", 2002000, lastSource) } } }
+        }));
+        WriteShots(2002000);
+        var valid = service.Convert(request);
+        Check(valid.Success, "源出点恰好等于总帧数时允许发布");
+        var xml = System.Xml.Linq.XDocument.Load(valid.Summary.FinalXml);
+        var shots = xml.Descendants("clipitem").ToArray();
+        Check(shots.Length == 2 && (long)xml.Root!.Element("sequence")!.Element("duration")! == 240, "两段目标保留完整 240 帧");
+        for (int i = 0; i < shots.Length; i++)
+        {
+            var clip = shots[i];
+            Check((long)clip.Element("start")! == i * 120 && (long)clip.Element("end")! == (i + 1) * 120
+                && (long)clip.Element("in")! == i * 120 && (long)clip.Element("out")! == (i + 1) * 120
+                && (long)clip.Element("file")!.Element("duration")! == 240, $"镜头 {i + 1} 的目标切点、源入出点和文件时长");
+        }
+        var before = Directory.GetFiles(valid.OutputDirectory).ToDictionary(f => f, File.ReadAllBytes);
+        var versions = Directory.GetDirectories(request.OutputDirectory).OrderBy(x => x).ToArray();
+        WriteShots(3003000);
+        var rejected = service.Convert(request);
+        Check(!rejected.Success && string.IsNullOrEmpty(rejected.SummaryPath) && rejected.Message.Contains("末镜")
+            && rejected.Message.Contains("越界") && rejected.Message.Contains("300") && rejected.Message.Contains("240"),
+            "第二个镜头源出点越界时拒绝整批并指明片段和帧数");
+        Check(versions.SequenceEqual(Directory.GetDirectories(request.OutputDirectory).OrderBy(x => x))
+            && before.All(pair => pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))), "末镜失败不改同名旧版本、不留暂存");
+    }
+
     private static void ConversionDecryptBoundaryChecks(string evidence)
     {
         string root = Path.Combine(evidence, "解密入口边界");
@@ -120,7 +219,7 @@ internal static class TimelineReworkSelfTest
         Check(!missing.Success && missing.Message.Contains("没找到剪映解密组件"),
             "显式空组件目录不回退到本机已安装组件");
         Check(original.SequenceEqual(File.ReadAllBytes(input)), "组件缺失时密文原件字节不变");
-        Check(!Directory.EnumerateFiles(request.OutputDirectory).Any(), "解密失败不生成虚假明文或 XML");
+        Check(!Directory.Exists(request.OutputDirectory) || !Directory.EnumerateFileSystemEntries(request.OutputDirectory).Any(), "解密失败不生成虚假明文或 XML");
         ConvertResult cancelled = service.Convert(request, isCancelled: () => true);
         Check(!cancelled.Success && cancelled.Message.Contains("已取消"), "转换取消保留取消语义");
         try
@@ -333,7 +432,10 @@ internal static class TimelineReworkSelfTest
         Stage4Timeline unreadable = Stage4Timeline.Read(encrypted);
         Check(unreadable.Error.Length > 0, "加密草稿不会伪造出时间线");
         Check(!unreadable.Error.Contains("is an invalid start of a value"), "加密草稿不再报 JSON 起始字节错误");
-        Check(unreadable.Error.Contains("加密"), "加密草稿错误说明点明「加密」");
+        if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            Check(unreadable.Error.Contains("隔离") && unreadable.Error.Contains("明文 JSON") && unreadable.Error.Contains("不会加载"),
+                "隔离模式明确拒绝非明文且不走本机组件");
+        else Check(unreadable.Error.Contains("加密"), "加密草稿错误说明点明「加密」");
         Check(unreadable.Error.Contains("剪映"), "加密草稿错误说明指向剪映解密组件");
         Check(unreadable.Resolution == "未知" && unreadable.Clips.Count == 0, "加密草稿不伪造分辨率与轨道");
         Check(Stage4DraftReader.LooksLikeJson(File.ReadAllBytes(encrypted)) == false, "加密判定：base64 密文不算 JSON");

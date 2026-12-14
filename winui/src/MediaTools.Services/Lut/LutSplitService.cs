@@ -5,9 +5,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
+using MediaTools.Services.Lut;
+using MediaTools.Services.Ingest;
 using Microsoft.Win32.SafeHandles;
 
 namespace MediaTools.Modules.Lut
@@ -56,6 +59,7 @@ namespace MediaTools.Modules.Lut
             var timer = Stopwatch.StartNew();
             string? stagingDirectory = null;
             var staged = new List<string>();
+            var owned = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             void Log(string line)
             {
                 string stamp = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture);
@@ -70,7 +74,8 @@ namespace MediaTools.Modules.Lut
             void Report(int percent, string message)
             {
                 Log(message);
-                progress?.Invoke(new LutProgress { Percent = percent, Message = message });
+                try { progress?.Invoke(new LutProgress { Percent = percent, Message = message }); }
+                catch (Exception error) when (percent == 100) { Log("完成通知失败：" + error.Message); }
             }
             LutSplitResult? result = null;
             try
@@ -113,7 +118,7 @@ namespace MediaTools.Modules.Lut
                 }
 
                 Report(5, "读取 LUT…");
-                LutCube cube = LoadCube(source, Check);
+                CubeLut cube = CubeLut.LoadChecked(source, Check);
                 int width = 0;
                 int height = 0;
                 if (request.Action != "inspect")
@@ -140,7 +145,12 @@ namespace MediaTools.Modules.Lut
                         throw new IOException("隔离模式的 LUT 暂存目录越出 TestRoot。");
                     Directory.CreateDirectory(stagingDirectory);
                     for (int index = 0; index < outputs.Count; index++)
-                        staged.Add(Path.Combine(stagingDirectory, index.ToString(CultureInfo.InvariantCulture) + Path.GetExtension(outputs[index])));
+                    {
+                        string path = Path.Combine(stagingDirectory, index.ToString(CultureInfo.InvariantCulture) + Path.GetExtension(outputs[index]));
+                        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                        owned.Add(path, IngestFileIdentity.Read(file.SafeFileHandle));
+                        staged.Add(path);
+                    }
                     if (image is not null && preview is not null)
                     {
                         SavePng(staged[0], image, Check);
@@ -151,12 +161,12 @@ namespace MediaTools.Modules.Lut
                     {
                         for (int index = 0; index < modes.Length; index++)
                         {
-                            SaveCube(cube, staged[index], request with { Mode = modes[index] }, Check);
+                            SaveCube(cube, staged[index], owned[staged[index]], request with { Mode = modes[index] }, Check);
                             Report(20 + 65 * (index + 1) / modes.Length, "已生成：" + ModeLabel(modes[index]));
                         }
                     }
                     Check();
-                    PublishOutputs(staged, outputs, sources, request.Overwrite);
+                    PublishOutputs(staged, owned, outputs, sources, request.Overwrite, Check, Log);
                 }
                 Report(100, request.Action == "inspect" ? "LUT 检查完成" : request.Action == "preview" ? "静态预览完成" : "LUT 导出完成");
                 result = new LutSplitResult
@@ -180,7 +190,7 @@ namespace MediaTools.Modules.Lut
             {
                 foreach (string path in staged)
                 {
-                    try { File.Delete(path); }
+                    try { if (File.Exists(path)) IngestFileIdentity.DeleteTemporary(path, owned[path]); }
                     catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
                     { Log("暂存文件未清理：" + path + "；" + error.Message); }
                 }
@@ -219,238 +229,48 @@ namespace MediaTools.Modules.Lut
             _ => throw new ArgumentException("未知 LUT 模式。")
         };
 
-        private readonly record struct Rgb(double Red, double Green, double Blue)
+        private static CubeLut MapCube(CubeLut cube, LutSplitRequest request, Action checkCancelled) =>
+            LutPreviewMapper.MapChecked(cube, new LutPreviewSettings(request.Mode, request.ColorStrength,
+                request.LightStrength, request.Protect, request.SlogConservative), checkCancelled);
+
+        private static void SaveCube(CubeLut cube, string path, string identity, LutSplitRequest request, Action checkCancelled)
         {
-            public double Luma => Red * 0.2126 + Green * 0.7152 + Blue * 0.0722;
-            public Rgb Clip() => new Rgb(Math.Clamp(Red, 0, 1), Math.Clamp(Green, 0, 1), Math.Clamp(Blue, 0, 1));
-            public static Rgb operator +(Rgb first, Rgb second) => new Rgb(first.Red + second.Red, first.Green + second.Green, first.Blue + second.Blue);
-            public static Rgb operator -(Rgb first, Rgb second) => new Rgb(first.Red - second.Red, first.Green - second.Green, first.Blue - second.Blue);
-            public static Rgb operator +(Rgb value, double amount) => new Rgb(value.Red + amount, value.Green + amount, value.Blue + amount);
-            public static Rgb operator *(Rgb value, double amount) => new Rgb(value.Red * amount, value.Green * amount, value.Blue * amount);
-        }
-
-        private sealed class LutCube
-        {
-            public int Size { get; }
-            public string Title { get; }
-            public string Metadata { get; }
-            private readonly Rgb[] _values;
-            private readonly Rgb _minimum;
-            private readonly Rgb _maximum;
-
-            public LutCube(int size, Rgb[] values, string title, string metadata, Rgb minimum, Rgb maximum)
-            {
-                Size = size; _values = values; Title = title; Metadata = metadata;
-                _minimum = minimum; _maximum = maximum;
-            }
-
-            public Rgb At(int red, int green, int blue) => _values[(blue * Size + green) * Size + red];
-
-            public Rgb Sample(Rgb input)
-            {
-                static float Coordinate(double value, double minimum, double maximum, int size)
-                {
-                    float span = (float)maximum - (float)minimum;
-                    if (Math.Abs(span) < 0.000001f) span = 1;
-                    return Math.Clamp(((float)value - (float)minimum) / span, 0, 1) * (size - 1);
-                }
-                float red = Coordinate(input.Red, _minimum.Red, _maximum.Red, Size);
-                float green = Coordinate(input.Green, _minimum.Green, _maximum.Green, Size);
-                float blue = Coordinate(input.Blue, _minimum.Blue, _maximum.Blue, Size);
-                int red0 = (int)Math.Floor(red);
-                int green0 = (int)Math.Floor(green);
-                int blue0 = (int)Math.Floor(blue);
-                int red1 = Math.Min(Size - 1, red0 + 1);
-                int green1 = Math.Min(Size - 1, green0 + 1);
-                int blue1 = Math.Min(Size - 1, blue0 + 1);
-                double redWeight = (double)red - red0;
-                double greenWeight = (double)green - green0;
-                double blueWeight = (double)blue - blue0;
-                static Rgb FirstLerp(Rgb first, Rgb second, double weight) => new Rgb(
-                    first.Red + (float)(second.Red - first.Red) * weight,
-                    first.Green + (float)(second.Green - first.Green) * weight,
-                    first.Blue + (float)(second.Blue - first.Blue) * weight);
-                Rgb lower0 = FirstLerp(At(red0, green0, blue0), At(red1, green0, blue0), redWeight);
-                Rgb lower1 = FirstLerp(At(red0, green1, blue0), At(red1, green1, blue0), redWeight);
-                Rgb upper0 = FirstLerp(At(red0, green0, blue1), At(red1, green0, blue1), redWeight);
-                Rgb upper1 = FirstLerp(At(red0, green1, blue1), At(red1, green1, blue1), redWeight);
-                Rgb lower = lower0 + (lower1 - lower0) * greenWeight;
-                Rgb upper = upper0 + (upper1 - upper0) * greenWeight;
-                return lower + (upper - lower) * blueWeight;
-            }
-        }
-
-        private static LutCube LoadCube(string path, Action checkCancelled)
-        {
-            var values = new List<Rgb>();
-            var metadata = new List<string>();
-            int size = 0;
-            string title = string.Empty;
-            Rgb minimum = new Rgb(0, 0, 0);
-            Rgb maximum = new Rgb(1, 1, 1);
-            int lineNumber = 0;
-            foreach (string raw in File.ReadLines(path, new UTF8Encoding(false, false)))
-            {
-                if ((lineNumber++ & 1023) == 0) checkCancelled();
-                string line = raw.Trim();
-                if (line.Length == 0) continue;
-                if (line.StartsWith('#'))
-                {
-                    string note = line.TrimStart('#').Trim();
-                    if (note.Length > 0) metadata.Add(note);
-                    continue;
-                }
-                if (line.StartsWith("TITLE", StringComparison.OrdinalIgnoreCase))
-                {
-                    int opening = line.IndexOf('"');
-                    int closing = opening < 0 ? -1 : line.IndexOf('"', opening + 1);
-                    title = closing >= 0 ? line.Substring(opening + 1, closing - opening - 1) : line.Substring(5).Trim();
-                    if (title.Length > 0) metadata.Add(title);
-                    continue;
-                }
-                string[] parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (line.StartsWith("LUT_3D_SIZE", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (parts.Length >= 2) size = int.Parse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture);
-                    continue;
-                }
-                if (line.StartsWith("DOMAIN_MIN", StringComparison.OrdinalIgnoreCase) || line.StartsWith("DOMAIN_MAX", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (parts.Length >= 4)
-                    {
-                        Rgb domain = new Rgb(ParseNumber(parts[1]), ParseNumber(parts[2]), ParseNumber(parts[3]));
-                        if (line.StartsWith("DOMAIN_MIN", StringComparison.OrdinalIgnoreCase)) minimum = domain;
-                        else maximum = domain;
-                    }
-                    continue;
-                }
-                if (parts.Length >= 3 && TryNumber(parts[0], out float red)
-                    && TryNumber(parts[1], out float green) && TryNumber(parts[2], out float blue))
-                    values.Add(new Rgb(red, green, blue));
-            }
-            if (size <= 1 && values.Count > 0) size = (int)Math.Round(Math.Pow(values.Count, 1.0 / 3));
-            long required = (long)size * size * size;
-            if (size <= 1 || required > values.Count)
-                throw new InvalidDataException("不是有效的 3D .cube LUT，缺少 LUT_3D_SIZE 或数据不完整。");
-            if (values.Count > required) values.RemoveRange((int)required, values.Count - (int)required);
-            checkCancelled();
-            return new LutCube(size, values.ToArray(), title, string.Join(" ", metadata), minimum, maximum);
-        }
-
-        private static bool TryNumber(string text, out float number)
-        {
-            if (text.Equals("nan", StringComparison.OrdinalIgnoreCase) || text.Equals("+nan", StringComparison.OrdinalIgnoreCase)
-                || text.Equals("-nan", StringComparison.OrdinalIgnoreCase)) { number = float.NaN; return true; }
-            if (text.Equals("inf", StringComparison.OrdinalIgnoreCase) || text.Equals("+inf", StringComparison.OrdinalIgnoreCase))
-            { number = float.PositiveInfinity; return true; }
-            if (text.Equals("-inf", StringComparison.OrdinalIgnoreCase)) { number = float.NegativeInfinity; return true; }
-            return float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number);
-        }
-
-        private static float ParseNumber(string text) => TryNumber(text, out float number)
-            ? number : throw new FormatException("无法读取 LUT 数值：" + text);
-
-        private static float InputLuma(Rgb input) => (float)input.Red * 0.2126f + (float)input.Green * 0.7152f + (float)input.Blue * 0.0722f;
-
-        private static Rgb Transform(Rgb input, Rgb sampled, LutSplitRequest request)
-        {
-            sampled = sampled.Clip();
-            if (request.Mode == "original") return sampled;
-            float inputLuma = InputLuma(input);
-            double outputLuma = sampled.Luma;
-            double protection = request.Protect / 100.0;
-            double colorMix = Math.Clamp(request.ColorStrength / 100.0 * (1 - protection * 0.45), 0, 2);
-            if (request.SlogConservative) colorMix = Math.Clamp(colorMix * 0.85, 0, 2);
-            double lightMix = Math.Clamp(request.LightStrength / 100.0 * (1 - protection * 0.35), 0, 2);
-            if (request.SlogConservative && request.Mode == "rebuild") lightMix = Math.Min(lightMix, 0.35);
-            Rgb inputChroma = new Rgb((float)input.Red - inputLuma, (float)input.Green - inputLuma, (float)input.Blue - inputLuma);
-            Rgb color = inputChroma + ((sampled + -outputLuma) - inputChroma) * colorMix + inputLuma;
-            color += inputLuma - color.Luma;
-            if (request.Mode == "color") return color.Clip();
-            double targetLuma = inputLuma + (outputLuma - inputLuma) * lightMix;
-            if (request.Mode == "light") return (input + (targetLuma - inputLuma)).Clip();
-            Rgb rebuilt = color + (targetLuma - inputLuma);
-            return (rebuilt + (targetLuma - rebuilt.Luma)).Clip();
-        }
-
-        private static Rgb TransformNode(Rgb input, Rgb sampled, LutSplitRequest request)
-        {
-            float red = Math.Clamp((float)sampled.Red, 0, 1);
-            float green = Math.Clamp((float)sampled.Green, 0, 1);
-            float blue = Math.Clamp((float)sampled.Blue, 0, 1);
-            if (request.Mode == "original") return new Rgb(red, green, blue);
-            float inputLuma = InputLuma(input);
-            float outputLuma = red * 0.2126f + green * 0.7152f + blue * 0.0722f;
-            double protection = request.Protect / 100.0;
-            double colorMix = Math.Clamp(request.ColorStrength / 100.0 * (1 - protection * 0.45), 0, 2);
-            if (request.SlogConservative) colorMix = Math.Clamp(colorMix * 0.85, 0, 2);
-            double lightMix = Math.Clamp(request.LightStrength / 100.0 * (1 - protection * 0.35), 0, 2);
-            bool limitRebuildLight = request.SlogConservative && request.Mode == "rebuild" && lightMix > 0.35;
-            float inputRed = (float)input.Red;
-            float inputGreen = (float)input.Green;
-            float inputBlue = (float)input.Blue;
-            float chromaRed = inputRed - inputLuma;
-            float chromaGreen = inputGreen - inputLuma;
-            float chromaBlue = inputBlue - inputLuma;
-            double colorRed = inputLuma + (chromaRed + ((red - outputLuma) - chromaRed) * colorMix);
-            double colorGreen = inputLuma + (chromaGreen + ((green - outputLuma) - chromaGreen) * colorMix);
-            double colorBlue = inputLuma + (chromaBlue + ((blue - outputLuma) - chromaBlue) * colorMix);
-            double correction = inputLuma - (colorRed * 0.2126 + colorGreen * 0.7152 + colorBlue * 0.0722);
-            colorRed += correction; colorGreen += correction; colorBlue += correction;
-            if (request.Mode == "color") return new Rgb(colorRed, colorGreen, colorBlue).Clip();
-            float lumaDifference = outputLuma - inputLuma;
-            double targetLuma;
-            double offset;
-            if (limitRebuildLight)
-            {
-                float limitedTargetLuma = inputLuma + lumaDifference * 0.35f;
-                targetLuma = limitedTargetLuma;
-                offset = limitedTargetLuma - inputLuma;
-            }
-            else
-            {
-                targetLuma = inputLuma + lumaDifference * lightMix;
-                offset = targetLuma - inputLuma;
-            }
-            if (request.Mode == "light") return new Rgb(inputRed + offset, inputGreen + offset, inputBlue + offset).Clip();
-            colorRed += offset; colorGreen += offset; colorBlue += offset;
-            correction = targetLuma - (colorRed * 0.2126 + colorGreen * 0.7152 + colorBlue * 0.0722);
-            return new Rgb(colorRed + correction, colorGreen + correction, colorBlue + correction).Clip();
-        }
-
-        private static void SaveCube(LutCube cube, string path, LutSplitRequest request, Action checkCancelled)
-        {
-            using var writer = new StreamWriter(path, false, new UTF8Encoding(false)) { NewLine = "\n" };
+            var mapped = MapCube(cube, request, checkCancelled);
+            using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            if (IngestFileIdentity.Read(file.SafeFileHandle) != identity) throw new IOException("暂存文件已替换：" + path);
+            using var writer = new StreamWriter(file, new UTF8Encoding(false)) { NewLine = "\n" };
             writer.WriteLine("TITLE \"" + ModeLabel(request.Mode) + " C" + request.ColorStrength.ToString(CultureInfo.InvariantCulture)
                 + " L" + request.LightStrength.ToString(CultureInfo.InvariantCulture) + " P" + request.Protect.ToString(CultureInfo.InvariantCulture)
                 + " - " + (cube.Title.Length > 0 ? cube.Title : "Separated LUT") + "\"");
             writer.WriteLine("LUT_3D_SIZE " + cube.Size.ToString(CultureInfo.InvariantCulture));
-            writer.WriteLine("DOMAIN_MIN 0.000000 0.000000 0.000000");
-            writer.WriteLine("DOMAIN_MAX 1.000000 1.000000 1.000000");
-            for (int blue = 0; blue < cube.Size; blue++)
+            writer.WriteLine("DOMAIN_MIN " + FormatDomain(cube.DomainMin));
+            writer.WriteLine("DOMAIN_MAX " + FormatDomain(cube.DomainMax));
+            for (int index = 0; index < mapped.Values.Length; index++)
             {
-                checkCancelled();
-                for (int green = 0; green < cube.Size; green++)
-                {
-                    checkCancelled();
-                    for (int red = 0; red < cube.Size; red++)
-                    {
-                        double denominator = cube.Size - 1;
-                        Rgb input = new Rgb((float)(red / denominator), (float)(green / denominator), (float)(blue / denominator));
-                        Rgb value = TransformNode(input, cube.At(red, green, blue), request);
-                        writer.WriteLine(FormatValue(value.Red) + " " + FormatValue(value.Green) + " " + FormatValue(value.Blue));
-                    }
-                }
+                if ((index & 1023) == 0) checkCancelled();
+                Vector3 value = mapped.Values[index];
+                writer.WriteLine(FormattableString.Invariant($"{value.X:F6} {value.Y:F6} {value.Z:F6}"));
             }
         }
 
-        private static string FormatValue(double value) => double.IsNaN(value) ? "nan" : value.ToString("F6", CultureInfo.InvariantCulture);
+        // 常规域保留六位小数。窄域边界若会被舍入改变，则用可无损读回的表示。
+        private static string FormatDomain(Vector3 value)
+        {
+            static string Format(float channel)
+            {
+                string text = channel.ToString("F6", CultureInfo.InvariantCulture);
+                return float.Parse(text, CultureInfo.InvariantCulture) == channel
+                    ? text : channel.ToString("R", CultureInfo.InvariantCulture);
+            }
+            return $"{Format(value.X)} {Format(value.Y)} {Format(value.Z)}";
+        }
 
         private sealed record RgbImage(int Width, int Height, byte[] Pixels);
         private sealed record FilterWeights(int Start, int[] Coefficients);
 
-        private static RgbImage ApplyLut(RgbImage image, LutCube cube, LutSplitRequest request, Action checkCancelled)
+        private static RgbImage ApplyLut(RgbImage image, CubeLut cube, LutSplitRequest request, Action checkCancelled)
         {
+            var mapped = MapCube(cube, request, checkCancelled);
             var output = new byte[image.Pixels.Length];
             for (int row = 0; row < image.Height; row++)
             {
@@ -458,17 +278,15 @@ namespace MediaTools.Modules.Lut
                 for (int column = 0; column < image.Width; column++)
                 {
                     int offset = (row * image.Width + column) * 3;
-                    Rgb input = new Rgb(image.Pixels[offset] / 255f, image.Pixels[offset + 1] / 255f, image.Pixels[offset + 2] / 255f);
-                    Rgb transformed = Transform(input, cube.Sample(input), request).Clip();
-                    output[offset] = ToByte(transformed.Red);
-                    output[offset + 1] = ToByte(transformed.Green);
-                    output[offset + 2] = ToByte(transformed.Blue);
+                    var input = new Vector3(image.Pixels[offset], image.Pixels[offset + 1], image.Pixels[offset + 2]) / 255f;
+                    Vector3 transformed = GpuLutPreviewEngine.Sample(mapped, input) * 255f;
+                    output[offset] = (byte)MathF.Round(transformed.X);
+                    output[offset + 1] = (byte)MathF.Round(transformed.Y);
+                    output[offset + 2] = (byte)MathF.Round(transformed.Z);
                 }
             }
             return new RgbImage(image.Width, image.Height, output);
         }
-
-        private static byte ToByte(double value) => double.IsNaN(value) ? (byte)0 : (byte)(value * 255 + 0.5);
 
         private static RgbImage LoadPreviewImage(string path, Action checkCancelled)
         {
@@ -893,10 +711,8 @@ namespace MediaTools.Modules.Lut
         {
             if (string.Equals(CanonicalPath(first), CanonicalPath(second), StringComparison.OrdinalIgnoreCase)) return true;
             if (!File.Exists(first) || !File.Exists(second)) return false;
-            using SafeFileHandle firstHandle = File.OpenHandle(first, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using SafeFileHandle secondHandle = File.OpenHandle(second, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (!GetFileInformationByHandle(firstHandle, out FileIdentity firstInfo) || !GetFileInformationByHandle(secondHandle, out FileIdentity secondInfo))
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "无法确认文件身份，停止输出预检。");
+            FileIdentity firstInfo = ReadIdentity(first);
+            FileIdentity secondInfo = ReadIdentity(second);
             return firstInfo.VolumeSerialNumber == secondInfo.VolumeSerialNumber
                 && firstInfo.FileIndexHigh == secondInfo.FileIndexHigh && firstInfo.FileIndexLow == secondInfo.FileIndexLow;
         }
@@ -942,37 +758,101 @@ namespace MediaTools.Modules.Lut
             return result.StartsWith("\\\\?\\", StringComparison.Ordinal) ? result.Substring(4) : result;
         }
 
-        private static void PublishOutputs(IReadOnlyList<string> staged, IReadOnlyList<string> outputs, IReadOnlyList<string> sources, bool overwrite)
+        private static void PublishOutputs(IReadOnlyList<string> staged, Dictionary<string, string> owned,
+            IReadOnlyList<string> outputs,
+            IReadOnlyList<string> sources, bool overwrite, Action checkCancelled, Action<string> log)
         {
             PreflightOutputs(outputs, sources, overwrite);
-            if (overwrite)
-            {
-                for (int index = 0; index < outputs.Count; index++) File.Move(staged[index], outputs[index], true);
-                return;
-            }
-            var created = new List<string>();
+            var backups = new List<(string Path, string Backup, string Identity)>();
+            var published = new List<(string Path, string Staged, FileIdentity Identity)>();
             try
             {
+                // 所有旧件先改名到同卷私有暂存目录。任何一件被占用，都不会发布新件。
+                if (overwrite)
+                {
+                    for (int index = 0; index < outputs.Count; index++)
+                    {
+                        checkCancelled();
+                        string path = outputs[index];
+                        if (!File.Exists(path)) continue;
+                        if ((File.GetAttributes(path) & FileAttributes.ReadOnly) != 0)
+                            throw new IOException("输出为只读文件：" + path);
+                        string backup = staged[index] + ".bak";
+                        string identity = IngestFileIdentity.Read(path);
+                        using var locked = IngestFileIdentity.LockForMove(path, identity);
+                        IngestFileIdentity.Move(locked, backup);
+                        backups.Add((path, backup, identity));
+                    }
+                }
                 for (int index = 0; index < outputs.Count; index++)
                 {
-                    using var target = new FileStream(outputs[index], FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    created.Add(outputs[index]);
-                    using var origin = new FileStream(staged[index], FileMode.Open, FileAccess.Read, FileShare.Read);
-                    origin.CopyTo(target);
+                    checkCancelled();
+                    string path = staged[index];
+                    using var locked = IngestFileIdentity.LockForMove(path, owned[path]);
+                    FileIdentity identity = ReadIdentity(locked.SafeFileHandle, path);
+                    // 迟到的外部文件也不能被强制替换。
+                    IngestFileIdentity.Move(locked, outputs[index]);
+                    published.Add((outputs[index], path, identity));
+                    // NTFS 在复用刚移走的名称时可能继承旧创建时间，仍在原锁下登记改名后的身份。
+                    owned[path] = IngestFileIdentity.Read(locked.SafeFileHandle);
                 }
             }
             catch (Exception error)
             {
-                var cleanupErrors = new List<Exception> { error };
-                foreach (string path in created)
+                var failures = new List<string>();
+                for (int index = published.Count - 1; index >= 0; index--)
                 {
-                    try { File.Delete(path); }
-                    catch (Exception cleanupError) when (cleanupError is IOException || cleanupError is UnauthorizedAccessException)
-                    { cleanupErrors.Add(new IOException("未能回滚本批输出：" + path, cleanupError)); }
+                    var (path, original, expected) = published[index];
+                    try
+                    {
+                        if (!File.Exists(path)) continue;
+                        // 从身份及修改检查直到移回私有目录一直持有同一个禁止换件的句柄。
+                        using var locked = IngestFileIdentity.LockForMove(path, owned[original]);
+                        FileIdentity current = ReadIdentity(locked.SafeFileHandle, path);
+                        if (expected.VolumeSerialNumber != current.VolumeSerialNumber
+                            || expected.FileIndexHigh != current.FileIndexHigh || expected.FileIndexLow != current.FileIndexLow
+                            || expected.FileSizeHigh != current.FileSizeHigh || expected.FileSizeLow != current.FileSizeLow
+                            || !expected.LastWriteTime.Equals(current.LastWriteTime))
+                            throw new IOException("目标已变化，保留现场。");
+                        IngestFileIdentity.Move(locked, original);
+                        owned[original] = IngestFileIdentity.Read(locked.SafeFileHandle);
+                    }
+                    catch (Exception cleanup) { failures.Add(path + "：" + cleanup.Message); }
                 }
-                if (cleanupErrors.Count > 1) throw new AggregateException("发布失败，部分输出未能回滚。", cleanupErrors);
+                for (int index = backups.Count - 1; index >= 0; index--)
+                {
+                    var (path, backup, identity) = backups[index];
+                    try
+                    {
+                        using var locked = IngestFileIdentity.LockForMove(backup, identity);
+                        IngestFileIdentity.Move(locked, path);
+                    }
+                    catch (Exception restore) { failures.Add(path + "，旧件保留于 " + backup + "：" + restore.Message); }
+                }
+                if (failures.Count != 0)
+                    throw new IOException("本批未完全回滚，请核对：" + string.Join(Environment.NewLine, failures), error);
                 throw;
             }
+            // 已全部提交。此后取消或备份清理失败不再改变完成状态。
+            foreach (var item in backups)
+            {
+                try { IngestFileIdentity.DeleteTemporary(item.Backup, item.Identity); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { log("旧件备份未清理：" + item.Backup + "；" + error.Message); }
+            }
+        }
+
+        private static FileIdentity ReadIdentity(string path)
+        {
+            using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return ReadIdentity(handle, path);
+        }
+
+        private static FileIdentity ReadIdentity(SafeFileHandle handle, string path)
+        {
+            if (!GetFileInformationByHandle(handle, out FileIdentity info))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "无法确认文件身份：" + path);
+            return info;
         }
 
         [StructLayout(LayoutKind.Sequential)]

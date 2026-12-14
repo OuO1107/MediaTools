@@ -110,6 +110,16 @@ internal static class SorterPageSupportSelfTest
         progress.Percent = 88;
         Require(feedback.TakeProgress()!.Percent == 27, "不保留可变服务对象的事后变更");
         Require(feedback.TakeProgress() is null, "进度只消费一次");
+        var moving = new SortProgress { IsBatchProgress = true, Percent = 37, Counts = new[] { 15, 10, 5, 14, 2 }, Copied = 3 };
+        feedback.ReportProgress(moving);
+        moving.Counts[4] = 20;
+        moving.Copied = 9;
+        var snapshot = feedback.TakeProgress()!;
+        Require(snapshot.Copied == 3 && snapshot.Counts![4] == 2 && snapshot.Percent == 37, "已整理、待确认和百分比必须来自同一帧");
+        feedback.ReportProgress(new SortProgress { Message = "正在写报告" });
+        Require(feedback.TakeProgress()!.Copied == 3, "纯消息不能抹掉已整理数");
+        Require(SorterPageSupport.ResolveResultState(new SortResult { Cancelled = true }, false) == SorterViewState.Stopped,
+            "已确认取消的批次不能显示为普通失败");
         feedback.ReportProgress(new SortProgress { Percent = 30, Message = "旧" });
         feedback.ReportProgress(new SortProgress { Percent = 0, Message = "下一阶段" });
         Require(feedback.TakeProgress()!.Message == "下一阶段", "未知阶段只呈现真实上游文字，不猜阶段或百分比");

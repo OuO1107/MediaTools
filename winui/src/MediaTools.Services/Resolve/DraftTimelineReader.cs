@@ -23,7 +23,9 @@ public sealed record Stage4Flag(double Start, string Label);
 /// </summary>
 public sealed class Stage4Timeline
 {
-    public double Duration { get; private set; }
+    public long DurationMicroseconds { get; private set; }
+    public double Duration => DurationMicroseconds / 1_000_000d;
+    public static double ProjectFps(JsonElement root) => ResolveJson.ProjectFps(root);
     public double Fps { get; private set; }
     public string Resolution { get; private set; } = "未知";
     public string Error { get; private set; } = "";
@@ -31,7 +33,7 @@ public sealed class Stage4Timeline
     public string Note { get; private set; } = "";
     public List<Stage4Clip> Clips { get; } = new();
     public List<Stage4Flag> Flags { get; } = new();
-    public string DurationText => TimeSpan.FromSeconds(Duration).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
+    public string DurationText => TimeSpan.FromTicks(DurationMicroseconds * 10).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// 读取一条时间线。剪映 11.x 的 draft_content.json 可能是加密的（base64 密文，
@@ -44,14 +46,14 @@ public sealed class Stage4Timeline
         try
         {
             Stage4DraftText draft = Stage4DraftReader.Read(path);
-            using var document = JsonDocument.Parse(draft.Text);
+            using var document = JsonDocument.Parse(draft.Text, new JsonDocumentOptions { MaxDepth = 1024 });
             Stage4Timeline timeline = Parse(document.RootElement, path);
             if (draft.Decrypted) timeline.Note = "加密草稿已用剪映 " + draft.Component + " 自动解密预览";
             return timeline;
         }
         catch (Stage4DraftReadException error) { return new() { Error = error.Message }; }
         catch (JsonException error) { return new() { Error = "草稿 JSON 解析失败：" + error.Message }; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or InvalidOperationException or OverflowException or FormatException)
         { return new() { Error = "草稿读取失败：" + error.Message }; }
     }
 
@@ -62,8 +64,8 @@ public sealed class Stage4Timeline
         if (root.ValueKind != JsonValueKind.Object) return new() { Error = "草稿结构不是对象，预览不可读。" };
         var result = new Stage4Timeline
         {
-            Duration = Number(root, "duration") / 1000000,
-            Fps = FirstPositive(Number(root, "fps"), Number(root, "frame_rate"), Nested(root, "config", "fps")),
+            DurationMicroseconds = Math.Max(0, ResolveJson.Time(ResolveJson.Get(root, "duration"))),
+            Fps = ProjectFps(root),
             Resolution = ResolveResolution(root, path)
         };
         var materials = new Dictionary<string, (JsonElement Value, string Category)>();
@@ -72,19 +74,32 @@ public sealed class Stage4Timeline
                 if (category.Value.ValueKind == JsonValueKind.Array)
                     foreach (var material in category.Value.EnumerateArray())
                     { string id = Text(material, "id"); if (id.Length > 0) materials[id] = (material, category.Name); }
-        int videos = 0, audios = 0;
+        int videos = 0, audios = 0, others = 0;
         if (root.TryGetProperty("tracks", out var tracks) && tracks.ValueKind == JsonValueKind.Array)
             foreach (var track in tracks.EnumerateArray())
             {
+                if (track.ValueKind != JsonValueKind.Object || !track.TryGetProperty("segments", out var segments)
+                    || segments.ValueKind != JsonValueKind.Array)
+                {
+                    result.Error = "草稿含无效轨道，请检查轨道列表。";
+                    continue;
+                }
                 string type = Text(track, "type");
-                string lane = type == "video" ? (++videos == 1 ? "V1" : "V2") : type == "audio" ? (++audios == 1 ? "A1" : "A2") : "T1";
-                if (!track.TryGetProperty("segments", out var segments) || segments.ValueKind != JsonValueKind.Array) continue;
+                string lane = type == "video" ? $"V{++videos}" : type == "audio" ? $"A{++audios}" : $"T{++others}";
+                if (!ResolveJson.Enabled(track)) continue;
                 foreach (var segment in segments.EnumerateArray())
                 {
-                    if (!segment.TryGetProperty("target_timerange", out var range)) continue;
-                    double start = Number(range, "start") / 1000000, duration = Number(range, "duration") / 1000000;
+                    if (segment.ValueKind != JsonValueKind.Object || ResolveJson.Get(segment, "target_timerange").ValueKind != JsonValueKind.Object)
+                    {
+                        result.Error = $"草稿的 {lane} 轨含无效片段。";
+                        continue;
+                    }
+                    if (!ResolveJson.Enabled(segment)) continue;
+                    var range = ResolveJson.Range(segment, "target_timerange");
+                    double start = range.Start / 1_000_000d, duration = range.Duration / 1_000_000d;
                     if (duration <= 0) continue;
                     materials.TryGetValue(Text(segment, "material_id"), out var material);
+                    if (type == "audio" && (!ResolveJson.Audible(track) || !ResolveJson.Audible(segment) || !ResolveJson.Audible(material.Value))) continue;
                     string name = Text(material.Value, "name");
                     if (name.Length == 0) name = Path.GetFileName(Text(material.Value, "path"));
                     if (name.Length == 0) name = type == "text" ? "字幕" : type == "audio" ? "音频" : "片段";
@@ -93,8 +108,10 @@ public sealed class Stage4Timeline
                         foreach (var sample in samples.EnumerateArray()) if (sample.ValueKind == JsonValueKind.Number && sample.TryGetDouble(out double amplitude)) waveform.Add(Math.Clamp(Math.Abs(amplitude), 0, 1));
                     double sourceStart = segment.TryGetProperty("source_timerange", out var sourceRange) ? Number(sourceRange, "start") / 1000000 : 0;
                     result.Clips.Add(new(lane, start, duration, name, waveform, Text(material.Value, "path"), sourceStart));
-                    result.Duration = Math.Max(result.Duration, start + duration);
+                    result.DurationMicroseconds = Math.Max(result.DurationMicroseconds, checked(range.Start + range.Duration));
                     var labels = new HashSet<string>();
+                    if (ResolveJson.Get(segment, "reverse").ValueKind == JsonValueKind.True
+                        || ResolveJson.Get(segment, "is_reverse").ValueKind == JsonValueKind.True) labels.Add("倒放");
                     double speed = Number(segment, "speed");
                     if (speed > 0 && Math.Abs(speed - 1) > .0001) labels.Add($"变速 {speed:0.##}x");
                     if (type == "text") labels.Add("文字样式");
@@ -103,12 +120,15 @@ public sealed class Stage4Timeline
                         foreach (var reference in refs.EnumerateArray())
                             if (reference.ValueKind == JsonValueKind.String && materials.TryGetValue(reference.GetString()!, out var extra))
                             {
-                                string label = extra.Category switch { "transitions" => "转场", "masks" => "蒙版", "effects" or "filters" => "滤镜", "stickers" => "贴纸", "templates" => "剪映模板", "speeds" => "变速", _ => "" };
+                                string label = ResolveJson.EffectLabel(extra.Category);
+                                if (label == "变速" && Number(extra.Value, "speed") == 1 && !ResolveJson.Truthy(ResolveJson.Get(extra.Value, "curve_speed"))) continue;
                                 if (label.Length > 0) labels.Add(label);
                             }
                     foreach (string label in labels) result.Flags.Add(new(start, label));
                 }
             }
+        else result.Error = "草稿缺少顶层 tracks 列表。";
+        if (result.DurationMicroseconds > TimeSpan.MaxValue.Ticks / 10) return new() { Error = "草稿时长超出预览范围。" };
         return result;
     }
 
@@ -207,15 +227,6 @@ public sealed class Stage4Timeline
         }
         return false;
     }
-
-    private static double FirstPositive(params double[] values)
-    {
-        foreach (double value in values) if (double.IsFinite(value) && value > 0) return value;
-        return 0;
-    }
-
-    private static double Nested(JsonElement element, string outer, string inner) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(outer, out var parent) ? Number(parent, inner) : 0;
 
     /// <summary>
     /// 剪映不同版本会把同一个数值写成数字或数字字符串（"1920"），旧实现只认
