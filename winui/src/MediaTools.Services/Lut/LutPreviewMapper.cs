@@ -24,9 +24,12 @@ public static class LutPreviewMapper
     public static string NormalizeMode(string? mode) =>
         mode is "color" or "light" or "original" or "rebuild" ? mode : "color";
 
-    public static CubeLut Map(CubeLut source, LutPreviewSettings settings, CancellationToken cancellationToken = default)
+    public static CubeLut Map(CubeLut source, LutPreviewSettings settings, CancellationToken cancellationToken = default) =>
+        MapChecked(source, settings, cancellationToken.ThrowIfCancellationRequested);
+
+    internal static CubeLut MapChecked(CubeLut source, LutPreviewSettings settings, Action checkCancelled)
     {
-        // CubeLut 是非空 record，两个调用点都来自已判空的 _cachedCube；这里不再重复 ThrowIfNull。
+        checkCancelled();
         string mode = NormalizeMode(settings.Mode);
         float protect = Math.Clamp(settings.Protect, 0, 100) / 100f;
         float color = Math.Clamp(settings.ColorStrength / 100f * (1 - protect * .45f) * (settings.SlogConservative ? .85f : 1), 0, 2);
@@ -37,7 +40,7 @@ public static class LutPreviewMapper
         var values = new Vector3[source.Values.Length];
         for (int index = 0; index < values.Length; index++)
         {
-            if ((index & 0x1fff) == 0) cancellationToken.ThrowIfCancellationRequested();
+            if ((index & 0x1fff) == 0) checkCancelled();
             var input = new Vector3(index % size, index / size % size, index / (size * size)) / (size - 1);
             Vector3 output = Vector3.Clamp(source.Values[index], Vector3.Zero, Vector3.One);
             float before = Vector3.Dot(input, weights), after = Vector3.Dot(output, weights);

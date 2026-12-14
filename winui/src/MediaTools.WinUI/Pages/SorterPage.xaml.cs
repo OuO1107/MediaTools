@@ -66,7 +66,6 @@ namespace MediaTools.WinUI.Pages
         private int _viewMode = 1;
         private SorterViewState _viewState = SorterViewState.Waiting;
         private int[] _liveCounts = new int[5];
-        private int _liveCopied;
 
         /// <summary>拖放落点的时刻。随后的 600ms 内抑制 Tapped 打开系统选文件夹对话框。</summary>
         private long _lastDropTimestamp;
@@ -276,8 +275,9 @@ namespace MediaTools.WinUI.Pages
                 _root = Path.Combine(AppPaths.TestRoot, "SorterInput");
                 RootInfoText.Text = "隔离样本 · SorterInput";
                 ToolTipService.SetToolTip(RootInfoText, _root);
-                // 只展示本次会话实际产生的隔离清单，撤销入口仍保持关闭。
-                if (_manifestPath.Length > 0 && !AppPaths.IsPathWithinTestRoot(_manifestPath))
+                // 隔离区只接收本会话在固定样本目录生成的批次，服务另核清单索引和逐项路径。
+                if (_manifestPath.Length > 0 && (!AppPaths.IsPathWithinTestRoot(_manifestPath)
+                    || !SorterService.IsIsolatedInputRoot(_tasks.RecentRoot) || _tasks.RecentManifest != _manifestPath))
                     _manifestPath = string.Empty;
             }
             bool hasRoot = !string.IsNullOrWhiteSpace(_root);
@@ -292,7 +292,6 @@ namespace MediaTools.WinUI.Pages
 
         private async Task CheckUndoAsync(string path, int check)
         {
-            if (AppPaths.IsTestIsolationEnabled) return;
             string reason = string.Empty;
             bool available = await Task.Run(() => new SortUndoService().CanUndo(path, out reason));
             if (check != _manifestCheck || path != _manifestPath || _manifestUndone) return;
@@ -309,7 +308,6 @@ namespace MediaTools.WinUI.Pages
         private void RenderCounts(IReadOnlyList<int> counts, int copied, bool running)
         {
             _liveCounts = counts is int[] array ? array : counts.ToArray();
-            _liveCopied = copied;
             CategoryShareBar.SetCounts(_liveCounts);
             var labels = new[] { HorizontalLegend, VerticalLegend, SquareLegend, ImageLegend };
             for (int index = 0; index < labels.Length; index++)
@@ -432,7 +430,8 @@ namespace MediaTools.WinUI.Pages
             ScanButton.IsEnabled = StartButton.IsEnabled = !IsLocked && _settings.CanSave && !string.IsNullOrWhiteSpace(_root)
                 && (!testIsolation || SorterService.IsIsolatedInputRoot(_root));
             if (testIsolation) AutomationProperties.SetName(StartButton, "整理测试目录样本");
-            UndoButton.IsEnabled = !testIsolation && !IsLocked && !_manifestUndone && _canUndo;
+            UndoButton.IsEnabled = !IsLocked && !_manifestUndone && _canUndo
+                && (!testIsolation || SorterService.IsIsolatedInputRoot(_root) && _tasks.RecentManifest == _manifestPath);
             bool canCancel = IsBusy && _viewState is SorterViewState.Scanning or SorterViewState.Running or SorterViewState.Undoing;
             CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
             CancelButton.IsEnabled = canCancel && !_cancellation!.IsCancellationRequested;
@@ -440,7 +439,12 @@ namespace MediaTools.WinUI.Pages
             bool direction = (ModeSelector?.SelectedIndex ?? 0) > 0;
             VideoLabel.Text = direction ? "横版" : "视频";
             VerticalGroup.Visibility = SquareGroup.Visibility = direction ? Visibility.Visible : Visibility.Collapsed;
-            ModeHint.Text = direction ? "视频分横、竖、方版，图片按后缀。核验后归档原件，拿不准的留在原地。" : "图片、RAW 和视频按文件后缀归类";
+            ModeHint.Text = ModeSelector?.SelectedIndex switch
+            {
+                1 => "同卷直接移动，拿不准的留在原地。撤销只恢复位置，不校验文件内容。",
+                2 => "视频分横、竖、方版，图片按后缀。核验后归档原件，拿不准的留在原地。",
+                _ => "图片、RAW 和视频按文件后缀归类"
+            };
             MoveHint.Visibility = direction ? Visibility.Collapsed : Visibility.Visible;
             ViewModeSelector.IsEnabled = !IsLocked && _settings.CanSave;
             GroupSelector.IsEnabled = !IsLocked && _settings.CanSave;
@@ -883,11 +887,9 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnUndo(object sender, RoutedEventArgs args)
         {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-            {
-                ShowPageError("隔离模式未启用撤销", "不会移动、覆盖或删除任何来源文件。");
-                return;
-            }
+            if (AppPaths.IsTestIsolationEnabled && (!SorterService.IsIsolatedInputRoot(_root)
+                || !SorterService.IsIsolatedInputRoot(_tasks.RecentRoot) || _tasks.RecentManifest != _manifestPath
+                || !AppPaths.IsPathWithinTestRoot(_manifestPath))) return;
             if (IsLocked || !_canUndo || _manifestUndone || string.IsNullOrWhiteSpace(_manifestPath)) return;
             string manifest = _manifestPath;
             int revision = _tasks.Revision;
@@ -904,8 +906,8 @@ namespace MediaTools.WinUI.Pages
                     Content = new TextBlock
                     {
                         Text = "仅撤销下面清单对应的一批，不是当前所选目录的全部历史。\n"
-                            + "服务会先核验文件与冲突，再恢复原件并清理本批创建的分类副本；不会覆盖同名文件。\n"
-                            + "遇到内容变化、未确认动作或失败会停止，请保留清单人工核对。\n\n" + manifest,
+                            + "快速同卷移动只恢复位置，不校验文件内容。编辑过的文件可能按现有内容移回。\n"
+                            + "准确模式先核验 SHA-256，再恢复原件并清理本批创建的分类副本。遇到冲突或未确认动作会停止。\n\n" + manifest,
                         TextWrapping = TextWrapping.Wrap,
                         IsTextSelectionEnabled = true
                     },
@@ -983,7 +985,7 @@ namespace MediaTools.WinUI.Pages
         private CancellationTokenSource BeginOperation(SorterFeedback feedback, string message, bool hasProgress, bool isScan = false)
         {
             _shellTask = MainWindow.ActiveShell?.Tasks.Begin("sorter", isScan ? "事前扫描" : hasProgress ? "素材整理" : "安全撤销");
-            _cancellation = new CancellationTokenSource();
+            _cancellation = CancellationTokenSource.CreateLinkedTokenSource(_shellTask?.Shutdown ?? CancellationToken.None);
             _feedback = feedback;
             _hasProgress = hasProgress;
             PageFeedback.IsOpen = false;
@@ -1042,9 +1044,9 @@ namespace MediaTools.WinUI.Pages
                     ? _tasks.ActiveTaskName + "进行中，本次整理已锁定；完成后可继续。" : progress.Message;
             }
             // 五项计数、占比条与画布在运行过程中就实时刷新，不再等整批结束。
-            if (_feedback.LatestCounts is { } counts && counts.Sum() > 0)
+            if (progress?.Counts is { } counts && counts.Sum() > 0)
             {
-                RenderCounts(counts, _liveCopied, true);
+                RenderCounts(counts, progress.Copied, true);
                 VisualizationHost.SetPlaceholder(CategoryPlaceholder.Running,
                     "已识别 " + counts.Sum() + " 项 · 待确认 " + counts[4] + " 项");
             }

@@ -36,7 +36,14 @@ public static class LutVideoPreview
 
     private static void Stop(Process process)
     {
-        try { if (!process.HasExited) process.Kill(); }
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(3000);
+            }
+        }
         catch (InvalidOperationException) { }
         catch (System.ComponentModel.Win32Exception) { }
     }
@@ -109,8 +116,9 @@ public static class LutVideoPreview
         var errors = process.StandardError.ReadToEndAsync();
         using var output = new BufferedStream(process.StandardOutput.BaseStream, 65536);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        // Windows 匿名管道读可能正在等数据。由后台线程结束子进程，取消时不在 UI 线程等进程退出。
-        using var registration = timeout.Token.Register(() => ThreadPool.QueueUserWorkItem(_ => Stop(process)));
+        // 匿名管道可能阻塞。取消仅投递终止请求，退出时等待自己的回调收尾，再释放进程句柄。
+        Task? stopping = null;
+        var registration = timeout.Token.Register(() => stopping = Task.Run(() => Stop(process)));
         try
         {
             var clock = new Stopwatch();
@@ -135,7 +143,12 @@ public static class LutVideoPreview
         }
         catch (Exception) when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
         catch (Exception) when (timeout.IsCancellationRequested) { throw new IOException("FFmpeg 读取视频帧超时。"); }
-        finally { Stop(process); }
+        finally
+        {
+            await registration.DisposeAsync().ConfigureAwait(false);
+            if (stopping is not null) await stopping.ConfigureAwait(false);
+            else Stop(process);
+        }
     }
 
     private static LutVideoFrame? ReadFrame(Stream output, long position)

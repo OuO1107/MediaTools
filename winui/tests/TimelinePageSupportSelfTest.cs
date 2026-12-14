@@ -6,7 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
-using MediaTools.Core.Platform;
+using MediaTools.Services.Resolve;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Resolve;
 using MediaTools.WinUI.Pages;
@@ -24,6 +24,7 @@ internal static class TimelinePageSupportSelfTest
 
     public static int Main(string[] args)
     {
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
         if (args.Length != 1 || Directory.Exists(args[0]))
             throw new ArgumentException("必须传一个尚不存在的隔离夹具目录。");
         string root = Path.GetFullPath(args[0]);
@@ -56,23 +57,23 @@ internal static class TimelinePageSupportSelfTest
         Check(TimelinePageSupport.NormalizeOutputForService(@"\\服务器\共享\") == @"\\服务器\共享\.", "UNC 根目录保持原共享路径");
         Check(TimelinePageSupport.NormalizeOutputForService(@"C:\中文 path\") == @"C:\中文 path\.", "中文空格尾分隔符安全适配");
         Check(TimelinePageSupport.NormalizeOutputForService(@"C:\输出") == @"C:\输出", "无尾反斜杠不改路径");
-        Check(TimelinePageSupport.PythonLocationHint.Contains("设置的外部工具组")
-            && TimelinePageSupport.PythonLocationHint.Contains("Python 路径")
-            && TimelinePageSupport.PythonLocationHint.Contains("Python 3.10+")
-            && TimelinePageSupport.PythonLocationHint.Contains("不会下载或安装"), "缺工具说明指向已定设置入口和版本要求，仍禁止下载或安装");
+        Check(TimelinePageSupport.RulerTime(4_004_000, 6, 6) == TimeSpan.FromMilliseconds(4004), "预览末刻度 4.004 秒不截成 4.003");
+        Check(TimelinePageSupport.RulerTime(3_000, 1, 2).TotalMilliseconds == 2, "中间刻度按毫秒四舍五入");
+        var clips = Enumerable.Range(1, 10).Select(index => new Stage4Clip("V" + index, 0, 1, "片段", [])).ToArray();
+        var preview = TimelinePageSupport.PreviewLanes(clips);
+        Check(preview.Rows.Distinct().Count() == 8 && preview.Hidden == 2, "超出画布的两条轨道明确计数");
+        Check(TimelinePageSupport.PreviewLanes(clips.Take(3)).Rows.Contains("V3"), "第三条视频轨道单独显示");
         options.OutputDirectory = "改后";
         Check(draft.OutputDirectory == "默认输出", "选项快照不改草稿默认路径");
         var success = new ConvertResult { Success = true, Message = "完成" };
-        var failure = new ConvertResult { Message = "Python 退出码 1：videoeditor.dll 版本不匹配" };
-        Check(TimelinePageSupport.DescribeResult(success, false, "目录甲").Contains("不代表达芬奇导入"), "服务成功不冒充达芬奇验收");
-        Check(TimelinePageSupport.DescribeResult(success, true, "目录甲").Contains("取消请求晚于服务完成"), "晚取消不抹掉真实成功");
+        var failure = new ConvertResult { Message = "转换失败：videoeditor.dll 版本不匹配" };
+        Check(TimelinePageSupport.DescribeResult(success, false, "目录甲").Contains("需在达芬奇中检查"), "服务成功仍需达芬奇验收");
+        Check(TimelinePageSupport.DescribeResult(success, true, "目录甲").Contains("较晚的取消请求"), "晚取消不抹掉真实成功");
         string failed = TimelinePageSupport.DescribeResult(failure, false, "目录乙");
-        Check(failed.Contains("转换失败") && failed.Contains("部分输出"), "失败明确提示部分产物");
-        Check(failed.Contains("未提供完整产物计数") && failed.Contains("目录乙"), "不编造文件数并保留本次路径");
-        Check(failed.Contains("videoeditor.dll 版本不匹配"), "原服务错误不被摘要吞掉");
+        Check(failed.Contains("转换失败") && failed.Contains("未发布"), "失败明确说明未发布");
+        Check(TimelinePageSupport.DescribeFailure(failure.Message).Contains("导出不加密的草稿"), "转换失败给出可执行建议");
         string cancelled = TimelinePageSupport.DescribeResult(failure, true, "目录丙");
-        Check(cancelled.StartsWith("已取消（服务已返回，未核验部分产物）。", StringComparison.Ordinal), "取消状态明确");
-        Check(cancelled.Contains("不自动删除或回滚") && cancelled.Contains("未确认所有子进程已退出"), "取消不保证回滚或子进程退出");
+        Check(cancelled.Contains("已取消") && cancelled.Contains("未发布"), "取消状态明确");
     }
 
     private static void TestFeedback()
@@ -89,12 +90,18 @@ internal static class TimelinePageSupportSelfTest
         feedback.ReportProgress(new ConvertProgress { Percent = 5, Message = "读取" });
         feedback.ReportProgress(new ConvertProgress { Percent = 20, Message = "解密" });
         Check(feedback.TakeProgress()?.Percent == 20, "高频进度只保留最新阶段");
-        feedback.Log("转换失败：缺少 Python");
+        feedback.Log("转换失败：缺少草稿");
         Parallel.For(0, 1000, i => feedback.Log("普通日志 " + i));
         Check(feedback.RetainedLineCount == TimelineFeedback.LineLimit, "并行日志队列有界");
-        Check(feedback.FirstProblem == "转换失败：缺少 Python", "首条错误不被新日志挤掉");
+        Check(feedback.FirstProblem == "转换失败：缺少草稿", "首条错误不被新日志挤掉");
         Check(feedback.DescribeLog().Contains("已省略 921 条"), "省略日志明确计数");
         Check(feedback.DescribeLog().Contains("首条异常提示：转换失败"), "日志区保留首条错误");
+        var pathLog = new TimelineFeedback();
+        pathLog.Log("推荐导入：D:/warning-已验收/error/失败.xml");
+        pathLog.Log("转换完成：D:/异常/缺失");
+        Check(pathLog.FirstProblem.Length == 0, "成功日志中的路径不参与错误判断");
+        pathLog.Log("警告：素材时间码读取失败");
+        Check(pathLog.FirstProblem.StartsWith("警告"), "真实警告前缀仍可见");
         var zeroWarnings = new TimelineFeedback();
         zeroWarnings.Log("Warnings:0");
         Check(zeroWarnings.FirstProblem.Length == 0, "转换器零警告摘要不升级异常");
@@ -149,7 +156,8 @@ internal static class TimelinePageSupportSelfTest
         Check(drafts.Single(d => d.IsSubTimeline).DisplayTitle == "  └ 命名子时间线", "真实 project.json 子时间线名");
         Check(drafts.All(d => !Directory.Exists(d.OutputDirectory)), "发现不创建转换输出目录");
         Check(service.Scan(main).Single().DraftCount == 1, "直接拖入 draft_content.json 只发现一条");
-        Check(service.Scan(Path.Combine(fixture, "不存在")).Count == 0, "旧发现服务对缺失路径返回空列表");
+        try { service.Scan(Path.Combine(fixture, "不存在")); Check(false, "缺失路径必须明确拒绝"); }
+        catch (DirectoryNotFoundException) { Check(true, "缺失路径明确拒绝"); }
         Check(service.Scan(string.Empty).Count == 0, "旧发现服务空路径");
         Check(originals.All(p => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p.Key))) == p.Value), "发现前后草稿文件字节不变");
         Check(TimelinePageSupport.Flatten(service.Scan(root)).Single(d => d.IsSubTimeline).DisplayTitle == "  └ 命名子时间线", "重复扫描不叠加前缀");
@@ -157,18 +165,16 @@ internal static class TimelinePageSupportSelfTest
 
     private static void TestServiceRefusal(string fixture)
     {
-        string output = Path.Combine(fixture, "缺工具不应创建");
+        string output = Path.Combine(fixture, "拒绝不应创建");
         var feedback = new TimelineFeedback();
         var service = new ResolveConversionService();
-        // 只走旧服务缺 Python 的早退，绝不进入脚本定位和转换进程分支。
         var result = service.Convert(new DraftEntry { OutputDirectory = output }, new ResolveOptions(),
-            new ToolStatus { Found = false }, feedback.ReportProgress, feedback.Log, () => false);
-        Check(!result.Success && result.Message.Contains("未找到 Python"), "真实旧服务缺 Python 拒绝");
-        Check(!Directory.Exists(output) && result.OutputDirectory.Length == 0, "缺 Python 早退不创建目录");
-        Check(feedback.TakeProgress() is null && feedback.FirstProblem.Contains("Python"), "服务拒绝可见且不报成功进度");
-        var empty = service.Convert(null!, new ResolveOptions(), new ToolStatus(),
             feedback.ReportProgress, feedback.Log, () => false);
-        Check(!empty.Success && empty.Message.Contains("请先选择"), "真实旧服务空草稿拒绝");
+        Check(!result.Success && result.Message.Contains("请先选择"), "服务拒绝空草稿路径");
+        Check(!Directory.Exists(output) && result.OutputDirectory.Length == 0, "拒绝时不创建目录");
+        Check(feedback.TakeProgress() is null && feedback.FirstProblem.Contains("转换失败"), "服务拒绝可见且不报成功进度");
+        var empty = service.Convert(null!, new ResolveOptions(), feedback.ReportProgress, feedback.Log, () => false);
+        Check(!empty.Success && empty.Message.Contains("请先选择"), "服务拒绝空草稿");
     }
 
     private static string Put(string directory, string name, string text)

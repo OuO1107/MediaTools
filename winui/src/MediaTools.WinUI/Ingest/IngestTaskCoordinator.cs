@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using MediaTools.Services.Ingest;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core.Platform;
@@ -46,8 +48,10 @@ namespace MediaTools.WinUI.Ingest
                 if (_sessions.Exists(item => ReferenceEquals(item.Session, session))) return;
                 // 重读同一批次替换旧实例，避免随后持久化时旧实例覆盖新结果。
                 _sessions.RemoveAll(item => item.Session.Id == session.Id);
-                IngestFinalLocations.Refresh(session);
+                if (session.ReadOnly) return;
                 _sessions.Add((service, session));
+                // 界面只提供最近批次，已落账的旧会话不应无限保留。重载时再按持久化位置恢复。
+                if (_sessions.Count > 32) _sessions.RemoveAt(0);
             }
         }
 
@@ -62,7 +66,22 @@ namespace MediaTools.WinUI.Ingest
             RecentManifest = manifest;
             RecentUndone = undone;
             Revision++;
-            Changed?.Invoke();
+            Notify();
+        }
+
+        internal string NotificationError { get; private set; } = string.Empty;
+        private void Notify()
+        {
+            if (Changed is not Action changed) return;
+            foreach (Action handler in changed.GetInvocationList())
+            {
+                try { handler(); }
+                catch (Exception error)
+                {
+                    NotificationError = error.Message;
+                    System.Diagnostics.Trace.TraceWarning("收卡状态通知失败：" + error);
+                }
+            }
         }
 
         public async Task<T> MutateAsync<T>(Func<Task<T>> operation, CancellationToken cancellation, string taskName = "后台整理")
@@ -73,26 +92,36 @@ namespace MediaTools.WinUI.Ingest
                 writerId = ++_writerSequence;
                 _writerNames.Add(writerId, taskName);
                 _writers++;
-                _reader?.Cancel();
             }
-            Changed?.Invoke();
             bool entered = false;
+            int before = 0;
             try
             {
+                lock (_sync) _reader?.Cancel();
+                Notify();
                 await _gate.WaitAsync(cancellation);
                 entered = true;
+                before = Revision;
                 return await operation();
             }
             finally
             {
                 try
                 {
-                    if (entered)
-                        foreach (var item in Sessions)
+                    if (entered && before != Revision && RecentRoot.Length != 0)
+                    {
+                        string root = RecentRoot, manifest = RecentManifest;
+                        await Task.Run(async () =>
                         {
-                            IngestFinalLocations.Refresh(item.Session);
-                            await item.Service.PersistAsync(item.Session);
-                        }
+                            foreach (var item in Sessions)
+                            {
+                                if (!item.Session.Files.Any(file => file.IsCopied && IngestFinalLocations.Within(root, file.PublishedPath))) continue;
+                                if (manifest.Length > 0 ? !item.Session.SortManifestPaths.Contains(manifest, IngestFinalLocations.Comparer)
+                                    : !item.Session.Files.Any(file => file.IsCopied && !file.SortHandled && !System.IO.File.Exists(file.PublishedPath))) continue;
+                                await item.Service.PersistAsync(item.Session).ConfigureAwait(false);
+                            }
+                        });
+                    }
                 }
                 finally
                 {
@@ -102,7 +131,7 @@ namespace MediaTools.WinUI.Ingest
                         _writerNames.Remove(writerId);
                         _writers--;
                     }
-                    Changed?.Invoke();
+                    Notify();
                 }
             }
         }
@@ -150,18 +179,21 @@ namespace MediaTools.WinUI.Ingest
             {
                 SortResult result = await Task.Run(() =>
                 {
+                    var owned = Sessions.Select(item => (item.Service, item.Session,
+                        Files: item.Session.Files.Where(file => file.IsCopied && IngestFinalLocations.Within(root, file.PublishedPath)
+                            && (onlyFiles is null || onlyFiles.Contains(file.PublishedPath, IngestFinalLocations.Comparer))
+                            && System.IO.File.Exists(file.PublishedPath) && IngestFileIdentity.Read(file.PublishedPath) == file.PublishedIdentity).ToArray()))
+                        .Where(item => item.Files.Length > 0).ToArray();
                     bool checkpointed = false;
                     void Checkpoint()
                     {
                         if (checkpointed || string.IsNullOrWhiteSpace(sorter.LastManifestPath)) return;
-                        foreach (var item in Sessions)
-                            if (item.Session.Files.Exists(file => IngestFinalLocations.Within(root, file.CopyDestination)))
-                            {
-                                if (!item.Session.SortManifestPaths.Contains(sorter.LastManifestPath))
-                                    item.Session.SortManifestPaths.Add(sorter.LastManifestPath);
-                                item.Service.PersistAsync(item.Session).GetAwaiter().GetResult();
-                                if (item.Session.ManifestError.Length > 0) throw new System.IO.IOException(item.Session.ManifestError);
-                            }
+                        foreach (var item in owned)
+                        {
+                            foreach (var file in item.Files) IngestFinalLocations.Bind(item.Session, file, sorter.LastManifestPath);
+                            item.Service.PersistAsync(item.Session).GetAwaiter().GetResult();
+                            if (item.Session.ManifestError.Length > 0) throw new System.IO.IOException(item.Session.ManifestError);
+                        }
                         checkpointed = true;
                     }
                     return sorter.Run(root, options, value => { Checkpoint(); progress(value); },
@@ -174,10 +206,6 @@ namespace MediaTools.WinUI.Ingest
             {
                 if (!string.IsNullOrWhiteSpace(sorter.LastManifestPath))
                 {
-                    foreach (var item in Sessions)
-                        if (item.Session.Files.Exists(file => IngestFinalLocations.Within(root, file.CopyDestination))
-                            && !item.Session.SortManifestPaths.Contains(sorter.LastManifestPath))
-                            item.Session.SortManifestPaths.Add(sorter.LastManifestPath);
                     Remember(root, sorter.LastManifestPath);
                 }
                 else if (!options.SortByOrientation && !options.DryRun) Remember(root, string.Empty);

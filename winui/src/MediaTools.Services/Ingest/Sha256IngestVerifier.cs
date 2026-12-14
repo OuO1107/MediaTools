@@ -22,20 +22,25 @@ public static class Sha256IngestVerifier
     }
 
     public static async Task<Sha256VerificationResult> VerifyAsync(FileStream sourceStream, string source,
-        string destination, CancellationToken cancellation = default, Action<long, long>? progress = null)
+        string destination, CancellationToken cancellation = default, Action<long, long>? progress = null,
+        Func<string, FileStream>? openDestination = null, Action<FileStream>? onOpened = null)
     {
         ArgumentNullException.ThrowIfNull(sourceStream);
         if (!sourceStream.CanRead || sourceStream.CanWrite)
             throw new ArgumentException("源流必须只读。", nameof(sourceStream));
         sourceStream.Position = 0;
         long sourceLength = sourceStream.Length;
-        await using var destinationStream = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read,
-            1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using var destinationStream = openDestination?.Invoke(destination) ?? new FileStream(destination,
+            FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (destinationStream.CanWrite || !destinationStream.CanRead) throw new IOException("副本流必须只读。");
+        onOpened?.Invoke(destinationStream);
         long destinationLength = destinationStream.Length;
         long total = sourceLength + destinationLength;
+        progress?.Invoke(0, total);
         long bytesRead = 0;
         async Task<string> HashAsync(Stream stream)
         {
+            long expected = stream.Length;
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             byte[] buffer = new byte[1024 * 1024];
             int count;
@@ -45,6 +50,8 @@ public static class Sha256IngestVerifier
                 bytesRead += count;
                 progress?.Invoke(bytesRead, total);
             }
+            if (stream.Position != expected || stream.Length != expected)
+                throw new EndOfStreamException("未完整读完文件，无法判断校验结果。");
             return Convert.ToHexString(hash.GetHashAndReset());
         }
         string sourceHash = await HashAsync(sourceStream).ConfigureAwait(false);

@@ -54,12 +54,18 @@ public sealed partial class LutSplitPage
     {
         _active=false; _compare.Leave(); _wipeDragging=false; _valueDragging=null; _valueClickVersion++;
         _previewDebounce?.Cancel(); _previewDebounce = null;
+        _navigationVersion++;
+        if (_probeOperation is not null) _selecting = false;
+        _lutLoad?.Cancel();
         _operation?.Cancel(); InvalidatePreview(); CloseVideo();
         _cachedFrame = null;
-        if (_frameRenderer is { } renderer)
+        _cachedCube = null;
+        _lutReady = false;
+        if (_frameRenderer is { } renderer && !Shutdown.IsCancellationRequested)
         {
-            _frameRenderer = null;
-            _ = Task.Run(async () => await renderer.DisposeAsync());
+            // 页面由导航缓存持有。离页归还帧与色表纹理，退出令牌负责销毁共用设备。
+            if (Shutdown.CanBeCanceled) _ = Task.Run(renderer.ReleaseMediaAsync);
+            else { _frameRenderer = null; _ = renderer.DisposeAsync(); }
         }
         OriginalImage.Source=null; ResultImage.Source=null;
     }

@@ -101,6 +101,7 @@ namespace MediaTools.Modules.Resolve
                     }
                 }
 
+                if (refresh) MediaTools.Services.Resolve.Stage4DraftReader.Invalidate(key);
                 List<ProjectEntry> projects = ScanCore(key);
                 lock (CacheGate)
                 {
