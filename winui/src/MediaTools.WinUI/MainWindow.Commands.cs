@@ -20,7 +20,7 @@ namespace MediaTools.WinUI;
 internal sealed record StudioCommand(string Group, string Title, Action Execute, string Keywords = "", string AutomationKey = "", string AutomationId = "", string AutomationName = "") : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
-    public string Icon => Group == "页面" ? "\uE80F" : Group.Contains("草稿", StringComparison.Ordinal) ? "\uE714" : "\uE768";
+    public string Icon => Group == "页面" ? "\uE80F" : Group.Contains("草稿", StringComparison.Ordinal) ? "\uE714" : Group == "快捷目录" ? "\uE8B7" : "\uE768";
     public Visibility GroupVisibility { get; init; } = Visibility.Collapsed;
     private Visibility _returnVisibility = Visibility.Collapsed;
     public Visibility ReturnVisibility
@@ -75,10 +75,19 @@ public sealed partial class MainWindow
 
     private static bool KeyDown(VirtualKey key) => (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) != 0;
 
+    private const VirtualKey SlashKey = (VirtualKey)191;
+
     private void OnShellPreviewKeyDown(object sender, KeyRoutedEventArgs args)
     {
         bool commandShortcut = args.Key == VirtualKey.K && KeyDown(VirtualKey.Control);
-        if (commandShortcut && args.KeyStatus.WasKeyDown) { args.Handled = true; return; }
+        bool helpShortcut = args.Key == SlashKey && KeyDown(VirtualKey.Control);
+        if ((commandShortcut || helpShortcut) && args.KeyStatus.WasKeyDown) { args.Handled = true; return; }
+        if (ShortcutOverlay.Visibility == Visibility.Visible)
+        {
+            if (args.Key == VirtualKey.Escape || helpShortcut) { CloseShortcuts(); args.Handled = true; }
+            else if (commandShortcut) { CloseShortcuts(restoreFocus: false); OpenCommands(); args.Handled = true; }
+            return;
+        }
         if (CommandOverlay.Visibility == Visibility.Visible)
         {
             if (args.Key == VirtualKey.Escape || commandShortcut) { CloseCommands(); args.Handled = true; }
@@ -86,11 +95,48 @@ public sealed partial class MainWindow
         }
         if (ContentFrame.Content is Pages.BossKeyPage { IsRecordingHotkey: true }) return;
         if (IsEditing(FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as DependencyObject)) return;
+        if (helpShortcut || (args.Key == SlashKey && KeyDown(VirtualKey.Shift) && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Menu)))
+        {
+            OpenShortcuts();
+            args.Handled = true;
+            return;
+        }
         if (KeyDown(VirtualKey.Menu) && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Shift)
             && args.Key >= VirtualKey.Number1 && args.Key <= VirtualKey.Number7)
         {
             NavigateTo(StudioPages.Order[(int)args.Key - (int)VirtualKey.Number1]); args.Handled = true;
         }
+    }
+
+    internal void OpenShortcuts()
+    {
+        if (ShortcutOverlay.Visibility == Visibility.Visible) return;
+        if (CommandOverlay.Visibility == Visibility.Visible) CloseCommands(restoreFocus: false);
+        if (ContentFrame.Content is Pages.BossKeyPage { IsRecordingHotkey: true }) return;
+        _previousFocus = FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as Control;
+        Navigation.IsEnabled = false;
+        ShortcutOverlay.Visibility = Visibility.Visible;
+        double titleHeight = ShellRoot.RowDefinitions[0].Height.Value > 0 ? ShellRoot.RowDefinitions[0].Height.Value : 56;
+        ShortcutPanel.Margin = new Thickness(20, Math.Max(titleHeight + 16, Math.Clamp(ShellRoot.ActualHeight * .09, 28, 96)), 20, 28);
+        UpdateTitleBarRegions();
+    }
+
+    private void OnShortcutCloseClick(object sender, RoutedEventArgs args) => CloseShortcuts();
+
+    private void OnShortcutBackdropTapped(object sender, TappedRoutedEventArgs args)
+    {
+        if (args.OriginalSource is DependencyObject target && !IsWithin(target, ShortcutPanel)) CloseShortcuts();
+        args.Handled = true;
+    }
+
+    private void CloseShortcuts(bool restoreFocus = true)
+    {
+        if (ShortcutOverlay.Visibility != Visibility.Visible) return;
+        ShortcutOverlay.Visibility = Visibility.Collapsed;
+        Navigation.IsEnabled = true;
+        UpdateTitleBarRegions();
+        if (restoreFocus) _previousFocus?.Focus(FocusState.Programmatic);
+        _previousFocus = null;
     }
 
     internal void ReplaceCommands(string provider, IEnumerable<StudioCommand> commands)
@@ -172,11 +218,29 @@ public sealed partial class MainWindow
     {
         var commands = StudioPages.Order.Select(page => new StudioCommand("页面", StudioPages.Title(page), () => NavigateTo(page), page,
             "page:" + page)).ToList();
-        commands.Add(new("操作", "切换深色 / 浅色", ToggleTheme, "theme"));
+        commands.Add(new("操作", "切换深色 / 浅色", ToggleTheme, "theme dark light 外观 主题"));
+        commands.Add(new("操作", "查看快捷键速查 (Ctrl+/)", OpenShortcuts, "shortcut help ? 快捷键 帮助"));
+        commands.Add(new("操作", "切换 S-Log3 官方还原预览", () =>
+        {
+            if (NavigateTo("lut") && ContentFrame.Content is Pages.LutSplitPage lut) lut.ToggleSlog3BaseFromShell();
+        }, "slog3 lut 还原 灰片 rec709"));
         commands.Add(new("操作", "录制新的老板键", () =>
         {
             if (NavigateTo("bosskey") && ContentFrame.Content is Pages.BossKeyPage boss) boss.RecordFromShell();
-        }, "热键"));
+        }, "热键 bosskey"));
+        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            var snap = Host.Settings.Snapshot;
+            void AddFolderCmd(string title, string path, string kw, string key)
+            {
+                if (!string.IsNullOrWhiteSpace(path) && System.IO.Directory.Exists(path))
+                    commands.Add(new("快捷目录", title, () => OpenWorkspaceFolder(path), kw + " " + path, key));
+            }
+            AddFolderCmd("打开素材整理上次目录", snap.Sorter.LastRoot, "sorter folder 整理 目录", "dir:sorter");
+            AddFolderCmd("打开剪映草稿目录", snap.Workspace.DraftRoot, "draft jianying timeline 草稿", "dir:draft");
+            AddFolderCmd("打开 LUT 文件夹库", snap.Workspace.LutFolder, "lut cube 调色 目录", "dir:lut");
+            AddFolderCmd("打开收卡目的地根目录", snap.Workspace.IngestDestinationRoot, "ingest card 收卡 目录", "dir:ingest");
+        }
         commands.AddRange(_commandProviders.Values.SelectMany(value => value));
         string query = CommandQuery.Text.Trim();
         var filtered = commands.Where(c => c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
@@ -221,6 +285,24 @@ public sealed partial class MainWindow
         }
         else OnCommandListKeyDown(sender, args);
     }
+    private void OpenWorkspaceFolder(string path)
+    {
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(
+                System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
+            {
+                UseShellExecute = false
+            };
+            start.ArgumentList.Add(path);
+            System.Diagnostics.Process.Start(start)?.Dispose();
+        }
+        catch (Exception error)
+        {
+            ShowToast("无法打开目录：" + error.Message, ToastSeverity.Error);
+        }
+    }
+
     private void OnCommandListKeyDown(object sender, KeyRoutedEventArgs args)
     {
         if (args.Key == VirtualKey.Enter && CommandResults.SelectedItem is StudioCommand command) { ExecuteCommand(command, "keyboard/enter"); args.Handled = true; }

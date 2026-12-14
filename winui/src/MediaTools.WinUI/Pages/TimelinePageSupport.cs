@@ -65,6 +65,17 @@ namespace MediaTools.WinUI.Pages
             return (rows.ToArray(), Math.Max(0, lanes.Length - rows.Count));
         }
 
+        /// <summary>按专业 NLE 顺序（T 升序 → V 降序 → A 升序）列出全部真实轨道，用于「展开全部轨道」。</summary>
+        public static string[] AllLanes(IEnumerable<Stage4Clip> clips)
+        {
+            var lanes = clips.Select(clip => clip.Lane).Distinct().ToArray();
+            if (lanes.Length == 0) return new[] { "T1", "V2", "V1", "A1", "A2" };
+            return lanes
+                .OrderBy(lane => lane[0] switch { 'T' => 0, 'V' => 1, _ => 2 })
+                .ThenBy(lane => int.Parse(lane.AsSpan(1), CultureInfo.InvariantCulture) * (lane[0] == 'V' ? -1 : 1))
+                .ToArray();
+        }
+
         public static string DescribeFailure(string message)
         {
             if (string.IsNullOrWhiteSpace(message)) return "转换器未返回原因，请展开诊断并保留输出目录后重试。";

@@ -337,7 +337,12 @@ public sealed partial class MainWindow : Window
     {
         var saved = Host.Settings.Snapshot;
         saved.ThemeMode = ShellRoot.ActualTheme == ElementTheme.Dark ? "Light" : "Dark";
-        try { Host.Settings.SaveDeferred(saved); Host.ApplyTheme(); }
+        try
+        {
+            Host.Settings.SaveDeferred(saved);
+            Host.ApplyTheme();
+            if (ContentFrame.Content is SettingsPage settings) settings.SyncThemeSelection(saved.ThemeMode);
+        }
         catch (Exception error) { Host.ReportRuntimeFailure("主题保存失败，保留原主题。", error); ShowToast("主题未保存，保留原主题"); }
     }
 
@@ -382,11 +387,12 @@ public sealed partial class MainWindow : Window
     private void OnBackgroundTaskClick(object sender, RoutedEventArgs args) { if (_taskPage is not null) NavigateTo(_taskPage); }
     internal void SetUpdateAvailable(bool available) => DispatcherQueue.TryEnqueue(() => { var v = available ? Visibility.Visible : Visibility.Collapsed; UpdateStatusDot.Visibility = v; if (SidebarUpdateStatusDot is not null) SidebarUpdateStatusDot.Visibility = v; });
 
-    // 壳层只做"概览页拖入文件夹 → 打开素材整理"这一条分派；其余落点一律交还当前页面，
-    // 绝不弹「请拖入一个文件夹」，也不再从壳层强跳页面（#4/#11 的唯一来源）。
+    // 壳层仅在概览页接管"拖入文件夹 → 打开素材整理"分派；所有业务页（收卡台/素材整理/时间线/分离LUT/老板键/设置）
+    // 一律归页面自行处理，避免把任何非概览页的拖放误劫持到素材整理（同时显式排除 Pages.LutSplitPage）。
     private bool ShellOwnsDrop => CommandOverlay.Visibility != Visibility.Visible
-        && ContentFrame.Content is not Pages.LutSplitPage
-        && ContentFrame.Content is not Pages.SorterPage;
+        && ShortcutOverlay.Visibility != Visibility.Visible
+        && ContentFrame.Content is Pages.HomePage
+        && ContentFrame.Content is not Pages.LutSplitPage;
 
     private void OnShellDragOver(object sender, DragEventArgs args)
     {

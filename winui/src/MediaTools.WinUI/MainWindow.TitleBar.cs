@@ -74,7 +74,8 @@ public sealed partial class MainWindow
         }
         inputs.Sort((a, b) => a.X.CompareTo(b.X));
 
-        string signature = $"{right},{height},{CommandOverlay.Visibility}:" + string.Join(";", inputs.ConvertAll(r => $"{r.X},{r.Width}"));
+        bool modalOpen = CommandOverlay.Visibility == Visibility.Visible || ShortcutOverlay.Visibility == Visibility.Visible;
+        string signature = $"{right},{height},{modalOpen}:" + string.Join(";", inputs.ConvertAll(r => $"{r.X},{r.Width}"));
         if (_regionSignature == signature) return;
         _regionSignature = signature;
 
@@ -87,7 +88,7 @@ public sealed partial class MainWindow
         }
         if (right > left) drag.Add(new RectInt32(left, 0, right - left, height));
 
-        if (CommandOverlay.Visibility == Visibility.Visible)
+        if (modalOpen)
         {
             drag.Clear();
             inputs.Clear();
@@ -159,6 +160,7 @@ public sealed partial class MainWindow
         if (args.WindowActivationState == WindowActivationState.Deactivated)
         {
             if (CommandOverlay.Visibility == Visibility.Visible) CloseCommands(restoreFocus: false);
+            if (ShortcutOverlay.Visibility == Visibility.Visible) CloseShortcuts(restoreFocus: false);
             return;
         }
         ApplyShellSurfaces();
@@ -183,7 +185,20 @@ public sealed partial class MainWindow
         ThemeIcon.Data = geometry;
         SyncWindowCaptionState();
         if (_isClosed || !AppWindowTitleBar.IsCustomizationSupported()) return;
-        AppWindow.TitleBar.PreferredTheme = ShellRoot.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        var bar = AppWindow.TitleBar;
+        bar.PreferredTheme = ShellRoot.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        // 系统标题栏回退时也跟随主题，高对比度下交由系统配色。
+        if (StudioAccessibility.HighContrast)
+        {
+            bar.ButtonForegroundColor = bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = null;
+            bar.ButtonHoverBackgroundColor = bar.ButtonPressedBackgroundColor = null;
+            return;
+        }
+        var primary = ThemeColor("StudioTextPrimaryBrush");
+        bar.ButtonForegroundColor = primary;
+        bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = primary;
+        bar.ButtonHoverBackgroundColor = ThemeColor("StudioSurfaceControlBrush");
+        bar.ButtonPressedBackgroundColor = ThemeColor("StudioNavActivePillBrush");
     }
 
     private global::Windows.UI.Color ThemeColor(string key)

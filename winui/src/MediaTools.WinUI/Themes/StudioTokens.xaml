@@ -7,18 +7,75 @@
       <SolidColorBrush x:Key="StudioAccentGlowBrush" Color="{ThemeResource SystemAccentColor}" Opacity="0.22" />
       <SolidColorBrush x:Key="StudioTextMutedBrush" Color="#FF63636E" />
       <SolidColorBrush x:Key="StudioBorderSubtleBrush" Color="#FFECECF0" />
-      <!-- 外壳底色不透明：#F4F4F6（Rec.709 亮度 244.1 > 220），切页/主题切换零透底。 -->
-      <SolidColorBrush x:Key="StudioWindowBrush" Color="#FFF4F4F6" />
+      <!-- 外壳底色不透明：#F3F4F6（Rec.709 亮度 243.4 > 220），切页/主题切换零透底。 -->
+      <SolidColorBrush x:Key="StudioWindowBrush" Color="#FFF3F4F6" />
       <SolidColorBrush x:Key="StudioSurfaceCardBrush" Color="#FFFFFFFF" />
-      <SolidColorBrush x:Key="StudioSurfaceInsetBrush" Color="#FFF8F8FA" />
-      <SolidColorBrush x:Key="StudioSurfaceControlBrush" Color="#FFECECF0" />
-      <SolidColorBrush x:Key="StudioNavActivePillBrush" Color="#FFF0F2F5" />
-      <SolidColorBrush x:Key="StudioNavActivePillBorderBrush" Color="#FFE4E4E7" />
+      <SolidColorBrush x:Key="StudioSurfaceRecessedBrush" Color="#FFE9EBEF" />
+      <SolidColorBrush x:Key="StudioSurfaceInsetBrush" Color="#FFF7F7FA" />
+      <SolidColorBrush x:Key="StudioSurfaceControlBrush" Color="#FFEEEFF3" />
+      <SolidColorBrush x:Key="StudioNavActivePillBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="StudioNavActivePillBorderBrush" Color="#FFD4D4DC" />
       <SolidColorBrush x:Key="StudioToastBackgroundBrush" Color="#FFFFFFFF" />
-      <SolidColorBrush x:Key="StudioToastBorderBrush" Color="#FFE4E4E7" />
-      <SolidColorBrush x:Key="StudioDarkroomBrush" Color="#FF111114" />
-      <SolidColorBrush x:Key="StudioBorderBrush" Color="#FFE4E4E7" />
-      <SolidColorBrush x:Key="StudioBorderStrongBrush" Color="#FFD4D4D8" />
+      <SolidColorBrush x:Key="StudioToastBorderBrush" Color="#FFD8D8E0" />
+      <SolidColorBrush x:Key="StudioDarkroomBrush" Color="#FF0E0E12" />
+      <SolidColorBrush x:Key="StudioBorderBrush" Color="#FFE2E2E8" />
+      <SolidColorBrush x:Key="StudioBorderStrongBrush" Color="#FFC8C8D2" />
+      <LinearGradientBrush x:Key="StudioCardBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFE8E8EE" Offset="0" />
+        <GradientStop Color="#FFDCDCE4" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFFFFFFF" Offset="0" />
+        <GradientStop Color="#FFF5F5F8" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonHoverSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFFFFFFF" Offset="0" />
+        <GradientStop Color="#FFEEEEF3" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonPressedSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFEAEAF0" Offset="0" />
+        <GradientStop Color="#FFF3F3F7" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFE1E1E8" Offset="0" />
+        <GradientStop Color="#FFD4D4DC" Offset="0.72" />
+        <GradientStop Color="#FFC1C1CC" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonHoverBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFD2D2DC" Offset="0" />
+        <GradientStop Color="#FFB3B3C0" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonPressedBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFB5B5C2" Offset="0" />
+        <GradientStop Color="#FFDCDCE4" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioPrimarySurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF24242B" Offset="0" />
+        <GradientStop Color="#FF111116" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioPrimaryHoverSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF32323B" Offset="0" />
+        <GradientStop Color="#FF1E1E25" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioPrimaryPressedSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF0B0B0F" Offset="0" />
+        <GradientStop Color="#FF1A1A21" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioPrimaryBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF4A4A57" Offset="0" />
+        <GradientStop Color="#FF16161C" Offset="0.35" />
+        <GradientStop Color="#FF09090B" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioSegmentActiveSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFFFFFFF" Offset="0" />
+        <GradientStop Color="#FFF8F8FB" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioSegmentActiveBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFE5E5EC" Offset="0" />
+        <GradientStop Color="#FFC6C6D2" Offset="1" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="StudioScopeLumaBrush" Color="#FF52525E" />
+      <SolidColorBrush x:Key="StudioScopeChromaBrush" Color="#FF0D9488" />
       <SolidColorBrush x:Key="StudioTextPrimaryBrush" Color="#FF09090B" />
       <SolidColorBrush x:Key="StudioTextSecondaryBrush" Color="#FF3F3F46" />
       <SolidColorBrush x:Key="StudioTextTertiaryBrush" Color="#FF63636E" />
@@ -71,24 +128,100 @@
       <SolidColorBrush x:Key="SliderThumbBackground" Color="#FF09090B" />
       <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FF27272A" />
       <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FF09090B" />
+      <!-- 显式覆盖 InfoBar 各级别底色与文字色，防止运行时深浅切主题残留深色棕底导致浅色模式不可读 -->
+      <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="#FFF4F6FA" />
+      <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="#FFFFF8E6" />
+      <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="#FFFEF2F2" />
+      <SolidColorBrush x:Key="InfoBarSuccessSeverityBackgroundBrush" Color="#FFF0FDF4" />
+      <SolidColorBrush x:Key="InfoBarInformationalSeverityIconBackground" Color="#FF2563EB" />
+      <SolidColorBrush x:Key="InfoBarWarningSeverityIconBackground" Color="#FFD97706" />
+      <SolidColorBrush x:Key="InfoBarErrorSeverityIconBackground" Color="#FFDC2626" />
+      <SolidColorBrush x:Key="InfoBarSuccessSeverityIconBackground" Color="#FF16A34A" />
+      <SolidColorBrush x:Key="InfoBarInformationalSeverityIconForeground" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="InfoBarWarningSeverityIconForeground" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="InfoBarErrorSeverityIconForeground" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="InfoBarSuccessSeverityIconForeground" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="InfoBarTitleForeground" Color="#FF09090B" />
+      <SolidColorBrush x:Key="InfoBarMessageForeground" Color="#FF27272A" />
+      <SolidColorBrush x:Key="InfoBarBorderBrush" Color="#FFE2E2E8" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Default">
       <Color x:Key="StudioOverlayTintColor">#09090B</Color>
       <SolidColorBrush x:Key="StudioAccentGlowBrush" Color="{ThemeResource SystemAccentColor}" Opacity="0.22" />
       <SolidColorBrush x:Key="StudioTextMutedBrush" Color="#FF9E9EA9" />
       <SolidColorBrush x:Key="StudioBorderSubtleBrush" Color="#FF1B1B20" />
-      <!-- 外壳底色不透明：#09090B（Rec.709 亮度 9.1 < 40），与 Light 对称。 -->
-      <SolidColorBrush x:Key="StudioWindowBrush" Color="#FF09090B" />
-      <SolidColorBrush x:Key="StudioSurfaceCardBrush" Color="#FF121215" />
-      <SolidColorBrush x:Key="StudioSurfaceInsetBrush" Color="#FF18181C" />
-      <SolidColorBrush x:Key="StudioSurfaceControlBrush" Color="#FF1F1F24" />
-      <SolidColorBrush x:Key="StudioNavActivePillBrush" Color="#FF232329" />
-      <SolidColorBrush x:Key="StudioNavActivePillBorderBrush" Color="#FF32323B" />
-      <SolidColorBrush x:Key="StudioToastBackgroundBrush" Color="#FF18181C" />
-      <SolidColorBrush x:Key="StudioToastBorderBrush" Color="#FF32323B" />
-      <SolidColorBrush x:Key="StudioDarkroomBrush" Color="#FF09090B" />
-      <SolidColorBrush x:Key="StudioBorderBrush" Color="#FF232329" />
-      <SolidColorBrush x:Key="StudioBorderStrongBrush" Color="#FF32323B" />
+      <!-- 深色外壳使用不透明底色，切页时不透出桌面。 -->
+      <SolidColorBrush x:Key="StudioWindowBrush" Color="#FF0C0C0E" />
+      <SolidColorBrush x:Key="StudioSurfaceCardBrush" Color="#FF121216" />
+      <SolidColorBrush x:Key="StudioSurfaceRecessedBrush" Color="#FF0C0C10" />
+      <SolidColorBrush x:Key="StudioSurfaceInsetBrush" Color="#FF17171D" />
+      <SolidColorBrush x:Key="StudioSurfaceControlBrush" Color="#FF1E1E26" />
+      <SolidColorBrush x:Key="StudioNavActivePillBrush" Color="#FF22222B" />
+      <SolidColorBrush x:Key="StudioNavActivePillBorderBrush" Color="#FF393946" />
+      <SolidColorBrush x:Key="StudioToastBackgroundBrush" Color="#FF18181F" />
+      <SolidColorBrush x:Key="StudioToastBorderBrush" Color="#FF343440" />
+      <SolidColorBrush x:Key="StudioDarkroomBrush" Color="#FF08080A" />
+      <SolidColorBrush x:Key="StudioBorderBrush" Color="#FF23232C" />
+      <SolidColorBrush x:Key="StudioBorderStrongBrush" Color="#FF363643" />
+      <LinearGradientBrush x:Key="StudioCardBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF2D2D38" Offset="0" />
+        <GradientStop Color="#FF21212A" Offset="0.18" />
+        <GradientStop Color="#FF1E1E26" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF22222B" Offset="0" />
+        <GradientStop Color="#FF1A1A22" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonHoverSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF2A2A35" Offset="0" />
+        <GradientStop Color="#FF21212A" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonPressedSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF14141A" Offset="0" />
+        <GradientStop Color="#FF191920" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF3F3F4E" Offset="0" />
+        <GradientStop Color="#FF2A2A35" Offset="0.28" />
+        <GradientStop Color="#FF202029" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonHoverBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF525264" Offset="0" />
+        <GradientStop Color="#FF353543" Offset="0.32" />
+        <GradientStop Color="#FF2A2A35" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioButtonPressedBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF17171E" Offset="0" />
+        <GradientStop Color="#FF30303C" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioPrimarySurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFF5F5F8" Offset="0" />
+        <GradientStop Color="#FFE3E3EA" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioPrimaryHoverSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFFFFFFF" Offset="0" />
+        <GradientStop Color="#FFEEEEF3" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioPrimaryPressedSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFD4D4DD" Offset="0" />
+        <GradientStop Color="#FFE2E2EA" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioPrimaryBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFFFFFFF" Offset="0" />
+        <GradientStop Color="#FFDCDCE4" Offset="0.35" />
+        <GradientStop Color="#FFB8B8C4" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioSegmentActiveSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF272732" Offset="0" />
+        <GradientStop Color="#FF1E1E27" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioSegmentActiveBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF454556" Offset="0" />
+        <GradientStop Color="#FF2B2B36" Offset="0.35" />
+        <GradientStop Color="#FF22222C" Offset="1" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="StudioScopeLumaBrush" Color="#FFD4D4DC" />
+      <SolidColorBrush x:Key="StudioScopeChromaBrush" Color="#FF38BDF8" />
       <SolidColorBrush x:Key="StudioTextPrimaryBrush" Color="#FFFAFAFA" />
       <SolidColorBrush x:Key="StudioTextSecondaryBrush" Color="#FFD4D4D8" />
       <SolidColorBrush x:Key="StudioTextTertiaryBrush" Color="#FF9E9EA9" />
@@ -141,6 +274,22 @@
       <SolidColorBrush x:Key="SliderThumbBackground" Color="#FFFAFAFA" />
       <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFE4E4E7" />
       <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FFFAFAFA" />
+      <!-- 深色模式 InfoBar 令牌：保持柔和深色底 + 高可读浅字 -->
+      <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="#FF181A22" />
+      <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="#FF292112" />
+      <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="#FF2B1618" />
+      <SolidColorBrush x:Key="InfoBarSuccessSeverityBackgroundBrush" Color="#FF13261B" />
+      <SolidColorBrush x:Key="InfoBarInformationalSeverityIconBackground" Color="#FF60A5FA" />
+      <SolidColorBrush x:Key="InfoBarWarningSeverityIconBackground" Color="#FFFBBF24" />
+      <SolidColorBrush x:Key="InfoBarErrorSeverityIconBackground" Color="#FFF87171" />
+      <SolidColorBrush x:Key="InfoBarSuccessSeverityIconBackground" Color="#FF4ADE80" />
+      <SolidColorBrush x:Key="InfoBarInformationalSeverityIconForeground" Color="#FF09090B" />
+      <SolidColorBrush x:Key="InfoBarWarningSeverityIconForeground" Color="#FF09090B" />
+      <SolidColorBrush x:Key="InfoBarErrorSeverityIconForeground" Color="#FF09090B" />
+      <SolidColorBrush x:Key="InfoBarSuccessSeverityIconForeground" Color="#FF09090B" />
+      <SolidColorBrush x:Key="InfoBarTitleForeground" Color="#FFFAFAFA" />
+      <SolidColorBrush x:Key="InfoBarMessageForeground" Color="#FFE4E4E7" />
+      <SolidColorBrush x:Key="InfoBarBorderBrush" Color="#FF2D2D38" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="HighContrast">
       <StaticResource x:Key="StudioOverlayTintColor" ResourceKey="SystemColorWindowColor" />
@@ -149,8 +298,24 @@
       <SolidColorBrush x:Key="StudioBorderSubtleBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="StudioWindowBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="StudioSurfaceCardBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StudioSurfaceRecessedBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="StudioSurfaceInsetBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="StudioSurfaceControlBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+      <SolidColorBrush x:Key="StudioCardBevelBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioButtonSurfaceBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+      <SolidColorBrush x:Key="StudioButtonHoverSurfaceBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioButtonPressedSurfaceBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioButtonBevelBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioButtonHoverBevelBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioButtonPressedBevelBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioPrimarySurfaceBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioPrimaryHoverSurfaceBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioPrimaryPressedSurfaceBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioPrimaryBevelBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioSegmentActiveSurfaceBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioSegmentActiveBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioScopeLumaBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioScopeChromaBrush" Color="{ThemeResource SystemColorHighlightColor}" />
       <SolidColorBrush x:Key="StudioNavActivePillBrush" Color="{ThemeResource SystemColorHighlightColor}" />
       <SolidColorBrush x:Key="StudioNavActivePillBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
       <SolidColorBrush x:Key="StudioToastBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
@@ -190,6 +355,13 @@
       <SolidColorBrush x:Key="StudioAccentKeycapSideBrush" Color="{ThemeResource SystemColorHighlightColor}" Opacity="1" />
       <SolidColorBrush x:Key="StudioTextOnAccentBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
       <StaticResource x:Key="StudioAccentGlowColor" ResourceKey="SystemColorHighlightColor" />
+      <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="InfoBarSuccessSeverityBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="InfoBarTitleForeground" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="InfoBarMessageForeground" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="InfoBarBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
@@ -254,11 +426,11 @@
   <Thickness x:Key="StudioOptionPadding">10,8</Thickness>
   <Thickness x:Key="StudioRowPadding">0,10</Thickness>
   <Thickness x:Key="StudioPageHeaderMargin">0,0,0,16</Thickness>
-  <CornerRadius x:Key="StudioCardRadius">10</CornerRadius>
+  <CornerRadius x:Key="StudioCardRadius">12</CornerRadius>
   <CornerRadius x:Key="StudioBentoRadius">12</CornerRadius>
-  <CornerRadius x:Key="StudioButtonRadius">7</CornerRadius>
-  <CornerRadius x:Key="StudioInputRadius">7</CornerRadius>
-  <CornerRadius x:Key="StudioTagRadius">5</CornerRadius>
+  <CornerRadius x:Key="StudioButtonRadius">8</CornerRadius>
+  <CornerRadius x:Key="StudioInputRadius">8</CornerRadius>
+  <CornerRadius x:Key="StudioTagRadius">6</CornerRadius>
   <CornerRadius x:Key="StudioNavRadius">8</CornerRadius>
   <CornerRadius x:Key="StudioKeycapRadius">10</CornerRadius>
   <CornerRadius x:Key="StudioCommandRadius">12</CornerRadius>
@@ -275,7 +447,7 @@
     <Setter Property="StrokeLineJoin" Value="Round" />
   </Style>
 
-  <!-- 4A 统一主按钮：浅色纯黑底白字、深色纯白底黑字，零默认 Fluent 光泽 -->
+  <!-- 精密仪器主按钮：顶沿 1px 受光斜边 + 极微竖向体块层次 + 按压反光下沉 1px -->
   <Style x:Key="StudioPrimaryButtonStyle" TargetType="Button">
     <Setter Property="UseSystemFocusVisuals" Value="False" />
     <Setter Property="MinHeight" Value="34" />
@@ -283,27 +455,85 @@
     <Setter Property="CornerRadius" Value="{StaticResource StudioButtonRadius}" />
     <Setter Property="FontSize" Value="13.5" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Background" Value="{ThemeResource StudioPrimaryActionBackgroundBrush}" />
+    <Setter Property="Background" Value="{ThemeResource StudioPrimarySurfaceBrush}" />
     <Setter Property="Foreground" Value="{ThemeResource StudioPrimaryActionForegroundBrush}" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BorderBrush" Value="{ThemeResource StudioPrimaryBevelBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Border x:Name="RootBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+            <Border.RenderTransform><TranslateTransform x:Name="PressShift" Y="0" /></Border.RenderTransform>
             <VisualStateManager.VisualStateGroups>
               <VisualStateGroup x:Name="CommonStates">
                 <VisualState x:Name="Normal" />
                 <VisualState x:Name="PointerOver">
                   <VisualState.Setters>
-                    <Setter Target="RootBorder.Background" Value="{ThemeResource StudioPrimaryActionHoverBrush}" />
+                    <Setter Target="RootBorder.Background" Value="{ThemeResource StudioPrimaryHoverSurfaceBrush}" />
                   </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="Pressed">
                   <VisualState.Setters>
-                    <Setter Target="RootBorder.Background" Value="{ThemeResource StudioPrimaryActionPressedBrush}" />
+                    <Setter Target="RootBorder.Background" Value="{ThemeResource StudioPrimaryPressedSurfaceBrush}" />
+                    <Setter Target="PressShift.Y" Value="1" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Disabled">
+                  <VisualState.Setters>
+                    <Setter Target="RootBorder.Opacity" Value="0.36" />
+                  </VisualState.Setters>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+            <ContentPresenter x:Name="ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 覆盖全站 AccentButtonStyle 与主执行 CTA -->
+  <Style x:Key="AccentButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioPrimaryButtonStyle}" />
+  <Style x:Key="StudioCtaButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioPrimaryButtonStyle}">
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="Padding" Value="16,0" />
+  </Style>
+
+  <!-- 精密仪器次按钮：L3 抬起实底 + 1px 上沿受光微斜边，放进卡片里也有清晰体块感 -->
+  <Style x:Key="StudioSecondaryButtonStyle" TargetType="Button">
+    <Setter Property="UseSystemFocusVisuals" Value="False" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="CornerRadius" Value="{StaticResource StudioButtonRadius}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Background" Value="{ThemeResource StudioButtonSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource StudioButtonBevelBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="RootBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+            <Border.RenderTransform><TranslateTransform x:Name="PressShift" Y="0" /></Border.RenderTransform>
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal" />
+                <VisualState x:Name="PointerOver">
+                  <VisualState.Setters>
+                    <Setter Target="RootBorder.Background" Value="{ThemeResource StudioButtonHoverSurfaceBrush}" />
+                    <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioButtonHoverBevelBorderBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Pressed">
+                  <VisualState.Setters>
+                    <Setter Target="RootBorder.Background" Value="{ThemeResource StudioButtonPressedSurfaceBrush}" />
+                    <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioButtonPressedBevelBorderBrush}" />
+                    <Setter Target="PressShift.Y" Value="1" />
                   </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="Disabled">
@@ -320,61 +550,12 @@
     </Setter>
   </Style>
 
-  <!-- 覆盖全站 AccentButtonStyle 为 4A 高对比主按钮 -->
-  <Style x:Key="AccentButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioPrimaryButtonStyle}" />
-
-  <!-- 统一次按钮：纯实底 + 1px 细边框 -->
-  <Style x:Key="StudioSecondaryButtonStyle" TargetType="Button">
-    <Setter Property="UseSystemFocusVisuals" Value="False" />
-    <Setter Property="MinHeight" Value="32" />
-    <Setter Property="Padding" Value="12,5" />
-    <Setter Property="CornerRadius" Value="{StaticResource StudioButtonRadius}" />
-    <Setter Property="FontSize" Value="13" />
-    <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
-    <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
-    <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="HorizontalContentAlignment" Value="Center" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="Button">
-          <Border x:Name="RootBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
-            <VisualStateManager.VisualStateGroups>
-              <VisualStateGroup x:Name="CommonStates">
-                <VisualState x:Name="Normal" />
-                <VisualState x:Name="PointerOver">
-                  <VisualState.Setters>
-                    <Setter Target="RootBorder.Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
-                    <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioBorderStrongBrush}" />
-                  </VisualState.Setters>
-                </VisualState>
-                <VisualState x:Name="Pressed">
-                  <VisualState.Setters>
-                    <Setter Target="RootBorder.Background" Value="{ThemeResource StudioSurfaceControlBrush}" />
-                    <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioBorderStrongBrush}" />
-                  </VisualState.Setters>
-                </VisualState>
-                <VisualState x:Name="Disabled">
-                  <VisualState.Setters>
-                    <Setter Target="RootBorder.Opacity" Value="0.4" />
-                  </VisualState.Setters>
-                </VisualState>
-              </VisualStateGroup>
-            </VisualStateManager.VisualStateGroups>
-            <ContentPresenter x:Name="ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-          </Border>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
-
   <Style x:Key="StudioCompactButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioSecondaryButtonStyle}">
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="Height" Value="28" />
     <Setter Property="Padding" Value="10,0" />
     <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="CornerRadius" Value="7" />
   </Style>
 
   <!-- 统一幽灵按钮 -->
@@ -460,7 +641,7 @@
     </Setter>
   </Style>
 
-  <!-- 统一分段器按钮样式（ToggleButton） -->
+  <!-- 统一分段器按钮样式（ToggleButton）：L2 凹槽里使用 L3 抬起受光滑块，纠正反相层级 -->
   <Style x:Key="StudioSegmentToggleStyle" TargetType="ToggleButton">
     <Setter Property="UseSystemFocusVisuals" Value="False" />
     <Setter Property="MinHeight" Value="26" />
@@ -470,7 +651,7 @@
     <Setter Property="FontSize" Value="12.5" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
+    <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Template">
@@ -486,22 +667,34 @@
                     <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                   </VisualState.Setters>
                 </VisualState>
+                <VisualState x:Name="Pressed">
+                  <VisualState.Setters>
+                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioPressedBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
                 <VisualState x:Name="Checked">
                   <VisualState.Setters>
-                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
-                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioSegmentActiveSurfaceBrush}" />
+                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioSegmentActiveBorderBrush}" />
                     <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                   </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="CheckedPointerOver">
                   <VisualState.Setters>
-                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
-                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioBorderStrongBrush}" />
+                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioButtonHoverSurfaceBrush}" />
+                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioButtonHoverBevelBorderBrush}" />
+                    <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="CheckedPressed">
+                  <VisualState.Setters>
+                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioSegmentActiveSurfaceBrush}" />
+                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioSegmentActiveBorderBrush}" />
                     <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                   </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="Disabled">
-                  <VisualState.Setters><Setter Target="SegBg.Opacity" Value="0.4" /></VisualState.Setters>
+                  <VisualState.Setters><Setter Target="SegBg.Opacity" Value="0.38" /></VisualState.Setters>
                 </VisualState>
               </VisualStateGroup>
             </VisualStateManager.VisualStateGroups>
@@ -521,7 +714,7 @@
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="FontSize" Value="12.5" />
     <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
+    <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
@@ -537,15 +730,15 @@
                 </VisualState>
                 <VisualState x:Name="Pressed" />
                 <VisualState x:Name="Disabled">
-                  <VisualState.Setters><Setter Target="SegBg.Opacity" Value="0.4" /></VisualState.Setters>
+                  <VisualState.Setters><Setter Target="SegBg.Opacity" Value="0.38" /></VisualState.Setters>
                 </VisualState>
               </VisualStateGroup>
               <VisualStateGroup x:Name="CheckStates">
                 <VisualState x:Name="Unchecked" />
                 <VisualState x:Name="Checked">
                   <VisualState.Setters>
-                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
-                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioSegmentActiveSurfaceBrush}" />
+                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioSegmentActiveBorderBrush}" />
                     <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                   </VisualState.Setters>
                 </VisualState>
@@ -564,7 +757,7 @@
     <Setter Property="Padding" Value="9,4" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="CornerRadius" Value="{StaticResource StudioInputRadius}" />
-    <Setter Property="Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
+    <Setter Property="Background" Value="{ThemeResource StudioSurfaceRecessedBrush}" />
     <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
@@ -620,8 +813,8 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Padding" Value="10,5" />
     <Setter Property="CornerRadius" Value="{StaticResource StudioInputRadius}" />
-    <Setter Property="Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
-    <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+    <Setter Property="Background" Value="{ThemeResource StudioButtonSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource StudioButtonBevelBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
   </Style>
 

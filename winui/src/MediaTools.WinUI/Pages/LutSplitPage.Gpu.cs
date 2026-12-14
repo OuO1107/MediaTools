@@ -18,6 +18,7 @@ public sealed partial class LutSplitPage
     private LutFrameRenderer? _frameRenderer;
     private CubeLut? _cachedCube;
     private LutVideoFrame? _cachedFrame;
+    private bool _lastRenderedWithSlog3Base;
 
     private static async Task<LutVideoFrame> DecodeImageAsync(string path, long position, CancellationToken token)
     {
@@ -45,16 +46,27 @@ public sealed partial class LutSplitPage
         if (!_active || Shutdown.IsCancellationRequested) return;
         var clock = Stopwatch.StartNew();
         var renderer = _frameRenderer ??= new LutFrameRenderer(Shutdown);
+        bool applySlog3Base = _slog3BaseEnabled && !IsBuiltInSlog3Active;
+        CubeLut? baseLut = applySlog3Base ? BuiltInLuts.Get(BuiltInLuts.Slog3ToRec709Id) : null;
         var rendered = await renderer.RenderAsync(frame, _lutReady ? _cachedCube : null, settings,
-            _settings.Snapshot.GpuAccelerationEnabled, token);
+            _settings.Snapshot.GpuAccelerationEnabled, token, baseLut);
         token.ThrowIfCancellationRequested();
         if (!_active || renderer != _frameRenderer) return;
         // 两侧来自同一帧。只在 UI 线程提交已完成的像素，不在此处等待 GPU、解码或逐点转换。
-        if (!ReferenceEquals(_cachedFrame, frame) || OriginalImage.Source is null)
+        bool frameChanged = !ReferenceEquals(_cachedFrame, frame) || OriginalImage.Source is null;
+        // 当开启 S-Log3 前置还原且加载了创意 LUT 时，OriginalBgra 可能是还原后的基线，必须同步刷新左侧图。
+        if (frameChanged || applySlog3Base || _lastRenderedWithSlog3Base)
             PublishPixels(OriginalImage, rendered.OriginalBgra, frame.Width, frame.Height);
+        _lastRenderedWithSlog3Base = applySlog3Base;
         if (rendered.PreviewBgra is byte[] preview) PublishPixels(ResultImage, preview, frame.Width, frame.Height);
         else ResultImage.Source = null;
+
+        OriginalSideImage.Source = OriginalImage.Source;
+        ResultSideImage.Source = ResultImage.Source;
         _cachedFrame = frame;
+        UpdateDeltaScope(rendered.OriginalBgra, rendered.PreviewBgra);
+        if (frameChanged) ApplyZoomMode();
+        UpdateWipe();
         RenderMsText.Text = $"{rendered.Backend} · {clock.ElapsedMilliseconds}ms";
     }
 

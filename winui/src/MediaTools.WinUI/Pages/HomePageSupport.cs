@@ -54,10 +54,15 @@ internal static class HomePageSupport
             double fps = Stage4Timeline.ProjectFps(root);
             var segments = new List<HomeSegment>();
             int row = 0;
-            foreach (var track in tracks.EnumerateArray().Take(3))
+            foreach (var track in tracks.EnumerateArray())
             {
+                if (row == 3) break;
                 if (track.ValueKind != JsonValueKind.Object || !track.TryGetProperty("segments", out var items) || items.ValueKind != JsonValueKind.Array)
+                {
+                    if (Stage4Timeline.IsEmptyTrack(track)) continue;
                     return new(draft, "无效轨道 · 点击打开", 0, []);
+                }
+                if (items.GetArrayLength() == 0) continue;
                 foreach (var segment in items.EnumerateArray().Take(64))
                 {
                     if (segment.ValueKind != JsonValueKind.Object || !segment.TryGetProperty("target_timerange", out var range) || range.ValueKind != JsonValueKind.Object)

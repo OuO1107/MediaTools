@@ -25,7 +25,7 @@ public sealed class LutFrameRenderer : IAsyncDisposable
     }
 
     public Task<LutRenderedFrame> RenderAsync(LutVideoFrame frame, CubeLut? source, LutPreviewSettings settings,
-        bool enableGpu, CancellationToken token) => Task.Run(async () =>
+        bool enableGpu, CancellationToken token, CubeLut? baseLut = null) => Task.Run(async () =>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -41,19 +41,34 @@ public sealed class LutFrameRenderer : IAsyncDisposable
             if (frame.Width <= 0 || frame.Height <= 0 || frame.Rgba.Length != checked(frame.Width * frame.Height * 4))
                 throw new ArgumentException("参考帧尺寸与像素数据不符。", nameof(frame));
             byte[] original = ToBgra(frame.Rgba, token);
-            if (source is null) return new LutRenderedFrame(original, null, frame.Width, frame.Height, "原图");
-            if (_mapped is null || !ReferenceEquals(source, _source) || _settings != settings)
-            {
-                _mapped = LutPreviewMapper.Map(source, settings, token);
-                _source = source;
-                _settings = settings;
-            }
-            token.ThrowIfCancellationRequested();
+            if (source is null && baseLut is null) return new LutRenderedFrame(original, null, frame.Width, frame.Height, "原图");
             if (_engine is null)
             {
                 _engine = new GpuLutPreviewEngine(enableGpu: enableGpu);
                 _enabled = enableGpu;
             }
+            if (baseLut is not null)
+            {
+                byte[] restored = await _engine.RenderAsync(frame.Rgba, frame.Width, frame.Height, baseLut, 1f, token).ConfigureAwait(false);
+                if (source is null)
+                    return new LutRenderedFrame(original, ToBgra(restored, token), frame.Width, frame.Height, _engine.DisplayBackend);
+                if (_mapped is null || !ReferenceEquals(source, _source) || _settings != settings)
+                {
+                    _mapped = LutPreviewMapper.Map(source, settings, token);
+                    _source = source;
+                    _settings = settings;
+                }
+                token.ThrowIfCancellationRequested();
+                byte[] gradedOnBase = await _engine.RenderAsync(restored, frame.Width, frame.Height, _mapped, 1f, token).ConfigureAwait(false);
+                return new LutRenderedFrame(ToBgra(restored, token), ToBgra(gradedOnBase, token), frame.Width, frame.Height, _engine.DisplayBackend);
+            }
+            if (_mapped is null || !ReferenceEquals(source, _source) || _settings != settings)
+            {
+                _mapped = LutPreviewMapper.Map(source!, settings, token);
+                _source = source;
+                _settings = settings;
+            }
+            token.ThrowIfCancellationRequested();
             // 模式和滑杆已应用到色表。这里只做一次全强度采样。
             byte[] graded = await _engine.RenderAsync(frame.Rgba, frame.Width, frame.Height, _mapped, 1f, token).ConfigureAwait(false);
             return new LutRenderedFrame(original, ToBgra(graded, token), frame.Width, frame.Height, _engine.DisplayBackend);
