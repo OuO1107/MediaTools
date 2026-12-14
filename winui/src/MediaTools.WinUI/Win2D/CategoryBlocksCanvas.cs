@@ -36,10 +36,23 @@ public enum CategoryPlaceholder
 /// <summary>素材整理页五分类几何块宿主。生产数据只来自 SortResult；空数据使用网页同构空态。</summary>
 public sealed class CategoryBlocksCanvas : UserControl
 {
-    private readonly CanvasControl _canvas = new();
-    private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly CanvasControl _canvas = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Top
+    };
+    private readonly ScrollViewer _scroll = new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        VerticalContentAlignment = VerticalAlignment.Top
+    };
     private IReadOnlyList<CategoryBlockKind> _items = Array.Empty<CategoryBlockKind>();
+    private IReadOnlyList<MediaFile> _flatFiles = Array.Empty<MediaFile>();
     private IReadOnlyList<CategoryBlockGroup> _groups = Array.Empty<CategoryBlockGroup>();
+    private readonly List<(Rect Bounds, MediaFile? File, CategoryBlockKind Kind)> _hitBoxes = new();
+    private int _hoveredIndex = -1;
     private bool _running;
     private bool _grouped;
     private bool _subscribed;
@@ -51,10 +64,14 @@ public sealed class CategoryBlocksCanvas : UserControl
     private CategoryPlaceholder _placeholder = CategoryPlaceholder.Empty;
     private string _placeholderDetail = string.Empty;
 
+    public event Action<MediaFile?>? HoveredFileChanged;
+
     public CategoryBlocksCanvas()
     {
         _canvas.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
         _canvas.Draw += OnDraw;
+        _canvas.PointerMoved += OnCanvasPointerMoved;
+        _canvas.PointerExited += OnCanvasPointerExited;
         _scroll.Content = _canvas;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_scroll, "CategoryResultsScroll");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_scroll, "素材分组结果");
@@ -86,29 +103,94 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (_births.Count > unchanged) _births.RemoveRange(unchanged, _births.Count - unchanged);
         while (_births.Count < next.Length) _births.Add(_clock.Elapsed.TotalMilliseconds);
         _items = next;
+        _flatFiles = Array.Empty<MediaFile>();
         _groups = Array.Empty<CategoryBlockGroup>();
         _grouped = false;
+        ClearHover();
         SetRunning(running);
         UpdateContentHeight();
         _canvas.Invalidate();
     }
 
-    public void SetGroups(IEnumerable<MediaFile>? files, bool running = false)
+    public void SetFlatFiles(IEnumerable<MediaFile>? files, bool running = false)
     {
-        _groups = files is null ? Array.Empty<CategoryBlockGroup>() : CategoryBlockProjection.GroupFiles(files);
-        _groupsStarted = _clock.Elapsed.TotalMilliseconds;
-        _items = _groups.SelectMany(group => group.Items).ToArray();
-        _grouped = true;
+        var list = (files ?? Array.Empty<MediaFile>()).ToArray();
+        var next = CategoryBlockProjection.ProjectFiles(list);
+        _births.Clear();
+        double now = _clock.Elapsed.TotalMilliseconds;
+        for (int i = 0; i < next.Count; i++) _births.Add(now);
+        _flatFiles = list;
+        _items = next;
+        _groups = Array.Empty<CategoryBlockGroup>();
+        _grouped = false;
+        ClearHover();
         SetRunning(running);
         UpdateContentHeight();
         _canvas.Invalidate();
+    }
+
+    public void SetGroups(IEnumerable<MediaFile>? files, bool running = false, int sortMode = 0)
+    {
+        _groups = files is null ? Array.Empty<CategoryBlockGroup>() : CategoryBlockProjection.GroupFiles(files, sortMode);
+        _groupsStarted = _clock.Elapsed.TotalMilliseconds;
+        _flatFiles = Array.Empty<MediaFile>();
+        _items = _groups.SelectMany(group => group.Items).ToArray();
+        _grouped = true;
+        ClearHover();
+        SetRunning(running);
+        UpdateContentHeight();
+        _canvas.Invalidate();
+    }
+
+    private void ClearHover()
+    {
+        if (_hoveredIndex != -1)
+        {
+            _hoveredIndex = -1;
+            HoveredFileChanged?.Invoke(null);
+        }
+    }
+
+    private void OnCanvasPointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+    {
+        if (_hitBoxes.Count == 0) { ClearHover(); return; }
+        Point pt = args.GetCurrentPoint(_canvas).Position;
+        int hit = -1;
+        for (int i = _hitBoxes.Count - 1; i >= 0; i--)
+        {
+            Rect r = _hitBoxes[i].Bounds;
+            if (pt.X >= r.X && pt.X <= r.X + r.Width && pt.Y >= r.Y && pt.Y <= r.Y + r.Height)
+            {
+                hit = i;
+                break;
+            }
+        }
+        if (hit != _hoveredIndex)
+        {
+            _hoveredIndex = hit;
+            HoveredFileChanged?.Invoke(hit >= 0 ? _hitBoxes[hit].File : null);
+            _canvas.Invalidate();
+        }
+    }
+
+    private void OnCanvasPointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+    {
+        if (_hoveredIndex != -1)
+        {
+            _hoveredIndex = -1;
+            HoveredFileChanged?.Invoke(null);
+            _canvas.Invalidate();
+        }
     }
 
     private void UpdateContentHeight()
     {
-        double width = Math.Max(80, ActualWidth - 60);
+        double canvasWidth = Math.Max(80, ActualWidth);
+        double viewportHeight = ActualHeight > 0 ? ActualHeight : 320;
+        double width = Math.Max(80, canvasWidth - 68);
         double Rows(IReadOnlyList<CategoryBlockKind> items)
         {
+            if (items.Count == 0) return 27;
             double used = 0;
             int rows = 1;
             foreach (CategoryBlockKind item in items)
@@ -119,8 +201,14 @@ public sealed class CategoryBlocksCanvas : UserControl
             }
             return rows * 27;
         }
-        _canvas.Width = Math.Max(80, ActualWidth - 16);
-        _canvas.Height = Math.Max(310, _grouped ? 40 + _groups.Sum(group => Rows(group.Items) + 76) : 48 + Rows(_items));
+        double required = _items.Count == 0
+            ? viewportHeight
+            : _grouped
+                ? 24 + _groups.Sum(group => Rows(group.Items) + 84)
+                : 48 + Rows(_items);
+        _canvas.Width = canvasWidth;
+        _canvas.Height = Math.Max(viewportHeight, required);
+        _canvas.Invalidate();
     }
 
     public void SetRunning(bool running)
@@ -164,6 +252,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         Color secondary = ReadColor("StudioTextSecondaryBrush", Color.FromArgb(255, 156, 156, 166));
         Color accent = ReadColor("StudioAccentBrush", primary);
         session.Clear(surface);
+        _hitBoxes.Clear();
         if (_items.Count == 0)
         {
             DrawGrid(session, width, height, border);
@@ -191,7 +280,7 @@ public sealed class CategoryBlocksCanvas : UserControl
                     ? _placeholderDetail : "全部文件都在待确认里，原件已留在原地。",
                     new Rect(24, height / 2 + 20, Math.Max(0, width - 48), 40), secondary, caption);
             }
-            else
+            else if (_placeholderDetail != " ")
             {
                 DrawUploadGlyph(session, width / 2, height / 2 - 24, border, primary);
                 session.DrawText("拖入素材文件夹", new Rect(24, height / 2 + 18, Math.Max(0, width - 48), 24), primary, title);
@@ -201,11 +290,11 @@ public sealed class CategoryBlocksCanvas : UserControl
         }
         else if (_grouped)
         {
-            DrawGrouped(session, width, height, primary, secondary);
+            DrawGrouped(session, width, height, primary, secondary, accent);
         }
         else
         {
-            DrawItems(session, _items, width, height, primary);
+            DrawItems(session, _items, _flatFiles, width, height, primary, accent);
         }
         bool animationsEnabled = StudioMotion.Enabled;
         if (_running && animationsEnabled)
@@ -222,75 +311,111 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (_subscribed && animationsEnabled && (_running || _animating)) _canvas.Invalidate();
     }
 
-    private void DrawGrouped(Microsoft.Graphics.Canvas.CanvasDrawingSession session, float width, float height, Color primary, Color secondary)
+    private void DrawGrouped(Microsoft.Graphics.Canvas.CanvasDrawingSession session, float width, float height, Color primary, Color secondary, Color accent)
     {
-        float y = 20;
-        using var label = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 11,
+        float y = 14;
+        Color cardBg = ReadColor("StudioSurfaceCardBrush", Color.FromArgb(255, 28, 28, 34));
+        Color cardBorder = ReadColor("StudioBorderBrush", Color.FromArgb(64, 255, 255, 255));
+        Color pillBg = ReadColor("StudioSurfaceControlBrush", Color.FromArgb(255, 36, 36, 44));
+        using var label = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 11.5f,
+            HorizontalAlignment = CanvasHorizontalAlignment.Center, VerticalAlignment = CanvasVerticalAlignment.Center,
             WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
         using var folder = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 13.5f,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
         using var path = new CanvasTextFormat { FontFamily = "Consolas", FontSize = 11,
-            WordWrapping = CanvasWordWrapping.EmergencyBreak, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
+            WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
         int groupIndex = 0;
+        float cardLeft = 14;
+        float cardWidth = Math.Max(120, width - 28);
+        float innerLeft = cardLeft + 14;
+        float innerWidth = Math.Max(80, cardWidth - 28);
         foreach (CategoryBlockGroup group in _groups)
         {
             double elapsed = _clock.Elapsed.TotalMilliseconds - _groupsStarted - groupIndex++ * 50;
             float progress = StudioMotion.Enabled ? StudioMotion.Progress(elapsed / 400, false) : 1;
             _animating |= progress < .999f;
-            var originalTransform = session.Transform;
-            session.Transform = Matrix3x2.CreateTranslation(0, 10 * (1 - progress)) * originalTransform;
-            using var groupLayer = session.CreateLayer(progress);
-            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(group.Name));
-            if (string.IsNullOrEmpty(name)) name = group.Name;
-            float available = Math.Max(0, width - 44);
-            using var title = new CanvasTextLayout(session, name, folder, Math.Max(0, available - 70), 20);
-            session.DrawTextLayout(title, 22, y, primary);
-            session.DrawText($"{group.Items.Count} 项", new Rect(width - 78, y + 2, 56, 18), secondary, label);
-            session.DrawText("→ " + group.Target, new Rect(22, y + 24, available, 30), secondary, path);
-            y += 58;
-            DrawItems(session, group.Items, width, height, primary, y);
             float used = 0;
             int rows = 1;
             foreach (CategoryBlockKind item in group.Items)
             {
                 float size = item == CategoryBlockKind.Horizontal ? 36 : item == CategoryBlockKind.Vertical ? 11 : 20;
-                if (used + size > width - 44) { rows++; used = 0; }
+                if (used + size > innerWidth) { rows++; used = 0; }
                 used += size + 4;
             }
-            y += rows * 27 + 18;
+            float cardHeight = 56 + rows * 27 + 14;
+            var originalTransform = session.Transform;
+            session.Transform = Matrix3x2.CreateTranslation(0, 8 * (1 - progress)) * originalTransform;
+            using var groupLayer = session.CreateLayer(progress);
+            session.FillRoundedRectangle(new Rect(cardLeft, y, cardWidth, cardHeight), 10, 10, cardBg);
+            session.DrawRoundedRectangle(new Rect(cardLeft, y, cardWidth, cardHeight), 10, 10, cardBorder, 1);
+            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(group.Name));
+            if (string.IsNullOrEmpty(name)) name = group.Name;
+            string pillText = group.TotalBytes > 0 ? $"{group.Items.Count} 项 · {FormatSizeCompact(group.TotalBytes)}" : $"{group.Items.Count} 项";
+            float pillW = Math.Clamp(pillText.Length * 7.2f + 16f, 58f, 148f);
+            using var title = new CanvasTextLayout(session, name, folder, Math.Max(0, innerWidth - pillW - 14), 20);
+            session.DrawTextLayout(title, innerLeft, y + 12, primary);
+            var pillRect = new Rect(cardLeft + cardWidth - pillW - 14, y + 10, pillW, 22);
+            session.FillRoundedRectangle(pillRect, 6, 6, pillBg);
+            session.DrawRoundedRectangle(pillRect, 6, 6, cardBorder, 1);
+            session.DrawText(pillText, pillRect, secondary, label);
+            session.DrawText("→ " + group.Target, new Rect(innerLeft, y + 34, innerWidth, 18), secondary, path);
+            DrawItems(session, group.Items, group.Files, cardLeft + cardWidth - 14, height, primary, accent, y + 58, innerLeft);
+            y += cardHeight + 10;
             session.Transform = originalTransform;
         }
     }
 
-    private void DrawItems(Microsoft.Graphics.Canvas.CanvasDrawingSession session, IReadOnlyList<CategoryBlockKind> items, float width, float height, Color primary, float? startY = null)
+    private static string FormatSizeCompact(long bytes) => bytes switch
     {
-        float x = 22;
+        >= 1073741824 => $"{bytes / 1073741824.0:0.0} GB",
+        >= 1048576 => $"{bytes / 1048576.0:0.#} MB",
+        >= 1024 => $"{bytes / 1024.0:0} KB",
+        _ => $"{bytes} B"
+    };
+
+    private void DrawItems(Microsoft.Graphics.Canvas.CanvasDrawingSession session, IReadOnlyList<CategoryBlockKind> items, IReadOnlyList<MediaFile> files, float rightLimit, float height, Color primary, Color accent, float? startY = null, float startX = 22)
+    {
+        float x = startX;
         float y = startY ?? 24;
+        float maxRight = startY.HasValue ? rightLimit : rightLimit - 22;
         int itemIndex = 0;
         foreach (CategoryBlockKind item in items)
         {
             float blockWidth = item switch { CategoryBlockKind.Horizontal => 36, CategoryBlockKind.Vertical => 11, _ => 20 };
-            if (x + blockWidth > width - 22) { x = 22; y += 27; }
-            if (y + 20 > height - 18) break;
+            if (x + blockWidth > maxRight) { x = startX; y += 27; }
+            if (y + 20 > height - 10) break;
+            MediaFile? file = itemIndex < files.Count ? files[itemIndex] : null;
+            int hitIdx = _hitBoxes.Count;
+            var hitRect = new Rect(x, y, blockWidth, 20);
+            _hitBoxes.Add((hitRect, file, item));
+            bool hovered = hitIdx == _hoveredIndex;
+
             Color color = ColorFor(item, primary);
-            double elapsed = _grouped ? 400 : _clock.Elapsed.TotalMilliseconds - _births[itemIndex];
+            double elapsed = _grouped ? 400 : itemIndex < _births.Count ? _clock.Elapsed.TotalMilliseconds - _births[itemIndex] : 400;
             itemIndex++;
             float opacity = StudioMotion.Enabled ? StudioMotion.Progress(elapsed / 250) : 1;
             float scale = StudioMotion.Enabled ? .4f + .6f * StudioMotion.Progress(elapsed / 400, false) : 1;
             _animating |= scale < .999f;
             color.A = (byte)(color.A * opacity);
             var originalTransform = session.Transform;
-            session.Transform = Matrix3x2.CreateScale(scale, new Vector2(x + blockWidth / 2, y + 10)) * originalTransform;
+            session.Transform = Matrix3x2.CreateScale(hovered ? scale * 1.12f : scale, new Vector2(x + blockWidth / 2, y + 10)) * originalTransform;
             if (item == CategoryBlockKind.Review)
             {
                 using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
-                session.DrawRoundedRectangle(new Rect(x, y, blockWidth, 20), 3, 3, color, 1, dash);
+                session.DrawRoundedRectangle(hitRect, 3, 3, color, hovered ? 1.8f : 1f, dash);
             }
             else if (item == CategoryBlockKind.Image)
                 session.FillCircle(x + 10, y + 10, 10, color);
             else
-                session.FillRoundedRectangle(new Rect(x, y, blockWidth, 20), 3, 3, color);
+                session.FillRoundedRectangle(hitRect, 3, 3, color);
+            if (hovered)
+            {
+                if (item == CategoryBlockKind.Image)
+                    session.DrawCircle(x + 10, y + 10, 11.5f, accent, 1.8f);
+                else
+                    session.DrawRoundedRectangle(new Rect(x - 1.5, y - 1.5, blockWidth + 3, 23), 4, 4, accent, 1.8f);
+            }
             session.Transform = originalTransform;
             x += blockWidth + 4;
         }

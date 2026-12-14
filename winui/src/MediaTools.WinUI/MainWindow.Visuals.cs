@@ -106,7 +106,8 @@ public sealed partial class MainWindow
         if (target is null) return;
         if (!_loaded || target.ActualHeight <= 0 || NavRailGrid.ActualHeight <= 0) return;
         Point pos = target.TransformToVisual(NavRailGrid).TransformPoint(new Point(0, 0));
-        float y = (float)(pos.Y + (target.ActualHeight - NavActiveIndicator.Height) / 2.0);
+        // NavActiveIndicator 的布局原点已受 NavRailGrid.Padding.Top 偏移，必须扣掉避免整体下移露出底角。
+        float y = (float)(pos.Y - NavRailGrid.Padding.Top + (target.ActualHeight - NavActiveIndicator.Height) / 2.0);
         NavActiveIndicator.Opacity = 1;
         StudioMotion.SpringTranslate(NavActiveIndicator, new Vector3(0, y, 0), animate && _navIndicatorPositioned, dampingRatio: 0.70f, periodMs: 38f);
         _navIndicatorPositioned = true;
@@ -119,7 +120,7 @@ public sealed partial class MainWindow
         string styleKey = active ? "StudioCircleIconButtonActiveStyle" : "StudioCircleIconButtonStyle";
         if (ShellRoot.Resources.TryGetValue(styleKey, out var res) && res is Style style && !ReferenceEquals(SettingsButton.Style, style))
             SettingsButton.Style = style;
-        var iconBrush = StudioMotion.Brush(SettingsButton, active ? "StudioPrimaryActionForegroundBrush" : "StudioTextSecondaryBrush", ShellRoot.ActualTheme);
+        var iconBrush = StudioMotion.Brush(SettingsButton, active ? "StudioAccentBrush" : "StudioTextSecondaryBrush", ShellRoot.ActualTheme);
         StudioMotion.TintShapes(SettingsButton.Content as DependencyObject, iconBrush, 0);
     }
 
@@ -307,8 +308,14 @@ internal static class StudioMotion
     internal static Brush Brush(FrameworkElement owner, string key, ElementTheme theme)
     {
         string name = StudioAccessibility.HighContrast ? "HighContrast" : theme == ElementTheme.Light ? "Light" : "Default";
-        foreach (var dictionary in Application.Current.Resources.MergedDictionaries)
-            if (dictionary.ThemeDictionaries.TryGetValue(name, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush) return brush;
+        var merged = Application.Current.Resources.MergedDictionaries;
+        // XAML MergedDictionaries 采用“后合并优先覆盖先合并”，必须倒序查找以免命中 XamlControlsResources 默认旧值。
+        for (int i = merged.Count - 1; i >= 0; i--)
+        {
+            var dictionary = merged[i];
+            if (dictionary.ThemeDictionaries.TryGetValue(name, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush)
+                return brush;
+        }
         return (Brush)Application.Current.Resources[key];
     }
 
@@ -355,7 +362,7 @@ internal static class StudioMotion
             batch.Completed += (_, _) => visual.Scale = Vector3.One;
     }
 
-    internal static void Reveal(FrameworkElement element, int delay, int duration = 200, float y = 5, bool cssEase = false, bool fadeIn = true)
+    internal static void Reveal(FrameworkElement element, int delay, int duration = 220, float y = 6, bool cssEase = false, bool fadeIn = true)
     {
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
         var visual = ElementCompositionPreview.GetElementVisual(element);
@@ -436,15 +443,15 @@ internal static class StudioMotion
             {
                 PressState state = PressStates.GetValue(button, _ => new PressState());
                 button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
-                { state.PointerPressed = true; AnimateButtonScale(button, .97f, 180); }), true);
+                { state.PointerPressed = true; AnimateButtonScale(button, .992f, 140); }), true);
                 button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
-                { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 180); }), true);
-                button.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 180); };
-                button.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 180); };
-                button.PointerExited += (_, _) => { if (state.PointerPressed && !button.IsPressed) { state.PointerPressed = false; AnimateButtonScale(button, 1f, 180); } };
+                { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); }), true);
+                button.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); };
+                button.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); };
+                button.PointerExited += (_, _) => { if (state.PointerPressed && !button.IsPressed) { state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); } };
                 button.KeyDown += (_, args) =>
-                { if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed) { state.KeyboardPressed = true; AnimateButtonScale(button, .97f, 180); } };
-                button.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; AnimateButtonScale(button, 1f, 180); };
+                { if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed) { state.KeyboardPressed = true; AnimateButtonScale(button, .992f, 140); } };
+                button.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; AnimateButtonScale(button, 1f, 140); };
             }
         }
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) Wire(VisualTreeHelper.GetChild(root, i));

@@ -13,9 +13,9 @@
   </Style>
   <Style x:Key="StageThreeCompactAction" TargetType="Button" BasedOn="{StaticResource StudioCompactButtonStyle}" />
   <Style x:Key="Stage3Tag" TargetType="Border">
-    <Setter Property="Height" Value="{StaticResource StudioTagHeight}" />
+    <Setter Property="MinHeight" Value="{StaticResource StudioTagHeight}" />
     <Setter Property="CornerRadius" Value="{StaticResource StudioTagRadius}" />
-    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="Padding" Value="8,2" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
     <Setter Property="Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
@@ -23,12 +23,12 @@
   </Style>
   <Style x:Key="Stage3Panel" TargetType="Border">
     <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
-    <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource StudioCardBevelBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="{StaticResource StudioCardRadius}" />
   </Style>
   <Style x:Key="Stage3Folder" TargetType="Border">
-    <Setter Property="Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
+    <Setter Property="Background" Value="{ThemeResource StudioSurfaceRecessedBrush}" />
     <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="8" />

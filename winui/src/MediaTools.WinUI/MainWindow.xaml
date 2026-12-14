@@ -3,39 +3,41 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Grid x:Name="ShellRoot" UseLayoutRounding="True" Background="{ThemeResource StudioWindowBrush}" KeyboardAcceleratorPlacementMode="Hidden" AllowDrop="True" DragOver="OnShellDragOver" Drop="OnShellDrop">
     <Grid.Resources>
-      <!-- 悬浮圆形功能钮（40x40 纯实底 + 唯一 1px 细边框） -->
+      <!-- 悬浮圆形功能钮（40x40 精密微斜边实底） -->
       <Style x:Key="StudioCircleIconButtonStyle" TargetType="Button">
         <Setter Property="Width" Value="40" /><Setter Property="Height" Value="40" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="20" />
         <Setter Property="UseSystemFocusVisuals" Value="False" />
-        <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+        <Setter Property="Background" Value="{ThemeResource StudioButtonSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource StudioButtonBevelBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="Button">
               <Border x:Name="BtnBg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+                <Border.RenderTransform><TranslateTransform x:Name="PressShift" Y="0" /></Border.RenderTransform>
                 <VisualStateManager.VisualStateGroups>
                   <VisualStateGroup x:Name="CommonStates">
                     <VisualState x:Name="Normal" />
                     <VisualState x:Name="PointerOver">
                       <VisualState.Setters>
-                        <Setter Target="BtnBg.Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
-                        <Setter Target="BtnBg.BorderBrush" Value="{ThemeResource StudioBorderStrongBrush}" />
+                        <Setter Target="BtnBg.Background" Value="{ThemeResource StudioButtonHoverSurfaceBrush}" />
+                        <Setter Target="BtnBg.BorderBrush" Value="{ThemeResource StudioButtonHoverBevelBorderBrush}" />
                         <Setter Target="BtnContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                       </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="Pressed">
                       <VisualState.Setters>
-                        <Setter Target="BtnBg.Background" Value="{ThemeResource StudioSurfaceControlBrush}" />
-                        <Setter Target="BtnBg.BorderBrush" Value="{ThemeResource StudioBorderStrongBrush}" />
+                        <Setter Target="BtnBg.Background" Value="{ThemeResource StudioButtonPressedSurfaceBrush}" />
+                        <Setter Target="BtnBg.BorderBrush" Value="{ThemeResource StudioButtonPressedBevelBorderBrush}" />
                         <Setter Target="BtnContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
+                        <Setter Target="PressShift.Y" Value="1" />
                       </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="Disabled">
-                      <VisualState.Setters><Setter Target="BtnBg.Opacity" Value="0.4" /></VisualState.Setters>
+                      <VisualState.Setters><Setter Target="BtnBg.Opacity" Value="0.38" /></VisualState.Setters>
                     </VisualState>
                   </VisualStateGroup>
                 </VisualStateManager.VisualStateGroups>
@@ -46,37 +48,38 @@
         </Setter>
       </Style>
 
-      <!-- 悬浮圆形功能钮选中态（实底反差，绝不画粗黑外环） -->
+      <!-- 悬浮圆形功能钮选中态（与顶部导航岛同源：抬起实底 + 强调色描边与图标，不再刺眼反白） -->
       <Style x:Key="StudioCircleIconButtonActiveStyle" TargetType="Button">
         <Setter Property="Width" Value="40" /><Setter Property="Height" Value="40" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="20" />
         <Setter Property="UseSystemFocusVisuals" Value="False" />
-        <Setter Property="Background" Value="{ThemeResource StudioPrimaryActionBackgroundBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource StudioPrimaryActionBackgroundBrush}" />
+        <Setter Property="Background" Value="{ThemeResource StudioSegmentActiveSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource StudioAccentBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Foreground" Value="{ThemeResource StudioPrimaryActionForegroundBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource StudioAccentBrush}" />
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="Button">
               <Border x:Name="BtnBg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+                <Border.RenderTransform><TranslateTransform x:Name="PressShift" Y="0" /></Border.RenderTransform>
                 <VisualStateManager.VisualStateGroups>
                   <VisualStateGroup x:Name="CommonStates">
                     <VisualState x:Name="Normal" />
                     <VisualState x:Name="PointerOver">
                       <VisualState.Setters>
-                        <Setter Target="BtnBg.Background" Value="{ThemeResource StudioPrimaryActionHoverBrush}" />
-                        <Setter Target="BtnBg.BorderBrush" Value="{ThemeResource StudioPrimaryActionHoverBrush}" />
+                        <Setter Target="BtnBg.Background" Value="{ThemeResource StudioButtonHoverSurfaceBrush}" />
+                        <Setter Target="BtnBg.BorderBrush" Value="{ThemeResource StudioAccentBrush}" />
                       </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="Pressed">
                       <VisualState.Setters>
-                        <Setter Target="BtnBg.Background" Value="{ThemeResource StudioPrimaryActionPressedBrush}" />
-                        <Setter Target="BtnBg.BorderBrush" Value="{ThemeResource StudioPrimaryActionPressedBrush}" />
+                        <Setter Target="BtnBg.Background" Value="{ThemeResource StudioButtonPressedSurfaceBrush}" />
+                        <Setter Target="PressShift.Y" Value="1" />
                       </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="Disabled">
-                      <VisualState.Setters><Setter Target="BtnBg.Opacity" Value="0.4" /></VisualState.Setters>
+                      <VisualState.Setters><Setter Target="BtnBg.Opacity" Value="0.38" /></VisualState.Setters>
                     </VisualState>
                   </VisualStateGroup>
                 </VisualStateManager.VisualStateGroups>
@@ -170,7 +173,7 @@
                   </VisualStateGroup>
                 </VisualStateManager.VisualStateGroups>
                 <Border x:Name="HoverBg" CornerRadius="16" Background="Transparent" />
-                <Border x:Name="ActiveBg" CornerRadius="16" Background="{ThemeResource StudioNavActivePillBrush}" BorderBrush="{ThemeResource StudioNavActivePillBorderBrush}" BorderThickness="1" Opacity="0" IsHitTestVisible="False" />
+                <Border x:Name="ActiveBg" CornerRadius="16" Background="{ThemeResource StudioSegmentActiveSurfaceBrush}" BorderBrush="{ThemeResource StudioSegmentActiveBorderBrush}" BorderThickness="1" Opacity="0" IsHitTestVisible="False" />
                 <ContentPresenter x:Name="Presenter" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Grid>
             </ControlTemplate>
@@ -305,8 +308,8 @@
                     </VisualState>
                   </VisualStateGroup>
                 </VisualStateManager.VisualStateGroups>
-                <Border x:Name="Surface" CornerRadius="10" Background="Transparent" />
-                <Border x:Name="Selection" CornerRadius="10" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" Visibility="Collapsed" />
+                <Border x:Name="Surface" CornerRadius="8" Background="Transparent" />
+                <Border x:Name="Selection" CornerRadius="8" Background="{ThemeResource StudioButtonSurfaceBrush}" BorderBrush="{ThemeResource StudioButtonBevelBorderBrush}" BorderThickness="1" Visibility="Collapsed" />
                 <ContentPresenter x:Name="Presenter" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" Padding="{TemplateBinding Padding}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
               </Grid>
             </ControlTemplate>
@@ -324,7 +327,7 @@
 
         <!-- 左侧：品牌胶囊 + 侧栏态面包屑 -->
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <Border x:Name="BrandCapsule" UseLayoutRounding="True" Height="40" Padding="6,0,16,0" CornerRadius="20" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
+          <Border x:Name="BrandCapsule" UseLayoutRounding="True" Height="40" Padding="6,0,16,0" CornerRadius="20" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <Button x:Name="TitleBarPaneToggleButton" Click="OnTitleBarPaneToggleClick" Style="{StaticResource StudioCapsuleToggleStyle}" AutomationProperties.Name="切换侧栏导航" AutomationProperties.AutomationId="TitleBarPaneToggleButton" ToolTipService.ToolTip="切换侧栏 / 顶部悬浮导航">
                 <Viewbox Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="4" Width="18" Height="16" RadiusX="3" RadiusY="3" Stroke="{ThemeResource StudioTextSecondaryBrush}" StrokeThickness="1.7" /><Path Stroke="{ThemeResource StudioTextSecondaryBrush}" StrokeThickness="1.7" Data="M9.5 4v16" /></Canvas></Viewbox>
@@ -341,8 +344,8 @@
           </StackPanel>
         </StackPanel>
 
-        <!-- 中间：6 入口悬浮导航岛（默认显示，切到侧栏时隐藏） -->
-        <Border x:Name="CenterNavCapsule" UseLayoutRounding="True" Grid.Column="0" Grid.ColumnSpan="3" Height="40" Padding="4" CornerRadius="20" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <!-- 中间：6 入口悬浮导航岛（默认显示，切到侧栏时隐藏）；垂直 Padding 置 0，给 32px 按钮留足上下 3px 呼吸区避免裁切描边 -->
+        <Border x:Name="CenterNavCapsule" UseLayoutRounding="True" Grid.Column="0" Grid.ColumnSpan="3" Height="40" Padding="4,0" CornerRadius="20" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
           <Grid x:Name="TopNavGrid">
             <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
               <ToggleButton x:Name="TopHomeNav" Tag="home" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="概览" AutomationProperties.Name="概览" AutomationProperties.AutomationId="TopNavHome">
@@ -360,8 +363,8 @@
               <ToggleButton x:Name="TopLutNav" Tag="lut" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="分离 LUT" AutomationProperties.Name="分离 LUT" AutomationProperties.AutomationId="TopNavLut">
                 <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Ellipse Canvas.Left="4" Canvas.Top="4" Width="11" Height="11" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Ellipse Canvas.Left="9" Canvas.Top="9" Width="11" Height="11" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /></Canvas></Viewbox>
               </ToggleButton>
-              <ToggleButton x:Name="TopBossKeyNav" Tag="bosskey" Click="OnTopNavClick" Width="48" MinWidth="48" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="老板键" AutomationProperties.Name="老板键" AutomationProperties.AutomationId="TopNavBossKey">
-                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Center">
+              <ToggleButton x:Name="TopBossKeyNav" Tag="bosskey" Click="OnTopNavClick" Width="50" MinWidth="50" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="老板键" AutomationProperties.Name="老板键" AutomationProperties.AutomationId="TopNavBossKey">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
                   <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="6" Width="18" Height="12" RadiusX="2.5" RadiusY="2.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Path Style="{StaticResource StudioLinePath}" Data="M7 10h.01M11 10h.01M15 10h.01M8 14h8" /></Canvas></Viewbox>
                   <Ellipse x:Name="TopBossKeyStatusDot" Width="6" Height="6" Fill="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
                 </StackPanel>
@@ -387,7 +390,7 @@
               <Ellipse x:Name="UpdateStatusDot" Width="6" Height="6" Margin="0,6,6,0" HorizontalAlignment="Right" VerticalAlignment="Top" Fill="{ThemeResource StudioAccentBrush}" Visibility="Collapsed" />
             </Grid>
           </Button>
-          <Border x:Name="WindowCaptionCapsule" UseLayoutRounding="True" Height="40" Padding="4,0" CornerRadius="20" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
+          <Border x:Name="WindowCaptionCapsule" UseLayoutRounding="True" Height="40" Padding="4,0" CornerRadius="20" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
               <Button x:Name="MinimizeButton" Click="OnMinimizeClick" Style="{StaticResource StudioCaptionCapsuleButtonStyle}" ToolTipService.ToolTip="最小化" AutomationProperties.Name="最小化" AutomationProperties.AutomationId="StudioMinimizeButton">
                 <FontIcon Glyph="&#xE921;" FontSize="10" />
@@ -410,7 +413,6 @@
         <Border x:Name="NavPaneSurface" Background="{ThemeResource StudioWindowBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,0,1,0">
           <Grid x:Name="NavRailGrid" Width="212" Padding="12,6,12,14">
             <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-            <Border x:Name="NavActiveIndicator" Grid.RowSpan="2" Width="3" Height="18" CornerRadius="1.5" Background="{ThemeResource StudioAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,0,0,0" IsHitTestVisible="False" Opacity="0" />
             <StackPanel Spacing="2">
               <TextBlock Text="工作台" Style="{StaticResource StudioSidebarSectionLabel}" Margin="10,4,10,4" />
               <ToggleButton x:Name="HomeNav" Tag="home" Click="OnRailClick" Style="{StaticResource StudioSidebarItemStyle}" AutomationProperties.Name="概览" AutomationProperties.AutomationId="NavHome">
@@ -465,6 +467,7 @@
                 <Ellipse x:Name="SidebarUpdateStatusDot" Grid.Column="2" Width="6" Height="6" Fill="{ThemeResource StudioAccentBrush}" Visibility="Collapsed" VerticalAlignment="Center" />
               </Grid>
             </ToggleButton>
+            <Border x:Name="NavActiveIndicator" Grid.RowSpan="2" Width="3" Height="18" CornerRadius="1.5" Background="{ThemeResource StudioAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2,0,0,0" IsHitTestVisible="False" Opacity="0" />
           </Grid>
         </Border>
       </SplitView.Pane>
@@ -483,6 +486,77 @@
             </ListView>
             <TextBlock x:Name="CommandEmptyText" Text="没有结果" Visibility="Collapsed" Margin="16" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
           </Grid>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- 全局快捷键速查面板（Ctrl+/ 或 ? 唤起，Esc / 点击遮罩关闭） -->
+    <Grid x:Name="ShortcutOverlay" Grid.RowSpan="2" Visibility="Collapsed" Tapped="OnShortcutBackdropTapped" AutomationProperties.Name="快捷键速查" AutomationProperties.AutomationId="StudioShortcutOverlay">
+      <Grid.Background><SolidColorBrush Color="{ThemeResource StudioOverlayTintColor}" Opacity="0.52" /></Grid.Background>
+      <Border x:Name="ShortcutPanel" MaxWidth="660" Margin="20,72,20,28" HorizontalAlignment="Stretch" VerticalAlignment="Top" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderStrongBrush}" BorderThickness="1" CornerRadius="{StaticResource StudioCommandRadius}">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+          <Grid Padding="18,14" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,0,0,1" ColumnSpacing="10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <FontIcon Glyph="&#xE765;" FontSize="15" Foreground="{ThemeResource StudioAccentBrush}" VerticalAlignment="Center" />
+              <TextBlock Text="快捷键速查" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" />
+              <Border Padding="6,1" CornerRadius="4" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
+                <TextBlock Text="Ctrl+/ · ?" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextLineBounds="Tight" />
+              </Border>
+            </StackPanel>
+            <Button Grid.Column="1" Height="24" MinHeight="24" MinWidth="0" Padding="8,0" CornerRadius="5" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderStrongBrush}" Background="{ThemeResource StudioSurfaceInsetBrush}" Click="OnShortcutCloseClick" AutomationProperties.Name="关闭快捷键速查" AutomationProperties.AutomationId="StudioShortcutClose">
+              <TextBlock Text="ESC" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+            </Button>
+          </Grid>
+          <ScrollViewer Grid.Row="1" MaxHeight="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Padding="18,14,18,18" ColumnSpacing="16" RowSpacing="14">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+
+              <!-- 全局导航 -->
+              <Border Padding="12" CornerRadius="9" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="全局导航与命令" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource StudioAccentBrush}" />
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="打开命令面板" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Ctrl + K" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="打开 / 关闭快捷键速查" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Ctrl + /  或  ?" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="直达 7 个工作台页面" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Alt + 1 ~ 7" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="概览页拖入文件夹" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="直达素材整理" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- 分离 LUT 暗房 -->
+              <Border Grid.Column="1" Padding="12" CornerRadius="9" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="分离 LUT 暗房" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource StudioAccentBrush}" />
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="按住瞬间对比原图" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="\ (反斜杠)" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="切换上 / 下一个 LUT" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="[  /  ]" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="浮层实时盲刷 / 还原" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="↑↓ 预览 · Esc 还原" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="播放 / 逐帧 / 10 帧步进" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Space · ←→ · Shift" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- 素材整理 & 收卡台 -->
+              <Border Grid.Row="1" Padding="12" CornerRadius="9" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="素材整理与收卡台" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource StudioAccentBrush}" />
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="素材整理：立即扫描当前目录" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Space" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="素材整理：按分类筛选画布" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="点击顶部五项计数" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="收卡台：拖入目标文件夹" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="设为拷入目的地" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- 时间线 & 老板键 -->
+              <Border Grid.Row="1" Grid.Column="1" Padding="12" CornerRadius="9" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="时间线与老板键" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource StudioAccentBrush}" />
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="时间线：拖拽标尺预览时间码" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="轨道区按住拖动" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="LUT 滑杆：微调与归中" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="滚轮 · Shift · 双击" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="老板键：取消录制或弹窗" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Esc" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </ScrollViewer>
         </Grid>
       </Border>
     </Grid>
