@@ -70,11 +70,8 @@ namespace MediaTools.WinUI.Pages
         {
             StartupTrace.Run("Lut.InitializeComponent", InitializeComponent);
             UiErrorBlackBox.Attach(this, "分离 LUT");
-            HeaderActions.VerticalAlignment = VerticalAlignment.Bottom;
-            foreach (var action in HeaderActions.Children)
-                if (action is Button button) { button.Height = button.MinHeight = 27; button.Padding = new Thickness(10, 0, 10, 0); button.FontSize = 12; button.CornerRadius = new CornerRadius(8); }
-            if (HeaderGrid.Children[0] is StackPanel copy && copy.Children[0] is TextBlock label) label.CharacterSpacing = 120;
-            ComparisonPanel.CornerRadius = new CornerRadius(9);
+            HeaderActions.VerticalAlignment = VerticalAlignment.Center;
+            ComparisonPanel.CornerRadius = new CornerRadius(8);
             _settings = ((App)Application.Current).Settings;
             NavigationCacheMode = NavigationCacheMode.Required;
             _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };

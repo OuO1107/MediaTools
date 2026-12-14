@@ -404,8 +404,8 @@ namespace MediaTools.WinUI.Pages
             KeyColumn.Visibility = ControlColumn.Visibility = Visibility.Visible;
             Margin = new Thickness(0);
             Grid pageGrid = (Grid)Content;
-            pageGrid.Padding = width < 760 ? new Thickness(14, 18, 14, 0)
-                : width < 1080 ? new Thickness(22, 24, 22, 0) : new Thickness(38, 30, 38, 0);
+            pageGrid.Padding = width < 760 ? new Thickness(14, 14, 14, 0)
+                : width < 1080 ? new Thickness(20, 16, 20, 0) : new Thickness(28, 16, 28, 0);
             BossLayout.RowDefinitions.Clear();
             if (stacked) BossLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             if (stacked) BossLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

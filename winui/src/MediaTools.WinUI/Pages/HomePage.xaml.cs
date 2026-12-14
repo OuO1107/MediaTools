@@ -30,7 +30,7 @@ public sealed partial class HomePage : Page
     private HomeDraft[] _drafts = [];
     private string _chord = string.Empty;
     private double _capacity;
-    private readonly Image _draftCover = new() { Height = 72, Stretch = Stretch.UniformToFill, Visibility = Visibility.Collapsed };
+    private readonly Image _draftCover = new() { Height = 64, Stretch = Stretch.UniformToFill, Visibility = Visibility.Collapsed };
     public HomePage()
     {
         InitializeComponent();
@@ -40,7 +40,7 @@ public sealed partial class HomePage : Page
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_draftCover, "最近草稿真实封面");
         NavigationCacheMode = NavigationCacheMode.Required;
         SizeChanged += (_, _) => ApplyLayout();
-        ActualThemeChanged += (_, _) => { MiniKeys.Children.Clear(); ShowStatus(); DrawDraft(); };
+        ActualThemeChanged += (_, _) => { MiniKeys.Children.Clear(); ShowStatus(); DrawDraft(); foreach (var a in new[] { SorterArrow, IngestArrow, LutArrow, DraftArrow, BossArrow }) StudioMotion.TintShapes(a, ResourceBrush("StudioTextTertiaryBrush"), 0); };
         _clock.Tick += (_, _) => ShowClock();
         _status.Tick += async (_, _) => { ShowStatus(); await RefreshAsync(); };
         Loaded += (_, _) => InstallCardMotion();
@@ -76,7 +76,7 @@ public sealed partial class HomePage : Page
             {
                 var cards = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                     ? (IReadOnlyList<RemovableCard>)Array.Empty<RemovableCard>() : CardIngestService.GetRemovableDrives();
-                string name = "尚未插入存储卡", detail = "拷入素材，可选按后缀整理", capacity = "等待插入存储卡"; double used = 0;
+                string name = "尚未插入存储卡", detail = "只读拷入 · 按后缀自动归类", capacity = "等待插入存储卡"; double used = 0;
                 if (cards.Count > 0)
                 {
                     var first = cards[0]; name = first.DisplayName;
@@ -94,7 +94,7 @@ public sealed partial class HomePage : Page
             {
                 _drafts = data.drafts; _lastDraftRead = DateTime.Now;
                 DraftName.Text = _drafts.FirstOrDefault()?.Entry.Title ?? "尚未发现剪映草稿";
-                DraftDetail.Text = _drafts.FirstOrDefault()?.Detail ?? "剪映转达芬奇";
+                DraftDetail.Text = _drafts.FirstOrDefault()?.Detail ?? "剪映草稿转达芬奇 XML";
                 await ShowDraftCoverAsync(_drafts.FirstOrDefault());
                 MainWindow.ActiveShell?.ReplaceCommands("home-drafts", _drafts.Select(d => new StudioCommand("剪映草稿", d.Entry.Title, () => MainWindow.ActiveShell?.NavigateTo("timeline", d.Entry.JsonPath), d.Entry.ProjectPath, "draft:" + d.Entry.JsonPath)));
                 DrawDraft();
@@ -106,7 +106,6 @@ public sealed partial class HomePage : Page
     }
     private Brush ResourceBrush(string key)
     {
-        // 主题字典必须按当前页面主题读取；强调色实例仍由 AccentResources 统一更新。
         var resources = Application.Current.Resources;
         foreach (var dictionary in resources.MergedDictionaries)
         {
@@ -134,16 +133,33 @@ public sealed partial class HomePage : Page
             foreach (string key in keys)
             {
                 bool modifier = key is "Ctrl" or "Alt" or "Shift" or "Win";
-                var gradient = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
-                if (modifier)
+                // 3B 零渐变纯实底键帽 + 1px 精雕细边框 + 2px 实体厚度边
+                var keycap = new Border
                 {
-                    gradient.GradientStops.Add(new GradientStop { Offset = 0, Color = ((SolidColorBrush)ResourceBrush("StudioKeycapTopBrush")).Color });
-                    gradient.GradientStops.Add(new GradientStop { Offset = 1, Color = ((SolidColorBrush)ResourceBrush("StudioKeycapBottomBrush")).Color });
-                }
-                var keycap = new Border { Height = 34, MinWidth = 34, CornerRadius = new(8), Padding = new(0,0,0,3),
+                    Height = 32,
+                    MinWidth = 32,
+                    CornerRadius = new(7),
+                    Padding = new(0, 0, 0, 2),
                     Background = ResourceBrush(modifier ? "StudioKeycapSideBrush" : "StudioAccentKeycapSideBrush"),
-                    Child = new Border { CornerRadius = new(8), Padding = new(9,0,9,0), Background = modifier ? gradient : ResourceBrush("StudioAccentBrush"),
-                        Child = new TextBlock { Text = key, FontSize = 11.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = new FontFamily("Cascadia Mono"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Foreground = ResourceBrush(modifier ? "StudioTextPrimaryBrush" : "StudioTextOnAccentBrush") } } };
+                    Child = new Border
+                    {
+                        CornerRadius = new(6),
+                        Padding = new(9, 0, 9, 0),
+                        BorderThickness = new(1),
+                        BorderBrush = ResourceBrush(modifier ? "StudioBorderStrongBrush" : "StudioAccentBrush"),
+                        Background = ResourceBrush(modifier ? "StudioKeycapTopBrush" : "StudioAccentBrush"),
+                        Child = new TextBlock
+                        {
+                            Text = key,
+                            FontSize = 11.5,
+                            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                            FontFamily = new FontFamily("Cascadia Mono"),
+                            VerticalAlignment = VerticalAlignment.Center,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            Foreground = ResourceBrush(modifier ? "StudioTextPrimaryBrush" : "StudioTextOnAccentBrush")
+                        }
+                    }
+                };
                 MiniKeys.Children.Add(keycap);
             }
         }
@@ -190,16 +206,15 @@ public sealed partial class HomePage : Page
     private void OnRecentDraft(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.NavigateTo("timeline", _drafts.FirstOrDefault()?.Entry.JsonPath);
     private void OnFolderDragOver(object sender, DragEventArgs args)
     { args.Handled = true; args.AcceptedOperation = args.DataView.Contains(StandardDataFormats.StorageItems) ? DataPackageOperation.Copy : DataPackageOperation.None; }
-        private async void OnFolderDrop(object sender, DragEventArgs args)
+    private async void OnFolderDrop(object sender, DragEventArgs args)
+    {
+        args.Handled = true;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
         {
-            args.Handled = true;
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-            {
-                MainWindow.ActiveShell?.ShowToast("隔离模式未接收外部素材目录。");
-                return;
-            }
-            var deferral = args.GetDeferral();
-
+            MainWindow.ActiveShell?.ShowToast("隔离模式未接收外部素材目录。");
+            return;
+        }
+        var deferral = args.GetDeferral();
         try
         {
             if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
@@ -213,24 +228,26 @@ public sealed partial class HomePage : Page
     private void ApplyLayout()
     {
         bool narrow = ActualWidth < 760, wide = ActualWidth >= 1080;
-        PageContent.Padding = narrow ? new(14,18,14,30) : wide ? new(38,30,38,44) : new(22,24,22,36);
+        // 2A 紧凑高效留白与字号
+        PageContent.Padding = narrow ? new(14, 14, 14, 24) : wide ? new(28, 16, 28, 32) : new(20, 16, 20, 28);
         Grid.SetRow(ClockPanel, narrow ? 1 : 0); Grid.SetColumn(ClockPanel, narrow ? 0 : 1);
-        Greeting.FontSize = narrow ? 28 : 40;
-        Greeting.LineHeight = narrow ? 30 : 42;
+        ClockPanel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        Greeting.FontSize = narrow ? 24 : 30;
+        Greeting.LineHeight = narrow ? 28 : 34;
         Bento.ColumnDefinitions.Clear(); Bento.RowDefinitions.Clear();
         if (narrow) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-        else { Bento.ColumnDefinitions.Add(new() { Width = new(wide ? 1.25 : 1.15, GridUnitType.Star) }); Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); }
-        for (int i = 0; i < (narrow ? 5 : wide ? 2 : 3); i++) Bento.RowDefinitions.Add(new() { Height = GridLength.Auto, MinHeight = narrow ? 0 : i == 0 ? 210 : 200 });
+        else { Bento.ColumnDefinitions.Add(new() { Width = new(wide ? 1.22 : 1.15, GridUnitType.Star) }); Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); }
+        for (int i = 0; i < (narrow ? 5 : wide ? 2 : 3); i++) Bento.RowDefinitions.Add(new() { Height = GridLength.Auto, MinHeight = narrow ? 0 : i == 0 ? 186 : 176 });
         Place(SorterTile, 0, 0, narrow ? 1 : 2); Place(IngestTile, narrow ? 1 : 0, narrow ? 0 : 1);
         Place(LutTile, narrow ? 2 : wide ? 0 : 1, narrow ? 0 : wide ? 2 : 1);
         Place(DraftTile, narrow ? 3 : wide ? 1 : 2, narrow || !wide ? 0 : 1);
         Place(BossTile, narrow ? 4 : wide ? 1 : 2, narrow ? 0 : wide ? 2 : 1);
-        SorterTile.MinHeight = narrow ? 270 : 422;
+        SorterTile.MinHeight = narrow ? 248 : 372;
     }
     private static void Place(FrameworkElement element, int row, int column, int span = 1) { Grid.SetRow(element, row); Grid.SetColumn(element, column); Grid.SetRowSpan(element, span); }
 
     internal void Reveal()
-    { StudioMotion.Reveal(GreetingGrid, 0, fadeIn: false); StudioMotion.Reveal(Workflow, 40, fadeIn: false); StudioMotion.Reveal(Bento, 80, fadeIn: false); }
+    { StudioMotion.Reveal(GreetingGrid, 0, fadeIn: false); StudioMotion.Reveal(Workflow, 30, fadeIn: false); StudioMotion.Reveal(Bento, 60, fadeIn: false); }
     private bool _cardMotionInstalled;
     private void InstallCardMotion()
     {
@@ -240,8 +257,8 @@ public sealed partial class HomePage : Page
         {
             void Hover(bool over)
             {
-                StudioMotion.Translate(pair.Item2, over ? new(2,-2,0) : Vector3.Zero, 250);
-                StudioMotion.TintShapes(pair.Item2, ResourceBrush(over ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 250);
+                StudioMotion.SpringTranslate(pair.Item2, over ? new(2, -2, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 42);
+                StudioMotion.TintShapes(pair.Item2, ResourceBrush(over ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 180);
             }
             pair.Item1.PointerEntered += (_, _) => Hover(true);
             pair.Item1.PointerExited += (_, _) => Hover(false);
@@ -270,7 +287,7 @@ public sealed partial class HomePage : Page
         var story = new Storyboard();
         void Animate(FrameworkElement target, string property, double value)
         {
-            var animation = StudioMotion.DoubleTrack(value, 600, cssEase: false);
+            var animation = StudioMotion.DoubleTrack(value, 360, cssEase: false);
             Storyboard.SetTarget(animation, target); Storyboard.SetTargetProperty(animation, property); story.Children.Add(animation);
         }
         Animate(LandscapeFrame, "Width", landscapeWidth); Animate(LandscapeFrame, "Height", landscapeWidth * 9 / 16);

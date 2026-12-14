@@ -2,54 +2,255 @@
   <Page.Resources>
     <Style x:Key="HomeLabel" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{StaticResource StudioMonoFontFamily}" />
-      <Setter Property="FontSize" Value="10.5" /><Setter Property="CharacterSpacing" Value="120" />
+      <Setter Property="FontSize" Value="12" /><Setter Property="CharacterSpacing" Value="50" /><Setter Property="FontWeight" Value="Medium" />
       <Setter Property="Foreground" Value="{ThemeResource StudioTextMutedBrush}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style x:Key="HomeTitle" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style x:Key="HomeCaption" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12" /><Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="FontSize" Value="12.5" /><Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
     </Style>
     <Style x:Key="HomeTile" TargetType="Button">
+      <Setter Property="UseSystemFocusVisuals" Value="False" />
       <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
       <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
-      <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="14" />
-      <Setter Property="Padding" Value="18" /><Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{StaticResource StudioBentoRadius}" />
+      <Setter Property="Padding" Value="16" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="VerticalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" />
-      <Setter Property="MinHeight" Value="186" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="MinHeight" Value="172" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="TileRoot" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+              <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="CommonStates">
+                  <VisualState x:Name="Normal" />
+                  <VisualState x:Name="PointerOver">
+                    <VisualState.Setters>
+                      <Setter Target="TileRoot.Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
+                      <Setter Target="TileRoot.BorderBrush" Value="{ThemeResource StudioBorderStrongBrush}" />
+                    </VisualState.Setters>
+                  </VisualState>
+                  <VisualState x:Name="Pressed">
+                    <VisualState.Setters>
+                      <Setter Target="TileRoot.Background" Value="{ThemeResource StudioSurfaceControlBrush}" />
+                      <Setter Target="TileRoot.BorderBrush" Value="{ThemeResource StudioBorderStrongBrush}" />
+                    </VisualState.Setters>
+                  </VisualState>
+                  <VisualState x:Name="Disabled">
+                    <VisualState.Setters><Setter Target="TileRoot.Opacity" Value="0.45" /></VisualState.Setters>
+                  </VisualState>
+                </VisualStateGroup>
+              </VisualStateManager.VisualStateGroups>
+              <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="WorkflowButton" TargetType="Button">
-      <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="FontSize" Value="12" /><Setter Property="MinHeight" Value="0" /><Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" /><Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
-      <Setter Property="CornerRadius" Value="20" /><Setter Property="Padding" Value="11,5" />
+      <Setter Property="UseSystemFocusVisuals" Value="False" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Height" Value="28" /><Setter Property="MinHeight" Value="28" /><Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
+      <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
+      <Setter Property="CornerRadius" Value="6" /><Setter Property="Padding" Value="10,0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="FlowRoot" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+              <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="CommonStates">
+                  <VisualState x:Name="Normal" />
+                  <VisualState x:Name="PointerOver">
+                    <VisualState.Setters>
+                      <Setter Target="FlowRoot.Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
+                      <Setter Target="FlowRoot.BorderBrush" Value="{ThemeResource StudioBorderStrongBrush}" />
+                    </VisualState.Setters>
+                  </VisualState>
+                  <VisualState x:Name="Pressed">
+                    <VisualState.Setters>
+                      <Setter Target="FlowRoot.Background" Value="{ThemeResource StudioSurfaceControlBrush}" />
+                      <Setter Target="FlowRoot.BorderBrush" Value="{ThemeResource StudioBorderStrongBrush}" />
+                    </VisualState.Setters>
+                  </VisualState>
+                  <VisualState x:Name="Disabled">
+                    <VisualState.Setters><Setter Target="FlowRoot.Opacity" Value="0.45" /></VisualState.Setters>
+                  </VisualState>
+                </VisualStateGroup>
+              </VisualStateManager.VisualStateGroups>
+              <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Page.Resources>
   <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel x:Name="PageContent" Padding="38,30,38,44" Spacing="0">
-      <Grid x:Name="GreetingGrid" ColumnSpacing="16" RowSpacing="16" Margin="0,0,0,22">
-        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-        <StackPanel Spacing="8"><TextBlock x:Name="DateText" Style="{StaticResource HomeLabel}" />
-          <TextBlock x:Name="Greeting" FontSize="40" CharacterSpacing="-40" LineHeight="42" LineStackingStrategy="BlockLineHeight" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"><Run x:Name="GreetingWord" /><Run Text="，" Foreground="{ThemeResource StudioTextMutedBrush}" /><Run Text="从哪一步开始" /><Run Text="？" Foreground="{ThemeResource StudioTextMutedBrush}" /></TextBlock>
+    <StackPanel x:Name="PageContent" Padding="28,16,28,32" Spacing="0">
+      <Grid x:Name="GreetingGrid" ColumnSpacing="16" RowSpacing="10" Margin="0,0,0,16">
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <StackPanel Spacing="5">
+          <TextBlock x:Name="DateText" Style="{StaticResource HomeLabel}" />
+          <TextBlock x:Name="Greeting" FontSize="30" CharacterSpacing="-30" LineHeight="34" LineStackingStrategy="BlockLineHeight" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"><Run x:Name="GreetingWord" /><Run Text="，" Foreground="{ThemeResource StudioTextMutedBrush}" /><Run Text="从哪一步开始" /><Run Text="？" Foreground="{ThemeResource StudioTextMutedBrush}" /></TextBlock>
         </StackPanel>
-        <StackPanel x:Name="ClockPanel" Grid.Column="1" VerticalAlignment="Bottom" Spacing="6"><TextBlock x:Name="ClockText" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="22" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextPrimaryBrush}" /><TextBlock Text="TIMECODE · 25 FPS" Style="{StaticResource HomeLabel}" /></StackPanel>
+        <StackPanel x:Name="ClockPanel" Grid.Column="1" VerticalAlignment="Bottom" Spacing="3">
+          <TextBlock x:Name="ClockText" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="20" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextPrimaryBrush}" />
+          <TextBlock Text="TIMECODE · 25 FPS" Style="{StaticResource HomeLabel}" HorizontalAlignment="Right" />
+        </StackPanel>
       </Grid>
-      <local:StudioWrapPanel x:Name="Workflow" HorizontalAlignment="Stretch" Margin="0,0,0,16">
-        <Button x:Name="FlowIngest" AutomationProperties.AutomationId="HomeFlowIngest" Content="01 插卡收卡" Tag="ingest" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowSorter" AutomationProperties.AutomationId="HomeFlowSorter" Content="02 横竖分类" Tag="sorter" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowTimeline" AutomationProperties.AutomationId="HomeFlowTimeline" Content="03 剪映转达芬奇" Tag="timeline" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowLut" AutomationProperties.AutomationId="HomeFlowLut" Content="04 分离 LUT 调色" Tag="lut" Click="OnNavigate" Style="{StaticResource WorkflowButton}" />
+
+      <local:StudioWrapPanel x:Name="Workflow" HorizontalAlignment="Stretch" Margin="0,0,0,14">
+        <Button x:Name="FlowIngest" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowIngest" Content="插卡收卡" Tag="ingest" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowSorter" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowSorter" Content="横竖分类" Tag="sorter" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowTimeline" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowTimeline" Content="剪映转达芬奇" Tag="timeline" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowLut" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowLut" Content="分离 LUT 调色" Tag="lut" Click="OnNavigate" Style="{StaticResource WorkflowButton}" />
       </local:StudioWrapPanel>
+
       <Grid x:Name="Bento" ColumnSpacing="12" RowSpacing="12">
-<Button x:Name="SorterTile" AutomationProperties.AutomationId="HomeSorterTile" AutomationProperties.Name="素材整理，拖入目录以设置目标" Style="{StaticResource HomeTile}" Tag="sorter" Click="OnNavigate" AllowDrop="True" DragOver="OnFolderDragOver" Drop="OnFolderDrop"><Grid RowSpacing="16"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="02 · 素材整理" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" /><Grid x:Name="SorterArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid></Grid>
-<Grid x:Name="Frames" Grid.Row="1" MinHeight="160" SizeChanged="OnFramesSizeChanged">
-  <Grid x:Name="LandscapeFrame" HorizontalAlignment="Center" VerticalAlignment="Center"><Rectangle RadiusX="10" RadiusY="10" StrokeThickness="1.5" StrokeDashArray="4,3" Stroke="{ThemeResource StudioBorderStrongBrush}" /><TextBlock Text="视频" Style="{StaticResource HomeLabel}" FontSize="10" CharacterSpacing="0" VerticalAlignment="Bottom" Margin="9,0,0,7" /></Grid>
-  <Grid x:Name="PortraitFrame" HorizontalAlignment="Center" VerticalAlignment="Center"><Rectangle RadiusX="10" RadiusY="10" StrokeThickness="1.5" StrokeDashArray="4,3" Stroke="{ThemeResource StudioAccentBorderBrush}" /><TextBlock Text="图片 / RAW" FontSize="10" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" VerticalAlignment="Bottom" Margin="9,0,0,7" /></Grid>
-</Grid>
-<Grid Grid.Row="2" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="36" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Border Width="36" Height="36" CornerRadius="10" Background="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center"><Viewbox Width="18" Height="18"><Canvas Width="24" Height="24"><Path Stroke="{ThemeResource StudioWindowBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></Canvas></Viewbox></Border><StackPanel Grid.Column="1" Spacing="4"><TextBlock Text="整理素材" Style="{StaticResource HomeTitle}" /><TextBlock Text="视频 / 图片 / RAW · 按后缀分组" Style="{StaticResource HomeCaption}" /></StackPanel></Grid></Grid></Button><Button x:Name="IngestTile" AutomationProperties.AutomationId="HomeIngestTile" AutomationProperties.Name="收卡台，查看存储卡并前往收卡" Style="{StaticResource HomeTile}" Tag="ingest" Click="OnNavigate" ><StackPanel Spacing="6"><Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="01 · 收卡台" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" /><Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource StudioAccentBorderBrush}" Background="{ThemeResource StudioAccentSubtleBrush}"><TextBlock x:Name="CardCount" FontSize="11" Foreground="{ThemeResource StudioAccentBrush}"  FontFamily="{StaticResource StudioMonoFontFamily}" VerticalAlignment="Center"/></Border><Grid x:Name="IngestArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid></Grid><TextBlock x:Name="CardName" Text="尚未插入存储卡" Style="{StaticResource HomeTitle}" AutomationProperties.AutomationId="HomeCardName" /><TextBlock x:Name="CardDetail" Text="拷入素材，可选按后缀整理" Style="{StaticResource HomeCaption}"  FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}"/>
-<Border Margin="0,14,0,0" Padding="11" CornerRadius="10" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1"><Grid ColumnSpacing="11"><Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Border Width="34" Height="40" CornerRadius="6" Background="{ThemeResource StudioSurfaceControlBrush}" BorderBrush="{ThemeResource StudioBorderStrongBrush}" BorderThickness="1"><TextBlock Text="SD" FontSize="9" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6"><Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="CapacityText" Text="等待插入存储卡" Style="{StaticResource HomeCaption}" /><TextBlock x:Name="CapacityPercent" Grid.Column="1" Text="0%" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center"/></Grid><Border Height="4" CornerRadius="2" Background="{ThemeResource StudioSurfaceControlBrush}"><Grid x:Name="CapacityTrack" SizeChanged="OnCapacitySizeChanged"><Border x:Name="CapacityFill" Width="0" HorizontalAlignment="Left" CornerRadius="2" Background="{ThemeResource StudioAccentBrush}" /></Grid></Border></StackPanel></Grid></Border></StackPanel></Button><Button x:Name="LutTile" AutomationProperties.AutomationId="HomeLutTile" AutomationProperties.Name="分离 LUT，打开颜色与光影处理" Style="{StaticResource HomeTile}" Tag="lut" Click="OnNavigate" ><StackPanel Spacing="6"><Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="04 · 分离 LUT" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" /><Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}"><TextBlock Text="NEW" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" VerticalAlignment="Center" Foreground="{ThemeResource StudioSuccessBrush}" /></Border><Grid x:Name="LutArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid></Grid><TextBlock Text="颜色 / 光影独立拆解" Style="{StaticResource HomeTitle}" /><TextBlock Style="{StaticResource HomeCaption}"><Run Text="把 .cube 拆成纯颜色 + 纯光影，" /><LineBreak /><Run Text="支持视频帧预览" /></TextBlock>
-<Border Height="44" Margin="0,14,0,0" CornerRadius="9" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Background="Transparent"><Grid ColumnSpacing="0" CornerRadius="9"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions><Border CornerRadius="8,0,0,8"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#0EA5E9" Offset="0" /><GradientStop Color="#F97316" Offset="1" /></LinearGradientBrush></Border.Background><TextBlock Text="COLOR 颜色" Foreground="White" FontSize="10" FontFamily="{StaticResource StudioMonoFontFamily}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><Border Grid.Column="1" CornerRadius="0,8,8,0"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#18181B" Offset="0" /><GradientStop Color="#D4D4D8" Offset="1" /></LinearGradientBrush></Border.Background><TextBlock Text="LIGHT 光影" Foreground="#111111" FontSize="10" FontFamily="{StaticResource StudioMonoFontFamily}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border></Grid></Border></StackPanel></Button><Button x:Name="DraftTile" AutomationProperties.AutomationId="HomeDraftTile" AutomationProperties.Name="最近草稿入口，打开当前显示草稿的转换页" Style="{StaticResource HomeTile}" Click="OnRecentDraft"><StackPanel Spacing="6"><Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="03 · 时间线转换" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" /><Grid x:Name="DraftArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid></Grid><TextBlock x:Name="DraftName" Text="尚未发现剪映草稿" Style="{StaticResource HomeTitle}" AutomationProperties.AutomationId="HomeDraftName" /><TextBlock x:Name="DraftDetail" Text="剪映转达芬奇" Style="{StaticResource HomeCaption}" AutomationProperties.AutomationId="HomeDraftDetail" /><Canvas x:Name="DraftCanvas" Height="47" Margin="0,10,0,0" SizeChanged="OnDraftCanvasSizeChanged" /></StackPanel></Button><Button x:Name="BossTile" AutomationProperties.AutomationId="HomeBossKeyTile" AutomationProperties.Name="老板键，查看热键与绑定窗口状态" Style="{StaticResource HomeTile}" Tag="bosskey" Click="OnNavigate" ><StackPanel Spacing="12"><Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="05 · 老板键" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" /><Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}"><TextBlock x:Name="BossState" FontSize="11"  FontFamily="{StaticResource StudioMonoFontFamily}" VerticalAlignment="Center"/></Border><Grid x:Name="BossArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid></Grid><StackPanel x:Name="MiniKeys" Orientation="Horizontal" Spacing="6"  Margin="0,16,0,0"/><TextBlock x:Name="BossTarget" Text="→ 未绑定窗口" Style="{StaticResource HomeCaption}" /></StackPanel></Button></Grid></StackPanel></ScrollViewer></Page>
+        <!-- 素材整理主卡 -->
+        <Button x:Name="SorterTile" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeSorterTile" AutomationProperties.Name="素材整理，拖入目录以设置目标" Style="{StaticResource HomeTile}" Tag="sorter" Click="OnNavigate" AllowDrop="True" DragOver="OnFolderDragOver" Drop="OnFolderDrop">
+          <Grid RowSpacing="14">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="素材整理" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Grid x:Name="SorterArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <Grid x:Name="Frames" Grid.Row="1" MinHeight="152" SizeChanged="OnFramesSizeChanged">
+              <Grid x:Name="LandscapeFrame" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Rectangle RadiusX="8" RadiusY="8" StrokeThickness="1.4" StrokeDashArray="4,3" Stroke="{ThemeResource StudioBorderStrongBrush}" />
+                <TextBlock Text="视频" Style="{StaticResource HomeLabel}" FontSize="10" CharacterSpacing="0" VerticalAlignment="Bottom" Margin="8,0,0,6" />
+              </Grid>
+              <Grid x:Name="PortraitFrame" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Rectangle RadiusX="8" RadiusY="8" StrokeThickness="1.4" StrokeDashArray="4,3" Stroke="{ThemeResource StudioAccentBorderBrush}" />
+                <TextBlock Text="图片 / RAW" FontSize="10" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" VerticalAlignment="Bottom" Margin="8,0,0,6" />
+              </Grid>
+            </Grid>
+            <Grid Grid.Row="2" ColumnSpacing="11">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <Border Width="34" Height="34" CornerRadius="8" Background="{ThemeResource StudioPrimaryActionBackgroundBrush}" VerticalAlignment="Center">
+                <Viewbox Width="17" Height="17"><Canvas Width="24" Height="24"><Path Stroke="{ThemeResource StudioPrimaryActionForegroundBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></Canvas></Viewbox>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="整理素材" Style="{StaticResource HomeTitle}" />
+                <TextBlock Text="视频 / 图片 / RAW · 拖入目录即开工" Style="{StaticResource HomeCaption}" />
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </Button>
+
+        <!-- 收卡台 -->
+        <Button x:Name="IngestTile" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeIngestTile" AutomationProperties.Name="收卡台，查看存储卡并前往收卡" Style="{StaticResource HomeTile}" Tag="ingest" Click="OnNavigate">
+          <StackPanel Spacing="5">
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="收卡台" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="5" BorderThickness="1" BorderBrush="{ThemeResource StudioAccentBorderBrush}" Background="{ThemeResource StudioAccentSubtleBrush}">
+                <TextBlock x:Name="CardCount" FontSize="10.5" Foreground="{ThemeResource StudioAccentBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              </Border>
+              <Grid x:Name="IngestArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <TextBlock x:Name="CardName" Text="尚未插入存储卡" Style="{StaticResource HomeTitle}" AutomationProperties.AutomationId="HomeCardName" />
+            <TextBlock x:Name="CardDetail" Text="拷入素材，可选按后缀整理" Style="{StaticResource HomeCaption}" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" />
+            <Border Margin="0,12,0,0" Padding="10" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
+              <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="32" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Border Width="32" Height="36" CornerRadius="5" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderStrongBrush}" BorderThickness="1">
+                  <TextBlock Text="SD" FontSize="9" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                  <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="CapacityText" Text="等待插入存储卡" Style="{StaticResource HomeCaption}" />
+                    <TextBlock x:Name="CapacityPercent" Grid.Column="1" Text="0%" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+                  </Grid>
+                  <Border Height="3" CornerRadius="1.5" Background="{ThemeResource StudioSurfaceControlBrush}">
+                    <Grid x:Name="CapacityTrack" SizeChanged="OnCapacitySizeChanged">
+                      <Border x:Name="CapacityFill" Width="0" HorizontalAlignment="Left" CornerRadius="1.5" Background="{ThemeResource StudioAccentBrush}" />
+                    </Grid>
+                  </Border>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Button>
+
+        <!-- 分离 LUT（已移除 NEW 徽章、渐变与写死黑白字） -->
+        <Button x:Name="LutTile" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeLutTile" AutomationProperties.Name="分离 LUT，打开颜色与光影处理" Style="{StaticResource HomeTile}" Tag="lut" Click="OnNavigate">
+          <StackPanel Spacing="5">
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="分离 LUT" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Grid x:Name="LutArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <TextBlock Text="颜色 / 光影独立拆解" Style="{StaticResource HomeTitle}" />
+            <TextBlock Text="将 .cube 拆分为纯颜色与纯光影，支持视频帧预览" Style="{StaticResource HomeCaption}" />
+            <Border Height="42" Margin="0,12,0,0" CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Background="{ThemeResource StudioSurfaceInsetBrush}">
+              <Grid ColumnSpacing="0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="1" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Border Background="{ThemeResource StudioAccentSubtleBrush}" CornerRadius="7,0,0,7">
+                  <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Ellipse Width="6" Height="6" Fill="{ThemeResource StudioAccentBrush}" />
+                    <TextBlock Text="COLOR 颜色" Foreground="{ThemeResource StudioAccentBrush}" FontSize="12" FontWeight="SemiBold" FontFamily="{StaticResource StudioMonoFontFamily}" TextLineBounds="Tight" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Background="{ThemeResource StudioBorderBrush}" />
+                <Border Grid.Column="2" Background="{ThemeResource StudioSurfaceInsetBrush}" CornerRadius="0,7,7,0">
+                  <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Ellipse Width="6" Height="6" Stroke="{ThemeResource StudioTextSecondaryBrush}" StrokeThickness="1.3" />
+                    <TextBlock Text="LIGHT 光影" Foreground="{ThemeResource StudioTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" FontFamily="{StaticResource StudioMonoFontFamily}" TextLineBounds="Tight" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Button>
+
+        <!-- 时间线转换 -->
+        <Button x:Name="DraftTile" AutomationProperties.AutomationId="HomeDraftTile" AutomationProperties.Name="最近草稿入口，打开当前显示草稿的转换页" Style="{StaticResource HomeTile}" Click="OnRecentDraft">
+          <StackPanel Spacing="5">
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="时间线转换" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Grid x:Name="DraftArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <TextBlock x:Name="DraftName" Text="尚未发现剪映草稿" Style="{StaticResource HomeTitle}" AutomationProperties.AutomationId="HomeDraftName" />
+            <TextBlock x:Name="DraftDetail" Text="剪映转达芬奇" Style="{StaticResource HomeCaption}" AutomationProperties.AutomationId="HomeDraftDetail" />
+            <Canvas x:Name="DraftCanvas" Height="46" Margin="0,10,0,0" SizeChanged="OnDraftCanvasSizeChanged" />
+          </StackPanel>
+        </Button>
+
+        <!-- 老板键 -->
+        <Button x:Name="BossTile" AutomationProperties.AutomationId="HomeBossKeyTile" AutomationProperties.Name="老板键，查看热键与绑定窗口状态" Style="{StaticResource HomeTile}" Tag="bosskey" Click="OnNavigate">
+          <StackPanel Spacing="10">
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="老板键" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="5" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Background="{ThemeResource StudioSurfaceInsetBrush}">
+                <TextBlock x:Name="BossState" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              </Border>
+              <Grid x:Name="BossArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <StackPanel x:Name="MiniKeys" Orientation="Horizontal" Spacing="6" Margin="0,12,0,0" />
+            <TextBlock x:Name="BossTarget" Text="→ 未绑定窗口" Style="{StaticResource HomeCaption}" />
+          </StackPanel>
+        </Button>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</Page>

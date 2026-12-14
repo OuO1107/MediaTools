@@ -114,7 +114,7 @@ namespace MediaTools.WinUI.Pages
             Grid.SetColumn(ScanResultsPanel, 0);
             ScanResultsPanel.MinHeight = 0;
             WorkspaceScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            ((Grid)Content).Padding = narrow ? new Thickness(14, 18, 14, 30) : args.NewSize.Width < 1080 ? new Thickness(22, 24, 22, 36) : new Thickness(38, 30, 38, 44);
+            ((Grid)Content).Padding = narrow ? new Thickness(14, 14, 14, 24) : args.NewSize.Width < 1080 ? new Thickness(20, 16, 20, 28) : new Thickness(28, 16, 28, 32);
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs args)
