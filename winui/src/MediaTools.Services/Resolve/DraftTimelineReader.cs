@@ -32,6 +32,7 @@ public sealed class Stage4Timeline
     /// <summary>加密草稿自动解密成功后的说明（展示用，不含路径）。</summary>
     public string Note { get; private set; } = "";
     public List<Stage4Clip> Clips { get; } = new();
+    public bool HasExportableSegment { get; private set; }
     public List<Stage4Flag> Flags { get; } = new();
     public string DurationText => TimeSpan.FromTicks(DurationMicroseconds * 10).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
 
@@ -67,18 +68,19 @@ public sealed class Stage4Timeline
     public static Stage4Timeline Parse(JsonElement root, string? path)
     {
         if (root.ValueKind != JsonValueKind.Object) return new() { Error = "草稿结构不是对象，预览不可读。" };
+        var resolution = ResolveResolution(root, path);
         var result = new Stage4Timeline
         {
             DurationMicroseconds = Math.Max(0, ResolveJson.Time(ResolveJson.Get(root, "duration"))),
             Fps = ProjectFps(root),
-            Resolution = ResolveResolution(root, path)
+            Resolution = resolution is { } size ? $"{size.Width}×{size.Height}" : "未知"
         };
         var materials = new Dictionary<string, (JsonElement Value, string Category)>();
         if (root.TryGetProperty("materials", out var all) && all.ValueKind == JsonValueKind.Object)
             foreach (var category in all.EnumerateObject())
                 if (category.Value.ValueKind == JsonValueKind.Array)
                     foreach (var material in category.Value.EnumerateArray())
-                    { string id = Text(material, "id"); if (id.Length > 0) materials[id] = (material, category.Name); }
+                    { string id = ResolveJson.FirstValue(material, "id", "material_id").Trim(); if (id.Length > 0) materials[id] = (material, category.Name); }
         int videos = 0, audios = 0, others = 0;
         if (root.TryGetProperty("tracks", out var tracks) && tracks.ValueKind == JsonValueKind.Array)
             foreach (var track in tracks.EnumerateArray())
@@ -90,7 +92,7 @@ public sealed class Stage4Timeline
                     result.Error = "草稿含无效轨道，请检查轨道列表。";
                     continue;
                 }
-                string type = Text(track, "type");
+                string type = ResolveTimelineConverter.Classify(ResolveJson.FirstValue(track, "type", "track_type"), default);
                 string lane = type == "video" ? $"V{++videos}" : type == "audio" ? $"A{++audios}" : $"T{++others}";
                 if (!ResolveJson.Enabled(track)) continue;
                 foreach (var segment in segments.EnumerateArray())
@@ -104,8 +106,18 @@ public sealed class Stage4Timeline
                     var range = ResolveJson.Range(segment, "target_timerange");
                     double start = range.Start / 1_000_000d, duration = range.Duration / 1_000_000d;
                     if (duration <= 0) continue;
-                    materials.TryGetValue(Text(segment, "material_id"), out var material);
+                    string? referenceId = ResolveTimelineConverter.MaterialReference(segment);
+                    if (referenceId is null && ResolveJson.Get(segment, "extra_material_refs") is { ValueKind: JsonValueKind.Array } references)
+                        foreach (var reference in references.EnumerateArray())
+                            if (reference.ValueKind == JsonValueKind.String && materials.TryGetValue(reference.GetString()!.Trim(), out var linked)
+                                && ResolveTimelineConverter.Classify(linked.Category, linked.Value) is "video" or "audio")
+                            { referenceId = reference.GetString()!.Trim(); break; }
+                    materials.TryGetValue(referenceId ?? "", out var material);
                     if (type == "audio" && (!ResolveJson.Audible(track) || !ResolveJson.Audible(segment) || !ResolveJson.Audible(material.Value))) continue;
+                    var media = material.Value.ValueKind == JsonValueKind.Object ? material.Value : segment;
+                    var kind = type == "other" ? ResolveTimelineConverter.Classify(material.Category, material.Value) : type;
+                    result.HasExportableSegment |= kind is not ("video" or "audio") || ResolveJson.IsCompound(segment)
+                        || ResolveJson.IsCompound(media) || !string.IsNullOrEmpty(ResolveTimelineConverter.FindMediaPath(media));
                     string name = Text(material.Value, "name");
                     if (name.Length == 0) name = Path.GetFileName(Text(material.Value, "path"));
                     if (name.Length == 0) name = type == "text" ? "字幕" : type == "audio" ? "音频" : "片段";
@@ -145,10 +157,11 @@ public sealed class Stage4Timeline
     /// 占位，画布尺寸属于父工程 —— 这是历史上显示「0×0」的根因。
     /// 硬原则：取不到就显示「未知」，绝不再显示「0×0」。
     /// </summary>
-    private static string ResolveResolution(JsonElement root, string? path)
+    internal static (int Width, int Height)? ResolveResolution(JsonElement root, string? path)
     {
-        if (TryCanvas(root, "canvas_config", out string canvas)) return canvas;
+        if (TryCanvas(root, "canvas_config", out var canvas)) return canvas;
         if (TryCanvas(root, "draft_canvas_config", out canvas)) return canvas;
+        if (ResolveTimelineConverter.LegacyResolution(root) is { } legacy) return legacy;
 
         string? project = ProjectRootOf(path);
         if (project is not null)
@@ -158,10 +171,11 @@ public sealed class Stage4Timeline
             if (TryCanvasFromFile(meta, "canvas_config", out canvas)) return canvas;
             string parentDraft = Path.Combine(project, "draft_content.json");
             if (path is null || !string.Equals(Path.GetFullPath(parentDraft), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
-                if (TryCanvasFromFile(parentDraft, "canvas_config", out canvas)) return canvas;
+                if (TryCanvasFromFile(parentDraft, "canvas_config", out canvas)
+                    || TryCanvasFromFile(parentDraft, "draft_canvas_config", out canvas)) return canvas;
         }
         if (TryVideoMaterialSize(root, out canvas)) return canvas;
-        return "未知";
+        return null;
     }
 
     /// <summary>
@@ -174,22 +188,13 @@ public sealed class Stage4Timeline
         string full;
         try { full = Path.GetFullPath(path); }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
-        string normalized = full.Replace('\\', '/');
-        foreach (string marker in DraftDiscoveryService.SubTimelineMarkers)
-        {
-            int index = normalized.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
-            if (index >= 0)
-            {
-                string root = normalized.Substring(0, index);
-                return root.Length == 0 ? null : root.Replace('/', '\\');
-            }
-        }
-        return Path.GetDirectoryName(full);
+        int index = DraftDiscoveryService.TimelineMarkers(full).Root;
+        return index > 0 ? full[..index] : Path.GetDirectoryName(full);
     }
 
-    private static bool TryCanvasFromFile(string file, string key, out string text)
+    private static bool TryCanvasFromFile(string file, string key, out (int Width, int Height) text)
     {
-        text = "";
+        text = default;
         try
         {
             if (!File.Exists(file)) return false;
@@ -203,23 +208,23 @@ public sealed class Stage4Timeline
     }
 
     /// <summary>取画布宽高；宽高可能是数字也可能是数字字符串，还可能是嵌套结构。</summary>
-    private static bool TryCanvas(JsonElement root, string key, out string text)
+    private static bool TryCanvas(JsonElement root, string key, out (int Width, int Height) text)
     {
-        text = "";
+        text = default;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(key, out var canvas)) return false;
         if (canvas.ValueKind != JsonValueKind.Object) return false;
         double width = Number(canvas, "width"), height = Number(canvas, "height");
         if ((width <= 0 || height <= 0) && canvas.TryGetProperty("draft_canvas_config", out var nested))
         { width = Number(nested, "width"); height = Number(nested, "height"); }
-        if (width <= 0 || height <= 0) return false;
-        text = width.ToString("0", CultureInfo.InvariantCulture) + "×" + height.ToString("0", CultureInfo.InvariantCulture);
+        if (!(width is >= 1 and <= int.MaxValue && height is >= 1 and <= int.MaxValue)) return false;
+        text = ((int)Math.Round(width), (int)Math.Round(height));
         return true;
     }
 
     /// <summary>兜底：主视频素材自带 width/height（子时间线没有画布时的最后一档）。</summary>
-    private static bool TryVideoMaterialSize(JsonElement root, out string text)
+    private static bool TryVideoMaterialSize(JsonElement root, out (int Width, int Height) text)
     {
-        text = "";
+        text = default;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("materials", out var materials)
             || materials.ValueKind != JsonValueKind.Object || !materials.TryGetProperty("videos", out var videos)
             || videos.ValueKind != JsonValueKind.Array) return false;
@@ -227,8 +232,8 @@ public sealed class Stage4Timeline
         {
             if (video.ValueKind != JsonValueKind.Object) continue;
             double width = Number(video, "width"), height = Number(video, "height");
-            if (width <= 0 || height <= 0) continue;
-            text = width.ToString("0", CultureInfo.InvariantCulture) + "×" + height.ToString("0", CultureInfo.InvariantCulture);
+            if (!(width is >= 1 and <= int.MaxValue && height is >= 1 and <= int.MaxValue)) continue;
+            text = ((int)Math.Round(width), (int)Math.Round(height));
             return true;
         }
         return false;

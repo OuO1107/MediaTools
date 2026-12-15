@@ -387,8 +387,7 @@ public sealed class CategoryBlocksCanvas : UserControl
             if (y + 20 > height - 10) break;
             MediaFile? file = itemIndex < files.Count ? files[itemIndex] : null;
             int hitIdx = _hitBoxes.Count;
-            var hitRect = new Rect(x, y, blockWidth, 20);
-            _hitBoxes.Add((hitRect, file, item));
+            var drawingRect = new Rect(x, y, blockWidth, 20);
             bool hovered = hitIdx == _hoveredIndex;
 
             Color color = ColorFor(item, primary);
@@ -400,15 +399,19 @@ public sealed class CategoryBlocksCanvas : UserControl
             color.A = (byte)(color.A * opacity);
             var originalTransform = session.Transform;
             session.Transform = Matrix3x2.CreateScale(hovered ? scale * 1.12f : scale, new Vector2(x + blockWidth / 2, y + 10)) * originalTransform;
+            var topLeft = Vector2.Transform(new Vector2(x, y), session.Transform);
+            var bottomRight = Vector2.Transform(new Vector2(x + blockWidth, y + 20), session.Transform);
+            var hitRect = new Rect(topLeft.X, topLeft.Y, bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y);
+            _hitBoxes.Add((hitRect, file, item));
             if (item == CategoryBlockKind.Review)
             {
                 using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
-                session.DrawRoundedRectangle(hitRect, 3, 3, color, hovered ? 1.8f : 1f, dash);
+                session.DrawRoundedRectangle(drawingRect, 3, 3, color, hovered ? 1.8f : 1f, dash);
             }
             else if (item == CategoryBlockKind.Image)
                 session.FillCircle(x + 10, y + 10, 10, color);
             else
-                session.FillRoundedRectangle(hitRect, 3, 3, color);
+                session.FillRoundedRectangle(drawingRect, 3, 3, color);
             if (hovered)
             {
                 if (item == CategoryBlockKind.Image)

@@ -205,7 +205,8 @@ namespace MediaTools.Modules.Resolve
             ResolveTimelineExportResult exported = new ResolveTimelineConverter().ExportCore(draft, xml, report,
                 new ResolveTimelineOptions {
                     Fps = options.Fps, Width = options.Width, Height = options.Height,
-                    IncludeMarkers = options.IncludeMarkers, IncludeVideoAudio = includeAudio && options.IncludeVideoAudio
+                IncludeMarkers = options.IncludeMarkers, IncludeVideoAudio = includeAudio && options.IncludeVideoAudio,
+                IncludeAudioTracks = includeAudio
                 }, isCancelled, probe, originalDraft, publishedXml);
             log?.Invoke("基础 XML 已生成；片段 " + (exported.VideoClips + exported.AudioClips)
                 + "，标记 " + exported.Markers + "，警告 " + exported.Warnings + "。");

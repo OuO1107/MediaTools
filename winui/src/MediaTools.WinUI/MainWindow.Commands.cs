@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         return false;
     }
 
-    private static bool IsEditing(DependencyObject? element)
+    internal static bool IsEditing(DependencyObject? element)
     {
         for (var current = element; current is not null; current = VisualTreeHelper.GetParent(current))
             if (current is TextBox or RichEditBox or PasswordBox or ComboBox or NumberBox or AutoSuggestBox) return true;

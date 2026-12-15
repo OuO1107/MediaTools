@@ -102,6 +102,15 @@ namespace MediaTools.WinUI.Pages
             StatusText.Text = "就绪";
         }
 
+        private void OnFilterHeaderSizeChanged(object sender, SizeChangedEventArgs args)
+        {
+            bool stack = args.NewSize.Width < 760;
+            Grid.SetColumnSpan(FilterButtons, stack ? 2 : 1);
+            Grid.SetColumn(FilterActions, stack ? 0 : 1);
+            Grid.SetColumnSpan(FilterActions, stack ? 2 : 1);
+            Grid.SetRow(FilterActions, stack ? 1 : 0);
+        }
+
         private void OnWorkspaceSizeChanged(object sender, SizeChangedEventArgs args)
         {
             bool narrow = args.NewSize.Width < 760;
@@ -175,6 +184,12 @@ namespace MediaTools.WinUI.Pages
             if (_sharedRevision == _tasks.Revision) return;
             _sharedRevision = _tasks.Revision;
             InvalidateScan("共用整理记录已变化，需重新扫描；也可直接开始整理。");
+            if (!string.Equals(_root, _tasks.RecentRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                _selectedFiles = null;
+                _scanPreview = Array.Empty<MediaFile>();
+                ShowState(SorterViewState.Waiting);
+            }
             _root = _tasks.RecentRoot;
             _manifestPath = _tasks.RecentManifest;
             _manifestUndone = _tasks.RecentUndone;
@@ -400,6 +415,9 @@ namespace MediaTools.WinUI.Pages
             // 页面卸载时单选框会暂时失去选中项，保留用户最后选择的视图。
             if (ViewModeSelector.SelectedIndex < 0) return;
             _viewMode = ViewModeSelector.SelectedIndex;
+            if (_viewMode == 0 && GroupSortBox.SelectedIndex == 1) GroupSortBox.SelectedIndex = 0;
+            FileCountSortOption.IsEnabled = _viewMode == 1;
+            FileCountSortOption.Visibility = _viewMode == 1 ? Visibility.Visible : Visibility.Collapsed;
             VisualizationHostText.Text = _viewMode == 1 ? "按目标文件夹分组" : "按素材类别排列";
             RenderVisualizationFiles();
         }
@@ -410,7 +428,8 @@ namespace MediaTools.WinUI.Pages
             if (ModeSelector.SelectedIndex < 0 || GroupSelector.SelectedIndex < 0) return;
             var candidate = _settings.Snapshot;
             bool modeChanged = candidate.Sorter.SortByOrientation != (ModeSelector.SelectedIndex > 0)
-                || candidate.Sorter.OrientationMode != (ModeSelector.SelectedIndex == 2 ? 1 : 0);
+                || candidate.Sorter.OrientationMode != (ModeSelector.SelectedIndex == 2 ? 1 : 0)
+                || candidate.Sorter.GroupMode != GroupSelector.SelectedIndex;
             candidate.Sorter.SortByOrientation = ModeSelector.SelectedIndex > 0;
             candidate.Sorter.OrientationMode = ModeSelector.SelectedIndex == 2 ? 1 : 0;
             candidate.Sorter.GroupMode = GroupSelector.SelectedIndex;
@@ -420,11 +439,6 @@ namespace MediaTools.WinUI.Pages
 
         private void SavePageOptions(WinUiSettings candidate, bool modeChanged = false)
         {
-            // 选项保存也补写页面最新索引，修复此前最近记录保存失败后的断档。
-            candidate.Sorter.LastRoot = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "SorterInput") : _root;
-            candidate.Sorter.LastManifestPath = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || _manifestUndone
-                ? string.Empty : _manifestPath;
             try
             {
                 _settings.Save(candidate);
@@ -511,6 +525,7 @@ namespace MediaTools.WinUI.Pages
             };
             if (state == SorterViewState.Waiting)
             {
+                _scanPreview = Array.Empty<MediaFile>();
                 _activeCategoryFilter = null;
                 SyncCategoryFilterButtons();
                 if (HoverInspectorBar is not null) HoverInspectorBar.Visibility = Visibility.Collapsed;
@@ -638,12 +653,12 @@ namespace MediaTools.WinUI.Pages
             GroupSelector.IsEnabled = !IsLocked && _settings.CanSave;
             AdvancedExpander.IsEnabled = !IsLocked && _settings.CanSave;
             OpenOutputCheck.IsEnabled = !testIsolation && !IsLocked && _settings.CanSave;
-            OpenRunLogButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_runLogPath);
+            OpenRunLogButton.IsEnabled = !testIsolation && !IsLocked && !string.IsNullOrWhiteSpace(_runLogPath);
             bool currentReport = !string.IsNullOrWhiteSpace(_markdownReportPath)
                 && string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_currentReportRoot), StringComparison.OrdinalIgnoreCase);
             bool previousReport = !string.IsNullOrWhiteSpace(_previousMarkdownReportPath)
                 && string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_previousReportRoot), StringComparison.OrdinalIgnoreCase);
-            OpenMarkdownReportButton.IsEnabled = !IsLocked && (currentReport || previousReport);
+            OpenMarkdownReportButton.IsEnabled = !testIsolation && !IsLocked && (currentReport || previousReport);
             if (_tasks.IsMutating && !IsBusy)
             {
                 StatusText.Text = _tasks.ActiveTaskName switch
@@ -820,7 +835,7 @@ namespace MediaTools.WinUI.Pages
             ShowState(SorterViewState.Waiting);
             ShowPaths();
             PageFeedback.IsOpen = false;
-            PersistRecentPaths();
+            PersistRecentPaths(rememberRoot: true);
             RefreshOptions();
             StatusText.Text = "目录已就绪。";
             string folderLabel = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
@@ -1263,7 +1278,7 @@ namespace MediaTools.WinUI.Pages
             UpdateControls();
         }
 
-        private void PersistRecentPaths(ExtensionSortResult? result = null)
+        private void PersistRecentPaths(ExtensionSortResult? result = null, bool rememberRoot = false)
         {
             try
             {
@@ -1277,7 +1292,7 @@ namespace MediaTools.WinUI.Pages
                     if (moved is not null && (!AppPaths.IsTestIsolationEnabled || AppPaths.IsPathWithinTestRoot(moved.Target)))
                         candidate.Workspace.ReferencePath = moved.Target;
                 }
-                candidate.Sorter.LastRoot = _root;
+                if (rememberRoot) candidate.Sorter.LastRoot = _root;
                 candidate.Sorter.LastManifestPath = _manifestUndone ? string.Empty : _manifestPath;
                 _settings.Save(candidate);
             }
@@ -1311,15 +1326,13 @@ namespace MediaTools.WinUI.Pages
 
         private async Task OpenReportAsync(string path, string format)
         {
-            if (IsLocked || string.IsNullOrWhiteSpace(path)) return;
+            if (AppPaths.IsTestIsolationEnabled || IsLocked || string.IsNullOrWhiteSpace(path)) return;
             _openingReport = true;
             UpdateControls();
             try
             {
                 await Task.Run(() =>
                 {
-                    if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(path))
-                        throw new IOException("隔离模式只允许打开 TestRoot 内的报告。");
                     if (!File.Exists(path)) throw new FileNotFoundException("报告文件已不存在。", path);
                     using Process? opened = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
                 });

@@ -61,7 +61,7 @@ namespace MediaTools.WinUI.Pages
         private string _videoPath = string.Empty;
 
         private bool IsLocked => Shutdown.IsCancellationRequested || _selecting || _loadingLut || _operation is not null;
-        private bool IsBuiltInSlog3Active => BuiltInLuts.IsBuiltInCubePath(_inputPath);
+        private bool IsBuiltInSlog3Active => BuiltInLuts.IsBuiltInCubePath(_inputPath, BuiltInLutDirectory());
         private bool HasReference => _imagePath.Length > 0 || _videoPath.Length > 0;
         private ToggleButton SelectedModeButton => OriginalModeButton.IsChecked == true ? OriginalModeButton
             : LightModeButton.IsChecked == true ? LightModeButton : RebuildModeButton.IsChecked == true ? RebuildModeButton : ColorModeButton;
@@ -106,7 +106,7 @@ namespace MediaTools.WinUI.Pages
                 if (!string.IsNullOrWhiteSpace(recent.LutFolder) && Allowed(recent.LutFolder) && Directory.Exists(recent.LutFolder))
                 {
                     _lutLibraryFolder = recent.LutFolder;
-                    RefreshSiblingCubes(string.Empty);
+                    if (!await RefreshSiblingCubesAsync(string.Empty)) return;
                 }
                 if (Allowed(recent.LutPath) && File.Exists(recent.LutPath))
                 {
@@ -190,7 +190,8 @@ namespace MediaTools.WinUI.Pages
             if (path is not null && _active) await LoadLutAsync(path);
         }
 
-        private async Task LoadLutAsync(string path, bool restoring = false, bool fromFlyoutPreview = false)
+        private async Task LoadLutAsync(string path, bool restoring = false, bool fromFlyoutPreview = false,
+            (ToggleButton Mode, bool Slog3)? audition = null)
         {
             if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(path))
             {
@@ -209,7 +210,7 @@ namespace MediaTools.WinUI.Pages
             PageFeedback.IsOpen = false;
             DetailsText.Text = StatusText.Text = string.Empty;
             _inputPath = path;
-            bool isBuiltIn = BuiltInLuts.IsBuiltInCubePath(path);
+            bool isBuiltIn = BuiltInLuts.IsBuiltInCubePath(path, BuiltInLutDirectory());
             bool disabledPreSlog3 = false;
             if (isBuiltIn && _slog3BaseEnabled)
             {
@@ -233,7 +234,7 @@ namespace MediaTools.WinUI.Pages
                 else if (disabledPreSlog3)
                     MainWindow.ActiveShell?.ShowToast("已载入内置 S-Log3 还原 LUT，自动锁定前置还原防止双重叠加");
             }
-            LutPathText.Text = BuiltInLuts.FormatDisplayName(path);
+            LutPathText.Text = BuiltInLuts.FormatDisplayName(path, BuiltInLutDirectory());
             ToolTipService.SetToolTip(LutPathText, path);
             UpdateSlog3BaseVisual();
             _lutReady = false;
@@ -249,6 +250,12 @@ namespace MediaTools.WinUI.Pages
                 if (version != _lutVersion || !_active) return;
                 _cachedCube = cube;
                 _lutReady = true;
+                if (audition is { } previous)
+                {
+                    SelectMode(previous.Mode);
+                    _slog3BaseEnabled = previous.Slog3 && !isBuiltIn;
+                    UpdateSlog3BaseVisual();
+                }
                 if (!restoring)
                 {
                     if (!fromFlyoutPreview) RememberMedia(lut: path);
@@ -262,7 +269,7 @@ namespace MediaTools.WinUI.Pages
                 LutHeaderGridSize.Visibility = Visibility.Visible;
                 StatusText.Text = isBuiltIn ? "内置 Sony 官方还原 LUT 已加载。" : "LUT 已加载。";
                 if (fromFlyoutPreview) UpdateLutHeaderIndexOnly(path);
-                else RefreshSiblingCubes(path);
+                else if (!await RefreshSiblingCubesAsync(path)) return;
                 UpdateParameterText();
                 QueuePreview();
             }

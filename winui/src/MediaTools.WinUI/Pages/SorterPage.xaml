@@ -139,8 +139,9 @@
           <Grid x:Name="VisualizationPanel" Grid.Column="1">
             <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <Border Style="{StaticResource Stage3Panel}" MinHeight="0"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="2" /><RowDefinition Height="12" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-              <Grid ColumnSpacing="10" Margin="14,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+              <Grid ColumnSpacing="10" RowSpacing="6" Margin="14,10" SizeChanged="OnFilterHeaderSizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <ScrollViewer x:Name="FilterButtons" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <ToggleButton x:Name="FilterHorizontalButton" Tag="0" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击筛选此分类，再次点击显示全部" AutomationProperties.Name="筛选横版与视频" AutomationProperties.AutomationId="SorterFilterHorizontal">
                       <StackPanel><TextBlock x:Name="VideoLabel" Text="视频" Style="{StaticResource Stage3Label}"/><TextBlock x:Name="HorizontalLegend" Text="000" Style="{StaticResource Stage3Counter}"/></StackPanel>
@@ -159,10 +160,10 @@
                     </ToggleButton>
                   </StackPanel>
                 </ScrollViewer>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <StackPanel x:Name="FilterActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
                   <ComboBox x:Name="GroupSortBox" SelectedIndex="0" Width="114" Height="30" MinHeight="30" FontSize="12" Padding="8,2,6,2" SelectionChanged="OnGroupSortChanged" AutomationProperties.Name="分组排序方式" AutomationProperties.AutomationId="SorterGroupSortBox">
                     <ComboBoxItem Content="默认顺序" />
-                    <ComboBoxItem Content="文件数最多" />
+                    <ComboBoxItem x:Name="FileCountSortOption" Content="文件数最多" />
                     <ComboBoxItem Content="体积最大" />
                     <ComboBoxItem Content="名称 A-Z" />
                   </ComboBox>
