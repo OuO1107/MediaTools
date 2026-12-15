@@ -147,7 +147,16 @@ public sealed partial class TimelinePage
                     .ThenByDescending(d => _draftSortMode == 3 ? (d is Stage4DraftDisplay sd ? sd.ClipCount : 0) : 0)
                     .ThenBy(d => d.Title, StringComparer.CurrentCultureIgnoreCase)
                     .ToList();
-                return (MainTitle: main.Title, LatestMod: latestMod, MaxDur: maxDur, MaxClips: maxClips, Items: orderedChildren);
+                var children = orderedChildren.ToLookup(item => item.ParentTimelinePath, StringComparer.OrdinalIgnoreCase);
+                var visible = orderedChildren.Select(item => System.IO.Path.GetDirectoryName(item.JsonPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var hierarchy = new List<DraftEntry>();
+                void Append(DraftEntry item)
+                {
+                    hierarchy.Add(item);
+                    foreach (var child in children[System.IO.Path.GetDirectoryName(item.JsonPath)!]) Append(child);
+                }
+                foreach (var item in orderedChildren.Where(item => !visible.Contains(item.ParentTimelinePath))) Append(item);
+                return (MainTitle: main.Title, LatestMod: latestMod, MaxDur: maxDur, MaxClips: maxClips, Items: hierarchy);
             });
 
         var sortedGroups = _draftSortMode switch
@@ -174,8 +183,11 @@ public sealed partial class TimelinePage
 
     private void OnToggleExpandTracks(object sender, RoutedEventArgs args)
     {
+        string detail = TimelineNotice.Text.StartsWith(_hiddenLanes, StringComparison.Ordinal)
+            ? TimelineNotice.Text[_hiddenLanes.Length..] : TimelineNotice.Text;
         _expandAllTracks = !_expandAllTracks;
         ApplyTimelineRows();
+        TimelineNotice.Text = _hiddenLanes + detail;
         DrawTimeline();
     }
 

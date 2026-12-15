@@ -152,13 +152,19 @@
             <Grid x:Name="MonitorTop" ColumnSpacing="14" RowSpacing="10" Margin="16,12" VerticalAlignment="Top">
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-              <StackPanel Orientation="Horizontal" Spacing="20" Margin="0,0,12,0">
+              <Grid x:Name="TransferMetrics" ColumnSpacing="14" RowSpacing="4" SizeChanged="OnMetricsSizeChanged">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="14">
                 <StackPanel Spacing="2"><TextBlock x:Name="CopyCounterLabel" Text="已拷入" Style="{StaticResource Stage3Label}" /><TextBlock x:Name="CopiedCountText" Text="000" Style="{StaticResource Stage3Counter}" /></StackPanel>
-                <StackPanel Spacing="2" Visibility="Collapsed"><TextBlock x:Name="VerifiedCountText" Text="000" Style="{StaticResource Stage3Counter}" /></StackPanel>
+                <StackPanel x:Name="VerifiedMetric" Spacing="2" Visibility="Collapsed"><TextBlock Text="已通过" Style="{StaticResource Stage3Label}" /><TextBlock x:Name="VerifiedCountText" AutomationProperties.AutomationId="IngestVerifiedCount" Text="000" Style="{StaticResource Stage3Counter}" /></StackPanel>
                 <StackPanel Spacing="2"><TextBlock Text="速率" Style="{StaticResource Stage3Label}" /><TextBlock x:Name="SpeedText" Text="0 MB/s" Style="{StaticResource Stage3Counter}" /></StackPanel>
+                </StackPanel>
+                <StackPanel x:Name="TransferDetails" Grid.Column="1" Orientation="Horizontal" Spacing="14">
                 <StackPanel x:Name="BytesMetricGroup" Spacing="2" Visibility="Collapsed"><TextBlock x:Name="BytesMetricLabel" Text="已拷体量" Style="{StaticResource Stage3Label}" /><TextBlock x:Name="BytesProgressText" Text="" Style="{StaticResource Stage3Counter}" /></StackPanel>
                 <StackPanel x:Name="EtaMetricGroup" Spacing="2" Visibility="Collapsed"><TextBlock Text="预计剩余" Style="{StaticResource Stage3Label}" /><TextBlock x:Name="EtaText" Text="--:--" Style="{StaticResource Stage3Counter}" /></StackPanel>
-              </StackPanel>
+                </StackPanel>
+              </Grid>
               <Border x:Name="ReadOnlyTag" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource Stage3Tag}" BorderBrush="{ThemeResource StudioSuccessBorderBrush}" Background="{ThemeResource StudioSuccessSubtleBrush}"><Grid><StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Ellipse Width="6" Height="6" Fill="{ThemeResource StudioSuccessBrush}" /><TextBlock Text="源卡只读 · 不覆盖原名" FontSize="12" FontWeight="Medium" Foreground="{ThemeResource StudioSuccessBrush}" /></StackPanel></Grid></Border>
             </Grid>
 

@@ -56,6 +56,22 @@ internal static class TimelineReworkSelfTest
         ResolutionChecks(evidence);
         EncryptedDraftChecks(evidence);
         DiscoveryChecks(evidence);
+        foreach (string marker in new[] { "subdraft", "Timelines" })
+        {
+            string library = Path.Combine(evidence, "三层-" + marker);
+            string project = Path.Combine(library, "工程甲");
+            string parent = Path.Combine(project, "subdraft", "A");
+            string leaf = Path.Combine(parent, marker, "B");
+            Directory.CreateDirectory(leaf);
+            foreach (string folder in new[] { project, parent, leaf })
+                File.WriteAllText(Path.Combine(folder, "draft_content.json"), "{\"tracks\":[]}");
+            var projects = new DraftDiscoveryService().Scan(project, true);
+            var fromLibrary = new DraftDiscoveryService().Scan(library, true);
+            Check(fromLibrary.Count == 1 && fromLibrary[0].Drafts.Count == 3, $"从草稿总目录扫描三层 {marker} 保留孙时间线");
+            Check(projects.Count == 1 && projects[0].Drafts.Count == 3, $"三层 {marker} 归入同一工程，实际 {projects.Count} 个工程");
+            Check(projects[0].Drafts.Single(item => Path.GetDirectoryName(item.JsonPath) == leaf).ParentTimelinePath == parent,
+                $"三层 {marker} 保留直接父级 A");
+        }
         if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
         {
             Console.WriteLine("SKIP 隔离运行不发现本机组件、不访问真实草稿。改验明文限制与隔离转换边界。");
@@ -143,7 +159,12 @@ internal static class TimelineReworkSelfTest
         draft = discovery.Scan(dir, true).Single().Drafts.Single();
         Check(before.Fps == 25 && Stage4DraftDisplay.Create(draft).Timeline.Fps == 30, "同长度同时间戳的显式重扫会重新读取");
         Check(!service.Convert(request).Success && !Directory.Exists(output), "无有效内容不发布空序列");
+        File.WriteAllText(path, """{"tracks":[{"type":"video","segments":[{"target_timerange":{"duration":4004000}}]}]}""");
+        var missing = Stage4DraftDisplay.Create(draft);
+        Check(!missing.IsConvertible && missing.StatusBadgeText == "缺素材" && !service.Convert(request).Success,
+            "仅有无素材视频片段的草稿不列为可转换");
         File.WriteAllText(path, """{"tracks":[{"type":"text","segments":[{"target_timerange":{"duration":4004000}}]}]}""");
+        Check(Stage4DraftDisplay.Create(draft).IsConvertible, "纯标记草稿仍可转换");
         var first = service.Convert(request);
         Check(first.Success && File.Exists(first.SummaryPath) && File.Exists(first.Summary.Report)
             && File.Exists(first.Summary.FinalXml), "仅有可保留标记时仍可发布完整版本");
@@ -328,6 +349,9 @@ internal static class TimelineReworkSelfTest
         string? pages = FindPagesDirectory();
         if (pages is null) { Console.WriteLine("SKIP 找不到 WinUI Pages 目录，跳过接线守卫"); return; }
         string home = File.ReadAllText(Path.Combine(pages, "HomePageSupport.cs"));
+        Check(File.ReadAllText(Path.Combine(pages, "TimelinePage.xaml")).Contains("AutomationProperties.Name=\"转换所选时间线\""), "转换按钮显式读屏名称");
+        string timelineStudio = File.ReadAllText(Path.Combine(pages, "TimelinePage.Studio.cs"));
+        Check(timelineStudio.Contains("TimelineNotice.Text = _hiddenLanes + detail;"), "展开收起同步刷新轨道提示并保留波形信息");
         Check(home.Contains("Stage4DraftReader.Read("), "首页 03 时间线卡片走统一解密读取入口");
         Check(!home.Contains("File.ReadAllText(draft.JsonPath)"), "首页不再直接整读草稿原文");
         Check(home.Contains("已解密"), "首页卡片会标出加密草稿已自动解密");

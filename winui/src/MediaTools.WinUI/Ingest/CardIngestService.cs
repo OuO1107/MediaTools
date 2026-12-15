@@ -121,13 +121,14 @@ namespace MediaTools.WinUI.Ingest
 
     internal sealed record IngestProgress(int Index, int Total, string RelativePath, string Phase, string Directory,
         long BytesCopied = 0, long TotalBytes = 0, long BatchCopiedBytes = 0, long BatchTotalBytes = 0, double? TerminalPercent = null,
-        bool FileCompleted = false, string FileState = "", long? FileSize = null);
+        bool FileCompleted = false, string FileState = "", long? FileSize = null, int VerifiedCount = 0);
 
     internal sealed class IngestProgressBuffer
     {
         private readonly object _gate = new();
         private IngestProgress? _latest;
         private readonly Queue<IngestProgress> _completed = new();
+        private int _completedCount;
         public void Report(IngestProgress progress)
         {
             lock (_gate)
@@ -135,7 +136,7 @@ namespace MediaTools.WinUI.Ingest
                 _latest = progress;
                 if (progress.FileCompleted)
                 {
-                    _completed.Enqueue(progress);
+                    _completed.Enqueue(progress with { Index = ++_completedCount });
                     while (_completed.Count > 240) _completed.Dequeue();
                 }
             }
@@ -151,7 +152,7 @@ namespace MediaTools.WinUI.Ingest
                 return items;
             }
         }
-        public void Clear() { lock (_gate) { _latest = null; _completed.Clear(); } }
+        public void Clear() { lock (_gate) { _latest = null; _completed.Clear(); _completedCount = 0; } }
     }
 
     internal sealed partial class CardIngestService
@@ -338,7 +339,10 @@ namespace MediaTools.WinUI.Ingest
                 long totalBytes = session.Files.Sum(item => item.SourceSize);
                 var batch = new CopyBatchContext(totalBytes, session.Files.Count, initial);
                 object progressGate = new();
-                Action<IngestProgress> safeProgress = update => { lock (progressGate) progress(update); };
+                Action<IngestProgress> safeProgress = update =>
+                {
+                    lock (progressGate) progress(update with { BatchCopiedBytes = batch.CurrentCopiedBytes });
+                };
 
                 // 冷热分流：无同名冲突的小文件（< 2 MiB）先走 4 路并发，大视频及重名项走顺序 4 MB 双缓冲流水线，避免机械盘/SD 卡寻道抖动并保证同名冲突判定确定性。
                 var destCounts = new Dictionary<string, int>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -482,6 +486,7 @@ namespace MediaTools.WinUI.Ingest
                 long batchTotal = pending.Sum(file => file.SourceSize);
                 long batchProcessed = 0;
                 int index = 0;
+                int passed = 0;
                 bool incomplete = false;
                 foreach (IngestFile file in pending)
                 {
@@ -492,13 +497,16 @@ namespace MediaTools.WinUI.Ingest
                     string? failedPath = null;
                     long read = 0, expected = 0, effective = 0;
                     int targetIndex = 0;
+                    var nextState = IngestState.Verified;
+                    Sha256VerificationResult? completed = null;
+                    var creation = file.DestinationCreationTimeUtcTicks;
+                    var written = file.DestinationLastWriteTimeUtcTicks;
+                    var attributes = file.DestinationAttributes;
                     foreach (string path in targets)
                     {
                         cancellation.ThrowIfCancellationRequested();
                         string directory = Path.GetDirectoryName(path) ?? string.Empty;
                         read = expected = 0;
-                        file.State = IngestState.Verifying;
-                        file.SourceSha256 = file.DestinationSha256 = string.Empty;
                         try
                         {
                             EnsureNoLinks(file.Source);
@@ -526,40 +534,54 @@ namespace MediaTools.WinUI.Ingest
                                 {
                                     if (file.RepairablePaths.Contains(path) && IngestFileIdentity.Read(target.SafeFileHandle) != file.PublishedIdentity)
                                         throw new IOException("当前副本身份已改变，拒绝将外来文件记作本批副本。");
-                                    file.DestinationCreationTimeUtcTicks = File.GetCreationTimeUtc(target.SafeFileHandle).Ticks;
-                                    file.DestinationLastWriteTimeUtcTicks = File.GetLastWriteTimeUtc(target.SafeFileHandle).Ticks;
-                                    file.DestinationAttributes = File.GetAttributes(target.SafeFileHandle);
+                                    creation = File.GetCreationTimeUtc(target.SafeFileHandle).Ticks;
+                                    written = File.GetLastWriteTimeUtc(target.SafeFileHandle).Ticks;
+                                    attributes = File.GetAttributes(target.SafeFileHandle);
                                 }).ConfigureAwait(false);
                             cancellation.ThrowIfCancellationRequested();
                             EnsureSourceIdentity(session);
-                            file.SourceSha256 = result.SourceHash;
-                            file.DestinationSha256 = result.DestinationHash;
-                            file.DestinationSize = result.DestinationLength;
+                            completed = result;
                             if (result.Passed) { targetIndex++; continue; }
                             if (File.GetLastWriteTimeUtc(source.SafeFileHandle).Ticks != file.SourceLastWriteTimeUtcTicks)
                                 throw new IOException("原卡文件已变更，不能判定副本损坏。");
                             failedPath = path;
+                            nextState = IngestState.Corrupt;
                             file.Error = result.Message + "：" + path;
                         }
                         catch (SourceCardChangedException) { throw; }
                         catch (FileNotFoundException error) when (error.FileName is string missing && IngestFinalLocations.Comparer.Equals(path, missing))
                         {
                             failedPath = path;
-                            file.State = IngestState.Missing;
+                            nextState = IngestState.Missing;
                             file.Error = "找不到已发布的副本：" + path;
                         }
                         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                         {
                             failedPath = path;
                             incomplete = true;
-                            file.State = IngestState.Copied;
-                            file.Error = "校验未完成：" + error.Message;
+                            nextState = IngestState.Copied;
+                            if (file.State != IngestState.Corrupt) file.Error = "校验未完成：" + error.Message;
                         }
                         break;
                     }
-                    if (failedPath is not null) { if (file.State == IngestState.Verifying) file.State = IngestState.Corrupt; file.Destination = failedPath; }
-                    else { file.State = IngestState.Verified; file.Error = string.Empty; }
+                    if (nextState != IngestState.Copied || file.State != IngestState.Corrupt)
+                    {
+                        if (failedPath is not null) file.Destination = failedPath;
+                        else file.Error = string.Empty;
+                        if (nextState is IngestState.Verified or IngestState.Corrupt && completed is { } digest)
+                        {
+                            file.SourceSha256 = digest.SourceHash;
+                            file.DestinationSha256 = digest.DestinationHash;
+                            file.DestinationSize = digest.DestinationLength;
+                            file.DestinationCreationTimeUtcTicks = creation;
+                            file.DestinationLastWriteTimeUtcTicks = written;
+                            file.DestinationAttributes = attributes;
+                        }
+                        else file.SourceSha256 = file.DestinationSha256 = string.Empty;
+                        file.State = nextState;
+                    }
                     batchProcessed += effective;
+                    if (file.State == IngestState.Verified) passed++;
                     string state = file.State switch
                     {
                         IngestState.Verified => "校验通过",
@@ -570,11 +592,12 @@ namespace MediaTools.WinUI.Ingest
                     progress(new IngestProgress(index, pending.Length, file.RelativePath,
                         read > file.SourceSize ? "副本 SHA-256 校验" : state,
                         Path.GetDirectoryName(failedPath ?? targets[^1]) ?? string.Empty,
-                        read, expected, batchProcessed, batchTotal, FileCompleted: true, FileState: state, FileSize: file.SourceSize));
+                        read, expected, batchProcessed, batchTotal, FileCompleted: true, FileState: state, FileSize: file.SourceSize, VerifiedCount: passed));
                 }
                 session.VerificationState = incomplete ? IngestVerificationState.Incomplete : session.Files.All(file => file.IsDirectory || file.State == IngestState.Verified)
                     ? IngestVerificationState.Passed : IngestVerificationState.Failed;
-                if (incomplete) session.VerificationError = "部分文件无法完整读取，请解除占用或插回原卡后继续校验。";
+                if (session.AllVerified && !IngestResultPresentation.CanContinueSorting(session)) session.Cancelled = false;
+                if (incomplete) session.VerificationError = "部分文件无法完整读取，请解除占用或插回原卡后重新校验全批。";
                 if (session.VerificationState == IngestVerificationState.Failed)
                     session.VerificationError = "存在 SHA-256 校验失败项目，可单项重拷后重新校验。";
             }
@@ -592,7 +615,7 @@ namespace MediaTools.WinUI.Ingest
             catch (OperationCanceledException)
             {
                 session.VerificationState = IngestVerificationState.Incomplete;
-                session.VerificationError = "校验中断，可继续校验未完成项目。";
+                session.VerificationError = "校验中断，下次会重新校验全批文件。";
             }
             catch (Exception error)
             {
@@ -602,7 +625,6 @@ namespace MediaTools.WinUI.Ingest
             }
             finally
             {
-                foreach (var file in session.Files.Where(file => file.State == IngestState.Verifying)) file.State = IngestState.Copied;
                 try { await SaveManifestsAsync(session).ConfigureAwait(false); }
                 finally { session.OperationGate.Release(); }
             }
@@ -1121,7 +1143,7 @@ namespace MediaTools.WinUI.Ingest
             if (session.VerificationState == IngestVerificationState.Running)
             {
                 session.VerificationState = IngestVerificationState.Incomplete;
-                session.VerificationError = "校验未完成：上次软件关闭时校验尚在进行，可以继续校验。";
+                session.VerificationError = "上次软件关闭时校验尚在进行，请重新校验全批文件。";
             }
             if (session.VerificationState == IngestVerificationState.Passed
                 && (!session.AllCopied || session.Files.Any(file => file.State != IngestState.Verified)))

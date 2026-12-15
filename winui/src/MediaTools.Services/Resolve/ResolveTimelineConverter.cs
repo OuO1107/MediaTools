@@ -77,10 +77,10 @@ namespace MediaTools.Modules.Resolve
         {
             string draftDirectory = Path.GetDirectoryName(draftPath);
             Dictionary<string, Material> materials = ScanMaterials(draft, draftDirectory, isCancelled);
-            (int? Width, int? Height) resolution = Resolution(draft);
+            var resolution = MediaTools.Services.Resolve.Stage4Timeline.ResolveResolution(draft, draftPath);
             var timeline = new Timeline {
                 DraftName = ResolveJson.FirstValue(draft, "draft_name", "name"), DraftPath = draftPath,
-                Width = options.Width ?? resolution.Width ?? 1920, Height = options.Height ?? resolution.Height ?? 1080,
+                Width = options.Width ?? resolution?.Width ?? 1920, Height = options.Height ?? resolution?.Height ?? 1080,
                 Fps = options.Fps ?? ResolveJson.ProjectFps(draft)
             };
             if (string.IsNullOrEmpty(timeline.DraftName)) timeline.DraftName = new DirectoryInfo(draftDirectory).Name;
@@ -110,8 +110,7 @@ namespace MediaTools.Modules.Resolve
                     ResolveJson.CheckCancelled(isCancelled);
                     if (segment.ValueKind != JsonValueKind.Object) { damaged++; continue; }
                     if (!ResolveJson.Enabled(segment)) { disabled++; continue; }
-                    string materialId = ResolveJson.FirstString(segment,
-                        new[] { "material_id", "materialID", "materialId", "ref_id", "resource_id", "video_id", "audio_id" });
+                    string materialId = MaterialReference(segment);
                     JsonElement refs = ResolveJson.Get(segment, "extra_material_refs");
                     if (materialId == null)
                     {
@@ -123,6 +122,7 @@ namespace MediaTools.Modules.Resolve
                     string rawType = ResolveJson.FirstValue(track, "type", "track_type");
                     string kind = Classify(rawType, default);
                     if (kind == "other" && material != null) kind = material.Kind;
+                    if (kind == "audio" && !options.IncludeAudioTracks) continue;
                     (long Start, long Duration) target = ResolveJson.Range(segment, "target_timerange");
                     (long Start, long Duration) source = ResolveJson.Range(segment, "source_timerange");
                     string segmentId = ResolveJson.FirstValue(segment, "id");
@@ -281,7 +281,10 @@ namespace MediaTools.Modules.Resolve
             return materials;
         }
 
-        private static string Classify(string section, JsonElement item)
+        internal static string MaterialReference(JsonElement segment) => ResolveJson.FirstString(segment,
+            new[] { "material_id", "materialID", "materialId", "ref_id", "resource_id", "video_id", "audio_id" });
+
+        internal static string Classify(string section, JsonElement item)
         {
             string joined = (section + " " + ResolveJson.Text(ResolveJson.Get(item, "type"))).ToLowerInvariant();
             if (joined.Contains("video")) return "video";
@@ -312,7 +315,7 @@ namespace MediaTools.Modules.Resolve
             }
         }
 
-        private static string FindMediaPath(JsonElement element)
+        internal static string FindMediaPath(JsonElement element)
         {
             foreach (string key in MediaPathKeys)
             {
@@ -383,7 +386,7 @@ namespace MediaTools.Modules.Resolve
             return string.Join(" ", texts).Trim();
         }
 
-        private static (int? Width, int? Height) Resolution(JsonElement draft)
+        internal static (int Width, int Height)? LegacyResolution(JsonElement draft)
         {
             long width = ResolveJson.Integer(ResolveJson.Get(draft, "width"));
             long height = ResolveJson.Integer(ResolveJson.Get(draft, "height"));
@@ -391,7 +394,7 @@ namespace MediaTools.Modules.Resolve
             var candidates = new List<(int Width, int Height)>();
             foreach (string key in new[] { "canvas_config", "canvas", "config", "project_settings", "sequence", "timeline", "video_settings", "draft_canvas", "resolution" })
                 CollectResolutions(ResolveJson.Get(draft, key), candidates);
-            if (candidates.Count == 0) return (null, null);
+            if (candidates.Count == 0) return null;
             (int Width, int Height) biggest = candidates.OrderByDescending(pair => (long)pair.Width * pair.Height)
                 .ThenByDescending(pair => pair.Width).First();
             return biggest;

@@ -19,7 +19,7 @@ namespace MediaTools.Modules.Resolve
     public class DraftDiscoveryService
     {
         private const string ModuleName = "Resolve";
-        private const int MaxDepth = 4;
+        private const int MaxDepth = 5;
         private const string DraftFileName = "draft_content.json";
         private const string SubDraftConfigName = "sub_draft_config.json";
 
@@ -31,6 +31,20 @@ namespace MediaTools.Modules.Resolve
         /// 时间线预览侧（<c>DraftTimelineReader</c> 反推工程根）也读这一份，不许再抄一遍。
         /// </summary>
         public static readonly string[] SubTimelineMarkers = { "/timelines/", "/subdraft/" };
+
+        internal static (int Root, int Parent) TimelineMarkers(string path)
+        {
+            string normalized = path.Replace('\\', '/');
+            int root = -1, parent = -1;
+            foreach (string candidate in SubTimelineMarkers)
+            {
+                int first = normalized.IndexOf(candidate, StringComparison.OrdinalIgnoreCase);
+                if (first < 0) continue;
+                if (root < 0 || first < root) root = first;
+                parent = Math.Max(parent, normalized.LastIndexOf(candidate, StringComparison.OrdinalIgnoreCase));
+            }
+            return (root, parent);
+        }
 
         /// <summary>
         /// 同一根目录的重复扫描结果缓存。改造前每次切页/连点扫描都整盘重走一遍
@@ -147,6 +161,7 @@ namespace MediaTools.Modules.Resolve
                     item.Title = draft.Title;
                     item.JsonPath = draft.JsonPath;
                     item.ProjectPath = draft.ProjectPath;
+                    item.ParentTimelinePath = draft.ParentTimelinePath;
                     item.OutputDirectory = draft.OutputDirectory;
                     item.Subtitle = draft.Subtitle;
                     item.IsSubTimeline = draft.IsSubTimeline;
@@ -266,21 +281,16 @@ namespace MediaTools.Modules.Resolve
             }
 
             DirectoryInfo directory = Directory.GetParent(jsonPath);
-            string lower = jsonPath.Replace('\\', '/').ToLowerInvariant();
-            int marker = -1;
-            foreach (string candidate in SubTimelineMarkers)
-            {
-                marker = lower.LastIndexOf(candidate, StringComparison.Ordinal);
-                if (marker >= 0) break;
-            }
+            var (marker, parent) = TimelineMarkers(jsonPath);
 
             if (marker >= 0)
             {
                 entry.IsSubTimeline = true;
                 string projectRoot = jsonPath.Substring(0, marker);
                 entry.ProjectPath = projectRoot;
+                entry.ParentTimelinePath = jsonPath.Substring(0, parent);
                 string folderName = directory == null ? string.Empty : directory.Name;
-                entry.Title = ReadSubTimelineName(projectRoot, directory, folderName, timelineNames, namesLoaded);
+                entry.Title = ReadSubTimelineName(entry.ParentTimelinePath, directory, folderName, timelineNames, namesLoaded);
                 entry.Subtitle = "子时间线";
             }
             else
