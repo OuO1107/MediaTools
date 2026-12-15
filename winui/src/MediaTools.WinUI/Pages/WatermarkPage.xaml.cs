@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
 
@@ -22,7 +23,7 @@ public sealed partial class WatermarkPage : Page
     private readonly SettingsService _settings = ((App)Application.Current).Settings;
     private readonly ObservableCollection<WatermarkRow> _rows = [];
     private readonly WatermarkOptions _options;
-    private WatermarkPreset Preset => _options.ActivePreset;
+    private WatermarkPreset Preset { get; set; }
     private LocalPlacement Placement => Preset.Slot(Direction.SelectedIndex == 1).LocalPlacement;
     private WatermarkQueueItem? Selected => (Queue.SelectedItem as WatermarkRow)?.Item;
     private bool _syncing = true;
@@ -36,6 +37,7 @@ public sealed partial class WatermarkPage : Page
     public WatermarkPage()
     {
         _options = _settings.Snapshot.Watermark;
+        Preset = _options.ActivePreset?.Copy() ?? new();
         InitializeComponent();
         NavigationCacheMode = NavigationCacheMode.Required;
         Queue.ItemsSource = _rows;
@@ -68,20 +70,62 @@ public sealed partial class WatermarkPage : Page
         RefreshQueue();
         if (args.Parameter is string[] paths) await EnqueueAsync(paths);
         else if (AppPaths.IsTestIsolationEnabled && _rows.Count == 0 && Environment.GetEnvironmentVariable("MEDIATOOLS_WATERMARK_FIXTURE") == "1")
+        {
             await EnqueueAsync([Path.Combine(AppPaths.TestRoot, "WatermarkFixture")]);
+            if (Environment.GetEnvironmentVariable("MEDIATOOLS_WATERMARK_PREVIEW") is string mode && mode is "zoom" or "pan")
+            {
+                if (Photo.Source == null) await PreviewAsync();
+                Viewport.UpdateLayout();
+                var center = new global::Windows.Foundation.Point(Viewport.ActualWidth / 2, Viewport.ActualHeight / 2);
+                if (mode == "pan") Viewport.ViewChanged += PanAfterZoom;
+                ZoomAt(new(CanvasView.Width / 2, CanvasView.Height / 2), center, 3);
+
+                void PanAfterZoom(object? sender, ScrollViewerViewChangedEventArgs change)
+                {
+                    if (change.IsIntermediate || Viewport.VerticalOffset <= 0) return;
+                    Viewport.ViewChanged -= PanAfterZoom;
+                    PanPhoto(new(Viewport.HorizontalOffset, Viewport.VerticalOffset), center, new(center.X - 60, center.Y - 80));
+                }
+            }
+        }
         else if (Selected != null && Photo.Source == null) await PreviewAsync();
     }
 
     private void OnPageSize(object sender, SizeChangedEventArgs args)
     {
         bool narrow = args.NewSize.Width < 800;
-        Workspace.Height = narrow ? 1100 : Math.Max(480, args.NewSize.Height - 28);
+        Workspace.Height = narrow ? 1100 : Math.Max(420, args.NewSize.Height - 28);
         Workspace.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(324);
         Grid.SetRow(Inspector, narrow ? 2 : 1);
         Grid.SetColumn(Inspector, narrow ? 0 : 1);
         Grid.SetColumnSpan(MediaPane, narrow ? 2 : 1);
         Grid.SetColumnSpan(Inspector, narrow ? 2 : 1);
         Inspector.Height = narrow ? 540 : double.NaN;
+    }
+
+    private double RowHeight => (double)Resources["QueueRowHeight"];
+
+    private void OnMediaSize(object sender, SizeChangedEventArgs args)
+    {
+        Queue.Height = Math.Clamp((int)(args.NewSize.Height / 170), 2, 5) * RowHeight;
+    }
+
+    private void OnQueuePanelLoaded(object sender, RoutedEventArgs args)
+    {
+        for (var parent = VisualTreeHelper.GetParent((DependencyObject)sender); parent != null && parent != Queue; parent = VisualTreeHelper.GetParent(parent))
+        {
+            if (parent is not ScrollViewer scroll) continue;
+            scroll.ViewChanged -= OnQueueScrolled;
+            scroll.ViewChanged += OnQueueScrolled;
+            break;
+        }
+    }
+
+    private void OnQueueScrolled(object? sender, ScrollViewerViewChangedEventArgs args)
+    {
+        if (args.IsIntermediate || sender is not ScrollViewer scroll) return;
+        double offset = Math.Min(scroll.ScrollableHeight, Math.Round(scroll.VerticalOffset / RowHeight) * RowHeight);
+        if (Math.Abs(offset - scroll.VerticalOffset) > 0.5) scroll.ChangeView(null, offset, null, true);
     }
 
     private void Save(bool immediate = false)
@@ -92,21 +136,32 @@ public sealed partial class WatermarkPage : Page
         else _settings.SaveDeferred(snapshot);
     }
 
-    private void Changed()
+    private void Changed(bool saveOptions = false)
     {
         if (_syncing) return;
         UpdateLabels();
         LayoutPreview();
+        UpdatePresetSelection();
+        if (!saveOptions) return;
+        UpdatePaths();
         try { Save(); }
         catch (Exception error) { Warn(error.Message); }
+    }
+
+    private void UpdatePresetSelection()
+    {
+        _syncing = true;
+        Presets.SelectedIndex = _options.Presets.IndexOf(Preset);
+        RenamePreset.IsEnabled = DeletePreset.IsEnabled = Presets.SelectedIndex >= 0;
+        Presets.PlaceholderText = Preset.LandscapeSlot.PendingPath != null || Preset.PortraitSlot.PendingPath != null || _options.ActivePreset != null
+            ? "未保存" : "选择预设";
+        _syncing = false;
     }
 
     private void LoadOptions()
     {
         _syncing = true;
         Presets.ItemsSource = _options.Presets.Select(preset => preset.Name).ToArray();
-        Presets.SelectedIndex = _options.Presets.FindIndex(preset => preset.Id == _options.ActivePresetId);
-        DeletePreset.IsEnabled = _options.Presets.Count > 1;
         Mode.SelectedIndex = (int)Preset.OverlayMode;
         Fit.SelectedIndex = (int)Preset.FullFrameFit;
         Alpha.Value = 100 * Preset.Opacity;
@@ -117,7 +172,7 @@ public sealed partial class WatermarkPage : Page
         AutoOpen.IsChecked = _options.OpenOutputAfterExport;
         UpdateSlot(false, LandscapeThumb, LandscapeLabel, ClearLandscape);
         UpdateSlot(true, PortraitThumb, PortraitLabel, ClearPortrait);
-        _syncing = false;
+        UpdatePresetSelection();
         LoadPlacement(Selected?.Portrait ?? false);
         RefreshQueue();
     }
@@ -175,7 +230,9 @@ public sealed partial class WatermarkPage : Page
         Preset.FullFrameFit = (FullFrameFit)Fit.SelectedIndex;
         _options.OutputFormat = (OutputFormat)Format.SelectedIndex;
         _options.UseCustomOutputDirectory = Destination.SelectedIndex == 1;
-        Changed();
+        bool outputChanged = ReferenceEquals(sender, Format) || ReferenceEquals(sender, Destination);
+        if (outputChanged) RefreshQueue();
+        Changed(outputChanged);
     }
 
     private void OnDirection(object sender, SelectionChangedEventArgs args)
@@ -197,7 +254,7 @@ public sealed partial class WatermarkPage : Page
         Placement.ScalePercent = LogoScale.Value;
         Placement.MarginPercent = Edge.Value;
         _options.JpegQuality = (int)Quality.Value;
-        Changed();
+        Changed(ReferenceEquals(sender, Quality));
     }
 
     private void OnAnchor(object sender, RoutedEventArgs args)
@@ -226,6 +283,6 @@ public sealed partial class WatermarkPage : Page
     {
         _options.KeepMetadata = Metadata.IsChecked == true;
         _options.OpenOutputAfterExport = AutoOpen.IsChecked == true;
-        Changed();
+        Changed(saveOptions: true);
     }
 }
