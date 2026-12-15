@@ -39,8 +39,8 @@ public sealed partial class MainWindow : Window
     private FirstFramePresenter? _firstFrame;
     private RenderPipelineDiagnostics? _renderDiagnostics;
     private long _navigationStarted;
-    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, BossKeyNav, SettingsNav };
-    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopBossKeyNav };
+    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, BossKeyNav, SettingsNav };
+    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopBossKeyNav };
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
@@ -167,7 +167,8 @@ public sealed partial class MainWindow : Window
         Type? type = page switch
         {
             "home" => typeof(HomePage), "ingest" => typeof(IngestPage), "sorter" => typeof(SorterPage),
-            "timeline" => typeof(TimelinePage), "lut" => typeof(LutSplitPage), "bosskey" => typeof(BossKeyPage),
+            "timeline" => typeof(TimelinePage), "lut" => typeof(LutSplitPage), "watermark" => typeof(WatermarkPage),
+            "bosskey" => typeof(BossKeyPage),
             "settings" => typeof(SettingsPage), _ => null
         };
         if (type is null) return false;
@@ -218,6 +219,7 @@ public sealed partial class MainWindow : Window
         string? page = args.SourcePageType == typeof(HomePage) ? "home"
             : args.SourcePageType == typeof(IngestPage) ? "ingest" : args.SourcePageType == typeof(SorterPage) ? "sorter"
             : args.SourcePageType == typeof(TimelinePage) ? "timeline" : args.SourcePageType == typeof(LutSplitPage) ? "lut"
+            : args.SourcePageType == typeof(WatermarkPage) ? "watermark"
             : args.SourcePageType == typeof(BossKeyPage) ? "bosskey" : args.SourcePageType == typeof(SettingsPage) ? "settings" : null;
         if (page is not null) SyncNavigation(page);
         if (ContentFrame.Content is Page current)
@@ -263,7 +265,7 @@ public sealed partial class MainWindow : Window
     {
         Navigation.DisplayMode = _narrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
         Navigation.IsPaneOpen = _sidebarOpen;
-        bool showTopNav = !_sidebarOpen && ShellRoot.ActualWidth >= 760;
+        bool showTopNav = !_sidebarOpen && ShellRoot.ActualWidth >= (BackgroundTaskButton.Visibility == Visibility.Visible ? 960 : 780);
         CenterNavCapsule.Visibility = showTopNav ? Visibility.Visible : Visibility.Collapsed;
         BreadcrumbGroup.Visibility = _sidebarOpen && ShellRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
         MoveNavIndicator(_currentPage, animate: false);
@@ -381,17 +383,16 @@ public sealed partial class MainWindow : Window
             StudioMotion.Glow(BossKeyStatusDot, statusColor, 8, boss.Connected);
         }
         if (TopBossKeyStatusDot is not null) TopBossKeyStatusDot.Fill = BossKeyStatusDot.Fill;
-        if (ToolTipService.GetToolTip(TopBossKeyNav) is ToolTip topTip) topTip.Content = "老板键 · " + boss.Lifecycle;
+        if (ToolTipService.GetToolTip(TopBossKeyNav) is ToolTip topTip) topTip.Content = "06 · 老板键 · " + boss.Lifecycle;
         if (changed) { if (task is not null) AnimateTaskPill(); else Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(TaskActivityDot).StopAnimation("Opacity"); UpdateLayout(); }
     }
     private void OnBackgroundTaskClick(object sender, RoutedEventArgs args) { if (_taskPage is not null) NavigateTo(_taskPage); }
     internal void SetUpdateAvailable(bool available) => DispatcherQueue.TryEnqueue(() => { var v = available ? Visibility.Visible : Visibility.Collapsed; UpdateStatusDot.Visibility = v; if (SidebarUpdateStatusDot is not null) SidebarUpdateStatusDot.Visibility = v; });
 
-    // 壳层仅在概览页接管"拖入文件夹 → 打开素材整理"分派；所有业务页（收卡台/素材整理/时间线/分离LUT/老板键/设置）
-    // 一律归页面自行处理，避免把任何非概览页的拖放误劫持到素材整理（同时显式排除 Pages.LutSplitPage）。
     private bool ShellOwnsDrop => CommandOverlay.Visibility != Visibility.Visible
         && ShortcutOverlay.Visibility != Visibility.Visible
         && ContentFrame.Content is Pages.HomePage
+        && ContentFrame.Content is not Pages.WatermarkPage
         && ContentFrame.Content is not Pages.LutSplitPage;
 
     private void OnShellDragOver(object sender, DragEventArgs args)

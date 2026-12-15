@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <StartupObject>WatermarkLogicSelfTest</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
+    <Compile Include="WatermarkLogicSelfTest.cs;SettingsPersistenceSelfTest.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Settings/WinUiSettings.cs;../src/MediaTools.WinUI/Settings/AccentColorSettings.cs;../src/MediaTools.WinUI/Settings/SettingsService.cs;../src/MediaTools.WinUI/Settings/JsonSettingsStore.cs" Link="Settings/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

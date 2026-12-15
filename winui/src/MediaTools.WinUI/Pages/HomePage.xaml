@@ -89,20 +89,21 @@
         <Button x:Name="FlowIngest" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowIngest" Content="插卡收卡" Tag="ingest" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
         <Button x:Name="FlowSorter" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowSorter" Content="横竖分类" Tag="sorter" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
         <Button x:Name="FlowTimeline" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowTimeline" Content="剪映转达芬奇" Tag="timeline" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowLut" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowLut" Content="分离 LUT 调色" Tag="lut" Click="OnNavigate" Style="{StaticResource WorkflowButton}" />
+        <Button x:Name="FlowLut" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowLut" Content="分离 LUT 调色" Tag="lut" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowWatermark" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowWatermark" Content="05 批量水印" Tag="watermark" Click="OnNavigate" Style="{StaticResource WorkflowButton}" />
       </local:StudioWrapPanel>
 
       <Grid x:Name="Bento" Grid.Row="2" ColumnSpacing="12" RowSpacing="12" VerticalAlignment="Stretch">
         <!-- 素材整理主卡 -->
         <Button x:Name="SorterTile" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeSorterTile" AutomationProperties.Name="素材整理，拖入目录以设置目标" Style="{StaticResource HomeTile}" Tag="sorter" Click="OnNavigate" AllowDrop="True" DragOver="OnFolderDragOver" Drop="OnFolderDrop">
-          <Grid RowSpacing="14">
+          <Grid RowSpacing="6">
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <Grid ColumnSpacing="0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <TextBlock Text="素材整理" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
               <Grid x:Name="SorterArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
             </Grid>
-            <Grid x:Name="Frames" Grid.Row="1" MinHeight="152" SizeChanged="OnFramesSizeChanged">
+            <Grid x:Name="Frames" Grid.Row="1" MinHeight="80" SizeChanged="OnFramesSizeChanged">
               <!-- 取景器中心十字准星（随浅/深色自动适配） -->
               <Viewbox Width="44" Height="44" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Opacity="0.55">
                 <Canvas Width="44" Height="44">
@@ -315,13 +316,40 @@
           </Grid>
         </Button>
 
+        <Button x:Name="WatermarkTile" AutomationProperties.AutomationId="HomeWatermarkTile" AutomationProperties.Name="批量水印，拖入图片或文件夹" Style="{StaticResource HomeTile}" Tag="watermark" Click="OnNavigate" AllowDrop="True" DragOver="OnFolderDragOver" Drop="OnWatermarkDrop">
+          <Grid RowSpacing="8">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid>
+              <TextBlock Text="05 · 批量水印" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Grid x:Name="WatermarkArrow" HorizontalAlignment="Right"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <Grid Grid.Row="1" ColumnSpacing="12" VerticalAlignment="Center">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <StackPanel Spacing="6" VerticalAlignment="Center">
+                <TextBlock x:Name="WatermarkName" Style="{StaticResource HomeTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="HomeWatermarkName" />
+                <TextBlock x:Name="WatermarkStatus" Style="{StaticResource HomeCaption}" AutomationProperties.AutomationId="HomeWatermarkStatus" />
+              </StackPanel>
+              <Viewbox Grid.Column="1" Width="92" Height="70">
+                <Canvas Width="92" Height="70">
+                  <Rectangle Canvas.Left="1" Canvas.Top="10" Width="64" Height="42" RadiusX="6" RadiusY="6" Fill="{ThemeResource StudioSurfaceInsetBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.4" />
+                  <Path Style="{StaticResource StudioLinePath}" Data="M8 39l12-14 8 8 6-6 10 12" />
+                  <Rectangle Canvas.Left="48" Canvas.Top="3" Width="42" Height="64" RadiusX="6" RadiusY="6" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.4" />
+                  <Path Style="{StaticResource StudioLinePath}" Data="M55 39l9-12 6 6 5-5 8 11" />
+                  <Rectangle Canvas.Left="69" Canvas.Top="54" Width="14" Height="6" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioAccentBrush}" />
+                </Canvas>
+              </Viewbox>
+            </Grid>
+            <TextBlock Grid.Row="2" Text="拖入图片或文件夹" Style="{StaticResource HomeCaption}" />
+          </Grid>
+        </Button>
+
         <!-- 老板键 -->
         <Button x:Name="BossTile" AutomationProperties.AutomationId="HomeBossKeyTile" AutomationProperties.Name="老板键，查看热键与绑定窗口状态" Style="{StaticResource HomeTile}" Tag="bosskey" Click="OnNavigate">
           <Grid RowSpacing="8">
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <Grid ColumnSpacing="0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-              <TextBlock Text="老板键" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <TextBlock Text="06 · 老板键" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
               <Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="5" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Background="{ThemeResource StudioSurfaceInsetBrush}">
                 <TextBlock x:Name="BossState" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" TextLineBounds="Tight" VerticalAlignment="Center" />
               </Border>
