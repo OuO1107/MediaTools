@@ -6,6 +6,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediaTools.Core.Settings;
+using MediaTools.Services.Watermark;
 
 namespace MediaTools.WinUI.Settings
 {
@@ -69,6 +70,7 @@ namespace MediaTools.WinUI.Settings
         public StudioShellOptions Shell { get; set; } = new StudioShellOptions();
         public WorkspaceOptions Workspace { get; set; } = new WorkspaceOptions();
         public UpdateOptions Updates { get; set; } = new UpdateOptions();
+        public WatermarkOptions Watermark { get; set; } = new();
 
         // 仅可编辑的快照引用初始版本，内部版本不可变，不写入 JSON。
         internal WinUiSettings? Baseline { get; set; }
@@ -104,7 +106,7 @@ namespace MediaTools.WinUI.Settings
             Sorter.LastRoot ??= string.Empty;
             Sorter.LastManifestPath ??= string.Empty;
             Shell ??= new StudioShellOptions();
-            if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "bosskey" or "settings")) Shell.LastPage = "home";
+            if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "watermark" or "bosskey" or "settings")) Shell.LastPage = "home";
             Shell.Width = double.IsFinite(Shell.Width) ? Math.Clamp(Shell.Width, 480, 3840) : 1180;
             Shell.Height = double.IsFinite(Shell.Height) ? Math.Clamp(Shell.Height, 360, 2160) : 800;
             Workspace ??= new WorkspaceOptions();
@@ -116,6 +118,8 @@ namespace MediaTools.WinUI.Settings
             Workspace.IngestDestinationRoot = Workspace.IngestDestinationRoot?.Trim() ?? string.Empty;
             Workspace.FavoriteLuts = NormalizePathList(Workspace.FavoriteLuts);
             Updates ??= new UpdateOptions();
+            Watermark ??= new();
+            Watermark.Normalize();
             if (Updates.Channel is not ("Stable" or "Prerelease")) Updates.Channel = "Stable";
             Updates.SkippedVersion ??= string.Empty;
         }
@@ -125,6 +129,7 @@ namespace MediaTools.WinUI.Settings
             return new WinUiSettings
             {
                 Version = Version,
+                Watermark = Watermark?.Copy() ?? new(),
                 LegacyMigration = LegacyMigration?.Copy(),
                 Resolve = new ResolveOptions { DraftRoot = Resolve.DraftRoot, TimecodeMode = Resolve.TimecodeMode,
                     OutputDirectory = Resolve.OutputDirectory, OpenOutputAfterConvert = Resolve.OpenOutputAfterConvert },

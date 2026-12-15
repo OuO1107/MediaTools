@@ -252,7 +252,7 @@ internal static class SettingsPersistenceSelfTest
         Console.WriteLine($"PASS 非 UI 持久化断言 {_checks} 项");
     }
 
-    private static int Main(string[] args)
+    internal static int Main(string[] args)
     {
         try
         {
