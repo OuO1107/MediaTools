@@ -19,6 +19,10 @@
     <Content Include="..\MediaTools.WinUI\Assets\Models\orientation.onnx" Link="Assets\Models\orientation.onnx"
       Condition="'$(MediaToolsLite)' != 'true' and Exists('..\MediaTools.WinUI\Assets\Models\orientation.onnx')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="MediaDependencies.cs" />
+    <Compile Include="Watermark\WatermarkModels.cs" />
+    <Compile Include="Watermark\WatermarkLayoutCalculator.cs" />
+    <Compile Include="Watermark\WatermarkPresetStore.cs" />
+    <Compile Include="Watermark\WatermarkOutputPlanner.cs" />
     <Compile Include="Gpu\GpuAccelerationService.cs" />
     <Compile Include="Gpu\OnnxOrientationClassifier.cs" />
     <Compile Include="Lut\GpuLutPreviewEngine.cs" />
