@@ -383,7 +383,7 @@ public sealed partial class MainWindow : Window
             StudioMotion.Glow(BossKeyStatusDot, statusColor, 8, boss.Connected);
         }
         if (TopBossKeyStatusDot is not null) TopBossKeyStatusDot.Fill = BossKeyStatusDot.Fill;
-        if (ToolTipService.GetToolTip(TopBossKeyNav) is ToolTip topTip) topTip.Content = "06 · 老板键 · " + boss.Lifecycle;
+        if (ToolTipService.GetToolTip(TopBossKeyNav) is ToolTip topTip) topTip.Content = "老板键 · " + boss.Lifecycle;
         if (changed) { if (task is not null) AnimateTaskPill(); else Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(TaskActivityDot).StopAnimation("Opacity"); UpdateLayout(); }
     }
     private void OnBackgroundTaskClick(object sender, RoutedEventArgs args) { if (_taskPage is not null) NavigateTo(_taskPage); }

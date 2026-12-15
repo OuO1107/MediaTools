@@ -1,18 +1,20 @@
 # 素材工作台 UI 静态交互盘点
 
-## 批量水印入口（2026-12-15 23:45 UTC+08）
+## 批量水印入口（2026-12-16 02:23 UTC+08）
 
 `WatermarkPage` 支持拖入静态图片或目录，横竖槽可分别拖入透明 PNG。以下 AutomationId 共用 `Watermark` 前缀。
 
 | 区域 | 标识后缀 | 交互 |
 |---|---|---|
-| 队列 | Stats、PickImages、PickFolder、Queue、Override_、Remove_、Clear | 行内方向与移除按钮带独立行 ID，清空不删除原图 |
-| 预览 | Preview、Zoom、Original、Drag | 滚轮缩放、点击复位、查看原图、局部拖拽或双击重置 |
-| 预设 | Preset、AddPreset、RenamePreset、DeletePreset、Landscape、Portrait、ClearLandscape、ClearPortrait | 切换、新建、重命名、删除、替换或清空缓存槽 |
+| 队列 | Stats、PickImages、PickFolder、Queue、Override_、Remove_、Clear | 按整行滚动，行内方向与移除按钮带独立行 ID，清空不删除原图 |
+| 预览 | Preview、Zoom、Original、Drag、SourcePath、ExportPath | 滚轮放大后拖动照片平移，点击缩放比例复位。局部水印可独立拖动。当前图片和导出路径可选中复制 |
+| 预设 | Preset、SavePreset、PresetName、RenamePreset、DeletePreset、Landscape、Portrait、ClearLandscape、ClearPortrait | 上传后可预览和导出，横竖两张配齐后点保存预设。同名更新当前预设，改名另存 |
 | 布局 | Mode、Fit、Opacity、Direction、Anchor0 至 Anchor8、Scale、Margin、OffsetX、OffsetY、Reset | 两种全画幅适配，局部独立位置 |
 | 导出 | OutputSettings、Destination、OutputFolder、Format、Quality、KeepMetadata、AutoOpen、Feedback、Progress、Start、Cancel、Open | 原格式或统一输出，JPG/TIFF 可选标准 EXIF/GPS，保存前可整批取消 |
 
-侧栏 `NavWatermark`、顶栏 `TopNavWatermark` 在分离 LUT 后，编号 05，老板键顺延 06。`Ctrl+K` 可搜“批量水印”或 `watermark`。`Alt+1` 从概览起算，`Alt+6` 打开批量水印，`Alt+7` 打开老板键，`Alt+8` 打开设置。
+默认导出到原图旁的 `水印` 文件夹，扫描时跳过 `水印` 与旧版 `已加水印` 文件夹。导出同名文件自动追加序号，页面显示实际成片路径。
+
+侧栏 `NavWatermark`、顶栏 `TopNavWatermark` 在分离 LUT 后，批量水印和老板键均不带编号。`Ctrl+K` 可搜“批量水印”或 `watermark`。`Alt+1` 从概览起算，`Alt+6` 打开批量水印，`Alt+7` 打开老板键，`Alt+8` 打开设置。
 
 概览流程按钮 `HomeFlowWatermark` 和卡片 `HomeWatermarkTile` 均打开批量水印。卡片展示当前预设 `HomeWatermarkName` 和横竖水印状态 `HomeWatermarkStatus`，拖入图片或文件夹后把路径数组传给水印页。概览空白区域拖入单个目录仍打开素材整理。入口由 `StudioShellSelfTest` 校验静态接线，原有页面的复核日期和口径见下文。
 
@@ -54,8 +56,8 @@
 7. `Button`“分离 LUT，打开颜色与光影处理”；AutomationId `HomeLutTile`；`Click=OnNavigate`。
 8. `Button`“最近草稿入口，打开当前显示草稿的转换页”；AutomationId `HomeDraftTile`；`Click=OnRecentDraft`。
 9. `Button`“老板键，查看热键与绑定窗口状态”；AutomationId `HomeBossKeyTile`；`Click=OnNavigate`。
-10. `Button`“05 批量水印”；AutomationId `HomeFlowWatermark`；`Click=OnNavigate`。
-11. `Button`“05 · 批量水印”；AutomationId `HomeWatermarkTile`；`Click=OnNavigate`、`DragOver=OnFolderDragOver`、`Drop=OnWatermarkDrop`。
+10. `Button`“批量水印”，AutomationId `HomeFlowWatermark`，`Click=OnNavigate`。
+11. `Button`“批量水印”，AutomationId `HomeWatermarkTile`，`Click=OnNavigate`、`DragOver=OnFolderDragOver`、`Drop=OnWatermarkDrop`。
 
 静态非交互 AutomationId：Page `HomePage`；只读文本 `HomeCardName`、`HomeDraftName`、`HomeDraftDetail`。`HomePage.xaml.cs` 另运行时插入最近草稿封面 Image，未给其 AutomationId；不计固定交互端点。
 

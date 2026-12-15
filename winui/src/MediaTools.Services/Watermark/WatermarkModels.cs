@@ -32,6 +32,8 @@ public sealed record LocalPlacement
 
 public sealed record WatermarkSlot
 {
+    [JsonIgnore]
+    public string? PendingPath { get; set; }
     public string CachedFileName { get; set; } = "";
     public string OriginalFileName { get; set; } = "";
     public int Width { get; set; }
@@ -80,9 +82,9 @@ public sealed record WatermarkPreset
 
 public sealed class WatermarkOptions
 {
-    private static readonly Guid DefaultId = new("cb09ac3f-aa54-4beb-867b-cde3bf123ed0");
-    public Guid ActivePresetId { get; set; } = DefaultId;
-    public List<WatermarkPreset> Presets { get; set; } = [new() { Id = DefaultId }];
+    private static readonly Guid LegacyDefaultId = new("cb09ac3f-aa54-4beb-867b-cde3bf123ed0");
+    public Guid ActivePresetId { get; set; }
+    public List<WatermarkPreset> Presets { get; set; } = [];
     public bool UseCustomOutputDirectory { get; set; }
     public string CustomOutputDirectory { get; set; } = "";
     public OutputFormat OutputFormat { get; set; }
@@ -91,20 +93,20 @@ public sealed class WatermarkOptions
     public bool OpenOutputAfterExport { get; set; }
 
     [JsonIgnore]
-    public WatermarkPreset ActivePreset => Presets.FirstOrDefault(item => item.Id == ActivePresetId) ?? Presets[0];
+    public WatermarkPreset? ActivePreset => Presets.FirstOrDefault(item => item.Id == ActivePresetId) ?? Presets.FirstOrDefault();
 
     public void Normalize()
     {
         Presets ??= [];
         Presets.RemoveAll(item => item is null);
-        if (Presets.Count == 0) Presets.Add(new() { Id = DefaultId });
+        Presets.RemoveAll(item => item.Id == LegacyDefaultId && item == new WatermarkPreset { Id = LegacyDefaultId });
         var seen = new HashSet<Guid>();
         foreach (var preset in Presets)
         {
             if (preset.Id == Guid.Empty || !seen.Add(preset.Id)) preset.Id = Guid.NewGuid();
             preset.Normalize();
         }
-        ActivePresetId = ActivePreset.Id;
+        ActivePresetId = ActivePreset?.Id ?? Guid.Empty;
         JpegQuality = Math.Clamp(JpegQuality, 60, 100);
         CustomOutputDirectory = CustomOutputDirectory?.Trim() ?? "";
         if (!Enum.IsDefined(OutputFormat)) OutputFormat = OutputFormat.Auto;

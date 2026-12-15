@@ -26,7 +26,26 @@ public sealed partial class WatermarkPage
         Start.IsEnabled = !busy && _rows.Any(row => !row.Item.Skipped);
         Cancel.Visibility = Progress.Visibility = Show(busy && _work != null);
         Cancel.IsEnabled = true;
+        UpdatePaths();
         LayoutPreview();
+    }
+
+    private void UpdatePaths()
+    {
+        Paths.Visibility = Show(Selected != null);
+        if (Queue.SelectedItem is not WatermarkRow row) return;
+        SourcePath.Text = row.Item.SourcePath;
+        try
+        {
+            ExportPath.Text = row.Item.Skipped ? "跳过" : row.Status == "已完成" ? row.Detail
+                : WatermarkOutputPlanner.Destination(row.Item, _options);
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException)
+        {
+            ExportPath.Text = error.Message;
+        }
+        ToolTipService.SetToolTip(SourcePath, SourcePath.Text);
+        ToolTipService.SetToolTip(ExportPath, ExportPath.Text);
     }
 
     private async void OnStart(object sender, RoutedEventArgs args)
@@ -57,7 +76,9 @@ public sealed partial class WatermarkPage
             Progress.Value = 0;
             Feedback.Text = $"正在处理 0 / {ready.Length}";
             var options = _options.Copy();
-            var preset = options.ActivePreset;
+            var preset = Preset.Copy();
+            options.Presets = [preset];
+            options.ActivePresetId = preset.Id;
             var processor = new WicWatermarkProcessor();
             var items = ready.Select(row => row.Item).ToArray();
             var outputs = await Task.Run(() => WatermarkOutputPlanner.ExportAsync(items, options,
@@ -105,7 +126,8 @@ public sealed partial class WatermarkPage
         if (AppPaths.IsTestIsolationEnabled || _output == null) return;
         try
         {
-            if (!Directory.Exists(_output) || !await Launcher.LaunchFolderPathAsync(_output)) Warn("无法打开输出目录。");
+            string folder = Queue.SelectedItem is WatermarkRow { Status: "已完成" } row ? Path.GetDirectoryName(row.Detail)! : _output;
+            if (!Directory.Exists(folder) || !await Launcher.LaunchFolderPathAsync(folder)) Warn("无法打开输出目录。");
         }
         catch (Exception error) { Warn(error.Message); }
     }

@@ -4,6 +4,7 @@
       Language="zh-CN" AutomationProperties.AutomationId="WatermarkPage"
       AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop" Background="Transparent">
   <Page.Resources>
+    <x:Double x:Key="QueueRowHeight">48</x:Double>
     <Style x:Key="PanelCard" TargetType="Border">
       <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
       <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
@@ -40,12 +41,13 @@
           <Button x:Name="Open" Content="打开输出目录" Click="OnOpen" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="WatermarkOpen" />
         </StackPanel>
       </Grid>
-      <Grid x:Name="MediaPane" Grid.Row="1" RowDefinitions="*,Auto,0.48*" RowSpacing="8">
+      <Grid x:Name="MediaPane" Grid.Row="1" RowDefinitions="*,Auto,Auto,Auto" RowSpacing="8" SizeChanged="OnMediaSize">
         <Border Background="{ThemeResource StudioDarkroomBrush}" CornerRadius="12">
           <Grid>
             <ScrollViewer x:Name="Viewport" SizeChanged="OnViewportSize" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                           HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ZoomMode="Disabled" AutomationProperties.AutomationId="WatermarkPreview">
-              <Canvas x:Name="CanvasView" Background="Transparent">
+              <Canvas x:Name="CanvasView" Background="Transparent" PointerPressed="OnPanPressed" PointerMoved="OnPanMoved"
+                      PointerReleased="OnPanReleased" PointerCaptureLost="OnPanLost" PointerCanceled="OnPanReleased">
                 <Image x:Name="Photo" Stretch="Fill" />
                 <Grid x:Name="MarkFrame" Background="Transparent" PointerPressed="OnMarkPressed" PointerMoved="OnMarkMoved"
                       PointerReleased="OnMarkReleased" PointerCaptureLost="OnCaptureLost" DoubleTapped="OnMarkReset" AutomationProperties.AutomationId="WatermarkDrag">
@@ -68,18 +70,33 @@
             <Button Content="选择文件夹" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickFolder" AutomationProperties.AutomationId="WatermarkPickFolder" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-            <Button x:Name="Zoom" Content="100%" Click="OnResetZoom" ToolTipService.ToolTip="滚轮缩放，点击恢复适应窗口" Style="{StaticResource Tool}" AutomationProperties.AutomationId="WatermarkZoom" />
+            <Button x:Name="Zoom" Content="100%" Click="OnResetZoom" ToolTipService.ToolTip="滚轮缩放，拖动照片平移，点击恢复适应窗口" Style="{StaticResource Tool}" AutomationProperties.AutomationId="WatermarkZoom" />
             <ToggleButton x:Name="Original" Content="原图" Click="OnOriginal" Style="{StaticResource StudioSegmentToggleStyle}" AutomationProperties.AutomationId="WatermarkOriginal" />
           </StackPanel>
         </Grid>
-        <Border Grid.Row="2" Style="{StaticResource PanelCard}" Padding="4">
-          <Grid RowDefinitions="Auto,*">
+        <ScrollViewer Grid.Row="2" x:Name="Paths" MaxHeight="112" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="2">
+            <TextBlock Style="{StaticResource Caption}" Text="当前图片" VerticalAlignment="Top" />
+            <TextBlock Grid.Row="1" Style="{StaticResource Caption}" Text="导出路径" VerticalAlignment="Top" />
+            <TextBlock Grid.Column="1" x:Name="SourcePath" FontSize="12" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="WatermarkSourcePath" />
+            <TextBlock Grid.Column="1" Grid.Row="1" x:Name="ExportPath" FontSize="12" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.AutomationId="WatermarkExportPath" />
+          </Grid>
+        </ScrollViewer>
+        <Border Grid.Row="3" Style="{StaticResource PanelCard}" Padding="4">
+          <Grid RowDefinitions="Auto,Auto">
             <TextBlock x:Name="QueueCaption" Text="待处理图片" Margin="10,4,10,5" Style="{StaticResource Caption}" />
-            <ListView x:Name="Queue" Grid.Row="1" SelectionChanged="OnSelected" SelectionMode="Single" AutomationProperties.AutomationId="WatermarkQueue">
+            <ListView x:Name="Queue" Grid.Row="1" Height="96" Padding="0" SelectionChanged="OnSelected" SelectionMode="Single"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.AutomationId="WatermarkQueue">
+              <ListView.ItemsPanel>
+                <ItemsPanelTemplate><ItemsStackPanel Loaded="OnQueuePanelLoaded" /></ItemsPanelTemplate>
+              </ListView.ItemsPanel>
               <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
+                  <Setter Property="Height" Value="{StaticResource QueueRowHeight}" />
+                  <Setter Property="Margin" Value="0" />
                   <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                  <Setter Property="Padding" Value="6,2" />
+                  <Setter Property="VerticalContentAlignment" Value="Center" />
+                  <Setter Property="Padding" Value="8,0,14,0" />
                 </Style>
               </ListView.ItemContainerStyle>
               <ListView.ItemTemplate>
@@ -93,7 +110,7 @@
                       </StackPanel>
                     </Grid>
                     <TextBlock Grid.Column="1" Text="{Binding Status}" VerticalAlignment="Center" FontSize="12" Foreground="{Binding StatusBrush}" ToolTipService.ToolTip="{Binding Detail}" />
-                    <ComboBox Grid.Column="2" Width="80" SelectedIndex="{Binding Choice, Mode=TwoWay}" AutomationProperties.AutomationId="{Binding ChoiceId}" AutomationProperties.Name="单张方向">
+                    <ComboBox Grid.Column="2" Width="100" VerticalAlignment="Center" SelectedIndex="{Binding Choice, Mode=TwoWay}" AutomationProperties.AutomationId="{Binding ChoiceId}" AutomationProperties.Name="单张方向">
                       <x:String>自动</x:String><x:String>横版</x:String><x:String>竖版</x:String><x:String>跳过</x:String>
                     </ComboBox>
                     <Button Grid.Column="3" Style="{StaticResource Tool}" Click="OnRemove" AutomationProperties.AutomationId="{Binding RemoveId}" AutomationProperties.Name="移出队列"><FontIcon Glyph="&#xE711;" FontSize="12" /></Button>
@@ -110,8 +127,8 @@
             <StackPanel x:Name="Controls" Padding="14,12,14,6" Spacing="9">
               <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
                 <ComboBox x:Name="Presets" HorizontalAlignment="Stretch" SelectionChanged="OnSwitchPreset" AutomationProperties.Name="水印预设" AutomationProperties.AutomationId="WatermarkPreset" />
-                <Button Grid.Column="1" Click="OnPresetAction" Tag="add" Style="{StaticResource Tool}" ToolTipService.ToolTip="新建预设" AutomationProperties.Name="新建预设" AutomationProperties.AutomationId="WatermarkAddPreset"><FontIcon Glyph="&#xE710;" FontSize="14" /></Button>
-                <Button Grid.Column="2" Click="OnPresetAction" Tag="rename" Style="{StaticResource Tool}" ToolTipService.ToolTip="重命名" AutomationProperties.Name="重命名" AutomationProperties.AutomationId="WatermarkRenamePreset"><FontIcon Glyph="&#xE70F;" FontSize="14" /></Button>
+                <Button Grid.Column="1" x:Name="SavePreset" Click="OnPresetAction" Tag="save" Content="保存预设" Style="{StaticResource StudioCompactButtonStyle}" ToolTipService.ToolTip="配齐横竖水印后保存，同名更新，改名另存" AutomationProperties.AutomationId="WatermarkSavePreset" />
+                <Button Grid.Column="2" x:Name="RenamePreset" Click="OnPresetAction" Tag="rename" Style="{StaticResource Tool}" ToolTipService.ToolTip="重命名" AutomationProperties.Name="重命名" AutomationProperties.AutomationId="WatermarkRenamePreset"><FontIcon Glyph="&#xE70F;" FontSize="14" /></Button>
                 <Button Grid.Column="3" x:Name="DeletePreset" Click="OnPresetAction" Tag="delete" Style="{StaticResource Tool}" ToolTipService.ToolTip="删除预设" AutomationProperties.Name="删除预设" AutomationProperties.AutomationId="WatermarkDeletePreset"><FontIcon Glyph="&#xE74D;" FontSize="14" /></Button>
               </Grid>
               <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="4">
@@ -158,7 +175,7 @@
               </StackPanel>
               <Expander x:Name="Advanced" Header="输出设置" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10" AutomationProperties.AutomationId="WatermarkOutputSettings">
                 <StackPanel Spacing="6">
-                  <ComboBox x:Name="Destination" SelectionChanged="OnOption" HorizontalAlignment="Stretch" AutomationProperties.Name="输出位置" AutomationProperties.AutomationId="WatermarkDestination"><x:String>原图目录\已加水印</x:String><x:String>自定义文件夹</x:String></ComboBox>
+                  <ComboBox x:Name="Destination" SelectionChanged="OnOption" HorizontalAlignment="Stretch" AutomationProperties.Name="输出位置" AutomationProperties.AutomationId="WatermarkDestination"><x:String>原图目录\水印</x:String><x:String>自定义文件夹</x:String></ComboBox>
                   <Button x:Name="CustomFolder" HorizontalAlignment="Stretch" Click="OnOutputFolder" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="WatermarkOutputFolder"><TextBlock x:Name="FolderLabel" TextTrimming="CharacterEllipsis" /></Button>
                   <ComboBox x:Name="Format" SelectionChanged="OnOption" HorizontalAlignment="Stretch" AutomationProperties.Name="输出格式" AutomationProperties.AutomationId="WatermarkFormat"><x:String>跟随原图</x:String><x:String>统一 JPG</x:String><x:String>统一 PNG</x:String></ComboBox>
                   <TextBlock x:Name="Fallback" Text="WebP、HEIC / HEIF 转为 PNG" Style="{StaticResource Caption}" />
