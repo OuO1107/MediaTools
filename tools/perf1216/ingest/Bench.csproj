@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>false</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(SourceRoot)\MediaTools.Services\MediaTools.Services.csproj" />
+    <Compile Include="Program.cs" />
+    <Compile Include="$(SourceRoot)\MediaTools.WinUI\Settings\WinUiSettings.cs;$(SourceRoot)\MediaTools.WinUI\Settings\AccentColorSettings.cs;$(SourceRoot)\MediaTools.WinUI\Settings\SettingsService.cs;$(SourceRoot)\MediaTools.WinUI\Settings\JsonSettingsStore.cs" />
+    <Compile Include="$(SourceRoot)\MediaTools.WinUI\Ingest\IngestTaskCoordinator.cs;$(SourceRoot)\MediaTools.WinUI\Ingest\IngestBatchProcessor.cs" />
+    <Compile Include="$(SourceRoot)\MediaTools.WinUI\Ingest\CardIngestService.cs" Link="Ingest\CardIngestService.cs" />
+    <Compile Include="$(SourceRoot)\MediaTools.WinUI\Ingest\CardIngestService.Batch.cs" Link="Ingest\CardIngestService.Batch.cs" />
+    <Compile Include="$(SourceRoot)\MediaTools.WinUI\Ingest\IngestFinalLocations.cs" Link="Ingest\IngestFinalLocations.cs" />
+    <Compile Include="$(SourceRoot)\MediaTools.WinUI\Ingest\ProjectSuffixPath.cs" Link="Ingest\ProjectSuffixPath.cs" />
+  </ItemGroup>
+</Project>
