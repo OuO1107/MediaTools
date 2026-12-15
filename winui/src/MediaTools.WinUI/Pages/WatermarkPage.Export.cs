@@ -54,7 +54,8 @@ public sealed partial class WatermarkPage
         RefreshQueue();
         if (Preset.Opacity <= 0) { Warn("请提高水印不透明度。"); return; }
         var candidates = _rows.Where(row => !row.Item.Skipped).ToArray();
-        var ready = candidates.Where(row => WatermarkPresetStore.IsReady(Preset, row.Item.Portrait)).ToArray();
+        bool landscapeReady = WatermarkPresetStore.IsReady(Preset, false), portraitReady = WatermarkPresetStore.IsReady(Preset, true);
+        var ready = candidates.Where(row => row.Item.Portrait ? portraitReady : landscapeReady).ToArray();
         if (ready.Length == 0) { Warn("请先导入对应方向的透明 PNG 水印。"); return; }
         if (_options.UseCustomOutputDirectory && !Path.IsPathFullyQualified(_options.CustomOutputDirectory))
         { Warn("请先选择输出文件夹。"); Advanced.IsExpanded = true; return; }
@@ -84,10 +85,17 @@ public sealed partial class WatermarkPage
             var outputs = await Task.Run(() => WatermarkOutputPlanner.ExportAsync(items, options,
                 async (item, temp, extension, token) =>
                 {
-                    failing = item.SourcePath;
                     string png = WatermarkPresetStore.FilePath(preset, item.Portrait);
-                    await processor.RenderAsync(item.SourcePath, png, temp, extension, options.JpegQuality, options.KeepMetadata,
-                        preset.Opacity, WatermarkLayoutCalculator.Calculate(item, preset), token);
+                    try
+                    {
+                        await processor.RenderAsync(item.SourcePath, png, temp, extension, options.JpegQuality, options.KeepMetadata,
+                            preset.Opacity, WatermarkLayoutCalculator.Calculate(item, preset), token);
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    {
+                        Interlocked.CompareExchange(ref failing, item.SourcePath, null);
+                        throw;
+                    }
                 },
                 (count, path) =>
                 {
@@ -96,7 +104,8 @@ public sealed partial class WatermarkPage
                     task.Report(percent, Path.GetFileName(path));
                     DispatcherQueue.TryEnqueue(() => { Progress.Value = percent; Feedback.Text = message; });
                 },
-                () => OnUiAsync(() => { Cancel.IsEnabled = false; Feedback.Text = "正在保存…"; failing = null; }), work.Token));
+                () => OnUiAsync(() => { Cancel.IsEnabled = false; Feedback.Text = "正在保存…"; failing = null; }),
+                work.Token, maxDegreeOfParallelism: 2));
             foreach (var row in ready) row.SetStatus(this, "已完成", outputs[row.Item.SourcePath]);
             _output = options.UseCustomOutputDirectory ? options.CustomOutputDirectory : Path.GetDirectoryName(outputs.Values.First());
             Feedback.Text = $"已导出 {outputs.Count} 张，跳过 {_rows.Count - outputs.Count} 张";

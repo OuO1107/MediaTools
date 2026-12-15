@@ -175,10 +175,12 @@ public sealed partial class MainWindow : Window
         if (ContentFrame.CurrentSourcePageType != type || parameter is not null)
         {
             _navigationStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-            bool moved = ContentFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
-            if (!moved) return false;
+            NavigationTransitionInfo transition = _loaded
+                ? new EntranceNavigationTransitionInfo()
+                : new SuppressNavigationTransitionInfo();
+            if (!ContentFrame.Navigate(type, parameter, transition)) return false;
         }
-        SyncNavigation(page);
+        else SyncNavigation(page);
         if (_narrow) Navigation.IsPaneOpen = false;
         return true;
     }
