@@ -149,8 +149,27 @@ internal static class SettingsPersistenceSelfTest
         File.WriteAllText(store.FilePath, "{\"Version\":2}");
         Reject<InvalidDataException>(() => store.Load(), "未来版本不被旧宿主覆盖");
         Check(File.ReadAllText(store.FilePath) == "{\"Version\":2}", "未来版本原样保留");
-        File.WriteAllText(store.FilePath, new string(' ', 65537));
-        Reject<InvalidDataException>(() => store.Load(), "拒绝超大设置文件");
+        File.WriteAllText(store.FilePath, "{}" + new string(' ', 4 * 1024 * 1024 - 2));
+        Check(store.Load().Version == 1, "允许达到 4 MiB 上限的有效配置");
+        File.AppendAllText(store.FilePath, " ");
+        Reject<InvalidDataException>(() => store.Load(), "拒绝超过 4 MiB 的设置文件");
+        foreach (string bindings in new[] { "null", "[null]", "[{},null]" })
+        {
+            string json = "{\"Version\":1,\"LegacyMigration\":{\"PendingBindings\":" + bindings + "}}";
+            File.WriteAllText(store.FilePath, json);
+            SettingsService loaded;
+            try { loaded = new SettingsService(store); }
+            catch (InvalidDataException error) { loaded = SettingsService.ReadOnly(error.Message); }
+            Check(!loaded.CanSave && loaded.Snapshot.ThemeMode == "System", "损坏迁移记录在读取期转只读，首次快照安全");
+            Reject<InvalidOperationException>(() => loaded.SaveDeferred(Example()), "拒绝延迟覆盖旧绑定");
+            Check(File.ReadAllText(store.FilePath) == json, "损坏绑定原文件不变");
+        }
+        File.WriteAllText(store.FilePath, "{\"LegacyMigration\":{}}");
+        var compatible = new SettingsService(store);
+        var legacy = compatible.Snapshot;
+        legacy.ThemeMode = "Light";
+        compatible.Save(legacy);
+        Check(store.Load().LegacyMigration!.PendingBindings.Length == 0, "缺少迁移字段兼容保存并可重读");
 
         var blocked = new SettingsService(new JsonSettingsStore(Path.Combine(root, "blocked", "child")));
         File.WriteAllText(Path.Combine(root, "blocked"), "原有障碍物");
@@ -169,6 +188,63 @@ internal static class SettingsPersistenceSelfTest
         Check(File.ReadAllText(replaceStore.FilePath + ".previous") == previous, "替换失败未动先前设置");
         Check(Directory.GetFiles(Path.GetDirectoryName(replaceStore.FilePath)!, "*.tmp").Length == 0,
             "替换失败清理本次临时文件");
+
+        var shared = new JsonSettingsStore(Path.Combine(root, "shared"));
+        var left = new SettingsService(shared);
+        var right = new SettingsService(new JsonSettingsStore(Path.Combine(root, "shared")));
+        var leftEdit = left.Snapshot;
+        var rightEdit = right.Snapshot;
+        leftEdit.Workspace.LutPath = "A.cube";
+        rightEdit.Workspace.ReferencePath = "B.mp4";
+        System.Threading.Tasks.Parallel.Invoke(() => left.Save(leftEdit), () => right.Save(rightEdit));
+        var saved = shared.Load();
+        Check(saved.Workspace.LutPath == "A.cube" && saved.Workspace.ReferencePath == "B.mp4", "并发改同段的两个字段，重启都在");
+        var concurrent = new SettingsService(shared);
+        var stale = concurrent.Snapshot;
+        saved.ThemeMode = "Dark";
+        shared.Save(saved);
+        stale.ThemeMode = "Light";
+        Reject<IOException>(() => concurrent.Save(stale), "同字段并发冲突明确提示");
+        Check(shared.Load().ThemeMode == "Dark", "冲突不能覆盖他人更改");
+
+        var preferences = new SettingsService(shared);
+        for (int i = 0; i < 50; i++)
+        {
+            var next = preferences.Snapshot;
+            next.Workspace.LastSelectedDraft = i.ToString();
+            preferences.SaveDeferred(next);
+            next.Workspace.LastSelectedDraft = "不可污染会话";
+        }
+        Check(preferences.Snapshot.Workspace.LastSelectedDraft == "49", "延迟写的会话快照立即可见且与调用者隔离");
+        preferences.FlushAsync().GetAwaiter().GetResult();
+        Check(shared.Load().Workspace.LastSelectedDraft == "49", "退出等待最后一次偏好变更");
+        int failures = 0;
+        preferences.DeferredSaveFailed += _ => failures++;
+        using (File.Open(shared.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var badWrite = preferences.Snapshot;
+            badWrite.Workspace.LastSelectedDraft = "失败";
+            preferences.SaveDeferred(badWrite);
+            try
+            {
+                preferences.FlushAsync().GetAwaiter().GetResult();
+                throw new Exception("占用目标时延迟保存意外成功。");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Check(true, "延迟写失败由退出等待者观测");
+            }
+        }
+        Check(failures == 1 && preferences.Snapshot.Workspace.LastSelectedDraft == "49"
+            && shared.Load().Workspace.LastSelectedDraft == "49", "失败只通知一次，内存与原文件回到已提交版");
+        var retry = preferences.Snapshot;
+        retry.IngestCopyXml = true;
+        preferences.SaveDeferred(retry);
+        var immediate = preferences.Snapshot;
+        immediate.Startup.StartMinimized = true;
+        preferences.Save(immediate);
+        preferences.FlushAsync().GetAwaiter().GetResult();
+        Check(shared.Load().Startup.StartMinimized && shared.Load().IngestCopyXml, "同步保存携带未提交偏好，旧写者不能覆盖新版本");
 
         var readOnly = SettingsService.ReadOnly("合成的读取错误");
         Check(!readOnly.CanSave && readOnly.LoadError is not null, "读取失败显式暴露只读状态");

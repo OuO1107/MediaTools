@@ -16,6 +16,14 @@ using MediaTools.WinUI.Win2D;
 internal static class StudioOverhaulSelfTest
 {
     private static int _checks;
+    private static bool Isolated => MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+    private static string TestFolder(string name) => Path.Combine(MediaTools.Core.AppPaths.TestRoot, name);
+    private static string SortInput(string fixture, string name) => Isolated ? TestFolder("SorterInput") : Path.Combine(fixture, name);
+
+    private static void PreserveSortInput(string fixture, string name)
+    {
+        if (Isolated) Directory.Move(TestFolder("SorterInput"), Path.Combine(fixture, name));
+    }
     private sealed class NoDownload : IProgress<string>
     {
         public void Report(string message) => throw new InvalidOperationException("已缓存的文件不应重新下载。" + message);
@@ -87,7 +95,8 @@ internal static class StudioOverhaulSelfTest
             Directory.CreateDirectory(Path.Combine(root, "output"));
             File.WriteAllBytes(Path.Combine(source, "big.mp4"), new byte[8 * 1024 * 1024]);
             File.WriteAllBytes(Path.Combine(source, "small.jpg"), new byte[37]);
-            var service = new CardIngestService(Path.Combine(root, "output"), () => clock, _ => "fixture-A", dataDirectory: Path.Combine(root, "state"));
+            var target = Isolated ? Directory.CreateDirectory(Path.Combine(TestFolder("CardDestination"), label)).FullName : Path.Combine(root, "output");
+            var service = new CardIngestService(target, () => clock, _ => "fixture-A", dataDirectory: Path.Combine(root, "state"));
             string destination = service.GetDestination(clock);
             Check(destination.EndsWith(Path.Combine("2612", "261211")), label + "日期目录无年份层");
             var progress = new List<IngestProgress>();
@@ -110,7 +119,7 @@ internal static class StudioOverhaulSelfTest
             Check(Directory.GetFiles(source).Length == 2, label + "原卡保留完整");
             Check(!sort || session.Files.All(file => file.SortHandled), label + "整理完成状态一致");
         }
-        string sorterRoot = Path.Combine(fixture, "suffix");
+        string sorterRoot = SortInput(fixture, "suffix");
         Directory.CreateDirectory(sorterRoot);
         File.WriteAllBytes(Path.Combine(sorterRoot, "clip.MOV"), new byte[123]);
         File.WriteAllBytes(Path.Combine(sorterRoot, "photo.JPG"), new byte[77]);
@@ -128,15 +137,53 @@ internal static class StudioOverhaulSelfTest
         Check(moved.Success && moved.Copied == 1 && File.Exists(Path.Combine(sorterRoot, "photo.JPG")), "白名单真实整理不动未选文件");
         Check(moved.MarkdownReportPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
             && File.ReadAllText(moved.MarkdownReportPath).StartsWith("# 素材整理报告", StringComparison.Ordinal), "按后缀整理也生成可读 MD 报告");
-        string conflictRoot = Path.Combine(fixture, "261211 - 副本");
-        Directory.CreateDirectory(Path.Combine(conflictRoot, "261211mp4"));
+        PreserveSortInput(fixture, "suffix");
+        string conflictRoot = SortInput(fixture, "261211 - 副本");
+        Check(SortBatchNaming.BaseName("261211 - 副本") == "261211", "目标目录复用批次名清理规则");
+        string conflictFolder = Isolated ? "SorterInputmp4" : "261211mp4";
+        Directory.CreateDirectory(Path.Combine(conflictRoot, conflictFolder));
         string conflictSource = Path.Combine(conflictRoot, "same.mp4");
-        string conflictTarget = Path.Combine(conflictRoot, "261211mp4", "same.mp4");
+        string conflictTarget = Path.Combine(conflictRoot, conflictFolder, "same.mp4");
         File.WriteAllBytes(conflictSource, new byte[11]);
         File.WriteAllBytes(conflictTarget, new byte[23]);
         SortResult conflict = sorter.Run(conflictRoot, options, null, _ => { }, null);
         Check(!conflict.Success && conflict.Copied == 0 && new FileInfo(conflictSource).Length == 11 && new FileInfo(conflictTarget).Length == 23, "同名冲突不覆盖也不删除源文件");
         Check(conflict.Files.Single().TargetPath == conflictTarget, "目标目录复用既有批次名清理规则");
+        PreserveSortInput(fixture, "261211 - 副本");
+        string burst = Path.Combine(fixture, "burst");
+        string burstSource = Directory.CreateDirectory(Path.Combine(burst, "source")).FullName;
+        string burstTarget = Directory.CreateDirectory(Path.Combine(burst, "target")).FullName;
+        for (int index = 0; index < 324; index++) File.WriteAllBytes(Path.Combine(burstSource, index + ".jpg"), new byte[128]);
+        var burstService = new CardIngestService(burstTarget, () => clock, _ => "burst", dataDirectory: Path.Combine(burst, "state"));
+        var callbacks = new List<IngestProgress>();
+        var buffer = new IngestProgressBuffer();
+        using var afterLast = new CancellationTokenSource();
+        int published = 0;
+        var batch = await burstService.StartAsync(burstSource, burstService.GetDestination(clock), update =>
+        {
+            callbacks.Add(update);
+            buffer.Report(update);
+            if (update.FileCompleted && ++published == 324) afterLast.Cancel();
+            if (callbacks.Count % 19 == 0) Thread.Sleep(2);
+        }, afterLast.Token, options: new IngestOptions(CopyAndSort: false));
+        var recentEvents = buffer.DrainCompleted();
+        int regressions = callbacks.Zip(callbacks.Skip(1)).Count(pair => pair.First.BatchCopiedBytes > pair.Second.BatchCopiedBytes);
+        Console.WriteLine($"P2-08 regressions={regressions} P2-09 published={published} retained={recentEvents.Length}");
+        Check(regressions == 0 && callbacks.Last().BatchCopiedBytes == 324 * 128, "四路小文件拷贝回调单调递增且总字节准确");
+        Check(recentEvents.Length == 240 && recentEvents.Last().Index == published && published == 324, "切页期间队列只留240项，累计已落盘仍为324项");
+        using var partialVerify = new CancellationTokenSource();
+        await burstService.VerifyAsync(batch, update => { if (update.FileCompleted) partialVerify.Cancel(); }, partialVerify.Token);
+        string retryNotice = batch.VerificationError;
+        int rechecked = 0;
+        await burstService.VerifyAsync(batch, update => { if (update.FileCompleted) rechecked++; }, CancellationToken.None);
+        Console.WriteLine($"P2-07 verified={batch.AllVerified} cancelled={batch.Cancelled} successful={IngestResultPresentation.IsSuccessful(batch)} P2-10 {retryNotice} rechecked={rechecked}");
+        Check(afterLast.IsCancellationRequested && batch.AllVerified && IngestResultPresentation.IsSuccessful(batch), "末件取消后完整校验通过恢复完成状态");
+        Check(retryNotice.Contains("重新校验全批") && rechecked == 324, "中断提示与全批重新校验范围一致");
+        using (var damagedCopy = File.OpenWrite(batch.Files.First().Destination)) damagedCopy.WriteByte(1);
+        var checkedFiles = new List<IngestProgress>();
+        await burstService.VerifyAsync(batch, update => { if (update.FileCompleted) checkedFiles.Add(update); }, CancellationToken.None);
+        Check(checkedFiles.Count == 324 && checkedFiles[0].VerifiedCount == 0 && checkedFiles.Last().VerifiedCount == 323,
+            "混合副本复验仅统计本轮通过项，已处理324项，已通过323项");
         string cancelRoot = Path.Combine(fixture, "cancel");
         Directory.CreateDirectory(Path.Combine(cancelRoot, "source"));
         Directory.CreateDirectory(Path.Combine(cancelRoot, "output"));
@@ -148,6 +195,21 @@ internal static class StudioOverhaulSelfTest
         Check(stopped.Files.Single().ResultText.Contains("已取消") && !IngestResultPresentation.IsSuccessful(stopped), "取消批次中文显示且不会误报成功");
         Check(IngestResultPresentation.RetainedCopyPercent(stopped) == 0, "取消未发布文件不沿用前一批100%进度");
         Check(!Directory.GetFiles(Path.Combine(cancelRoot, "output"), "*.tmp", SearchOption.AllDirectories).Any() && !File.Exists(stopped.Files.Single().Destination), "取消时清理自有临时文件且不发布半份正式文件");
+        await cancelService.RetryAsync(stopped, stopped.Files.Single(), _ => { }, CancellationToken.None);
+        var damaged = stopped.Files.Single();
+        using (var copy = File.OpenWrite(damaged.Destination)) copy.WriteByte(1);
+        await cancelService.VerifyAsync(stopped, _ => { }, CancellationToken.None);
+        var hashes = (damaged.SourceSha256, damaged.DestinationSha256);
+        using var interrupt = new CancellationTokenSource();
+        await cancelService.VerifyAsync(stopped, _ => interrupt.Cancel(), interrupt.Token);
+        var reopened = await cancelService.LoadManifestAsync(stopped.ManifestPaths.Single());
+        var retainedCopy = reopened.Files.Single();
+        Check(interrupt.IsCancellationRequested && reopened.VerificationState == IngestVerificationState.Incomplete
+            && retainedCopy.State == IngestState.Corrupt && retainedCopy.CanRetry && hashes.Item1 != hashes.Item2
+            && hashes == (retainedCopy.SourceSha256, retainedCopy.DestinationSha256), "坏件复验取消后重开仍可补拷且保留双摘要");
+        await cancelService.RetryAsync(reopened, retainedCopy, _ => { }, CancellationToken.None);
+        await cancelService.VerifyAsync(reopened, _ => { }, CancellationToken.None);
+        Check(reopened.AllVerified, "坏件重开单项补拷后完整复验通过");
         Check(TimelinePageSupport.DescribeFailure("转换失败：videoeditor.dll，" + new string('路', 500)).Length < 100, "加密草稿失败摘要简短且可行动");
         string settingsDirectory = Path.Combine(fixture, "settings");
         var settings = new SettingsService(new JsonSettingsStore(settingsDirectory));
@@ -184,7 +246,12 @@ internal static class StudioOverhaulSelfTest
         using var process = Process.Start(start) ?? throw new IOException("无法启动本机媒体工具：" + tool);
         Task<string> output = process.StandardOutput.ReadToEndAsync();
         Task<string> error = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
+        if (!process.WaitForExit(30000))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(3000);
+            throw new TimeoutException("媒体夹具生成超时。" + tool);
+        }
         return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
     }
 
@@ -216,7 +283,7 @@ internal static class StudioOverhaulSelfTest
 
     private static void CheckDirection(string fixture)
     {
-        string root = Directory.CreateDirectory(Path.Combine(fixture, "方向")).FullName;
+        string root = Directory.CreateDirectory(SortInput(fixture, "方向")).FullName;
         var sorter = new SorterService();
         var options = new SorterOptions { SortByOrientation = true, EnableDirectMl = false, GroupMode = 1, Workers = 2 };
         string camera = Path.Combine(root, "320x180.mp4");
@@ -297,6 +364,22 @@ internal static class StudioOverhaulSelfTest
         Console.WriteLine($"ONNX {accurate.ProbeSource} score={accurate.AiConfidence} {accurate.Error}");
         Check(accurate.ProbeSource is "onnx_agrees_metadata_v1" or "visual_conflict_review" or "visual_low_confidence_review"
             && accurate.AiConfidence > 0, "准确模式对真实相机 10bit 4:2:2 MP4 实际推理");
+        if (Isolated)
+        {
+            // 隔离模式对工具实施固定路径检查，直接验证随包库，不把缺失路径交给系统搜索。
+            Check(MediaTools.Services.Orientation.InProcessMediaProbe.TryProbe(camera, out var probe)
+                && probe.Width == accurate.Width && probe.Height == accurate.Height, "随包库读取 10-bit 尺寸");
+            var frame = new MediaTools.Services.Orientation.FastKeyframeExtractor().Extract(camera, .5);
+            Check(frame.Rgb.Length == 384 * 384 * 3 && frame.Rgb.Any(value => value != 0), "随包库抽取真实 10-bit 图像");
+            using var classifier = new OnnxOrientationClassifier(TestFolder("Tools/orientation.onnx"), false);
+            var tensor = new float[frame.Rgb.Length];
+            float[] means = { .485f, .456f, .406f }, deviations = { .229f, .224f, .225f };
+            for (int i = 0; i < 384 * 384; i++)
+                for (int c = 0; c < 3; c++) tensor[c * 384 * 384 + i] = (frame.Rgb[3 * i + c] / 255f - means[c]) / deviations[c];
+            Check(classifier.Predict(tensor).Confidence > 0, "随包解码图像的实际 ONNX 推理");
+        }
+        else
+        {
         var offline = new OrientationSortOptions { OrientationMode = OrientationDetectionMode.Accurate,
             FfprobePath = Path.Combine(root, "无探测器.exe"), FfmpegPath = Path.Combine(root, "无抽帧器.exe"),
             EnableDirectMl = false, Log = Console.WriteLine };
@@ -304,8 +387,15 @@ internal static class StudioOverhaulSelfTest
         Console.WriteLine($"随包库 ONNX {native.OrientationSource} score={native.VisualScore} ffprobe={native.FfprobeProcesses} {native.Error}");
         Check(native.FfprobeProcesses == 0 && native.Width == accurate.Width && native.Height == accurate.Height && native.VisualScore > 0,
             "无外部命令时随包库可读取 10bit 422 尺寸并抽帧推理");
+        }
         options.OnnxModelPath = Path.Combine(root, "不存在.onnx");
         var unavailable = sorter.Run(root, options, null, Console.WriteLine, () => false, selected);
+        if (Isolated)
+        {
+            Check(!unavailable.Success && unavailable.Copied == 0 && Digest(camera) == original[camera]
+                && unavailable.Message.Contains("orientation.onnx"), "隔离模式拒绝未授权模型，明确原因且原件不变");
+            return;
+        }
         Check(unavailable.Review == 1 && unavailable.Copied == 0 && File.Exists(camera), "缺少模型时原件留在原位");
 #endif
         Check(unavailable.ReviewCount == 1 && unavailable.Skipped == 0, "人工确认项不重复计入已跳过");
@@ -321,10 +411,43 @@ internal static class StudioOverhaulSelfTest
         Check(split.Success && split.Outputs.Count == 4 && split.Outputs.All(File.Exists), "LUT 四路导出 " + split.Message);
         string draft = Path.Combine(fixture, "draft_content.json");
         File.WriteAllText(draft, """{"fps":25,"width":0,"height":0,"tracks":[],"materials":{}}""");
-        var conversion = new ResolveConversionService().Convert(new ResolveConversionRequest { InputPath = draft,
-            OutputDirectory = Path.Combine(fixture, "xml"), OutputTypes = "audio_df,audio_comp,video_df" });
+        var request = new ResolveConversionRequest { InputPath = draft,
+            OutputDirectory = Isolated ? TestFolder("TimelineOutput") : Path.Combine(fixture, "xml"), OutputTypes = "audio_df,audio_comp,video_df",
+            FfprobePath = Isolated ? TestFolder("Tools/ffprobe.exe") : "ffprobe" };
+        Check(!new ResolveConversionService().Convert(request).Success, "空轨不能冒充成功导出");
+        var range = new { start = 0, duration = 400000 };
+        var media = new { id = "v", type = "video", path = Path.Combine(SortInput(fixture, "方向"), "320x180.mp4"), width = 320, height = 180, duration = 400000 };
+        var clip = new { id = "c", material_id = "v", target_timerange = range, source_timerange = range, speed = 1.0 };
+        string music = Path.Combine(fixture, "music.wav");
+        Check(RunMediaTool("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", music).ExitCode == 0, "生成独立配乐");
+        var audio = new { id = "a", type = "audio", path = music, duration = 1000000 };
+        var videoTrack = new { type = "video", segments = new[] { clip } };
+        var musicTrack = new { type = "audio", segments = new[] { new { id = "music", material_id = "a", target_timerange = range, source_timerange = range } } };
+        void WriteDraft(params object[] tracks) => File.WriteAllText(draft, JsonSerializer.Serialize(new {
+            fps = 29.97, duration = 400000, draft_canvas_config = new { width = 1080, height = 1920 },
+            materials = new { videos = new[] { media }, audios = new[] { audio } }, tracks }));
+        WriteDraft(videoTrack, musicTrack);
+        var conversion = new ResolveConversionService().Convert(request);
         Check(conversion.Success && File.Exists(conversion.SummaryPath) && File.Exists(conversion.Summary.FinalXml)
             && File.Exists(conversion.Summary.BackupXml) && File.Exists(conversion.Summary.PureVideoXml), "明文草稿导出三种 XML 和摘要 " + conversion.Message);
+        static System.Xml.Linq.XElement SequenceMedia(string path) => System.Xml.Linq.XDocument.Load(path).Root!.Element("sequence")!.Element("media")!;
+        static int Clips(System.Xml.Linq.XElement sequence, string kind) => sequence.Element(kind)!.Elements("track").SelectMany(track => track.Elements("clipitem")).Count();
+        var outputs = new[] { conversion.Summary.FinalXml, conversion.Summary.BackupXml, conversion.Summary.PureVideoXml }.Select(SequenceMedia).ToArray();
+        Check(outputs.All(sequence => {
+            var format = sequence.Element("video")!.Element("format")!.Element("samplecharacteristics")!;
+            return (int)format.Element("width")! == 1080 && (int)format.Element("height")! == 1920;
+        }), "三种 XML 均保留竖版画布 1080×1920");
+        Check(outputs.All(sequence => Clips(sequence, "video") == 1) && outputs.Take(2).All(sequence => Clips(sequence, "audio") > 0)
+            && Clips(outputs[2], "audio") == 0, "带音频两版保留配乐，纯视频无独立音轨");
+        request.Timeline.Width = 1280;
+        request.Timeline.Height = 720;
+        WriteDraft(videoTrack, new { type = "audio", mute = true, segments = musicTrack.segments });
+        var manual = SequenceMedia(new ResolveConversionService().Convert(request).Summary.FinalXml);
+        Check((int)manual.Element("video")!.Element("format")!.Element("samplecharacteristics")!.Element("width")! == 1280
+            && Clips(manual, "audio") == 0, "手动覆盖尺寸优先且静音配乐不写入");
+        WriteDraft(musicTrack);
+        request.OutputTypes = "video_df";
+        Check(!new ResolveConversionService().Convert(request).Success, "仅配乐输入不能发布空的纯视频序列");
     }
 
     private static void CheckLegacy(string fixture)
@@ -340,6 +463,13 @@ internal static class StudioOverhaulSelfTest
         Check(settings.LegacyMigration is { HotkeyNeedsRebind: true, StartupHandoffPending: true, PendingBindings.Length: 1 }
             && !settings.Startup.StartWithWindows, "旧自启等待确认，缺少身份的目标等待重绑");
         var preferences = new BossKeyPreferences(destination);
+        if (Isolated)
+        {
+            Check(!new BossKeyChord(2, 123).IsValid && BossKeyChord.Default.IsValid && !preferences.CanSave
+                && preferences.LoadError != null && settings.LegacyMigration!.HotkeyNeedsRebind,
+                "隔离模式保留旧 F12 待重绑标志，拒绝注册和写入真实偏好");
+            return;
+        }
         Check(preferences.RequiresHotkeyRebind && preferences.LoadError != null && preferences.CanSave, "旧 F12 不会自动注册");
         preferences.Save(BossKeyChord.Default);
         Check(!preferences.RequiresHotkeyRebind && new BossKeyPreferences(destination).LoadError is null, "重新录键后允许启动");

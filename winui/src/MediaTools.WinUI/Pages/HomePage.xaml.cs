@@ -30,17 +30,33 @@ public sealed partial class HomePage : Page
     private HomeDraft[] _drafts = [];
     private string _chord = string.Empty;
     private double _capacity;
-    private readonly Image _draftCover = new() { Height = 72, Stretch = Stretch.UniformToFill, Visibility = Visibility.Collapsed };
+    private readonly Image _draftCoverBackdrop = new() { Stretch = Stretch.UniformToFill, Opacity = 0.28 };
+    private readonly Border _draftCoverVeil = new();
+    private readonly Image _draftCover = new() { Stretch = Stretch.UniformToFill };
+    private readonly Border _draftCoverFrame = new()
+    {
+        MinHeight = 82,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch,
+        CornerRadius = new CornerRadius(8),
+        BorderThickness = new Thickness(1),
+        Visibility = Visibility.Collapsed
+    };
     public HomePage()
     {
         InitializeComponent();
         UiErrorBlackBox.Attach(this, "概览");
-        if (DraftTile.Content is StackPanel draftPanel)
-            draftPanel.Children.Insert(draftPanel.Children.IndexOf(DraftCanvas), _draftCover);
+        var coverLayer = new Grid();
+        coverLayer.Children.Add(_draftCoverBackdrop);
+        coverLayer.Children.Add(_draftCoverVeil);
+        coverLayer.Children.Add(_draftCover);
+        _draftCoverFrame.Child = coverLayer;
+        ApplyDraftCoverTheme();
+        DraftCoverHost.Children.Add(_draftCoverFrame);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_draftCover, "最近草稿真实封面");
         NavigationCacheMode = NavigationCacheMode.Required;
         SizeChanged += (_, _) => ApplyLayout();
-        ActualThemeChanged += (_, _) => { MiniKeys.Children.Clear(); ShowStatus(); DrawDraft(); };
+        ActualThemeChanged += (_, _) => { ApplyDraftCoverTheme(); MiniKeys.Children.Clear(); ShowStatus(); DrawDraft(); foreach (var a in new[] { SorterArrow, IngestArrow, LutArrow, DraftArrow, BossArrow }) StudioMotion.TintShapes(a, ResourceBrush("StudioTextTertiaryBrush"), 0); };
         _clock.Tick += (_, _) => ShowClock();
         _status.Tick += async (_, _) => { ShowStatus(); await RefreshAsync(); };
         Loaded += (_, _) => InstallCardMotion();
@@ -76,7 +92,7 @@ public sealed partial class HomePage : Page
             {
                 var cards = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                     ? (IReadOnlyList<RemovableCard>)Array.Empty<RemovableCard>() : CardIngestService.GetRemovableDrives();
-                string name = "尚未插入存储卡", detail = "拷入素材，可选按后缀整理", capacity = "等待插入存储卡"; double used = 0;
+                string name = "尚未插入存储卡", detail = "只读拷入 · 按后缀自动归类", capacity = "等待插入存储卡"; double used = 0;
                 if (cards.Count > 0)
                 {
                     var first = cards[0]; name = first.DisplayName;
@@ -94,7 +110,7 @@ public sealed partial class HomePage : Page
             {
                 _drafts = data.drafts; _lastDraftRead = DateTime.Now;
                 DraftName.Text = _drafts.FirstOrDefault()?.Entry.Title ?? "尚未发现剪映草稿";
-                DraftDetail.Text = _drafts.FirstOrDefault()?.Detail ?? "剪映转达芬奇";
+                DraftDetail.Text = _drafts.FirstOrDefault()?.Detail ?? "剪映草稿转达芬奇 XML";
                 await ShowDraftCoverAsync(_drafts.FirstOrDefault());
                 MainWindow.ActiveShell?.ReplaceCommands("home-drafts", _drafts.Select(d => new StudioCommand("剪映草稿", d.Entry.Title, () => MainWindow.ActiveShell?.NavigateTo("timeline", d.Entry.JsonPath), d.Entry.ProjectPath, "draft:" + d.Entry.JsonPath)));
                 DrawDraft();
@@ -106,12 +122,13 @@ public sealed partial class HomePage : Page
     }
     private Brush ResourceBrush(string key)
     {
-        // 主题字典必须按当前页面主题读取；强调色实例仍由 AccentResources 统一更新。
         var resources = Application.Current.Resources;
-        foreach (var dictionary in resources.MergedDictionaries)
+        string theme = MediaTools.WinUI.StudioAccessibility.HighContrast
+            ? "HighContrast" : ActualTheme == ElementTheme.Light ? "Light" : "Default";
+        var merged = resources.MergedDictionaries;
+        for (int i = merged.Count - 1; i >= 0; i--)
         {
-            string theme = MediaTools.WinUI.StudioAccessibility.HighContrast
-                ? "HighContrast" : ActualTheme == ElementTheme.Light ? "Light" : "Default";
+            var dictionary = merged[i];
             if (dictionary.ThemeDictionaries.TryGetValue(theme, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush) return brush;
             if (dictionary.TryGetValue(key, out var direct) && direct is Brush directBrush) return directBrush;
         }
@@ -122,28 +139,55 @@ public sealed partial class HomePage : Page
         if (!_active || MainWindow.ActiveShell is not MainWindow shell) return;
         ShowClock();
         var boss = shell.BossKey.Snapshot;
-        BossState.Text = boss.Hidden ? "已隐藏" : boss.Connected ? "守护中" : "未启动";
-        BossState.Foreground = ResourceBrush(boss.Hidden ? "StudioWarningBrush" : boss.Connected ? "StudioSuccessBrush" : "StudioTextSecondaryBrush");
-        var bindings = boss.Bindings;
-        BossTarget.Text = bindings.Length > 0 ? $"→ {bindings[0].Title} 等 {bindings.Length} 个窗口" : "→ 未绑定窗口";
+        BossState.Text = boss.Summary;
+        BossState.Foreground = ResourceBrush(boss.SummaryBrush);
+        var bindings = boss.Connected ? boss.Bindings : shell.BossKey.Preferences.Bindings;
+        string firstTitle = bindings.Length > 0
+            ? (string.IsNullOrWhiteSpace(bindings[0].Title) ? bindings[0].ProcessName : bindings[0].Title)
+            : string.Empty;
+        BossTarget.Text = bindings.Length == 0 ? "→ 未绑定窗口"
+            : bindings.Length == 1 ? $"→ {firstTitle}"
+            : $"→ {firstTitle} 等 {bindings.Length} 个窗口";
         string chord = (boss.Connected && boss.Registered ? boss.ActualChord : shell.BossKey.Preferences.Saved).ToString();
-        if (_chord != chord || MiniKeys.Children.Count == 0)
+        bool spaciousKeys = ActualWidth >= 1440;
+        string chordKey = chord + (spaciousKeys ? "|L" : "|M");
+        if (_chord != chordKey || MiniKeys.Children.Count == 0)
         {
-            _chord = chord; MiniKeys.Children.Clear();
+            _chord = chordKey; MiniKeys.Children.Clear();
             var keys = chord.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            double capH = spaciousKeys ? 38 : 32;
+            double fontSize = spaciousKeys ? 13 : 11.5;
+            double padX = spaciousKeys ? 12 : 9;
             foreach (string key in keys)
             {
                 bool modifier = key is "Ctrl" or "Alt" or "Shift" or "Win";
-                var gradient = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
-                if (modifier)
+                // 3B 零渐变纯实底键帽 + 1px 精雕细边框 + 2px 实体厚度边
+                var keycap = new Border
                 {
-                    gradient.GradientStops.Add(new GradientStop { Offset = 0, Color = ((SolidColorBrush)ResourceBrush("StudioKeycapTopBrush")).Color });
-                    gradient.GradientStops.Add(new GradientStop { Offset = 1, Color = ((SolidColorBrush)ResourceBrush("StudioKeycapBottomBrush")).Color });
-                }
-                var keycap = new Border { Height = 34, MinWidth = 34, CornerRadius = new(8), Padding = new(0,0,0,3),
+                    Height = capH,
+                    MinWidth = capH,
+                    CornerRadius = new(7),
+                    Padding = new(0, 0, 0, 2),
                     Background = ResourceBrush(modifier ? "StudioKeycapSideBrush" : "StudioAccentKeycapSideBrush"),
-                    Child = new Border { CornerRadius = new(8), Padding = new(9,0,9,0), Background = modifier ? gradient : ResourceBrush("StudioAccentBrush"),
-                        Child = new TextBlock { Text = key, FontSize = 11.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = new FontFamily("Cascadia Mono"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Foreground = ResourceBrush(modifier ? "StudioTextPrimaryBrush" : "StudioTextOnAccentBrush") } } };
+                    Child = new Border
+                    {
+                        CornerRadius = new(6),
+                        Padding = new(padX, 0, padX, 0),
+                        BorderThickness = new(1),
+                        BorderBrush = ResourceBrush(modifier ? "StudioBorderStrongBrush" : "StudioAccentBrush"),
+                        Background = ResourceBrush(modifier ? "StudioKeycapTopBrush" : "StudioAccentBrush"),
+                        Child = new TextBlock
+                        {
+                            Text = key,
+                            FontSize = fontSize,
+                            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                            FontFamily = new FontFamily("Cascadia Mono"),
+                            VerticalAlignment = VerticalAlignment.Center,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            Foreground = ResourceBrush(modifier ? "StudioTextPrimaryBrush" : "StudioTextOnAccentBrush")
+                        }
+                    }
+                };
                 MiniKeys.Children.Add(keycap);
             }
         }
@@ -151,18 +195,42 @@ public sealed partial class HomePage : Page
     private void DrawDraft()
     {
         DraftCanvas.Children.Clear();
-        if (_drafts.FirstOrDefault() is not HomeDraft draft || draft.Duration <= 0) return;
+        bool hasTracks = _drafts.FirstOrDefault() is HomeDraft draft && draft.Duration > 0 && draft.Segments.Any();
+        // 无有效轨道且已展示封面时折叠空轨道区，避免卡片底部留出大段空白，同时让封面高度更舒展。
+        bool showCanvas = hasTracks || _draftCoverFrame.Visibility != Visibility.Visible;
+        DraftCanvas.Visibility = showCanvas ? Visibility.Visible : Visibility.Collapsed;
+        DraftCoverHost.Visibility = _draftCoverFrame.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        if (!hasTracks || _drafts.FirstOrDefault() is not HomeDraft current) return;
         double width = DraftCanvas.ActualWidth;
-        foreach (var segment in draft.Segments)
+        double height = DraftCanvas.ActualHeight > 0 ? DraftCanvas.ActualHeight : DraftCanvas.Height;
+        if (width <= 0) return;
+        DraftCanvas.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, width, height) };
+        foreach (var segment in current.Segments)
         {
-            var block = new Border { Width = Math.Max(1, Math.Min(width, segment.Duration / draft.Duration * width)), Height = 10, CornerRadius = new(2), Background = ResourceBrush(segment.Row == 1 ? "StudioAccentBorderBrush" : "StudioBorderStrongBrush") };
-            Canvas.SetLeft(block, segment.Start / draft.Duration * width); Canvas.SetTop(block, segment.Row * 16); DraftCanvas.Children.Add(block);
+            if (segment.Row < 0 || segment.Row * 16 + 10 > height) continue;
+            double left = Math.Clamp(segment.Start / current.Duration * width, 0, width);
+            double blockWidth = Math.Max(1, Math.Min(segment.Duration / current.Duration * width, width - left));
+            var block = new Border { Width = blockWidth, Height = 10, CornerRadius = new(2), Background = ResourceBrush(segment.Row == 1 ? "StudioAccentBorderBrush" : "StudioBorderStrongBrush") };
+            Canvas.SetLeft(block, left); Canvas.SetTop(block, segment.Row * 16); DraftCanvas.Children.Add(block);
         }
     }
+    private void ApplyDraftCoverTheme()
+    {
+        // 竖屏封面采用同图低不透明度柔光铺底 + 主题薄雾罩层，取代浅色模式下突兀的纯黑左右柱边。
+        bool isLight = ActualTheme == ElementTheme.Light && !MediaTools.WinUI.StudioAccessibility.HighContrast;
+        _draftCoverFrame.Background = ResourceBrush("StudioSurfaceInsetBrush");
+        _draftCoverFrame.BorderBrush = ResourceBrush("StudioBorderBrush");
+        _draftCoverBackdrop.Opacity = isLight ? 0.24 : 0.30;
+        _draftCoverVeil.Background = new SolidColorBrush(isLight
+            ? global::Windows.UI.Color.FromArgb(165, 243, 244, 246)
+            : global::Windows.UI.Color.FromArgb(155, 14, 14, 18));
+    }
+
     private async Task ShowDraftCoverAsync(HomeDraft? draft)
     {
         _draftCover.Source = null;
-        _draftCover.Visibility = Visibility.Collapsed;
+        _draftCoverBackdrop.Source = null;
+        _draftCoverFrame.Visibility = Visibility.Collapsed;
         string? path = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? null : draft?.CoverPath;
         if (path is null)
         {
@@ -176,8 +244,13 @@ public sealed partial class HomePage : Page
             var bitmap = new BitmapImage { DecodePixelWidth = 480 };
             await bitmap.SetSourceAsync(stream);
             if (_drafts.FirstOrDefault() != draft) return;
+            bool portrait = bitmap.PixelHeight > bitmap.PixelWidth;
+            _draftCover.Stretch = portrait ? Stretch.Uniform : Stretch.UniformToFill;
             _draftCover.Source = bitmap;
-            _draftCover.Visibility = Visibility.Visible;
+            _draftCoverBackdrop.Source = portrait ? bitmap : null;
+            _draftCoverBackdrop.Visibility = _draftCoverVeil.Visibility = portrait ? Visibility.Visible : Visibility.Collapsed;
+            _draftCoverFrame.Visibility = Visibility.Visible;
+            DrawDraft();
             MediaTools.Core.Logging.AppLog.Info("首页03卡", $"草稿={draft!.Entry.Title} 封面来源={path} 解码尺寸={bitmap.PixelWidth}x{bitmap.PixelHeight}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException)
@@ -190,16 +263,15 @@ public sealed partial class HomePage : Page
     private void OnRecentDraft(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.NavigateTo("timeline", _drafts.FirstOrDefault()?.Entry.JsonPath);
     private void OnFolderDragOver(object sender, DragEventArgs args)
     { args.Handled = true; args.AcceptedOperation = args.DataView.Contains(StandardDataFormats.StorageItems) ? DataPackageOperation.Copy : DataPackageOperation.None; }
-        private async void OnFolderDrop(object sender, DragEventArgs args)
+    private async void OnFolderDrop(object sender, DragEventArgs args)
+    {
+        args.Handled = true;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
         {
-            args.Handled = true;
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-            {
-                MainWindow.ActiveShell?.ShowToast("隔离模式未接收外部素材目录。");
-                return;
-            }
-            var deferral = args.GetDeferral();
-
+            MainWindow.ActiveShell?.ShowToast("隔离模式未接收外部素材目录。");
+            return;
+        }
+        var deferral = args.GetDeferral();
         try
         {
             if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
@@ -212,25 +284,53 @@ public sealed partial class HomePage : Page
     }
     private void ApplyLayout()
     {
-        bool narrow = ActualWidth < 760, wide = ActualWidth >= 1080;
-        PageContent.Padding = narrow ? new(14,18,14,30) : wide ? new(38,30,38,44) : new(22,24,22,36);
+        double w = ActualWidth, h = ActualHeight;
+        bool narrow = w < 760, wide = w >= 1080, spacious = w >= 1440;
+        bool stretchHeight = !narrow && h >= (wide ? 560 : 720);
+        PageContent.Padding = narrow ? new(14, 14, 14, 20) : spacious ? new(34, 20, 34, 28) : wide ? new(28, 16, 28, 24) : new(20, 16, 20, 22);
+        // 桌面视口关闭垂直滚动，让 ScrollViewer 传入有限视口高度，Bento 两行按 1* 等比随窗口缩放；
+        // 避免竖屏草稿封面在无限高度测量下撑破第 2 行或在大屏底部留下空白。
+        HomeScroll.VerticalScrollBarVisibility = stretchHeight ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        HomeScroll.VerticalScrollMode = stretchHeight ? ScrollMode.Disabled : ScrollMode.Enabled;
+        HomeScroll.VerticalContentAlignment = stretchHeight ? VerticalAlignment.Stretch : VerticalAlignment.Top;
+        if (stretchHeight && HomeScroll.VerticalOffset > 0) HomeScroll.ChangeView(null, 0, null, true);
+        _draftCoverFrame.MaxHeight = stretchHeight ? double.PositiveInfinity : 148;
         Grid.SetRow(ClockPanel, narrow ? 1 : 0); Grid.SetColumn(ClockPanel, narrow ? 0 : 1);
-        Greeting.FontSize = narrow ? 28 : 40;
-        Greeting.LineHeight = narrow ? 30 : 42;
+        ClockPanel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        Greeting.FontSize = narrow ? 24 : spacious ? 34 : 30;
+        Greeting.LineHeight = narrow ? 28 : spacious ? 38 : 34;
+        double gap = spacious ? 16 : 12;
+        Bento.ColumnSpacing = Bento.RowSpacing = gap;
         Bento.ColumnDefinitions.Clear(); Bento.RowDefinitions.Clear();
         if (narrow) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-        else { Bento.ColumnDefinitions.Add(new() { Width = new(wide ? 1.25 : 1.15, GridUnitType.Star) }); Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); }
-        for (int i = 0; i < (narrow ? 5 : wide ? 2 : 3); i++) Bento.RowDefinitions.Add(new() { Height = GridLength.Auto, MinHeight = narrow ? 0 : i == 0 ? 210 : 200 });
+        else
+        {
+            Bento.ColumnDefinitions.Add(new() { Width = new(wide ? 1.22 : 1.15, GridUnitType.Star) });
+            Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+            if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        }
+        int rowCount = narrow ? 5 : wide ? 2 : 3;
+        for (int i = 0; i < rowCount; i++)
+        {
+            Bento.RowDefinitions.Add(new()
+            {
+                Height = stretchHeight ? new GridLength(1, GridUnitType.Star) : GridLength.Auto,
+                MinHeight = narrow ? 0 : stretchHeight ? 164 : i == 0 ? 192 : 184
+            });
+        }
         Place(SorterTile, 0, 0, narrow ? 1 : 2); Place(IngestTile, narrow ? 1 : 0, narrow ? 0 : 1);
         Place(LutTile, narrow ? 2 : wide ? 0 : 1, narrow ? 0 : wide ? 2 : 1);
         Place(DraftTile, narrow ? 3 : wide ? 1 : 2, narrow || !wide ? 0 : 1);
         Place(BossTile, narrow ? 4 : wide ? 1 : 2, narrow ? 0 : wide ? 2 : 1);
-        SorterTile.MinHeight = narrow ? 270 : 422;
+        SorterTile.MinHeight = narrow ? 248 : stretchHeight ? 340 : 388;
+        Thickness tilePad = spacious ? new(20) : new(16);
+        foreach (var tile in new[] { SorterTile, IngestTile, LutTile, DraftTile, BossTile }) tile.Padding = tilePad;
+        if (_active) ShowStatus();
     }
     private static void Place(FrameworkElement element, int row, int column, int span = 1) { Grid.SetRow(element, row); Grid.SetColumn(element, column); Grid.SetRowSpan(element, span); }
 
     internal void Reveal()
-    { StudioMotion.Reveal(GreetingGrid, 0, fadeIn: false); StudioMotion.Reveal(Workflow, 40, fadeIn: false); StudioMotion.Reveal(Bento, 80, fadeIn: false); }
+    { StudioMotion.Reveal(GreetingGrid, 0, fadeIn: false); StudioMotion.Reveal(Workflow, 30, fadeIn: false); StudioMotion.Reveal(Bento, 60, fadeIn: false); }
     private bool _cardMotionInstalled;
     private void InstallCardMotion()
     {
@@ -240,8 +340,8 @@ public sealed partial class HomePage : Page
         {
             void Hover(bool over)
             {
-                StudioMotion.Translate(pair.Item2, over ? new(2,-2,0) : Vector3.Zero, 250);
-                StudioMotion.TintShapes(pair.Item2, ResourceBrush(over ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 250);
+                StudioMotion.SpringTranslate(pair.Item2, over ? new(2, -2, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 42);
+                StudioMotion.TintShapes(pair.Item2, ResourceBrush(over ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 180);
             }
             pair.Item1.PointerEntered += (_, _) => Hover(true);
             pair.Item1.PointerExited += (_, _) => Hover(false);
@@ -250,31 +350,43 @@ public sealed partial class HomePage : Page
         SorterTile.PointerExited += (_, _) => AnimateFrames(false);
     }
     private bool _framesHovered;
+    private void ComputeFrameSizes(bool over, out double lw, out double lh, out double pw, out double ph)
+    {
+        double fw = Math.Max(80, Frames.ActualWidth);
+        double fh = Math.Max(80, Frames.ActualHeight);
+        double maxLw = fw * (over ? .72 : .68);
+        double maxLh = fh * (over ? .74 : .68);
+        lw = Math.Min(maxLw, maxLh * 16.0 / 9.0);
+        lh = lw * 9.0 / 16.0;
+        double maxPh = fh * (over ? .84 : .78);
+        double maxPw = fw * (over ? .46 : .42);
+        ph = Math.Min(maxPh, maxPw * 16.0 / 9.0);
+        pw = ph * 9.0 / 16.0;
+    }
     private void OnFramesSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        LandscapeFrame.Width = Frames.ActualWidth * .62; LandscapeFrame.Height = LandscapeFrame.Width * 9 / 16;
-        PortraitFrame.Height = Frames.ActualHeight * .72; PortraitFrame.Width = PortraitFrame.Height * 9 / 16;
-        AnimateFrames(_framesHovered);
+        ComputeFrameSizes(_framesHovered, out double lw, out double lh, out double pw, out double ph);
+        LandscapeFrame.Width = lw; LandscapeFrame.Height = lh;
+        PortraitFrame.Width = pw; PortraitFrame.Height = ph;
     }
     private void AnimateFrames(bool over)
     {
         _framesHovered = over;
-        double landscapeWidth = Frames.ActualWidth * (over ? .66 : .62);
-        double portraitHeight = Frames.ActualHeight * (over ? .78 : .72);
+        ComputeFrameSizes(over, out double landscapeWidth, out double landscapeHeight, out double portraitWidth, out double portraitHeight);
         if (!StudioMotion.Enabled)
         {
-            LandscapeFrame.Width = landscapeWidth; LandscapeFrame.Height = landscapeWidth * 9 / 16;
-            PortraitFrame.Height = portraitHeight; PortraitFrame.Width = portraitHeight * 9 / 16;
+            LandscapeFrame.Width = landscapeWidth; LandscapeFrame.Height = landscapeHeight;
+            PortraitFrame.Height = portraitHeight; PortraitFrame.Width = portraitWidth;
             return;
         }
         var story = new Storyboard();
         void Animate(FrameworkElement target, string property, double value)
         {
-            var animation = StudioMotion.DoubleTrack(value, 600, cssEase: false);
+            var animation = StudioMotion.DoubleTrack(value, 360, cssEase: false);
             Storyboard.SetTarget(animation, target); Storyboard.SetTargetProperty(animation, property); story.Children.Add(animation);
         }
-        Animate(LandscapeFrame, "Width", landscapeWidth); Animate(LandscapeFrame, "Height", landscapeWidth * 9 / 16);
-        Animate(PortraitFrame, "Height", portraitHeight); Animate(PortraitFrame, "Width", portraitHeight * 9 / 16);
+        Animate(LandscapeFrame, "Width", landscapeWidth); Animate(LandscapeFrame, "Height", landscapeHeight);
+        Animate(PortraitFrame, "Height", portraitHeight); Animate(PortraitFrame, "Width", portraitWidth);
         story.Begin();
     }
     private void OnCapacitySizeChanged(object sender, SizeChangedEventArgs args) => UpdateCapacity();

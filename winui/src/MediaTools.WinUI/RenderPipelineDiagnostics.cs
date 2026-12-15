@@ -26,22 +26,27 @@ internal sealed class RenderPipelineDiagnostics : IDisposable
     private readonly Stopwatch _elapsed = Stopwatch.StartNew();
     private long _frames;
     private int _samples;
-    private bool _disposed;
+    private bool _disposed, _capturing;
+    private DateTime _lastRequest;
+    private readonly bool _snapshots;
 
     internal static RenderPipelineDiagnostics? TryStart(Window window, FrameworkElement root, Frame frame)
     {
         string? mode = Environment.GetEnvironmentVariable("MEDIATOOLS_RENDER_DIAGNOSTICS");
-        if (mode is not ("passive" or "probe")) return null;
-        try { return new(window, root, frame, mode == "probe"); }
+        bool snapshots = mode == "isolated-snapshots" && MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+        if (!snapshots && mode is not ("passive" or "probe")) return null;
+        try { return new(window, root, frame, mode == "probe", snapshots); }
         catch (Exception error) { StartupTrace.Failure("RenderDiag.Start.failed", error); return null; }
     }
 
-    private RenderPipelineDiagnostics(Window window, FrameworkElement root, Frame frame, bool probe)
+    private RenderPipelineDiagnostics(Window window, FrameworkElement root, Frame frame, bool probe, bool snapshots)
     {
         _root = root;
         _frame = frame;
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
         _probe = probe;
+        _snapshots = snapshots;
+        if (snapshots) _timer.Interval = TimeSpan.FromMilliseconds(200);
         Log("Start", $"mode={(probe ? "probe" : "passive")} qpcFrequency={Stopwatch.Frequency} appWindowId={window.AppWindow.Id.Value}");
         _timer.Tick += OnTick;
         CompositionTarget.Rendering += OnRendering;
@@ -53,6 +58,11 @@ internal sealed class RenderPipelineDiagnostics : IDisposable
 
     private void OnTick(object? sender, object args)
     {
+        if (_snapshots)
+        {
+            if (!_capturing) _ = CaptureIsolatedAsync();
+            return;
+        }
         Sample();
         if (_probe && _samples == 6) Log("Commit.skipped", "C4单因素诊断：本包probe仅执行离屏渲染，不请求合成提交");
         if (_probe && _samples == 11)
@@ -116,6 +126,35 @@ internal sealed class RenderPipelineDiagnostics : IDisposable
                 pending.Push(VisualTreeHelper.GetChild(current, child));
         }
         return $"nodes={nodes} loaded={loaded} nonzeroLayout={nonzero} nonemptyTextBlocks={text} capped={pending.Count > 0}";
+    }
+
+    // 私有桌面下 PrintWindow 可能一直是首帧。只在显式隔离诊断模式响应固定文件请求。
+    private async Task CaptureIsolatedAsync()
+    {
+        string request = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "snapshot.request");
+        if (!File.Exists(request) || !MediaTools.Core.AppPaths.IsPathWithinTestRoot(request)) return;
+        _capturing = true;
+        try
+        {
+            DateTime created = File.GetLastWriteTimeUtc(request);
+            if (_lastRequest == created) return;
+            _lastRequest = created;
+            string path = Path.Combine(MediaTools.Core.AppPaths.TestRoot, $"snapshot-{Guid.NewGuid():N}.png");
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(_root);
+            var pixels = await bitmap.GetPixelsAsync();
+            var data = new byte[pixels.Length];
+            using (var reader = DataReader.FromBuffer(pixels)) reader.ReadBytes(data);
+            if (_disposed || !MediaTools.Core.AppPaths.IsPathWithinTestRoot(path)) return;
+            using var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            using var output = file.AsRandomAccessStream();
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
+            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, 96, 96, data);
+            await encoder.FlushAsync();
+        }
+        catch (Exception error) { Failure("IsolatedSnapshot", error); }
+        finally { _capturing = false; }
     }
 
     private async Task ProbeBitmapAsync()

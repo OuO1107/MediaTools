@@ -39,9 +39,15 @@ namespace MediaTools.WinUI.Pages
         private bool _updatingOptions = true;
         private BossKeyBinding[] _displayedBindings = Array.Empty<BossKeyBinding>();
         private readonly HashSet<string> _pickerSelection = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _pickerPinnedIds = new(StringComparer.Ordinal);
         private readonly HashSet<string> _pickerVisibleIds = new(StringComparer.Ordinal);
+        private string _pickerSortMode = "selected";
         private BossKeyBinding[] _pickerCandidates = Array.Empty<BossKeyBinding>();
-        private readonly Dictionary<string, ImageSource?> _iconCache = new(StringComparer.OrdinalIgnoreCase);
+        private BossKeyBinding[] _pickerOffline = Array.Empty<BossKeyBinding>();
+        private const int IconCapacity = 128;
+        private const int IconRetryMilliseconds = 3000;
+        private readonly Dictionary<string, (ImageSource? Icon, long RetryAt)> _iconCache = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Queue<string> _iconOrder = new();
         private readonly Dictionary<string, Task<ImageSource?>> _iconPending = new(StringComparer.OrdinalIgnoreCase);
         private BossKeyPreset[] _displayedPresets = Array.Empty<BossKeyPreset>();
         private string _displayedPresetId = "";
@@ -55,7 +61,9 @@ namespace MediaTools.WinUI.Pages
         private bool _updatingPicker;
         private bool _pickerAccepted;
         private bool _pickerDialogOpen;
+        private ContentDialog? _legacyDialog;
         private readonly List<UIElement> _pickerRoots = new();
+        private readonly HashSet<Popup> _existingPopups = new();
         private int _filterVersion;
         private readonly BossKeyRecordingGuard _recordingGuard = new();
 
@@ -63,14 +71,22 @@ namespace MediaTools.WinUI.Pages
         {
             InitializeComponent();
             UiErrorBlackBox.Attach(this, "老板键");
-            ActualThemeChanged += (_, _) => { _displayedChord = null; _deskBindings = null; UpdateControls(); };
+            ActualThemeChanged += (_, _) =>
+            {
+                _displayedChord = null;
+                _deskBindings = null;
+                RefreshInfoBarTheme(CompatibilityInfo);
+                RefreshInfoBarTheme(ActionInfo);
+                RefreshInfoBarTheme(ConnectionInfo);
+                UpdateControls();
+            };
             NavigationCacheMode = NavigationCacheMode.Required;
             _controller = MainWindow.ActiveShell?.BossKey ?? throw new InvalidOperationException("主窗口老板键宿主尚未就绪。");
             _candidate = _controller.Preferences.Saved;
             _timer = DispatcherQueue.CreateTimer();
             _timer.Interval = TimeSpan.FromMilliseconds(400);
             _timer.Tick += (_, _) => { if (!_pickerDialogOpen) UpdateControls(); };
-            Unloaded += (_, _) => { ClearDeskVisuals(); _deskBindings = null; };
+            Unloaded += (_, _) => { CancelPicker(); _legacyDialog?.Hide(); ClearDeskVisuals(); _deskBindings = null; };
             if (_controller.Preferences.LoadError is string error)
                 Notice(error, _controller.Preferences.IsIsolatedReadOnly ? InfoBarSeverity.Informational : InfoBarSeverity.Error);
             RefreshPendingWindows();
@@ -105,7 +121,11 @@ namespace MediaTools.WinUI.Pages
                 var dialog = new ContentDialog { XamlRoot = XamlRoot, Content = list, Title = "选择要重新绑定的窗口",
                     PrimaryButtonText = "绑定", CloseButtonText = "取消", IsPrimaryButtonEnabled = false };
                 list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedItem is BossKeyBinding;
-                if (await dialog.ShowAsync() != ContentDialogResult.Primary || list.SelectedItem is not BossKeyBinding chosen
+                _legacyDialog = dialog;
+                ContentDialogResult action;
+                try { action = await dialog.ShowAsync(); }
+                finally { _legacyDialog = null; }
+                if (action != ContentDialogResult.Primary || list.SelectedItem is not BossKeyBinding chosen
                     || !_recordingGuard.CanComplete(generation)) return;
                 BossKeyBinding? FindBinding() => _controller.Preferences.Bindings.FirstOrDefault(item =>
                     item.Handle == chosen.Handle && item.ProcessId == chosen.ProcessId && item.ProcessStartTicks == chosen.ProcessStartTicks);
@@ -127,6 +147,9 @@ namespace MediaTools.WinUI.Pages
         {
             _visible = false; _recordingGuard.Navigate(false); _timer.Stop();
             StudioMotion.Pulse(RecordDot, false, 1000);
+            DetailsFlyout.Hide();
+            _legacyDialog?.Hide();
+            CancelPicker();
             if (_recording) _ = CancelRecordingAsync();
             base.OnNavigatedFrom(args);
         }
@@ -134,17 +157,17 @@ namespace MediaTools.WinUI.Pages
         private void UpdateControls()
         {
             BossKeyViewState state = _controller.Snapshot;
-            ConnectionInfo.Title = state.Lifecycle;
             ConnectionInfo.Message = string.Empty;
             bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
             if (testIsolation && _recording) { _recording = false; _candidate = _controller.Preferences.Saved; }
             if (testIsolation) state = new BossKeyViewState("隔离模式", "老板键控制与热键已禁用；不会读取或恢复正式窗口。", false, false,
                 _controller.Preferences.Saved, false, false, false, true, 0);
+            ConnectionInfo.Title = state.Summary;
             StateDetailText.Text = state.Lifecycle == "未启动" ? string.Empty
                 : state.Detail + (state.Error != 0 ? $" Windows错误：{state.Error}。" : "");
-            if (state.Hidden) StateDetailText.Text += $"已隐藏 {state.HiddenCount} 个窗口。";
-            ConnectionInfo.Severity = state.Connected && state.Registered ? InfoBarSeverity.Success
-                : state.Lifecycle is "提权被拒" or "连接中断" ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+            if (state.Hidden) StateDetailText.Text += $"待恢复 {state.HiddenCount} 个窗口。";
+            ConnectionInfo.Severity = state.IsArmed && state.Ok ? InfoBarSeverity.Success
+                : (state.Connected && !state.Ok) || state.Lifecycle is "提权被拒" or "连接中断" ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
             SavedKeyText.Text = _controller.Preferences.IsIsolatedReadOnly ? "隔离模式下未读取已保存的热键"
                 : _controller.Preferences.RequiresHotkeyRebind ? "旧热键待重录：" + _controller.Preferences.Saved
                 : _controller.Preferences.LoadError is not null
@@ -156,14 +179,16 @@ namespace MediaTools.WinUI.Pages
             CandidateKeyText.Text = _recording ? "请按新组合……Esc取消，旧键暂不响应。" : "候选热键：" + _candidate;
             CandidateKeyText.Visibility = _recording || _candidate != _controller.Preferences.Saved
                 ? Visibility.Visible : Visibility.Collapsed;
-            HeaderStatus.Text = state.Hidden ? "已隐藏" : state.Connected ? "守护中" : state.Lifecycle;
-            Brush statusBrush = (Brush)Application.Current.Resources[state.Hidden ? "StudioWarningBrush" : state.Connected && state.Registered ? "StudioSuccessBrush" : "StudioTextSecondaryBrush"];
-            HeaderStatus.Foreground = HeaderStatusDot.Fill = statusBrush;
-            HeaderStatusPill.BorderBrush = new SolidColorBrush(ThemeColor(state.Hidden ? "StudioWarningBrush" : state.Connected && state.Registered ? "StudioSuccessBrush" : "StudioTextSecondaryBrush")) { Opacity = .25 };
-            HeaderStatusPill.Background = new SolidColorBrush(ThemeColor(state.Hidden ? "StudioWarningBrush" : state.Connected && state.Registered ? "StudioSuccessBrush" : "StudioTextSecondaryBrush")) { Opacity = .08 };
+            HeaderStatus.Text = state.Summary;
+            HeaderStatus.Foreground = HeaderStatusDot.Fill = StudioMotion.Brush(this, state.SummaryBrush);
+            HeaderStatusPill.BorderBrush = new SolidColorBrush(ThemeColor(state.SummaryBrush)) { Opacity = .25 };
+            HeaderStatusPill.Background = new SolidColorBrush(ThemeColor(state.SummaryBrush)) { Opacity = .08 };
             StartingRing.IsActive = state.Lifecycle == "启动中";
             StartingRing.Visibility = StartingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
-            StartButton.IsEnabled = !testIsolation && !_busy && !_recording && state.CanStart && _controller.Preferences.LoadError is null;
+            // 如果当前仍处于冷启动静默探测且尚未连接，直接允许用户一键抢占手动提权，无需干等 20s 超时。
+            StartButton.IsEnabled = !testIsolation && !_busy && !_recording
+                && (state.CanStart || (!state.Connected && state.Lifecycle == "启动中"))
+                && _controller.Preferences.LoadError is null;
             if (testIsolation) AutomationProperties.SetName(StartButton, "自动化隔离模式已禁用老板键提权启动");
             StopButton.IsEnabled = !testIsolation && !_busy && !_recording && state.Connected;
             StartButton.Visibility = state.Connected ? Visibility.Collapsed : Visibility.Visible;
@@ -186,7 +211,8 @@ namespace MediaTools.WinUI.Pages
             PresetList.IsEnabled = editable && !testIsolation;
             PresetNameBox.IsEnabled = SavePresetButton.IsEnabled = !testIsolation && editable;
             RenamePresetButton.IsEnabled = DeletePresetButton.IsEnabled = !testIsolation && editable && _controller.Preferences.SelectedPresetId.Length != 0;
-            BindForegroundButton.IsEnabled = ChooseWindowButton.IsEnabled = editable && state.Connected && !testIsolation;
+            // 守护未连接时也允许用普通权限本地枚举提前选择并保存目标窗口，启动守护后自动同步生效。
+            BindForegroundButton.IsEnabled = ChooseWindowButton.IsEnabled = editable && !testIsolation;
             RestoreOnExitSwitch.IsEnabled = HideSelfSwitch.IsEnabled = HideTraySwitch.IsEnabled = PauseAudioSwitch.IsEnabled = editable && !testIsolation;
             MatchProcessSwitch.IsEnabled = editable && !testIsolation;
             _updatingOptions = true;
@@ -195,6 +221,9 @@ namespace MediaTools.WinUI.Pages
             HideSelfSwitch.IsOn = options.HideSelf;
             HideTraySwitch.IsOn = options.HideTray;
             CompatibilityInfo.IsOpen = options.HideTray;
+            RefreshInfoBarTheme(CompatibilityInfo);
+            RefreshInfoBarTheme(ActionInfo);
+            RefreshInfoBarTheme(ConnectionInfo);
             MatchProcessSwitch.IsOn = options.MatchByProcessName;
             PauseAudioSwitch.IsOn = options.PauseMedia;
             _updatingOptions = false;
@@ -214,7 +243,7 @@ namespace MediaTools.WinUI.Pages
                     AutomationId = StudioAutomationIds.ForStableKey("BossBinding", binding.Id),
                     RemoveAutomationId = StudioAutomationIds.ForStableKey("BossBindingRemove", binding.Id),
                     AccentBrush = StudioMotion.Brush(this, "StudioAccentBrush"),
-                    ProcessDetail = binding.ProcessName + (binding.Handle == 0 ? " · 待定位" : $" · PID {binding.ProcessId}")
+                    ProcessDetail = binding.ProcessName + (binding.NeedsReselection ? " · 冲突，请重选" : binding.Handle == 0 ? " · 待定位" : $" · PID {binding.ProcessId}")
                 }).ToArray();
                 StudioAutomationIds.Hook(BoundWindowsList, "BossBinding",
                     item => item.GetType().GetProperty("Binding")?.GetValue(item) is BossKeyBinding binding
@@ -234,13 +263,31 @@ namespace MediaTools.WinUI.Pages
             RenderKeyCaps(display);
             if (!_recording && _candidate == _controller.Preferences.Saved)
                 KeyHint.Text = state.Connected && state.Registered ? $"点击键帽录制新热键 · 当前 {state.ActualChord}"
-                    : "点击键帽录制新热键 · 尚未注册";
+                    : state.Suspended ? "点击键帽录制新热键 · 已暂停" : "点击键帽录制新热键 · 尚未注册";
             RenderDesk(bindings, state.Hidden);
+        }
+
+        private void RefreshInfoBarTheme(InfoBar bar)
+        {
+            // WinUI InfoBar 在运行时切主题时可能保留旧 ThemeDictionary 缓存的底色，显式按当前主题刷新。
+            var theme = ActualTheme;
+            bar.RequestedTheme = theme;
+            string bgKey = bar.Severity switch
+            {
+                InfoBarSeverity.Warning => "InfoBarWarningSeverityBackgroundBrush",
+                InfoBarSeverity.Error => "InfoBarErrorSeverityBackgroundBrush",
+                InfoBarSeverity.Success => "InfoBarSuccessSeverityBackgroundBrush",
+                _ => "InfoBarInformationalSeverityBackgroundBrush"
+            };
+            bar.Background = StudioMotion.Brush(this, bgKey, theme);
+            bar.Foreground = StudioMotion.Brush(this, "StudioTextPrimaryBrush", theme);
+            bar.BorderBrush = StudioMotion.Brush(this, "InfoBarBorderBrush", theme);
         }
 
         private void Notice(string message, InfoBarSeverity severity)
         {
             ActionInfo.Message = message; ActionInfo.Severity = severity; ActionInfo.IsOpen = true;
+            RefreshInfoBarTheme(ActionInfo);
         }
         private async Task RunAsync(Func<Task> action)
         {
@@ -250,7 +297,26 @@ namespace MediaTools.WinUI.Pages
             catch (Exception error) { Notice($"操作失败（0x{error.HResult:X8}）：{error.Message}", InfoBarSeverity.Error); }
             finally { _busy = false; UpdateControls(); }
         }
-        private async void OnStart(object sender, RoutedEventArgs args) => await RunAsync(_controller.StartAsync);
+        private async void OnStart(object sender, RoutedEventArgs args)
+        {
+            await RunAsync(async () =>
+            {
+                await _controller.StartAsync();
+                BossKeyViewState snap = _controller.Snapshot;
+                if (!snap.Connected)
+                {
+                    if (!string.IsNullOrWhiteSpace(snap.Detail))
+                        Notice(snap.Detail, snap.Lifecycle is "提权被拒" or "连接中断" ? InfoBarSeverity.Warning : InfoBarSeverity.Error);
+                    return;
+                }
+                if (snap.StartWarning(_controller.Preferences.Saved, _controller.Preferences.Bindings) is string warning)
+                    Notice("守护已连接。" + warning, InfoBarSeverity.Warning);
+                else if (snap.Bindings.Length == 0)
+                    Notice($"热键 {snap.ActualChord} 已注册，尚未绑定目标窗口。", InfoBarSeverity.Informational);
+                else
+                    Notice($"热键 {snap.ActualChord} 已注册，已定位 {snap.Bindings.Length} 个目标窗口。", InfoBarSeverity.Success);
+            });
+        }
 
         private void OnStatusDetailsTapped(object sender, RoutedEventArgs args)
             => FlyoutBase.ShowAttachedFlyout(HeaderStatusPill);
@@ -283,11 +349,27 @@ namespace MediaTools.WinUI.Pages
                 await Task.Delay(1000);
                 if (!_recordingGuard.CanComplete(generation)) return;
             }
-            BossKeyPacket? result = await _controller.CommandAsync("foreground");
-            if (!_recordingGuard.CanComplete(generation)) return;
-            if (result?.Ok != true || result.Candidates.Length != 1) { ShowCommand(result); return; }
-            await _controller.AddBindingAsync(result.Candidates[0]);
-            Notice("窗口已绑定并保存。", InfoBarSeverity.Success);
+            BossKeyBinding? picked;
+            if (_controller.Snapshot.Connected)
+            {
+                BossKeyPacket? result = await _controller.CommandAsync("foreground");
+                if (!_recordingGuard.CanComplete(generation)) return;
+                if (result?.Ok != true || result.Candidates.Length != 1) { ShowCommand(result); return; }
+                picked = result.Candidates[0];
+            }
+            else
+            {
+                nint ownHwnd = MainWindow.ActiveShell is { } shell ? WinRT.Interop.WindowNative.GetWindowHandle(shell) : 0;
+                picked = await Task.Run(() => BossKeyNative.GetLocalForegroundWindow(ownHwnd));
+                if (!_recordingGuard.CanComplete(generation)) return;
+                if (picked is null)
+                {
+                    Notice("未能识别前台窗口（若为管理员权限程序，请先点右上角「启动守护」）。", InfoBarSeverity.Warning);
+                    return;
+                }
+            }
+            await _controller.AddBindingAsync(picked);
+            Notice(_controller.Snapshot.Connected ? "窗口已绑定并保存。" : "窗口已保存，点右上角「启动守护」后热键生效。", InfoBarSeverity.Success);
             });
         }
         private async void OnChooseWindow(object sender, RoutedEventArgs args)
@@ -295,30 +377,43 @@ namespace MediaTools.WinUI.Pages
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { Notice("隔离测试期间已停用真实窗口枚举。", InfoBarSeverity.Informational); return; }
             await RunAsync(async () => {
             long generation = _recordingGuard.Generation;
-            BossKeyPacket? result = await _controller.CommandAsync("enumerate");
-            if (!_recordingGuard.CanComplete(generation)) return;
-            if (result is null) { ShowCommand(result); return; }
-            if (result.Candidates.Length == 0)
+            BossKeyPacket? result;
+            bool localFallback = false;
+            if (_controller.Snapshot.Connected)
+            {
+                result = await _controller.CommandAsync("enumerate");
+                if (!_recordingGuard.CanComplete(generation)) return;
+                if (result?.Ok != true) { ShowCommand(result); return; }
+                if (result.Hidden) { Notice("请先恢复本次隐藏，再修改绑定。", InfoBarSeverity.Warning); return; }
+            }
+            else
+            {
+                localFallback = true;
+                nint ownHwnd = MainWindow.ActiveShell is { } shell ? WinRT.Interop.WindowNative.GetWindowHandle(shell) : 0;
+                BossKeyBinding[] candidates = await Task.Run(() => BossKeyNative.EnumerateLocalWindows(ownHwnd));
+                if (!_recordingGuard.CanComplete(generation)) return;
+                result = new BossKeyPacket
+                {
+                    Ok = true,
+                    Bindings = _controller.Preferences.Bindings,
+                    Candidates = candidates
+                };
+            }
+            if (result.Candidates.Length == 0 && _controller.Preferences.Bindings.Length == 0)
             {
                 Notice("没有可绑定的窗口。请先打开目标程序，再重试。", InfoBarSeverity.Warning);
                 return;
             }
-            var claimed = new HashSet<long>();
-            var matched = new Dictionary<long, BossKeyBinding>();
-            foreach (BossKeyBinding binding in _controller.Preferences.Bindings)
+            BossKeyBinding[] selected;
+            try
             {
-                BossKeyBinding? candidate = BossKeyTargets.Resolve(binding, result.Candidates.Where(window => !claimed.Contains(window.Handle)), _controller.Preferences.Options.MatchByProcessName);
-                if (candidate is not null) { claimed.Add(candidate.Handle); matched[candidate.Handle] = candidate; }
+                OpenPicker(result);
+                foreach (Popup popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot)) _existingPopups.Add(popup);
+                await WindowPickerDialog.ShowAsync();
+                if (!_pickerAccepted || !_recordingGuard.CanComplete(generation)) return;
+                selected = SelectedBindings();
+                BossKeyPacket.ValidateBindings(selected);
             }
-            _pickerCandidates = result.Candidates.Select(window => matched.TryGetValue(window.Handle, out BossKeyBinding? saved) ? saved : window).ToArray();
-            _pickerSelection.Clear();
-            foreach (BossKeyBinding binding in _controller.Preferences.Bindings) _pickerSelection.Add(binding.Id);
-            _filterVersion++;
-            WindowSearchBox.Text = "";
-            RefreshPicker();
-            _pickerAccepted = false;
-            _pickerDialogOpen = true;
-            try { await WindowPickerDialog.ShowAsync(); }
             finally
             {
                 _pickerDialogOpen = false;
@@ -326,19 +421,47 @@ namespace MediaTools.WinUI.Pages
                 foreach (var root in _pickerRoots)
                     root.RemoveHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPickerOverlayPressed));
                 _pickerRoots.Clear();
+                _existingPopups.Clear();
+                _pickerSelection.Clear();
+                _pickerVisibleIds.Clear();
+                _pickerCandidates = _pickerOffline = Array.Empty<BossKeyBinding>();
+                WindowPickerList.ItemsSource = null;
             }
-            if (_pickerAccepted && _recordingGuard.CanComplete(generation))
-            {
-                var existing = _controller.Preferences.Bindings.ToDictionary(b => b.Id);
-                BossKeyBinding[] selected = _pickerCandidates.Where(b => _pickerSelection.Contains(b.Id))
-                    .Select(b => existing.TryGetValue(b.Id, out BossKeyBinding? current) ? current : b with { Id = Guid.NewGuid().ToString("N") }).ToArray();
-                var visible = _pickerCandidates.Select(item => item.Id).ToHashSet();
-                selected = selected.Concat(existing.Values.Where(item => !visible.Contains(item.Id) && _pickerSelection.Contains(item.Id))).ToArray();
-                await _controller.SetBindingsAsync(selected);
-                Notice($"目标窗口已更新 / 共绑定 {_pickerSelection.Count} 个窗口", InfoBarSeverity.Success);
-            }
+            await _controller.SetBindingsAsync(selected);
+            Notice(localFallback
+                ? $"目标窗口已保存（共 {selected.Length} 个），点右上角「启动守护」后立即生效。"
+                : $"目标窗口已更新 / 共绑定 {selected.Length} 个窗口", InfoBarSeverity.Success);
             });
         }
+
+        private void OpenPicker(BossKeyPacket result)
+        {
+            var live = result.Bindings.Where(b => b.Handle != 0).ToDictionary(b => b.Id);
+            var saved = _controller.Preferences.Bindings.Select(b => live.GetValueOrDefault(b.Id, b)).ToArray();
+            var resolved = BossKeyTargets.ResolveAll(saved, result.Candidates, _controller.Preferences.Options.MatchByProcessName);
+            var matched = resolved.Where(w => w.Handle != 0).ToDictionary(w => w.Handle);
+            _pickerOffline = resolved.Where(w => w.Handle == 0).ToArray();
+            _pickerCandidates = result.Candidates.Select(w => matched.GetValueOrDefault(w.Handle, w)).ToArray();
+            _pickerSelection.Clear();
+            _pickerPinnedIds.Clear();
+            foreach (var binding in saved)
+            {
+                _pickerSelection.Add(binding.Id);
+                _pickerPinnedIds.Add(binding.Id);
+            }
+            _pickerSortMode = "selected";
+            PickerSortSelectedButton.IsChecked = true;
+            PickerSortProcessButton.IsChecked = false;
+            _filterVersion++;
+            WindowSearchBox.Text = "";
+            _pickerAccepted = false;
+            _pickerDialogOpen = true;
+            RefreshPicker();
+        }
+
+        private BossKeyBinding[] SelectedBindings() => _pickerCandidates.Concat(_pickerOffline)
+            .Where(b => _pickerSelection.Contains(b.Id)).ToArray();
+
         private async void OnProtectionChanged(object sender, RoutedEventArgs args)
         {
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
@@ -378,9 +501,11 @@ namespace MediaTools.WinUI.Pages
             Grid.SetColumn(ControlColumn, stacked ? 0 : 1);
             KeyColumn.Visibility = ControlColumn.Visibility = Visibility.Visible;
             Margin = new Thickness(0);
-            Grid pageGrid = (Grid)Content;
-            pageGrid.Padding = width < 760 ? new Thickness(14, 18, 14, 0)
-                : width < 1080 ? new Thickness(22, 24, 22, 0) : new Thickness(38, 30, 38, 0);
+            double sidePad = width < 760 ? 14 : width < 1080 ? 20 : 28;
+            double topPad = width < 760 ? 14 : 16;
+            double bottomPad = width < 760 ? 24 : width < 1080 ? 28 : 32;
+            PageHeader.Margin = new Thickness(sidePad, topPad, sidePad, 16);
+            BossWorkspaceContent.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
             BossLayout.RowDefinitions.Clear();
             if (stacked) BossLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             if (stacked) BossLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -416,7 +541,7 @@ namespace MediaTools.WinUI.Pages
             KeyStageGlow.Opacity = .14;
             StudioMotion.Pulse(RecordDot, false, 1000);
             StudioMotion.Glow(RecordDot, Microsoft.UI.Colors.Transparent, 10, false);
-            RecordDot.Fill = (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"];
+            RecordDot.Fill = StudioMotion.Brush(this, "StudioTextTertiaryBrush");
             foreach (string key in ChordKeys(display))
             {
                 bool modifier = key is "Ctrl" or "Alt" or "Shift" or "Win";
@@ -424,11 +549,13 @@ namespace MediaTools.WinUI.Pages
                 face.Children.Add(new TextBlock { Text = modifier ? "MOD" : "KEY", FontSize = 8.5, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10, 8, 0, 0), Opacity = .65 });
                 face.Children.Add(new TextBlock { Text = key, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontSize = Math.Clamp(viewportHeight * .019, 14, 18), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
                 var transform = new CompositeTransform();
-                var cap = new Grid { Width = capSize, Height = capSize, Margin = new Thickness(0), Projection = new PlaneProjection { RotationX = 14 } };
+                // 预留 8px 给键帽底座厚度，避免旋转投影或按下位移时底边被容器裁切。
+                var cap = new Grid { Width = capSize, Height = capSize + 8, Margin = new Thickness(0), Projection = new PlaneProjection { RotationX = 14 } };
                 var side = (Border)((DataTemplate)Resources["BossKeyCapSideTemplate"]).LoadContent();
                 side.Width = side.Height = capSize;
+                side.VerticalAlignment = VerticalAlignment.Top;
                 cap.Children.Add(side);
-                var button = new Button { Content = face, Tag = key, Width = capSize, Height = capSize, Padding = new Thickness(0), RenderTransform = transform, Style = (Style)Resources[modifier ? "BossKeyModifierCapStyle" : "BossKeyPrimaryCapStyle"] };
+                var button = new Button { Content = face, Tag = key, Width = capSize, Height = capSize, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Top, RenderTransform = transform, Style = (Style)Resources[modifier ? "BossKeyModifierCapStyle" : "BossKeyPrimaryCapStyle"] };
                 AutomationProperties.SetName(button, "录制热键 " + key);
                 AutomationProperties.SetAutomationId(button, "HotkeyCapButton_" + key);
                 button.PointerPressed += (_, _) => AnimateCap(transform, 6);
@@ -437,7 +564,7 @@ namespace MediaTools.WinUI.Pages
                 button.Click += OnRecord;
                 cap.Children.Add(button);
                 CapsPanel.Children.Add(cap);
-                CapsPanel.Children.Add(new TextBlock { Text = "+", FontSize = 18, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)Application.Current.Resources["StudioTextSecondaryBrush"] });
+                CapsPanel.Children.Add(new TextBlock { Text = "+", FontSize = 18, VerticalAlignment = VerticalAlignment.Center, Foreground = StudioMotion.Brush(this, "StudioTextSecondaryBrush") });
             }
             if (CapsPanel.Children.Count > 0) CapsPanel.Children.RemoveAt(CapsPanel.Children.Count - 1);
             KeyHint.Text = "候选未应用 · 确认后点「应用热键」生效";
@@ -486,11 +613,19 @@ namespace MediaTools.WinUI.Pages
             double[][] positions = { new[] { .26, .16, .46, .56 }, new[] { .44, .26, .44, .54 }, new[] { .18, .30, .42, .50 }, new[] { .36, .12, .42, .50 } };
             foreach (var item in bindings.Take(4).Select((binding, index) => (binding, index)))
                 AddDeskWindow("● " + item.binding.Title, positions[item.index][0], positions[item.index][1], positions[item.index][2], positions[item.index][3], true, hidden, restoring);
-            var taskbar = new Border { Width = DeskCanvas.ActualWidth, Height = 20, Background = (Brush)Application.Current.Resources["StudioOverlayBrush"] };
+            var taskbar = new Border
+            {
+                Width = DeskCanvas.ActualWidth,
+                Height = 20,
+                CornerRadius = new CornerRadius(0, 0, 9, 9),
+                Background = StudioMotion.Brush(this, "StudioSurfaceControlBrush"),
+                BorderBrush = StudioMotion.Brush(this, "StudioBorderBrush"),
+                BorderThickness = new Thickness(0, 1, 0, 0)
+            };
             Canvas.SetTop(taskbar, Math.Max(0, DeskCanvas.ActualHeight - 20)); DeskCanvas.Children.Add(taskbar);
             if (hidden && pauseMedia && bindings.Length != 0)
             {
-                var mute = new Border { Background = (Brush)Application.Current.Resources["StudioOverlayBrush"], CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4, 8, 4), Child = new TextBlock { Text = $"已静音 {bindings.Select(b => b.ProcessId).Distinct().Count()} 个程序", FontSize = 10 } };
+                var mute = new Border { Background = StudioMotion.Brush(this, "StudioSurfaceCardBrush"), BorderBrush = StudioMotion.Brush(this, "StudioBorderBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4, 8, 4), Child = new TextBlock { Text = $"已静音 {bindings.Select(b => b.ProcessId).Distinct().Count()} 个程序", FontSize = 10.5, Foreground = StudioMotion.Brush(this, "StudioTextPrimaryBrush") } };
                 mute.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
                 Canvas.SetLeft(mute, Math.Max(0, DeskCanvas.ActualWidth - mute.DesiredSize.Width - 10)); Canvas.SetTop(mute, Math.Max(0, DeskCanvas.ActualHeight - mute.DesiredSize.Height - 26)); DeskCanvas.Children.Add(mute);
             }
@@ -507,6 +642,8 @@ namespace MediaTools.WinUI.Pages
             if (_displayedPresets.Length == presets.Length && _displayedPresets.Zip(presets).All(pair => pair.First.Id == pair.Second.Id && pair.First.Name == pair.Second.Name && pair.First.TargetWindows.SequenceEqual(pair.Second.TargetWindows)) && _displayedPresetId == selectedId && PresetList.ItemsSource is not null) return;
             _displayedPresets = presets;
             _displayedPresetId = selectedId;
+            if (PresetCountHint is not null) PresetCountHint.Text = $"{presets.Length} 个场景";
+            PresetList.Visibility = presets.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             PresetList.ItemsSource = presets.Select(p => new
             {
                 p.Id, p.Name, IsSelected = p.Id == selectedId,
@@ -569,13 +706,42 @@ namespace MediaTools.WinUI.Pages
             });
         }
 
+        private void OnPickerSortModeClick(object sender, RoutedEventArgs args)
+        {
+            if (sender is not ToggleButton { Tag: string mode }) return;
+            _pickerSortMode = mode;
+            PickerSortSelectedButton.IsChecked = mode == "selected";
+            PickerSortProcessButton.IsChecked = mode == "process";
+            // 用户显式切换排序方式时，按当前实时勾选集合重排置顶顺序。
+            _pickerPinnedIds.Clear();
+            foreach (string id in _pickerSelection) _pickerPinnedIds.Add(id);
+            RefreshPicker();
+        }
+
         private void RefreshPicker()
         {
             string query = WindowSearchBox.Text.Trim();
             _updatingPicker = true;
             try
             {
-                BossKeyBinding[] visible = _pickerCandidates.Where(b => query.Length == 0 || b.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+                IEnumerable<BossKeyBinding> filtered = _pickerCandidates.Where(b => query.Length == 0 || b.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || b.ProcessName.Contains(query, StringComparison.OrdinalIgnoreCase));
+                BossKeyBinding[] visible = _pickerSortMode == "process"
+                    ? filtered
+                        .OrderBy(b => b.ProcessName, StringComparer.OrdinalIgnoreCase)
+                        .ThenByDescending(b => _pickerPinnedIds.Contains(b.Id))
+                        .ThenBy(b => b.Title, StringComparer.OrdinalIgnoreCase)
+                        .ToArray()
+                    : filtered
+                        .OrderByDescending(b => _pickerPinnedIds.Contains(b.Id))
+                        .ThenBy(b => b.ProcessName, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(b => b.Title, StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+                if (WindowPickerList.ItemsSource is BossKeyBinding[] previous && previous.SequenceEqual(visible))
+                {
+                    UpdatePickerCount();
+                    return;
+                }
                 _pickerVisibleIds.Clear();
                 foreach (BossKeyBinding binding in visible) _pickerVisibleIds.Add(binding.Id);
                 WindowPickerList.ItemsSource = visible;
@@ -584,7 +750,7 @@ namespace MediaTools.WinUI.Pages
                     item => item is BossKeyBinding binding ? binding.Title : null);
                 foreach (BossKeyBinding binding in (BossKeyBinding[])WindowPickerList.ItemsSource)
                     if (_pickerSelection.Contains(binding.Id)) WindowPickerList.SelectedItems.Add(binding);
-                WindowSelectionCount.Text = $"已选 {_pickerSelection.Count} 个窗口";
+                UpdatePickerCount();
             }
             finally { _updatingPicker = false; }
         }
@@ -598,23 +764,28 @@ namespace MediaTools.WinUI.Pages
             image.Source = null;
             FrameworkElement? placeholder = (image.Parent as Grid)?.Children.FirstOrDefault() as FrameworkElement;
             if (placeholder != null) placeholder.Visibility = Visibility.Visible;
-            if ((image.DataContext as BossKeyBinding ?? image.Tag as BossKeyBinding) is not BossKeyBinding binding) return;
+            if (image.DataContext is not BossKeyBinding binding) return;
             string path = binding.ProcessPath;
             if (string.IsNullOrWhiteSpace(path)) return;
 
-            if (!_iconCache.TryGetValue(path, out ImageSource? icon))
+            ImageSource? icon;
+            if (_iconCache.TryGetValue(path, out var cached) && (cached.Icon != null || cached.RetryAt > Environment.TickCount64))
+                icon = cached.Icon;
+            else if (_iconPending.TryGetValue(path, out var loading)) icon = await loading;
+            else
             {
-                if (!_iconPending.TryGetValue(path, out Task<ImageSource?>? loading))
+                _iconPending[path] = loading = LoadWindowIconAsync(path);
+                try { icon = await loading; }
+                finally { _iconPending.Remove(path); }
+                if (!_iconCache.ContainsKey(path))
                 {
-                    loading = LoadWindowIconAsync(path);
-                    _iconPending[path] = loading;
+                    if (_iconOrder.Count == IconCapacity) _iconCache.Remove(_iconOrder.Dequeue());
+                    _iconOrder.Enqueue(path);
                 }
-                icon = await loading;
-                _iconCache[path] = icon;
-                _iconPending.Remove(path);
+                _iconCache[path] = (icon, Environment.TickCount64 + IconRetryMilliseconds);
             }
 
-            if (icon is null || (image.DataContext as BossKeyBinding ?? image.Tag as BossKeyBinding) is not BossKeyBinding current
+            if (icon is null || image.DataContext is not BossKeyBinding current
                 || !string.Equals(current.ProcessPath, path, StringComparison.OrdinalIgnoreCase)) return;
             image.Source = icon;
             if (placeholder != null)
@@ -649,29 +820,67 @@ namespace MediaTools.WinUI.Pages
         }
         private void OnWindowPickerSelectionChanged(object sender, SelectionChangedEventArgs args)
         {
-            if (_updatingPicker) return;
-            foreach (BossKeyBinding binding in args.RemovedItems)
-                if (_pickerVisibleIds.Contains(binding.Id)) _pickerSelection.Remove(binding.Id);
-            foreach (BossKeyBinding binding in args.AddedItems) _pickerSelection.Add(binding.Id);
-            WindowSelectionCount.Text = $"已选 {_pickerSelection.Count} 个窗口";
+            if (_updatingPicker || !_pickerDialogOpen) return;
+            _updatingPicker = true;
+            try
+            {
+                // 迟到的移除事件不能覆盖当前筛选下已重新选中的行。
+                foreach (BossKeyBinding binding in args.RemovedItems)
+                    if (_pickerVisibleIds.Contains(binding.Id) && !WindowPickerList.SelectedItems.Contains(binding))
+                        _pickerSelection.Remove(binding.Id);
+                foreach (var binding in args.AddedItems.OfType<BossKeyBinding>().ToArray())
+                {
+                    if (!_pickerVisibleIds.Contains(binding.Id) || !WindowPickerList.SelectedItems.Contains(binding)) continue;
+                    if (_pickerSelection.Count >= BossKeyPacket.MaximumBindings && !_pickerSelection.Contains(binding.Id))
+                        WindowPickerList.SelectedItems.Remove(binding);
+                    else _pickerSelection.Add(binding.Id);
+                }
+                UpdatePickerCount();
+            }
+            finally { _updatingPicker = false; }
+        }
+        private void UpdatePickerCount()
+        {
+            int offline = _pickerOffline.Count(b => _pickerSelection.Contains(b.Id));
+            int conflicts = _pickerOffline.Count(b => b.NeedsReselection && _pickerSelection.Contains(b.Id));
+            ClearOfflineButton.Visibility = offline > 0 ? Visibility.Visible : Visibility.Collapsed;
+            PickerDoneButton.IsEnabled = _pickerSelection.Count <= BossKeyPacket.MaximumBindings;
+            WindowSelectionCount.Text = $"已选 {_pickerSelection.Count}/{BossKeyPacket.MaximumBindings} · 离线 {offline}"
+                + (conflicts > 0 ? $"（冲突 {conflicts}，请清除后重选）" : "")
+                + (_pickerSelection.Count >= BossKeyPacket.MaximumBindings ? " · 已达上限" : "");
+        }
+        private void OnClearOffline(object sender, RoutedEventArgs args)
+        {
+            foreach (var item in _pickerOffline) _pickerSelection.Remove(item.Id);
+            UpdatePickerCount();
         }
         private void OnClearWindowSelection(object sender, RoutedEventArgs args)
         {
             _pickerSelection.Clear();
             WindowPickerList.SelectedItems.Clear();
-            WindowSelectionCount.Text = "已选 0 个窗口";
+            UpdatePickerCount();
         }
         private void OnWindowPickerCompleted(object sender, RoutedEventArgs args)
         {
+            if (!_pickerDialogOpen || _pickerSelection.Count > BossKeyPacket.MaximumBindings) return;
             _pickerAccepted = true;
+            _pickerDialogOpen = false;
+            WindowPickerDialog.Hide();
+        }
+        private void OnWindowPickerCancelled(object sender, RoutedEventArgs args) => CancelPicker();
+        private void CancelPicker()
+        {
+            if (!_pickerDialogOpen) return;
+            _pickerAccepted = false;
+            _pickerDialogOpen = false;
+            _filterVersion++;
             WindowPickerDialog.Hide();
         }
         private void OnPickerKeyDown(object sender, KeyRoutedEventArgs args)
         {
             if (args.Key != VirtualKey.Escape || !_pickerDialogOpen) return;
             args.Handled = true;
-            _pickerAccepted = false;
-            WindowPickerDialog.Hide();
+            CancelPicker();
         }
 
         private void OnPickerOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
@@ -679,7 +888,7 @@ namespace MediaTools.WinUI.Pages
             // WinUI 的烟幕与对话框可能在两个独立 Popup 树内，页面收不到它们的冒泡事件。
             foreach (Popup popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot))
             {
-                if (popup.Child is not UIElement root || _pickerRoots.Contains(root)) continue;
+                if (_existingPopups.Contains(popup) || popup.Child is not UIElement root || _pickerRoots.Contains(root)) continue;
                 root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPickerOverlayPressed), true);
                 _pickerRoots.Add(root);
             }
@@ -692,8 +901,7 @@ namespace MediaTools.WinUI.Pages
             var point = args.GetCurrentPoint(PickerContent).Position;
             if (point.X >= 0 && point.Y >= 0 && point.X < PickerContent.ActualWidth && point.Y < PickerContent.ActualHeight) return;
             args.Handled = true;
-            _pickerAccepted = false;
-            WindowPickerDialog.Hide();
+            CancelPicker();
         }
         private void OnRemoveTarget(object sender, RoutedEventArgs args)
         {

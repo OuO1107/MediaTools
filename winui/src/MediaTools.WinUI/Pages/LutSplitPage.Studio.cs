@@ -1,7 +1,10 @@
 #nullable enable
 using System;
-using System.Threading.Tasks;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -18,176 +21,1111 @@ public sealed partial class LutSplitPage
 {
     private readonly Stage4CompareState _compare = new();
     private const VirtualKey BackslashKey = (VirtualKey)220;
+    private const VirtualKey OpenBracketKey = (VirtualKey)219;
+    private const VirtualKey CloseBracketKey = (VirtualKey)221;
     private bool _wipeDragging;
+    private bool _zoomOneToOne;
+    private bool _snappingSlider;
     private TextBlock? _valueDragging;
     private double _valueOrigin;
     private double _valueStart;
     private bool _valueMoved;
     private bool _editorClosing;
-    private long _valueClickVersion;
-    private readonly HashSet<ToggleButton> _hoveredModes = new();
+    private readonly List<string> _siblingCubes = new();
+    private readonly List<string> _recentCubes = new();
+    private readonly List<CubeSwitchItem> _allSwitchItems = new();
+    private List<CubeSwitchItem> _visibleSwitchItems = new();
+    private string _lutLibraryFolder = string.Empty;
+    private string _lutFilterMode = "all";
+    private int _lutSortMode;
+    private bool _slog3BaseEnabled;
+    private bool _flyoutOpen;
+    private string _preFlyoutLutPath = string.Empty;
+    private string _preFlyoutMode = "color";
+    private bool _preFlyoutSlog3Base;
+    private bool _flyoutAuditioned;
+    private bool _flyoutRevertRequested;
+    private System.Threading.CancellationTokenSource? _flyoutAuditionDebounce;
+    private string _lastExportPath = string.Empty;
+    private double _lastChromaDelta = -1;
+    private double _lastLumaDelta = -1;
+
+    private sealed record CubeSwitchItem(string Path, string Name, string Tag, bool IsFavorite, bool IsBuiltIn, int RecentRank, int DefaultOrder)
+    {
+        public string StarGlyph => IsFavorite ? "\uE735" : "\uE734";
+        public double StarOpacity => IsFavorite ? 1.0 : 0.42;
+    }
+
     private static bool ShiftHeld => (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & CoreVirtualKeyStates.Down) != 0;
+
     private void ConfigureStudioInteractions()
     {
-        // 构造阶段页面尚未继承窗口主题，挂入可视树后再取实际色值。
-        Loaded += (_, _) => UpdateModeBrushes(animate: false);
-        ActualThemeChanged += (_, _) => UpdateModeBrushes(animate: false);
-        foreach (var mode in new[] { ColorModeButton, LightModeButton, OriginalModeButton, RebuildModeButton })
-        {
-            mode.PointerEntered += (_, _) => { _hoveredModes.Add(mode); UpdateModeBrushes(); };
-            mode.PointerExited += (_, _) => { _hoveredModes.Remove(mode); UpdateModeBrushes(); };
-        }
         foreach (var capsule in new[] { ColorValueCapsule, LightValueCapsule, ProtectValueCapsule })
         {
             var local = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             capsule.Background = local;
-            capsule.PointerEntered += (_, _) => { var color = ((SolidColorBrush)StudioMotion.Brush(capsule, "StudioAccentBrush")).Color; color.A = 38; StudioMotion.ColorTo(local, color, 150); };
-            capsule.PointerExited += (_, _) => StudioMotion.ColorTo(local, Microsoft.UI.Colors.Transparent, 150);
+            capsule.PointerEntered += (_, _) =>
+            {
+                var color = ((SolidColorBrush)StudioMotion.Brush(capsule, "StudioAccentBrush")).Color;
+                color.A = 34;
+                StudioMotion.ColorTo(local, color, 140);
+            };
+            capsule.PointerExited += (_, _) => StudioMotion.ColorTo(local, Microsoft.UI.Colors.Transparent, 140);
         }
-        LightSlider.Margin = ColorSlider.Margin = new Thickness(0, 0, 0, 6);
-        KeyDown += OnStudioKeyDown; KeyUp += OnStudioKeyUp;
+
+        // 屏幕内「按住原图」按钮：与 \ 键共用同一状态机，鼠标按住看原图、松开即恢复。
+        HoldOriginalButton.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
+        {
+            if (!HasReference) return;
+            _compare.Hold(true);
+            UpdatePreviewVisibility();
+        }), true);
+        void ReleaseHold()
+        {
+            if (!_compare.OriginalHeld) return;
+            _compare.Hold(false);
+            UpdatePreviewVisibility();
+        }
+        HoldOriginalButton.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => ReleaseHold()), true);
+        HoldOriginalButton.PointerCanceled += (_, _) => ReleaseHold();
+        HoldOriginalButton.PointerCaptureLost += (_, _) => ReleaseHold();
+        HoldOriginalButton.PointerExited += (_, _) => { if (!HoldOriginalButton.IsPressed) ReleaseHold(); };
+
+        ChromaDeltaTrack.SizeChanged += (_, _) => RefreshDeltaBarWidths();
+        LumaDeltaTrack.SizeChanged += (_, _) => RefreshDeltaBarWidths();
+
+        KeyDown += OnStudioKeyDown;
+        KeyUp += OnStudioKeyUp;
         Unloaded += OnStudioUnloaded;
-        LostFocus += (_, _) => { if (_compare.OriginalHeld && (InputKeyboardSource.GetKeyStateForCurrentThread(BackslashKey) & CoreVirtualKeyStates.Down) == 0) { _compare.Hold(false); UpdatePreviewVisibility(); } };
+        LostFocus += (_, _) =>
+        {
+            if (_compare.OriginalHeld && (InputKeyboardSource.GetKeyStateForCurrentThread(BackslashKey) & CoreVirtualKeyStates.Down) == 0)
+            {
+                _compare.Hold(false);
+                UpdatePreviewVisibility();
+            }
+        };
     }
+
     private void OnStudioUnloaded(object sender, RoutedEventArgs args) => LeaveStudioPage();
+
     private void LeaveStudioPage()
     {
-        _active=false; _compare.Leave(); _wipeDragging=false; _valueDragging=null; _valueClickVersion++;
+        _active = false; _compare.Leave(); _wipeDragging = false; _valueDragging = null;
+        _flyoutOpen = false;
+        _flyoutAuditionDebounce?.Cancel(); _flyoutAuditionDebounce = null;
         _previewDebounce?.Cancel(); _previewDebounce = null;
+        _navigationVersion++;
+        if (_probeOperation is not null) _selecting = false;
+        _lutLoad?.Cancel();
         _operation?.Cancel(); InvalidatePreview(); CloseVideo();
         _cachedFrame = null;
-        if (_frameRenderer is { } renderer)
+        _cachedCube = null;
+        _lutReady = false;
+        if (_frameRenderer is { } renderer && !Shutdown.IsCancellationRequested)
         {
-            _frameRenderer = null;
-            _ = Task.Run(async () => await renderer.DisposeAsync());
+            // 页面由导航缓存持有。离页归还帧与色表纹理，退出令牌负责销毁共用设备。
+            if (Shutdown.CanBeCanceled) _ = Task.Run(renderer.ReleaseMediaAsync);
+            else { _frameRenderer = null; _ = renderer.DisposeAsync(); }
         }
         OriginalImage.Source=null; ResultImage.Source=null;
+        OriginalSideImage.Source = null; ResultSideImage.Source = null;
     }
-    private bool InputFocused() => FocusManager.GetFocusedElement(XamlRoot) is TextBox or NumberBox or PasswordBox;
+
+    private bool InputFocused() => MainWindow.IsEditing(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject);
+
     private void OnStudioKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (!_active || InputFocused()) return;
-        if (args.Key == BackslashKey) { _compare.Hold(true); UpdatePreviewVisibility(); args.Handled=true; }
-        else if (args.Key == VirtualKey.Space) { OnPlayPause(sender, args); args.Handled=true; }
-        else if (args.Key is VirtualKey.Left or VirtualKey.Right) { StepVideo((args.Key == VirtualKey.Left ? -1 : 1) * (ShiftHeld ? 10 : 1)); args.Handled=true; }
+        if (!_active || args.Handled || _flyoutOpen || InputFocused()) return;
+        if (args.Key == BackslashKey) { _compare.Hold(true); UpdatePreviewVisibility(); args.Handled = true; }
+        else if (args.Key == VirtualKey.Space) { OnPlayPause(sender, args); args.Handled = true; }
+        else if (args.Key is VirtualKey.Left or VirtualKey.Right) { StepVideo((args.Key == VirtualKey.Left ? -1 : 1) * (ShiftHeld ? 10 : 1)); args.Handled = true; }
+        else if (args.Key == OpenBracketKey && PrevCubeButton.IsEnabled) { _ = StepSiblingCubeAsync(-1); args.Handled = true; }
+        else if (args.Key == CloseBracketKey && NextCubeButton.IsEnabled) { _ = StepSiblingCubeAsync(1); args.Handled = true; }
     }
+
     private void OnStudioKeyUp(object sender, KeyRoutedEventArgs args)
-    { if (args.Key == BackslashKey) { _compare.Hold(false); UpdatePreviewVisibility(); args.Handled=true; } }
+    {
+        if (args.Key == BackslashKey) { _compare.Hold(false); UpdatePreviewVisibility(); args.Handled = true; }
+    }
+
     private void OnComparisonMode(object sender, RoutedEventArgs args)
     {
         if (!_ready || sender is not ToggleButton button) return;
         _compare.Select((string)button.Tag);
-        WipeButton.IsChecked=_compare.Mode=="wipe"; ResultButton.IsChecked=_compare.Mode=="result"; CompareButton.IsChecked=_compare.Mode=="original";
+        SyncCompareButtons();
         UpdatePreviewVisibility();
     }
+
+    private void SyncCompareButtons()
+    {
+        WipeButton.IsChecked = _compare.Mode == "wipe";
+        SideBySideButton.IsChecked = _compare.Mode == "side";
+        ResultButton.IsChecked = _compare.Mode == "result";
+        CompareButton.IsChecked = _compare.Mode == "original";
+    }
+
+    private void OnZoomToggle(object sender, RoutedEventArgs args)
+    {
+        _zoomOneToOne = ZoomToggleButton.IsChecked == true;
+        ZoomToggleButton.Content = _zoomOneToOne ? "1:1" : "适应";
+        ApplyZoomMode();
+        UpdateWipe();
+    }
+
+    private void ApplyZoomMode()
+    {
+        bool zoomed = _zoomOneToOne && _compare.VisibleMode != "side" && _cachedFrame is { Width: > 0, Height: > 0 };
+        if (zoomed && _cachedFrame is { } frame)
+        {
+            ZoomScrollViewer.HorizontalScrollMode = ScrollMode.Auto;
+            ZoomScrollViewer.VerticalScrollMode = ScrollMode.Auto;
+            ZoomScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+            ZoomScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            SingleImageStage.Width = frame.Width;
+            SingleImageStage.Height = frame.Height;
+            OriginalImage.Stretch = Stretch.None;
+            ResultImage.Stretch = Stretch.None;
+        }
+        else
+        {
+            ZoomScrollViewer.HorizontalScrollMode = ScrollMode.Disabled;
+            ZoomScrollViewer.VerticalScrollMode = ScrollMode.Disabled;
+            ZoomScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            ZoomScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            SingleImageStage.Width = double.NaN;
+            SingleImageStage.Height = double.NaN;
+            OriginalImage.Stretch = Stretch.Uniform;
+            ResultImage.Stretch = Stretch.Uniform;
+        }
+    }
+
     private void OnStageSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        double width=args.NewSize.Width; bool stacked=width<=1080;
-        PageRoot.Padding=width<=760 ? new Thickness(14,18,14,30) : stacked ? new Thickness(22,24,22,36) : new Thickness(38,30,38,44);
-        ControlsColumn.Width=stacked ? new GridLength(0) : new GridLength(330);
-        Grid.SetColumn(ControlsPanel,stacked?0:1); Grid.SetRow(ControlsPanel,stacked?1:0);
-        bool narrow=width<=760;
-        Grid.SetColumn(HeaderActions,narrow?0:1); Grid.SetRow(HeaderActions,narrow?1:0);
-        Grid.SetColumnSpan(ReferenceNameText,narrow?3:1);
-        Grid.SetRow(PickImageButton,narrow?1:0); Grid.SetColumn(PickImageButton,narrow?0:1);
-        Grid.SetRow(ComparisonPanel,narrow?1:0); Grid.SetColumn(ComparisonPanel,narrow?1:2); Grid.SetColumnSpan(ComparisonPanel,narrow?2:1);
+        double width = args.NewSize.Width; bool stacked = width<=1080;
+        bool narrow = width<=760;
+        double sidePad = narrow ? 14 : stacked ? 20 : 28;
+        double topPad = narrow ? 12 : 14;
+        double bottomPad = narrow ? 20 : stacked ? 24 : 20;
+        HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 12);
+        WorkspaceGrid.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
+
+        // 顶栏断点：窄屏时把 LUT 快切槽与按钮自然折到第二行，绝不裁切。
+        Grid.SetRow(LutDropZone, narrow ? 1 : 0);
+        Grid.SetColumn(LutDropZone, narrow ? 0 : 1);
+        Grid.SetColumnSpan(LutDropZone, narrow ? 3 : 1);
+        LutDropZone.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        LutDropZone.MaxWidth = narrow ? double.PositiveInfinity : Math.Max(320, width - 340);
+        Grid.SetRow(HeaderActions, 0);
+        Grid.SetColumn(HeaderActions, 2);
+
+        // 宽屏一屏全高暗房（零外层滚动），中/窄屏堆叠滚动。
+        WorkspaceScroll.VerticalScrollBarVisibility = stacked ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        WorkspaceScroll.VerticalContentAlignment = stacked ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        PrimaryRow.Height = stacked ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        ControlsColumn.Width = stacked ? new GridLength(0) : new GridLength(344);
+        Grid.SetColumn(ControlsPanel, stacked ? 0 : 1);
+        Grid.SetRow(ControlsPanel, stacked ? 1 : 0);
+        Viewport.Height = stacked ? Math.Clamp(width * 0.56, 280, 420) : double.NaN;
+
+        // 监视器顶栏窄屏折行
+        Grid.SetColumnSpan(ReferenceGroup, narrow ? 3 : 1);
+        Grid.SetRow(ComparisonPanel, narrow ? 1 : 0);
+        Grid.SetColumn(ComparisonPanel, narrow ? 0 : 1);
+        Grid.SetColumnSpan(ComparisonPanel, narrow ? 2 : 1);
+        Grid.SetRow(HoldOriginalButton, narrow ? 1 : 0);
+        Grid.SetColumn(HoldOriginalButton, 2);
+
+        UpdateWipe();
     }
-    private void OnViewportSizeChanged(object sender, SizeChangedEventArgs args)
-    { if (Viewport.ActualWidth>0) Viewport.Height=Viewport.ActualWidth*9/16; UpdateWipe(); }
+
+    private void OnViewportSizeChanged(object sender, SizeChangedEventArgs args) => UpdateWipe();
+
+    /// <summary>计算当前参考帧在 Viewport 中的实际渲染矩形，让分屏线和标签严丝合缝贴合画幅而非黑边。</summary>
+    private Rect ComputeRenderedImageRect()
+    {
+        double vw = Viewport.ActualWidth, vh = Viewport.ActualHeight;
+        if (vw <= 0 || vh <= 0) return new Rect(0, 0, 0, 0);
+        if (_zoomOneToOne || _cachedFrame is not { Width: > 0, Height: > 0 } frame) return new Rect(0, 0, vw, vh);
+        double scale = Math.Min(vw / frame.Width, vh / frame.Height);
+        double rw = Math.Min(vw, frame.Width * scale);
+        double rh = Math.Min(vh, frame.Height * scale);
+        return new Rect((vw - rw) / 2.0, (vh - rh) / 2.0, rw, rh);
+    }
+
     private void UpdateWipe()
     {
         if (Viewport is null) return;
-        double width=Viewport.ActualWidth, height=Viewport.ActualHeight, split=width*_compare.Split/100;
-        bool wipe=_compare.VisibleMode=="wipe";
-        ResultImage.Clip=wipe ? new RectangleGeometry { Rect=new Rect(split,0,Math.Max(0,width-split),height) } : null;
-        WipeOverlay.Visibility=wipe && HasReference ? Visibility.Visible:Visibility.Collapsed;
-        WipeLine.Height=height; Canvas.SetLeft(WipeLine,split-1); Canvas.SetLeft(WipeKnob,split-14); Canvas.SetTop(WipeKnob,height/2-14);
-        OriginalPill.Visibility=HasReference && _compare.VisibleMode!="result" ? Visibility.Visible : Visibility.Collapsed;
-        EffectPill.Visibility=HasReference && _compare.VisibleMode!="original" ? Visibility.Visible : Visibility.Collapsed;
+        double vw = Viewport.ActualWidth, vh = Viewport.ActualHeight;
+        string visible = _compare.VisibleMode;
+        bool side = visible == "side";
+        bool wipe = visible == "wipe";
+
+        ZoomScrollViewer.Visibility = side ? Visibility.Collapsed : Visibility.Visible;
+        SideBySideGrid.Visibility = side && HasReference ? Visibility.Visible : Visibility.Collapsed;
+
+        Rect img = ComputeRenderedImageRect();
+        double splitX = img.X + img.Width * _compare.Split / 100.0;
+        if (_zoomOneToOne)
+        {
+            double stageW = SingleImageStage.ActualWidth > 0 ? SingleImageStage.ActualWidth : vw;
+            double stageH = SingleImageStage.ActualHeight > 0 ? SingleImageStage.ActualHeight : vh;
+            double zoomSplit = stageW * _compare.Split / 100.0;
+            ResultImage.Clip = wipe ? new RectangleGeometry { Rect = new Rect(zoomSplit, 0, Math.Max(0, stageW - zoomSplit), stageH) } : null;
+        }
+        else
+        {
+            ResultImage.Clip = wipe ? new RectangleGeometry { Rect = new Rect(splitX, 0, Math.Max(0, vw - splitX), vh) } : null;
+        }
+
+        WipeOverlay.Visibility = wipe && HasReference && !_zoomOneToOne ? Visibility.Visible : Visibility.Collapsed;
+        WipeLine.Height = Math.Max(0, img.Height);
+        Canvas.SetLeft(WipeLine, splitX - 1);
+        Canvas.SetTop(WipeLine, img.Y);
+        Canvas.SetLeft(WipeKnob, splitX - 14);
+        Canvas.SetTop(WipeKnob, img.Y + img.Height / 2.0 - 14);
+
+        // 原图/成片角标贴齐实际画幅边缘，避免在竖屏视频两侧黑区孤悬。
+        double leftInset = Math.Clamp(img.X + 10, 10, Math.Max(10, vw - 90));
+        double rightInset = Math.Clamp(vw - (img.X + img.Width) + 10, 10, Math.Max(10, vw - 160));
+        double topInset = Math.Clamp(img.Y + 10, 10, Math.Max(10, vh - 40));
+        OriginalPill.Margin = new Thickness(leftInset, topInset, 10, 10);
+        EffectPill.Margin = new Thickness(10, topInset, rightInset, 10);
+
+        OriginalPill.Visibility = HasReference && !side && visible != "result" ? Visibility.Visible : Visibility.Collapsed;
+        EffectPill.Visibility = HasReference && !side && visible != "original" ? Visibility.Visible : Visibility.Collapsed;
     }
+
     private void OnWipePressed(object sender, PointerRoutedEventArgs args)
-    { if (_compare.VisibleMode!="wipe") return; _wipeDragging=true; Viewport.CapturePointer(args.Pointer); MoveWipe(args); }
+    {
+        if (_compare.VisibleMode != "wipe" || _zoomOneToOne) return;
+        _wipeDragging = true;
+        Viewport.CapturePointer(args.Pointer);
+        MoveWipe(args);
+    }
+
     private void OnWipeMoved(object sender, PointerRoutedEventArgs args) { if (_wipeDragging) MoveWipe(args); }
-    private void OnWipeReleased(object sender, PointerRoutedEventArgs args) { _wipeDragging=false; Viewport.ReleasePointerCaptures(); }
-    private void MoveWipe(PointerRoutedEventArgs args) { _compare.Move(Stage4Interaction.Percent(args.GetCurrentPoint(Viewport).Position.X,Viewport.ActualWidth)); UpdateWipe(); args.Handled=true; }
-    private void OnViewportDoubleTapped(object sender, DoubleTappedRoutedEventArgs args) { _compare.Center(); UpdateWipe(); MainWindow.ActiveShell?.ShowToast("分屏已归中 50%"); args.Handled=true; }
+    private void OnWipeReleased(object sender, PointerRoutedEventArgs args) { _wipeDragging = false; Viewport.ReleasePointerCaptures(); }
+
+    private void MoveWipe(PointerRoutedEventArgs args)
+    {
+        Rect img = ComputeRenderedImageRect();
+        double x = args.GetCurrentPoint(Viewport).Position.X;
+        double pct = img.Width > 10
+            ? Stage4Interaction.Percent(x, img.X + img.Width, img.X)
+            : Stage4Interaction.Percent(x, Viewport.ActualWidth);
+        _compare.Move(pct);
+        UpdateWipe();
+        args.Handled = true;
+    }
+
+    private void OnViewportDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
+    {
+        if (_compare.VisibleMode == "side") return;
+        _compare.Center();
+        UpdateWipe();
+        MainWindow.ActiveShell?.ShowToast("分屏已归中 50%");
+        args.Handled = true;
+    }
+
     private Slider ParameterSlider(object tag) => (tag as string) switch { "light" => LightSlider, "protect" => ProtectSlider, _ => ColorSlider };
     private TextBlock ParameterLabel(object tag) => (tag as string) switch { "light" => LightValueText, "protect" => ProtectValueText, _ => ColorValueText };
     private TextBox ParameterEditor(object tag) => (tag as string) switch { "light" => LightEditor, "protect" => ProtectEditor, _ => ColorEditor };
+
     private void OnSliderWheel(object sender, PointerRoutedEventArgs args)
-    { if (IsLocked || sender is not Slider slider) return; slider.Value=Stage4Interaction.Wheel(slider.Value,args.GetCurrentPoint(slider).Properties.MouseWheelDelta,ShiftHeld,slider.Maximum); args.Handled=true; }
+    {
+        if (IsLocked || sender is not Slider slider || !slider.IsEnabled) return;
+        slider.Value = Stage4Interaction.Wheel(slider.Value, args.GetCurrentPoint(slider).Properties.MouseWheelDelta, ShiftHeld, slider.Maximum);
+        args.Handled = true;
+    }
+
     private void OnValueWheel(object sender, PointerRoutedEventArgs args)
-    { if (sender is FrameworkElement element) OnSliderWheel(ParameterSlider(element.Tag),args); }
+    {
+        if (sender is FrameworkElement element) OnSliderWheel(ParameterSlider(element.Tag), args);
+    }
+
     private void OnSliderDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
-    { if (IsLocked || sender is not Slider slider) return; slider.Value=slider==ProtectSlider?0:100; args.Handled=true; }
+    {
+        if (IsLocked || sender is not Slider slider || !slider.IsEnabled) return;
+        slider.Value = slider == ProtectSlider ? 0 : 100;
+        args.Handled = true;
+    }
+
+    private void OnSingleReset(object sender, RoutedEventArgs args)
+    {
+        if (IsLocked || sender is not FrameworkElement { Tag: string tag }) return;
+        var slider = ParameterSlider(tag);
+        if (!slider.IsEnabled) return;
+        slider.Value = slider == ProtectSlider ? 0 : 100;
+    }
+
     private void OnValueDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
-    { _valueClickVersion++; if (sender is FrameworkElement element) { CloseEditor(ParameterEditor(element.Tag),false); OnSliderDoubleTapped(ParameterSlider(element.Tag),args); } }
+    {
+        if (sender is FrameworkElement element)
+        {
+            CloseEditor(ParameterEditor(element.Tag), false);
+            OnSliderDoubleTapped(ParameterSlider(element.Tag), args);
+        }
+    }
+
     private void OnValuePressed(object sender, PointerRoutedEventArgs args)
     {
         if (IsLocked || sender is not TextBlock label) return;
-        _valueClickVersion++;
-        _valueDragging=label; _valueOrigin=args.GetCurrentPoint(this).Position.X; _valueStart=ParameterSlider(label.Tag).Value; _valueMoved=false; label.CapturePointer(args.Pointer); args.Handled=true;
+        if (!ParameterSlider(label.Tag).IsEnabled) return;
+        _valueDragging = label;
+        _valueOrigin = args.GetCurrentPoint(this).Position.X;
+        _valueStart = ParameterSlider(label.Tag).Value;
+        _valueMoved = false;
+        label.CapturePointer(args.Pointer);
+        args.Handled = true;
     }
+
     private void OnValueMoved(object sender, PointerRoutedEventArgs args)
     {
         if (_valueDragging is null) return;
-        double distance=args.GetCurrentPoint(this).Position.X-_valueOrigin;
-        if (Math.Abs(distance)>3) _valueMoved=true;
-        if (_valueMoved) { var slider=ParameterSlider(_valueDragging.Tag); slider.Value=Math.Clamp(Math.Round(_valueStart + distance * (ShiftHeld ? .2 : .8)), 0, slider.Maximum); }
-        args.Handled=true;
+        double distance = args.GetCurrentPoint(this).Position.X - _valueOrigin;
+        if (Math.Abs(distance) > 3) _valueMoved = true;
+        if (_valueMoved)
+        {
+            var slider = ParameterSlider(_valueDragging.Tag);
+            slider.Value = Math.Clamp(Math.Round(_valueStart + distance * (ShiftHeld ? .2 : .8)), 0, slider.Maximum);
+        }
+        args.Handled = true;
     }
+
     private void OnValueReleased(object sender, PointerRoutedEventArgs args)
     {
         if (_valueDragging is not TextBlock label) return;
-        _valueDragging=null; label.ReleasePointerCaptures();
-        if (!_valueMoved) _=OpenValueEditorAsync(label,++_valueClickVersion);
-        args.Handled=true;
+        _valueDragging = null;
+        label.ReleasePointerCaptures();
+        // 零延迟即时切入数字输入框（砍掉旧版 500ms 迟滞感）。
+        if (!_valueMoved && _active && !IsLocked && ParameterSlider(label.Tag).IsEnabled)
+            OpenValueEditor(label);
+        args.Handled = true;
     }
-    private async Task OpenValueEditorAsync(TextBlock label,long version)
+
+    private void OpenValueEditor(TextBlock label)
     {
-        await Task.Delay(500);
-        if (version!=_valueClickVersion || !_active || IsLocked) return;
-        var editor=ParameterEditor(label.Tag); editor.Text=ParameterSlider(label.Tag).Value.ToString("0"); label.Visibility=Visibility.Collapsed; editor.Visibility=Visibility.Visible; editor.Focus(FocusState.Programmatic); editor.SelectAll();
+        var editor = ParameterEditor(label.Tag);
+        editor.Text = ParameterSlider(label.Tag).Value.ToString("0");
+        label.Visibility = Visibility.Collapsed;
+        editor.Visibility = Visibility.Visible;
+        editor.Focus(FocusState.Programmatic);
+        editor.SelectAll();
     }
+
     private void OnEditorKeyDown(object sender, KeyRoutedEventArgs args)
     {
         if (sender is not TextBox editor || args.Key is not (VirtualKey.Enter or VirtualKey.Escape)) return;
-        CloseEditor(editor,args.Key==VirtualKey.Enter); args.Handled=true;
+        CloseEditor(editor, args.Key == VirtualKey.Enter);
+        args.Handled = true;
     }
-    private void OnEditorLostFocus(object sender, RoutedEventArgs args) { if (sender is TextBox editor) CloseEditor(editor,true); }
-    private void CloseEditor(TextBox editor,bool commit)
+
+    private void OnEditorLostFocus(object sender, RoutedEventArgs args)
     {
-        if (_editorClosing || editor.Visibility!=Visibility.Visible) return; _editorClosing=true;
-        var slider=ParameterSlider(editor.Tag);
-        if (commit && !IsLocked && Stage4Interaction.TryValue(editor.Text,slider.Maximum,out double value)) slider.Value=value;
-        editor.Visibility=Visibility.Collapsed; ParameterLabel(editor.Tag).Visibility=Visibility.Visible; _editorClosing=false;
+        if (sender is TextBox editor) CloseEditor(editor, true);
     }
+
+    private void CloseEditor(TextBox editor, bool commit)
+    {
+        if (_editorClosing || editor.Visibility != Visibility.Visible) return;
+        _editorClosing = true;
+        var slider = ParameterSlider(editor.Tag);
+        if (commit && !IsLocked && Stage4Interaction.TryValue(editor.Text, slider.Maximum, out double value))
+            slider.Value = value;
+        editor.Visibility = Visibility.Collapsed;
+        ParameterLabel(editor.Tag).Visibility = Visibility.Visible;
+        _editorClosing = false;
+    }
+
     private void OnVideoWheel(object sender, PointerRoutedEventArgs args)
-    { StepVideo(Math.Sign(args.GetCurrentPoint(PositionSlider).Properties.MouseWheelDelta)*(ShiftHeld?10:1)); args.Handled=true; }
-    private void UpdateModeBrushes(bool animate = true)
     {
-        if (!IsLoaded) return;
-        foreach (var button in new[] { ColorModeButton,LightModeButton,OriginalModeButton,RebuildModeButton })
+        StepVideo(Math.Sign(args.GetCurrentPoint(PositionSlider).Properties.MouseWheelDelta) * (ShiftHeld ? 10 : 1));
+        args.Handled = true;
+    }
+
+    // ─── 模式自解释：非生效通道明确降透明度锁定，用户不再空拖无效滑杆 ───
+    private void UpdateChannelStates()
+    {
+        string mode = Mode;
+        bool colorActive = mode is "color" or "rebuild";
+        bool lightActive = mode is "light" or "rebuild";
+        bool protectActive = mode is "color" or "light" or "rebuild";
+        bool slogActive = mode is "color" or "rebuild";
+
+        ColorChannelGroup.Opacity = colorActive ? 1.0 : 0.36;
+        LightChannelGroup.Opacity = lightActive ? 1.0 : 0.36;
+        ProtectChannelGroup.Opacity = protectActive ? 1.0 : 0.36;
+        LowFrequencyPanel.Opacity = slogActive ? 1.0 : 0.36;
+
+        ColorLockHint.Visibility = colorActive ? Visibility.Collapsed : Visibility.Visible;
+        ColorLockHint.Text = mode == "light" ? "纯光影模式不参与" : "原样模式不参与";
+        LightLockHint.Visibility = lightActive ? Visibility.Collapsed : Visibility.Visible;
+        LightLockHint.Text = mode == "color" ? "纯颜色模式不参与" : "原样模式不参与";
+        ProtectLockHint.Visibility = protectActive ? Visibility.Collapsed : Visibility.Visible;
+
+        ModeHintText.Text = mode switch
         {
-            bool selected = button.IsChecked == true, over = _hoveredModes.Contains(button);
-            var accent = ((SolidColorBrush)StudioMotion.Brush(button, "StudioAccentBrush")).Color;
-            var surface = ((SolidColorBrush)StudioMotion.Brush(button, "StudioSurfaceInsetBrush")).Color;
-            var background = selected ? global::Windows.UI.Color.FromArgb(255,
-                (byte)(accent.R * .14 + surface.R * .86), (byte)(accent.G * .14 + surface.G * .86), (byte)(accent.B * .14 + surface.B * .86)) : surface;
-            var outline = selected ? global::Windows.UI.Color.FromArgb(153, accent.R, accent.G, accent.B)
-                : ((SolidColorBrush)StudioMotion.Brush(button, over ? "StudioBorderStrongBrush" : "StudioBorderBrush")).Color;
-            var foreground = ((SolidColorBrush)StudioMotion.Brush(button, selected || over ? "StudioTextPrimaryBrush" : "StudioTextSecondaryBrush")).Color;
-            SolidColorBrush ChangeBrush(Brush previous, global::Windows.UI.Color target)
-            {
-                if (!animate || previous is not SolidColorBrush current) return new SolidColorBrush(target);
-                var brush = new SolidColorBrush(current.Color);
-                StudioMotion.ColorTo(brush, target, 200);
-                return brush;
-            }
-            button.Background = ChangeBrush(button.Background, background);
-            button.BorderBrush = ChangeBrush(button.BorderBrush, outline);
-            button.Foreground = ChangeBrush(button.Foreground, foreground);
-            button.FontWeight = selected ? Microsoft.UI.Text.FontWeights.Medium : Microsoft.UI.Text.FontWeights.Normal;
+            "color" => "保持原片明暗",
+            "light" => "保持原片色彩",
+            "rebuild" => "色彩 + 光影自由混合",
+            _ => "原样直通对照"
+        };
+
+        SlogFormulaHint.Text = mode switch
+        {
+            "rebuild" => "开启后颜色 ×0.85 · 光影封顶 35%",
+            "color" => "开启后颜色强度按 ×0.85 收敛",
+            _ => "仅在颜色 / 重组模式下生效"
+        };
+
+        ColorResetButton.Visibility = colorActive && Math.Abs(ColorSlider.Value - 100) >= 1 ? Visibility.Visible : Visibility.Collapsed;
+        LightResetButton.Visibility = lightActive && Math.Abs(LightSlider.Value - 100) >= 1 ? Visibility.Visible : Visibility.Collapsed;
+        ProtectResetButton.Visibility = protectActive && Math.Abs(ProtectSlider.Value) >= 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // ─── LUT 文件夹库、同目录与最近 LUT 快切器 + 内置 S-Log3 还原 ───
+    private string BuiltInLutDirectory()
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            return Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "BuiltInLuts");
+        string? settingsDir = _settings.FilePath is not null ? Path.GetDirectoryName(_settings.FilePath) : null;
+        string root = settingsDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools", "MediaTools.WinUI");
+        return Path.Combine(root, "BuiltInLuts");
+    }
+
+    internal void ToggleSlog3BaseFromShell()
+    {
+        if (!_ready || IsLocked) return;
+        if (IsBuiltInSlog3Active)
+        {
+            MainWindow.ActiveShell?.ShowToast("当前主 LUT 已是内置 S-Log3 官方还原，无需重复叠加前置还原");
+            return;
         }
+        Slog3BaseToggle.IsChecked = !_slog3BaseEnabled;
+        OnSlog3BaseToggle(Slog3BaseToggle, new RoutedEventArgs());
+    }
+
+    private void OnSlog3BaseToggle(object sender, RoutedEventArgs args)
+    {
+        if (!_ready) return;
+        if (IsBuiltInSlog3Active)
+        {
+            _slog3BaseEnabled = false;
+            UpdateSlog3BaseVisual();
+            MainWindow.ActiveShell?.ShowToast("当前主 LUT 已是内置 S-Log3 官方还原，无需重复叠加前置还原");
+            return;
+        }
+        _slog3BaseEnabled = Slog3BaseToggle.IsChecked == true;
+        UpdateSlog3BaseVisual();
+        if (_slog3BaseEnabled && _compare.Mode == "original")
+        {
+            _compare.Select("wipe");
+            SyncCompareButtons();
+        }
+        UpdateParameterText();
+        if (HasReference) QueuePreview();
+        UpdatePreviewVisibility();
+    }
+
+    private void UpdateSlog3BaseVisual()
+    {
+        if (Slog3BaseToggle is null || Slog3BaseDot is null) return;
+        bool lockedByBuiltIn = IsBuiltInSlog3Active;
+        if (lockedByBuiltIn) _slog3BaseEnabled = false;
+        Slog3BaseToggle.IsChecked = _slog3BaseEnabled;
+        if (Slog3BaseLabel is not null)
+            Slog3BaseLabel.Text = lockedByBuiltIn ? "已含 S-Log3" : "S-Log3 还原";
+        ToolTipService.SetToolTip(Slog3BaseToggle, lockedByBuiltIn
+            ? "当前主 LUT 已内置 Sony S-Log3 官方还原，已自动锁定前置还原以防双重叠加；切换其他风格 LUT 后自动解锁"
+            : "内置 Sony S-Log3/S-Gamut3.Cine → Rec.709 官方前置还原：查看灰片时开启，先还原 Rec.709 再叠加当前分离 LUT（不改写导出文件）");
+        Slog3BaseDot.Fill = StudioMotion.Brush(Slog3BaseDot,
+            lockedByBuiltIn ? "StudioSuccessBrush"
+            : _slog3BaseEnabled ? "StudioAccentBrush" : "StudioTextTertiaryBrush");
+        string origLabel = !_slog3BaseEnabled ? "原图" : _lutReady ? "S-Log3 还原基线" : "原始 S-Log3";
+        if (OriginalPillText is not null) OriginalPillText.Text = origLabel;
+        if (SideOriginalPillText is not null) SideOriginalPillText.Text = origLabel;
+    }
+
+    private async void OnLoadBuiltInLut(object sender, RoutedEventArgs args)
+    {
+        _flyoutAuditionDebounce?.Cancel();
+        _flyoutRevertRequested = false;
+        LutSwitcherFlyout.Hide();
+        if (IsLocked || sender is not FrameworkElement { Tag: string id }) return;
+        try
+        {
+            string path = await Task.Run(() => MediaTools.Services.Lut.BuiltInLuts.EnsureCubeFile(id, BuiltInLutDirectory()));
+            if (!_active) return;
+            await LoadLutAsync(path);
+        }
+        catch (Exception error)
+        {
+            ShowError("内置 S-Log3 LUT 加载失败", error.Message);
+        }
+    }
+
+    private async void OnPickLutFolder(object sender, RoutedEventArgs args) => await PickLutFolderAsync();
+
+    private async void OnPickLutFolderFromFlyout(object sender, RoutedEventArgs args)
+    {
+        LutSwitcherFlyout.Hide();
+        await PickLutFolderAsync();
+    }
+
+    private async Task PickLutFolderAsync()
+    {
+        if (IsLocked || global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+        _selecting = true;
+        _previewTimer.Stop();
+        PauseVideo();
+        UpdateControls();
+        string? folderPath = null;
+        try
+        {
+            var picker = new Microsoft.Windows.Storage.Pickers.FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
+            var folder = await picker.PickSingleFolderAsync();
+            folderPath = folder?.Path;
+        }
+        catch (Exception error)
+        {
+            ShowError("选择 LUT 文件夹失败", error.Message);
+        }
+        finally
+        {
+            _selecting = false;
+            UpdateControls();
+        }
+        if (!string.IsNullOrWhiteSpace(folderPath) && _active)
+            await ImportLutFolderAsync(folderPath, loadFirst: true);
+    }
+
+    private async Task ImportLutFolderAsync(string folderPath, bool loadFirst)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(folderPath))
+        {
+            ShowError("目录不在测试隔离区", "隔离模式只允许读取 TestRoot 内的 LUT 目录。");
+            return;
+        }
+        if (!Directory.Exists(folderPath))
+        {
+            ShowError("LUT 目录不存在", folderPath);
+            return;
+        }
+        _lutLibraryFolder = Path.GetFullPath(folderPath);
+        RememberMedia(lutFolder: _lutLibraryFolder);
+        if (!await RefreshSiblingCubesAsync(_inputPath)) return;
+        if (_siblingCubes.Count == 0)
+        {
+            ShowError("未找到 .cube 文件", "所选文件夹及其子目录内没有可加载的 .cube LUT。");
+            return;
+        }
+        MainWindow.ActiveShell?.ShowToast($"已导入 LUT 目录 · 共 {_siblingCubes.Count} 个 .cube，可用 [ ] 自由切换");
+        if (loadFirst && (_inputPath.Length == 0 || !_siblingCubes.Any(p => string.Equals(p, _inputPath, StringComparison.OrdinalIgnoreCase))))
+            await LoadLutAsync(_siblingCubes[0]);
+    }
+
+    private async void OnClearLutFolder(object sender, RoutedEventArgs args)
+    {
+        _lutLibraryFolder = string.Empty;
+        RememberMedia(lutFolder: string.Empty);
+        await RefreshSiblingCubesAsync(_inputPath);
+    }
+
+    private void OnLutSearchChanged(object sender, TextChangedEventArgs args) => ApplyLutSearchFilter();
+
+    private void OnLutFilterClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is not ToggleButton { Tag: string mode }) return;
+        _lutFilterMode = mode;
+        LutFilterAllButton.IsChecked = mode == "all";
+        LutFilterFavButton.IsChecked = mode == "fav";
+        LutFilterBuiltInButton.IsChecked = mode == "builtin";
+        ApplyLutSearchFilter();
+    }
+
+    private void OnLutSortChanged(object sender, SelectionChangedEventArgs args)
+    {
+        // 初始化 XAML 时排序框先于列表触发 SelectionChanged。
+        if (LutSortBox is null || SiblingLutList is null || LutSortBox.SelectedIndex < 0) return;
+        _lutSortMode = LutSortBox.SelectedIndex;
+        ApplyLutSearchFilter();
+    }
+
+    private void OnToggleFavoriteLut(object sender, RoutedEventArgs args)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || !_settings.CanSave) return;
+        if (sender is not FrameworkElement { Tag: string path } || string.IsNullOrWhiteSpace(path)) return;
+        var saved = _settings.Snapshot;
+        int existing = saved.Workspace.FavoriteLuts.FindIndex(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        bool added;
+        if (existing >= 0)
+        {
+            saved.Workspace.FavoriteLuts.RemoveAt(existing);
+            added = false;
+        }
+        else
+        {
+            saved.Workspace.FavoriteLuts.Insert(0, path);
+            added = true;
+        }
+        try
+        {
+            _settings.SaveDeferred(saved);
+            RebuildSwitchItems(_inputPath, _lutLibraryFolder.Length > 0);
+            MainWindow.ActiveShell?.ShowToast(added ? "已收藏 LUT（自动置顶）" : "已取消收藏");
+        }
+        catch (Exception error)
+        {
+            ShowError("收藏状态未保存", error.Message);
+        }
+    }
+
+    private void ApplyLutSearchFilter()
+    {
+        if (SiblingLutList is null) return;
+        string query = LutSearchBox?.Text?.Trim() ?? string.Empty;
+        IEnumerable<CubeSwitchItem> items = _allSwitchItems;
+        if (_lutFilterMode == "fav") items = items.Where(i => i.IsFavorite);
+        else if (_lutFilterMode == "builtin") items = items.Where(i => i.IsBuiltIn);
+
+        if (query.Length > 0)
+        {
+            items = items.Where(item => item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || item.Tag.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(item.Path).Contains(query, StringComparison.OrdinalIgnoreCase));
+        }
+
+        items = _lutSortMode switch
+        {
+            1 => items.OrderByDescending(i => i.IsFavorite).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase),
+            2 => items.OrderByDescending(item => item.IsFavorite).ThenBy(item => item.RecentRank).ThenBy(item => item.DefaultOrder),
+            _ => items.OrderByDescending(i => i.IsFavorite).ThenBy(i => i.DefaultOrder)
+        };
+
+        _visibleSwitchItems = items.ToList();
+        SiblingLutList.ItemsSource = _visibleSwitchItems;
+        if (LutFlyoutEmptyText is not null)
+        {
+            LutFlyoutEmptyText.Visibility = _visibleSwitchItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            LutFlyoutEmptyText.Text = _lutFilterMode == "fav" ? "尚未收藏任何 LUT · 点击列表左侧星标即可置顶收藏" : "当前筛选条件下没有 LUT";
+        }
+        SyncFlyoutSelectionToActive();
+    }
+
+    private void SyncFlyoutSelectionToActive()
+    {
+        if (SiblingLutList is null || _visibleSwitchItems.Count == 0) return;
+        int idx = _visibleSwitchItems.FindIndex(item => string.Equals(item.Path, _inputPath, StringComparison.OrdinalIgnoreCase));
+        SiblingLutList.SelectedIndex = idx;
+        if (idx >= 0) SiblingLutList.ScrollIntoView(_visibleSwitchItems[idx]);
+    }
+
+    private async void OnLutFlyoutOpened(object sender, object args)
+    {
+        _flyoutOpen = true;
+        _preFlyoutLutPath = _inputPath;
+        _preFlyoutMode = Mode;
+        _preFlyoutSlog3Base = _slog3BaseEnabled;
+        _flyoutAuditioned = false;
+        _flyoutRevertRequested = false;
+        LutSearchBox?.Focus(FocusState.Programmatic);
+        if (await RefreshSiblingCubesAsync(_inputPath) && _flyoutOpen) SyncFlyoutSelectionToActive();
+    }
+
+    private async void OnLutFlyoutClosed(object sender, object args)
+    {
+        _flyoutOpen = false;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            StartupTrace.Mark($"Lut.Switcher.Closed revert={_flyoutRevertRequested} preview={_flyoutAuditioned}");
+        _flyoutAuditionDebounce?.Cancel();
+        _flyoutAuditionDebounce = null;
+        if (_flyoutRevertRequested && _flyoutAuditioned)
+        {
+            _flyoutRevertRequested = false;
+            _flyoutAuditioned = false;
+            await RevertFlyoutAuditionAsync();
+            return;
+        }
+        if (_flyoutAuditioned && _active && _inputPath.Length > 0)
+            RememberMedia(lut: _inputPath);
+        _flyoutAuditioned = false;
+        if (_active && _inputPath.Length > 0) await RefreshSiblingCubesAsync(_inputPath);
+        UpdateControls();
+    }
+
+    private async Task RevertFlyoutAuditionAsync()
+    {
+        if (!_active || Shutdown.IsCancellationRequested) return;
+        ToggleButton targetMode = _preFlyoutMode switch
+        {
+            "light" => LightModeButton,
+            "rebuild" => RebuildModeButton,
+            "original" => OriginalModeButton,
+            _ => ColorModeButton
+        };
+        if (!string.IsNullOrWhiteSpace(_preFlyoutLutPath) && File.Exists(_preFlyoutLutPath))
+        {
+            int restoreVersion = _lutVersion + 1;
+            await LoadLutAsync(_preFlyoutLutPath, restoring: true, audition: (targetMode, _preFlyoutSlog3Base));
+            if (!_active || !_lutReady || _lutVersion != restoreVersion) return;
+        }
+        else if (!string.IsNullOrWhiteSpace(_inputPath))
+        {
+            _inputPath = string.Empty;
+            _lutLoad?.Cancel();
+            SelectMode(targetMode);
+            _slog3BaseEnabled = _preFlyoutSlog3Base;
+            UpdateSlog3BaseVisual();
+            _lutReady = false;
+            _cachedCube = null;
+            LutPathText.Text = "未加载 LUT（拖入文件/文件夹或选择）";
+            LutInfoText.Text = "未加载 LUT";
+            LutHeaderGridSize.Visibility = Visibility.Collapsed;
+            UpdateParameterText();
+            if (HasReference) QueuePreview();
+        }
+        if (!await RefreshSiblingCubesAsync(_inputPath)) return;
+        UpdateControls();
+        MainWindow.ActiveShell?.ShowToast("已按 Esc 还原至预览前 LUT");
+    }
+
+    private async Task<string?> ResolveSwitchItemPathAsync(string rawPath)
+    {
+        if (rawPath.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase))
+        {
+            string id = rawPath["builtin:".Length..];
+            try { return await Task.Run(() => MediaTools.Services.Lut.BuiltInLuts.EnsureCubeFile(id, BuiltInLutDirectory())); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                if (_active) ShowError("内置 LUT 加载失败", error.Message);
+                return null;
+            }
+        }
+        return rawPath;
+    }
+
+    private async void OnLutFlyoutPreviewKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && args.Key is VirtualKey.Down or VirtualKey.Up or VirtualKey.Escape or VirtualKey.Enter)
+            StartupTrace.Mark($"Lut.Switcher.Key={args.Key} open={_flyoutOpen} handled={args.Handled} sorting={LutSortBox.IsDropDownOpen}");
+        if (!_flyoutOpen || args.Handled || LutSortBox.IsDropDownOpen) return;
+        if (args.Key == VirtualKey.Escape)
+        {
+            args.Handled = true;
+            _flyoutAuditionDebounce?.Cancel();
+            _flyoutRevertRequested = _flyoutAuditioned;
+            LutSwitcherFlyout.Hide();
+            return;
+        }
+        // 搜索框和列表共用预览操作，按钮和排序框保留原生键盘行为。
+        if (_visibleSwitchItems.Count == 0 || (LutSearchBox.FocusState == FocusState.Unfocused
+            && FocusManager.GetFocusedElement(XamlRoot) is not ListViewItem)) return;
+        if (args.Key is VirtualKey.Down or VirtualKey.Up)
+        {
+            args.Handled = true;
+            int count = _visibleSwitchItems.Count;
+            int current = SiblingLutList.SelectedIndex;
+            if (current < 0)
+                current = _visibleSwitchItems.FindIndex(item => string.Equals(item.Path, _inputPath, StringComparison.OrdinalIgnoreCase));
+            int next = args.Key == VirtualKey.Down
+                ? (current < 0 ? 0 : (current + 1) % count)
+                : (current <= 0 ? count - 1 : current - 1);
+            var item = _visibleSwitchItems[next];
+            SiblingLutList.SelectedIndex = next;
+            SiblingLutList.ScrollIntoView(item);
+            ScheduleFlyoutAudition(item.Path);
+        }
+        else if (args.Key == VirtualKey.Enter)
+        {
+            args.Handled = true;
+            _flyoutAuditionDebounce?.Cancel();
+            _flyoutRevertRequested = false;
+            var chosen = SiblingLutList.SelectedItem as CubeSwitchItem ?? _visibleSwitchItems.FirstOrDefault();
+            LutSwitcherFlyout.Hide();
+            if (chosen is not null)
+            {
+                if (await ResolveSwitchItemPathAsync(chosen.Path) is not string resolved) return;
+                if (!string.Equals(resolved, _inputPath, StringComparison.OrdinalIgnoreCase))
+                    await LoadLutAsync(resolved);
+                else
+                    RememberMedia(lut: resolved);
+            }
+        }
+    }
+
+    private void ScheduleFlyoutAudition(string path)
+    {
+        if (string.Equals(path, _inputPath, StringComparison.OrdinalIgnoreCase)) return;
+        _flyoutAuditionDebounce?.Cancel();
+        var cts = new System.Threading.CancellationTokenSource();
+        _flyoutAuditionDebounce = cts;
+        _ = RunFlyoutAuditionAsync(path, cts);
+    }
+
+    private async Task RunFlyoutAuditionAsync(string path, System.Threading.CancellationTokenSource cts)
+    {
+        try
+        {
+            await Task.Delay(110, cts.Token);
+            if (cts.IsCancellationRequested || !_active || !_flyoutOpen) return;
+            if (await ResolveSwitchItemPathAsync(path) is not string resolved) return;
+            if (cts.IsCancellationRequested || !_active || !_flyoutOpen) return;
+            _flyoutAuditioned = true;
+            await LoadLutAsync(resolved, fromFlyoutPreview: true);
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private void UpdateLutHeaderIndexOnly(string activePath)
+    {
+        int activeIdx = _siblingCubes.FindIndex(p => string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase));
+        if (_siblingCubes.Count >= 2 && activeIdx >= 0)
+        {
+            LutIndexText.Text = $"{activeIdx + 1}/{_siblingCubes.Count}";
+            LutIndexText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private int _libraryVersion;
+
+    private async Task<bool> RefreshSiblingCubesAsync(string activePath)
+    {
+        int version = ++_libraryVersion;
+        long navigation = _navigationVersion;
+        string folder = _lutLibraryFolder;
+        var library = await Task.Run(() => ReadCubeDirectory(folder, activePath));
+        if (!_active || Shutdown.IsCancellationRequested || version != _libraryVersion || navigation != _navigationVersion) return false;
+        _siblingCubes.Clear();
+        _siblingCubes.AddRange(library.Files);
+        if (!string.IsNullOrWhiteSpace(activePath))
+        {
+            _recentCubes.RemoveAll(p => string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase));
+            _recentCubes.Insert(0, activePath);
+            if (_recentCubes.Count > 10) _recentCubes.RemoveRange(10, _recentCubes.Count - 10);
+        }
+
+        RebuildSwitchItems(activePath, library.HasLibrary);
+        return true;
+    }
+
+    private static (List<string> Files, bool HasLibrary) ReadCubeDirectory(string folder, string activePath)
+    {
+        var files = new List<string>();
+        bool hasLibrary = !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder)
+            && (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(folder));
+
+        if (hasLibrary)
+        {
+            try
+            {
+                var options = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true };
+                foreach (string file in Directory.EnumerateFiles(folder, "*.cube", options)
+                    .OrderBy(path => Path.GetRelativePath(folder, path), StringComparer.OrdinalIgnoreCase))
+                    files.Add(file);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+        else if (!string.IsNullOrWhiteSpace(activePath))
+        {
+            try
+            {
+                string? dir = Path.GetDirectoryName(activePath);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)
+                    && (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(dir)))
+                {
+                    foreach (string file in Directory.EnumerateFiles(dir, "*.cube", SearchOption.TopDirectoryOnly)
+                        .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+                        files.Add(file);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+
+        return (files, hasLibrary);
+    }
+
+    private void RebuildSwitchItems(string activePath, bool hasLibrary)
+    {
+        _allSwitchItems.Clear();
+        var favorites = new HashSet<string>(_settings.Snapshot.Workspace.FavoriteLuts, StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int order = 0;
+
+        int RecentRankOf(string path)
+        {
+            int idx = _recentCubes.FindIndex(r => string.Equals(r, path, StringComparison.OrdinalIgnoreCase));
+            return idx >= 0 ? idx : 9999;
+        }
+
+        // 1. 当前导入目录或同目录的 .cube
+        string builtInDir = BuiltInLutDirectory();
+        foreach (string p in _siblingCubes)
+        {
+            if (!seen.Add(p)) continue;
+            bool isBuiltIn = MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p, builtInDir);
+            string tag;
+            if (string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase)) tag = "当前";
+            else if (isBuiltIn) tag = "内置";
+            else if (hasLibrary)
+            {
+                string? relDir = Path.GetDirectoryName(Path.GetRelativePath(_lutLibraryFolder, p));
+                tag = string.IsNullOrEmpty(relDir) ? "目录" : relDir;
+            }
+            else tag = "同目录";
+            _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p, builtInDir), tag,
+                favorites.Contains(p), isBuiltIn, RecentRankOf(p), order++));
+        }
+        // 2. 跨目录收藏的 LUT（即便切换了目录也能随时在 ★ 收藏里切回）
+        foreach (string p in _settings.Snapshot.Workspace.FavoriteLuts)
+        {
+            if ((MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p) || File.Exists(p)) && seen.Add(p))
+            {
+                bool isBuiltIn = MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p, builtInDir);
+                string tag = string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase) ? "当前" : isBuiltIn ? "内置" : "收藏";
+                _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p, builtInDir), tag,
+                    true, isBuiltIn, RecentRankOf(p), order++));
+            }
+        }
+        // 3. 最近使用过的 LUT
+        foreach (string p in _recentCubes)
+        {
+            if (File.Exists(p) && seen.Add(p))
+            {
+                bool isBuiltIn = MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p, builtInDir);
+                _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p, builtInDir),
+                    isBuiltIn ? "内置" : "最近", favorites.Contains(p), isBuiltIn, RecentRankOf(p), order++));
+            }
+        }
+        // 4. 始终列出 2 个内置 Sony S-Log3 官方还原 LUT（供「内置」筛选及方向键盲刷）
+        foreach (var preset in MediaTools.Services.Lut.BuiltInLuts.All)
+        {
+            string expectedPath = Path.Combine(builtInDir, preset.FileName);
+            string keyPath = File.Exists(expectedPath) ? expectedPath : "builtin:" + preset.Id;
+            if (seen.Any(p => string.Equals(p, expectedPath, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(p, "builtin:" + preset.Id, StringComparison.OrdinalIgnoreCase))) continue;
+            seen.Add(keyPath);
+            string tag = string.Equals(expectedPath, activePath, StringComparison.OrdinalIgnoreCase) ? "当前" : "内置";
+            _allSwitchItems.Add(new CubeSwitchItem(keyPath, preset.DisplayName, tag,
+                favorites.Contains(keyPath) || favorites.Contains(expectedPath), true, RecentRankOf(expectedPath), order++));
+        }
+
+        string folderName = hasLibrary ? Path.GetFileName(Path.TrimEndingDirectorySeparator(_lutLibraryFolder)) : string.Empty;
+        if (string.IsNullOrEmpty(folderName) && hasLibrary) folderName = _lutLibraryFolder;
+        LutFolderTitleText.Text = hasLibrary ? $"已导入目录：{folderName}" : "同目录与最近 LUT";
+        ClearLutFolderButton.Visibility = hasLibrary ? Visibility.Visible : Visibility.Collapsed;
+        SiblingCountText.Text = $"{_allSwitchItems.Count} 个";
+
+        int activeIdx = _siblingCubes.FindIndex(p => string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase));
+        if (_siblingCubes.Count >= 2 && activeIdx >= 0)
+        {
+            LutIndexText.Text = $"{activeIdx + 1}/{_siblingCubes.Count}";
+            LutIndexText.Visibility = Visibility.Visible;
+        }
+        else if (hasLibrary && _siblingCubes.Count > 0)
+        {
+            LutIndexText.Text = $"{_siblingCubes.Count} 个";
+            LutIndexText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            LutIndexText.Visibility = Visibility.Collapsed;
+        }
+
+        ApplyLutSearchFilter();
+        bool canStep = _siblingCubes.Count >= 2 && !IsLocked;
+        PrevCubeButton.IsEnabled = NextCubeButton.IsEnabled = canStep;
+    }
+
+    private async Task StepSiblingCubeAsync(int delta)
+    {
+        if (IsLocked || _siblingCubes.Count < 2) return;
+        int current = _siblingCubes.FindIndex(p => string.Equals(p, _inputPath, StringComparison.OrdinalIgnoreCase));
+        int next = current < 0 ? 0 : (current + delta + _siblingCubes.Count) % _siblingCubes.Count;
+        await LoadLutAsync(_siblingCubes[next]);
+    }
+
+    private async void OnPreviousCube(object sender, RoutedEventArgs args) => await StepSiblingCubeAsync(-1);
+    private async void OnNextCube(object sender, RoutedEventArgs args) => await StepSiblingCubeAsync(1);
+
+    private async void OnSiblingLutClicked(object sender, ItemClickEventArgs args)
+    {
+        _flyoutAuditionDebounce?.Cancel();
+        _flyoutRevertRequested = false;
+        LutSwitcherFlyout.Hide();
+        if (args.ClickedItem is CubeSwitchItem item)
+        {
+            if (await ResolveSwitchItemPathAsync(item.Path) is not string resolved) return;
+            if (!string.Equals(resolved, _inputPath, StringComparison.OrdinalIgnoreCase))
+                await LoadLutAsync(resolved);
+            else
+                RememberMedia(lut: resolved);
+        }
+    }
+
+    private void OnPickLutFromFlyout(object sender, RoutedEventArgs args)
+    {
+        LutSwitcherFlyout.Hide();
+        OnPickLut(sender, args);
+    }
+
+    private void OnOpenExportFolder(object sender, RoutedEventArgs args)
+    {
+        if (string.IsNullOrWhiteSpace(_lastExportPath)) return;
+        try
+        {
+            if (File.Exists(_lastExportPath))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_lastExportPath}\"") { UseShellExecute = false })?.Dispose();
+            else if (Directory.Exists(_lastExportPath))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_lastExportPath}\"") { UseShellExecute = false })?.Dispose();
+        }
+        catch (Exception error) { ShowError("打开导出目录失败", error.Message); }
+    }
+
+    // ─── 当前帧明暗/色彩真实分离实测 ───
+    private void UpdateDeltaScope(byte[] origBgra, byte[]? prevBgra)
+    {
+        if (prevBgra is null || prevBgra.Length != origBgra.Length || origBgra.Length < 4)
+        {
+            _lastChromaDelta = _lastLumaDelta = -1;
+            ChromaDeltaText.Text = LumaDeltaText.Text = "—";
+            DeltaSummaryText.Text = "等待渲染";
+            RefreshDeltaBarWidths();
+            return;
+        }
+        int pixelCount = origBgra.Length / 4;
+        int step = Math.Max(1, pixelCount / 1200);
+        double lumaSum = 0, chromaSum = 0;
+        int samples = 0;
+        for (int p = 0; p < pixelCount; p += step)
+        {
+            int o = p * 4;
+            double ob = origBgra[o] / 255.0, og = origBgra[o + 1] / 255.0, or_ = origBgra[o + 2] / 255.0;
+            double pb = prevBgra[o] / 255.0, pg = prevBgra[o + 1] / 255.0, pr = prevBgra[o + 2] / 255.0;
+            double oy = 0.2126 * or_ + 0.7152 * og + 0.0722 * ob;
+            double py = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
+            lumaSum += Math.Abs(py - oy);
+            double dc = (Math.Abs((pr - py) - (or_ - oy)) + Math.Abs((pg - py) - (og - oy)) + Math.Abs((pb - py) - (ob - oy))) / 3.0;
+            chromaSum += dc;
+            samples++;
+        }
+        if (samples == 0) return;
+        _lastLumaDelta = lumaSum / samples * 100.0;
+        _lastChromaDelta = chromaSum / samples * 100.0;
+        ChromaDeltaText.Text = $"{_lastChromaDelta:0.0}%";
+        LumaDeltaText.Text = $"{_lastLumaDelta:0.0}%";
+        DeltaSummaryText.Text = _lastLumaDelta < 0.8 && _lastChromaDelta >= 0.8 ? "影调已锁 · 纯色分离"
+            : _lastChromaDelta < 0.8 && _lastLumaDelta >= 0.8 ? "色彩已锁 · 纯光影分离"
+            : _lastChromaDelta < 0.4 && _lastLumaDelta < 0.4 ? "与原图基本一致" : "色彩与影调联动";
+        RefreshDeltaBarWidths();
+    }
+
+    private void RefreshDeltaBarWidths()
+    {
+        if (ChromaDeltaTrack is null || LumaDeltaTrack is null) return;
+        double cw = ChromaDeltaTrack.ActualWidth;
+        double lw = LumaDeltaTrack.ActualWidth;
+        ChromaDeltaBar.Width = _lastChromaDelta < 0 || cw <= 0 ? 0 : Math.Clamp(_lastChromaDelta / 25.0, 0, 1) * cw;
+        LumaDeltaBar.Width = _lastLumaDelta < 0 || lw <= 0 ? 0 : Math.Clamp(_lastLumaDelta / 25.0, 0, 1) * lw;
     }
 }

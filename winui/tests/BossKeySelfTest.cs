@@ -175,7 +175,7 @@ internal static class BossKeySelfTest
         Reject<InvalidDataException>(() => new BossKeyPacket { Kind="apply", Key=0x41 }.Validate(), "包内非法热键拒绝");
         Reject<InvalidDataException>(() => new BossKeyPacket { Kind="ping", Id=-1 }.Validate(), "负请求ID拒绝");
         string[] packetFields = { "Version", "Id", "Kind", "Modifiers", "Key", "Registered", "Suspended", "Hidden", "Ok",
-            "Error", "Detail", "Bindings", "Candidates", "Options", "HiddenCount", "Chord" };
+            "Error", "Detail", "Bindings", "Presets", "SelectedPresetId", "Candidates", "MoreCandidates", "Options", "HiddenCount", "Chord" };
         Check(typeof(BossKeyPacket).GetProperties().Select(p => p.Name).OrderBy(p => p, StringComparer.Ordinal)
             .SequenceEqual(packetFields.OrderBy(p => p, StringComparer.Ordinal)), "载荷仅含明确的多窗口协议字段，无业务文件或执行请求");
         var binding = new BossKeyBinding { Id = 1.ToString("x32"), ProcessPath = @"C:\Apps\Editor.exe",
@@ -187,11 +187,43 @@ internal static class BossKeySelfTest
             "版本2允许合法多窗口绑定往返，不把已授权窗口字段当业务注入");
         Reject<InvalidDataException>(() => new BossKeyPacket { Kind = "ping", Bindings = new[] { binding } }.Validate(),
             "非配置请求不能夹带绑定修改");
+
+        var candidates = Enumerable.Range(1, BossKeyPacket.MaximumCandidates).Select(i => binding with {
+            Id = i.ToString("x32"), Handle = i, ProcessPath = new string('路', 1024),
+            ClassName = new string('类', 256), Title = new string('窗', 512)
+        }).ToArray();
+        var targets = candidates.Take(BossKeyPacket.MaximumBindings).ToArray();
+        var oversized = new BossKeyPacket { Kind = "configure", Bindings = targets,
+            Presets = [new BossKeyPreset { Name = "测试", TargetWindows = targets }] };
+        Reject<InvalidDataException>(oversized.Validate, "配置编码总字节数超限在保存前拒绝");
+        using var pages = new MemoryStream();
+        var status = new BossKeyPacket { Id = 42, Kind = "status", Key = 0x48, Modifiers = 3,
+            Bindings = targets, Candidates = candidates, Detail = new string('项', 512) };
+        await BossKeyWire.WriteStatusAsync(pages, status, default);
+        pages.Position = 0;
+        var response = await BossKeyWire.ReadStatusAsync(pages, 42, true, default);
+        Check(response.Candidates.SequenceEqual(candidates) && !response.MoreCandidates && pages.Position == pages.Length,
+            "最长合法字段下 128 个候选分帧往返不丢失顺序");
+        pages.Position = 0;
+        await RejectAsync<InvalidDataException>(() => BossKeyWire.ReadStatusAsync(pages, 42, false, default), "非枚举回复拒绝多页数据");
+        pages.Position = 0;
+        pages.SetLength(pages.Length - 1);
+        await RejectAsync<EndOfStreamException>(() => BossKeyWire.ReadStatusAsync(pages, 42, true, default), "最后一页截断不提交前几页");
     }
 
     private static void Preferences(string root)
     {
-        Directory.CreateDirectory(root); string good = Path.Combine(root,"good");
+        string good = Path.Combine(root,"good");
+        if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            Check(MediaTools.Core.AppPaths.IsPathWithinTestRoot(good), "夹具位于专用隔离目录");
+            var isolated = new BossKeyPreferences(good);
+            Check(isolated.IsIsolatedReadOnly && !isolated.CanSave && !isolated.HasSaved, "隔离模式不读取正式偏好");
+            Reject<InvalidOperationException>(() => isolated.Save(BossKeyChord.Default), "隔离模式拒绝落盘");
+            Check(!Directory.Exists(good), "拒绝写入不创建目录");
+            return;
+        }
+        Directory.CreateDirectory(root);
         var preferences = new BossKeyPreferences(good);
         Check(preferences.CanSave && preferences.Saved == BossKeyChord.Default, "独立热键缺省且可保存");
         Check(!Directory.Exists(good), "加载缺省不创建目录");

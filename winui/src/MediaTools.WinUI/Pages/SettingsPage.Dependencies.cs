@@ -122,7 +122,7 @@ public sealed partial class SettingsPage
                 if (paths.Ffmpeg != null) candidate.Tools.FfmpegPath = paths.Ffmpeg;
                 if (paths.Ffprobe != null) candidate.Tools.FfprobePath = paths.Ffprobe;
                 if (paths.Model != null) candidate.OnnxModelPath = paths.Model;
-            })) return;
+            }, immediate: true, refreshTools: true)) return;
             previousStatus = DescribeTools(paths.Ffmpeg != null || results[0].Found, paths.Ffprobe != null || results[1].Found, paths.Model != null || hasModel);
             _ = ProbeGpuAccelerationAsync();
         }

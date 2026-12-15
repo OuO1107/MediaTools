@@ -19,6 +19,23 @@ namespace MediaTools.Windows.BossKey
         public BossKeyPreset[] Presets { get; init; } = Array.Empty<BossKeyPreset>();
         public string SelectedPresetId { get; init; } = "";
         public int HiddenCount { get; init; }
+        public bool IsArmed => Connected && Registered && !Suspended;
+        public string? StartWarning(BossKeyChord expectedChord, BossKeyBinding[] expectedBindings)
+        {
+            if (!Ok || Error != 0)
+                return string.IsNullOrWhiteSpace(Detail) ? "热键或窗口设置未能应用。" : Detail;
+            if (!IsArmed) return Suspended ? "热键已暂停。" : "热键未注册。";
+            if (ActualChord != expectedChord) return $"实际热键为 {ActualChord}，与已保存的热键不一致。";
+            if (!Bindings.Select(b => b.Id).SequenceEqual(expectedBindings.Select(b => b.Id)))
+                return "守护返回的目标窗口与已保存的绑定不一致。";
+            if (Bindings.Any(b => b.NeedsReselection)) return "窗口匹配冲突，请重新选择目标窗口。";
+            if (Bindings.Any(b => b.Handle == 0)) return "部分目标窗口尚未定位。";
+            return null;
+        }
+        public string Summary => !Connected ? Lifecycle : Error == 997 ? "处理中" : Hidden ? "已隐藏"
+            : Suspended ? "已暂停" : Registered ? "守护中" : "未注册";
+        public string SummaryBrush => Hidden || (Connected && !IsArmed) || Lifecycle == "连接中断" ? "StudioWarningBrush"
+            : IsArmed ? "StudioSuccessBrush" : "StudioTextSecondaryBrush";
     }
 
     // 普通权限窗口拥有它；不依赖WinUI、不传业务数据。页面只读取不可变快照。
@@ -32,10 +49,13 @@ namespace MediaTools.Windows.BossKey
         private readonly TimeSpan _automaticStartTimeout;
         private readonly SemaphoreSlim _gate = new(1, 1);
         private readonly CancellationTokenSource _lifetime = new();
+        private readonly CancellationTokenSource _autoStartCancel = new();
         private readonly object _stateLock = new();
         private readonly object _startupLock = new();
         private NamedPipeServerStream? _pipe;
         private NamedPipeServerStream? _disconnectingPipe;
+        private Func<bool>? _scheduledExited;
+        private readonly TimeSpan _disconnectBudget = TimeSpan.FromSeconds(8);
         private Process? _process;
         private int _sequence;
         private int _closed;
@@ -59,6 +79,7 @@ namespace MediaTools.Windows.BossKey
             _triggerScheduledTask = triggerScheduledTask ?? TriggerScheduledTaskAsync;
             _automaticStartTimeout = automaticStartTimeout;
             Preferences = new BossKeyPreferences(settingsDirectory);
+            if (TestIsolationEnabled) State("隔离模式", "隔离测试期间已禁用真实老板键。", false, false);
             _ = WatchAsync();
             // 测试根内绝不触发用户计划任务、提权守护或管理员恢复账本。
             AutomaticStart = TestIsolationEnabled
@@ -142,32 +163,43 @@ namespace MediaTools.Windows.BossKey
             {
                 if (_closed != 0 || Snapshot.Connected || !Snapshot.CanStart || _process is not null) return;
                 if (Preferences.LoadError is not null) throw new InvalidOperationException(Preferences.LoadError);
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-                deadline.CancelAfter(_automaticStartTimeout);
+                using var connectDeadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, _autoStartCancel.Token);
+                connectDeadline.CancelAfter(_automaticStartTimeout);
                 // 同隔离目录的并发GUI不能覆盖尚未完成交接的参数；不等待、不重试。
                 using var handoff = BossKeyLaunchParameters.AcquireHandoff(_settingsDirectory);
                 State("启动中", "正在静默触发老板键计划任务；尚未握手或注册热键。", false, false);
                 string name = "mediatools.bosskey." + Guid.NewGuid().ToString("N");
                 _pipe = BossKeyNative.CreateLocalPipe(name);
-                deadline.Token.ThrowIfCancellationRequested();
+                connectDeadline.Token.ThrowIfCancellationRequested();
                 using Process self = Process.GetCurrentProcess();
                 new BossKeyLaunchParameters(name, Environment.ProcessId, self.StartTime.ToUniversalTime().Ticks,
                     _window.ToInt64()).WriteAtomic(_settingsDirectory);
-                deadline.Token.ThrowIfCancellationRequested();
-                await _triggerScheduledTask(deadline.Token).ConfigureAwait(false);
-                await _pipe.WaitForConnectionAsync(deadline.Token).ConfigureAwait(false);
+                connectDeadline.Token.ThrowIfCancellationRequested();
+                await _triggerScheduledTask(connectDeadline.Token).ConfigureAwait(false);
+                await _pipe.WaitForConnectionAsync(connectDeadline.Token).ConfigureAwait(false);
                 // PID只取本次真实管道对端，再沿用原SID/会话/start-time校验；不按任务名找进程。
                 using Process peer = Process.GetProcessById(BossKeyNative.GetPipeClientProcessId(_pipe));
                 BossKeyNative.VerifyPipePeer(_pipe, peer.Id, true);
-                BossKeyNative.VerifyProcess(peer, peer.StartTime.ToUniversalTime().Ticks, BossKeyNative.CurrentSid());
+                int peerId = peer.Id;
+                long peerStarted = peer.StartTime.ToUniversalTime().Ticks;
+                BossKeyNative.VerifyProcess(peer, peerStarted, BossKeyNative.CurrentSid());
+                _scheduledExited = () => ScheduledPeerExited(peerId, peerStarted);
                 verifiedPeer = true;
-                BossKeyPacket status = await ExchangeAsync("hello", Preferences.Saved, deadline.Token).ConfigureAwait(false);
-                deadline.Token.ThrowIfCancellationRequested();
+                using var helloDeadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, _autoStartCancel.Token);
+                helloDeadline.CancelAfter(_automaticStartTimeout);
+                BossKeyPacket status = await ExchangeAsync("hello", Preferences.Saved, helloDeadline.Token).ConfigureAwait(false);
+                helloDeadline.Token.ThrowIfCancellationRequested();
                 State("运行中", status.Detail, true, false, status);
             }
             catch (Exception error)
             {
-                if (verifiedPeer) Disconnect("自动握手未完成：" + Describe(error), verifiedScheduledPeer: true);
+                if (verifiedPeer)
+                {
+                    string reason = error is OperationCanceledException && _autoStartCancel.IsCancellationRequested && _closed == 0
+                        ? "已取消自动握手，请在原守护退出后重试手动启动。"
+                        : "自动握手未完成：" + Describe(error);
+                    Disconnect(reason, verifiedScheduledPeer: true);
+                }
                 else
                 {
                     ClosePipe();
@@ -178,6 +210,8 @@ namespace MediaTools.Windows.BossKey
             finally { _gate.Release(); }
         }
 
+        private BossKeyPreset[] _activePresets = Array.Empty<BossKeyPreset>();
+        private string _activePresetId = "";
         private void State(string lifecycle, string detail, bool connected, bool canStart, BossKeyPacket? status = null, bool? hidden = null)
         {
             lock (_stateLock)
@@ -187,8 +221,8 @@ namespace MediaTools.Windows.BossKey
                     connected && (status?.Suspended ?? false), status?.Hidden ?? hidden ?? _state.Hidden,
                     status?.Ok ?? false, status?.Error ?? 0) {
                         Bindings = status?.Bindings.ToArray() ?? _state.Bindings,
-                        Presets = status?.Presets.ToArray() ?? _state.Presets,
-                        SelectedPresetId = status?.SelectedPresetId ?? _state.SelectedPresetId,
+                        Presets = status is null ? _state.Presets : _activePresets,
+                        SelectedPresetId = status is null ? _state.SelectedPresetId : _activePresetId,
                         HiddenCount = status?.HiddenCount ?? _state.HiddenCount
                     };
             }
@@ -198,6 +232,12 @@ namespace MediaTools.Windows.BossKey
         {
             if (TestIsolationEnabled)
                 throw new InvalidOperationException("自动化隔离模式下已禁用老板键提权守护。");
+            // 若冷启动静默计划任务仍在等待失效任务超时，立即打断并交出锁，确保手动启动零卡顿响应。
+            if (!Snapshot.Connected && _disconnectingPipe is null)
+            {
+                try { _autoStartCancel.Cancel(); }
+                catch (ObjectDisposedException) { }
+            }
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -211,10 +251,22 @@ namespace MediaTools.Windows.BossKey
                 _pipe = BossKeyNative.CreateLocalPipe(name);
                 using Process self = Process.GetCurrentProcess();
                 var start = new ProcessStartInfo(executable) { UseShellExecute = true, Verb = "runas", WorkingDirectory = Path.GetDirectoryName(executable)! };
-                start.ArgumentList.Add(name);
-                start.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
-                start.ArgumentList.Add(self.StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture));
-                start.ArgumentList.Add(_window.ToInt64().ToString(CultureInfo.InvariantCulture));
+                // 手动 UAC 提权同样经由 --params-file 交接，使守护进程顺带按当前路径自注册/修复最高权限计划任务。
+                using FileStream? handoff = _settingsDirectory is not null ? BossKeyLaunchParameters.AcquireHandoff(_settingsDirectory) : null;
+                if (_settingsDirectory is not null)
+                {
+                    string paramsFile = new BossKeyLaunchParameters(name, Environment.ProcessId,
+                        self.StartTime.ToUniversalTime().Ticks, _window.ToInt64()).WriteAtomic(_settingsDirectory);
+                    start.ArgumentList.Add("--params-file");
+                    start.ArgumentList.Add(paramsFile);
+                }
+                else
+                {
+                    start.ArgumentList.Add(name);
+                    start.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+                    start.ArgumentList.Add(self.StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture));
+                    start.ArgumentList.Add(_window.ToInt64().ToString(CultureInfo.InvariantCulture));
+                }
                 _process = await Task.Run(() => Process.Start(start)).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("系统未返回小进程句柄，不能确认启动。");
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -271,7 +323,9 @@ namespace MediaTools.Windows.BossKey
                         byte[] unexpected = new byte[1];
                         if (await _pipe!.ReadAsync(unexpected, deadline.Token).ConfigureAwait(false) != 0)
                             throw new InvalidDataException("老板键停止后收到多余数据。");
+                        deadline.Token.ThrowIfCancellationRequested();
                         ClosePipe();
+                        _scheduledExited = null;
                         State("已退出", status.Detail + " 小进程管道已断开，可手动重新启动。", false, true, status);
                     }
                     else
@@ -337,16 +391,21 @@ namespace MediaTools.Windows.BossKey
             deadline.CancelAfter(TimeSpan.FromSeconds(60)); // 多窗口异步确认仍有界，UI 不阻塞。
             int id = checked(++_sequence);
             BossKeyChord value = chord ?? Preferences.Saved;
-            await BossKeyWire.WriteAsync(pipe, new BossKeyPacket {
+            var request = new BossKeyPacket {
                 Id = id, Kind = kind, Modifiers = value.Modifiers, Key = value.Key,
                 Bindings = kind is "hello" or "configure" ? Preferences.Bindings : Array.Empty<BossKeyBinding>(),
                 Presets = kind is "hello" or "configure" ? Preferences.Presets : Array.Empty<BossKeyPreset>(),
                 SelectedPresetId = kind is "hello" or "configure" ? Preferences.SelectedPresetId : "",
                 Options = Preferences.Options
-            }, deadline.Token).ConfigureAwait(false);
-            BossKeyPacket status = await BossKeyWire.ReadAsync(pipe, deadline.Token).ConfigureAwait(false);
-            if (status.Kind != "status" || status.Id != id || (status.Registered && status.Suspended))
-                throw new InvalidDataException("老板键回复类型、序号或状态不匹配。");
+            };
+            await BossKeyWire.WriteAsync(pipe, request, deadline.Token).ConfigureAwait(false);
+            BossKeyPacket status = await BossKeyWire.ReadStatusAsync(pipe, id, kind == "enumerate", deadline.Token).ConfigureAwait(false);
+            // 场景仅由本控制器提交，心跳和窗口枚举不来回复制同一份场景列表。
+            if (kind == "hello" || (kind == "configure" && status.Ok))
+            {
+                _activePresets = request.Presets;
+                _activePresetId = request.SelectedPresetId;
+            }
             return status;
         }
 
@@ -383,8 +442,24 @@ namespace MediaTools.Windows.BossKey
             }
         }
 
+        private static bool ScheduledPeerExited(int pid, long started)
+        {
+            try
+            {
+                using Process peer = Process.GetProcessById(pid);
+                return peer.StartTime.ToUniversalTime().Ticks != started;
+            }
+            catch (ArgumentException) { return true; } // PID 已消失。
+            catch (Exception error) when (error is Win32Exception or InvalidOperationException) { return false; }
+        }
+
         private void ReapExited()
         {
+            if (!Snapshot.Connected && _disconnectingPipe is null && _scheduledExited?.Invoke() == true)
+            {
+                _scheduledExited = null;
+                State("已退出", "已确认原小进程退出，可手动重新启动。", false, _closed == 0);
+            }
             if (_process is null || !_process.HasExited) return;
             int exitCode = _process.ExitCode;
             _process.Dispose(); _process = null;
@@ -397,7 +472,7 @@ namespace MediaTools.Windows.BossKey
         {
             if (_process is null && (Snapshot.Connected || verifiedScheduledPeer) && _pipe is not null)
             {
-                // 没有手动句柄不代表agent已退出。停发命令，让原6秒看护退出；只读到EOF才放开重拉。
+                // 暂停命令，限时等待真实 EOF。超时后关闭本端，改为看护原进程身份。
                 NamedPipeServerStream? pipe = Interlocked.Exchange(ref _pipe, null);
                 if (pipe is null) return; // Dispose可能已并发取走管道；不能把空引用交给确认任务。
                 _disconnectingPipe = pipe;
@@ -418,15 +493,19 @@ namespace MediaTools.Windows.BossKey
         private async Task ConfirmScheduledDisconnectAsync(NamedPipeServerStream pipe)
         {
             bool disconnected = false;
-            string detail = "管道尚未确认断开，请退出主程序后重开。";
+            string detail = "管道断开未确认，正在核对原小进程是否退出。";
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            deadline.CancelAfter(_disconnectBudget);
             try
             {
                 byte[] buffer = new byte[4096];
-                while (await pipe.ReadAsync(buffer, _lifetime.Token).ConfigureAwait(false) != 0) { }
+                while (await pipe.ReadAsync(buffer, deadline.Token).ConfigureAwait(false) != 0) deadline.Token.ThrowIfCancellationRequested();
+                deadline.Token.ThrowIfCancellationRequested();
                 disconnected = true;
             }
-            catch (IOException) when (!pipe.IsConnected) { disconnected = true; } // 真实断管错误与EOF等价。
+            catch (IOException) when (!deadline.IsCancellationRequested && !pipe.IsConnected) { disconnected = true; } // 真实断管错误与EOF等价。
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { } // GUI退出取消清理等待。
+            catch (OperationCanceledException) { detail = "断连确认超时，已关闭旧管道。正在核对小进程退出，确认后才允许重启。"; }
             catch (Exception error) { detail += " " + Describe(error); }
             finally
             {
@@ -437,6 +516,7 @@ namespace MediaTools.Windows.BossKey
                     {
                         _disconnectingPipe = null;
                         pipe.Dispose();
+                        if (disconnected) _scheduledExited = null;
                         if (_closed == 0) State(disconnected ? "已退出" : "连接中断",
                             disconnected ? "已确认小进程管道断开，可手动重新启动。" : detail, false, disconnected);
                     }
@@ -460,6 +540,7 @@ namespace MediaTools.Windows.BossKey
             {
                 if (Interlocked.Exchange(ref _closed, 1) != 0) return;
             }
+            _autoStartCancel.Cancel();
             _lifetime.Cancel();
             ClosePipe(); // EOF使helper恢复并释放；不使用强杀伪造正常退出。
             Interlocked.Exchange(ref _disconnectingPipe, null)?.Dispose();

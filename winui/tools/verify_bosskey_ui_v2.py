@@ -65,6 +65,17 @@ def inspect():
                  "_controller.Snapshot", 'CommandAsync("suspend")', 'CommandAsync("resume")', 'CommandAsync("apply", candidate)',
                  "_controller.Preferences.Save(candidate)", "_recordingGuard.CanComplete", "CompatibilityInfo.IsOpen = options.HideTray"):
         require(text in code, "缺少交互约束 " + text)
+    for name, handler in {"ChooseWindowButton": "OnChooseWindow", "ClearOfflineButton": "OnClearOffline",
+                          "PickerDoneButton": "OnWindowPickerCompleted", "PickerCancelButton": "OnWindowPickerCancelled"}.items():
+        require(nodes[name].get("Click") == handler and ("void " + handler + "(") in code, "选择器接线错误 " + name)
+        actions[name] = handler
+    require(nodes["WindowPickerList"].get("SelectionMode") == "Multiple", "选择器应支持多选")
+    home = (PAGE_CS.parent / "HomePage.xaml.cs").read_text(encoding="utf-8-sig")
+    require("HeaderStatus.Text = state.Summary" in code and "BossState.Text = boss.Summary" in home, "首页和页头应共用状态映射")
+    for condition in ("BossKeyTargets.ResolveAll", "BossKeyPacket.MaximumBindings", "BossKeyPacket.ValidateBindings(selected)",
+                      "_pickerRoots.Clear()", "_existingPopups.Clear()", "WindowPickerList.ItemsSource = null", "_legacyDialog?.Hide()",
+                      "_iconPending.Remove(path)", "_iconOrder.Dequeue()", "IconRetryMilliseconds"):
+        require(condition in code, "缺少选择器或图标保护 " + condition)
     require(nodes["CompatibilityInfo"].get("IsOpen") == "False", "兼容提示应默认关闭")
     require("sampleBindings" not in code, "禁止用演示数据代替守护状态")
     return {"result": "PASS", "actions": len(actions), "scope": "Studio 老板键接线静态自检"}

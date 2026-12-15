@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -20,7 +19,7 @@ internal static class Stage4TimelineLutSelfTest
     private static void Check(bool value,string label) { if (!value) throw new InvalidOperationException("FAIL "+label); _checks++; Console.WriteLine("PASS "+label); }
     public static int Main(string[] args)
     {
-        if (args.Length!=4) throw new ArgumentException("参数：项目目录、隔离证据目录、Python、FFmpeg");
+        if (args.Length is not (3 or 4)) throw new ArgumentException("参数：项目目录、隔离证据目录、FFmpeg");
         string root=Path.GetFullPath(args[0]), evidence=Path.GetFullPath(args[1]);
         if ((!evidence.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) && !evidence.StartsWith(root+"-archive"+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)) || Directory.Exists(evidence)) throw new ArgumentException("证据目录必须是本项目或其外部归档目录内的新目录");
         Directory.CreateDirectory(evidence);
@@ -51,9 +50,17 @@ internal static class Stage4TimelineLutSelfTest
         Check(Stage4Interaction.TryValue("123%",200,out double number) && number==123,"精确内联输入"); Check(!Stage4Interaction.TryValue("NaN",200,out _) && !Stage4Interaction.TryValue("错误",200,out _),"拒绝非法参数");
         Check(Stage4Interaction.TryValue("300",200,out number) && number==200,"内联输入限幅");
         Check(Stage4Interaction.FramePosition(1000,1,50,10000)==1020,"真实50fps步进"); Check(Stage4Interaction.FramePosition(1000,10,25,10000)==1400,"Shift10帧步进"); Check(Stage4Interaction.FramePosition(0,-10,25,10000)==0 && Stage4Interaction.FramePosition(9999,1,25,10000)==9960,"视频头尾截断");
+        foreach (var (fps, expected) in new[] { (59.94, 2002), (29.97, 4004), (23.976, 5005), (25.0, 4800) })
+        {
+            long position = 0;
+            for (int i = 0; i < 120; i++) position = Stage4Interaction.FramePosition(position, 1, fps, 12000);
+            Check(position == expected && position == Stage4Interaction.FramePosition(0, 120, fps, 12000), $"{fps} 逐帧与跳帧一致，{position} ms");
+            for (int i = 0; i < 120; i++) position = Stage4Interaction.FramePosition(position, -1, fps, 12000);
+            Check(position == 0, $"{fps} 后退 120 帧回到起点");
+        }
         StaticChecks(root);
-        ExportChecks(root,evidence,args[2]);
-        WaveformCheck(evidence,args[3]);
+        ExportChecks(evidence);
+        WaveformCheck(evidence,args[^1]);
         Console.WriteLine($"Stage4TimelineLutSelfTest: {_checks} checks PASS at {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}"); return 0;
     }
     private static void StaticChecks(string root)
@@ -80,9 +87,9 @@ internal static class Stage4TimelineLutSelfTest
             Check(!Regex.IsMatch(text,@"(?i)(?:Accent[^=]*|Fill|Background)\s*=\s*\""#(?:0078D4|D96B27|FF8C00)"),name+"无固定强调色");
             Check(!text.Contains("<Expander"),name+"无笨重Expander");
         }
-        Check(!LutSplitService.CreateArguments("script.py",new("export","input.cube","output.cube")).Contains("--overwrite"),"服务参数不启用覆盖");
+        Check(!new LutSplitRequest("export","input.cube","output.cube").Overwrite,"服务参数不启用覆盖");
     }
-    private static void ExportChecks(string root,string evidence,string python)
+    private static void ExportChecks(string evidence)
     {
         string input=Path.Combine(evidence,"中文原始.cube");
         var lines=new StringBuilder("TITLE \"中文原始\"\nLUT_3D_SIZE 2\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n");
@@ -90,11 +97,10 @@ internal static class Stage4TimelineLutSelfTest
         File.WriteAllText(input,lines.ToString(),new UTF8Encoding(false)); byte[] original=SHA256.HashData(File.ReadAllBytes(input));
         var cubeDomain = MediaTools.Services.Lut.CubeLut.Load(input);
         Check(cubeDomain.DomainMin == System.Numerics.Vector3.Zero && cubeDomain.DomainMax == System.Numerics.Vector3.One,"LUT域元信息取统一解析结果不虚构");
-        string output=Path.Combine(evidence,"exports"),script=Path.Combine(root,"src/MediaTools.Modules/Scripts/lut_split_pipeline.py");
-        var request=new LutSplitRequest("export",input,output,"all");
-        var first=Run(python,LutSplitService.CreateArguments(script,request)); if(first.ExitCode!=0) Console.WriteLine(first.Output); Check(first.ExitCode==0,"真实Python批量导出4份");
-        string completion=first.Output.Split('\n').Last(line=>line.StartsWith("JSON:") && line.Contains("completed"))[5..];
-        var result=LutSplitService.ReadCompletion(request,completion); Check(result.Success && result.Outputs.Count==4,"真实产物数量服务校验");
+        var request=new LutSplitRequest("export",input,Path.Combine(evidence,"exports"),"all");
+        var service=new LutSplitService();
+        var result=service.Run(request);
+        Check(result.Success && result.Outputs.Count==4 && result.Outputs.All(File.Exists),"原生 C# 批量导出 4 份：" + result.Message);
         foreach(string path in result.Outputs)
         {
             byte[] bytes=File.ReadAllBytes(path); string text=new UTF8Encoding(false,true).GetString(bytes);
@@ -107,17 +113,16 @@ internal static class Stage4TimelineLutSelfTest
         double error=0;for(int index=0;index<8;index++){error=Math.Max(error,Math.Abs(samples[index][0]-(index%2)));error=Math.Max(error,Math.Abs(samples[index][1]-(index/2%2)));error=Math.Max(error,Math.Abs(samples[index][2]-(index/4)));}
         Check(error<=1e-6,"原LUT identity夹具导出误差≤1e-6");
         var hashes=result.Outputs.Select(path=>SHA256.HashData(File.ReadAllBytes(path))).ToArray();
-        var second=Run(python,LutSplitService.CreateArguments(script,request)); Check(second.ExitCode!=0 && second.Output.Contains("输出已存在"),"真实同名冲突明确拒绝");
+        var second=service.Run(request);
+        Check(!second.Success && second.Message.Contains("输出已存在"),"真实同名冲突明确拒绝");
         Check(result.Outputs.Select((path,index)=>SHA256.HashData(File.ReadAllBytes(path)).SequenceEqual(hashes[index])).All(value=>value),"冲突后4份文件原字节不变");
         Check(SHA256.HashData(File.ReadAllBytes(input)).SequenceEqual(original),"LUT源文件只读不变");
-        Check(!LutSplitService.ReadCompletion(request,"{}").Success,"缺完成协议拒绝成功");
-    }
-    private static (int ExitCode,string Output) Run(string executable,string arguments)
-    {
-        using var process=Process.Start(new ProcessStartInfo(executable,arguments){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}) ?? throw new IOException("启动失败");
-        var output=process.StandardOutput.ReadToEndAsync();var error=process.StandardError.ReadToEndAsync();
-        if(!process.WaitForExit(60000)){process.Kill(true);throw new TimeoutException("测试进程超时");}
-        return (process.ExitCode,output.GetAwaiter().GetResult()+error.GetAwaiter().GetResult());
+        using (File.Open(result.Outputs[1], FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var blocked = service.Run(request with { Overwrite = true });
+            Check(!blocked.Success && blocked.Outputs.Count == 0, "占用时拒绝报告完成或部分成功");
+            Check(result.Outputs.Select((path,index)=>SHA256.HashData(File.ReadAllBytes(path)).SequenceEqual(hashes[index])).All(value=>value),"第二件被锁时四件哈希不变");
+        }
     }
     private static void WaveformCheck(string evidence,string ffmpeg)
     {

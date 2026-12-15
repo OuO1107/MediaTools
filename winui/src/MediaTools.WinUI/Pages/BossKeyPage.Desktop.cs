@@ -24,12 +24,15 @@ public sealed partial class BossKeyPage
     private readonly List<IDisposable> _deskResources = new();
     private readonly List<SpriteVisual> _deskVisuals = new();
 
-    private static global::Windows.UI.Color ThemeColor(string resource)
+    private global::Windows.UI.Color ThemeColor(string resource)
     {
-        var brush = (SolidColorBrush)Application.Current.Resources[resource];
-        var color = brush.Color;
-        color.A = (byte)Math.Round(color.A * brush.Opacity);
-        return color;
+        if (StudioMotion.Brush(this, resource) is SolidColorBrush brush)
+        {
+            var color = brush.Color;
+            color.A = (byte)Math.Round(color.A * brush.Opacity);
+            return color;
+        }
+        return Microsoft.UI.Colors.Gray;
     }
 
     private void ClearDeskVisuals()
@@ -58,19 +61,25 @@ public sealed partial class BossKeyPage
         Compositor compositor = ElementCompositionPreview.GetElementVisual(host).Compositor;
         CompositionGraphicsDevice graphics = CanvasComposition.CreateCompositionGraphicsDevice(compositor, CanvasDevice.GetSharedDevice());
         _deskResources.Add(graphics);
-        CompositionDrawingSurface surface = graphics.CreateDrawingSurface(new Size(host.Width, host.Height), DirectXPixelFormat.B8G8R8A8UIntNormalized, DirectXAlphaMode.Premultiplied);
+        double dpiScale = Math.Clamp(XamlRoot?.RasterizationScale ?? 1.0, 1.0, 4.0);
+        CompositionDrawingSurface surface = graphics.CreateDrawingSurface(
+            new Size(Math.Ceiling(host.Width * dpiScale), Math.Ceiling(host.Height * dpiScale)),
+            DirectXPixelFormat.B8G8R8A8UIntNormalized, DirectXAlphaMode.Premultiplied);
         _deskResources.Add(surface);
         using (CanvasDrawingSession drawing = CanvasComposition.CreateDrawingSession(surface))
         {
             drawing.Clear(Microsoft.UI.Colors.Transparent);
+            drawing.Transform = Matrix3x2.CreateScale((float)dpiScale);
             var bounds = new Rect(blurPadding, blurPadding, windowWidth, windowHeight);
-            drawing.FillRoundedRectangle(bounds, 6, 6, ThemeColor("StudioSurfaceInsetBrush"));
+            drawing.FillRoundedRectangle(bounds, 6, 6, ThemeColor("StudioSurfaceCardBrush"));
             drawing.DrawRoundedRectangle(bounds, 6, 6, ThemeColor(target ? "StudioAccentBorderBrush" : "StudioBorderStrongBrush"), 1);
-            using var text = new CanvasTextFormat { FontSize = 8, FontFamily = "Segoe UI", WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
-            drawing.DrawText(title, new Rect(blurPadding + 6, blurPadding + 2, Math.Max(1, windowWidth - 12), 12), ThemeColor("StudioTextSecondaryBrush"), text);
-            if (target) drawing.FillRoundedRectangle(new Rect(blurPadding + 6, blurPadding + 20, Math.Max(1, windowWidth - 12), windowHeight * .52), 4, 4, ThemeColor("StudioAccentSubtleBrush"));
+            using var text = new CanvasTextFormat { FontSize = 9.5f, FontFamily = "HarmonyOS Sans SC, Segoe UI", WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
+            drawing.DrawText(title, new Rect(blurPadding + 8, blurPadding + 4, Math.Max(1, windowWidth - 16), 16), ThemeColor("StudioTextSecondaryBrush"), text);
+            if (target)
+                drawing.FillRoundedRectangle(new Rect(blurPadding + 8, blurPadding + 24, Math.Max(1, windowWidth - 16), Math.Max(8, windowHeight - 32)), 4, 4, ThemeColor("StudioAccentSubtleBrush"));
         }
         CompositionSurfaceBrush source = compositor.CreateSurfaceBrush(surface);
+        source.Stretch = CompositionStretch.Fill;
         _deskResources.Add(source);
         using var gaussian = new GaussianBlurEffect { Name = "Blur", BlurAmount = restoring ? 6 : 0, BorderMode = EffectBorderMode.Soft, Source = new CompositionEffectSourceParameter("Source") };
         CompositionEffectFactory factory = compositor.CreateEffectFactory(gaussian, new[] { "Blur.BlurAmount" });

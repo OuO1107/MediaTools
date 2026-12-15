@@ -154,6 +154,46 @@ internal static class BossKeyAutoControllerSelfTest
         }
     }
 
+    private static void StartNotices()
+    {
+        var chord = BossKeyChord.Default;
+        var target = new BossKeyBinding { Handle = 123 };
+        var expected = new[] { target };
+        var ready = new BossKeyViewState("运行中", "热键已注册", true, false, chord, true, false, false, true, 0)
+            { Bindings = expected };
+        Check(ready.StartWarning(chord, expected) is null, "注册成功且目标已定位时允许报告成功");
+        Check((ready with { Registered = false, Ok = false, Error = 1409, Detail = "热键被占用" }).StartWarning(chord, expected) == "热键被占用",
+            "已连接但注册失败保留守护原因");
+        Check((ready with { Registered = false }).StartWarning(chord, expected) is not null
+            && (ready with { Suspended = true }).StartWarning(chord, expected) is not null
+            && (ready with { Ok = false }).StartWarning(chord, expected) is not null
+            && (ready with { Error = 170 }).StartWarning(chord, expected) is not null
+            && ready.StartWarning(new BossKeyChord(3, 0x4A), expected) is not null, "热键未注册、暂停、应用异常或实际热键不符均不报成功");
+        Check((ready with { Bindings = [] }).StartWarning(chord, expected) is not null
+            && ready.StartWarning(chord, [new BossKeyBinding { Handle = 123 }]) is not null, "绑定缺失或标识不符不能报成功");
+        Check((ready with { Bindings = [target with { Handle = 0 }] }).StartWarning(chord, expected) is not null
+            && (ready with { Bindings = [target with { NeedsReselection = true }] }).StartWarning(chord, expected) is not null,
+            "窗口未定位或匹配冲突不能报成功");
+    }
+
+    private static async Task ManualDuringHello(string root)
+    {
+        BossKeyNative.Reset();
+        string directory = Path.Combine(root, "manual-during-hello");
+        using var endpoint = new Endpoint(directory) { BlockHello = true };
+        using var controller = new BossKeyController((nint)987, directory, endpoint.Trigger, TimeSpan.FromSeconds(20));
+        await endpoint.HelloSeen.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await controller.StartAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        await controller.AutomaticStart.WaitAsync(TimeSpan.FromSeconds(3));
+        Check(!controller.Snapshot.Connected && !controller.Snapshot.CanStart && controller.Snapshot.Detail.Contains("已取消自动握手"),
+            "手动启动在 3 秒内打断 20 秒自动握手，旧连接未断开时禁止重拉");
+        Check(endpoint.Triggers == 1 && BossKeyNative.RecoveryCalls == 0, "取消已核验握手不重复触发任务、不恢复窗口");
+        endpoint.Dispose();
+        await endpoint.Client.WaitAsync(TimeSpan.FromSeconds(3));
+        await Until(() => controller.Snapshot.CanStart);
+        Check(!controller.Snapshot.Connected, "原连接真实断开后才恢复手动启动");
+    }
+
     private static async Task Connected(string root)
     {
         BossKeyNative.Reset(); string directory = Path.Combine(root, "connected");
@@ -276,8 +316,28 @@ internal static class BossKeyAutoControllerSelfTest
         catch (Exception) { }
         Check(missingAgentNamed || File.Exists(BossKeyController.ResolveAgentPath()),
             "守护进程定位失败时文案仍可诊断（或真实存在可直接启动）");
+        StartNotices();
+        if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            Check(MediaTools.Core.AppPaths.IsPathWithinTestRoot(args[0]), "夹具目录在隔离根内");
+            BossKeyController.TestIsolationProbe = () => MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            int triggered = 0;
+            using var controller = new BossKeyController(0, args[0], _ => { triggered++; return Task.CompletedTask; }, TimeSpan.FromSeconds(1));
+            await controller.AutomaticStart;
+            await Task.Delay(1150);
+            Check(triggered == 0 && !controller.Snapshot.Connected && controller.Preferences.IsIsolatedReadOnly,
+                "隔离模式启动和看护均不触发任务");
+            Check(!Directory.Exists(args[0]), "隔离模式不创建交接文件或设置目录");
+            var state = new BossKeyViewState("运行中", "占用", true, false, BossKeyChord.Default, false, false, false, false, 1409);
+            Check(state.Summary == "未注册" && !state.IsArmed, "连接成功但注册失败不能显示守护中");
+            Check((state with { Suspended = true }).Summary == "已暂停", "录制暂停状态独立显示");
+            Check((state with { Connected = false, Lifecycle = "连接中断" }).Summary == "连接中断", "断连不能显示守护中");
+            Check((state with { Registered = true }).Summary == "守护中" && (state with { Hidden = true }).Summary == "已隐藏", "注册和隐藏状态分别显示");
+            Console.WriteLine($"隔离控制器夹具：{_count} assertions PASS，未创建管道或启动进程。");
+            return 0;
+        }
         Directory.CreateDirectory(args[0]);
-        await Failures(args[0]); await Connected(args[0]); await UnconfirmedDisconnect(args[0]); await Disconnects(args[0]);
+        await Failures(args[0]); await ManualDuringHello(args[0]); await Connected(args[0]); await UnconfirmedDisconnect(args[0]); await Disconnects(args[0]);
         Console.WriteLine($"自动启动controller夹具：{_count} assertions PASS；真实管道仅用于本机夹具，不是Windows身份/计划任务验证。");
         return 0;
     }

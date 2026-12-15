@@ -8,6 +8,7 @@ using MediaTools.Core;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
+using MediaTools.Services.Ingest;
 
 namespace MediaTools.Modules.Sorter
 {
@@ -32,12 +33,31 @@ namespace MediaTools.Modules.Sorter
         internal static SortFileIdentity RenameIdentity(string path)
         {
             using SafeFileHandle handle = Open(path, false, false);
+            return RenameIdentity(handle, path);
+        }
+
+        private static SortFileIdentity RenameIdentity(SafeFileHandle handle, string path)
+        {
             if (!GetFileInformationByHandle(handle, out FileInformation info)) throw new Win32Exception(Marshal.GetLastWin32Error());
             if ((info.Attributes & 0x410) != 0 || info.Links != 1 || (info.IndexHigh | info.IndexLow) == 0)
                 throw new IOException("无法确认独立文件标识，原件保留：" + path);
             long length = ((long)info.SizeHigh << 32) | info.SizeLow;
             string key = $"{info.Volume:x8}{info.IndexHigh:x8}{info.IndexLow:x8}{info.Creation.dwHighDateTime:x8}{info.Creation.dwLowDateTime:x8}{info.Write.dwHighDateTime:x8}{info.Write.dwLowDateTime:x8}";
             return new SortFileIdentity(length, key);
+        }
+
+        internal static void RestoreArchive(string root, SortManifestEntry entry)
+        {
+            using var file = new FileStream(Open(entry.Target, true, false), FileAccess.Read);
+            SortManifestStore.CheckPath(root, entry.Target);
+            SortManifestStore.CheckPath(root, entry.Source);
+            if (entry.RenameId != null)
+            {
+                if (RenameIdentity(file.SafeFileHandle, entry.Target) != new SortFileIdentity(entry.Length, entry.RenameId))
+                    throw new IOException("分类件已被替换，拒绝恢复：" + entry.Target);
+            }
+            else RequireIdentity(file, new SortFileIdentity(entry.Length, entry.Sha256));
+            IngestFileIdentity.Move(file, entry.Source);
         }
 
         internal static void CheckIsolatedTarget(string root, string path)
@@ -79,7 +99,72 @@ namespace MediaTools.Modules.Sorter
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "原件硬链接归置失败。");
         }
 
-        internal static void VerifiedRemove(string root, string source, string backup, SortFileIdentity expected, bool sameFile = false)
+        // 预检要取得 DELETE 访问权，单纯可读不能证明允许改名或删除。
+        internal static void CheckRemovalAccess(string path, bool deleting)
+        {
+            using SafeFileHandle handle = Open(path, true, false);
+            if (!GetFileInformationByHandle(handle, out FileInformation info)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            if ((info.Attributes & 0x410) != 0 || (deleting && (info.Attributes & (uint)FileAttributes.ReadOnly) != 0))
+                throw new IOException("文件不可移动或删除：" + path);
+        }
+
+        internal static FileStream CreateTemporary(string path)
+        {
+            const uint readWriteDelete = 0xc0010000, createNew = 1;
+            var handle = CreateFileW(ToNativePath(path), readWriteDelete, 0, IntPtr.Zero, createNew, 0x00200000, IntPtr.Zero);
+            if (!handle.IsInvalid) return new FileStream(handle, FileAccess.ReadWrite);
+            int error = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            throw new IOException("无法独占创建临时文件：" + path, new Win32Exception(error));
+        }
+
+        internal static void RemoveTemporary(SafeFileHandle handle)
+        {
+            byte delete = 1;
+            if (!SetFileInformationByHandle(handle, 4, ref delete, 1))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "按句柄清理临时文件失败。");
+        }
+
+        private delegate uint CopyProgress(long total, long copied, long streamSize, long streamCopied,
+            uint stream, uint reason, IntPtr source, IntPtr target, IntPtr data);
+
+        [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CopyFileExW(string source, string target, CopyProgress progress, IntPtr data,
+            IntPtr cancel, uint flags);
+
+        // 从系统实际写入的目标句柄记录归属。复制结束后才按路径读取，可能认领同名替换件。
+        internal static string CopyTemporary(string source, string temporary)
+        {
+            string? id = null;
+            Exception? error = null;
+            uint Capture(long total, long copied, long size, long done, uint stream, uint reason,
+                IntPtr input, IntPtr output, IntPtr data)
+            {
+                try
+                {
+                    using var handle = new SafeFileHandle(output, ownsHandle: false);
+                    id = IngestFileIdentity.Read(handle);
+                    return 3; // PROGRESS_QUIET，已取得身份，后续流继续复制。
+                }
+                catch (Exception failure) { error = failure; return 2; } // PROGRESS_STOP，保留未确认文件。
+            }
+            if (!CopyFileExW(ToNativePath(source), ToNativePath(temporary), Capture, IntPtr.Zero, IntPtr.Zero, 1))
+                throw new IOException("不能创建跨卷副本。", error ?? new Win32Exception(Marshal.GetLastWin32Error()));
+            return id ?? throw new IOException("未取得临时副本身份，已保留源文件。");
+        }
+
+        internal static SortFileIdentity PublishCopy(string temporary, string id, string target, SortFileIdentity expected)
+        {
+            using var locked = IngestFileIdentity.LockForMove(temporary, id);
+            SortFileIdentity actual = RenameIdentity(locked.SafeFileHandle, temporary);
+            RequireIdentity(locked, expected);
+            IngestFileIdentity.Move(locked, target);
+            return actual;
+        }
+
+        internal static void VerifiedRemove(string root, string source, string backup, SortFileIdentity expected,
+            bool sameFile = false, SortFileIdentity? sourceId = null, SortFileIdentity? backupId = null)
         {
             if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("当前平台未实现等价句柄保护，拒绝移除原件。");
             SortManifestStore.CheckPath(root, source);
@@ -91,6 +176,9 @@ namespace MediaTools.Modules.Sorter
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "无法确认文件句柄身份。");
             if ((originalInfo.Attributes & 0x410) != 0 || (backupInfo.Attributes & 0x410) != 0)
                 throw new SortFileVerificationException("拒绝非普通文件或重解析点句柄。");
+            if ((sourceId != null && RenameIdentity(originalHandle, source) != sourceId)
+                || (backupId != null && RenameIdentity(backupHandle, backup) != backupId))
+                throw new SortFileVerificationException("跨卷源或目标已更换，拒绝删源。");
             if (sameFile && (originalInfo.Volume != backupInfo.Volume || originalInfo.IndexHigh != backupInfo.IndexHigh
                 || originalInfo.IndexLow != backupInfo.IndexLow))
                 throw new SortFileVerificationException("归置备份与原件不是同一硬链接文件。");
