@@ -50,9 +50,11 @@ public sealed partial class MainWindow
 
     private void OnPageVisualsLoaded(object sender, RoutedEventArgs args)
     {
-        if (sender is not Page page) return;
-        StudioMotion.Wire(page);
+        if (sender is not Page page || !ReferenceEquals(ContentFrame.Content, page)) return;
+        page.Loaded -= OnPageVisualsLoaded;
+        if (_loaded) StudioMotion.Reveal(page, 0, 150, 5, fadeIn: false);
         if (!_revealedPages.Add(page.GetType())) return;
+        StudioMotion.Wire(page);
         if (page is Pages.HomePage home) home.Reveal();
         else if (page is Pages.SettingsPage settings) settings.Reveal();
         else
@@ -423,10 +425,11 @@ internal static class StudioMotion
 
     internal static void Wire(DependencyObject root)
     {
-        if (root is FrameworkElement element && !LoadObserved.TryGetValue(element, out _))
+        if (root is FrameworkElement element)
         {
+            if (LoadObserved.TryGetValue(element, out _)) return;
             LoadObserved.Add(element, new object());
-            element.Loaded += OnDynamicElementLoaded;
+            if (!element.IsLoaded) element.Loaded += OnDynamicElementLoaded;
             if (element is ListViewBase list)
                 list.ContainerContentChanging += (_, args) => { if (!args.InRecycleQueue) Wire(args.ItemContainer); };
             if (element is ItemsRepeater repeater)
@@ -454,7 +457,13 @@ internal static class StudioMotion
                 button.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; AnimateButtonScale(button, 1f, 140); };
             }
         }
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) Wire(VisualTreeHelper.GetChild(root, i));
+        WireChildren(root);
+    }
+
+    private static void WireChildren(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int index = 0; index < count; index++) Wire(VisualTreeHelper.GetChild(root, index));
     }
 
     private static bool ShouldAnimatePress(Button button) =>
@@ -466,7 +475,11 @@ internal static class StudioMotion
         && !AutomationProperties.GetName(button).StartsWith("录制热键", StringComparison.Ordinal);
 
     private static void OnDynamicElementLoaded(object sender, RoutedEventArgs args)
-    { if (sender is FrameworkElement element) Wire(element); }
+    {
+        if (sender is not FrameworkElement element) return;
+        element.Loaded -= OnDynamicElementLoaded;
+        WireChildren(element);
+    }
 
     private static void AnimateButtonScale(Button button, float target, int duration)
         => SpringScale(button, target, animate: true, dampingRatio: 0.72f, periodMs: 36f);

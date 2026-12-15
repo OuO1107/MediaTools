@@ -75,6 +75,7 @@ public static class WatermarkOutputPlanner
         for (int index = 0; ; index++)
         {
             string candidate = index == 0 ? target : $"{stem}_{index}{Path.GetExtension(target)}";
+            if (File.Exists(candidate)) continue;
             try { File.Move(temp, candidate, overwrite: false); return candidate; }
             catch (IOException) when (File.Exists(candidate) || Directory.Exists(candidate)) { }
         }
@@ -82,42 +83,75 @@ public static class WatermarkOutputPlanner
 
     public static async Task<Dictionary<string, string>> ExportAsync(IReadOnlyList<WatermarkQueueItem> items,
         WatermarkOptions options, Func<WatermarkQueueItem, string, string, CancellationToken, Task> render,
-        Action<int, string> progress, Func<Task> beginPublish, CancellationToken token)
+        Action<int, string> progress, Func<Task> beginPublish, CancellationToken token, int maxDegreeOfParallelism = 1)
     {
-        var pending = new List<(WatermarkQueueItem Item, string Temp, string Target)>();
+        var pending = new List<(WatermarkQueueItem Item, string Temp, string Target)>(items.Count);
         var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var preset = options.ActivePreset ?? throw new InvalidOperationException("请先导入水印。");
         if (preset.Opacity <= 0) throw new InvalidOperationException("请提高水印不透明度。");
-        if (items.Any(item => !item.Skipped && !WatermarkPresetStore.IsReady(preset, item.Portrait)))
+        bool landscape = false, portrait = false;
+        int parallelism = Math.Clamp(maxDegreeOfParallelism, 1, 2);
+        foreach (var item in items)
+        {
+            token.ThrowIfCancellationRequested();
+            if (item.Skipped) continue;
+            if (item.Portrait) portrait = true;
+            else landscape = true;
+            if ((long)item.DisplayWidth * item.DisplayHeight > 12_000_000) parallelism = 1;
+        }
+        if (landscape && !WatermarkPresetStore.IsReady(preset, false) || portrait && !WatermarkPresetStore.IsReady(preset, true))
             throw new InvalidOperationException("缺少对应方向的水印，请先补齐或跳过。");
+        int published = 0;
         try
         {
-            int count = 0;
+            string? previousDirectory = null;
+            int completed = 0;
             foreach (var item in items)
             {
                 token.ThrowIfCancellationRequested();
                 if (item.Skipped) continue;
                 string target = Destination(item, options);
                 string folder = Path.GetDirectoryName(target)!;
-                Directory.CreateDirectory(folder);
+                if (folder != previousDirectory) Directory.CreateDirectory(folder);
+                previousDirectory = folder;
                 string temp = Path.Combine(folder, $".{Guid.NewGuid():N}.part");
                 pending.Add((item, temp, target));
-                await render(item, temp, Path.GetExtension(target).ToLowerInvariant(), token).ConfigureAwait(false);
-                progress(++count, item.SourcePath);
+                if (parallelism == 1 || items.Count == 1)
+                {
+                    await render(item, temp, Path.GetExtension(target).ToLowerInvariant(), token).ConfigureAwait(false);
+                    progress(++completed, item.SourcePath);
+                }
+            }
+            if (completed == 0 && pending.Count > 0)
+            {
+                var gate = new object();
+                await Parallel.ForEachAsync(pending, new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = parallelism },
+                    async (entry, cancellationToken) =>
+                    {
+                        await render(entry.Item, entry.Temp, Path.GetExtension(entry.Target).ToLowerInvariant(), cancellationToken).ConfigureAwait(false);
+                        lock (gate)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            progress(++completed, entry.Item.SourcePath);
+                        }
+                    }).ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();
             await beginPublish().ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             foreach (var entry in pending)
+            {
                 outputs[entry.Item.SourcePath] = Publish(entry.Temp, entry.Target);
+                published++;
+            }
             return outputs;
         }
         finally
         {
             List<Exception>? failures = null;
-            foreach (var entry in pending)
+            for (int index = published; index < pending.Count; index++)
             {
-                try { File.Delete(entry.Temp); }
+                try { File.Delete(pending[index].Temp); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { (failures ??= []).Add(error); }
             }
             if (failures is not null) throw new AggregateException("部分临时文件清理失败。", failures);

@@ -64,7 +64,7 @@ public sealed partial class HomePage : Page
     }
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {
-        base.OnNavigatedTo(args); _active = true; MiniKeys.Children.Clear(); ApplyLayout(); ShowClock(); ShowStatus();
+        base.OnNavigatedTo(args); _active = true; ApplyLayout(); ShowStatus();
         var preset = ((App)Application.Current).Settings.Snapshot.Watermark.ActivePreset;
         WatermarkName.Text = preset?.Name ?? "暂无预设";
         string landscape = preset != null && WatermarkPresetStore.IsReady(preset, false) ? "已就绪" : "未设置";
@@ -82,11 +82,16 @@ public sealed partial class HomePage : Page
             || shell.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
         { _clock.Stop(); return; }
         var now = DateTime.Now;
-        DateText.Text = now.ToString("yyyy.MM.dd · ddd", CultureInfo.InvariantCulture).ToUpperInvariant();
-        GreetingWord.Text = now.Hour < 6 ? "夜深了" : now.Hour < 12 ? "早上好" : now.Hour < 18 ? "下午好" : "晚上好";
+        if (_clockHour != (now.Date, now.Hour))
+        {
+            _clockHour = (now.Date, now.Hour);
+            DateText.Text = now.ToString("yyyy.MM.dd · ddd", CultureInfo.InvariantCulture).ToUpperInvariant();
+            GreetingWord.Text = now.Hour < 6 ? "夜深了" : now.Hour < 12 ? "早上好" : now.Hour < 18 ? "下午好" : "晚上好";
+        }
         ClockText.Text = now.ToString("HH:mm:ss:") + (now.Millisecond / 40).ToString("00");
         if (!_clock.IsEnabled) _clock.Start();
     }
+    private (DateTime Date, int Hour) _clockHour;
     private async Task RefreshAsync()
     {
         if (_refreshing || !_active) return;
@@ -212,12 +217,14 @@ public sealed partial class HomePage : Page
         double height = DraftCanvas.ActualHeight > 0 ? DraftCanvas.ActualHeight : DraftCanvas.Height;
         if (width <= 0) return;
         DraftCanvas.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, width, height) };
+        var strong = ResourceBrush("StudioBorderStrongBrush");
+        var accent = ResourceBrush("StudioAccentBorderBrush");
         foreach (var segment in current.Segments)
         {
             if (segment.Row < 0 || segment.Row * 16 + 10 > height) continue;
             double left = Math.Clamp(segment.Start / current.Duration * width, 0, width);
             double blockWidth = Math.Max(1, Math.Min(segment.Duration / current.Duration * width, width - left));
-            var block = new Border { Width = blockWidth, Height = 10, CornerRadius = new(2), Background = ResourceBrush(segment.Row == 1 ? "StudioAccentBorderBrush" : "StudioBorderStrongBrush") };
+            var block = new Border { Width = blockWidth, Height = 10, CornerRadius = new(2), Background = segment.Row == 1 ? accent : strong };
             Canvas.SetLeft(block, left); Canvas.SetTop(block, segment.Row * 16); DraftCanvas.Children.Add(block);
         }
     }
