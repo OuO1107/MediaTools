@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -216,23 +217,36 @@ public sealed partial class WatermarkPage
             Feedback.Text = "正在读取图片…";
             await Task.Run(async () =>
             {
+                var batch = new List<WatermarkQueueItem>(12);
+                long lastUpdate = System.Diagnostics.Stopwatch.GetTimestamp();
+                async Task AppendBatchAsync()
+                {
+                    await OnUiAsync(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        foreach (var item in batch) _rows.Add(new WatermarkRow(item, ChoiceChanged));
+                        if (_rows.Count == batch.Count) Queue.SelectedIndex = 0;
+                        added += batch.Count;
+                        Feedback.Text = $"已读取 {added} 张";
+                    });
+                    batch.Clear();
+                    lastUpdate = System.Diagnostics.Stopwatch.GetTimestamp();
+                }
                 foreach (var file in WatermarkOutputPlanner.Expand(paths, token))
                 {
                     if (!seen.Add(file.Path)) continue;
                     try
                     {
                         var size = await WicImageProbe.ReadAsync(file.Path, token);
-                        var item = new WatermarkQueueItem(file.Path, file.Root, size.Width, size.Height);
-                        await OnUiAsync(() =>
-                        {
-                            _rows.Add(new WatermarkRow(item, ChoiceChanged));
-                            if (_rows.Count == 1) Queue.SelectedIndex = 0;
-                            Feedback.Text = $"已读取 {++added} 张";
-                        });
+                        batch.Add(new WatermarkQueueItem(file.Path, file.Root, size.Width, size.Height));
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
                     { errors++; lastError = $"{Path.GetFileName(file.Path)} · {error.Message}"; }
+                    if (batch.Count > 0 && (added == 0 || batch.Count == batch.Capacity ||
+                        System.Diagnostics.Stopwatch.GetElapsedTime(lastUpdate).TotalMilliseconds >= 32))
+                        await AppendBatchAsync();
                 }
+                if (batch.Count > 0) await AppendBatchAsync();
             });
             if (errors > 0) Warn($"{errors} 张读取失败，{lastError}");
             else if (added == 0) Warn($"未找到新的静态图片，已忽略重复项和「{WatermarkOutputPlanner.OutputFolder}」目录。");

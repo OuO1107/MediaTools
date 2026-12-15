@@ -34,8 +34,8 @@ namespace MediaTools.WinUI.Pages
             _app = (App)Application.Current;
             _settings = _app.Settings;
             InitializeComponent();
+            NavigationCacheMode = NavigationCacheMode.Required;
             UiErrorBlackBox.Attach(this, "设置");
-            ShowSavedSettings();
             foreach (Button button in new[] { AccentBlueButton, AccentTealButton, AccentOrangeButton, AccentVioletButton, AccentRoseButton, AccentYellowButton })
             {
                 button.PointerEntered += (_, _) => StudioMotion.ScaleTo(button, 1.15f, 150, cssEase: true);
@@ -72,12 +72,12 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedTo(NavigationEventArgs args)
         {
             base.OnNavigatedTo(args);
+            ShowSavedSettings();
             _settings.DeferredSaveFailed += OnDeferredSaveFailed;
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             _bringToolsIntoView = args.Parameter is string section && section == "tools";
             if (MainWindow.ActiveShell is MainWindow shell) { shell.Updates.Changed += ShowUpdate; ShowUpdate(shell.Updates.Snapshot); }
-            ShowWorkspaceOverview(_settings.Snapshot);
-            if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) ShowTokenState();
+            ShowTokenState();
         }
 
         private void OnDeferredSaveFailed(Exception error) => DispatcherQueue.TryEnqueue(() =>
