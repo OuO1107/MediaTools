@@ -1,0 +1,112 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using MediaTools.Core;
+using MediaTools.Services.Watermark;
+using MediaTools.Windows.Watermark;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.System;
+
+namespace MediaTools.WinUI.Pages;
+
+public sealed partial class WatermarkPage
+{
+    private void SetBusy(bool busy)
+    {
+        _busy = busy;
+        Queue.IsEnabled = SettingsScroll.IsEnabled = !busy;
+        foreach (Button button in Pickers.Children) button.IsEnabled = !busy;
+        Clear.IsEnabled = !busy && _rows.Count > 0;
+        Open.IsEnabled = !busy && _output != null;
+        Start.Visibility = Show(!busy || _work == null);
+        Start.IsEnabled = !busy && _rows.Any(row => !row.Item.Skipped);
+        Cancel.Visibility = Progress.Visibility = Show(busy && _work != null);
+        Cancel.IsEnabled = true;
+        LayoutPreview();
+    }
+
+    private async void OnStart(object sender, RoutedEventArgs args)
+    {
+        if (_busy) return;
+        RefreshQueue();
+        if (Preset.Opacity <= 0) { Warn("请提高水印不透明度。"); return; }
+        var candidates = _rows.Where(row => !row.Item.Skipped).ToArray();
+        var ready = candidates.Where(row => WatermarkPresetStore.IsReady(Preset, row.Item.Portrait)).ToArray();
+        if (ready.Length == 0) { Warn("请先导入对应方向的透明 PNG 水印。"); return; }
+        if (_options.UseCustomOutputDirectory && !Path.IsPathFullyQualified(_options.CustomOutputDirectory))
+        { Warn("请先选择输出文件夹。"); Advanced.IsExpanded = true; return; }
+        string? failing = null;
+        try
+        {
+            SetBusy(true);
+            if (ready.Length != candidates.Length)
+            {
+                var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = "部分图片缺少水印",
+                    Content = $"{candidates.Length - ready.Length} 张图片缺少对应方向的水印。仅导出已就绪的 {ready.Length} 张？",
+                    PrimaryButtonText = "仅导出就绪项", CloseButtonText = "先补齐水印" };
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            }
+            using var task = MainWindow.ActiveShell!.Tasks.Begin("watermark", "批量水印");
+            using var work = CancellationTokenSource.CreateLinkedTokenSource(task.Shutdown);
+            _work = work;
+            SetBusy(true);
+            Progress.Value = 0;
+            Feedback.Text = $"正在处理 0 / {ready.Length}";
+            var options = _options.Copy();
+            var preset = options.ActivePreset;
+            var processor = new WicWatermarkProcessor();
+            var items = ready.Select(row => row.Item).ToArray();
+            var outputs = await Task.Run(() => WatermarkOutputPlanner.ExportAsync(items, options,
+                async (item, temp, extension, token) =>
+                {
+                    failing = item.SourcePath;
+                    string png = WatermarkPresetStore.FilePath(preset, item.Portrait);
+                    await processor.RenderAsync(item.SourcePath, png, temp, extension, options.JpegQuality, options.KeepMetadata,
+                        preset.Opacity, WatermarkLayoutCalculator.Calculate(item, preset), token);
+                },
+                (count, path) =>
+                {
+                    string message = $"正在处理 {count} / {items.Length}";
+                    double percent = 100.0 * count / items.Length;
+                    task.Report(percent, Path.GetFileName(path));
+                    DispatcherQueue.TryEnqueue(() => { Progress.Value = percent; Feedback.Text = message; });
+                },
+                () => OnUiAsync(() => { Cancel.IsEnabled = false; Feedback.Text = "正在保存…"; failing = null; }), work.Token));
+            foreach (var row in ready) row.SetStatus(this, "已完成", outputs[row.Item.SourcePath]);
+            _output = options.UseCustomOutputDirectory ? options.CustomOutputDirectory : Path.GetDirectoryName(outputs.Values.First());
+            Feedback.Text = $"已导出 {outputs.Count} 张，跳过 {_rows.Count - outputs.Count} 张";
+            MainWindow.ActiveShell?.ShowToast(Feedback.Text, ToastSeverity.Success);
+            if (options.OpenOutputAfterExport) await OpenOutputAsync();
+        }
+        catch (OperationCanceledException) { Feedback.Text = "已取消，未导出图片"; }
+        catch (Exception error)
+        {
+            ready.FirstOrDefault(row => row.Item.SourcePath == failing)?.SetStatus(this, "失败", error.Message, true);
+            Feedback.Text = "导出失败 · " + (failing == null ? error.Message : Path.GetFileName(failing));
+            Warn(error.Message);
+        }
+        finally { _work = null; SetBusy(false); }
+    }
+
+    private void OnCancel(object sender, RoutedEventArgs args)
+    {
+        Cancel.IsEnabled = false;
+        Feedback.Text = "正在取消…";
+        _work?.Cancel();
+    }
+
+    private async void OnOpen(object sender, RoutedEventArgs args) => await OpenOutputAsync();
+    private async Task OpenOutputAsync()
+    {
+        if (AppPaths.IsTestIsolationEnabled || _output == null) return;
+        try
+        {
+            if (!Directory.Exists(_output) || !await Launcher.LaunchFolderPathAsync(_output)) Warn("无法打开输出目录。");
+        }
+        catch (Exception error) { Warn(error.Message); }
+    }
+}

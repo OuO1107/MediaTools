@@ -7,6 +7,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using MediaTools.Core.Platform;
+using MediaTools.Services.Watermark;
 using MediaTools.WinUI.Ingest;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -56,7 +57,7 @@ public sealed partial class HomePage : Page
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_draftCover, "最近草稿真实封面");
         NavigationCacheMode = NavigationCacheMode.Required;
         SizeChanged += (_, _) => ApplyLayout();
-        ActualThemeChanged += (_, _) => { ApplyDraftCoverTheme(); MiniKeys.Children.Clear(); ShowStatus(); DrawDraft(); foreach (var a in new[] { SorterArrow, IngestArrow, LutArrow, DraftArrow, BossArrow }) StudioMotion.TintShapes(a, ResourceBrush("StudioTextTertiaryBrush"), 0); };
+        ActualThemeChanged += (_, _) => { ApplyDraftCoverTheme(); MiniKeys.Children.Clear(); ShowStatus(); DrawDraft(); foreach (var a in new[] { SorterArrow, IngestArrow, LutArrow, DraftArrow, WatermarkArrow, BossArrow }) StudioMotion.TintShapes(a, ResourceBrush("StudioTextTertiaryBrush"), 0); };
         _clock.Tick += (_, _) => ShowClock();
         _status.Tick += async (_, _) => { ShowStatus(); await RefreshAsync(); };
         Loaded += (_, _) => InstallCardMotion();
@@ -64,6 +65,12 @@ public sealed partial class HomePage : Page
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {
         base.OnNavigatedTo(args); _active = true; MiniKeys.Children.Clear(); ApplyLayout(); ShowClock(); ShowStatus();
+        var preset = ((App)Application.Current).Settings.Snapshot.Watermark.ActivePreset;
+        WatermarkName.Text = preset.Name;
+        string landscape = WatermarkPresetStore.IsReady(preset, false) ? "已就绪" : "未设置";
+        string portrait = WatermarkPresetStore.IsReady(preset, true) ? "已就绪" : "未设置";
+        WatermarkStatus.Text = $"横版{landscape} · 竖版{portrait}";
+        AutomationProperties.SetName(WatermarkTile, $"批量水印，{preset.Name}，{WatermarkStatus.Text}，拖入图片或文件夹");
         _status.Start(); _ = RefreshAsync();
     }
     protected override void OnNavigatedFrom(NavigationEventArgs args)
@@ -263,6 +270,24 @@ public sealed partial class HomePage : Page
     private void OnRecentDraft(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.NavigateTo("timeline", _drafts.FirstOrDefault()?.Entry.JsonPath);
     private void OnFolderDragOver(object sender, DragEventArgs args)
     { args.Handled = true; args.AcceptedOperation = args.DataView.Contains(StandardDataFormats.StorageItems) ? DataPackageOperation.Copy : DataPackageOperation.None; }
+    private async void OnWatermarkDrop(object sender, DragEventArgs args)
+    {
+        args.Handled = true;
+        if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var deferral = args.GetDeferral();
+        try
+        {
+            var items = await args.DataView.GetStorageItemsAsync();
+            string[] paths = items.Select(item => item.Path).Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
+            if (!_active) return;
+            if (paths.Length == 0) MainWindow.ActiveShell?.ShowToast("请拖入本地图片或文件夹");
+            else if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && paths.Any(path => !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path)))
+                MainWindow.ActiveShell?.ShowToast("隔离模式未接收外部图片或文件夹。");
+            else MainWindow.ActiveShell?.NavigateTo("watermark", paths);
+        }
+        catch (Exception) { MainWindow.ActiveShell?.ShowToast("无法读取拖入的图片或文件夹"); }
+        finally { deferral.Complete(); }
+    }
     private async void OnFolderDrop(object sender, DragEventArgs args)
     {
         args.Handled = true;
@@ -286,7 +311,7 @@ public sealed partial class HomePage : Page
     {
         double w = ActualWidth, h = ActualHeight;
         bool narrow = w < 760, wide = w >= 1080, spacious = w >= 1440;
-        bool stretchHeight = !narrow && h >= (wide ? 560 : 720);
+        bool stretchHeight = !narrow && h >= (wide ? 590 : 780);
         PageContent.Padding = narrow ? new(14, 14, 14, 20) : spacious ? new(34, 20, 34, 28) : wide ? new(28, 16, 28, 24) : new(20, 16, 20, 22);
         // 桌面视口关闭垂直滚动，让 ScrollViewer 传入有限视口高度，Bento 两行按 1* 等比随窗口缩放；
         // 避免竖屏草稿封面在无限高度测量下撑破第 2 行或在大屏底部留下空白。
@@ -309,7 +334,7 @@ public sealed partial class HomePage : Page
             Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         }
-        int rowCount = narrow ? 5 : wide ? 2 : 3;
+        int rowCount = narrow ? 6 : wide ? 2 : 3;
         for (int i = 0; i < rowCount; i++)
         {
             Bento.RowDefinitions.Add(new()
@@ -318,16 +343,18 @@ public sealed partial class HomePage : Page
                 MinHeight = narrow ? 0 : stretchHeight ? 164 : i == 0 ? 192 : 184
             });
         }
-        Place(SorterTile, 0, 0, narrow ? 1 : 2); Place(IngestTile, narrow ? 1 : 0, narrow ? 0 : 1);
-        Place(LutTile, narrow ? 2 : wide ? 0 : 1, narrow ? 0 : wide ? 2 : 1);
-        Place(DraftTile, narrow ? 3 : wide ? 1 : 2, narrow || !wide ? 0 : 1);
-        Place(BossTile, narrow ? 4 : wide ? 1 : 2, narrow ? 0 : wide ? 2 : 1);
-        SorterTile.MinHeight = narrow ? 248 : stretchHeight ? 340 : 388;
+        var tiles = new[] { SorterTile, IngestTile, LutTile, DraftTile, WatermarkTile, BossTile };
+        int columns = Bento.ColumnDefinitions.Count;
+        SorterTile.MinHeight = narrow ? 248 : 184;
         Thickness tilePad = spacious ? new(20) : new(16);
-        foreach (var tile in new[] { SorterTile, IngestTile, LutTile, DraftTile, BossTile }) tile.Padding = tilePad;
+        for (int index = 0; index < tiles.Length; index++)
+        {
+            Grid.SetRow(tiles[index], index / columns);
+            Grid.SetColumn(tiles[index], index % columns);
+            tiles[index].Padding = tilePad;
+        }
         if (_active) ShowStatus();
     }
-    private static void Place(FrameworkElement element, int row, int column, int span = 1) { Grid.SetRow(element, row); Grid.SetColumn(element, column); Grid.SetRowSpan(element, span); }
 
     internal void Reveal()
     { StudioMotion.Reveal(GreetingGrid, 0, fadeIn: false); StudioMotion.Reveal(Workflow, 30, fadeIn: false); StudioMotion.Reveal(Bento, 60, fadeIn: false); }
@@ -336,7 +363,7 @@ public sealed partial class HomePage : Page
     {
         if (_cardMotionInstalled) return;
         _cardMotionInstalled = true;
-        foreach (var pair in new[] { (SorterTile, SorterArrow), (IngestTile, IngestArrow), (LutTile, LutArrow), (DraftTile, DraftArrow), (BossTile, BossArrow) })
+        foreach (var pair in new[] { (SorterTile, SorterArrow), (IngestTile, IngestArrow), (LutTile, LutArrow), (DraftTile, DraftArrow), (WatermarkTile, WatermarkArrow), (BossTile, BossArrow) })
         {
             void Hover(bool over)
             {
