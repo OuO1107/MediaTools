@@ -2,54 +2,369 @@
   <Page.Resources>
     <Style x:Key="HomeLabel" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{StaticResource StudioMonoFontFamily}" />
-      <Setter Property="FontSize" Value="10.5" /><Setter Property="CharacterSpacing" Value="120" />
+      <Setter Property="FontSize" Value="12" /><Setter Property="CharacterSpacing" Value="50" /><Setter Property="FontWeight" Value="Medium" />
       <Setter Property="Foreground" Value="{ThemeResource StudioTextMutedBrush}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style x:Key="HomeTitle" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style x:Key="HomeCaption" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12" /><Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="FontSize" Value="12.5" /><Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
     </Style>
     <Style x:Key="HomeTile" TargetType="Button">
+      <Setter Property="UseSystemFocusVisuals" Value="False" />
       <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
-      <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
-      <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="14" />
-      <Setter Property="Padding" Value="18" /><Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="BorderBrush" Value="{ThemeResource StudioCardBevelBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{StaticResource StudioBentoRadius}" />
+      <Setter Property="Padding" Value="16" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="VerticalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" />
-      <Setter Property="MinHeight" Value="186" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="MinHeight" Value="172" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="TileRoot" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+              <Border.RenderTransform><TranslateTransform x:Name="TileShift" Y="0" /></Border.RenderTransform>
+              <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="CommonStates">
+                  <VisualState x:Name="Normal" />
+                  <VisualState x:Name="PointerOver">
+                    <VisualState.Setters>
+                      <Setter Target="TileRoot.Background" Value="{ThemeResource StudioButtonSurfaceBrush}" />
+                      <Setter Target="TileRoot.BorderBrush" Value="{ThemeResource StudioButtonHoverBevelBorderBrush}" />
+                    </VisualState.Setters>
+                  </VisualState>
+                  <VisualState x:Name="Pressed">
+                    <VisualState.Setters>
+                      <Setter Target="TileRoot.Background" Value="{ThemeResource StudioButtonPressedSurfaceBrush}" />
+                      <Setter Target="TileRoot.BorderBrush" Value="{ThemeResource StudioButtonPressedBevelBorderBrush}" />
+                      <Setter Target="TileShift.Y" Value="1" />
+                    </VisualState.Setters>
+                  </VisualState>
+                  <VisualState x:Name="Disabled">
+                    <VisualState.Setters><Setter Target="TileRoot.Opacity" Value="0.4" /></VisualState.Setters>
+                  </VisualState>
+                </VisualStateGroup>
+              </VisualStateManager.VisualStateGroups>
+              <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
-    <Style x:Key="WorkflowButton" TargetType="Button">
-      <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="FontSize" Value="12" /><Setter Property="MinHeight" Value="0" /><Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" /><Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
-      <Setter Property="CornerRadius" Value="20" /><Setter Property="Padding" Value="11,5" />
+    <Style x:Key="WorkflowButton" TargetType="Button" BasedOn="{StaticResource StudioCompactButtonStyle}">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="FontSize" Value="12" />
     </Style>
   </Page.Resources>
-  <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel x:Name="PageContent" Padding="38,30,38,44" Spacing="0">
-      <Grid x:Name="GreetingGrid" ColumnSpacing="16" RowSpacing="16" Margin="0,0,0,22">
-        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-        <StackPanel Spacing="8"><TextBlock x:Name="DateText" Style="{StaticResource HomeLabel}" />
-          <TextBlock x:Name="Greeting" FontSize="40" CharacterSpacing="-40" LineHeight="42" LineStackingStrategy="BlockLineHeight" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"><Run x:Name="GreetingWord" /><Run Text="，" Foreground="{ThemeResource StudioTextMutedBrush}" /><Run Text="从哪一步开始" /><Run Text="？" Foreground="{ThemeResource StudioTextMutedBrush}" /></TextBlock>
+  <ScrollViewer x:Name="HomeScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+    <Grid x:Name="PageContent" Padding="28,16,28,24">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <Grid x:Name="GreetingGrid" Grid.Row="0" ColumnSpacing="16" RowSpacing="10" Margin="0,0,0,14">
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <StackPanel Spacing="5">
+          <TextBlock x:Name="DateText" Style="{StaticResource HomeLabel}" />
+          <TextBlock x:Name="Greeting" FontSize="30" CharacterSpacing="-30" LineHeight="34" LineStackingStrategy="BlockLineHeight" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"><Run x:Name="GreetingWord" /><Run Text="，" Foreground="{ThemeResource StudioTextMutedBrush}" /><Run Text="从哪一步开始" /><Run Text="？" Foreground="{ThemeResource StudioTextMutedBrush}" /></TextBlock>
         </StackPanel>
-        <StackPanel x:Name="ClockPanel" Grid.Column="1" VerticalAlignment="Bottom" Spacing="6"><TextBlock x:Name="ClockText" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="22" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextPrimaryBrush}" /><TextBlock Text="TIMECODE · 25 FPS" Style="{StaticResource HomeLabel}" /></StackPanel>
+        <StackPanel x:Name="ClockPanel" Grid.Column="1" VerticalAlignment="Bottom" Spacing="3">
+          <TextBlock x:Name="ClockText" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="20" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextPrimaryBrush}" />
+          <TextBlock Text="25 FPS · 实时时间码" Style="{StaticResource HomeLabel}" HorizontalAlignment="Right" />
+        </StackPanel>
       </Grid>
-      <local:StudioWrapPanel x:Name="Workflow" HorizontalAlignment="Stretch" Margin="0,0,0,16">
-        <Button x:Name="FlowIngest" AutomationProperties.AutomationId="HomeFlowIngest" Content="01 插卡收卡" Tag="ingest" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowSorter" AutomationProperties.AutomationId="HomeFlowSorter" Content="02 横竖分类" Tag="sorter" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowTimeline" AutomationProperties.AutomationId="HomeFlowTimeline" Content="03 剪映转达芬奇" Tag="timeline" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowLut" AutomationProperties.AutomationId="HomeFlowLut" Content="04 分离 LUT 调色" Tag="lut" Click="OnNavigate" Style="{StaticResource WorkflowButton}" />
+
+      <local:StudioWrapPanel x:Name="Workflow" Grid.Row="1" HorizontalAlignment="Stretch" Margin="0,0,0,14">
+        <Button x:Name="FlowIngest" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowIngest" Content="插卡收卡" Tag="ingest" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowSorter" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowSorter" Content="横竖分类" Tag="sorter" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowTimeline" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowTimeline" Content="剪映转达芬奇" Tag="timeline" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowLut" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowLut" Content="分离 LUT 调色" Tag="lut" Click="OnNavigate" Style="{StaticResource WorkflowButton}" />
       </local:StudioWrapPanel>
-      <Grid x:Name="Bento" ColumnSpacing="12" RowSpacing="12">
-<Button x:Name="SorterTile" AutomationProperties.AutomationId="HomeSorterTile" AutomationProperties.Name="素材整理，拖入目录以设置目标" Style="{StaticResource HomeTile}" Tag="sorter" Click="OnNavigate" AllowDrop="True" DragOver="OnFolderDragOver" Drop="OnFolderDrop"><Grid RowSpacing="16"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="02 · 素材整理" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" /><Grid x:Name="SorterArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid></Grid>
-<Grid x:Name="Frames" Grid.Row="1" MinHeight="160" SizeChanged="OnFramesSizeChanged">
-  <Grid x:Name="LandscapeFrame" HorizontalAlignment="Center" VerticalAlignment="Center"><Rectangle RadiusX="10" RadiusY="10" StrokeThickness="1.5" StrokeDashArray="4,3" Stroke="{ThemeResource StudioBorderStrongBrush}" /><TextBlock Text="视频" Style="{StaticResource HomeLabel}" FontSize="10" CharacterSpacing="0" VerticalAlignment="Bottom" Margin="9,0,0,7" /></Grid>
-  <Grid x:Name="PortraitFrame" HorizontalAlignment="Center" VerticalAlignment="Center"><Rectangle RadiusX="10" RadiusY="10" StrokeThickness="1.5" StrokeDashArray="4,3" Stroke="{ThemeResource StudioAccentBorderBrush}" /><TextBlock Text="图片 / RAW" FontSize="10" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" VerticalAlignment="Bottom" Margin="9,0,0,7" /></Grid>
-</Grid>
-<Grid Grid.Row="2" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="36" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Border Width="36" Height="36" CornerRadius="10" Background="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center"><Viewbox Width="18" Height="18"><Canvas Width="24" Height="24"><Path Stroke="{ThemeResource StudioWindowBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></Canvas></Viewbox></Border><StackPanel Grid.Column="1" Spacing="4"><TextBlock Text="整理素材" Style="{StaticResource HomeTitle}" /><TextBlock Text="视频 / 图片 / RAW · 按后缀分组" Style="{StaticResource HomeCaption}" /></StackPanel></Grid></Grid></Button><Button x:Name="IngestTile" AutomationProperties.AutomationId="HomeIngestTile" AutomationProperties.Name="收卡台，查看存储卡并前往收卡" Style="{StaticResource HomeTile}" Tag="ingest" Click="OnNavigate" ><StackPanel Spacing="6"><Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="01 · 收卡台" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" /><Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource StudioAccentBorderBrush}" Background="{ThemeResource StudioAccentSubtleBrush}"><TextBlock x:Name="CardCount" FontSize="11" Foreground="{ThemeResource StudioAccentBrush}"  FontFamily="{StaticResource StudioMonoFontFamily}" VerticalAlignment="Center"/></Border><Grid x:Name="IngestArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid></Grid><TextBlock x:Name="CardName" Text="尚未插入存储卡" Style="{StaticResource HomeTitle}" AutomationProperties.AutomationId="HomeCardName" /><TextBlock x:Name="CardDetail" Text="拷入素材，可选按后缀整理" Style="{StaticResource HomeCaption}"  FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}"/>
-<Border Margin="0,14,0,0" Padding="11" CornerRadius="10" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1"><Grid ColumnSpacing="11"><Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Border Width="34" Height="40" CornerRadius="6" Background="{ThemeResource StudioSurfaceControlBrush}" BorderBrush="{ThemeResource StudioBorderStrongBrush}" BorderThickness="1"><TextBlock Text="SD" FontSize="9" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6"><Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="CapacityText" Text="等待插入存储卡" Style="{StaticResource HomeCaption}" /><TextBlock x:Name="CapacityPercent" Grid.Column="1" Text="0%" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center"/></Grid><Border Height="4" CornerRadius="2" Background="{ThemeResource StudioSurfaceControlBrush}"><Grid x:Name="CapacityTrack" SizeChanged="OnCapacitySizeChanged"><Border x:Name="CapacityFill" Width="0" HorizontalAlignment="Left" CornerRadius="2" Background="{ThemeResource StudioAccentBrush}" /></Grid></Border></StackPanel></Grid></Border></StackPanel></Button><Button x:Name="LutTile" AutomationProperties.AutomationId="HomeLutTile" AutomationProperties.Name="分离 LUT，打开颜色与光影处理" Style="{StaticResource HomeTile}" Tag="lut" Click="OnNavigate" ><StackPanel Spacing="6"><Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="04 · 分离 LUT" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" /><Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}"><TextBlock Text="NEW" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" VerticalAlignment="Center" Foreground="{ThemeResource StudioSuccessBrush}" /></Border><Grid x:Name="LutArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid></Grid><TextBlock Text="颜色 / 光影独立拆解" Style="{StaticResource HomeTitle}" /><TextBlock Style="{StaticResource HomeCaption}"><Run Text="把 .cube 拆成纯颜色 + 纯光影，" /><LineBreak /><Run Text="支持视频帧预览" /></TextBlock>
-<Border Height="44" Margin="0,14,0,0" CornerRadius="9" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Background="Transparent"><Grid ColumnSpacing="0" CornerRadius="9"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions><Border CornerRadius="8,0,0,8"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#0EA5E9" Offset="0" /><GradientStop Color="#F97316" Offset="1" /></LinearGradientBrush></Border.Background><TextBlock Text="COLOR 颜色" Foreground="White" FontSize="10" FontFamily="{StaticResource StudioMonoFontFamily}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><Border Grid.Column="1" CornerRadius="0,8,8,0"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#18181B" Offset="0" /><GradientStop Color="#D4D4D8" Offset="1" /></LinearGradientBrush></Border.Background><TextBlock Text="LIGHT 光影" Foreground="#111111" FontSize="10" FontFamily="{StaticResource StudioMonoFontFamily}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border></Grid></Border></StackPanel></Button><Button x:Name="DraftTile" AutomationProperties.AutomationId="HomeDraftTile" AutomationProperties.Name="最近草稿入口，打开当前显示草稿的转换页" Style="{StaticResource HomeTile}" Click="OnRecentDraft"><StackPanel Spacing="6"><Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="03 · 时间线转换" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" /><Grid x:Name="DraftArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid></Grid><TextBlock x:Name="DraftName" Text="尚未发现剪映草稿" Style="{StaticResource HomeTitle}" AutomationProperties.AutomationId="HomeDraftName" /><TextBlock x:Name="DraftDetail" Text="剪映转达芬奇" Style="{StaticResource HomeCaption}" AutomationProperties.AutomationId="HomeDraftDetail" /><Canvas x:Name="DraftCanvas" Height="47" Margin="0,10,0,0" SizeChanged="OnDraftCanvasSizeChanged" /></StackPanel></Button><Button x:Name="BossTile" AutomationProperties.AutomationId="HomeBossKeyTile" AutomationProperties.Name="老板键，查看热键与绑定窗口状态" Style="{StaticResource HomeTile}" Tag="bosskey" Click="OnNavigate" ><StackPanel Spacing="12"><Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="05 · 老板键" Style="{StaticResource HomeLabel}" VerticalAlignment="Center" /><Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}"><TextBlock x:Name="BossState" FontSize="11"  FontFamily="{StaticResource StudioMonoFontFamily}" VerticalAlignment="Center"/></Border><Grid x:Name="BossArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid></Grid><StackPanel x:Name="MiniKeys" Orientation="Horizontal" Spacing="6"  Margin="0,16,0,0"/><TextBlock x:Name="BossTarget" Text="→ 未绑定窗口" Style="{StaticResource HomeCaption}" /></StackPanel></Button></Grid></StackPanel></ScrollViewer></Page>
+
+      <Grid x:Name="Bento" Grid.Row="2" ColumnSpacing="12" RowSpacing="12" VerticalAlignment="Stretch">
+        <!-- 素材整理主卡 -->
+        <Button x:Name="SorterTile" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeSorterTile" AutomationProperties.Name="素材整理，拖入目录以设置目标" Style="{StaticResource HomeTile}" Tag="sorter" Click="OnNavigate" AllowDrop="True" DragOver="OnFolderDragOver" Drop="OnFolderDrop">
+          <Grid RowSpacing="14">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="素材整理" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Grid x:Name="SorterArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <Grid x:Name="Frames" Grid.Row="1" MinHeight="152" SizeChanged="OnFramesSizeChanged">
+              <!-- 取景器中心十字准星（随浅/深色自动适配） -->
+              <Viewbox Width="44" Height="44" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Opacity="0.55">
+                <Canvas Width="44" Height="44">
+                  <Line X1="22" Y1="6" X2="22" Y2="16" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Line X1="22" Y1="28" X2="22" Y2="38" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Line X1="6" Y1="22" X2="16" Y2="22" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Line X1="28" Y1="22" X2="38" Y2="22" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Ellipse Canvas.Left="19" Canvas.Top="19" Width="6" Height="6" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.2" />
+                </Canvas>
+              </Viewbox>
+              <Grid x:Name="LandscapeFrame" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Rectangle RadiusX="8" RadiusY="8" Fill="{ThemeResource StudioSurfaceInsetBrush}" Opacity="0.55" />
+                <Rectangle RadiusX="8" RadiusY="8" StrokeThickness="1.4" StrokeDashArray="4,3" Stroke="{ThemeResource StudioBorderStrongBrush}" />
+                <TextBlock Text="16:9" Style="{StaticResource HomeLabel}" FontSize="9.5" CharacterSpacing="0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,8,0" Opacity="0.72" />
+                <TextBlock Text="视频" Style="{StaticResource HomeLabel}" FontSize="10" CharacterSpacing="0" VerticalAlignment="Bottom" Margin="8,0,0,6" />
+              </Grid>
+              <Grid x:Name="PortraitFrame" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Rectangle RadiusX="8" RadiusY="8" Fill="{ThemeResource StudioAccentSubtleBrush}" Opacity="0.32" />
+                <Rectangle RadiusX="8" RadiusY="8" StrokeThickness="1.4" StrokeDashArray="4,3" Stroke="{ThemeResource StudioAccentBorderBrush}" />
+                <TextBlock Text="9:16" FontSize="9.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,8,0" Opacity="0.82" />
+                <TextBlock Text="图片 / RAW" FontSize="10" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" VerticalAlignment="Bottom" Margin="8,0,0,6" />
+              </Grid>
+            </Grid>
+            <Grid Grid.Row="2" ColumnSpacing="11">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <Border Width="34" Height="34" CornerRadius="8" Background="{ThemeResource StudioPrimaryActionBackgroundBrush}" VerticalAlignment="Center">
+                <Viewbox Width="17" Height="17"><Canvas Width="24" Height="24"><Path Stroke="{ThemeResource StudioPrimaryActionForegroundBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></Canvas></Viewbox>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="整理素材" Style="{StaticResource HomeTitle}" />
+                <TextBlock Text="视频 / 图片 / RAW · 拖入目录即开工" Style="{StaticResource HomeCaption}" />
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </Button>
+
+        <!-- 收卡台 -->
+        <Button x:Name="IngestTile" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeIngestTile" AutomationProperties.Name="收卡台，查看存储卡并前往收卡" Style="{StaticResource HomeTile}" Tag="ingest" Click="OnNavigate">
+          <Grid RowSpacing="8">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="收卡台" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="5" BorderThickness="1" BorderBrush="{ThemeResource StudioAccentBorderBrush}" Background="{ThemeResource StudioAccentSubtleBrush}">
+                <TextBlock x:Name="CardCount" FontSize="10.5" Foreground="{ThemeResource StudioAccentBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              </Border>
+              <Grid x:Name="IngestArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <Grid Grid.Row="1" RowSpacing="8">
+              <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+              <StackPanel Spacing="4" VerticalAlignment="Top">
+                <TextBlock x:Name="CardName" Text="尚未插入存储卡" Style="{StaticResource HomeTitle}" AutomationProperties.AutomationId="HomeCardName" />
+                <TextBlock x:Name="CardDetail" Text="拷入素材，可选按后缀整理" Style="{StaticResource HomeCaption}" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" />
+              </StackPanel>
+              <!-- 精密工业矢量插画：存储卡 → 双通道高速流水线 → 本地素材阵列 -->
+              <Viewbox Grid.Row="1" Stretch="Uniform" MaxHeight="192" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,4" IsHitTestVisible="False">
+                <Canvas Width="264" Height="96">
+                  <!-- 背景基准总线 -->
+                  <Line X1="74" Y1="48" X2="188" Y2="48" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1" StrokeDashArray="2,3" />
+                  <!-- 左：SDXC / V90 存储卡 -->
+                  <Path Data="M 18,14 L 56,14 L 68,26 L 68,78 A 5,5 0 0 1 63,83 L 18,83 A 5,5 0 0 1 13,78 L 13,38 L 16,35 L 16,27 L 13,24 L 13,19 A 5,5 0 0 1 18,14 Z" Fill="{ThemeResource StudioSurfaceInsetBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.35" StrokeLineJoin="Round" />
+                  <Rectangle Canvas.Left="21" Canvas.Top="20" Width="5" Height="13" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioAccentBrush}" Opacity="0.88" />
+                  <Rectangle Canvas.Left="29" Canvas.Top="20" Width="5" Height="13" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioAccentBorderBrush}" />
+                  <Rectangle Canvas.Left="37" Canvas.Top="20" Width="5" Height="13" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioAccentBorderBrush}" />
+                  <Rectangle Canvas.Left="45" Canvas.Top="20" Width="5" Height="11" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioBorderStrongBrush}" />
+                  <Rectangle Canvas.Left="20" Canvas.Top="44" Width="41" Height="31" RadiusX="3.5" RadiusY="3.5" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1" />
+                  <Line X1="26" Y1="53" X2="44" Y2="53" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Line X1="26" Y1="61" X2="53" Y2="61" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Line X1="26" Y1="67" X2="46" Y2="67" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <!-- 中：冷热双通道传输流水线（4MB 顺序流 + 小文件 4 路并发） -->
+                  <TextBlock Canvas.Left="96" Canvas.Top="11" Text="4MB · ×4 LANE" FontSize="8.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextMutedBrush}" />
+                  <Line X1="76" Y1="36" X2="180" Y2="36" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.3" />
+                  <Rectangle Canvas.Left="84" Canvas.Top="31.5" Width="26" Height="9" RadiusX="4.5" RadiusY="4.5" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.15" />
+                  <Rectangle Canvas.Left="118" Canvas.Top="31.5" Width="34" Height="9" RadiusX="4.5" RadiusY="4.5" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.15" />
+                  <Path Data="M 174,31.5 L 180,36 L 174,40.5" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                  <Line X1="76" Y1="60" X2="180" Y2="60" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.2" StrokeDashArray="3,3" />
+                  <Rectangle Canvas.Left="88" Canvas.Top="56.5" Width="11" Height="7" RadiusX="2.5" RadiusY="2.5" Fill="{ThemeResource StudioSurfaceControlBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1" />
+                  <Rectangle Canvas.Left="105" Canvas.Top="56.5" Width="11" Height="7" RadiusX="2.5" RadiusY="2.5" Fill="{ThemeResource StudioSurfaceControlBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1" />
+                  <Rectangle Canvas.Left="122" Canvas.Top="56.5" Width="11" Height="7" RadiusX="2.5" RadiusY="2.5" Fill="{ThemeResource StudioSurfaceControlBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1" />
+                  <Rectangle Canvas.Left="139" Canvas.Top="56.5" Width="11" Height="7" RadiusX="2.5" RadiusY="2.5" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1" />
+                  <Path Data="M 174,55.5 L 180,60 L 174,64.5" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                  <TextBlock Canvas.Left="98" Canvas.Top="72" Text="READ-ONLY" FontSize="8.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextMutedBrush}" />
+                  <!-- 右：工作室高速 SSD 归档盘 -->
+                  <Rectangle Canvas.Left="188" Canvas.Top="20" Width="64" Height="56" RadiusX="8" RadiusY="8" Fill="{ThemeResource StudioSurfaceInsetBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.35" />
+                  <Rectangle Canvas.Left="195" Canvas.Top="28" Width="50" Height="16" RadiusX="4" RadiusY="4" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1" />
+                  <Ellipse Canvas.Left="201" Canvas.Top="33" Width="6" Height="6" Fill="{ThemeResource StudioAccentBrush}" />
+                  <Line X1="212" Y1="36" X2="238" Y2="36" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Rectangle Canvas.Left="195" Canvas.Top="50" Width="50" Height="18" RadiusX="4" RadiusY="4" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1" />
+                  <Line X1="201" Y1="56" X2="225" Y2="56" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Line X1="201" Y1="62" X2="236" Y2="62" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                </Canvas>
+              </Viewbox>
+            </Grid>
+            <Border Grid.Row="2" Padding="11,10" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" VerticalAlignment="Bottom">
+              <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="32" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Border Width="32" Height="36" CornerRadius="5" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderStrongBrush}" BorderThickness="1">
+                  <TextBlock Text="SD" FontSize="9" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                  <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="CapacityText" Text="等待插入存储卡" Style="{StaticResource HomeCaption}" />
+                    <TextBlock x:Name="CapacityPercent" Grid.Column="1" Text="0%" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+                  </Grid>
+                  <Border Height="4" CornerRadius="2" Background="{ThemeResource StudioSurfaceControlBrush}">
+                    <Grid x:Name="CapacityTrack" SizeChanged="OnCapacitySizeChanged">
+                      <Border x:Name="CapacityFill" Width="0" HorizontalAlignment="Left" CornerRadius="2" Background="{ThemeResource StudioAccentBrush}" />
+                    </Grid>
+                  </Border>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </Grid>
+        </Button>
+
+        <!-- 分离 LUT -->
+        <Button x:Name="LutTile" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeLutTile" AutomationProperties.Name="分离 LUT，打开颜色与光影处理" Style="{StaticResource HomeTile}" Tag="lut" Click="OnNavigate">
+          <Grid RowSpacing="8">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="分离 LUT" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Grid x:Name="LutArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <Grid Grid.Row="1" RowSpacing="8">
+              <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+              <StackPanel Spacing="4" VerticalAlignment="Top">
+                <TextBlock Text="颜色 / 光影独立拆解" Style="{StaticResource HomeTitle}" />
+                <TextBlock Text="将 .cube 拆分为纯颜色与纯光影，支持目录快切与 S-Log3 还原" Style="{StaticResource HomeCaption}" />
+              </StackPanel>
+              <!-- 精密工业矢量插画：3D LUT 立方体 → 光学分束 → 色相示波器 + S-Log3 影调曲线 -->
+              <Viewbox Grid.Row="1" Stretch="Uniform" MaxHeight="192" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,4" IsHitTestVisible="False">
+                <Canvas Width="264" Height="96">
+                  <!-- 左：等轴测 3D LUT 立方体（33³ 采样网格示意） -->
+                  <Polygon Points="46,12 78,29 78,66 46,83 14,66 14,29" Fill="{ThemeResource StudioSurfaceInsetBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.35" StrokeLineJoin="Round" />
+                  <!-- 顶面与内剖网格线 -->
+                  <Path Data="M 14,29 L 46,46 L 78,29 M 46,46 L 46,83" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.25" StrokeLineJoin="Round" />
+                  <Path Data="M 30,20.5 L 62,37.5 M 62,20.5 L 30,37.5 M 30,37.5 L 30,74.5 M 62,37.5 L 62,74.5 M 14,47.5 L 46,64.5 L 78,47.5" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="0.95" />
+                  <!-- 三原色 / 采样顶点标识 -->
+                  <Ellipse Canvas.Left="43" Canvas.Top="9" Width="6" Height="6" Fill="{ThemeResource StudioAccentBrush}" />
+                  <Ellipse Canvas.Left="75" Canvas.Top="26" Width="5.5" Height="5.5" Fill="{ThemeResource StudioScopeChromaBrush}" />
+                  <Ellipse Canvas.Left="43.25" Canvas.Top="43.25" Width="5.5" Height="5.5" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.4" />
+                  <TextBlock Canvas.Left="36" Canvas.Top="84" Text="33³" FontSize="8.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextMutedBrush}" />
+                  <!-- 中：光学分束连接曲线 -->
+                  <Path Data="M 82,47 C 102,47 104,28 128,28" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Path Data="M 123,24 L 128.5,28 L 123,32" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                  <Path Data="M 82,49 C 102,49 104,68 128,68" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Path Data="M 123,64 L 128.5,68 L 123,72" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                  <!-- 右上：色相 / 色彩矢量示波器（COLOR） -->
+                  <Rectangle Canvas.Left="134" Canvas.Top="8" Width="118" Height="38" RadiusX="7" RadiusY="7" Fill="{ThemeResource StudioSurfaceInsetBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.15" />
+                  <Ellipse Canvas.Left="146" Canvas.Top="14" Width="26" Height="26" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.1" />
+                  <Ellipse Canvas.Left="152" Canvas.Top="20" Width="14" Height="14" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="0.9" StrokeDashArray="2,2" />
+                  <Line X1="159" Y1="14" X2="159" Y2="40" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="0.85" />
+                  <Line X1="146" Y1="27" X2="172" Y2="27" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="0.85" />
+                  <Path Data="M 159,27 Q 167,20 166,27 Q 163,34 159,27 Z" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.1" />
+                  <Ellipse Canvas.Left="163" Canvas.Top="19.5" Width="4.5" Height="4.5" Fill="{ThemeResource StudioAccentBrush}" />
+                  <Ellipse Canvas.Left="150" Canvas.Top="28.5" Width="4" Height="4" Fill="{ThemeResource StudioScopeChromaBrush}" />
+                  <TextBlock Canvas.Left="182" Canvas.Top="15" Text="CHROMA ΔC" FontSize="8.5" FontWeight="SemiBold" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" />
+                  <Rectangle Canvas.Left="182" Canvas.Top="31" Width="56" Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioSurfaceControlBrush}" />
+                  <Rectangle Canvas.Left="182" Canvas.Top="31" Width="38" Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioAccentBrush}" />
+                  <!-- 右下：S-Log3 → 709 影调软肩曲线（LIGHT） -->
+                  <Rectangle Canvas.Left="134" Canvas.Top="50" Width="118" Height="38" RadiusX="7" RadiusY="7" Fill="{ThemeResource StudioSurfaceInsetBrush}" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1.15" />
+                  <Rectangle Canvas.Left="145" Canvas.Top="56" Width="28" Height="26" RadiusX="3" RadiusY="3" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="0.9" />
+                  <Line X1="147" Y1="80" X2="171" Y2="58" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="0.85" StrokeDashArray="2,2" />
+                  <Path Data="M 147,80 C 154,79 156,64 171,58" Stroke="{ThemeResource StudioTextPrimaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Ellipse Canvas.Left="156.5" Canvas.Top="66.5" Width="4.5" Height="4.5" Fill="{ThemeResource StudioAccentBrush}" />
+                  <TextBlock Canvas.Left="182" Canvas.Top="57" Text="LUMA ΔY" FontSize="8.5" FontWeight="SemiBold" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+                  <Rectangle Canvas.Left="182" Canvas.Top="73" Width="56" Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioSurfaceControlBrush}" />
+                  <Rectangle Canvas.Left="182" Canvas.Top="73" Width="30" Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioScopeLumaBrush}" />
+                </Canvas>
+              </Viewbox>
+            </Grid>
+            <Border Grid.Row="2" Height="46" CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Background="{ThemeResource StudioSurfaceInsetBrush}" VerticalAlignment="Bottom">
+              <Grid ColumnSpacing="0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="1" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Border Background="{ThemeResource StudioAccentSubtleBrush}" CornerRadius="7,0,0,7">
+                  <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Ellipse Width="6" Height="6" Fill="{ThemeResource StudioAccentBrush}" />
+                    <TextBlock Text="COLOR 颜色" Foreground="{ThemeResource StudioAccentBrush}" FontSize="12" FontWeight="SemiBold" FontFamily="{StaticResource StudioMonoFontFamily}" TextLineBounds="Tight" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Background="{ThemeResource StudioBorderBrush}" />
+                <Border Grid.Column="2" Background="{ThemeResource StudioSurfaceInsetBrush}" CornerRadius="0,7,7,0">
+                  <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Ellipse Width="6" Height="6" Stroke="{ThemeResource StudioTextSecondaryBrush}" StrokeThickness="1.3" />
+                    <TextBlock Text="LIGHT 光影" Foreground="{ThemeResource StudioTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" FontFamily="{StaticResource StudioMonoFontFamily}" TextLineBounds="Tight" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+        </Button>
+
+        <!-- 时间线转换 -->
+        <Button x:Name="DraftTile" AutomationProperties.AutomationId="HomeDraftTile" AutomationProperties.Name="最近草稿入口，打开当前显示草稿的转换页" Style="{StaticResource HomeTile}" Click="OnRecentDraft">
+          <Grid x:Name="DraftCardGrid" RowSpacing="8">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <StackPanel Spacing="4">
+              <Grid ColumnSpacing="0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock Text="时间线转换" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+                <Grid x:Name="DraftArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+              </Grid>
+              <TextBlock x:Name="DraftName" Text="尚未发现剪映草稿" Style="{StaticResource HomeTitle}" AutomationProperties.AutomationId="HomeDraftName" />
+              <TextBlock x:Name="DraftDetail" Text="剪映转达芬奇" Style="{StaticResource HomeCaption}" AutomationProperties.AutomationId="HomeDraftDetail" />
+            </StackPanel>
+            <Grid x:Name="DraftCoverHost" Grid.Row="1" MinHeight="82" VerticalAlignment="Stretch" />
+            <Canvas x:Name="DraftCanvas" Grid.Row="2" Height="46" SizeChanged="OnDraftCanvasSizeChanged" />
+          </Grid>
+        </Button>
+
+        <!-- 老板键 -->
+        <Button x:Name="BossTile" AutomationProperties.AutomationId="HomeBossKeyTile" AutomationProperties.Name="老板键，查看热键与绑定窗口状态" Style="{StaticResource HomeTile}" Tag="bosskey" Click="OnNavigate">
+          <Grid RowSpacing="8">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="老板键" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="5" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Background="{ThemeResource StudioSurfaceInsetBrush}">
+                <TextBlock x:Name="BossState" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              </Border>
+              <Grid x:Name="BossArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <Grid Grid.Row="1" ColumnSpacing="14" VerticalAlignment="Center">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <!-- 左：机械轴座托盘包裹当前快捷键帽 -->
+              <Border CornerRadius="10" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" Padding="11,10" VerticalAlignment="Center">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="HOTKEY" FontSize="9" FontFamily="{StaticResource StudioMonoFontFamily}" CharacterSpacing="60" Foreground="{ThemeResource StudioTextMutedBrush}" />
+                  <StackPanel x:Name="MiniKeys" Orientation="Horizontal" Spacing="7" HorizontalAlignment="Left" />
+                </StackPanel>
+              </Border>
+              <!-- 右：精密工业矢量插画（桌面窗口瞬间隐身 + 护盾/静音状态示意） -->
+              <Viewbox Grid.Column="1" Stretch="Uniform" MaxHeight="164" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Canvas Width="168" Height="92">
+                  <!-- 显示器外框与底座 -->
+                  <Rectangle Canvas.Left="8" Canvas.Top="8" Width="152" Height="70" RadiusX="8" RadiusY="8" Fill="{ThemeResource StudioSurfaceInsetBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.35" />
+                  <Line X1="62" Y1="85" X2="106" Y2="85" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Line X1="84" Y1="78" X2="84" Y2="85" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="2" />
+                  <!-- 正常保留的工作窗口 -->
+                  <Rectangle Canvas.Left="17" Canvas.Top="17" Width="62" Height="42" RadiusX="4.5" RadiusY="4.5" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.1" />
+                  <Line X1="23" Y1="25" X2="50" Y2="25" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Line X1="23" Y1="33" X2="68" Y2="33" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Line X1="23" Y1="40" X2="59" Y2="40" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <Line X1="23" Y1="47" X2="64" Y2="47" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <!-- 虚线隐身态目标窗口 + 强调色护盾闭眼图标 -->
+                  <Rectangle Canvas.Left="68" Canvas.Top="24" Width="82" Height="44" RadiusX="5.5" RadiusY="5.5" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.25" StrokeDashArray="3.5,2.5" />
+                  <Ellipse Canvas.Left="96" Canvas.Top="33" Width="26" Height="26" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.3" />
+                  <Path Data="M 101,46 Q 109,39 117,46 Q 109,53 101,46 Z" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.3" StrokeLineJoin="Round" />
+                  <Ellipse Canvas.Left="107" Canvas.Top="44" Width="4" Height="4" Fill="{ThemeResource StudioAccentBrush}" />
+                  <Line X1="102" Y1="53" X2="116" Y2="39" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                  <!-- 微型任务栏静音指示 -->
+                  <Rectangle Canvas.Left="14" Canvas.Top="70" Width="140" Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioSurfaceControlBrush}" />
+                  <Ellipse Canvas.Left="143" Canvas.Top="70.5" Width="3" Height="3" Fill="{ThemeResource StudioAccentBrush}" />
+                </Canvas>
+              </Viewbox>
+            </Grid>
+            <TextBlock x:Name="BossTarget" Grid.Row="2" Text="→ 未绑定窗口" Style="{StaticResource HomeCaption}" TextTrimming="CharacterEllipsis" />
+          </Grid>
+        </Button>
+      </Grid>
+    </Grid>
+  </ScrollViewer>
+</Page>

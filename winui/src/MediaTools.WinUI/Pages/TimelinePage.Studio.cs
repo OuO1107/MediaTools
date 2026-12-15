@@ -29,8 +29,14 @@ namespace MediaTools.WinUI.Pages;
 public sealed partial class TimelinePage
 {
     private List<DraftEntry> _drafts = new();
+    private string _draftFilterMode = "all";
+    private int _draftSortMode;
+    private bool _expandAllTracks;
+    private int _hiddenLaneCount;
     private Stage4Timeline _timeline = new();
     private long _timelineVersion;
+    private string[] _previewRows = [];
+    private string _hiddenLanes = "";
     private bool _scrubbing;
     private double _scrubPercent;
     private CancellationTokenSource? _waveformOperation;
@@ -38,12 +44,12 @@ public sealed partial class TimelinePage
     private readonly HashSet<(string Lane, double Start)> _pendingClips = new();
     private DispatcherTimer? _clipSweepTimer;
 
-    private void ResetClipSweep()
+    private void ResetClipSweep(bool beginConversion = false)
     {
         _clipSweepTimer?.Stop();
         _clipCompletedAt.Clear();
         _pendingClips.Clear();
-        if (_converting)
+        if (beginConversion)
             foreach (var clip in _timeline.Clips) _pendingClips.Add((clip.Lane, clip.Start));
     }
 
@@ -85,13 +91,135 @@ public sealed partial class TimelinePage
     private void OnDraftSearch(object sender, TextChangedEventArgs args)
     {
         if (DraftList is null || IsLocked) return;
-        var selected = DraftList.SelectedItem;
-        var filtered = _drafts.Where(draft => draft.DisplayTitle.Contains(DraftSearch.Text, StringComparison.OrdinalIgnoreCase)).ToList();
+        ApplyDraftFilterAndSort();
+    }
+
+    private void OnDraftFilterClick(object sender, RoutedEventArgs args)
+    {
+        if (IsLocked || sender is not Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Tag: string mode }) return;
+        _draftFilterMode = mode;
+        FilterAllButton.IsChecked = mode == "all";
+        FilterReadyButton.IsChecked = mode == "ready";
+        FilterFlagsButton.IsChecked = mode == "flags";
+        ApplyDraftFilterAndSort();
+    }
+
+    private void OnDraftSortChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (DraftSortBox is null || DraftSortBox.SelectedIndex < 0 || DraftList is null) return;
+        _draftSortMode = DraftSortBox.SelectedIndex;
+        if (!IsLocked) ApplyDraftFilterAndSort();
+    }
+
+    private void ApplyDraftFilterAndSort(string? preferSelectedPath = null)
+    {
+        if (DraftList is null) return;
+        string? currentPath = preferSelectedPath ?? (DraftList.SelectedItem as DraftEntry)?.JsonPath;
+        string query = DraftSearch?.Text?.Trim() ?? string.Empty;
+
+        bool Matches(DraftEntry draft)
+        {
+            if (query.Length > 0 && !draft.DisplayTitle.Contains(query, StringComparison.OrdinalIgnoreCase)
+                && !(draft is Stage4DraftDisplay d && d.ParentName.Contains(query, StringComparison.OrdinalIgnoreCase)))
+                return false;
+            if (_draftFilterMode == "ready")
+                return draft is Stage4DraftDisplay ready && ready.IsConvertible;
+            if (_draftFilterMode == "flags")
+                return draft is Stage4DraftDisplay flagged && flagged.HasFlags;
+            return true;
+        }
+
+        // 先按工程分组排序，工程内部始终保持「主时间线在前、子时间线紧随其后」的父子层级。
+        var groups = _drafts
+            .Where(Matches)
+            .GroupBy(d => string.IsNullOrWhiteSpace(d.ProjectPath) ? d.JsonPath : d.ProjectPath, StringComparer.OrdinalIgnoreCase)
+            .Select(g =>
+            {
+                var list = g.ToList();
+                var main = list.FirstOrDefault(d => !d.IsSubTimeline) ?? list[0];
+                DateTime latestMod = list.Max(d => d.Modified);
+                double maxDur = list.Max(d => d is Stage4DraftDisplay sd ? sd.DurationSeconds : 0);
+                int maxClips = list.Max(d => d is Stage4DraftDisplay sd ? sd.ClipCount : 0);
+                var orderedChildren = list
+                    .OrderBy(d => d.IsSubTimeline ? 1 : 0)
+                    .ThenByDescending(d => _draftSortMode == 0 ? d.Modified.Ticks : 0L)
+                    .ThenByDescending(d => _draftSortMode == 2 ? (d is Stage4DraftDisplay sd ? sd.DurationSeconds : 0) : 0)
+                    .ThenByDescending(d => _draftSortMode == 3 ? (d is Stage4DraftDisplay sd ? sd.ClipCount : 0) : 0)
+                    .ThenBy(d => d.Title, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList();
+                var children = orderedChildren.ToLookup(item => item.ParentTimelinePath, StringComparer.OrdinalIgnoreCase);
+                var visible = orderedChildren.Select(item => System.IO.Path.GetDirectoryName(item.JsonPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var hierarchy = new List<DraftEntry>();
+                void Append(DraftEntry item)
+                {
+                    hierarchy.Add(item);
+                    foreach (var child in children[System.IO.Path.GetDirectoryName(item.JsonPath)!]) Append(child);
+                }
+                foreach (var item in orderedChildren.Where(item => !visible.Contains(item.ParentTimelinePath))) Append(item);
+                return (MainTitle: main.Title, LatestMod: latestMod, MaxDur: maxDur, MaxClips: maxClips, Items: hierarchy);
+            });
+
+        var sortedGroups = _draftSortMode switch
+        {
+            1 => groups.OrderBy(g => g.MainTitle, StringComparer.CurrentCultureIgnoreCase),
+            2 => groups.OrderByDescending(g => g.MaxDur).ThenByDescending(g => g.LatestMod),
+            3 => groups.OrderByDescending(g => g.MaxClips).ThenByDescending(g => g.LatestMod),
+            _ => groups.OrderByDescending(g => g.LatestMod).ThenBy(g => g.MainTitle, StringComparer.CurrentCultureIgnoreCase)
+        };
+
+        var filtered = sortedGroups.SelectMany(g => g.Items).ToList();
         DraftList.ItemsSource = filtered;
-        DraftList.SelectedItem = selected is DraftEntry entry && filtered.Contains(entry) ? selected : null;
+        StudioAutomationIds.Hook(DraftList, "TimelineDraft", item => (item as DraftEntry)?.JsonPath,
+            item => (item as DraftEntry)?.DisplayTitle);
+        if (DraftCountText is not null)
+            DraftCountText.Text = filtered.Count == _drafts.Count ? $"{_drafts.Count} 条" : $"{filtered.Count}/{_drafts.Count}";
+        DraftList.SelectedItem = currentPath is null ? null
+            : filtered.FirstOrDefault(draft => string.Equals(draft.JsonPath, currentPath, StringComparison.OrdinalIgnoreCase));
         DraftList.Visibility = filtered.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         DraftsEmptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        DraftsEmptyText.Text = "没有匹配的草稿";
+        if (filtered.Count == 0 && _drafts.Count > 0)
+            DraftsEmptyText.Text = "当前筛选条件下没有匹配的草稿";
+    }
+
+    private void OnToggleExpandTracks(object sender, RoutedEventArgs args)
+    {
+        string detail = TimelineNotice.Text.StartsWith(_hiddenLanes, StringComparison.Ordinal)
+            ? TimelineNotice.Text[_hiddenLanes.Length..] : TimelineNotice.Text;
+        _expandAllTracks = !_expandAllTracks;
+        ApplyTimelineRows();
+        TimelineNotice.Text = _hiddenLanes + detail;
+        DrawTimeline();
+    }
+
+    private void ApplyTimelineRows()
+    {
+        var preview = TimelinePageSupport.PreviewLanes(_timeline.Clips);
+        _hiddenLaneCount = preview.Hidden;
+        string[] allRows = TimelinePageSupport.AllLanes(_timeline.Clips);
+        _previewRows = _expandAllTracks && _hiddenLaneCount > 0 ? allRows : preview.Rows;
+        _hiddenLanes = _hiddenLaneCount == 0 ? ""
+            : _expandAllTracks ? $"已展开全部 {allRows.Length} 条轨道。"
+            : $"另有 {_hiddenLaneCount} 条轨道未显示（可点右上角展开全部）。";
+        if (ExpandTracksButton is not null)
+        {
+            ExpandTracksButton.Visibility = _hiddenLaneCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ExpandTracksButton.Content = _expandAllTracks ? $"收起轨道（{allRows.Length} 条）" : $"展开全部轨道（共 {allRows.Length} 条）";
+        }
+        bool hasMarkerBand = _timeline.Flags.Count > 0;
+        bool hasVaGap = HasAudioDivider(_previewRows);
+        double boardHeight = 26 + (hasMarkerBand ? 24 : 0) + _previewRows.Length * 32 + (hasVaGap ? 14 : 0) + 8;
+        TimelineBoard.Height = Math.Max(198, boardHeight);
+    }
+
+    private static bool HasAudioDivider(string[] lanes)
+    {
+        bool seenVisual = false;
+        foreach (string lane in lanes)
+        {
+            if (lane.StartsWith('A')) return seenVisual;
+            seenVisual = true;
+        }
+        return false;
     }
     /// <summary>
     /// 时间线提示栏文案。加密草稿自动解密成功后要把「已解密」这件事说出来，
@@ -106,41 +234,48 @@ public sealed partial class TimelinePage
     }
     private async Task LoadSelectedTimelineAsync()
     {
+        var shutdown = Shutdown;
+        if (shutdown.IsCancellationRequested) return;
         long version = ++_timelineVersion;
-        var draft = DraftList.SelectedItem as DraftEntry;
-        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-            && (draft is null || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(draft.JsonPath)))
-        {
-            _timeline = new Stage4Timeline();
-            DraftTitle.Text = "尚未选择草稿";
-            TimelineNotice.Text = "从本项目测试目录中选择草稿。";
-            ClipsText.Text = "0";
-            DrawTimeline();
-            return;
-        }
-        var timeline = draft is Stage4DraftDisplay display ? display.Timeline : draft is null ? new Stage4Timeline() : await Task.Run(() => Stage4Timeline.Read(draft.JsonPath));
-        if (version != _timelineVersion) return;
-        _timeline = timeline;
-        ResetClipSweep();
         _waveformOperation?.Cancel();
+        _scrubbing = false;
         _scrubPercent = 0;
-        DraftTitle.Text = draft?.DisplayTitle ?? "选择草稿";
+        ResetClipSweep();
+        var draft = DraftList.SelectedItem as DraftEntry;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && draft != null
+            && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(draft.JsonPath)) draft = null;
+        DraftTitle.Text = draft?.DisplayTitle ?? "尚未选择草稿";
         DraftTag.Text = "剪映草稿";
-        DoneCard.Visibility = Visibility.Collapsed;
+        _timeline = new Stage4Timeline();
+        DrawTimeline();
+        Stage4Timeline timeline;
+        try
+        {
+            timeline = draft is Stage4DraftDisplay display ? display.Timeline : draft is null ? _timeline
+                : await Task.Run(() => Stage4Timeline.Read(draft.JsonPath), shutdown);
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { return; }
+        if (version != _timelineVersion || shutdown.IsCancellationRequested) return;
+        _timeline = timeline;
+        _expandAllTracks = false;
+        ApplyTimelineRows();
         DurationText.Text = timeline.Duration > 0 ? timeline.DurationText : "未知";
         FpsText.Text = timeline.Fps > 0 ? timeline.Fps.ToString("0.##", CultureInfo.InvariantCulture) : "未知";
         ResolutionText.Text = timeline.Resolution;
         ClipsText.Text = timeline.Clips.Count.ToString(CultureInfo.InvariantCulture);
         FlagsText.Text = timeline.Flags.Count == 0 ? "无" : timeline.Flags.Count.ToString(CultureInfo.InvariantCulture);
         FlagsText.Foreground = ResourceBrush(timeline.Flags.Count > 0 ? "StudioWarningBrush" : "StudioTextPrimaryBrush");
-        TimelineNotice.Text = TimelineNoticeText(timeline);
+        TimelineNotice.Text = draft is null ? "请选择草稿。"
+            : draft.Subtitle.StartsWith("预览失败", StringComparison.Ordinal) ? draft.Subtitle
+            : _hiddenLanes + TimelineNoticeText(timeline);
         DrawTimeline();
         if (_isActive && timeline.Clips.Any(clip=>clip.Lane.StartsWith('A') && clip.Waveform.Count==0)) _=LoadWaveformsAsync(timeline,version);
     }
     private async Task LoadWaveformsAsync(Stage4Timeline timeline,long version)
     {
-        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-        using var source=new CancellationTokenSource(); _waveformOperation=source;
+        var shutdown = Shutdown;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || shutdown.IsCancellationRequested) return;
+        using var source=CancellationTokenSource.CreateLinkedTokenSource(shutdown); _waveformOperation=source;
         var ffmpeg=ToolLocator.LocateFfmpeg(_settings.Snapshot.Tools,probeVersion:false);
         try
         {
@@ -152,32 +287,50 @@ public sealed partial class TimelinePage
                 if (source.IsCancellationRequested || version!=_timelineVersion || !_isActive) return;
                 timeline.Clips[index]=clip with { Waveform=samples }; DrawTimeline();
             }
-            TimelineNotice.Text=timeline.Clips.Any(clip=>clip.Lane.StartsWith('A')&&clip.Waveform.Count==0) ? "部分音频素材不可读，未使用模拟波形。" : "真实音频峰值波形 · 拖动标尺或轨道预览位置";
+            if (timeline.Error.Length == 0)
+                TimelineNotice.Text = _hiddenLanes + (timeline.Clips.Any(clip=>clip.Lane.StartsWith('A')&&clip.Waveform.Count==0)
+                    ? "部分音频素材不可读，未使用模拟波形。" : "真实音频峰值波形 · 拖动标尺或轨道预览位置");
         }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
         finally { if (_waveformOperation==source) _waveformOperation=null; }
     }
     private void OnStageSizeChanged(object sender, SizeChangedEventArgs args)
     {
         double width = args.NewSize.Width;
         bool narrow = width <= 760;
-        // 滚动视口止于底部单行通知上方，避免遮住状态和结果。
-        PageRoot.Padding = narrow ? new Thickness(14,18,14,68) : width <= 1080 ? new Thickness(22,24,22,68) : new Thickness(38,30,38,68);
+        double sidePad = narrow ? 14 : width <= 1080 ? 20 : 28;
+        double topPad = narrow ? 14 : 16;
+        double bottomPad = narrow ? 28 : width <= 1080 ? 28 : 32;
+        HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 16);
+        WorkspaceGrid.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
         DraftColumn.Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(width <= 1080 ? 236 : 288);
         SettingsColumn.Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        WorkspaceScroll.VerticalContentAlignment = narrow ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        WorkspacePrimaryRow.Height = narrow ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         Grid.SetRow(SettingsCard, narrow ? 1 : 0); Grid.SetColumn(SettingsCard, narrow ? 0 : 1);
-        DraftList.MaxHeight = narrow ? 180 : 500;
+        DraftList.MaxHeight = narrow ? 200 : Math.Max(300, args.NewSize.Height - 265);
         Grid.SetColumn(HeaderActions, narrow ? 0 : 1); Grid.SetRow(HeaderActions, narrow ? 1 : 0);
         Grid.SetColumn(FooterActions, narrow ? 0 : 1); Grid.SetRow(FooterActions, narrow ? 1 : 0);
     }
     private void OnBoardSizeChanged(object sender, SizeChangedEventArgs args) => TimelineBoard.Invalidate();
     private void DrawTimeline() => TimelineBoard?.Invalidate();
-    private Brush ResourceBrush(string key) => (Brush)Application.Current.Resources[key];
+    private Brush ResourceBrush(string key) => StudioMotion.Brush(this, key);
+
+    private const float TimelinePadLeft = 16f;
+    private const float TimelinePadRight = 16f;
+    private const float TimelineTrackLeft = 56f;
+
+    private static bool IsLightColor(Color color)
+    {
+        double luma = (0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B) / 255.0;
+        return luma > 0.45;
+    }
 
     private void OnTimelineDraw(CanvasControl sender, CanvasDrawEventArgs args)
     {
         float width = (float)sender.ActualWidth;
         float height = (float)sender.ActualHeight;
-        if (width <= 52 || height <= 0) return;
+        if (width <= TimelineTrackLeft + TimelinePadRight + 12 || height <= 0) return;
 
         var session = args.DrawingSession;
         Color primary = ReadColor("StudioTextPrimaryBrush");
@@ -191,28 +344,40 @@ public sealed partial class TimelinePage
         using var labelFormat = new CanvasTextFormat
         {
             FontFamily = "Cascadia Mono",
-            FontSize = 9.5f,
+            FontSize = 10f,
             WordWrapping = CanvasWordWrapping.NoWrap,
             TrimmingGranularity = CanvasTextTrimmingGranularity.Character
         };
         using var clipFormat = new CanvasTextFormat
         {
-            FontFamily = "Segoe UI",
-            FontSize = 10,
+            FontFamily = "HarmonyOS Sans SC, Segoe UI",
+            FontSize = 10.5f,
             WordWrapping = CanvasWordWrapping.NoWrap,
             TrimmingGranularity = CanvasTextTrimmingGranularity.Character
         };
 
         if (_timeline.Duration <= 0)
         {
-            using var emptyFormat = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 12 };
-            session.DrawText("选择草稿后显示真实时间线", new Rect(12, 78, width - 24, 24), secondary, emptyFormat);
+            using var emptyFormat = new CanvasTextFormat { FontFamily = "HarmonyOS Sans SC, Segoe UI", FontSize = 12 };
+            session.DrawText("选择草稿后显示真实时间线", new Rect(TimelinePadLeft, 78, Math.Max(0, width - TimelinePadLeft - TimelinePadRight), 24), secondary, emptyFormat);
             return;
         }
 
-        const float leftMargin = 52;
-        float laneWidth = width - leftMargin;
-        string[] lanes = { "T1", "V2", "V1", "A1", "A2" };
+        const float leftMargin = TimelineTrackLeft;
+        float rightEdge = width - TimelinePadRight;
+        float laneWidth = rightEdge - leftMargin;
+        string[] lanes = _previewRows;
+        bool hasFlags = _timeline.Flags.Count > 0;
+        const float rulerHeight = 24f;
+        float markerBandHeight = hasFlags ? 24f : 0f;
+        float tracksTop = rulerHeight + markerBandHeight;
+        const float rowHeight = 32f;
+        const float vaDividerGap = 14f;
+
+        Color darkInk = Color.FromArgb(255, 9, 9, 11);
+        Color lightInk = Color.FromArgb(255, 250, 250, 250);
+        Color success = ReadColor("StudioSuccessBrush");
+
         // 刻度按轨道分段映射。短片显示毫秒，保证相邻刻度不会被截成同一秒。
         double duration = _timeline.Duration;
         int intervals = Math.Clamp((int)(laneWidth / 80), 1, 6);
@@ -221,74 +386,184 @@ public sealed partial class TimelinePage
         {
             double fraction = (double)tick / intervals;
             float x = leftMargin + laneWidth * (float)fraction;
-            var elapsed = TimeSpan.FromSeconds(duration * fraction);
+            var elapsed = TimelinePageSupport.RulerTime(_timeline.DurationMicroseconds, tick, intervals);
             string time = elapsed.ToString(format, CultureInfo.InvariantCulture);
-            float labelWidth = time.Length * 6 + 4;
-            float labelX = Math.Max(leftMargin + 3, Math.Min(x - labelWidth / 2, width - labelWidth));
+            float labelWidth = time.Length * 6.4f + 6;
+            float labelX = Math.Max(leftMargin + 2, Math.Min(x - labelWidth / 2, rightEdge - labelWidth));
             session.DrawText(time, new Rect(labelX, 5, labelWidth, 16), tertiary, labelFormat);
-            session.DrawLine(x, 22, x, height - 4, border, .7f);
+            session.DrawLine(x, rulerHeight - 2, x, height - 4, WithAlpha(border, 150), .7f);
+        }
+        session.DrawLine(TimelinePadLeft, rulerHeight, rightEdge, rulerHeight, border, .85f);
+
+        // 独立顶部标记带：把变速/转场等提示旗从 V1 轨抽离到专属通道，永不遮挡视频素材名。
+        using var dashed = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
+        using var markerTagFormat = new CanvasTextFormat
+        {
+            FontFamily = "HarmonyOS Sans SC, Segoe UI",
+            FontSize = 9.5f,
+            HorizontalAlignment = CanvasHorizontalAlignment.Center,
+            WordWrapping = CanvasWordWrapping.NoWrap
+        };
+        using var vaDividerFormat = new CanvasTextFormat
+        {
+            FontFamily = "Cascadia Mono",
+            FontSize = 8.5f,
+            WordWrapping = CanvasWordWrapping.NoWrap
+        };
+        if (hasFlags)
+        {
+            session.FillRectangle(new Rect(leftMargin, rulerHeight, laneWidth, markerBandHeight), WithAlpha(warning, 16));
+            session.FillRoundedRectangle(new Rect(TimelinePadLeft, rulerHeight + 4, 30, 16), 4, 4, WithAlpha(warning, 34));
+            session.DrawText("标记", new Rect(TimelinePadLeft + 3, rulerHeight + 5, 26, 15), warning, markerTagFormat);
+            session.DrawLine(TimelinePadLeft, tracksTop, rightEdge, tracksTop, WithAlpha(warning, 90), .8f);
+        }
+
+        // 预计算每条轨的纵坐标（在视觉轨 T/V 与音频轨 A 之间插入清晰的 V/A 分界带）
+        float[] rowTops = new float[lanes.Length];
+        float cursorY = tracksTop;
+        bool dividerDrawn = false;
+        bool seenVisualLane = false;
+        for (int row = 0; row < lanes.Length; row++)
+        {
+            string lane = lanes[row];
+            bool isAudio = lane.StartsWith('A');
+            if (isAudio && seenVisualLane && !dividerDrawn)
+            {
+                float divY = cursorY + vaDividerGap / 2f;
+                session.DrawLine(TimelinePadLeft + 36, divY, rightEdge, divY, WithAlpha(secondary, 110), 1.1f);
+                session.DrawText("V/A", new Rect(TimelinePadLeft, cursorY + 1, 32, 12), tertiary, vaDividerFormat);
+                cursorY += vaDividerGap;
+                dividerDrawn = true;
+            }
+            if (!isAudio) seenVisualLane = true;
+            rowTops[row] = cursorY;
+            cursorY += rowHeight;
         }
 
         for (int row = 0; row < lanes.Length; row++)
         {
             string lane = lanes[row];
-            float top = 24 + row * 34;
-            session.DrawText(lane, new Rect(0, top + 8, 44, 16), tertiary, labelFormat);
-            session.DrawLine(0, top + 33, width, top + 33, border, .7f);
+            float top = rowTops[row];
+            bool isAudio = lane.StartsWith('A');
+            if (isAudio)
+                session.FillRectangle(new Rect(leftMargin, top, laneWidth, rowHeight), WithAlpha(success, 10));
+
+            Color laneBadgeColor = lane.StartsWith('T') ? warning : lane.StartsWith('V') ? accent : success;
+            session.FillRoundedRectangle(new Rect(TimelinePadLeft, top + 7, 30, 18), 4, 4, WithAlpha(laneBadgeColor, 28));
+            session.DrawText(lane, new Rect(TimelinePadLeft + 4, top + 9, 24, 15), laneBadgeColor, labelFormat);
+            session.DrawLine(TimelinePadLeft, top + rowHeight - 0.5f, rightEdge, top + rowHeight - 0.5f, WithAlpha(border, 140), .7f);
+
             foreach (var clip in _timeline.Clips.Where(clip => clip.Lane == lane))
             {
                 float left = leftMargin + (float)(clip.Start / _timeline.Duration * laneWidth);
-                float clipWidth = Math.Max(1, Math.Min((float)(clip.Duration / _timeline.Duration * laneWidth), width - left));
-                var bounds = new Rect(left, top + 4, clipWidth, 26);
+                float clipWidth = Math.Max(1.5f, Math.Min((float)(clip.Duration / _timeline.Duration * laneWidth), rightEdge - left));
+                if (left >= rightEdge) continue;
+                var bounds = new Rect(left, top + 3.5, clipWidth, rowHeight - 7);
                 Color clipColor = LaneColor(lane, accent, warning);
                 clipColor = ClipProgressColor(clipColor, lane, clip.Start);
                 session.FillRoundedRectangle(bounds, 4, 4, clipColor);
+                Color clipInk = IsLightColor(clipColor) ? darkInk : lightInk;
 
-                if (clip.Waveform.Count > 0 && lane.StartsWith('A'))
+                if (clip.Waveform.Count > 0 && isAudio)
                 {
-                    int bars = Math.Min(clip.Waveform.Count, (int)(clipWidth / 3));
-                    Color waveform = WithAlpha(primary, 150);
+                    int bars = Math.Min(clip.Waveform.Count, Math.Max(0, (int)((clipWidth - 8) / 3)));
+                    Color waveform = WithAlpha(clipInk, 96);
                     for (int bar = 0; bar < bars; bar++)
                     {
-                        float barHeight = Math.Max(1, (float)clip.Waveform[bar * clip.Waveform.Count / bars] * 18);
-                        float x = left + 5 + bar * 3;
-                        session.DrawLine(x, top + 17 - barHeight / 2, x, top + 17 + barHeight / 2, waveform, 1);
+                        float barHeight = Math.Max(1.5f, (float)clip.Waveform[bar * clip.Waveform.Count / bars] * 14);
+                        float x = left + 4 + bar * 3;
+                        if (x >= left + clipWidth - 3) break;
+                        session.DrawLine(x, top + rowHeight / 2f - barHeight / 2f, x, top + rowHeight / 2f + barHeight / 2f, waveform, 1);
                     }
                 }
-                if (clipWidth > 24)
-                    session.DrawText(clip.Name, new Rect(left + 6, top + 7, Math.Max(0, clipWidth - 12), 18), primary, clipFormat);
+                if (clipWidth > 26)
+                    session.DrawText(clip.Name, new Rect(left + 6, top + 6, Math.Max(0, clipWidth - 12), 18), clipInk, clipFormat);
             }
         }
 
-        using var dashed = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
-        using var flagFormat = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 9, WordWrapping = CanvasWordWrapping.NoWrap };
-        foreach (var flag in _timeline.Flags)
+        if (hasFlags)
         {
-            float x = leftMargin + (float)(flag.Start / _timeline.Duration * laneWidth);
-            session.DrawLine(x, 92, x, 126, warning, 1, dashed);
-            float labelWidth = Math.Min(112, Math.Max(46, flag.Label.Length * 8 + 8));
-            float labelX = Math.Min(x + 3, width - labelWidth);
-            session.FillRoundedRectangle(new Rect(labelX, 94, labelWidth, 18), 3, 3, warning);
-            session.DrawText(flag.Label, new Rect(labelX + 4, 95, labelWidth - 8, 16), ReadColor("StudioWindowBrush"), flagFormat);
+            using var flagFormat = new CanvasTextFormat
+            {
+                FontFamily = "HarmonyOS Sans SC, Segoe UI",
+                FontSize = 9.5f,
+                WordWrapping = CanvasWordWrapping.NoWrap,
+                TrimmingGranularity = CanvasTextTrimmingGranularity.Character
+            };
+            var orderedFlags = _timeline.Flags.OrderBy(f => f.Start).ToArray();
+            float lastTickX = float.NegativeInfinity;
+            foreach (var flag in orderedFlags)
+            {
+                float x = Math.Clamp(leftMargin + (float)(flag.Start / _timeline.Duration * laneWidth), leftMargin, rightEdge);
+                if (x - lastTickX < 3f) continue;
+                lastTickX = x;
+                session.DrawLine(x, rulerHeight + 2, x, height - 6, WithAlpha(warning, 85), 1, dashed);
+            }
+
+            Color flagInk = IsLightColor(warning) ? darkInk : lightInk;
+            float occupiedRight = leftMargin;
+            int flagIndex = 0;
+            while (flagIndex < orderedFlags.Length)
+            {
+                var first = orderedFlags[flagIndex];
+                float startX = Math.Clamp(leftMargin + (float)(first.Start / _timeline.Duration * laneWidth), leftMargin, rightEdge);
+                float baseX = Math.Max(occupiedRight + (occupiedRight > leftMargin ? 4f : 2f), startX + 2f);
+                float minSpan = Math.Clamp(first.Label.Length * 11f + 16f, 44f, 92f);
+                int count = 1;
+                while (flagIndex + count < orderedFlags.Length)
+                {
+                    float nextX = Math.Clamp(leftMargin + (float)(orderedFlags[flagIndex + count].Start / _timeline.Duration * laneWidth), leftMargin, rightEdge);
+                    if (nextX - baseX < minSpan + 18f) count++;
+                    else break;
+                }
+                string badgeText = count > 1 ? $"{first.Label} +{count - 1}" : first.Label;
+                float badgeWidth = Math.Clamp(badgeText.Length * 9.5f + 14f, 42f, 114f);
+                float labelX = baseX;
+                if (labelX + badgeWidth > rightEdge)
+                {
+                    labelX = Math.Max(occupiedRight + 4f, rightEdge - badgeWidth);
+                    if (rightEdge - labelX < 32f) break;
+                    badgeWidth = rightEdge - labelX;
+                }
+                session.FillRoundedRectangle(new Rect(labelX, rulerHeight + 4, badgeWidth, 16), 3.5f, 3.5f, warning);
+                session.DrawText(badgeText, new Rect(labelX + 5, rulerHeight + 4, Math.Max(0, badgeWidth - 10), 16), flagInk, flagFormat);
+                occupiedRight = labelX + badgeWidth;
+                flagIndex += count;
+            }
         }
 
         float playhead = leftMargin + laneWidth * (float)(_scrubPercent / 100);
         session.DrawLine(playhead, 0, playhead, height - 4, accent, 1.5f);
-        session.FillRoundedRectangle(new Rect(playhead - 5, 0, 10, 7), 2, 2, accent);
+        if (_scrubbing || _converting || _scrubPercent > 0.01)
+        {
+            long posUs = (long)Math.Round(_timeline.DurationMicroseconds * Math.Clamp(_scrubPercent / 100.0, 0, 1));
+            var posSpan = TimeSpan.FromMilliseconds(Math.Round(posUs / 1000.0));
+            string tc = posSpan.ToString(format, CultureInfo.InvariantCulture);
+            float bubbleW = tc.Length * 6.4f + 12f;
+            float bubbleX = Math.Clamp(playhead - bubbleW / 2f, leftMargin, Math.Max(leftMargin, rightEdge - bubbleW));
+            Color bubbleInk = IsLightColor(accent) ? darkInk : lightInk;
+            session.FillRoundedRectangle(new Rect(bubbleX, 2, bubbleW, 18), 4, 4, accent);
+            session.DrawText(tc, new Rect(bubbleX + 6, 4, bubbleW - 10, 15), bubbleInk, labelFormat);
+        }
+        else
+        {
+            float handleX = Math.Clamp(playhead - 5, leftMargin - 5, rightEdge - 5);
+            session.FillRoundedRectangle(new Rect(handleX, 0, 10, 7), 2, 2, accent);
+        }
     }
 
-    private static Color LaneColor(string lane, Color accent, Color warning) => lane switch
+    private Color LaneColor(string lane, Color accent, Color warning) => lane switch
     {
-        "T1" => warning,
-        "V2" => accent,
+        _ when lane.StartsWith('T') => warning,
         "V1" => Color.FromArgb(190, accent.R, accent.G, accent.B),
+        _ when lane.StartsWith('V') => accent,
         "A1" => ReadColor("StudioSuccessBrush"),
         _ => ReadColor("StudioTextSecondaryBrush")
     };
 
-    private static Color ReadColor(string key)
+    private Color ReadColor(string key)
     {
-        if (Application.Current?.Resources[key] is SolidColorBrush brush)
+        if (StudioMotion.Brush(this, key) is SolidColorBrush brush)
         {
             byte alpha = (byte)Math.Clamp(Math.Round(brush.Opacity * 255), 0, 255);
             return Color.FromArgb(alpha, brush.Color.R, brush.Color.G, brush.Color.B);
@@ -300,10 +575,10 @@ public sealed partial class TimelinePage
     private void OnTimelinePressed(object sender, PointerRoutedEventArgs args)
     { if (_converting) return; _scrubbing=true; TimelineBoard.CapturePointer(args.Pointer); ScrubTimeline(args); }
     private void OnTimelineMoved(object sender, PointerRoutedEventArgs args) { if (_scrubbing) ScrubTimeline(args); }
-    private void OnTimelineReleased(object sender, PointerRoutedEventArgs args) { _scrubbing=false; TimelineBoard.ReleasePointerCaptures(); }
+    private void OnTimelineReleased(object sender, PointerRoutedEventArgs args) { _scrubbing = false; TimelineBoard.ReleasePointerCaptures(); DrawTimeline(); }
     private void ScrubTimeline(PointerRoutedEventArgs args)
     {
-        _scrubPercent=Stage4Interaction.Percent(args.GetCurrentPoint(TimelineBoard).Position.X, TimelineBoard.ActualWidth, 52);
+        _scrubPercent=Stage4Interaction.Percent(args.GetCurrentPoint(TimelineBoard).Position.X, TimelineBoard.ActualWidth - TimelinePadRight, TimelineTrackLeft);
         ShowSelectedDraft(); OutputPreviewText.Text=$"预览位置 · {_scrubPercent:0.0}% · " + OutputPreviewText.Text; DrawTimeline(); args.Handled=true;
     }
     private void ShowDoneCard(string output)
@@ -312,6 +587,29 @@ public sealed partial class TimelinePage
         if (!new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
         StudioMotion.Reveal(DoneCard, 0, (int)TimeSpan.FromMilliseconds(350).TotalMilliseconds);
     }
-    private void OnCopyOutput(object sender, RoutedEventArgs args)
-    { if (string.IsNullOrWhiteSpace(_resultOutput)) return; var data=new DataPackage(); data.SetText(_resultOutput); Clipboard.SetContent(data); MainWindow.ActiveShell?.ShowToast("已复制输出路径"); }
+    private async void OnCopyOutput(object sender, RoutedEventArgs args)
+    {
+        string path = DonePath.Text;
+        if (IsLocked || string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            if (!File.Exists(path)) throw new IOException("本次导出的 XML 已移动或不可用，请核对输出目录。");
+            var data = new DataPackage();
+            data.SetText(path);
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path)) throw new IOException("输出路径超出隔离目录。");
+                // 同一窗口站的虚拟桌面共享剪贴板，隔离验收只读回数据包，保留本机剪贴板。
+                string text = await data.GetView().GetTextAsync();
+                string target = System.IO.Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, $"clipboard-{Guid.NewGuid():N}.txt");
+                await using var file = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true);
+                await file.WriteAsync(System.Text.Encoding.UTF8.GetBytes(text));
+                MainWindow.ActiveShell?.ShowToast("输出路径已写入隔离目录，系统剪贴板未改动。");
+                return;
+            }
+            Clipboard.SetContent(data);
+            MainWindow.ActiveShell?.ShowToast("已复制输出路径");
+        }
+        catch (Exception error) { ShowPageError("复制输出路径失败", error.Message); }
+    }
 }

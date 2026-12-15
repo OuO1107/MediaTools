@@ -103,6 +103,8 @@ namespace MediaTools.Modules.Sorter
         /// 为空表示这条进度不携带计数（例如单纯的心跳）。
         /// </summary>
         public int[] Counts { get; set; }
+        /// <summary>与分类计数同一时刻，已确认写入的文件数。扫描和预览恒为零。</summary>
+        public int Copied { get; set; }
     }
 
     public class SortResult
@@ -118,6 +120,9 @@ namespace MediaTools.Modules.Sorter
         public List<string> RotationFixedFiles { get; set; } = new List<string>();
         public List<MediaFile> Files { get; set; }
         public bool Success { get; set; }
+        public bool Cancelled { get; set; }
+        /// <summary>移动意图或实际落点未保存，收卡端不得按成功批次续验或自动补拷。</summary>
+        public bool LocationRecordFailed { get; set; }
         public int Copied { get; set; }
         public int Skipped { get; set; }
         public int Review { get; set; }

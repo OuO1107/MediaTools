@@ -42,6 +42,15 @@ internal static class Stage5BossKeyMultiTargetSelfTest
         internal ManualResetEventSlim? PrepareEntered;
         internal ManualResetEventSlim? ReleasePrepare;
         public bool HasEffects { get; private set; }
+        public bool RetryOnStartup, FailCheckpoint, DeferredShow;
+        public void SetRecoveryPolicy(bool retryOnStartup) => RetryOnStartup = retryOnStartup;
+        public void Checkpoint() { if (FailCheckpoint) throw new IOException("模拟写账失败"); }
+        public bool RestoreImmediate(BossKeyWindowSnapshot snapshot, out int error)
+        {
+            error = 0;
+            return DeferredShow || Restore(snapshot, out error);
+        }
+        public bool IsRestoreConfirmed(BossKeyWindowSnapshot snapshot) => Visible[snapshot.Window.Handle];
         public BossKeyBinding[] Enumerate()
         {
             EnumerationCount++;
@@ -52,7 +61,7 @@ internal static class Stage5BossKeyMultiTargetSelfTest
         public bool Capture(BossKeyBinding window, out BossKeyWindowSnapshot? snapshot, out int error)
         {
             CaptureCount++;
-            snapshot = new BossKeyWindowSnapshot(window, Visible[window.Handle]); error = 0; return true;
+            snapshot = new BossKeyWindowSnapshot(window, Visible[window.Handle]); error = 0; return Visible[window.Handle];
         }
         public bool Hide(BossKeyWindowSnapshot snapshot, out int error)
         {
@@ -111,6 +120,14 @@ internal static class Stage5BossKeyMultiTargetSelfTest
             Options = new BossKeyOptions { RestoreOnExit = false, MatchByProcessName = true }
         }));
         var migrated = new BossKeyPreferences(directory);
+        if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            Check(migrated.IsIsolatedReadOnly && !migrated.CanSave && migrated.Bindings.Length == 0, "隔离不加载单目标配置");
+            Reject<InvalidOperationException>(() => migrated.Save(BossKeyChord.Default), "隔离禁止迁移写回");
+            Check(System.Text.Json.JsonDocument.Parse(File.ReadAllText(file)).RootElement.GetProperty("Version").GetInt32() == 1,
+                "隔离保留旧版夹具原文件");
+            return;
+        }
         Check(migrated.LoadError is null && migrated.Bindings.Length == 1 && migrated.Bindings[0].ProcessId == legacy.ProcessId,
             "历史单目标字段自动迁移为一项目标集合");
         Check(migrated.Saved == BossKeyChord.Default && !migrated.Options.RestoreOnExit, "迁移保留旧热键和保护偏好");
@@ -168,6 +185,10 @@ internal static class Stage5BossKeyMultiTargetSelfTest
         Check(BossKeyTargets.Resolve(saved[0], new[] { moved }, false) is null, "关闭进程名匹配后严格要求原路径");
         Check(BossKeyTargets.Resolve(saved[0], new[] { restarted[0], restarted[0] with { Handle = 9099, ProcessId = 9099 } }) is null, "多实例同标题歧义不抢绑其他窗口");
 
+        var later = saved[0] with { Id = Guid.NewGuid().ToString("N"), Handle = 7001, Title = "在线目标" };
+        var resolved = BossKeyTargets.ResolveAll([saved[0], later], [later], true);
+        Check(resolved[0].NeedsReselection && resolved[1] == later, "精确匹配优先，冲突项需重选");
+        Check(BossKeyTargets.ResolveAll([resolved[0]], [later], true)[0].Handle == 0, "取消勾选后离线项不能认领兄弟窗口");
         var actions = new WindowActions { Windows = saved };
         foreach (BossKeyBinding window in saved) actions.Visible[window.Handle] = true;
         var platform = new Platform(actions); var session = new BossKeySession(platform);
@@ -225,10 +246,10 @@ internal static class Stage5BossKeyMultiTargetSelfTest
         watch.Restart();
         session.Toggle(id);
         double hideMs = watch.Elapsed.TotalMilliseconds;
-        Check(hideMs < 500 && actions.CaptureCount == captures && actions.EnumerationCount == enumerations
-            && actions.Visible.Values.All(value => !value),
-            "热键只操作绑定时缓存的 HWND/恢复快照，不在热路径重新枚举或捕获窗口");
         Check(actions.PrepareEntered!.Wait(TimeSpan.FromSeconds(2)), "静音保护在窗口隐藏后由后台任务启动");
+        Check(hideMs < 500 && actions.CaptureCount == captures + windows.Length && actions.EnumerationCount == enumerations
+            && actions.Visible.Values.All(value => !value),
+            "热键只复核定位缓存并采集最新窗口状态，不全量枚举");
         try
         {
             watch.Restart();
@@ -245,13 +266,28 @@ internal static class Stage5BossKeyMultiTargetSelfTest
             }
             double burstMs = watch.Elapsed.TotalMilliseconds;
             Console.WriteLine($"模拟双窗 枚举延迟={actions.EnumerationDelayMs}ms 配置={configureMs:F3}ms 隐藏={hideMs:F3}ms 阻塞中恢复={restoreMs:F3}ms 连按100次={burstMs:F3}ms 新增枚举={actions.EnumerationCount - enumerations} 新增捕获={actions.CaptureCount - captures}");
-            Check(matched && burstMs < 500 && actions.EnumerationCount == enumerations && actions.CaptureCount == captures,
-                "阻塞中连按100次每次可见性正确且不走慢路径");
+            Check(matched && burstMs < 500 && actions.EnumerationCount == enumerations && actions.CaptureCount == captures + windows.Length * 51,
+                "阻塞中连按100次每次可见性正确，仅隐藏时补采快照");
         }
         finally { actions.ReleasePrepare!.Set(); platform.Targets.DrainEffects(); }
         Check(!platform.Targets.HasHidden && !actions.HasEffects && actions.MutedProcessIds.Count == 0
             && actions.Visible.Values.All(value => value) && actions.Calls.Count(call => call == "prepare") == 1,
             "静音任务解除后仍保留最终恢复状态且不补做过期静音");
+        platform.Targets.Configure(windows, new BossKeyOptions { RestoreOnExit = false, PauseMedia = false });
+        actions.FailCheckpoint = true;
+        session.Toggle(id); platform.Targets.DrainEffects();
+        Check(!session.Status(5).Ok && actions.Visible.Values.All(v => v) && !platform.Targets.HasHidden, "意图写失败不隐藏且回执失败");
+        actions.FailCheckpoint = false;
+        session.Toggle(id); platform.Targets.DrainEffects();
+        actions.DeferredShow = true;
+        session.Toggle(id); platform.Targets.DrainEffects();
+        Check(!session.Status(6).Ok && platform.Targets.HiddenCount == 2, "已投递但不可见不删恢复记录");
+        actions.FailRestoreHandle = windows[1].Handle;
+        session.Restore(); session.Close(false);
+        Check(platform.Targets.HiddenCount == 1 && actions.RetryOnStartup, "显式恢复失败后退出保留重启重试策略");
+        actions.FailRestoreHandle = 0;
+        session.Restore();
+        Check(!session.HasHidden && actions.Visible.Values.All(v => v), "恢复重试成功清账");
         session.Close();
     }
 
@@ -274,6 +310,8 @@ internal static class Stage5BossKeyMultiTargetSelfTest
 
     public static int Main(string[] args)
     {
+        if (MediaTools.Core.AppPaths.IsTestIsolationEnabled && !MediaTools.Core.AppPaths.IsPathWithinTestRoot(args[0]))
+            throw new IOException("夹具需在隔离测试目录内");
         Preferences(args[0]);
         Targets();
         ImmediateHotkeyTransition();

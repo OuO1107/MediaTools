@@ -22,7 +22,9 @@ namespace MediaTools.WinUI.Pages
                 2 => "按日期分组",
                 _ => "自动识别日期文件夹"
             };
-            if (options.SortByOrientation) return $"按方向分类（{(options.OrientationMode == 1 ? "准确" : "快速")}） · 分组：{group}\n校验后归档原件，待确认项留在原地。";
+            if (options.SortByOrientation) return options.OrientationMode == 1
+                ? $"按方向分类（准确） · 分组：{group}\n按 SHA-256 校验后归档原件，待确认项留在原地。"
+                : $"按方向分类（快速） · 分组：{group}\n同卷直接移动。撤销只恢复位置，不校验文件内容。";
             return $"按后缀分类　·　分组：{group}\n同卷移动，跨卷复制后删除源文件；同名保留原件。";
         }
 
@@ -79,7 +81,7 @@ namespace MediaTools.WinUI.Pages
         }
 
         public static SorterViewState ResolveResultState(SortResult result, bool cancellationRequested) => result.Success
-            ? SorterViewState.Completed : cancellationRequested ? SorterViewState.Stopped : SorterViewState.Failed;
+            ? SorterViewState.Completed : result.Cancelled || cancellationRequested ? SorterViewState.Stopped : SorterViewState.Failed;
 
         public static int[] GetCategoryCounts(IEnumerable<MediaFile> files)
         {
@@ -261,7 +263,7 @@ namespace MediaTools.WinUI.Pages
 
     internal enum SorterViewState { Waiting, Scanning, Running, Completed, Failed, Stopped, Undoing, Undone }
 
-    internal sealed record SorterProgressView(int Percent, string Message, bool IsIndeterminate);
+    internal sealed record SorterProgressView(int Percent, string Message, bool IsIndeterminate, int[]? Counts, int Copied);
 
     /// <summary>后台只投递数据；UI 定时取最新阶段进度，避免逐文件回调淹没调度队列。</summary>
     internal sealed class SorterFeedback
@@ -275,6 +277,7 @@ namespace MediaTools.WinUI.Pages
         private string _firstProblem = string.Empty;
 
         private int[]? _counts;
+        private int _copied;
 
         /// <summary>最近一条携带五项计数的进度快照；UI 线程定时取用，避免跨线程刷界面。</summary>
         public int[]? LatestCounts { get { lock (_gate) return _counts; } }
@@ -286,17 +289,21 @@ namespace MediaTools.WinUI.Pages
         {
             lock (_gate)
             {
-                // 五项实时计数单独留存：页面按 120ms 节拍取用，不跟着消息文本走。
-                if (value.Counts is { Length: >= 5 } counts) _counts = (int[])counts.Clone();
+                // 一次回调内冻结分类数和已整理数；纯消息沿用上次完整快照。
+                if (value.Counts is { Length: >= 5 } counts)
+                {
+                    _counts = (int[])counts.Clone();
+                    _copied = value.Copied;
+                }
                 string message = value.Message ?? string.Empty;
                 if (value.IsBatchProgress)
                 {
                     _percent = Math.Clamp(value.Percent, _percent, 99);
-                    _pending = new SorterProgressView(_percent, message, false);
+                    _pending = new SorterProgressView(_percent, message, false, _counts, _copied);
                 }
                 else
                     // 进度源未提供整批比例时显示不定条，不从消息文本推算百分比。
-                    _pending = new SorterProgressView(_percent, message, true);
+                    _pending = new SorterProgressView(_percent, message, true, _counts, _copied);
             }
         }
 

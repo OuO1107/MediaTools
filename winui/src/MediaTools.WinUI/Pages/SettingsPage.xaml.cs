@@ -72,14 +72,26 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedTo(NavigationEventArgs args)
         {
             base.OnNavigatedTo(args);
+            _settings.DeferredSaveFailed += OnDeferredSaveFailed;
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             _bringToolsIntoView = args.Parameter is string section && section == "tools";
             if (MainWindow.ActiveShell is MainWindow shell) { shell.Updates.Changed += ShowUpdate; ShowUpdate(shell.Updates.Snapshot); }
+            ShowWorkspaceOverview(_settings.Snapshot);
             if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) ShowTokenState();
         }
 
+        private void OnDeferredSaveFailed(Exception error) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!IsLoaded) return;
+            ShowSavedSettings();
+            try { _app.ApplyTheme(); }
+            catch (Exception themeError) { _app.ReportRuntimeFailure("恢复外观失败。", themeError); }
+            ShowError("偏好更改未写入，已恢复上次保存的设置。" + error.Message, "保存失败", notify: false);
+        });
+
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
+            _settings.DeferredSaveFailed -= OnDeferredSaveFailed;
             _configuration?.Cancel();
             if (MainWindow.ActiveShell is MainWindow shell) shell.Updates.Changed -= ShowUpdate;
             if (_hasAccentPreview && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) _app.ApplyTheme();
@@ -103,7 +115,7 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
-        private void ShowSavedSettings()
+        private void ShowSavedSettings(bool refreshTools = true)
         {
             _updating = true;
             try
@@ -134,7 +146,7 @@ namespace MediaTools.WinUI.Pages
                     saved.IngestCopyXml = false;
                     saved.IngestCopyAndSort = false;
                 }
-                ThemeSelector.SelectedIndex = saved.ThemeMode == "Light" ? 1 : saved.ThemeMode == "Dark" ? 2 : 0;
+                SyncThemeSelection(saved.ThemeMode);
                 StartWithWindowsToggle.IsOn = saved.Startup.StartWithWindows;
                 StartWithWindowsToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
                 StartMinimizedToggle.IsOn = saved.Startup.StartMinimized;
@@ -151,15 +163,84 @@ namespace MediaTools.WinUI.Pages
                     ResetTokenButton.Visibility = Visibility.Collapsed;
                     ClearTokenButton.Visibility = Visibility.Collapsed;
                 }
-                if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) ShowTools(saved.Tools);
+                if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                {
+                    if (refreshTools) ShowTools(saved.Tools);
+                }
                 else
                 {
                     DependencyStatus.Text = "隔离测试期间已停用工具探测";
                     FfmpegPathText.Text = FfprobePathText.Text = OnnxModelPathBox.Text = string.Empty;
                 }
                 ShowAccentSettings(saved);
+                ShowWorkspaceOverview(saved);
             }
             finally { _updating = false; }
+        }
+
+        private void ShowWorkspaceOverview(WinUiSettings saved)
+        {
+            if (WorkspaceIngestPathText is null) return;
+            bool isolated = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            void BindRow(TextBlock text, Button openBtn, Button clearBtn, string path, string fallback)
+            {
+                bool has = !string.IsNullOrWhiteSpace(path);
+                text.Text = has ? path : fallback;
+                ToolTipService.SetToolTip(text, has ? path : fallback);
+                openBtn.IsEnabled = !isolated && has && (Directory.Exists(path) || File.Exists(path));
+                clearBtn.IsEnabled = !isolated && _settings.CanSave && has;
+            }
+            BindRow(WorkspaceIngestPathText, OpenWorkspaceIngestButton, ClearWorkspaceIngestButton,
+                saved.Workspace.IngestDestinationRoot, "未自定义（按默认收卡根目录）");
+            BindRow(WorkspaceDraftPathText, OpenWorkspaceDraftButton, ClearWorkspaceDraftButton,
+                saved.Workspace.DraftRoot, "尚未记忆剪映草稿目录");
+            BindRow(WorkspaceLutPathText, OpenWorkspaceLutButton, ClearWorkspaceLutButton,
+                saved.Workspace.LutFolder, "尚未导入 LUT 文件夹库");
+            BindRow(WorkspaceSorterPathText, OpenWorkspaceSorterButton, ClearWorkspaceSorterButton,
+                saved.Sorter.LastRoot, "尚未记忆素材整理目录");
+        }
+
+        private void OnOpenWorkspacePath(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || sender is not Button { Tag: string key }) return;
+            var saved = _settings.Snapshot;
+            string path = key switch
+            {
+                "ingest" => saved.Workspace.IngestDestinationRoot,
+                "draft" => saved.Workspace.DraftRoot,
+                "lut" => saved.Workspace.LutFolder,
+                "sorter" => saved.Sorter.LastRoot,
+                _ => string.Empty
+            };
+            if (string.IsNullOrWhiteSpace(path)) return;
+            try { OpenPath(path); }
+            catch (Exception error) { ShowLaunchError(error); }
+        }
+
+        private void OnClearWorkspacePath(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || !_settings.CanSave || sender is not Button { Tag: string key }) return;
+            bool ok = SaveSettings(candidate =>
+            {
+                switch (key)
+                {
+                    case "ingest": candidate.Workspace.IngestDestinationRoot = string.Empty; break;
+                    case "draft": candidate.Workspace.DraftRoot = string.Empty; candidate.Workspace.LastSelectedDraft = string.Empty; break;
+                    case "lut": candidate.Workspace.LutFolder = string.Empty; break;
+                    case "sorter": candidate.Sorter.LastRoot = string.Empty; break;
+                }
+            });
+            if (ok) MainWindow.ActiveShell?.ShowToast("已清除该工作区路径记忆");
+        }
+
+        private void OnOpenShortcutsFromSettings(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.OpenShortcuts();
+
+        internal void SyncThemeSelection(string mode)
+        {
+            bool wasUpdating = _updating;
+            _updating = true;
+            try { ThemeSelector.SelectedIndex = mode == "Light" ? 1 : mode == "Dark" ? 2 : 0; }
+            finally { _updating = wasUpdating; }
         }
 
         private void OnThemeChanged(object sender, SelectionChangedEventArgs args)
@@ -276,7 +357,7 @@ namespace MediaTools.WinUI.Pages
                 }
                 // COM 枚举/注册不占 UI 线程；期间禁用本页编辑，保存仍取最新完整快照。
                 rollback = await Task.Run(() => new StartupRegistration().SetEnabled(enabled));
-                if (SaveSettings(candidate => candidate.Startup.StartWithWindows = enabled)) rollback = null;
+                if (SaveSettings(candidate => candidate.Startup.StartWithWindows = enabled, immediate: true)) rollback = null;
                 else await Task.Run(rollback);
             }
             catch (Exception error)
@@ -292,14 +373,18 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
-        private bool SaveSettings(Action<WinUiSettings> change, bool appearance = false)
+        private bool SaveSettings(Action<WinUiSettings> change, bool appearance = false, bool immediate = false, bool refreshTools = false)
         {
             // 初始化/恢复快照触发的事件不能反向覆盖其他段。
             if (_updating || !_settings.CanSave) return false;
             var candidate = _settings.Snapshot;
             change(candidate);
-            try { _settings.Save(candidate); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            try
+            {
+                if (immediate) _settings.Save(candidate);
+                else _settings.SaveDeferred(candidate);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
                 or JsonException or InvalidOperationException or NotSupportedException)
             {
                 if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
@@ -307,7 +392,7 @@ namespace MediaTools.WinUI.Pages
                 // 不在 RadioButtons 的 SelectionChanged 内同步改回 SelectedIndex；
                 // 控件内部还未完成选择，重入会留下旧索引与新按钮不一致。
                 // 等本次选择完成后，再统一回放已保存快照。
-                DispatcherQueue.TryEnqueue(ShowSavedSettings);
+                DispatcherQueue.TryEnqueue(() => ShowSavedSettings());
                 ShowError($"更改未保存，已恢复上次设置。请检查本地目录权限或磁盘空间后重试。（0x{error.HResult:X8}）");
                 return false;
             }
@@ -323,11 +408,11 @@ namespace MediaTools.WinUI.Pages
                     return true;
                 }
             }
-            ShowSavedSettings();
+            ShowSavedSettings(refreshTools);
             SettingsFeedback.IsOpen = false;
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
                 ToolTipService.SetToolTip(SettingsLocation, "隔离设置只保存在本轮 TestRoot 中。");
-            else _ = ProbeToolsAsync();
+            else if (refreshTools) _ = ProbeToolsAsync();
             return true;
         }
 
@@ -381,7 +466,7 @@ namespace MediaTools.WinUI.Pages
         {
             if (tool == "ffprobe") candidate.Tools.FfprobePath = path;
             else if (tool == "ffmpeg") candidate.Tools.FfmpegPath = path;
-        });
+        }, refreshTools: true);
 
         private void OnOpenLogsFolder(object sender, RoutedEventArgs args)
         {

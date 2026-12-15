@@ -64,9 +64,10 @@ namespace MediaTools.WinUI.Pages
         private bool _updatingSettings = true;
         private IReadOnlyList<MediaFile> _lastResultFiles = Array.Empty<MediaFile>();
         private int _viewMode = 1;
+        private int? _activeCategoryFilter;
+        private int _groupSortMode;
         private SorterViewState _viewState = SorterViewState.Waiting;
         private int[] _liveCounts = new int[5];
-        private int _liveCopied;
 
         /// <summary>拖放落点的时刻。随后的 600ms 内抑制 Tapped 打开系统选文件夹对话框。</summary>
         private long _lastDropTimestamp;
@@ -82,6 +83,8 @@ namespace MediaTools.WinUI.Pages
             InitializeComponent();
             UiErrorBlackBox.Attach(this, "素材整理");
             SizeChanged += OnWorkspaceSizeChanged;
+            KeyDown += OnSorterPageKeyDown;
+            VisualizationHost.HoveredFileChanged += OnHoveredFileChanged;
             ViewModeSelector.Loaded += (_, _) => ViewModeSelector.SelectedIndex = _viewMode;
             // Frame 清空历史不影响 Required 缓存；离开再进入仍是同一个写者及同一份结果。
             NavigationCacheMode = NavigationCacheMode.Required;
@@ -96,7 +99,16 @@ namespace MediaTools.WinUI.Pages
             SyncSharedManifest();
             ShowPaths();
             RefreshOptions();
-            StatusText.Text = "IDLE";
+            StatusText.Text = "就绪";
+        }
+
+        private void OnFilterHeaderSizeChanged(object sender, SizeChangedEventArgs args)
+        {
+            bool stack = args.NewSize.Width < 760;
+            Grid.SetColumnSpan(FilterButtons, stack ? 2 : 1);
+            Grid.SetColumn(FilterActions, stack ? 0 : 1);
+            Grid.SetColumnSpan(FilterActions, stack ? 2 : 1);
+            Grid.SetRow(FilterActions, stack ? 1 : 0);
         }
 
         private void OnWorkspaceSizeChanged(object sender, SizeChangedEventArgs args)
@@ -110,12 +122,20 @@ namespace MediaTools.WinUI.Pages
             if (narrow) SorterWorkspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(VisualizationPanel, narrow ? 1 : 0);
             Grid.SetColumn(VisualizationPanel, narrow ? 0 : 1);
-            VisualizationHost.Height = Math.Clamp(args.NewSize.Height - 300, 310, 600);
+            // 宽/中屏让画布自然撑满剩余视口高度（顶对齐铺开），窄屏上下堆叠时给定舒适高度。
+            WorkspaceScroll.VerticalContentAlignment = narrow ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+            VisualizationHost.Height = narrow ? 360 : double.NaN;
+            VisualizationHost.MinHeight = narrow ? 310 : 320;
             Grid.SetRow(ScanResultsPanel, 1);
             Grid.SetColumn(ScanResultsPanel, 0);
             ScanResultsPanel.MinHeight = 0;
             WorkspaceScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            ((Grid)Content).Padding = narrow ? new Thickness(14, 18, 14, 30) : args.NewSize.Width < 1080 ? new Thickness(22, 24, 22, 36) : new Thickness(38, 30, 38, 44);
+            double sidePad = narrow ? 14 : args.NewSize.Width < 1080 ? 20 : 28;
+            double topPad = narrow ? 14 : 16;
+            double bottomPad = narrow ? 24 : args.NewSize.Width < 1080 ? 28 : 22;
+            HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 16);
+            FeedbackScroll.Margin = new Thickness(sidePad, 0, sidePad, 0);
+            SorterWorkspace.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs args)
@@ -123,17 +143,24 @@ namespace MediaTools.WinUI.Pages
             base.OnNavigatedTo(args);
             _isActive = true;
             if (!IsBusy) SyncSharedManifest();
+            bool shouldAutoScan = false;
             if (args.Parameter is string ingestRoot && !string.IsNullOrWhiteSpace(ingestRoot))
             {
                 if (IsLocked)
                 {
                     ShowPageError("未切换收卡目录", "整理页正在执行、选目录或确认撤销；当前目标未改变，请结束后回收卡台再点去整理。");
                 }
-                else SelectRoot(ingestRoot);
+                else
+                {
+                    SelectRoot(ingestRoot);
+                    shouldAutoScan = true;
+                }
             }
             if (IsBusy && _hasProgress) _progressTimer.Start();
             // 整理中仍展示本次启动快照；其他页修改的设置只供下一次任务使用。
             if (!IsBusy) RefreshOptions();
+            if (shouldAutoScan && !AppPaths.IsTestIsolationEnabled && !IsLocked && _settings.CanSave && !string.IsNullOrWhiteSpace(_root))
+                _ = ScanAsync();
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs args)
@@ -157,6 +184,12 @@ namespace MediaTools.WinUI.Pages
             if (_sharedRevision == _tasks.Revision) return;
             _sharedRevision = _tasks.Revision;
             InvalidateScan("共用整理记录已变化，需重新扫描；也可直接开始整理。");
+            if (!string.Equals(_root, _tasks.RecentRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                _selectedFiles = null;
+                _scanPreview = Array.Empty<MediaFile>();
+                ShowState(SorterViewState.Waiting);
+            }
             _root = _tasks.RecentRoot;
             _manifestPath = _tasks.RecentManifest;
             _manifestUndone = _tasks.RecentUndone;
@@ -218,19 +251,175 @@ namespace MediaTools.WinUI.Pages
             if (_lastResultFiles.Count == 0 && !IsLocked && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) OnPickFolder(sender, new RoutedEventArgs());
         }
 
+        private void OnSorterPageKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
+        {
+            if (!_isActive || IsLocked) return;
+            var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+            for (var cur = focused; cur is not null; cur = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(cur))
+                if (cur is TextBox or NumberBox or ComboBox or PasswordBox) return;
+            if (args.Key == global::Windows.System.VirtualKey.Space && ScanButton.IsEnabled)
+            {
+                args.Handled = true;
+                _ = ScanAsync();
+            }
+        }
+
+        private void OnCategoryFilterClick(object sender, RoutedEventArgs args)
+        {
+            if (sender is not Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Tag: string raw } || !int.TryParse(raw, out int slot)) return;
+            _activeCategoryFilter = _activeCategoryFilter == slot ? null : slot;
+            SyncCategoryFilterButtons();
+            RenderVisualizationFiles();
+        }
+
+        private void OnClearCategoryFilter(object sender, RoutedEventArgs args)
+        {
+            _activeCategoryFilter = null;
+            SyncCategoryFilterButtons();
+            RenderVisualizationFiles();
+        }
+
+        private void SyncCategoryFilterButtons()
+        {
+            var buttons = new[] { FilterHorizontalButton, VerticalGroup, SquareGroup, FilterImageButton, FilterReviewButton };
+            for (int i = 0; i < buttons.Length; i++)
+                if (buttons[i] is not null) buttons[i].IsChecked = _activeCategoryFilter == i;
+            if (ClearCategoryFilterButton is not null)
+                ClearCategoryFilterButton.Visibility = _activeCategoryFilter.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnGroupSortChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (GroupSortBox is null || GroupSortBox.SelectedIndex < 0) return;
+            _groupSortMode = GroupSortBox.SelectedIndex;
+            RenderVisualizationFiles();
+        }
+
+        private void RenderVisualizationFiles()
+        {
+            if (_lastResultFiles.Count == 0)
+            {
+                if (HoverInspectorBar is not null) HoverInspectorBar.Visibility = Visibility.Collapsed;
+                return;
+            }
+            IEnumerable<MediaFile> subset = _activeCategoryFilter is int slot
+                ? _lastResultFiles.Where(f => f.CategorySlot == slot)
+                : _lastResultFiles;
+            if (_viewMode == 0)
+            {
+                subset = _groupSortMode switch
+                {
+                    2 => subset.OrderByDescending(f => f.SourceLength),
+                    3 => subset.OrderBy(f => Path.GetFileName(f.Path), StringComparer.CurrentCultureIgnoreCase),
+                    _ => subset
+                };
+            }
+            MediaFile[] filtered = subset.ToArray();
+            if (filtered.Length == 0 && _activeCategoryFilter is int emptySlot)
+            {
+                string label = CategorySlotLabel(emptySlot);
+                VisualizationHost.SetItems(Array.Empty<MediaOrientation>());
+                VisualizationHost.SetPlaceholder(CategoryPlaceholder.Results, $"当前批次没有「{label}」素材 · 点击计数或右侧「显示全部」恢复");
+            }
+            else
+            {
+                VisualizationHost.SetPlaceholder(CategoryPlaceholder.Results);
+                if (_viewMode == 1)
+                    VisualizationHost.SetGroups(filtered, sortMode: _groupSortMode);
+                else
+                    VisualizationHost.SetFlatFiles(filtered);
+            }
+            if (HoverInspectorBar is not null)
+            {
+                HoverInspectorBar.Visibility = Visibility.Visible;
+                UpdateIdleInspectorCaption(filtered.Length);
+            }
+        }
+
+        private string CategorySlotLabel(int slot) => slot switch
+        {
+            0 => VideoLabel?.Text ?? "横版",
+            1 => "竖版",
+            2 => "方版",
+            3 => "图片/RAW",
+            _ => "需处理"
+        };
+
+        private void UpdateIdleInspectorCaption(int visibleCount)
+        {
+            if (HoverInspectorText is null) return;
+            HoverInspectorDot.Fill = StudioMotion.Brush(HoverInspectorDot, _activeCategoryFilter.HasValue ? "StudioAccentBrush" : "StudioTextTertiaryBrush");
+            HoverInspectorText.Text = _activeCategoryFilter is int slot
+                ? $"已筛选「{CategorySlotLabel(slot)}」· 显示 {visibleCount:N0} / {_lastResultFiles.Count:N0} 项 · 悬停色块查看详情"
+                : $"共 {_lastResultFiles.Count:N0} 项 · 悬停色块可查看文件名、分辨率、体积与待确认原因";
+        }
+
+        private void OnHoveredFileChanged(MediaFile? file)
+        {
+            if (HoverInspectorText is null) return;
+            if (file is null)
+            {
+                int visibleCount = _activeCategoryFilter is int slot
+                    ? _lastResultFiles.Count(f => f.CategorySlot == slot)
+                    : _lastResultFiles.Count;
+                UpdateIdleInspectorCaption(visibleCount);
+                return;
+            }
+            string name = Path.GetFileName(file.Path);
+            string dims = file.DisplayWidth > 0 && file.DisplayHeight > 0 ? $"{file.DisplayWidth}×{file.DisplayHeight}"
+                : file.Width > 0 && file.Height > 0 ? $"{file.Width}×{file.Height}" : "";
+            string size = file.SourceLength switch
+            {
+                >= 1073741824 => $"{file.SourceLength / 1073741824.0:0.00} GB",
+                >= 1048576 => $"{file.SourceLength / 1048576.0:0.0} MB",
+                >= 1024 => $"{file.SourceLength / 1024.0:0.#} KB",
+                > 0 => $"{file.SourceLength} B",
+                _ => ""
+            };
+            string cat = CategorySlotLabel(file.CategorySlot);
+            string reason = !string.IsNullOrWhiteSpace(file.Error) ? " · 原因：" + file.Error
+                : file.Review ? " · 需人工确认方向" : "";
+            var parts = new List<string> { name };
+            if (dims.Length > 0) parts.Add(dims);
+            if (size.Length > 0) parts.Add(size);
+            parts.Add(cat);
+            HoverInspectorText.Text = string.Join(" · ", parts) + reason;
+            HoverInspectorDot.Fill = StudioMotion.Brush(HoverInspectorDot,
+                file.CategorySlot == 4 ? "StudioWarningBrush"
+                : file.CategorySlot == 1 ? "StudioAccentBrush"
+                : file.CategorySlot == 2 ? "StudioSuccessBrush" : "StudioTextPrimaryBrush");
+        }
+
+        private void UpdateSmartEmptyOverlay()
+        {
+            if (SmartEmptyActionPanel is null) return;
+            bool show = _lastResultFiles.Count == 0
+                && _viewState == SorterViewState.Waiting
+                && !IsLocked
+                && !AppPaths.IsTestIsolationEnabled
+                && !string.IsNullOrWhiteSpace(_root)
+                && Directory.Exists(_root);
+            SmartEmptyActionPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show)
+            {
+                string folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(_root));
+                if (string.IsNullOrEmpty(folderName)) folderName = _root;
+                SmartEmptyFolderTitle.Text = "当前目录：" + folderName;
+                SmartEmptyFolderPath.Text = _root;
+                VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty, " ");
+            }
+        }
+
         private void OnViewModeChanged(object sender, SelectionChangedEventArgs args)
         {
             // 页面卸载时单选框会暂时失去选中项，保留用户最后选择的视图。
             if (ViewModeSelector.SelectedIndex < 0) return;
             _viewMode = ViewModeSelector.SelectedIndex;
+            if (_viewMode == 0 && GroupSortBox.SelectedIndex == 1) GroupSortBox.SelectedIndex = 0;
+            FileCountSortOption.IsEnabled = _viewMode == 1;
+            FileCountSortOption.Visibility = _viewMode == 1 ? Visibility.Visible : Visibility.Collapsed;
             VisualizationHostText.Text = _viewMode == 1 ? "按目标文件夹分组" : "按素材类别排列";
-            if (_lastResultFiles.Count > 0)
-            {
-                if (_viewMode == 1)
-                    VisualizationHost.SetGroups(_lastResultFiles);
-                else
-                    VisualizationHost.SetItems(_lastResultFiles.Select(SorterPageSupport.VisualCategory));
-            }
+            RenderVisualizationFiles();
         }
 
         private void SaveOptions()
@@ -239,7 +428,8 @@ namespace MediaTools.WinUI.Pages
             if (ModeSelector.SelectedIndex < 0 || GroupSelector.SelectedIndex < 0) return;
             var candidate = _settings.Snapshot;
             bool modeChanged = candidate.Sorter.SortByOrientation != (ModeSelector.SelectedIndex > 0)
-                || candidate.Sorter.OrientationMode != (ModeSelector.SelectedIndex == 2 ? 1 : 0);
+                || candidate.Sorter.OrientationMode != (ModeSelector.SelectedIndex == 2 ? 1 : 0)
+                || candidate.Sorter.GroupMode != GroupSelector.SelectedIndex;
             candidate.Sorter.SortByOrientation = ModeSelector.SelectedIndex > 0;
             candidate.Sorter.OrientationMode = ModeSelector.SelectedIndex == 2 ? 1 : 0;
             candidate.Sorter.GroupMode = GroupSelector.SelectedIndex;
@@ -249,11 +439,6 @@ namespace MediaTools.WinUI.Pages
 
         private void SavePageOptions(WinUiSettings candidate, bool modeChanged = false)
         {
-            // 选项保存也补写页面最新索引，修复此前最近记录保存失败后的断档。
-            candidate.Sorter.LastRoot = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "SorterInput") : _root;
-            candidate.Sorter.LastManifestPath = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || _manifestUndone
-                ? string.Empty : _manifestPath;
             try
             {
                 _settings.Save(candidate);
@@ -276,8 +461,9 @@ namespace MediaTools.WinUI.Pages
                 _root = Path.Combine(AppPaths.TestRoot, "SorterInput");
                 RootInfoText.Text = "隔离样本 · SorterInput";
                 ToolTipService.SetToolTip(RootInfoText, _root);
-                // 只展示本次会话实际产生的隔离清单，撤销入口仍保持关闭。
-                if (_manifestPath.Length > 0 && !AppPaths.IsPathWithinTestRoot(_manifestPath))
+                // 隔离区只接收本会话在固定样本目录生成的批次，服务另核清单索引和逐项路径。
+                if (_manifestPath.Length > 0 && (!AppPaths.IsPathWithinTestRoot(_manifestPath)
+                    || !SorterService.IsIsolatedInputRoot(_tasks.RecentRoot) || _tasks.RecentManifest != _manifestPath))
                     _manifestPath = string.Empty;
             }
             bool hasRoot = !string.IsNullOrWhiteSpace(_root);
@@ -292,7 +478,6 @@ namespace MediaTools.WinUI.Pages
 
         private async Task CheckUndoAsync(string path, int check)
         {
-            if (AppPaths.IsTestIsolationEnabled) return;
             string reason = string.Empty;
             bool available = await Task.Run(() => new SortUndoService().CanUndo(path, out reason));
             if (check != _manifestCheck || path != _manifestPath || _manifestUndone) return;
@@ -309,7 +494,6 @@ namespace MediaTools.WinUI.Pages
         private void RenderCounts(IReadOnlyList<int> counts, int copied, bool running)
         {
             _liveCounts = counts is int[] array ? array : counts.ToArray();
-            _liveCopied = copied;
             CategoryShareBar.SetCounts(_liveCounts);
             var labels = new[] { HorizontalLegend, VerticalLegend, SquareLegend, ImageLegend };
             for (int index = 0; index < labels.Length; index++)
@@ -341,6 +525,10 @@ namespace MediaTools.WinUI.Pages
             };
             if (state == SorterViewState.Waiting)
             {
+                _scanPreview = Array.Empty<MediaFile>();
+                _activeCategoryFilter = null;
+                SyncCategoryFilterButtons();
+                if (HoverInspectorBar is not null) HoverInspectorBar.Visibility = Visibility.Collapsed;
                 VisualizationHost.SetItems(Array.Empty<MediaOrientation>());
                 VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty);
                 // 换目录必须把五项计数、占比条、报告面板一起复位，否则会残留上一批数字。
@@ -403,11 +591,20 @@ namespace MediaTools.WinUI.Pages
         private void ShowResult(SortResult result)
         {
             _lastResultFiles = result.Files.ToArray();
-            VisualizationHost.SetPlaceholder(CategoryPlaceholder.Results, result.Success
-                ? "请检查所选目录和分类方式。" : "请查看上方提示和本批日志。");
-            VisualizationHost.SetItems(result.Files.Select(SorterPageSupport.VisualCategory));
-            if (_viewMode == 1)
-                VisualizationHost.SetGroups(_lastResultFiles);
+            _activeCategoryFilter = null;
+            SyncCategoryFilterButtons();
+            if (_lastResultFiles.Count == 0)
+            {
+                VisualizationHost.SetPlaceholder(CategoryPlaceholder.Results, result.Success
+                    ? "请检查所选目录和分类方式。" : "请查看上方提示和本批日志。");
+                VisualizationHost.SetItems(Array.Empty<MediaOrientation>());
+                if (HoverInspectorBar is not null) HoverInspectorBar.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                RenderVisualizationFiles();
+            }
+            UpdateSmartEmptyOverlay();
             SkippedNotice.Message = result.Skipped.ToString("N0") + " 个文件；本次未复制。";
             SkippedNotice.IsOpen = result.Skipped > 0;
             ReviewNotice.Message = result.Review.ToString("N0") + " 个文件，原件保留，请人工核对。";
@@ -432,7 +629,8 @@ namespace MediaTools.WinUI.Pages
             ScanButton.IsEnabled = StartButton.IsEnabled = !IsLocked && _settings.CanSave && !string.IsNullOrWhiteSpace(_root)
                 && (!testIsolation || SorterService.IsIsolatedInputRoot(_root));
             if (testIsolation) AutomationProperties.SetName(StartButton, "整理测试目录样本");
-            UndoButton.IsEnabled = !testIsolation && !IsLocked && !_manifestUndone && _canUndo;
+            UndoButton.IsEnabled = !IsLocked && !_manifestUndone && _canUndo
+                && (!testIsolation || SorterService.IsIsolatedInputRoot(_root) && _tasks.RecentManifest == _manifestPath);
             bool canCancel = IsBusy && _viewState is SorterViewState.Scanning or SorterViewState.Running or SorterViewState.Undoing;
             CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
             CancelButton.IsEnabled = canCancel && !_cancellation!.IsCancellationRequested;
@@ -440,18 +638,27 @@ namespace MediaTools.WinUI.Pages
             bool direction = (ModeSelector?.SelectedIndex ?? 0) > 0;
             VideoLabel.Text = direction ? "横版" : "视频";
             VerticalGroup.Visibility = SquareGroup.Visibility = direction ? Visibility.Visible : Visibility.Collapsed;
-            ModeHint.Text = direction ? "视频分横、竖、方版，图片按后缀。核验后归档原件，拿不准的留在原地。" : "图片、RAW 和视频按文件后缀归类";
+            ModeHint.Text = ModeSelector?.SelectedIndex switch
+            {
+                1 => "同卷直接移动，拿不准的留在原地。撤销只恢复位置，不校验文件内容。",
+                2 => "视频分横、竖、方版，图片按后缀。核验后归档原件，拿不准的留在原地。",
+                _ => "图片、RAW 和视频按文件后缀归类"
+            };
             MoveHint.Visibility = direction ? Visibility.Collapsed : Visibility.Visible;
             ViewModeSelector.IsEnabled = !IsLocked && _settings.CanSave;
+            if (GroupSortBox is not null) GroupSortBox.IsEnabled = !IsLocked && _settings.CanSave;
+            if (FilterHorizontalButton is not null)
+                FilterHorizontalButton.IsEnabled = VerticalGroup.IsEnabled = SquareGroup.IsEnabled = FilterImageButton.IsEnabled = FilterReviewButton.IsEnabled = !IsLocked;
+            UpdateSmartEmptyOverlay();
             GroupSelector.IsEnabled = !IsLocked && _settings.CanSave;
             AdvancedExpander.IsEnabled = !IsLocked && _settings.CanSave;
             OpenOutputCheck.IsEnabled = !testIsolation && !IsLocked && _settings.CanSave;
-            OpenRunLogButton.IsEnabled = !IsLocked && !string.IsNullOrWhiteSpace(_runLogPath);
+            OpenRunLogButton.IsEnabled = !testIsolation && !IsLocked && !string.IsNullOrWhiteSpace(_runLogPath);
             bool currentReport = !string.IsNullOrWhiteSpace(_markdownReportPath)
                 && string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_currentReportRoot), StringComparison.OrdinalIgnoreCase);
             bool previousReport = !string.IsNullOrWhiteSpace(_previousMarkdownReportPath)
                 && string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_previousReportRoot), StringComparison.OrdinalIgnoreCase);
-            OpenMarkdownReportButton.IsEnabled = !IsLocked && (currentReport || previousReport);
+            OpenMarkdownReportButton.IsEnabled = !testIsolation && !IsLocked && (currentReport || previousReport);
             if (_tasks.IsMutating && !IsBusy)
             {
                 StatusText.Text = _tasks.ActiveTaskName switch
@@ -476,12 +683,17 @@ namespace MediaTools.WinUI.Pages
             if (IsLocked || AppPaths.IsTestIsolationEnabled) return;
             _selecting = true;
             UpdateControls();
+            bool picked = false;
             try
             {
                 // 使用钉死 SDK 自带的桌面 FolderPicker，显式绑定本页所属窗口。
                 var picker = new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
                 var folder = await picker.PickSingleFolderAsync();
-                if (folder is not null) SelectRoot(folder.Path);
+                if (folder is not null)
+                {
+                    SelectRoot(folder.Path);
+                    picked = true;
+                }
             }
             catch (Exception error)
             {
@@ -492,13 +704,20 @@ namespace MediaTools.WinUI.Pages
                 _selecting = false;
                 UpdateControls();
             }
+            if (picked && _isActive && !IsLocked && _settings.CanSave)
+                await ScanAsync();
         }
 
         private void OnPageDragOver(object sender, DragEventArgs args)
         {
-            args.AcceptedOperation = !IsLocked && args.DataView.Contains(StandardDataFormats.StorageItems)
-                ? DataPackageOperation.Copy : DataPackageOperation.None;
-            SetEmptyDropHighlight(args.AcceptedOperation != DataPackageOperation.None);
+            bool accepted = !IsLocked && args.DataView.Contains(StandardDataFormats.StorageItems);
+            args.AcceptedOperation = accepted ? DataPackageOperation.Copy : DataPackageOperation.None;
+            if (accepted)
+            {
+                args.DragUIOverride.Caption = "松手即载入并自动扫描";
+                args.DragUIOverride.IsCaptionVisible = true;
+            }
+            SetEmptyDropHighlight(accepted);
             // 包括忙时和非法载荷，页面都不把拖放冒泡成外壳的“仅验证”成功回执。
             args.Handled = true;
         }
@@ -577,24 +796,23 @@ namespace MediaTools.WinUI.Pages
                 deferral.Complete();
                 UpdateControls();
             }
-            if (filesSelected || folderSelected) StatusText.Text = "目录已就绪，点击事前扫描或开始整理。";
+            if (filesSelected || folderSelected)
+            {
+                StatusText.Text = "正在自动扫描拖入素材…";
+                if (_isActive && !IsLocked && _settings.CanSave)
+                    await ScanAsync();
+            }
         }
-
-        private void OnVisualizationPointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
-            => SetEmptyDropHighlight(true);
-
-        private void OnVisualizationPointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
-            => SetEmptyDropHighlight(false);
 
         private void OnPageDragLeave(object sender, DragEventArgs args) => SetEmptyDropHighlight(false);
 
         private void SetEmptyDropHighlight(bool active)
         {
-            bool show = active && VisualizationHost.IsEmpty;
+            // 仅在真实拖放经过时显示投放高亮（有内容时也支持拖入新目录替换）。
             var accent = (Microsoft.UI.Xaml.Media.SolidColorBrush)StudioMotion.Brush(EmptyDropHighlight, "StudioAccentBrush");
-            EmptyDropHighlight.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(accent.Color) { Opacity = .04 };
+            EmptyDropHighlight.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(accent.Color) { Opacity = .08 };
             EmptyDropHighlight.BorderBrush = StudioMotion.Brush(EmptyDropHighlight, "StudioAccentBrush");
-            StudioMotion.DoubleTo(EmptyDropHighlight, "Opacity", show ? 1 : 0, 250);
+            StudioMotion.DoubleTo(EmptyDropHighlight, "Opacity", active ? 1 : 0, 180);
         }
 
         private void SelectRoot(string path)
@@ -617,10 +835,12 @@ namespace MediaTools.WinUI.Pages
             ShowState(SorterViewState.Waiting);
             ShowPaths();
             PageFeedback.IsOpen = false;
-            PersistRecentPaths();
+            PersistRecentPaths(rememberRoot: true);
             RefreshOptions();
             StatusText.Text = "目录已就绪。";
-            VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty, "目录已就绪，点击事前扫描或开始整理。");
+            string folderLabel = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+            if (string.IsNullOrEmpty(folderLabel)) folderLabel = path;
+            VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty, $"当前目录：{folderLabel} · 拖入新目录可替换，或点「事前扫描」预览分布");
         }
 
         private string CurrentScanSignature() => SorterPageSupport.CreateScanSignature(_root,
@@ -716,9 +936,10 @@ namespace MediaTools.WinUI.Pages
         {
             if (files.Count == 0) return;
             _lastResultFiles = files;
-            VisualizationHost.SetPlaceholder(CategoryPlaceholder.Results);
-            VisualizationHost.SetItems(files.Select(SorterPageSupport.VisualCategory));
-            if (_viewMode == 1) VisualizationHost.SetGroups(files);
+            _activeCategoryFilter = null;
+            SyncCategoryFilterButtons();
+            RenderVisualizationFiles();
+            UpdateSmartEmptyOverlay();
             int[] counts = SorterPageSupport.GetCategoryCounts(files);
             RenderCounts(counts, 0, false);
             CategoriesText.Text = "待处理分布：" + SorterPageSupport.DescribeLiveCounts(counts, 0, false);
@@ -883,11 +1104,9 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnUndo(object sender, RoutedEventArgs args)
         {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-            {
-                ShowPageError("隔离模式未启用撤销", "不会移动、覆盖或删除任何来源文件。");
-                return;
-            }
+            if (AppPaths.IsTestIsolationEnabled && (!SorterService.IsIsolatedInputRoot(_root)
+                || !SorterService.IsIsolatedInputRoot(_tasks.RecentRoot) || _tasks.RecentManifest != _manifestPath
+                || !AppPaths.IsPathWithinTestRoot(_manifestPath))) return;
             if (IsLocked || !_canUndo || _manifestUndone || string.IsNullOrWhiteSpace(_manifestPath)) return;
             string manifest = _manifestPath;
             int revision = _tasks.Revision;
@@ -904,8 +1123,8 @@ namespace MediaTools.WinUI.Pages
                     Content = new TextBlock
                     {
                         Text = "仅撤销下面清单对应的一批，不是当前所选目录的全部历史。\n"
-                            + "服务会先核验文件与冲突，再恢复原件并清理本批创建的分类副本；不会覆盖同名文件。\n"
-                            + "遇到内容变化、未确认动作或失败会停止，请保留清单人工核对。\n\n" + manifest,
+                            + "快速同卷移动只恢复位置，不校验文件内容。编辑过的文件可能按现有内容移回。\n"
+                            + "准确模式先核验 SHA-256，再恢复原件并清理本批创建的分类副本。遇到冲突或未确认动作会停止。\n\n" + manifest,
                         TextWrapping = TextWrapping.Wrap,
                         IsTextSelectionEnabled = true
                     },
@@ -983,7 +1202,7 @@ namespace MediaTools.WinUI.Pages
         private CancellationTokenSource BeginOperation(SorterFeedback feedback, string message, bool hasProgress, bool isScan = false)
         {
             _shellTask = MainWindow.ActiveShell?.Tasks.Begin("sorter", isScan ? "事前扫描" : hasProgress ? "素材整理" : "安全撤销");
-            _cancellation = new CancellationTokenSource();
+            _cancellation = CancellationTokenSource.CreateLinkedTokenSource(_shellTask?.Shutdown ?? CancellationToken.None);
             _feedback = feedback;
             _hasProgress = hasProgress;
             PageFeedback.IsOpen = false;
@@ -1042,9 +1261,9 @@ namespace MediaTools.WinUI.Pages
                     ? _tasks.ActiveTaskName + "进行中，本次整理已锁定；完成后可继续。" : progress.Message;
             }
             // 五项计数、占比条与画布在运行过程中就实时刷新，不再等整批结束。
-            if (_feedback.LatestCounts is { } counts && counts.Sum() > 0)
+            if (progress?.Counts is { } counts && counts.Sum() > 0)
             {
-                RenderCounts(counts, _liveCopied, true);
+                RenderCounts(counts, progress.Copied, true);
                 VisualizationHost.SetPlaceholder(CategoryPlaceholder.Running,
                     "已识别 " + counts.Sum() + " 项 · 待确认 " + counts[4] + " 项");
             }
@@ -1059,7 +1278,7 @@ namespace MediaTools.WinUI.Pages
             UpdateControls();
         }
 
-        private void PersistRecentPaths(ExtensionSortResult? result = null)
+        private void PersistRecentPaths(ExtensionSortResult? result = null, bool rememberRoot = false)
         {
             try
             {
@@ -1073,7 +1292,7 @@ namespace MediaTools.WinUI.Pages
                     if (moved is not null && (!AppPaths.IsTestIsolationEnabled || AppPaths.IsPathWithinTestRoot(moved.Target)))
                         candidate.Workspace.ReferencePath = moved.Target;
                 }
-                candidate.Sorter.LastRoot = _root;
+                if (rememberRoot) candidate.Sorter.LastRoot = _root;
                 candidate.Sorter.LastManifestPath = _manifestUndone ? string.Empty : _manifestPath;
                 _settings.Save(candidate);
             }
@@ -1107,15 +1326,13 @@ namespace MediaTools.WinUI.Pages
 
         private async Task OpenReportAsync(string path, string format)
         {
-            if (IsLocked || string.IsNullOrWhiteSpace(path)) return;
+            if (AppPaths.IsTestIsolationEnabled || IsLocked || string.IsNullOrWhiteSpace(path)) return;
             _openingReport = true;
             UpdateControls();
             try
             {
                 await Task.Run(() =>
                 {
-                    if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(path))
-                        throw new IOException("隔离模式只允许打开 TestRoot 内的报告。");
                     if (!File.Exists(path)) throw new FileNotFoundException("报告文件已不存在。", path);
                     using Process? opened = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
                 });

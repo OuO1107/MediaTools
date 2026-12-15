@@ -28,7 +28,11 @@ namespace MediaTools.Modules.Resolve
         internal static bool HasMediaExtension(string path) => MediaExtensions.Contains(Path.GetExtension(path));
 
         public ResolveTimelineExportResult Export(string draftJson, string outputXml, string reportPath,
-            ResolveTimelineOptions options = null, Func<bool> isCancelled = null)
+            ResolveTimelineOptions options = null, Func<bool> isCancelled = null) =>
+            ExportCore(draftJson, outputXml, reportPath, options, isCancelled, new ResolveMediaProbe(null), null, null);
+
+        internal ResolveTimelineExportResult ExportCore(string draftJson, string outputXml, string reportPath,
+            ResolveTimelineOptions options, Func<bool> isCancelled, ResolveMediaProbe probe, string originalDraft, string publishedXml)
         {
             ResolveJson.CheckCancelled(isCancelled);
             string draftPath = ResolveJson.FindDraft(draftJson);
@@ -46,12 +50,12 @@ namespace MediaTools.Modules.Resolve
                 throw new InvalidDataException("draft_content.json 不是 JSON 对象。");
             if (AppPaths.IsTestIsolationEnabled)
                 CheckMediaReferences(document.RootElement, Path.GetDirectoryName(draftPath), isCancelled);
-            Timeline timeline = BuildTimeline(document.RootElement, draftPath, options, isCancelled);
+            Timeline timeline = BuildTimeline(document.RootElement, originalDraft ?? draftPath, options, probe, isCancelled);
             XDocument xml = BuildXml(timeline, isCancelled);
             Directory.CreateDirectory(Path.GetDirectoryName(outputXml));
             SaveXml(xml, outputXml);
             ResolveJson.CheckCancelled(isCancelled);
-            WriteReport(timeline, outputXml, reportPath);
+            WriteReport(timeline, publishedXml ?? outputXml, reportPath);
             return new ResolveTimelineExportResult {
                 XmlPath = outputXml, ReportPath = reportPath,
                 VideoClips = timeline.Clips.Count(clip => clip.Kind == "video"),
@@ -69,80 +73,152 @@ namespace MediaTools.Modules.Resolve
                 throw new ArgumentOutOfRangeException(nameof(options), "时间线宽高必须是正整数。");
         }
 
-        private static Timeline BuildTimeline(JsonElement draft, string draftPath, ResolveTimelineOptions options, Func<bool> isCancelled)
+        private static Timeline BuildTimeline(JsonElement draft, string draftPath, ResolveTimelineOptions options, ResolveMediaProbe probe, Func<bool> isCancelled)
         {
             string draftDirectory = Path.GetDirectoryName(draftPath);
             Dictionary<string, Material> materials = ScanMaterials(draft, draftDirectory, isCancelled);
-            (int? Width, int? Height) resolution = Resolution(draft);
-            double? detectedFps = FindNumber(draft, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "fps", "frame_rate", "framerate" });
+            var resolution = MediaTools.Services.Resolve.Stage4Timeline.ResolveResolution(draft, draftPath);
             var timeline = new Timeline {
                 DraftName = ResolveJson.FirstValue(draft, "draft_name", "name"), DraftPath = draftPath,
-                Width = options.Width ?? resolution.Width ?? 1920, Height = options.Height ?? resolution.Height ?? 1080,
-                Fps = options.Fps ?? (detectedFps >= 1 && detectedFps <= 240 ? detectedFps.Value : 30.0)
+                Width = options.Width ?? resolution?.Width ?? 1920, Height = options.Height ?? resolution?.Height ?? 1080,
+                Fps = options.Fps ?? ResolveJson.ProjectFps(draft)
             };
             if (string.IsNullOrEmpty(timeline.DraftName)) timeline.DraftName = new DirectoryInfo(draftDirectory).Name;
             JsonElement tracks = ResolveJson.Get(draft, "tracks");
             if (tracks.ValueKind != JsonValueKind.Array) throw new InvalidDataException("草稿缺少顶层 tracks 列表。");
-            int trackIndex = 0;
+            int trackIndex = 0, disabled = 0, damaged = 0;
+            var warnedMedia = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string unsupportedCompound = null;
             foreach (JsonElement track in tracks.EnumerateArray())
             {
                 trackIndex++;
                 ResolveJson.CheckCancelled(isCancelled);
-                if (track.ValueKind != JsonValueKind.Object) continue;
+                if (track.ValueKind != JsonValueKind.Object) { damaged++; continue; }
+                if (!ResolveJson.Enabled(track)) { disabled++; continue; }
                 string trackName = ResolveJson.FirstValue(track, "name", "id");
                 if (string.IsNullOrEmpty(trackName)) trackName = "Track " + trackIndex;
                 JsonElement segments = ResolveJson.Get(track, "segments");
-                if (segments.ValueKind != JsonValueKind.Array) continue;
+                if (segments.ValueKind != JsonValueKind.Array)
+                {
+                    if (!MediaTools.Services.Resolve.Stage4Timeline.IsEmptyTrack(track)) damaged++;
+                    continue;
+                }
                 int segmentIndex = 0;
                 foreach (JsonElement segment in segments.EnumerateArray())
                 {
                     segmentIndex++;
                     ResolveJson.CheckCancelled(isCancelled);
-                    if (segment.ValueKind != JsonValueKind.Object || !ClipEnabled(segment)) continue;
-                    string materialId = ResolveJson.FirstString(segment,
-                        new[] { "material_id", "materialID", "materialId", "ref_id", "resource_id", "video_id", "audio_id" });
+                    if (segment.ValueKind != JsonValueKind.Object) { damaged++; continue; }
+                    if (!ResolveJson.Enabled(segment)) { disabled++; continue; }
+                    string materialId = MaterialReference(segment);
+                    JsonElement refs = ResolveJson.Get(segment, "extra_material_refs");
                     if (materialId == null)
                     {
-                        JsonElement refs = ResolveJson.Get(segment, "extra_material_refs");
                         if (refs.ValueKind == JsonValueKind.Array)
                             materialId = refs.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String)
-                                .Select(value => value.GetString().Trim()).FirstOrDefault(value => value.Length > 0);
+                                .Select(value => value.GetString().Trim()).FirstOrDefault(value => materials.TryGetValue(value, out var candidate) && candidate.Kind is "video" or "audio");
                     }
                     materials.TryGetValue(materialId ?? string.Empty, out Material material);
                     string rawType = ResolveJson.FirstValue(track, "type", "track_type");
                     string kind = Classify(rawType, default);
                     if (kind == "other" && material != null) kind = material.Kind;
+                    if (kind == "audio" && !options.IncludeAudioTracks) continue;
                     (long Start, long Duration) target = ResolveJson.Range(segment, "target_timerange");
                     (long Start, long Duration) source = ResolveJson.Range(segment, "source_timerange");
                     string segmentId = ResolveJson.FirstValue(segment, "id");
-                    if (target.Duration <= 0)
+                    if (string.IsNullOrEmpty(segmentId)) segmentId = "t" + trackIndex + "s" + segmentIndex;
+                    long targetEnd = checked(target.Start + target.Duration);
+                    if (target.Start < 0 && targetEnd > 0)
                     {
-                        timeline.Warn("Skipped segment with empty target duration.", trackName,
-                            string.IsNullOrEmpty(segmentId) ? segmentIndex.ToString(CultureInfo.InvariantCulture) : segmentId);
+                        timeline.Warn("已裁掉序列起点之前的内容。", trackName, segmentId);
+                        source.Start = checked(source.Start - target.Start);
+                        if (source.Duration > 0) source.Duration = Math.Max(0, checked(source.Duration + target.Start));
+                        target = (0, targetEnd);
+                    }
+                    if (targetEnd <= 0 || target.Duration <= 0 || timeline.Rate.Frames(targetEnd) <= timeline.Rate.Frames(target.Start))
+                    {
+                        damaged++;
+                        timeline.Warn("跳过无有效时长或不足一个可用帧的片段。", trackName, segmentId);
                         continue;
                     }
-                    if (string.IsNullOrEmpty(segmentId)) segmentId = "t" + trackIndex + "s" + segmentIndex;
                     string name = material == null ? ResolveJson.FirstValue(segment, "name") : material.Name;
                     if (string.IsNullOrEmpty(name)) name = segmentId;
                     string path = material == null ? ResolveJson.NormalizePath(FindMediaPath(segment), draftDirectory) : material.Path;
                     var clip = new Clip {
                         ClipId = segmentId, Kind = kind, TrackIndex = trackIndex, TrackName = trackName,
-                        MaterialId = materialId, Name = name, Path = path, TargetStart = target.Start,
+                        Name = name, Path = path, TargetStart = target.Start,
                         TargetDuration = target.Duration, SourceStart = source.Start, SourceDuration = source.Duration,
                         Material = material
                     };
                     if (kind == "video" || kind == "audio")
                     {
-                        if (string.IsNullOrEmpty(path)) timeline.Warn("Clip has no readable media path: " + name, trackName, segmentId);
-                        if (source.Duration != 0 && Math.Abs((double)source.Duration - target.Duration) > Math.Round(1000000 / timeline.Fps))
-                            timeline.Warn("Retimed clip converted without speed effect: " + name, trackName, segmentId);
+                        bool audible = ResolveJson.Audible(track) && ResolveJson.Audible(segment)
+                            && (material == null || ResolveJson.Audible(material.Raw));
+                        if (kind == "audio" && !audible) { disabled++; continue; }
+                        bool compound = ResolveJson.IsCompound(segment) || material != null &&
+                            (ResolveJson.IsCompound(material.Raw) || ResolveJson.EffectLabel(material.Section) == "复合片段");
+                        if (refs.ValueKind == JsonValueKind.Array && !compound)
+                            compound = refs.EnumerateArray().Any(reference => reference.ValueKind == JsonValueKind.String
+                                && materials.TryGetValue(reference.GetString(), out Material extra)
+                                && ResolveJson.EffectLabel(extra.Section) == "复合片段");
+                        if (compound)
+                        {
+                            string detail = "无法等效还原复合片段内部的轨道和效果。" + (string.IsNullOrEmpty(path)
+                                ? "缺少独立媒体，请单独转换子草稿。" : "仅引用关联媒体，请核对剪辑。");
+                            unsupportedCompound ??= $"{trackName} / {segmentId} · {detail}";
+                            timeline.Warn(detail, trackName, segmentId);
+                            if (options.IncludeMarkers) timeline.Markers.Add(new Marker {
+                                Name = "未还原：复合片段", Start = target.Start, Duration = target.Duration,
+                                Comment = $"{detail} | track={trackName} | segment={segmentId}" });
+                            if (string.IsNullOrEmpty(path)) continue;
+                        }
+                        if (string.IsNullOrEmpty(path))
+                        {
+                            damaged++;
+                            timeline.Warn("片段缺少可读媒体路径：" + name, trackName, segmentId);
+                            if (options.IncludeMarkers && material != null)
+                                timeline.Markers.Add(new Marker { Name = "缺少媒体路径", Start = target.Start,
+                                    Duration = target.Duration, Comment = $"{trackName} / {segmentId} / {name}" });
+                            continue;
+                        }
+                        clip.Media = probe.Get(path, isCancelled);
+                        if (clip.Media.Warning.Length > 0 && warnedMedia.Add(path))
+                            timeline.Warn(clip.Media.Warning + " | " + path, trackName, segmentId);
+                        if (kind == "audio" && !clip.Media.HasAudio)
+                        {
+                            damaged++;
+                            timeline.Warn("未确认音频流，已跳过独立音频：" + name, trackName, segmentId);
+                            continue;
+                        }
+                        var losses = new HashSet<string>();
+                        if (ResolveJson.Get(segment, "reverse").ValueKind == JsonValueKind.True
+                            || ResolveJson.Get(segment, "is_reverse").ValueKind == JsonValueKind.True) losses.Add("倒放");
+                        if (source.Duration != 0 && Math.Abs((double)source.Duration - target.Duration) > Math.Round(1000000 / timeline.Fps)
+                            || ResolveJson.Number(ResolveJson.Get(segment, "speed")) is double speed && Math.Abs(speed - 1) > .0001)
+                            losses.Add("变速");
+                        if (refs.ValueKind == JsonValueKind.Array)
+                            foreach (JsonElement reference in refs.EnumerateArray())
+                                if (reference.ValueKind == JsonValueKind.String && materials.TryGetValue(reference.GetString(), out Material extra))
+                                {
+                                    string label = ResolveJson.EffectLabel(extra.Section);
+                                    if (label == "变速" && ResolveJson.Number(ResolveJson.Get(extra.Raw, "speed")) == 1
+                                        && !ResolveJson.Truthy(ResolveJson.Get(extra.Raw, "curve_speed"))) continue;
+                                    if (label.Length > 0 && label != "复合片段") losses.Add(label);
+                                }
+                        foreach (string label in losses)
+                        {
+                            timeline.Warn("未还原剪映" + label, trackName, segmentId);
+                            if (options.IncludeMarkers) timeline.Markers.Add(new Marker {
+                                Name = "未还原：" + label, Start = target.Start, Duration = target.Duration,
+                                Comment = $"{label} | track={trackName} | segment={segmentId}" });
+                        }
                         timeline.Clips.Add(clip);
-                        if (options.IncludeVideoAudio && kind == "video" && !string.IsNullOrEmpty(path) && AudioAudible(segment, material))
+                        if (options.IncludeVideoAudio && kind == "video" && audible && clip.Media.HasAudio)
                             timeline.Clips.Add(new Clip {
                                 ClipId = segmentId + "_audio", Kind = "audio", TrackIndex = 10000 + trackIndex,
-                                TrackName = "Audio from " + trackName, MaterialId = materialId, Name = name + " audio",
+                                TrackName = "Audio from " + trackName, Name = name + " audio",
                                 Path = path, TargetStart = target.Start, TargetDuration = target.Duration,
-                                SourceStart = source.Start, SourceDuration = source.Duration, Material = material
+                                SourceStart = source.Start, SourceDuration = source.Duration, Material = material, Media = clip.Media
                             });
                     }
                     else
@@ -160,6 +236,13 @@ namespace MediaTools.Modules.Resolve
                     }
                 }
             }
+            if (timeline.Clips.Count == 0 && timeline.Markers.Count == 0 && unsupportedCompound != null)
+                throw new InvalidDataException(unsupportedCompound + " 没有可导出内容。");
+            if (timeline.Clips.Count == 0 && timeline.Markers.Count == 0)
+                throw new InvalidDataException(damaged > 0 ? "草稿轨道或片段损坏，没有可导出内容。"
+                    : disabled > 0 ? "草稿中的片段已全部禁用或静音，没有可导出内容。"
+                    : "空时间线：没有可导出的片段或标记。");
+            if (damaged > 0) timeline.Warn($"已跳过 {damaged} 个无效轨道或片段。", "", "");
             return timeline;
         }
 
@@ -190,7 +273,7 @@ namespace MediaTools.Modules.Resolve
                         if (candidate > 0) { duration = candidate; break; }
                     }
                     materials[materialId] = new Material {
-                        Kind = Classify(section.Name, item), Name = name,
+                        Kind = Classify(section.Name, item), Section = section.Name, Name = name,
                         Path = ResolveJson.NormalizePath(FindMediaPath(item), draftDirectory), Duration = duration, Raw = item
                     };
                 }
@@ -198,7 +281,10 @@ namespace MediaTools.Modules.Resolve
             return materials;
         }
 
-        private static string Classify(string section, JsonElement item)
+        internal static string MaterialReference(JsonElement segment) => ResolveJson.FirstString(segment,
+            new[] { "material_id", "materialID", "materialId", "ref_id", "resource_id", "video_id", "audio_id" });
+
+        internal static string Classify(string section, JsonElement item)
         {
             string joined = (section + " " + ResolveJson.Text(ResolveJson.Get(item, "type"))).ToLowerInvariant();
             if (joined.Contains("video")) return "video";
@@ -229,7 +315,7 @@ namespace MediaTools.Modules.Resolve
             }
         }
 
-        private static string FindMediaPath(JsonElement element)
+        internal static string FindMediaPath(JsonElement element)
         {
             foreach (string key in MediaPathKeys)
             {
@@ -250,31 +336,6 @@ namespace MediaTools.Modules.Resolve
                     if (!string.IsNullOrEmpty(nested)) return nested;
                 }
             return null;
-        }
-
-        private static bool ClipEnabled(JsonElement segment)
-        {
-            foreach (string key in new[] { "enable", "enabled", "visible", "is_visible" })
-                if (ResolveJson.Get(segment, key).ValueKind == JsonValueKind.False) return false;
-            foreach (string key in new[] { "mute", "muted", "is_mute", "is_muted" })
-                if (ResolveJson.Get(segment, key).ValueKind == JsonValueKind.True) return false;
-            return true;
-        }
-
-        private static bool AudioAudible(JsonElement segment, Material material)
-        {
-            if (!ClipEnabled(segment)) return false;
-            foreach (JsonElement element in new[] { segment, material == null ? default : material.Raw })
-            {
-                foreach (string key in new[] { "volume", "audio_volume", "sound_volume" })
-                {
-                    double? volume = ResolveJson.Number(ResolveJson.Get(element, key));
-                    if (volume.HasValue) return volume.Value > 0.0001;
-                }
-                foreach (string key in new[] { "mute", "muted", "is_mute", "is_muted" })
-                    if (ResolveJson.Get(element, key).ValueKind == JsonValueKind.True) return false;
-            }
-            return true;
         }
 
         private static string StripJsonText(string value)
@@ -325,32 +386,7 @@ namespace MediaTools.Modules.Resolve
             return string.Join(" ", texts).Trim();
         }
 
-        private static double? FindNumber(JsonElement element, HashSet<string> keys)
-        {
-            if (element.ValueKind == JsonValueKind.Object)
-            {
-                foreach (JsonProperty property in element.EnumerateObject())
-                    if (keys.Contains(property.Name))
-                    {
-                        double? number = ResolveJson.Number(property.Value);
-                        if (number.HasValue) return number;
-                    }
-                foreach (JsonProperty property in element.EnumerateObject())
-                {
-                    double? found = FindNumber(property.Value, keys);
-                    if (found.HasValue) return found;
-                }
-            }
-            else if (element.ValueKind == JsonValueKind.Array)
-                foreach (JsonElement item in element.EnumerateArray())
-                {
-                    double? found = FindNumber(item, keys);
-                    if (found.HasValue) return found;
-                }
-            return null;
-        }
-
-        private static (int? Width, int? Height) Resolution(JsonElement draft)
+        internal static (int Width, int Height)? LegacyResolution(JsonElement draft)
         {
             long width = ResolveJson.Integer(ResolveJson.Get(draft, "width"));
             long height = ResolveJson.Integer(ResolveJson.Get(draft, "height"));
@@ -358,7 +394,7 @@ namespace MediaTools.Modules.Resolve
             var candidates = new List<(int Width, int Height)>();
             foreach (string key in new[] { "canvas_config", "canvas", "config", "project_settings", "sequence", "timeline", "video_settings", "draft_canvas", "resolution" })
                 CollectResolutions(ResolveJson.Get(draft, key), candidates);
-            if (candidates.Count == 0) return (null, null);
+            if (candidates.Count == 0) return null;
             (int Width, int Height) biggest = candidates.OrderByDescending(pair => (long)pair.Width * pair.Height)
                 .ThenByDescending(pair => pair.Width).First();
             return biggest;
@@ -383,24 +419,25 @@ namespace MediaTools.Modules.Resolve
 
         private static XDocument BuildXml(Timeline timeline, Func<bool> isCancelled)
         {
-            var sequence = new XElement("sequence", new XAttribute("id", SanitizeId(timeline.DraftName, "sequence")), Text("name", timeline.DraftName));
-            long duration = timeline.Clips.Select(clip => Frames(checked(clip.TargetStart + clip.TargetDuration), timeline.Fps))
-                .Concat(timeline.Markers.Select(marker => Frames(checked(marker.Start + marker.Duration), timeline.Fps)))
-                .DefaultIfEmpty(1).Max();
-            sequence.Add(Text("duration", Math.Max(1, duration)), Rate(timeline.Fps));
-            sequence.Add(new XElement("timecode", Rate(timeline.Fps), Text("string", "00:00:00:00"), Text("frame", 0), Text("displayformat", "NDF")));
+            var sequence = new XElement("sequence", new XAttribute("id", "sequence-1"), Text("name", timeline.DraftName));
+            var rate = timeline.Rate;
+            long duration = timeline.Clips.Select(clip => rate.Frames(checked(clip.TargetStart + clip.TargetDuration)))
+                .Concat(timeline.Markers.Select(marker => rate.Frames(checked(marker.Start + marker.Duration)))).Max();
+            sequence.Add(Text("duration", duration), Rate(rate));
+            sequence.Add(new XElement("timecode", Rate(rate), Text("string", "00:00:00:00"), Text("frame", 0), Text("displayformat", "NDF")));
             foreach (Marker marker in timeline.Markers.OrderBy(item => item.Start))
             {
-                long start = Frames(marker.Start, timeline.Fps);
+                long start = rate.Frames(marker.Start);
                 sequence.Add(new XElement("marker", Text("name", marker.Name), Text("comment", marker.Comment),
-                    Text("in", start), Text("out", checked(start + DurationFrames(marker.Duration, timeline.Fps)))));
+                    Text("in", start), Text("out", rate.Frames(checked(marker.Start + marker.Duration)))));
             }
-            var video = new XElement("video", new XElement("format", VideoSample(timeline)));
+            var video = new XElement("video", new XElement("format", VideoSample(timeline, rate)));
             var audio = new XElement("audio", Text("numOutputChannels", 2), new XElement("format", AudioSample()));
             sequence.Add(new XElement("media", video, audio));
             var fileIds = timeline.Clips.Select(clip => clip.Key).Distinct(StringComparer.Ordinal).OrderBy(key => key, StringComparer.Ordinal)
                 .Select((key, index) => (Key: key, Id: "file-" + (index + 1))).ToDictionary(item => item.Key, item => item.Id, StringComparer.Ordinal);
-            var emitted = new HashSet<string>(StringComparer.Ordinal);
+            var emitted = new Dictionary<string, long>(StringComparer.Ordinal);
+            int clipNumber = 0;
             foreach (string kind in new[] { "video", "audio" })
                 foreach (IGrouping<int, Clip> group in timeline.Clips.Where(clip => clip.Kind == kind).GroupBy(clip => clip.TrackIndex).OrderBy(group => group.Key))
                 {
@@ -410,16 +447,19 @@ namespace MediaTools.Modules.Resolve
                     foreach (Clip clip in group.OrderBy(item => item.TargetStart).ThenBy(item => item.ClipId, StringComparer.Ordinal))
                     {
                         ResolveJson.CheckCancelled(isCancelled);
-                        long start = Frames(clip.TargetStart, timeline.Fps);
-                        long clipDuration = DurationFrames(clip.TargetDuration, timeline.Fps);
-                        long sourceIn = Math.Max(0, Frames(clip.SourceStart, timeline.Fps));
-                        long sourceOut = checked(sourceIn + clipDuration);
-                        var clipItem = new XElement("clipitem", new XAttribute("id", SanitizeId("clipitem-" + clip.ClipId + "-" + kind, "clipitem")),
-                            Text("name", clip.Name), Text("enabled", "TRUE"), Text("duration", Math.Max(sourceOut, clipDuration)),
-                            Rate(timeline.Fps), Text("start", start), Text("end", checked(start + clipDuration)), Text("in", sourceIn), Text("out", sourceOut));
+                        // 序列按绝对边界量化。片段入出点和时长使用源文件帧数，不能混用序列帧。
+                        long start = rate.Frames(clip.TargetStart);
+                        long end = rate.Frames(checked(clip.TargetStart + clip.TargetDuration));
+                        ResolveFrameRate sourceRate = clip.Media.Rate ?? rate;
+                        var (sourceIn, sourceOut, fileFrames) = SourceRange(clip, timeline, sourceRate, end - start);
+                        var clipItem = new XElement("clipitem", new XAttribute("id", "clipitem-" + ++clipNumber),
+                            Text("name", clip.Name), Text("enabled", "TRUE"), Text("duration", fileFrames),
+                            Rate(sourceRate), Text("start", start), Text("end", end), Text("in", sourceIn), Text("out", sourceOut));
                         string fileId = fileIds[clip.Key];
                         var file = new XElement("file", new XAttribute("id", fileId));
-                        if (emitted.Add(fileId)) AddFileDefinition(file, clip, timeline, Math.Max(sourceOut, clipDuration), kind);
+                        if (emitted.TryAdd(fileId, fileFrames)) AddFileDefinition(file, clip, timeline, sourceRate, fileFrames);
+                        else if (emitted[fileId] != fileFrames)
+                            throw new InvalidDataException($"轨道 {clip.TrackName} 的片段 {clip.ClipId} 同一素材时长声明不一致，未发布。");
                         clipItem.Add(file, new XElement("sourcetrack", Text("mediatype", kind), Text("trackindex", 1)));
                         track.Add(clipItem);
                     }
@@ -427,27 +467,61 @@ namespace MediaTools.Modules.Resolve
             return new XDocument(new XDeclaration("1.0", "UTF-8", null), new XElement("xmeml", new XAttribute("version", "5"), sequence));
         }
 
-        private static void AddFileDefinition(XElement file, Clip clip, Timeline timeline, long fallbackDuration, string kind)
+        private static (long In, long Out, long FileFrames) SourceRange(Clip clip, Timeline timeline,
+            ResolveFrameRate rate, long targetFrames)
         {
-            file.Add(Text("name", clip.Name));
-            if (!string.IsNullOrEmpty(clip.Path)) file.Add(Text("pathurl", FileUrl(clip.Path)));
-            file.Add(Rate(timeline.Fps), Text("duration", Math.Max(1,
-                clip.Material?.Duration > 0 ? DurationFrames(clip.Material.Duration.Value, timeline.Fps) : fallbackDuration)));
-            var media = new XElement("media");
-            file.Add(media);
-            if (kind == "video" || clip.Material?.Kind == "video") media.Add(new XElement("video", VideoSample(timeline)));
-            media.Add(new XElement("audio", Text("channelcount", 2), AudioSample()));
+            var media = clip.Media;
+            string location = $"轨道 {clip.TrackName} 的片段 {clip.ClipId}（{clip.Name}）";
+            // 优先使用实测帧数。无帧数时只允许使用流或草稿中明确声明的时长，不能用出点反推素材长度。
+            long? duration = media.VideoDuration ?? media.AudioDuration ?? clip.Material?.Duration;
+            long fileFrames = media.Frames ?? (duration.HasValue ? rate.Frames(duration.Value) : 0);
+            if (fileFrames <= 0) throw new InvalidDataException($"{location} 无法确定素材时长，不能核验源出点。");
+            long limit = clip.Kind == "audio" && media.AudioDuration is long audioUs
+                ? Math.Min(fileFrames, rate.Frames(audioUs)) : fileFrames;
+            long sourceIn = rate.Frames(clip.SourceStart);
+            long absoluteEnd = rate.Frames(checked(clip.SourceStart + clip.TargetDuration));
+            long sourceOut = rate == timeline.Rate ? checked(sourceIn + targetFrames) : Math.Max(sourceIn + 1, absoluteEnd);
+            long requestedEnd = clip.SourceDuration > 0 ? rate.Frames(checked(clip.SourceStart + clip.SourceDuration)) : absoluteEnd;
+
+            // 切点落在不同帧相位时，序列跨度可能比源绝对边界多量化一帧。
+            // 仅允许在原入点相邻的下边界取整，保持目标帧数、绝对末帧和音画关系。
+            if (limit == fileFrames && sourceOut == limit + 1 && absoluteEnd == limit && requestedEnd == limit && rate == timeline.Rate
+                && sourceIn > 0 && rate.FramesFloor(clip.SourceStart) == sourceIn - 1)
+            {
+                sourceIn--;
+                sourceOut--;
+                timeline.Warn("源末帧边界舍入：源入点向下取整一帧，保留完整目标时长。", clip.TrackName, clip.ClipId);
+            }
+            if (sourceIn < 0 || sourceIn >= limit || requestedEnd > limit || sourceOut > limit)
+                throw new InvalidDataException($"{location} 源区间越界：需要 [{sourceIn}, {Math.Max(requestedEnd, sourceOut)})，"
+                    + $"{(clip.Kind == "audio" ? "音频" : "视频")}素材仅 {limit} 帧。无法保留完整目标段，未发布。");
+            return (sourceIn, sourceOut, fileFrames);
         }
 
-        private static XElement VideoSample(Timeline timeline)
+        private static void AddFileDefinition(XElement file, Clip clip, Timeline timeline, ResolveFrameRate rate, long fileFrames)
         {
-            return new XElement("samplecharacteristics", Rate(timeline.Fps), Text("width", timeline.Width), Text("height", timeline.Height),
+            var info = clip.Media;
+            file.Add(Text("name", clip.Name), Text("pathurl", FileUrl(clip.Path)));
+            file.Add(Rate(rate), Text("duration", fileFrames));
+            if (info.Timecode is long frame)
+                file.Add(new XElement("timecode", Rate(rate), Text("string", rate.FormatTimecode(frame, info.SourceDf)),
+                    Text("frame", frame), Text("displayformat", info.SourceDf ? "DF" : "NDF")));
+            var media = new XElement("media");
+            file.Add(media);
+            if (clip.Kind == "video" || info.Rate.HasValue) media.Add(new XElement("video", VideoSample(timeline, rate)));
+            if (info.HasAudio) media.Add(new XElement("audio", Text("channelcount", info.Channels > 0 ? info.Channels : 2),
+                AudioSample(info.SampleRate)));
+        }
+
+        private static XElement VideoSample(Timeline timeline, ResolveFrameRate rate)
+        {
+            return new XElement("samplecharacteristics", Rate(rate), Text("width", timeline.Width), Text("height", timeline.Height),
                 Text("anamorphic", "FALSE"), Text("pixelaspectratio", "square"), Text("fielddominance", "none"));
         }
 
-        private static XElement AudioSample()
+        private static XElement AudioSample(int sampleRate = 48000)
         {
-            return new XElement("samplecharacteristics", Text("depth", 16), Text("samplerate", 48000));
+            return new XElement("samplecharacteristics", Text("depth", 16), Text("samplerate", sampleRate > 0 ? sampleRate : 48000));
         }
 
         internal static XElement Text(string tag, object value)
@@ -456,32 +530,8 @@ namespace MediaTools.Modules.Resolve
             return new XElement(tag, Regex.Replace(text, @"[\x00-\x08\x0B\x0C\x0E-\x1F]", string.Empty));
         }
 
-        private static XElement Rate(double fps)
-        {
-            int timebase = Math.Max(1, checked((int)Math.Round(fps, MidpointRounding.ToEven)));
-            bool ntsc = false;
-            foreach ((double Rate, int Base) rate in new[] { (23.976, 24), (29.97, 30), (59.94, 60) })
-                if (Math.Abs(fps - rate.Rate) < 0.02) { timebase = rate.Base; ntsc = true; break; }
-            return new XElement("rate", Text("timebase", timebase), Text("ntsc", ntsc ? "TRUE" : "FALSE"));
-        }
-
-        private static long Frames(long microseconds, double fps)
-        {
-            return checked((long)Math.Round(microseconds * fps / 1000000.0, MidpointRounding.ToEven));
-        }
-
-        private static long DurationFrames(long microseconds, double fps)
-        {
-            return microseconds <= 0 ? 0 : Math.Max(1, Frames(microseconds, fps));
-        }
-
-        private static string SanitizeId(string value, string prefix)
-        {
-            value = Regex.Replace(value.Trim(), "[^A-Za-z0-9_.-]+", "_").Trim('.', '_', '-');
-            if (value.Length == 0) value = "item";
-            if (!Regex.IsMatch(value, "^[A-Za-z_]")) value = prefix + "_" + value;
-            return value.Length > 80 ? value.Substring(0, 80) : value;
-        }
+        private static XElement Rate(ResolveFrameRate rate) => new XElement("rate",
+            Text("timebase", rate.Timebase), Text("ntsc", rate.Ntsc ? "TRUE" : "FALSE"));
 
         private static string FileUrl(string path)
         {
@@ -509,7 +559,8 @@ namespace MediaTools.Modules.Resolve
                 "Video clips: " + timeline.Clips.Count(clip => clip.Kind == "video"),
                 "Audio clips: " + timeline.Clips.Count(clip => clip.Kind == "audio"),
                 "Markers: " + timeline.Markers.Count, "Warnings: " + timeline.Warnings.Count, string.Empty,
-                "Notes:", "- Import the XML in DaVinci Resolve with File > Import Timeline > Import AAF/EDL/XML.",
+                "Notes:", "- DF 优先使用支持丢帧的各自帧率。NDF 补偿按同一绝对帧号重算显示时间码，不另加容器音频偏移。",
+                "- Import the XML in DaVinci Resolve with File > Import Timeline > Import AAF/EDL/XML.",
                 "- If Resolve asks to relink media, point it to the original素材 folders.",
                 "- Jianying effects, transitions, stickers, masks, AI captions styling, and templates are not fully portable.", string.Empty
             };
@@ -524,18 +575,19 @@ namespace MediaTools.Modules.Resolve
 
         private sealed class Material
         {
-            internal string Kind, Name, Path;
+            internal string Kind, Name, Path, Section;
             internal long? Duration;
             internal JsonElement Raw;
         }
 
         private sealed class Clip
         {
-            internal string ClipId, Kind, TrackName, MaterialId, Name, Path;
+            internal string ClipId, Kind, TrackName, Name, Path;
             internal int TrackIndex;
             internal long TargetStart, TargetDuration, SourceStart, SourceDuration;
             internal Material Material;
-            internal string Key => Path ?? MaterialId ?? Name;
+            internal ResolveMediaInfo Media;
+            internal string Key => Path;
         }
 
         private sealed class Marker
@@ -552,6 +604,7 @@ namespace MediaTools.Modules.Resolve
             internal string DraftName, DraftPath;
             internal int Width, Height;
             internal double Fps;
+            internal ResolveFrameRate Rate => ResolveFrameRate.FromFps(Fps);
 
             internal void Warn(string message, string track, string segmentId)
             {

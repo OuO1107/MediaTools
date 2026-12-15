@@ -21,7 +21,8 @@ namespace MediaTools.WinUI;
 public sealed partial class MainWindow : Window
 {
     private const string ShellTitle = "素材工作台";
-    private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing;
+    private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing, _sidebarOpen;
+    private bool _draining, _readyToClose;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
     private string _currentPage = "home";
     internal string CurrentPageForDiagnostics => _currentPage;
@@ -39,6 +40,7 @@ public sealed partial class MainWindow : Window
     private RenderPipelineDiagnostics? _renderDiagnostics;
     private long _navigationStarted;
     private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, BossKeyNav, SettingsNav };
+    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopBossKeyNav };
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
@@ -50,6 +52,7 @@ public sealed partial class MainWindow : Window
         StartupTrace.Run("MainWindow.InitializeComponent", InitializeComponent);
         Title = ShellTitle;
         ActiveShell = this;
+        Host.Settings.DeferredSaveFailed += OnPreferenceSaveFailed;
         var saved = Host.Settings.Snapshot.Shell;
         _normalWidth = saved.Width; _normalHeight = saved.Height;
         // 构造不提权，沿用窗口级守护的单一生命周期。
@@ -191,6 +194,9 @@ public sealed partial class MainWindow : Window
         _currentPage = page;
         BreadcrumbText.Text = StudioPages.Title(page);
         foreach (var button in RailButtons) button.IsChecked = (string)button.Tag == page;
+        foreach (var button in TopNavButtons) button.IsChecked = (string)button.Tag == page;
+        MoveNavIndicator(page, animate: _loaded);
+        UpdateSettingsButtonVisual();
         ContentFrame.BackStack.Clear();
         RequestSave();
     }
@@ -199,6 +205,13 @@ public sealed partial class MainWindow : Window
     {
         if (sender is ToggleButton button) NavigateTo((string)button.Tag);
     }
+
+    private void OnTopNavClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is ToggleButton button) NavigateTo((string)button.Tag);
+    }
+
+    private void OnSettingsButtonClick(object sender, RoutedEventArgs args) => NavigateTo("settings");
 
     private void OnContentNavigated(object sender, NavigationEventArgs args)
     {
@@ -223,45 +236,62 @@ public sealed partial class MainWindow : Window
         Host.ReportRuntimeFailure("页面打开失败：" + args.SourcePageType.Name, args.Exception);
         SyncNavigation(_currentPage);
     }
-    private void OnTitleBarPaneToggleClick(object sender, RoutedEventArgs args) { Navigation.IsPaneOpen = !Navigation.IsPaneOpen; RequestSave(); }
-    private void OnPaneClosed(SplitView sender, object args) => RequestSave();
+    private void OnTitleBarPaneToggleClick(object sender, RoutedEventArgs args)
+    {
+        _sidebarOpen = !_sidebarOpen;
+        UpdateNavigationMode();
+        RequestSave();
+    }
+
+    private void OnPaneClosed(SplitView sender, object args)
+    {
+        if (_narrow && _sidebarOpen)
+        {
+            _sidebarOpen = false;
+            UpdateNavigationMode();
+        }
+        RequestSave();
+    }
+
     private void OnShellSizeChanged(object sender, SizeChangedEventArgs args) { UpdateLayout(); RequestSave(); }
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
-        if (_loaded) { UpdateLayout(); RequestSave(); }
+        if (_loaded) { SyncWindowCaptionState(); UpdateLayout(); RequestSave(); }
+    }
+
+    private void UpdateNavigationMode()
+    {
+        Navigation.DisplayMode = _narrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
+        Navigation.IsPaneOpen = _sidebarOpen;
+        bool showTopNav = !_sidebarOpen && ShellRoot.ActualWidth >= 760;
+        CenterNavCapsule.Visibility = showTopNav ? Visibility.Visible : Visibility.Collapsed;
+        BreadcrumbGroup.Visibility = _sidebarOpen && ShellRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
+        MoveNavIndicator(_currentPage, animate: false);
+        UpdateTitleBarRegions();
     }
 
     private void UpdateLayout()
     {
         if (!_loaded || ShellRoot.ActualWidth <= 0) return;
         bool narrow = ShellRoot.ActualWidth < 720;
-        if (!_layoutReady || narrow != _narrow)
+        if (!_layoutReady)
         {
-            _narrow = narrow;
-            Navigation.DisplayMode = narrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
-            Navigation.IsPaneOpen = !narrow || (!_layoutReady && Host.Settings.Snapshot.Shell.NarrowPaneOpen);
-            TitleBarPaneToggleButton.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+            _sidebarOpen = Host.Settings.Snapshot.Shell.NarrowPaneOpen;
             _layoutReady = true;
         }
-        if (!narrow && !Navigation.IsPaneOpen) Navigation.IsPaneOpen = true;
-        bool compactSearch = ShellRoot.ActualWidth < 860 || (BackgroundTaskButton.Visibility == Visibility.Visible && ShellRoot.ActualWidth < 1080);
-        SearchTrigger.Width = compactSearch ? 36 : 340;
-        SearchTrigger.Padding = compactSearch ? new Thickness(0) : new Thickness(10, 0, 10, 0);
-        SearchIcon.HorizontalAlignment = compactSearch ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        Grid.SetColumnSpan(SearchIcon, compactSearch ? 3 : 1);
-        SearchHint.Visibility = SearchKeyHint.Visibility = compactSearch ? Visibility.Collapsed : Visibility.Visible;
-        AppNameText.Visibility = ShellRoot.ActualWidth < 1000 ? Visibility.Collapsed : Visibility.Visible;
-        BreadcrumbSeparator.Visibility = AppNameText.Visibility;
-        BreadcrumbText.Visibility = ShellRoot.ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
+        _narrow = narrow;
+        AppNameText.Visibility = ShellRoot.ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateNavigationMode();
         CommandPanel.MaxHeight = Math.Max(180, ShellRoot.ActualHeight - 104);
         CommandResults.MaxHeight = Math.Max(100, Math.Min(440, ShellRoot.ActualHeight - 190));
         ToastText.MaxWidth = Math.Max(160, Math.Min(460, ShellRoot.ActualWidth - 140));
         UpdateTitleBarRegions();
     }
 
-    private void RequestSave() { if (_loaded && !_isClosed) { _saveTimer.Stop(); _saveTimer.Start(); } }
+    private void RequestSave() { if (_loaded && !_isClosed && !_draining) { _saveTimer.Stop(); _saveTimer.Start(); } }
     private void SaveShellPreferences()
     {
+        if (!Host.Settings.CanSave) return;
         var settings = Host.Settings.Snapshot;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -274,8 +304,8 @@ public sealed partial class MainWindow : Window
         }
         settings.Shell.Width = _normalWidth; settings.Shell.Height = _normalHeight;
         settings.Shell.LastPage = _currentPage;
-        if (_narrow) settings.Shell.NarrowPaneOpen = Navigation.IsPaneOpen;
-        try { Host.Settings.Save(settings); _saveFailed = false; }
+        settings.Shell.NarrowPaneOpen = _sidebarOpen;
+        try { Host.Settings.SaveDeferred(settings); _saveFailed = false; }
         catch (Exception error)
         {
             if (!_saveFailed) { _saveFailed = true; Host.ReportRuntimeFailure("外壳偏好保存失败，本次继续使用；原设置未覆盖。", error); ShowToast("偏好未保存，请检查设置文件权限"); }
@@ -307,7 +337,12 @@ public sealed partial class MainWindow : Window
     {
         var saved = Host.Settings.Snapshot;
         saved.ThemeMode = ShellRoot.ActualTheme == ElementTheme.Dark ? "Light" : "Dark";
-        try { Host.Settings.Save(saved); Host.ApplyTheme(); }
+        try
+        {
+            Host.Settings.SaveDeferred(saved);
+            Host.ApplyTheme();
+            if (ContentFrame.Content is SettingsPage settings) settings.SyncThemeSelection(saved.ThemeMode);
+        }
         catch (Exception error) { Host.ReportRuntimeFailure("主题保存失败，保留原主题。", error); ShowToast("主题未保存，保留原主题"); }
     }
 
@@ -345,17 +380,19 @@ public sealed partial class MainWindow : Window
             StudioMotion.ColorTo(statusBrush, statusColor, 250);
             StudioMotion.Glow(BossKeyStatusDot, statusColor, 8, boss.Connected);
         }
-        if (ToolTipService.GetToolTip(BossKeyNav) is ToolTip tip) tip.Content = "05 · 老板键 · " + boss.Lifecycle;
+        if (TopBossKeyStatusDot is not null) TopBossKeyStatusDot.Fill = BossKeyStatusDot.Fill;
+        if (ToolTipService.GetToolTip(TopBossKeyNav) is ToolTip topTip) topTip.Content = "老板键 · " + boss.Lifecycle;
         if (changed) { if (task is not null) AnimateTaskPill(); else Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(TaskActivityDot).StopAnimation("Opacity"); UpdateLayout(); }
     }
     private void OnBackgroundTaskClick(object sender, RoutedEventArgs args) { if (_taskPage is not null) NavigateTo(_taskPage); }
-    internal void SetUpdateAvailable(bool available) => DispatcherQueue.TryEnqueue(() => UpdateStatusDot.Visibility = available ? Visibility.Visible : Visibility.Collapsed);
+    internal void SetUpdateAvailable(bool available) => DispatcherQueue.TryEnqueue(() => { var v = available ? Visibility.Visible : Visibility.Collapsed; UpdateStatusDot.Visibility = v; if (SidebarUpdateStatusDot is not null) SidebarUpdateStatusDot.Visibility = v; });
 
-    // 壳层只做"概览页拖入文件夹 → 打开素材整理"这一条分派；其余落点一律交还当前页面，
-    // 绝不弹「请拖入一个文件夹」，也不再从壳层强跳页面（#4/#11 的唯一来源）。
+    // 壳层仅在概览页接管"拖入文件夹 → 打开素材整理"分派；所有业务页（收卡台/素材整理/时间线/分离LUT/老板键/设置）
+    // 一律归页面自行处理，避免把任何非概览页的拖放误劫持到素材整理（同时显式排除 Pages.LutSplitPage）。
     private bool ShellOwnsDrop => CommandOverlay.Visibility != Visibility.Visible
-        && ContentFrame.Content is not Pages.LutSplitPage
-        && ContentFrame.Content is not Pages.SorterPage;
+        && ShortcutOverlay.Visibility != Visibility.Visible
+        && ContentFrame.Content is Pages.HomePage
+        && ContentFrame.Content is not Pages.LutSplitPage;
 
     private void OnShellDragOver(object sender, DragEventArgs args)
     {
@@ -406,10 +443,47 @@ public sealed partial class MainWindow : Window
         _toastTimer.Start();
     }
 
+    private void OnPreferenceSaveFailed(Exception error) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_isClosed || _saveFailed) return;
+        _saveFailed = true;
+        ShowToast("偏好未保存，请检查设置文件。", ToastSeverity.Error, error.Message);
+    });
+
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        if (_readyToClose) return;
+        args.Cancel = true;
+        if (_draining) return;
+        if (Settings.ShellBehavior.CloseToTray(Host.Settings.Snapshot.Startup, Host.TrayAvailable, _exitRequested))
+        {
+            SaveShellPreferences();
+            AppWindow.Hide();
+            return;
+        }
+        CloseForExit();
+    }
+
+    internal async void CloseForExit()
+    {
+        if (_draining || _isClosed) return;
+        _exitRequested = _draining = true;
+        _saveTimer.Stop();
+        ShellRoot.IsHitTestVisible = false;
         SaveShellPreferences();
-        if (Settings.ShellBehavior.CloseToTray(Host.Settings.Snapshot.Startup, Host.TrayAvailable, _exitRequested)) { args.Cancel = true; AppWindow.Hide(); }
+        // 让本次 Closing 先返回，继续分发页面收尾所需的 UI 消息。
+        await System.Threading.Tasks.Task.Yield();
+        try
+        {
+            await Tasks.StopAsync();
+            await Host.Settings.FlushAsync();
+        }
+        catch (Exception error)
+        {
+            Host.ReportRuntimeFailure("退出前未能保存全部状态。", error);
+        }
+        _readyToClose = true;
+        Close();
     }
     internal void ShowFromTray()
     {
@@ -418,10 +492,10 @@ public sealed partial class MainWindow : Window
         if (AppWindow.Presenter is OverlappedPresenter presenter && presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
         Activate();
     }
-    internal void CloseForExit() { _exitRequested = true; Close(); }
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _isClosed = true;
+        Host.Settings.DeferredSaveFailed -= OnPreferenceSaveFailed;
         AccentResources.ResourcesChanged -= OnShellAccentResourcesChanged;
         _shellTimer.Stop(); _appearanceTimer.Stop(); _saveTimer.Stop(); _toastTimer.Stop(); _renderWarmupTimer.Stop(); _toasts.Clear();
         _renderWarmupTimer.Tick -= OnRenderWarmupTick;

@@ -46,25 +46,31 @@ internal static class HomePageSupport
             // base64 字符（'g' …），必然抛 JsonException，卡片就永远停在
             // 「草稿预览暂不可读 · 点击打开」——同一个草稿在首页看不到、进转换页才有。
             Stage4DraftText content = Stage4DraftReader.Read(draft.JsonPath);
-            using var json = JsonDocument.Parse(content.Text);
+            using var json = JsonDocument.Parse(content.Text, new JsonDocumentOptions { MaxDepth = 1024 });
             var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("tracks", out var tracks) || tracks.ValueKind != JsonValueKind.Array)
+                return new(draft, "缺少轨道列表 · 点击打开", 0, []);
             double duration = Number(root, "duration") / 1_000_000;
-            double fps = Number(root, "fps");
+            double fps = Stage4Timeline.ProjectFps(root);
             var segments = new List<HomeSegment>();
-            if (root.TryGetProperty("tracks", out var tracks) && tracks.ValueKind == JsonValueKind.Array)
+            int row = 0;
+            foreach (var track in tracks.EnumerateArray())
             {
-                int row = 0;
-                foreach (var track in tracks.EnumerateArray().Take(3))
+                if (row == 3) break;
+                if (track.ValueKind != JsonValueKind.Object || !track.TryGetProperty("segments", out var items) || items.ValueKind != JsonValueKind.Array)
                 {
-                    if (track.TryGetProperty("segments", out var items) && items.ValueKind == JsonValueKind.Array)
-                        foreach (var segment in items.EnumerateArray().Take(64))
-                            if (segment.TryGetProperty("target_timerange", out var range))
-                            {
-                                double start = Number(range, "start") / 1_000_000, length = Number(range, "duration") / 1_000_000;
-                                if (start >= 0 && length > 0) { segments.Add(new(row, start, length)); duration = Math.Max(duration, start + length); }
-                            }
-                    row++;
+                    if (Stage4Timeline.IsEmptyTrack(track)) continue;
+                    return new(draft, "无效轨道 · 点击打开", 0, []);
                 }
+                if (items.GetArrayLength() == 0) continue;
+                foreach (var segment in items.EnumerateArray().Take(64))
+                {
+                    if (segment.ValueKind != JsonValueKind.Object || !segment.TryGetProperty("target_timerange", out var range) || range.ValueKind != JsonValueKind.Object)
+                        return new(draft, "无效片段 · 点击打开", 0, []);
+                    double start = Number(range, "start") / 1_000_000, length = Number(range, "duration") / 1_000_000;
+                    if (start >= 0 && length > 0) { segments.Add(new(row, start, length)); duration = Math.Max(duration, start + length); }
+                }
+                row++;
             }
             string detail = duration > 0 ? TimeSpan.FromSeconds(duration).ToString(@"hh\:mm\:ss") : "时长未知";
             detail += fps > 0 ? $" · {fps:0.##} FPS" : " · 帧率未知";
@@ -76,9 +82,18 @@ internal static class HomePageSupport
             // 加密但解不开：要说清是缺组件还是被剪映拒绝，别让用户以为草稿坏了。
             return new(draft, error.Summary + " · 点击打开", 0, []);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or OverflowException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or OverflowException or InvalidOperationException or FormatException)
         { return new(draft, "草稿预览暂不可读 · 点击打开", 0, []); }
     }
-    private static double Number(JsonElement element, string name) => element.ValueKind == JsonValueKind.Object
-        && element.TryGetProperty(name, out var value) && value.TryGetDouble(out double number) && double.IsFinite(number) ? number : 0;
+    private static double Number(JsonElement element, string name)
+    {
+        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(name, out var value)) return 0;
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetDouble(out double number) && double.IsFinite(number) => number,
+            JsonValueKind.String when double.TryParse(value.GetString(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double parsed) && double.IsFinite(parsed) => parsed,
+            _ => 0
+        };
+    }
 }

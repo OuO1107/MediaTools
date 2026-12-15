@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace MediaTools.Windows.BossKey
@@ -36,10 +37,11 @@ namespace MediaTools.Windows.BossKey
         bool CaptureImmediate(BossKeyBinding window, out BossKeyWindowSnapshot? snapshot, out int error) => Capture(window, out snapshot, out error);
         bool HideImmediate(BossKeyWindowSnapshot snapshot, out int error) => Hide(snapshot, out error);
         bool RestoreImmediate(BossKeyWindowSnapshot snapshot, out int error) => Restore(snapshot, out error);
+        bool IsRestoreConfirmed(BossKeyWindowSnapshot snapshot);
         string Prepare(BossKeyBinding[] windows, bool hideTray, bool pauseMedia = true);
         bool RecoverEffects(out string warning);
         bool HasEffects { get; }
-        // 窗口热切换后串行落盘，再处理音频与托盘。
+        // 先落恢复意图，再执行窗口、音频和托盘动作。
         void Checkpoint() { }
         void SetRecoveryPolicy(bool retryOnStartup) { }
     }
@@ -48,15 +50,19 @@ namespace MediaTools.Windows.BossKey
     {
         private readonly IBossKeyWindowActions _actions;
         private BossKeyBinding[] _bindings = Array.Empty<BossKeyBinding>();
+        private BossKeyBinding[] _lastLocated = Array.Empty<BossKeyBinding>();
         private BossKeyPreset[] _presets = Array.Empty<BossKeyPreset>();
         public BossKeyPreset[] Presets => _presets.Select(p => p with { TargetWindows = p.TargetWindows.ToArray() }).ToArray();
         public string SelectedPresetId { get; private set; } = "";
         private volatile List<BossKeyWindowSnapshot> _hidden = new();
-        private BossKeyWindowSnapshot[] _hotkeyTargets = Array.Empty<BossKeyWindowSnapshot>();
+        private BossKeyBinding[] _hotkeyTargets = Array.Empty<BossKeyBinding>();
+        private readonly object _transitionGate = new();
         private Task _effects = Task.CompletedTask;
         private long _transition;
-        private volatile string _effectsWarning = string.Empty;
-        internal string EffectsWarning => _effectsWarning;
+        private bool _intentPending, _restorePosted;
+        private volatile bool _retryRequired;
+        internal sealed record TransitionResult(int Error, string Detail);
+        internal volatile TransitionResult? LastTransition;
         public BossKeyBinding[] Bindings => _bindings.ToArray();
         public BossKeyOptions Options { get; private set; } = new();
         public bool HasHidden => _hidden.Count != 0 || (_effects.IsCompleted && _actions.HasEffects);
@@ -64,66 +70,162 @@ namespace MediaTools.Windows.BossKey
         public BossKeyTargets(IBossKeyWindowActions actions) => _actions = actions;
         internal BossKeyWindowSnapshot[] RecoveryWindows => _hidden.ToArray();
         internal void LoadRecovery(BossKeyWindowSnapshot[] windows) => _hidden.AddRange(windows);
+        internal bool EffectsCompleted => _effects.IsCompleted;
         internal void DrainEffects() => _effects.GetAwaiter().GetResult();
         internal void Checkpoint() { DrainEffects(); _actions.Checkpoint(); }
 
-        // 仅消息泵更换快照集合。后台串行写账和静音，不在热键之间等待磁盘、COM 或托盘。
-        internal bool ToggleImmediate(out int error, out string detail)
+        // 只在短临界区内换批次及投递窗口操作。磁盘、确认等待、音频和托盘串行放在后台。
+        internal void ToggleImmediate()
         {
-            bool hide = !HasHidden;
-            var pending = new List<BossKeyWindowSnapshot>();
-            error = 0;
-            if (hide)
+            lock (_transitionGate)
             {
-                foreach (BossKeyWindowSnapshot snapshot in _hotkeyTargets)
+                int error = 0;
+                bool hide = !HasHidden || _restorePosted;
+                bool reuse = false;
+                if (hide)
                 {
-                    if (_actions.HideImmediate(snapshot, out int failure)) pending.Add(snapshot);
-                    else if (failure != 0) error = failure;
-                }
-                if (pending.Count == 0)
-                {
-                    if (error == 0) error = 1168;
-                    detail = "没有可隐藏的已定位窗口。";
-                    return false;
-                }
-            }
-            else
-            {
-                foreach (var snapshot in _hidden)
-                    if (!_actions.RestoreImmediate(snapshot, out int failure))
-                    { pending.Add(snapshot); error = failure == 0 ? 1460 : failure; }
-            }
-            _hidden = pending;
-            long version = System.Threading.Interlocked.Increment(ref _transition);
-            BossKeyOptions options = Options;
-            _effectsWarning = string.Empty;
-            _effects = _effects.ContinueWith(_ =>
-            {
-                try
-                {
-                    string warning = string.Empty;
-                    if (hide)
+                    if (_restorePosted && _hidden.Any(s => !_actions.IsRestoreConfirmed(s))) return;
+                    var fresh = new List<BossKeyWindowSnapshot>();
+                    foreach (var target in _hotkeyTargets)
                     {
-                        if (System.Threading.Interlocked.Read(ref _transition) != version) return;
-                        _actions.Checkpoint();
-                        if (System.Threading.Interlocked.Read(ref _transition) != version) return;
-                        warning = _actions.Prepare(pending.Select(w => w.Window).DistinctBy(w => (w.ProcessId, w.ProcessStartTicks)).ToArray(), options.HideTray, options.PauseMedia);
+                        if (_actions.CaptureImmediate(target, out var snapshot, out int failure) && snapshot is not null)
+                            fresh.Add(snapshot);
+                        else if (failure != 0) error = failure;
                     }
-                    else _actions.RecoverEffects(out warning);
-                    _actions.Checkpoint();
-                    if (System.Threading.Interlocked.Read(ref _transition) == version) _effectsWarning = warning;
+                    if (fresh.Count == 0)
+                    {
+                        LastTransition = new(error == 0 ? 1168 : error, "没有可隐藏的已定位窗口。");
+                        return;
+                    }
+                    // 连按时仅当上笔账仍在且整批身份、位置、前台状态均未变，才直接复用。
+                    reuse = _restorePosted && fresh.SequenceEqual(_hidden);
+                    _restorePosted = false;
+                    _intentPending = !reuse;
+                    _hidden = fresh;
+                    if (reuse) PostHide(ref error);
+                    LastTransition = new(997, $"已请求隐藏 {fresh.Count} 个窗口，正在确认保护记录。");
                 }
-                catch (Exception ex) { _effectsWarning = $"后台保护操作未完成，请重试恢复（0x{ex.HResult:X8}）。"; }
-            }, TaskScheduler.Default);
-            detail = hide ? $"已请求隐藏 {pending.Count} 个窗口。" : pending.Count == 0 ? "已请求恢复窗口。" : $"仍有 {pending.Count} 个窗口待恢复。";
-            return error == 0;
+                else
+                {
+                    if (_intentPending)
+                    {
+                        // 写前阶段又按了一次，撤回尚未投递的隐藏，后续任务清理意图记录。
+                        _intentPending = false;
+                        _hidden = new();
+                    }
+                    _retryRequired = true;
+                    foreach (var snapshot in _hidden)
+                        if (!_actions.RestoreImmediate(snapshot, out int failure)) error = failure == 0 ? 1460 : failure;
+                    _restorePosted = error == 0 && _hidden.Count > 0;
+                    LastTransition = new(997, $"已请求恢复，正在确认 {_hidden.Count} 个窗口。");
+                }
+                long version = Interlocked.Increment(ref _transition);
+                _effects = _effects.ContinueWith(_ => CompleteTransition(version, hide, reuse, error), TaskScheduler.Default);
+            }
         }
-        internal void SetRecoveryPolicy(bool retryOnStartup) => _actions.SetRecoveryPolicy(retryOnStartup);
-        internal void LoadRecoveryOptions(BossKeyOptions options) => Options = options;
+
+        private void PostHide(ref int error)
+        {
+            var posted = new List<BossKeyWindowSnapshot>();
+            foreach (var snapshot in _hidden)
+                if (_actions.HideImmediate(snapshot, out int failure)) posted.Add(snapshot);
+                else if (failure != 0) error = failure;
+            _hidden = posted;
+            _intentPending = false;
+            if (posted.Count == 0 && error == 0) error = 1168;
+        }
+
+        private void CompleteTransition(long version, bool hide, bool reuse, int error)
+        {
+            if (Interlocked.Read(ref _transition) != version) return;
+            try
+            {
+                _actions.SetRecoveryPolicy(true);
+                string warning = "";
+                if (hide)
+                {
+                    if (!reuse) _actions.Checkpoint();
+                    BossKeyBinding[] targets;
+                    lock (_transitionGate)
+                    {
+                        if (_transition != version) return;
+                        if (!reuse) PostHide(ref error);
+                        _retryRequired = false;
+                        targets = _hidden.Select(s => s.Window).DistinctBy(w => (w.ProcessId, w.ProcessStartTicks)).ToArray();
+                    }
+                    if (!reuse && _actions.HasEffects) _actions.RecoverEffects(out warning);
+                    if (targets.Length > 0 && !_actions.HasEffects && Interlocked.Read(ref _transition) == version)
+                        warning += _actions.Prepare(targets, Options.HideTray, Options.PauseMedia);
+                }
+                else
+                {
+                    if (!_actions.RecoverEffects(out warning) && error == 0) error = 31;
+                    if (!ConfirmRestored(version)) return;
+                }
+                if (Interlocked.Read(ref _transition) != version) return;
+                _actions.Checkpoint();
+                lock (_transitionGate)
+                {
+                    if (_transition != version) return;
+                    if (!hide && _retryRequired && error == 0) error = 1460;
+                    string result = hide ? $"已请求隐藏 {HiddenCount} 个窗口。"
+                        : _retryRequired ? $"仍有 {HiddenCount} 个窗口或保护记录待恢复，请重试。" : "本次隐藏已恢复。";
+                    LastTransition = new(error, result + warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                // 首笔写账失败时尚未隐藏，之后出错则尽量回滚，不能丢弃未确认记录。
+                lock (_transitionGate)
+                {
+                    if (_transition != version) return;
+                    if (_intentPending) { _hidden = new(); _intentPending = false; }
+                    else if (hide)
+                        foreach (var saved in _hidden)
+                            try { _actions.RestoreImmediate(saved, out _); } catch { /* 交给可见性核对。 */ }
+                    _retryRequired = true;
+                }
+                try { _actions.RecoverEffects(out _); } catch { /* 有副作用时保留恢复入口。 */ }
+                try { if (ConfirmRestored(version)) _actions.Checkpoint(); } catch { /* 原账保留。 */ }
+                lock (_transitionGate)
+                    if (_transition == version)
+                        LastTransition = new(31, $"后台保护操作失败（0x{ex.HResult:X8}）。" + (_retryRequired ? "仍有记录待恢复，请重试。" : "没有待恢复窗口。"));
+            }
+        }
+
+        // 整批共用 500 毫秒确认预算，不为每个未响应窗口重复等待。
+        private bool ConfirmRestored(long version)
+        {
+            var pending = new List<BossKeyWindowSnapshot>(_hidden);
+            long deadline = Environment.TickCount64 + 500;
+            while (true)
+            {
+                if (Interlocked.Read(ref _transition) != version) return false;
+                pending.RemoveAll(_actions.IsRestoreConfirmed);
+                if (pending.Count == 0 || Environment.TickCount64 >= deadline) break;
+                Thread.Sleep(25);
+            }
+            lock (_transitionGate)
+            {
+                if (_transition != version) return false;
+                _hidden = pending;
+                _restorePosted = false;
+                _retryRequired = pending.Count != 0 || _actions.HasEffects;
+                return true;
+            }
+        }
+
+        internal bool RetryRequired => _retryRequired;
+        internal void SetRecoveryPolicy(bool retryOnStartup) => _actions.SetRecoveryPolicy(retryOnStartup || _retryRequired);
+        internal void LoadRecoveryOptions(BossKeyOptions options, bool retryOnStartup = false)
+        {
+            Options = options;
+            _retryRequired = retryOnStartup;
+        }
         internal void AdoptExitPolicy(bool restoreOnExit)
         {
             Options = Options with { RestoreOnExit = restoreOnExit };
-            _actions.SetRecoveryPolicy(restoreOnExit); _actions.Checkpoint();
+            SetRecoveryPolicy(restoreOnExit); _actions.Checkpoint();
         }
 
         public void Configure(BossKeyBinding[] bindings, BossKeyOptions options)
@@ -132,11 +234,10 @@ namespace MediaTools.Windows.BossKey
         public void Configure(BossKeyBinding[] bindings, BossKeyOptions options, BossKeyPreset[] presets, string selectedPresetId)
         {
             DrainEffects();
-            BossKeyPacket.ValidateBindings(bindings);
             ArgumentNullException.ThrowIfNull(options);
-            new BossKeyPacket { Kind = "configure", Presets = presets, SelectedPresetId = selectedPresetId }.Validate();
+            BossKeyWire.ValidateConfiguration(bindings, options, presets, selectedPresetId, BossKeyChord.Default);
             if (HasHidden) throw new InvalidOperationException("请先恢复本次隐藏，再修改绑定或保护设置。");
-            _bindings = bindings.ToArray();
+            _lastLocated = bindings.ToArray();
             _presets = presets.Select(p => p with { TargetWindows = p.TargetWindows.ToArray() }).ToArray();
             SelectedPresetId = selectedPresetId;
             Options = options;
@@ -145,6 +246,7 @@ namespace MediaTools.Windows.BossKey
 
         public static BossKeyBinding? Resolve(BossKeyBinding saved, IEnumerable<BossKeyBinding> windows, bool matchByProcessName = true)
         {
+            if (saved.NeedsReselection) return null;
             BossKeyBinding[] candidates = windows.Where(w => string.Equals(w.ClassName, saved.ClassName, StringComparison.Ordinal)
                 && (matchByProcessName
                     ? StringComparer.OrdinalIgnoreCase.Equals(w.ProcessName, saved.ProcessName)
@@ -164,6 +266,46 @@ namespace MediaTools.Windows.BossKey
             return candidates.Length == 1 ? candidates[0] with { Id = saved.Id } : null;
         }
 
+        // 先全量认领精确身份，再尝试唯一回退。竞争同一窗口的旧绑定不能在取消勾选后接管它。
+        public static BossKeyBinding[] ResolveAll(BossKeyBinding[] saved, BossKeyBinding[] windows, bool matchByProcessName)
+        {
+            var located = saved.Select(b => b with { Handle = 0 }).ToArray();
+            var claimed = new HashSet<long>();
+            var live = windows.Where(w => w.Handle != 0).DistinctBy(w => w.Handle).ToArray();
+            for (int i = 0; i < saved.Length; i++)
+            {
+                var original = saved[i];
+                var exact = live.FirstOrDefault(w => w.Handle == original.Handle && w.ProcessId == original.ProcessId
+                    && w.ProcessStartTicks == original.ProcessStartTicks && w.ClassName == original.ClassName
+                    && StringComparer.OrdinalIgnoreCase.Equals(w.ProcessPath, original.ProcessPath));
+                if (exact is null || original.NeedsReselection) continue;
+                located[i] = claimed.Add(exact.Handle) ? exact with { Id = original.Id } : located[i] with { NeedsReselection = true };
+            }
+            var remaining = live.Where(w => !claimed.Contains(w.Handle)).ToArray();
+            var proposals = new Dictionary<long, int>();
+            for (int i = 0; i < saved.Length; i++)
+            {
+                if (located[i].Handle != 0 || located[i].NeedsReselection) continue;
+                var found = Resolve(saved[i], remaining, matchByProcessName);
+                if (found is null)
+                {
+                    if (live.Any(w => w.ClassName == saved[i].ClassName && (matchByProcessName
+                        ? StringComparer.OrdinalIgnoreCase.Equals(w.ProcessName, saved[i].ProcessName)
+                        : StringComparer.OrdinalIgnoreCase.Equals(w.ProcessPath, saved[i].ProcessPath))))
+                        located[i] = located[i] with { NeedsReselection = true };
+                    continue;
+                }
+                if (proposals.TryAdd(found.Handle, i)) located[i] = found;
+                else
+                {
+                    int other = proposals[found.Handle];
+                    located[other] = saved[other] with { Handle = 0, NeedsReselection = true };
+                    located[i] = located[i] with { NeedsReselection = true };
+                }
+            }
+            return located;
+        }
+
         public void Refresh()
         {
             if (HasHidden) return;
@@ -173,20 +315,13 @@ namespace MediaTools.Windows.BossKey
         internal void Refresh(BossKeyBinding[] windows)
         {
             if (!_effects.IsCompleted || HasHidden) return;
-            var claimed = new HashSet<long>();
-            _bindings = _bindings.Select(saved => {
-                BossKeyBinding? found = Resolve(saved, windows.Where(w => !claimed.Contains(w.Handle)), Options.MatchByProcessName);
-                if (found is null) return saved with { Handle = 0 };
-                claimed.Add(found.Handle);
-                return found;
-            }).ToArray();
+            // 暂时离线只改变显示状态，保留最后一次成功定位的身份供下一轮精确匹配。
+            _bindings = ResolveAll(_lastLocated, windows, Options.MatchByProcessName);
+            for (int i = 0; i < _bindings.Length; i++)
+                if (_bindings[i].Handle != 0) _lastLocated[i] = _bindings[i];
             var located = _bindings.Where(w => w.Handle != 0).ToList();
             if (Options.HideSelf && _actions.GetOwnWindow() is BossKeyBinding own) located.Add(own);
-            var snapshots = new List<BossKeyWindowSnapshot>();
-            foreach (BossKeyBinding window in located.DistinctBy(w => w.Handle))
-                if (_actions.CaptureImmediate(window, out BossKeyWindowSnapshot? snapshot, out _) && snapshot is not null)
-                    snapshots.Add(snapshot);
-            _hotkeyTargets = snapshots.ToArray();
+            _hotkeyTargets = located.DistinctBy(w => w.Handle).ToArray();
         }
 
         public bool Hide(out int error, out string detail)
@@ -207,6 +342,7 @@ namespace MediaTools.Windows.BossKey
                 else if (captureError != 0) error = captureError;
             }
             if (_hidden.Count == 0) { detail = "未能取得窗口原状态，没有隐藏任何窗口。"; return false; }
+            _actions.SetRecoveryPolicy(true);
             // 写前记账失败会中止本轮，尚未暂停、静音或隐藏任何目标。
             try { _actions.Checkpoint(); }
             catch { _hidden.Clear(); throw; } // 尚未发出任何副作用，不让退出 finally 操作这批未隐藏窗口。
@@ -228,7 +364,8 @@ namespace MediaTools.Windows.BossKey
         {
             error = 0;
             DrainEffects();
-            _effectsWarning = string.Empty;
+            _retryRequired = true;
+            _actions.SetRecoveryPolicy(true);
             bool effects = _actions.RecoverEffects(out string warning);
             foreach (BossKeyWindowSnapshot saved in _hidden.ToArray())
             {
@@ -237,6 +374,7 @@ namespace MediaTools.Windows.BossKey
                 _actions.Checkpoint();
             }
             _actions.Checkpoint();
+            _retryRequired = HasHidden;
             detail = HasHidden ? $"仍有 {_hidden.Count} 个窗口或媒体/托盘记录待恢复，可重试。" : "本次隐藏已恢复。";
             detail += warning;
             return effects && !HasHidden && error == 0;
@@ -271,7 +409,8 @@ namespace MediaTools.Windows.BossKey
         private string _detail = "尚未注册热键。";
         private bool _ok = true;
         private bool _resumeRegistered;
-        private bool _closeRestoreAttempted;
+        private bool _lastWasHotkey;
+        private BossKeyPacket? _pendingHello;
         public BossKeyChord Chord { get; private set; } = BossKeyChord.Default;
         public bool Registered { get; private set; }
         public bool Suspended { get; private set; }
@@ -280,14 +419,34 @@ namespace MediaTools.Windows.BossKey
 
         private BossKeyTargets? Targets => (_platform as IBossKeyTargetPlatform)?.Targets;
         public bool HasHidden => Targets?.HasHidden ?? !_platform.IsVisible;
-        public BossKeyPacket Status(int id) => new() {
-            Id = id, Kind = "status", Modifiers = Chord.Modifiers, Key = Chord.Key,
-            Registered = Registered, Suspended = Suspended, Hidden = HasHidden,
-            HiddenCount = Targets?.HiddenCount ?? (HasHidden ? 1 : 0),
-            Bindings = Targets?.Bindings ?? Array.Empty<BossKeyBinding>(), Options = Targets?.Options ?? new(),
-            Presets = Targets?.Presets ?? Array.Empty<BossKeyPreset>(), SelectedPresetId = Targets?.SelectedPresetId ?? "",
-            Ok = _ok, Error = _error, Detail = Targets?.EffectsWarning is { Length: > 0 } warning ? warning : _detail.Length <= 512 ? _detail : _detail[..512]
-        };
+        public BossKeyPacket Status(int id)
+        {
+            var transition = _lastWasHotkey ? Targets?.LastTransition : null;
+            string detail = transition?.Detail ?? _detail;
+            return new BossKeyPacket {
+                Id = id, Kind = "status", Modifiers = Chord.Modifiers, Key = Chord.Key,
+                Registered = Registered, Suspended = Suspended, Hidden = HasHidden,
+                HiddenCount = Targets?.HiddenCount ?? (HasHidden ? 1 : 0),
+                Bindings = Targets?.Bindings ?? Array.Empty<BossKeyBinding>(), Options = Targets?.Options ?? new(),
+                Ok = transition is null ? _ok : transition.Error == 0, Error = transition?.Error ?? _error,
+                Detail = detail.Length <= 512 ? detail : detail[..512]
+            };
+        }
+
+        // 只暂存握手配置。恢复旧账前不覆盖其选项，普通 configure 被拒绝后不延迟生效。
+        internal void DeferHello(BossKeyPacket request)
+        {
+            _pendingHello = request;
+            Targets?.AdoptExitPolicy(request.Options.RestoreOnExit);
+            if (Registered) Result(false, 170, "有上次未恢复的记录，恢复后将应用绑定和保护设置。");
+        }
+
+        internal void ApplyPendingHello()
+        {
+            if (_pendingHello is not { } request || HasHidden || Targets is not { } targets || !targets.EffectsCompleted) return;
+            targets.Configure(request.Bindings, request.Options, request.Presets, request.SelectedPresetId);
+            _pendingHello = null;
+        }
 
         public void Configure(BossKeyBinding[] bindings, BossKeyOptions options, BossKeyPreset[]? presets = null, string? selectedPresetId = null)
         {
@@ -295,6 +454,7 @@ namespace MediaTools.Windows.BossKey
             {
                 if (Targets is null) throw new InvalidOperationException("当前执行平台不支持绑定窗口。");
                 Targets.Configure(bindings, options, presets ?? Array.Empty<BossKeyPreset>(), selectedPresetId ?? "");
+                _pendingHello = null;
                 Result(true, 0, $"已应用 {bindings.Length} 个绑定窗口及保护设置。");
             }
             catch (InvalidOperationException error) { Result(false, 170, error.Message); }
@@ -311,6 +471,7 @@ namespace MediaTools.Windows.BossKey
 
         private void Result(bool ok, int error, string detail)
         {
+            _lastWasHotkey = false;
             _ok = ok; _error = error; _detail = detail;
         }
 
@@ -364,8 +525,8 @@ namespace MediaTools.Windows.BossKey
             if (!Registered || Suspended || id != _registration) return;
             if (Targets is { } targets)
             {
-                bool ok = targets.ToggleImmediate(out int error, out string detail);
-                Result(ok, error, detail);
+                targets.ToggleImmediate();
+                _lastWasHotkey = true;
                 return;
             }
             ToggleAll();
@@ -376,16 +537,18 @@ namespace MediaTools.Windows.BossKey
             bool ok;
             int error;
             string detail;
-            if (HasHidden) ok = _platform.Restore(out error, out detail);
-            else ok = _platform.Hide(out error, out detail);
+            Targets?.DrainEffects();
+            if (HasHidden) { Restore(); return; }
+            ok = _platform.Hide(out error, out detail);
             Result(ok, error, detail);
         }
 
-        internal void AdoptExitPolicy(bool restoreOnExit) => Targets?.AdoptExitPolicy(restoreOnExit);
         public void Restore()
         {
+            Targets?.DrainEffects();
             Targets?.SetRecoveryPolicy(true); // 显式恢复失败必须在重启后继续重试，独立于退出保护开关。
             bool ok = _platform.Restore(out int error, out string detail);
+            if (ok) ApplyPendingHello();
             Result(ok, error, detail);
         }
 
@@ -398,14 +561,11 @@ namespace MediaTools.Windows.BossKey
         {
             try
             {
-                if (forceRestore || Targets?.Options.RestoreOnExit != false)
+                Targets?.DrainEffects();
+                if (forceRestore || Targets?.Options.RestoreOnExit != false) Restore();
+                else if (Targets?.RetryRequired != true)
                 {
-                    _closeRestoreAttempted = true;
-                    Restore();
-                }
-                else if (!_closeRestoreAttempted)
-                {
-                    // stop 已尝试恢复时，后续 finally 不能把失败重试降级为有意跳过。
+                    // 显式恢复或 stop 失败留有旧账时，finally 不能把失败降级为有意跳过。
                     Targets?.SetRecoveryPolicy(false); // 有意跳过恢复与恢复失败分开落盘。
                     Result(true, 0, "退出自动恢复已关闭；显式恢复仍可用。");
                 }

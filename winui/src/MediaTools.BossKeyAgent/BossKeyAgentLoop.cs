@@ -106,9 +106,8 @@ namespace MediaTools.BossKeyAgent
                         if (session.HasHidden)
                         {
                             // 旧账阻止换绑定，但不能把 hello 明确关闭的退出保护默认为开启。
-                            session.AdoptExitPolicy(request.Options.RestoreOnExit);
                             session.Apply(request.Chord);
-                            session.Configure(request.Bindings, request.Options, request.Presets, request.SelectedPresetId);
+                            session.DeferHello(request);
                         }
                         else
                         {
@@ -138,7 +137,13 @@ namespace MediaTools.BossKeyAgent
                     using var writing = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                     BossKeyPacket response = session.Status(request.Id);
                     response.Candidates = candidates;
-                    BossKeyWire.WriteAsync(pipe, response, writing.Token).GetAwaiter().GetResult();
+                    if (request.Kind == "enumerate")
+                    {
+                        response.Ok = true;
+                        response.Error = 0;
+                        response.Detail = $"已取得 {candidates.Length} 个候选窗口。";
+                    }
+                    BossKeyWire.WriteStatusAsync(pipe, response, writing.Token).GetAwaiter().GetResult();
                     if (request.Kind == "stop") return 0;
                     Pump(session);
                 }
@@ -171,6 +176,7 @@ namespace MediaTools.BossKeyAgent
 
         private static void Pump(BossKeySession session)
         {
+            session.ApplyPendingHello();
             while (BossKeyNative.PeekMessage(out BossKeyNative.Message message, 0, 0, 0, 1))
             {
                 if (message.Id == 0x0312) session.Toggle((int)message.WParam);

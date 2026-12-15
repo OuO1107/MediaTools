@@ -24,7 +24,7 @@ internal static class StudioShellSelfTest
         _checks++;
     }
 
-    public static int Main(string[] args)
+    public static async Task<int> Main(string[] args)
     {
         var root = new ResourceDictionary(); var studio = new ResourceDictionary();
         var light = new ResourceDictionary(); var dark = new ResourceDictionary(); var hc = new ResourceDictionary();
@@ -75,6 +75,11 @@ internal static class StudioShellSelfTest
             task.Dispose(); task.Report(50); Check(hub.Snapshot.Length == 0, "关闭后迟到进度不复活");
         }
         var store = new JsonSettingsStore(args[0]); var service = new SettingsService(store);
+        var favorites = service.Snapshot;
+        string offline = Path.Combine(Path.GetFullPath(args[0]), "离线", "film.cube");
+        favorites.Workspace.FavoriteLuts = [offline, Path.Combine(args[0], "离线", ".", "FILM.cube"), "", "bad\0path", "builtin:unknown", "builtin:sony-slog3-rec709", "relative.cube", "X:\\无效?路径.cube"];
+        favorites.Normalize();
+        Check(favorites.Workspace.FavoriteLuts.SequenceEqual(new[] { offline, "builtin:sony-slog3-rec709" }), "收藏路径规范化，保留离线绝对路径与已知内置身份");
         var candidate = service.Snapshot;
         candidate.Shell.LastPage = "lut"; candidate.Shell.Width = 700; candidate.ThemeMode = "Light";
         service.Save(candidate);
@@ -92,9 +97,71 @@ internal static class StudioShellSelfTest
         Check(!Directory.EnumerateFiles(args[0], ".settings-*").Any(), "失败临时文件清理");
 
         ShellContracts(args.Length > 1 ? args[1] : null);
+        await DeferredSettingsChecks(args[0]);
         SorterPageSupportSelfTest.Run();
         Console.WriteLine($"PASS_STUDIO_SHELL checks={_checks}; 平台资源替身不代替 WinUI 真机验收");
         return 0;
+    }
+
+    private static async Task DeferredSettingsChecks(string directory)
+    {
+        string migration = Directory.CreateDirectory(Path.Combine(directory, "versions")).FullName;
+        var legacy = new JsonSettingsStore(migration);
+        File.WriteAllText(legacy.FilePath, "{\"ThemeMode\":\"Dark\"}");
+        Check(legacy.Load().Workspace.FavoriteLuts.Count == 0 && legacy.Load().ThemeMode == "Dark", "旧配置缺字段时补默认值");
+        File.WriteAllText(legacy.FilePath, "{\"Version\":99}");
+        bool rejected = false;
+        try { legacy.Load(); } catch (InvalidDataException) { rejected = true; }
+        Check(rejected && File.ReadAllText(legacy.FilePath) == "{\"Version\":99}", "未知版本不改写");
+        var store = new JsonSettingsStore(directory);
+        var delayed = new SettingsService(store);
+        string favorite = Path.Combine(Path.GetFullPath(directory), "offline", "film.cube");
+        var first = delayed.Snapshot;
+        first.ThemeMode = "Light";
+        first.Workspace.FavoriteLuts.Add(favorite);
+        var external = new SettingsService(store);
+        var outsideEdit = external.Snapshot;
+        outsideEdit.Shell.Width = 777;
+        external.Save(outsideEdit);
+        using (var lease = new FileStream(Path.Combine(directory, ".settings.lock"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+        {
+            delayed.SaveDeferred(first);
+            await Task.Delay(190);
+            var second = delayed.Snapshot;
+            second.Shell.LastPage = "timeline";
+            second.Workspace.FavoriteLuts.Add("builtin:" + MediaTools.Services.Lut.BuiltInLuts.Slog3ToRec709Id);
+            var independent = second.Copy();
+            independent.Workspace.FavoriteLuts.Clear();
+            Check(second.Workspace.FavoriteLuts.Count == 2 && delayed.Snapshot.Workspace.FavoriteLuts.Count == 1, "设置快照深拷贝不共用收藏集合");
+            delayed.SaveDeferred(second);
+        }
+        await delayed.FlushAsync();
+        var latest = new JsonSettingsStore(directory).Load();
+        Check(latest.ThemeMode == "Light" && latest.Shell.LastPage == "timeline" && latest.Shell.Width == 777
+            && latest.Workspace.FavoriteLuts.SequenceEqual(new[] { favorite, "builtin:" + MediaTools.Services.Lut.BuiltInLuts.Slog3ToRec709Id }),
+            "延迟合并保留外部快照及后续收藏、主题和页面编辑");
+
+        int notifications = 0;
+        delayed.DeferredSaveFailed += error => { if (error is IOException or UnauthorizedAccessException) notifications++; };
+        int failures = 0;
+        using (var lockedFile = new FileStream(store.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var failing = delayed.Snapshot;
+                failing.ThemeMode = "Dark";
+                delayed.SaveDeferred(failing);
+                try { await delayed.FlushAsync(); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { failures++; }
+            }
+        }
+        Check(notifications == 2 && failures == 2 && delayed.Snapshot.ThemeMode == "Light"
+            && new JsonSettingsStore(directory).Load().ThemeMode == "Light", "延迟提交失败通知并保留内存、磁盘最新快照");
+        var retry = delayed.Snapshot;
+        retry.ThemeMode = "Dark";
+        delayed.SaveDeferred(retry);
+        await delayed.FlushAsync();
+        Check(new JsonSettingsStore(directory).Load().ThemeMode == "Dark", "失败解除后下一次延迟保存并退出 Flush 持久化");
     }
 
     /// <summary>
@@ -255,6 +322,16 @@ internal static class StudioShellSelfTest
                 "老板键场景管理入口保持可见：" + name);
         }
         string sorterPage = Source(root, @"winui\src\MediaTools.WinUI\Pages\SorterPage.xaml");
+        string ingestMarkup = Source(root, @"winui\src\MediaTools.WinUI\Pages\IngestPage.xaml");
+        string ingestCode = Source(root, @"winui\src\MediaTools.WinUI\Pages\IngestPage.xaml.cs");
+        Check(ingestMarkup.Contains("OnMetricsSizeChanged") && ingestCode.Contains("Grid.SetRow(TransferDetails, wrap ? 1 : 0)"), "窄屏收卡体量换行");
+        Check(ingestCode.IndexOf("_lastBatchElapsedSeconds = _copyClock.Elapsed", StringComparison.Ordinal) < ingestCode.IndexOf("private void EndOperation", StringComparison.Ordinal)
+            && ingestCode.Contains("_lastCopyPeakMbps = _peakSpeedMbps") && ingestCode.Contains("Math.Max(avgMbps, _lastCopyPeakMbps)"), "校验和整理不覆盖拷贝性能快照");
+        string sorterCode = Source(root, @"winui\src\MediaTools.WinUI\Pages\SorterPage.xaml.cs");
+        Check(sorterCode.Contains("FileCountSortOption.IsEnabled = _viewMode == 1") && sorterCode.Contains("GroupSortBox.SelectedIndex == 1) GroupSortBox.SelectedIndex = 0"), "按文件数仅用于分组视图，平铺时重置");
+        Check(sorterCode.Contains("candidate.Sorter.GroupMode != GroupSelector.SelectedIndex") && sorterCode.Contains("if (modeChanged) ShowState(SorterViewState.Waiting)"), "切换分组时重置统计与预览");
+        Check(sorterPage.Contains("SizeChanged=\"OnFilterHeaderSizeChanged\"") && sorterCode.Contains("Grid.SetRow(FilterActions, stack ? 1 : 0)")
+            && sorterCode.Contains("Grid.SetColumnSpan(FilterButtons, stack ? 2 : 1)"), "窄面板筛选占整行，排序视图移到下一行");
         foreach (string name in new[] { "SamplesSelector", "FixRotationPanel", "DeleteOriginalsToggle" })
             Check(!sorterPage.Contains($"x:Name=\"{name}\"", StringComparison.Ordinal), "整理页不显示废弃控件：" + name);
         string sorterSupport = Source(root, @"winui\src\MediaTools.WinUI\Pages\SorterPageSupport.cs");

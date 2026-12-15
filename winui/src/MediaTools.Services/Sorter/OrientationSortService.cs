@@ -87,7 +87,8 @@ namespace MediaTools.Modules.Sorter
                 {
                     int previous = Slot(plan);
                     CopyPlan(plan, options, manifest, isCancelled);
-                    reporter.Advance("copy", (plan.Status == "moved" ? "移动分类：" : "处理分类：") + Path.GetFileName(plan.Source), 0, plans.Count, Slot(plan), previous);
+                    reporter.Advance("copy", (plan.Status == "moved" ? "移动分类：" : "处理分类：") + Path.GetFileName(plan.Source),
+                        0, plans.Count, Slot(plan), previous, plan.WasCopied);
                 });
                 (result.Verified, result.MissingOrBad) = Verify(plans, reporter, isCancelled);
                 if (options.DeleteOriginalsAfterVerify && result.MissingOrBad == 0)
@@ -284,6 +285,8 @@ namespace MediaTools.Modules.Sorter
             {
                 plan.Width = inherited.Width; plan.Height = inherited.Height; plan.Rotation = inherited.Rotation;
                 plan.DisplayWidth = inherited.DisplayWidth; plan.DisplayHeight = inherited.DisplayHeight;
+                plan.VisualRotation = inherited.VisualRotation; plan.VisualScore = inherited.VisualScore;
+                plan.FramesUsed = inherited.FramesUsed;
                 plan.Category = inherited.Category ?? "review";
                 plan.OrientationSource = string.IsNullOrEmpty(inherited.OrientationSource) ? "session_identify" : inherited.OrientationSource;
                 plan.Error = inherited.Error ?? string.Empty;
@@ -310,6 +313,7 @@ namespace MediaTools.Modules.Sorter
                     var visualTimer = Stopwatch.StartNew();
                     OrientationContentResult content = analyzer.Detect(source, metadata.DurationSeconds, isCancelled);
                     plan.VisualMilliseconds = visualTimer.Elapsed.TotalMilliseconds;
+                    plan.FramesUsed = content.FramesUsed;
                     plan.VisualRotation = content.Rotation; plan.VisualScore = Math.Round(content.Score, 2);
                     string visualError = string.Empty;
                     if (!content.Sideways.HasValue)
@@ -596,12 +600,12 @@ namespace MediaTools.Modules.Sorter
                 + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + "_" + Guid.NewGuid().ToString("N") + ".csv");
             string path = local ? SortManifestStore.CheckStatePath(file) : SortManifestStore.CheckPath(root, file);
             using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
-            writer.WriteLine("group_name,group_folder,category_name,status,width,height,rotation,display_width,display_height,orientation_source,visual_rotation,visual_score,source,destination,archive_destination,error");
+            writer.WriteLine("group_name,group_folder,category_name,status,width,height,rotation,display_width,display_height,orientation_source,visual_rotation,visual_score,source,destination,archive_destination,error,frames_used");
             foreach (OrientationSortPlan plan in plans)
             {
                 object?[] fields = { plan.GroupName, plan.GroupFolder, plan.CategoryName, plan.Status, plan.Width, plan.Height, plan.Rotation,
                     plan.DisplayWidth, plan.DisplayHeight, plan.OrientationSource, plan.VisualRotation, plan.VisualScore, plan.Source, plan.Destination,
-                    plan.Status == "original_archived" ? plan.ArchiveDestination : string.Empty, plan.Error };
+                    plan.Status == "original_archived" ? plan.ArchiveDestination : string.Empty, plan.Error, plan.FramesUsed };
                 writer.WriteLine(string.Join(",", fields.Select(value => Csv(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty))));
             }
             return path;
@@ -620,16 +624,19 @@ namespace MediaTools.Modules.Sorter
             writer.WriteLine("- 时间：" + DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture));
             writer.WriteLine("- 目录：" + MarkdownCell(root));
             writer.WriteLine("- 总计：" + plans.Count + "；待确认：" + plans.Count(plan => IsReview(plan)));
+            writer.WriteLine("- 实际抽帧：" + plans.Sum(plan => plan.FramesUsed) + " 帧");
+            if (plans.Any(plan => plan.Status == "moved"))
+                writer.WriteLine("- 快速同卷移动只按文件标识、时间和长度核对。撤销只恢复位置，不校验文件内容。");
             writer.WriteLine("- 逐文件明细：" + MarkdownCell(csvPath));
             writer.WriteLine();
-            writer.WriteLine("| 分类 | 数量 | 文件 | 识别来源 | 说明 |");
-            writer.WriteLine("| --- | ---: | --- | --- | --- |");
+            writer.WriteLine("| 分类 | 数量 | 文件 | 识别来源 | 抽帧数 | 说明 |");
+            writer.WriteLine("| --- | ---: | --- | --- | ---: | --- |");
             foreach (IGrouping<string, OrientationSortPlan> group in plans.GroupBy(plan => plan.CategoryName))
             {
-                writer.WriteLine("| " + MarkdownCell(group.Key) + " | " + group.Count() + " |  |  |  |");
+                writer.WriteLine("| " + MarkdownCell(group.Key) + " | " + group.Count() + " |  |  |  |  |");
                 foreach (OrientationSortPlan plan in group)
                     writer.WriteLine("|  |  | " + MarkdownCell(plan.Source) + " | " + MarkdownCell(plan.OrientationSource)
-                        + " | " + MarkdownCell(plan.Error) + " |");
+                        + " | " + plan.FramesUsed + " | " + MarkdownCell(plan.Error) + " |");
             }
             return safePath;
         }
@@ -682,6 +689,7 @@ namespace MediaTools.Modules.Sorter
             private readonly Action<OrientationSortProgress>? _progress;
             private readonly Dictionary<string, int> _stageCounts = new Dictionary<string, int>();
             private long _completed, _total;
+            private int _copied;
 
             internal Reporter(Action<OrientationSortProgress>? progress) { _progress = progress; }
             internal void SetTotal(long total) { lock (_mutex) _total = total; }
@@ -691,14 +699,15 @@ namespace MediaTools.Modules.Sorter
                 lock (_mutex) _progress?.Invoke(new OrientationSortProgress
                 {
                     Stage = stage, Message = message, Current = current, Total = total, Completed = _completed, TotalUnits = _total,
-                    Counts = stage == "scan" ? null : (int[])_counts.Clone(),
+                    Counts = stage == "scan" ? null : (int[])_counts.Clone(), Copied = _copied,
                     Percent = _total == 0 ? 0 : Math.Min(100, Math.Round(_completed * 100.0 / _total, 1))
                 });
             }
-            internal void Advance(string stage, string message, int current, int total, int slot = -1, int previous = -1)
+            internal void Advance(string stage, string message, int current, int total, int slot = -1, int previous = -1, bool copied = false)
             {
                 lock (_mutex)
                 {
+                    if (copied) _copied++;
                     if (previous >= 0) _counts[previous]--;
                     if (slot >= 0) _counts[slot]++;
                     _completed++;

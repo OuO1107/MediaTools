@@ -64,6 +64,20 @@ public static class Stage4DraftReader
 
     private static readonly object CacheGate = new();
     private static readonly List<CacheEntry> Cache = new();
+    private static long _cacheGeneration;
+
+    // 手动重扫只清该根下的预览，正在读的旧快照不得再写回。
+    internal static void Invalidate(string root)
+    {
+        string key = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        string prefix = Path.EndsInDirectorySeparator(key) ? key : key + Path.DirectorySeparatorChar;
+        lock (CacheGate)
+        {
+            _cacheGeneration++;
+            Cache.RemoveAll(item => item.Key.Equals(key, StringComparison.OrdinalIgnoreCase)
+                || item.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+    }
     private static readonly object LocateGate = new();
     private static string[]? _components;
     private static string _preferred = "";
@@ -98,11 +112,15 @@ public static class Stage4DraftReader
         if (info.Length > DraftReadLimit) throw new Stage4DraftReadException(
             "草稿超过预览读取上限（" + DraftReadLimit / (1024 * 1024) + " MB），仍可使用原转换服务。", "草稿较大");
 
-        string key = path.ToLowerInvariant();
+        string key = info.FullName.ToLowerInvariant();
+        long generation;
         lock (CacheGate)
+        {
+            generation = _cacheGeneration;
             foreach (var entry in Cache)
                 if (entry.Key == key && entry.Length == info.Length && entry.Modified == info.LastWriteTimeUtc)
                     return entry.Value;
+        }
 
         byte[] payload = File.ReadAllBytes(path);
         Stage4DraftText value;
@@ -112,12 +130,14 @@ public static class Stage4DraftReader
         }
         else
         {
+            if (testIsolation) throw new Stage4DraftReadException("隔离模式只允许读取明文 JSON，不加载剪映组件。");
             string text = Decrypt(payload, out string component);
             value = new Stage4DraftText(text, true, component);
         }
 
         lock (CacheGate)
         {
+            if (generation != _cacheGeneration) return value;
             Cache.RemoveAll(entry => entry.Key == key);
             Cache.Insert(0, new CacheEntry(key, info.Length, info.LastWriteTimeUtc, value));
             while (Cache.Count > CacheLimit) Cache.RemoveAt(Cache.Count - 1);
@@ -130,7 +150,7 @@ public static class Stage4DraftReader
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            Span<byte> prefix = stackalloc byte[3];
+            Span<byte> prefix = stackalloc byte[256];
             int read = stream.Read(prefix);
             return read > 0 && LooksLikeJson(prefix[..read]);
         }
