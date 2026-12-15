@@ -37,6 +37,7 @@ public sealed record CubeLut(int Size, Vector3[] Values, string Title, Vector3 D
         }
 
         checkCancelled();
+        Span<Range> fields = stackalloc Range[4];
         foreach (string source in File.ReadLines(path))
         {
             if ((++number & 1023) == 0) checkCancelled();
@@ -45,6 +46,16 @@ public sealed record CubeLut(int Size, Vector3[] Values, string Title, Vector3 D
             // 标题引号内的 # 是名称的一部分，其他位置允许行尾注释。
             int comment = line.IndexOf('#', line.LastIndexOf('"') + 1);
             if (comment >= 0) line = line[..comment].TrimEnd();
+            if (size != 0 && line.Length > 0 && (char.IsAsciiDigit(line[0]) || line[0] is '-' or '+' or '.'))
+            {
+                if (values.Count >= size * size * size) throw Error("采样点多于声明的网格尺寸。");
+                ReadOnlySpan<char> sample = line;
+                if (sample.SplitAny(fields, ReadOnlySpan<char>.Empty, StringSplitOptions.RemoveEmptyEntries) != 3
+                    || !TryNumber(sample[fields[0]], out float red) || !TryNumber(sample[fields[1]], out float green)
+                    || !TryNumber(sample[fields[2]], out float blue)) throw Error("采样点应含三个有限数值。");
+                values.Add(new Vector3(red, green, blue));
+                continue;
+            }
             string[] parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             if (parts[0].Equals("TITLE", StringComparison.OrdinalIgnoreCase))
             {
@@ -59,6 +70,7 @@ public sealed record CubeLut(int Size, Vector3[] Values, string Title, Vector3 D
                 if (size != 0 || parts.Length != 2 || !int.TryParse(parts[1], NumberStyles.Integer,
                     CultureInfo.InvariantCulture, out size) || size is < 2 or > 256)
                     throw Error("LUT_3D_SIZE 必须且只能指定一次，取值为 2 至 256 的整数。");
+                values.EnsureCapacity(Math.Min(size * size * size, 64 * 64 * 64));
             }
             else if (parts[0].Equals("DOMAIN_MIN", StringComparison.OrdinalIgnoreCase))
             {
@@ -87,7 +99,7 @@ public sealed record CubeLut(int Size, Vector3[] Values, string Title, Vector3 D
         return new CubeLut(size, values.ToArray(), title, minimum, maximum);
     }
 
-    private static bool TryNumber(string text, out float value) =>
+    private static bool TryNumber(ReadOnlySpan<char> text, out float value) =>
         float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && float.IsFinite(value);
 
     internal static bool ValidDomain(Vector3 minimum, Vector3 maximum)

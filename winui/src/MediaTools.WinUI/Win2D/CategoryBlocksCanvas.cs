@@ -36,6 +36,7 @@ public enum CategoryPlaceholder
 /// <summary>素材整理页五分类几何块宿主。生产数据只来自 SortResult；空数据使用网页同构空态。</summary>
 public sealed class CategoryBlocksCanvas : UserControl
 {
+    private const int MaximumVisualGroups = 96;
     private readonly CanvasControl _canvas = new()
     {
         HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -51,6 +52,7 @@ public sealed class CategoryBlocksCanvas : UserControl
     private IReadOnlyList<CategoryBlockKind> _items = Array.Empty<CategoryBlockKind>();
     private IReadOnlyList<MediaFile> _flatFiles = Array.Empty<MediaFile>();
     private IReadOnlyList<CategoryBlockGroup> _groups = Array.Empty<CategoryBlockGroup>();
+    public int HiddenGroupCount { get; private set; }
     private readonly List<(Rect Bounds, MediaFile? File, CategoryBlockKind Kind)> _hitBoxes = new();
     private int _hoveredIndex = -1;
     private bool _running;
@@ -105,6 +107,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         _items = next;
         _flatFiles = Array.Empty<MediaFile>();
         _groups = Array.Empty<CategoryBlockGroup>();
+        HiddenGroupCount = 0;
         _grouped = false;
         ClearHover();
         SetRunning(running);
@@ -122,6 +125,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         _flatFiles = list;
         _items = next;
         _groups = Array.Empty<CategoryBlockGroup>();
+        HiddenGroupCount = 0;
         _grouped = false;
         ClearHover();
         SetRunning(running);
@@ -131,7 +135,9 @@ public sealed class CategoryBlocksCanvas : UserControl
 
     public void SetGroups(IEnumerable<MediaFile>? files, bool running = false, int sortMode = 0)
     {
-        _groups = files is null ? Array.Empty<CategoryBlockGroup>() : CategoryBlockProjection.GroupFiles(files, sortMode);
+        var groups = files is null ? Array.Empty<CategoryBlockGroup>() : CategoryBlockProjection.GroupFiles(files, sortMode).ToArray();
+        HiddenGroupCount = Math.Max(0, groups.Length - MaximumVisualGroups);
+        _groups = groups.Take(MaximumVisualGroups).ToArray();
         _groupsStarted = _clock.Elapsed.TotalMilliseconds;
         _flatFiles = Array.Empty<MediaFile>();
         _items = _groups.SelectMany(group => group.Items).ToArray();
