@@ -1,0 +1,286 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using MediaTools.Services.Watermark;
+using MediaTools.Windows.Watermark;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.Windows.Storage.Pickers;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.FileProperties;
+
+namespace MediaTools.WinUI.Pages;
+
+public sealed partial class WatermarkPage
+{
+    private readonly SemaphoreSlim _thumbnails = new(2);
+
+    private async void OnThumbnail(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        var image = (Image)sender;
+        image.Source = null;
+        if (args.NewValue is not WatermarkRow row) return;
+        await _thumbnails.WaitAsync();
+        try
+        {
+            if (image.DataContext != row) return;
+            var file = await StorageFile.GetFileFromPathAsync(row.Item.SourcePath);
+            using var stream = await file.GetThumbnailAsync(ThumbnailMode.SingleItem, 72, ThumbnailOptions.ResizeThumbnail);
+            if (stream == null || stream.Type != ThumbnailType.Image || image.DataContext != row) return;
+            var source = new BitmapImage { DecodePixelWidth = 72 };
+            await source.SetSourceAsync(stream);
+            if (image.DataContext == row) image.Source = source;
+        }
+        catch (Exception) { if (image.DataContext == row) image.Source = null; }
+        finally { _thumbnails.Release(); }
+    }
+
+    private void OnSwitchPreset(object sender, SelectionChangedEventArgs args)
+    {
+        if (_syncing || Presets.SelectedIndex < 0) return;
+        _options.ActivePresetId = _options.Presets[Presets.SelectedIndex].Id;
+        LoadOptions();
+        Changed();
+    }
+
+    private async void OnPresetAction(object sender, RoutedEventArgs args)
+    {
+        string action = (string)((Button)sender).Tag;
+        var current = Preset;
+        var input = new TextBox { Text = action == "add" ? "" : current.Name, MaxLength = 50, PlaceholderText = "预设名称" };
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
+            Title = action switch { "add" => "新建水印预设", "delete" => "删除水印预设", _ => "重命名预设" },
+            Content = action == "delete" ? $"删除「{current.Name}」和缓存的水印副本？" : input,
+            PrimaryButtonText = action == "delete" ? "删除" : "保存", CloseButtonText = "取消" };
+        try
+        {
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            string name = input.Text.Trim();
+            if (action == "delete")
+            {
+                _options.Presets.Remove(current);
+                _options.ActivePresetId = _options.Presets[0].Id;
+            }
+            else
+            {
+                if (name.Length == 0 || _options.Presets.Any(item => (action == "add" || item != current) && item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                { Warn("请输入不重复的预设名称。"); return; }
+                if (action == "add")
+                {
+                    var preset = new WatermarkPreset { Name = name };
+                    _options.Presets.Add(preset);
+                    _options.ActivePresetId = preset.Id;
+                }
+                else current.Name = name;
+            }
+            Save(true);
+            if (action == "delete")
+            {
+                WatermarkPresetStore.RemoveCache(current.Id, current.LandscapeSlot);
+                WatermarkPresetStore.RemoveCache(current.Id, current.PortraitSlot);
+            }
+        }
+        catch (Exception error) { RestorePresets(error); }
+        finally { LoadOptions(); }
+    }
+
+    private void RestorePresets(Exception error)
+    {
+        var saved = _settings.Snapshot.Watermark;
+        _options.Presets = saved.Presets;
+        _options.ActivePresetId = saved.ActivePresetId;
+        Warn(error.Message);
+    }
+
+    private async Task SetMarkAsync(bool portrait, string? path)
+    {
+        if (_busy) return;
+        SetBusy(true);
+        try
+        {
+            var preset = Preset;
+            var old = preset.Slot(portrait);
+            var token = Shutdown;
+            var slot = path is null ? new WatermarkSlot { LocalPlacement = old.LocalPlacement }
+                : await Task.Run(() => WatermarkPresetStore.ImportAsync(preset, portrait, path, WicImageProbe.ValidatePngAsync, token));
+            if (portrait) preset.PortraitSlot = slot;
+            else preset.LandscapeSlot = slot;
+            try { Save(true); }
+            catch { WatermarkPresetStore.RemoveCache(preset.Id, slot); throw; }
+            WatermarkPresetStore.RemoveCache(preset.Id, old);
+        }
+        catch (Exception error) { RestorePresets(error); }
+        finally { LoadOptions(); SetBusy(false); }
+    }
+
+    private async void OnClearSlot(object sender, RoutedEventArgs args) => await SetMarkAsync((string)((Button)sender).Tag == "portrait", null);
+
+    private async void OnPickMark(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
+            picker.FileTypeFilter.Add(".png");
+            if (await picker.PickSingleFileAsync() is { } file) await SetMarkAsync((string)((Button)sender).Tag == "portrait", file.Path);
+        }
+        catch (Exception error) { Warn(error.Message); }
+    }
+
+    private async void OnPickPhotos(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
+            foreach (string extension in WatermarkOutputPlanner.Extensions) picker.FileTypeFilter.Add(extension);
+            var files = await picker.PickMultipleFilesAsync();
+            if (files?.Count > 0) await EnqueueAsync(files.Select(file => file.Path).ToArray());
+        }
+        catch (Exception error) { Warn(error.Message); }
+    }
+
+    private async void OnPickFolder(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            var folder = await new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId).PickSingleFolderAsync();
+            if (folder != null) await EnqueueAsync([folder.Path]);
+        }
+        catch (Exception error) { Warn(error.Message); }
+    }
+
+    private async void OnOutputFolder(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            var folder = await new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId).PickSingleFolderAsync();
+            if (folder == null) return;
+            _options.CustomOutputDirectory = folder.Path;
+            Changed();
+        }
+        catch (Exception error) { Warn(error.Message); }
+    }
+
+    private void OnDragOver(object sender, DragEventArgs args)
+    {
+        args.Handled = true;
+        args.AcceptedOperation = !_busy && args.DataView.Contains(StandardDataFormats.StorageItems) ? DataPackageOperation.Copy : DataPackageOperation.None;
+    }
+
+    private async void OnDrop(object sender, DragEventArgs args)
+    {
+        args.Handled = true;
+        if (_busy || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var deferral = args.GetDeferral();
+        string[] paths;
+        try { paths = (await args.DataView.GetStorageItemsAsync()).Select(item => item.Path).ToArray(); }
+        catch (Exception error) { Warn(error.Message); return; }
+        finally { deferral.Complete(); }
+        if (sender is Button button)
+        {
+            if (paths.Length != 1) { Warn("请拖入一张透明 PNG。"); return; }
+            await SetMarkAsync((string)button.Tag == "portrait", paths[0]);
+        }
+        else await EnqueueAsync(paths);
+    }
+
+    private async Task EnqueueAsync(string[] paths)
+    {
+        if (_busy) { Warn("请等待当前任务完成。"); return; }
+        SetBusy(true);
+        var seen = _rows.Select(row => row.Item.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int added = 0, errors = 0;
+        string? lastError = null;
+        try
+        {
+            using var task = MainWindow.ActiveShell!.Tasks.Begin("watermark", "读取图片");
+            using var work = CancellationTokenSource.CreateLinkedTokenSource(task.Shutdown);
+            _work = work;
+            var token = work.Token;
+            SetBusy(true);
+            Feedback.Text = "正在读取图片…";
+            await Task.Run(async () =>
+            {
+                foreach (var file in WatermarkOutputPlanner.Expand(paths, token))
+                {
+                    if (!seen.Add(file.Path)) continue;
+                    try
+                    {
+                        var size = await WicImageProbe.ReadAsync(file.Path, token);
+                        var item = new WatermarkQueueItem(file.Path, file.Root, size.Width, size.Height);
+                        await OnUiAsync(() =>
+                        {
+                            _rows.Add(new WatermarkRow(item, ChoiceChanged));
+                            if (_rows.Count == 1) Queue.SelectedIndex = 0;
+                            Feedback.Text = $"已读取 {++added} 张";
+                        });
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    { errors++; lastError = $"{Path.GetFileName(file.Path)} · {error.Message}"; }
+                }
+            });
+            if (errors > 0) Warn($"{errors} 张读取失败，{lastError}");
+            else if (added == 0) Warn("未找到新的静态图片，已忽略重复项和已加水印目录。");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { Warn(error.Message); }
+        finally { _work = null; SetBusy(false); RefreshQueue(); }
+    }
+
+    private Task OnUiAsync(Action action)
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            try { action(); completion.TrySetResult(); }
+            catch (Exception error) { completion.TrySetException(error); }
+        })) completion.TrySetCanceled();
+        return completion.Task;
+    }
+
+    private void ChoiceChanged(WatermarkRow row)
+    {
+        if (_busy || !_rows.Contains(row)) return;
+        Queue.SelectedItem = row;
+        LoadPlacement(row.Item.Portrait);
+        RefreshQueue();
+    }
+
+    private void OnRemove(object sender, RoutedEventArgs args)
+    {
+        if (((Button)sender).DataContext is not WatermarkRow row) return;
+        int index = _rows.IndexOf(row);
+        _rows.Remove(row);
+        if (_rows.Count > 0 && Selected == null) Queue.SelectedIndex = Math.Min(index, _rows.Count - 1);
+        RefreshQueue();
+    }
+
+    private void OnClear(object sender, RoutedEventArgs args)
+    {
+        _rows.Clear();
+        RefreshQueue();
+    }
+
+    private void RefreshQueue()
+    {
+        int horizontal = 0, vertical = 0, missing = 0;
+        bool landscapeReady = WatermarkPresetStore.IsReady(Preset, false), portraitReady = WatermarkPresetStore.IsReady(Preset, true);
+        foreach (var row in _rows)
+        {
+            if (row.Item.Skipped) { row.SetStatus(this, "跳过"); continue; }
+            bool portrait = row.Item.Portrait;
+            if (portrait) vertical++; else horizontal++;
+            if (portrait ? portraitReady : landscapeReady) row.SetStatus(this, "待处理");
+            else { row.SetStatus(this, portrait ? "缺竖版水印" : "缺横版水印", warning: true); missing++; }
+        }
+        Stats.Text = $"横版 {horizontal} 张   ·   竖版 {vertical} 张" + (missing > 0 ? $"   ·   缺水印 {missing} 张" : "");
+        Feedback.Text = missing > 0 ? $"{missing} 张缺少对应水印，请补齐或跳过" : $"待处理 {horizontal + vertical} 张";
+        QueueCaption.Text = $"图片队列   {_rows.Count}";
+        SetBusy(_busy);
+        LayoutPreview();
+    }
+}

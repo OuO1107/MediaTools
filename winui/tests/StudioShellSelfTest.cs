@@ -81,6 +81,9 @@ internal static class StudioShellSelfTest
         favorites.Normalize();
         Check(favorites.Workspace.FavoriteLuts.SequenceEqual(new[] { offline, "builtin:sony-slog3-rec709" }), "收藏路径规范化，保留离线绝对路径与已知内置身份");
         var candidate = service.Snapshot;
+        candidate.Shell.LastPage = "watermark";
+        service.Save(candidate);
+        Check(new SettingsService(store).Snapshot.Shell.LastPage == "watermark", "批量水印支持重启恢复");
         candidate.Shell.LastPage = "lut"; candidate.Shell.Width = 700; candidate.ThemeMode = "Light";
         service.Save(candidate);
         var restored = new SettingsService(store).Snapshot;
@@ -251,6 +254,20 @@ internal static class StudioShellSelfTest
             "#4 LUT 页由页面自行接管，壳层不抢");
         Check(shell.Contains("NavigateTo(\"sorter\", folder.Path)", StringComparison.Ordinal),
             "#4 概览页拖入文件夹仍正常载入素材整理");
+        Check(StudioPages.Order.SequenceEqual(new[] { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings" })
+            && StudioPages.Title("watermark") == "批量水印" && StudioPages.Title("bosskey") == "老板键",
+            "命令面板与 Alt 数字键按八页顺序排列");
+        var navButtons = XDocument.Parse(xaml).Descendants().Where(node => node.Name.LocalName == "ToggleButton");
+        string[] NavTags(string click) => navButtons.Where(node => (string?)node.Attribute("Click") == click)
+            .Select(node => (string?)node.Attribute("Tag") ?? "").ToArray();
+        Check(NavTags("OnRailClick").SequenceEqual(StudioPages.Order)
+            && NavTags("OnTopNavClick").SequenceEqual(StudioPages.Order[..^1]), "侧栏和顶栏按页面顺序排列");
+        Check(commands.Contains("args.Key <= VirtualKey.Number8", StringComparison.Ordinal)
+            && shell.Contains("ContentFrame.Content is not Pages.WatermarkPage", StringComparison.Ordinal), "Alt+8 可达设置，水印页自行接收拖放");
+        var home = XDocument.Load(Path.Combine(root, @"winui\src\MediaTools.WinUI\Pages\HomePage.xaml"));
+        var entries = home.Descendants().Where(node => (string?)node.Attribute("Tag") == "watermark").ToList();
+        Check(entries.Count == 2 && entries.All(node => (string?)node.Attribute("Click") == "OnNavigate")
+            && entries.Any(node => (string?)node.Attribute("Drop") == "OnWatermarkDrop"), "概览流程与卡片可进入水印，卡片支持拖放");
 
         // ── #3 老板键守护进程 ──
         Check(!protocol.Contains("await stream.ReadExactlyAsync", StringComparison.Ordinal),
