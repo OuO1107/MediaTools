@@ -166,7 +166,23 @@ namespace MediaTools.WinUI.Settings
             foreach (string? raw in paths)
             {
                 string trimmed = raw?.Trim() ?? string.Empty;
-                if (trimmed.Length > 0 && seen.Add(trimmed))
+                if (trimmed.Length == 0) continue;
+                if (trimmed.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!global::MediaTools.Services.Lut.BuiltInLuts.TryGetDescriptorByPath(trimmed, out var preset) || preset is null) continue;
+                    trimmed = "builtin:" + preset.Id;
+                }
+                else
+                {
+                    if (!Path.IsPathFullyQualified(trimmed) || trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0
+                        || trimmed.Contains('*') || trimmed.Contains('?') || !trimmed.EndsWith(".cube", StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        trimmed = Path.GetFullPath(trimmed);
+                    }
+                    catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException) { continue; }
+                }
+                if (seen.Add(trimmed))
                 {
                     result.Add(trimmed);
                     if (result.Count >= 200) break;

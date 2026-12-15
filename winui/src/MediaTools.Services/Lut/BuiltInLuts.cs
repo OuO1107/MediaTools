@@ -36,6 +36,7 @@ public static class BuiltInLuts
     };
 
     private static readonly object Gate = new();
+    private static readonly object Rec709Publication = new(), Lc709Publication = new();
     private static readonly Dictionary<string, CubeLut> Cache = new(StringComparer.OrdinalIgnoreCase);
 
     // 依据 Sony 官方技术文档 CIE 1931 色度坐标实时精确推导 3×3 色域转换矩阵：
@@ -59,14 +60,15 @@ public static class BuiltInLuts
         }
     }
 
-    public static bool TryGetDescriptorByPath(string? path, out BuiltInLutDescriptor? descriptor)
+    public static bool TryGetDescriptorByPath(string? path, out BuiltInLutDescriptor? descriptor, string? cacheDirectory = null)
     {
         descriptor = null;
         if (string.IsNullOrWhiteSpace(path)) return false;
-        string fileName = Path.GetFileName(path);
+        bool absolute = Path.IsPathFullyQualified(path) && !string.IsNullOrWhiteSpace(cacheDirectory);
         foreach (var item in All)
         {
-            if (string.Equals(fileName, item.FileName, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(path, "builtin:" + item.Id, StringComparison.OrdinalIgnoreCase)
+                || absolute && string.Equals(Path.GetFullPath(path), Path.GetFullPath(Path.Combine(cacheDirectory!, item.FileName)), StringComparison.OrdinalIgnoreCase))
             {
                 descriptor = item;
                 return true;
@@ -75,18 +77,12 @@ public static class BuiltInLuts
         return false;
     }
 
-    public static bool IsBuiltInCubePath(string? path) => TryGetDescriptorByPath(path, out _);
+    public static bool IsBuiltInCubePath(string? path, string? cacheDirectory = null) => TryGetDescriptorByPath(path, out _, cacheDirectory);
 
-    public static string FormatDisplayName(string? path)
+    public static string FormatDisplayName(string? path, string? cacheDirectory = null)
     {
         if (string.IsNullOrWhiteSpace(path)) return string.Empty;
-        if (path.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase))
-        {
-            string id = path["builtin:".Length..];
-            foreach (var item in All)
-                if (string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase)) return item.DisplayName;
-        }
-        return TryGetDescriptorByPath(path, out var descriptor) && descriptor is not null
+        return TryGetDescriptorByPath(path, out var descriptor, cacheDirectory) && descriptor is not null
             ? descriptor.DisplayName
             : Path.GetFileName(path);
     }
@@ -98,9 +94,19 @@ public static class BuiltInLuts
         foreach (var item in All)
             if (string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase)) { desc = item; break; }
 
+        lock (desc.Id == Slog3ToRec709Id ? Rec709Publication : Lc709Publication)
+            return PublishCube(desc, cacheDirectory);
+    }
+
+    private static string PublishCube(BuiltInLutDescriptor desc, string cacheDirectory)
+    {
         Directory.CreateDirectory(cacheDirectory);
         string path = Path.Combine(cacheDirectory, desc.FileName);
-        if (File.Exists(path) && new FileInfo(path).Length > 100_000) return path;
+        if (File.Exists(path))
+        {
+            try { if (CubeLut.Load(path).Size == 33) return path; }
+            catch (Exception error) when (error is InvalidDataException or FormatException or FileNotFoundException) { }
+        }
 
         CubeLut cube = Get(desc.Id);
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -118,7 +124,11 @@ public static class BuiltInLuts
                   .Append(v.Z.ToString("F6", CultureInfo.InvariantCulture)).Append('\n');
             }
             File.WriteAllText(temp, sb.ToString(), new UTF8Encoding(false));
-            File.Move(temp, path, overwrite: true);
+            try { File.Move(temp, path, overwrite: true); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException && File.Exists(path))
+            {
+                if (CubeLut.Load(path).Size != cube.Size) throw;
+            }
         }
         finally
         {

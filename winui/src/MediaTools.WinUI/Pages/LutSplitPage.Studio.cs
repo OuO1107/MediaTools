@@ -132,11 +132,11 @@ public sealed partial class LutSplitPage
         OriginalSideImage.Source = null; ResultSideImage.Source = null;
     }
 
-    private bool InputFocused() => FocusManager.GetFocusedElement(XamlRoot) is TextBox or NumberBox or PasswordBox;
+    private bool InputFocused() => MainWindow.IsEditing(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject);
 
     private void OnStudioKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (!_active || InputFocused()) return;
+        if (!_active || args.Handled || _flyoutOpen || InputFocused()) return;
         if (args.Key == BackslashKey) { _compare.Hold(true); UpdatePreviewVisibility(); args.Handled = true; }
         else if (args.Key == VirtualKey.Space) { OnPlayPause(sender, args); args.Handled = true; }
         else if (args.Key is VirtualKey.Left or VirtualKey.Right) { StepVideo((args.Key == VirtualKey.Left ? -1 : 1) * (ShiftHeld ? 10 : 1)); args.Handled = true; }
@@ -614,7 +614,7 @@ public sealed partial class LutSplitPage
         }
         _lutLibraryFolder = Path.GetFullPath(folderPath);
         RememberMedia(lutFolder: _lutLibraryFolder);
-        RefreshSiblingCubes(_inputPath);
+        if (!await RefreshSiblingCubesAsync(_inputPath)) return;
         if (_siblingCubes.Count == 0)
         {
             ShowError("未找到 .cube 文件", "所选文件夹及其子目录内没有可加载的 .cube LUT。");
@@ -625,11 +625,11 @@ public sealed partial class LutSplitPage
             await LoadLutAsync(_siblingCubes[0]);
     }
 
-    private void OnClearLutFolder(object sender, RoutedEventArgs args)
+    private async void OnClearLutFolder(object sender, RoutedEventArgs args)
     {
         _lutLibraryFolder = string.Empty;
         RememberMedia(lutFolder: string.Empty);
-        RefreshSiblingCubes(_inputPath);
+        await RefreshSiblingCubesAsync(_inputPath);
     }
 
     private void OnLutSearchChanged(object sender, TextChangedEventArgs args) => ApplyLutSearchFilter();
@@ -672,7 +672,7 @@ public sealed partial class LutSplitPage
         try
         {
             _settings.SaveDeferred(saved);
-            RefreshSiblingCubes(_inputPath);
+            RebuildSwitchItems(_inputPath, _lutLibraryFolder.Length > 0);
             MainWindow.ActiveShell?.ShowToast(added ? "已收藏 LUT（自动置顶）" : "已取消收藏");
         }
         catch (Exception error)
@@ -699,7 +699,7 @@ public sealed partial class LutSplitPage
         items = _lutSortMode switch
         {
             1 => items.OrderByDescending(i => i.IsFavorite).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase),
-            2 => items.OrderBy(i => i.RecentRank).ThenByDescending(i => i.IsFavorite).ThenBy(i => i.DefaultOrder),
+            2 => items.OrderByDescending(item => item.IsFavorite).ThenBy(item => item.RecentRank).ThenBy(item => item.DefaultOrder),
             _ => items.OrderByDescending(i => i.IsFavorite).ThenBy(i => i.DefaultOrder)
         };
 
@@ -721,7 +721,7 @@ public sealed partial class LutSplitPage
         if (idx >= 0) SiblingLutList.ScrollIntoView(_visibleSwitchItems[idx]);
     }
 
-    private void OnLutFlyoutOpened(object sender, object args)
+    private async void OnLutFlyoutOpened(object sender, object args)
     {
         _flyoutOpen = true;
         _preFlyoutLutPath = _inputPath;
@@ -729,9 +729,8 @@ public sealed partial class LutSplitPage
         _preFlyoutSlog3Base = _slog3BaseEnabled;
         _flyoutAuditioned = false;
         _flyoutRevertRequested = false;
-        RefreshSiblingCubes(_inputPath);
-        SyncFlyoutSelectionToActive();
         LutSearchBox?.Focus(FocusState.Programmatic);
+        if (await RefreshSiblingCubesAsync(_inputPath) && _flyoutOpen) SyncFlyoutSelectionToActive();
     }
 
     private async void OnLutFlyoutClosed(object sender, object args)
@@ -751,7 +750,7 @@ public sealed partial class LutSplitPage
         if (_flyoutAuditioned && _active && _inputPath.Length > 0)
             RememberMedia(lut: _inputPath);
         _flyoutAuditioned = false;
-        if (_active && _inputPath.Length > 0) RefreshSiblingCubes(_inputPath);
+        if (_active && _inputPath.Length > 0) await RefreshSiblingCubesAsync(_inputPath);
         UpdateControls();
     }
 
@@ -765,22 +764,19 @@ public sealed partial class LutSplitPage
             "original" => OriginalModeButton,
             _ => ColorModeButton
         };
-        SelectMode(targetMode);
-        _slog3BaseEnabled = _preFlyoutSlog3Base;
-        UpdateSlog3BaseVisual();
         if (!string.IsNullOrWhiteSpace(_preFlyoutLutPath) && File.Exists(_preFlyoutLutPath))
         {
-            if (!string.Equals(_inputPath, _preFlyoutLutPath, StringComparison.OrdinalIgnoreCase))
-                await LoadLutAsync(_preFlyoutLutPath, restoring: true);
-            else
-            {
-                UpdateParameterText();
-                if (HasReference) QueuePreview();
-            }
+            int restoreVersion = _lutVersion + 1;
+            await LoadLutAsync(_preFlyoutLutPath, restoring: true, audition: (targetMode, _preFlyoutSlog3Base));
+            if (!_active || !_lutReady || _lutVersion != restoreVersion) return;
         }
         else if (!string.IsNullOrWhiteSpace(_inputPath))
         {
             _inputPath = string.Empty;
+            _lutLoad?.Cancel();
+            SelectMode(targetMode);
+            _slog3BaseEnabled = _preFlyoutSlog3Base;
+            UpdateSlog3BaseVisual();
             _lutReady = false;
             _cachedCube = null;
             LutPathText.Text = "未加载 LUT（拖入文件/文件夹或选择）";
@@ -789,17 +785,22 @@ public sealed partial class LutSplitPage
             UpdateParameterText();
             if (HasReference) QueuePreview();
         }
-        RefreshSiblingCubes(_inputPath);
+        if (!await RefreshSiblingCubesAsync(_inputPath)) return;
         UpdateControls();
         MainWindow.ActiveShell?.ShowToast("已按 Esc 还原至预览前 LUT");
     }
 
-    private async Task<string> ResolveSwitchItemPathAsync(string rawPath)
+    private async Task<string?> ResolveSwitchItemPathAsync(string rawPath)
     {
         if (rawPath.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase))
         {
             string id = rawPath["builtin:".Length..];
-            return await Task.Run(() => MediaTools.Services.Lut.BuiltInLuts.EnsureCubeFile(id, BuiltInLutDirectory()));
+            try { return await Task.Run(() => MediaTools.Services.Lut.BuiltInLuts.EnsureCubeFile(id, BuiltInLutDirectory())); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                if (_active) ShowError("内置 LUT 加载失败", error.Message);
+                return null;
+            }
         }
         return rawPath;
     }
@@ -844,7 +845,7 @@ public sealed partial class LutSplitPage
             LutSwitcherFlyout.Hide();
             if (chosen is not null)
             {
-                string resolved = await ResolveSwitchItemPathAsync(chosen.Path);
+                if (await ResolveSwitchItemPathAsync(chosen.Path) is not string resolved) return;
                 if (!string.Equals(resolved, _inputPath, StringComparison.OrdinalIgnoreCase))
                     await LoadLutAsync(resolved);
                 else
@@ -868,7 +869,7 @@ public sealed partial class LutSplitPage
         {
             await Task.Delay(110, cts.Token);
             if (cts.IsCancellationRequested || !_active || !_flyoutOpen) return;
-            string resolved = await ResolveSwitchItemPathAsync(path);
+            if (await ResolveSwitchItemPathAsync(path) is not string resolved) return;
             if (cts.IsCancellationRequested || !_active || !_flyoutOpen) return;
             _flyoutAuditioned = true;
             await LoadLutAsync(resolved, fromFlyoutPreview: true);
@@ -886,9 +887,17 @@ public sealed partial class LutSplitPage
         }
     }
 
-    private void RefreshSiblingCubes(string activePath)
+    private int _libraryVersion;
+
+    private async Task<bool> RefreshSiblingCubesAsync(string activePath)
     {
+        int version = ++_libraryVersion;
+        long navigation = _navigationVersion;
+        string folder = _lutLibraryFolder;
+        var library = await Task.Run(() => ReadCubeDirectory(folder, activePath));
+        if (!_active || Shutdown.IsCancellationRequested || version != _libraryVersion || navigation != _navigationVersion) return false;
         _siblingCubes.Clear();
+        _siblingCubes.AddRange(library.Files);
         if (!string.IsNullOrWhiteSpace(activePath))
         {
             _recentCubes.RemoveAll(p => string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase));
@@ -896,17 +905,24 @@ public sealed partial class LutSplitPage
             if (_recentCubes.Count > 10) _recentCubes.RemoveRange(10, _recentCubes.Count - 10);
         }
 
-        bool hasLibrary = !string.IsNullOrWhiteSpace(_lutLibraryFolder) && Directory.Exists(_lutLibraryFolder)
-            && (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(_lutLibraryFolder));
+        RebuildSwitchItems(activePath, library.HasLibrary);
+        return true;
+    }
+
+    private static (List<string> Files, bool HasLibrary) ReadCubeDirectory(string folder, string activePath)
+    {
+        var files = new List<string>();
+        bool hasLibrary = !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder)
+            && (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(folder));
 
         if (hasLibrary)
         {
             try
             {
                 var options = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true };
-                foreach (string file in Directory.EnumerateFiles(_lutLibraryFolder, "*.cube", options)
-                    .OrderBy(p => Path.GetRelativePath(_lutLibraryFolder, p), StringComparer.OrdinalIgnoreCase).Take(500))
-                    _siblingCubes.Add(file);
+                foreach (string file in Directory.EnumerateFiles(folder, "*.cube", options)
+                    .OrderBy(path => Path.GetRelativePath(folder, path), StringComparer.OrdinalIgnoreCase))
+                    files.Add(file);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
@@ -919,13 +935,18 @@ public sealed partial class LutSplitPage
                     && (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(dir)))
                 {
                     foreach (string file in Directory.EnumerateFiles(dir, "*.cube", SearchOption.TopDirectoryOnly)
-                        .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).Take(200))
-                        _siblingCubes.Add(file);
+                        .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+                        files.Add(file);
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
 
+        return (files, hasLibrary);
+    }
+
+    private void RebuildSwitchItems(string activePath, bool hasLibrary)
+    {
         _allSwitchItems.Clear();
         var favorites = new HashSet<string>(_settings.Snapshot.Workspace.FavoriteLuts, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -938,10 +959,11 @@ public sealed partial class LutSplitPage
         }
 
         // 1. 当前导入目录或同目录的 .cube
+        string builtInDir = BuiltInLutDirectory();
         foreach (string p in _siblingCubes)
         {
             if (!seen.Add(p)) continue;
-            bool isBuiltIn = MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p);
+            bool isBuiltIn = MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p, builtInDir);
             string tag;
             if (string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase)) tag = "当前";
             else if (isBuiltIn) tag = "内置";
@@ -951,17 +973,17 @@ public sealed partial class LutSplitPage
                 tag = string.IsNullOrEmpty(relDir) ? "目录" : relDir;
             }
             else tag = "同目录";
-            _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p), tag,
+            _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p, builtInDir), tag,
                 favorites.Contains(p), isBuiltIn, RecentRankOf(p), order++));
         }
         // 2. 跨目录收藏的 LUT（即便切换了目录也能随时在 ★ 收藏里切回）
         foreach (string p in _settings.Snapshot.Workspace.FavoriteLuts)
         {
-            if ((p.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase) || File.Exists(p)) && seen.Add(p))
+            if ((MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p) || File.Exists(p)) && seen.Add(p))
             {
-                bool isBuiltIn = p.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase) || MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p);
+                bool isBuiltIn = MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p, builtInDir);
                 string tag = string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase) ? "当前" : isBuiltIn ? "内置" : "收藏";
-                _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p), tag,
+                _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p, builtInDir), tag,
                     true, isBuiltIn, RecentRankOf(p), order++));
             }
         }
@@ -970,18 +992,17 @@ public sealed partial class LutSplitPage
         {
             if (File.Exists(p) && seen.Add(p))
             {
-                bool isBuiltIn = MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p);
-                _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p),
+                bool isBuiltIn = MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p, builtInDir);
+                _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p, builtInDir),
                     isBuiltIn ? "内置" : "最近", favorites.Contains(p), isBuiltIn, RecentRankOf(p), order++));
             }
         }
         // 4. 始终列出 2 个内置 Sony S-Log3 官方还原 LUT（供「内置」筛选及方向键盲刷）
-        string builtInDir = BuiltInLutDirectory();
         foreach (var preset in MediaTools.Services.Lut.BuiltInLuts.All)
         {
             string expectedPath = Path.Combine(builtInDir, preset.FileName);
             string keyPath = File.Exists(expectedPath) ? expectedPath : "builtin:" + preset.Id;
-            if (seen.Any(p => string.Equals(Path.GetFileName(p), preset.FileName, StringComparison.OrdinalIgnoreCase)
+            if (seen.Any(p => string.Equals(p, expectedPath, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(p, "builtin:" + preset.Id, StringComparison.OrdinalIgnoreCase))) continue;
             seen.Add(keyPath);
             string tag = string.Equals(expectedPath, activePath, StringComparison.OrdinalIgnoreCase) ? "当前" : "内置";
@@ -1034,7 +1055,7 @@ public sealed partial class LutSplitPage
         LutSwitcherFlyout.Hide();
         if (args.ClickedItem is CubeSwitchItem item)
         {
-            string resolved = await ResolveSwitchItemPathAsync(item.Path);
+            if (await ResolveSwitchItemPathAsync(item.Path) is not string resolved) return;
             if (!string.Equals(resolved, _inputPath, StringComparison.OrdinalIgnoreCase))
                 await LoadLutAsync(resolved);
             else

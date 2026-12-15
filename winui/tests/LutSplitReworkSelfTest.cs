@@ -45,6 +45,24 @@ internal static class LutSplitReworkSelfTest
 
         StaticChecks(root);
         string cube = CubeChecks(evidence);
+        string cache = Path.Combine(evidence, "BuiltInLuts");
+        foreach (var preset in BuiltInLuts.All)
+        {
+            string alias = "builtin:" + preset.Id;
+            string foreign = Path.Combine(evidence, preset.FileName);
+            File.Copy(cube, foreign);
+            Check(BuiltInLuts.IsBuiltInCubePath(alias) && BuiltInLuts.FormatDisplayName(alias) == preset.DisplayName
+                && BuiltInLuts.IsBuiltInCubePath(Path.Combine(cache, preset.FileName), cache)
+                && !BuiltInLuts.IsBuiltInCubePath(foreign, cache) && BuiltInLuts.FormatDisplayName(foreign, cache) == preset.FileName,
+                "已知 ID 和可信缓存保留内置身份，同名目录文件独立 " + preset.Id);
+        }
+        var generated = new string[12];
+        Parallel.For(0, generated.Length, index => generated[index] = BuiltInLuts.EnsureCubeFile(BuiltInLuts.All[index % 2].Id, cache));
+        Check(generated.Distinct().Count() == 2 && generated.Distinct().All(path => CubeLut.Load(path).Values.Length == 35937)
+            && !Directory.EnumerateFiles(cache, "*.tmp").Any(), "12 路并发冷启动复用两份完整内置 LUT，无临时残留");
+        using (FileStream truncated = File.OpenWrite(generated[0])) truncated.SetLength(112000);
+        string repaired = BuiltInLuts.EnsureCubeFile(BuiltInLuts.All[0].Id, cache);
+        Check(CubeLut.Load(repaired).Values.Length == 35937, "截断至 112000 字节的缓存自动重建为 35937 点");
         PreviewChecks(evidence, cube);
         FrameChecks(evidence, ffmpeg);
         ExportChecks(evidence, cube);
@@ -60,6 +78,14 @@ internal static class LutSplitReworkSelfTest
         static string Read(string path) => File.ReadAllText(path).Replace("\r\n", "\n");
         string xaml = Read(Path.Combine(pages, "LutSplitPage.xaml"));
         string page = Read(Path.Combine(pages, "LutSplitPage.xaml.cs"));
+        string studio = Read(Path.Combine(pages, "LutSplitPage.Studio.cs"));
+        Check(studio.Contains("MainWindow.IsEditing(FocusManager.GetFocusedElement") && studio.Contains("args.Handled || _flyoutOpen || InputFocused()"), "下拉框、复合输入、弹窗和已处理键不触发局部播放");
+        Check(studio.Contains("Task.Run(() => ReadCubeDirectory") && !studio.Contains(".Take(500)"), "后台读完整 LUT 目录，支持超过五百项");
+        Check(studio.Contains("2 => items.OrderByDescending(item => item.IsFavorite).ThenBy(item => item.RecentRank).ThenBy(item => item.DefaultOrder)"),
+            "最近使用排序先将收藏置顶，组内再比较最近使用名次和原顺序");
+        int restore = page.IndexOf("_slog3BaseEnabled = previous.Slog3 && !isBuiltIn", StringComparison.Ordinal);
+        Check(studio.Contains("audition: (targetMode, _preFlyoutSlog3Base)") && restore > page.IndexOf("_cachedCube = cube;", StringComparison.Ordinal)
+            && restore < page.IndexOf("QueuePreview();", restore, StringComparison.Ordinal), "Esc 在版本校验和原 LUT 就绪后、预览前还原前置开关");
         string gpu = Read(Path.Combine(pages, "LutSplitPage.Gpu.cs"));
         string frameRenderer = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/LutFrameRenderer.cs"));
         string engine = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/GpuLutPreviewEngine.cs"));

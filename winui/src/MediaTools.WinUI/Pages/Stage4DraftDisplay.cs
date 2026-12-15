@@ -24,10 +24,10 @@ internal sealed partial class Stage4DraftDisplay : DraftEntry, INotifyPropertyCh
     public string ParentSubtitle => ParentName.Length > 0 ? "所属：" + ParentName : "";
     public bool HasError => Timeline.Error.Length > 0 || _fallbackError.Length > 0;
     public bool HasFlags => Timeline.Flags.Count > 0;
-    public bool IsConvertible => !HasError && Timeline.Clips.Count > 0;
+    public bool IsConvertible => !HasError && Timeline.HasExportableSegment;
     public double DurationSeconds => Timeline.Duration;
     public int ClipCount => Timeline.Clips.Count;
-    public string StatusBadgeText => HasError ? "异常" : Timeline.Flags.Count > 0 ? $"{Timeline.Flags.Count} 标" : "";
+    public string StatusBadgeText => HasError ? "异常" : ClipCount > 0 && !IsConvertible ? "缺素材" : Timeline.Flags.Count > 0 ? $"{Timeline.Flags.Count} 标" : "";
 
     internal static Stage4DraftDisplay Create(DraftEntry draft)
     {
@@ -39,7 +39,8 @@ internal sealed partial class Stage4DraftDisplay : DraftEntry, INotifyPropertyCh
             Title = draft.Title, JsonPath = draft.JsonPath, ProjectPath = draft.ProjectPath,
             OutputDirectory = draft.OutputDirectory, Subtitle = draft.Subtitle,
             IsSubTimeline = draft.IsSubTimeline, Modified = draft.Modified,
-            ParentName = ExtractProjectName(draft.ProjectPath)
+            ParentTimelinePath = draft.ParentTimelinePath,
+            ParentName = ExtractProjectName(draft.IsSubTimeline ? draft.ParentTimelinePath : draft.ProjectPath)
         };
         display.Timeline = Stage4Timeline.Read(draft.JsonPath);
         display.Metadata = (display.Timeline.Duration > 0 ? display.Timeline.DurationText : "时长未知")
@@ -56,7 +57,8 @@ internal sealed partial class Stage4DraftDisplay : DraftEntry, INotifyPropertyCh
             Title = draft.Title, JsonPath = draft.JsonPath, ProjectPath = draft.ProjectPath,
             OutputDirectory = draft.OutputDirectory, Subtitle = "预览失败：" + errorMessage,
             IsSubTimeline = draft.IsSubTimeline, Modified = draft.Modified,
-            ParentName = ExtractProjectName(draft.ProjectPath),
+            ParentTimelinePath = draft.ParentTimelinePath,
+            ParentName = ExtractProjectName(draft.IsSubTimeline ? draft.ParentTimelinePath : draft.ProjectPath),
             _fallbackError = errorMessage,
             Metadata = "预览失败 · " + draft.Modified.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)
         };

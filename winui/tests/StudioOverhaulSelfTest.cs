@@ -150,6 +150,40 @@ internal static class StudioOverhaulSelfTest
         Check(!conflict.Success && conflict.Copied == 0 && new FileInfo(conflictSource).Length == 11 && new FileInfo(conflictTarget).Length == 23, "同名冲突不覆盖也不删除源文件");
         Check(conflict.Files.Single().TargetPath == conflictTarget, "目标目录复用既有批次名清理规则");
         PreserveSortInput(fixture, "261211 - 副本");
+        string burst = Path.Combine(fixture, "burst");
+        string burstSource = Directory.CreateDirectory(Path.Combine(burst, "source")).FullName;
+        string burstTarget = Directory.CreateDirectory(Path.Combine(burst, "target")).FullName;
+        for (int index = 0; index < 324; index++) File.WriteAllBytes(Path.Combine(burstSource, index + ".jpg"), new byte[128]);
+        var burstService = new CardIngestService(burstTarget, () => clock, _ => "burst", dataDirectory: Path.Combine(burst, "state"));
+        var callbacks = new List<IngestProgress>();
+        var buffer = new IngestProgressBuffer();
+        using var afterLast = new CancellationTokenSource();
+        int published = 0;
+        var batch = await burstService.StartAsync(burstSource, burstService.GetDestination(clock), update =>
+        {
+            callbacks.Add(update);
+            buffer.Report(update);
+            if (update.FileCompleted && ++published == 324) afterLast.Cancel();
+            if (callbacks.Count % 19 == 0) Thread.Sleep(2);
+        }, afterLast.Token, options: new IngestOptions(CopyAndSort: false));
+        var recentEvents = buffer.DrainCompleted();
+        int regressions = callbacks.Zip(callbacks.Skip(1)).Count(pair => pair.First.BatchCopiedBytes > pair.Second.BatchCopiedBytes);
+        Console.WriteLine($"P2-08 regressions={regressions} P2-09 published={published} retained={recentEvents.Length}");
+        Check(regressions == 0 && callbacks.Last().BatchCopiedBytes == 324 * 128, "四路小文件拷贝回调单调递增且总字节准确");
+        Check(recentEvents.Length == 240 && recentEvents.Last().Index == published && published == 324, "切页期间队列只留240项，累计已落盘仍为324项");
+        using var partialVerify = new CancellationTokenSource();
+        await burstService.VerifyAsync(batch, update => { if (update.FileCompleted) partialVerify.Cancel(); }, partialVerify.Token);
+        string retryNotice = batch.VerificationError;
+        int rechecked = 0;
+        await burstService.VerifyAsync(batch, update => { if (update.FileCompleted) rechecked++; }, CancellationToken.None);
+        Console.WriteLine($"P2-07 verified={batch.AllVerified} cancelled={batch.Cancelled} successful={IngestResultPresentation.IsSuccessful(batch)} P2-10 {retryNotice} rechecked={rechecked}");
+        Check(afterLast.IsCancellationRequested && batch.AllVerified && IngestResultPresentation.IsSuccessful(batch), "末件取消后完整校验通过恢复完成状态");
+        Check(retryNotice.Contains("重新校验全批") && rechecked == 324, "中断提示与全批重新校验范围一致");
+        using (var damagedCopy = File.OpenWrite(batch.Files.First().Destination)) damagedCopy.WriteByte(1);
+        var checkedFiles = new List<IngestProgress>();
+        await burstService.VerifyAsync(batch, update => { if (update.FileCompleted) checkedFiles.Add(update); }, CancellationToken.None);
+        Check(checkedFiles.Count == 324 && checkedFiles[0].VerifiedCount == 0 && checkedFiles.Last().VerifiedCount == 323,
+            "混合副本复验仅统计本轮通过项，已处理324项，已通过323项");
         string cancelRoot = Path.Combine(fixture, "cancel");
         Directory.CreateDirectory(Path.Combine(cancelRoot, "source"));
         Directory.CreateDirectory(Path.Combine(cancelRoot, "output"));
@@ -161,6 +195,21 @@ internal static class StudioOverhaulSelfTest
         Check(stopped.Files.Single().ResultText.Contains("已取消") && !IngestResultPresentation.IsSuccessful(stopped), "取消批次中文显示且不会误报成功");
         Check(IngestResultPresentation.RetainedCopyPercent(stopped) == 0, "取消未发布文件不沿用前一批100%进度");
         Check(!Directory.GetFiles(Path.Combine(cancelRoot, "output"), "*.tmp", SearchOption.AllDirectories).Any() && !File.Exists(stopped.Files.Single().Destination), "取消时清理自有临时文件且不发布半份正式文件");
+        await cancelService.RetryAsync(stopped, stopped.Files.Single(), _ => { }, CancellationToken.None);
+        var damaged = stopped.Files.Single();
+        using (var copy = File.OpenWrite(damaged.Destination)) copy.WriteByte(1);
+        await cancelService.VerifyAsync(stopped, _ => { }, CancellationToken.None);
+        var hashes = (damaged.SourceSha256, damaged.DestinationSha256);
+        using var interrupt = new CancellationTokenSource();
+        await cancelService.VerifyAsync(stopped, _ => interrupt.Cancel(), interrupt.Token);
+        var reopened = await cancelService.LoadManifestAsync(stopped.ManifestPaths.Single());
+        var retainedCopy = reopened.Files.Single();
+        Check(interrupt.IsCancellationRequested && reopened.VerificationState == IngestVerificationState.Incomplete
+            && retainedCopy.State == IngestState.Corrupt && retainedCopy.CanRetry && hashes.Item1 != hashes.Item2
+            && hashes == (retainedCopy.SourceSha256, retainedCopy.DestinationSha256), "坏件复验取消后重开仍可补拷且保留双摘要");
+        await cancelService.RetryAsync(reopened, retainedCopy, _ => { }, CancellationToken.None);
+        await cancelService.VerifyAsync(reopened, _ => { }, CancellationToken.None);
+        Check(reopened.AllVerified, "坏件重开单项补拷后完整复验通过");
         Check(TimelinePageSupport.DescribeFailure("转换失败：videoeditor.dll，" + new string('路', 500)).Length < 100, "加密草稿失败摘要简短且可行动");
         string settingsDirectory = Path.Combine(fixture, "settings");
         var settings = new SettingsService(new JsonSettingsStore(settingsDirectory));
@@ -369,11 +418,36 @@ internal static class StudioOverhaulSelfTest
         var range = new { start = 0, duration = 400000 };
         var media = new { id = "v", type = "video", path = Path.Combine(SortInput(fixture, "方向"), "320x180.mp4"), width = 320, height = 180, duration = 400000 };
         var clip = new { id = "c", material_id = "v", target_timerange = range, source_timerange = range, speed = 1.0 };
-        File.WriteAllText(draft, JsonSerializer.Serialize(new { fps = 25, duration = 400000, materials = new { videos = new[] { media } },
-            tracks = new[] { new { type = "video", segments = new[] { clip } } } }));
+        string music = Path.Combine(fixture, "music.wav");
+        Check(RunMediaTool("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", music).ExitCode == 0, "生成独立配乐");
+        var audio = new { id = "a", type = "audio", path = music, duration = 1000000 };
+        var videoTrack = new { type = "video", segments = new[] { clip } };
+        var musicTrack = new { type = "audio", segments = new[] { new { id = "music", material_id = "a", target_timerange = range, source_timerange = range } } };
+        void WriteDraft(params object[] tracks) => File.WriteAllText(draft, JsonSerializer.Serialize(new {
+            fps = 29.97, duration = 400000, draft_canvas_config = new { width = 1080, height = 1920 },
+            materials = new { videos = new[] { media }, audios = new[] { audio } }, tracks }));
+        WriteDraft(videoTrack, musicTrack);
         var conversion = new ResolveConversionService().Convert(request);
         Check(conversion.Success && File.Exists(conversion.SummaryPath) && File.Exists(conversion.Summary.FinalXml)
             && File.Exists(conversion.Summary.BackupXml) && File.Exists(conversion.Summary.PureVideoXml), "明文草稿导出三种 XML 和摘要 " + conversion.Message);
+        static System.Xml.Linq.XElement SequenceMedia(string path) => System.Xml.Linq.XDocument.Load(path).Root!.Element("sequence")!.Element("media")!;
+        static int Clips(System.Xml.Linq.XElement sequence, string kind) => sequence.Element(kind)!.Elements("track").SelectMany(track => track.Elements("clipitem")).Count();
+        var outputs = new[] { conversion.Summary.FinalXml, conversion.Summary.BackupXml, conversion.Summary.PureVideoXml }.Select(SequenceMedia).ToArray();
+        Check(outputs.All(sequence => {
+            var format = sequence.Element("video")!.Element("format")!.Element("samplecharacteristics")!;
+            return (int)format.Element("width")! == 1080 && (int)format.Element("height")! == 1920;
+        }), "三种 XML 均保留竖版画布 1080×1920");
+        Check(outputs.All(sequence => Clips(sequence, "video") == 1) && outputs.Take(2).All(sequence => Clips(sequence, "audio") > 0)
+            && Clips(outputs[2], "audio") == 0, "带音频两版保留配乐，纯视频无独立音轨");
+        request.Timeline.Width = 1280;
+        request.Timeline.Height = 720;
+        WriteDraft(videoTrack, new { type = "audio", mute = true, segments = musicTrack.segments });
+        var manual = SequenceMedia(new ResolveConversionService().Convert(request).Summary.FinalXml);
+        Check((int)manual.Element("video")!.Element("format")!.Element("samplecharacteristics")!.Element("width")! == 1280
+            && Clips(manual, "audio") == 0, "手动覆盖尺寸优先且静音配乐不写入");
+        WriteDraft(musicTrack);
+        request.OutputTypes = "video_df";
+        Check(!new ResolveConversionService().Convert(request).Success, "仅配乐输入不能发布空的纯视频序列");
     }
 
     private static void CheckLegacy(string fixture)

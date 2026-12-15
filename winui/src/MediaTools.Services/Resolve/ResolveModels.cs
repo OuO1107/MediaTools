@@ -10,6 +10,7 @@ namespace MediaTools.Modules.Resolve
         public string Title { get; set; }
         public string JsonPath { get; set; }
         public string ProjectPath { get; set; }
+        public string ParentTimelinePath { get; set; } = string.Empty;
         public string OutputDirectory { get; set; }
         public string Subtitle { get; set; }
         public bool IsSubTimeline { get; set; }
@@ -144,6 +145,7 @@ namespace MediaTools.Modules.Resolve
         public int? Width { get; set; }
         public int? Height { get; set; }
         public bool IncludeVideoAudio { get; set; } = true;
+        internal bool IncludeAudioTracks { get; set; } = true;
         public bool IncludeMarkers { get; set; } = true;
     }
 
