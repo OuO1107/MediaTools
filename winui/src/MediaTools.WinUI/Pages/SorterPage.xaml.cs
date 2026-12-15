@@ -513,7 +513,7 @@ namespace MediaTools.WinUI.Pages
             CategoryShareBar.SetCounts(null);
         }
 
-        private void ShowState(SorterViewState state)
+        private void ShowState(SorterViewState state, bool keepPreview = false)
         {
             _viewState = state;
             RunningStateText.Text = state switch
@@ -525,7 +525,7 @@ namespace MediaTools.WinUI.Pages
             };
             if (state == SorterViewState.Waiting)
             {
-                _scanPreview = Array.Empty<MediaFile>();
+                if (!keepPreview) _scanPreview = Array.Empty<MediaFile>();
                 _activeCategoryFilter = null;
                 SyncCategoryFilterButtons();
                 if (HoverInspectorBar is not null) HoverInspectorBar.Visibility = Visibility.Collapsed;
@@ -919,8 +919,13 @@ namespace MediaTools.WinUI.Pages
             }
             finally
             {
-                ShowState(SorterViewState.Waiting);
-                if (_scanPreview.Count > 0) ShowScanPreview(_scanPreview);
+                ShowState(SorterViewState.Waiting, keepPreview: true);
+                if (_scanPreview.Count > 0)
+                {
+                    ShowScanPreview(_scanPreview);
+                    if (VisualizationHost.HiddenGroupCount > 0)
+                        ScanStateText.Text += " · 画布仅预览前 96 组，完整分组见下方清单";
+                }
                 else VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty, ScanStateText.Text);
                 EndOperation();
                 // 扫描忙时跳过的共享通知在此补同步，不能保留过期扫描。
