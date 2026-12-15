@@ -11,7 +11,8 @@ namespace MediaTools.Services.Watermark;
 
 public static class WatermarkOutputPlanner
 {
-    public const string OutputFolder = "已加水印";
+    public const string OutputFolder = "水印";
+    private static bool IsOutputFolder(string name) => name is OutputFolder or "已加水印";
     public static readonly IReadOnlyList<string> Extensions = [".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif"];
 
     public static IEnumerable<(string Path, string? Root)> Expand(IEnumerable<string> inputs, CancellationToken token)
@@ -22,7 +23,7 @@ public static class WatermarkOutputPlanner
         {
             if (string.IsNullOrWhiteSpace(input)) continue;
             string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(input));
-            if (root.Split(Path.DirectorySeparatorChar).Contains(OutputFolder, StringComparer.OrdinalIgnoreCase)) continue;
+            if (root.Split(Path.DirectorySeparatorChar).Any(IsOutputFolder)) continue;
             var pending = new Stack<string>();
             pending.Push(root);
             while (pending.TryPop(out string? path))
@@ -31,7 +32,7 @@ public static class WatermarkOutputPlanner
                 if (!seen.Add(path)) continue;
                 if (Directory.Exists(path))
                 {
-                    if (Path.GetFileName(path).Equals(OutputFolder, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (IsOutputFolder(Path.GetFileName(path))) continue;
                     foreach (string child in Directory.EnumerateFileSystemEntries(path, "*", options))
                     {
                         token.ThrowIfCancellationRequested();
@@ -85,7 +86,7 @@ public static class WatermarkOutputPlanner
     {
         var pending = new List<(WatermarkQueueItem Item, string Temp, string Target)>();
         var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var preset = options.ActivePreset;
+        var preset = options.ActivePreset ?? throw new InvalidOperationException("请先导入水印。");
         if (preset.Opacity <= 0) throw new InvalidOperationException("请提高水印不透明度。");
         if (items.Any(item => !item.Skipped && !WatermarkPresetStore.IsReady(preset, item.Portrait)))
             throw new InvalidOperationException("缺少对应方向的水印，请先补齐或跳过。");

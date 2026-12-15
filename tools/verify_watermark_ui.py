@@ -17,7 +17,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 PROJECT = Path(__file__).resolve().parents[1]
 APP = PROJECT / 'winui/src/MediaTools.WinUI/bin/x64/Release/net10.0-windows10.0.26100.0/win-x64/MediaTools.WinUI.exe'
-EVIDENCE = PROJECT / 'evidence/watermark-1215'
+EVIDENCE = PROJECT / 'evidence/watermark-1216'
 ZONE = timezone(timedelta(hours=8))
 USER = native.WinDLL('user32', use_last_error=True)
 KERNEL = native.WinDLL('kernel32', use_last_error=True)
@@ -105,7 +105,7 @@ def fixtures(root):
         exif = Image.Exif()
         exif[274] = orientation
         image.save(photos / f'{name}.jpg', quality=95, exif=exif)
-    marked = photos / '已加水印'
+    marked = photos / '水印'
     marked.mkdir()
     image.save(marked / 'excluded.jpg')
     preset_id = uuid.uuid4()
@@ -167,7 +167,7 @@ def capture(root, proc, desktop, label):
     raise TimeoutError('隔离桌面没有返回可读截图。')
 
 
-def export(desktop, name, proc, env, root):
+def automate(desktop, name, proc, env, root, action):
     window_ids = visible_windows(desktop, proc.pid)
     if not window_ids:
         raise RuntimeError('没有找到隔离桌面窗口。')
@@ -175,17 +175,55 @@ def export(desktop, name, proc, env, root):
     $ErrorActionPreference = 'Stop'
     try {
         Add-Type -AssemblyName UIAutomationClient
-        $filter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'WatermarkStart')
+        function Find-WatermarkControl([string]$suffix) {
+            $filter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'Watermark' + $suffix)
+            $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $filter)
+        }
         foreach ($value in $env:WATERMARK_HWND.Split(',')) {
             $root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$value)
             if ($root.Current.ProcessId -ne [int]$env:WATERMARK_PID) { throw 'Unexpected PID' }
-            $start = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $filter)
-            if ($start -and $start.Current.IsEnabled) {
-                $start.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-                exit 0
+            $queue = Find-WatermarkControl 'Queue'
+            if (!$queue) { continue }
+            $action = $env:WATERMARK_ACTION
+            if ($action -eq 'middle' -or $action -eq 'bottom') {
+                $pattern = $queue.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+                $percent = if ($action -eq 'middle') { 41 } else { 100 }
+                $pattern.SetScrollPercent(-1, $percent)
+            } elseif ($action -eq 'saveAs') {
+                $save = Find-WatermarkControl 'SavePreset'
+                $save.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                Start-Sleep -Milliseconds 900
+                $inputBox = Find-WatermarkControl 'PresetName'
+                $inputBox.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('验收副本')
+                $confirm = $root.FindFirst([Windows.Automation.TreeScope]::Descendants,
+                    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '保存'))
+                $confirm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                Start-Sleep -Milliseconds 900
+            } elseif ($action -ne 'inspect') {
+                $button = Find-WatermarkControl $action
+                if (!$button.Current.IsEnabled) { throw "Disabled: $action" }
+                $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             }
+            Start-Sleep -Milliseconds 600
+            $bounds = $queue.Current.BoundingRectangle
+            $rows = foreach ($entry in $queue.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)) {
+                $current = $entry.Current
+                $rect = $current.BoundingRectangle
+                if ($current.IsOffscreen -or $rect.IsEmpty -or $rect.Bottom -le $bounds.Top -or $rect.Top -ge $bounds.Bottom) { continue }
+                if ($current.AutomationId -like 'WatermarkOverride_*' -or $current.Name -match '^(待处理|已完成|跳过|缺[横竖]版水印|失败)$') {
+                    @{name=$current.Name; top=$rect.Top-$bounds.Top; bottom=$bounds.Bottom-$rect.Bottom; height=$rect.Height; width=$rect.Width}
+                }
+            }
+            $scroll = $queue.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern).Current
+            $preview = (Find-WatermarkControl 'Preview').Current.BoundingRectangle
+            $result = @{height=$bounds.Height; rows=@($rows); view=$scroll.VerticalViewSize; percent=$scroll.VerticalScrollPercent;
+                        preview=@($preview.Left, $preview.Top, $preview.Width, $preview.Height); zoom=(Find-WatermarkControl 'Zoom').Current.Name;
+                        source=(Find-WatermarkControl 'SourcePath').Current.Name;
+                        output=(Find-WatermarkControl 'ExportPath').Current.Name; save=(Find-WatermarkControl 'SavePreset').Current.IsEnabled}
+            [IO.File]::WriteAllText((Join-Path $env:MEDIATOOLS_TEST_ROOT 'uia.json'), (ConvertTo-Json $result -Depth 5))
+            exit 0
         }
-        throw 'WatermarkStart unavailable'
+        throw 'WatermarkQueue unavailable'
     } catch {
         [IO.File]::WriteAllText((Join-Path $env:MEDIATOOLS_TEST_ROOT 'uia-error.txt'), $_.ToString())
         exit 1
@@ -194,14 +232,25 @@ def export(desktop, name, proc, env, root):
     powershell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
     command = [powershell, '-NoProfile', '-NonInteractive', '-EncodedCommand',
                base64.b64encode(automation.encode('utf-16-le')).decode('ascii')]
-    helper = create_process(name, command, dict(env, WATERMARK_PID=str(proc.pid), WATERMARK_HWND=','.join(map(str, window_ids))))
-    stop(helper, 15000)
-    folder = root / 'WatermarkFixture/已加水印'
+    helper = create_process(name, command, dict(env, WATERMARK_PID=str(proc.pid), WATERMARK_ACTION=action,
+                                                WATERMARK_HWND=','.join(map(str, window_ids))))
+    try:
+        stop(helper, 15000)
+    except RuntimeError:
+        if (root / 'uia-error.txt').exists():
+            raise RuntimeError((root / 'uia-error.txt').read_text(encoding='utf-8-sig'))
+        raise
+    return json.loads((root / 'uia.json').read_text(encoding='utf-8-sig'))
+
+
+def export(desktop, name, proc, env, root):
+    automate(desktop, name, proc, env, root, 'Start')
+    folder = root / 'WatermarkFixture/水印'
     for attempt in range(100):
         if len(list(folder.glob('*.jpg'))) == 5 and not list(folder.glob('*.part')):
             break
         time.sleep(0.2)
-    if len(list(folder.iterdir())) != 5 or (folder / '已加水印').exists():
+    if len(list(folder.iterdir())) != 5 or (folder / '水印').exists():
         raise RuntimeError('隔离目录中输出数量不符。')
     verified = {}
     for source in folder.parent.glob('*.jpg'):
@@ -223,6 +272,34 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def verify_queue(shot):
+    controls = shot['controls']
+    label = shot['file']
+    expected = 2 if label in ('compact.png', 'ClearPortrait.png', 'middle.png', 'bottom.png') else 4
+    target = {'middle.png': 50, 'bottom.png': 100}.get(label, 0 if expected == 2 else -1)
+    if abs(controls['view'] - expected * 25) > 0.1 or abs(controls['percent'] - target) > 0.1:
+        raise RuntimeError(f'{label} 队列未停在完整行边界：{controls["view"]}, {controls["percent"]}')
+    rows = controls['rows']
+    status = [row for row in rows if row['name'] != '单张方向']
+    if len(status) != expected:
+        raise RuntimeError(f'{label} 状态文字数量不符：{status}')
+    centers = [row['top'] + row['height'] / 2 for row in status]
+    pitch = (centers[-1] - centers[0]) / (expected - 1)
+    top, bottom = centers[0] - pitch / 2, centers[-1] + pitch / 2
+    visible = [row for row in rows if row['top'] < bottom and row['top'] + row['height'] > top]
+    choices = [row for row in visible if row['name'] == '单张方向']
+    if len(choices) != expected or any(abs(box['top'] + box['height'] / 2 - center) > 1 for box, center in zip(choices, centers)):
+        raise RuntimeError(f'{label} 下拉框与状态未逐行对齐：{visible}')
+    clearance = min((pitch - row['height']) / 2 for row in visible)
+    if clearance < 2 or any(row['top'] < top or row['top'] + row['height'] > bottom for row in visible):
+        raise RuntimeError(f'{label} 控件越过行边界：{visible}')
+    source = Path(controls['source'])
+    if not source.is_file() or Path(controls['output']) != source.parent / '水印' / source.name:
+        raise RuntimeError(f'{label} 路径不符。')
+    shot['visibleRows'] = expected
+    shot['minimumPadding'] = clearance
+
+
 def main():
     root = EVIDENCE / datetime.now(ZONE).strftime('ui-%Y%m%d-%H%M%S-%f')
     print(root, flush=True)
@@ -238,28 +315,62 @@ def main():
     if not desktop:
         raise native.WinError(native.get_last_error())
     try:
-        for label in ['contain', 'local']:
-            if label == 'local':
+        for label in ['contain', 'compact', 'zoom', 'pan', 'local']:
+            env['MEDIATOOLS_WATERMARK_PREVIEW'] = label
+            if label != 'contain':
                 settings = json.loads(config.read_text(encoding='utf-8-sig'))
-                settings['Watermark']['Presets'][0]['OverlayMode'] = 1
-                settings['ThemeMode'] = 'Dark'
+                if label == 'compact':
+                    settings['Shell'].update(Width=1090, Height=650, Maximized=False)
+                else:
+                    settings['Shell'].update(Width=1340, Height=940, Maximized=False)
+                    settings['Watermark']['Presets'][-1]['OverlayMode'] = 1
+                    settings['ThemeMode'] = 'Dark'
                 config.write_text(json.dumps(settings, ensure_ascii=False), encoding='utf-8')
             proc = create_process(name, [APP], env)
             try:
+                def interact(action):
+                    return automate(desktop, name, proc, env, root, action)
+
                 shot = capture(root, proc, desktop, label)
+                shot['controls'] = interact('inspect')
                 report['screenshots'].append(shot)
                 print(shot, flush=True)
+                if label == 'contain':
+                    controls = interact('saveAs')
+                    saved = json.loads(config.read_text(encoding='utf-8-sig'))['Watermark']
+                    if len(saved['Presets']) != 2 or saved['Presets'][1]['Name'] != '验收副本':
+                        raise RuntimeError('显式保存没有创建独立预设。')
+                    report['screenshots'].append(dict(capture(root, proc, desktop, 'saved'), controls=controls))
+                if label == 'compact':
+                    for action in ['ClearPortrait', 'middle', 'bottom']:
+                        controls = interact(action)
+                        report['screenshots'].append(dict(capture(root, proc, desktop, action), controls=controls))
+                    if controls['save']:
+                        raise RuntimeError('缺少竖版水印时不应允许保存预设。')
                 if label == 'local':
+                    if not shot['controls']['save']:
+                        raise RuntimeError('未保存的清空操作覆盖了原预设。')
                     report['exports'] = export(desktop, name, proc, env, root)
-                    report['screenshots'].append(capture(root, proc, desktop, 'exported'))
+                    report['screenshots'].append(dict(capture(root, proc, desktop, 'exported'), controls=interact('inspect')))
             finally:
                 for hwnd in visible_windows(desktop, proc.pid):
                     USER.PostMessageW(hwnd, 0x0010, 0, 0)
                 stop(proc, 7000)
         if any(digest(path) != value for path, value in originals.items()):
             raise RuntimeError('输入夹具被更改。')
-        if not report['screenshots'][0]['logoPixels'] > report['screenshots'][1]['logoPixels'] > 0:
+        if not report['screenshots'][0]['logoPixels'] > report['screenshots'][-2]['logoPixels'] > 0:
             raise RuntimeError('预览水印像素统计异常。')
+        for shot in report['screenshots']:
+            verify_queue(shot)
+        zoomed, panned = [shot for shot in report['screenshots'] if shot['file'] in ('zoom.png', 'pan.png')]
+        if zoomed['controls']['zoom'] != '300%' or panned['controls']['zoom'] != '300%':
+            raise RuntimeError('预览未正确放大。')
+        with Image.open(root / 'zoom.png') as before, Image.open(root / 'pan.png') as after:
+            region = tuple(round(value * extent) for value, extent in zip((.21, .18, .69, .58), before.size * 2))
+            difference = ImageChops.difference(before.convert('RGB'), after.convert('RGB')).crop(region)
+            report['panChangedPixels'] = sum(value > 10 for value in difference.convert('L').getdata())
+            if report['panChangedPixels'] < 10000:
+                raise RuntimeError('放大后平移画面未明显变化。')
         report['result'] = 'PASS'
     finally:
         USER.CloseDesktop(desktop)

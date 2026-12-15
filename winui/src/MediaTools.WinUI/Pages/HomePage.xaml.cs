@@ -66,11 +66,11 @@ public sealed partial class HomePage : Page
     {
         base.OnNavigatedTo(args); _active = true; MiniKeys.Children.Clear(); ApplyLayout(); ShowClock(); ShowStatus();
         var preset = ((App)Application.Current).Settings.Snapshot.Watermark.ActivePreset;
-        WatermarkName.Text = preset.Name;
-        string landscape = WatermarkPresetStore.IsReady(preset, false) ? "已就绪" : "未设置";
-        string portrait = WatermarkPresetStore.IsReady(preset, true) ? "已就绪" : "未设置";
+        WatermarkName.Text = preset?.Name ?? "暂无预设";
+        string landscape = preset != null && WatermarkPresetStore.IsReady(preset, false) ? "已就绪" : "未设置";
+        string portrait = preset != null && WatermarkPresetStore.IsReady(preset, true) ? "已就绪" : "未设置";
         WatermarkStatus.Text = $"横版{landscape} · 竖版{portrait}";
-        AutomationProperties.SetName(WatermarkTile, $"批量水印，{preset.Name}，{WatermarkStatus.Text}，拖入图片或文件夹");
+        AutomationProperties.SetName(WatermarkTile, $"批量水印，{WatermarkName.Text}，{WatermarkStatus.Text}，拖入图片或文件夹");
         _status.Start(); _ = RefreshAsync();
     }
     protected override void OnNavigatedFrom(NavigationEventArgs args)

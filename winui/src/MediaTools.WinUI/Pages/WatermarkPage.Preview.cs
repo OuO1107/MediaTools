@@ -18,10 +18,13 @@ public sealed partial class WatermarkPage
     private CancellationTokenSource? _preview;
     private double _zoom = 1;
     private Point? _drag;
+    private Point? _panStart;
+    private Point _panOffset;
 
     private async void OnSelected(object sender, SelectionChangedEventArgs args)
     {
         if (_syncing) return;
+        UpdatePaths();
         if (Selected is { } item) LoadPlacement(item.Portrait);
         await PreviewAsync();
     }
@@ -29,7 +32,9 @@ public sealed partial class WatermarkPage
     private async Task PreviewAsync()
     {
         _preview?.Cancel();
+        CanvasView.ReleasePointerCaptures();
         _zoom = 1;
+        Viewport.ChangeView(0, 0, null, true);
         Photo.Source = null;
         LayoutPreview();
         if (Selected is not { } item) return;
@@ -89,22 +94,65 @@ public sealed partial class WatermarkPage
 
     private void OnViewportSize(object sender, SizeChangedEventArgs args) => LayoutPreview();
     private void OnOriginal(object sender, RoutedEventArgs args) => LayoutPreview();
-    private void OnResetZoom(object sender, RoutedEventArgs args) { _zoom = 1; LayoutPreview(); }
+    private void OnResetZoom(object sender, RoutedEventArgs args)
+    {
+        _zoom = 1;
+        LayoutPreview();
+        Viewport.ChangeView(0, 0, null, true);
+    }
 
     private void OnWheel(object sender, PointerRoutedEventArgs args)
     {
-        if (Photo.Source == null || _drag != null) return;
+        if (Photo.Source == null || _drag != null || _panStart != null) return;
         var point = args.GetCurrentPoint(CanvasView);
-        var position = point.Position;
-        var cursor = args.GetCurrentPoint(Viewport).Position;
-        double previous = _zoom;
-        _zoom = Math.Clamp(_zoom * Math.Pow(1.15, point.Properties.MouseWheelDelta / 120.0), 0.25, 8);
-        LayoutPreview();
-        double ratio = _zoom / previous;
-        DispatcherQueue.TryEnqueue(() => Viewport.ChangeView(Math.Max(0, position.X * ratio - cursor.X),
-            Math.Max(0, position.Y * ratio - cursor.Y), null, true));
+        ZoomAt(point.Position, args.GetCurrentPoint(Viewport).Position, Math.Pow(1.15, point.Properties.MouseWheelDelta / 120.0));
         args.Handled = true;
     }
+
+    private void ZoomAt(Point position, Point cursor, double multiplier)
+    {
+        double previous = _zoom;
+        _zoom = Math.Clamp(_zoom * multiplier, 0.25, 8);
+        LayoutPreview();
+        double ratio = _zoom / previous;
+        Viewport.UpdateLayout();
+        Viewport.ChangeView(Math.Max(0, position.X * ratio - cursor.X), Math.Max(0, position.Y * ratio - cursor.Y), null, true);
+    }
+
+    private void OnPanPressed(object sender, PointerRoutedEventArgs args)
+    {
+        if (Photo.Source == null || _zoom <= 1 || _drag != null || _panStart != null) return;
+        var point = args.GetCurrentPoint(Viewport);
+        if (!point.Properties.IsLeftButtonPressed || !CanvasView.CapturePointer(args.Pointer)) return;
+        _panStart = point.Position;
+        _panOffset = new Point(Viewport.HorizontalOffset, Viewport.VerticalOffset);
+        args.Handled = true;
+    }
+
+    private void OnPanMoved(object sender, PointerRoutedEventArgs args)
+    {
+        if (_panStart is not Point start) return;
+        var point = args.GetCurrentPoint(Viewport);
+        if (!point.Properties.IsLeftButtonPressed) { OnPanReleased(sender, args); return; }
+        PanPhoto(_panOffset, start, point.Position);
+        args.Handled = true;
+    }
+
+    private void PanPhoto(Point offset, Point start, Point current)
+    {
+        Viewport.ChangeView(Math.Clamp(offset.X + start.X - current.X, 0, Viewport.ScrollableWidth),
+            Math.Clamp(offset.Y + start.Y - current.Y, 0, Viewport.ScrollableHeight), null, true);
+    }
+
+    private void OnPanReleased(object sender, PointerRoutedEventArgs args)
+    {
+        if (_panStart == null) return;
+        _panStart = null;
+        CanvasView.ReleasePointerCapture(args.Pointer);
+        args.Handled = true;
+    }
+
+    private void OnPanLost(object sender, PointerRoutedEventArgs args) => _panStart = null;
 
     private void OnMarkPressed(object sender, PointerRoutedEventArgs args)
     {

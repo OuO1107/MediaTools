@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using MediaTools.Services.Watermark;
 using MediaTools.Windows.Watermark;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.Storage.Pickers;
@@ -44,57 +45,69 @@ public sealed partial class WatermarkPage
     {
         if (_syncing || Presets.SelectedIndex < 0) return;
         _options.ActivePresetId = _options.Presets[Presets.SelectedIndex].Id;
+        Preset = _options.Presets[Presets.SelectedIndex].Copy();
         LoadOptions();
-        Changed();
+        Changed(saveOptions: true);
     }
 
     private async void OnPresetAction(object sender, RoutedEventArgs args)
     {
         string action = (string)((Button)sender).Tag;
-        var current = Preset;
-        var input = new TextBox { Text = action == "add" ? "" : current.Name, MaxLength = 50, PlaceholderText = "预设名称" };
+        var current = _options.ActivePreset;
+        if (_busy || (current == null && action != "save")) return;
+        var input = new TextBox { Text = current?.Name ?? "", MaxLength = 50, PlaceholderText = "预设名称" };
+        AutomationProperties.SetAutomationId(input, "WatermarkPresetName");
         var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
-            Title = action switch { "add" => "新建水印预设", "delete" => "删除水印预设", _ => "重命名预设" },
-            Content = action == "delete" ? $"删除「{current.Name}」和缓存的水印副本？" : input,
+            Title = action switch { "save" => "保存水印预设", "delete" => "删除水印预设", _ => "重命名预设" },
+            Content = action == "delete" ? $"删除「{current?.Name}」和缓存的水印副本？" : input,
             PrimaryButtonText = action == "delete" ? "删除" : "保存", CloseButtonText = "取消" };
+        WatermarkPreset? created = null, retired = null;
         try
         {
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             string name = input.Text.Trim();
-            if (action == "delete")
+            if (action != "delete" && (name.Length == 0 || _options.Presets.Any(item => item != current && item.Name.Equals(name, StringComparison.OrdinalIgnoreCase))))
+            { Warn("请输入不重复的预设名称。"); return; }
+            SetBusy(true);
+            if (action == "delete" && current != null)
             {
+                retired = current;
                 _options.Presets.Remove(current);
-                _options.ActivePresetId = _options.Presets[0].Id;
+                _options.ActivePresetId = _options.Presets.FirstOrDefault()?.Id ?? Guid.Empty;
             }
-            else
+            else if (action == "save")
             {
-                if (name.Length == 0 || _options.Presets.Any(item => (action == "add" || item != current) && item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                { Warn("请输入不重复的预设名称。"); return; }
-                if (action == "add")
+                var token = Shutdown;
+                created = await Task.Run(() => WatermarkPresetStore.CacheCopyAsync(Preset, name, WicImageProbe.ValidatePngAsync, token));
+                if (current != null && name.Equals(current.Name, StringComparison.OrdinalIgnoreCase))
                 {
-                    var preset = new WatermarkPreset { Name = name };
-                    _options.Presets.Add(preset);
-                    _options.ActivePresetId = preset.Id;
+                    retired = current;
+                    _options.Presets[_options.Presets.IndexOf(current)] = created;
                 }
-                else current.Name = name;
+                else _options.Presets.Add(created);
+                _options.ActivePresetId = created.Id;
             }
+            else if (current != null) current.Name = name;
             Save(true);
-            if (action == "delete")
-            {
-                WatermarkPresetStore.RemoveCache(current.Id, current.LandscapeSlot);
-                WatermarkPresetStore.RemoveCache(current.Id, current.PortraitSlot);
-            }
+            Preset = _options.ActivePreset?.Copy() ?? new();
         }
-        catch (Exception error) { RestorePresets(error); }
-        finally { LoadOptions(); }
-    }
-
-    private void RestorePresets(Exception error)
-    {
-        var saved = _settings.Snapshot.Watermark;
-        _options.Presets = saved.Presets;
-        _options.ActivePresetId = saved.ActivePresetId;
-        Warn(error.Message);
+        catch (Exception error)
+        {
+            var saved = _settings.Snapshot.Watermark;
+            _options.Presets = saved.Presets;
+            _options.ActivePresetId = saved.ActivePresetId;
+            retired = created;
+            Warn(error.Message);
+        }
+        finally
+        {
+            if (_busy) { LoadOptions(); SetBusy(false); }
+        }
+        if (retired != null)
+        {
+            try { WatermarkPresetStore.RemoveCache(retired); }
+            catch (Exception error) { Warn(error.Message); }
+        }
     }
 
     private async Task SetMarkAsync(bool portrait, string? path)
@@ -107,14 +120,11 @@ public sealed partial class WatermarkPage
             var old = preset.Slot(portrait);
             var token = Shutdown;
             var slot = path is null ? new WatermarkSlot { LocalPlacement = old.LocalPlacement }
-                : await Task.Run(() => WatermarkPresetStore.ImportAsync(preset, portrait, path, WicImageProbe.ValidatePngAsync, token));
+                : await Task.Run(() => WatermarkPresetStore.SelectAsync(old, path, WicImageProbe.ValidatePngAsync, token));
             if (portrait) preset.PortraitSlot = slot;
             else preset.LandscapeSlot = slot;
-            try { Save(true); }
-            catch { WatermarkPresetStore.RemoveCache(preset.Id, slot); throw; }
-            WatermarkPresetStore.RemoveCache(preset.Id, old);
         }
-        catch (Exception error) { RestorePresets(error); }
+        catch (Exception error) { Warn(error.Message); }
         finally { LoadOptions(); SetBusy(false); }
     }
 
@@ -160,7 +170,8 @@ public sealed partial class WatermarkPage
             var folder = await new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId).PickSingleFolderAsync();
             if (folder == null) return;
             _options.CustomOutputDirectory = folder.Path;
-            Changed();
+            RefreshQueue();
+            Changed(saveOptions: true);
         }
         catch (Exception error) { Warn(error.Message); }
     }
@@ -224,7 +235,7 @@ public sealed partial class WatermarkPage
                 }
             });
             if (errors > 0) Warn($"{errors} 张读取失败，{lastError}");
-            else if (added == 0) Warn("未找到新的静态图片，已忽略重复项和已加水印目录。");
+            else if (added == 0) Warn($"未找到新的静态图片，已忽略重复项和「{WatermarkOutputPlanner.OutputFolder}」目录。");
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { Warn(error.Message); }
@@ -269,6 +280,7 @@ public sealed partial class WatermarkPage
     {
         int horizontal = 0, vertical = 0, missing = 0;
         bool landscapeReady = WatermarkPresetStore.IsReady(Preset, false), portraitReady = WatermarkPresetStore.IsReady(Preset, true);
+        SavePreset.IsEnabled = landscapeReady && portraitReady;
         foreach (var row in _rows)
         {
             if (row.Item.Skipped) { row.SetStatus(this, "跳过"); continue; }

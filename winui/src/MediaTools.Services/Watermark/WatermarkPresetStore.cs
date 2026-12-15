@@ -19,17 +19,46 @@ public static class WatermarkPresetStore
 
     public static string FilePath(WatermarkPreset preset, bool portrait)
     {
-        var file = preset.Slot(portrait).CachedFileName;
+        var slot = preset.Slot(portrait);
+        if (slot.PendingPath != null) return slot.PendingPath;
+        var file = slot.CachedFileName;
         return ValidName(file) ? Path.Combine(Folder(preset.Id), file) : "";
     }
 
     public static bool IsReady(WatermarkPreset preset, bool portrait) => File.Exists(FilePath(preset, portrait));
 
-    public static async Task<WatermarkSlot> ImportAsync(WatermarkPreset preset, bool portrait, string path,
+    public static async Task<WatermarkSlot> SelectAsync(WatermarkSlot slot, string path,
         Func<string, CancellationToken, Task<(int Width, int Height)>> validate, CancellationToken token)
     {
         if (!string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("请选择带透明区域的 PNG 水印。");
+        var size = await validate(path, token).ConfigureAwait(false);
+        return slot with { PendingPath = path, CachedFileName = "", OriginalFileName = Path.GetFileName(path),
+            Width = size.Width, Height = size.Height };
+    }
+
+    public static async Task<WatermarkPreset> CacheCopyAsync(WatermarkPreset draft, string name,
+        Func<string, CancellationToken, Task<(int Width, int Height)>> validate, CancellationToken token)
+    {
+        if (!IsReady(draft, false) || !IsReady(draft, true))
+            throw new InvalidOperationException("请先配齐横版和竖版水印。");
+        var saved = draft.Copy() with { Id = Guid.NewGuid(), Name = name };
+        try
+        {
+            saved.LandscapeSlot = await ImportAsync(saved, false, FilePath(draft, false), validate, token).ConfigureAwait(false);
+            saved.PortraitSlot = await ImportAsync(saved, true, FilePath(draft, true), validate, token).ConfigureAwait(false);
+            return saved;
+        }
+        catch
+        {
+            RemoveCache(saved);
+            throw;
+        }
+    }
+
+    private static async Task<WatermarkSlot> ImportAsync(WatermarkPreset preset, bool portrait, string path,
+        Func<string, CancellationToken, Task<(int Width, int Height)>> validate, CancellationToken token)
+    {
         string folder = Folder(preset.Id);
         Directory.CreateDirectory(folder);
         string name = Guid.NewGuid().ToString("N") + ".png";
@@ -43,13 +72,19 @@ public static class WatermarkPresetStore
             var size = await validate(temp, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             File.Move(temp, destination);
-            return preset.Slot(portrait) with { CachedFileName = name, OriginalFileName = Path.GetFileName(path),
+            return preset.Slot(portrait) with { PendingPath = null, CachedFileName = name,
                 Width = size.Width, Height = size.Height };
         }
         finally { File.Delete(temp); }
     }
 
-    public static void RemoveCache(Guid id, WatermarkSlot slot)
+    public static void RemoveCache(WatermarkPreset preset)
+    {
+        RemoveCache(preset.Id, preset.LandscapeSlot);
+        RemoveCache(preset.Id, preset.PortraitSlot);
+    }
+
+    private static void RemoveCache(Guid id, WatermarkSlot slot)
     {
         if (!ValidName(slot.CachedFileName)) return;
         string folder = Folder(id);
