@@ -24,5 +24,8 @@
     <Compile Include="BossKeyController.cs" />
     <Compile Include="BossKeyLaunch.cs" />
     <Compile Include="BossKeyPreferences.cs" />
+    <Compile Include="Watermark\WicImageProbe.cs" />
+    <Compile Include="Watermark\WicWatermarkProcessor.cs" />
+    <Compile Include="Watermark\WicPhotoMetadata.cs" />
   </ItemGroup>
 </Project>

@@ -344,8 +344,7 @@
           </StackPanel>
         </StackPanel>
 
-        <!-- 中间：6 入口悬浮导航岛（默认显示，切到侧栏时隐藏）；垂直 Padding 置 0，给 32px 按钮留足上下 3px 呼吸区避免裁切描边 -->
-        <Border x:Name="CenterNavCapsule" UseLayoutRounding="True" Grid.Column="0" Grid.ColumnSpan="3" Height="40" Padding="4,0" CornerRadius="20" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Border x:Name="CenterNavCapsule" UseLayoutRounding="True" Grid.Column="1" Height="40" Padding="4,0" CornerRadius="20" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
           <Grid x:Name="TopNavGrid">
             <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
               <ToggleButton x:Name="TopHomeNav" Tag="home" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="概览" AutomationProperties.Name="概览" AutomationProperties.AutomationId="TopNavHome">
@@ -362,6 +361,9 @@
               </ToggleButton>
               <ToggleButton x:Name="TopLutNav" Tag="lut" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="分离 LUT" AutomationProperties.Name="分离 LUT" AutomationProperties.AutomationId="TopNavLut">
                 <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Ellipse Canvas.Left="4" Canvas.Top="4" Width="11" Height="11" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Ellipse Canvas.Left="9" Canvas.Top="9" Width="11" Height="11" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /></Canvas></Viewbox>
+              </ToggleButton>
+              <ToggleButton x:Name="TopWatermarkNav" Tag="watermark" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="批量水印" AutomationProperties.Name="批量水印" AutomationProperties.AutomationId="TopNavWatermark">
+                <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 20h16M3 17v-2a3 3 0 0 1 3-3h3l-1-5a4 4 0 1 1 8 0l-1 5h3a3 3 0 0 1 3 3v2z" /></Canvas></Viewbox>
               </ToggleButton>
               <ToggleButton x:Name="TopBossKeyNav" Tag="bosskey" Click="OnTopNavClick" Width="50" MinWidth="50" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="老板键" AutomationProperties.Name="老板键" AutomationProperties.AutomationId="TopNavBossKey">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -448,8 +450,15 @@
                 </StackPanel>
               </ToggleButton>
 
+              <ToggleButton x:Name="WatermarkNav" Tag="watermark" Click="OnRailClick" Style="{StaticResource StudioSidebarItemStyle}" ToolTipService.ToolTip="批量水印" AutomationProperties.Name="批量水印" AutomationProperties.AutomationId="NavWatermark">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                  <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 20h16M3 17v-2a3 3 0 0 1 3-3h3l-1-5a4 4 0 1 1 8 0l-1 5h3a3 3 0 0 1 3 3v2z" /></Canvas></Viewbox>
+                  <TextBlock Text="批量水印" FontSize="13" FontWeight="Medium" TextLineBounds="Tight" VerticalAlignment="Center" />
+                </StackPanel>
+              </ToggleButton>
+
               <TextBlock Text="辅助工具" Style="{StaticResource StudioSidebarSectionLabel}" />
-              <ToggleButton x:Name="BossKeyNav" Tag="bosskey" Click="OnRailClick" Style="{StaticResource StudioSidebarItemStyle}" AutomationProperties.Name="老板键" AutomationProperties.AutomationId="NavBossKey">
+              <ToggleButton x:Name="BossKeyNav" Tag="bosskey" Click="OnRailClick" Style="{StaticResource StudioSidebarItemStyle}" ToolTipService.ToolTip="老板键" AutomationProperties.Name="老板键" AutomationProperties.AutomationId="NavBossKey">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                   <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="6" Width="18" Height="12" RadiusX="2.5" RadiusY="2.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Path Style="{StaticResource StudioLinePath}" Data="M7 10h.01M11 10h.01M15 10h.01M8 14h8" /></Canvas></Viewbox>
@@ -471,7 +480,7 @@
           </Grid>
         </Border>
       </SplitView.Pane>
-      <Frame x:Name="ContentFrame" CacheSize="7" Navigated="OnContentNavigated" />
+      <Frame x:Name="ContentFrame" CacheSize="8" Navigated="OnContentNavigated" />
     </SplitView>
 
     <Grid x:Name="CommandOverlay" Grid.RowSpan="2" Visibility="Collapsed" Tapped="OnCommandBackdropTapped">
@@ -520,7 +529,7 @@
                   <TextBlock Text="全局导航与命令" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource StudioAccentBrush}" />
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="打开命令面板" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Ctrl + K" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="打开 / 关闭快捷键速查" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Ctrl + /  或  ?" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
-                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="直达 7 个工作台页面" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Alt + 1 ~ 7" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="直达 8 个工作台页面" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Alt + 1 ~ 8" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="概览页拖入文件夹" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="直达素材整理" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
                 </StackPanel>
               </Border>

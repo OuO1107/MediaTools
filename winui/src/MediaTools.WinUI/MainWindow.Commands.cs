@@ -102,7 +102,7 @@ public sealed partial class MainWindow
             return;
         }
         if (KeyDown(VirtualKey.Menu) && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Shift)
-            && args.Key >= VirtualKey.Number1 && args.Key <= VirtualKey.Number7)
+            && args.Key >= VirtualKey.Number1 && args.Key <= VirtualKey.Number8)
         {
             NavigateTo(StudioPages.Order[(int)args.Key - (int)VirtualKey.Number1]); args.Handled = true;
         }
