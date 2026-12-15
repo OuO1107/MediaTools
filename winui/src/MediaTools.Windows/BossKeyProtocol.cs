@@ -49,7 +49,8 @@ namespace MediaTools.Windows.BossKey
         public long Handle { get; init; }
         public string Title { get; init; } = "";
         public string ClassName { get; init; } = "";
-        [JsonIgnore] public string Display => Title + "\n" + ProcessPath + (Handle == 0 ? " · 未定位，启动后自动重试" : "");
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool NeedsReselection { get; init; }
+        [JsonIgnore] public string Display => Title + "\n" + ProcessPath + (NeedsReselection ? " · 匹配冲突，请重新选择" : Handle == 0 ? " · 未定位，启动后自动重试" : "");
         public bool IsValid => Guid.TryParseExact(Id, "N", out _) && ProcessId > 0 && ProcessStartTicks > 0
             && ProcessStartTicks <= DateTime.MaxValue.Ticks && Handle >= 0
             && !string.IsNullOrWhiteSpace(ProcessPath) && ProcessPath.Length <= 1024
@@ -100,7 +101,10 @@ namespace MediaTools.Windows.BossKey
         public int HiddenCount { get; set; }
         [JsonIgnore] public BossKeyChord Chord => new(Modifiers, Key);
 
-        public static void ValidateBindings(IReadOnlyList<BossKeyBinding>? bindings, int maximum = 64)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool MoreCandidates { get; set; }
+        public const int MaximumBindings = 64;
+        public const int MaximumCandidates = 128;
+        public static void ValidateBindings(IReadOnlyList<BossKeyBinding>? bindings, int maximum = MaximumBindings)
         {
             if (bindings is null || bindings.Count > maximum || bindings.Any(b => b is null || !b.IsValid)
                 || bindings.Select(b => b.Id).Distinct(StringComparer.Ordinal).Count() != bindings.Count)
@@ -108,6 +112,12 @@ namespace MediaTools.Windows.BossKey
         }
 
         public void Validate()
+        {
+            ValidateFields();
+            if (Kind is "hello" or "configure" or "status") BossKeyWire.Encode(this);
+        }
+
+        internal void ValidateFields()
         {
             if (Version != 2 || Id < 0 || Detail is null || Detail.Length > 512 || Options is null || SelectedPresetId is null
                 || HiddenCount < 0 || HiddenCount > 65
@@ -123,7 +133,9 @@ namespace MediaTools.Windows.BossKey
                 || Presets.Select(p => p.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Presets.Length
                 || (SelectedPresetId.Length != 0 && Presets.All(p => p.Id != SelectedPresetId)))
                 throw new InvalidDataException("老板键场景名称重复或当前场景不存在。");
-            ValidateBindings(Candidates, 128);
+            ValidateBindings(Candidates, MaximumCandidates);
+            if (MoreCandidates && Candidates.Length is 0 or >= MaximumCandidates)
+                throw new InvalidDataException("窗口分页数据无效。");
             if (Kind != "status" && Candidates.Length != 0)
                 throw new InvalidDataException("请求不能伪造候选窗口列表。");
             if (Kind is not ("hello" or "configure" or "status") && (Bindings.Length != 0 || Presets.Length != 0 || SelectedPresetId.Length != 0))
@@ -162,11 +174,75 @@ namespace MediaTools.Windows.BossKey
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
         };
 
+        internal static byte[] Encode(BossKeyPacket packet)
+        {
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(packet, Options);
+            if (bytes.Length > MaximumFrame)
+                throw new InvalidDataException("老板键消息超过 1 MiB，请减少场景或绑定窗口后重试。");
+            return bytes;
+        }
+
+        // 按实际握手和配置包的字段编码，并为后续请求保留最长序号。
+        internal static void ValidateConfiguration(BossKeyBinding[] bindings, BossKeyOptions options,
+            BossKeyPreset[] presets, string selectedPresetId, BossKeyChord chord)
+        {
+            new BossKeyPacket {
+                Id = int.MaxValue, Kind = "configure", Modifiers = chord.Modifiers, Key = chord.Key,
+                Bindings = bindings, Options = options, Presets = presets, SelectedPresetId = selectedPresetId
+            }.Validate();
+        }
+
+        // 每页最多 16 个候选，即使 65 个窗口的路径、标题、类名均按六字节转义也有余量。
+        public static async Task WriteStatusAsync(Stream stream, BossKeyPacket status, CancellationToken token)
+        {
+            if (status.Kind != "status" || status.MoreCandidates) throw new InvalidDataException("无效的老板键回复。");
+            status.ValidateFields();
+            var candidates = status.Candidates;
+            const int pageSize = 16;
+            try
+            {
+                for (int offset = 0; ; offset += pageSize)
+                {
+                    status.Candidates = candidates.Skip(offset).Take(pageSize).ToArray();
+                    status.MoreCandidates = offset + pageSize < candidates.Length;
+                    await WriteAsync(stream, status, token).ConfigureAwait(false);
+                    if (!status.MoreCandidates) break;
+                }
+            }
+            finally { status.Candidates = candidates; status.MoreCandidates = false; }
+        }
+
+        public static async Task<BossKeyPacket> ReadStatusAsync(Stream stream, int id, bool enumerate, CancellationToken token)
+        {
+            async Task<BossKeyPacket> ReadPage()
+            {
+                var page = await ReadAsync(stream, token).ConfigureAwait(false);
+                if (page.Kind != "status" || page.Id != id || (page.Registered && page.Suspended)
+                    || (page.MoreCandidates && !enumerate))
+                    throw new InvalidDataException("老板键回复类型、序号或状态不匹配。");
+                return page;
+            }
+            BossKeyPacket first = await ReadPage().ConfigureAwait(false);
+            if (!first.MoreCandidates) return first;
+            var all = new List<BossKeyBinding>(first.Candidates);
+            BossKeyPacket next;
+            do
+            {
+                next = await ReadPage().ConfigureAwait(false);
+                if (next.Candidates.Length == 0 || all.Count + next.Candidates.Length > BossKeyPacket.MaximumCandidates)
+                    throw new InvalidDataException("窗口分页数量无效或超过上限。");
+                all.AddRange(next.Candidates);
+            } while (next.MoreCandidates);
+            BossKeyPacket.ValidateBindings(all, BossKeyPacket.MaximumCandidates);
+            first.Candidates = all.ToArray();
+            first.MoreCandidates = false;
+            return first;
+        }
+
         public static async Task WriteAsync(Stream stream, BossKeyPacket packet, CancellationToken token)
         {
-            packet.Validate();
-            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(packet, Options);
-            if (bytes.Length > MaximumFrame) throw new InvalidDataException("老板键消息过长。");
+            packet.ValidateFields();
+            byte[] bytes = Encode(packet);
             byte[] size = new byte[4];
             BinaryPrimitives.WriteInt32LittleEndian(size, bytes.Length);
             await stream.WriteAsync(size, token).ConfigureAwait(false);
@@ -188,7 +264,7 @@ namespace MediaTools.Windows.BossKey
                 throw new EndOfStreamException("老板键对端在消息中途关闭管道。");
             BossKeyPacket packet = JsonSerializer.Deserialize<BossKeyPacket>(bytes, Options)
                 ?? throw new InvalidDataException("老板键消息为空。");
-            packet.Validate();
+            packet.ValidateFields(); // 读入长度已在分配前校验。
             return packet;
         }
 

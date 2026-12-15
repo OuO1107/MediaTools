@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using MediaTools.Modules.Sorter;
+using MediaTools.Services.Ingest;
 
 namespace MediaTools.WinUI.Ingest
 {
@@ -59,12 +60,18 @@ namespace MediaTools.WinUI.Ingest
 
         private sealed record Entry(string Kind, string Source, string Target, string State, string UndoState);
 
+        internal static void Bind(IngestSession session, IngestFile file, string manifest)
+        {
+            if (!session.SortManifestPaths.Contains(manifest, Comparer)) session.SortManifestPaths.Add(manifest);
+            if (!file.BoundManifests.Contains(manifest, Comparer)) file.BoundManifests.Add(manifest);
+        }
+
         internal static void RememberCandidates(IngestSession session, SortResult result)
         {
             foreach (MediaFile media in result.Files)
             {
-                IngestFile? file = session.Files.FirstOrDefault(item => Comparer.Equals(item.CopyDestination, media.Path)
-                    || item.FinalPaths.Contains(media.Path, Comparer));
+                IngestFile? file = session.Files.FirstOrDefault(item => item.BoundManifests.Contains(result.ManifestPath, Comparer)
+                    && (Comparer.Equals(item.PublishedPath, media.Path) || item.FinalPaths.Contains(media.Path, Comparer)));
                 if (file is null || media.Review || media.Category is MediaOrientation.Unknown or MediaOrientation.Review
                     || string.IsNullOrWhiteSpace(media.GroupFolder) || media.Error.Length > 0) continue;
                 // 优先用服务算好的定版目标；退回时也走同一套命名（批次名 + 归类名）。
@@ -79,20 +86,17 @@ namespace MediaTools.WinUI.Ingest
 
         internal static void Refresh(IngestSession session)
         {
+            if (session.ReadOnly) return;
             session.SortProjectionError = string.Empty;
             var copied = session.Files.Where(file => file.IsCopied).ToArray();
-            var paths = copied.ToDictionary(file => file, file => new HashSet<string>(new[] { file.CopyDestination }, Comparer));
-            var owners = new Dictionary<string, IngestFile>(Comparer);
-            foreach (IngestFile file in copied)
-            {
-                owners[file.CopyDestination] = file;
-                file.RepairablePaths.Clear();
-                file.RepairablePaths.Add(file.CopyDestination);
-            }
+            var paths = copied.ToDictionary(file => file, file => new HashSet<string>(new[] { file.PublishedPath }, Comparer));
+            foreach (var file in copied) file.RepairablePaths.Clear();
             try
             {
                 foreach (string manifest in session.SortManifestPaths.Distinct(Comparer))
                 {
+                    CardIngestService.RequireIsolatedPath(manifest);
+                    CardIngestService.EnsureNoLinks(manifest);
                     using var stream = new FileStream(manifest, FileMode.Open, FileAccess.Read, FileShare.Read);
                     using var json = JsonDocument.Parse(stream);
                     JsonElement root = json.RootElement;
@@ -106,6 +110,14 @@ namespace MediaTools.WinUI.Ingest
                         || !belongsToRound)
                         throw new IOException("整理记录根目录与本轮不符。"
                             + (pathFailure.Length > 0 ? "（" + pathFailure + "）" : string.Empty));
+                    // 后缀移动已经按文件 ID 在收卡账本中绑定。历史同名记录无权重写本批落点。
+                    if (root.TryGetProperty("RecordType", out var type) && type.GetString() == "ExtensionSortResult") continue;
+                    if (root.TryGetProperty("JournalId", out var journal) && journal.ValueKind != JsonValueKind.Null)
+                        throw new IOException("整理或撤销尚未完成记账，请先恢复该批次再核对位置。");
+                    var owners = new Dictionary<string, IngestFile>(Comparer);
+                    foreach (var item in copied.Where(item => item.BoundManifests.Contains(manifest, Comparer)))
+                        foreach (var path in paths[item])
+                            if (!owners.TryAdd(path, item)) throw new IOException("同一整理记录的文件归属重复。");
                     string state = root.GetProperty("State").GetString() ?? string.Empty;
                     var entries = root.GetProperty("Entries").EnumerateArray().Select(value => new Entry(
                         value.GetProperty("Kind").GetString() ?? string.Empty,
@@ -125,10 +137,10 @@ namespace MediaTools.WinUI.Ingest
                         if (!owners.TryGetValue(entry.Source, out IngestFile? file)) continue;
                         if (entry.State == "Pending" || entry.UndoState == "Pending") throw new IOException("整理/撤销存在未确认动作，请保留清单人工核对。");
                         if (entry.State != "Applied") continue;
+                        if (owners.TryGetValue(entry.Target, out var owner) && owner != file) throw new IOException("整理目标已属于另一项。");
                         owners[entry.Target] = file;
                         paths[file].Add(entry.Target);
-                        // Delete 只以分类件作恢复凭据，不代表本轮新建了该路径。
-                        if (entry.Kind is "Copy" or "Archive") file.RepairablePaths.Add(entry.Target);
+
                         if (entry.Kind is "Archive" or "Delete") paths[file].Remove(entry.Source);
                         else if (entry.Kind != "Copy") throw new IOException("未知整理动作。");
                     }
@@ -148,7 +160,15 @@ namespace MediaTools.WinUI.Ingest
                 foreach (IngestFile file in copied)
                 {
                     string[] final = paths[file].OrderBy(path => path, Comparer).ToArray();
-                    if (final.Length == 0) throw new IOException("整理后没有可确认的保留位置。");
+                    if (final.Length == 0 || final.Any(path => !session.Directories.Any(directory => Within(directory, path))))
+                        throw new IOException("整理后没有可确认的保留位置，或落点越出本批目录。");
+                    // 只给原发布文件（含同卷移动）补拷权限。分类派生件及其它批次一律只读。
+                    if (file.PublishedIdentity.Length > 0)
+                        foreach (string path in final)
+                        {
+                            if (Comparer.Equals(path, file.PublishedPath)) file.RepairablePaths.Add(path);
+                            else if (File.Exists(path) && IngestFileIdentity.Read(path) == file.PublishedIdentity) file.RepairablePaths.Add(path);
+                        }
                     bool changed = file.FinalPaths.Count > 0
                         && !file.FinalPaths.OrderBy(path => path, Comparer).SequenceEqual(final, Comparer);
                     file.FinalPaths.Clear();
@@ -170,6 +190,7 @@ namespace MediaTools.WinUI.Ingest
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException)
             {
+                foreach (var file in copied) file.RepairablePaths.Clear();
                 session.SortProjectionError = error.Message;
                 session.VerificationState = IngestVerificationState.Incomplete;
                 session.VerificationError = "校验未完成：" + error.Message;

@@ -23,28 +23,26 @@ public sealed partial class MainWindow
 {
     // 首次入场才播淡入；缓存页回切一律直落终态，绝不把 Opacity 打回 0（全 7 页闪屏的根因）。
     private readonly HashSet<Type> _revealedPages = new();
+    private bool _navIndicatorPositioned;
 
     private void AnimateToast(bool entering)
     {
-        if (!_motionSettings.AnimationsEnabled) return;
+        if (!StudioMotion.Enabled) return;
         ElementCompositionPreview.SetIsTranslationEnabled(ToastHost, true);
         var visual = ElementCompositionPreview.GetElementVisual(ToastHost);
         var easing = visual.Compositor.CreateCubicBezierEasingFunction(new Vector2(.16f, 1), new Vector2(.3f, 1));
         var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
         fade.InsertKeyFrame(0, entering ? 0 : 1); fade.InsertKeyFrame(1, entering ? 1 : 0, easing);
-        fade.Duration = TimeSpan.FromMilliseconds(350);
-        var slide = visual.Compositor.CreateVector3KeyFrameAnimation();
-        slide.InsertKeyFrame(0, entering ? new Vector3(0, 20, 0) : Vector3.Zero);
-        slide.InsertKeyFrame(1, entering ? Vector3.Zero : new Vector3(0, 20, 0), easing);
-        slide.Duration = fade.Duration;
-        visual.StartAnimation("Opacity", fade); visual.StartAnimation("Translation", slide);
+        fade.Duration = TimeSpan.FromMilliseconds(260);
+        visual.StartAnimation("Opacity", fade);
+        StudioMotion.SpringTranslate(ToastHost, entering ? Vector3.Zero : new Vector3(0, 16, 0), animate: true, dampingRatio: 0.78f, periodMs: 42f);
     }
 
     private async void OnToastTimeout(object? sender, object args)
     {
         _toastTimer.Stop();
         AnimateToast(false);
-        if (_motionSettings.AnimationsEnabled) await Task.Delay(350);
+        if (StudioMotion.Enabled) await Task.Delay(260);
         if (_isClosed) return;
         ToastHost.Visibility = Visibility.Collapsed;
         ShowNextToast();
@@ -54,8 +52,6 @@ public sealed partial class MainWindow
     {
         if (sender is not Page page) return;
         StudioMotion.Wire(page);
-        // 只在每个页面第一次入场时播淡入；缓存页再次切入必须保持已渲染状态直接可见，
-        // 否则 StopAnimation 后强制 InsertKeyFrame(0, 0) 会擦掉已画好的页面，露出底色闪一帧。
         if (!_revealedPages.Add(page.GetType())) return;
         if (page is Pages.HomePage home) home.Reveal();
         else if (page is Pages.SettingsPage settings) settings.Reveal();
@@ -76,8 +72,13 @@ public sealed partial class MainWindow
         ShellRoot.Background = window;
         Navigation.PaneBackground = window;
         var border = StudioMotion.Brush(ShellRoot, "StudioBorderBrush", theme);
-        if (TitleBarSurface is not null) TitleBarSurface.BorderBrush = border;
+        if (TitleBarSurface is not null)
+        {
+            TitleBarSurface.Background = window;
+            TitleBarSurface.BorderBrush = border;
+        }
         if (NavPaneSurface is not null) NavPaneSurface.BorderBrush = border;
+        UpdateSettingsButtonVisual();
         VerifyShellSurfaceTone(theme, window);
     }
 
@@ -94,21 +95,64 @@ public sealed partial class MainWindow
             new InvalidOperationException("ShellRoot.Background 与当前主题不一致。"));
     }
 
+    private void MoveNavIndicator(string page, bool animate)
+    {
+        if (NavActiveIndicator is null || NavRailGrid is null || !_sidebarOpen) return;
+        ToggleButton? target = null;
+        foreach (var button in RailButtons)
+        {
+            if ((string)button.Tag == page) { target = button; break; }
+        }
+        if (target is null) return;
+        if (!_loaded || target.ActualHeight <= 0 || NavRailGrid.ActualHeight <= 0) return;
+        Point pos = target.TransformToVisual(NavRailGrid).TransformPoint(new Point(0, 0));
+        // NavActiveIndicator 的布局原点已受 NavRailGrid.Padding.Top 偏移，必须扣掉避免整体下移露出底角。
+        float y = (float)(pos.Y - NavRailGrid.Padding.Top + (target.ActualHeight - NavActiveIndicator.Height) / 2.0);
+        NavActiveIndicator.Opacity = 1;
+        StudioMotion.SpringTranslate(NavActiveIndicator, new Vector3(0, y, 0), animate && _navIndicatorPositioned, dampingRatio: 0.70f, periodMs: 38f);
+        _navIndicatorPositioned = true;
+    }
+
+    private void UpdateSettingsButtonVisual()
+    {
+        if (SettingsButton is null || ShellRoot is null) return;
+        bool active = string.Equals(_currentPage, "settings", StringComparison.Ordinal);
+        string styleKey = active ? "StudioCircleIconButtonActiveStyle" : "StudioCircleIconButtonStyle";
+        if (ShellRoot.Resources.TryGetValue(styleKey, out var res) && res is Style style && !ReferenceEquals(SettingsButton.Style, style))
+            SettingsButton.Style = style;
+        var iconBrush = StudioMotion.Brush(SettingsButton, active ? "StudioAccentBrush" : "StudioTextSecondaryBrush", ShellRoot.ActualTheme);
+        StudioMotion.TintShapes(SettingsButton.Content as DependencyObject, iconBrush, 0);
+    }
+
     private void InstallShellVisuals()
     {
         StudioMotion.Wire(ShellRoot);
         AccentResources.ResourcesChanged += OnShellAccentResourcesChanged;
         OnShellAccentResourcesChanged(null, EventArgs.Empty);
         TaskActivityDot.Loaded += (_, _) => StudioMotion.Glow(TaskActivityDot, ((SolidColorBrush)StudioMotion.Brush(TaskActivityDot, "StudioAccentBrush")).Color, 8);
+        NavRailGrid.SizeChanged += (_, _) => MoveNavIndicator(_currentPage, animate: false);
+
         foreach (var button in RailButtons)
         {
-            var tip = new ToolTip { Content = ToolTipService.GetToolTip(button), Placement = PlacementMode.Right,
-                HorizontalOffset = 12, CornerRadius = new(6), Padding = new(9, 5, 9, 5),
+            void Paint(bool over) => StudioMotion.TintShapes(button.Content as DependencyObject,
+                StudioMotion.Brush(button, button.IsChecked == true ? (button.ActualTheme == ElementTheme.Dark ? "StudioTextPrimaryBrush" : "StudioAccentBrush") : over ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 180);
+            button.PointerEntered += (_, _) => Paint(true);
+            button.PointerExited += (_, _) => Paint(false);
+            button.Checked += (_, _) => Paint(false);
+            button.Unchecked += (_, _) => Paint(false);
+            button.ActualThemeChanged += (_, _) => Paint(false);
+            Paint(false);
+        }
+
+        foreach (var button in TopNavButtons)
+        {
+            var tip = new ToolTip { Content = ToolTipService.GetToolTip(button), Placement = PlacementMode.Bottom,
+                VerticalOffset = 8, CornerRadius = new(6), Padding = new(8, 4, 8, 4),
                 Background = StudioMotion.Brush(button, "StudioTextPrimaryBrush"),
                 Foreground = StudioMotion.Brush(button, "StudioWindowBrush") };
             ToolTipService.SetToolTip(button, tip);
             void Paint(bool over) => StudioMotion.TintShapes(button.Content as DependencyObject,
-                StudioMotion.Brush(button, over || button.IsChecked == true ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 200);
+                StudioMotion.Brush(button, button.IsChecked == true ? "StudioAccentBrush" : over ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 180);
             button.PointerEntered += (_, _) => Paint(true);
             button.PointerExited += (_, _) => Paint(false);
             button.Checked += (_, _) => Paint(false);
@@ -116,6 +160,9 @@ public sealed partial class MainWindow
             button.ActualThemeChanged += (_, _) => { Paint(false); tip.Background = StudioMotion.Brush(button, "StudioTextPrimaryBrush"); tip.Foreground = StudioMotion.Brush(button, "StudioWindowBrush"); };
             Paint(false);
         }
+
+        MoveNavIndicator(_currentPage, animate: false);
+        UpdateSettingsButtonVisual();
     }
 
     private void OnShellAccentResourcesChanged(object? sender, EventArgs args)
@@ -125,19 +172,32 @@ public sealed partial class MainWindow
         if (target is null) return;
         var brush = new SolidColorBrush((AppAccentMark.Background as SolidColorBrush)?.Color ?? target.Color);
         AppAccentMark.Background = brush;
-        StudioMotion.ColorTo(brush, target.Color, 250);
+        StudioMotion.ColorTo(brush, target.Color, 220);
     }
 
     private void AnimateCommandPanel()
     {
-        StudioMotion.Reveal(CommandOverlay, 0, 180, 0, cssEase: true);
-        StudioMotion.Reveal(CommandPanel, 0, 220, -5.82f);
-        StudioMotion.Scale(CommandPanel, new(.97f, .97f, 1), Vector3.One, 220);
+        StudioMotion.Reveal(CommandOverlay, 0, 160, 0, cssEase: true);
+        ElementCompositionPreview.SetIsTranslationEnabled(CommandPanel, true);
+        var visual = ElementCompositionPreview.GetElementVisual(CommandPanel);
+        if (StudioMotion.Enabled)
+        {
+            visual.Properties.InsertVector3("Translation", new Vector3(0, -10f, 0));
+            visual.CenterPoint = new Vector3((float)CommandPanel.ActualWidth / 2, 0, 0);
+            visual.Scale = new Vector3(0.97f, 0.97f, 1f);
+            StudioMotion.SpringTranslate(CommandPanel, Vector3.Zero, animate: true, dampingRatio: 0.78f, periodMs: 40f);
+            StudioMotion.SpringScale(CommandPanel, 1f, animate: true, dampingRatio: 0.78f, periodMs: 40f);
+        }
+        else
+        {
+            visual.Properties.InsertVector3("Translation", Vector3.Zero);
+            visual.Scale = Vector3.One;
+        }
     }
 
     private void AnimateTaskPill()
     {
-        StudioMotion.Reveal(BackgroundTaskButton, 0, 250, 10);
+        StudioMotion.Reveal(BackgroundTaskButton, 0, 220, 8);
         var visual = ElementCompositionPreview.GetElementVisual(TaskActivityDot);
         visual.StopAnimation("Opacity");
         if (!StudioMotion.Enabled) { visual.Opacity = 1; return; }
@@ -150,7 +210,7 @@ public sealed partial class MainWindow
     }
 }
 
-/// <summary>原型动效单一入口；遵守系统关闭动画设置，接线幂等，不累积事件。</summary>
+/// <summary>原型动效单一入口；优先 GPU Composition 弹簧，严格遵守系统关闭动画设置，接线幂等。</summary>
 internal static class StudioMotion
 {
     private static readonly ConditionalWeakTable<DependencyObject, object> Wired = new();
@@ -159,11 +219,13 @@ internal static class StudioMotion
     private static readonly ConditionalWeakTable<Shape, Microsoft.UI.Composition.SpriteVisual> Glows = new();
     private sealed class PressState { public bool PointerPressed; public bool KeyboardPressed; }
     internal static bool Enabled => !SafeMode.Has("no-motion") && StudioAccessibility.AnimationsEnabled;
+
     internal static KeySpline Spline(bool cssEase = true) => new()
     {
         ControlPoint1 = cssEase ? new Point(.25, .1) : new Point(.16, 1),
         ControlPoint2 = cssEase ? new Point(.25, 1) : new Point(.3, 1)
     };
+
     internal static float Progress(double fraction, bool cssEase = true)
     {
         double value = Math.Clamp(fraction, 0, 1);
@@ -178,12 +240,14 @@ internal static class StudioMotion
         double parameter = (low + high) / 2, remaining = 1 - parameter;
         return (float)(3 * remaining * remaining * parameter * (cssEase ? .1 : 1) + 3 * remaining * parameter * parameter + parameter * parameter * parameter);
     }
+
     internal static DoubleAnimationUsingKeyFrames DoubleTrack(double value, int duration, bool cssEase = true)
     {
         var track = new DoubleAnimationUsingKeyFrames { EnableDependentAnimation = true };
         track.KeyFrames.Add(new SplineDoubleKeyFrame { Value = value, KeyTime = TimeSpan.FromMilliseconds(Enabled ? duration : 0), KeySpline = Spline(cssEase) });
         return track;
     }
+
     internal static void DoubleTo(DependencyObject target, string property, double value, int duration, bool cssEase = true)
     {
         var story = new Storyboard();
@@ -191,6 +255,7 @@ internal static class StudioMotion
         Storyboard.SetTarget(track, target); Storyboard.SetTargetProperty(track, property);
         story.Children.Add(track); story.Begin();
     }
+
     internal static void ColorTo(SolidColorBrush brush, global::Windows.UI.Color color, int duration)
     {
         if (!Enabled) { brush.Color = color; return; }
@@ -200,12 +265,14 @@ internal static class StudioMotion
         Storyboard.SetTarget(track, brush); Storyboard.SetTargetProperty(track, "Color");
         story.Children.Add(track); story.Begin();
     }
+
     internal static void Rotate(FrameworkElement element, bool expanded)
     {
         if (element.RenderTransform is not RotateTransform) element.RenderTransform = new RotateTransform();
         element.RenderTransformOrigin = new Point(.5, .5);
-        DoubleTo(element.RenderTransform, "Angle", expanded ? 90 : 0, 200);
+        DoubleTo(element.RenderTransform, "Angle", expanded ? 90 : 0, 180);
     }
+
     internal static void Pulse(FrameworkElement element, bool active, int milliseconds)
     {
         var visual = ElementCompositionPreview.GetElementVisual(element);
@@ -218,6 +285,7 @@ internal static class StudioMotion
         pulse.IterationBehavior = Microsoft.UI.Composition.AnimationIterationBehavior.Forever;
         visual.StartAnimation("Opacity", pulse);
     }
+
     internal static void Glow(Shape element, global::Windows.UI.Color color, float radius, bool active = true)
     {
         if (SafeMode.Has("no-motion")) return;
@@ -232,18 +300,68 @@ internal static class StudioMotion
         glow.Size = new((float)element.ActualWidth, (float)element.ActualHeight);
         glow.Opacity = active ? 1 : 0;
         var shadow = (Microsoft.UI.Composition.DropShadow)glow.Shadow;
-        shadow.Color = color; shadow.BlurRadius = radius; shadow.Opacity = .65f;
+        shadow.Color = color; shadow.BlurRadius = radius; shadow.Opacity = .55f;
         shadow.Mask = element.GetAlphaMask();
     }
+
     internal static Brush Brush(FrameworkElement owner, string key) => Brush(owner, key, owner.ActualTheme);
     internal static Brush Brush(FrameworkElement owner, string key, ElementTheme theme)
     {
-        // 高对比度一律取系统色字典；正常主题按调用方给的显式主题取，避免主题切换瞬间 owner.ActualTheme 滞后。
         string name = StudioAccessibility.HighContrast ? "HighContrast" : theme == ElementTheme.Light ? "Light" : "Default";
-        foreach (var dictionary in Application.Current.Resources.MergedDictionaries)
-            if (dictionary.ThemeDictionaries.TryGetValue(name, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush) return brush;
+        var merged = Application.Current.Resources.MergedDictionaries;
+        // XAML MergedDictionaries 采用“后合并优先覆盖先合并”，必须倒序查找以免命中 XamlControlsResources 默认旧值。
+        for (int i = merged.Count - 1; i >= 0; i--)
+        {
+            var dictionary = merged[i];
+            if (dictionary.ThemeDictionaries.TryGetValue(name, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush)
+                return brush;
+        }
         return (Brush)Application.Current.Resources[key];
     }
+
+    internal static void SpringTranslate(FrameworkElement element, Vector3 target, bool animate = true, float dampingRatio = 0.72f, float periodMs = 42f)
+    {
+        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        if (!Enabled || !animate)
+        {
+            visual.StopAnimation("Translation");
+            visual.Properties.InsertVector3("Translation", target);
+            return;
+        }
+        var batch = visual.Compositor.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation);
+        var spring = visual.Compositor.CreateSpringVector3Animation();
+        spring.FinalValue = target;
+        spring.DampingRatio = dampingRatio;
+        spring.Period = TimeSpan.FromMilliseconds(periodMs);
+        visual.StartAnimation("Translation", spring);
+        batch.End();
+        if (target == Vector3.Zero)
+            batch.Completed += (_, _) => visual.Properties.InsertVector3("Translation", Vector3.Zero);
+    }
+
+    internal static void SpringScale(FrameworkElement element, float target, bool animate = true, float dampingRatio = 0.72f, float periodMs = 38f)
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        visual.CenterPoint = new((float)element.ActualWidth / 2, (float)element.ActualHeight / 2, 0);
+        var finalValue = new Vector3(target, target, 1f);
+        if (!Enabled || !animate)
+        {
+            visual.StopAnimation("Scale");
+            visual.Scale = finalValue;
+            return;
+        }
+        var batch = visual.Compositor.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation);
+        var spring = visual.Compositor.CreateSpringVector3Animation();
+        spring.FinalValue = finalValue;
+        spring.DampingRatio = dampingRatio;
+        spring.Period = TimeSpan.FromMilliseconds(periodMs);
+        visual.StartAnimation("Scale", spring);
+        batch.End();
+        if (Math.Abs(target - 1f) < 0.001f)
+            batch.Completed += (_, _) => visual.Scale = Vector3.One;
+    }
+
     internal static void Reveal(FrameworkElement element, int delay, int duration = 220, float y = 6, bool cssEase = false, bool fadeIn = true)
     {
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
@@ -261,9 +379,13 @@ internal static class StudioMotion
         var slide = visual.Compositor.CreateVector3KeyFrameAnimation();
         slide.InsertKeyFrame(0, new(0, y, 0)); slide.InsertKeyFrame(1, Vector3.Zero, ease);
         slide.Duration = fade.Duration; slide.DelayTime = fade.DelayTime; slide.DelayBehavior = fade.DelayBehavior;
+        var batch = visual.Compositor.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation);
         if (fadeIn) visual.StartAnimation("Opacity", fade);
         visual.StartAnimation("Translation", slide);
+        batch.End();
+        batch.Completed += (_, _) => { visual.Opacity = 1f; visual.Properties.InsertVector3("Translation", Vector3.Zero); };
     }
+
     internal static void Scale(FrameworkElement element, Vector3 from, Vector3 to, int duration)
     {
         var visual = ElementCompositionPreview.GetElementVisual(element);
@@ -274,6 +396,7 @@ internal static class StudioMotion
         animation.InsertKeyFrame(0, from); animation.InsertKeyFrame(1, to, visual.Compositor.CreateCubicBezierEasingFunction(new(.16f, 1), new(.3f, 1)));
         animation.Duration = TimeSpan.FromMilliseconds(duration); visual.StartAnimation("Scale", animation);
     }
+
     internal static void Translate(FrameworkElement element, Vector3 target, int duration)
     {
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
@@ -283,23 +406,21 @@ internal static class StudioMotion
         animation.InsertKeyFrame(1, target, visual.Compositor.CreateCubicBezierEasingFunction(new(.16f, 1), new(.3f, 1)));
         animation.Duration = TimeSpan.FromMilliseconds(duration); visual.StartAnimation("Translation", animation);
     }
+
     internal static void TintShapes(DependencyObject? root, Brush target, int duration)
     {
         if (root is null) return;
         if (root is Shape shape && !shape.Name.EndsWith("StatusDot", StringComparison.Ordinal) && target is SolidColorBrush color)
         {
             var current = shape.Stroke as SolidColorBrush;
-            // 只克隆图标画刷，不动 AccentResources 共享实例；系统色更新仍从资源重读。
             var brush = new SolidColorBrush(current?.Color ?? color.Color) { Opacity = color.Opacity };
             shape.Stroke = brush;
-            if (Enabled)
-            {
-                ColorTo(brush, color.Color, duration);
-            }
+            if (Enabled) ColorTo(brush, color.Color, duration);
             else brush.Color = color.Color;
         }
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) TintShapes(VisualTreeHelper.GetChild(root, i), target, duration);
     }
+
     internal static void Wire(DependencyObject root)
     {
         if (root is FrameworkElement element && !LoadObserved.TryGetValue(element, out _))
@@ -318,82 +439,40 @@ internal static class StudioMotion
         if (root is Button button && !Wired.TryGetValue(root, out _))
         {
             Wired.Add(root, new object());
-            if (button.Name is "SearchTrigger" || button.Name.EndsWith("Tile", StringComparison.Ordinal) || button.Name.StartsWith("Flow", StringComparison.Ordinal)) WireButtonColors(button);
             if (ShouldAnimatePress(button))
             {
-            PressState state = PressStates.GetValue(button, _ => new PressState());
-            button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
-            { state.PointerPressed = true; AnimateButtonScale(button, .97f, 200); }), true);
-            button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
-            { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 200); }), true);
-            button.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 200); };
-            button.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 200); };
-            button.PointerExited += (_, _) => { if (state.PointerPressed && !button.IsPressed) { state.PointerPressed = false; AnimateButtonScale(button, 1f, 200); } };
-            button.KeyDown += (_, args) =>
-            { if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed) { state.KeyboardPressed = true; AnimateButtonScale(button, .97f, 200); } };
-            button.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; AnimateButtonScale(button, 1f, 200); };
-            // 模板里的本地 Border 原生 BrushTransition 负责颜色过渡，不改共享主题画刷。
+                PressState state = PressStates.GetValue(button, _ => new PressState());
+                button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
+                { state.PointerPressed = true; AnimateButtonScale(button, .992f, 140); }), true);
+                button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
+                { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); }), true);
+                button.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); };
+                button.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); };
+                button.PointerExited += (_, _) => { if (state.PointerPressed && !button.IsPressed) { state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); } };
+                button.KeyDown += (_, args) =>
+                { if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed) { state.KeyboardPressed = true; AnimateButtonScale(button, .992f, 140); } };
+                button.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; AnimateButtonScale(button, 1f, 140); };
             }
         }
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) Wire(VisualTreeHelper.GetChild(root, i));
     }
+
     private static bool ShouldAnimatePress(Button button) =>
         !button.Name.EndsWith("Tile", StringComparison.Ordinal)
         && !button.Name.StartsWith("Flow", StringComparison.Ordinal)
-        && button.Name is not "SearchTrigger"
+        && button.Name is not ("SearchTrigger" or "MinimizeButton" or "MaximizeButton" or "CloseButton")
         && !button.Name.StartsWith("Accent", StringComparison.Ordinal)
         && !button.Name.StartsWith("Theme", StringComparison.Ordinal)
         && !AutomationProperties.GetName(button).StartsWith("录制热键", StringComparison.Ordinal);
+
     private static void OnDynamicElementLoaded(object sender, RoutedEventArgs args)
     { if (sender is FrameworkElement element) Wire(element); }
+
     private static void AnimateButtonScale(Button button, float target, int duration)
-        => ScaleTo(button, target, duration);
+        => SpringScale(button, target, animate: true, dampingRatio: 0.72f, periodMs: 36f);
+
     internal static void ScaleTo(FrameworkElement element, float target, int duration, bool cssEase = false)
-    {
-        var visual = ElementCompositionPreview.GetElementVisual(element);
-        visual.StopAnimation("Scale");
-        visual.CenterPoint = new((float)element.ActualWidth / 2, (float)element.ActualHeight / 2, 0);
-        if (!Enabled) { visual.Scale = new Vector3(target, target, 1); return; }
-        var animation = visual.Compositor.CreateVector3KeyFrameAnimation();
-        animation.InsertKeyFrame(0, visual.Scale);
-        animation.InsertKeyFrame(1, new Vector3(target, target, 1), cssEase
-            ? visual.Compositor.CreateCubicBezierEasingFunction(new(.25f, .1f), new(.25f, 1))
-            : visual.Compositor.CreateCubicBezierEasingFunction(new(.16f, 1), new(.3f, 1)));
-        animation.Duration = TimeSpan.FromMilliseconds(duration);
-        visual.StartAnimation("Scale", animation);
-    }
-    private static void WireButtonColors(Button button)
-    {
-        bool tile = button.Name.EndsWith("Tile", StringComparison.Ordinal);
-        bool pipe = button.Name.StartsWith("Flow", StringComparison.Ordinal);
-        int duration = tile ? 300 : 200;
-        var outline = new SolidColorBrush((button.BorderBrush as SolidColorBrush)?.Color ?? Microsoft.UI.Colors.Transparent);
-        var normal = button.BorderBrush;
-        button.BorderBrush = outline;
-        // 原生模板的悬停与按下状态也消费此控件自己的画刷，避免覆盖过渡。
-        button.Resources["ButtonBorderBrushPointerOver"] = outline;
-        button.Resources["ButtonBorderBrushPressed"] = outline;
-        button.Resources["ButtonBorderBrush"] = outline;
-        button.Resources["ButtonBackgroundPointerOver"] = tile || pipe ? button.Background : Brush(button, "StudioHoverBrush");
-        button.Resources["ButtonBackgroundPressed"] = tile || pipe ? button.Background : Brush(button, "StudioSurfaceControlBrush");
-        void Paint(bool over)
-        {
-            if (normal is not SolidColorBrush original) return;
-            var target = over ? Brush(button, pipe ? "StudioAccentBorderBrush" : "StudioBorderStrongBrush") as SolidColorBrush : original;
-            if (target is null) return;
-            outline.Opacity = target.Opacity;
-            if (!Enabled) { outline.Color = target.Color; return; }
-            ColorTo(outline, target.Color, duration);
-        }
-        button.PointerEntered += (_, _) => Paint(true);
-        button.PointerExited += (_, _) => Paint(false);
-        button.ActualThemeChanged += (_, _) =>
-        {
-            normal = Brush(button, "StudioBorderBrush"); Paint(false);
-            button.Resources["ButtonBackgroundPointerOver"] = tile || pipe ? Brush(button, "StudioSurfaceCardBrush") : Brush(button, "StudioHoverBrush");
-            button.Resources["ButtonBackgroundPressed"] = tile || pipe ? Brush(button, "StudioSurfaceCardBrush") : Brush(button, "StudioSurfaceControlBrush");
-        };
-    }
+        => SpringScale(element, target, animate: true, dampingRatio: 0.75f, periodMs: 38f);
 }
 
 /// <summary>外壳底色亮度验收口径：浅色必须够亮、深色必须够暗，取错字典会立刻暴露。</summary>

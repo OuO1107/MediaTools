@@ -207,13 +207,14 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
         {
             nint none = 0;
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, uint*, void>)Method(_context, 68))(_context, 0, 1, &none, null);
-            ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)Method(_context, 111))(_context, 0, 0); // Flush（111，不是 110 ClearState）
-            Check(((delegate* unmanaged[Stdcall]<nint, nint, nint, int>)Method(_context, 47))(_context, _staging, _output), "CopyResource(回读)");
+            ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)Method(_context, 47))(_context, _staging, _output);
+            ((delegate* unmanaged[Stdcall]<nint, void>)Method(_context, 111))(_context); // Flush
             MappedSubresource mapped;
             Check(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, MappedSubresource*, int>)Method(_context, 14))(
                 _context, _staging, 0, 1, 0, &mapped), "Map(暂存纹理)");
             try
             {
+                Check(((delegate* unmanaged[Stdcall]<nint, int>)Method(_device, 39))(_device), "GetDeviceRemovedReason(回读)");
                 if (mapped.Data == 0) throw new InvalidOperationException("Map 返回空指针，D3D11 回读失败。");
                 if (mapped.RowPitch < (uint)(width * 4))
                     throw new InvalidOperationException($"Map 行距异常（RowPitch={mapped.RowPitch} < {width * 4}）。");
@@ -357,16 +358,22 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
         _width = _height = 0;
     }
 
+    internal void ReleaseMedia()
+    {
+        ReleaseFrame();
+        Release(ref _lutView); Release(ref _lutTexture);
+        _lutValues = null;
+        _lutSize = 0;
+        if (_context != 0) ((delegate* unmanaged[Stdcall]<nint, void>)Method(_context, 111))(_context);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        if (_context != 0) ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)Method(_context, 111))(_context, 0, 0);
-        ReleaseFrame();
-        Release(ref _lutView); Release(ref _lutTexture);
+        ReleaseMedia();
         Release(ref _constants); Release(ref _sampler); Release(ref _shader);
         Release(ref _context); Release(ref _device);
-        _lutValues = null;
     }
 
     private static nint Method(nint instance, int slot) => (*(nint**)instance)[slot];

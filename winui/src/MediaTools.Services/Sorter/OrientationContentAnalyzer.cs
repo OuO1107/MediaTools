@@ -13,7 +13,7 @@ using MediaTools.Services.Orientation;
 
 namespace MediaTools.Modules.Sorter
 {
-    internal sealed record OrientationContentResult(bool? Sideways, int Rotation, double Score, string Error);
+    internal sealed record OrientationContentResult(bool? Sideways, int Rotation, double Score, string Error, int FramesUsed = 0);
 
     internal sealed class OrientationContentAnalyzer : IDisposable
     {
@@ -27,6 +27,7 @@ namespace MediaTools.Modules.Sorter
 
         internal OrientationContentResult Detect(string path, double durationSeconds, Func<bool>? isCancelled)
         {
+            int framesUsed = 0;
             try
             {
                 if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
@@ -57,16 +58,16 @@ namespace MediaTools.Modules.Sorter
                     durationSeconds = ProbeDuration(path, isCancelled);
                 if (!double.IsFinite(durationSeconds) || durationSeconds <= 0)
                     return Unavailable("视频时长不可用，无法定位抽帧；请检查媒资容器和解码工具配置。");
-                OrientationPrediction first = PredictFrame(path, durationSeconds, 0.5, isCancelled);
+                OrientationPrediction first = PredictFrame(path, durationSeconds, 0.5, isCancelled, ref framesUsed);
                 OrientationPrediction prediction = first.Confidence >= 0.92 ? first
                     : OnnxOrientationClassifier.Vote(first,
-                        PredictFrame(path, durationSeconds, 0.2, isCancelled),
-                        PredictFrame(path, durationSeconds, 0.8, isCancelled));
+                        PredictFrame(path, durationSeconds, 0.2, isCancelled, ref framesUsed),
+                        PredictFrame(path, durationSeconds, 0.8, isCancelled, ref framesUsed));
                 int rotation = Array.IndexOf(prediction.Probabilities, prediction.Probabilities.Max()) * 90;
                 bool? sideways = prediction.Decision == OrientationDecision.Review ? null
                     : prediction.Decision == OrientationDecision.Vertical;
                 return new OrientationContentResult(sideways, rotation, prediction.Confidence,
-                    sideways.HasValue ? string.Empty : "ONNX 方向识别置信度不足，需人工确认。");
+                    sideways.HasValue ? string.Empty : "ONNX 方向识别置信度不足，需人工确认。", framesUsed);
             }
             catch (OperationCanceledException) { throw; }
             catch (System.ComponentModel.Win32Exception error) when (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
@@ -75,7 +76,7 @@ namespace MediaTools.Modules.Sorter
             }
             catch (Exception error)
             {
-                return Unavailable("媒资解码/分析失败：" + error.GetBaseException().Message);
+                return Unavailable("媒资解码/分析失败：" + error.GetBaseException().Message) with { FramesUsed = framesUsed };
             }
         }
 
@@ -138,7 +139,7 @@ namespace MediaTools.Modules.Sorter
                 && double.IsFinite(duration) && duration > 0;
         }
 
-        private OrientationPrediction PredictFrame(string path, double duration, double fraction, Func<bool>? isCancelled)
+        private OrientationPrediction PredictFrame(string path, double duration, double fraction, Func<bool>? isCancelled, ref int framesUsed)
         {
             byte[] rgb =
 #if MEDIATOOLS_BUNDLED_MEDIA
@@ -147,6 +148,7 @@ namespace MediaTools.Modules.Sorter
                 :
 #endif
                 ReadFrame(path, duration * fraction, isCancelled);
+            framesUsed++; // 只统计实际取到的完整帧；后续投票失败也保留已完成的抽帧数。
             var normalized = new float[rgb.Length];
             float[] means = { 0.485f, 0.456f, 0.406f };
             float[] deviations = { 0.229f, 0.224f, 0.225f };

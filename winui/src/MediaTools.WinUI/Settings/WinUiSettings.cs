@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediaTools.Core.Settings;
@@ -14,6 +15,7 @@ namespace MediaTools.WinUI.Settings
         public string Reason { get; set; } = "";
         public string Title { get; set; } = "";
         public string ProcessPath { get; set; } = "";
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public JsonElement Original { get; set; }
         public string ResolvedBindingId { get; set; } = "";
         public override string ToString() => $"{Index + 1}. {Title} · {Reason}";
@@ -24,12 +26,20 @@ namespace MediaTools.WinUI.Settings
     {
         public string SourcePath { get; set; } = "";
         public string OriginalJson { get; set; } = "";
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public JsonElement BossKeyCandidate { get; set; }
         public bool HotkeyNeedsRebind { get; set; }
         public bool StartupHandoffPending { get; set; }
         public LegacyPendingBinding[] PendingBindings { get; set; } = Array.Empty<LegacyPendingBinding>();
+        internal void Validate()
+        {
+            if (PendingBindings is null || Array.Exists(PendingBindings, item => item is null))
+                throw new InvalidDataException("旧设置待迁移绑定包含空列表或空项，已切换为只读，原文件未改动。");
+        }
+
         public LegacyMigrationRecord Copy()
         {
+            Validate();
             var copy = (LegacyMigrationRecord)MemberwiseClone();
             copy.PendingBindings = Array.ConvertAll(PendingBindings, item => item.Copy());
             return copy;
@@ -60,8 +70,18 @@ namespace MediaTools.WinUI.Settings
         public WorkspaceOptions Workspace { get; set; } = new WorkspaceOptions();
         public UpdateOptions Updates { get; set; } = new UpdateOptions();
 
+        // 仅可编辑的快照引用初始版本，内部版本不可变，不写入 JSON。
+        internal WinUiSettings? Baseline { get; set; }
+        internal WinUiSettings Snapshot()
+        {
+            var copy = Copy();
+            copy.Baseline = this;
+            return copy;
+        }
+
         public void Normalize()
         {
+            LegacyMigration?.Validate();
             if (ThemeMode is not ("System" or "Light" or "Dark"))
             {
                 ThemeMode = "System";
@@ -91,8 +111,10 @@ namespace MediaTools.WinUI.Settings
             Workspace.DraftRoot = Workspace.DraftRoot?.Trim() ?? string.Empty;
             Workspace.LastSelectedDraft = Workspace.LastSelectedDraft?.Trim() ?? string.Empty;
             Workspace.LutPath = Workspace.LutPath?.Trim() ?? string.Empty;
+            Workspace.LutFolder = Workspace.LutFolder?.Trim() ?? string.Empty;
             Workspace.ReferencePath = Workspace.ReferencePath?.Trim() ?? string.Empty;
             Workspace.IngestDestinationRoot = Workspace.IngestDestinationRoot?.Trim() ?? string.Empty;
+            Workspace.FavoriteLuts = NormalizePathList(Workspace.FavoriteLuts);
             Updates ??= new UpdateOptions();
             if (Updates.Channel is not ("Stable" or "Prerelease")) Updates.Channel = "Stable";
             Updates.SkippedVersion ??= string.Empty;
@@ -136,6 +158,39 @@ namespace MediaTools.WinUI.Settings
             };
         }
 
+        private static List<string> NormalizePathList(List<string>? paths)
+        {
+            var result = new List<string>();
+            if (paths is null) return result;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string? raw in paths)
+            {
+                string trimmed = raw?.Trim() ?? string.Empty;
+                if (trimmed.Length == 0) continue;
+                if (trimmed.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!global::MediaTools.Services.Lut.BuiltInLuts.TryGetDescriptorByPath(trimmed, out var preset) || preset is null) continue;
+                    trimmed = "builtin:" + preset.Id;
+                }
+                else
+                {
+                    if (!Path.IsPathFullyQualified(trimmed) || trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0
+                        || trimmed.Contains('*') || trimmed.Contains('?') || !trimmed.EndsWith(".cube", StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        trimmed = Path.GetFullPath(trimmed);
+                    }
+                    catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException) { continue; }
+                }
+                if (seen.Add(trimmed))
+                {
+                    result.Add(trimmed);
+                    if (result.Count >= 200) break;
+                }
+            }
+            return result;
+        }
+
         // 任务启动时取副本，不能让将来的后台整理读取正在编辑的对象。
         public static SorterOptions CopySorter(SorterOptions source)
         {
@@ -145,6 +200,7 @@ namespace MediaTools.WinUI.Settings
                 LastManifestPath = source.LastManifestPath,
                 OrientationMode = source.OrientationMode,
                 SortByOrientation = source.SortByOrientation,
+                DryRun = source.DryRun,
                 FfprobePath = source.FfprobePath,
                 GroupMode = source.GroupMode,
                 Workers = source.Workers,
@@ -174,8 +230,15 @@ namespace MediaTools.WinUI.Settings
         public string IngestDestinationRoot { get; set; } = string.Empty;
         public string LastSelectedDraft { get; set; } = string.Empty;
         public string LutPath { get; set; } = string.Empty;
+        public string LutFolder { get; set; } = string.Empty;
         public string ReferencePath { get; set; } = string.Empty;
-        public WorkspaceOptions Copy() => (WorkspaceOptions)MemberwiseClone();
+        public List<string> FavoriteLuts { get; set; } = new();
+        public WorkspaceOptions Copy()
+        {
+            var copy = (WorkspaceOptions)MemberwiseClone();
+            copy.FavoriteLuts = FavoriteLuts is null ? new List<string>() : new List<string>(FavoriteLuts);
+            return copy;
+        }
     }
 
     public sealed class UpdateOptions

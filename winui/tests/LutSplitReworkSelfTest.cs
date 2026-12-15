@@ -45,6 +45,24 @@ internal static class LutSplitReworkSelfTest
 
         StaticChecks(root);
         string cube = CubeChecks(evidence);
+        string cache = Path.Combine(evidence, "BuiltInLuts");
+        foreach (var preset in BuiltInLuts.All)
+        {
+            string alias = "builtin:" + preset.Id;
+            string foreign = Path.Combine(evidence, preset.FileName);
+            File.Copy(cube, foreign);
+            Check(BuiltInLuts.IsBuiltInCubePath(alias) && BuiltInLuts.FormatDisplayName(alias) == preset.DisplayName
+                && BuiltInLuts.IsBuiltInCubePath(Path.Combine(cache, preset.FileName), cache)
+                && !BuiltInLuts.IsBuiltInCubePath(foreign, cache) && BuiltInLuts.FormatDisplayName(foreign, cache) == preset.FileName,
+                "已知 ID 和可信缓存保留内置身份，同名目录文件独立 " + preset.Id);
+        }
+        var generated = new string[12];
+        Parallel.For(0, generated.Length, index => generated[index] = BuiltInLuts.EnsureCubeFile(BuiltInLuts.All[index % 2].Id, cache));
+        Check(generated.Distinct().Count() == 2 && generated.Distinct().All(path => CubeLut.Load(path).Values.Length == 35937)
+            && !Directory.EnumerateFiles(cache, "*.tmp").Any(), "12 路并发冷启动复用两份完整内置 LUT，无临时残留");
+        using (FileStream truncated = File.OpenWrite(generated[0])) truncated.SetLength(112000);
+        string repaired = BuiltInLuts.EnsureCubeFile(BuiltInLuts.All[0].Id, cache);
+        Check(CubeLut.Load(repaired).Values.Length == 35937, "截断至 112000 字节的缓存自动重建为 35937 点");
         PreviewChecks(evidence, cube);
         FrameChecks(evidence, ffmpeg);
         ExportChecks(evidence, cube);
@@ -60,6 +78,14 @@ internal static class LutSplitReworkSelfTest
         static string Read(string path) => File.ReadAllText(path).Replace("\r\n", "\n");
         string xaml = Read(Path.Combine(pages, "LutSplitPage.xaml"));
         string page = Read(Path.Combine(pages, "LutSplitPage.xaml.cs"));
+        string studio = Read(Path.Combine(pages, "LutSplitPage.Studio.cs"));
+        Check(studio.Contains("MainWindow.IsEditing(FocusManager.GetFocusedElement") && studio.Contains("args.Handled || _flyoutOpen || InputFocused()"), "下拉框、复合输入、弹窗和已处理键不触发局部播放");
+        Check(studio.Contains("Task.Run(() => ReadCubeDirectory") && !studio.Contains(".Take(500)"), "后台读完整 LUT 目录，支持超过五百项");
+        Check(studio.Contains("2 => items.OrderByDescending(item => item.IsFavorite).ThenBy(item => item.RecentRank).ThenBy(item => item.DefaultOrder)"),
+            "最近使用排序先将收藏置顶，组内再比较最近使用名次和原顺序");
+        int restore = page.IndexOf("_slog3BaseEnabled = previous.Slog3 && !isBuiltIn", StringComparison.Ordinal);
+        Check(studio.Contains("audition: (targetMode, _preFlyoutSlog3Base)") && restore > page.IndexOf("_cachedCube = cube;", StringComparison.Ordinal)
+            && restore < page.IndexOf("QueuePreview();", restore, StringComparison.Ordinal), "Esc 在版本校验和原 LUT 就绪后、预览前还原前置开关");
         string gpu = Read(Path.Combine(pages, "LutSplitPage.Gpu.cs"));
         string frameRenderer = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/LutFrameRenderer.cs"));
         string engine = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/GpuLutPreviewEngine.cs"));
@@ -136,7 +162,41 @@ internal static class LutSplitReworkSelfTest
         // 恒等 LUT：引擎必须判定「输出等于输入是正确行为」，不能误报警回退
         var identity = new CubeLut(2, Identity(size: 2), "identity", Vector3.Zero, Vector3.One);
         Check(identity.MaxDeviationFromIdentity() == 0, "恒等 LUT 偏离为 0");
+        CubeRoundTripChecks(evidence);
         return path;
+    }
+
+    private static void CubeRoundTripChecks(string evidence)
+    {
+        const string header = "LUT_3D_SIZE 2\n";
+        const string nodes = "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+        var service = new LutSplitService();
+        string path = Path.Combine(evidence, "域测试.cube");
+        string output = Path.Combine(evidence, "重读.cube");
+        foreach (string bad in new[] { "LUT_3D_SIZE", "DOMAIN_MIN 0", "LUT_3D_SIZE 9999999", nodes,
+            header + "DOMAIN_MAX 0 1 1\n" + nodes, header + "NaN 0 0\n" + nodes[6..],
+            header + nodes + "1 1 1\n", header + nodes[..12] })
+        {
+            File.WriteAllText(path, bad);
+            string message = string.Empty;
+            try { CubeLut.Load(path); }
+            catch (InvalidDataException error) { message = error.Message; }
+            var rejected = service.Run(new("export", path, output));
+            Check(message.Contains("行") && !rejected.Success && rejected.Message.Contains(message) && !File.Exists(output),
+                "预览与导出同时拒绝无效 CUBE 并报告行号：" + message);
+        }
+        File.WriteAllText(path, header + "DOMAIN_MAX 2 2 2\n" + nodes);
+        var source = CubeLut.Load(path);
+        foreach (string mode in LutPreviewMapper.Modes)
+        {
+            var live = LutPreviewMapper.Map(source, new(mode, 134, 79, 31, true));
+            var result = service.Run(new("export", path, output, mode, 134, 79, 31, true, Overwrite: true));
+            var reloaded = CubeLut.Load(output);
+            Check(result.Success && reloaded.DomainMax == source.DomainMax && new[] { 0f, .75f, 2f }.All(point =>
+                Vector3.Distance(GpuLutPreviewEngine.Sample(live, new Vector3(point)),
+                    GpuLutPreviewEngine.Sample(reloaded, new Vector3(point))) <= 1e-6f),
+                mode + " 非标准定义域端点及内部采样导出重读一致");
+        }
     }
 
     private static float StrongRed(float r, float g, float b) => Math.Clamp(r * 1.35f + 0.10f - b * 0.20f, 0, 1);

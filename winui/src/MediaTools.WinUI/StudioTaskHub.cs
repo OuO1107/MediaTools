@@ -35,12 +35,28 @@ internal sealed class StudioTaskHub
     private readonly Dictionary<long, StudioTaskSnapshot> _tasks = new();
     private long _sequence;
     private bool _installReserved;
+    private readonly CancellationTokenSource _shutdown = new();
+    private readonly System.Threading.Tasks.TaskCompletionSource _drained = new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _stopping;
+    internal CancellationToken Shutdown => _shutdown.Token;
+
+    internal System.Threading.Tasks.Task StopAsync()
+    {
+        lock (_gate)
+        {
+            _stopping = true;
+            if (_tasks.Count == 0) _drained.TrySetResult();
+        }
+        _shutdown.Cancel();
+        return _drained.Task;
+    }
 
     internal StudioTaskHandle Begin(string page, string title)
     {
         if (!StudioPages.IsKnown(page)) throw new ArgumentException("未知页面。", nameof(page));
         lock (_gate)
         {
+            if (_stopping) throw new OperationCanceledException("程序正在安全退出。", Shutdown);
             if (_installReserved) throw new InvalidOperationException("正在准备安装更新，请稍后再开始任务。");
             long id = ++_sequence;
             _tasks.Add(id, new(id, page, title, null, string.Empty));
@@ -54,7 +70,7 @@ internal sealed class StudioTaskHub
     {
         lock (_gate)
         {
-            if (_installReserved || _tasks.Count != 0) return null;
+            if (_stopping || _installReserved || _tasks.Count != 0) return null;
             _installReserved = true;
             return new InstallReservation(this);
         }
@@ -74,7 +90,14 @@ internal sealed class StudioTaskHub
             if (_tasks.TryGetValue(id, out var task))
                 _tasks[id] = task with { Percent = percent is double p && double.IsFinite(p) ? Math.Clamp(p, 0, 100) : null, Detail = detail ?? string.Empty };
     }
-    internal void End(long id) { lock (_gate) _tasks.Remove(id); }
+    internal void End(long id)
+    {
+        lock (_gate)
+        {
+            _tasks.Remove(id);
+            if (_stopping && _tasks.Count == 0) _drained.TrySetResult();
+        }
+    }
 }
 
 internal sealed record StudioTaskSnapshot(long Id, string Page, string Title, double? Percent, string Detail);
@@ -84,6 +107,7 @@ internal sealed class StudioTaskHandle : IDisposable
     private StudioTaskHub? _owner;
     private readonly long _id;
     internal StudioTaskHandle(StudioTaskHub owner, long id) { _owner = owner; _id = id; }
+    internal CancellationToken Shutdown => Volatile.Read(ref _owner)?.Shutdown ?? new CancellationToken(true);
     internal void Report(double? percent, string? detail = null) => Volatile.Read(ref _owner)?.Report(_id, percent, detail);
     public void Dispose() => Interlocked.Exchange(ref _owner, null)?.End(_id);
 }

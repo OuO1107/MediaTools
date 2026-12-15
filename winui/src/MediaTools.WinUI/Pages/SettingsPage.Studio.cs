@@ -119,14 +119,14 @@ public sealed partial class SettingsPage
         foreach (var preset in presets)
         {
             bool selected = string.Equals(color, preset.Color, StringComparison.OrdinalIgnoreCase);
-            preset.Ring.BorderBrush = selected ? StudioMotion.Brush(preset.Button, "StudioTextPrimaryBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            preset.Ring.BorderBrush = selected ? StudioMotion.Brush(preset.Button, "StudioAccentBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             preset.Ring.BorderThickness = new Thickness(1.5);
         }
         bool selectedPreset = presets.Any(preset => string.Equals(color, preset.Color, StringComparison.OrdinalIgnoreCase));
-        AccentColorPickerButton.BorderBrush = selectedPreset
+        AccentPickerRing.BorderBrush = selectedPreset
             ? new SolidColorBrush(Microsoft.UI.Colors.Transparent)
-            : StudioMotion.Brush(AccentColorPickerButton, "StudioTextPrimaryBrush");
-        AccentColorPickerButton.BorderThickness = selectedPreset ? new Thickness(0) : new Thickness(1.5);
+            : StudioMotion.Brush(AccentColorPickerButton, "StudioAccentBrush");
+        AccentPickerRing.BorderThickness = new Thickness(1.5);
     }
 
     private static Color ToColor(string value)
@@ -172,13 +172,14 @@ public sealed partial class SettingsPage
     private void ApplyPageLayout()
     {
         bool narrow = ActualWidth < 760, wide = ActualWidth >= 1080;
-        PageContent.Padding = narrow ? new(14,18,14,30) : wide ? new(38,30,38,44) : new(22,24,22,36);
-        PageContent.MaxWidth = 780 + PageContent.Padding.Left + PageContent.Padding.Right;
-        PageContent.Width = Math.Max(0, ActualWidth - 14);
+        PageContent.Padding = narrow ? new(14,14,14,24) : wide ? new(28,16,28,32) : new(20,16,20,28);
+        double maxWidth = 800 + PageContent.Padding.Left + PageContent.Padding.Right;
+        PageContent.MaxWidth = maxWidth;
+        PageContent.Width = Math.Min(maxWidth, Math.Max(0, ActualWidth - 16));
     }
     private async Task ProbeToolsAsync()
     {
-        if (_probing) return;
+        if (_probing || !IsLoaded || MainWindow.ActiveShell?.Tasks.Shutdown.IsCancellationRequested == true) return;
         _probing = true;
         try
         {
@@ -253,7 +254,7 @@ public sealed partial class SettingsPage
     {
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
         var updates = MainWindow.ActiveShell?.Updates;
-        if (updates?.Snapshot.Release is UpdateRelease release && SaveSettings(c => c.Updates.SkippedVersion = release.Version.Value)) updates.MarkSkipped();
+        if (updates?.Snapshot.Release is UpdateRelease release && SaveSettings(c => c.Updates.SkippedVersion = release.Version.Value, immediate: true)) updates.MarkSkipped();
     }
     private void OnOpenReleases(object sender, RoutedEventArgs args)
     {

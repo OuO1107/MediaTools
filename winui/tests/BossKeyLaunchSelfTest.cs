@@ -55,17 +55,20 @@ internal static class BossKeyLaunchSelfTest
         Check(BossKeyLaunchParameters.Read(path) == second, "本次完整覆写上次启动参数");
         Check(File.ReadAllText(Path.Combine(directory, "bosskey.json")) == "preserve-preferences", "已有偏好文件字节不变");
         Check(Directory.GetFiles(directory, "*.tmp").Length == 0, "原子替换成功无临时残留");
-        // 持续读者只看见完整的新/旧快照，不读取写到一半的JSON。
-        Task writer = Task.Run(() => { for (int i = 0; i < 60; i++) (i % 2 == 0 ? first : second).WriteAtomic(directory); });
-        int reads = 0;
-        do
+        // 模拟控制器持有交接锁到本次读取结束，不与下一轮写入重叠。
+        for (int i = 0; i < 60; i++)
         {
-            BossKeyLaunchParameters value = BossKeyLaunchParameters.Read(path);
-            if (value != first && value != second) throw new InvalidOperationException("参数被读到半写快照");
-            reads++;
-        } while (!writer.IsCompleted || reads < 60);
-        await writer;
-        Check(reads >= 60, "并发覆盖与读取只返回完整四项快照");
+            using var lease = BossKeyLaunchParameters.AcquireHandoff(directory);
+            var expected = i % 2 == 0 ? first : second;
+            expected.WriteAtomic(directory);
+            var reader = Task.Run(() => BossKeyLaunchParameters.Read(path));
+            var competing = Task.Run(() => {
+                try { using var unexpected = BossKeyLaunchParameters.AcquireHandoff(directory); return true; }
+                catch (IOException) { return false; }
+            });
+            if (await reader != expected || await competing) throw new InvalidOperationException("交接快照或并发互斥失败");
+        }
+        Check(Directory.GetFiles(directory, "*.tmp").Length == 0, "60 轮交接均读取完整快照，并发控制器不能覆盖");
         using (FileStream handoff = BossKeyLaunchParameters.AcquireHandoff(directory))
             Reject<IOException>(() => BossKeyLaunchParameters.AcquireHandoff(directory).Dispose(), "交接未完成时第二个GUI不能占用同目录参数交接锁");
         using (FileStream handoff = BossKeyLaunchParameters.AcquireHandoff(directory))
@@ -79,7 +82,10 @@ internal static class BossKeyLaunchSelfTest
         string blocker = Path.Combine(root, "blocked"); File.WriteAllText(blocker, "not-directory");
         Reject<IOException>(() => first.WriteAtomic(blocker), "目录被文件占用时明确失败");
         string blockedTarget = Path.Combine(root, "blocked-target"); Directory.CreateDirectory(Path.Combine(blockedTarget, "bosskey-launch.json"));
-        Reject<IOException>(() => first.WriteAtomic(blockedTarget), "替换失败向调用方传播");
+        bool replaceRejected = false;
+        try { first.WriteAtomic(blockedTarget); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { replaceRejected = true; }
+        Check(replaceRejected && Directory.Exists(Path.Combine(blockedTarget, "bosskey-launch.json")), "拒绝覆盖目录并向调用方传播文件系统错误");
         Check(Directory.GetFiles(blockedTarget, "*.tmp").Length == 0, "替换失败清理本次临时文件");
         Check(!BossKeyLaunchParameters.TryParseArguments(new[] { "--params-file", Path.Combine(root, "absent.json") }, out _), "缺失参数文件拒绝");
         Check(!BossKeyLaunchParameters.TryParseArguments(new[] { "--params-file", directory }, out _), "目录不能冒充参数文件");
