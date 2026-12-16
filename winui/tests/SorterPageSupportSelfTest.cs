@@ -68,6 +68,28 @@ internal static class SorterPageSupportSelfTest
         Require(counts[0] == 4 && counts[1] == 0 && counts[2] == 0 && counts[3] == 1 && counts[4] == 2,
             "后缀模式按视频/图片/待处理统计，不把旧方向标签当分类");
 
+        var groupFiles = new List<MediaFile>
+        {
+            new MediaFile { Path = "clip.mp4", Group = "20261216", IsVideo = true, Category = MediaOrientation.Horizontal, SourceLength = 1024, SourceStateKnown = true },
+            new MediaFile { Path = "photo.jpg", Group = "20261216", IsVideo = false, Category = MediaOrientation.Image, SourceLength = 2048, SourceStateKnown = true }
+        };
+        var groupRows = SorterPageSupport.BuildScanGroups(new ScanSummary
+        {
+            Files = groupFiles,
+            Groups = new List<GroupSummary> { new GroupSummary { Name = "20261216", Status = "按后缀整理", VideoCount = 1, ImageCount = 1 } }
+        });
+        Require(groupRows.Count == 1 && groupRows[0].SummaryText.Contains("视频") && groupRows[0].SummaryText.Contains("图片")
+            && groupRows[0].SummaryText.Contains("1 个"), "压缩千行列表视觉元素后仍完整绑定视频与图片摘要");
+        var directionRows = SorterPageSupport.BuildScanGroups(new ScanSummary
+        {
+            Files = groupFiles,
+            Groups = new List<GroupSummary> { new GroupSummary { Name = "20261216", Status = "按方向整理", VideoCount = 1, ImageCount = 1 } }
+        });
+        Require(directionRows.Single().SummaryText.Contains("横版") && directionRows.Single().SummaryText.Contains("待确认")
+            && directionRows.Single().AttentionText.Length == 0
+            && directionRows.Single().SummaryText.Split("待确认", StringSplitOptions.None).Length - 1 == 1,
+            "紧凑方向摘要保留五类计数且待确认提示只显示一次");
+
         files.Add(new MediaFile { IsVideo = false, Category = MediaOrientation.Image, Review = true, Error = "待核对" });
         counts = SorterPageSupport.GetCategoryCounts(files);
         Require(counts[3] == 1 && counts[4] == 3, "需确认的图片不能塞进已分类图片占比");

@@ -58,15 +58,19 @@ namespace MediaTools.WinUI.Pages
                 string Describe(int index) => counts[index].ToString("N0") + " 个 · " + FormatBytes(sizes[index]);
                 if (group.Status == "按方向整理")
                 {
-                    groups.Add(new SorterScanGroup(group.Name, "横版  " + Describe(0), "竖版  " + Describe(1),
-                        "方版  " + Describe(2), "图片  " + Describe(3), "待确认  " + Describe(4)));
+                    string horizontal = "横版  " + Describe(0), vertical = "竖版  " + Describe(1);
+                    string square = "方版  " + Describe(2), image = "图片  " + Describe(3), attention = "待确认  " + Describe(4);
+                    groups.Add(new SorterScanGroup(group.Name, horizontal, vertical, square, image, string.Empty,
+                        string.Join("  ·  ", horizontal, vertical, square, image, attention)));
                     continue;
                 }
+                string video = $"视频  {files.Count(file => file.IsVideo):N0} 个 · {FormatBytes(files.Where(file => file.IsVideo).Sum(file => file.SourceLength))}";
+                string images = "图片  " + Describe(3);
+                string warning = (files.Any(file => file.Error.Length > 0) ? "部分文件无法读取，请核对。" : string.Empty)
+                    + (sizeUnknown ? "\n部分文件体量未能确认。" : string.Empty);
                 groups.Add(new SorterScanGroup(group.Name,
-                    $"视频  {files.Count(file => file.IsVideo):N0} 个 · {FormatBytes(files.Where(file => file.IsVideo).Sum(file => file.SourceLength))}",
-                    string.Empty, string.Empty, "图片  " + Describe(3),
-                    (files.Any(file => file.Error.Length > 0) ? "部分文件无法读取，请核对。" : string.Empty)
-                    + (sizeUnknown ? "\n部分文件体量未能确认。" : string.Empty)));
+                    video, string.Empty, string.Empty, images, warning,
+                    video + "  ·  " + images));
             }
             return groups;
         }
@@ -259,7 +263,7 @@ namespace MediaTools.WinUI.Pages
     }
 
     internal sealed record SorterScanGroup(string Name, string HorizontalText, string VerticalText,
-        string SquareText, string ImageText, string AttentionText);
+        string SquareText, string ImageText, string AttentionText, string SummaryText);
 
     internal enum SorterViewState { Waiting, Scanning, Running, Completed, Failed, Stopped, Undoing, Undone }
 
