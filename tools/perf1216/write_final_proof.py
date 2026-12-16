@@ -45,6 +45,12 @@ def main():
     build_text = build_log.read_text(encoding="utf-8-sig", errors="replace")
     overhaul_text = overhaul_log.read_text(encoding="utf-8-sig", errors="replace")
     shell_text = shell_log.read_text(encoding="utf-8-sig", errors="replace")
+    regression_summary_path = EVIDENCE / "regressions" / commit / "regression-summary.json"
+    regression_summary = read(regression_summary_path)
+    if regression_summary["commit"] != commit or regression_summary["tree"] != tree:
+        raise SystemExit("regression summary is not tied to final commit/tree")
+    if not regression_summary.get("version_builds") or regression_summary["version_builds"][-1]["label"] != "final commit MediaTools WinUI Release":
+        raise SystemExit("versioned final app build record missing")
     if "0 个警告" not in build_text or "0 个错误" not in build_text:
         raise SystemExit("final commit product Release build is not clean")
     if "全部通过：95 项" not in overhaul_text:
@@ -54,6 +60,12 @@ def main():
     if "PASS_STUDIO_SHELL checks=98" not in shell_text:
         raise SystemExit("final commit StudioShellSelfTest did not report 98 passes")
 
+    app_version = regression_summary["app_version"]
+    assembly_info = REPO / regression_summary["build"]["assembly_info"]
+    generated_assembly = assembly_info.read_text(encoding="utf-8-sig")
+    if sha(assembly_info).upper() != regression_summary["build"]["assembly_info_sha256"].upper() \
+            or f'AssemblyInformationalVersionAttribute("{app_version}+' not in generated_assembly:
+        raise SystemExit("generated assembly version does not match the final versioned build")
     tests = {
         "StudioOverhaulSelfTest": {"check_count": 95, "passed": True, "log": args.overhaul_log, "log_sha256": sha(overhaul_log)},
         "SorterPageSupportSelfTest": {"check_count": 50, "passed": True, "log": args.shell_log, "log_sha256": sha(shell_log)},
@@ -146,8 +158,14 @@ def main():
         "benchmark_commit": commit,
         "regression_commit": commit,
         "benchmark_side": "final-" + commit[:12],
-        "build": {"command": "dotnet build winui/MediaTools.WinUI.sln -c Release -p:Platform=x64 -m:1 --nologo -v minimal",
-                  "zero_warnings_errors": True, "log": args.build_log, "log_sha256": sha(build_log)},
+        "app_version": app_version,
+        "version_build_records": regression_summary["version_builds"],
+        "build": {"command": "versioned tools/perf1216/build_version.py wrapper for every project build",
+                  "zero_warnings_errors": True, "log": args.build_log, "log_sha256": sha(build_log),
+                  "version": regression_summary["build"]["app_version"],
+                  "assembly_info": regression_summary["build"]["assembly_info"],
+                  "assembly_info_sha256": regression_summary["build"]["assembly_info_sha256"],
+                  "manifest_version": regression_summary["build"]["manifest_version"]},
         "regression_tests": tests,
         "benchmarks": benchmarks,
         "scroll": {"summary_path": str(scroll_path.relative_to(REPO)), "summary_sha256": sha(scroll_path),
@@ -167,7 +185,7 @@ def main():
     scroll_change = scroll["aggregate"]["median_percent_change"]
     repair_summary.write_text(
         "# 最终提交回退修复复核\n\n"
-        f"- 最终提交：`{commit}`；tree：`{tree}`；已普通推送到 `origin/feat/main-1216`，未强推。\n"
+        f"- 最终提交：`{commit}`；tree：`{tree}`；应用版本 `v{app_version}`；已普通推送到 `origin/feat/main-1216`，未强推。\n"
         f"- 同卷快速方向整理真实JPG：A 8次/侧，中位 `{move_photos['photos-A']['8ce381a']['elapsed_ms_median']:.3f}→{move_photos['photos-A'][benchmarks['same-volume-direction-move']['benchmark_side']]['elapsed_ms_median']:.3f}ms`；B 10次/侧，中位 `{move_photos['photos-B']['8ce381a']['elapsed_ms_median']:.3f}→{move_photos['photos-B'][benchmarks['same-volume-direction-move']['benchmark_side']]['elapsed_ms_median']:.3f}ms`。源与输出SHA逐项一致。\n"
         f"- 后缀整理 mixed-A：最终提交ABBA中位 `{suffix_before:.3f}→{suffix_final:.3f}ms`（`{suffix_change:+.3f}%`）。"
         + ("这是仍存在的最终代码性能负结果，明确未解决，不得判通过。\n" if suffix_change > 0 else "此固定样本中位未见回退；范围仅限此样本。\n")

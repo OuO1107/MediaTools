@@ -16,7 +16,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 EVIDENCE = REPO / 'evidence' / 'mediatools-perf-1216'
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
 import verify_watermark_ui as desktop
+from build_version import build as build_with_version
 
 
 FIX_OVERLAYS = [
@@ -84,11 +86,11 @@ def prepare(folder, revision, fix_overlay=False, motion_overlay=False, preview_o
             raise RuntimeError(filename + ' 探针定位失败')
         path.write_text(text.replace(anchor, anchor + '\n        ' + addition), encoding='utf-8')
     command = ['dotnet', 'build', 'winui/MediaTools.WinUI.sln', '-c', 'Release', '-p:Platform=x64', '-m:1', '--nologo', '-v', 'minimal']
-    with (folder / 'build.log').open('wb') as log:
-        completed = subprocess.run(command, cwd=folder, stdout=log, stderr=subprocess.STDOUT,
-                                   creationflags=subprocess.CREATE_NO_WINDOW, timeout=240)
+    revision_label = commit
+    build_record = build_with_version(command, folder / 'build.log', f'desktop probe {folder.parent.name}/{folder.name}',
+                                      revision_label, cwd=folder, timeout=600)
+    (folder / 'build-version.json').write_text(json.dumps(build_record, ensure_ascii=False, indent=2), encoding='utf-8')
     print((folder / 'build.log').read_text('utf-8-sig', errors='replace')[-1200:], flush=True)
-    completed.check_returncode()
 
 
 def fixture(root):
