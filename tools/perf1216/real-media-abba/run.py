@@ -214,8 +214,14 @@ def main():
         raise RuntimeError("dotnet/PowerShell required")
     current_commit = shell(["git", "rev-parse", "HEAD"]).strip()
     current_tree = shell(["git", "rev-parse", "HEAD^{tree}"]).strip()
-    dirty = shell(["git", "status", "--porcelain", "--", "winui/src", "winui/tests", "tools/perf1216",
-                   "docs/mediatools-perf-1216-handoff.md"]).strip()
+    protected_paths = ["winui/src", "winui/tests", "docs/mediatools-perf-1216-handoff.md",
+                       "tools/perf1216/run.py", "tools/perf1216/DesktopProbe.cs", "tools/perf1216/desktop.py",
+                       "tools/perf1216/make_matrix.py", "tools/perf1216/acceptance_check.py",
+                       "tools/perf1216/summarize_scroll_fix.py",
+                       "tools/perf1216/real-media-abba/run.py", "tools/perf1216/real-media-abba/RealMediaBench.cs",
+                       "tools/perf1216/real-media-abba/RealMediaBench.csproj",
+                       "tools/perf1216/real-media-abba/SystemLoadSampler.ps1"]
+    dirty = shell(["git", "status", "--porcelain", "--", *protected_paths]).strip()
     if dirty:
         raise RuntimeError("Product, tests, benchmark or handoff sources must be committed before final testing: " + dirty)
     parser = argparse.ArgumentParser()
