@@ -11,6 +11,8 @@ EVIDENCE = REPO / "evidence/mediatools-perf-1216/repair-final"
 PYTHON = sys.executable
 DOTNET = pathlib.Path(r"C:\Program Files\dotnet\dotnet.exe")
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+sys.path.insert(0, str(REPO / "tools/perf1216"))
+from build_version import build as build_with_version
 
 
 def sha(path):
@@ -46,16 +48,12 @@ def main():
     overhaul_fixture = EVIDENCE / "fixtures" / (commit + "-overhaul")
     shell_fixture = EVIDENCE / "fixtures" / (commit + "-shell")
 
-    build_command = [str(DOTNET), "build", "winui/MediaTools.WinUI.sln", "-c", "Release",
-                     "-p:Platform=x64", "-m:1", "--nologo", "-v", "minimal"]
-    if run_to_log(build_command, build_log, 600) != 0:
-        raise SystemExit(f"提交后Release构建失败，日志：{build_log}")
-    build_text = build_log.read_text(encoding="utf-8-sig", errors="replace")
-    if "0 个警告" not in build_text or "0 个错误" not in build_text:
-        raise SystemExit(f"提交后Release构建有警告或错误，日志：{build_log}")
-
     overhaul_command = [str(DOTNET), "run", "--project", "winui/tests/StudioOverhaulSelfTest.csproj",
-                        "-c", "Release", "--", str(overhaul_fixture)]
+                        "-c", "Release", "--no-build", "--no-restore", "--", str(overhaul_fixture)]
+    overhaul_build_log = output / "StudioOverhaulSelfTest-build.log"
+    overhaul_build = build_with_version([str(DOTNET), "build", "winui/tests/StudioOverhaulSelfTest.csproj",
+                        "-c", "Release", "-p:Platform=x64", "-m:1", "--nologo", "-v", "minimal"],
+                        overhaul_build_log, "final commit StudioOverhaulSelfTest", commit, timeout=600)
     if run_to_log(overhaul_command, overhaul_log, 900) != 0:
         raise SystemExit(f"StudioOverhaulSelfTest失败，日志：{overhaul_log}")
     overhaul_text = overhaul_log.read_text(encoding="utf-8-sig", errors="replace")
@@ -63,7 +61,11 @@ def main():
         raise SystemExit(f"StudioOverhaulSelfTest未报告95项通过，日志：{overhaul_log}")
 
     shell_command = [str(DOTNET), "run", "--project", "winui/tests/StudioShellSelfTestRunner/StudioShellSelfTest.csproj",
-                     "-c", "Release", "--", str(shell_fixture)]
+                     "-c", "Release", "--no-build", "--no-restore", "--", str(shell_fixture)]
+    shell_build_log = output / "StudioShellSelfTest-build.log"
+    shell_build = build_with_version([str(DOTNET), "build", "winui/tests/StudioShellSelfTestRunner/StudioShellSelfTest.csproj",
+                     "-c", "Release", "-p:Platform=x64", "-m:1", "--nologo", "-v", "minimal"],
+                     shell_build_log, "final commit StudioShellSelfTest", commit, timeout=600)
     if run_to_log(shell_command, shell_log, 900) != 0:
         raise SystemExit(f"StudioShellSelfTest失败，日志：{shell_log}")
     shell_text = shell_log.read_text(encoding="utf-8-sig", errors="replace")
@@ -74,6 +76,24 @@ def main():
     if shell_match is None or int(shell_match.group(1)) != 98:
         raise SystemExit(f"StudioShellSelfTest未报告98项通过，日志：{shell_log}")
 
+    build_log = output / "MediaTools-WinUI-Release-build.log"
+    app_build = build_with_version([str(DOTNET), "build", "winui/MediaTools.WinUI.sln", "-c", "Release",
+                     "-p:Platform=x64", "-m:1", "--nologo", "-v", "minimal"],
+                     build_log, "final commit MediaTools WinUI Release", commit, timeout=900)
+    build_text = build_log.read_text(encoding="utf-8-sig", errors="replace")
+    if "0 个警告" not in build_text or "0 个错误" not in build_text:
+        raise SystemExit(f"提交后Release构建有警告或错误，日志：{build_log}")
+    assembly_info = REPO / "winui/src/MediaTools.WinUI/obj/x64/Release/net10.0-windows10.0.26100.0/win-x64/MediaTools.WinUI.AssemblyInfo.cs"
+    assembly_text = assembly_info.read_text(encoding="utf-8-sig")
+    version = app_build["version"]
+    if f'AssemblyVersionAttribute("{version}.0")' not in assembly_text \
+            or f'AssemblyFileVersionAttribute("{version}.0")' not in assembly_text \
+            or f'AssemblyInformationalVersionAttribute("{version}+' not in assembly_text:
+        raise SystemExit(f"final assembly metadata does not carry incremented version {version}")
+    built_manifest = Path(app_build["manifest"])
+    if f'<assemblyIdentity version="{version}.0" name="MediaTools.WinUI" />' not in built_manifest.read_text(encoding="utf-8-sig"):
+        raise SystemExit(f"built WinUI manifest does not carry version {version}.0")
+
     report = {
         "at_local": datetime.datetime.now().astimezone().isoformat(),
         "commit": commit,
@@ -81,9 +101,13 @@ def main():
         "branch": git("branch", "--show-current"),
         "regression_commit": commit,
         "product_sources_clean": True,
+        "app_version": version,
+        "version_builds": [overhaul_build, shell_build, app_build],
         "build": {"command": "dotnet build winui/MediaTools.WinUI.sln -c Release -p:Platform=x64 -m:1 --nologo -v minimal",
                   "zero_warnings": True, "zero_errors": True,
-                  "log": str(build_log.relative_to(REPO)), "log_sha256": sha(build_log)},
+                  "log": str(build_log.relative_to(REPO)), "log_sha256": sha(build_log),
+                  "app_version": version, "assembly_info": str(assembly_info.relative_to(REPO)),
+                  "assembly_info_sha256": sha(assembly_info), "manifest_version": version + ".0"},
         "tests": {
             "StudioOverhaulSelfTest": {"count": 95, "passed": True,
                                        "command": "dotnet run --project winui/tests/StudioOverhaulSelfTest.csproj -c Release -- <final-commit fixture>",
