@@ -280,6 +280,7 @@ def main():
                 "comparison_type": ("final_workers4_vs_workers" + str(arguments.move_workers)
                                     if arguments.move_workers is not None else
                                     "8ce381a_vs_final_commit" if fix_comparison else "8ce381a_vs_final_commit" if arguments.operation else "8ce381a_vs_current_head"),
+                "benchmark_side": optimized_key,
                 "optimized_overlay_sha256": {},
                 "sort_move_workers": {baseline_key: 4, **({optimized_key: arguments.move_workers} if arguments.move_workers is not None else {})},
                 "scorer_commit": shell(["git", "rev-parse", "HEAD"]).strip(),
