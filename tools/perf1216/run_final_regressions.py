@@ -35,7 +35,9 @@ def run_to_log(command, log, timeout):
 def main():
     commit = git("rev-parse", "HEAD")
     tree = git("rev-parse", "HEAD^{tree}")
-    tracked_source_status = git("status", "--porcelain", "--", "winui/src", "winui/tests").strip()
+    tracked_source_status = git("status", "--porcelain", "--", "winui/src", "winui/tests", "winui/Directory.Build.props",
+                                "winui/src/MediaTools.WinUI/app.manifest", "tools/perf1216/build_version.py",
+                                "tools/perf1216/BUILD_VERSION.md").strip()
     if tracked_source_status:
         raise SystemExit("提交后回归拒绝脏产品/测试源码：" + tracked_source_status)
 

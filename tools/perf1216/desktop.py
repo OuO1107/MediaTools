@@ -166,6 +166,9 @@ def launch(folder, root, mode):
         raise RuntimeError(data['failure'])
     data['exitMs'] = (ended - int((root / (mode + '.exit')).read_text())) / 10000
     data['dll'] = desktop.digest(binary.with_suffix('.dll'))
+    version_build = json.loads((folder / 'build-version.json').read_text(encoding='utf-8-sig'))
+    data['app_version'] = version_build['version']
+    data['version_build_record_sha256'] = hashlib.sha256((folder / 'build-version.json').read_bytes()).hexdigest().upper()
     data['source_revision'] = (folder / 'commit.txt').read_text(encoding='ascii').strip()
     data['source_tree'] = json.loads((folder / 'sources.json').read_text(encoding='utf-8'))['tree']
     data['desktop_probe_sha256'] = desktop.digest(folder / 'winui/src/MediaTools.WinUI/DesktopProbe.cs')
