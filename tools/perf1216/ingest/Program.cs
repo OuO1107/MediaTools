@@ -217,7 +217,11 @@ internal static class Program
 
     public static async Task Main(string[] args)
     {
-        if (!MediaTools.Core.AppPaths.IsTestIsolationEnabled || !Root.StartsWith(Path.GetFullPath("evidence/mediatools-perf-1216/ingest") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || Directory.Exists(Samples)) throw new IOException("须使用新夹具根");
+        string evidenceRoot = Path.GetFullPath("evidence/mediatools-perf-1216");
+        if (!MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            || !Root.StartsWith(evidenceRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || !new[] { "ingest", "ingest-ae9bd48" }.Any(name => Root.StartsWith(Path.Combine(evidenceRoot, name) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            || Directory.Exists(Samples)) throw new IOException("须使用新夹具根");
         Directory.CreateDirectory(Samples);
         string small = Path.Combine(Samples, "small-files");
         Directory.CreateDirectory(small);

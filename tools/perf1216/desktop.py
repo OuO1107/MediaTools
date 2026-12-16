@@ -21,18 +21,18 @@ import verify_watermark_ui as desktop
 
 def prepare(folder, revision):
     folder.mkdir(parents=True, exist_ok=False)
-    archive = subprocess.check_output(['git', 'archive', revision, 'winui'], cwd=REPO)
+    commit = subprocess.check_output(['git', 'rev-parse', '--verify', f'{revision}^{{commit}}'], cwd=REPO, text=True).strip()
+    tree = subprocess.check_output(['git', 'rev-parse', f'{commit}^{{tree}}'], cwd=REPO, text=True).strip()
+    archive = subprocess.check_output(['git', 'archive', '--format=tar', commit, 'winui'], cwd=REPO)
     with tarfile.open(fileobj=io.BytesIO(archive)) as files:
         files.extractall(folder, filter='data')
-    if revision == 'HEAD':
-        for source in (REPO / 'winui/src').rglob('*.cs'):
-            relative = source.relative_to(REPO)
-            if not {'bin', 'obj'}.intersection(relative.parts) and (folder / relative).is_file():
-                shutil.copyfile(source, folder / relative)
     project = folder / 'winui/src/MediaTools.WinUI'
     manifest = {str(path.relative_to(folder)): hashlib.sha256(path.read_bytes()).hexdigest()
                 for path in (folder / 'winui/src').rglob('*.cs')}
-    (folder / 'sources.json').write_text(json.dumps(manifest, indent=2))
+    (folder / 'sources.json').write_text(json.dumps({'commit': commit, 'tree': tree, 'source_files': manifest,
+                                                       'desktop_probe_sha256': hashlib.sha256((HERE / 'DesktopProbe.cs').read_bytes()).hexdigest()},
+                                                      indent=2), encoding='utf-8')
+    (folder / 'commit.txt').write_text(commit + '\n', encoding='ascii')
     shutil.copyfile(HERE / 'DesktopProbe.cs', project / 'DesktopProbe.cs')
     for filename, anchor, addition in [
         ('MainWindow.xaml.cs', 'StartupTrace.Mark("Studio.ShellLoaded page=" + _currentPage);', 'RunDesktopProbe();'),
@@ -111,6 +111,11 @@ def launch(folder, root, mode):
         raise RuntimeError(data['failure'])
     data['exitMs'] = (ended - int((root / (mode + '.exit')).read_text())) / 10000
     data['dll'] = desktop.digest(binary.with_suffix('.dll'))
+    data['source_revision'] = (folder / 'commit.txt').read_text(encoding='ascii').strip()
+    data['source_tree'] = json.loads((folder / 'sources.json').read_text(encoding='utf-8'))['tree']
+    data['desktop_probe_sha256'] = desktop.digest(folder / 'winui/src/MediaTools.WinUI/DesktopProbe.cs')
+    if data['desktop_probe_sha256'] != json.loads((folder / 'sources.json').read_text(encoding='utf-8'))['desktop_probe_sha256']:
+        raise ValueError('探针哈希不一致')
     data['pid'] = proc.pid
     data['desktop'] = name
     data['at'] = datetime.now().astimezone().isoformat()
@@ -122,12 +127,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('side', choices=['before', 'after'])
     parser.add_argument('label')
+    parser.add_argument('--revision')
     parser.add_argument('--modes', nargs='+', choices=['cold', 'warm', 'ui', 'lut', 'shots'], default=['cold', 'warm', 'ui', 'lut', 'shots'])
     options = parser.parse_args()
     if not options.label.isalnum():
         raise ValueError('测试批次只允许字母与数字')
     package = EVIDENCE / 'desktop' / options.label / options.side
-    prepare(package, '8ce381a' if options.side == 'before' else 'HEAD')
+    prepare(package, options.revision or ('8ce381a' if options.side == 'before' else 'ae9bd48'))
     sample = package / 'fixture'
     fixture(sample)
     for mode in options.modes:
