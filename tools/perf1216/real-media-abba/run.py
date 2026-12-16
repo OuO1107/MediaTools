@@ -256,11 +256,22 @@ def main():
                  optimized_key: build_side("head-" + current_commit[:12], current_commit)}
     else:
         baseline_key, optimized_key = "8ce381a", "head-" + current_commit[:12]
-        scenarios = [
-            ("ingest-copy", "mixed-A", True), ("ingest-copy", "mixed-B", True),
-            ("suffix-sort", "mixed-A", False), ("suffix-sort", "mixed-B", False),
-            ("same-volume-direction-move", "photos-A", False), ("same-volume-direction-move", "photos-B", False),
-        ]
+        operation = arguments.operation
+        if operation is not None:
+            if operation == "suffix-sort":
+                available = ("mixed-A", "mixed-B")
+            else:
+                available = ("photos-A", "photos-B")
+            cohorts = (arguments.only_cohort,) if arguments.only_cohort else available
+            if any(cohort not in available for cohort in cohorts):
+                raise RuntimeError(f"--only-cohort must match {operation}")
+            scenarios = [(operation, cohort, False) for cohort in cohorts]
+        else:
+            scenarios = [
+                ("ingest-copy", "mixed-A", True), ("ingest-copy", "mixed-B", True),
+                ("suffix-sort", "mixed-A", False), ("suffix-sort", "mixed-B", False),
+                ("same-volume-direction-move", "photos-A", False), ("same-volume-direction-move", "photos-B", False),
+            ]
         sides = {baseline_key: build_side(baseline_key, BEFORE), optimized_key: build_side("head-" + current_commit[:12], current_commit)}
     manifest = {"started_local": dt.datetime.now().astimezone().isoformat(), "label": label,
                 "baseline_commit": sides[baseline_key][1]["commit"],
@@ -268,7 +279,7 @@ def main():
                 "code_under_test_tree": current_tree,
                 "comparison_type": ("final_workers4_vs_workers" + str(arguments.move_workers)
                                     if arguments.move_workers is not None else
-                                    "8ce381a_vs_final_commit" if fix_comparison else "8ce381a_vs_current_head"),
+                                    "8ce381a_vs_final_commit" if fix_comparison else "8ce381a_vs_final_commit" if arguments.operation else "8ce381a_vs_current_head"),
                 "optimized_overlay_sha256": {},
                 "sort_move_workers": {baseline_key: 4, **({optimized_key: arguments.move_workers} if arguments.move_workers is not None else {})},
                 "scorer_commit": shell(["git", "rev-parse", "HEAD"]).strip(),
