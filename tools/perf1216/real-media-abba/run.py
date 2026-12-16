@@ -24,6 +24,7 @@ BASE = EVIDENCE / "source"
 BENCH = REPO / "tools/perf1216/real-media-abba/RealMediaBench.csproj"
 PROGRAM = REPO / "tools/perf1216/real-media-abba/RealMediaBench.cs"
 SAMPLER = REPO / "tools/perf1216/real-media-abba/SystemLoadSampler.ps1"
+VERSION_BUILDER = REPO / "tools/perf1216/build_version.py"
 
 
 def sha(path):
@@ -72,7 +73,8 @@ def build_side(name, revision, overlay_sources=()):
         files[file.relative_to(folder).as_posix()] = sha(file)
     manifest = {"commit": commit, "tree": tree, "archive": "git archive " + revision + " winui",
                 "source_sha256": files, "source_overlay_sha256": overlay_hashes,
-                "scorer_sha256": sha(PROGRAM), "project_sha256": sha(BENCH)}
+                "scorer_sha256": sha(PROGRAM), "project_sha256": sha(BENCH),
+                "version_builder_sha256": sha(VERSION_BUILDER)}
     (folder / "source-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     output = EVIDENCE / "build" / name / "bin"
     output.mkdir(parents=True, exist_ok=True)
@@ -213,7 +215,8 @@ def main():
         raise RuntimeError("dotnet/PowerShell required")
     current_commit = shell(["git", "rev-parse", "HEAD"]).strip()
     current_tree = shell(["git", "rev-parse", "HEAD^{tree}"]).strip()
-    protected_paths = ["winui/src", "winui/tests", "docs/mediatools-perf-1216-handoff.md",
+    protected_paths = ["winui/src", "winui/tests", "winui/Directory.Build.props", "winui/src/MediaTools.WinUI/app.manifest",
+                       "tools/perf1216/build_version.py", "tools/perf1216/BUILD_VERSION.md", "docs/mediatools-perf-1216-handoff.md",
                        "tools/perf1216/run.py", "tools/perf1216/DesktopProbe.cs", "tools/perf1216/desktop.py",
                        "tools/perf1216/make_matrix.py", "tools/perf1216/acceptance_check.py",
                        "tools/perf1216/summarize_scroll_fix.py",
@@ -285,6 +288,7 @@ def main():
                 "scorer_commit": shell(["git", "rev-parse", "HEAD"]).strip(),
                 "scorer_sha256": sha(PROGRAM), "project_sha256": sha(BENCH),
                 "runner_sha256": sha(Path(__file__)), "load_sampler_sha256": sha(SAMPLER),
+                "version_builder_sha256": sha(VERSION_BUILDER),
                 "workload_selection_sha256": sha(EVIDENCE / "workload-selection.json"),
                 "dotnet_sdk": shell([DOTNET, "--version"]).strip(),
                 "machine": {"platform": sys.platform, "node": os.environ.get("COMPUTERNAME"),

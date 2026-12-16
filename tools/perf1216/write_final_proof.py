@@ -36,8 +36,9 @@ def main():
     expected_remote = git("rev-parse", "refs/remotes/origin/feat/main-1216")
     if commit != expected_remote:
         raise SystemExit(f"final HEAD must be pushed to origin/feat/main-1216 before proof; local={commit} remote-tracking={expected_remote}")
-    if git("status", "--porcelain", "--", "winui/src", "winui/tests").strip():
-        raise SystemExit("product/test source tree is dirty; final evidence cannot bind to HEAD")
+    if git("status", "--porcelain", "--", "winui/src", "winui/tests", "winui/Directory.Build.props",
+           "winui/src/MediaTools.WinUI/app.manifest", "tools/perf1216/build_version.py", "tools/perf1216/BUILD_VERSION.md").strip():
+        raise SystemExit("product/test/version policy source tree is dirty; final evidence cannot bind to HEAD")
 
     build_log = REPO / args.build_log
     overhaul_log = REPO / args.overhaul_log

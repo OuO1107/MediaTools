@@ -65,7 +65,7 @@ mapping = {
     "41_scroll_three_final_commit_pairs_same_count_displacement_and_no_regression": (
         len(scroll_abba["pairs"]) == 3 and scroll_aggregate["no_regression"]
         and all(pair["before"]["source_revision"] == "8ce381a2b5a67579c3074540c91d2ef1877d2257"
-                and pair["after"]["source_revision"] == "35e9d3ec827704092be2b9014022afb7ad02a216"
+                and pair["after"]["source_revision"] == subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "HEAD"], text=True).strip()
                 and not pair["before"]["overlay_sha256"] and not pair["after"]["overlay_sha256"]
                 and pair["before"]["build_zero_warnings_errors"] and pair["after"]["build_zero_warnings_errors"]
                 and pair["before"]["metrics"]["list_items"] == pair["after"]["metrics"]["list_items"] == 1000

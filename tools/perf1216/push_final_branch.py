@@ -19,8 +19,10 @@ commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=Tr
 branch = subprocess.check_output(["git", "branch", "--show-current"], cwd=REPO, text=True).strip()
 if branch != BRANCH:
     raise SystemExit(f"refusing to push from unexpected branch {branch}")
-if subprocess.check_output(["git", "status", "--porcelain", "--", "winui/src", "winui/tests"], cwd=REPO, text=True).strip():
-    raise SystemExit("product/test source must be clean before push")
+protected = ["winui/src", "winui/tests", "winui/Directory.Build.props", "winui/src/MediaTools.WinUI/app.manifest",
+             "tools/perf1216/build_version.py", "tools/perf1216/BUILD_VERSION.md"]
+if subprocess.check_output(["git", "status", "--porcelain", "--", *protected], cwd=REPO, text=True).strip():
+    raise SystemExit("product/test/version policy sources must be clean before push")
 
 fetch = call(["git", "fetch", "origin", "feat/main-1216"])
 if fetch.returncode != 0:
