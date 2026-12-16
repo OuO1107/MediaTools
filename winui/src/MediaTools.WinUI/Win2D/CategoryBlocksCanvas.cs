@@ -338,8 +338,9 @@ public sealed class CategoryBlocksCanvas : UserControl
         float innerWidth = Math.Max(80, cardWidth - 28);
         foreach (CategoryBlockGroup group in _groups)
         {
-            double elapsed = _clock.Elapsed.TotalMilliseconds - _groupsStarted - groupIndex++ * 50;
-            float progress = StudioMotion.Enabled ? StudioMotion.Progress(elapsed / 400, false) : 1;
+            int animationIndex = groupIndex++;
+            double elapsed = _clock.Elapsed.TotalMilliseconds - _groupsStarted - animationIndex * 20;
+            float progress = StudioMotion.Enabled && animationIndex < 2 ? StudioMotion.Progress(elapsed / 220, false) : 1;
             _animating |= progress < .999f;
             float used = 0;
             int rows = 1;

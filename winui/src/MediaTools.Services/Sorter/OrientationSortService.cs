@@ -83,13 +83,27 @@ namespace MediaTools.Modules.Sorter
                 manifestCreated?.Invoke(result.ManifestPath);
                 IReadOnlyList<OrientationSortPlan> plans = BuildPlans(root, options, sources, identified, reporter, isCancelled, true);
                 result.Plans = plans;
-                Parallel(plans, options.Workers, isCancelled, plan =>
+                if (options.OrientationMode == OrientationDetectionMode.Fast && !options.DeleteOriginalsAfterVerify)
                 {
-                    int previous = Slot(plan);
-                    CopyPlan(plan, options, manifest, isCancelled);
-                    reporter.Advance("copy", (plan.Status == "moved" ? "移动分类：" : "处理分类：") + Path.GetFileName(plan.Source),
-                        0, plans.Count, Slot(plan), previous, plan.WasCopied);
-                });
+                    int moveWorkers = Math.Min(Math.Clamp(options.Workers, 1, 32), 2);
+                    Parallel(plans, moveWorkers, isCancelled, plan =>
+                    {
+                        int previous = Slot(plan);
+                        CopyPlan(plan, options, manifest, isCancelled);
+                        reporter.Advance("copy", (plan.Status == "moved" ? "移动分类：" : "处理分类：") + Path.GetFileName(plan.Source),
+                            0, plans.Count, Slot(plan), previous, plan.WasCopied);
+                    });
+                }
+                else
+                {
+                    Parallel(plans, options.Workers, isCancelled, plan =>
+                    {
+                        int previous = Slot(plan);
+                        CopyPlan(plan, options, manifest, isCancelled);
+                        reporter.Advance("copy", (plan.Status == "moved" ? "移动分类：" : "处理分类：") + Path.GetFileName(plan.Source),
+                            0, plans.Count, Slot(plan), previous, plan.WasCopied);
+                    });
+                }
                 (result.Verified, result.MissingOrBad) = Verify(plans, reporter, isCancelled);
                 if (options.DeleteOriginalsAfterVerify && result.MissingOrBad == 0)
                     (result.Deleted, result.DeleteSkipped) = DeleteOriginals(plans, options.OrientationMode, manifest, reporter, isCancelled);
