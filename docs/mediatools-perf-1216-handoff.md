@@ -1,5 +1,7 @@
 # 素材工具箱全性能审查 · 2026-12-16
 
+本次重建按主人新增规则通过 `tools/perf1216/build_version.py` 递增应用小版本；版本账本和各次 build 日志位于 `evidence/mediatools-perf-1216/repair-final/build-versions.json`。本轮最终产品版本以最终 proof 中的 `app_version` 为准，并写入完工 R2 信。
+
 任务 `mediatools-perf-1216`。固定对照为 `8ce381a2b5a67579c3074540c91d2ef1877d2257` → `ae9bd484f807dce260ee8263bfad45d9fe5fd661`；两提交同父平行合并。源快照、tree、desktop probe 和构建 DLL SHA 见 `evidence/mediatools-perf-1216/desktop/proofae9/{before,after}`。
 
 - 103 项逐项台账：`evidence/mediatools-perf-1216/performance-103-summary.json`、`performance-matrix-final.md`。

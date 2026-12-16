@@ -1,5 +1,5 @@
-import datetime as dt
 import argparse
+import datetime as dt
 import ctypes
 import hashlib
 import json
@@ -14,6 +14,8 @@ import uuid
 
 REPO = Path(__file__).resolve().parents[3]
 EVIDENCE = REPO / "evidence/mediatools-perf-1216/real-media-abba"
+sys.path.insert(0, str(REPO / "tools/perf1216"))
+from build_version import build as build_with_version
 SELECTION = json.loads((EVIDENCE / "workload-selection.json").read_text(encoding="utf-8-sig"))
 BEFORE = "8ce381a2b5a67579c3074540c91d2ef1877d2257"
 DOTNET = shutil.which("dotnet")
@@ -76,18 +78,15 @@ def build_side(name, revision, overlay_sources=()):
     output.mkdir(parents=True, exist_ok=True)
     log = EVIDENCE / "build" / (name + ".log")
     log.parent.mkdir(parents=True, exist_ok=True)
-    with log.open("wb") as stream:
-        result = subprocess.run([DOTNET, "build", str(BENCH), "-c", "Release", "-p:Platform=x64",
+    build_side_version = build_with_version([DOTNET, "build", str(BENCH), "-c", "Release", "-p:Platform=x64",
                                  "-m:1", "--nologo", "-v", "minimal", f"-p:SourceRoot={source / 'src'}",
-                                 f"-p:BaseOutputPath={output}{os.sep}"], cwd=REPO, stdin=subprocess.DEVNULL,
-                                stdout=stream, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW,
-                                timeout=300)
-    if result.returncode:
-        raise RuntimeError(f"build failed {name}; inspect {log}")
+                                 f"-p:BaseOutputPath={output}{os.sep}"], log,
+                                 f"ABBA夹具构建 {name}", shell(["git", "rev-parse", "HEAD"]).strip(), cwd=REPO, timeout=300)
     app = output / "x64/Release/net10.0-windows10.0.26100.0/RealMediaBench.dll"
     if not app.is_file():
         raise FileNotFoundError(app)
     manifest["bench_dll_sha256"] = sha(app)
+    manifest["build_version"] = build_side_version
     return app, manifest
 
 
