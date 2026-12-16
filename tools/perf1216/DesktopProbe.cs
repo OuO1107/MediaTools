@@ -46,7 +46,7 @@ namespace MediaTools.WinUI
             }
         }
 
-        internal static async Task<double[]> SampleFrames(int count, Action<int>? action = null)
+        internal static async Task<double[]> SampleFrames(int count, Action<int>? action = null, int timeoutMilliseconds = 0)
         {
             var timestamps = new List<double>();
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -62,7 +62,7 @@ namespace MediaTools.WinUI
             CompositionTarget.Rendering += Collect;
             try
             {
-                await Task.WhenAny(done.Task, Task.Delay(750 + count * 60));
+                await Task.WhenAny(done.Task, Task.Delay(timeoutMilliseconds > 0 ? timeoutMilliseconds : 750 + count * 60));
                 if (done.Task.IsFaulted) await done.Task;
             }
             finally { CompositionTarget.Rendering -= Collect; }
@@ -358,7 +358,7 @@ namespace MediaTools.WinUI
         private async void RunDesktopProbe()
         {
             string? mode = Environment.GetEnvironmentVariable("MT_BENCH_MODE");
-            if (!AppPaths.IsTestIsolationEnabled || mode is not ("cold" or "warm" or "ui" or "lut" or "shots")) return;
+            if (!AppPaths.IsTestIsolationEnabled || mode is not ("cold" or "warm" or "ui" or "lut" or "shots" or "scroll")) return;
             try
             {
                 if (Stopwatch.Frequency != 10000000) throw new InvalidOperationException("QPC 频率");
@@ -368,6 +368,11 @@ namespace MediaTools.WinUI
                 Metrics["motion"] = StudioMotion.Enabled;
                 await Task.Delay(1400);
                 if (mode == "ui") await ExerciseShell();
+                else if (mode == "scroll")
+                {
+                    await Visit("sorter", 1, () => NavigateTo("sorter", Fixture("SorterInput")));
+                    await ((SorterPage)ContentFrame.Content).ProbeList();
+                }
                 else if (mode == "lut") await Task.Run(ProbeLut);
                 else if (mode == "shots")
                 {
@@ -474,11 +479,24 @@ namespace MediaTools.WinUI.Pages
             Metrics["list"] = Ms(start);
             await Task.Delay(300);
             var host = ScrollHost(ScanGroups) ?? throw new IOException("未找到滚动区");
-            if (host.ScrollableHeight <= 0 || ScanGroups.Items.Count != 1000) throw new IOException("千行列表");
-            Metrics["scroll"] = await SampleFrames(64, index => host.ChangeView(null, index * 35, null, true));
+            const double scrollDistance = 630;
+            if (host.ScrollableHeight < scrollDistance || ScanGroups.Items.Count != 1000) throw new IOException("千行列表");
+            Metrics["scrollListItems"] = ScanGroups.Items.Count;
+            host.ChangeView(null, 0, null, true);
+            await Task.Delay(150);
+            double startOffset = host.VerticalOffset;
+            var scrollSamples = await SampleFrames(64, index =>
+            {
+                if (index % 2 == 0) host.ChangeView(null, (index / 2) * (scrollDistance / 32), null, true);
+            }, 15000);
+            Metrics["scroll"] = scrollSamples;
+            Metrics["scrollSampleCount"] = scrollSamples.Length;
+            Metrics["scrollStartOffset"] = startOffset;
+            Metrics["scrollRequestedDistance"] = scrollDistance;
             await Task.Delay(150);
             Metrics["scrollOffset"] = host.VerticalOffset;
-            if (host.VerticalOffset <= 0) throw new IOException("未滚动");
+            if (scrollSamples.Length != 64 || Math.Abs((host.VerticalOffset - startOffset) - scrollDistance) > 1)
+                throw new IOException("等位移滚动探针");
         }
     }
 

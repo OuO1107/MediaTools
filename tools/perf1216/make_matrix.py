@@ -9,10 +9,13 @@ EVIDENCE = ROOT / "evidence" / "mediatools-perf-1216"
 BEFORE_COMMIT = "8ce381a2b5a67579c3074540c91d2ef1877d2257"
 AFTER_COMMIT = "ae9bd484f807dce260ee8263bfad45d9fe5fd661"
 UI_ROOT = EVIDENCE / "desktop" / "proofae9"
+SCROLL_ROOT = EVIDENCE / "desktop" / "scrollFinalCommitC"
 INGEST_ROOT = EVIDENCE / "ingest-ae9bd48"
 TIMELINE_ROOT = EVIDENCE / "timeline-ae9bd48"
 WATERMARK_ROOT = EVIDENCE / "watermark-real-samples-ae9bd48"
 REVIEW_ROOT = EVIDENCE / "review-ae9bd48"
+FIX_ROOT = EVIDENCE / "repair-final"
+FINAL_PROOF_PATH = FIX_ROOT / "final-proof.json"
 
 
 def read(path):
@@ -29,6 +32,19 @@ def require_commit(folder, expected):
         value = read(folder / "fixture" / name)
         if value.get("source_revision") != expected:
             raise SystemExit(f"探针源码版本不符：{folder / 'fixture' / name}")
+
+
+def require_scroll_commit(folder, expected):
+    marker = folder / "commit.txt"
+    value = read(folder / "fixture" / "scroll.json")
+    if not marker.is_file() or marker.read_text(encoding="ascii").strip() != expected:
+        raise SystemExit(f"滚动证据版本不符：{folder}")
+    if value.get("source_revision") != expected:
+        raise SystemExit(f"滚动运行版本不符：{folder / 'fixture' / 'scroll.json'}")
+    if value.get("scrollListItems") != 1000 or value.get("scrollSampleCount") != 64:
+        raise SystemExit(f"滚动样本数量不符：{folder}")
+    if value.get("scrollStartOffset") != 0 or value.get("scrollRequestedDistance") != 630 or value.get("scrollOffset") != 630:
+        raise SystemExit(f"滚动位移不符：{folder}")
 
 
 def summary(folder):
@@ -63,6 +79,10 @@ def no_data(index, scope, reason, source="", replacement=""):
 
 require_commit(UI_ROOT / "before", BEFORE_COMMIT)
 require_commit(UI_ROOT / "after", AFTER_COMMIT)
+final_fix = read(FINAL_PROOF_PATH)
+if final_fix["commit"] != final_fix["benchmark_commit"] or final_fix["commit"] != final_fix["regression_commit"]:
+    raise SystemExit("最终性能基准和回归日志必须绑定同一提交SHA")
+require_scroll_commit(SCROLL_ROOT / "after", final_fix["commit"])
 ingest = summary(INGEST_ROOT)
 timeline = summary(TIMELINE_ROOT)
 watermark = read(WATERMARK_ROOT / "summary.json")
@@ -78,6 +98,7 @@ before = {key: read(UI_ROOT / "before" / "fixture" / f"{key}.json")
           for key in ("ui", "lut", "cold", "warm", "shots")}
 after = {key: read(UI_ROOT / "after" / "fixture" / f"{key}.json")
          for key in ("ui", "lut", "cold", "warm", "shots")}
+scroll_abba = read(EVIDENCE / "desktop/scroll-fix-abba/summary.json")
 static_path = REVIEW_ROOT / "static.json"
 static = read(static_path) if static_path.is_file() else None
 if static and (static["source_commit"] != AFTER_COMMIT or static["source_tree"] != after["ui"]["source_tree"]):
@@ -145,6 +166,33 @@ for item in ingest["rows"]:
                     raise SystemExit("撤销数量不符")
                 undo_values.append(undo["undo_elapsed_ms"])
             add(44, *undo_values, "ms", "16文件同卷移动后真实撤销，16项均恢复", "实测", "ingest-ae9bd48/{baseline,after}-results.json")
+        elif item["id"] == 37:
+            benchmark = final_fix["benchmarks"]["suffix-sort"]["manifest"]
+            before = benchmark["summary"]["mixed-A"]["8ce381a"]
+            after = benchmark["summary"]["mixed-A"][final_fix["benchmark_side"]]
+            add(37,
+                {"elapsed_ms_median": before["elapsed_ms_median"], "mib_s_median": before["throughput_mib_s_median"],
+                 "runs": before["runs"], "files_per_run": 13},
+                {"elapsed_ms_median": after["elapsed_ms_median"], "mib_s_median": after["throughput_mib_s_median"],
+                 "runs": after["runs"], "files_per_run": 13}, "ms / MiB/s",
+                f"最终提交{final_fix['commit'][:8]}真实mixed-A后缀整理ABBA", "实测",
+                final_fix["benchmarks"]["suffix-sort"]["manifest_path"],
+                f"mixed-A最终提交判定={final_fix['benchmarks']['suffix-sort']['mixed_A_final_verdict']}；中位变化{final_fix['benchmarks']['suffix-sort']['mixed_A_elapsed_change_percent']}%；不以mixed-B抵销或把负结果判通过")
+        elif item["id"] == 38:
+            benchmark = final_fix["benchmarks"]["same-volume-direction-move"]["manifest"]["summary"]
+            final_side = final_fix["benchmark_side"]
+            add(38,
+                {"photos_A_ms": benchmark["photos-A"]["8ce381a"]["elapsed_ms_median"],
+                 "photos_B_ms": benchmark["photos-B"]["8ce381a"]["elapsed_ms_median"],
+                 "photos_A_runs": benchmark["photos-A"]["8ce381a"]["runs"],
+                 "photos_B_runs": benchmark["photos-B"]["8ce381a"]["runs"], "files_per_run": 9},
+                {"photos_A_ms": benchmark["photos-A"][final_side]["elapsed_ms_median"],
+                 "photos_B_ms": benchmark["photos-B"][final_side]["elapsed_ms_median"],
+                 "photos_A_runs": benchmark["photos-A"][final_side]["runs"],
+                 "photos_B_runs": benchmark["photos-B"][final_side]["runs"], "files_per_run": 9},
+                "ms/9JPG", f"最终提交{final_fix['commit'][:8]}同卷整理；A基线/修复各{benchmark['photos-A']['8ce381a']['runs']}/{benchmark['photos-A'][final_side]['runs']}次，B各{benchmark['photos-B']['8ce381a']['runs']}/{benchmark['photos-B'][final_side]['runs']}次；每组9 JPG", "实测",
+                final_fix["benchmarks"]["same-volume-direction-move"]["manifest_path"],
+                "跑分与最终提交同SHA；源与输出SHA逐项匹配，D盘静稳；样本/设备范围有限")
         elif "before" in item:
             add(item["id"], item["before"], item["after"], item["unit"], item["scope"], item["kind"],
                 "ingest-ae9bd48/summary.json", item.get("reason", ""))
@@ -153,10 +201,24 @@ for item in ingest["rows"]:
                     "现有记录只证明16项撤销流程运行，未保存独立计时")
 no_data(32, "收完后打开目标文件夹", "固定版桌面自动化未测Shell打开动作", "desktop/proofae9", "#23目的地建夹耗时不等同于打开文件夹")
 no_data(33, "收卡完成后跳转素材整理", "固定版桌面自动化没有串接收卡完成与整理导航", "desktop/proofae9", "#2/#3单独页面切入耗时")
-add(40, before["ui"]["list"], after["ui"]["list"], "ms", "素材整理1000分组行ListView绑定后UpdateLayout耗时，非1000文件行", "实测", "desktop/proofae9/{before,after}/fixture/ui.json; tools/perf1216/DesktopProbe.cs:463")
-add(41, {"median_frame_ms": median(deltas(before["ui"]["scroll"])), "max_frame_ms": max(deltas(before["ui"]["scroll"])), "offset": before["ui"]["scrollOffset"]},
-    {"median_frame_ms": median(deltas(after["ui"]["scroll"])), "max_frame_ms": max(deltas(after["ui"]["scroll"])), "offset": after["ui"]["scrollOffset"]},
-    "ms/frame;px", "1000分组行ListView滚动，CompositionTarget.Rendering探针间隔与最终位移", "实测", "desktop/proofae9/{before,after}/fixture/ui.json; tools/perf1216/DesktopProbe.cs:478", "渲染回调帧间隔，不代表显示器实际呈现FPS；非1000文件行")
+add(40, scroll_abba["aggregate"]["before_median_list_update_ms"], scroll_abba["aggregate"]["after_median_list_update_ms"], "ms", "素材整理1000分组行ListView绑定后UpdateLayout耗时，非1000文件行；3组独立配对中位数", "实测", "desktop/scroll-fix-abba/summary.json; tools/perf1216/DesktopProbe.cs:463")
+def scroll_metrics(value):
+    gaps = deltas(value["scroll"])
+    return {"list_items": value["scrollListItems"], "sample_count": len(value["scroll"]),
+            "median_frame_ms": median(gaps), "max_frame_ms": round(max(gaps), 4),
+            "start_offset": value["scrollStartOffset"], "requested_displacement_px": value["scrollRequestedDistance"],
+            "end_offset": value["scrollOffset"]}
+add(41, {"list_items": 1000, "sample_count_per_run": 64, "independent_pairs": 3,
+         "median_frame_ms": scroll_abba["aggregate"]["before_median_of_pair_medians_ms"],
+         "max_frame_ms": scroll_abba["aggregate"]["before_median_of_pair_max_ms"], "start_offset": 0,
+         "requested_displacement_px": 630, "end_offset": 630},
+    {"list_items": 1000, "sample_count_per_run": 64, "independent_pairs": 3,
+     "median_frame_ms": scroll_abba["aggregate"]["after_median_of_pair_medians_ms"],
+     "max_frame_ms": scroll_abba["aggregate"]["after_median_of_pair_max_ms"], "start_offset": 0,
+     "requested_displacement_px": 630, "end_offset": 630},
+    "ms/frame;count;px", "同素材1000分组行ListView滚动；3个独立Release构建配对，每次64帧Rendering时间戳，0→630px", "实测",
+    "desktop/scroll-fix-abba/summary.json; tools/perf1216/summarize_scroll_fix.py:1",
+    "中位及最大间隔按3次配对中位数汇总；隔离桌面回调，不等同物理显示器FPS")
 for index, scope, replacement in [
     (42, "素材整理缩略图生成", "水印预览图解码属于不同功能路径"),
     (43, "素材整理缩略图缓存命中", "水印图像解码数据不是整理缩略图缓存命中数据"),
@@ -325,11 +387,20 @@ result = {
     "generated_at": datetime.datetime.now().astimezone().isoformat(),
     "code_before": BEFORE_COMMIT,
     "code_after": AFTER_COMMIT,
-    "evidence_version": "fixed proofAE9 + ae9bd48 service summaries",
+    "evidence_version": f"historical 103-item audit plus committed repair proof {final_fix['commit']}",
+    "targeted_followup_commit": "35e9d3ec827704092be2b9014022afb7ad02a216",
+    "final_fix_commit": final_fix["commit"],
+    "final_fix_tree": final_fix["tree"],
+    "final_commit_proof": "repair-final/final-proof.json",
     "rows": rows,
     "evidence": {
         "desktop_before": "desktop/proofae9/before/fixture",
         "desktop_after": "desktop/proofae9/after/fixture",
+        "scroll_remeasurement_final_commit": final_fix["scroll"]["summary_path"],
+        "scroll_fix_independent_pairs": "desktop/scroll-fix-abba/summary.json",
+        "same_volume_move_fix": final_fix["benchmarks"]["same-volume-direction-move"]["manifest_path"],
+        "suffix_sort_final_commit_test": final_fix["benchmarks"]["suffix-sort"]["manifest_path"],
+        "final_commit_proof": "repair-final/final-proof.json",
         "ingest": "ingest-ae9bd48/summary.json",
         "timeline": "timeline-ae9bd48/summary.json",
         "encrypted": encrypted_path,
@@ -357,7 +428,8 @@ with (EVIDENCE / "performance-matrix-final.md").open("w", encoding="utf-8") as o
 
 with (EVIDENCE / "performance-coverage.md").open("w", encoding="utf-8") as output:
     output.write("# 103项证据覆盖说明\n\n")
-    output.write(f"基准前版本 `{BEFORE_COMMIT}`；基准后版本 `{AFTER_COMMIT}`。\n\n")
+    output.write(f"历史基准前版本 `{BEFORE_COMMIT}`；原性能审计固定后版 `{AFTER_COMMIT}`；本次修复最终提交 `{final_fix['commit']}` tree `{final_fix['tree']}`。\n\n")
+    output.write(f"本次修复性能与回归证据绑定提交 `{final_fix['commit']}`。第38项同卷整理样本数量按矩阵逐组列明；第40–41项为3个独立Release构建配对，均1000组、64帧、0→630px。\n\n")
     output.write("每项按矩阵中的分类区分实测、替代实测、单版本实测、源码审查和未测。未测原因与可用替代证据逐项列出；替代证据不代表目标功能已通过。\n\n")
     output.write("|编号|分类|范围|结论边界/未测原因|替代证据|\n|---:|---|---|---|---|\n")
     for row in rows:
@@ -365,8 +437,10 @@ with (EVIDENCE / "performance-coverage.md").open("w", encoding="utf-8") as outpu
         output.write(f"|{row['id']}|{row['kind']}|{row['scope']}|{row['reason']}|{replacement}|\n")
     output.write("\n## 已作废旧证据参考\n\n")
     output.write("以下文件只保留作历史记录，不用于本表结论：`performance-matrix.md`（旧矩阵字段映射）、`ingest/summary.json` 与 `timeline/summary.json`（旧工作树服务基准）、`watermark/summary.json` 及其 `final-before/final-after` 原始报告（旧版本标记/重复素材夹具）、`desktop/pair4`、`desktop/pair5`、`desktop/pair6` 与 `desktop/run1`–`run3`（旧工作树 UI/重复素材运行）。源码固定版 UI 只引用 `proofae9/{before,after}`；服务只引用 `ingest-ae9bd48`、`timeline-ae9bd48` 和 `watermark-real-samples-ae9bd48`。\n\n")
+    output.write("开发期/静稳不合格ABBA均在目录`VOID.txt`标作废。第38项只引用final-proof.json所列最终提交原始样本报告；其中物理队列超阈的ABBA区块按整块排除。滚动三组配对汇总与最终提交SHA见`desktop/scroll-fix-abba/summary.json`。\n")
     output.write("## 旧失败运行日志\n\n")
     output.write("最终成功测试之外的失败构建/夹具尝试已集中移入 `obsolete/failed-runs/`，每份保留 SHA256，并由 `manifest.json` 逐文件标注作废原因。日志不得用于判定最终构建或功能回归通过。原加密草稿真实路径已从回归日志脱敏，计时和断言保持不变，见 `privacy-redaction.json`。\n")
+    output.write("本次补证据的未完成探针尝试另有各自目录内 `VOID.txt` 标记，不得与指定清洁ABBA及`desktop/realScrollFinalFix/`证据混用。\n")
     output.write("\n## 原24项N/A逐项处置\n\n")
     output.write("旧清单来自本轮交接复核记录，非重新构造的旧JSON；24项为任一侧曾缺数的项目，不意味着当前均可判通过。\n\n")
     output.write("|原缺数编号|现分类|现处置|证据|\n|---:|---|---|---|\n")
