@@ -2,14 +2,8 @@
     x:Class="MediaTools.WinUI.Pages.AssetParserPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:MediaTools.WinUI.Pages"
-    xmlns:models="using:MediaTools.Services.AssetParser"
     Language="zh-CN"
     AutomationProperties.AutomationId="AssetParserPage">
-  <Page.Resources>
-    <local:ParserBooleanVisibilityConverter x:Key="ParserBooleanVisibilityConverter" />
-    <local:ParserThumbnailConverter x:Key="ParserThumbnailConverter" />
-  </Page.Resources>
   <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Padding="28,20,28,28" Spacing="14">
       <Grid ColumnSpacing="12">
@@ -77,47 +71,7 @@
           <TextBlock x:Name="ExtraInfoText" TextWrapping="Wrap" Foreground="{ThemeResource StudioTextTertiaryBrush}" FontSize="12" />
         </Border>
         <TextBlock x:Name="EmptyResults" Text="网站没有返回可展示的素材。" Visibility="Collapsed" Foreground="{ThemeResource StudioTextSecondaryBrush}" Padding="8" />
-        <ListView x:Name="ResultsList" SelectionMode="None" IsItemClickEnabled="False" MaxHeight="420" AutomationProperties.AutomationId="AssetParserResults">
-          <ListView.ItemContainerStyle>
-            <Style TargetType="ListViewItem">
-              <Setter Property="Padding" Value="0" />
-              <Setter Property="Margin" Value="0,2" />
-              <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-              <Setter Property="Background" Value="Transparent" />
-            </Style>
-          </ListView.ItemContainerStyle>
-          <ListView.ItemTemplate>
-            <DataTemplate x:DataType="models:ParserMediaItem">
-              <Border Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10">
-                <Grid ColumnSpacing="12">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="116" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                  <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="选择素材" />
-                  <Border Grid.Column="1" Width="116" Height="68" CornerRadius="7" Background="{ThemeResource StudioSurfaceInsetBrush}">
-                    <Grid>
-                      <TextBlock Text="预览不可用" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      <Image Source="{Binding ThumbnailUrl, Converter={StaticResource ParserThumbnailConverter}}" Stretch="UniformToFill" ImageFailed="OnThumbnailFailed" />
-                    </Grid>
-                  </Border>
-                  <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="4">
-                    <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding MetadataDisplay}" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding ErrorMessage}" FontSize="11" Foreground="{ThemeResource StudioWarningBrush}" TextWrapping="Wrap" />
-                    <ProgressBar Value="{Binding Progress}" Maximum="100" Height="4" Visibility="{Binding IsProgressVisible, Converter={StaticResource ParserBooleanVisibilityConverter}}" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="4">
-                    <TextBlock Text="{Binding Type}" HorizontalAlignment="Right" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" />
-                    <TextBlock Text="{Binding DownloadStatusDisplay}" HorizontalAlignment="Right" FontSize="11" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                      <Button Content="暂停" Click="OnPauseDownload" IsEnabled="{Binding IsDownloading}" Padding="7,3" />
-                      <Button Content="继续" Click="OnResumeDownload" IsEnabled="{Binding IsPaused}" Padding="7,3" />
-                      <Button Content="取消" Click="OnCancelDownload" IsEnabled="{Binding CanCancel}" Padding="7,3" />
-                    </StackPanel>
-                  </StackPanel>
-                </Grid>
-              </Border>
-            </DataTemplate>
-          </ListView.ItemTemplate>
-        </ListView>
+        <ListView x:Name="ResultsList" SelectionMode="None" IsItemClickEnabled="False" MaxHeight="420" AutomationProperties.AutomationId="AssetParserResults" />
       </StackPanel>
 
       <Border Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14">
@@ -131,38 +85,7 @@
             <TextBlock x:Name="HistoryCount" Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource StudioTextTertiaryBrush}" FontSize="12" />
           </Grid>
           <TextBlock x:Name="EmptyHistory" Text="还没有解析记录" Padding="8" Foreground="{ThemeResource StudioTextTertiaryBrush}" />
-          <ListView x:Name="HistoryList" SelectionMode="None" MaxHeight="360" AutomationProperties.AutomationId="AssetParserHistory">
-            <ListView.ItemContainerStyle>
-              <Style TargetType="ListViewItem">
-                <Setter Property="Padding" Value="0" />
-                <Setter Property="Margin" Value="0,2" />
-                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                <Setter Property="Background" Value="Transparent" />
-              </Style>
-            </ListView.ItemContainerStyle>
-            <ListView.ItemTemplate>
-              <DataTemplate x:DataType="models:ParserHistoryEntry">
-                <Border Background="{ThemeResource StudioSurfaceBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="9" Padding="10">
-                  <Grid ColumnSpacing="10">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <StackPanel Spacing="3">
-                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding OriginalLink}" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding HistoryStatusDisplay}" FontSize="11" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding Summary}" FontSize="11" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding HistoryDownloadSummaryDisplay}" FontSize="11" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding LocalPath}" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                      <Button Content="重新解析" Tag="{Binding Id}" Click="OnReparseHistory" />
-                      <Button Content="重新下载" Tag="{Binding Id}" Click="OnRedownloadHistory" />
-                      <Button Content="删除记录" Tag="{Binding Id}" Click="OnDeleteHistory" />
-                    </StackPanel>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ListView.ItemTemplate>
-          </ListView>
+          <ListView x:Name="HistoryList" SelectionMode="None" MaxHeight="360" AutomationProperties.AutomationId="AssetParserHistory" />
         </StackPanel>
       </Border>
     </StackPanel>
