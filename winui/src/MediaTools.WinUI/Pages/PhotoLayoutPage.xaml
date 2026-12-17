@@ -31,7 +31,7 @@
         <TextBlock Text="照片拼版" FontSize="20" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1" />
         <TextBlock x:Name="CanvasSummary" Style="{StaticResource PhotoLayoutCaption}" AutomationProperties.AutomationId="PhotoLayoutSummary" />
       </StackPanel>
-      <TextBlock x:Name="ExportSummary" Grid.Column="1" Text="JPG · 原图宽度 · 单张不超过 3MB" Style="{StaticResource PhotoLayoutCaption}" VerticalAlignment="Center" />
+      <TextBlock x:Name="ExportSummary" Grid.Column="1" Text="高质量 JPG · 一批一张" Style="{StaticResource PhotoLayoutCaption}" VerticalAlignment="Center" />
     </Grid>
 
     <CommandBar Grid.Row="1" Background="Transparent" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" AutomationProperties.AutomationId="PhotoLayoutCommands">
@@ -41,7 +41,9 @@
         <AppBarButton x:Name="FitButton" Label="适应窗口" Click="OnFit" AutomationProperties.AutomationId="PhotoLayoutFit" />
         <AppBarButton x:Name="UndoButton" Label="撤销" Click="OnUndo" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutUndo" />
         <AppBarButton x:Name="RedoButton" Label="重做" Click="OnRedo" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutRedo" />
-        <AppBarButton x:Name="ClearButton" Label="清空画布" Click="OnClear" AutomationProperties.AutomationId="PhotoLayoutClear" />
+        <AppBarButton x:Name="ClearButton" Label="新拼接" Click="OnClear" AutomationProperties.AutomationId="PhotoLayoutClear" />
+        <AppBarButton x:Name="HorizontalButton" Label="横拼" Click="OnHorizontalLayout" AutomationProperties.AutomationId="PhotoLayoutHorizontal" />
+        <AppBarButton x:Name="VerticalButton" Label="竖拼" Click="OnVerticalLayout" AutomationProperties.AutomationId="PhotoLayoutVertical" />
       </CommandBar.PrimaryCommands>
     </CommandBar>
 
@@ -60,7 +62,7 @@
           <StackPanel x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" IsHitTestVisible="False">
             <FontIcon Glyph="&#xE91B;" FontSize="34" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" />
             <TextBlock Text="把照片或文件夹拖到这里" FontSize="16" Foreground="{ThemeResource StudioTextPrimaryBrush}" HorizontalAlignment="Center" />
-            <TextBlock Text="靠近照片边缘磁吸成组；拖开单张即可再编辑" Style="{StaticResource PhotoLayoutCaption}" HorizontalAlignment="Center" />
+            <TextBlock Text="导入后会自动检查尺寸并排好" Style="{StaticResource PhotoLayoutCaption}" HorizontalAlignment="Center" />
           </StackPanel>
           <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Padding="9,5" CornerRadius="7"
                   Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
@@ -76,7 +78,7 @@
       <Border x:Name="Inspector" Grid.Row="0" Grid.Column="1" Style="{StaticResource PhotoLayoutPanel}">
         <Grid Padding="14,12" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
           <StackPanel Spacing="3">
-            <TextBlock Text="当前画布" FontSize="15" FontWeight="SemiBold" />
+            <TextBlock Text="拼接预览" FontSize="15" FontWeight="SemiBold" />
             <TextBlock x:Name="PhotoCount" Style="{StaticResource PhotoLayoutCaption}" AutomationProperties.AutomationId="PhotoLayoutPhotoCount" />
           </StackPanel>
           <StackPanel Grid.Row="1" Spacing="5">
@@ -86,7 +88,7 @@
           </StackPanel>
           <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Enabled">
             <StackPanel Spacing="14">
-              <StackPanel Spacing="7">
+              <StackPanel Spacing="7" Visibility="Collapsed">
                 <TextBlock Text="单张照片编辑" FontSize="14" FontWeight="SemiBold" />
                 <TextBlock x:Name="EditHint" Text="先选中一张未贴合的照片。" Style="{StaticResource PhotoLayoutCaption}" />
                 <Grid x:Name="CropPresetPanel" ColumnDefinitions="*,*,*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="3" RowSpacing="4" />
@@ -103,7 +105,7 @@
 
               <Border Height="1" Background="{ThemeResource StudioBorderBrush}" />
 
-              <StackPanel Spacing="7">
+              <StackPanel Spacing="7" Visibility="Collapsed">
                 <TextBlock Text="导出设置" FontSize="14" FontWeight="SemiBold" />
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                   <StackPanel Spacing="3">
@@ -150,7 +152,7 @@
               <Border Height="1" Background="{ThemeResource StudioBorderBrush}" />
 
               <StackPanel Spacing="7">
-                <TextBlock Text="拼版水印" FontSize="14" FontWeight="SemiBold" />
+                <TextBlock Text="水印（可选）" FontSize="14" FontWeight="SemiBold" />
                 <ComboBox x:Name="WatermarkSources" PlaceholderText="选择现有水印预设" DisplayMemberPath="Label"
                           SelectionChanged="OnWatermarkSourceChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkSource" />
                 <Button Content="从图片导入水印" HorizontalAlignment="Left" Click="OnImportWatermark"
@@ -163,26 +165,26 @@
                   <Border x:Name="WatermarkSplitLine" Height="2" Background="{ThemeResource StudioAccentBrush}"
                           IsHitTestVisible="True" AutomationProperties.Name="水印分割线" />
                 </Canvas>
-                <TextBlock Text="拖动线拆分；上下部分可分别启用、定位。" Style="{StaticResource PhotoLayoutCaption}" />
+                <TextBlock Text="可在预览中拖动分割线；未选择水印时不会干扰操作。" Style="{StaticResource PhotoLayoutCaption}" />
                 <CheckBox x:Name="WatermarkTopEnabled" Content="应用顶部水印" IsChecked="False"
                           Checked="OnWatermarkEnabledChanged" Unchecked="OnWatermarkEnabledChanged" />
                 <CheckBox x:Name="WatermarkBottomEnabled" Content="应用底部水印" IsChecked="False"
                           Checked="OnWatermarkEnabledChanged" Unchecked="OnWatermarkEnabledChanged" />
-                <TextBlock Text="水印宽度（成品宽度百分比）" Style="{StaticResource PhotoLayoutCaption}" />
+                <TextBlock Text="水印大小" Style="{StaticResource PhotoLayoutCaption}" />
                 <Slider x:Name="WatermarkWidth" TickFrequency="5"
                         ValueChanged="OnWatermarkPlacementChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkWidth" />
-                <TextBlock Text="顶部位置 · 横向 / 纵向" Style="{StaticResource PhotoLayoutCaption}" />
+                <TextBlock Text="顶部位置" Style="{StaticResource PhotoLayoutCaption}" />
                 <Slider x:Name="WatermarkTopX" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
                 <Slider x:Name="WatermarkTopY" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
-                <TextBlock Text="底部位置 · 横向 / 纵向" Style="{StaticResource PhotoLayoutCaption}" />
+                <TextBlock Text="底部位置" Style="{StaticResource PhotoLayoutCaption}" />
                 <Slider x:Name="WatermarkBottomX" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
                 <Slider x:Name="WatermarkBottomY" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
               </StackPanel>
             </StackPanel>
           </ScrollViewer>
           <StackPanel Grid.Row="3" Spacing="8">
-            <TextBlock Text="只导出选中组；未成组照片提醒但不拦截。" Style="{StaticResource PhotoLayoutCaption}" />
-            <Button x:Name="ExportButton" Content="导出选中组" HorizontalAlignment="Stretch" Style="{StaticResource StudioCtaButtonStyle}"
+            <TextBlock Text="导出后仍保留当前预览。" Style="{StaticResource PhotoLayoutCaption}" />
+            <Button x:Name="ExportButton" Content="导出拼接图" HorizontalAlignment="Stretch" Style="{StaticResource StudioCtaButtonStyle}"
                     Click="OnExport" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutExport" />
           </StackPanel>
         </Grid>
