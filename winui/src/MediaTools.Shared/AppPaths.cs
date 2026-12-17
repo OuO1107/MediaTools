@@ -42,6 +42,18 @@ namespace MediaTools.Core
         private static string ResolveTestRoot()
         {
             string? configured = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT");
+            if (string.IsNullOrWhiteSpace(configured))
+            {
+                foreach (string argument in Environment.GetCommandLineArgs())
+                {
+                    const string prefix = "--studio-test-root=";
+                    if (argument.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        configured = argument[prefix.Length..];
+                        break;
+                    }
+                }
+            }
             if (string.IsNullOrWhiteSpace(configured)) return string.Empty;
             string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured.Trim()));
             string? drive = Path.GetPathRoot(root);

@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\MediaTools.Shared\MediaTools.Shared.csproj" />
+    <ProjectReference Include="..\MediaTools.Services\MediaTools.Services.csproj" />
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
       <_Parameter1>MediaTools.BossKeyAgent</_Parameter1>
     </AssemblyAttribute>
@@ -27,5 +28,6 @@
     <Compile Include="Watermark\WicImageProbe.cs" />
     <Compile Include="Watermark\WicWatermarkProcessor.cs" />
     <Compile Include="Watermark\WicPhotoMetadata.cs" />
+    <Compile Include="PhotoLayout\WicPhotoLayoutExporter.cs" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,57 @@
+using MediaTools.Services.PhotoLayout;
+
+internal static class PhotoLayoutEngineSelfTest
+{
+    private static int _checks;
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition) throw new InvalidOperationException(name);
+        Console.WriteLine($"PASS {++_checks} {name}");
+    }
+
+    public static void Main()
+    {
+        var anchor = new PhotoLayoutPhoto { X = 0, Y = 0, Width = 100, Height = 100 };
+        foreach (var pair in new[]
+        {
+            (new PhotoLayoutPhoto { X = 112, Y = 0, Width = 100, Height = 100 }, PhotoLayoutDirection.Right, 100d, 0d),
+            (new PhotoLayoutPhoto { X = -112, Y = 0, Width = 100, Height = 100 }, PhotoLayoutDirection.Left, -100d, 0d),
+            (new PhotoLayoutPhoto { X = 0, Y = 112, Width = 100, Height = 100 }, PhotoLayoutDirection.Down, 0d, 100d),
+            (new PhotoLayoutPhoto { X = 0, Y = -112, Width = 100, Height = 100 }, PhotoLayoutDirection.Up, 0d, -100d)
+        })
+        {
+            Check(PhotoLayoutEngine.TryFindSnap(pair.Item1, [anchor], 15, out var snap), $"{pair.Item2} 方向识别");
+            Check(snap.Direction == pair.Item2 && snap.X == pair.Item3 && snap.Y == pair.Item4, $"{pair.Item2} 无缝落位");
+        }
+
+        var left = new PhotoLayoutPhoto { X = 0, Y = 0, Width = 100, Height = 100 };
+        var middle = new PhotoLayoutPhoto { X = 100, Y = 0, Width = 100, Height = 100 };
+        var loose = new PhotoLayoutPhoto { X = 400, Y = 0, Width = 100, Height = 100 };
+        Check(PhotoLayoutEngine.GetGroups([left, middle, loose]).Count == 2, "贴合照片自动成组");
+        middle.X = 210;
+        Check(PhotoLayoutEngine.GetGroups([left, middle, loose]).Count == 3, "拖开照片拆组");
+
+        middle.X = 100;
+        Check(PhotoLayoutEngine.TryFindInsertion([left, middle], 100, 50, 12, 100, 100, out var horizontal), "识别横向接缝");
+        middle.X += 100;
+        left.X = horizontal.X - 100;
+        left.Y = horizontal.Y;
+        var insertedHorizontal = new PhotoLayoutPhoto { X = horizontal.X, Y = horizontal.Y, Width = 100, Height = 100 };
+        Check(insertedHorizontal.X == left.X + left.Width && middle.X == insertedHorizontal.X + insertedHorizontal.Width,
+            "横向插入让位且无缝");
+
+        left = new PhotoLayoutPhoto { X = 0, Y = 0, Width = 100, Height = 100 };
+        middle = new PhotoLayoutPhoto { X = 0, Y = 100, Width = 100, Height = 100 };
+        Check(PhotoLayoutEngine.TryFindInsertion([left, middle], 50, 100, 12, 100, 100, out var vertical), "识别纵向接缝");
+        middle.Y += 100;
+        var insertedVertical = new PhotoLayoutPhoto { X = vertical.X, Y = vertical.Y, Width = 100, Height = 100 };
+        Check(insertedVertical.Y == left.Y + left.Height && middle.Y == insertedVertical.Y + insertedVertical.Height,
+            "纵向插入让位且无缝");
+
+        var differentSize = new PhotoLayoutPhoto { X = 0, Y = 112, Width = 80, Height = 80 };
+        Check(PhotoLayoutEngine.TryFindSnap(differentSize, [anchor], 15, out var centered)
+            && Math.Abs(centered.X - 10) < 0.001 && centered.Y == 100, "不同尺寸照片沿边居中吸附");
+        Console.WriteLine($"PASS_PHOTO_LAYOUT_ENGINE checks={_checks}");
+    }
+}

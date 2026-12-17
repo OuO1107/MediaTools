@@ -84,4 +84,8 @@
   <ItemGroup>
     <Compile Include="Lut\LutSplitService.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="PhotoLayout\PhotoLayoutPhoto.cs" />
+    <Compile Include="PhotoLayout\PhotoLayoutEngine.cs" />
+  </ItemGroup>
 </Project>

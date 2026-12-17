@@ -106,7 +106,7 @@ namespace MediaTools.WinUI.Settings
             Sorter.LastRoot ??= string.Empty;
             Sorter.LastManifestPath ??= string.Empty;
             Shell ??= new StudioShellOptions();
-            if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "watermark" or "bosskey" or "settings")) Shell.LastPage = "home";
+            if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "watermark" or "photolayout" or "bosskey" or "settings")) Shell.LastPage = "home";
             Shell.Width = double.IsFinite(Shell.Width) ? Math.Clamp(Shell.Width, 480, 3840) : 1180;
             Shell.Height = double.IsFinite(Shell.Height) ? Math.Clamp(Shell.Height, 360, 2160) : 800;
             Workspace ??= new WorkspaceOptions();
