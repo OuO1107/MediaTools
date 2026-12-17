@@ -87,5 +87,6 @@
   <ItemGroup>
     <Compile Include="PhotoLayout\PhotoLayoutPhoto.cs" />
     <Compile Include="PhotoLayout\PhotoLayoutEngine.cs" />
+    <Compile Include="PhotoLayout\PhotoLayoutWatermark.cs" />
   </ItemGroup>
 </Project>

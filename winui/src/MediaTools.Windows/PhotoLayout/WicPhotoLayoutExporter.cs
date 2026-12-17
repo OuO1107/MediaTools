@@ -20,6 +20,10 @@ public sealed class WicPhotoLayoutExporter
 
     public async Task<PhotoLayoutExportResult> ExportJpegAsync(PhotoLayoutGroup group, string destination,
         CancellationToken cancellationToken = default)
+        => await ExportJpegAsync(group, destination, null, cancellationToken);
+
+    public async Task<PhotoLayoutExportResult> ExportJpegAsync(PhotoLayoutGroup group, string destination,
+        PhotoLayoutWatermark? watermark, CancellationToken cancellationToken = default)
     {
         if (File.Exists(destination)) throw new IOException("目标文件已存在，已取消以免覆盖。 ");
         string? directory = Path.GetDirectoryName(destination);
@@ -39,7 +43,7 @@ public sealed class WicPhotoLayoutExporter
                 cancellationToken.ThrowIfCancellationRequested();
                 int width = Math.Max(1, (int)Math.Round(naturalWidth * scale));
                 int height = Math.Max(1, (int)Math.Round(naturalHeight * scale));
-                byte[] pixels = await RenderAsync(group.Photos, bounds, width, height, scale, cancellationToken);
+                byte[] pixels = await RenderAsync(group.Photos, bounds, width, height, scale, watermark, cancellationToken);
                 for (int quality = 92; quality >= 48; quality -= 8)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -61,7 +65,8 @@ public sealed class WicPhotoLayoutExporter
     }
 
     private static async Task<byte[]> RenderAsync(System.Collections.Generic.IReadOnlyList<PhotoLayoutPhoto> photos,
-        PhotoLayoutBounds bounds, int width, int height, double scale, CancellationToken cancellationToken)
+        PhotoLayoutBounds bounds, int width, int height, double scale, PhotoLayoutWatermark? watermark,
+        CancellationToken cancellationToken)
     {
         long byteCount = checked((long)width * height * 4);
         if (byteCount > int.MaxValue) throw new InvalidDataException("成品像素尺寸超出安全范围。 ");
@@ -101,6 +106,7 @@ public sealed class WicPhotoLayoutExporter
             byte[] tilePixels = pixelData.DetachPixelData();
             if (tilePixels.Length != checked(tileWidth * tileHeight * 4))
                 throw new InvalidDataException("原图解码尺寸与拼版格框不一致：" + Path.GetFileName(photo.SourcePath));
+            RotatePixels(tilePixels, tileWidth, tileHeight, photo.RotationDegrees);
             int rowBytes = checked(tileWidth * 4);
             for (int row = 0; row < tileHeight; row++)
             {
@@ -108,7 +114,110 @@ public sealed class WicPhotoLayoutExporter
                 Array.Copy(tilePixels, row * rowBytes, canvas, ((top + row) * width + left) * 4, rowBytes);
             }
         }
+        if (watermark is not null && (watermark.TopEnabled || watermark.BottomEnabled))
+            await ApplyWatermarkAsync(canvas, width, height, watermark, cancellationToken);
         return canvas;
+    }
+
+    private static void RotatePixels(byte[] pixels, int width, int height, double angleDegrees)
+    {
+        if (!double.IsFinite(angleDegrees) || Math.Abs(angleDegrees % 360) < 0.001) return;
+        byte[] source = (byte[])pixels.Clone();
+        double radians = angleDegrees * Math.PI / 180;
+        double cosine = Math.Cos(radians);
+        double sine = Math.Sin(radians);
+        double centerX = (width - 1) / 2.0;
+        double centerY = (height - 1) / 2.0;
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            double dx = x - centerX;
+            double dy = y - centerY;
+            double sourceX = cosine * dx + sine * dy + centerX;
+            double sourceY = -sine * dx + cosine * dy + centerY;
+            int targetOffset = (y * width + x) * 4;
+            if (sourceX < 0 || sourceY < 0 || sourceX >= width || sourceY >= height)
+            {
+                pixels[targetOffset] = pixels[targetOffset + 1] = pixels[targetOffset + 2] = 0;
+                pixels[targetOffset + 3] = 255;
+                continue;
+            }
+            int x0 = (int)sourceX;
+            int y0 = (int)sourceY;
+            int x1 = Math.Min(width - 1, x0 + 1);
+            int y1 = Math.Min(height - 1, y0 + 1);
+            double fx = sourceX - x0;
+            double fy = sourceY - y0;
+            for (int channel = 0; channel < 4; channel++)
+            {
+                double top = source[(y0 * width + x0) * 4 + channel] * (1 - fx)
+                    + source[(y0 * width + x1) * 4 + channel] * fx;
+                double bottom = source[(y1 * width + x0) * 4 + channel] * (1 - fx)
+                    + source[(y1 * width + x1) * 4 + channel] * fx;
+                pixels[targetOffset + channel] = (byte)Math.Clamp((int)Math.Round(top * (1 - fy) + bottom * fy), 0, 255);
+            }
+        }
+    }
+
+    private static async Task ApplyWatermarkAsync(byte[] canvas, int width, int height,
+        PhotoLayoutWatermark watermark, CancellationToken cancellationToken)
+    {
+        watermark.Normalize();
+        if (!File.Exists(watermark.SourcePath))
+            throw new FileNotFoundException("拼版水印来源不可用，请重新选择水印。", watermark.SourcePath);
+        using var input = File.OpenRead(watermark.SourcePath).AsRandomAccessStream();
+        var decoder = await BitmapDecoder.CreateAsync(input);
+        int sourceWidth = checked((int)decoder.OrientedPixelWidth);
+        int sourceHeight = checked((int)decoder.OrientedPixelHeight);
+        if (sourceWidth <= 0 || sourceHeight < 2 || (long)sourceWidth * sourceHeight > MaximumPixels)
+            throw new InvalidDataException("水印图片尺寸超出安全范围。");
+        var sourceData = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            new BitmapTransform(), ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
+        byte[] source = sourceData.DetachPixelData();
+        if (source.Length != checked(sourceWidth * sourceHeight * 4))
+            throw new InvalidDataException("无法读取水印图片像素。");
+
+        int splitY = Math.Clamp((int)Math.Round(sourceHeight * watermark.SplitRatio), 1, sourceHeight - 1);
+        if (watermark.TopEnabled)
+            BlendWatermarkPart(canvas, width, height, source, sourceWidth, 0, splitY,
+                watermark.WidthPercent / 100, watermark.TopXPercent / 100, watermark.TopYPercent / 100,
+                watermark.Opacity, cancellationToken);
+        if (watermark.BottomEnabled)
+            BlendWatermarkPart(canvas, width, height, source, sourceWidth, splitY, sourceHeight - splitY,
+                watermark.WidthPercent / 100, watermark.BottomXPercent / 100, watermark.BottomYPercent / 100,
+                watermark.Opacity, cancellationToken);
+    }
+
+    private static void BlendWatermarkPart(byte[] canvas, int width, int height, byte[] source,
+        int sourceWidth, int sourceY, int sourceHeight, double widthRatio, double xPosition,
+        double yPosition, double opacity, CancellationToken cancellationToken)
+    {
+        int markWidth = Math.Clamp((int)Math.Round(width * widthRatio), 1, width);
+        int markHeight = Math.Max(1, (int)Math.Round(sourceHeight * (double)markWidth / sourceWidth));
+        int left = (int)Math.Round((width - markWidth) * Math.Clamp(xPosition, 0, 1));
+        int top = (int)Math.Round((height - markHeight) * Math.Clamp(yPosition, 0, 1));
+        int visibleTop = Math.Max(0, top);
+        int visibleBottom = Math.Min(height, top + markHeight);
+        int visibleLeft = Math.Max(0, left);
+        int visibleRight = Math.Min(width, left + markWidth);
+        for (int y = visibleTop; y < visibleBottom; y++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int sourceRow = sourceY + Math.Clamp((int)((long)(y - top) * sourceHeight / markHeight), 0, sourceHeight - 1);
+            for (int x = visibleLeft; x < visibleRight; x++)
+            {
+                int sourceColumn = Math.Clamp((int)((long)(x - left) * sourceWidth / markWidth), 0, sourceWidth - 1);
+                int sourceOffset = (sourceRow * sourceWidth + sourceColumn) * 4;
+                int targetOffset = (y * width + x) * 4;
+                double alpha = source[sourceOffset + 3] / 255.0 * opacity;
+                if (alpha <= 0) continue;
+                double inverse = 1 - alpha;
+                for (int channel = 0; channel < 3; channel++)
+                    canvas[targetOffset + channel] = (byte)Math.Clamp((int)Math.Round(source[sourceOffset + channel] * opacity
+                        + canvas[targetOffset + channel] * inverse), 0, 255);
+                canvas[targetOffset + 3] = 255;
+            }
+        }
     }
 
     private static async Task EncodeJpegAsync(string path, byte[] pixels, int width, int height, int quality,

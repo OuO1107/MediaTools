@@ -9,6 +9,53 @@ public static class PhotoLayoutEngine
 {
     private const double ContactTolerance = 0.75;
 
+    public static void SetCropAspectRatio(PhotoLayoutPhoto photo, double aspectRatio)
+    {
+        if (!double.IsFinite(aspectRatio)) throw new ArgumentOutOfRangeException(nameof(aspectRatio));
+        if (aspectRatio <= 0)
+        {
+            photo.CropAspectRatio = 0;
+            return;
+        }
+
+        double width = Math.Max(1, photo.Width);
+        double height = Math.Max(1, photo.Height);
+        double centerX = photo.CenterX;
+        double centerY = photo.CenterY;
+        if (width / height > aspectRatio) width = height * aspectRatio;
+        else height = width / aspectRatio;
+        photo.X = centerX - width / 2;
+        photo.Y = centerY - height / 2;
+        photo.Width = width;
+        photo.Height = height;
+        photo.CropAspectRatio = aspectRatio;
+    }
+
+    public static void ScalePhoto(PhotoLayoutPhoto photo, double factor)
+    {
+        if (!double.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
+        double width = Math.Max(1, photo.Width * factor);
+        double height = Math.Max(1, photo.Height * factor);
+        if (photo.CropAspectRatio > 0)
+        {
+            width = Math.Max(1, width);
+            height = width / photo.CropAspectRatio;
+        }
+        double centerX = photo.CenterX;
+        double centerY = photo.CenterY;
+        photo.X = centerX - width / 2;
+        photo.Y = centerY - height / 2;
+        photo.Width = width;
+        photo.Height = height;
+    }
+
+    public static double NormalizeRotation(double degrees)
+    {
+        if (!double.IsFinite(degrees)) return 0;
+        double normalized = degrees % 360;
+        return normalized < 0 ? normalized + 360 : normalized;
+    }
+
     public static IReadOnlyList<PhotoLayoutGroup> GetGroups(IEnumerable<PhotoLayoutPhoto> source)
     {
         PhotoLayoutPhoto[] photos = source.Where(photo => photo.Width > 0 && photo.Height > 0).ToArray();
