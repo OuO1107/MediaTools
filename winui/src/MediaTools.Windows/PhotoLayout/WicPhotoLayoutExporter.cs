@@ -20,11 +20,19 @@ public sealed class WicPhotoLayoutExporter
 
     public async Task<PhotoLayoutExportResult> ExportJpegAsync(PhotoLayoutGroup group, string destination,
         CancellationToken cancellationToken = default)
-        => await ExportJpegAsync(group, destination, null, cancellationToken);
+        => await ExportAsync(group, destination, new PhotoLayoutExportSettings(), null, cancellationToken);
 
     public async Task<PhotoLayoutExportResult> ExportJpegAsync(PhotoLayoutGroup group, string destination,
         PhotoLayoutWatermark? watermark, CancellationToken cancellationToken = default)
+        => await ExportAsync(group, destination, new PhotoLayoutExportSettings(), watermark, cancellationToken);
+
+    public async Task<PhotoLayoutExportResult> ExportAsync(PhotoLayoutGroup group, string destination,
+        PhotoLayoutExportSettings settings, PhotoLayoutWatermark? watermark = null,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(settings);
+        settings.Normalize();
         if (File.Exists(destination)) throw new IOException("目标文件已存在，已取消以免覆盖。 ");
         string? directory = Path.GetDirectoryName(destination);
         if (string.IsNullOrWhiteSpace(directory)) throw new ArgumentException("导出路径无效。", nameof(destination));
@@ -33,30 +41,49 @@ public sealed class WicPhotoLayoutExporter
         PhotoLayoutBounds bounds = group.Bounds;
         double naturalWidth = bounds.Width * SourcePixelsPerUnit;
         double naturalHeight = bounds.Height * SourcePixelsPerUnit;
-        double scale = Math.Min(1, Math.Min(MaximumDimension / naturalWidth, MaximumDimension / naturalHeight));
+        if (!double.IsFinite(naturalWidth) || !double.IsFinite(naturalHeight) || naturalWidth <= 0 || naturalHeight <= 0)
+            throw new InvalidDataException("拼版像素尺寸无效。 ");
+        double scale = settings.OutputWidth > 0 ? settings.OutputWidth / naturalWidth : 1;
+        scale = Math.Min(scale, Math.Min(MaximumDimension / naturalWidth, MaximumDimension / naturalHeight));
         scale = Math.Min(scale, Math.Sqrt(MaximumPixels / (naturalWidth * naturalHeight)));
+        if (!double.IsFinite(scale) || scale <= 0) throw new InvalidDataException("拼版像素尺寸超出安全范围。 ");
         string temporary = Path.Combine(directory, $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.tmp");
         try
         {
+            if (settings.Format == PhotoLayoutExportFormat.Png)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int width = Math.Max(1, (int)Math.Round(naturalWidth * scale));
+                int height = Math.Max(1, (int)Math.Round(naturalHeight * scale));
+                byte[] pixels = await RenderAsync(group.Photos, bounds, width, height, scale, settings, watermark, cancellationToken);
+                await EncodePngAsync(temporary, pixels, width, height, settings.Ppi, cancellationToken);
+                long bytes = new FileInfo(temporary).Length;
+                if (bytes > settings.GetMaximumFileBytes())
+                    throw new PhotoLayoutExportLimitException(PhotoLayoutExportFormat.Png, bytes, settings.GetMaximumFileBytes());
+                cancellationToken.ThrowIfCancellationRequested();
+                File.Move(temporary, destination, false);
+                return new(width, height, bytes, 100);
+            }
+
             for (int attempt = 0; attempt < 12 && scale >= 0.04; attempt++, scale *= 0.82)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int width = Math.Max(1, (int)Math.Round(naturalWidth * scale));
                 int height = Math.Max(1, (int)Math.Round(naturalHeight * scale));
-                byte[] pixels = await RenderAsync(group.Photos, bounds, width, height, scale, watermark, cancellationToken);
+                byte[] pixels = await RenderAsync(group.Photos, bounds, width, height, scale, settings, watermark, cancellationToken);
                 for (int quality = 92; quality >= 48; quality -= 8)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (File.Exists(temporary)) File.Delete(temporary);
-                    await EncodeJpegAsync(temporary, pixels, width, height, quality, cancellationToken);
+                    await EncodeJpegAsync(temporary, pixels, width, height, quality, settings.Ppi, cancellationToken);
                     long bytes = new FileInfo(temporary).Length;
-                    if (bytes > MaximumFileBytes) continue;
+                    if (bytes > settings.GetMaximumFileBytes()) continue;
                     cancellationToken.ThrowIfCancellationRequested();
                     File.Move(temporary, destination, false);
                     return new(width, height, bytes, quality);
                 }
             }
-            throw new InvalidDataException("这组成品在最低尺寸下仍超过 3MB，未生成超限文件。 ");
+            throw new InvalidDataException($"这组成品仍超过 {settings.MaximumFileSizeMegabytes:0.##}MB 上限，未生成超限文件。 ");
         }
         finally
         {
@@ -65,13 +92,21 @@ public sealed class WicPhotoLayoutExporter
     }
 
     private static async Task<byte[]> RenderAsync(System.Collections.Generic.IReadOnlyList<PhotoLayoutPhoto> photos,
-        PhotoLayoutBounds bounds, int width, int height, double scale, PhotoLayoutWatermark? watermark,
-        CancellationToken cancellationToken)
+        PhotoLayoutBounds bounds, int width, int height, double scale, PhotoLayoutExportSettings settings,
+        PhotoLayoutWatermark? watermark, CancellationToken cancellationToken)
     {
         long byteCount = checked((long)width * height * 4);
         if (byteCount > int.MaxValue) throw new InvalidDataException("成品像素尺寸超出安全范围。 ");
         var canvas = new byte[(int)byteCount];
-        for (int alpha = 3; alpha < canvas.Length; alpha += 4) canvas[alpha] = 255;
+        bool transparent = settings.Format == PhotoLayoutExportFormat.Png && settings.TransparentBackground;
+        (byte blue, byte green, byte red) = settings.GetBackgroundColor();
+        for (int offset = 0; offset < canvas.Length; offset += 4)
+        {
+            canvas[offset] = transparent ? (byte)0 : blue;
+            canvas[offset + 1] = transparent ? (byte)0 : green;
+            canvas[offset + 2] = transparent ? (byte)0 : red;
+            canvas[offset + 3] = transparent ? (byte)0 : (byte)255;
+        }
 
         foreach (PhotoLayoutPhoto photo in photos)
         {
@@ -107,16 +142,35 @@ public sealed class WicPhotoLayoutExporter
             if (tilePixels.Length != checked(tileWidth * tileHeight * 4))
                 throw new InvalidDataException("原图解码尺寸与拼版格框不一致：" + Path.GetFileName(photo.SourcePath));
             RotatePixels(tilePixels, tileWidth, tileHeight, photo.RotationDegrees);
-            int rowBytes = checked(tileWidth * 4);
-            for (int row = 0; row < tileHeight; row++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                Array.Copy(tilePixels, row * rowBytes, canvas, ((top + row) * width + left) * 4, rowBytes);
-            }
+            CompositePixels(canvas, width, tilePixels, left, top, tileWidth, tileHeight);
         }
         if (watermark is not null && (watermark.TopEnabled || watermark.BottomEnabled))
             await ApplyWatermarkAsync(canvas, width, height, watermark, cancellationToken);
         return canvas;
+    }
+
+    private static void CompositePixels(byte[] canvas, int canvasWidth, byte[] source, int left, int top,
+        int width, int height)
+    {
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int sourceOffset = (y * width + x) * 4;
+            int targetOffset = ((top + y) * canvasWidth + left + x) * 4;
+            int sourceAlpha = source[sourceOffset + 3];
+            if (sourceAlpha == 0) continue;
+            if (sourceAlpha == 255)
+            {
+                Array.Copy(source, sourceOffset, canvas, targetOffset, 4);
+                continue;
+            }
+            int inverseAlpha = 255 - sourceAlpha;
+            for (int channel = 0; channel < 3; channel++)
+                canvas[targetOffset + channel] = (byte)Math.Clamp(source[sourceOffset + channel]
+                    + (canvas[targetOffset + channel] * inverseAlpha + 127) / 255, 0, 255);
+            canvas[targetOffset + 3] = (byte)Math.Clamp(sourceAlpha
+                + (canvas[targetOffset + 3] * inverseAlpha + 127) / 255, 0, 255);
+        }
     }
 
     private static void RotatePixels(byte[] pixels, int width, int height, double angleDegrees)
@@ -138,8 +192,7 @@ public sealed class WicPhotoLayoutExporter
             int targetOffset = (y * width + x) * 4;
             if (sourceX < 0 || sourceY < 0 || sourceX >= width || sourceY >= height)
             {
-                pixels[targetOffset] = pixels[targetOffset + 1] = pixels[targetOffset + 2] = 0;
-                pixels[targetOffset + 3] = 255;
+                pixels[targetOffset] = pixels[targetOffset + 1] = pixels[targetOffset + 2] = pixels[targetOffset + 3] = 0;
                 continue;
             }
             int x0 = (int)sourceX;
@@ -215,12 +268,13 @@ public sealed class WicPhotoLayoutExporter
                 for (int channel = 0; channel < 3; channel++)
                     canvas[targetOffset + channel] = (byte)Math.Clamp((int)Math.Round(source[sourceOffset + channel] * opacity
                         + canvas[targetOffset + channel] * inverse), 0, 255);
-                canvas[targetOffset + 3] = 255;
+                canvas[targetOffset + 3] = (byte)Math.Clamp((int)Math.Round(alpha * 255
+                    + canvas[targetOffset + 3] * inverse), 0, 255);
             }
         }
     }
 
-    private static async Task EncodeJpegAsync(string path, byte[] pixels, int width, int height, int quality,
+    private static async Task EncodeJpegAsync(string path, byte[] pixels, int width, int height, int quality, int ppi,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -231,10 +285,31 @@ public sealed class WicPhotoLayoutExporter
             ["ImageQuality"] = new BitmapTypedValue(quality / 100f, PropertyType.Single)
         });
         encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-            (uint)width, (uint)height, 300, 300, pixels);
+            (uint)width, (uint)height, ppi, ppi, pixels);
+        cancellationToken.ThrowIfCancellationRequested();
+        await encoder.FlushAsync();
+    }
+
+    private static async Task EncodePngAsync(string path, byte[] pixels, int width, int height, int ppi,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        using IRandomAccessStream output = file.AsRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            (uint)width, (uint)height, ppi, ppi, pixels);
         cancellationToken.ThrowIfCancellationRequested();
         await encoder.FlushAsync();
     }
 }
 
 public readonly record struct PhotoLayoutExportResult(int Width, int Height, long Bytes, int Quality);
+
+public sealed class PhotoLayoutExportLimitException(PhotoLayoutExportFormat format, long bytes, long maximumBytes)
+    : IOException($"PNG 成品为 {bytes / 1024d / 1024d:0.##}MB，超过 {maximumBytes / 1024d / 1024d:0.##}MB 上限；未写出成品。")
+{
+    public PhotoLayoutExportFormat Format { get; } = format;
+    public long Bytes { get; } = bytes;
+    public long MaximumBytes { get; } = maximumBytes;
+}

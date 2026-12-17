@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -55,7 +56,9 @@ public sealed partial class PhotoLayoutPage : Page
     private readonly WicPhotoLayoutExporter _exporter = new();
     private readonly string _statePath = Path.Combine(AppPaths.AppFolder, "photo-layout.json");
     private readonly string _watermarkStatePath = Path.Combine(AppPaths.AppFolder, "photo-layout-watermark.json");
+    private readonly string _exportSettingsPath = Path.Combine(AppPaths.AppFolder, "photo-layout-export-settings.json");
     private readonly PhotoLayoutWatermark _watermark;
+    private PhotoLayoutExportSettings _exportSettings = new();
     private PhotoLayoutDragState? _drag;
     private double _zoom = 0.5;
     private double _originX;
@@ -64,6 +67,7 @@ public sealed partial class PhotoLayoutPage : Page
     private bool _controlPressed;
     private bool _busy;
     private bool _watermarkSyncing;
+    private bool _exportSettingsSyncing;
     private bool _draggingWatermarkSplit;
     private uint _watermarkSplitPointerId;
 
@@ -72,6 +76,7 @@ public sealed partial class PhotoLayoutPage : Page
     private enum ResizeEdges { None = 0, Left = 1, Right = 2, Top = 4, Bottom = 8 }
     private sealed record CropPreset(string Label, double Ratio);
     private sealed record WatermarkSourceEntry(string Label, string Path, double Opacity);
+    private sealed record ExportFormatEntry(string Label, PhotoLayoutExportFormat Format);
 
     private sealed class PhotoVisual
     {
@@ -81,7 +86,7 @@ public sealed partial class PhotoLayoutPage : Page
         internal Button Frame { get; } = new() { Background = new SolidColorBrush(global::Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(1), IsHitTestVisible = false };
         internal Border LabelBackground { get; } = new() { Height = 22, Padding = new Thickness(5, 1, 5, 1), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
         internal TextBlock Label { get; } = new() { FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        internal TextBlock Missing { get; } = new() { Text = "原图不可用", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+        internal Button Missing { get; } = new() { Content = "原图不可用 · 点击重新定位", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 3, 6, 3), Visibility = Visibility.Collapsed };
         internal Canvas RotationLayer { get; } = new() { IsHitTestVisible = true };
         internal List<Border> RotationHandles { get; } = [];
     }
@@ -118,10 +123,13 @@ public sealed partial class PhotoLayoutPage : Page
     public PhotoLayoutPage()
     {
         _watermark = LoadWatermarkState();
+        _exportSettings = LoadExportSettings();
+        _exportSettingsSyncing = true;
         InitializeComponent();
         UiErrorBlackBox.Attach(this, "照片拼版");
         NavigationCacheMode = NavigationCacheMode.Required;
         _photos = LoadState();
+        LoadExportSettingsControls();
         BuildCropPresetButtons();
         LoadWatermarkSources();
         LoadWatermarkControls();
@@ -141,6 +149,12 @@ public sealed partial class PhotoLayoutPage : Page
             await ImportPathsAsync([fixture]);
         else
             await LoadPreviewsAsync(_photos.Where(photo => !_previewLoaded.Contains(photo.Id)).ToArray());
+        int missing = _photos.Count(photo => !File.Exists(photo.SourcePath));
+        if (missing > 0)
+        {
+            Feedback.Text = $"有 {missing} 张原图无法找到；点击对应照片上的“原图不可用”重新定位。";
+            MainWindow.ActiveShell?.ShowToast($"有 {missing} 张原图无法找到，可逐张重新定位。", ToastSeverity.Warning);
+        }
         UpdateStatus();
     }
 
@@ -150,9 +164,7 @@ public sealed partial class PhotoLayoutPage : Page
         if (!File.Exists(path)) return [];
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            if (stream.Length > 32 * 1024 * 1024) throw new InvalidDataException("拼版状态文件超过安全大小限制。");
-            return JsonSerializer.Deserialize<List<PhotoLayoutPhoto>>(stream, JsonOptions)?
+            return PhotoLayoutJsonStore.Load<List<PhotoLayoutPhoto>>(path, 32 * 1024 * 1024, JsonOptions)?
                 .Where(photo => photo.Id != Guid.Empty && !string.IsNullOrWhiteSpace(photo.SourcePath)
                     && photo.Width > 0 && photo.Height > 0 && double.IsFinite(photo.X) && double.IsFinite(photo.Y))
                 .ToList() ?? [];
@@ -170,9 +182,7 @@ public sealed partial class PhotoLayoutPage : Page
         if (!File.Exists(path)) return new();
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            if (stream.Length > 1024 * 1024) throw new InvalidDataException("拼版水印设置超过安全大小限制。");
-            PhotoLayoutWatermark settings = JsonSerializer.Deserialize<PhotoLayoutWatermark>(stream, JsonOptions) ?? new();
+            PhotoLayoutWatermark settings = PhotoLayoutJsonStore.Load<PhotoLayoutWatermark>(path, 1024 * 1024, JsonOptions) ?? new();
             settings.Normalize();
             return settings;
         }
@@ -181,6 +191,216 @@ public sealed partial class PhotoLayoutPage : Page
             MediaTools.Core.Logging.AppLog.Warn("照片拼版", "水印设置读取失败：" + error.Message);
             return new();
         }
+    }
+
+    private PhotoLayoutExportSettings LoadExportSettings()
+    {
+        if (!File.Exists(_exportSettingsPath)) return new();
+        try
+        {
+            PhotoLayoutExportSettings settings = PhotoLayoutJsonStore.Load<PhotoLayoutExportSettings>(
+                _exportSettingsPath, 1024 * 1024, JsonOptions) ?? new();
+            settings.Normalize();
+            return settings;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "导出设置读取失败：" + error.Message);
+            return new();
+        }
+    }
+
+    private void SaveExportSettings()
+    {
+        try
+        {
+            _exportSettings.Normalize();
+            if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_exportSettingsPath))
+                throw new IOException("测试隔离模式禁止写入测试目录外的导出设置。");
+            PhotoLayoutJsonStore.SaveAtomic(_exportSettingsPath, _exportSettings, JsonOptions);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            Feedback.Text = "导出设置未能自动保存：" + error.Message;
+            MainWindow.ActiveShell?.ShowToast("拼版导出设置未能保存。", ToastSeverity.Error, error.Message);
+        }
+    }
+
+    private void LoadExportSettingsControls()
+    {
+        _exportSettingsSyncing = true;
+        ExportFormat.ItemsSource = new[]
+        {
+            new ExportFormatEntry("JPG", PhotoLayoutExportFormat.Jpeg),
+            new ExportFormatEntry("PNG", PhotoLayoutExportFormat.Png)
+        };
+        ExportFormat.DisplayMemberPath = nameof(ExportFormatEntry.Label);
+        ExportFormat.SelectedItem = ((ExportFormatEntry[])ExportFormat.ItemsSource)
+            .First(entry => entry.Format == _exportSettings.Format);
+        MaximumFileSize.Value = _exportSettings.MaximumFileSizeMegabytes;
+        ExportPpi.Value = _exportSettings.Ppi;
+        ExportWidth.Value = _exportSettings.OutputWidth;
+        TransparentBackgroundCheck.IsChecked = _exportSettings.TransparentBackground;
+        OpenOutputFolderCheck.IsChecked = _exportSettings.OpenOutputFolder;
+        _exportSettingsSyncing = false;
+        UpdateExportSettingsPresentation();
+    }
+
+    private void UpdateExportSettingsPresentation()
+    {
+        if (ExportSummary is null) return;
+        string format = _exportSettings.Format == PhotoLayoutExportFormat.Png ? "PNG" : "JPG";
+        string width = _exportSettings.OutputWidth == 0 ? "原图宽度" : $"宽 {_exportSettings.OutputWidth}px";
+        ExportSummary.Text = $"{format} · {width} · 单张上限 {_exportSettings.MaximumFileSizeMegabytes:0.##}MB";
+        TransparentBackgroundCheck.IsEnabled = _exportSettings.Format == PhotoLayoutExportFormat.Png && !_busy;
+        string colorLabel = _exportSettings.BackgroundColorHex == "#000000" ? "黑色" : _exportSettings.BackgroundColorHex;
+        BackgroundColorButton.Content = $"空角：{colorLabel}";
+        string? outputDirectory = CurrentOutputDirectory();
+        OutputDirectoryText.Text = outputDirectory is null
+            ? "输出位置：首张照片旁的“拼版输出”文件夹"
+            : "输出位置：" + outputDirectory;
+        ChooseOutputFolderButton.IsEnabled = !_busy;
+        UpdatePrintSizeHint();
+    }
+
+    private string? CurrentOutputDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(_exportSettings.OutputDirectory)) return _exportSettings.OutputDirectory;
+        string? source = _photos.FirstOrDefault()?.SourcePath;
+        return string.IsNullOrWhiteSpace(source) ? null
+            : Path.Combine(Path.GetDirectoryName(source) ?? string.Empty, "拼版输出");
+    }
+
+    private void OnExportFormatChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_exportSettingsSyncing || ExportFormat.SelectedItem is not ExportFormatEntry entry) return;
+        _exportSettings.Format = entry.Format;
+        SaveExportSettings();
+        UpdateExportSettingsPresentation();
+    }
+
+    private void OnExportNumberChanged(object sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_exportSettingsSyncing || !double.IsFinite(args.NewValue)) return;
+        if (ReferenceEquals(sender, MaximumFileSize)) _exportSettings.MaximumFileSizeMegabytes = args.NewValue;
+        else if (ReferenceEquals(sender, ExportPpi)) _exportSettings.Ppi = (int)Math.Round(args.NewValue);
+        else if (ReferenceEquals(sender, ExportWidth)) _exportSettings.OutputWidth = (int)Math.Round(args.NewValue);
+        else return;
+        SaveExportSettings();
+        UpdateExportSettingsPresentation();
+    }
+
+    private void OnTransparentBackgroundChanged(object sender, RoutedEventArgs args)
+    {
+        if (_exportSettingsSyncing) return;
+        _exportSettings.TransparentBackground = TransparentBackgroundCheck.IsChecked == true;
+        SaveExportSettings();
+        UpdateExportSettingsPresentation();
+    }
+
+    private void OnOpenOutputFolderChanged(object sender, RoutedEventArgs args)
+    {
+        if (_exportSettingsSyncing) return;
+        _exportSettings.OpenOutputFolder = OpenOutputFolderCheck.IsChecked == true;
+        SaveExportSettings();
+    }
+
+    private async void OnChooseOutputFolder(object sender, RoutedEventArgs args)
+    {
+        if (_busy) return;
+        var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(MainWindow.ActiveShell!));
+        StorageFolder? folder = await picker.PickSingleFolderAsync();
+        if (folder is null) return;
+        if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(folder.Path))
+        {
+            MainWindow.ActiveShell?.ShowToast("隔离模式不允许把拼版输出到测试目录外。", ToastSeverity.Warning);
+            return;
+        }
+        _exportSettings.OutputDirectory = Path.GetFullPath(folder.Path);
+        SaveExportSettings();
+        UpdateExportSettingsPresentation();
+    }
+
+    private async void OnChooseBackgroundColor(object sender, RoutedEventArgs args)
+    {
+        if (_busy) return;
+        ColorPicker picker = new() { Color = ParseBackgroundColor(_exportSettings.BackgroundColorHex) };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = "选择空角颜色",
+            Content = picker,
+            PrimaryButtonText = "使用顏色",
+            CloseButtonText = "取消"
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        _exportSettings.BackgroundColorHex = $"#{picker.Color.R:X2}{picker.Color.G:X2}{picker.Color.B:X2}";
+        SaveExportSettings();
+        UpdateExportSettingsPresentation();
+    }
+
+    private static global::Windows.UI.Color ParseBackgroundColor(string value) => new()
+    {
+        A = 255,
+        R = Convert.ToByte(value.Substring(1, 2), 16),
+        G = Convert.ToByte(value.Substring(3, 2), 16),
+        B = Convert.ToByte(value.Substring(5, 2), 16)
+    };
+
+    private async void OnRelinkPhoto(object sender, RoutedEventArgs args)
+    {
+        if (_busy || sender is not Button { Tag: Guid id }) return;
+        PhotoLayoutPhoto? photo = _photos.FirstOrDefault(item => item.Id == id);
+        if (photo is null) return;
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+        foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(MainWindow.ActiveShell!));
+        StorageFile? file = await picker.PickSingleFileAsync();
+        if (file is null) return;
+        if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(file.Path))
+        {
+            MainWindow.ActiveShell?.ShowToast("隔离模式未接收测试目录外的照片。", ToastSeverity.Warning);
+            return;
+        }
+        try
+        {
+            (int width, int height) = await WicImageProbe.ReadAsync(file.Path, default);
+            photo.SourcePath = Path.GetFullPath(file.Path);
+            photo.PixelWidth = width;
+            photo.PixelHeight = height;
+            _previewLoaded.Remove(id);
+            SaveState();
+            RefreshScene();
+            await LoadPreviewAsync(photo);
+            Feedback.Text = $"已重新定位原图：{Path.GetFileName(file.Path)}。原排版、裁切和旋转已保留。";
+        }
+        catch (Exception error)
+        {
+            Feedback.Text = "无法读取所选原图：" + error.Message;
+            MainWindow.ActiveShell?.ShowToast("重新定位失败。", ToastSeverity.Error, error.Message);
+        }
+    }
+
+    private void UpdatePrintSizeHint()
+    {
+        PhotoLayoutGroup? group = SelectedGroups(GetGroups()).FirstOrDefault();
+        if (group is null)
+        {
+            PrintSizeHint.Text = "PPI 只写入打印信息，不改变像素；成品像素不足时会显示实际打印尺寸。";
+            return;
+        }
+        double naturalWidth = group.Bounds.Width * 10;
+        double scale = _exportSettings.OutputWidth > 0 ? _exportSettings.OutputWidth / naturalWidth : 1;
+        double naturalHeight = group.Bounds.Height * 10;
+        double maxScale = Math.Min(16000 / naturalWidth, 16000 / naturalHeight);
+        maxScale = Math.Min(maxScale, Math.Sqrt(40_000_000 / (naturalWidth * naturalHeight)));
+        scale = Math.Min(scale, maxScale);
+        int width = Math.Max(1, (int)Math.Round(naturalWidth * scale));
+        int height = Math.Max(1, (int)Math.Round(group.Bounds.Height * 10 * scale));
+        PrintSizeHint.Text = $"当前预估 {width}×{height}px；按 {_exportSettings.Ppi}PPI 约 {width / (double)_exportSettings.Ppi:0.##}×{height / (double)_exportSettings.Ppi:0.##} 英寸。";
     }
 
     private void BuildCropPresetButtons()
@@ -278,13 +498,9 @@ public sealed partial class PhotoLayoutPage : Page
         try
         {
             _watermark.Normalize();
-            string directory = Path.GetDirectoryName(_watermarkStatePath)!;
-            Directory.CreateDirectory(directory);
             if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_watermarkStatePath))
                 throw new IOException("测试隔离模式禁止写入测试目录外的水印设置。");
-            string temporary = _watermarkStatePath + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(_watermark, JsonOptions));
-            File.Move(temporary, _watermarkStatePath, true);
+            PhotoLayoutJsonStore.SaveAtomic(_watermarkStatePath, _watermark, JsonOptions);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
@@ -297,13 +513,9 @@ public sealed partial class PhotoLayoutPage : Page
     {
         try
         {
-            string directory = Path.GetDirectoryName(_statePath)!;
-            Directory.CreateDirectory(directory);
             if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_statePath))
                 throw new IOException("测试隔离模式禁止写入测试目录外的拼版状态。");
-            string temporary = _statePath + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(_photos, JsonOptions));
-            File.Move(temporary, _statePath, true);
+            PhotoLayoutJsonStore.SaveAtomic(_statePath, _photos, JsonOptions);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
@@ -527,6 +739,9 @@ public sealed partial class PhotoLayoutPage : Page
     {
         var visual = new PhotoVisual();
         visual.Root.Tag = photo.Id;
+        visual.Missing.Tag = photo.Id;
+        visual.Missing.Style = Application.Current.Resources["StudioGhostButtonStyle"] as Style;
+        visual.Missing.Click += OnRelinkPhoto;
         visual.ImageLayer.Children.Add(visual.Image);
         visual.LabelBackground.Child = visual.Label;
         visual.LabelBackground.Background = Brush("StudioSurfaceCardBrush");
@@ -743,7 +958,11 @@ public sealed partial class PhotoLayoutPage : Page
         ExportButton.IsEnabled = _photos.Count > 0 && !_busy;
         ClearButton.IsEnabled = _photos.Count > 0 && !_busy;
         PickPhotos.IsEnabled = PickFolder.IsEnabled = FitButton.IsEnabled = !_busy;
+        ExportFormat.IsEnabled = MaximumFileSize.IsEnabled = ExportPpi.IsEnabled = ExportWidth.IsEnabled = !_busy;
+        BackgroundColorButton.IsEnabled = TransparentBackgroundCheck.IsEnabled = !_busy;
+        OpenOutputFolderCheck.IsEnabled = !_busy;
         UpdateEditorControls(groups);
+        UpdateExportSettingsPresentation();
         UpdateUndoButtons();
     }
 
@@ -1416,6 +1635,8 @@ public sealed partial class PhotoLayoutPage : Page
         _photos.Clear();
         _selectedPhotoIds.Clear();
         _previewLoaded.Clear();
+        _undoHistory.Clear();
+        _redoHistory.Clear();
         SaveState();
         RefreshScene();
         Feedback.Text = "画布已清空，可以开始新一轮。";
@@ -1434,51 +1655,141 @@ public sealed partial class PhotoLayoutPage : Page
         }
 
         PhotoLayoutGroup[] ungrouped = groups.Where(group => group.Photos.Count == 1).ToArray();
-        string firstSource = selected[0].Photos[0].SourcePath;
-        string outputDirectory = Path.Combine(Path.GetDirectoryName(firstSource)!, "拼版输出");
+        string? outputDirectory = CurrentOutputDirectory();
+        if (string.IsNullOrWhiteSpace(outputDirectory))
+        {
+            Feedback.Text = "请先导入照片，再选择输出位置。";
+            return;
+        }
+        if (ungrouped.Length > 0)
+        {
+            string message = $"画布中有 {ungrouped.Sum(group => group.Photos.Count)} 张未成组照片；仍继续导出已选组。";
+            Feedback.Text = message;
+            MainWindow.ActiveShell?.ShowToast(message, ToastSeverity.Warning);
+        }
         PhotoLayoutWatermark? watermark = _watermark.TopEnabled || _watermark.BottomEnabled ? _watermark.Copy() : null;
+        var staged = new List<(string TemporaryPath, string Destination)>();
         var generated = new List<string>();
         SetBusy(true);
         try
         {
             using var task = MainWindow.ActiveShell!.Tasks.Begin("photolayout", "导出照片拼版");
             Directory.CreateDirectory(outputDirectory);
-            int outputCount = 0;
-            foreach (PhotoLayoutGroup group in selected)
+            while (true)
             {
-                int index = NextOutputIndex(outputDirectory);
-                string destination = Path.Combine(outputDirectory, $"拼版{index:00}.jpg");
-                Feedback.Text = $"正在导出第 {outputCount + 1} / {selected.Length} 组…";
-                var result = await Task.Run(async () => await _exporter.ExportJpegAsync(group, destination, watermark, task.Shutdown));
+                staged.Clear();
+                PhotoLayoutExportSettings settings = _exportSettings.Copy();
+                string extension = settings.Format == PhotoLayoutExportFormat.Png ? ".png" : ".jpg";
+                string[] destinations = PlanOutputPaths(outputDirectory, selected.Length, extension);
+                try
+                {
+                    for (int index = 0; index < selected.Length; index++)
+                    {
+                        string temporary = Path.Combine(outputDirectory, $".photolayout-{Guid.NewGuid():N}.stage");
+                        staged.Add((temporary, destinations[index]));
+                        Feedback.Text = $"正在导出第 {index + 1} / {selected.Length} 组…";
+                        var result = await Task.Run(async () => await _exporter.ExportAsync(
+                            selected[index], temporary, settings, watermark, task.Shutdown));
+                        task.Report((index + 1) * 100.0 / selected.Length,
+                            $"{Path.GetFileName(destinations[index])} · {result.Width}×{result.Height}px");
+                    }
+                    break;
+                }
+                catch (PhotoLayoutExportLimitException error)
+                {
+                    foreach ((string temporary, _) in staged)
+                        if (File.Exists(temporary)) File.Delete(temporary);
+                    staged.Clear();
+                    var dialog = new ContentDialog
+                    {
+                        XamlRoot = XamlRoot,
+                        RequestedTheme = ActualTheme,
+                        Title = "PNG 超过文件大小上限",
+                        Content = $"{error.Message}可改用 JPG 重试，或取消后调低成品宽度；本批不会留下超限文件。",
+                        PrimaryButtonText = "改用 JPG 重试",
+                        SecondaryButtonText = "取消并调低宽度",
+                        CloseButtonText = "暂不导出"
+                    };
+                    ContentDialogResult choice = await dialog.ShowAsync();
+                    if (choice != ContentDialogResult.Primary)
+                    {
+                        Feedback.Text = choice == ContentDialogResult.Secondary
+                            ? "已取消导出；可调低成品宽度后重新导出。"
+                            : "已取消超限 PNG 导出，未生成文件。";
+                        return;
+                    }
+                    _exportSettings.Format = PhotoLayoutExportFormat.Jpeg;
+                    _exportSettingsSyncing = true;
+                    ExportFormat.SelectedItem = ((ExportFormatEntry[])ExportFormat.ItemsSource)
+                        .First(entry => entry.Format == PhotoLayoutExportFormat.Jpeg);
+                    _exportSettingsSyncing = false;
+                    SaveExportSettings();
+                    UpdateExportSettingsPresentation();
+                }
+            }
+
+            foreach ((string temporary, string destination) in staged)
+            {
+                File.Move(temporary, destination, false);
                 generated.Add(destination);
-                task.Report((outputCount + 1) * 100.0 / selected.Length, Path.GetFileName(destination));
-                outputCount++;
-                if (result.Bytes > WicPhotoLayoutExporter.MaximumFileBytes)
-                    throw new InvalidDataException("安全校验失败：生成文件超过 3MB。");
             }
             _selectedPhotoIds.Clear();
-            Feedback.Text = $"已导出 {generated.Count} 张成品图。";
-            if (ungrouped.Length > 0) Feedback.Text += $" 另有 {ungrouped.Sum(group => group.Photos.Count)} 张未贴合照片未选中。";
-            MainWindow.ActiveShell?.ShowToast($"拼版导出完成：{generated.Count} 张 JPG · 单张均不超过 3MB。", ToastSeverity.Success);
+            string outputFormat = _exportSettings.Format == PhotoLayoutExportFormat.Png ? "PNG" : "JPG";
+            Feedback.Text = $"已导出 {generated.Count} 张 {outputFormat} 成品图；单张不超过 {_exportSettings.MaximumFileSizeMegabytes:0.##}MB。";
+            if (ungrouped.Length > 0) Feedback.Text += $" 画布另有 {ungrouped.Sum(group => group.Photos.Count)} 张未贴合照片。";
+            MainWindow.ActiveShell?.ShowToast($"拼版导出完成：{generated.Count} 张 {outputFormat}。", ToastSeverity.Success);
+            if (_exportSettings.OpenOutputFolder)
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo { FileName = outputDirectory, UseShellExecute = true });
+                }
+                catch (Exception error)
+                {
+                    Feedback.Text += " 输出文件夹未能打开：" + error.Message;
+                }
+            }
         }
-        catch (OperationCanceledException) { Feedback.Text = "导出已取消，未完成的临时文件已清理。"; }
+        catch (OperationCanceledException)
+        {
+            foreach (string path in generated)
+                if (File.Exists(path)) File.Delete(path);
+            Feedback.Text = "导出已取消，未完成的临时文件已清理。";
+        }
         catch (Exception error)
         {
+            foreach (string path in generated)
+                if (File.Exists(path)) File.Delete(path);
             Feedback.Text = generated.Count == 0 ? "导出失败：" + error.Message : $"已生成 {generated.Count} 张，后续导出失败：{error.Message}";
+            if (generated.Count > 0) Feedback.Text = "导出失败，已撤销本批临时输出：" + error.Message;
             MainWindow.ActiveShell?.ShowToast("照片拼版导出失败。", ToastSeverity.Error, error.Message);
         }
         finally
         {
+            foreach ((string temporary, _) in staged)
+                if (File.Exists(temporary)) File.Delete(temporary);
             SetBusy(false);
             RefreshScene();
         }
     }
 
-    private static int NextOutputIndex(string directory)
+    private static string[] PlanOutputPaths(string directory, int count, string extension)
     {
+        var paths = new List<string>(count);
         int index = 1;
-        while (File.Exists(Path.Combine(directory, $"拼版{index:00}.jpg"))) index++;
-        return index;
+        while (paths.Count < count)
+        {
+            string name = $"拼版{index:00}";
+            if (File.Exists(Path.Combine(directory, name + ".jpg"))
+                || File.Exists(Path.Combine(directory, name + ".png")))
+            {
+                index++;
+                continue;
+            }
+            paths.Add(Path.Combine(directory, name + extension));
+            index++;
+        }
+        return paths.ToArray();
     }
 
     private void SetBusy(bool busy)

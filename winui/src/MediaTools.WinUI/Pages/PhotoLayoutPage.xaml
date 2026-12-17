@@ -31,7 +31,7 @@
         <TextBlock Text="照片拼版" FontSize="20" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1" />
         <TextBlock x:Name="CanvasSummary" Style="{StaticResource PhotoLayoutCaption}" AutomationProperties.AutomationId="PhotoLayoutSummary" />
       </StackPanel>
-      <TextBlock Grid.Column="1" Text="JPG · 原图宽度 · 单张不超过 3MB" Style="{StaticResource PhotoLayoutCaption}" VerticalAlignment="Center" />
+      <TextBlock x:Name="ExportSummary" Grid.Column="1" Text="JPG · 原图宽度 · 单张不超过 3MB" Style="{StaticResource PhotoLayoutCaption}" VerticalAlignment="Center" />
     </Grid>
 
     <CommandBar Grid.Row="1" Background="Transparent" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" AutomationProperties.AutomationId="PhotoLayoutCommands">
@@ -104,6 +104,52 @@
               <Border Height="1" Background="{ThemeResource StudioBorderBrush}" />
 
               <StackPanel Spacing="7">
+                <TextBlock Text="导出设置" FontSize="14" FontWeight="SemiBold" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="格式" Style="{StaticResource PhotoLayoutCaption}" />
+                    <ComboBox x:Name="ExportFormat" SelectionChanged="OnExportFormatChanged"
+                              AutomationProperties.AutomationId="PhotoLayoutFormat" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock Text="单张上限（MB）" Style="{StaticResource PhotoLayoutCaption}" />
+                    <NumberBox x:Name="MaximumFileSize" Minimum="0.1" Maximum="100" SmallChange="0.1"
+                               ValueChanged="OnExportNumberChanged" AutomationProperties.AutomationId="PhotoLayoutMaxMegabytes" />
+                  </StackPanel>
+                </Grid>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="PPI" Style="{StaticResource PhotoLayoutCaption}" />
+                    <NumberBox x:Name="ExportPpi" Minimum="1" Maximum="2400" SmallChange="1"
+                               ValueChanged="OnExportNumberChanged" AutomationProperties.AutomationId="PhotoLayoutPpi" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock Text="宽度（px，0=原图）" Style="{StaticResource PhotoLayoutCaption}" />
+                    <NumberBox x:Name="ExportWidth" Minimum="0" Maximum="16000" SmallChange="100"
+                               ValueChanged="OnExportNumberChanged" AutomationProperties.AutomationId="PhotoLayoutWidth" />
+                  </StackPanel>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button x:Name="BackgroundColorButton" Content="空角：黑色" Click="OnChooseBackgroundColor"
+                          Style="{StaticResource StudioGhostButtonStyle}" AutomationProperties.AutomationId="PhotoLayoutBackgroundColor" />
+                  <CheckBox x:Name="TransparentBackgroundCheck" Content="PNG 透明背景"
+                            Checked="OnTransparentBackgroundChanged" Unchecked="OnTransparentBackgroundChanged"
+                            AutomationProperties.AutomationId="PhotoLayoutTransparentBackground" />
+                </StackPanel>
+                <TextBlock x:Name="PrintSizeHint" Style="{StaticResource PhotoLayoutCaption}" />
+                <Button x:Name="ChooseOutputFolderButton" Content="更改输出文件夹" HorizontalAlignment="Left"
+                        Click="OnChooseOutputFolder" Style="{StaticResource StudioGhostButtonStyle}"
+                        AutomationProperties.AutomationId="PhotoLayoutOutputFolder" />
+                <TextBlock x:Name="OutputDirectoryText" TextWrapping="Wrap" Style="{StaticResource PhotoLayoutCaption}"
+                           AutomationProperties.AutomationId="PhotoLayoutOutputPath" />
+                <CheckBox x:Name="OpenOutputFolderCheck" Content="导出完成后打开文件夹"
+                          Checked="OnOpenOutputFolderChanged" Unchecked="OnOpenOutputFolderChanged"
+                          AutomationProperties.AutomationId="PhotoLayoutOpenFolder" />
+              </StackPanel>
+
+              <Border Height="1" Background="{ThemeResource StudioBorderBrush}" />
+
+              <StackPanel Spacing="7">
                 <TextBlock Text="拼版水印" FontSize="14" FontWeight="SemiBold" />
                 <ComboBox x:Name="WatermarkSources" PlaceholderText="选择现有水印预设" DisplayMemberPath="Label"
                           SelectionChanged="OnWatermarkSourceChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkSource" />
@@ -135,7 +181,7 @@
             </StackPanel>
           </ScrollViewer>
           <StackPanel Grid.Row="3" Spacing="8">
-            <TextBlock Text="只导出选中的组；勾选的水印应用到本次选中组。" Style="{StaticResource PhotoLayoutCaption}" />
+            <TextBlock Text="只导出选中组；未成组照片提醒但不拦截。" Style="{StaticResource PhotoLayoutCaption}" />
             <Button x:Name="ExportButton" Content="导出选中组" HorizontalAlignment="Stretch" Style="{StaticResource StudioCtaButtonStyle}"
                     Click="OnExport" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutExport" />
           </StackPanel>

@@ -22,6 +22,15 @@ internal static class PhotoLayoutEngineSelfTest
         Check(Math.Abs(crop.Width / crop.Height - 4d / 3) < 0.001, "等比例缩放保持裁切比例");
         PhotoLayoutEngine.SetCropAspectRatio(crop, 0);
         Check(crop.CropAspectRatio == 0, "自由裁切解除比例锁定");
+        foreach (double ratio in new[]
+        {
+            160d / 90, 1d, 4d / 3, 3d / 2, 16d / 9, 9d / 16, 21d / 9, 2d / 3, 3d / 4
+        })
+        {
+            PhotoLayoutEngine.SetCropAspectRatio(crop, ratio);
+            Check(Math.Abs(crop.Width / crop.Height - ratio) < 0.001, $"裁切比例 {ratio:0.###} 保持不变形");
+        }
+        PhotoLayoutEngine.SetCropAspectRatio(crop, 0);
         Check(Math.Abs(PhotoLayoutEngine.NormalizeRotation(-45) - 315) < 0.001,
             "自由旋转角度归一化");
 
