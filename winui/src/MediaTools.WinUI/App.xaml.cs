@@ -411,6 +411,12 @@ namespace MediaTools.WinUI
                     if (detail is not null) text += Environment.NewLine + detail;
                     if (error is not null)
                         text += Environment.NewLine + $"{error.GetType().FullName} HRESULT=0x{error.HResult:X8}" + Environment.NewLine + error;
+                    if (error is Microsoft.UI.Xaml.Markup.XamlParseException xamlError)
+                    {
+                        object? line = xamlError.GetType().GetProperty("LineNumber")?.GetValue(xamlError);
+                        object? position = xamlError.GetType().GetProperty("LinePosition")?.GetValue(xamlError);
+                        text += Environment.NewLine + $"XAML source line={line ?? "?"} position={position ?? "?"}";
+                    }
                     text += Environment.NewLine;
                     string? diagnostics = Environment.GetEnvironmentVariable("MEDIATOOLS_DIAGNOSTICS_DIRECTORY");
                     if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)

@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -12,8 +13,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Markup;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 using MediaTools.Services.AssetParser;
@@ -44,6 +45,8 @@ public sealed partial class AssetParserPage : Page
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
         ResultsList.ItemsSource = _results;
         HistoryList.ItemsSource = _history;
+        ResultsList.ItemTemplate = (DataTemplate)XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border Padding=\"10\" Margin=\"0,3\" Background=\"{ThemeResource StudioSurfaceInsetBrush}\" CornerRadius=\"8\"><StackPanel Spacing=\"3\"><TextBlock Text=\"{Binding Name}\" FontWeight=\"SemiBold\"/><TextBlock Text=\"{Binding Type}\" FontSize=\"12\"/><TextBlock Text=\"{Binding Quality}\" FontSize=\"12\"/><TextBlock Text=\"{Binding DownloadStatusDisplay}\" FontSize=\"12\"/></StackPanel></Border></DataTemplate>");
+        HistoryList.ItemTemplate = (DataTemplate)XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border Padding=\"10\" Margin=\"0,3\" Background=\"{ThemeResource StudioSurfaceInsetBrush}\" CornerRadius=\"8\"><StackPanel Spacing=\"3\"><TextBlock Text=\"{Binding Title}\" FontWeight=\"SemiBold\"/><TextBlock Text=\"{Binding Summary}\" FontSize=\"12\"/><TextBlock Text=\"{Binding DownloadStatus}\" FontSize=\"12\"/></StackPanel></Border></DataTemplate>");
         _apiClient = new MediaParserApiClient(_authStore);
         _downloadManager = new ParserDownloadManager();
         _downloadManager.Changed += OnDownloadChanged;
@@ -580,9 +583,50 @@ public sealed partial class AssetParserPage : Page
 
     private static string? GetHistoryId(object sender) => (sender as FrameworkElement)?.Tag as string;
 
+    private void OnThumbnailLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Image image || image.DataContext is not ParserMediaItem item
+            || !Uri.TryCreate(item.ThumbnailUrl, UriKind.Absolute, out Uri? uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return;
+        try { image.Source = new BitmapImage(uri); }
+        catch (Exception) { image.Visibility = Visibility.Collapsed; }
+    }
+
     private void OnThumbnailFailed(object sender, ExceptionRoutedEventArgs args)
     {
         if (sender is Image image) image.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnItemProgressLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is not ProgressBar bar || bar.DataContext is not ParserMediaItem item) return;
+        DetachProgressBinding(bar);
+        PropertyChangedEventHandler handler = (_, change) =>
+        {
+            if (change.PropertyName is nameof(ParserMediaItem.Progress) or nameof(ParserMediaItem.IsProgressVisible))
+            {
+                bar.Value = item.Progress;
+                bar.Visibility = item.IsProgressVisible ? Visibility.Visible : Visibility.Collapsed;
+            }
+        };
+        item.PropertyChanged += handler;
+        bar.Tag = new ProgressBinding(item, handler);
+        bar.Value = item.Progress;
+        bar.Visibility = item.IsProgressVisible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnItemProgressUnloaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is ProgressBar bar) DetachProgressBinding(bar);
+    }
+
+    private static void DetachProgressBinding(ProgressBar bar)
+    {
+        if (bar.Tag is ProgressBinding binding)
+        {
+            binding.Item.PropertyChanged -= binding.Handler;
+            bar.Tag = null;
+        }
     }
 
     private void UpdateQueueStatus(string? current)
@@ -759,27 +803,5 @@ public sealed partial class AssetParserPage : Page
     }
 
     private sealed record QueuedLink(string Link, string Key);
-}
-
-public sealed class ParserBooleanVisibilityConverter : IValueConverter
-{
-    public object Convert(object value, Type targetType, object parameter, string language)
-        => value is bool visible && visible ? Visibility.Visible : Visibility.Collapsed;
-
-    public object ConvertBack(object value, Type targetType, object parameter, string language)
-        => value is Visibility visibility && visibility == Visibility.Visible;
-}
-
-public sealed class ParserThumbnailConverter : IValueConverter
-{
-    public object Convert(object value, Type targetType, object parameter, string language)
-    {
-        if (value is not string url || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
-            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return DependencyProperty.UnsetValue;
-        try { return new BitmapImage(uri); }
-        catch (Exception) { return DependencyProperty.UnsetValue; }
-    }
-
-    public object ConvertBack(object value, Type targetType, object parameter, string language)
-        => DependencyProperty.UnsetValue;
+    private sealed record ProgressBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
 }
