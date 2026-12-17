@@ -113,19 +113,19 @@
                   </StackPanel>
                   <StackPanel Grid.Column="1" Spacing="3">
                     <TextBlock Text="单张上限（MB）" Style="{StaticResource PhotoLayoutCaption}" />
-                    <NumberBox x:Name="MaximumFileSize" Minimum="0.1" Maximum="100" SmallChange="0.1"
+                    <NumberBox x:Name="MaximumFileSize" Maximum="100" Minimum="0.1" SmallChange="0.1"
                                ValueChanged="OnExportNumberChanged" AutomationProperties.AutomationId="PhotoLayoutMaxMegabytes" />
                   </StackPanel>
                 </Grid>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                   <StackPanel Spacing="3">
                     <TextBlock Text="PPI" Style="{StaticResource PhotoLayoutCaption}" />
-                    <NumberBox x:Name="ExportPpi" Minimum="1" Maximum="2400" SmallChange="1"
+                    <NumberBox x:Name="ExportPpi" Maximum="2400" Minimum="1" SmallChange="1"
                                ValueChanged="OnExportNumberChanged" AutomationProperties.AutomationId="PhotoLayoutPpi" />
                   </StackPanel>
                   <StackPanel Grid.Column="1" Spacing="3">
                     <TextBlock Text="宽度（px，0=原图）" Style="{StaticResource PhotoLayoutCaption}" />
-                    <NumberBox x:Name="ExportWidth" Minimum="0" Maximum="16000" SmallChange="100"
+                    <NumberBox x:Name="ExportWidth" Maximum="16000" Minimum="0" SmallChange="100"
                                ValueChanged="OnExportNumberChanged" AutomationProperties.AutomationId="PhotoLayoutWidth" />
                   </StackPanel>
                 </Grid>
@@ -169,14 +169,14 @@
                 <CheckBox x:Name="WatermarkBottomEnabled" Content="应用底部水印" IsChecked="False"
                           Checked="OnWatermarkEnabledChanged" Unchecked="OnWatermarkEnabledChanged" />
                 <TextBlock Text="水印宽度（成品宽度百分比）" Style="{StaticResource PhotoLayoutCaption}" />
-                <Slider x:Name="WatermarkWidth" Minimum="5" Maximum="100" Value="100" TickFrequency="5"
+                <Slider x:Name="WatermarkWidth" TickFrequency="5"
                         ValueChanged="OnWatermarkPlacementChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkWidth" />
                 <TextBlock Text="顶部位置 · 横向 / 纵向" Style="{StaticResource PhotoLayoutCaption}" />
-                <Slider x:Name="WatermarkTopX" Minimum="0" Maximum="100" Value="50" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
-                <Slider x:Name="WatermarkTopY" Minimum="0" Maximum="100" Value="0" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
+                <Slider x:Name="WatermarkTopX" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
+                <Slider x:Name="WatermarkTopY" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
                 <TextBlock Text="底部位置 · 横向 / 纵向" Style="{StaticResource PhotoLayoutCaption}" />
-                <Slider x:Name="WatermarkBottomX" Minimum="0" Maximum="100" Value="50" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
-                <Slider x:Name="WatermarkBottomY" Minimum="0" Maximum="100" Value="100" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
+                <Slider x:Name="WatermarkBottomX" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
+                <Slider x:Name="WatermarkBottomY" TickFrequency="5" ValueChanged="OnWatermarkPlacementChanged" />
               </StackPanel>
             </StackPanel>
           </ScrollViewer>

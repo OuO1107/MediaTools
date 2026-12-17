@@ -67,6 +67,7 @@ public sealed partial class PhotoLayoutPage : Page
     private bool _controlPressed;
     private bool _busy;
     private bool _watermarkSyncing;
+    private bool _watermarkControlsInitialized;
     private bool _exportSettingsSyncing;
     private bool _draggingWatermarkSplit;
     private uint _watermarkSplitPointerId;
@@ -127,16 +128,35 @@ public sealed partial class PhotoLayoutPage : Page
         _exportSettingsSyncing = true;
         InitializeComponent();
         UiErrorBlackBox.Attach(this, "照片拼版");
+        Loaded += OnPageLoaded;
         NavigationCacheMode = NavigationCacheMode.Required;
         _photos = LoadState();
         LoadExportSettingsControls();
         BuildCropPresetButtons();
         LoadWatermarkSources();
-        LoadWatermarkControls();
         WatermarkPreview.SizeChanged += OnWatermarkPreviewSizeChanged;
         CanvasScroll.SizeChanged += OnViewportSizeChanged;
         ActualThemeChanged += (_, _) => RefreshScene();
         RefreshScene();
+    }
+
+    private void OnPageLoaded(object sender, RoutedEventArgs args)
+    {
+        if (_watermarkControlsInitialized) return;
+        _watermarkControlsInitialized = true;
+        _watermarkSyncing = true;
+        WatermarkWidth.Maximum = 100;
+        WatermarkWidth.Minimum = 5;
+        WatermarkTopX.Maximum = 100;
+        WatermarkTopX.Minimum = 0;
+        WatermarkTopY.Maximum = 100;
+        WatermarkTopY.Minimum = 0;
+        WatermarkBottomX.Maximum = 100;
+        WatermarkBottomX.Minimum = 0;
+        WatermarkBottomY.Maximum = 100;
+        WatermarkBottomY.Minimum = 0;
+        _watermarkSyncing = false;
+        LoadWatermarkControls();
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs args)

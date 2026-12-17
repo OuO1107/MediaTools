@@ -4,7 +4,9 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Windows.AppLifecycle;
 using Microsoft.UI.Xaml;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Resolve;
@@ -16,8 +18,10 @@ namespace MediaTools.WinUI
     public partial class App : Application
     {
         private MainWindow? _window;
+        private AppInstance? _appInstance;
         private TrayApplicationIcon? _tray;
         private AccentResources? _accent;
+        private int _activationPending;
         private readonly UISettings _uiSettings = StartupTrace.Create("App.UISettings", () => new UISettings());
         private bool _systemColorsSubscribed, _systemColorsWanted, _appearanceReady, _startupLogged;
         internal SettingsService Settings { get; }
@@ -147,11 +151,68 @@ namespace MediaTools.WinUI
             _accent.Apply(preview);
         }
 
-        protected override void OnLaunched(LaunchActivatedEventArgs args)
+        private async Task<bool> RegisterAppInstanceAsync()
+        {
+            AppInstance current;
+            AppInstance primary;
+            try
+            {
+                current = AppInstance.GetCurrent();
+                primary = AppInstance.FindOrRegisterForKey("OuO1107.MediaTools.WinUI");
+            }
+            catch (Exception error)
+            {
+                StartupTrace.Failure("App.SingleInstance.register", error);
+                return true;
+            }
+
+            if (!primary.IsCurrent)
+            {
+                try
+                {
+                    AppActivationArguments activation = current.GetActivatedEventArgs()
+                        ?? throw new InvalidOperationException("系统未提供本次应用启动参数。");
+                    await primary.RedirectActivationToAsync(activation);
+                    StartupTrace.Mark("App.SingleInstance.redirected");
+                }
+                catch (Exception error)
+                {
+                    StartupTrace.Failure("App.SingleInstance.redirect", error);
+                }
+                return false;
+            }
+
+            _appInstance = primary;
+            primary.Activated += (_, _) => ActivatePrimaryWindow();
+            StartupTrace.Mark("App.SingleInstance.primary");
+            return true;
+        }
+
+        private void ActivatePrimaryWindow()
+        {
+            if (_window is not MainWindow window)
+            {
+                Interlocked.Exchange(ref _activationPending, 1);
+                return;
+            }
+
+            window.DispatcherQueue.TryEnqueue(() =>
+            {
+                window.AppWindow.Show(true);
+                window.Activate();
+            });
+        }
+
+        protected override async void OnLaunched(LaunchActivatedEventArgs args)
         {
             StartupTrace.Mark("App.OnLaunched.begin");
             try
             {
+                if (!await RegisterAppInstanceAsync())
+                {
+                    Exit();
+                    return;
+                }
                 // 在任何页面创建前发布原生强调色画刷，后续更新同一画刷使主按钮即时变色。
                 _accent = StartupTrace.Create("App.AccentResources", () => new AccentResources(Resources));
                 StartupTrace.Run("App.ApplyTheme.before-window", ApplyTheme);
@@ -162,6 +223,7 @@ namespace MediaTools.WinUI
                 // 改由主窗 UI 线程按 Win32 SPI 轮询，见 MainWindow.OnAppearanceTick。
                 StartupTrace.Run("App.ApplyTheme.before-activate", ApplyTheme);
                 StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
+                if (Interlocked.Exchange(ref _activationPending, 0) != 0) ActivatePrimaryWindow();
                 // 托盘在主窗 Show/Activate 之后创建：此前消息窗/通知区宿主都没就绪；失败按退避重试。
                 if (SafeMode.Has("no-tray"))
                 {

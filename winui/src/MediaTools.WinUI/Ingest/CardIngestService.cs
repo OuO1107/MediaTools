@@ -157,7 +157,18 @@ namespace MediaTools.WinUI.Ingest
 
     internal sealed partial class CardIngestService
     {
-        internal const string DefaultDestinationRoot = @"[PRIVATE_MEDIA_PATH]";
+        internal static string DefaultDestinationRoot
+        {
+            get
+            {
+                string? configured = Environment.GetEnvironmentVariable("MEDIATOOLS_INGEST_DESTINATION_ROOT");
+                if (!string.IsNullOrWhiteSpace(configured)) return Path.GetFullPath(configured);
+                string pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+                if (string.IsNullOrWhiteSpace(pictures)) pictures = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (string.IsNullOrWhiteSpace(pictures)) pictures = AppContext.BaseDirectory;
+                return Path.Combine(pictures, "素材工作台", "收卡");
+            }
+        }
         private const int CopyChunkBytes = 4 * 1024 * 1024;
         // 小文件（< 2 MiB，如 Sony XML 边车/缩略图/照片）走 4 路并发减少 NTFS 元数据句柄开销；大视频保持单路 4 MB 双缓冲顺序读写避免寻道抖动。
         private const long SmallFileThresholdBytes = 2 * 1024 * 1024;
