@@ -34,6 +34,9 @@
               <Border.RenderTransform><TranslateTransform x:Name="TileShift" Y="0" /></Border.RenderTransform>
               <VisualStateManager.VisualStateGroups>
                 <VisualStateGroup x:Name="CommonStates">
+                  <VisualStateGroup.Transitions>
+                    <VisualTransition GeneratedDuration="0:0:0.12" />
+                  </VisualStateGroup.Transitions>
                   <VisualState x:Name="Normal" />
                   <VisualState x:Name="PointerOver">
                     <VisualState.Setters>
@@ -164,7 +167,7 @@
                   <!-- 背景基准总线 -->
                   <Line X1="74" Y1="48" X2="188" Y2="48" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1" StrokeDashArray="2,3" />
                   <!-- 左：SDXC / V90 存储卡 -->
-                  <Path Data="M 18,14 L 56,14 L 68,26 L 68,78 A 5,5 0 0 1 63,83 L 18,83 A 5,5 0 0 1 13,78 L 13,38 L 16,35 L 16,27 L 13,24 L 13,19 A 5,5 0 0 1 18,14 Z" Fill="{ThemeResource StudioSurfaceInsetBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.35" StrokeLineJoin="Round" />
+                  <Path x:Name="IngestCardVisual" Data="M 18,14 L 56,14 L 68,26 L 68,78 A 5,5 0 0 1 63,83 L 18,83 A 5,5 0 0 1 13,78 L 13,38 L 16,35 L 16,27 L 13,24 L 13,19 A 5,5 0 0 1 18,14 Z" Fill="{ThemeResource StudioSurfaceInsetBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.35" StrokeLineJoin="Round" />
                   <Rectangle Canvas.Left="21" Canvas.Top="20" Width="5" Height="13" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioAccentBrush}" Opacity="0.88" />
                   <Rectangle Canvas.Left="29" Canvas.Top="20" Width="5" Height="13" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioAccentBorderBrush}" />
                   <Rectangle Canvas.Left="37" Canvas.Top="20" Width="5" Height="13" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioAccentBorderBrush}" />
@@ -176,8 +179,8 @@
                   <!-- 中：冷热双通道传输流水线（4MB 顺序流 + 小文件 4 路并发） -->
                   <TextBlock Canvas.Left="96" Canvas.Top="11" Text="4MB · ×4 LANE" FontSize="8.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextMutedBrush}" />
                   <Line X1="76" Y1="36" X2="180" Y2="36" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.3" />
-                  <Rectangle Canvas.Left="84" Canvas.Top="31.5" Width="26" Height="9" RadiusX="4.5" RadiusY="4.5" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.15" />
-                  <Rectangle Canvas.Left="118" Canvas.Top="31.5" Width="34" Height="9" RadiusX="4.5" RadiusY="4.5" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.15" />
+                  <Rectangle x:Name="IngestBulkPacket" Canvas.Left="84" Canvas.Top="31.5" Width="26" Height="9" RadiusX="4.5" RadiusY="4.5" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.15" />
+                  <Rectangle x:Name="IngestSmallPacket" Canvas.Left="118" Canvas.Top="31.5" Width="34" Height="9" RadiusX="4.5" RadiusY="4.5" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.15" />
                   <Path Data="M 174,31.5 L 180,36 L 174,40.5" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                   <Line X1="76" Y1="60" X2="180" Y2="60" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.2" StrokeDashArray="3,3" />
                   <Rectangle Canvas.Left="88" Canvas.Top="56.5" Width="11" Height="7" RadiusX="2.5" RadiusY="2.5" Fill="{ThemeResource StudioSurfaceControlBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1" />
@@ -217,6 +220,55 @@
                 </StackPanel>
               </Grid>
             </Border>
+          </Grid>
+        </Button>
+
+        <Button x:Name="PhotoLayoutTile" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomePhotoLayoutTile" AutomationProperties.Name="照片拼版，进入照片拼版页" Style="{StaticResource HomeTile}" Tag="photolayout" Click="OnNavigate">
+          <Grid RowSpacing="8">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="照片拼版" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Grid x:Name="PhotoLayoutArrow" Grid.Column="2"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <Viewbox Grid.Row="1" Stretch="Uniform" MaxHeight="94" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,0" IsHitTestVisible="False">
+              <Canvas Width="198" Height="84">
+                <Border x:Name="PhotoLayoutBackFrame" Canvas.Left="40" Canvas.Top="21" Width="82" Height="56" CornerRadius="7" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
+                  <Grid>
+                    <Canvas>
+                      <Ellipse Canvas.Left="58" Canvas.Top="8" Width="9" Height="9" Fill="{ThemeResource StudioAccentSubtleBrush}" />
+                      <Path Data="M 5,47 L 25,27 L 39,40 L 55,24 L 78,47 Z" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                    </Canvas>
+                  </Grid>
+                </Border>
+                <Border x:Name="PhotoLayoutMiddleFrame" Canvas.Left="58" Canvas.Top="13" Width="82" Height="56" CornerRadius="7" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderStrongBrush}" BorderThickness="1">
+                  <Grid>
+                    <Canvas>
+                      <Ellipse Canvas.Left="12" Canvas.Top="8" Width="8" Height="8" Fill="{ThemeResource StudioBorderBrush}" />
+                      <Path Data="M 5,47 L 25,29 L 43,42 L 58,25 L 78,47 Z" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                    </Canvas>
+                  </Grid>
+                </Border>
+                <Border x:Name="PhotoLayoutFrontFrame" Canvas.Left="76" Canvas.Top="5" Width="82" Height="56" CornerRadius="7" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1.2">
+                  <Grid>
+                    <Canvas>
+                      <Ellipse Canvas.Left="58" Canvas.Top="8" Width="9" Height="9" Fill="{ThemeResource StudioAccentBrush}" />
+                      <Path Data="M 5,47 L 25,28 L 42,41 L 57,24 L 78,47 Z" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                    </Canvas>
+                  </Grid>
+                </Border>
+              </Canvas>
+            </Viewbox>
+            <Grid Grid.Row="2" ColumnSpacing="11">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <Border Width="34" Height="34" CornerRadius="8" Background="{ThemeResource StudioPrimaryActionBackgroundBrush}" VerticalAlignment="Center">
+                <Viewbox Width="17" Height="17"><Canvas Width="24" Height="24"><Path Stroke="{ThemeResource StudioPrimaryActionForegroundBrush}" StrokeThickness="1.6" StrokeLineJoin="Round" Data="M4 5h11v11H4zM9 9h11v11H9z" /></Canvas></Viewbox>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="排成一张拼图" Style="{StaticResource HomeTitle}" />
+                <TextBlock Text="多张照片 · 直接拼版导出" Style="{StaticResource HomeCaption}" />
+              </StackPanel>
+            </Grid>
           </Grid>
         </Button>
 
@@ -260,7 +312,7 @@
                   <Line X1="159" Y1="14" X2="159" Y2="40" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="0.85" />
                   <Line X1="146" Y1="27" X2="172" Y2="27" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="0.85" />
                   <Path Data="M 159,27 Q 167,20 166,27 Q 163,34 159,27 Z" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.1" />
-                  <Ellipse Canvas.Left="163" Canvas.Top="19.5" Width="4.5" Height="4.5" Fill="{ThemeResource StudioAccentBrush}" />
+                  <Ellipse x:Name="LutColorSignal" Canvas.Left="163" Canvas.Top="19.5" Width="4.5" Height="4.5" Fill="{ThemeResource StudioAccentBrush}" />
                   <Ellipse Canvas.Left="150" Canvas.Top="28.5" Width="4" Height="4" Fill="{ThemeResource StudioScopeChromaBrush}" />
                   <TextBlock Canvas.Left="182" Canvas.Top="15" Text="CHROMA ΔC" FontSize="8.5" FontWeight="SemiBold" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" />
                   <Rectangle Canvas.Left="182" Canvas.Top="31" Width="56" Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioSurfaceControlBrush}" />
@@ -270,7 +322,7 @@
                   <Rectangle Canvas.Left="145" Canvas.Top="56" Width="28" Height="26" RadiusX="3" RadiusY="3" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="0.9" />
                   <Line X1="147" Y1="80" X2="171" Y2="58" Stroke="{ThemeResource StudioBorderStrongBrush}" StrokeThickness="0.85" StrokeDashArray="2,2" />
                   <Path Data="M 147,80 C 154,79 156,64 171,58" Stroke="{ThemeResource StudioTextPrimaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                  <Ellipse Canvas.Left="156.5" Canvas.Top="66.5" Width="4.5" Height="4.5" Fill="{ThemeResource StudioAccentBrush}" />
+                  <Ellipse x:Name="LutLightSignal" Canvas.Left="156.5" Canvas.Top="66.5" Width="4.5" Height="4.5" Fill="{ThemeResource StudioAccentBrush}" />
                   <TextBlock Canvas.Left="182" Canvas.Top="57" Text="LUMA ΔY" FontSize="8.5" FontWeight="SemiBold" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
                   <Rectangle Canvas.Left="182" Canvas.Top="73" Width="56" Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioSurfaceControlBrush}" />
                   <Rectangle Canvas.Left="182" Canvas.Top="73" Width="30" Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioScopeLumaBrush}" />
@@ -312,7 +364,10 @@
               <TextBlock x:Name="DraftDetail" Text="剪映转达芬奇" Style="{StaticResource HomeCaption}" AutomationProperties.AutomationId="HomeDraftDetail" />
             </StackPanel>
             <Grid x:Name="DraftCoverHost" Grid.Row="1" MinHeight="82" VerticalAlignment="Stretch" />
-            <Canvas x:Name="DraftCanvas" Grid.Row="2" Height="46" SizeChanged="OnDraftCanvasSizeChanged" />
+            <Grid x:Name="DraftTimelineHost" Grid.Row="2" Height="46" SizeChanged="OnDraftCanvasSizeChanged">
+              <Canvas x:Name="DraftCanvas" Height="46" />
+              <Border x:Name="DraftPlayhead" Width="1.5" Height="34" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{ThemeResource StudioAccentBrush}" Opacity="0" Visibility="Collapsed" />
+            </Grid>
           </Grid>
         </Button>
 
@@ -335,7 +390,7 @@
                   <Path Style="{StaticResource StudioLinePath}" Data="M8 39l12-14 8 8 6-6 10 12" />
                   <Rectangle Canvas.Left="48" Canvas.Top="3" Width="42" Height="64" RadiusX="6" RadiusY="6" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.4" />
                   <Path Style="{StaticResource StudioLinePath}" Data="M55 39l9-12 6 6 5-5 8 11" />
-                  <Rectangle Canvas.Left="69" Canvas.Top="54" Width="14" Height="6" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioAccentBrush}" />
+                  <Rectangle x:Name="WatermarkStamp" Canvas.Left="69" Canvas.Top="54" Width="14" Height="6" RadiusX="2" RadiusY="2" Fill="{ThemeResource StudioAccentBrush}" />
                 </Canvas>
               </Viewbox>
             </Grid>
@@ -378,8 +433,8 @@
                   <Line X1="23" Y1="40" X2="59" Y2="40" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                   <Line X1="23" Y1="47" X2="64" Y2="47" Stroke="{ThemeResource StudioBorderBrush}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                   <!-- 虚线隐身态目标窗口 + 强调色护盾闭眼图标 -->
-                  <Rectangle Canvas.Left="68" Canvas.Top="24" Width="82" Height="44" RadiusX="5.5" RadiusY="5.5" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.25" StrokeDashArray="3.5,2.5" />
-                  <Ellipse Canvas.Left="96" Canvas.Top="33" Width="26" Height="26" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.3" />
+                  <Rectangle x:Name="BossHiddenWindow" Canvas.Left="68" Canvas.Top="24" Width="82" Height="44" RadiusX="5.5" RadiusY="5.5" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.25" StrokeDashArray="3.5,2.5" />
+                  <Ellipse x:Name="BossHideIcon" Canvas.Left="96" Canvas.Top="33" Width="26" Height="26" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.3" />
                   <Path Data="M 101,46 Q 109,39 117,46 Q 109,53 101,46 Z" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.3" StrokeLineJoin="Round" />
                   <Ellipse Canvas.Left="107" Canvas.Top="44" Width="4" Height="4" Fill="{ThemeResource StudioAccentBrush}" />
                   <Line X1="102" Y1="53" X2="116" Y2="39" Stroke="{ThemeResource StudioAccentBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
