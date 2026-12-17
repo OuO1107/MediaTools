@@ -39,8 +39,8 @@ public sealed partial class MainWindow : Window
     private FirstFramePresenter? _firstFrame;
     private RenderPipelineDiagnostics? _renderDiagnostics;
     private long _navigationStarted;
-    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, BossKeyNav, SettingsNav };
-    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopBossKeyNav };
+    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, BossKeyNav, SettingsNav };
+    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopBossKeyNav };
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
@@ -168,6 +168,7 @@ public sealed partial class MainWindow : Window
         {
             "home" => typeof(HomePage), "ingest" => typeof(IngestPage), "sorter" => typeof(SorterPage),
             "timeline" => typeof(TimelinePage), "lut" => typeof(LutSplitPage), "watermark" => typeof(WatermarkPage),
+            "photolayout" => typeof(PhotoLayoutPage),
             "bosskey" => typeof(BossKeyPage),
             "settings" => typeof(SettingsPage), _ => null
         };
@@ -222,6 +223,7 @@ public sealed partial class MainWindow : Window
             : args.SourcePageType == typeof(IngestPage) ? "ingest" : args.SourcePageType == typeof(SorterPage) ? "sorter"
             : args.SourcePageType == typeof(TimelinePage) ? "timeline" : args.SourcePageType == typeof(LutSplitPage) ? "lut"
             : args.SourcePageType == typeof(WatermarkPage) ? "watermark"
+            : args.SourcePageType == typeof(PhotoLayoutPage) ? "photolayout"
             : args.SourcePageType == typeof(BossKeyPage) ? "bosskey" : args.SourcePageType == typeof(SettingsPage) ? "settings" : null;
         if (page is not null) SyncNavigation(page);
         if (ContentFrame.Content is Page current)

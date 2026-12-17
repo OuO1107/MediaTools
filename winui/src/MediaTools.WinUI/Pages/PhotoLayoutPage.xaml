@@ -1,0 +1,96 @@
+<Page x:Class="MediaTools.WinUI.Pages.PhotoLayoutPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Language="zh-CN" AutomationProperties.AutomationId="PhotoLayoutPage"
+      IsTabStop="True" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop"
+      KeyDown="OnKeyDown" KeyUp="OnKeyUp" Background="Transparent">
+  <Page.Resources>
+    <Style x:Key="PhotoLayoutPanel" TargetType="Border">
+      <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
+      <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+    </Style>
+    <Style x:Key="PhotoLayoutCaption" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="PhotoLayoutGroupFrame" TargetType="Button" BasedOn="{StaticResource StudioGhostButtonStyle}">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+  </Page.Resources>
+  <Grid x:Name="Root" Padding="18,12,18,14" RowSpacing="8" RowDefinitions="Auto,Auto,*,Auto">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+      <StackPanel Spacing="2" VerticalAlignment="Center">
+        <TextBlock Text="照片拼版" FontSize="20" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1" />
+        <TextBlock x:Name="CanvasSummary" Style="{StaticResource PhotoLayoutCaption}" AutomationProperties.AutomationId="PhotoLayoutSummary" />
+      </StackPanel>
+      <TextBlock Grid.Column="1" Text="JPG · 原图宽度 · 单张不超过 3MB" Style="{StaticResource PhotoLayoutCaption}" VerticalAlignment="Center" />
+    </Grid>
+
+    <CommandBar Grid.Row="1" Background="Transparent" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" AutomationProperties.AutomationId="PhotoLayoutCommands">
+      <CommandBar.PrimaryCommands>
+        <AppBarButton x:Name="PickPhotos" Label="导入照片" Click="OnPickPhotos" AutomationProperties.AutomationId="PhotoLayoutPickPhotos" />
+        <AppBarButton x:Name="PickFolder" Icon="Folder" Label="导入文件夹" Click="OnPickFolder" AutomationProperties.AutomationId="PhotoLayoutPickFolder" />
+        <AppBarButton x:Name="FitButton" Label="适应窗口" Click="OnFit" AutomationProperties.AutomationId="PhotoLayoutFit" />
+        <AppBarButton x:Name="ClearButton" Label="清空画布" Click="OnClear" AutomationProperties.AutomationId="PhotoLayoutClear" />
+      </CommandBar.PrimaryCommands>
+    </CommandBar>
+
+    <Grid x:Name="Workspace" Grid.Row="2" ColumnSpacing="12" RowSpacing="10" ColumnDefinitions="*,276" RowDefinitions="*,0">
+      <Border x:Name="CanvasCard" Grid.Row="0" Grid.Column="0" Background="{ThemeResource StudioDarkroomBrush}"
+              BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12">
+        <Grid>
+          <ScrollViewer x:Name="CanvasScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollMode="Enabled" VerticalScrollMode="Enabled" HorizontalContentAlignment="Left"
+                        VerticalContentAlignment="Top" PointerWheelChanged="OnCanvasWheel" AutomationProperties.AutomationId="PhotoLayoutViewport">
+            <Canvas x:Name="LayoutCanvas" Background="Transparent" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop"
+                    PointerPressed="OnCanvasPointerPressed" PointerMoved="OnCanvasPointerMoved" PointerReleased="OnCanvasPointerReleased"
+                    PointerCaptureLost="OnCanvasPointerCaptureLost" PointerCanceled="OnCanvasPointerReleased"
+                    AutomationProperties.AutomationId="PhotoLayoutCanvas" />
+          </ScrollViewer>
+          <StackPanel x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" IsHitTestVisible="False">
+            <FontIcon Glyph="&#xE91B;" FontSize="34" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" />
+            <TextBlock Text="把照片或文件夹拖到这里" FontSize="16" Foreground="{ThemeResource StudioTextPrimaryBrush}" HorizontalAlignment="Center" />
+            <TextBlock Text="靠近照片边缘磁吸成组；拖开单张即可再编辑" Style="{StaticResource PhotoLayoutCaption}" HorizontalAlignment="Center" />
+          </StackPanel>
+          <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Padding="9,5" CornerRadius="7"
+                  Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="−" Width="28" MinWidth="28" Height="26" MinHeight="26" Padding="0" Click="OnZoomOut" AutomationProperties.Name="缩小画布" AutomationProperties.AutomationId="PhotoLayoutZoomOut" />
+              <TextBlock x:Name="ZoomLabel" MinWidth="42" Text="100%" FontSize="12" VerticalAlignment="Center" HorizontalTextAlignment="Center" AutomationProperties.AutomationId="PhotoLayoutZoom" />
+              <Button Content="+" Width="28" MinWidth="28" Height="26" MinHeight="26" Padding="0" Click="OnZoomIn" AutomationProperties.Name="放大画布" AutomationProperties.AutomationId="PhotoLayoutZoomIn" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+
+      <Border x:Name="Inspector" Grid.Row="0" Grid.Column="1" Style="{StaticResource PhotoLayoutPanel}">
+        <Grid Padding="16,14" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+          <StackPanel Spacing="3">
+            <TextBlock Text="当前画布" FontSize="15" FontWeight="SemiBold" />
+            <TextBlock x:Name="PhotoCount" Style="{StaticResource PhotoLayoutCaption}" AutomationProperties.AutomationId="PhotoLayoutPhotoCount" />
+          </StackPanel>
+          <StackPanel Grid.Row="1" Spacing="5">
+            <TextBlock x:Name="GroupCount" Style="{StaticResource PhotoLayoutCaption}" AutomationProperties.AutomationId="PhotoLayoutGroupCount" />
+            <TextBlock x:Name="SelectionCount" Style="{StaticResource PhotoLayoutCaption}" AutomationProperties.AutomationId="PhotoLayoutSelectionCount" />
+            <TextBlock x:Name="UngroupedWarning" Foreground="{ThemeResource StudioWarningBrush}" TextWrapping="Wrap" AutomationProperties.AutomationId="PhotoLayoutUngrouped" />
+          </StackPanel>
+          <StackPanel Grid.Row="3" Spacing="8">
+            <TextBlock Text="只导出选中的组；未贴合照片会提醒，但不拦截导出。" Style="{StaticResource PhotoLayoutCaption}" />
+            <Button x:Name="ExportButton" Content="导出选中组" HorizontalAlignment="Stretch" Style="{StaticResource StudioCtaButtonStyle}"
+                    Click="OnExport" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutExport" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <TextBlock x:Name="Feedback" Grid.Row="3" MinHeight="18" Style="{StaticResource PhotoLayoutCaption}" AutomationProperties.AutomationId="PhotoLayoutFeedback" />
+  </Grid>
+</Page>

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <StartupObject>PhotoLayoutExportSelfTest</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
+    <ProjectReference Include="../src/MediaTools.Windows/MediaTools.Windows.csproj" />
+    <Compile Include="PhotoLayoutExportSelfTest.cs" />
+  </ItemGroup>
+</Project>
