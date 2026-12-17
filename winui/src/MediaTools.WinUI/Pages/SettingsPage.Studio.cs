@@ -272,7 +272,7 @@ public sealed partial class SettingsPage
         CheckUpdateButton.IsEnabled = !busy;
         CheckUpdateButton.Content = state.State == UpdateState.Checking ? "检查中…" : state.State == UpdateState.Error ? "重试" : "检查更新";
         // 错误原因只在下方错误卡显示一次；版本行只保留上次检查时间。
-        UpdateStateText.Text = "win-x64 · Dylan-1107/MediaTools · " + (state.State == UpdateState.Error ? "检查未完成" : state.Message)
+        UpdateStateText.Text = "win-x64 · " + GitHubReleaseSource.Repository + " · " + (state.State == UpdateState.Error ? "检查未完成" : state.Message)
             + (state.CheckedAt is DateTimeOffset at ? " · " + at.ToLocalTime().ToString("MM-dd HH:mm") : "");
         bool wasVisible = UpdateCard.Visibility == Visibility.Visible;
         UpdateCard.Visibility = state.State is UpdateState.Available or UpdateState.Downloading or UpdateState.ReadyToInstall or UpdateState.Error ? Visibility.Visible : Visibility.Collapsed;
