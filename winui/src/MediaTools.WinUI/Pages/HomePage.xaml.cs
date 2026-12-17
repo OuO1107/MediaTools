@@ -57,7 +57,7 @@ public sealed partial class HomePage : Page
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_draftCover, "最近草稿真实封面");
         NavigationCacheMode = NavigationCacheMode.Required;
         SizeChanged += (_, _) => ApplyLayout();
-        ActualThemeChanged += (_, _) => { ApplyDraftCoverTheme(); MiniKeys.Children.Clear(); ShowStatus(); DrawDraft(); foreach (var a in new[] { SorterArrow, IngestArrow, LutArrow, DraftArrow, WatermarkArrow, BossArrow }) StudioMotion.TintShapes(a, ResourceBrush("StudioTextTertiaryBrush"), 0); };
+        ActualThemeChanged += (_, _) => { ApplyDraftCoverTheme(); MiniKeys.Children.Clear(); ShowStatus(); DrawDraft(); };
         _clock.Tick += (_, _) => ShowClock();
         _status.Tick += async (_, _) => { ShowStatus(); await RefreshAsync(); };
         Loaded += (_, _) => InstallCardMotion();
@@ -211,6 +211,7 @@ public sealed partial class HomePage : Page
         // 无有效轨道且已展示封面时折叠空轨道区，避免卡片底部留出大段空白，同时让封面高度更舒展。
         bool showCanvas = hasTracks || _draftCoverFrame.Visibility != Visibility.Visible;
         DraftCanvas.Visibility = showCanvas ? Visibility.Visible : Visibility.Collapsed;
+        DraftPlayhead.Visibility = hasTracks ? Visibility.Visible : Visibility.Collapsed;
         DraftCoverHost.Visibility = _draftCoverFrame.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         if (!hasTracks || _drafts.FirstOrDefault() is not HomeDraft current) return;
         double width = DraftCanvas.ActualWidth;
@@ -318,10 +319,9 @@ public sealed partial class HomePage : Page
     {
         double w = ActualWidth, h = ActualHeight;
         bool narrow = w < 760, wide = w >= 1080, spacious = w >= 1440;
-        bool stretchHeight = !narrow && h >= (wide ? 590 : 780);
+        bool stretchHeight = !narrow && h >= (wide ? 750 : 900);
         PageContent.Padding = narrow ? new(14, 14, 14, 20) : spacious ? new(34, 20, 34, 28) : wide ? new(28, 16, 28, 24) : new(20, 16, 20, 22);
-        // 桌面视口关闭垂直滚动，让 ScrollViewer 传入有限视口高度，Bento 两行按 1* 等比随窗口缩放；
-        // 避免竖屏草稿封面在无限高度测量下撑破第 2 行或在大屏底部留下空白。
+        // 卡片行数随列数和卡片数变化；仅在足够高的桌面视口内等比分配行高，避免内容被压扁。
         HomeScroll.VerticalScrollBarVisibility = stretchHeight ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         HomeScroll.VerticalScrollMode = stretchHeight ? ScrollMode.Disabled : ScrollMode.Enabled;
         HomeScroll.VerticalContentAlignment = stretchHeight ? VerticalAlignment.Stretch : VerticalAlignment.Top;
@@ -341,7 +341,9 @@ public sealed partial class HomePage : Page
             Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         }
-        int rowCount = narrow ? 6 : wide ? 2 : 3;
+        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, BossTile };
+        int columns = Bento.ColumnDefinitions.Count;
+        int rowCount = (tiles.Length + columns - 1) / columns;
         for (int i = 0; i < rowCount; i++)
         {
             Bento.RowDefinitions.Add(new()
@@ -350,8 +352,6 @@ public sealed partial class HomePage : Page
                 MinHeight = narrow ? 0 : stretchHeight ? 164 : i == 0 ? 192 : 184
             });
         }
-        var tiles = new[] { SorterTile, IngestTile, LutTile, DraftTile, WatermarkTile, BossTile };
-        int columns = Bento.ColumnDefinitions.Count;
         SorterTile.MinHeight = narrow ? 248 : 184;
         Thickness tilePad = spacious ? new(20) : new(16);
         for (int index = 0; index < tiles.Length; index++)
@@ -364,24 +364,75 @@ public sealed partial class HomePage : Page
     }
 
     internal void Reveal()
-    { StudioMotion.Reveal(GreetingGrid, 0, fadeIn: false); StudioMotion.Reveal(Workflow, 30, fadeIn: false); StudioMotion.Reveal(Bento, 60, fadeIn: false); }
+    {
+        StudioMotion.Reveal(GreetingGrid, 0, 180, 4, fadeIn: false);
+        for (int index = 0; index < Workflow.Children.Count; index++)
+        {
+            if (Workflow.Children[index] is FrameworkElement element)
+                StudioMotion.Reveal(element, 14 + index * 16, 170, 4, fadeIn: false);
+        }
+        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, BossTile };
+        for (int index = 0; index < tiles.Length; index++)
+            StudioMotion.Reveal(tiles[index], 18 + index * 20, 190, 5, fadeIn: false);
+    }
     private bool _cardMotionInstalled;
     private void InstallCardMotion()
     {
         if (_cardMotionInstalled) return;
         _cardMotionInstalled = true;
-        foreach (var pair in new[] { (SorterTile, SorterArrow), (IngestTile, IngestArrow), (LutTile, LutArrow), (DraftTile, DraftArrow), (WatermarkTile, WatermarkArrow), (BossTile, BossArrow) })
+        void Bind(Button tile, Action<bool> animate)
         {
-            void Hover(bool over)
-            {
-                StudioMotion.SpringTranslate(pair.Item2, over ? new(2, -2, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 42);
-                StudioMotion.TintShapes(pair.Item2, ResourceBrush(over ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 180);
-            }
-            pair.Item1.PointerEntered += (_, _) => Hover(true);
-            pair.Item1.PointerExited += (_, _) => Hover(false);
+            tile.PointerEntered += (_, _) => animate(true);
+            tile.PointerExited += (_, _) => animate(false);
         }
-        SorterTile.PointerEntered += (_, _) => AnimateFrames(true);
-        SorterTile.PointerExited += (_, _) => AnimateFrames(false);
+        Bind(SorterTile, AnimateFrames);
+        Bind(IngestTile, AnimateIngest);
+        Bind(PhotoLayoutTile, AnimatePhotoLayout);
+        Bind(LutTile, AnimateLutSplit);
+        Bind(DraftTile, AnimateDraftTimeline);
+        Bind(WatermarkTile, AnimateWatermarkStamp);
+        Bind(BossTile, AnimateBossKey);
+
+        FlowIngest.PointerEntered += (_, _) => StudioMotion.SpringTranslate(FlowIngest, new(0, -1.5f, 0));
+        FlowIngest.PointerExited += (_, _) => StudioMotion.SpringTranslate(FlowIngest, Vector3.Zero);
+        FlowSorter.PointerEntered += (_, _) => StudioMotion.SpringScale(FlowSorter, 1.025f);
+        FlowSorter.PointerExited += (_, _) => StudioMotion.SpringScale(FlowSorter, 1f);
+        FlowTimeline.PointerEntered += (_, _) => StudioMotion.SpringTranslate(FlowTimeline, new(2, 0, 0));
+        FlowTimeline.PointerExited += (_, _) => StudioMotion.SpringTranslate(FlowTimeline, Vector3.Zero);
+        FlowLut.PointerEntered += (_, _) => StudioMotion.SpringScale(FlowLut, 1.025f);
+        FlowLut.PointerExited += (_, _) => StudioMotion.SpringScale(FlowLut, 1f);
+        FlowWatermark.PointerEntered += (_, _) => StudioMotion.SpringTranslate(FlowWatermark, new(0, -1.5f, 0));
+        FlowWatermark.PointerExited += (_, _) => StudioMotion.SpringTranslate(FlowWatermark, Vector3.Zero);
+    }
+    private void AnimateIngest(bool over)
+    {
+        StudioMotion.SpringTranslate(IngestCardVisual, over ? new(2, 0, 0) : Vector3.Zero, periodMs: 48);
+        StudioMotion.SpringTranslate(IngestBulkPacket, over ? new(4, 0, 0) : Vector3.Zero, periodMs: 38);
+        StudioMotion.SpringTranslate(IngestSmallPacket, over ? new(3, 0, 0) : Vector3.Zero, periodMs: 42);
+    }
+    private void AnimatePhotoLayout(bool over)
+    {
+        StudioMotion.SpringTranslate(PhotoLayoutBackFrame, over ? new(-5, 3, 0) : Vector3.Zero, periodMs: 48);
+        StudioMotion.SpringTranslate(PhotoLayoutMiddleFrame, over ? new(0, -3, 0) : Vector3.Zero, periodMs: 46);
+        StudioMotion.SpringTranslate(PhotoLayoutFrontFrame, over ? new(5, 3, 0) : Vector3.Zero, periodMs: 48);
+    }
+    private void AnimateLutSplit(bool over)
+    {
+        StudioMotion.SpringTranslate(LutColorSignal, over ? new(2, -1, 0) : Vector3.Zero, periodMs: 44);
+        StudioMotion.SpringTranslate(LutLightSignal, over ? new(1, 2, 0) : Vector3.Zero, periodMs: 52);
+    }
+    private void AnimateDraftTimeline(bool over)
+    {
+        if (DraftPlayhead.Visibility != Visibility.Visible) return;
+        StudioMotion.SpringTranslate(DraftPlayhead, over ? new(6, 0, 0) : Vector3.Zero, periodMs: 54);
+        StudioMotion.DoubleTo(DraftPlayhead, "Opacity", over ? 0.9 : 0, over ? 160 : 120);
+    }
+    private void AnimateWatermarkStamp(bool over)
+        => StudioMotion.ScaleTo(WatermarkStamp, over ? 1.18f : 1f, 150);
+    private void AnimateBossKey(bool over)
+    {
+        StudioMotion.DoubleTo(BossHiddenWindow, "Opacity", over ? 0.48 : 1, 180);
+        StudioMotion.ScaleTo(BossHideIcon, over ? 1.08f : 1f, 150);
     }
     private bool _framesHovered;
     private void ComputeFrameSizes(bool over, out double lw, out double lh, out double pw, out double ph)
