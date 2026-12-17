@@ -1,14 +1,22 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 EVIDENCE = ROOT / "evidence/mediatools-perf-1216/real-media-abba"
 MANIFEST = json.loads((EVIDENCE / "source-manifest.json").read_text(encoding="utf-8-sig"))
-VIDEO_ROOT = Path(r"[LOCAL_PATH]")
-PHOTO_ROOT = Path(r"[LOCAL_PATH]")
-VIDEO_ORIGIN = Path(r"[PRIVATE_MEDIA_PATH]")
-PHOTO_ORIGIN = Path(r"[PRIVATE_MEDIA_PATH]")
+def configured_path(name):
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise RuntimeError(f"请设置环境变量 {name}")
+    return Path(value).expanduser().resolve()
+
+
+VIDEO_ROOT = configured_path("MEDIATOOLS_ABBA_VIDEO_STAGE_ROOT")
+PHOTO_ROOT = configured_path("MEDIATOOLS_ABBA_PHOTO_STAGE_ROOT")
+VIDEO_ORIGIN = configured_path("MEDIATOOLS_ABBA_VIDEO_SOURCE_ROOT")
+PHOTO_ORIGIN = configured_path("MEDIATOOLS_ABBA_PHOTO_SOURCE_ROOT")
 
 
 def sha(path):
