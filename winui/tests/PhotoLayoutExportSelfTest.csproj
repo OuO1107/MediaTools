@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
     <ProjectReference Include="../src/MediaTools.Windows/MediaTools.Windows.csproj" />
+    <Compile Include="PhotoLayoutEngineSelfTest.cs" />
     <Compile Include="PhotoLayoutExportSelfTest.cs" />
   </ItemGroup>
 </Project>
