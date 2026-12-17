@@ -23,6 +23,22 @@
   <ScrollViewer x:Name="SettingsScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel x:Name="PageContent" Padding="{StaticResource StudioPagePaddingWide}" MaxWidth="860" HorizontalAlignment="Center" Spacing="4">
       <TextBlock Text="设置" FontSize="24" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" Margin="0,0,0,4" AutomationProperties.HeadingLevel="Level1" />
+      <Border Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,4,0,8">
+        <StackPanel Spacing="9">
+          <TextBlock Text="素材解析账号" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="邮箱、密码和登录会话只在本机使用 DPAPI 加密保存，不写入日志。" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
+          <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+            <TextBox x:Name="ParserEmailBox" Header="邮箱" PlaceholderText="输入便捷下载账号邮箱" AutomationProperties.AutomationId="ParserAccountEmail" />
+            <PasswordBox x:Name="ParserPasswordBox" Grid.Column="1" Header="密码" PlaceholderText="输入账号密码" AutomationProperties.AutomationId="ParserAccountPassword" />
+          </Grid>
+          <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <TextBlock x:Name="ParserCredentialsStatus" Text="尚未保存账号" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="加密保存账号" Click="OnSaveParserCredentials" AutomationProperties.AutomationId="ParserAccountSave" />
+          </Grid>
+        </StackPanel>
+      </Border>
       <InfoBar x:Name="SettingsFeedback" IsOpen="False" IsClosable="True" Severity="Error" Title="设置未保存" />
       <ContentControl x:Name="SettingsEditor" HorizontalContentAlignment="Stretch">
         <StackPanel Spacing="4">

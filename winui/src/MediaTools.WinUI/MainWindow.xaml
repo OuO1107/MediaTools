@@ -368,6 +368,9 @@
               <ToggleButton x:Name="TopPhotoLayoutNav" Tag="photolayout" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="照片拼版" AutomationProperties.Name="照片拼版" AutomationProperties.AutomationId="TopNavPhotoLayout">
                 <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="4" Width="8" Height="16" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="13" Canvas.Top="4" Width="8" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="13" Canvas.Top="13" Width="8" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /></Canvas></Viewbox>
               </ToggleButton>
+              <ToggleButton x:Name="TopAssetParserNav" Tag="assetparser" Click="OnTopNavClick" Width="50" MinWidth="50" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="素材解析" AutomationProperties.Name="素材解析" AutomationProperties.AutomationId="TopNavAssetParser">
+                <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" /></Canvas></Viewbox>
+              </ToggleButton>
               <ToggleButton x:Name="TopBossKeyNav" Tag="bosskey" Click="OnTopNavClick" Width="50" MinWidth="50" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="老板键" AutomationProperties.Name="老板键" AutomationProperties.AutomationId="TopNavBossKey">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
                   <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="6" Width="18" Height="12" RadiusX="2.5" RadiusY="2.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Path Style="{StaticResource StudioLinePath}" Data="M7 10h.01M11 10h.01M15 10h.01M8 14h8" /></Canvas></Viewbox>
@@ -467,6 +470,13 @@
               </ToggleButton>
 
               <TextBlock Text="辅助工具" Style="{StaticResource StudioSidebarSectionLabel}" />
+              <ToggleButton x:Name="AssetParserNav" Tag="assetparser" Click="OnRailClick" Style="{StaticResource StudioSidebarItemStyle}" ToolTipService.ToolTip="素材解析" AutomationProperties.Name="素材解析" AutomationProperties.AutomationId="NavAssetParser">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                  <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" /></Canvas></Viewbox>
+                  <TextBlock Grid.Column="1" Text="素材解析" FontSize="13" FontWeight="Medium" TextLineBounds="Tight" Margin="10,0,0,0" VerticalAlignment="Center" />
+                </Grid>
+              </ToggleButton>
               <ToggleButton x:Name="BossKeyNav" Tag="bosskey" Click="OnRailClick" Style="{StaticResource StudioSidebarItemStyle}" ToolTipService.ToolTip="老板键" AutomationProperties.Name="老板键" AutomationProperties.AutomationId="NavBossKey">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>

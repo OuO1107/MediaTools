@@ -39,8 +39,8 @@ public sealed partial class MainWindow : Window
     private FirstFramePresenter? _firstFrame;
     private RenderPipelineDiagnostics? _renderDiagnostics;
     private long _navigationStarted;
-    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, BossKeyNav, SettingsNav };
-    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopBossKeyNav };
+    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, AssetParserNav, BossKeyNav, SettingsNav };
+    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopAssetParserNav, TopBossKeyNav };
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
@@ -76,7 +76,11 @@ public sealed partial class MainWindow : Window
         _toastTimer.Tick += OnToastTimeout;
         _renderWarmupTimer.Tick += OnRenderWarmupTick;
         InstallKeyboard();
-        NavigateTo(saved.LastPage);
+        string capturePage = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE") ?? string.Empty;
+        string startupPage = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && capturePage is "home" or "assetparser"
+            ? capturePage
+            : saved.LastPage;
+        NavigateTo(startupPage);
     }
 
     private void ConfigureBackdrop()
@@ -169,6 +173,7 @@ public sealed partial class MainWindow : Window
             "home" => typeof(HomePage), "ingest" => typeof(IngestPage), "sorter" => typeof(SorterPage),
             "timeline" => typeof(TimelinePage), "lut" => typeof(LutSplitPage), "watermark" => typeof(WatermarkPage),
             "photolayout" => typeof(PhotoLayoutPage),
+            "assetparser" => typeof(AssetParserPage),
             "bosskey" => typeof(BossKeyPage),
             "settings" => typeof(SettingsPage), _ => null
         };
@@ -224,6 +229,7 @@ public sealed partial class MainWindow : Window
             : args.SourcePageType == typeof(TimelinePage) ? "timeline" : args.SourcePageType == typeof(LutSplitPage) ? "lut"
             : args.SourcePageType == typeof(WatermarkPage) ? "watermark"
             : args.SourcePageType == typeof(PhotoLayoutPage) ? "photolayout"
+            : args.SourcePageType == typeof(AssetParserPage) ? "assetparser"
             : args.SourcePageType == typeof(BossKeyPage) ? "bosskey" : args.SourcePageType == typeof(SettingsPage) ? "settings" : null;
         if (page is not null) SyncNavigation(page);
         if (ContentFrame.Content is Page current)
