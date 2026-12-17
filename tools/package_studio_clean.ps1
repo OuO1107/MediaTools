@@ -29,6 +29,9 @@
 [CmdletBinding()]
 param(
     [string]$OutputDirectory = '',
+    [string]$BuildConfiguration = 'Release',
+    [string]$Version = '',
+    [string]$ApplicationManifest = '',
     [switch]$ValidateOnly,
     [switch]$SkipHashCheck
 )
@@ -163,7 +166,7 @@ New-StudioPublishDirectory -Path $OutputDirectory
 Write-Step "3/5 发布自包含程序 → $OutputDirectory"
 $publishArgs = @(
     'publish', $projectFile,
-    '-c', 'Release',
+    '-c', $BuildConfiguration,
     '-r', 'win-x64',
     '--self-contained', 'true',
     '-p:Platform=x64',
@@ -179,6 +182,20 @@ $publishArgs = @(
     '-m:1', '-nodeReuse:false',
     '-o', $OutputDirectory
 )
+if (-not [string]::IsNullOrWhiteSpace($Version)) {
+    if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "版本号格式无效：$Version" }
+    $publishArgs += @(
+        "-p:Version=$Version",
+        "-p:VersionPrefix=$Version",
+        "-p:AssemblyVersion=$Version.0",
+        "-p:FileVersion=$Version.0"
+    )
+}
+if (-not [string]::IsNullOrWhiteSpace($ApplicationManifest)) {
+    $manifestPath = [System.IO.Path]::GetFullPath($ApplicationManifest)
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw "找不到应用清单：$manifestPath" }
+    $publishArgs += "-p:ApplicationManifest=$manifestPath"
+}
 & dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败，退出码 $LASTEXITCODE" }
 Write-Ok 'dotnet publish 完成'
@@ -187,7 +204,7 @@ Write-Ok 'dotnet publish 完成'
 # （它们只在 bin\<Platform>\<Configuration>\<tfm>\<rid> 里），漏掉时程序一启动就在
 # AccentResources 读 App.Resources 时抛「Sequence contains no matching element」直接退出。
 # 这里从同一次发布的构建输出原样补齐，缺一个都不出包。
-$releaseOutput = Join-Path $winUiDir 'bin/x64/Release/net10.0-windows10.0.26100.0/win-x64'
+$releaseOutput = Join-Path $winUiDir "bin/x64/$BuildConfiguration/net10.0-windows10.0.26100.0/win-x64"
 $appPri = Join-Path $releaseOutput 'MediaTools.WinUI.pri'
 if (-not (Test-Path -LiteralPath $appPri)) { throw "构建输出里找不到 MediaTools.WinUI.pri：$appPri" }
 Copy-Item -LiteralPath $appPri -Destination $OutputDirectory -Force
@@ -289,7 +306,8 @@ $report = @()
 $report += "出包时间：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 $report += "仓库根：$repoRoot"
 $report += "出包目录：$OutputDirectory"
-$report += "配置：Release / win-x64 / self-contained / WindowsAppSDKSelfContained=true"
+$report += "配置：$BuildConfiguration / win-x64 / self-contained / WindowsAppSDKSelfContained=true"
+if (-not [string]::IsNullOrWhiteSpace($Version)) { $report += "版本：$Version" }
 $report += "文件数：$($files.Count)"
 $report += ("总字节：{0:N0}（{1:N1} MiB）" -f $totalBytes, ($totalBytes / 1MB))
 $report += ("ffmpeg-shared：{0} 个 DLL，{1:N0} B（{2:N1} MiB）" -f $shippedDlls.Count, $ffmpegBytes, ($ffmpegBytes / 1MB))
