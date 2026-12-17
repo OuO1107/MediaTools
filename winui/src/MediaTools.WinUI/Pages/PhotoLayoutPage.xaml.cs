@@ -57,8 +57,12 @@ public sealed partial class PhotoLayoutPage : Page
     private readonly string _statePath = Path.Combine(AppPaths.AppFolder, "photo-layout.json");
     private readonly string _watermarkStatePath = Path.Combine(AppPaths.AppFolder, "photo-layout-watermark.json");
     private readonly string _exportSettingsPath = Path.Combine(AppPaths.AppFolder, "photo-layout-export-settings.json");
+    private readonly string _orientationStatePath = Path.Combine(AppPaths.AppFolder, "photo-layout-orientation.json");
     private readonly PhotoLayoutWatermark _watermark;
     private PhotoLayoutExportSettings _exportSettings = new();
+    private PhotoLayoutOrientation _orientation = PhotoLayoutOrientation.Horizontal;
+    private Border? _insertionMarker;
+    private bool _batchReady;
     private PhotoLayoutDragState? _drag;
     private double _zoom = 0.5;
     private double _originX;
@@ -70,6 +74,8 @@ public sealed partial class PhotoLayoutPage : Page
     private bool _watermarkControlsInitialized;
     private bool _exportSettingsSyncing;
     private bool _draggingWatermarkSplit;
+    private bool _draggingWatermarkTop;
+    private bool _draggingWatermarkBottom;
     private uint _watermarkSplitPointerId;
 
     private enum DragKind { MovePhoto, MoveGroup, ResizeFrame, PanImage, RotatePhoto, PanCanvas }
@@ -131,6 +137,16 @@ public sealed partial class PhotoLayoutPage : Page
         Loaded += OnPageLoaded;
         NavigationCacheMode = NavigationCacheMode.Required;
         _photos = LoadState();
+        _orientation = LoadOrientation();
+        PhotoLayoutBatchValidation validation = PhotoLayoutBatchPlanner.Validate(_photos);
+        _batchReady = validation.IsCompatible;
+        if (_batchReady)
+        {
+            if (_orientation == PhotoLayoutOrientation.Horizontal && !validation.CanHorizontal
+                || _orientation == PhotoLayoutOrientation.Vertical && !validation.CanVertical)
+                _orientation = validation.DefaultOrientation;
+            PhotoLayoutBatchPlanner.ApplyLayout(_photos, _orientation);
+        }
         LoadExportSettingsControls();
         BuildCropPresetButtons();
         LoadWatermarkSources();
@@ -193,6 +209,36 @@ public sealed partial class PhotoLayoutPage : Page
         {
             MediaTools.Core.Logging.AppLog.Warn("照片拼版", "画布状态读取失败：" + error.Message);
             return [];
+        }
+    }
+
+    private PhotoLayoutOrientation LoadOrientation()
+    {
+        if (!File.Exists(_orientationStatePath)) return PhotoLayoutOrientation.Horizontal;
+        try
+        {
+            PhotoLayoutOrientation orientation = PhotoLayoutJsonStore.Load<PhotoLayoutOrientation>(
+                _orientationStatePath, 1024, JsonOptions);
+            return Enum.IsDefined(orientation) ? orientation : PhotoLayoutOrientation.Horizontal;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "拼接方向读取失败：" + error.Message);
+            return PhotoLayoutOrientation.Horizontal;
+        }
+    }
+
+    private void SaveOrientation()
+    {
+        try
+        {
+            if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_orientationStatePath))
+                throw new IOException("测试隔离模式禁止写入测试目录外的拼接方向设置。");
+            PhotoLayoutJsonStore.SaveAtomic(_orientationStatePath, _orientation, JsonOptions);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            Feedback.Text = "拼接方向未能自动保存：" + error.Message;
         }
     }
 
@@ -536,6 +582,7 @@ public sealed partial class PhotoLayoutPage : Page
             if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_statePath))
                 throw new IOException("测试隔离模式禁止写入测试目录外的拼版状态。");
             PhotoLayoutJsonStore.SaveAtomic(_statePath, _photos, JsonOptions);
+            SaveOrientation();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
@@ -608,41 +655,22 @@ public sealed partial class PhotoLayoutPage : Page
             return;
         }
 
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme,
-            Title = "导入照片",
-            Content = $"找到 {additions.Length} 张照片，按文件名自然排序后加入当前画布。",
-            PrimaryButtonText = "加入画布",
-            CloseButtonText = "取消"
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-
-        double x = _photos.Count == 0 ? 40 : _photos.Min(photo => photo.X);
-        double y = _photos.Count == 0 ? 40 : _photos.Max(photo => photo.Y + photo.Height) + ImportGap;
-        int added = 0;
         var failures = new List<string>();
+        var candidates = new List<PhotoLayoutPhoto>();
         foreach (string path in additions.OrderBy(Path.GetFileName, NaturalPathComparer.Instance))
         {
-            if (!File.Exists(path)) continue;
             try
             {
                 (int width, int height) = await WicImageProbe.ReadAsync(path, default);
-                var photo = new PhotoLayoutPhoto
+                candidates.Add(new PhotoLayoutPhoto
                 {
                     SourcePath = Path.GetFullPath(path),
                     PixelWidth = width,
                     PixelHeight = height,
-                    Width = Math.Max(MinimumFrameSize, width / 10.0),
-                    Height = Math.Max(MinimumFrameSize, height / 10.0),
-                    X = x,
-                    Y = y
-                };
-                _photos.Add(photo);
-                y += photo.Height + ImportGap;
-                added++;
-                await LoadPreviewAsync(photo);
+                    Width = width / 10.0,
+                    Height = height / 10.0,
+                    ImageScale = 1
+                });
             }
             catch (Exception error)
             {
@@ -650,18 +678,42 @@ public sealed partial class PhotoLayoutPage : Page
             }
         }
 
-        if (added == 0)
+        if (failures.Count > 0)
         {
-            MainWindow.ActiveShell?.ShowToast("照片无法读取，画布没有变化。", ToastSeverity.Warning,
-                failures.FirstOrDefault() ?? "请检查文件是否仍在原位置。");
+            Feedback.Text = $"本次导入未添加；{failures.Count} 张照片无法读取尺寸。";
+            MainWindow.ActiveShell?.ShowToast(Feedback.Text, ToastSeverity.Warning, string.Join(Environment.NewLine, failures.Take(5)));
             return;
         }
-        _zoom = Math.Min(_zoom, 360 / Math.Max(1, _photos.Max(photo => Math.Max(photo.Width, photo.Height))));
+
+        var combined = _photos.Concat(candidates).ToList();
+        PhotoLayoutBatchValidation validation = PhotoLayoutBatchPlanner.Validate(combined);
+        if (!validation.IsCompatible)
+        {
+            string details = string.Join("、", combined
+                .Where(photo => validation.IncompatiblePhotoIds.Contains(photo.Id))
+                .Select(photo => $"{Path.GetFileName(photo.SourcePath)}（{photo.PixelWidth}×{photo.PixelHeight}）")
+                .Take(8));
+            Feedback.Text = _photos.Count == 0
+                ? validation.Message
+                : "新增照片与当前拼接不匹配，原来的照片和顺序没有改变。";
+            if (!string.IsNullOrWhiteSpace(details)) Feedback.Text += " 不匹配：" + details;
+            MainWindow.ActiveShell?.ShowToast(Feedback.Text, ToastSeverity.Warning);
+            return;
+        }
+
+        if (_photos.Count == 0) _orientation = validation.DefaultOrientation;
+        else if (_orientation == PhotoLayoutOrientation.Horizontal && !validation.CanHorizontal
+            || _orientation == PhotoLayoutOrientation.Vertical && !validation.CanVertical)
+            _orientation = validation.DefaultOrientation;
+        _photos.AddRange(candidates);
+        _batchReady = true;
+        PhotoLayoutBatchPlanner.ApplyLayout(_photos, _orientation);
         FitToWindow();
         RefreshScene();
+        foreach (PhotoLayoutPhoto photo in candidates) await LoadPreviewAsync(photo);
+        FitToWindow();
         SaveState();
-        Feedback.Text = failures.Count == 0 ? $"已加入 {added} 张照片。" : $"已加入 {added} 张，跳过 {failures.Count} 张无法读取的照片。";
-        if (failures.Count > 0) MainWindow.ActiveShell?.ShowToast(Feedback.Text, ToastSeverity.Warning, failures[0]);
+        Feedback.Text = $"已自动拼好 {_photos.Count} 张照片，可以拖动调整顺序。";
     }
 
     private static IEnumerable<string> ExpandPhotoPaths(IEnumerable<string> paths)
@@ -742,7 +794,6 @@ public sealed partial class PhotoLayoutPage : Page
         UpdateCanvasGeometry();
         IReadOnlyList<PhotoLayoutGroup> groups = GetGroups();
         NormalizeSelection(groups);
-        foreach (PhotoLayoutGroup group in groups) AddGroupFrame(group);
         foreach (PhotoLayoutPhoto photo in _photos)
         {
             PhotoVisual visual = CreatePhotoVisual(photo);
@@ -851,6 +902,7 @@ public sealed partial class PhotoLayoutPage : Page
         Canvas.SetTop(visual.Root, (photo.Y - _originY) * _zoom);
 
         visual.Label.Text = Path.GetFileName(photo.SourcePath);
+        visual.LabelBackground.Visibility = Visibility.Collapsed;
         bool selected = _selectedPhotoIds.Contains(photo.Id);
         visual.LabelBackground.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         visual.Frame.BorderBrush = Brush(selected ? "StudioAccentBrush" : "StudioBorderStrongBrush");
@@ -870,7 +922,7 @@ public sealed partial class PhotoLayoutPage : Page
         Canvas.SetTop(visual.Image, (height - imageHeight) / 2 - panY);
 
         bool showRotationHandles = _selectedPhotoIds.Count == 1 && _selectedPhotoIds.Contains(photo.Id) && !_busy;
-        visual.RotationLayer.Visibility = showRotationHandles ? Visibility.Visible : Visibility.Collapsed;
+        visual.RotationLayer.Visibility = Visibility.Collapsed;
         visual.RotationLayer.IsHitTestVisible = showRotationHandles;
         if (showRotationHandles)
         {
@@ -967,16 +1019,19 @@ public sealed partial class PhotoLayoutPage : Page
     private void UpdateStatus()
     {
         IReadOnlyList<PhotoLayoutGroup> groups = GetGroups();
-        PhotoLayoutGroup[] selected = SelectedGroups(groups);
-        int loosePhotos = groups.Where(group => group.Photos.Count == 1).Sum(group => group.Photos.Count);
-        CanvasSummary.Text = $"{_photos.Count} 张照片 · {groups.Count} 个组";
+        PhotoLayoutBatchValidation validation = PhotoLayoutBatchPlanner.Validate(_photos);
+        CanvasSummary.Text = _photos.Count == 0 ? "导入照片后自动拼接" : $"{_photos.Count} 张照片 · {_orientation switch { PhotoLayoutOrientation.Horizontal => "横拼", _ => "竖拼" }}";
         PhotoCount.Text = $"照片：{_photos.Count} 张";
-        GroupCount.Text = $"画布：{groups.Count} 组";
-        SelectionCount.Text = $"已选：{selected.Length} 组 · 将各导出一张";
-        UngroupedWarning.Text = loosePhotos == 0 ? string.Empty : $"{loosePhotos} 张照片还未贴合成组；不影响已选组导出。";
+        GroupCount.Text = validation.IsCompatible ? "尺寸检查：通过" : "尺寸检查：未通过";
+        SelectionCount.Text = _photos.Count == 0 ? string.Empty : "拖动照片即可调整顺序";
+        UngroupedWarning.Text = validation.IsCompatible ? string.Empty : validation.Message;
         EmptyHint.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ExportButton.IsEnabled = _photos.Count > 0 && !_busy;
         ClearButton.IsEnabled = _photos.Count > 0 && !_busy;
+        HorizontalButton.IsEnabled = !_busy && validation.CanHorizontal;
+        VerticalButton.IsEnabled = !_busy && validation.CanVertical;
+        HorizontalButton.Label = _orientation == PhotoLayoutOrientation.Horizontal ? "横拼 ✓" : "横拼";
+        VerticalButton.Label = _orientation == PhotoLayoutOrientation.Vertical ? "竖拼 ✓" : "竖拼";
         PickPhotos.IsEnabled = PickFolder.IsEnabled = FitButton.IsEnabled = !_busy;
         ExportFormat.IsEnabled = MaximumFileSize.IsEnabled = ExportPpi.IsEnabled = ExportWidth.IsEnabled = !_busy;
         BackgroundColorButton.IsEnabled = TransparentBackgroundCheck.IsEnabled = !_busy;
@@ -985,6 +1040,28 @@ public sealed partial class PhotoLayoutPage : Page
         UpdateExportSettingsPresentation();
         UpdateUndoButtons();
     }
+
+    private void SetOrientation(PhotoLayoutOrientation orientation)
+    {
+        if (_busy || _photos.Count == 0) return;
+        PhotoLayoutBatchValidation validation = PhotoLayoutBatchPlanner.Validate(_photos);
+        if (orientation == PhotoLayoutOrientation.Horizontal && !validation.CanHorizontal
+            || orientation == PhotoLayoutOrientation.Vertical && !validation.CanVertical)
+        {
+            Feedback.Text = "当前照片尺寸不支持这个方向。";
+            return;
+        }
+        string snapshot = SnapshotPhotos();
+        _orientation = orientation;
+        PhotoLayoutBatchPlanner.ApplyLayout(_photos, _orientation);
+        RecordUndo(snapshot);
+        RefreshScene();
+        SaveState();
+        FitToWindow();
+    }
+
+    private void OnHorizontalLayout(object sender, RoutedEventArgs args) => SetOrientation(PhotoLayoutOrientation.Horizontal);
+    private void OnVerticalLayout(object sender, RoutedEventArgs args) => SetOrientation(PhotoLayoutOrientation.Vertical);
 
     private PhotoLayoutPhoto? EditablePhoto(IReadOnlyList<PhotoLayoutGroup> groups)
     {
@@ -1257,16 +1334,7 @@ public sealed partial class PhotoLayoutPage : Page
         Point local = args.GetCurrentPoint(root).Position;
         double width = Math.Max(1, root.ActualWidth);
         double height = Math.Max(1, root.ActualHeight);
-        ResizeEdges edges = ResizeEdges.None;
-        if (local.X <= EdgeHitSize) edges |= ResizeEdges.Left;
-        else if (local.X >= width - EdgeHitSize) edges |= ResizeEdges.Right;
-        if (local.Y <= EdgeHitSize) edges |= ResizeEdges.Top;
-        else if (local.Y >= height - EdgeHitSize) edges |= ResizeEdges.Bottom;
-
-        DragKind kind = group.Photos.Count > 1 ? DragKind.MovePhoto
-            : local.Y < EdgeHitSize * 2 ? DragKind.MovePhoto
-            : edges != ResizeEdges.None ? DragKind.ResizeFrame : DragKind.PanImage;
-        BeginDrag(root, args, photo, kind, edges, group.Photos);
+        BeginDrag(root, args, photo, DragKind.MovePhoto, ResizeEdges.None, [photo]);
         args.Handled = true;
     }
 
@@ -1466,38 +1534,38 @@ public sealed partial class PhotoLayoutPage : Page
         _drag = null;
         if (!drag.Moved) return;
 
-        if (drag.Kind == DragKind.MoveGroup)
-        {
-            PhotoLayoutPhoto[] members = _photos.Where(photo => drag.StartPositions.ContainsKey(photo.Id)).ToArray();
-            if (PhotoLayoutEngine.TryFindGroupSnap(members, _photos, SnapThreshold, out var delta))
-                foreach (PhotoLayoutPhoto photo in members) { photo.X += delta.DeltaX; photo.Y += delta.DeltaY; }
-        }
-        else if (drag.Kind is DragKind.MovePhoto or DragKind.ResizeFrame
+        if (drag.Kind == DragKind.MovePhoto
             && _photos.FirstOrDefault(photo => photo.Id == drag.PhotoId) is PhotoLayoutPhoto moving)
         {
-            PhotoLayoutPhoto[] others = _photos.Where(photo => photo.Id != moving.Id).ToArray();
             double dropX = drag.LastCanvas.X / _zoom + _originX;
             double dropY = drag.LastCanvas.Y / _zoom + _originY;
-            if (PhotoLayoutEngine.TryFindInsertion(others, dropX, dropY, SnapThreshold, moving.Width, moving.Height, out PhotoLayoutInsertion insertion))
-            {
-                foreach (Guid id in insertion.ShiftedPhotoIds)
-                    if (_photos.FirstOrDefault(photo => photo.Id == id) is PhotoLayoutPhoto shifted)
-                    {
-                        if (insertion.Direction is PhotoLayoutDirection.Left or PhotoLayoutDirection.Right) shifted.X += moving.Width;
-                        else shifted.Y += moving.Height;
-                    }
-                moving.X = insertion.X;
-                moving.Y = insertion.Y;
-            }
-            else if (PhotoLayoutEngine.TryFindSnap(moving, others, SnapThreshold, out PhotoLayoutSnap snap))
-            {
-                moving.X = snap.X;
-                moving.Y = snap.Y;
-            }
+            ReorderAfterDrop(moving, dropX, dropY);
         }
         if (drag.Kind != DragKind.PanCanvas) RecordUndo(drag.StartSnapshot);
         RefreshScene();
         SaveState();
+    }
+
+    private void ReorderAfterDrop(PhotoLayoutPhoto moving, double dropX, double dropY)
+    {
+        int oldIndex = _photos.IndexOf(moving);
+        if (oldIndex < 0) return;
+        var remaining = _photos.Where(photo => photo.Id != moving.Id).ToList();
+        double pointer = _orientation == PhotoLayoutOrientation.Horizontal ? dropX : dropY;
+        int insertIndex = remaining.Count;
+        for (int index = 0; index < remaining.Count; index++)
+        {
+            double midpoint = _orientation == PhotoLayoutOrientation.Horizontal
+                ? remaining[index].X + remaining[index].Width / 2
+                : remaining[index].Y + remaining[index].Height / 2;
+            if (pointer < midpoint) { insertIndex = index; break; }
+        }
+        if (insertIndex == oldIndex) return;
+        remaining.Insert(Math.Clamp(insertIndex, 0, remaining.Count), moving);
+        _photos.Clear();
+        _photos.AddRange(remaining);
+        PhotoLayoutBatchPlanner.ApplyLayout(_photos, _orientation);
+        Feedback.Text = "顺序已调整。";
     }
 
     private void OnCanvasPointerPressed(object sender, PointerRoutedEventArgs args)
@@ -1665,28 +1733,22 @@ public sealed partial class PhotoLayoutPage : Page
     private async void OnExport(object sender, RoutedEventArgs args)
     {
         if (_busy) return;
-        IReadOnlyList<PhotoLayoutGroup> groups = GetGroups();
-        PhotoLayoutGroup[] selected = SelectedGroups(groups);
-        if (selected.Length == 0)
+        PhotoLayoutBatchValidation validation = PhotoLayoutBatchPlanner.Validate(_photos);
+        if (_photos.Count == 0 || !validation.IsCompatible)
         {
-            Feedback.Text = "先选中要导出的组。";
-            MainWindow.ActiveShell?.ShowToast("先选中要导出的组。", ToastSeverity.Warning);
+            Feedback.Text = validation.Message;
+            MainWindow.ActiveShell?.ShowToast("请先导入符合尺寸规则的照片。", ToastSeverity.Warning);
             return;
         }
 
-        PhotoLayoutGroup[] ungrouped = groups.Where(group => group.Photos.Count == 1).ToArray();
         string? outputDirectory = CurrentOutputDirectory();
         if (string.IsNullOrWhiteSpace(outputDirectory))
         {
             Feedback.Text = "请先导入照片，再选择输出位置。";
             return;
         }
-        if (ungrouped.Length > 0)
-        {
-            string message = $"画布中有 {ungrouped.Sum(group => group.Photos.Count)} 张未成组照片；仍继续导出已选组。";
-            Feedback.Text = message;
-            MainWindow.ActiveShell?.ShowToast(message, ToastSeverity.Warning);
-        }
+        PhotoLayoutBatchPlanner.ApplyLayout(_photos, _orientation);
+        PhotoLayoutGroup selected = new(Guid.NewGuid(), _photos.ToArray(), PhotoLayoutEngine.BoundsOf(_photos));
         PhotoLayoutWatermark? watermark = _watermark.TopEnabled || _watermark.BottomEnabled ? _watermark.Copy() : null;
         var staged = new List<(string TemporaryPath, string Destination)>();
         var generated = new List<string>();
@@ -1699,18 +1761,18 @@ public sealed partial class PhotoLayoutPage : Page
             {
                 staged.Clear();
                 PhotoLayoutExportSettings settings = _exportSettings.Copy();
-                string extension = settings.Format == PhotoLayoutExportFormat.Png ? ".png" : ".jpg";
-                string[] destinations = PlanOutputPaths(outputDirectory, selected.Length, extension);
+                settings.Format = PhotoLayoutExportFormat.Jpeg;
+                string[] destinations = PlanOutputPaths(outputDirectory, 1, ".jpg");
                 try
                 {
-                    for (int index = 0; index < selected.Length; index++)
+                    for (int index = 0; index < 1; index++)
                     {
                         string temporary = Path.Combine(outputDirectory, $".photolayout-{Guid.NewGuid():N}.stage");
                         staged.Add((temporary, destinations[index]));
-                        Feedback.Text = $"正在导出第 {index + 1} / {selected.Length} 组…";
+                        Feedback.Text = "正在导出拼接图…";
                         var result = await Task.Run(async () => await _exporter.ExportAsync(
-                            selected[index], temporary, settings, watermark, task.Shutdown));
-                        task.Report((index + 1) * 100.0 / selected.Length,
+                            selected, temporary, settings, watermark, task.Shutdown));
+                        task.Report(100,
                             $"{Path.GetFileName(destinations[index])} · {result.Width}×{result.Height}px");
                     }
                     break;
@@ -1754,10 +1816,8 @@ public sealed partial class PhotoLayoutPage : Page
                 generated.Add(destination);
             }
             _selectedPhotoIds.Clear();
-            string outputFormat = _exportSettings.Format == PhotoLayoutExportFormat.Png ? "PNG" : "JPG";
-            Feedback.Text = $"已导出 {generated.Count} 张 {outputFormat} 成品图；单张不超过 {_exportSettings.MaximumFileSizeMegabytes:0.##}MB。";
-            if (ungrouped.Length > 0) Feedback.Text += $" 画布另有 {ungrouped.Sum(group => group.Photos.Count)} 张未贴合照片。";
-            MainWindow.ActiveShell?.ShowToast($"拼版导出完成：{generated.Count} 张 {outputFormat}。", ToastSeverity.Success);
+            Feedback.Text = $"已导出拼接图：{Path.GetFileName(generated[0])}。";
+            MainWindow.ActiveShell?.ShowToast("拼接图导出完成。", ToastSeverity.Success);
             if (_exportSettings.OpenOutputFolder)
             {
                 try
