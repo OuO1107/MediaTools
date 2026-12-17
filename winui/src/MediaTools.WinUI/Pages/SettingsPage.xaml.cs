@@ -34,6 +34,7 @@ namespace MediaTools.WinUI.Pages
             _app = (App)Application.Current;
             _settings = _app.Settings;
             InitializeComponent();
+            InitializeParserAccountSettings();
             NavigationCacheMode = NavigationCacheMode.Required;
             UiErrorBlackBox.Attach(this, "设置");
             foreach (Button button in new[] { AccentBlueButton, AccentTealButton, AccentOrangeButton, AccentVioletButton, AccentRoseButton, AccentYellowButton })

@@ -61,6 +61,7 @@ public sealed partial class HomePage : Page
         _clock.Tick += (_, _) => ShowClock();
         _status.Tick += async (_, _) => { ShowStatus(); await RefreshAsync(); };
         Loaded += (_, _) => InstallCardMotion();
+        Loaded += async (_, _) => await TestScreenshotCapture.CaptureAsync("home");
     }
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {
@@ -341,7 +342,7 @@ public sealed partial class HomePage : Page
             Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         }
-        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, BossTile };
+        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, ParserTile, BossTile };
         int columns = Bento.ColumnDefinitions.Count;
         int rowCount = (tiles.Length + columns - 1) / columns;
         for (int i = 0; i < rowCount; i++)
@@ -391,6 +392,7 @@ public sealed partial class HomePage : Page
         Bind(LutTile, AnimateLutSplit);
         Bind(DraftTile, AnimateDraftTimeline);
         Bind(WatermarkTile, AnimateWatermarkStamp);
+        Bind(ParserTile, AnimateParserTile);
         Bind(BossTile, AnimateBossKey);
 
         FlowIngest.PointerEntered += (_, _) => StudioMotion.SpringTranslate(FlowIngest, new(0, -1.5f, 0));
@@ -433,6 +435,11 @@ public sealed partial class HomePage : Page
     {
         StudioMotion.DoubleTo(BossHiddenWindow, "Opacity", over ? 0.48 : 1, 180);
         StudioMotion.ScaleTo(BossHideIcon, over ? 1.08f : 1f, 150);
+    }
+    private void AnimateParserTile(bool over)
+    {
+        StudioMotion.ScaleTo(ParserTileIcon, over ? 1.06f : 1f, 150);
+        StudioMotion.DoubleTo(ParserTileArrow, "Opacity", over ? 1 : 0.72, 150);
     }
     private bool _framesHovered;
     private void ComputeFrameSizes(bool over, out double lw, out double lh, out double pw, out double ph)

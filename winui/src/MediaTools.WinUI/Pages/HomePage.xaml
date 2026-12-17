@@ -398,6 +398,30 @@
           </Grid>
         </Button>
 
+        <Button x:Name="ParserTile" AutomationProperties.AutomationId="HomeAssetParserTile" AutomationProperties.Name="素材解析，粘贴链接并预览下载素材" Style="{StaticResource HomeTile}" Tag="assetparser" Click="OnNavigate">
+          <Grid RowSpacing="8">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid ColumnSpacing="0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="素材解析" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="5" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Background="{ThemeResource StudioSurfaceInsetBrush}">
+                <TextBlock Text="链接下载" FontSize="12" Foreground="{ThemeResource StudioAccentBrush}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              </Border>
+              <Grid x:Name="ParserTileArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
+            </Grid>
+            <Grid x:Name="ParserTileIcon" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Center" Width="102" Height="72">
+              <Canvas Width="102" Height="72">
+                <Border Canvas.Left="4" Canvas.Top="4" Width="64" Height="50" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" />
+                <Rectangle Canvas.Left="14" Canvas.Top="16" Width="44" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioTextTertiaryBrush}" />
+                <Rectangle Canvas.Left="14" Canvas.Top="25" Width="36" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioTextTertiaryBrush}" />
+                <Ellipse Canvas.Left="69" Canvas.Top="36" Width="24" Height="24" Fill="{ThemeResource StudioAccentBrush}" Opacity="0.15" />
+                <Path Canvas.Left="73" Canvas.Top="40" Style="{StaticResource StudioLinePath}" Data="M4 8h12M12 4l4 4-4 4" Stroke="{ThemeResource StudioAccentBrush}" />
+              </Canvas>
+            </Grid>
+            <TextBlock Grid.Row="2" Text="粘贴链接，预览后下载素材" Style="{StaticResource HomeCaption}" />
+          </Grid>
+        </Button>
+
         <!-- 老板键 -->
         <Button x:Name="BossTile" AutomationProperties.AutomationId="HomeBossKeyTile" AutomationProperties.Name="老板键，查看热键与绑定窗口状态" Style="{StaticResource HomeTile}" Tag="bosskey" Click="OnNavigate">
           <Grid RowSpacing="8">
