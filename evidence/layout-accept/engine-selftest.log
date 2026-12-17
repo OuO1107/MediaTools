@@ -1,0 +1,21 @@
+PASS 1 固定比例裁切不拉伸照片
+PASS 2 切换裁切比例保持中心位置
+PASS 3 等比例缩放保持裁切比例
+PASS 4 自由裁切解除比例锁定
+PASS 5 自由旋转角度归一化
+PASS 6 Right 方向识别
+PASS 7 Right 无缝落位
+PASS 8 Left 方向识别
+PASS 9 Left 无缝落位
+PASS 10 Down 方向识别
+PASS 11 Down 无缝落位
+PASS 12 Up 方向识别
+PASS 13 Up 无缝落位
+PASS 14 贴合照片自动成组
+PASS 15 拖开照片拆组
+PASS 16 识别横向接缝
+PASS 17 横向插入让位且无缝
+PASS 18 识别纵向接缝
+PASS 19 纵向插入让位且无缝
+PASS 20 不同尺寸照片沿边居中吸附
+PASS_PHOTO_LAYOUT_ENGINE checks=20
