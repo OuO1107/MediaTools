@@ -9,11 +9,13 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using MediaTools.Core;
 using MediaTools.Services.PhotoLayout;
+using MediaTools.Services.Watermark;
 using MediaTools.Windows.PhotoLayout;
 using MediaTools.Windows.Watermark;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -35,24 +37,41 @@ public sealed partial class PhotoLayoutPage : Page
     private static readonly string[] ImageExtensions = [".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif"];
     private static readonly Regex NaturalParts = new(@"(\d+)", RegexOptions.CultureInvariant);
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private const int MaximumHistoryItems = 80;
+    private static readonly CropPreset[] CropPresets =
+    [
+        new("原", -1), new("自由", 0), new("1:1", 1), new("4:3", 4d / 3), new("3:2", 3d / 2),
+        new("16:9", 16d / 9), new("9:16", 9d / 16), new("21:9", 21d / 9), new("2:3", 2d / 3), new("3:4", 3d / 4)
+    ];
 
     private readonly List<PhotoLayoutPhoto> _photos;
     private readonly Dictionary<Guid, PhotoVisual> _visuals = [];
     private readonly List<GroupVisual> _groupVisuals = [];
     private readonly HashSet<Guid> _selectedPhotoIds = [];
     private readonly HashSet<Guid> _previewLoaded = [];
+    private readonly List<string> _undoHistory = [];
+    private readonly List<string> _redoHistory = [];
+    private readonly List<WatermarkSourceEntry> _watermarkSources = [];
     private readonly WicPhotoLayoutExporter _exporter = new();
     private readonly string _statePath = Path.Combine(AppPaths.AppFolder, "photo-layout.json");
+    private readonly string _watermarkStatePath = Path.Combine(AppPaths.AppFolder, "photo-layout-watermark.json");
+    private readonly PhotoLayoutWatermark _watermark;
     private PhotoLayoutDragState? _drag;
     private double _zoom = 0.5;
     private double _originX;
     private double _originY;
     private bool _spacePressed;
+    private bool _controlPressed;
     private bool _busy;
+    private bool _watermarkSyncing;
+    private bool _draggingWatermarkSplit;
+    private uint _watermarkSplitPointerId;
 
-    private enum DragKind { MovePhoto, MoveGroup, ResizeFrame, PanImage, PanCanvas }
+    private enum DragKind { MovePhoto, MoveGroup, ResizeFrame, PanImage, RotatePhoto, PanCanvas }
     [Flags]
     private enum ResizeEdges { None = 0, Left = 1, Right = 2, Top = 4, Bottom = 8 }
+    private sealed record CropPreset(string Label, double Ratio);
+    private sealed record WatermarkSourceEntry(string Label, string Path, double Opacity);
 
     private sealed class PhotoVisual
     {
@@ -63,6 +82,8 @@ public sealed partial class PhotoLayoutPage : Page
         internal Border LabelBackground { get; } = new() { Height = 22, Padding = new Thickness(5, 1, 5, 1), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
         internal TextBlock Label { get; } = new() { FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         internal TextBlock Missing { get; } = new() { Text = "原图不可用", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+        internal Canvas RotationLayer { get; } = new() { IsHitTestVisible = true };
+        internal List<Border> RotationHandles { get; } = [];
     }
 
     private sealed class GroupVisual(Button frame, Guid[] photoIds)
@@ -85,6 +106,9 @@ public sealed partial class PhotoLayoutPage : Page
         internal required double StartHeight { get; init; }
         internal required double StartOffsetX { get; init; }
         internal required double StartOffsetY { get; init; }
+        internal required double StartRotation { get; init; }
+        internal required double StartAngle { get; init; }
+        internal required string StartSnapshot { get; init; }
         internal required Point StartLocal { get; init; }
         internal required ResizeEdges Edges { get; init; }
         internal Point LastCanvas { get; set; }
@@ -93,10 +117,15 @@ public sealed partial class PhotoLayoutPage : Page
 
     public PhotoLayoutPage()
     {
+        _watermark = LoadWatermarkState();
         InitializeComponent();
         UiErrorBlackBox.Attach(this, "照片拼版");
         NavigationCacheMode = NavigationCacheMode.Required;
         _photos = LoadState();
+        BuildCropPresetButtons();
+        LoadWatermarkSources();
+        LoadWatermarkControls();
+        WatermarkPreview.SizeChanged += OnWatermarkPreviewSizeChanged;
         CanvasScroll.SizeChanged += OnViewportSizeChanged;
         ActualThemeChanged += (_, _) => RefreshScene();
         RefreshScene();
@@ -132,6 +161,135 @@ public sealed partial class PhotoLayoutPage : Page
         {
             MediaTools.Core.Logging.AppLog.Warn("照片拼版", "画布状态读取失败：" + error.Message);
             return [];
+        }
+    }
+
+    private static PhotoLayoutWatermark LoadWatermarkState()
+    {
+        string path = Path.Combine(AppPaths.AppFolder, "photo-layout-watermark.json");
+        if (!File.Exists(path)) return new();
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (stream.Length > 1024 * 1024) throw new InvalidDataException("拼版水印设置超过安全大小限制。");
+            PhotoLayoutWatermark settings = JsonSerializer.Deserialize<PhotoLayoutWatermark>(stream, JsonOptions) ?? new();
+            settings.Normalize();
+            return settings;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "水印设置读取失败：" + error.Message);
+            return new();
+        }
+    }
+
+    private void BuildCropPresetButtons()
+    {
+        for (int index = 0; index < CropPresets.Length; index++)
+        {
+            CropPreset preset = CropPresets[index];
+            double ratio = preset.Ratio < 0 ? 4d / 3 : preset.Ratio > 0 ? preset.Ratio : 3d / 2;
+            double width = Math.Min(33, 24 * Math.Sqrt(ratio));
+            double height = width / ratio;
+            if (height > 23) { height = 23; width = height * ratio; }
+            var shape = new Border
+            {
+                Width = Math.Max(14, width),
+                Height = Math.Max(14, height),
+                BorderBrush = Brush("StudioTextSecondaryBrush"),
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = preset.Label,
+                    FontSize = preset.Label.Length > 3 ? 8 : 9,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextAlignment = TextAlignment.Center
+                }
+            };
+            var button = new Button
+            {
+                Height = 42,
+                MinWidth = 0,
+                Padding = new Thickness(1),
+                Style = (Style)Application.Current.Resources["StudioGhostButtonStyle"],
+                Content = shape,
+                Tag = preset
+            };
+            button.Click += (_, _) => ApplyCropPreset(preset);
+            ToolTipService.SetToolTip(button, preset.Ratio < 0 ? "原比例" : preset.Ratio == 0 ? "自由裁切" : preset.Label);
+            AutomationProperties.SetAutomationId(button, "PhotoLayoutCrop_" + (index + 1));
+            AutomationProperties.SetName(button, preset.Ratio < 0 ? "原比例" : preset.Ratio == 0 ? "自由裁切" : preset.Label);
+            Grid.SetColumn(button, index % 5);
+            Grid.SetRow(button, index / 5);
+            CropPresetPanel.Children.Add(button);
+        }
+    }
+
+    private void LoadWatermarkSources()
+    {
+        _watermarkSyncing = true;
+        _watermarkSources.Clear();
+        WatermarkOptions options = ((App)Application.Current).Settings.Snapshot.Watermark;
+        foreach (WatermarkPreset preset in options.Presets)
+        {
+            AddWatermarkSource(preset, false);
+            AddWatermarkSource(preset, true);
+        }
+        if (!string.IsNullOrWhiteSpace(_watermark.SourcePath) && File.Exists(_watermark.SourcePath)
+            && !_watermarkSources.Any(source => string.Equals(source.Path, _watermark.SourcePath, StringComparison.OrdinalIgnoreCase)))
+            _watermarkSources.Add(new("导入水印 · " + Path.GetFileName(_watermark.SourcePath), _watermark.SourcePath, _watermark.Opacity));
+
+        WatermarkSources.ItemsSource = _watermarkSources;
+        WatermarkSourceEntry? selected = _watermarkSources.FirstOrDefault(source =>
+            string.Equals(source.Path, _watermark.SourcePath, StringComparison.OrdinalIgnoreCase));
+        WatermarkSources.SelectedItem = selected;
+        _watermarkSyncing = false;
+    }
+
+    private void AddWatermarkSource(WatermarkPreset preset, bool portrait)
+    {
+        string path = WatermarkPresetStore.FilePath(preset, portrait);
+        if (path.Length == 0 || !File.Exists(path)) return;
+        string orientation = portrait ? "竖版" : "横版";
+        _watermarkSources.Add(new(preset.Name + " · " + orientation, path, preset.Opacity));
+    }
+
+    private void LoadWatermarkControls()
+    {
+        _watermark.Normalize();
+        _watermarkSyncing = true;
+        WatermarkTopEnabled.IsChecked = _watermark.TopEnabled;
+        WatermarkBottomEnabled.IsChecked = _watermark.BottomEnabled;
+        WatermarkWidth.Value = _watermark.WidthPercent;
+        WatermarkTopX.Value = _watermark.TopXPercent;
+        WatermarkTopY.Value = _watermark.TopYPercent;
+        WatermarkBottomX.Value = _watermark.BottomXPercent;
+        WatermarkBottomY.Value = _watermark.BottomYPercent;
+        _watermarkSyncing = false;
+        UpdateWatermarkPreview();
+        UpdateWatermarkSourceAvailability();
+    }
+
+    private void SaveWatermarkState()
+    {
+        try
+        {
+            _watermark.Normalize();
+            string directory = Path.GetDirectoryName(_watermarkStatePath)!;
+            Directory.CreateDirectory(directory);
+            if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_watermarkStatePath))
+                throw new IOException("测试隔离模式禁止写入测试目录外的水印设置。");
+            string temporary = _watermarkStatePath + ".tmp";
+            File.WriteAllText(temporary, JsonSerializer.Serialize(_watermark, JsonOptions));
+            File.Move(temporary, _watermarkStatePath, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            Feedback.Text = "水印设置未能自动保存：" + error.Message;
+            MainWindow.ActiveShell?.ShowToast("拼版水印设置未能保存。", ToastSeverity.Error, error.Message);
         }
     }
 
@@ -376,6 +534,26 @@ public sealed partial class PhotoLayoutPage : Page
         visual.Root.Children.Add(visual.Frame);
         visual.Root.Children.Add(visual.LabelBackground);
         visual.Root.Children.Add(visual.Missing);
+        visual.Root.Children.Add(visual.RotationLayer);
+        for (int index = 0; index < 4; index++)
+        {
+            var handle = new Border
+            {
+                Width = 11,
+                Height = 11,
+                CornerRadius = new CornerRadius(6),
+                Background = Brush("StudioAccentBrush"),
+                BorderBrush = Brush("StudioSurfaceCardBrush"),
+                BorderThickness = new Thickness(1),
+                Tag = photo.Id
+            };
+            handle.PointerPressed += OnRotationHandlePressed;
+            ToolTipService.SetToolTip(handle, "拖动旋转");
+            AutomationProperties.SetName(handle, "照片旋转手柄");
+            AutomationProperties.SetAutomationId(handle, $"PhotoLayoutRotate_{index + 1}_{photo.Id:N}");
+            visual.RotationLayer.Children.Add(handle);
+            visual.RotationHandles.Add(handle);
+        }
         AutomationProperties.SetName(visual.Root, Path.GetFileName(photo.SourcePath));
         AutomationProperties.SetAutomationId(visual.Root, "PhotoLayoutPhoto_" + photo.Id.ToString("N"));
         visual.Root.PointerPressed += OnPhotoPointerPressed;
@@ -430,6 +608,8 @@ public sealed partial class PhotoLayoutPage : Page
         visual.Root.Height = height;
         visual.ImageLayer.Width = width;
         visual.ImageLayer.Height = height;
+        visual.RotationLayer.Width = width;
+        visual.RotationLayer.Height = height;
         visual.Root.Clip = new RectangleGeometry { Rect = new Rect(0, 0, width, height) };
         visual.ImageLayer.Clip = new RectangleGeometry { Rect = new Rect(0, 0, width, height) };
         Canvas.SetLeft(visual.Root, (photo.X - _originX) * _zoom);
@@ -449,8 +629,24 @@ public sealed partial class PhotoLayoutPage : Page
         double panY = Math.Max(0, imageHeight - height) / 2 * Math.Clamp(photo.ImageOffsetY, -1, 1);
         visual.Image.Width = imageWidth;
         visual.Image.Height = imageHeight;
+        visual.Image.RenderTransformOrigin = new Point(0.5, 0.5);
+        visual.Image.RenderTransform = new RotateTransform { Angle = PhotoLayoutEngine.NormalizeRotation(photo.RotationDegrees) };
         Canvas.SetLeft(visual.Image, (width - imageWidth) / 2 - panX);
         Canvas.SetTop(visual.Image, (height - imageHeight) / 2 - panY);
+
+        bool showRotationHandles = _selectedPhotoIds.Count == 1 && _selectedPhotoIds.Contains(photo.Id) && !_busy;
+        visual.RotationLayer.Visibility = showRotationHandles ? Visibility.Visible : Visibility.Collapsed;
+        visual.RotationLayer.IsHitTestVisible = showRotationHandles;
+        if (showRotationHandles)
+        {
+            Point[] corners = [new(0, 0), new(width, 0), new(0, height), new(width, height)];
+            for (int index = 0; index < visual.RotationHandles.Count; index++)
+            {
+                Border handle = visual.RotationHandles[index];
+                Canvas.SetLeft(handle, corners[index].X - handle.Width / 2);
+                Canvas.SetTop(handle, corners[index].Y - handle.Height / 2);
+            }
+        }
     }
 
     private void RenderGroupFrame(GroupVisual visual, PhotoLayoutGroup group)
@@ -513,6 +709,9 @@ public sealed partial class PhotoLayoutPage : Page
                 visual.LabelBackground.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
                 visual.Frame.BorderBrush = Brush(selected ? "StudioAccentBrush" : "StudioBorderStrongBrush");
                 visual.Frame.BorderThickness = new Thickness(selected ? 2 : 1);
+                bool showRotationHandles = selected && group.Photos.Count == 1 && !_busy;
+                visual.RotationLayer.Visibility = showRotationHandles ? Visibility.Visible : Visibility.Collapsed;
+                visual.RotationLayer.IsHitTestVisible = showRotationHandles;
             }
             GroupVisual? frame = _groupVisuals.FirstOrDefault(candidate => candidate.PhotoIds.Any(id => group.Photos.Any(photo => photo.Id == id)));
             if (frame is not null)
@@ -544,7 +743,249 @@ public sealed partial class PhotoLayoutPage : Page
         ExportButton.IsEnabled = _photos.Count > 0 && !_busy;
         ClearButton.IsEnabled = _photos.Count > 0 && !_busy;
         PickPhotos.IsEnabled = PickFolder.IsEnabled = FitButton.IsEnabled = !_busy;
+        UpdateEditorControls(groups);
+        UpdateUndoButtons();
     }
+
+    private PhotoLayoutPhoto? EditablePhoto(IReadOnlyList<PhotoLayoutGroup> groups)
+    {
+        if (_selectedPhotoIds.Count != 1) return null;
+        Guid id = _selectedPhotoIds.First();
+        PhotoLayoutGroup? group = groups.FirstOrDefault(item => item.Photos.Any(photo => photo.Id == id));
+        return group?.Photos.Count == 1 ? group.Photos[0] : null;
+    }
+
+    private void UpdateEditorControls(IReadOnlyList<PhotoLayoutGroup> groups)
+    {
+        PhotoLayoutPhoto? photo = EditablePhoto(groups);
+        bool enabled = photo is not null && !_busy;
+        EditHint.Text = photo is null
+            ? "先选中一张未贴合的照片。"
+            : $"正在编辑：{Path.GetFileName(photo.SourcePath)}";
+        foreach (Button button in CropPresetPanel.Children.OfType<Button>()) button.IsEnabled = enabled;
+        ScalePhotoDownButton.IsEnabled = ScalePhotoUpButton.IsEnabled = enabled;
+        RotationValue.Text = photo is null ? "旋转 —" : $"旋转 {PhotoLayoutEngine.NormalizeRotation(photo.RotationDegrees):0.#}°";
+        ResetRotationButton.IsEnabled = enabled && Math.Abs(photo!.RotationDegrees % 360) > 0.01;
+        UpdateWatermarkSourceAvailability();
+    }
+
+    private void UpdateWatermarkSourceAvailability()
+    {
+        bool sourceReady = !string.IsNullOrWhiteSpace(_watermark.SourcePath) && File.Exists(_watermark.SourcePath);
+        WatermarkTopEnabled.IsEnabled = sourceReady && !_busy;
+        WatermarkBottomEnabled.IsEnabled = sourceReady && !_busy;
+        WatermarkSources.IsEnabled = !_busy;
+        WatermarkWidth.IsEnabled = sourceReady && !_busy;
+        WatermarkTopX.IsEnabled = WatermarkTopY.IsEnabled = WatermarkBottomX.IsEnabled = WatermarkBottomY.IsEnabled = sourceReady && !_busy;
+        if (!sourceReady && (_watermark.TopEnabled || _watermark.BottomEnabled))
+        {
+            _watermark.TopEnabled = false;
+            _watermark.BottomEnabled = false;
+            if (WatermarkTopEnabled is not null) WatermarkTopEnabled.IsChecked = false;
+            if (WatermarkBottomEnabled is not null) WatermarkBottomEnabled.IsChecked = false;
+        }
+    }
+
+    private void OnWatermarkSourceChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_watermarkSyncing || WatermarkSources.SelectedItem is not WatermarkSourceEntry source) return;
+        _watermark.SourcePath = source.Path;
+        _watermark.Opacity = source.Opacity;
+        UpdateWatermarkPreview();
+        UpdateWatermarkSourceAvailability();
+        SaveWatermarkState();
+    }
+
+    private async void OnImportWatermark(object sender, RoutedEventArgs args)
+    {
+        if (_busy) return;
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+        foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(MainWindow.ActiveShell!));
+        StorageFile? file = await picker.PickSingleFileAsync();
+        if (file is null) return;
+        try
+        {
+            await WicImageProbe.ReadAsync(file.Path, default);
+            _watermark.SourcePath = file.Path;
+            _watermark.Opacity = 1;
+            _watermark.TopEnabled = false;
+            _watermark.BottomEnabled = false;
+            LoadWatermarkSources();
+            WatermarkSources.SelectedItem = _watermarkSources.FirstOrDefault(source =>
+                string.Equals(source.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+            LoadWatermarkControls();
+            SaveWatermarkState();
+            Feedback.Text = "水印图片已载入；可拖动分割线拆分上下部分。";
+        }
+        catch (Exception error)
+        {
+            Feedback.Text = "无法读取这张水印图片：" + error.Message;
+            MainWindow.ActiveShell?.ShowToast("水印图片读取失败。", ToastSeverity.Warning, error.Message);
+        }
+    }
+
+    private void OnWatermarkEnabledChanged(object sender, RoutedEventArgs args)
+    {
+        if (_watermarkSyncing) return;
+        _watermark.TopEnabled = WatermarkTopEnabled.IsChecked == true;
+        _watermark.BottomEnabled = WatermarkBottomEnabled.IsChecked == true;
+        SaveWatermarkState();
+    }
+
+    private void OnWatermarkPlacementChanged(object sender, RangeBaseValueChangedEventArgs args)
+    {
+        if (_watermarkSyncing) return;
+        _watermark.WidthPercent = WatermarkWidth.Value;
+        _watermark.TopXPercent = WatermarkTopX.Value;
+        _watermark.TopYPercent = WatermarkTopY.Value;
+        _watermark.BottomXPercent = WatermarkBottomX.Value;
+        _watermark.BottomYPercent = WatermarkBottomY.Value;
+        SaveWatermarkState();
+    }
+
+    private void OnWatermarkPreviewSizeChanged(object sender, SizeChangedEventArgs args) => UpdateWatermarkPreview();
+
+    private void UpdateWatermarkPreview()
+    {
+        if (WatermarkPreviewImage is null || WatermarkSplitLine is null || WatermarkPreview is null) return;
+        double width = Math.Max(0, WatermarkPreview.ActualWidth);
+        double height = Math.Max(0, WatermarkPreview.ActualHeight);
+        WatermarkPreviewImage.Width = width;
+        WatermarkPreviewImage.Height = height;
+        WatermarkPreviewImage.Source = !string.IsNullOrWhiteSpace(_watermark.SourcePath) && File.Exists(_watermark.SourcePath)
+            ? new BitmapImage { UriSource = new Uri(Path.GetFullPath(_watermark.SourcePath)) }
+            : null;
+        WatermarkSplitLine.Width = width;
+        Canvas.SetLeft(WatermarkSplitLine, 0);
+        Canvas.SetTop(WatermarkSplitLine, height * _watermark.SplitRatio - WatermarkSplitLine.Height / 2);
+        WatermarkSplitLine.Visibility = WatermarkPreviewImage.Source is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OnWatermarkPreviewPressed(object sender, PointerRoutedEventArgs args)
+    {
+        if (_busy || !File.Exists(_watermark.SourcePath) || WatermarkPreview.ActualHeight <= 0
+            || !args.GetCurrentPoint(WatermarkPreview).Properties.IsLeftButtonPressed)
+            return;
+        Point point = args.GetCurrentPoint(WatermarkPreview).Position;
+        if (Math.Abs(point.Y - WatermarkPreview.ActualHeight * _watermark.SplitRatio) > 14) return;
+        if (!WatermarkPreview.CapturePointer(args.Pointer)) return;
+        _draggingWatermarkSplit = true;
+        _watermarkSplitPointerId = args.Pointer.PointerId;
+        UpdateWatermarkSplit(point.Y);
+        args.Handled = true;
+    }
+
+    private void OnWatermarkPreviewMoved(object sender, PointerRoutedEventArgs args)
+    {
+        if (!_draggingWatermarkSplit || args.Pointer.PointerId != _watermarkSplitPointerId) return;
+        UpdateWatermarkSplit(args.GetCurrentPoint(WatermarkPreview).Position.Y);
+        args.Handled = true;
+    }
+
+    private void OnWatermarkPreviewReleased(object sender, PointerRoutedEventArgs args)
+    {
+        if (!_draggingWatermarkSplit || args.Pointer.PointerId != _watermarkSplitPointerId) return;
+        _draggingWatermarkSplit = false;
+        WatermarkPreview.ReleasePointerCapture(args.Pointer);
+        SaveWatermarkState();
+        args.Handled = true;
+    }
+
+    private void UpdateWatermarkSplit(double y)
+    {
+        _watermark.SplitRatio = Math.Clamp(y / Math.Max(1, WatermarkPreview.ActualHeight), 0.05, 0.95);
+        Canvas.SetTop(WatermarkSplitLine, WatermarkPreview.ActualHeight * _watermark.SplitRatio - WatermarkSplitLine.Height / 2);
+    }
+
+    private string SnapshotPhotos() => JsonSerializer.Serialize(_photos, JsonOptions);
+
+    private void RecordUndo(string snapshot)
+    {
+        if (string.IsNullOrWhiteSpace(snapshot)) return;
+        _undoHistory.Add(snapshot);
+        if (_undoHistory.Count > MaximumHistoryItems) _undoHistory.RemoveAt(0);
+        _redoHistory.Clear();
+        UpdateUndoButtons();
+    }
+
+    private void UpdateUndoButtons()
+    {
+        UndoButton.IsEnabled = !_busy && _undoHistory.Count > 0;
+        RedoButton.IsEnabled = !_busy && _redoHistory.Count > 0;
+    }
+
+    private void Undo() => ApplyHistory(_undoHistory, _redoHistory);
+    private void Redo() => ApplyHistory(_redoHistory, _undoHistory);
+
+    private void ApplyHistory(List<string> from, List<string> to)
+    {
+        if (_busy || from.Count == 0) return;
+        string current = SnapshotPhotos();
+        string snapshot = from[^1];
+        from.RemoveAt(from.Count - 1);
+        to.Add(current);
+        try
+        {
+            List<PhotoLayoutPhoto> restored = JsonSerializer.Deserialize<List<PhotoLayoutPhoto>>(snapshot, JsonOptions) ?? [];
+            _photos.Clear();
+            _photos.AddRange(restored);
+            _selectedPhotoIds.RemoveWhere(id => !_photos.Any(photo => photo.Id == id));
+            RefreshScene();
+            SaveState();
+            _ = LoadPreviewsAsync(_photos.Where(photo => !_previewLoaded.Contains(photo.Id)).ToArray());
+            Feedback.Text = from == _undoHistory ? "已撤销。" : "已重做。";
+        }
+        catch (JsonException error)
+        {
+            from.Add(snapshot);
+            to.RemoveAt(to.Count - 1);
+            Feedback.Text = "无法恢复这一步操作：" + error.Message;
+        }
+        UpdateUndoButtons();
+    }
+
+    private void ApplyCropPreset(CropPreset preset)
+    {
+        PhotoLayoutPhoto? photo = EditablePhoto(GetGroups());
+        if (_busy || photo is null) return;
+        double ratio = preset.Ratio < 0
+            ? photo.PixelWidth > 0 && photo.PixelHeight > 0 ? (double)photo.PixelWidth / photo.PixelHeight : photo.Width / photo.Height
+            : preset.Ratio;
+        string snapshot = SnapshotPhotos();
+        PhotoLayoutEngine.SetCropAspectRatio(photo, ratio);
+        RecordUndo(snapshot);
+        RefreshScene();
+        SaveState();
+        Feedback.Text = preset.Ratio == 0 ? "已切换为自由裁切。" : $"已应用 {preset.Label} 裁切比例。";
+    }
+
+    private void ScaleSelectedPhoto(double factor)
+    {
+        PhotoLayoutPhoto? photo = EditablePhoto(GetGroups());
+        if (_busy || photo is null) return;
+        string snapshot = SnapshotPhotos();
+        PhotoLayoutEngine.ScalePhoto(photo, factor);
+        RecordUndo(snapshot);
+        RefreshScene();
+        SaveState();
+    }
+
+    private void OnScalePhotoDown(object sender, RoutedEventArgs args) => ScaleSelectedPhoto(0.9);
+    private void OnScalePhotoUp(object sender, RoutedEventArgs args) => ScaleSelectedPhoto(1.1);
+
+    private void OnResetRotation(object sender, RoutedEventArgs args)
+    {
+        PhotoLayoutPhoto? photo = EditablePhoto(GetGroups());
+        if (_busy || photo is null || Math.Abs(photo.RotationDegrees % 360) < 0.01) return;
+        RecordUndo(SnapshotPhotos());
+        photo.RotationDegrees = 0;
+        RefreshScene();
+        SaveState();
+    }
+
+    private void OnUndo(object sender, RoutedEventArgs args) => Undo();
+    private void OnRedo(object sender, RoutedEventArgs args) => Redo();
 
     private IReadOnlyList<PhotoLayoutGroup> GetGroups() => PhotoLayoutEngine.GetGroups(_photos);
 
@@ -625,10 +1066,33 @@ public sealed partial class PhotoLayoutPage : Page
             StartHeight = photo.Height,
             StartOffsetX = photo.ImageOffsetX,
             StartOffsetY = photo.ImageOffsetY,
+            StartRotation = photo.RotationDegrees,
+            StartAngle = AngleAt(local, photo.Width, photo.Height),
+            StartSnapshot = SnapshotPhotos(),
             StartLocal = local,
             Edges = edges
         };
     }
+
+    private void OnRotationHandlePressed(object sender, PointerRoutedEventArgs args)
+    {
+        if (_busy || sender is not Border handle || handle.Tag is not Guid id
+            || _visuals.GetValueOrDefault(id) is not PhotoVisual visual
+            || _photos.FirstOrDefault(photo => photo.Id == id) is not PhotoLayoutPhoto photo
+            || GetGroups().FirstOrDefault(group => group.Photos.Any(item => item.Id == id)) is not PhotoLayoutGroup group
+            || group.Photos.Count != 1)
+            return;
+        if (!args.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+        SelectGroup(group, false);
+        BeginDrag(visual.Root, args, photo, DragKind.RotatePhoto, ResizeEdges.None, group.Photos);
+        args.Handled = true;
+    }
+
+    private static double AngleAt(Point point, double width, double height) =>
+        Math.Atan2(point.Y - height / 2, point.X - width / 2) * 180 / Math.PI;
+
+    private static double SignedAngleDelta(double angle) =>
+        angle > 180 ? angle - 360 : angle < -180 ? angle + 360 : angle;
 
     private void OnPhotoPointerMoved(object sender, PointerRoutedEventArgs args) => UpdateDrag(args);
 
@@ -679,6 +1143,12 @@ public sealed partial class PhotoLayoutPage : Page
                     photo.ImageOffsetX = Math.Clamp(drag.StartOffsetX - (local.X - drag.StartLocal.X) / maxX, -1, 1);
                     photo.ImageOffsetY = Math.Clamp(drag.StartOffsetY - (local.Y - drag.StartLocal.Y) / maxY, -1, 1);
                     break;
+                case DragKind.RotatePhoto:
+                    Point rotatePoint = args.GetCurrentPoint(drag.Source).Position;
+                    double angle = AngleAt(rotatePoint, drag.StartWidth, drag.StartHeight);
+                    photo.RotationDegrees = PhotoLayoutEngine.NormalizeRotation(drag.StartRotation
+                        + SignedAngleDelta(angle - drag.StartAngle));
+                    break;
             }
             RenderMovingScene();
         }
@@ -689,6 +1159,46 @@ public sealed partial class PhotoLayoutPage : Page
     {
         bool left = drag.Edges.HasFlag(ResizeEdges.Left), right = drag.Edges.HasFlag(ResizeEdges.Right);
         bool top = drag.Edges.HasFlag(ResizeEdges.Top), bottom = drag.Edges.HasFlag(ResizeEdges.Bottom);
+        if (photo.CropAspectRatio > 0)
+        {
+            double ratio = photo.CropAspectRatio;
+            double centerX = drag.StartX + drag.StartWidth / 2;
+            double centerY = drag.StartY + drag.StartHeight / 2;
+            double width;
+            double height;
+            if ((left || right) && (top || bottom))
+            {
+                double requestedWidth = Math.Max(MinimumFrameSize, drag.StartWidth + (right ? dx : -dx));
+                double requestedHeight = Math.Max(MinimumFrameSize / ratio, drag.StartHeight + (bottom ? dy : -dy));
+                if (Math.Abs(requestedWidth - drag.StartWidth) >= Math.Abs(requestedHeight - drag.StartHeight) * ratio)
+                {
+                    width = requestedWidth;
+                    height = width / ratio;
+                }
+                else
+                {
+                    height = requestedHeight;
+                    width = height * ratio;
+                }
+                photo.X = left ? drag.StartX + drag.StartWidth - width : drag.StartX;
+                photo.Y = top ? drag.StartY + drag.StartHeight - height : drag.StartY;
+            }
+            else if (left || right)
+            {
+                width = Math.Max(MinimumFrameSize, drag.StartWidth + (right ? dx : -dx));
+                height = width / ratio;
+                photo.X = left ? drag.StartX + drag.StartWidth - width : drag.StartX;
+                photo.Y = centerY - height / 2;
+            }
+            else if (top || bottom)
+            {
+                height = Math.Max(MinimumFrameSize / ratio, drag.StartHeight + (bottom ? dy : -dy));
+                width = height * ratio;
+                photo.Y = top ? drag.StartY + drag.StartHeight - height : drag.StartY;
+                photo.X = centerX - width / 2;
+            }
+            return;
+        }
         if (left)
         {
             double edge = drag.StartX + drag.StartWidth;
@@ -746,6 +1256,7 @@ public sealed partial class PhotoLayoutPage : Page
                 moving.Y = snap.Y;
             }
         }
+        if (drag.Kind != DragKind.PanCanvas) RecordUndo(drag.StartSnapshot);
         RefreshScene();
         SaveState();
     }
@@ -773,6 +1284,9 @@ public sealed partial class PhotoLayoutPage : Page
                     StartHeight = 0,
                     StartOffsetX = 0,
                     StartOffsetY = 0,
+                    StartRotation = 0,
+                    StartAngle = 0,
+                    StartSnapshot = string.Empty,
                     StartLocal = point,
                     Edges = ResizeEdges.None
                 };
@@ -794,11 +1308,25 @@ public sealed partial class PhotoLayoutPage : Page
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.Control) _controlPressed = true;
+        if (_controlPressed && args.Key == VirtualKey.Z)
+        {
+            Undo();
+            args.Handled = true;
+            return;
+        }
+        if (_controlPressed && args.Key == VirtualKey.Y)
+        {
+            Redo();
+            args.Handled = true;
+            return;
+        }
         if (args.Key == VirtualKey.Space) { _spacePressed = true; args.Handled = true; }
     }
 
     private void OnKeyUp(object sender, KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.Control) _controlPressed = false;
         if (args.Key == VirtualKey.Space) { _spacePressed = false; args.Handled = true; }
     }
 
@@ -817,8 +1345,11 @@ public sealed partial class PhotoLayoutPage : Page
         PhotoLayoutGroup? group = GetGroups().FirstOrDefault(candidate => candidate.Photos.Any(item => item.Id == id));
         if (photo is null || group is null || group.Photos.Count > 1) return;
         int delta = args.GetCurrentPoint(root).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        string snapshot = SnapshotPhotos();
         photo.ImageScale = Math.Clamp(photo.ImageScale * Math.Pow(1.1, delta / 120.0), 1, 6);
         RenderPhoto(photo);
+        RecordUndo(snapshot);
         SaveState();
         args.Handled = true;
     }
@@ -905,6 +1436,7 @@ public sealed partial class PhotoLayoutPage : Page
         PhotoLayoutGroup[] ungrouped = groups.Where(group => group.Photos.Count == 1).ToArray();
         string firstSource = selected[0].Photos[0].SourcePath;
         string outputDirectory = Path.Combine(Path.GetDirectoryName(firstSource)!, "拼版输出");
+        PhotoLayoutWatermark? watermark = _watermark.TopEnabled || _watermark.BottomEnabled ? _watermark.Copy() : null;
         var generated = new List<string>();
         SetBusy(true);
         try
@@ -917,7 +1449,7 @@ public sealed partial class PhotoLayoutPage : Page
                 int index = NextOutputIndex(outputDirectory);
                 string destination = Path.Combine(outputDirectory, $"拼版{index:00}.jpg");
                 Feedback.Text = $"正在导出第 {outputCount + 1} / {selected.Length} 组…";
-                var result = await Task.Run(async () => await _exporter.ExportJpegAsync(group, destination, task.Shutdown));
+                var result = await Task.Run(async () => await _exporter.ExportJpegAsync(group, destination, watermark, task.Shutdown));
                 generated.Add(destination);
                 task.Report((outputCount + 1) * 100.0 / selected.Length, Path.GetFileName(destination));
                 outputCount++;

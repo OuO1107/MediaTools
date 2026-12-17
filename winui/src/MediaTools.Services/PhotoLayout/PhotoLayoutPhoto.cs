@@ -14,9 +14,11 @@ public sealed class PhotoLayoutPhoto
     public double Height { get; set; }
     public int PixelWidth { get; set; }
     public int PixelHeight { get; set; }
+    public double CropAspectRatio { get; set; }
     public double ImageScale { get; set; } = 1;
     public double ImageOffsetX { get; set; }
     public double ImageOffsetY { get; set; }
+    public double RotationDegrees { get; set; }
     public double CenterX => X + Width / 2;
     public double CenterY => Y + Height / 2;
 }

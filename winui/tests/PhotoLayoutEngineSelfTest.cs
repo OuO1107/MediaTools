@@ -12,6 +12,19 @@ internal static class PhotoLayoutEngineSelfTest
 
     public static void Main()
     {
+        var crop = new PhotoLayoutPhoto { X = 10, Y = 20, Width = 160, Height = 90, PixelWidth = 160, PixelHeight = 90 };
+        PhotoLayoutEngine.SetCropAspectRatio(crop, 4d / 3);
+        Check(Math.Abs(crop.Width - 120) < 0.001 && Math.Abs(crop.Height - 90) < 0.001,
+            "固定比例裁切不拉伸照片");
+        Check(Math.Abs(crop.CenterX - 90) < 0.001 && Math.Abs(crop.CenterY - 65) < 0.001,
+            "切换裁切比例保持中心位置");
+        PhotoLayoutEngine.ScalePhoto(crop, 1.5);
+        Check(Math.Abs(crop.Width / crop.Height - 4d / 3) < 0.001, "等比例缩放保持裁切比例");
+        PhotoLayoutEngine.SetCropAspectRatio(crop, 0);
+        Check(crop.CropAspectRatio == 0, "自由裁切解除比例锁定");
+        Check(Math.Abs(PhotoLayoutEngine.NormalizeRotation(-45) - 315) < 0.001,
+            "自由旋转角度归一化");
+
         var anchor = new PhotoLayoutPhoto { X = 0, Y = 0, Width = 100, Height = 100 };
         foreach (var pair in new[]
         {
