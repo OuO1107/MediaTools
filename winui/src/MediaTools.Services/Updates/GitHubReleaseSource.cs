@@ -15,7 +15,7 @@ namespace MediaTools.Services.Updates;
 /// <summary>固定仓库、凭据仅发 GitHub API；资产重定向不携带 Authorization。</summary>
 public sealed class GitHubReleaseSource : IReleaseSource, IDisposable
 {
-    public const string Repository = "Dylan-1107/MediaTools";
+    public const string Repository = "OuO1107/MediaTools";
     public const string ReleasesPage = "https://github.com/" + Repository + "/releases";
     private readonly HttpClient _http;
     private readonly Func<string?> _readToken;

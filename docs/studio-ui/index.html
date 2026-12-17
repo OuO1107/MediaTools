@@ -857,10 +857,10 @@ input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.18)}
               <div class="li">
                 <div class="tx">
                   <b>素材工作台 <span class="tag acc" id="curVerTag" style="margin-left:6px">v2.0.0</span></b>
-                  <span id="updMetaText">win-x64 · Dylan-1107/MediaTools · 发现新版本 v2.1.0</span>
+                  <span id="updMetaText">win-x64 · OuO1107/MediaTools · 发现新版本 v2.1.0</span>
                 </div>
                 <button class="btn sm" id="bCheckUpd">检查更新</button>
-                <button class="btn sm" onclick="toast('已打开 GitHub Releases','github.com/Dylan-1107/MediaTools/releases')">发布页</button>
+                <button class="btn sm" onclick="toast('已打开 GitHub Releases','github.com/OuO1107/MediaTools/releases')">发布页</button>
               </div>
               <div class="upd-card on" id="updCard">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1331,11 +1331,11 @@ $('#bossPresets').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;
 let updBusy=false,updAbort=false,updReady=false;
 $('#bCheckUpd').onclick=async()=>{
   if(updBusy)return;
-  $('#bCheckUpd').disabled=true;$('#bCheckUpd').textContent='检查中…';$('#updMetaText').textContent='正在查询 GitHub Releases (Dylan-1107/MediaTools)…';
+  $('#bCheckUpd').disabled=true;$('#bCheckUpd').textContent='检查中…';$('#updMetaText').textContent='正在查询 GitHub Releases (OuO1107/MediaTools)…';
   await sleep(650);
   $('#bCheckUpd').disabled=false;$('#bCheckUpd').textContent='检查更新';
   if($('#curVerTag').textContent==='v2.1.0'){$('#updMetaText').textContent='win-x64 · 已是最新版本（刚刚检查）';$('#updCard').classList.remove('on');toast('已是最新版本','v2.1.0')}
-  else{$('#updMetaText').textContent='win-x64 · Dylan-1107/MediaTools · 发现新版本 v2.1.0';$('#updCard').classList.add('on');$('#updDot').style.display='';toast('发现新版本 v2.1.0','可直接在软件内下载更新')}
+  else{$('#updMetaText').textContent='win-x64 · OuO1107/MediaTools · 发现新版本 v2.1.0';$('#updCard').classList.add('on');$('#updDot').style.display='';toast('发现新版本 v2.1.0','可直接在软件内下载更新')}
 };
 $('#bSkipUpd').onclick=()=>{$('#updCard').classList.remove('on');$('#updDot').style.display='none';$('#updMetaText').textContent='win-x64 · 已跳过 v2.1.0，下次发布再提醒';toast('已跳过 v2.1.0')};
 $('#bDoUpd').onclick=async()=>{

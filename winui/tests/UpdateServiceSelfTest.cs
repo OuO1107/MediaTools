@@ -35,6 +35,8 @@ public static class UpdateServiceSelfTest
     }
     private static void Versions()
     {
+        Check(GitHubReleaseSource.Repository == "OuO1107/MediaTools", "更新固定到改名后的仓库");
+        Check(GitHubReleaseSource.ReleasesPage == "https://github.com/OuO1107/MediaTools/releases", "发布页使用改名后的仓库");
         foreach (string valid in new[] { "v1.2.3", "0.0.0", "1.2.3-rc.1+001", "999999999999999999999.2.3", "1.0.0-0" }) V(valid);
         foreach (string invalid in new[] { "1.2", "1.2.3.4", "01.2.3", "1.02.3", "1.2.3-01", "1.2.3-", "1.2.3+", " 1.2.3", "1.2.3\n", "V1.2.3", "1.2.3-a..b" })
             Check(!SemVersion.TryParse(invalid, out _), "严格拒绝非法版本");
@@ -159,7 +161,7 @@ public static class UpdateServiceSelfTest
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes("fixture")) };
         });
         using var http = new HttpClient(handler); using var source = new GitHubReleaseSource("1.0.0", () => "selftest-not-a-real-token", http);
-        await source.DownloadAssetAsync(new("asset.zip", new Uri("https://api.github.com/repos/Dylan-1107/MediaTools/releases/assets/1"), 7), Path.Combine(root, "http.bin"), null, default);
+        await source.DownloadAssetAsync(new("asset.zip", new Uri("https://api.github.com/repos/OuO1107/MediaTools/releases/assets/1"), 7), Path.Combine(root, "http.bin"), null, default);
         Check(calls[0].Auth == "Bearer selftest-not-a-real-token", "私仓 API 鉴权"); Check(calls[1].Auth is null, "重定向不泄露鉴权");
         using var publicHandler = new FixtureHandler(request => { Check(request.Headers.Authorization is null, "公开检查无需令牌"); return new(HttpStatusCode.NotFound); });
         using var publicHttp = new HttpClient(publicHandler); using var publicSource = new GitHubReleaseSource("1.0.0", () => null, publicHttp);
@@ -176,7 +178,7 @@ public static class UpdateServiceSelfTest
         });
         using var resumeHttp = new HttpClient(resumeHandler); using var resumeSource = new GitHubReleaseSource("1.0.0", () => null, resumeHttp);
         string resumed = Path.Combine(root, "resumed.bin");
-        await resumeSource.DownloadAssetAsync(new("resume.zip", new Uri("https://api.github.com/repos/Dylan-1107/MediaTools/releases/assets/2"), payload.Length), resumed, null, default);
+        await resumeSource.DownloadAssetAsync(new("resume.zip", new Uri("https://api.github.com/repos/OuO1107/MediaTools/releases/assets/2"), payload.Length), resumed, null, default);
         Check(attempts == 2 && File.ReadAllBytes(resumed).SequenceEqual(payload), "断线后无重复字节续传");
     }
     private static UpdateService New(FixtureSource source, string root, string name) => new(source, "1.0.0", Path.Combine(root, name));
