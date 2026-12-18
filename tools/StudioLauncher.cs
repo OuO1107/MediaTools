@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 internal static class StudioLauncher
 {
-    private const string Title = "素材工作台";
+    private const string Title = "MediaTools";
     private const string Family = "Microsoft.WindowsAppRuntime.2_8wekyb3d8bbwe";
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -91,7 +91,7 @@ internal static class StudioLauncher
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.SystemDefault;
         string missing = string.Join("、", new[] { dotnet ? null : ".NET 10", windows ? null : "Windows App Runtime 2.7" }.Where(name => name != null));
-        if (MessageBox.Show("此电脑需要 " + missing + "。从微软下载并安装后打开素材工作台？", Title,
+        if (MessageBox.Show("此电脑需要 " + missing + "。从微软下载并安装后打开 MediaTools？", Title,
             MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return false;
         bool ready = false;
         using (var dialog = new Form { Text = Title, Width = 420, Height = 116, StartPosition = FormStartPosition.CenterScreen,

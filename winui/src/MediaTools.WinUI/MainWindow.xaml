@@ -332,10 +332,7 @@
               <Button x:Name="TitleBarPaneToggleButton" Click="OnTitleBarPaneToggleClick" Style="{StaticResource StudioCapsuleToggleStyle}" AutomationProperties.Name="切换侧栏导航" AutomationProperties.AutomationId="TitleBarPaneToggleButton" ToolTipService.ToolTip="切换侧栏 / 顶部悬浮导航">
                 <Viewbox Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="4" Width="18" Height="16" RadiusX="3" RadiusY="3" Stroke="{ThemeResource StudioTextSecondaryBrush}" StrokeThickness="1.7" /><Path Stroke="{ThemeResource StudioTextSecondaryBrush}" StrokeThickness="1.7" Data="M9.5 4v16" /></Canvas></Viewbox>
               </Button>
-              <Border x:Name="AppAccentMark" Width="24" Height="24" CornerRadius="7" Background="{ThemeResource StudioAccentBrush}">
-                <Border Width="9" Height="9" CornerRadius="2.5" Background="#FFFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Border>
-              <TextBlock x:Name="AppNameText" Text="素材工作台" FontSize="13.5" FontWeight="SemiBold" TextLineBounds="Tight" Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" />
+              <TextBlock x:Name="AppNameText" Text="MediaTools" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" Margin="4,0,0,0" />
             </StackPanel>
           </Border>
           <StackPanel x:Name="BreadcrumbGroup" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center" Visibility="Collapsed">
@@ -588,8 +585,20 @@
       </Border>
     </Grid>
 
-    <Border x:Name="ToastHost" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20" Padding="12,8,14,8" CornerRadius="10" Background="{ThemeResource StudioToastBackgroundBrush}" BorderBrush="{ThemeResource StudioToastBorderBrush}" BorderThickness="1" MaxWidth="540" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="StudioToast">
-      <StackPanel Orientation="Horizontal" Spacing="8"><Border x:Name="ToastBadge" Width="20" Height="20" CornerRadius="10" Background="{ThemeResource StudioAccentBrush}"><FontIcon x:Name="ToastIcon" Glyph="&#xE73E;" FontSize="10" Foreground="{ThemeResource StudioTextOnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><StackPanel Spacing="2" VerticalAlignment="Center"><TextBlock x:Name="ToastText" TextWrapping="Wrap" MaxWidth="450" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextLineBounds="Tight" VerticalAlignment="Center" FontSize="12.5" FontWeight="Medium" /><TextBlock x:Name="ToastSubText" TextWrapping="Wrap" MaxWidth="450" FontSize="12" FontWeight="Normal" Foreground="{ThemeResource StudioTextSecondaryBrush}" Visibility="Collapsed"/></StackPanel></StackPanel>
+    <Border x:Name="ToastHost" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,16,20,24" Padding="14,10,16,10" CornerRadius="10" Background="{ThemeResource StudioToastBackgroundBrush}" BorderBrush="{ThemeResource StudioToastBorderBrush}" BorderThickness="1" MaxWidth="560" MinWidth="180" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="StudioToast">
+      <Grid ColumnSpacing="10">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Border x:Name="ToastBadge" Width="20" Height="20" CornerRadius="10" Background="{ThemeResource StudioAccentBrush}" VerticalAlignment="Top" Margin="0,1,0,0">
+          <FontIcon x:Name="ToastIcon" Glyph="&#xE73E;" FontSize="10" Foreground="{ThemeResource StudioTextOnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+          <TextBlock x:Name="ToastText" TextWrapping="Wrap" LineHeight="19" LineStackingStrategy="MaxHeight" TextLineBounds="Full" Foreground="{ThemeResource StudioTextPrimaryBrush}" FontSize="13" FontWeight="Medium" />
+          <TextBlock x:Name="ToastSubText" TextWrapping="Wrap" LineHeight="17" LineStackingStrategy="MaxHeight" TextLineBounds="Full" FontSize="12" FontWeight="Normal" Foreground="{ThemeResource StudioTextSecondaryBrush}" Visibility="Collapsed" />
+        </StackPanel>
+      </Grid>
     </Border>
   </Grid>
 </Window>

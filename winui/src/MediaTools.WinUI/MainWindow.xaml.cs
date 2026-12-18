@@ -20,7 +20,7 @@ namespace MediaTools.WinUI;
 
 public sealed partial class MainWindow : Window
 {
-    private const string ShellTitle = "素材工作台";
+    private const string ShellTitle = "MediaTools";
     private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing, _sidebarOpen;
     private bool _draining, _readyToClose;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
@@ -298,7 +298,7 @@ public sealed partial class MainWindow : Window
             _layoutReady = true;
         }
         _narrow = narrow;
-        AppNameText.Visibility = ShellRoot.ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
+        AppNameText.Visibility = Visibility.Visible;
         UpdateNavigationMode();
         CommandPanel.MaxHeight = Math.Max(180, ShellRoot.ActualHeight - 104);
         CommandResults.MaxHeight = Math.Max(100, Math.Min(440, ShellRoot.ActualHeight - 190));

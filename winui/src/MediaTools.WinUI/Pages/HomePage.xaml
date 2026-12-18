@@ -68,27 +68,27 @@
     </Style>
   </Page.Resources>
   <ScrollViewer x:Name="HomeScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
-    <Grid x:Name="PageContent" Padding="28,16,28,24">
+    <Grid x:Name="PageContent" Padding="24,10,24,16">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
       </Grid.RowDefinitions>
 
-      <Grid x:Name="GreetingGrid" Grid.Row="0" ColumnSpacing="16" RowSpacing="10" Margin="0,0,0,14">
+      <Grid x:Name="GreetingGrid" Grid.Row="0" ColumnSpacing="16" RowSpacing="6" Margin="0,0,0,10">
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-        <StackPanel Spacing="5">
+        <StackPanel Spacing="3">
           <TextBlock x:Name="DateText" Style="{StaticResource HomeLabel}" />
-          <TextBlock x:Name="Greeting" FontSize="30" CharacterSpacing="-30" LineHeight="34" LineStackingStrategy="BlockLineHeight" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"><Run x:Name="GreetingWord" /><Run Text="，" Foreground="{ThemeResource StudioTextMutedBrush}" /><Run Text="从哪一步开始" /><Run Text="？" Foreground="{ThemeResource StudioTextMutedBrush}" /></TextBlock>
+          <TextBlock x:Name="Greeting" FontSize="26" CharacterSpacing="-24" LineHeight="30" LineStackingStrategy="BlockLineHeight" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"><Run x:Name="GreetingWord" /><Run Text="，" Foreground="{ThemeResource StudioTextMutedBrush}" /><Run Text="从哪一步开始" /><Run Text="？" Foreground="{ThemeResource StudioTextMutedBrush}" /></TextBlock>
         </StackPanel>
-        <StackPanel x:Name="ClockPanel" Grid.Column="1" VerticalAlignment="Bottom" Spacing="3">
-          <TextBlock x:Name="ClockText" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="20" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextPrimaryBrush}" />
+        <StackPanel x:Name="ClockPanel" Grid.Column="1" VerticalAlignment="Bottom" Spacing="2">
+          <TextBlock x:Name="ClockText" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="18" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextPrimaryBrush}" />
           <TextBlock Text="25 FPS · 实时时间码" Style="{StaticResource HomeLabel}" HorizontalAlignment="Right" />
         </StackPanel>
       </Grid>
 
-      <local:StudioWrapPanel x:Name="Workflow" Grid.Row="1" HorizontalAlignment="Stretch" Margin="0,0,0,14">
+      <local:StudioWrapPanel x:Name="Workflow" Grid.Row="1" HorizontalAlignment="Stretch" Margin="0,0,0,10">
         <Button x:Name="FlowIngest" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowIngest" Content="插卡收卡" Tag="ingest" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
         <Button x:Name="FlowSorter" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowSorter" Content="横竖分类" Tag="sorter" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
         <Button x:Name="FlowTimeline" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowTimeline" Content="剪映转达芬奇" Tag="timeline" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
