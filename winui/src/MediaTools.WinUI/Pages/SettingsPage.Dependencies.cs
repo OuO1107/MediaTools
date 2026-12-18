@@ -43,21 +43,24 @@ public sealed partial class SettingsPage
         bool migrated = false;
         foreach (MediaToolDefinition tool in MediaDependencies.Catalog)
         {
-            if (current.ToolInstallations.ContainsKey(tool.Id)) continue;
+            if (current.ToolInstallations.TryGetValue(tool.Id, out ToolInstallationRecord? existing)
+                && !string.IsNullOrWhiteSpace(existing?.Path) && File.Exists(existing.Path))
+                continue;
             string? path = ReadConfiguredPath(current, tool.Id);
             if (string.IsNullOrWhiteSpace(path) && tool.Id == "orientation-model")
             {
                 string bundledModel = Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx");
                 if (File.Exists(bundledModel)) path = bundledModel;
             }
-            if (string.IsNullOrWhiteSpace(path) && tool.Id == "onnx-runtime")
+            if ((string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                && (tool.Id == "onnx-runtime" || tool.Id == "orientation-model"))
             {
-                global::MediaTools.Core.Logging.AppLog.Info("Settings", "开始自动探测外部工具：onnx-runtime");
-                try { path = await Task.Run(() => MediaDependencies.FindTool(tool.Id)); }
+                global::MediaTools.Core.Logging.AppLog.Info("Settings", $"开始自动探测外部工具：{tool.Id}");
+                try { path = await Task.Run(() => MediaDependencies.FindTool(tool.Id, path)); }
                 catch (Exception error)
                 {
                     global::MediaTools.Core.Logging.AppLog.Warn("Settings", $"外部工具探测失败：{tool.Id}，HRESULT=0x{error.HResult:X8}", error);
-                    _toolCards[tool.Id].Feedback.Text = "自动探测失败，请手动扫描或指定目录。";
+                    _toolCards[tool.Id].Feedback.Text = global::MediaTools.Core.AppPaths.FormatStorageError($"自动探测 {tool.DisplayName}", path, error);
                     continue;
                 }
             }
@@ -66,14 +69,14 @@ public sealed partial class SettingsPage
             {
                 global::MediaTools.Core.Logging.AppLog.Info("Settings", $"开始校验外部工具：{tool.Id} 路径={path}");
                 string version = await Task.Run(() => MediaDependencies.ValidateTool(tool.Id, path));
-                global::MediaTools.Core.Logging.AppLog.Info("Settings", $"外部工具校验通过：{tool.Id}");
+                global::MediaTools.Core.Logging.AppLog.Info("Settings", $"外部工具校验通过：{tool.Id} 路径={path}");
                 SaveInstallationRecord(current, tool, path, version);
                 migrated = true;
             }
             catch (Exception error)
             {
-                global::MediaTools.Core.Logging.AppLog.Warn("Settings", $"外部工具校验失败：{tool.Id}，HRESULT=0x{error.HResult:X8}", error);
-                _toolCards[tool.Id].Feedback.Text = "已登记路径未通过校验，请重新扫描。";
+                global::MediaTools.Core.Logging.AppLog.Warn("Settings", $"外部工具校验失败：{tool.Id} 路径={path}，HRESULT=0x{error.HResult:X8}", error);
+                _toolCards[tool.Id].Feedback.Text = global::MediaTools.Core.AppPaths.FormatStorageError($"校验 {tool.DisplayName}", path, error);
             }
         }
         if (migrated)
@@ -206,7 +209,18 @@ public sealed partial class SettingsPage
         if (sender is not Button button || button.Tag is not string id || !_toolCards.TryGetValue(id, out ToolCardView? card)) return;
         await RunToolActionAsync(card, async progress =>
         {
-            string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools", "Dependencies");
+            // 下载前先扫旧落点与清单路径（例如 Dependencies\orientation-v2.onnx），命中直接复用，不重下 80 MB、不建受限子目录。
+            string? configured = ReadConfiguredPath(_settings.Snapshot, id);
+            string? existing = await Task.Run(() => MediaDependencies.FindTool(id, configured));
+            if (existing is not null)
+            {
+                string existingVersion = await Task.Run(() => MediaDependencies.ValidateTool(id, existing));
+                SaveInstallation(card.Tool, existing, existingVersion, card);
+                card.Feedback.Text = $"已检测到本地已有文件，已直接复用：{existing}";
+                return true;
+            }
+            string cache = global::MediaTools.Core.AppPaths.ResolveWritableDependenciesDirectory(out string? fallbackNotice);
+            if (!string.IsNullOrWhiteSpace(fallbackNotice)) progress?.Report(fallbackNotice);
             string path = await MediaDependencies.DownloadToolAsync(id, cache, progress, CancellationToken.None);
             string version = await Task.Run(() => MediaDependencies.ValidateTool(id, path));
             if (id == "orientation-model")
@@ -215,6 +229,8 @@ public sealed partial class SettingsPage
                 await Task.Run(() => { using var classifier = new MediaTools.Services.Gpu.OnnxOrientationClassifier(model, false); });
             }
             SaveInstallation(card.Tool, path, version, card);
+            if (!string.IsNullOrWhiteSpace(fallbackNotice))
+                card.Feedback.Text = $"{fallbackNotice}；已就绪：{path}";
             return true;
         });
     }
@@ -250,7 +266,13 @@ public sealed partial class SettingsPage
                 return true;
             });
         }
-        catch (Exception error) { card.Feedback.Text = error.Message; RenderToolCards(); }
+        catch (Exception error)
+        {
+            card.Feedback.Text = error is IOException or UnauthorizedAccessException
+                ? global::MediaTools.Core.AppPaths.FormatStorageError($"选择 {card.Tool.DisplayName} 目录", null, error)
+                : error.Message;
+            RenderToolCards();
+        }
     }
 
     private async void OnCheckToolUpdate(object sender, RoutedEventArgs args)
@@ -296,7 +318,12 @@ public sealed partial class SettingsPage
         catch (OperationCanceledException) { card.Feedback.Text = "操作已取消。"; }
         catch (Exception error)
         {
-            card.Feedback.Text = error.Message;
+            string friendly = error is IOException or UnauthorizedAccessException
+                ? (error is IOException && error.InnerException is AggregateException
+                    ? error.Message
+                    : global::MediaTools.Core.AppPaths.FormatStorageError($"{card.Tool.DisplayName} 操作", null, error))
+                : error.Message;
+            card.Feedback.Text = friendly;
             _app.ReportRuntimeFailure($"{card.Tool.DisplayName} 工具操作失败。", error);
         }
         finally

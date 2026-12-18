@@ -16,6 +16,12 @@ namespace MediaTools.Core.Logging
         // 现在改为：单例 LogWriter（持有一个长期打开的 StreamWriter）+ 行缓冲 + 定时/定量 flush。
         private static readonly LogWriter Writer = new LogWriter();
 
+        /// <summary>当前实际落盘的日志文件路径（发生兜底切换时会指向备用目录）。</summary>
+        public static string ActiveLogPath => Writer.ActivePath;
+
+        /// <summary>最近一次日志写入异常（仅诊断用，不影响主流程）。</summary>
+        public static string LastWriteError => Writer.LastError;
+
         static AppLog()
         {
             // 缓冲写入的代价是「崩溃可能丢日志」。这里把退出 flush 做掉，把丢失窗口压到最多 1 个 flush 周期。
@@ -97,6 +103,11 @@ namespace MediaTools.Core.Logging
             private StreamWriter _writer;
             private string _path;
             private int _pending;
+            private string _lastError = string.Empty;
+            private string _fallbackNotice;
+
+            public string ActivePath { get { lock (_lock) return _path ?? string.Empty; } }
+            public string LastError { get { lock (_lock) return _lastError; } }
 
             public LogWriter()
             {
@@ -114,16 +125,34 @@ namespace MediaTools.Core.Logging
                     {
                         // 用当天路径确保 writer 已打开；若已跨天（AppPaths.LogPath 变了）则换到新文件。
                         EnsureWriter(AppPaths.LogPath);
+                        if (_writer == null) return;
                         _writer.WriteLine(line);
                         if (++_pending >= FlushThreshold)
                         {
                             FlushLocked();
                         }
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        // 出错时不能继续用一个可能已损坏的 writer：关闭并置空，下次写入时重新打开。
+                        _lastError = AppPaths.FormatStorageError("写入日志", _path, ex);
+                        System.Diagnostics.Debug.WriteLine("[AppLog] " + _lastError);
+                        // 出错时不能继续用一个可能已损坏的 writer：关闭并置空，尝试切换备用日志目录再补写本行。
                         DisposeWriterLocked();
+                        if (TryOpenFallbackWriter(ex))
+                        {
+                            try
+                            {
+                                _writer.WriteLine(line);
+                                _writer.Flush();
+                                _pending = 0;
+                            }
+                            catch (Exception retryEx)
+                            {
+                                _lastError = AppPaths.FormatStorageError("写入备用日志", _path, retryEx);
+                                System.Diagnostics.Debug.WriteLine("[AppLog] " + _lastError);
+                                DisposeWriterLocked();
+                            }
+                        }
                     }
                 }
             }
@@ -163,12 +192,54 @@ namespace MediaTools.Core.Logging
                 // 路径变了（跨天）：先落盘旧文件再换新文件，保证旧一天的最后几行不丢。
                 DisposeWriterLocked();
 
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
                 // FileMode.Append + Encoding.UTF8，与原来的 File.AppendAllText(path, text, Encoding.UTF8) 行为一致：
                 // 追加写入；文件不存在时创建，且因位置为 0 会写入 UTF-8 BOM，和原实现的新建文件行为相同。
                 FileStream fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
                 _writer = new StreamWriter(fs, Encoding.UTF8);
                 _path = path;
                 _pending = 0;
+
+                string notice = _fallbackNotice ?? AppPaths.LogFolderFallbackReason;
+                if (!string.IsNullOrEmpty(notice))
+                {
+                    _fallbackNotice = null;
+                    _writer.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff") + " [WARN] [AppLog] " + notice);
+                    _writer.Flush();
+                }
+            }
+
+            private bool TryOpenFallbackWriter(Exception cause)
+            {
+                string failedPath = _path ?? AppPaths.LogPath;
+                string today = DateTime.Now.ToString("yyyy-MM-dd");
+                foreach (string folder in AppPaths.GetLogFolderCandidates())
+                {
+                    string candidate = Path.Combine(folder, today + ".log");
+                    if (string.Equals(candidate, failedPath, StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        Directory.CreateDirectory(folder);
+                        FileStream fs = new FileStream(candidate, FileMode.Append, FileAccess.Write, FileShare.Read);
+                        string notice = AppPaths.FormatStorageError("写入原日志目录", failedPath, cause)
+                            + " 已切换至备用日志目录：" + folder;
+                        AppPaths.SwitchLogFolder(folder, notice);
+                        _writer = new StreamWriter(fs, Encoding.UTF8);
+                        _path = candidate;
+                        _pending = 0;
+                        _fallbackNotice = null;
+                        _writer.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff") + " [WARN] [AppLog] " + notice);
+                        _writer.Flush();
+                        return true;
+                    }
+                    catch (Exception nextEx)
+                    {
+                        _lastError = AppPaths.FormatStorageError("切换备用日志目录", candidate, nextEx);
+                    }
+                }
+                return false;
             }
 
             private void FlushLocked()

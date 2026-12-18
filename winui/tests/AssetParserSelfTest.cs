@@ -34,8 +34,12 @@ public static class AssetParserSelfTest
             await ApiReauthenticationFailureAsync();
             await ApiFirstLoginAsync();
             AuthEncryption(root);
+            AuthFallbackAndLegacyPriority(root);
+            StorageErrorAndAppPathsTest(root);
+            OrientationLegacyCacheReuseTest(root);
             await LocalHistoryAsync(root);
             await LocalHistoryFallbackAsync(root);
+            await LocalHistoryAllFailedMessageAsync(root);
             await RangeDownloadAsync(root);
             await IndependentToolDownloadAsync(root);
             string? realTool = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_REAL_TOOL");
@@ -216,6 +220,135 @@ public static class AssetParserSelfTest
         string utf16 = Encoding.Unicode.GetString(bytes);
         Check(!utf8.Contains(state.Email, StringComparison.Ordinal) && !utf8.Contains(state.Password, StringComparison.Ordinal), "DPAPI 文件没有账号密码明文");
         Check(!utf16.Contains(state.Email, StringComparison.Ordinal) && !utf16.Contains(state.SessionId, StringComparison.Ordinal), "DPAPI 文件没有会话明文");
+    }
+
+    private static void AuthFallbackAndLegacyPriority(string root)
+    {
+        // 1) 目录不存在自建
+        string freshDir = Path.Combine(root, "auth-fresh", "nested");
+        var freshStore = new DpapiParserAuthStore(freshDir);
+        freshStore.SaveCredentials("fresh@example.invalid", "pw-123456");
+        Check(File.Exists(Path.Combine(freshDir, "auth.dpapi")), "账号目录不存在时自动创建并落盘");
+        Check(freshStore.Load().Email == "fresh@example.invalid", "新建目录账号往返读取一致");
+
+        // 2) 主位置不可写自动 fallback 到备用目录
+        string blocker = Path.Combine(root, "auth-primary-blocker");
+        File.WriteAllText(blocker, "模拟主目录不可写");
+        string fallbackDir = Path.Combine(root, "auth-fallback");
+        var fbStore = new DpapiParserAuthStore(blocker, fallbackDir);
+        fbStore.SaveCredentials("fb@example.invalid", "pw-fallback");
+        Check(fbStore.FallbackUsed, "主账号目录不可写时标记已切换备用目录");
+        Check(!string.IsNullOrWhiteSpace(fbStore.FallbackNotice) && fbStore.FallbackNotice!.Contains(Path.GetFullPath(fallbackDir), StringComparison.OrdinalIgnoreCase),
+            "账号 fallback 提示包含实际备用路径");
+        Check(fbStore.ActivePath.StartsWith(Path.GetFullPath(fallbackDir), StringComparison.OrdinalIgnoreCase), "账号落盘到备用目录");
+        Check(new DpapiParserAuthStore(blocker, fallbackDir).Load().Email == "fb@example.invalid", "重启后 Load 识别 fallback 账号");
+
+        // 3) 旧位置优先于备用目录
+        string legacyDir = Path.Combine(root, "auth-legacy-prio");
+        string secondaryDir = Path.Combine(root, "auth-secondary-prio");
+        new DpapiParserAuthStore(legacyDir).SaveCredentials("legacy@example.invalid", "pw-legacy");
+        new DpapiParserAuthStore(secondaryDir).SaveCredentials("secondary@example.invalid", "pw-secondary");
+        var prioStore = new DpapiParserAuthStore(legacyDir, secondaryDir);
+        Check(prioStore.Load().Email == "legacy@example.invalid", "Load 优先读取旧位置账号");
+
+        // 4) 全失败返回中文人话带实际路径，不含英文 Access denied 原文
+        string blocker2 = Path.Combine(root, "auth-second-blocker");
+        File.WriteAllText(blocker2, "模拟备用目录也不可写");
+        var deadStore = new DpapiParserAuthStore(blocker, blocker2);
+        string? errMsg = null;
+        try { deadStore.SaveCredentials("x@example.invalid", "pw"); }
+        catch (IOException ex) { errMsg = ex.Message; }
+        Check(errMsg is not null && errMsg.Contains(Path.GetFullPath(blocker), StringComparison.OrdinalIgnoreCase)
+            && errMsg.Contains(Path.GetFullPath(blocker2), StringComparison.OrdinalIgnoreCase)
+            && !errMsg.Contains("Access to the path", StringComparison.OrdinalIgnoreCase),
+            "账号全路径失败抛出中文人话并含所有实际路径");
+    }
+
+    private static void StorageErrorAndAppPathsTest(string root)
+    {
+        // AggregateException 包裹 UnauthorizedAccessException 必须识别为权限问题，绝不误报磁盘空间/文件占用
+        var wrapped = new IOException(
+            "outer",
+            new AggregateException(
+                new UnauthorizedAccessException("Access to the path 'C:\\fake\\Roaming' is denied."),
+                new UnauthorizedAccessException("Access to the path 'C:\\fake\\Local' is denied.")));
+        string formatted = global::MediaTools.Core.AppPaths.FormatStorageError("写入本机解析数据", @"C:\fake\Roaming\history.json", wrapped);
+        Check(formatted.Contains("没有写入或访问权限", StringComparison.Ordinal)
+            && formatted.Contains(@"C:\fake\Roaming\history.json", StringComparison.Ordinal)
+            && !formatted.Contains("磁盘空间", StringComparison.Ordinal)
+            && !formatted.Contains("文件占用", StringComparison.Ordinal)
+            && !formatted.Contains("Access to the path", StringComparison.OrdinalIgnoreCase),
+            "IOException 包裹 UnauthorizedAccessException 准确翻译为权限问题并带路径");
+
+        // ProbeDirectoryWritable 干净不存在目录自动创建并探活通过；阻塞文件返回 false
+        string probeDir = Path.Combine(root, "probe-clean", "sub");
+        Check(global::MediaTools.Core.AppPaths.ProbeDirectoryWritable(probeDir, out Exception? probeErr) && probeErr is null,
+            "探活自动创建干净目录并确认可写");
+        string probeBlocker = Path.Combine(root, "probe-blocker-file");
+        File.WriteAllText(probeBlocker, "x");
+        Check(!global::MediaTools.Core.AppPaths.ProbeDirectoryWritable(probeBlocker, out Exception? blockErr) && blockErr is not null,
+            "探活对不可写路径返回 false 并带异常");
+    }
+
+    private static void OrientationLegacyCacheReuseTest(string root)
+    {
+        byte[] fakeModel = Encoding.UTF8.GetBytes("fake-onnx-model-bytes-for-reuse-test");
+        string fakeHash = Convert.ToHexString(SHA256.HashData(fakeModel));
+        var modelTool = new MediaToolDefinition
+        {
+            Id = "orientation-model",
+            DisplayName = "方向识别模型",
+            Kind = "model",
+            Version = "v2",
+            FileName = "orientation-v2.onnx",
+            AlternateFileNames = new[] { "orientation.onnx" },
+            DownloadUrl = "https://invalid.example/should-not-download",
+            PackageSha256 = fakeHash,
+            FileSha256 = fakeHash,
+            OfficialUrl = "https://invalid.example/",
+            LatestVersionUrl = "https://invalid.example/latest"
+        };
+
+        // 1) 旧落点 Dependencies\orientation-v2.onnx 存在 → FindExistingInCache 直接命中
+        string legacyCache = Path.Combine(root, "deps-legacy");
+        Directory.CreateDirectory(legacyCache);
+        string legacyFile = Path.Combine(legacyCache, "orientation-v2.onnx");
+        File.WriteAllBytes(legacyFile, fakeModel);
+        string? hitLegacy = MediaDependencies.FindExistingInCache(modelTool, legacyCache);
+        Check(string.Equals(hitLegacy, legacyFile, StringComparison.OrdinalIgnoreCase), "旧落点 orientation-v2.onnx 直接命中");
+
+        // 2) DownloadToolAsync 命中旧落点且哈希匹配 → 直接返回旧落点，不建 orientation-model\v2 目录、不发 HTTP 请求
+        string? downloaded = MediaDependencies.DownloadToolAsync(modelTool, legacyCache, null, CancellationToken.None).GetAwaiter().GetResult();
+        Check(string.Equals(downloaded, legacyFile, StringComparison.OrdinalIgnoreCase), "DownloadToolAsync 复用旧落点不重下");
+        Check(!Directory.Exists(Path.Combine(legacyCache, "orientation-model", "v2")),
+            "复用旧落点时不创建 orientation-model\\v2 子目录");
+
+        // 3) 清单路径 Dependencies\orientation-model\v2\orientation-v2.onnx 也能命中
+        string manifestCache = Path.Combine(root, "deps-manifest");
+        string manifestDir = Path.Combine(manifestCache, "orientation-model", "v2");
+        Directory.CreateDirectory(manifestDir);
+        string manifestFile = Path.Combine(manifestDir, "orientation-v2.onnx");
+        File.WriteAllBytes(manifestFile, fakeModel);
+        string? hitManifest = MediaDependencies.FindExistingInCache(modelTool, manifestCache);
+        Check(string.Equals(hitManifest, manifestFile, StringComparison.OrdinalIgnoreCase), "清单路径 orientation-model\\v2 也能命中");
+    }
+
+    private static async Task LocalHistoryAllFailedMessageAsync(string root)
+    {
+        string blocker1 = Path.Combine(root, "hist-blocker-1");
+        string blocker2 = Path.Combine(root, "hist-blocker-2");
+        File.WriteAllText(blocker1, "blocker1");
+        File.WriteAllText(blocker2, "blocker2");
+        var store = new ParserLocalStore(blocker1, blocker2);
+        string? message = null;
+        try { await store.SaveAsync(new ParserLocalData()); }
+        catch (IOException ex) { message = store.FormatFailureMessage(ex); }
+        Check(message is not null
+            && message.Contains(Path.GetFullPath(blocker1), StringComparison.OrdinalIgnoreCase)
+            && message.Contains(Path.GetFullPath(blocker2), StringComparison.OrdinalIgnoreCase)
+            && !message.Contains("请检查磁盘空间或文件占用", StringComparison.Ordinal)
+            && !message.Contains("Access to the path", StringComparison.OrdinalIgnoreCase),
+            "解析历史双路径全失败报真实中文原因与实际路径，不甩磁盘空间/文件占用");
     }
 
     private static async Task LocalHistoryAsync(string root)

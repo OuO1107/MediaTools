@@ -58,7 +58,7 @@ internal static class MediaToolPrompt
 
         try
         {
-            string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools", "Dependencies");
+            string cache = global::MediaTools.Core.AppPaths.ResolveWritableDependenciesDirectory(out _);
             string downloaded = await MediaDependencies.DownloadToolAsync(id, cache, null, default);
             string verified = await Task.Run(() => MediaDependencies.ValidateTool(id, downloaded));
             Save(settings, settings.Snapshot, tool, downloaded, verified);
@@ -66,12 +66,15 @@ internal static class MediaToolPrompt
         }
         catch (Exception error)
         {
+            string friendly = error is IOException or UnauthorizedAccessException
+                ? global::MediaTools.Core.AppPaths.FormatStorageError($"下载 {tool.DisplayName}", null, error)
+                : error.Message;
             var failure = new ContentDialog
             {
                 Title = tool.DisplayName + " 下载失败",
                 XamlRoot = root,
                 CloseButtonText = "关闭",
-                Content = new TextBlock { Text = error.Message, TextWrapping = TextWrapping.Wrap }
+                Content = new TextBlock { Text = friendly, TextWrapping = TextWrapping.Wrap }
             };
             await failure.ShowAsync();
             return false;

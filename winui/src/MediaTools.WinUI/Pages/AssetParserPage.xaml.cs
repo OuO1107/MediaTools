@@ -138,9 +138,10 @@ public sealed partial class AssetParserPage : Page
             }
             else await TestScreenshotCapture.CaptureAsync("assetparser");
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            ShowFeedback("本地解析历史读取失败。", InfoBarSeverity.Warning);
+            global::MediaTools.Core.Logging.AppLog.Error("AssetParser", "解析历史读取失败，路径：" + _localStore.HistoryPath, error);
+            ShowFeedback(global::MediaTools.Core.AppPaths.FormatStorageError("读取本机解析历史", _localStore.HistoryPath, error), InfoBarSeverity.Warning);
         }
     }
 
@@ -724,14 +725,22 @@ public sealed partial class AssetParserPage : Page
             bool saved = await ParserAccountDialog.ShowAsync(XamlRoot, ActualTheme, _authStore, _apiClient);
             if (saved)
             {
-                global::MediaTools.Core.Logging.AppLog.Info("AssetParser", "账号凭据已通过本机保护存储保存。");
-                ShowAccountFeedback("账号已加密保存在本机，后续解析会自动登录。", InfoBarSeverity.Success);
+                global::MediaTools.Core.Logging.AppLog.Info("AssetParser", "账号凭据已通过本机保护存储保存，路径：" + _authStore.ActivePath);
+                string message = _authStore.FallbackNotice is not null
+                    ? $"账号已加密保存至备用目录（{_authStore.ActivePath}），后续解析会自动登录。"
+                    : $"账号已加密保存在本机（{_authStore.ActivePath}），后续解析会自动登录。";
+                ShowAccountFeedback(message, InfoBarSeverity.Success);
             }
         }
         catch (Exception error)
         {
-            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"账号管理失败，HRESULT=0x{error.HResult:X8}。");
-            ShowAccountFeedback("账号管理失败，请检查填写内容后重试。", InfoBarSeverity.Error);
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"账号管理失败，路径：{_authStore.ActivePath}，HRESULT=0x{error.HResult:X8}。", error);
+            string detail = error is IOException or UnauthorizedAccessException
+                ? (error is IOException && error.InnerException is AggregateException
+                    ? error.Message
+                    : global::MediaTools.Core.AppPaths.FormatStorageError("保存账号", _authStore.ActivePath, error))
+                : "账号管理失败，请检查填写内容后重试。";
+            ShowAccountFeedback(detail, InfoBarSeverity.Error);
         }
     }
 
@@ -1168,19 +1177,16 @@ public sealed partial class AssetParserPage : Page
             await _localStore.SaveAsync(CreateSnapshot());
             if (_localStore.FallbackError is Exception fallbackError)
             {
-                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "Roaming 历史目录不可写，已切换本机备用目录：" + _localStore.HistoryPath, fallbackError);
+                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "默认历史目录不可写，已切换备用目录：" + _localStore.HistoryPath, fallbackError);
+                string notice = _localStore.FallbackNotice ?? $"历史已保存到本机备用目录：{_localStore.HistoryPath}";
                 _localStore.ClearFallbackError();
-                ShowFeedback("历史已保存到本机备用目录。", InfoBarSeverity.Warning);
+                ShowFeedback(notice, InfoBarSeverity.Warning);
             }
         }
         catch (Exception error)
         {
             global::MediaTools.Core.Logging.AppLog.Error("AssetParser", "解析历史保存失败，路径：" + _localStore.HistoryPath, error);
-            string detail = error is UnauthorizedAccessException
-                ? "本机解析数据目录没有写入权限。"
-                : error is IOException ? "本机解析数据写入失败，请检查磁盘空间或文件占用。"
-                : "本机解析数据写入失败。";
-            ShowFeedback(detail + $"（0x{error.HResult:X8}）", InfoBarSeverity.Warning);
+            ShowFeedback(_localStore.FormatFailureMessage(error), InfoBarSeverity.Warning);
         }
     }
 

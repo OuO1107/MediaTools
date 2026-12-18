@@ -388,7 +388,6 @@ namespace MediaTools.WinUI.Pages
             bool enabled = StartWithWindowsToggle.IsOn;
             _changingStartup = true;
             SettingsEditor.IsEnabled = false;
-            Action? rollback = null;
             try
             {
                 if (enabled && _settings.Snapshot.LegacyMigration is { StartupHandoffPending: true })
@@ -403,16 +402,23 @@ namespace MediaTools.WinUI.Pages
                     ShowSavedSettings();
                     return;
                 }
-                // COM 枚举/注册不占 UI 线程；期间禁用本页编辑，保存仍取最新完整快照。
-                rollback = await Task.Run(() => new StartupRegistration().SetEnabled(enabled));
-                if (SaveSettings(candidate => candidate.Startup.StartWithWindows = enabled, immediate: true)) rollback = null;
-                else await Task.Run(rollback);
-            }
-            catch (Exception error)
-            {
-                _app.ReportRuntimeFailure("自启任务未能完成配置，请检查任务计划程序权限后重试。", error);
-                ShowSavedSettings();
-                ShowError("自启配置失败，设置未更新。请检查任务计划程序权限。若回滚也失败，请在任务计划程序核对本应用任务。" + $"（0x{error.HResult:X8}）");
+                // 先落盘设置，确保自启任务异常绝不会导致“整页未保存”。
+                if (!SaveSettings(candidate => candidate.Startup.StartWithWindows = enabled, immediate: true))
+                    return;
+                StartupRegistration registration = new();
+                try
+                {
+                    await Task.Run(() => registration.SetEnabled(enabled));
+                    MainWindow.ActiveShell?.ShowToast(enabled ? "设置已保存，开机自启已启用" : "设置已保存，开机自启已关闭");
+                }
+                catch (Exception error)
+                {
+                    _app.ReportRuntimeFailure($"开机自启任务配置失败（任务：{registration.TaskName}，路径：{registration.Executable}）。", error);
+                    string detail = global::MediaTools.Core.AppPaths.FormatStorageError(
+                        $"设置已保存，但开机自启任务配置（任务：{registration.TaskName}）",
+                        registration.Executable, error);
+                    ShowError(detail + " 当前其他设置已正常保存，无需手动打开任务计划程序。", "自启任务提示");
+                }
             }
             finally
             {
@@ -441,7 +447,8 @@ namespace MediaTools.WinUI.Pages
                 // 控件内部还未完成选择，重入会留下旧索引与新按钮不一致。
                 // 等本次选择完成后，再统一回放已保存快照。
                 DispatcherQueue.TryEnqueue(() => ShowSavedSettings());
-                ShowError($"更改未保存，已恢复上次设置。请检查本地目录权限或磁盘空间后重试。（0x{error.HResult:X8}）");
+                string message = global::MediaTools.Core.AppPaths.FormatStorageError("保存设置", _settings.FilePath, error);
+                ShowError(message + " 已恢复上次保存的设置。");
                 return false;
             }
             if (appearance)

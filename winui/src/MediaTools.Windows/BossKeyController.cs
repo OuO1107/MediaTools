@@ -99,14 +99,36 @@ namespace MediaTools.Windows.BossKey
 
         private async Task TriggerScheduledTaskAsync(CancellationToken token)
         {
+            string? staleHint = null;
+            if (TryInspectScheduledTask(out string? existingCommand, out bool valid) && !valid)
+            {
+                string repaired = TryRegisterScheduledTask();
+                staleHint = existingCommand is null
+                    ? $"老板键计划任务缺失，{repaired}"
+                    : $"检测到旧任务路径失效（{existingCommand}），{repaired}";
+            }
+
             int code = await RunScheduledTaskAsync(token).ConfigureAwait(false);
             if (code == 0) return;
-            // 任务不存在 / 不是最高权限：先补一次自注册（非管理员必然被拒），再重试触发。
-            string registration = TryRegisterScheduledTask();
+            // 任务不存在 / 路径失效 / 不是最高权限：先补一次自注册，再重试触发。
+            string registration = staleHint ?? TryRegisterScheduledTask();
             token.ThrowIfCancellationRequested();
             code = await RunScheduledTaskAsync(token).ConfigureAwait(false);
             if (code != 0) throw new InvalidOperationException(
-                $"计划任务触发失败（代码{code}）；{registration}请点“启动守护”并允许 UAC 完成一次授权启动，之后开机自启才可用。");
+                $"{registration}请点一次“启动守护”并允许授权，程序会自动重建计划任务到当前路径，无需手动操作任务计划程序。（代码{code}）");
+        }
+
+        private bool TryInspectScheduledTask(out string? existingCommand, out bool valid)
+        {
+            existingCommand = null;
+            valid = false;
+            string executable;
+            try { executable = ResolveAgentPath(); }
+            catch (FileNotFoundException) { return false; }
+            if (!BossKeyTaskRegistration.TryQueryTaskXml(BossKeyTaskRegistration.TaskName, out string? xml, out _))
+                return true;
+            valid = BossKeyTaskRegistration.IsTaskPathValid(xml, executable, out existingCommand);
+            return true;
         }
 
         private async Task<int> RunScheduledTaskAsync(CancellationToken token)

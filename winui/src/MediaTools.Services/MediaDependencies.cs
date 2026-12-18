@@ -135,28 +135,59 @@ public static class MediaDependencies
     public static string ValidateTool(string id, string path)
     {
         MediaToolDefinition tool = GetTool(id);
-        if (!File.Exists(path)) throw new FileNotFoundException($"未找到 {tool.DisplayName} 文件。", path);
-        if (tool.Kind.Equals("executable", StringComparison.OrdinalIgnoreCase)
-            || tool.Kind.Equals("range-entry", StringComparison.OrdinalIgnoreCase)) return ReadExecutableVersion(tool, path);
-        if (tool.Kind.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase))
+        string fullPath = Path.GetFullPath(path);
+        if (!File.Exists(fullPath)) throw new FileNotFoundException($"未找到 {tool.DisplayName} 文件，路径：{fullPath}", fullPath);
+        try
         {
-            IntPtr library = NativeLibrary.Load(Path.GetFullPath(path));
-            try
+            if (tool.Kind.Equals("executable", StringComparison.OrdinalIgnoreCase)
+                || tool.Kind.Equals("range-entry", StringComparison.OrdinalIgnoreCase)) return ReadExecutableVersion(tool, fullPath);
+            if (tool.Kind.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase))
             {
-                if (!NativeLibrary.TryGetExport(library, "OrtGetApiBase", out _))
-                    throw new InvalidDataException("推理库缺少 OrtGetApiBase 接口。");
+                IntPtr library = NativeLibrary.Load(fullPath);
+                try
+                {
+                    if (!NativeLibrary.TryGetExport(library, "OrtGetApiBase", out _))
+                        throw new InvalidDataException($"推理库缺少 OrtGetApiBase 接口，路径：{fullPath}");
+                }
+                finally { NativeLibrary.Free(library); }
+                string version = FileVersionInfo.GetVersionInfo(fullPath).ProductVersion ?? string.Empty;
+                return string.IsNullOrWhiteSpace(version) ? tool.Version : version;
             }
-            finally { NativeLibrary.Free(library); }
-            string version = FileVersionInfo.GetVersionInfo(path).ProductVersion ?? string.Empty;
-            return string.IsNullOrWhiteSpace(version) ? tool.Version : version;
+            if (tool.Kind.Equals("model", StringComparison.OrdinalIgnoreCase))
+            {
+                using var classifier = new Gpu.OnnxOrientationClassifier(fullPath, false);
+                return string.Equals(HashFile(fullPath), tool.FileSha256, StringComparison.OrdinalIgnoreCase)
+                    ? tool.Version : "自选模型";
+            }
         }
-        if (tool.Kind.Equals("model", StringComparison.OrdinalIgnoreCase))
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            using var classifier = new Gpu.OnnxOrientationClassifier(path, false);
-            return string.Equals(HashFile(path), tool.FileSha256, StringComparison.OrdinalIgnoreCase)
-                ? tool.Version : "自选模型";
+            throw new IOException(global::MediaTools.Core.AppPaths.FormatStorageError($"校验 {tool.DisplayName}", fullPath, ex), ex);
         }
         throw new InvalidDataException($"工具清单中的类型无效：{tool.Kind}");
+    }
+
+    /// <summary>在缓存目录内同时查找旧落点（cache\文件名）与清单路径（cache\id\version\文件名）。</summary>
+    public static string? FindExistingInCache(MediaToolDefinition tool, string cacheDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(cacheDirectory)) return null;
+        string root = Path.GetFullPath(cacheDirectory);
+        string[] names = new[] { tool.FileName }.Concat(tool.AlternateFileNames).Where(n => !string.IsNullOrWhiteSpace(n)).ToArray();
+        // 先认旧落点（如 Dependencies\orientation-v2.onnx），再认清单路径（如 Dependencies\orientation-model\v2\orientation-v2.onnx）。
+        foreach (string folder in new[] { root, Path.Combine(root, tool.Id, tool.Version) })
+        {
+            foreach (string name in names)
+            {
+                string candidate = Path.Combine(folder, name);
+                try
+                {
+                    if (File.Exists(candidate)) return candidate;
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        return null;
     }
 
     public static async Task<string> DownloadToolAsync(string id, string cacheDirectory,
@@ -168,8 +199,22 @@ public static class MediaDependencies
     {
         ArgumentNullException.ThrowIfNull(tool);
         HttpClient client = httpClient ?? Client;
-        string targetDirectory = Path.Combine(Path.GetFullPath(cacheDirectory), tool.Id, tool.Version);
-        Directory.CreateDirectory(targetDirectory);
+        string cacheRoot = Path.GetFullPath(cacheDirectory);
+
+        // 先认旧落点与清单路径：命中且哈希通过时直接复用，不建 orientation-model\v2 目录、不重复下载。
+        string? existing = FindExistingInCache(tool, cacheRoot);
+        if (existing is not null && await MatchesAsync(existing, tool.FileSha256, cancellationToken).ConfigureAwait(false))
+            return existing;
+
+        string targetDirectory = Path.Combine(cacheRoot, tool.Id, tool.Version);
+        try
+        {
+            Directory.CreateDirectory(targetDirectory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException(global::MediaTools.Core.AppPaths.FormatStorageError($"准备 {tool.DisplayName} 目录", targetDirectory, ex), ex);
+        }
         string target = Path.Combine(targetDirectory, tool.FileName);
         if (File.Exists(target) && await MatchesAsync(target, tool.FileSha256, cancellationToken).ConfigureAwait(false))
             return target;
@@ -180,7 +225,7 @@ public static class MediaDependencies
             return target;
         }
 
-        string stagedPackage = Path.Combine(cacheDirectory, $"{Guid.NewGuid():N}.part");
+        string stagedPackage = Path.Combine(cacheRoot, $"{Guid.NewGuid():N}.part");
         try
         {
             await DownloadVerifiedAsync(client, tool.DownloadUrl, tool.PackageSha256, tool.DisplayName,
@@ -211,7 +256,16 @@ public static class MediaDependencies
             }
             return target;
         }
-        finally { if (File.Exists(stagedPackage)) File.Delete(stagedPackage); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && ex is not InvalidDataException)
+        {
+            throw new IOException(global::MediaTools.Core.AppPaths.FormatStorageError($"保存 {tool.DisplayName}", target, ex), ex);
+        }
+        finally
+        {
+            try { if (File.Exists(stagedPackage)) File.Delete(stagedPackage); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     public static async Task<string> GetLatestVersionAsync(string id, CancellationToken cancellationToken = default)
@@ -270,23 +324,43 @@ public static class MediaDependencies
     private static string? FindConfigured(MediaToolDefinition tool, string? configuredPath)
     {
         if (string.IsNullOrWhiteSpace(configuredPath)) return null;
-        if (File.Exists(configuredPath))
-            return IsToolFile(tool, configuredPath) ? Path.GetFullPath(configuredPath) : null;
+        try
+        {
+            if (File.Exists(configuredPath))
+                return IsToolFile(tool, configuredPath) ? Path.GetFullPath(configuredPath) : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
         return FindInDirectory(tool, configuredPath, 2);
     }
 
     private static string? FindInDirectory(MediaToolDefinition tool, string directory, int maxDepth)
     {
-        if (!Directory.Exists(directory)) return null;
+        if (string.IsNullOrWhiteSpace(directory)) return null;
+        string root;
+        try { root = Path.GetFullPath(directory); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+
+        // 先直检旧落点与清单子路径（即便目录枚举被拒，直路径 File.Exists 仍可命中）。
+        string? direct = FindExistingInCache(tool, root);
+        if (direct is not null) return direct;
+
+        bool exists;
+        try { exists = Directory.Exists(root); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        if (!exists) return null;
+
         var pending = new Queue<(string Path, int Depth)>();
-        pending.Enqueue((Path.GetFullPath(directory), 0));
+        pending.Enqueue((root, 0));
         while (pending.Count > 0)
         {
             (string current, int depth) = pending.Dequeue();
             foreach (string name in new[] { tool.FileName }.Concat(tool.AlternateFileNames))
             {
                 string candidate = Path.Combine(current, name);
-                if (File.Exists(candidate)) return candidate;
+                try { if (File.Exists(candidate)) return candidate; }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
             if (depth >= maxDepth) continue;
             try
@@ -314,11 +388,23 @@ public static class MediaDependencies
 
     private static IEnumerable<string> FixedDirectories()
     {
-        yield return AppContext.BaseDirectory;
-        yield return Path.Combine(AppContext.BaseDirectory, "tools");
-        yield return Path.Combine(AppContext.BaseDirectory, "Dependencies");
-        yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools", "Dependencies");
-        yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MediaTools", "Tools");
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var candidates = new List<string>
+        {
+            AppContext.BaseDirectory,
+            Path.Combine(AppContext.BaseDirectory, "tools"),
+            Path.Combine(AppContext.BaseDirectory, "Dependencies")
+        };
+        candidates.AddRange(global::MediaTools.Core.AppPaths.GetDependenciesCacheCandidates());
+        candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MediaTools", "Tools"));
+        foreach (string item in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(item)) continue;
+            string full;
+            try { full = Path.GetFullPath(item); }
+            catch { continue; }
+            if (seen.Add(full)) yield return full;
+        }
     }
 
     private static IEnumerable<string> CommonDirectories(string toolId)
