@@ -147,13 +147,16 @@ public sealed partial class SettingsPage
             EnableGpuAcceleration = settings.GpuAccelerationEnabled,
             OnnxModelPath = settings.OnnxModelPath
         };
+        global::MediaTools.Core.Logging.AppLog.Info("Settings", "GPU Probe 开始。");
         GpuAccelerationStatus status = await Task.Run(service.Probe);
+        global::MediaTools.Core.Logging.AppLog.Info("Settings", $"GPU Probe 完成：{status.AdapterName} DML={status.DirectMlAvailable}");
         string model = ResolveModel(settings);
         string modelStatus = await Task.Run(() =>
         {
             if (!File.Exists(model)) return "准确方向识别需要模型，可在下方一键配置。";
             try
             {
+                global::MediaTools.Core.Logging.AppLog.Info("Settings", $"ONNX 模型校验开始：{model}");
                 using var classifier = new OnnxOrientationClassifier(model, settings.GpuAccelerationEnabled);
                 return $"模型校验通过 · {(classifier.UsedDirectMl ? "DirectML" : "CPU")} · {new FileInfo(model).Length / 1048576.0:0.0} MB";
             }

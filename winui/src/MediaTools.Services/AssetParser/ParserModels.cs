@@ -18,7 +18,7 @@ public sealed class ParserAuthData
 public sealed class ParserAppOptions
 {
     public string DownloadDirectory { get; set; } = string.Empty;
-    public string DownloadMode { get; set; } = "automatic";
+    public string DownloadMode { get; set; } = "manual";
     public bool OpenFolderAfterDownload { get; set; }
 }
 
@@ -98,7 +98,7 @@ public sealed class ParserHistoryEntry : INotifyPropertyChanged
     public string CreatedAtDisplay => CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
     [JsonIgnore]
-    public string MediaCountDisplay => $"视频 {CountType("视频")} · 图片 {CountType("图片")} · 其他 {CountType("其他")}";
+    public string MediaCountDisplay => $"视频 {CountType("视频")} · 图片 {CountType("图片")} · 音频 {CountType("音频")} · 其他 {CountType("其他")}";
 
     [JsonIgnore]
     public string HistorySummaryDisplay => $"{CreatedAtDisplay} · {Source} · {Status} · {Summary} · {MediaCountDisplay} · {DownloadStatus}";
@@ -170,6 +170,7 @@ public sealed class ParserMediaItem : INotifyPropertyChanged
     public string ThumbnailUrl { get; set; } = string.Empty;
     public string Type { get; set; } = "其他";
     public string Quality { get; set; } = string.Empty;
+    public string Bitrate { get; set; } = string.Empty;
     public string Format { get; set; } = string.Empty;
     public string Size { get; set; } = string.Empty;
 
@@ -191,6 +192,7 @@ public sealed class ParserMediaItem : INotifyPropertyChanged
             OnPropertyChanged(nameof(IsProgressVisible));
             OnPropertyChanged(nameof(CanCancel));
             OnPropertyChanged(nameof(CanStartDownload));
+            OnPropertyChanged(nameof(DownloadActionLabel));
         }
     }
 
@@ -241,7 +243,25 @@ public sealed class ParserMediaItem : INotifyPropertyChanged
     public bool CanCancel => DownloadStatus is ParserDownloadStatus.Queued or ParserDownloadStatus.Downloading or ParserDownloadStatus.Paused;
 
     [JsonIgnore]
-    public string MetadataDisplay => string.Join(" · ", new[] { Quality, Format, Size }.Where(value => !string.IsNullOrWhiteSpace(value)));
+    public string MetadataDisplay => string.Join(" · ", new[] { Quality, Bitrate, Format, Size }.Where(value => !string.IsNullOrWhiteSpace(value)));
+
+    [JsonIgnore]
+    public string QualityOptionDisplay => string.Join(" · ", new[]
+    {
+        string.IsNullOrWhiteSpace(Quality) ? "清晰度未提供" : Quality,
+        string.IsNullOrWhiteSpace(Bitrate) ? "码率未提供" : Bitrate,
+        string.IsNullOrWhiteSpace(Size) ? "大小未提供" : Size
+    });
+
+    [JsonIgnore]
+    public string DownloadActionLabel => DownloadStatus switch
+    {
+        ParserDownloadStatus.Downloading => "暂停",
+        ParserDownloadStatus.Paused => "继续",
+        ParserDownloadStatus.Queued => "排队中",
+        ParserDownloadStatus.Completed => "重新下载",
+        _ => "下载此项"
+    };
 
     [JsonIgnore]
     public bool CanStartDownload => DownloadStatus is ParserDownloadStatus.None or ParserDownloadStatus.Failed or ParserDownloadStatus.Cancelled or ParserDownloadStatus.Completed;

@@ -9,12 +9,11 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.RegularExpressions;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Microsoft.UI.Xaml.Markup;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 using MediaTools.Services.AssetParser;
@@ -23,8 +22,18 @@ namespace MediaTools.WinUI.Pages;
 
 public sealed partial class AssetParserPage : Page
 {
+    private const string ModeManual = "manual";
+    private const string ModeAutomatic = "automatic";
+
+    private static readonly HashSet<string> GenericItemNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "stodownload", "download", "media", "file", "video", "image", "audio", "untitled", "index"
+    };
+
     private readonly ObservableCollection<ParserMediaItem> _results = new();
     private readonly ObservableCollection<ParserHistoryEntry> _history = new();
+    private readonly List<ParserResultGroup> _allResultGroups = new();
+    private readonly ObservableCollection<ParserResultGroup> _visibleResultGroups = new();
     private readonly Queue<QueuedLink> _pendingLinks = new();
     private readonly HashSet<string> _processingLinks = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _autoOpenedEntries = new(StringComparer.OrdinalIgnoreCase);
@@ -37,26 +46,41 @@ public sealed partial class AssetParserPage : Page
     private ParserHistoryEntry? _currentEntry;
     private bool _initialized;
     private bool _queueRunning;
-    private bool _batchDownloadPending;
+    private string _activeFilter = "全部";
+    private string _downloadMode = ModeManual;
 
     public AssetParserPage()
     {
         InitializeComponent();
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
-        ResultsList.ItemsSource = _results;
+        ResultsList.ItemsSource = _visibleResultGroups;
         HistoryList.ItemsSource = _history;
-        ResultsList.ItemTemplate = (DataTemplate)XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border Padding=\"10\" Margin=\"0,3\" Background=\"{ThemeResource StudioSurfaceInsetBrush}\" CornerRadius=\"8\"><StackPanel Spacing=\"3\"><TextBlock Text=\"{Binding Name}\" FontWeight=\"SemiBold\"/><TextBlock Text=\"{Binding Type}\" FontSize=\"12\"/><TextBlock Text=\"{Binding Quality}\" FontSize=\"12\"/><TextBlock Text=\"{Binding DownloadStatusDisplay}\" FontSize=\"12\"/></StackPanel></Border></DataTemplate>");
-        HistoryList.ItemTemplate = (DataTemplate)Resources["ParserHistoryItemTemplate"];
         _apiClient = new MediaParserApiClient(_authStore);
         _downloadManager = new ParserDownloadManager();
         _downloadManager.Changed += OnDownloadChanged;
         _persistTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _persistTimer.Tick += async (_, _) => { _persistTimer.Stop(); await SaveStateAsync(); };
+        SetFilter("全部");
+        UpdateDownloadModeUi(notify: false);
+        UpdateSelectionSummary();
+        ActualThemeChanged += (_, _) =>
+        {
+            SetFilter(_activeFilter);
+            UpdateDownloadModeUi(notify: false);
+        };
+        SizeChanged += OnPageSizeChanged;
         Loaded += OnPageLoaded;
+    }
+
+    private void OnPageSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        SideColumn.Width = new GridLength(args.NewSize.Width < 1040 ? 268 : 304);
     }
 
     private async void OnPageLoaded(object sender, RoutedEventArgs args)
     {
+        SetFilter(_activeFilter);
+        UpdateDownloadModeUi(notify: false);
         if (!_initialized)
         {
             _initialized = true;
@@ -79,10 +103,18 @@ public sealed partial class AssetParserPage : Page
                 _localData.Options.DownloadDirectory = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Downloads");
             else if (string.IsNullOrWhiteSpace(_localData.Options.DownloadDirectory))
                 _localData.Options.DownloadDirectory = DefaultDownloadDirectory();
-            foreach (ParserHistoryEntry entry in _localData.History.OrderByDescending(item => item.CreatedAt)) _history.Add(entry);
-            DownloadPathBox.Text = _localData.Options.DownloadDirectory;
+
+            _downloadMode = NormalizeDownloadMode(_localData.Options.DownloadMode);
+            _localData.Options.DownloadMode = _downloadMode;
+            UpdateDownloadModeUi(notify: false);
+
+            foreach (ParserHistoryEntry entry in _localData.History.OrderByDescending(item => item.CreatedAt))
+            {
+                foreach (ParserMediaItem item in entry.MediaItems) item.IsSelected = false;
+                _history.Add(entry);
+            }
+            SetDownloadPathText(_localData.Options.DownloadDirectory);
             OpenFolderCheckBox.IsChecked = _localData.Options.OpenFolderAfterDownload;
-            SelectMode(_localData.Options.DownloadMode);
             UpdateHistorySummary();
             RestorePendingDownloads();
             if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) await FillFromClipboardAsync();
@@ -97,6 +129,13 @@ public sealed partial class AssetParserPage : Page
                 await Task.Delay(350);
                 await TestScreenshotCapture.CaptureAsync("assetparser-history");
             }
+            else if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), "assetparser-error", StringComparison.Ordinal))
+            {
+                ShowFeedback("示例解析失败：网站返回无效链接或需要登录验证。", InfoBarSeverity.Error);
+                ShowAccountFeedback("账号已加密保存在本机，后续解析会自动登录。", InfoBarSeverity.Success);
+                await Task.Delay(350);
+                await TestScreenshotCapture.CaptureAsync("assetparser-error");
+            }
             else await TestScreenshotCapture.CaptureAsync("assetparser");
         }
         catch (Exception)
@@ -105,28 +144,83 @@ public sealed partial class AssetParserPage : Page
         }
     }
 
+    private static string NormalizeDownloadMode(string? raw)
+        => string.Equals(raw, ModeAutomatic, StringComparison.OrdinalIgnoreCase) ? ModeAutomatic : ModeManual;
+
+    private void OnDownloadModeButtonClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { Tag: string mode }) return;
+        string normalized = NormalizeDownloadMode(mode);
+        if (string.Equals(_downloadMode, normalized, StringComparison.Ordinal))
+        {
+            UpdateDownloadModeUi(notify: true);
+            return;
+        }
+        _downloadMode = normalized;
+        _localData.Options.DownloadMode = normalized;
+        UpdateDownloadModeUi(notify: true);
+        ScheduleSave();
+    }
+
+    private void UpdateDownloadModeUi(bool notify)
+    {
+        bool manual = _downloadMode == ModeManual;
+        ApplyModeButtonVisual(ModeManualButton, active: manual);
+        ApplyModeButtonVisual(ModeAutoButton, active: !manual);
+        DownloadModeBadgeText.Text = manual ? "先预览" : "自动下载";
+        DownloadModeBadge.Background = StudioMotion.Brush(DownloadModeBadge, manual ? "StudioAccentSubtleBrush" : "StudioWarningSubtleBrush");
+        DownloadModeBadge.BorderBrush = StudioMotion.Brush(DownloadModeBadge, manual ? "StudioAccentBorderBrush" : "StudioWarningBorderBrush");
+        DownloadModeBadgeText.Foreground = StudioMotion.Brush(DownloadModeBadgeText, manual ? "StudioAccentBrush" : "StudioWarningBrush");
+        DownloadModeHint.Text = manual
+            ? "解析只出结果，勾选确认后再下载（推荐）"
+            : "解析完成后自动按最高画质下载全部素材";
+        if (notify)
+        {
+            MainWindow.ActiveShell?.ShowToast(manual
+                ? "已切换为「先预览再下」：解析后需手动勾选确认"
+                : "已切换为「自动下最高画质」：解析完成即开始下载");
+        }
+    }
+
+    private static void ApplyModeButtonVisual(Button button, bool active)
+    {
+        button.Background = StudioMotion.Brush(button, active ? "StudioAccentBrush" : "StudioSurfaceInsetBrush");
+        button.Foreground = StudioMotion.Brush(button, active ? "StudioTextOnAccentBrush" : "StudioTextPrimaryBrush");
+        button.BorderBrush = StudioMotion.Brush(button, active ? "StudioAccentBrush" : "StudioBorderBrush");
+    }
+
+    private void SetDownloadPathText(string path)
+    {
+        DownloadPathBox.Text = path;
+        ToolTipService.SetToolTip(DownloadPathBox, path);
+    }
+
     private void RestorePendingDownloads()
     {
         foreach (ParserHistoryEntry entry in _localData.History)
         {
+            bool hasPendingItems = false;
             foreach (ParserMediaItem item in entry.MediaItems)
             {
                 if (item.DownloadStatus is not (ParserDownloadStatus.Queued or ParserDownloadStatus.Downloading or ParserDownloadStatus.Paused)) continue;
+                hasPendingItems = true;
                 if (item.DownloadStatus != ParserDownloadStatus.Paused)
                 {
                     item.DownloadStatus = ParserDownloadStatus.Queued;
                     item.ErrorMessage = string.Empty;
                 }
-                if (!_results.Contains(item)) _results.Add(item);
                 if (item.DownloadStatus == ParserDownloadStatus.Queued)
                     _downloadManager.Enqueue(CreateDownloadRequest(entry, item));
-                if (_currentEntry is null)
-                {
-                    _currentEntry = entry;
-                    CurrentTitle.Text = entry.Title;
-                    CurrentSummary.Text = "已恢复未完成下载";
-                    CurrentResultPanel.Visibility = Visibility.Visible;
-                }
+            }
+            if (hasPendingItems && _currentEntry is null)
+            {
+                _currentEntry = entry;
+                _results.Clear();
+                foreach (ParserMediaItem item in entry.MediaItems) _results.Add(item);
+                CurrentTitle.Text = entry.Title;
+                CurrentSummary.Text = "已恢复未完成下载";
+                BuildResultGroups(entry);
+                DisplayResult(entry, string.Empty);
             }
             UpdateEntryDownloadSummary(entry);
         }
@@ -158,9 +252,14 @@ public sealed partial class AssetParserPage : Page
         if (startingNewBatch)
         {
             _results.Clear();
+            _allResultGroups.Clear();
+            _visibleResultGroups.Clear();
             _currentEntry = null;
-            CurrentResultPanel.Visibility = Visibility.Collapsed;
-            _batchDownloadPending = false;
+            CurrentTitle.Text = "正在解析…";
+            CurrentSummary.Text = string.Empty;
+            SetEmptyResults("正在获取解析结果…");
+            UpdateFilterCounts();
+            UpdateSelectionSummary();
         }
 
         int enqueued = 0;
@@ -183,7 +282,7 @@ public sealed partial class AssetParserPage : Page
 
         if (enqueued == 0) return;
         ParserFeedback.IsOpen = false;
-        if (GetMode() == "batch") _batchDownloadPending = true;
+        global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"开始解析 {enqueued} 条链接；当前模式={_downloadMode}。");
         _ = ProcessParseQueueAsync();
     }
 
@@ -209,6 +308,7 @@ public sealed partial class AssetParserPage : Page
                 try
                 {
                     ParserParseResult result = await _apiClient.ParseAsync(queued.Link);
+                    global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"解析完成，素材数={result.MediaItems.Count}，模式={_downloadMode}。");
                     entry.Title = string.IsNullOrWhiteSpace(result.Title) ? GetLinkDisplayName(queued.Link) : result.Title;
                     entry.Text = result.Text;
                     entry.MediaItems = result.MediaItems;
@@ -217,6 +317,7 @@ public sealed partial class AssetParserPage : Page
                     _localData.History.Insert(0, entry);
                     _history.Insert(0, entry);
                     _currentEntry = entry;
+                    _results.Clear();
                     foreach (ParserMediaItem item in result.MediaItems) _results.Add(item);
                     DisplayResult(entry, result.AdditionalInfo);
                     ApplyDownloadMode(entry);
@@ -224,22 +325,27 @@ public sealed partial class AssetParserPage : Page
                 }
                 catch (ParserAuthenticationException error)
                 {
+                    LogParseFailure("登录", error);
                     AddFailedHistory(entry, "登录失败", error.Message);
                 }
                 catch (ParserApiException error)
                 {
+                    LogParseFailure("解析服务", error);
                     AddFailedHistory(entry, "解析失败", error.Message);
                 }
-                catch (HttpRequestException)
+                catch (HttpRequestException error)
                 {
+                    LogParseFailure("网络", error);
                     AddFailedHistory(entry, "网络异常", "网络异常，请检查连接后点击重新解析。");
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException error)
                 {
+                    LogParseFailure("超时或取消", error);
                     AddFailedHistory(entry, "解析失败", "请求超时或已取消，请稍后重试。");
                 }
-                catch (Exception)
+                catch (Exception error)
                 {
+                    LogParseFailure("未知", error);
                     AddFailedHistory(entry, "解析失败", "解析暂时失败，请稍后重试。");
                 }
                 finally
@@ -257,11 +363,6 @@ public sealed partial class AssetParserPage : Page
         }
 
         if (_pendingLinks.Count > 0) _ = ProcessParseQueueAsync();
-        else if (_batchDownloadPending)
-        {
-            _batchDownloadPending = false;
-            await DownloadSelectedAsync();
-        }
     }
 
     private void AddFailedHistory(ParserHistoryEntry entry, string status, string message)
@@ -272,6 +373,15 @@ public sealed partial class AssetParserPage : Page
         entry.DownloadStatus = "未下载";
         _localData.History.Insert(0, entry);
         _history.Insert(0, entry);
+        _currentEntry = entry;
+        _results.Clear();
+        _allResultGroups.Clear();
+        _visibleResultGroups.Clear();
+        CurrentTitle.Text = entry.Title;
+        CurrentSummary.Text = status;
+        SetEmptyResults("解析失败，修正链接后可重新解析。");
+        UpdateFilterCounts();
+        UpdateSelectionSummary();
         UpdateHistorySummary();
         ShowFeedback(message, InfoBarSeverity.Error);
         _ = SaveStateAsync();
@@ -279,34 +389,23 @@ public sealed partial class AssetParserPage : Page
 
     private void ApplyDownloadMode(ParserHistoryEntry entry)
     {
+        foreach (ParserMediaItem item in entry.MediaItems) item.IsSelected = false;
+        BuildResultGroups(entry);
         if (entry.MediaItems.Count == 0)
-        {
-            UpdateHistorySummary();
-            return;
-        }
+            SetEmptyResults("网站没有返回可展示的素材。");
+        else
+            ShowResultsGrid();
 
-        string mode = GetMode();
-        if (mode == "automatic")
+        if (_downloadMode == ModeAutomatic && _allResultGroups.Count > 0)
         {
-            foreach (ParserMediaItem item in SelectAutomaticItems(entry.MediaItems)) item.IsSelected = true;
-            QueueDownloads(entry, entry.MediaItems.Where(item => item.IsSelected).ToArray());
+            foreach (ParserResultGroup group in _allResultGroups) group.IsSelected = true;
+            ParserMediaItem[] autoTargets = _allResultGroups.Select(group => group.SelectedVariant).ToArray();
+            global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"自动下载模式已触发，素材数={autoTargets.Length}。");
+            QueueDownloads(entry, autoTargets);
+            MainWindow.ActiveShell?.ShowToast($"已自动加入下载队列（{autoTargets.Length} 项）");
         }
-        else if (mode == "batch")
-        {
-            foreach (ParserMediaItem item in entry.MediaItems) item.IsSelected = true;
-        }
+        UpdateSelectionSummary();
         UpdateHistorySummary();
-    }
-
-    private static IEnumerable<ParserMediaItem> SelectAutomaticItems(IReadOnlyList<ParserMediaItem> items)
-    {
-        foreach (ParserMediaItem image in items.Where(item => item.Type == "图片")) yield return image;
-        foreach (IGrouping<string, ParserMediaItem> group in items.Where(item => item.Type == "视频").GroupBy(item => item.GroupKey))
-        {
-            ParserMediaItem? best = group.OrderByDescending(GetQualityScore).FirstOrDefault();
-            if (best is not null) yield return best;
-        }
-        foreach (ParserMediaItem item in items.Where(item => item.Type != "图片" && item.Type != "视频")) yield return item;
     }
 
     private static int GetQualityScore(ParserMediaItem item)
@@ -316,12 +415,24 @@ public sealed partial class AssetParserPage : Page
         if (!double.TryParse(match.Groups["number"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)) return 0;
         string unit = match.Groups["unit"].Value;
         if (unit.Equals("K", StringComparison.OrdinalIgnoreCase)) value *= 1000;
-        return (int)Math.Min(int.MaxValue, Math.Round(value));
+        return (int)Math.Clamp(Math.Round(value), 0, int.MaxValue);
+    }
+
+    private static double GetBitrateScore(ParserMediaItem item)
+    {
+        Match match = Regex.Match(item.Bitrate, @"(?<number>\d+(?:\.\d+)?)\s*(?<unit>[KMG]?)", RegexOptions.IgnoreCase);
+        if (!match.Success || !double.TryParse(match.Groups["number"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)) return 0;
+        return match.Groups["unit"].Value.ToUpperInvariant() switch
+        {
+            "K" => value * 1_000,
+            "M" => value * 1_000_000,
+            "G" => value * 1_000_000_000,
+            _ => value
+        };
     }
 
     private void DisplayResult(ParserHistoryEntry entry, string additionalInfo)
     {
-        CurrentResultPanel.Visibility = Visibility.Visible;
         CurrentTitle.Text = entry.Title;
         CurrentSummary.Text = entry.Summary;
         CaptionText.Text = entry.Text;
@@ -329,24 +440,38 @@ public sealed partial class AssetParserPage : Page
         CopyTextButton.IsEnabled = !string.IsNullOrWhiteSpace(entry.Text);
         SaveTextButton.IsEnabled = !string.IsNullOrWhiteSpace(entry.Text);
         ExtraInfoText.Text = additionalInfo;
+        ToolTipService.SetToolTip(ExtraInfoText, additionalInfo);
         ExtraInfoPanel.Visibility = string.IsNullOrWhiteSpace(additionalInfo) ? Visibility.Collapsed : Visibility.Visible;
-        EmptyResults.Visibility = entry.MediaItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ResultsList.Visibility = entry.MediaItems.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (entry.MediaItems.Count == 0)
+            SetEmptyResults("网站没有返回可展示的素材。");
+        else
+            ShowResultsGrid();
         UpdateHistorySummary();
+    }
+
+    private void SetEmptyResults(string message)
+    {
+        EmptyResults.Text = message;
+        EmptyResultsPanel.Visibility = Visibility.Visible;
+        ResultsList.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowResultsGrid()
+    {
+        EmptyResultsPanel.Visibility = Visibility.Collapsed;
+        ResultsList.Visibility = Visibility.Visible;
     }
 
     private async Task DownloadSelectedAsync()
     {
-        ParserMediaItem[] selected = _results.Where(item => item.IsSelected).ToArray();
+        ParserMediaItem[] selected = _currentEntry?.MediaItems.Where(item => item.IsSelected).ToArray() ?? Array.Empty<ParserMediaItem>();
         if (selected.Length == 0)
         {
             MainWindow.ActiveShell?.ShowToast("先勾选要下载的素材");
             return;
         }
-        foreach (IGrouping<ParserHistoryEntry?, ParserMediaItem> group in selected.GroupBy(FindEntry))
-        {
-            if (group.Key is not null) QueueDownloads(group.Key, group);
-        }
+        global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"用户确认下载已选素材，数量={selected.Length}。");
+        QueueDownloads(_currentEntry!, selected);
         await SaveStateAsync();
     }
 
@@ -374,17 +499,54 @@ public sealed partial class AssetParserPage : Page
     }
 
     private ParserDownloadRequest CreateDownloadRequest(ParserHistoryEntry entry, ParserMediaItem item)
-        => new()
+    {
+        string safeItemName = BuildDescriptiveItemName(entry, item);
+        string safeFormat = ResolveFallbackFormat(item);
+        return new ParserDownloadRequest
         {
             EntryId = entry.Id,
             ItemId = item.Id,
             Url = item.Url,
             Title = entry.Title,
-            ItemName = item.Name,
+            ItemName = safeItemName,
             Type = item.Type,
-            Format = item.Format,
+            Format = safeFormat,
             DownloadDirectory = _localData.Options.DownloadDirectory
         };
+    }
+
+    private static string BuildDescriptiveItemName(ParserHistoryEntry entry, ParserMediaItem item)
+    {
+        string raw = (item.Name ?? string.Empty).Trim();
+        string stem = Path.GetFileNameWithoutExtension(raw).Trim();
+        bool generic = string.IsNullOrWhiteSpace(stem) || GenericItemNames.Contains(stem);
+        int duplicateCount = entry.MediaItems.Count(other =>
+            string.Equals(other.Name, item.Name, StringComparison.OrdinalIgnoreCase));
+        if (!generic && duplicateCount <= 1) return raw;
+
+        int index = Math.Max(1, entry.MediaItems.IndexOf(item) + 1);
+        string quality = string.IsNullOrWhiteSpace(item.Quality) ? string.Empty : "_" + item.Quality.Trim();
+        string prefix = string.IsNullOrWhiteSpace(item.Type) ? "素材" : item.Type;
+        return $"{prefix}_{index:00}{quality}";
+    }
+
+    private static string ResolveFallbackFormat(ParserMediaItem item)
+    {
+        if (!string.IsNullOrWhiteSpace(item.Format)) return item.Format;
+        if (Uri.TryCreate(item.Url, UriKind.Absolute, out Uri? uri))
+        {
+            string ext = Path.GetExtension(uri.AbsolutePath);
+            if (ext.Length is > 1 and <= 10 && ext.Skip(1).All(char.IsLetterOrDigit))
+                return ext.TrimStart('.');
+        }
+        return item.Type switch
+        {
+            "视频" => "mp4",
+            "图片" => "jpg",
+            "音频" => "mp3",
+            _ => string.Empty
+        };
+    }
 
     private void OnDownloadChanged(object? sender, ParserDownloadUpdateEventArgs args)
     {
@@ -400,6 +562,7 @@ public sealed partial class AssetParserPage : Page
             if (args.Status == ParserDownloadStatus.Completed) entry.LocalPath = args.LocalPath;
             entry.DownloadStatus = SummarizeDownloadStatus(entry.MediaItems);
             UpdateHistorySummary();
+            UpdateSelectionSummary();
             if (args.Status == ParserDownloadStatus.Completed && _localData.Options.OpenFolderAfterDownload
                 && entry.MediaItems.Count > 0
                 && entry.MediaItems.All(media => media.DownloadStatus == ParserDownloadStatus.Completed)
@@ -428,12 +591,6 @@ public sealed partial class AssetParserPage : Page
     private void UpdateEntryDownloadSummary(ParserHistoryEntry entry)
         => entry.DownloadStatus = SummarizeDownloadStatus(entry.MediaItems);
 
-    private void OnPauseDownload(object sender, RoutedEventArgs args)
-    {
-        if (GetItem(sender) is ParserMediaItem item && FindEntry(item) is ParserHistoryEntry entry)
-            _downloadManager.Pause(entry.Id, item.Id);
-    }
-
     private void OnResumeDownload(object sender, RoutedEventArgs args)
     {
         if (GetItem(sender) is ParserMediaItem item && FindEntry(item) is ParserHistoryEntry entry)
@@ -444,26 +601,96 @@ public sealed partial class AssetParserPage : Page
         }
     }
 
+    private void OnDownloadOne(object sender, RoutedEventArgs args)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not ParserResultGroup group
+            || FindEntry(group.SelectedVariant) is not ParserHistoryEntry entry) return;
+        group.IsSelected = true;
+        ParserMediaItem item = group.SelectedVariant;
+        if (item.DownloadStatus == ParserDownloadStatus.Downloading)
+            _downloadManager.Pause(entry.Id, item.Id);
+        else if (item.DownloadStatus == ParserDownloadStatus.Paused)
+            OnResumeDownload(element, args);
+        else if (item.DownloadStatus == ParserDownloadStatus.Queued)
+            MainWindow.ActiveShell?.ShowToast("该素材已在下载队列中");
+        else
+        {
+            global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"用户确认下载单项素材，资源ID={item.Id}。");
+            QueueDownloads(entry, new[] { item });
+        }
+        UpdateSelectionSummary();
+    }
+
+    private void OnCopyMediaLink(object sender, RoutedEventArgs args)
+    {
+        if (GetItem(sender) is not ParserMediaItem item || string.IsNullOrWhiteSpace(item.Url)) return;
+        var package = new DataPackage();
+        package.SetText(item.Url);
+        Clipboard.SetContent(package);
+        MainWindow.ActiveShell?.ShowToast("素材链接已复制");
+    }
+
     private void OnCancelDownload(object sender, RoutedEventArgs args)
     {
         if (GetItem(sender) is ParserMediaItem item && FindEntry(item) is ParserHistoryEntry entry)
             _downloadManager.Cancel(CreateDownloadRequest(entry, item));
     }
 
-    private static ParserMediaItem? GetItem(object sender) => (sender as FrameworkElement)?.DataContext as ParserMediaItem;
+    private static ParserMediaItem? GetItem(object sender)
+    {
+        if (sender is not FrameworkElement element) return null;
+        if (element.Tag is ParserMediaItem tagged) return tagged;
+        return element.DataContext switch
+        {
+            ParserMediaItem item => item,
+            ParserResultGroup group => group.SelectedVariant,
+            _ => null
+        };
+    }
 
     private ParserHistoryEntry? FindEntry(ParserMediaItem item)
         => _localData.History.FirstOrDefault(entry => entry.MediaItems.Contains(item));
 
     private void OnClearInput(object sender, RoutedEventArgs args) => LinksBox.Text = string.Empty;
 
-    private void OnDownloadModeChanged(object sender, SelectionChangedEventArgs args)
+    private async void OnPasteClick(object sender, RoutedEventArgs args) => await FillFromClipboardAsync();
+
+    private void OnFilterClick(object sender, RoutedEventArgs args)
     {
-        if (!_initialized || GetModeItem() is not ComboBoxItem item || item.Tag is not string mode) return;
-        _localData.Options.DownloadMode = mode;
-        if (mode == "batch" && (_queueRunning || _pendingLinks.Count > 0)) _batchDownloadPending = true;
-        ScheduleSave();
+        if (sender is Button { Tag: string filter }) SetFilter(filter);
     }
+
+    private void OnResultSelectionChanged(object sender, RoutedEventArgs args)
+    {
+        if (sender is CheckBox { DataContext: ParserResultGroup group } checkbox)
+            group.IsSelected = checkbox.IsChecked == true;
+        UpdateSelectionSummary();
+    }
+
+    private void OnQualitySelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_initialized || sender is not ComboBox { DataContext: ParserResultGroup group }) return;
+        group.CommitQualitySelection();
+        if (sender is DependencyObject element)
+        {
+            if (FindCardChild<ProgressBar>(element) is ProgressBar bar)
+            {
+                DetachProgressBinding(bar);
+                AttachProgressBinding(bar);
+            }
+            if (FindCardChild<Button>(element, "ParserMediaCancel") is Button cancel)
+            {
+                DetachCancelBinding(cancel);
+                AttachCancelBinding(cancel);
+            }
+        }
+        UpdateSelectionSummary();
+    }
+
+    private void OnSelectAllClick(object sender, RoutedEventArgs args) => SelectGroups(_ => true);
+    private void OnSelectVideosClick(object sender, RoutedEventArgs args) => SelectGroups(group => group.Type == "视频");
+    private void OnSelectImagesClick(object sender, RoutedEventArgs args) => SelectGroups(group => group.Type == "图片");
+    private void OnClearSelectionClick(object sender, RoutedEventArgs args) => SelectGroups(_ => false);
 
     private void OnOpenFolderSettingChanged(object sender, RoutedEventArgs args)
     {
@@ -482,7 +709,7 @@ public sealed partial class AssetParserPage : Page
         global::Windows.Storage.StorageFolder? folder = await picker.PickSingleFolderAsync();
         if (folder is null) return;
         _localData.Options.DownloadDirectory = folder.Path;
-        DownloadPathBox.Text = folder.Path;
+        SetDownloadPathText(folder.Path);
         await SaveStateAsync();
     }
 
@@ -495,11 +722,16 @@ public sealed partial class AssetParserPage : Page
         try
         {
             bool saved = await ParserAccountDialog.ShowAsync(XamlRoot, ActualTheme, _authStore, _apiClient);
-            if (saved) ShowFeedback("账号已保存在本机，后续解析会自动登录。", InfoBarSeverity.Success);
+            if (saved)
+            {
+                global::MediaTools.Core.Logging.AppLog.Info("AssetParser", "账号凭据已通过本机保护存储保存。");
+                ShowAccountFeedback("账号已加密保存在本机，后续解析会自动登录。", InfoBarSeverity.Success);
+            }
         }
         catch (Exception error)
         {
-            ShowFeedback("账号管理失败：" + error.Message, InfoBarSeverity.Error);
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"账号管理失败，HRESULT=0x{error.HResult:X8}。");
+            ShowAccountFeedback("账号管理失败，请检查填写内容后重试。", InfoBarSeverity.Error);
         }
     }
 
@@ -549,15 +781,20 @@ public sealed partial class AssetParserPage : Page
             MainWindow.ActiveShell?.ShowToast("这条历史记录没有可重新下载的素材");
             return;
         }
-        foreach (ParserMediaItem media in entry.MediaItems) media.IsSelected = true;
-        if (!_results.Any(item => entry.MediaItems.Contains(item)))
+        _currentEntry = entry;
+        _results.Clear();
+        foreach (ParserMediaItem media in entry.MediaItems)
         {
-            _results.Clear();
-            foreach (ParserMediaItem media in entry.MediaItems) _results.Add(media);
-            _currentEntry = entry;
-            DisplayResult(entry, string.Empty);
+            media.IsSelected = false;
+            _results.Add(media);
         }
-        QueueDownloads(entry, entry.MediaItems);
+        BuildResultGroups(entry);
+        foreach (ParserResultGroup group in _allResultGroups) group.IsSelected = true;
+        DisplayResult(entry, string.Empty);
+        ParserMediaItem[] selected = _allResultGroups.Select(group => group.SelectedVariant).ToArray();
+        global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"用户从历史记录确认重下载，素材数={selected.Length}。");
+        QueueDownloads(entry, selected);
+        UpdateSelectionSummary();
         await SaveStateAsync();
     }
 
@@ -574,17 +811,27 @@ public sealed partial class AssetParserPage : Page
         foreach (ParserMediaItem item in entry.MediaItems) _results.Remove(item);
         if (ReferenceEquals(_currentEntry, entry))
         {
-            _currentEntry = _localData.History.FirstOrDefault(record => record.MediaItems.Any(_results.Contains));
+            _currentEntry = _localData.History.FirstOrDefault(record => record.MediaItems.Any(item => item.DownloadStatus is ParserDownloadStatus.Queued or ParserDownloadStatus.Downloading or ParserDownloadStatus.Paused));
             if (_currentEntry is null)
-                CurrentResultPanel.Visibility = Visibility.Collapsed;
+            {
+                _results.Clear();
+                _allResultGroups.Clear();
+                _visibleResultGroups.Clear();
+                CurrentTitle.Text = "尚无解析结果";
+                CurrentSummary.Text = string.Empty;
+                SetEmptyResults("粘贴链接并点击「解析链接」，素材将显示在这里。");
+            }
             else
+            {
+                _results.Clear();
+                foreach (ParserMediaItem item in _currentEntry.MediaItems) _results.Add(item);
+                BuildResultGroups(_currentEntry);
                 DisplayResult(_currentEntry, string.Empty);
+            }
         }
-        else
-        {
-            EmptyResults.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            ResultsList.Visibility = _results.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        }
+        else if (_currentEntry is not null) BuildResultGroups(_currentEntry);
+        UpdateFilterCounts();
+        UpdateSelectionSummary();
         UpdateHistorySummary();
         await SaveStateAsync();
     }
@@ -609,22 +856,106 @@ public sealed partial class AssetParserPage : Page
 
     private void OnThumbnailLoaded(object sender, RoutedEventArgs args)
     {
-        if (sender is not Image image || image.DataContext is not ParserMediaItem item
-            || !Uri.TryCreate(item.ThumbnailUrl, UriKind.Absolute, out Uri? uri)
-            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return;
-        try { image.Source = new BitmapImage(uri); }
-        catch (Exception) { image.Visibility = Visibility.Collapsed; }
+        if (sender is Image image) LoadThumbnail(image);
+    }
+
+    private void OnThumbnailDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        if (sender is Image image) LoadThumbnail(image);
+    }
+
+    private void LoadThumbnail(Image image)
+    {
+        if (image.DataContext is not ParserResultGroup group) return;
+        image.Visibility = Visibility.Collapsed;
+        image.Source = null;
+        string thumbnail = group.ThumbnailUrl;
+        image.Tag = thumbnail;
+
+        if (string.IsNullOrWhiteSpace(thumbnail))
+        {
+            group.ThumbnailStatus = "接口未提供封面";
+            ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
+            if (group.TryMarkThumbnailFailureLogged())
+                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"缩略图缺失，资源ID={group.SelectedVariant.Id}。");
+            return;
+        }
+        if (!Uri.TryCreate(thumbnail, UriKind.Absolute, out Uri? uri))
+        {
+            group.ThumbnailStatus = "封面地址无效";
+            ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
+            if (group.TryMarkThumbnailFailureLogged())
+                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"缩略图地址无效，资源ID={group.SelectedVariant.Id}。");
+            return;
+        }
+        bool remote = uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
+        bool isolatedFile = uri.IsFile && global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(uri.LocalPath) && File.Exists(uri.LocalPath);
+        if (!remote && !isolatedFile)
+        {
+            group.ThumbnailStatus = "封面协议不支持";
+            ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
+            if (group.TryMarkThumbnailFailureLogged())
+                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"缩略图协议不受支持，资源ID={group.SelectedVariant.Id}。");
+            return;
+        }
+
+        group.ThumbnailStatus = "加载封面中…";
+        ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
+        try
+        {
+            image.Source = new BitmapImage(uri) { DecodePixelWidth = 480 };
+        }
+        catch (Exception error)
+        {
+            group.ThumbnailStatus = "封面加载失败：地址不可用";
+            if (group.TryMarkThumbnailFailureLogged())
+                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"缩略图加载失败，资源ID={group.SelectedVariant.Id}，HRESULT=0x{error.HResult:X8}。");
+            ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
+        }
+    }
+
+    private void OnThumbnailOpened(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Image image || image.DataContext is not ParserResultGroup group) return;
+        if (!string.Equals(image.Tag as string, group.ThumbnailUrl, StringComparison.Ordinal)) return;
+        image.Visibility = Visibility.Visible;
+        group.ThumbnailStatus = string.Empty;
+        ShowThumbnailPlaceholder(image, group.TypeGlyph, string.Empty, collapsed: true);
     }
 
     private void OnThumbnailFailed(object sender, ExceptionRoutedEventArgs args)
     {
-        if (sender is Image image) image.Visibility = Visibility.Collapsed;
+        if (sender is not Image image || image.DataContext is not ParserResultGroup group) return;
+        if (!string.Equals(image.Tag as string, group.ThumbnailUrl, StringComparison.Ordinal)) return;
+        image.Visibility = Visibility.Collapsed;
+        string reason = string.IsNullOrWhiteSpace(args.ErrorMessage) ? "网络或地址不可用" : "网络或防盗链限制";
+        group.ThumbnailStatus = "封面加载失败：" + reason;
+        if (group.TryMarkThumbnailFailureLogged())
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"缩略图加载失败，资源ID={group.SelectedVariant.Id}。");
+        ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
     }
 
     private void OnItemProgressLoaded(object sender, RoutedEventArgs args)
     {
-        if (sender is not ProgressBar bar || bar.DataContext is not ParserMediaItem item) return;
+        if (sender is ProgressBar bar) AttachProgressBinding(bar);
+    }
+
+    private void OnItemProgressDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        if (sender is ProgressBar bar) AttachProgressBinding(bar);
+    }
+
+    private void OnItemProgressUnloaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is ProgressBar bar) DetachProgressBinding(bar);
+    }
+
+    private static void AttachProgressBinding(ProgressBar bar)
+    {
         DetachProgressBinding(bar);
+        if (bar.DataContext is not ParserResultGroup group) return;
+        ParserMediaItem item = group.SelectedVariant;
         PropertyChangedEventHandler handler = (_, change) =>
         {
             if (change.PropertyName is nameof(ParserMediaItem.Progress) or nameof(ParserMediaItem.IsProgressVisible))
@@ -639,11 +970,6 @@ public sealed partial class AssetParserPage : Page
         bar.Visibility = item.IsProgressVisible ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnItemProgressUnloaded(object sender, RoutedEventArgs args)
-    {
-        if (sender is ProgressBar bar) DetachProgressBinding(bar);
-    }
-
     private static void DetachProgressBinding(ProgressBar bar)
     {
         if (bar.Tag is ProgressBinding binding)
@@ -653,20 +979,180 @@ public sealed partial class AssetParserPage : Page
         }
     }
 
+    private void OnCancelButtonLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button button) AttachCancelBinding(button);
+    }
+
+    private void OnCancelButtonDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        if (sender is Button button) AttachCancelBinding(button);
+    }
+
+    private void OnCancelButtonUnloaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button button) DetachCancelBinding(button);
+    }
+
+    private static void AttachCancelBinding(Button button)
+    {
+        DetachCancelBinding(button);
+        if (button.DataContext is not ParserResultGroup group) return;
+        ParserMediaItem item = group.SelectedVariant;
+        PropertyChangedEventHandler handler = (_, change) =>
+        {
+            if (change.PropertyName is nameof(ParserMediaItem.CanCancel) or nameof(ParserMediaItem.DownloadStatus))
+                button.Visibility = item.CanCancel ? Visibility.Visible : Visibility.Collapsed;
+        };
+        item.PropertyChanged += handler;
+        button.Tag = new CancelBinding(item, handler);
+        button.Visibility = item.CanCancel ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static void DetachCancelBinding(Button button)
+    {
+        if (button.Tag is CancelBinding binding)
+        {
+            binding.Item.PropertyChanged -= binding.Handler;
+            button.Tag = binding.Item;
+        }
+    }
+
     private void UpdateQueueStatus(string? current)
     {
         QueueProgress.IsActive = _queueRunning || _pendingLinks.Count > 0;
         if (_queueRunning)
-            QueueStatus.Text = _pendingLinks.Count == 0 ? "正在解析：" + current : $"正在解析，队列中还有 {_pendingLinks.Count} 条";
+            QueueStatus.Text = _pendingLinks.Count == 0 ? "正在解析：" + GetLinkDisplayName(current ?? string.Empty) : $"正在解析，余 {_pendingLinks.Count} 条";
         else if (_pendingLinks.Count > 0) QueueStatus.Text = $"排队中：{_pendingLinks.Count} 条";
         else QueueStatus.Text = "准备就绪";
     }
 
     private void UpdateHistorySummary()
     {
-        HistoryCount.Text = _history.Count == 0 ? string.Empty : $"{_history.Count} 条记录";
+        HistoryCount.Text = _history.Count == 0 ? string.Empty : $"{_history.Count} 条";
         EmptyHistory.Visibility = _history.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         HistoryList.Visibility = _history.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void BuildResultGroups(ParserHistoryEntry entry)
+    {
+        _allResultGroups.Clear();
+        int ordinal = 0;
+        foreach (IGrouping<string, ParserMediaItem> group in entry.MediaItems.GroupBy(item =>
+            item.Type + ":" + (string.IsNullOrWhiteSpace(item.GroupKey) ? item.Id : item.GroupKey)))
+        {
+            ordinal++;
+            List<ParserMediaItem> variants = group.ToList();
+            ParserMediaItem preferred = variants.OrderByDescending(GetQualityScore)
+                .ThenByDescending(GetBitrateScore).First();
+            string displayName = ResolveGroupDisplayName(entry, preferred, ordinal);
+            _allResultGroups.Add(new ParserResultGroup(entry.Id, variants, preferred, displayName));
+        }
+        UpdateFilterCounts();
+        RefreshVisibleResultGroups();
+        UpdateSelectionSummary();
+    }
+
+    private static string ResolveGroupDisplayName(ParserHistoryEntry entry, ParserMediaItem item, int ordinal)
+    {
+        string raw = (item.Name ?? string.Empty).Trim();
+        string stem = Path.GetFileNameWithoutExtension(raw).Trim();
+        bool generic = string.IsNullOrWhiteSpace(stem) || GenericItemNames.Contains(stem);
+        int duplicates = entry.MediaItems.Count(other =>
+            string.Equals(other.Name, item.Name, StringComparison.OrdinalIgnoreCase));
+        if (!generic && duplicates <= 1) return raw;
+        return $"{item.Type} {ordinal}";
+    }
+
+    private void SetFilter(string filter)
+    {
+        _activeFilter = filter;
+        foreach (Button button in new[] { AllFilterButton, ImageFilterButton, VideoFilterButton, AudioFilterButton })
+        {
+            bool active = string.Equals(button.Tag as string, filter, StringComparison.Ordinal);
+            button.Background = StudioMotion.Brush(button, active ? "StudioAccentBrush" : "StudioSurfaceInsetBrush");
+            button.Foreground = StudioMotion.Brush(button, active ? "StudioTextOnAccentBrush" : "StudioTextPrimaryBrush");
+            button.BorderBrush = StudioMotion.Brush(button, active ? "StudioAccentBrush" : "StudioBorderBrush");
+        }
+        RefreshVisibleResultGroups();
+    }
+
+    private void UpdateFilterCounts()
+    {
+        AllFilterButton.Content = $"全部 {_allResultGroups.Count}";
+        ImageFilterButton.Content = $"图片 {_allResultGroups.Count(group => group.Type == "图片")}";
+        VideoFilterButton.Content = $"视频 {_allResultGroups.Count(group => group.Type == "视频")}";
+        AudioFilterButton.Content = $"音频 {_allResultGroups.Count(group => group.Type == "音频")}";
+    }
+
+    private void RefreshVisibleResultGroups()
+    {
+        _visibleResultGroups.Clear();
+        foreach (ParserResultGroup group in _allResultGroups.Where(item =>
+            _activeFilter == "全部" || string.Equals(item.Type, _activeFilter, StringComparison.Ordinal)))
+            _visibleResultGroups.Add(group);
+    }
+
+    private void SelectGroups(Func<ParserResultGroup, bool> predicate)
+    {
+        foreach (ParserResultGroup group in _allResultGroups) group.IsSelected = predicate(group);
+        UpdateSelectionSummary();
+    }
+
+    private void UpdateSelectionSummary()
+    {
+        int selected = _allResultGroups.Count(group => group.IsSelected);
+        SelectionSummary.Text = selected == 0
+            ? "已选 0 项 · 默认最高画质"
+            : $"已选 {selected} 项 · 点击右上按钮开始下载";
+        DownloadSelectedButton.Content = $"下载已选 ({selected})";
+        DownloadSelectedButton.IsEnabled = selected > 0 && _currentEntry is not null;
+    }
+
+    private void LogParseFailure(string category, Exception error)
+        => global::MediaTools.Core.Logging.AppLog.Warn("AssetParser",
+            $"解析失败，类别={category}，异常={error.GetType().Name}，HRESULT=0x{error.HResult:X8}。");
+
+    private static void ShowThumbnailPlaceholder(Image image, string glyph, string message, bool collapsed = false)
+    {
+        if (VisualTreeHelper.GetParent(image) is not Grid host) return;
+        foreach (UIElement child in host.Children)
+        {
+            if (child is StackPanel panel && string.Equals(panel.Tag as string, "thumbnail-placeholder", StringComparison.Ordinal))
+            {
+                panel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+                foreach (UIElement inner in panel.Children)
+                {
+                    if (inner is FontIcon icon) icon.Glyph = glyph;
+                    else if (inner is TextBlock reason) reason.Text = message;
+                }
+                return;
+            }
+        }
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject root, string? automationId = null) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int index = 0; index < count; index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            if (child is T match && (automationId is null
+                || string.Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(child), automationId, StringComparison.Ordinal)))
+                return match;
+            T? nested = FindVisualChild<T>(child, automationId);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
+    private static T? FindCardChild<T>(DependencyObject element, string? automationId = null) where T : DependencyObject
+    {
+        for (DependencyObject? current = VisualTreeHelper.GetParent(element); current is not null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is Border border && FindVisualChild<T>(border, automationId) is T match) return match;
+        }
+        return null;
     }
 
     private void ScheduleSave()
@@ -705,7 +1191,7 @@ public sealed partial class AssetParserPage : Page
             Options = new ParserAppOptions
             {
                 DownloadDirectory = _localData.Options.DownloadDirectory,
-                DownloadMode = _localData.Options.DownloadMode,
+                DownloadMode = _downloadMode,
                 OpenFolderAfterDownload = _localData.Options.OpenFolderAfterDownload
             }
         };
@@ -734,9 +1220,10 @@ public sealed partial class AssetParserPage : Page
                     ThumbnailUrl = item.ThumbnailUrl,
                     Type = item.Type,
                     Quality = item.Quality,
+                    Bitrate = item.Bitrate,
                     Format = item.Format,
                     Size = item.Size,
-                    IsSelected = item.IsSelected,
+                    IsSelected = false,
                     DownloadStatus = item.DownloadStatus,
                     Progress = item.Progress,
                     LocalPath = item.LocalPath,
@@ -746,24 +1233,6 @@ public sealed partial class AssetParserPage : Page
         }
         return snapshot;
     }
-
-    private void SelectMode(string mode)
-    {
-        for (int index = 0; index < DownloadModeBox.Items.Count; index++)
-        {
-            if (DownloadModeBox.Items[index] is ComboBoxItem item && string.Equals(item.Tag as string, mode, StringComparison.Ordinal))
-            {
-                DownloadModeBox.SelectedIndex = index;
-                return;
-            }
-        }
-        DownloadModeBox.SelectedIndex = 0;
-        _localData.Options.DownloadMode = "automatic";
-    }
-
-    private string GetMode() => (GetModeItem()?.Tag as string) ?? "automatic";
-
-    private ComboBoxItem? GetModeItem() => DownloadModeBox.SelectedItem as ComboBoxItem;
 
     private static string[] ExtractLinks(string text)
         => (text ?? string.Empty).Split(new[] { '\r', '\n', '\t', ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -809,20 +1278,27 @@ public sealed partial class AssetParserPage : Page
 
     private async Task ShowDemoResultAsync()
     {
+        string thumbnailUrl = string.Empty;
+        string? demoThumbnail = Environment.GetEnvironmentVariable("MEDIATOOLS_PARSER_DEMO_THUMBNAIL");
+        if (global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(demoThumbnail ?? string.Empty)
+            && File.Exists(demoThumbnail))
+            thumbnailUrl = new Uri(Path.GetFullPath(demoThumbnail)).AbsoluteUri;
         var entry = new ParserHistoryEntry
         {
             OriginalLink = "https://example.com/local-demo",
             CreatedAt = DateTimeOffset.Now,
             Source = "本地模拟",
-            Title = "模拟素材解析结果",
+            Title = "模拟素材解析结果（用于一屏布局验收）",
             Status = "解析完成（模拟）",
-            Summary = "本地模拟数据，仅用于界面验收；未连接真实账号。",
+            Summary = "3 项素材 · 视频 1 · 图片 2",
             DownloadStatus = "待下载",
             Text = "这是本地模拟文案，用于检查复制、保存与结果展示入口。",
             MediaItems = new List<ParserMediaItem>
             {
-                new() { GroupKey = "videos:0", Name = "模拟视频示例", Type = "视频", Quality = "1080p（模拟）", Format = "mp4（模拟）", Size = "38 MB（模拟）", Url = "https://example.com/demo/video.mp4", IsSelected = true, DownloadStatus = ParserDownloadStatus.Downloading, Progress = 42 },
-                new() { GroupKey = "images:0", Name = "模拟图片示例", Type = "图片", Format = "PNG（模拟）", Size = "2.1 MB（模拟）", Url = "https://example.com/demo/image.png" }
+                new() { GroupKey = "videos:demo-video", Name = "stodownload", Type = "视频", Quality = "1080p", Bitrate = "6 Mbps", Format = "mp4", Size = "38 MB", Url = "https://example.com/demo/video-1080.mp4", ThumbnailUrl = thumbnailUrl },
+                new() { GroupKey = "videos:demo-video", Name = "stodownload", Type = "视频", Quality = "720p", Bitrate = "3 Mbps", Format = "mp4", Size = "21 MB", Url = "https://example.com/demo/video-720.mp4", ThumbnailUrl = thumbnailUrl },
+                new() { GroupKey = "images:demo-image-1", Name = "stodownload", Type = "图片", Quality = "原图", Format = "png", Size = "2.1 MB", Url = "https://example.com/demo/image.png", ThumbnailUrl = thumbnailUrl },
+                new() { GroupKey = "images:demo-image-missing", Name = "无封面示例图", Type = "图片", Quality = "高清", Format = "jpg", Size = "1.4 MB", Url = string.Empty, ThumbnailUrl = string.Empty }
             }
         };
         _localData.History.Insert(0, entry);
@@ -830,8 +1306,10 @@ public sealed partial class AssetParserPage : Page
         _currentEntry = entry;
         _results.Clear();
         foreach (ParserMediaItem item in entry.MediaItems) _results.Add(item);
-        DisplayResult(entry, "模拟扩展字段：网站新字段可容错展示，不影响已识别素材。\n来源：本地模拟，不代表真实解析结果。");
-        CurrentSummary.Text = entry.Summary;
+        DisplayResult(entry, "模拟扩展字段：网站新字段可容错展示，不影响已识别素材。");
+        ApplyDownloadMode(entry);
+        SetFilter(_activeFilter);
+        CurrentSummary.Text = "本地模拟数据 · 未连接真实账号";
         SimulationBadge.Visibility = Visibility.Visible;
         await SaveStateAsync();
     }
@@ -840,9 +1318,143 @@ public sealed partial class AssetParserPage : Page
     {
         ParserFeedback.Message = message;
         ParserFeedback.Severity = severity;
+        ParserFeedback.Title = severity switch
+        {
+            InfoBarSeverity.Error => "解析失败",
+            InfoBarSeverity.Success => "操作成功",
+            _ => "提示"
+        };
         ParserFeedback.IsOpen = true;
+    }
+
+    private void ShowAccountFeedback(string message, InfoBarSeverity severity)
+    {
+        AccountFeedback.Message = message;
+        AccountFeedback.Severity = severity;
+        AccountFeedback.Title = severity == InfoBarSeverity.Success ? "账号已保存" : "账号管理失败";
+        AccountFeedback.IsOpen = true;
     }
 
     private sealed record QueuedLink(string Link, string Key);
     private sealed record ProgressBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
+    private sealed record CancelBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
+}
+
+public sealed class ParserResultGroup : INotifyPropertyChanged
+{
+    private ParserMediaItem _selectedVariant;
+    private bool _isSelected;
+    private string _thumbnailStatus;
+    private bool _thumbnailFailureLogged;
+
+    public string EntryId { get; }
+    public ObservableCollection<ParserMediaItem> Variants { get; }
+    public string Name => Variants[0].Name;
+    public string DisplayName { get; }
+    public string Type => Variants[0].Type;
+
+    public string TypeGlyph => Type switch
+    {
+        "视频" => "\uE714",
+        "图片" => "\uEB9F",
+        "音频" => "\uE8D6",
+        _ => "\uE7C3"
+    };
+
+    public string ThumbnailUrl
+    {
+        get
+        {
+            string? explicitThumb = Variants.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.ThumbnailUrl))?.ThumbnailUrl;
+            if (!string.IsNullOrWhiteSpace(explicitThumb)) return explicitThumb;
+            if (string.Equals(Type, "图片", StringComparison.Ordinal))
+                return Variants.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.Url))?.Url ?? string.Empty;
+            return string.Empty;
+        }
+    }
+
+    public string VariantCountLabel => Variants.Count > 1 ? $"{Variants.Count} 档画质" : "单档";
+    public string QualityHint => Variants.Count > 1 ? "默认最高画质，点击切换清晰度" : "接口仅提供此一档清晰度";
+
+    public bool CanChooseQuality => Variants.Count > 1 && !Variants.Any(item =>
+        item.DownloadStatus is ParserDownloadStatus.Queued or ParserDownloadStatus.Downloading or ParserDownloadStatus.Paused);
+
+    public ParserMediaItem SelectedVariant
+    {
+        get => _selectedVariant;
+        set
+        {
+            if (value is null || !Variants.Contains(value) || ReferenceEquals(_selectedVariant, value)) return;
+            _selectedVariant.IsSelected = false;
+            _selectedVariant = value;
+            _selectedVariant.IsSelected = _isSelected;
+            OnPropertyChanged(nameof(SelectedVariant));
+            OnPropertyChanged(nameof(Name));
+            OnPropertyChanged(nameof(Type));
+            OnPropertyChanged(nameof(ThumbnailUrl));
+        }
+    }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
+            foreach (ParserMediaItem item in Variants) item.IsSelected = value && ReferenceEquals(item, _selectedVariant);
+            OnPropertyChanged();
+        }
+    }
+
+    public string ThumbnailStatus
+    {
+        get => _thumbnailStatus;
+        set
+        {
+            if (string.Equals(_thumbnailStatus, value, StringComparison.Ordinal)) return;
+            _thumbnailStatus = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public ParserResultGroup(string entryId, IEnumerable<ParserMediaItem> variants, ParserMediaItem preferred, string displayName)
+    {
+        EntryId = entryId;
+        DisplayName = string.IsNullOrWhiteSpace(displayName) ? preferred.Name : displayName;
+        Variants = new ObservableCollection<ParserMediaItem>(variants);
+        if (Variants.Count == 0) throw new ArgumentException("素材分组至少需要一个清晰度选项。", nameof(variants));
+        _selectedVariant = preferred;
+        _isSelected = Variants.Any(item => item.IsSelected);
+        _thumbnailStatus = string.IsNullOrWhiteSpace(ThumbnailUrl) ? "接口未提供封面" : "加载封面中…";
+        foreach (ParserMediaItem item in Variants)
+        {
+            item.PropertyChanged += OnVariantChanged;
+            item.IsSelected = _isSelected && ReferenceEquals(item, _selectedVariant);
+        }
+    }
+
+    public void CommitQualitySelection()
+    {
+        foreach (ParserMediaItem item in Variants) item.IsSelected = _isSelected && ReferenceEquals(item, _selectedVariant);
+        OnPropertyChanged(nameof(SelectedVariant));
+    }
+
+    public bool TryMarkThumbnailFailureLogged()
+    {
+        if (_thumbnailFailureLogged) return false;
+        _thumbnailFailureLogged = true;
+        return true;
+    }
+
+    private void OnVariantChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(ParserMediaItem.DownloadStatus) or nameof(ParserMediaItem.Progress))
+            OnPropertyChanged(nameof(CanChooseQuality));
+    }
+
+    private void OnPropertyChanged([System.Runtime.CompilerServices.CallerMemberName] string? propertyName = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
