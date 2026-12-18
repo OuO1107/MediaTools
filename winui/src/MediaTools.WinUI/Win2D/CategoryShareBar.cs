@@ -20,11 +20,11 @@ public sealed class CategoryShareBar : UserControl
 {
     private static readonly string[] BrushKeys =
     {
-        "StudioTextSecondaryBrush",
-        "StudioAccentBrush",
-        "StudioSuccessBrush",
-        "",
-        "StudioWarningBrush"
+        "StudioCategoryHorizontalBrush",
+        "StudioCategoryVerticalBrush",
+        "StudioCategorySquareBrush",
+        "StudioCategoryImageBrush",
+        "StudioCategoryReviewBrush"
     };
 
     private readonly CanvasControl _canvas;
@@ -119,8 +119,7 @@ public sealed class CategoryShareBar : UserControl
             double positive = Math.Max(0, value);
             if (positive <= 0) { index++; continue; }
             double segmentWidth = width * positive / total;
-            Color color = index == 3 ? Color.FromArgb(255, 124, 140, 255)
-                : ReadColor(BrushKeys[index], Color.FromArgb(0, 0, 0, 0));
+            Color color = ReadColor(BrushKeys[index], Color.FromArgb(0, 0, 0, 0));
             session.FillRectangle(new Rect(left, top, segmentWidth, barHeight), color);
             left += segmentWidth;
             index++;
@@ -143,8 +142,8 @@ public sealed class CategoryShareBar : UserControl
     {
         brush = null;
         if (Application.Current?.Resources is not ResourceDictionary resources) return false;
-        string theme = ActualTheme == ElementTheme.Light ? "Light"
-            : ActualTheme == ElementTheme.Dark ? "Default" : "Default";
+        string theme = StudioAccessibility.HighContrast ? "HighContrast"
+            : ActualTheme == ElementTheme.Light ? "Light" : "Default";
         foreach (ResourceDictionary dictionary in resources.MergedDictionaries.Reverse())
         {
             if (dictionary.ThemeDictionaries.TryGetValue(theme, out object? themed)

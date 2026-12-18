@@ -249,9 +249,11 @@ public sealed partial class HomePage : Page
         _draftCoverFrame.Background = ResourceBrush("StudioSurfaceInsetBrush");
         _draftCoverFrame.BorderBrush = ResourceBrush("StudioBorderBrush");
         _draftCoverBackdrop.Opacity = isLight ? 0.24 : 0.30;
-        _draftCoverVeil.Background = new SolidColorBrush(isLight
-            ? global::Windows.UI.Color.FromArgb(165, 243, 244, 246)
-            : global::Windows.UI.Color.FromArgb(155, 14, 14, 18));
+        var veilBase = ResourceBrush("StudioWindowBrush") is SolidColorBrush windowBrush
+            ? windowBrush.Color
+            : (isLight ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black);
+        _draftCoverVeil.Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(
+            (byte)(isLight ? 165 : 155), veilBase.R, veilBase.G, veilBase.B));
     }
 
     private async Task ShowDraftCoverAsync(HomeDraft? draft)

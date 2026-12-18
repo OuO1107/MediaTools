@@ -144,6 +144,22 @@
       <SolidColorBrush x:Key="InfoBarTitleForeground" Color="#FF09090B" />
       <SolidColorBrush x:Key="InfoBarMessageForeground" Color="#FF27272A" />
       <SolidColorBrush x:Key="InfoBarBorderBrush" Color="#FFE2E2E8" />
+      <!-- 暗房叠加与透明图缩略图语义刷（与 HighContrast 同步映射） -->
+      <SolidColorBrush x:Key="StudioDarkroomOverlayBrush" Color="#CC09090B" />
+      <SolidColorBrush x:Key="StudioDarkroomOverlaySoftBrush" Color="#C809090B" />
+      <SolidColorBrush x:Key="StudioDarkroomBorderBrush" Color="#38FFFFFF" />
+      <SolidColorBrush x:Key="StudioDarkroomSubtleSurfaceBrush" Color="#16FFFFFF" />
+      <SolidColorBrush x:Key="StudioDarkroomWipeLineBrush" Color="#E6FFFFFF" />
+      <SolidColorBrush x:Key="StudioDarkroomTextPrimaryBrush" Color="#FFF4F4F6" />
+      <SolidColorBrush x:Key="StudioDarkroomTextSecondaryBrush" Color="#FFD4D4D8" />
+      <SolidColorBrush x:Key="StudioDarkroomTextTertiaryBrush" Color="#FFA1A1AA" />
+      <SolidColorBrush x:Key="StudioCheckerBackdropBrush" Color="#FF50535C" />
+      <!-- 素材分类语义数据色（SorterPage + Win2D 共享单源） -->
+      <SolidColorBrush x:Key="StudioCategoryHorizontalBrush" Color="#FF5A626D" />
+      <SolidColorBrush x:Key="StudioCategoryVerticalBrush" Color="{ThemeResource SystemAccentColor}" />
+      <SolidColorBrush x:Key="StudioCategorySquareBrush" Color="#FF10B981" />
+      <SolidColorBrush x:Key="StudioCategoryImageBrush" Color="#FF7C8CFF" />
+      <SolidColorBrush x:Key="StudioCategoryReviewBrush" Color="#FFD97706" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Default">
       <Color x:Key="StudioOverlayTintColor">#09090B</Color>
@@ -290,6 +306,22 @@
       <SolidColorBrush x:Key="InfoBarTitleForeground" Color="#FFFAFAFA" />
       <SolidColorBrush x:Key="InfoBarMessageForeground" Color="#FFE4E4E7" />
       <SolidColorBrush x:Key="InfoBarBorderBrush" Color="#FF2D2D38" />
+      <!-- 暗房叠加与透明图缩略图语义刷 -->
+      <SolidColorBrush x:Key="StudioDarkroomOverlayBrush" Color="#CC09090B" />
+      <SolidColorBrush x:Key="StudioDarkroomOverlaySoftBrush" Color="#C809090B" />
+      <SolidColorBrush x:Key="StudioDarkroomBorderBrush" Color="#38FFFFFF" />
+      <SolidColorBrush x:Key="StudioDarkroomSubtleSurfaceBrush" Color="#16FFFFFF" />
+      <SolidColorBrush x:Key="StudioDarkroomWipeLineBrush" Color="#E6FFFFFF" />
+      <SolidColorBrush x:Key="StudioDarkroomTextPrimaryBrush" Color="#FFF4F4F6" />
+      <SolidColorBrush x:Key="StudioDarkroomTextSecondaryBrush" Color="#FFD4D4D8" />
+      <SolidColorBrush x:Key="StudioDarkroomTextTertiaryBrush" Color="#FFA1A1AA" />
+      <SolidColorBrush x:Key="StudioCheckerBackdropBrush" Color="#FF50535C" />
+      <!-- 素材分类语义数据色（SorterPage + Win2D 共享单源） -->
+      <SolidColorBrush x:Key="StudioCategoryHorizontalBrush" Color="#FFD9DEE7" />
+      <SolidColorBrush x:Key="StudioCategoryVerticalBrush" Color="{ThemeResource SystemAccentColor}" />
+      <SolidColorBrush x:Key="StudioCategorySquareBrush" Color="#FF10B981" />
+      <SolidColorBrush x:Key="StudioCategoryImageBrush" Color="#FF7C8CFF" />
+      <SolidColorBrush x:Key="StudioCategoryReviewBrush" Color="#FFFBBF24" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="HighContrast">
       <StaticResource x:Key="StudioOverlayTintColor" ResourceKey="SystemColorWindowColor" />
@@ -362,6 +394,20 @@
       <SolidColorBrush x:Key="InfoBarTitleForeground" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="InfoBarMessageForeground" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="InfoBarBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioDarkroomOverlayBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StudioDarkroomOverlaySoftBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StudioDarkroomBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioDarkroomSubtleSurfaceBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+      <SolidColorBrush x:Key="StudioDarkroomWipeLineBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioDarkroomTextPrimaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioDarkroomTextSecondaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioDarkroomTextTertiaryBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+      <SolidColorBrush x:Key="StudioCheckerBackdropBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+      <SolidColorBrush x:Key="StudioCategoryHorizontalBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioCategoryVerticalBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioCategorySquareBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioCategoryImageBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioCategoryReviewBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
@@ -370,23 +416,40 @@
   <Thickness x:Key="FocusVisualSecondaryThickness">0</Thickness>
   <Thickness x:Key="FocusVisualMargin">0</Thickness>
 
-  <!-- 2A 紧凑高效几何与高锐度排版令牌 -->
-  <x:Double x:Key="StudioTitleBarHeight">42</x:Double>
-  <x:Double x:Key="StudioRailWidth">60</x:Double>
-  <x:Double x:Key="StudioNavButtonSize">38</x:Double>
-  <x:Double x:Key="StudioNavIconSize">17</x:Double>
-  <x:Double x:Key="StudioNavIndicatorWidth">3</x:Double>
-  <x:Double x:Key="StudioNavIndicatorHeight">18</x:Double>
-  <x:Double x:Key="StudioCardGap">12</x:Double>
+  <!-- 全局 8 点栅格几何与排版令牌（双档卡距：工作区 StudioCardGap=16 / 分组阅读页 StudioSectionGap=24） -->
+  <x:Double x:Key="StudioSpace0">0</x:Double>
+  <x:Double x:Key="StudioSpace2">2</x:Double>
+  <x:Double x:Key="StudioSpace4">4</x:Double>
+  <x:Double x:Key="StudioSpace8">8</x:Double>
+  <x:Double x:Key="StudioSpace16">16</x:Double>
+  <x:Double x:Key="StudioSpace24">24</x:Double>
+  <x:Double x:Key="StudioSpace32">32</x:Double>
+  <x:Double x:Key="StudioSpace40">40</x:Double>
+  <x:Double x:Key="StudioSpace48">48</x:Double>
+  <x:Double x:Key="StudioSpace56">56</x:Double>
+  <x:Double x:Key="StudioSpace64">64</x:Double>
+  <x:Double x:Key="StudioSpace72">72</x:Double>
+  <Thickness x:Key="StudioZeroThickness">0</Thickness>
+  <x:Double x:Key="StudioPageInset">24</x:Double>
+  <x:Double x:Key="StudioPageInsetNarrow">16</x:Double>
+  <x:Double x:Key="StudioPageTopInset">24</x:Double>
+  <x:Double x:Key="StudioPageTopInsetNarrow">16</x:Double>
+  <x:Double x:Key="StudioPageBottomInset">32</x:Double>
+  <x:Double x:Key="StudioPageBottomInsetNarrow">24</x:Double>
+  <x:Double x:Key="StudioCardInset">16</x:Double>
+  <x:Double x:Key="StudioCompactCardInset">8</x:Double>
+  <x:Double x:Key="StudioCardGap">16</x:Double>
+  <x:Double x:Key="StudioSectionGap">24</x:Double>
+  <x:Double x:Key="StudioRowGap">8</x:Double>
   <x:Double x:Key="StudioHeaderGap">16</x:Double>
   <x:Double x:Key="StudioIngestColumnWidth">340</x:Double>
   <x:Double x:Key="StudioSorterColumnWidth">308</x:Double>
   <x:Double x:Key="StudioTimelineColumnWidth">288</x:Double>
   <x:Double x:Key="StudioLutColumnWidth">330</x:Double>
-  <x:Double x:Key="StudioSettingsMaxWidth">780</x:Double>
+  <x:Double x:Key="StudioSettingsMaxWidth">880</x:Double>
   <x:Double x:Key="StudioMediumColumnWidth">268</x:Double>
   <x:Double x:Key="StudioMediumTimelineColumnWidth">236</x:Double>
-  <x:Double x:Key="StudioGreetingFontSize">30</x:Double>
+  <x:Double x:Key="StudioGreetingFontSize">26</x:Double>
   <x:Double x:Key="StudioTitleFontSize">24</x:Double>
   <x:Double x:Key="StudioCardTitleFontSize">15</x:Double>
   <x:Double x:Key="StudioBodyFontSize">13.5</x:Double>
@@ -400,32 +463,19 @@
   <x:Double x:Key="StudioInputHeight">32</x:Double>
   <x:Double x:Key="StudioTagHeight">22</x:Double>
   <x:Double x:Key="StudioProgressHeight">2</x:Double>
-  <x:Double x:Key="StudioKeycapSize">72</x:Double>
-  <x:Double x:Key="StudioKeycapCompactSize">50</x:Double>
-  <x:Double x:Key="StudioKeycapDepth">6</x:Double>
-  <x:Double x:Key="StudioKeycapPressOffset">5</x:Double>
-  <x:Double x:Key="StudioTrackHeight">32</x:Double>
-  <x:Double x:Key="StudioRulerHeight">22</x:Double>
-  <x:Double x:Key="StudioTrackLabelWidth">52</x:Double>
-  <x:Double x:Key="StudioMaterialGap">4</x:Double>
-  <x:Double x:Key="StudioMaterialHorizontalWidth">36</x:Double>
-  <x:Double x:Key="StudioMaterialVerticalWidth">11</x:Double>
-  <x:Double x:Key="StudioMaterialHeight">20</x:Double>
-  <x:Double x:Key="StudioMaterialSquareSize">20</x:Double>
-  <x:Double x:Key="StudioMaterialImageDiameter">20</x:Double>
   <x:Double x:Key="StudioToastDurationMilliseconds">2600</x:Double>
   <x:Double x:Key="StudioNavigationBreakpoint">720</x:Double>
   <x:Double x:Key="StudioSearchBreakpoint">860</x:Double>
   <x:Double x:Key="StudioPageMediumBreakpoint">1080</x:Double>
   <x:Double x:Key="StudioPageNarrowBreakpoint">760</x:Double>
-  <Thickness x:Key="StudioPagePaddingWide">28,16,28,32</Thickness>
-  <Thickness x:Key="StudioPagePaddingMedium">20,16,20,28</Thickness>
-  <Thickness x:Key="StudioPagePaddingNarrow">14,14,14,24</Thickness>
+  <Thickness x:Key="StudioPagePaddingWide">24,24,24,32</Thickness>
+  <Thickness x:Key="StudioPagePaddingMedium">24,24,24,32</Thickness>
+  <Thickness x:Key="StudioPagePaddingNarrow">16,16,16,24</Thickness>
   <Thickness x:Key="StudioCardPadding">16</Thickness>
   <Thickness x:Key="StudioSegmentPadding">10,4</Thickness>
   <Thickness x:Key="StudioOptionPadding">10,8</Thickness>
-  <Thickness x:Key="StudioRowPadding">0,10</Thickness>
-  <Thickness x:Key="StudioPageHeaderMargin">0,0,0,16</Thickness>
+  <Thickness x:Key="StudioRowPadding">0,8</Thickness>
+  <Thickness x:Key="StudioPageHeaderMargin">0,0,0,8</Thickness>
   <CornerRadius x:Key="StudioCardRadius">12</CornerRadius>
   <CornerRadius x:Key="StudioBentoRadius">12</CornerRadius>
   <CornerRadius x:Key="StudioButtonRadius">8</CornerRadius>
@@ -437,7 +487,6 @@
   <FontFamily x:Key="StudioDisplayFontFamily">HarmonyOS Sans SC, PingFang SC, Noto Sans SC, Segoe UI Variable Display, Microsoft YaHei UI</FontFamily>
   <FontFamily x:Key="StudioTextFontFamily">HarmonyOS Sans SC, PingFang SC, Noto Sans SC, Segoe UI Variable Text, Microsoft YaHei UI</FontFamily>
   <FontFamily x:Key="StudioMonoFontFamily">Cascadia Mono, Consolas</FontFamily>
-  <Duration x:Key="StudioMotionDuration">0:0:0.22</Duration>
 
   <Style x:Key="StudioLinePath" TargetType="Path">
     <Setter Property="Stroke" Value="{ThemeResource StudioTextTertiaryBrush}" />
@@ -821,9 +870,61 @@
   <Style x:Key="StudioHorizontalSegments" TargetType="RadioButtons">
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButtons"><ItemsRepeater x:Name="InnerRepeater" VerticalAlignment="Center"><ItemsRepeater.Layout><StackLayout Orientation="Horizontal" Spacing="2" /></ItemsRepeater.Layout></ItemsRepeater></ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style x:Key="StudioVerticalOptions" TargetType="RadioButtons">
-    <Setter Property="HorizontalAlignment" Value="Stretch" />
-    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButtons"><ItemsRepeater x:Name="InnerRepeater" HorizontalAlignment="Stretch"><ItemsRepeater.Layout><StackLayout Orientation="Vertical" Spacing="6" /></ItemsRepeater.Layout></ItemsRepeater></ControlTemplate></Setter.Value></Setter>
+
+  <!-- 公共排版、容器与图标钮样式（收口原 Stage3Controls 与跨页重复私有样式） -->
+  <Style x:Key="StudioSectionLabelStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource StudioTextFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource StudioLabelFontSize}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
+  </Style>
+  <Style x:Key="StudioCaptionTextStyle" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="{StaticResource StudioCaptionFontSize}" />
+    <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style x:Key="StudioMonoPathStyle" TargetType="TextBlock" BasedOn="{StaticResource StudioCaptionTextStyle}">
+    <Setter Property="IsTextSelectionEnabled" Value="True" />
+    <Setter Property="FontFamily" Value="{StaticResource StudioMonoFontFamily}" />
+    <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
+    <Setter Property="TextWrapping" Value="NoWrap" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="MaxLines" Value="1" />
+  </Style>
+  <Style x:Key="StudioMetricCounterStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource StudioMonoFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource StudioCounterFontSize}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+    <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
+  </Style>
+  <Style x:Key="StudioBadgeBorderStyle" TargetType="Border">
+    <Setter Property="MinHeight" Value="{StaticResource StudioTagHeight}" />
+    <Setter Property="CornerRadius" Value="{StaticResource StudioTagRadius}" />
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+    <Setter Property="Background" Value="{ThemeResource StudioSurfaceInsetBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="StudioCardBorderStyle" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource StudioCardBevelBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource StudioCardRadius}" />
+  </Style>
+  <Style x:Key="StudioInsetFieldBorderStyle" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource StudioSurfaceRecessedBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource StudioInputRadius}" />
+    <Setter Property="Padding" Value="12,8" />
+  </Style>
+  <Style x:Key="StudioIconButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioCompactButtonStyle}">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="MinWidth" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="0" />
   </Style>
 </ResourceDictionary>

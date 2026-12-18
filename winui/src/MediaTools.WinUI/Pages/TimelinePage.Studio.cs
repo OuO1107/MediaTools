@@ -374,8 +374,10 @@ public sealed partial class TimelinePage
         const float rowHeight = 32f;
         const float vaDividerGap = 14f;
 
-        Color darkInk = Color.FromArgb(255, 9, 9, 11);
-        Color lightInk = Color.FromArgb(255, 250, 250, 250);
+        Color primaryInk = ReadColor("StudioTextPrimaryBrush");
+        Color inverseInk = ReadColor("StudioPrimaryActionForegroundBrush");
+        Color darkInk = IsLightColor(primaryInk) ? inverseInk : primaryInk;
+        Color lightInk = IsLightColor(primaryInk) ? primaryInk : inverseInk;
         Color success = ReadColor("StudioSuccessBrush");
 
         // 刻度按轨道分段映射。短片显示毫秒，保证相邻刻度不会被截成同一秒。
@@ -568,6 +570,9 @@ public sealed partial class TimelinePage
             byte alpha = (byte)Math.Clamp(Math.Round(brush.Opacity * 255), 0, 255);
             return Color.FromArgb(alpha, brush.Color.R, brush.Color.G, brush.Color.B);
         }
+        if (!string.Equals(key, "StudioTextTertiaryBrush", StringComparison.Ordinal)
+            && StudioMotion.Brush(this, "StudioTextTertiaryBrush") is SolidColorBrush fallback)
+            return Color.FromArgb((byte)Math.Clamp(Math.Round(fallback.Opacity * 255), 0, 255), fallback.Color.R, fallback.Color.G, fallback.Color.B);
         return Color.FromArgb(255, 128, 128, 128);
     }
 

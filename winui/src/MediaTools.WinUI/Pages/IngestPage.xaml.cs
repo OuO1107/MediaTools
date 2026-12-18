@@ -1194,7 +1194,7 @@ namespace MediaTools.WinUI.Pages
 
             bool enteringCompletion = CompletionPanel.Visibility != Visibility.Visible;
             CompletionPanel.Visibility = IsBusy ? Visibility.Collapsed : Visibility.Visible;
-            if (enteringCompletion) Stage3Motion.Enter(CompletionPanel, 350);
+            if (enteringCompletion) StudioMotion.Reveal(CompletionPanel, 0, 350);
             CompletionTitleText.Text = session.Cancelled ? "收卡已取消，已拷入文件保留"
                 : successful ? "收卡完成" : badFiles.Count > 0 ? $"存在 {badFiles.Count} 个未完成项目"
                 : IngestResultPresentation.CanContinueSorting(session) ? "拷贝已结束，整理尚未完成" : "收卡仍有未完成事项";
@@ -1289,22 +1289,7 @@ namespace MediaTools.WinUI.Pages
             catch (Exception error) { ShowError("无法去整理", error.Message); }
         }
 
-        private Brush ResourceBrush(string key)
-        {
-            // 与既有概览页使用相同的主题资源读取方式，避免浅色/高对比状态色沿用深色字典。
-            var resources = Application.Current.Resources;
-            string theme = new global::Windows.UI.ViewManagement.AccessibilitySettings().HighContrast
-                ? "HighContrast" : ActualTheme == ElementTheme.Light ? "Light" : "Default";
-            var merged = resources.MergedDictionaries;
-            for (int i = merged.Count - 1; i >= 0; i--)
-            {
-                var dictionary = merged[i];
-                if (dictionary.ThemeDictionaries.TryGetValue(theme, out var value) && value is ResourceDictionary themed
-                    && themed.TryGetValue(key, out var item) && item is Brush brush) return brush;
-                if (dictionary.TryGetValue(key, out var direct) && direct is Brush directBrush) return directBrush;
-            }
-            return (Brush)resources[key];
-        }
+        private Brush ResourceBrush(string key) => StudioMotion.Brush(this, key);
 
         private void ShowError(string title, string message)
         {

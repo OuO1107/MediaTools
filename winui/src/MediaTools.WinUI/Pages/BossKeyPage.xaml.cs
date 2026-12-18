@@ -533,9 +533,10 @@ namespace MediaTools.WinUI.Pages
                 CapsPanel.Children.Add(cancel);
                 KeyStageGlow.Opacity = .28;
                 KeyHint.Text = "请按新组合键 · Esc 取消";
-                RecordDot.Fill = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 255, 59, 48));
+                var recordBrush = StudioMotion.Brush(this, "StudioErrorBrush");
+                RecordDot.Fill = recordBrush;
                 StudioMotion.Pulse(RecordDot, true, 1000);
-                StudioMotion.Glow(RecordDot, global::Windows.UI.Color.FromArgb(255, 255, 59, 48), 10);
+                StudioMotion.Glow(RecordDot, ThemeColor("StudioErrorBrush"), 10);
                 return;
             }
             KeyStageGlow.Opacity = .14;

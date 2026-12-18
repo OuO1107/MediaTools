@@ -452,10 +452,11 @@ public sealed class CategoryBlocksCanvas : UserControl
 
     private Color ColorFor(CategoryBlockKind item, Color primary) => item switch
     {
-        CategoryBlockKind.Vertical => ReadColor("StudioAccentBrush", primary),
-        CategoryBlockKind.Square => ReadColor("StudioSuccessBrush", Color.FromArgb(255, 74, 222, 128)),
-        CategoryBlockKind.Image => Color.FromArgb(255, 124, 140, 255),
-        CategoryBlockKind.Review => ReadColor("StudioWarningBrush", Color.FromArgb(255, 251, 191, 36)),
+        CategoryBlockKind.Horizontal => ReadColor("StudioCategoryHorizontalBrush", Color.FromArgb(190, primary.R, primary.G, primary.B)),
+        CategoryBlockKind.Vertical => ReadColor("StudioCategoryVerticalBrush", ReadColor("StudioAccentBrush", primary)),
+        CategoryBlockKind.Square => ReadColor("StudioCategorySquareBrush", ReadColor("StudioSuccessBrush", Color.FromArgb(255, 74, 222, 128))),
+        CategoryBlockKind.Image => ReadColor("StudioCategoryImageBrush", Color.FromArgb(255, 124, 140, 255)),
+        CategoryBlockKind.Review => ReadColor("StudioCategoryReviewBrush", ReadColor("StudioWarningBrush", Color.FromArgb(255, 251, 191, 36))),
         _ => Color.FromArgb(190, primary.R, primary.G, primary.B)
     };
 
@@ -468,7 +469,7 @@ public sealed class CategoryBlocksCanvas : UserControl
     private Color ReadColor(string key, Color fallback)
     {
         if (Application.Current?.Resources is not ResourceDictionary resources) return fallback;
-        string theme = ActualTheme == ElementTheme.Light ? "Light" : "Default";
+        string theme = StudioAccessibility.HighContrast ? "HighContrast" : ActualTheme == ElementTheme.Light ? "Light" : "Default";
         foreach (ResourceDictionary dictionary in resources.MergedDictionaries.Reverse())
         {
             if (dictionary.ThemeDictionaries.TryGetValue(theme, out object? themed)

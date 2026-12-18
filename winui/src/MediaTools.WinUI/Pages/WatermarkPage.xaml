@@ -57,9 +57,9 @@
               </Canvas>
             </ScrollViewer>
             <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10" IsHitTestVisible="False">
-              <FontIcon Glyph="&#xEB9F;" FontSize="32" Foreground="#FFB7BBC4" />
-              <TextBlock Text="拖入图片或文件夹" Foreground="White" FontSize="16" HorizontalAlignment="Center" />
-              <TextBlock Text="自动匹配横版和竖版水印" Foreground="#FFB7BBC4" FontSize="12" HorizontalAlignment="Center" />
+              <FontIcon Glyph="&#xEB9F;" FontSize="32" Foreground="{ThemeResource StudioDarkroomTextTertiaryBrush}" />
+              <TextBlock Text="拖入图片或文件夹" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="16" HorizontalAlignment="Center" />
+              <TextBlock Text="自动匹配横版和竖版水印" Foreground="{ThemeResource StudioDarkroomTextSecondaryBrush}" FontSize="12" HorizontalAlignment="Center" />
             </StackPanel>
             <ProgressRing x:Name="PreviewBusy" Width="32" Height="32" IsActive="False" />
           </Grid>
@@ -134,13 +134,13 @@
               <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="4">
                 <Button Style="{StaticResource SlotButton}" Tag="landscape" Click="OnPickMark" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop" AutomationProperties.Name="导入横版透明 PNG" AutomationProperties.AutomationId="WatermarkLandscape">
                   <Grid ColumnDefinitions="44,*" ColumnSpacing="10">
-                    <Border Background="#FF50535C" Height="38" CornerRadius="4"><Image x:Name="LandscapeThumb" Margin="3" /></Border>
+                    <Border Background="{ThemeResource StudioCheckerBackdropBrush}" Height="38" CornerRadius="4"><Image x:Name="LandscapeThumb" Margin="3" /></Border>
                     <StackPanel Grid.Column="1"><TextBlock Text="横版水印" FontSize="13" /><TextBlock x:Name="LandscapeLabel" Style="{StaticResource Caption}" /></StackPanel>
                   </Grid>
                 </Button>
                 <Button Grid.Row="1" Style="{StaticResource SlotButton}" Tag="portrait" Click="OnPickMark" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop" AutomationProperties.Name="导入竖版透明 PNG" AutomationProperties.AutomationId="WatermarkPortrait">
                   <Grid ColumnDefinitions="44,*" ColumnSpacing="10">
-                    <Border Background="#FF50535C" Height="38" CornerRadius="4"><Image x:Name="PortraitThumb" Margin="3" /></Border>
+                    <Border Background="{ThemeResource StudioCheckerBackdropBrush}" Height="38" CornerRadius="4"><Image x:Name="PortraitThumb" Margin="3" /></Border>
                     <StackPanel Grid.Column="1"><TextBlock Text="竖版水印" FontSize="13" /><TextBlock x:Name="PortraitLabel" Style="{StaticResource Caption}" /></StackPanel>
                   </Grid>
                 </Button>

@@ -32,6 +32,9 @@ public sealed partial class BossKeyPage
             color.A = (byte)Math.Round(color.A * brush.Opacity);
             return color;
         }
+        if (!string.Equals(resource, "StudioTextTertiaryBrush", StringComparison.Ordinal)
+            && StudioMotion.Brush(this, "StudioTextTertiaryBrush") is SolidColorBrush fallbackBrush)
+            return fallbackBrush.Color;
         return Microsoft.UI.Colors.Gray;
     }
 
