@@ -102,22 +102,68 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnPageLoaded(object sender, RoutedEventArgs args)
         {
-            ApplyPageLayout();
-            if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            try
             {
-                await ProbeGpuAccelerationAsync();
+                global::MediaTools.Core.Logging.AppLog.Info("Settings", "设置页 Loaded 开始。");
+                ApplyPageLayout();
+                bool runGpuProbe = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                    || string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_SETTINGS_GPU_PROBE"), "1", StringComparison.Ordinal);
+                if (runGpuProbe)
+                {
+                    try
+                    {
+                        global::MediaTools.Core.Logging.AppLog.Info("Settings", "设置页 GPU 探测开始。");
+                        await ProbeGpuAccelerationAsync();
+                        global::MediaTools.Core.Logging.AppLog.Info("Settings", "设置页 GPU 探测结束。");
+                    }
+                    catch (Exception error)
+                    {
+                        _app.ReportRuntimeFailure("设置页显卡状态探测失败，其他设置仍可使用。", error);
+                        if (IsLoaded)
+                        {
+                            GpuAccelerationStatus.Text = "显卡状态暂不可用";
+                            GpuAdapterStatus.Text = "检测失败，其他设置仍可使用。";
+                            GpuBackendDetails.Text = "显卡状态探测失败。";
+                            GpuAccelerationStatus.Foreground = StudioMotion.Brush(GpuAccelerationStatus, "StudioWarningBrush");
+                            ShowStatusTag(GpuAccelerationStatus, ready: false);
+                        }
+                    }
+                }
+                if (!IsLoaded) return;
+                try
+                {
+                    global::MediaTools.Core.Logging.AppLog.Info("Settings", "设置页外部工具卡初始化开始。");
+                    await InitializeToolCardsAsync();
+                    global::MediaTools.Core.Logging.AppLog.Info("Settings", "设置页外部工具卡初始化结束。");
+                }
+                catch (Exception error)
+                {
+                    _app.ReportRuntimeFailure("设置页外部工具卡初始化失败。", error);
+                    if (IsLoaded)
+                    {
+                        DependencyStatus.Text = "外部工具状态暂不可用，设置仍可使用。";
+                        ShowError("外部工具卡加载失败，其他设置仍可使用。", "工具列表加载失败", notify: false);
+                    }
+                }
+                if (!IsLoaded) return;
+                bool captureTools = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                    && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), "settings-tools", StringComparison.Ordinal);
+                if (_bringToolsIntoView || captureTools)
+                {
+                    await Task.Delay(100);
+                    if (!IsLoaded) return;
+                    _bringToolsIntoView = false;
+                    if (captureTools) ToolCardsHost.StartBringIntoView();
+                    else ToolsHeader.StartBringIntoView();
+                }
+                await TestScreenshotCapture.CaptureAsync("settings-tools");
+                global::MediaTools.Core.Logging.AppLog.Info("Settings", "设置页 Loaded 完成。");
             }
-            await InitializeToolCardsAsync();
-            bool captureTools = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), "settings-tools", StringComparison.Ordinal);
-            if (_bringToolsIntoView || captureTools)
+            catch (Exception error)
             {
-                await Task.Delay(100);
-                _bringToolsIntoView = false;
-                if (captureTools) ToolCardsHost.StartBringIntoView();
-                else ToolsHeader.StartBringIntoView();
+                _app.ReportRuntimeFailure("设置页加载过程中发生错误。", error);
+                if (IsLoaded) ShowError("页面部分信息加载失败，其他设置仍可使用。", "设置页加载提示", notify: false);
             }
-            await TestScreenshotCapture.CaptureAsync("settings-tools");
         }
 
         private void ShowSavedSettings(bool refreshTools = true)

@@ -13,6 +13,7 @@ public static class ParserResponseAdapter
     private static readonly string[] ThumbnailNames = { "thumbnail_url", "thumbnail", "thumb_url", "thumb", "cover_url", "cover", "poster", "preview", "image_url", "image" };
     private static readonly string[] NameNames = { "name", "filename", "file_name", "title", "description", "desc", "label" };
     private static readonly string[] QualityNames = { "quality", "resolution", "definition", "clarity", "height" };
+    private static readonly string[] BitrateNames = { "bitrate", "bit_rate", "bitRate", "bandwidth", "avg_bitrate", "avgBitrate" };
     private static readonly string[] FormatNames = { "format", "extension", "ext", "mime_type", "mimeType" };
     private static readonly string[] SizeNames = { "size", "file_size", "fileSize", "filesize", "content_length", "contentLength" };
 
@@ -32,6 +33,10 @@ public static class ParserResponseAdapter
             AddRootCollection(video, "视频", "video", items, seen);
         if (TryGetProperty(data, "images", out JsonElement images))
             AddRootCollection(images, "图片", "images", items, seen);
+        if (TryGetProperty(data, "audios", out JsonElement audios))
+            AddRootCollection(audios, "音频", "audios", items, seen);
+        if (TryGetProperty(data, "audio", out JsonElement audio))
+            AddRootCollection(audio, "音频", "audio", items, seen);
 
         var details = new List<string>();
         if (data.ValueKind == JsonValueKind.Object)
@@ -47,7 +52,7 @@ public static class ParserResponseAdapter
             }
         }
 
-        string summary = $"{items.Count} 项素材 · 视频 {items.Count(item => item.Type == "视频")} · 图片 {items.Count(item => item.Type == "图片")}";
+        string summary = $"{items.Count} 项素材 · 视频 {items.Count(item => item.Type == "视频")} · 图片 {items.Count(item => item.Type == "图片")} · 音频 {items.Count(item => item.Type == "音频")}";
         return new ParserParseResult
         {
             Title = title,
@@ -120,7 +125,7 @@ public static class ParserResponseAdapter
     private static string? GetVideoGroupIdentity(JsonElement item)
     {
         string? id = FirstString(item, new[] { "video_id", "videoId", "media_id", "mediaId", "item_id", "itemId", "id" });
-        return string.IsNullOrWhiteSpace(id) ? FirstString(item, new[] { "title", "name", "filename", "file_name" }) : id;
+        return string.IsNullOrWhiteSpace(id) ? null : id;
     }
 
     private static void Collect(JsonElement value, string hint, string group, string nameFallback, List<ParserMediaItem> items, HashSet<string> seen, string? forcedKind, int depth)
@@ -163,6 +168,7 @@ public static class ParserResponseAdapter
         JsonElement node = source.GetValueOrDefault();
         string? name = source.HasValue ? FirstString(node, NameNames) : null;
         string? quality = source.HasValue ? FirstString(node, QualityNames) : null;
+        string? bitrate = source.HasValue ? FirstString(node, BitrateNames) : null;
         string? format = source.HasValue ? FirstString(node, FormatNames) : null;
         string? size = source.HasValue ? FirstString(node, SizeNames) : null;
         string? thumb = source.HasValue ? FirstString(node, ThumbnailNames) : null;
@@ -177,9 +183,10 @@ public static class ParserResponseAdapter
             GroupKey = group,
             Url = url,
             Name = displayName,
-            ThumbnailUrl = IsWebUrl(thumb) ? thumb!.Trim() : string.Empty,
+            ThumbnailUrl = IsWebUrl(thumb) ? thumb!.Trim() : type == "图片" ? url : string.Empty,
             Type = type,
             Quality = quality?.Trim() ?? string.Empty,
+            Bitrate = bitrate?.Trim() ?? string.Empty,
             Format = format?.Trim() ?? string.Empty,
             Size = NormalizeSize(size)
         });
@@ -232,6 +239,8 @@ public static class ParserResponseAdapter
         string extension = uri is null ? string.Empty : GetUrlExtension(uri);
         if (extension is "jpg" or "jpeg" or "png" or "gif" or "webp" or "bmp" or "avif") return "图片";
         if (extension is "mp4" or "mov" or "m4v" or "webm" or "mkv" or "avi") return "视频";
+        if (normalized.Contains("audio", StringComparison.OrdinalIgnoreCase) || normalized.Contains("音频", StringComparison.OrdinalIgnoreCase)) return "音频";
+        if (extension is "mp3" or "m4a" or "aac" or "wav" or "flac" or "ogg" or "opus") return "音频";
         return "其他";
     }
 
@@ -239,6 +248,8 @@ public static class ParserResponseAdapter
         => name.Equals("videos", StringComparison.OrdinalIgnoreCase)
             || name.Equals("video", StringComparison.OrdinalIgnoreCase)
             || name.Equals("images", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("audios", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("audio", StringComparison.OrdinalIgnoreCase)
             || name.Equals("title", StringComparison.OrdinalIgnoreCase)
             || name.Equals("text", StringComparison.OrdinalIgnoreCase);
 
@@ -250,7 +261,7 @@ public static class ParserResponseAdapter
             || normalized.Contains("thumbnail", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsMetadataField(string normalized)
-        => normalized is "name" or "filename" or "title" or "description" or "desc" or "label" or "quality" or "resolution" or "definition" or "clarity" or "height" or "format" or "extension" or "ext" or "size" or "filesize" or "mime" or "mimetype" or "type" or "id" or "duration" or "width";
+        => normalized is "name" or "filename" or "title" or "description" or "desc" or "label" or "quality" or "resolution" or "definition" or "clarity" or "height" or "format" or "extension" or "ext" or "size" or "filesize" or "mime" or "mimetype" or "type" or "id" or "duration" or "width" or "bitrate" or "bandwidth" or "avgbitrate";
 
     private static bool LooksLikeUrlField(string name)
     {

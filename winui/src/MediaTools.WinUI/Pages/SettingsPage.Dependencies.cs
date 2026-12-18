@@ -51,17 +51,28 @@ public sealed partial class SettingsPage
                 if (File.Exists(bundledModel)) path = bundledModel;
             }
             if (string.IsNullOrWhiteSpace(path) && tool.Id == "onnx-runtime")
-                path = await Task.Run(() => MediaDependencies.FindTool(tool.Id));
+            {
+                global::MediaTools.Core.Logging.AppLog.Info("Settings", "开始自动探测外部工具：onnx-runtime");
+                try { path = await Task.Run(() => MediaDependencies.FindTool(tool.Id)); }
+                catch (Exception error)
+                {
+                    global::MediaTools.Core.Logging.AppLog.Warn("Settings", $"外部工具探测失败：{tool.Id}，HRESULT=0x{error.HResult:X8}", error);
+                    _toolCards[tool.Id].Feedback.Text = "自动探测失败，请手动扫描或指定目录。";
+                    continue;
+                }
+            }
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
             try
             {
+                global::MediaTools.Core.Logging.AppLog.Info("Settings", $"开始校验外部工具：{tool.Id} 路径={path}");
                 string version = await Task.Run(() => MediaDependencies.ValidateTool(tool.Id, path));
+                global::MediaTools.Core.Logging.AppLog.Info("Settings", $"外部工具校验通过：{tool.Id}");
                 SaveInstallationRecord(current, tool, path, version);
                 migrated = true;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
-                or System.ComponentModel.Win32Exception or BadImageFormatException or NotSupportedException)
+            catch (Exception error)
             {
+                global::MediaTools.Core.Logging.AppLog.Warn("Settings", $"外部工具校验失败：{tool.Id}，HRESULT=0x{error.HResult:X8}", error);
                 _toolCards[tool.Id].Feedback.Text = "已登记路径未通过校验，请重新扫描。";
             }
         }

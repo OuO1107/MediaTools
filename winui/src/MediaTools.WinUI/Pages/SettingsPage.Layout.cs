@@ -20,10 +20,8 @@ namespace MediaTools.WinUI.Pages
         private void OnSettingsCardSizeChanged(object sender, SizeChangedEventArgs args)
         {
             // 对齐官方 SettingsCard：按卡片实宽换行，不用窗口宽度猜导航栏占位。
-            var card = (Border)sender;
-            var row = (Grid)card.Child;
-            var header = (FrameworkElement)row.Children[0];
-            var content = (FrameworkElement)row.Children[1];
+            if (sender is not Border { Child: Grid row } card || row.Children.Count < 2) return;
+            if (row.Children[0] is not FrameworkElement header || row.Children[1] is not FrameworkElement content) return;
             bool wrapped = content is not ToggleSwitch && args.NewSize.Width < (double)Resources["SettingsCardWrapThreshold"];
 
             Grid.SetRow(content, wrapped ? 1 : 0);

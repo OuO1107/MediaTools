@@ -57,11 +57,12 @@ public static class AssetParserSelfTest
           "title": "旅行记录|||作者信息",
           "text": "原始文案",
           "videos": [
-            { "id": "same-video", "url": "https://media.example.invalid/a.mp4", "name": "主视频", "quality": "1080p", "format": "mp4", "size": 1048576, "thumbnail": "https://media.example.invalid/a.jpg" },
+            { "id": "same-video", "url": "https://media.example.invalid/a.mp4", "name": "主视频", "quality": "1080p", "bitrate": "6 Mbps", "format": "mp4", "size": 1048576, "thumbnail": "https://media.example.invalid/a.jpg" },
             { "id": "same-video", "url": "https://media.example.invalid/a-low.mp4", "name": "主视频", "quality": "720p", "format": "mp4" }
           ],
           "video": { "play_url": "https://media.example.invalid/b.mp4", "resolution": "720p" },
           "images": ["https://media.example.invalid/c.webp", { "image_url": "https://media.example.invalid/e.jpg" }, null, 17],
+          "audio": "https://media.example.invalid/audio.mp3",
           "future_payload": { "downloadLink": "https://media.example.invalid/d.bin", "flag": true },
           "unexpected_field": { "newShape": [1, "two", null] }
         }
@@ -69,13 +70,19 @@ public static class AssetParserSelfTest
         ParserParseResult result = ParserResponseAdapter.Parse(document.RootElement);
         Check(result.Title == "旅行记录", "标题取 ||| 前段");
         Check(result.Text == "原始文案", "读取文案");
-        Check(result.MediaItems.Count == 6, "已知和新增字段都能提取素材");
+        Check(result.MediaItems.Count == 7, "已知和新增字段都能提取素材");
         Check(result.MediaItems.Count(item => item.Type == "视频") == 3, "视频数组与单视频字段都显示");
         Check(result.MediaItems.Count(item => item.Type == "图片") == 2, "图片字段显示");
+        Check(result.MediaItems.Count(item => item.Type == "音频") == 1, "音频类型按接口字段和后缀归类");
         Check(result.MediaItems.Where(item => item.Name == "主视频").Select(item => item.GroupKey).Distinct().Count() == 1, "同视频不同清晰度共用画质组");
         Check(result.MediaItems.Any(item => item.Url.EndsWith("d.bin", StringComparison.Ordinal)), "未知扩展字段容错");
         Check(result.MediaItems.Any(item => item.Size == "1 MB"), "真实字节数格式化显示");
+        Check(result.MediaItems.Any(item => item.Bitrate == "6 Mbps" && item.QualityOptionDisplay.Contains("1 MB", StringComparison.Ordinal)), "清晰度选项包含服务返回的码率和大小");
+        Check(result.MediaItems.Any(item => item.Quality == "720p" && item.QualityOptionDisplay.Contains("码率未提供", StringComparison.Ordinal)
+            && item.QualityOptionDisplay.Contains("大小未提供", StringComparison.Ordinal)), "缺失清晰度信息时明确显示未提供");
         Check(result.MediaItems.Any(item => item.ThumbnailUrl.EndsWith("a.jpg", StringComparison.Ordinal)), "读取缩略图字段");
+        Check(result.MediaItems.Any(item => item.Url.EndsWith("c.webp", StringComparison.Ordinal) && item.ThumbnailUrl == item.Url), "图片没有独立封面时直接显示图片源");
+        Check(new ParserAppOptions().DownloadMode == "manual", "下载默认为手动确认");
         Check(result.AdditionalInfo.Contains("unexpected_field", StringComparison.Ordinal), "未知字段保留为附加信息");
         using JsonDocument mixed = JsonDocument.Parse("""{"title":null,"videos":null,"video":5,"images":{"unexpected":[false,{}]},"another_new_field":{"x":{"y":{"z":0}}}}""");
         ParserParseResult tolerant = ParserResponseAdapter.Parse(mixed.RootElement);
