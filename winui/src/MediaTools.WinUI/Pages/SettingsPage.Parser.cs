@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.IO;
 using Microsoft.UI.Xaml;
 using MediaTools.Services.AssetParser;
 
@@ -14,13 +15,20 @@ public sealed partial class SettingsPage
         try
         {
             ParserAuthData auth = _parserAuthStore.Load();
-            ParserCredentialsStatus.Text = string.IsNullOrWhiteSpace(auth.Email)
-                ? "尚未保存账号"
-                : "账号已加密保存在本机，将在解析时自动登录。";
+            if (string.IsNullOrWhiteSpace(auth.Email))
+            {
+                ParserCredentialsStatus.Text = _parserAuthStore.LastWarning ?? "尚未保存账号";
+            }
+            else
+            {
+                ParserCredentialsStatus.Text = _parserAuthStore.FallbackUsed
+                    ? $"账号已加密保存在备用位置（{_parserAuthStore.ActivePath}），将在解析时自动登录。"
+                    : $"账号已加密保存在本机（{_parserAuthStore.ActivePath}），将在解析时自动登录。";
+            }
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            ParserCredentialsStatus.Text = "无法读取已保存账号，请重新填写并保存。";
+            ParserCredentialsStatus.Text = global::MediaTools.Core.AppPaths.FormatStorageError("读取已保存账号", _parserAuthStore.ActivePath, error);
         }
     }
 
@@ -31,11 +39,18 @@ public sealed partial class SettingsPage
             using var client = new MediaParserApiClient(_parserAuthStore);
             bool saved = await ParserAccountDialog.ShowAsync(XamlRoot, ActualTheme, _parserAuthStore, client);
             if (saved)
-                ParserCredentialsStatus.Text = "账号已加密保存在本机，将在解析时自动登录。";
+            {
+                ParserCredentialsStatus.Text = _parserAuthStore.FallbackNotice is not null
+                    ? $"账号已加密保存至备用目录（{_parserAuthStore.ActivePath}），将在解析时自动登录。"
+                    : $"账号已加密保存在本机（{_parserAuthStore.ActivePath}），将在解析时自动登录。";
+                MainWindow.ActiveShell?.ShowToast(ParserCredentialsStatus.Text, ToastSeverity.Success);
+            }
         }
         catch (Exception error)
         {
-            ParserCredentialsStatus.Text = "账号管理失败：" + error.Message;
+            ParserCredentialsStatus.Text = error is IOException && error.InnerException is AggregateException
+                ? error.Message
+                : global::MediaTools.Core.AppPaths.FormatStorageError("管理账号", _parserAuthStore.ActivePath, error);
         }
     }
 }

@@ -72,13 +72,33 @@ internal static class UiErrorBlackBox
             if (!string.IsNullOrWhiteSpace(detail)) text.AppendLine(detail);
             if (error is not null) text.AppendLine(error.ToString());
             text.AppendLine(new string('-', 72));
-            string directory = MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                ? MediaTools.Core.AppPaths.TestRoot
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools.WinUI", "Logs");
+            string[] directories = MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                ? new[] { MediaTools.Core.AppPaths.TestRoot }
+                : new[]
+                {
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools.WinUI", "Logs"),
+                    MediaTools.Core.AppPaths.LogFolder,
+                    Path.Combine(Path.GetTempPath(), "MediaTools", "logs")
+                };
             lock (Gate)
             {
-                Directory.CreateDirectory(directory);
-                File.AppendAllText(Path.Combine(directory, "ui_error_log.txt"), text.ToString(), Encoding.UTF8);
+                Exception? lastError = null;
+                foreach (string directory in directories)
+                {
+                    if (string.IsNullOrWhiteSpace(directory)) continue;
+                    try
+                    {
+                        Directory.CreateDirectory(directory);
+                        File.AppendAllText(Path.Combine(directory, "ui_error_log.txt"), text.ToString(), Encoding.UTF8);
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        lastError = ex;
+                    }
+                }
+                if (lastError is not null)
+                    System.Diagnostics.Debug.WriteLine("[UI BlackBox] 所有日志目录均写入失败：" + lastError);
             }
         }
         catch (Exception loggingError)

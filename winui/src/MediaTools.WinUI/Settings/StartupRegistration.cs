@@ -18,13 +18,33 @@ namespace MediaTools.WinUI.Settings
         private readonly string? _userSid;
         private readonly string _taskName;
 
+        internal string TaskName => _taskName;
+        internal string Executable => _executable;
+
         internal StartupRegistration()
         {
             _executable = Environment.ProcessPath ?? throw new InvalidOperationException("无法确定应用路径，不能配置自启。");
             using var identity = WindowsIdentity.GetCurrent();
             _userId = identity.Name ?? throw new InvalidOperationException("无法确定当前用户，不能配置自启。");
             _userSid = identity.User?.Value;
-            _taskName = "MediaTools.WinUI." + _userId;
+            _taskName = BuildTaskName(_userId, _userSid);
+        }
+
+        /// <summary>生成合法的任务计划程序根任务名，避免 DOMAIN\User 中的反斜杠被解析为子目录导致 0x80070003。</summary>
+        internal static string BuildTaskName(string userId, string? userSid = null)
+        {
+            string source = string.IsNullOrWhiteSpace(userId) ? (userSid ?? "current-user") : userId.Trim();
+            char[] buffer = source.ToCharArray();
+            for (int i = 0; i < buffer.Length; i++)
+            {
+                char ch = buffer[i];
+                if (ch is '\\' or '/' or ':' or '*' or '?' or '"' or '<' or '>' or '|' || char.IsWhiteSpace(ch) || char.IsControl(ch))
+                    buffer[i] = '-';
+            }
+            string sanitized = new string(buffer).Trim('-', '.');
+            if (sanitized.Length == 0) sanitized = "current-user";
+            if (sanitized.Length > 64) sanitized = sanitized[..64];
+            return "MediaTools.WinUI." + sanitized;
         }
 
         internal static string CreateTaskXml(string executable, string userId)
@@ -64,7 +84,14 @@ namespace MediaTools.WinUI.Settings
             foreach (var action in task.Root!.Element(TaskNs + "Actions")?.Elements(TaskNs + "Exec") ?? Array.Empty<XElement>())
             {
                 string command = ((string?)action.Element(TaskNs + "Command") ?? string.Empty).Trim().Trim('"');
-                if (string.Equals(Environment.ExpandEnvironmentVariables(command), executable, StringComparison.OrdinalIgnoreCase)) return true;
+                string expanded = Environment.ExpandEnvironmentVariables(command);
+                if (string.Equals(expanded, executable, StringComparison.OrdinalIgnoreCase)) return true;
+                // 同用户下指向本应用其他旧路径（例如已删除的 dist\...）的登录任务一并识别为待自愈目标。
+                string fileName = Path.GetFileName(expanded);
+                string expectedName = Path.GetFileName(executable);
+                if (string.Equals(fileName, expectedName, StringComparison.OrdinalIgnoreCase)
+                    && expanded.Contains("MediaTools", StringComparison.OrdinalIgnoreCase))
+                    return true;
             }
             return false;
         }
@@ -89,7 +116,7 @@ namespace MediaTools.WinUI.Settings
                 if (matches.Count == 0 && enabled)
                 {
                     object task = ((dynamic)root).RegisterTask(_taskName, CreateTaskXml(_executable, _userId),
-                        2, _userId, null, 3, null); // CREATE / INTERACTIVE_TOKEN；同名冲突不覆盖。
+                        6, _userId, null, 3, null); // CREATE_OR_UPDATE / INTERACTIVE_TOKEN（普通权限）。
                     Release(task);
                     created = true;
                 }
@@ -97,13 +124,24 @@ namespace MediaTools.WinUI.Settings
                 {
                     foreach (var existing in matches)
                     {
-                        // 重新注册同一任务为普通权限；旧 XML 保留用于失败回滚。
+                        // 重新注册同一任务为普通权限并对齐当前 exe 路径；旧 XML 保留用于失败回滚。
                         changes.Add(existing);
                         if (enabled)
                         {
-                            object task = ((dynamic)root).RegisterTask(existing.Path,
-                                CreateTaskXml(_executable, _userId), 6, _userId, null, 3, null);
-                            Release(task);
+                            try
+                            {
+                                object task = ((dynamic)root).RegisterTask(existing.Path,
+                                    CreateTaskXml(_executable, _userId), 6, _userId, null, 3, null);
+                                Release(task);
+                            }
+                            catch (COMException)
+                            {
+                                // 旧任务路径异常/损坏时，用净化后的根任务名重建普通权限任务。
+                                object task = ((dynamic)root).RegisterTask(_taskName,
+                                    CreateTaskXml(_executable, _userId), 6, _userId, null, 3, null);
+                                Release(task);
+                                created = true;
+                            }
                         }
                         else
                         {
@@ -129,34 +167,52 @@ namespace MediaTools.WinUI.Settings
 
         private void FindMatches(dynamic folder, List<(string Path, string Xml)> matches)
         {
-            object tasks = folder.GetTasks(1);
+            object? tasks = null;
             try
             {
+                tasks = folder.GetTasks(1);
                 int count = ((dynamic)tasks).Count;
                 for (int index = 1; index <= count; index++)
                 {
-                    object task = ((dynamic)tasks)[index];
+                    object? task = null;
                     try
                     {
+                        task = ((dynamic)tasks)[index];
                         string xml = ((dynamic)task).Xml;
                         if (MatchesTask(xml, _executable, _userId, _userSid)) matches.Add((((dynamic)task).Path, xml));
+                    }
+                    catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or IOException or System.Xml.XmlException)
+                    {
+                        // 跳过单个损坏或无权读取的计划任务，避免无关任务导致本应用自启失败。
                     }
                     finally { Release(task); }
                 }
             }
+            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or IOException)
+            {
+                // 系统或受限子目录不可枚举时跳过。
+            }
             finally { Release(tasks); }
-            // 自建/办公机任务一般在根目录；子目录只读枚举，拒绝访问就明确报错而非另建重复任务。
-            object folders = folder.GetFolders(0);
+
+            // 只在根目录下浅层枚举；受限/失效路径子目录直接跳过，防止 0x80070003 / 0x80070005 中断自启配置。
+            object? folders = null;
             try
             {
+                folders = folder.GetFolders(0);
                 int count = ((dynamic)folders).Count;
                 for (int index = 1; index <= count; index++)
                 {
-                    object child = ((dynamic)folders)[index];
-                    try { FindMatches(child, matches); }
+                    object? child = null;
+                    try
+                    {
+                        child = ((dynamic)folders)[index];
+                        FindMatches(child, matches);
+                    }
+                    catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or IOException) { }
                     finally { Release(child); }
                 }
             }
+            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or IOException) { }
             finally { Release(folders); }
         }
 
@@ -170,13 +226,22 @@ namespace MediaTools.WinUI.Settings
                 scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
                 ((dynamic)scheduler).Connect();
                 root = ((dynamic)scheduler).GetFolder("\\");
-                if (created) ((dynamic)root).DeleteTask(_taskName, 0);
+                if (created)
+                {
+                    try { ((dynamic)root).DeleteTask(_taskName, 0); }
+                    catch (COMException) { }
+                }
                 foreach (var previous in changes)
                 {
-                    object restored = ((dynamic)root).RegisterTask(previous.Path, previous.Xml, 6, _userId, null, 3, null);
-                    Release(restored);
+                    try
+                    {
+                        object restored = ((dynamic)root).RegisterTask(previous.Path, previous.Xml, 6, _userId, null, 3, null);
+                        Release(restored);
+                    }
+                    catch (COMException) { }
                 }
             }
+            catch (Exception) { /* 不以回滚异常盖掉原始自启配置错误 */ }
             finally { Release(root); Release(scheduler); }
         }
 

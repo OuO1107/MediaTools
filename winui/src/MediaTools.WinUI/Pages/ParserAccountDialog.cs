@@ -94,7 +94,16 @@ internal static class ParserAccountDialog
             catch (Exception error) when (error is ArgumentException or ParserApiException
                 or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or IOException)
             {
-                status.Text = error.Message;
+                if (error is UnauthorizedAccessException or IOException)
+                {
+                    status.Text = error is IOException && error.InnerException is AggregateException
+                        ? error.Message
+                        : global::MediaTools.Core.AppPaths.FormatStorageError("保存账号", store.ActivePath, error);
+                }
+                else
+                {
+                    status.Text = error.Message;
+                }
             }
         }
     }

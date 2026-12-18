@@ -4,6 +4,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -121,6 +122,84 @@ namespace MediaTools.Windows.BossKey
         internal const string TaskName = "MediaTools-BossKeyAgent";
         private const string HandoffFileName = "bosskey-launch.json";
 
+        internal static string? ExtractTaskCommand(string? xml)
+        {
+            if (string.IsNullOrWhiteSpace(xml)) return null;
+            try
+            {
+                var doc = System.Xml.Linq.XDocument.Parse(xml);
+                System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+                var exec = doc.Root?.Element(ns + "Actions")?.Element(ns + "Exec")
+                    ?? doc.Root?.Descendants().FirstOrDefault(e => e.Name.LocalName == "Exec");
+                string? command = exec?.Elements().FirstOrDefault(e => e.Name.LocalName == "Command")?.Value;
+                return string.IsNullOrWhiteSpace(command) ? null : command.Trim().Trim('"');
+            }
+            catch (System.Xml.XmlException)
+            {
+                return null;
+            }
+        }
+
+        internal static bool IsTaskPathValid(string? xml, string expectedExecutable, out string? existingCommand)
+        {
+            existingCommand = ExtractTaskCommand(xml);
+            if (string.IsNullOrWhiteSpace(existingCommand)) return false;
+            string expanded = Environment.ExpandEnvironmentVariables(existingCommand);
+            try
+            {
+                string actualFull = Path.GetFullPath(expanded);
+                string expectedFull = Path.GetFullPath(expectedExecutable);
+                return string.Equals(actualFull, expectedFull, StringComparison.OrdinalIgnoreCase) && File.Exists(actualFull);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return false;
+            }
+        }
+
+        internal static bool TryQueryTaskXml(string taskName, out string? xml, out string detail)
+        {
+            xml = null;
+            try
+            {
+                string task = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe");
+                var start = new ProcessStartInfo(task)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                start.ArgumentList.Add("/Query");
+                start.ArgumentList.Add("/TN");
+                start.ArgumentList.Add(taskName);
+                start.ArgumentList.Add("/XML");
+                using Process? process = Process.Start(start);
+                if (process is null) { detail = "系统未返回 schtasks 句柄。"; return false; }
+                string output = process.StandardOutput.ReadToEnd();
+                string error = process.StandardError.ReadToEnd();
+                if (!process.WaitForExit(10000))
+                {
+                    try { process.Kill(true); } catch { }
+                    detail = "查询计划任务超时。";
+                    return false;
+                }
+                if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output))
+                {
+                    detail = $"未找到或无法读取计划任务（代码 {process.ExitCode}）。";
+                    return false;
+                }
+                xml = output;
+                detail = "已读取计划任务配置。";
+                return true;
+            }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                detail = "查询计划任务失败：" + error.Message;
+                return false;
+            }
+        }
+
         internal static ProcessStartInfo Create(string executable, string handoffDirectory)
         {
             string task = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe");
@@ -150,7 +229,9 @@ namespace MediaTools.Windows.BossKey
                 }
                 string trace = (output + error).Replace("\r\n", " ").Trim();
                 if (trace.Length > 400) trace = trace[..400];
-                detail = (process.ExitCode == 0 ? "退出码0；" : $"退出码{process.ExitCode}；") + trace;
+                detail = process.ExitCode == 0
+                    ? $"已更新计划任务（{executable}）。"
+                    : $"退出码{process.ExitCode}（可能需要管理员授权后自动修复路径：{executable}）";
                 return process.ExitCode == 0;
             }
             catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
