@@ -2,13 +2,15 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core.Settings;
 using MediaTools.Services;
-using MediaTools.Services.Gpu;
 using MediaTools.WinUI.Settings;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Windows.Storage.Pickers;
 
@@ -16,129 +18,367 @@ namespace MediaTools.WinUI.Pages;
 
 public sealed partial class SettingsPage
 {
-    private CancellationTokenSource? _configuration;
+    private readonly Dictionary<string, ToolCardView> _toolCards = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _busyTools = new(StringComparer.OrdinalIgnoreCase);
+    private bool _toolCardsInitialized;
 
-    private static string ResolveModel(WinUiSettings settings) => string.IsNullOrWhiteSpace(settings.OnnxModelPath)
-        ? Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx") : settings.OnnxModelPath;
+    private static string ResolveModel(WinUiSettings settings)
+        => string.IsNullOrWhiteSpace(settings.OnnxModelPath)
+            ? Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx")
+            : settings.OnnxModelPath;
 
-    private static string DescribeTools(bool ffmpeg, bool ffprobe, bool model)
+    private async Task InitializeToolCardsAsync()
     {
-        var missing = new List<string>();
-        if (!ffmpeg) missing.Add("视频抽帧");
-        if (!ffprobe) missing.Add("时间码读取");
-        if (!model) missing.Add("方向模型");
-        return missing.Count == 0 ? "已配置视频工具和方向模型" : "待配置 · " + string.Join("、", missing);
+        if (_toolCardsInitialized) return;
+        _toolCardsInitialized = true;
+        ToolCardsHost.Children.Clear();
+        foreach (MediaToolDefinition tool in MediaDependencies.Catalog)
+        {
+            ToolCardView card = CreateToolCard(tool);
+            _toolCards.Add(tool.Id, card);
+            ToolCardsHost.Children.Add(card.Root);
+        }
+
+        WinUiSettings current = _settings.Snapshot;
+        bool migrated = false;
+        foreach (MediaToolDefinition tool in MediaDependencies.Catalog)
+        {
+            if (current.ToolInstallations.ContainsKey(tool.Id)) continue;
+            string? path = ReadConfiguredPath(current, tool.Id);
+            if (string.IsNullOrWhiteSpace(path) && tool.Id == "orientation-model")
+            {
+                string bundledModel = Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx");
+                if (File.Exists(bundledModel)) path = bundledModel;
+            }
+            if (string.IsNullOrWhiteSpace(path) && tool.Id == "onnx-runtime")
+                path = await Task.Run(() => MediaDependencies.FindTool(tool.Id));
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
+            try
+            {
+                string version = await Task.Run(() => MediaDependencies.ValidateTool(tool.Id, path));
+                SaveInstallationRecord(current, tool, path, version);
+                migrated = true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
+                or System.ComponentModel.Win32Exception or BadImageFormatException or NotSupportedException)
+            {
+                _toolCards[tool.Id].Feedback.Text = "已登记路径未通过校验，请重新扫描。";
+            }
+        }
+        if (migrated)
+        {
+            try { _settings.Save(current); }
+            catch (Exception error) { ShowError("工具路径迁移未保存：" + error.Message, "设置未保存"); }
+        }
+        RenderToolCards();
     }
 
-    private static void ValidatePaths(MediaPaths paths)
+    private ToolCardView CreateToolCard(MediaToolDefinition tool)
     {
-        if (paths.Empty) throw new InvalidDataException("目录中未找到 FFmpeg、ffprobe 或方向模型。也可以在下方手动选择文件。");
-        var tools = new ToolOptions { FfmpegPath = paths.Ffmpeg ?? "", FfprobePath = paths.Ffprobe ?? "" };
-        if (paths.Ffmpeg != null && !SettingsPageSupport.Probe(tools, "ffmpeg").Found)
-            throw new InvalidDataException("FFmpeg 无法正常运行，请重新选择工具目录。");
-        if (paths.Ffprobe != null && !SettingsPageSupport.Probe(tools, "ffprobe").Found)
-            throw new InvalidDataException("ffprobe 无法正常运行，请重新选择工具目录。");
-        if (paths.Model != null)
+        var path = new TextBlock
         {
-            using var classifier = new OnnxOrientationClassifier(paths.Model, false);
-        }
+            Text = "尚未扫描",
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            IsTextSelectionEnabled = true
+        };
+        var version = new TextBlock { Text = "版本：未验证", FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        var feedback = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var status = new TextBlock { Text = "缺失", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        var statusTag = new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8, 3, 8, 3),
+            BorderThickness = new Thickness(1),
+            Child = status
+        };
+        var title = new TextBlock
+        {
+            Text = tool.DisplayName,
+            FontSize = 14,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var heading = new Grid { ColumnSpacing = 10 };
+        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        heading.Children.Add(title);
+        Grid.SetColumn(statusTag, 1);
+        heading.Children.Add(statusTag);
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        Button download = MakeToolButton("下载", "Download", OnDownloadTool);
+        Button scan = MakeToolButton("扫描", "Scan", OnScanTool);
+        Button choose = MakeToolButton("选文件夹", "Choose", OnChooseToolFolder);
+        Button update = MakeToolButton("检查更新", "Update", OnCheckToolUpdate);
+        Button official = MakeToolButton("官网", "Official", OnOpenToolOfficial);
+        foreach (Button button in new[] { download, scan, choose, update, official }) actions.Children.Add(button);
+
+        var content = new StackPanel { Spacing = 6 };
+        content.Children.Add(heading);
+        content.Children.Add(path);
+        content.Children.Add(version);
+        content.Children.Add(feedback);
+        content.Children.Add(actions);
+        var border = new Border
+        {
+            Padding = new Thickness(12),
+            CornerRadius = new CornerRadius(9),
+            BorderThickness = new Thickness(1),
+            BorderBrush = StudioMotion.Brush(ToolCardsHost, "StudioCardBevelBorderBrush"),
+            Background = StudioMotion.Brush(ToolCardsHost, "StudioSurfaceCardBrush"),
+            Child = content
+        };
+        AutomationProperties.SetAutomationId(border, "SettingsToolCard_" + tool.Id);
+        AutomationProperties.SetAutomationId(download, "SettingsToolDownload_" + tool.Id);
+        AutomationProperties.SetAutomationId(scan, "SettingsToolScan_" + tool.Id);
+        AutomationProperties.SetAutomationId(choose, "SettingsToolChoose_" + tool.Id);
+        AutomationProperties.SetAutomationId(update, "SettingsToolUpdate_" + tool.Id);
+        AutomationProperties.SetAutomationId(official, "SettingsToolOfficial_" + tool.Id);
+        string? configuredPath = ReadConfiguredPath(_settings.Snapshot, tool.Id);
+        ToolTipService.SetToolTip(path, configuredPath ?? "尚未扫描");
+        return new ToolCardView(tool, border, status, statusTag, path, version, feedback, download, scan, choose, update, official);
     }
 
-    private async void OnConfigureTools(object sender, RoutedEventArgs args)
+    private Button MakeToolButton(string label, string action, RoutedEventHandler handler)
     {
-        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        var button = new Button
         {
-            ShowError("隔离测试期间已停用工具配置、下载和外部目录选择。", "隔离保护");
-            return;
+            Content = label,
+            Style = Resources["SettingsButton"] as Style,
+            IsEnabled = _settings.CanSave && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+        };
+        AutomationProperties.SetAutomationId(button, "SettingsTool" + action + "_" + label);
+        button.Click += handler;
+        return button;
+    }
+
+    private void RenderToolCards()
+    {
+        WinUiSettings settings = _settings.Snapshot;
+        foreach (ToolCardView card in _toolCards.Values)
+        {
+            ToolInstallationRecord? installation = settings.ToolInstallations.TryGetValue(card.Tool.Id, out ToolInstallationRecord? saved)
+                ? saved : null;
+            string? path = installation?.Path;
+            bool ready = !string.IsNullOrWhiteSpace(path) && File.Exists(path);
+            card.Status.Text = ready ? "就绪" : "缺失";
+            card.Status.Foreground = StudioMotion.Brush(card.Status, ready ? "StudioSuccessBrush" : "StudioWarningBrush");
+            card.StatusTag.Background = StudioMotion.Brush(card.StatusTag, ready ? "StudioSuccessSubtleBrush" : "StudioWarningSubtleBrush");
+            card.StatusTag.BorderBrush = StudioMotion.Brush(card.StatusTag, ready ? "StudioSuccessBorderBrush" : "StudioWarningBorderBrush");
+            card.Path.Text = ready ? path! : string.IsNullOrWhiteSpace(path) ? "当前路径：未找到" : "记录路径不可用：" + path;
+            card.Version.Text = installation is null || string.IsNullOrWhiteSpace(installation.Version)
+                ? "版本：未验证 · 清单 " + card.Tool.Version
+                : "版本：" + installation.Version;
+            ToolTipService.SetToolTip(card.Path, card.Path.Text);
+            card.Download.IsEnabled = _settings.CanSave && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                && !ready && !_busyTools.Contains(card.Tool.Id);
+            card.Scan.IsEnabled = _settings.CanSave && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                && !_busyTools.Contains(card.Tool.Id);
+            card.Choose.IsEnabled = _settings.CanSave && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                && !_busyTools.Contains(card.Tool.Id);
+            card.Update.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && !_busyTools.Contains(card.Tool.Id);
+            card.Official.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            card.Feedback.Visibility = string.IsNullOrWhiteSpace(card.Feedback.Text) ? Visibility.Collapsed : Visibility.Visible;
         }
-        if (_configuration != null) { _configuration.Cancel(); return; }
-        if (_choosingTool || !_settings.CanSave) return;
-        using var source = new CancellationTokenSource();
-        _configuration = source;
-        ManualTools.IsEnabled = ConfigureToolsButton.IsEnabled = false;
-        string previousStatus = DependencyStatus.Text;
+        DependencyStatus.Text = DescribeToolReadiness(settings);
+    }
+
+    private static string DescribeToolReadiness(WinUiSettings settings)
+    {
+        int ready = settings.ToolInstallations.Values.Count(record => !string.IsNullOrWhiteSpace(record.Path) && File.Exists(record.Path));
+        return $"{ready}/{MediaDependencies.Catalog.Count} 项已校验；缺失项只在使用时提示。";
+    }
+
+    private async void OnDownloadTool(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button button || button.Tag is not string id || !_toolCards.TryGetValue(id, out ToolCardView? card)) return;
+        await RunToolActionAsync(card, async progress =>
+        {
+            string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools", "Dependencies");
+            string path = await MediaDependencies.DownloadToolAsync(id, cache, progress, CancellationToken.None);
+            string version = await Task.Run(() => MediaDependencies.ValidateTool(id, path));
+            if (id == "orientation-model")
+            {
+                string model = path;
+                await Task.Run(() => { using var classifier = new MediaTools.Services.Gpu.OnnxOrientationClassifier(model, false); });
+            }
+            SaveInstallation(card.Tool, path, version, card);
+            return true;
+        });
+    }
+
+    private async void OnScanTool(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button button || button.Tag is not string id || !_toolCards.TryGetValue(id, out ToolCardView? card)) return;
+        await RunToolActionAsync(card, async _ =>
+        {
+            string? configured = ReadConfiguredPath(_settings.Snapshot, id);
+            string? path = await Task.Run(() => MediaDependencies.FindTool(id, configured));
+            if (path is null) throw new FileNotFoundException($"扫描后仍未找到 {card.Tool.DisplayName}。可选择本地文件夹或单独下载该项。");
+            string version = await Task.Run(() => MediaDependencies.ValidateTool(id, path));
+            SaveInstallation(card.Tool, path, version, card);
+            return true;
+        });
+    }
+
+    private async void OnChooseToolFolder(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button button || button.Tag is not string id || !_toolCards.TryGetValue(id, out ToolCardView? card)) return;
         try
         {
-            var saved = _settings.Snapshot;
-            var results = await Task.WhenAll(Task.Run(() => SettingsPageSupport.Probe(saved.Tools, "ffmpeg")),
-                Task.Run(() => SettingsPageSupport.Probe(saved.Tools, "ffprobe")));
-            bool hasTools = results[0].Found && results[1].Found;
-            bool hasModel = File.Exists(ResolveModel(saved));
-            if (hasModel)
+            var picker = new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
+            var folder = await picker.PickSingleFolderAsync();
+            if (folder is null) return;
+            await RunToolActionAsync(card, async _ =>
             {
-                try { await Task.Run(() => ValidatePaths(new MediaPaths(Model: ResolveModel(saved)))); }
-                catch (Exception) { hasModel = false; }
-            }
-            source.Token.ThrowIfCancellationRequested();
-            var video = new CheckBox { Content = hasTools ? "视频工具 · 已就绪" : "视频工具 · 抽帧和时间码", IsEnabled = !hasTools, IsChecked = !hasTools };
-            var model = new CheckBox { Content = hasModel ? "方向模型 · 已就绪" : "方向模型 · 准确整理", IsEnabled = !hasModel, IsChecked = !hasModel };
-            var dialog = new ContentDialog
-            {
-                Title = "一键配置", XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
-                Content = new StackPanel { Spacing = 6, Children =
-                {
-                    new TextBlock { Text = hasTools && hasModel ? "可以选择其他本地工具目录。" : "选择已有工具的文件夹，或勾选需要下载的项目。", TextWrapping = TextWrapping.Wrap },
-                    video, model
-                } },
-                PrimaryButtonText = "选择本地目录", SecondaryButtonText = "下载缺失项", CloseButtonText = "取消",
-                IsSecondaryButtonEnabled = !hasTools || !hasModel
-            };
-            void RefreshDownload(object sender, RoutedEventArgs args) => dialog.IsSecondaryButtonEnabled = video.IsChecked == true || model.IsChecked == true;
-            video.Checked += RefreshDownload;
-            video.Unchecked += RefreshDownload;
-            model.Checked += RefreshDownload;
-            model.Unchecked += RefreshDownload;
-            var choice = await dialog.ShowAsync();
-            if (choice == ContentDialogResult.None) return;
-            MediaPaths paths;
-            if (choice == ContentDialogResult.Primary)
-            {
-                var picker = new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
-                var folder = await picker.PickSingleFolderAsync();
-                if (folder is null) return;
-                string folderPath = folder.Path;
-                paths = await Task.Run(() => MediaDependencies.FindLocal(folderPath));
-            }
-            else
-            {
-                var requested = new MissingMedia(video.IsChecked == true && !results[0].Found,
-                    video.IsChecked == true && !results[1].Found, model.IsChecked == true);
-                string local = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                    ? global::MediaTools.Core.AppPaths.TestRoot
-                    : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                string cache = Path.Combine(local, "MediaTools", "Dependencies");
-                var progress = new Progress<string>(message => { if (_configuration == source) DependencyStatus.Text = message; });
-                ConfigureToolsButton.Content = "取消下载";
-                ConfigureToolsButton.IsEnabled = true;
-                paths = await Task.Run(() => MediaDependencies.DownloadAsync(requested, cache, progress, source.Token));
-                ConfigureToolsButton.IsEnabled = false;
-            }
-            source.Token.ThrowIfCancellationRequested();
-            DependencyStatus.Text = "正在校验…";
-            await Task.Run(() => ValidatePaths(paths));
-            source.Token.ThrowIfCancellationRequested();
-            if (!SaveSettings(candidate =>
-            {
-                if (paths.Ffmpeg != null) candidate.Tools.FfmpegPath = paths.Ffmpeg;
-                if (paths.Ffprobe != null) candidate.Tools.FfprobePath = paths.Ffprobe;
-                if (paths.Model != null) candidate.OnnxModelPath = paths.Model;
-            }, immediate: true, refreshTools: true)) return;
-            previousStatus = DescribeTools(paths.Ffmpeg != null || results[0].Found, paths.Ffprobe != null || results[1].Found, paths.Model != null || hasModel);
-            _ = ProbeGpuAccelerationAsync();
+                string? path = await Task.Run(() => MediaDependencies.FindToolInFolder(id, folder.Path, 2));
+                if (path is null) throw new FileNotFoundException($"所选文件夹及其下两层没有 {card.Tool.DisplayName}。");
+                string version = await Task.Run(() => MediaDependencies.ValidateTool(id, path));
+                SaveInstallation(card.Tool, path, version, card);
+                return true;
+            });
         }
-        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (Exception error) { card.Feedback.Text = error.Message; RenderToolCards(); }
+    }
+
+    private async void OnCheckToolUpdate(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button button || button.Tag is not string id || !_toolCards.TryGetValue(id, out ToolCardView? card)) return;
+        await RunToolActionAsync(card, async _ =>
+        {
+            string latest = await MediaDependencies.GetLatestVersionAsync(id);
+            string installed = NormalizeVersion(card.Version.Text);
+            string baseline = NormalizeVersion(card.Tool.Version);
+            string current = string.IsNullOrWhiteSpace(installed) ? baseline : installed;
+            if (IsNewer(latest, current))
+                card.Feedback.Text = string.IsNullOrWhiteSpace(installed)
+                    ? $"官网最新 {latest}；清单当前可校验版本为 {card.Tool.Version}。可从官网获取新版本后扫描登记。"
+                    : $"官网有更新 {latest}；当前已校验版本为 {installed}。可从官网获取新版本后扫描登记。";
+            else if (!string.IsNullOrWhiteSpace(installed))
+                card.Feedback.Text = $"当前版本 {installed}，官网最新 {latest}。";
+            else
+                card.Feedback.Text = $"清单可校验版本为 {card.Tool.Version}；官网最新 {latest}。";
+            RenderToolCards();
+            return true;
+        });
+    }
+
+    private async void OnOpenToolOfficial(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button button || button.Tag is not string id) return;
+        MediaToolDefinition tool = MediaDependencies.GetTool(id);
+        await global::Windows.System.Launcher.LaunchUriAsync(new Uri(tool.OfficialUrl));
+    }
+
+    private async Task RunToolActionAsync(ToolCardView card, Func<IProgress<string>?, Task<bool>> action)
+    {
+        if (!_busyTools.Add(card.Tool.Id)) return;
+        card.Feedback.Text = string.Empty;
+        var progress = new Progress<string>(message =>
+        {
+            card.Feedback.Text = message;
+            card.Feedback.Visibility = Visibility.Visible;
+        });
+        RenderToolCards();
+        try { await action(progress); }
+        catch (OperationCanceledException) { card.Feedback.Text = "操作已取消。"; }
         catch (Exception error)
         {
-            string message = error is OperationCanceledException or System.Net.Http.HttpRequestException
-                ? "下载未完成，请检查网络后重试，或选择本地目录。" : error.Message;
-            ShowError(message, "工具配置未保存", notify: false);
+            card.Feedback.Text = error.Message;
+            _app.ReportRuntimeFailure($"{card.Tool.DisplayName} 工具操作失败。", error);
         }
         finally
         {
-            _configuration = null;
-            DependencyStatus.Text = previousStatus;
-            ConfigureToolsButton.Content = "一键配置";
-            ManualTools.IsEnabled = ConfigureToolsButton.IsEnabled = true;
+            _busyTools.Remove(card.Tool.Id);
+            RenderToolCards();
+        }
+    }
+
+    private void SaveInstallation(MediaToolDefinition tool, string path, string version, ToolCardView card)
+    {
+        bool saved = SaveSettings(candidate => SaveInstallationRecord(candidate, tool, path, version), immediate: true);
+        if (!saved) return;
+        if (tool.Id.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase)
+            && !MediaTools.Services.Gpu.OnnxOrientationClassifier.ConfigureRuntimePath(path))
+            card.Feedback.Text = "路径已保存，重新启动后启用新的推理库。";
+        else card.Feedback.Text = "校验通过并已保存。";
+    }
+
+    private static void SaveInstallationRecord(WinUiSettings settings, MediaToolDefinition tool, string path, string version)
+    {
+        settings.ToolInstallations[tool.Id] = new ToolInstallationRecord
+        {
+            Path = Path.GetFullPath(path),
+            Version = version,
+            VerifiedAt = DateTimeOffset.Now
+        };
+        switch (tool.Id)
+        {
+            case "ffmpeg": settings.Tools.FfmpegPath = path; break;
+            case "ffprobe": settings.Tools.FfprobePath = path; break;
+            case "orientation-model": settings.OnnxModelPath = path; break;
+            case "onnx-runtime": settings.OnnxRuntimePath = path; break;
+        }
+    }
+
+    private static string? ReadConfiguredPath(WinUiSettings settings, string id)
+    {
+        if (settings.ToolInstallations.TryGetValue(id, out ToolInstallationRecord? record)
+            && !string.IsNullOrWhiteSpace(record?.Path)) return record.Path;
+        return id switch
+        {
+            "ffmpeg" => settings.Tools.FfmpegPath,
+            "ffprobe" => settings.Tools.FfprobePath,
+            "orientation-model" => settings.OnnxModelPath,
+            "onnx-runtime" => settings.OnnxRuntimePath,
+            _ => null
+        };
+    }
+
+    private static string NormalizeVersion(string text)
+    {
+        Match match = Regex.Match(text ?? string.Empty, @"\d+(?:\.\d+){0,3}");
+        return match.Success ? match.Value : string.Empty;
+    }
+
+    private static bool IsNewer(string candidate, string current)
+        => Version.TryParse(candidate, out Version? next) && Version.TryParse(current, out Version? previous) && next > previous;
+
+    private void OnConfigureTools(object sender, RoutedEventArgs args) => ToolCardsHost.StartBringIntoView();
+
+    private sealed class ToolCardView
+    {
+        public MediaToolDefinition Tool { get; }
+        public Border Root { get; }
+        public TextBlock Status { get; }
+        public Border StatusTag { get; }
+        public TextBlock Path { get; }
+        public TextBlock Version { get; }
+        public TextBlock Feedback { get; }
+        public Button Download { get; }
+        public Button Scan { get; }
+        public Button Choose { get; }
+        public Button Update { get; }
+        public Button Official { get; }
+
+        public ToolCardView(MediaToolDefinition tool, Border root, TextBlock status, Border statusTag,
+            TextBlock path, TextBlock version, TextBlock feedback, Button download, Button scan,
+            Button choose, Button update, Button official)
+        {
+            Tool = tool;
+            Root = root;
+            Status = status;
+            StatusTag = statusTag;
+            Path = path;
+            Version = version;
+            Feedback = feedback;
+            Download = download;
+            Scan = scan;
+            Choose = choose;
+            Update = update;
+            Official = official;
+            foreach (Button button in new[] { download, scan, choose, update, official }) button.Tag = tool.Id;
         }
     }
 }

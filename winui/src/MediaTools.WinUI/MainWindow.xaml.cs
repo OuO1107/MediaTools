@@ -39,8 +39,8 @@ public sealed partial class MainWindow : Window
     private FirstFramePresenter? _firstFrame;
     private RenderPipelineDiagnostics? _renderDiagnostics;
     private long _navigationStarted;
-    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, BossKeyNav, SettingsNav };
-    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopBossKeyNav };
+    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, AssetParserNav, BossKeyNav, SettingsNav };
+    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopAssetParserNav, TopBossKeyNav };
     internal static MainWindow? ActiveShell { get; private set; }
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
@@ -77,10 +77,16 @@ public sealed partial class MainWindow : Window
         _renderWarmupTimer.Tick += OnRenderWarmupTick;
         InstallKeyboard();
         string capturePage = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE") ?? string.Empty;
-        string startupPage = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && capturePage is "home" or "assetparser"
-            ? capturePage
+        string startupPage = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            ? capturePage switch
+            {
+                "home" or "home-top" or "home-sidebar" => "home",
+                "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
+                "settings-tools" => "settings",
+                _ => saved.LastPage
+            }
             : saved.LastPage;
-        NavigateTo(startupPage);
+        NavigateTo(startupPage, capturePage == "settings-tools" ? "tools" : null);
     }
 
     private void ConfigureBackdrop()

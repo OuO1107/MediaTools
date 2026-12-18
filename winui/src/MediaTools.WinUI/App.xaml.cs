@@ -63,6 +63,10 @@ namespace MediaTools.WinUI
                             Startup = new StartupOptions { StartWithWindows = false, StartMinimized = false, MinimizeToTrayOnClose = false },
                             Updates = new UpdateOptions { AutoCheckUpdates = false, Channel = "Stable", SkippedVersion = string.Empty },
                             Tools = new ToolOptions { PythonPath = string.Empty, FfmpegPath = string.Empty, FfprobePath = string.Empty },
+                            Shell = new StudioShellOptions
+                            {
+                                NarrowPaneOpen = string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), "home-sidebar", StringComparison.Ordinal)
+                            },
                             Workspace = new WorkspaceOptions
                             {
                                 DraftRoot = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "Drafts"),
@@ -102,6 +106,7 @@ namespace MediaTools.WinUI
                     Environment.SetEnvironmentVariable("MEDIA_TOOLS_TEST_NO_BOSSKEY", "1");
                 }
                 Settings = new SettingsService(new JsonSettingsStore(settingsPath));
+                global::MediaTools.Services.Gpu.OnnxOrientationClassifier.ConfigureRuntimePath(Settings.Snapshot.OnnxRuntimePath);
                 StartupTrace.Mark("App.Settings.end CanSave=" + Settings.CanSave);
             }
             catch (Exception error)

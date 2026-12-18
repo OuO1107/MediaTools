@@ -4,16 +4,32 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Language="zh-CN"
     AutomationProperties.AutomationId="AssetParserPage">
+  <Page.Resources>
+    <DataTemplate x:Key="ParserHistoryItemTemplate">
+      <Border Padding="10" Margin="0,3" Background="{ThemeResource StudioSurfaceInsetBrush}" CornerRadius="8">
+        <StackPanel Spacing="3">
+          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding Summary}" FontSize="12" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding DownloadStatus}" FontSize="12" />
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,5,0,0">
+            <Button Content="重解析" Tag="{Binding Id}" Click="OnReparseHistory" AutomationProperties.AutomationId="ParserHistoryReparse" />
+            <Button Content="重下载" Tag="{Binding Id}" Click="OnRedownloadHistory" AutomationProperties.AutomationId="ParserHistoryRedownload" />
+            <Button Content="删除" Tag="{Binding Id}" Click="OnDeleteHistory" AutomationProperties.AutomationId="ParserHistoryDelete" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </Page.Resources>
   <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Padding="28,20,28,28" Spacing="14">
       <Grid ColumnSpacing="12">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
         <StackPanel Spacing="3">
-          <TextBlock Text="素材解析" FontSize="24" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" AutomationProperties.HeadingLevel="Level1" />
+          <TextBlock Text="媒体解析" FontSize="24" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" AutomationProperties.HeadingLevel="Level1" />
           <TextBlock Text="粘贴链接，预览并下载解析出的素材" FontSize="13" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Button Content="账号设置" Click="OnOpenSettings" AutomationProperties.AutomationId="AssetParserOpenSettings" />
+          <Button Content="账号管理" Click="OnManageParserAccount" AutomationProperties.AutomationId="AssetParserOpenSettings" />
           <Button Content="刷新历史" Click="OnRefreshHistory" AutomationProperties.AutomationId="AssetParserRefreshHistory" />
         </StackPanel>
       </Grid>
@@ -74,7 +90,7 @@
         <ListView x:Name="ResultsList" SelectionMode="None" IsItemClickEnabled="False" MaxHeight="420" AutomationProperties.AutomationId="AssetParserResults" />
       </StackPanel>
 
-      <Border Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14">
+      <Border x:Name="ParserHistoryCard" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14">
         <StackPanel Spacing="8">
           <Grid ColumnSpacing="10">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>

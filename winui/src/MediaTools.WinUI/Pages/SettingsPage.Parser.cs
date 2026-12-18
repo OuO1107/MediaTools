@@ -14,11 +14,9 @@ public sealed partial class SettingsPage
         try
         {
             ParserAuthData auth = _parserAuthStore.Load();
-            ParserEmailBox.Text = auth.Email;
-            ParserPasswordBox.Password = auth.Password;
             ParserCredentialsStatus.Text = string.IsNullOrWhiteSpace(auth.Email)
                 ? "尚未保存账号"
-                : "账号已加密保存在本机。";
+                : "账号已加密保存在本机，将在解析时自动登录。";
         }
         catch (Exception)
         {
@@ -26,21 +24,18 @@ public sealed partial class SettingsPage
         }
     }
 
-    private void OnSaveParserCredentials(object sender, RoutedEventArgs args)
+    private async void OnManageParserAccount(object sender, RoutedEventArgs args)
     {
         try
         {
-            _parserAuthStore.SaveCredentials(ParserEmailBox.Text, ParserPasswordBox.Password);
-            ParserCredentialsStatus.Text = "账号已加密保存在本机。";
-            SettingsFeedback.IsOpen = false;
+            using var client = new MediaParserApiClient(_parserAuthStore);
+            bool saved = await ParserAccountDialog.ShowAsync(XamlRoot, ActualTheme, _parserAuthStore, client);
+            if (saved)
+                ParserCredentialsStatus.Text = "账号已加密保存在本机，将在解析时自动登录。";
         }
-        catch (ArgumentException error)
+        catch (Exception error)
         {
-            ParserCredentialsStatus.Text = error.Message;
-        }
-        catch (Exception)
-        {
-            ParserCredentialsStatus.Text = "保存失败，请检查本机权限后重试。";
+            ParserCredentialsStatus.Text = "账号管理失败：" + error.Message;
         }
     }
 }

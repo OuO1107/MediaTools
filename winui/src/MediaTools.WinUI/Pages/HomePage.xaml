@@ -398,12 +398,12 @@
           </Grid>
         </Button>
 
-        <Button x:Name="ParserTile" AutomationProperties.AutomationId="HomeAssetParserTile" AutomationProperties.Name="素材解析，粘贴链接并预览下载素材" Style="{StaticResource HomeTile}" Tag="assetparser" Click="OnNavigate">
+        <Button x:Name="ParserTile" AutomationProperties.AutomationId="HomeAssetParserTile" AutomationProperties.Name="媒体解析，粘贴链接并预览下载素材" Style="{StaticResource HomeTile}" Tag="assetparser" Click="OnNavigate">
           <Grid RowSpacing="8">
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <Grid ColumnSpacing="0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-              <TextBlock Text="素材解析" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <TextBlock Text="媒体解析" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
               <Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="5" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Background="{ThemeResource StudioSurfaceInsetBrush}">
                 <TextBlock Text="链接下载" FontSize="12" Foreground="{ThemeResource StudioAccentBrush}" TextLineBounds="Tight" VerticalAlignment="Center" />
               </Border>

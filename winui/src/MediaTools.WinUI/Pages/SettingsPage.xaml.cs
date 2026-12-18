@@ -93,7 +93,6 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
             _settings.DeferredSaveFailed -= OnDeferredSaveFailed;
-            _configuration?.Cancel();
             if (MainWindow.ActiveShell is MainWindow shell) shell.Updates.Changed -= ShowUpdate;
             if (_hasAccentPreview && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) _app.ApplyTheme();
             _hasAccentPreview = false;
@@ -101,19 +100,24 @@ namespace MediaTools.WinUI.Pages
             base.OnNavigatedFrom(args);
         }
 
-        private void OnPageLoaded(object sender, RoutedEventArgs args)
+        private async void OnPageLoaded(object sender, RoutedEventArgs args)
         {
             ApplyPageLayout();
             if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
             {
-                _ = ProbeToolsAsync();
-                _ = ProbeGpuAccelerationAsync();
+                await ProbeGpuAccelerationAsync();
             }
-            if (_bringToolsIntoView)
+            await InitializeToolCardsAsync();
+            bool captureTools = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), "settings-tools", StringComparison.Ordinal);
+            if (_bringToolsIntoView || captureTools)
             {
+                await Task.Delay(100);
                 _bringToolsIntoView = false;
-                ToolsHeader.StartBringIntoView();
+                if (captureTools) ToolCardsHost.StartBringIntoView();
+                else ToolsHeader.StartBringIntoView();
             }
+            await TestScreenshotCapture.CaptureAsync("settings-tools");
         }
 
         private void ShowSavedSettings(bool refreshTools = true)
@@ -164,15 +168,12 @@ namespace MediaTools.WinUI.Pages
                     ResetTokenButton.Visibility = Visibility.Collapsed;
                     ClearTokenButton.Visibility = Visibility.Collapsed;
                 }
-                if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-                {
-                    if (refreshTools) ShowTools(saved.Tools);
-                }
-                else
+                if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
                 {
                     DependencyStatus.Text = "隔离测试期间已停用工具探测";
                     FfmpegPathText.Text = FfprobePathText.Text = OnnxModelPathBox.Text = string.Empty;
                 }
+                else if (refreshTools) RenderToolCards();
                 ShowAccentSettings(saved);
                 ShowWorkspaceOverview(saved);
             }
@@ -413,7 +414,7 @@ namespace MediaTools.WinUI.Pages
             SettingsFeedback.IsOpen = false;
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
                 ToolTipService.SetToolTip(SettingsLocation, "隔离设置只保存在本轮 TestRoot 中。");
-            else if (refreshTools) _ = ProbeToolsAsync();
+            else if (refreshTools) RenderToolCards();
             return true;
         }
 

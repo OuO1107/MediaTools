@@ -91,6 +91,17 @@ public sealed class MediaParserApiClient : IDisposable
         finally { _parseGate.Release(); }
     }
 
+    public async Task AuthenticateAsync(CancellationToken cancellationToken = default)
+    {
+        await _parseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ParserAuthData auth = _authStore.Load();
+            await LoginAsync(auth, cancellationToken).ConfigureAwait(false);
+        }
+        finally { _parseGate.Release(); }
+    }
+
     private async Task<string> LoginAsync(ParserAuthData auth, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(auth.Email) || string.IsNullOrEmpty(auth.Password))

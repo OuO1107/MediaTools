@@ -21,7 +21,6 @@ namespace MediaTools.WinUI.Pages;
 
 public sealed partial class SettingsPage
 {
-    private bool _probing;
     private long _gpuProbeVersion;
 
     private void ShowAccentSettings(WinUiSettings saved)
@@ -176,33 +175,6 @@ public sealed partial class SettingsPage
         double maxWidth = 800 + PageContent.Padding.Left + PageContent.Padding.Right;
         PageContent.MaxWidth = maxWidth;
         PageContent.Width = Math.Min(maxWidth, Math.Max(0, ActualWidth - 16));
-    }
-    private async Task ProbeToolsAsync()
-    {
-        if (_probing || !IsLoaded || MainWindow.ActiveShell?.Tasks.Shutdown.IsCancellationRequested == true) return;
-        _probing = true;
-        try
-        {
-            var tools = _settings.Snapshot.Tools;
-            var results = await Task.WhenAll(
-                Task.Run(() => SettingsPageSupport.Probe(tools, "ffprobe")), Task.Run(() => SettingsPageSupport.Probe(tools, "ffmpeg")));
-            // 探测期间路径变更时丢弃旧结果，下一次按最新设置重查。
-            var current = _settings.Snapshot.Tools;
-            if (tools.FfprobePath != current.FfprobePath || tools.FfmpegPath != current.FfmpegPath)
-            { _probing = false; await ProbeToolsAsync(); return; }
-            ShowProbe(results[0], FfprobeStatus, FfprobePathText); ShowProbe(results[1], FfmpegStatus, FfmpegPathText);
-            if (_configuration is null) DependencyStatus.Text = DescribeTools(results[1].Found, results[0].Found, File.Exists(ResolveModel(_settings.Snapshot)));
-        }
-        finally { _probing = false; }
-    }
-    private static void ShowProbe(ToolStatus result, TextBlock status, TextBlock path)
-    {
-        status.Text = result.Found ? "● OK" : "● 缺依赖";
-        status.Foreground = StudioMotion.Brush(status, result.Found ? "StudioSuccessBrush" : "StudioWarningBrush");
-        ShowStatusTag(status, result.Found);
-        ToolTipService.SetToolTip(status, result.Found ? result.Version : result.Impact);
-        path.Text = string.IsNullOrEmpty(result.Path) ? "自动探测：未找到可执行文件" : result.Path;
-        ToolTipService.SetToolTip(path, path.Text);
     }
     private static void ShowStatusTag(TextBlock status, bool ready)
     {

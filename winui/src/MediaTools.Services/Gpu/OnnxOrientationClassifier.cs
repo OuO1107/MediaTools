@@ -17,14 +17,37 @@ public sealed record OrientationPrediction(OrientationDecision Decision, float H
 public sealed class OnnxOrientationClassifier : IDisposable
 {
 #if !MEDIATOOLS_BUNDLED_MEDIA
+    private static readonly object RuntimePathSync = new();
+    private static string? _configuredRuntimePath;
+    private static bool _runtimePathResolved;
+
     // 轻量版复用当前 WinUI 已激活的应用框架，避免命中旧版 Windows 的同名占位库。
-    private static readonly Lazy<string> FrameworkRuntime = new(() =>
+    private static readonly Lazy<string> FrameworkRuntime = new(LoadFrameworkRuntime);
+
+    private static string LoadFrameworkRuntime()
     {
-        using var process = System.Diagnostics.Process.GetCurrentProcess();
-        var xaml = process.Modules.Cast<System.Diagnostics.ProcessModule>().FirstOrDefault(module =>
-            module.ModuleName.Equals("Microsoft.UI.Xaml.dll", StringComparison.OrdinalIgnoreCase));
-        if (xaml is null) throw new InvalidOperationException("未找到已加载的 Windows 应用框架。");
-        string path = Path.Combine(Path.GetDirectoryName(xaml.FileName)!, "onnxruntime.dll");
+        string? configured;
+        lock (RuntimePathSync)
+        {
+            _runtimePathResolved = true;
+            configured = _configuredRuntimePath;
+        }
+        string path;
+        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) path = Path.GetFullPath(configured);
+        else
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            var runtime = process.Modules.Cast<System.Diagnostics.ProcessModule>().FirstOrDefault(module =>
+                module.ModuleName.Equals("onnxruntime.dll", StringComparison.OrdinalIgnoreCase));
+            if (runtime is not null) path = runtime.FileName;
+            else
+            {
+                var xaml = process.Modules.Cast<System.Diagnostics.ProcessModule>().FirstOrDefault(module =>
+                    module.ModuleName.Equals("Microsoft.UI.Xaml.dll", StringComparison.OrdinalIgnoreCase));
+                if (xaml is null) throw new InvalidOperationException("未找到已加载的 Windows 应用框架。");
+                path = Path.Combine(Path.GetDirectoryName(xaml.FileName)!, "onnxruntime.dll");
+            }
+        }
         if (!File.Exists(path)) throw new FileNotFoundException("应用框架缺少方向识别组件，请修复 Windows App Runtime 2.7。", path);
         var assembly = typeof(OrtEnv).Assembly;
         var library = NativeLibrary.Load(path, assembly,
@@ -38,7 +61,7 @@ public sealed class OnnxOrientationClassifier : IDisposable
         OrtEnv.DisableDllImportResolver = true;
         NativeLibrary.SetDllImportResolver(assembly, (name, _, _) => name == "onnxruntime" ? library : IntPtr.Zero);
         return path;
-    });
+    }
 #endif
     private readonly object _gate = new();
     private readonly Action<string>? _log;
@@ -47,6 +70,18 @@ public sealed class OnnxOrientationClassifier : IDisposable
     public string ModelPath { get; }
     public int DirectMlDeviceId { get; private set; }
     public string AdapterName { get; private set; } = "CPU";
+
+    public static bool ConfigureRuntimePath(string? path)
+    {
+#if !MEDIATOOLS_BUNDLED_MEDIA
+        lock (RuntimePathSync)
+        {
+            if (_runtimePathResolved || FrameworkRuntime.IsValueCreated) return false;
+            _configuredRuntimePath = string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path);
+        }
+#endif
+        return true;
+    }
 
     public OnnxOrientationClassifier(string modelPath, bool enableDirectMl = true, Action<string>? log = null)
     {

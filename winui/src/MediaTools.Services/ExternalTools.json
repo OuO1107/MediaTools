@@ -1,0 +1,67 @@
+{
+  "tools": [
+    {
+      "id": "ffmpeg",
+      "displayName": "ffmpeg",
+      "kind": "range-entry",
+      "version": "8.0.1",
+      "fileName": "ffmpeg.exe",
+      "downloadUrl": "https://github.com/GyanD/codexffmpeg/releases/download/8.0.1/ffmpeg-8.0.1-essentials_build.zip",
+      "byteRangeOffset": 198,
+      "byteRangeLength": 34574386,
+      "compressionMethod": 8,
+      "fileSha256": "5AF82A0D4FE2B9EAE211B967332EA97EDFC51C6B328CA35B827E73EAC560DC0D",
+      "officialUrl": "https://ffmpeg.org/download.html",
+      "latestVersionUrl": "https://api.github.com/repos/GyanD/codexffmpeg/releases/latest",
+      "versionPrefix": "ffmpeg version "
+    },
+    {
+      "id": "ffprobe",
+      "displayName": "ffprobe",
+      "kind": "range-entry",
+      "version": "8.0.1",
+      "fileName": "ffprobe.exe",
+      "downloadUrl": "https://github.com/GyanD/codexffmpeg/releases/download/8.0.1/ffmpeg-8.0.1-essentials_build.zip",
+      "byteRangeOffset": 69681229,
+      "byteRangeLength": 34474271,
+      "compressionMethod": 8,
+      "fileSha256": "192A1D6899059765AC8C39764FC3148D4E6049955956DC2029F81F4BD6A8972D",
+      "officialUrl": "https://ffmpeg.org/download.html",
+      "latestVersionUrl": "https://api.github.com/repos/GyanD/codexffmpeg/releases/latest",
+      "versionPrefix": "ffprobe version "
+    },
+    {
+      "id": "orientation-model",
+      "displayName": "方向识别模型",
+      "kind": "model",
+      "version": "v2",
+      "fileName": "orientation-v2.onnx",
+      "alternateFileNames": ["orientation_model_v2_0.9882.onnx", "orientation.onnx"],
+      "downloadUrl": "https://github.com/duartebarbosadev/deep-image-orientation-detection/releases/download/v2/orientation_model_v2_0.9882.onnx",
+      "packageSha256": "CFFE911C1DFF47FBFBBD90110AAAB9C07134645C460D35B3AE8832079BEA91BA",
+      "fileSha256": "CFFE911C1DFF47FBFBBD90110AAAB9C07134645C460D35B3AE8832079BEA91BA",
+      "officialUrl": "https://github.com/duartebarbosadev/deep-image-orientation-detection/releases",
+      "latestVersionUrl": "https://api.github.com/repos/duartebarbosadev/deep-image-orientation-detection/releases/latest"
+    },
+    {
+      "id": "onnx-runtime",
+      "displayName": "ONNX 推理库（DirectML）",
+      "kind": "onnx-runtime",
+      "version": "1.24.4",
+      "fileName": "onnxruntime.dll",
+      "downloadUrl": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg",
+      "packageSha256": "57E9F11B73437BEF7A309496135D4C1F96B1A8E9DDBA60013FA27BFC1D788681",
+      "entryPath": "runtimes/win-x64/native/onnxruntime.dll",
+      "fileSha256": "E7EEDEC6A6F26DC39DC948276A75EF6D2BEE3FFF944D874CEED0BBD3B97BFF40",
+      "companionFiles": [
+        {
+          "fileName": "onnxruntime_providers_shared.dll",
+          "entryPath": "runtimes/win-x64/native/onnxruntime_providers_shared.dll",
+          "fileSha256": "265C8DAF29637CB259CAC8BE9F08F2CD45F3883F0F0E4949CBFDDD5B4CBEC3B6"
+        }
+      ],
+      "officialUrl": "https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.DirectML",
+      "latestVersionUrl": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/index.json"
+    }
+  ]
+}

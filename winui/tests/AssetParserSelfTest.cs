@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -11,6 +12,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaTools.Services;
 using MediaTools.Services.AssetParser;
 
 public static class AssetParserSelfTest
@@ -26,12 +28,18 @@ public static class AssetParserSelfTest
         try
         {
             Adapter();
+            ToolCatalog();
             await ApiSessionReuseAsync();
             await ApiReauthenticationAsync();
             await ApiReauthenticationFailureAsync();
+            await ApiFirstLoginAsync();
             AuthEncryption(root);
             await LocalHistoryAsync(root);
+            await LocalHistoryFallbackAsync(root);
             await RangeDownloadAsync(root);
+            await IndependentToolDownloadAsync(root);
+            string? realTool = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_REAL_TOOL");
+            if (!string.IsNullOrWhiteSpace(realTool)) await RealSingleToolDownloadAsync(root, realTool);
             Console.WriteLine($"PASS AssetParserSelfTest: {_checks} assertions; {DateTimeOffset.Now:o}; fixtures={root}");
             return 0;
         }
@@ -72,6 +80,16 @@ public static class AssetParserSelfTest
         using JsonDocument mixed = JsonDocument.Parse("""{"title":null,"videos":null,"video":5,"images":{"unexpected":[false,{}]},"another_new_field":{"x":{"y":{"z":0}}}}""");
         ParserParseResult tolerant = ParserResponseAdapter.Parse(mixed.RootElement);
         Check(tolerant.MediaItems.Count == 0, "空值和新结构不导致解析崩溃");
+    }
+
+    private static void ToolCatalog()
+    {
+        IReadOnlyList<MediaToolDefinition> tools = MediaDependencies.Catalog;
+        Check(tools.Count == 4, "工具卡清单包含独立视频工具、方向模型和推理库");
+        Check(tools.All(tool => !string.IsNullOrWhiteSpace(tool.Version) && Uri.IsWellFormedUriString(tool.DownloadUrl, UriKind.Absolute)
+            && Uri.IsWellFormedUriString(tool.OfficialUrl, UriKind.Absolute) && tool.FileSha256.Length == 64), "每项工具均有版本、地址、官网和 SHA-256");
+        Check(tools.Single(tool => tool.Id == "ffmpeg").ByteRangeLength > 0
+            && tools.Single(tool => tool.Id == "ffprobe").ByteRangeLength > 0, "ffmpeg 与 ffprobe 使用独立文件范围");
     }
 
     private static async Task ApiSessionReuseAsync()
@@ -155,6 +173,29 @@ public static class AssetParserSelfTest
         Check(loginCount == 1 && parseCount == 1, "重登失败不重复调用网站");
     }
 
+    private static async Task ApiFirstLoginAsync()
+    {
+        var auth = new MemoryAuthStore { Data = new ParserAuthData { Email = "fixture@example.invalid", Password = "fixture-password-only" } };
+        int loginCount = 0;
+        using var handler = new FixtureHandler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("login.php", StringComparison.Ordinal))
+            {
+                loginCount++;
+                return Task.FromResult(JsonResponse("""{"code":0,"data":{"session_id":"first-login-session"}}"""));
+            }
+            request.Headers.TryGetValues("X-Session-Id", out IEnumerable<string>? session);
+            Check(session?.Single() == "first-login-session", "首次登录后解析使用保存的新会话");
+            return Task.FromResult(JsonResponse("""{"code":200,"data":{"title":"首登后解析","images":[]}}"""));
+        });
+        using var http = new HttpClient(handler);
+        using var client = new MediaParserApiClient(auth, http, new Uri("https://parser.test.invalid/api/"));
+        await client.AuthenticateAsync();
+        Check(auth.Data.SessionId == "first-login-session", "显式登录后保存本地会话");
+        ParserParseResult result = await client.ParseAsync("https://source.example.invalid/after-login");
+        Check(loginCount == 1 && result.Title == "首登后解析", "首次登录后自动解析且不重复登录");
+    }
+
     private static void AuthEncryption(string root)
     {
         string directory = Path.Combine(root, "auth");
@@ -196,6 +237,33 @@ public static class AssetParserSelfTest
         Check(loaded.History.Count == 1 && loaded.History[0].OriginalLink == data.History[0].OriginalLink, "历史记录离线保存");
         Check(loaded.History[0].MediaItems.Single().DownloadStatus == ParserDownloadStatus.Completed, "下载状态恢复");
         Check(loaded.Options.DownloadMode == "manual" && loaded.Options.OpenFolderAfterDownload, "下载设置恢复");
+    }
+
+    private static async Task LocalHistoryFallbackAsync(string root)
+    {
+        string blocker = Path.Combine(root, "history-primary-is-a-file");
+        File.WriteAllText(blocker, "阻止在此位置创建目录");
+        string fallback = Path.Combine(root, "history-local-fallback");
+        var store = new ParserLocalStore(blocker, fallback);
+        var data = new ParserLocalData
+        {
+            History = new List<ParserHistoryEntry> { new() { Title = "备用路径历史", Status = "解析完成" } }
+        };
+        await store.SaveAsync(data);
+        Check(store.FallbackError is IOException, "历史备用路径记录了主目录异常");
+        Check(store.HistoryPath.StartsWith(Path.GetFullPath(fallback), StringComparison.OrdinalIgnoreCase), "主目录不可用时写入本机备用路径");
+        ParserLocalData loaded = await store.LoadAsync();
+        Check(loaded.History.Single().Title == "备用路径历史", "重启读取备用路径中的历史记录");
+
+        string readOnlyDirectory = Path.Combine(root, "readonly-history");
+        Directory.CreateDirectory(readOnlyDirectory);
+        string historyFile = Path.Combine(readOnlyDirectory, "history.json");
+        File.WriteAllText(historyFile, "{}");
+        File.SetAttributes(historyFile, FileAttributes.ReadOnly);
+        var readOnlyStore = new ParserLocalStore(readOnlyDirectory);
+        await readOnlyStore.SaveAsync(data);
+        Check((File.GetAttributes(historyFile) & FileAttributes.ReadOnly) == 0, "清除应用历史文件的只读标记后继续原子保存");
+        Check((await readOnlyStore.LoadAsync()).History.Single().Title == "备用路径历史", "只读历史文件更新后可以重载");
     }
 
     private static async Task RangeDownloadAsync(string root)
@@ -243,6 +311,81 @@ public static class AssetParserSelfTest
         Check(SHA256.HashData(File.ReadAllBytes(update.LocalPath)).SequenceEqual(SHA256.HashData(payload)), "分片合并字节一致");
         Check(rangeRequests >= 4 && transientFailures == 1, "支持 Range 分片并自动重试短暂失败");
         Check(Path.GetDirectoryName(update.LocalPath) == downloadDirectory, "文件直接保存到选定目录");
+    }
+
+    private static async Task IndependentToolDownloadAsync(string root)
+    {
+        byte[] payload = Enumerable.Range(0, 120000).Select(value => (byte)(value % 239)).ToArray();
+        byte[] compressed;
+        using (var encoded = new MemoryStream())
+        {
+            using (var deflater = new DeflateStream(encoded, CompressionLevel.Optimal, true))
+                await deflater.WriteAsync(payload);
+            compressed = encoded.ToArray();
+        }
+        const long offset = 32;
+        const long archiveLength = 500000;
+        int headRequests = 0;
+        int rangeRequests = 0;
+        using var handler = new FixtureHandler((request, _) =>
+        {
+            if (request.Method == HttpMethod.Head)
+            {
+                headRequests++;
+                var head = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Array.Empty<byte>()), RequestMessage = request };
+                head.Content.Headers.ContentLength = archiveLength;
+                return Task.FromResult(head);
+            }
+            RangeHeaderValue? range = request.Headers.Range;
+            Check(range?.Ranges.Single().From == offset && range.Ranges.Single().To == offset + compressed.Length - 1,
+                "单工具下载只请求清单指定的文件范围");
+            rangeRequests++;
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(compressed),
+                RequestMessage = request
+            };
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(offset, offset + compressed.Length - 1, archiveLength);
+            return Task.FromResult(response);
+        });
+        using var http = new HttpClient(handler);
+        var tool = new MediaToolDefinition
+        {
+            Id = "selected-only",
+            DisplayName = "单项测试工具",
+            Kind = "range-entry",
+            Version = "1.0",
+            FileName = "selected.exe",
+            DownloadUrl = "https://tools.test.invalid/package.zip",
+            ByteRangeOffset = offset,
+            ByteRangeLength = compressed.Length,
+            CompressionMethod = 8,
+            FileSha256 = Convert.ToHexString(SHA256.HashData(payload)),
+            OfficialUrl = "https://tools.test.invalid/",
+            LatestVersionUrl = "https://tools.test.invalid/latest"
+        };
+        string path = await MediaDependencies.DownloadToolAsync(tool, Path.Combine(root, "single-tool-cache"), null,
+            CancellationToken.None, http);
+        Check(File.ReadAllBytes(path).SequenceEqual(payload), "单项工具解压后的 SHA-256 对应清单文件");
+        Check(headRequests == 1 && rangeRequests == 1, "单项下载不请求同包中的其它工具");
+    }
+
+    private static async Task RealSingleToolDownloadAsync(string root, string id)
+    {
+        if (id is not ("ffmpeg" or "ffprobe")) throw new ArgumentException("真实范围下载仅接受 ffmpeg 或 ffprobe。", nameof(id));
+        string cache = Path.Combine(root, "real-single-tool-download");
+        try
+        {
+            string path = await MediaDependencies.DownloadToolAsync(id, cache, null, CancellationToken.None);
+            string version = await Task.Run(() => MediaDependencies.ValidateTool(id, path));
+            string sibling = id == "ffmpeg" ? "ffprobe.exe" : "ffmpeg.exe";
+            Check(File.Exists(path) && !File.Exists(Path.Combine(Path.GetDirectoryName(path)!, sibling)), "真实下载只落下所选单项工具");
+            Console.WriteLine($"PASS real single-tool download: {id} · {version} · {new FileInfo(path).Length} bytes");
+        }
+        finally
+        {
+            if (Directory.Exists(cache)) Directory.Delete(cache, true);
+        }
     }
 
     private static HttpResponseMessage JsonResponse(string json)

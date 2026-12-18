@@ -254,14 +254,19 @@ internal static class StudioShellSelfTest
             "#4 LUT 页由页面自行接管，壳层不抢");
         Check(shell.Contains("NavigateTo(\"sorter\", folder.Path)", StringComparison.Ordinal),
             "#4 概览页拖入文件夹仍正常载入素材整理");
-        Check(StudioPages.Order.SequenceEqual(new[] { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings" })
-            && StudioPages.Title("watermark") == "批量水印" && StudioPages.Title("bosskey") == "老板键",
-            "命令面板与 Alt 数字键按八页顺序排列");
+        Check(StudioPages.Order.SequenceEqual(new[] { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings", "assetparser" })
+            && StudioPages.Order[7] == "settings"
+            && StudioPages.IsKnown("photolayout") && StudioPages.IsKnown("assetparser")
+            && StudioPages.Title("watermark") == "批量水印" && StudioPages.Title("bosskey") == "老板键"
+            && StudioPages.Title("photolayout") == "照片拼版",
+            "命令面板保留 Alt+8 设置，新增媒体解析，照片拼版标题仍正确");
         var navButtons = XDocument.Parse(xaml).Descendants().Where(node => node.Name.LocalName == "ToggleButton");
         string[] NavTags(string click) => navButtons.Where(node => (string?)node.Attribute("Click") == click)
             .Select(node => (string?)node.Attribute("Tag") ?? "").ToArray();
-        Check(NavTags("OnRailClick").SequenceEqual(StudioPages.Order)
-            && NavTags("OnTopNavClick").SequenceEqual(StudioPages.Order[..^1]), "侧栏和顶栏按页面顺序排列");
+        string[] expectedRail = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "assetparser", "bosskey", "settings" };
+        string[] expectedTop = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "assetparser", "bosskey" };
+        Check(NavTags("OnRailClick").SequenceEqual(expectedRail)
+            && NavTags("OnTopNavClick").SequenceEqual(expectedTop), "侧栏和顶栏各自保留既有入口并加入媒体解析");
         Check(commands.Contains("args.Key <= VirtualKey.Number8", StringComparison.Ordinal)
             && shell.Contains("ContentFrame.Content is not Pages.WatermarkPage", StringComparison.Ordinal), "Alt+8 可达设置，水印页自行接收拖放");
         var home = XDocument.Load(Path.Combine(root, @"winui\src\MediaTools.WinUI\Pages\HomePage.xaml"));

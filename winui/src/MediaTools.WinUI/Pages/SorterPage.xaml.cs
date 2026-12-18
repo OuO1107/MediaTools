@@ -874,6 +874,8 @@ namespace MediaTools.WinUI.Pages
             string root = _root;
             string[]? selectedFiles = _selectedFiles?.ToArray();
             SorterOptions options = _settings.CreateSorterOptions();
+            if (!await EnsureSorterToolsAsync(options)) return;
+            options = _settings.CreateSorterOptions();
             InvalidateScan("正在重新扫描…");
             _scanPreview = Array.Empty<MediaFile>();
             // 新扫描只保留上次报告供查阅，计数、进度和提示均属于本次扫描。
@@ -960,6 +962,8 @@ namespace MediaTools.WinUI.Pages
             if (IsLocked || !_settings.CanSave || string.IsNullOrWhiteSpace(_root)) return;
             string root = _root;
             SorterOptions options = _settings.CreateSorterOptions();
+            if (!await EnsureSorterToolsAsync(options)) return;
+            options = _settings.CreateSorterOptions();
             bool openOutput = !AppPaths.IsTestIsolationEnabled && _settings.Snapshot.SorterOpenOutputFolder;
             ValidateScan();
             // 仅复用同一目标与选项下的扫描会话；Run 仍会重枚举、重验源状态。
@@ -1105,6 +1109,16 @@ namespace MediaTools.WinUI.Pages
                     }
                 }
             }
+        }
+
+        private async Task<bool> EnsureSorterToolsAsync(SorterOptions options)
+        {
+            if (AppPaths.IsTestIsolationEnabled || !options.SortByOrientation) return true;
+            if (!await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "ffprobe")) return false;
+            if (options.OrientationMode != 1) return true;
+            if (!await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "ffmpeg")) return false;
+            if (!await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "orientation-model")) return false;
+            return await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "onnx-runtime");
         }
 
         private async void OnUndo(object sender, RoutedEventArgs args)

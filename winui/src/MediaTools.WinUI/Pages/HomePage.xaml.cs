@@ -62,6 +62,18 @@ public sealed partial class HomePage : Page
         _status.Tick += async (_, _) => { ShowStatus(); await RefreshAsync(); };
         Loaded += (_, _) => InstallCardMotion();
         Loaded += async (_, _) => await TestScreenshotCapture.CaptureAsync("home");
+        Loaded += async (_, _) =>
+        {
+            string? capture = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE");
+            if (capture is "home-top" or "home-sidebar")
+            {
+                await Task.Delay(400);
+                HomeScroll.ChangeView(null, HomeScroll.ScrollableHeight, null, true);
+                await Task.Delay(250);
+            }
+            await TestScreenshotCapture.CaptureAsync("home-top");
+            await TestScreenshotCapture.CaptureAsync("home-sidebar");
+        };
     }
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {

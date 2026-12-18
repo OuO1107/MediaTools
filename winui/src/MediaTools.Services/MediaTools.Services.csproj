@@ -19,6 +19,7 @@
     <Content Include="..\MediaTools.WinUI\Assets\Models\orientation.onnx" Link="Assets\Models\orientation.onnx"
       Condition="'$(MediaToolsLite)' != 'true' and Exists('..\MediaTools.WinUI\Assets\Models\orientation.onnx')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="MediaDependencies.cs" />
+    <EmbeddedResource Include="ExternalTools.json" LogicalName="MediaTools.Services.ExternalTools.json" />
     <Compile Include="Watermark\WatermarkModels.cs" />
     <Compile Include="Watermark\WatermarkLayoutCalculator.cs" />
     <Compile Include="Watermark\WatermarkPresetStore.cs" />

@@ -46,7 +46,7 @@ public sealed partial class AssetParserPage : Page
         ResultsList.ItemsSource = _results;
         HistoryList.ItemsSource = _history;
         ResultsList.ItemTemplate = (DataTemplate)XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border Padding=\"10\" Margin=\"0,3\" Background=\"{ThemeResource StudioSurfaceInsetBrush}\" CornerRadius=\"8\"><StackPanel Spacing=\"3\"><TextBlock Text=\"{Binding Name}\" FontWeight=\"SemiBold\"/><TextBlock Text=\"{Binding Type}\" FontSize=\"12\"/><TextBlock Text=\"{Binding Quality}\" FontSize=\"12\"/><TextBlock Text=\"{Binding DownloadStatusDisplay}\" FontSize=\"12\"/></StackPanel></Border></DataTemplate>");
-        HistoryList.ItemTemplate = (DataTemplate)XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border Padding=\"10\" Margin=\"0,3\" Background=\"{ThemeResource StudioSurfaceInsetBrush}\" CornerRadius=\"8\"><StackPanel Spacing=\"3\"><TextBlock Text=\"{Binding Title}\" FontWeight=\"SemiBold\"/><TextBlock Text=\"{Binding Summary}\" FontSize=\"12\"/><TextBlock Text=\"{Binding DownloadStatus}\" FontSize=\"12\"/></StackPanel></Border></DataTemplate>");
+        HistoryList.ItemTemplate = (DataTemplate)Resources["ParserHistoryItemTemplate"];
         _apiClient = new MediaParserApiClient(_authStore);
         _downloadManager = new ParserDownloadManager();
         _downloadManager.Changed += OnDownloadChanged;
@@ -61,9 +61,12 @@ public sealed partial class AssetParserPage : Page
         {
             _initialized = true;
             await InitializeAsync();
+            if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), "parser-account", StringComparison.Ordinal))
+                await ManageAccountAsync();
             return;
         }
-        if (string.IsNullOrWhiteSpace(LinksBox.Text)) await FillFromClipboardAsync();
+        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && string.IsNullOrWhiteSpace(LinksBox.Text))
+            await FillFromClipboardAsync();
     }
 
     private async Task InitializeAsync()
@@ -72,7 +75,9 @@ public sealed partial class AssetParserPage : Page
         {
             _localData = await _localStore.LoadAsync();
             _localData.Options ??= new ParserAppOptions();
-            if (string.IsNullOrWhiteSpace(_localData.Options.DownloadDirectory))
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                _localData.Options.DownloadDirectory = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Downloads");
+            else if (string.IsNullOrWhiteSpace(_localData.Options.DownloadDirectory))
                 _localData.Options.DownloadDirectory = DefaultDownloadDirectory();
             foreach (ParserHistoryEntry entry in _localData.History.OrderByDescending(item => item.CreatedAt)) _history.Add(entry);
             DownloadPathBox.Text = _localData.Options.DownloadDirectory;
@@ -80,13 +85,19 @@ public sealed partial class AssetParserPage : Page
             SelectMode(_localData.Options.DownloadMode);
             UpdateHistorySummary();
             RestorePendingDownloads();
-            await FillFromClipboardAsync();
+            if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) await FillFromClipboardAsync();
 
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                 && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_PARSER_DEMO"), "1", StringComparison.Ordinal))
                 await ShowDemoResultAsync();
             await SaveStateAsync();
-            await TestScreenshotCapture.CaptureAsync("assetparser");
+            if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), "assetparser-history", StringComparison.Ordinal))
+            {
+                ParserHistoryCard.StartBringIntoView();
+                await Task.Delay(350);
+                await TestScreenshotCapture.CaptureAsync("assetparser-history");
+            }
+            else await TestScreenshotCapture.CaptureAsync("assetparser");
         }
         catch (Exception)
         {
@@ -477,7 +488,20 @@ public sealed partial class AssetParserPage : Page
 
     private void OnDownloadSelected(object sender, RoutedEventArgs args) => _ = DownloadSelectedAsync();
 
-    private void OnOpenSettings(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.NavigateTo("settings");
+    private async void OnManageParserAccount(object sender, RoutedEventArgs args) => await ManageAccountAsync();
+
+    private async Task ManageAccountAsync()
+    {
+        try
+        {
+            bool saved = await ParserAccountDialog.ShowAsync(XamlRoot, ActualTheme, _authStore, _apiClient);
+            if (saved) ShowFeedback("账号已保存在本机，后续解析会自动登录。", InfoBarSeverity.Success);
+        }
+        catch (Exception error)
+        {
+            ShowFeedback("账号管理失败：" + error.Message, InfoBarSeverity.Error);
+        }
+    }
 
     private async void OnCopyText(object sender, RoutedEventArgs args)
     {
@@ -653,8 +677,25 @@ public sealed partial class AssetParserPage : Page
 
     private async Task SaveStateAsync()
     {
-        try { await _localStore.SaveAsync(CreateSnapshot()); }
-        catch (Exception) { ShowFeedback("本机历史保存失败，请检查磁盘空间和权限。", InfoBarSeverity.Warning); }
+        try
+        {
+            await _localStore.SaveAsync(CreateSnapshot());
+            if (_localStore.FallbackError is Exception fallbackError)
+            {
+                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "Roaming 历史目录不可写，已切换本机备用目录：" + _localStore.HistoryPath, fallbackError);
+                _localStore.ClearFallbackError();
+                ShowFeedback("历史已保存到本机备用目录。", InfoBarSeverity.Warning);
+            }
+        }
+        catch (Exception error)
+        {
+            global::MediaTools.Core.Logging.AppLog.Error("AssetParser", "解析历史保存失败，路径：" + _localStore.HistoryPath, error);
+            string detail = error is UnauthorizedAccessException
+                ? "本机解析数据目录没有写入权限。"
+                : error is IOException ? "本机解析数据写入失败，请检查磁盘空间或文件占用。"
+                : "本机解析数据写入失败。";
+            ShowFeedback(detail + $"（0x{error.HResult:X8}）", InfoBarSeverity.Warning);
+        }
     }
 
     private ParserLocalData CreateSnapshot()

@@ -114,8 +114,9 @@ internal sealed class StudioTaskHandle : IDisposable
 
 internal static class StudioPages
 {
-    internal static readonly string[] Order = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "bosskey", "settings" };
-    internal static readonly string[] Titles = { "概览", "收卡台", "素材整理", "时间线转换", "分离 LUT", "批量水印", "照片拼版", "老板键", "设置" };
-    internal static bool IsKnown(string page) => Array.IndexOf(Order, page) >= 0;
-    internal static string Title(string page) => Titles[Math.Max(0, Array.IndexOf(Order, page))];
+    internal static readonly string[] Order = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings", "assetparser" };
+    internal static readonly string[] Titles = { "概览", "收卡台", "素材整理", "时间线转换", "分离 LUT", "批量水印", "老板键", "设置", "媒体解析" };
+    internal static bool IsKnown(string page) => page == "photolayout" || Array.IndexOf(Order, page) >= 0;
+    internal static string Title(string page)
+        => page == "photolayout" ? "照片拼版" : Titles[Math.Max(0, Array.IndexOf(Order, page))];
 }
