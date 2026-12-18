@@ -13,14 +13,18 @@ internal static class TestScreenshotCapture
     {
         if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
             || !string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), pageName, StringComparison.Ordinal)) return;
+        if (MainWindow.ActiveShell?.Content is UIElement target) await CaptureElementAsync(pageName, target);
+    }
+
+    public static async Task CaptureElementAsync(string pageName, UIElement target)
+    {
+        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            || !string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), pageName, StringComparison.Ordinal)) return;
         string? outputPath = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH");
         if (string.IsNullOrWhiteSpace(outputPath)) return;
-
         try
         {
             await Task.Delay(500);
-            UIElement? target = MainWindow.ActiveShell?.Content as UIElement;
-            if (target is null) return;
             var bitmap = new RenderTargetBitmap();
             await bitmap.RenderAsync(target);
             uint width = (uint)bitmap.PixelWidth;
@@ -29,7 +33,6 @@ internal static class TestScreenshotCapture
             global::Windows.Storage.Streams.IBuffer pixels = await bitmap.GetPixelsAsync();
             byte[] bytes = new byte[(int)pixels.Length];
             using (global::Windows.Storage.Streams.DataReader reader = global::Windows.Storage.Streams.DataReader.FromBuffer(pixels)) reader.ReadBytes(bytes);
-
             string fullPath = Path.GetFullPath(outputPath);
             string directory = Path.GetDirectoryName(fullPath)!;
             Directory.CreateDirectory(directory);

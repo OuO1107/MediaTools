@@ -433,6 +433,7 @@ namespace MediaTools.WinUI.Pages
         {
             if (IsLocked || DraftList.SelectedItem is not DraftEntry draft) return;
             bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            if (!testIsolation && !await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "ffprobe")) return;
             if (testIsolation && !CanConvertTestDraft(draft))
             {
                 ShowPageError("隔离草稿不可转换", "请重新发现 TestRoot 内的明文草稿，并检查隔离输出目录。");

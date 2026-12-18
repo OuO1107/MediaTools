@@ -769,6 +769,7 @@ namespace MediaTools.WinUI.Pages
         {
             string path = _videoPath;
             long referenceVersion = _referenceVersion;
+            if (!AppPaths.IsTestIsolationEnabled && !await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "ffmpeg")) return;
             var tools = _settings.Snapshot.Tools;
             using var source = CancellationTokenSource.CreateLinkedTokenSource(Shutdown);
             _probeOperation = source;

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediaTools.Core.Settings;
@@ -10,6 +11,15 @@ using MediaTools.Services.Watermark;
 
 namespace MediaTools.WinUI.Settings
 {
+    public sealed class ToolInstallationRecord
+    {
+        public string Path { get; set; } = string.Empty;
+        public string Version { get; set; } = string.Empty;
+        public DateTimeOffset VerifiedAt { get; set; }
+
+        public ToolInstallationRecord Copy() => (ToolInstallationRecord)MemberwiseClone();
+    }
+
     public sealed class LegacyPendingBinding
     {
         public int Index { get; set; }
@@ -57,6 +67,8 @@ namespace MediaTools.WinUI.Settings
         public string CustomAccentColor { get; set; } = AccentColorSettings.DefaultColor;
         public bool GpuAccelerationEnabled { get; set; } = true;
         public string OnnxModelPath { get; set; } = string.Empty;
+        public string OnnxRuntimePath { get; set; } = string.Empty;
+        public Dictionary<string, ToolInstallationRecord> ToolInstallations { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public StartupOptions Startup { get; set; } = new StartupOptions();
         public ToolOptions Tools { get; set; } = new ToolOptions();
         // 并行页面或较新宿主添加的段不能在本页改主题时丢掉。
@@ -91,6 +103,15 @@ namespace MediaTools.WinUI.Settings
 
             CustomAccentColor = AccentColorSettings.Normalize(CustomAccentColor, AccentColorSettings.DefaultColor);
             OnnxModelPath = OnnxModelPath?.Trim() ?? string.Empty;
+            OnnxRuntimePath = OnnxRuntimePath?.Trim() ?? string.Empty;
+            ToolInstallations ??= new(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in ToolInstallations.Keys.ToArray())
+            {
+                ToolInstallationRecord? record = ToolInstallations[id];
+                if (record is null) { ToolInstallations.Remove(id); continue; }
+                record.Path = record.Path?.Trim() ?? string.Empty;
+                record.Version = record.Version?.Trim() ?? string.Empty;
+            }
             Startup ??= new StartupOptions();
             Tools ??= new ToolOptions();
             Tools.PythonPath = Tools.PythonPath?.Trim() ?? string.Empty;
@@ -106,7 +127,7 @@ namespace MediaTools.WinUI.Settings
             Sorter.LastRoot ??= string.Empty;
             Sorter.LastManifestPath ??= string.Empty;
             Shell ??= new StudioShellOptions();
-            if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "watermark" or "photolayout" or "bosskey" or "settings")) Shell.LastPage = "home";
+            if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "watermark" or "photolayout" or "bosskey" or "assetparser" or "settings")) Shell.LastPage = "home";
             Shell.Width = double.IsFinite(Shell.Width) ? Math.Clamp(Shell.Width, 480, 3840) : 1180;
             Shell.Height = double.IsFinite(Shell.Height) ? Math.Clamp(Shell.Height, 360, 2160) : 800;
             Workspace ??= new WorkspaceOptions();
@@ -138,6 +159,10 @@ namespace MediaTools.WinUI.Settings
                 CustomAccentColor = CustomAccentColor,
                 GpuAccelerationEnabled = GpuAccelerationEnabled,
                 OnnxModelPath = OnnxModelPath,
+                OnnxRuntimePath = OnnxRuntimePath,
+                ToolInstallations = ToolInstallations is null
+                    ? new(StringComparer.OrdinalIgnoreCase)
+                    : ToolInstallations.ToDictionary(pair => pair.Key, pair => pair.Value.Copy(), StringComparer.OrdinalIgnoreCase),
                 Startup = new StartupOptions
                 {
                     StartWithWindows = Startup?.StartWithWindows ?? false,

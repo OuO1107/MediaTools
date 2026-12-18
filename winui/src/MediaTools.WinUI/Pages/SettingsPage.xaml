@@ -25,17 +25,12 @@
       <TextBlock Text="设置" FontSize="24" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" Margin="0,0,0,4" AutomationProperties.HeadingLevel="Level1" />
       <Border Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,4,0,8">
         <StackPanel Spacing="9">
-          <TextBlock Text="素材解析账号" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
-          <TextBlock Text="邮箱、密码和登录会话只在本机使用 DPAPI 加密保存，不写入日志。" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
-          <Grid ColumnSpacing="10">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-            <TextBox x:Name="ParserEmailBox" Header="邮箱" PlaceholderText="输入便捷下载账号邮箱" AutomationProperties.AutomationId="ParserAccountEmail" />
-            <PasswordBox x:Name="ParserPasswordBox" Grid.Column="1" Header="密码" PlaceholderText="输入账号密码" AutomationProperties.AutomationId="ParserAccountPassword" />
-          </Grid>
+          <TextBlock Text="媒体解析账号" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="登录信息使用 Windows DPAPI 加密保存在本机。" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
           <Grid ColumnSpacing="8">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <TextBlock x:Name="ParserCredentialsStatus" Text="尚未保存账号" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Content="加密保存账号" Click="OnSaveParserCredentials" AutomationProperties.AutomationId="ParserAccountSave" />
+            <Button Grid.Column="1" Content="账号管理" Click="OnManageParserAccount" AutomationProperties.AutomationId="ParserAccountManage" />
           </Grid>
         </StackPanel>
       </Border>
@@ -93,13 +88,14 @@
             <TextBlock Grid.Row="1" Grid.ColumnSpan="2" x:Name="GpuBackendDetails" Style="{StaticResource SettingsCaption}" TextWrapping="Wrap" />
           </Grid></Border></StackPanel></Border><TextBlock x:Name="ToolsHeader" Text="外部工具" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
           <Border Style="{StaticResource SettingsPanel}"><StackPanel>
-          <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged" BorderThickness="0"><Grid>
+          <StackPanel x:Name="ToolCardsHost" Spacing="8" AutomationProperties.AutomationId="SettingsToolCards" />
+          <Border Visibility="Collapsed" Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged" BorderThickness="0"><Grid>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Spacing="3"><TextBlock Text="视频工具与方向模型" FontWeight="Medium"/><TextBlock x:Name="DependencyStatus" Text="正在检测…" Style="{StaticResource SettingsCaption}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel>
             <Button Grid.Column="1" x:Name="ConfigureToolsButton" Content="一键配置" Click="OnConfigureTools" Style="{StaticResource SettingsButton}" VerticalAlignment="Center" AutomationProperties.AutomationId="ConfigureTools"/>
           </Grid></Border>
-          <Expander x:Name="ManualTools" Header="手动指定路径" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,8" AutomationProperties.AutomationId="SettingsManualTools"><StackPanel Spacing="8">
+          <Expander x:Name="ManualTools" Visibility="Collapsed" Header="手动指定路径" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,8" AutomationProperties.AutomationId="SettingsManualTools"><StackPanel Spacing="8">
           <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBox x:Name="OnnxModelPathBox" PlaceholderText="选择方向模型文件" AutomationProperties.Name="方向识别模型路径" Height="32" MinHeight="32" VerticalContentAlignment="Center" LostFocus="OnOnnxModelPathLostFocus" KeyDown="OnOnnxModelPathKeyDown" AutomationProperties.AutomationId="SettingsOnnxModelPathBox" /><Button Grid.Column="1" Content="选择模型" Click="OnChooseOnnxModel" Style="{StaticResource SettingsButton}" AutomationProperties.AutomationId="SettingsChooseModelButton" /></Grid>
           <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged" BorderThickness="0"><Grid ColumnSpacing="24"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <StackPanel Spacing="3"><TextBlock Text="ffprobe" FontWeight="Medium" /><TextBlock x:Name="FfprobePathText" Style="{StaticResource SettingsPath}" /></StackPanel>
