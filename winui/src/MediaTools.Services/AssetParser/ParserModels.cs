@@ -141,6 +141,8 @@ public sealed class ParserParseResult
     public string AdditionalInfo { get; init; } = string.Empty;
     public List<ParserMediaItem> MediaItems { get; init; } = new();
     public string Summary { get; init; } = string.Empty;
+    public bool UsedImageFallback { get; set; }
+    public string FallbackReason { get; set; } = string.Empty;
     public bool IsEmpty => MediaItems.Count == 0 && string.IsNullOrWhiteSpace(Text);
 }
 
@@ -215,8 +217,15 @@ public sealed class ParserMediaItem : INotifyPropertyChanged
     public string ErrorMessage
     {
         get => _errorMessage;
-        set => Set(ref _errorMessage, value ?? string.Empty);
+        set
+        {
+            if (!Set(ref _errorMessage, value ?? string.Empty)) return;
+            OnPropertyChanged(nameof(HasErrorMessage));
+        }
     }
+
+    [JsonIgnore]
+    public bool HasErrorMessage => !string.IsNullOrWhiteSpace(_errorMessage);
 
     [JsonIgnore]
     public string DownloadStatusDisplay => DownloadStatus switch
@@ -285,6 +294,7 @@ public sealed class ParserDownloadRequest
     public string EntryId { get; init; } = string.Empty;
     public string ItemId { get; init; } = string.Empty;
     public string Url { get; init; } = string.Empty;
+    public string OriginalLink { get; init; } = string.Empty;
     public string Title { get; init; } = string.Empty;
     public string ItemName { get; init; } = string.Empty;
     public string Type { get; init; } = string.Empty;

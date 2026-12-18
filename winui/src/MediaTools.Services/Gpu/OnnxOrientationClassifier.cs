@@ -22,7 +22,20 @@ public sealed class OnnxOrientationClassifier : IDisposable
     private static bool _runtimePathResolved;
 
     // 轻量版复用当前 WinUI 已激活的应用框架，避免命中旧版 Windows 的同名占位库。
-    private static readonly Lazy<string> FrameworkRuntime = new(LoadFrameworkRuntime);
+    // 不再用 Lazy<T> 缓存异常：初始化偶发失败后允许下次重试，且避免重复注册 DllImportResolver 抛 InvalidOperationException。
+    private static string? _frameworkRuntimePath;
+    private static bool _resolverRegistered;
+
+    private static string EnsureFrameworkRuntime()
+    {
+        lock (RuntimePathSync)
+        {
+            if (!string.IsNullOrEmpty(_frameworkRuntimePath)) return _frameworkRuntimePath;
+            string path = LoadFrameworkRuntime();
+            _frameworkRuntimePath = path;
+            return path;
+        }
+    }
 
     private static string LoadFrameworkRuntime()
     {
@@ -58,8 +71,25 @@ public sealed class OnnxOrientationClassifier : IDisposable
             throw new InvalidOperationException("应用框架中的方向识别组件版本不兼容。");
         }
         // 模型检查、扫描和整理共用同一托管程序集，原生句柄随进程存活。
-        OrtEnv.DisableDllImportResolver = true;
-        NativeLibrary.SetDllImportResolver(assembly, (name, _, _) => name == "onnxruntime" ? library : IntPtr.Zero);
+        // Microsoft.ML.OnnxRuntime 的静态构造或其它组件可能已经注册了 DllImportResolver：
+        // 若已注册则复用现有解析器（onnxruntime.dll 已加载进当前进程），不再抛 "A resolver is already set for the assembly."。
+        if (!_resolverRegistered)
+        {
+            try
+            {
+                OrtEnv.DisableDllImportResolver = true;
+            }
+            catch (Exception) { }
+            try
+            {
+                NativeLibrary.SetDllImportResolver(assembly, (name, _, _) => name == "onnxruntime" ? library : IntPtr.Zero);
+            }
+            catch (InvalidOperationException)
+            {
+                // 已有解析器，直接使用已加载进进程的 onnxruntime.dll；保留 library 句柄避免被卸载。
+            }
+            _resolverRegistered = true;
+        }
         return path;
     }
 #endif
@@ -76,7 +106,7 @@ public sealed class OnnxOrientationClassifier : IDisposable
 #if !MEDIATOOLS_BUNDLED_MEDIA
         lock (RuntimePathSync)
         {
-            if (_runtimePathResolved || FrameworkRuntime.IsValueCreated) return false;
+            if (_runtimePathResolved || !string.IsNullOrEmpty(_frameworkRuntimePath)) return false;
             _configuredRuntimePath = string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path);
         }
 #endif
@@ -89,7 +119,7 @@ public sealed class OnnxOrientationClassifier : IDisposable
         _log = log;
         if (!File.Exists(ModelPath)) throw new FileNotFoundException("方向识别 ONNX 模型不存在。", ModelPath);
 #if !MEDIATOOLS_BUNDLED_MEDIA
-        string runtime = FrameworkRuntime.Value;
+        string runtime = EnsureFrameworkRuntime();
         _log?.Invoke("方向识别运行库：" + runtime);
 #endif
         if (enableDirectMl)

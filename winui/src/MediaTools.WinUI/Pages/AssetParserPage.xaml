@@ -12,38 +12,33 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="12" />
     </Style>
-    <Style x:Key="ParserCaption" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
-    </Style>
     <Style x:Key="ParserMicroAction" TargetType="Button" BasedOn="{StaticResource StudioGhostButtonStyle}">
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="MinHeight" Value="26" />
-      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Padding" Value="7,2" />
       <Setter Property="FontSize" Value="11.5" />
     </Style>
     <Style x:Key="ParserModeButton" TargetType="Button">
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="MinHeight" Value="30" />
-      <Setter Property="Padding" Value="8,4" />
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="10,2" />
+      <Setter Property="FontSize" Value="11.5" />
       <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
     <Style x:Key="ParserFilterButton" TargetType="Button">
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="MinHeight" Value="28" />
-      <Setter Property="Padding" Value="10,3" />
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="10,2" />
+      <Setter Property="FontSize" Value="11.5" />
       <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style x:Key="ParserResultItemContainer" TargetType="GridViewItem">
-      <Setter Property="Margin" Value="0,0,8,8" />
+      <Setter Property="Margin" Value="0,0,10,10" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Stretch" />
@@ -56,37 +51,30 @@
     </Style>
 
     <DataTemplate x:Key="ParserHistoryItemTemplate">
-      <Border Padding="9,8"
+      <Border Padding="8,7"
               Background="{ThemeResource StudioSurfaceInsetBrush}"
               BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
               BorderThickness="1"
-              CornerRadius="9">
-        <StackPanel Spacing="4">
+              CornerRadius="8">
+        <StackPanel Spacing="3">
           <TextBlock Text="{Binding Title}"
-                     FontSize="12.5"
+                     FontSize="12"
                      FontWeight="SemiBold"
                      Foreground="{ThemeResource StudioTextPrimaryBrush}"
                      TextTrimming="CharacterEllipsis"
                      MaxLines="1"
                      ToolTipService.ToolTip="{Binding Title}" />
           <TextBlock Text="{Binding HistoryStatusDisplay}"
-                     FontSize="11"
+                     FontSize="10.5"
                      Foreground="{ThemeResource StudioTextSecondaryBrush}"
                      TextTrimming="CharacterEllipsis"
                      MaxLines="1" />
           <TextBlock Text="{Binding HistoryDownloadSummaryDisplay}"
-                     FontSize="11"
+                     FontSize="10.5"
                      Foreground="{ThemeResource StudioTextTertiaryBrush}"
                      TextTrimming="CharacterEllipsis"
                      MaxLines="1" />
-          <TextBlock Text="{Binding Summary}"
-                     FontSize="11"
-                     Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                     TextWrapping="Wrap"
-                     MaxLines="2"
-                     TextTrimming="CharacterEllipsis"
-                     ToolTipService.ToolTip="{Binding Summary}" />
-          <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,2,0,0">
+          <StackPanel Orientation="Horizontal" Spacing="2" Margin="0,2,0,0">
             <Button Content="重解析" Tag="{Binding Id}" Click="OnReparseHistory"
                     Style="{StaticResource ParserMicroAction}"
                     AutomationProperties.AutomationId="ParserHistoryReparse" />
@@ -103,14 +91,14 @@
     </DataTemplate>
 
     <DataTemplate x:Key="ParserResultCardTemplate">
-      <Border Width="228"
+      <Border Width="256"
               Background="{ThemeResource StudioSurfaceInsetBrush}"
               BorderBrush="{ThemeResource StudioBorderBrush}"
               BorderThickness="1"
               CornerRadius="10"
-              Padding="8">
-        <StackPanel Spacing="6">
-          <Border Height="128"
+              Padding="9">
+        <StackPanel Spacing="7">
+          <Border Height="144"
                   CornerRadius="7"
                   Background="{ThemeResource StudioSurfaceRecessedBrush}"
                   BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
@@ -129,7 +117,7 @@
                           VerticalAlignment="Center">
                 <FontIcon Tag="thumbnail-icon"
                           Glyph="{Binding TypeGlyph}"
-                          FontSize="20"
+                          FontSize="22"
                           Foreground="{ThemeResource StudioTextTertiaryBrush}"
                           HorizontalAlignment="Center" />
                 <TextBlock Tag="thumbnail-reason"
@@ -138,6 +126,8 @@
                            TextAlignment="Center"
                            TextWrapping="Wrap"
                            MaxLines="2"
+                           LineHeight="15"
+                           LineStackingStrategy="MaxHeight"
                            FontSize="10.5"
                            Foreground="{ThemeResource StudioTextSecondaryBrush}" />
               </StackPanel>
@@ -183,6 +173,8 @@
           <TextBlock Text="{Binding DisplayName}"
                      FontSize="12.5"
                      FontWeight="SemiBold"
+                     LineHeight="17"
+                     LineStackingStrategy="MaxHeight"
                      Foreground="{ThemeResource StudioTextPrimaryBrush}"
                      TextTrimming="CharacterEllipsis"
                      MaxLines="1"
@@ -214,8 +206,11 @@
             </Grid.ColumnDefinitions>
             <TextBlock Text="{Binding SelectedVariant.DownloadStatusDisplay}"
                        FontSize="11"
+                       LineHeight="15"
+                       LineStackingStrategy="MaxHeight"
                        Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                       TextTrimming="CharacterEllipsis" />
+                       TextTrimming="CharacterEllipsis"
+                       MaxLines="1" />
             <TextBlock Grid.Column="1"
                        Text="{Binding VariantCountLabel}"
                        FontSize="10.5"
@@ -231,15 +226,21 @@
                        DataContextChanged="OnItemProgressDataContextChanged"
                        Unloaded="OnItemProgressUnloaded" />
 
-          <TextBlock Text="{Binding SelectedVariant.ErrorMessage}"
-                     FontSize="10.5"
+          <TextBlock Tag="item-error-text"
+                     FontSize="11"
+                     LineHeight="15"
+                     LineStackingStrategy="MaxHeight"
+                     TextLineBounds="Full"
                      Foreground="{ThemeResource StudioErrorBrush}"
                      TextWrapping="Wrap"
                      MaxLines="2"
                      TextTrimming="CharacterEllipsis"
-                     ToolTipService.ToolTip="{Binding SelectedVariant.ErrorMessage}" />
+                     Visibility="Collapsed"
+                     Loaded="OnItemErrorLoaded"
+                     DataContextChanged="OnItemErrorDataContextChanged"
+                     Unloaded="OnItemErrorUnloaded" />
 
-          <Grid ColumnSpacing="6">
+          <Grid ColumnSpacing="6" Margin="0,2,0,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="*" />
@@ -281,40 +282,47 @@
     </DataTemplate>
   </Page.Resources>
 
-  <!-- 固定一屏双栏版式：无外层 ScrollViewer；结果区与历史区各自内部滚动 -->
-  <Grid x:Name="RootGrid" Padding="18,12,18,14" RowSpacing="10">
+  <!-- 紧凑上区 + 铺满下区：输入与常用控制压缩到顶部，结果网格占满主体高度 -->
+  <Grid x:Name="RootGrid" Padding="18,10,18,12" RowSpacing="8">
     <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <!-- 顶栏标题 -->
-    <Grid x:Name="HeaderGrid" ColumnSpacing="12">
+    <!-- 紧凑顶栏 -->
+    <Grid x:Name="HeaderGrid" ColumnSpacing="10">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
-      <StackPanel Spacing="2" VerticalAlignment="Center">
-        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <TextBlock Text="媒体解析"
-                     FontSize="20"
-                     FontWeight="SemiBold"
-                     FontFamily="{StaticResource StudioDisplayFontFamily}"
-                     Foreground="{ThemeResource StudioTextPrimaryBrush}"
-                     AutomationProperties.HeadingLevel="Level1" />
-          <Border x:Name="SimulationBadge"
-                  Visibility="Collapsed"
-                  Padding="6,1"
-                  CornerRadius="5"
-                  Background="{ThemeResource StudioWarningSubtleBrush}"
-                  BorderBrush="{ThemeResource StudioWarningBorderBrush}"
-                  BorderThickness="1"
-                  VerticalAlignment="Center">
-            <TextBlock Text="本地模拟" FontSize="10.5" Foreground="{ThemeResource StudioWarningBrush}" />
-          </Border>
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <TextBlock Text="媒体解析"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   FontFamily="{StaticResource StudioDisplayFontFamily}"
+                   Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                   VerticalAlignment="Center"
+                   AutomationProperties.HeadingLevel="Level1" />
+        <Border x:Name="SimulationBadge"
+                Visibility="Collapsed"
+                Padding="6,1"
+                CornerRadius="5"
+                Background="{ThemeResource StudioWarningSubtleBrush}"
+                BorderBrush="{ThemeResource StudioWarningBorderBrush}"
+                BorderThickness="1"
+                VerticalAlignment="Center">
+          <TextBlock Text="本地模拟" FontSize="10.5" Foreground="{ThemeResource StudioWarningBrush}" />
+        </Border>
+        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="4,0,0,0">
+          <ProgressRing x:Name="QueueProgress" Width="13" Height="13" IsActive="False" VerticalAlignment="Center" />
+          <TextBlock x:Name="QueueStatus"
+                     Text="准备就绪"
+                     FontSize="11.5"
+                     Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                     VerticalAlignment="Center" />
         </StackPanel>
-        <TextBlock Text="粘贴链接先解析预览，确认素材与清晰度后再下载"
-                   Style="{StaticResource ParserCaption}" />
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <Button Content="账号管理"
@@ -328,408 +336,367 @@
       </StackPanel>
     </Grid>
 
-    <!-- 主工作区：左主区 + 右控制栏 -->
-    <Grid x:Name="WorkspaceGrid" Grid.Row="1" ColumnSpacing="12">
+    <!-- 精简输入与下载配置条 -->
+    <Border Grid.Row="1" Style="{StaticResource ParserPanelCard}" Padding="10,8">
+      <StackPanel Spacing="7">
+        <Grid ColumnSpacing="8">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBox x:Name="LinksBox"
+                   AcceptsReturn="True"
+                   TextWrapping="Wrap"
+                   MinHeight="36"
+                   MaxHeight="60"
+                   VerticalContentAlignment="Center"
+                   PlaceholderText="粘贴链接自动识别视频/图片（视频失败自动切图片接口），支持换行批量"
+                   AutomationProperties.Name="媒体链接输入框"
+                   AutomationProperties.AutomationId="AssetParserLinksInput" />
+          <Button Grid.Column="1"
+                  Content="粘贴"
+                  MinHeight="36"
+                  Style="{StaticResource StudioCompactButtonStyle}"
+                  Click="OnPasteClick"
+                  AutomationProperties.AutomationId="AssetParserPaste" />
+          <Button x:Name="ParseButton"
+                  Grid.Column="2"
+                  Content="解析链接"
+                  MinHeight="36"
+                  Padding="16,4"
+                  Style="{StaticResource StudioPrimaryButtonStyle}"
+                  Click="OnParseClick"
+                  AutomationProperties.AutomationId="AssetParserParse" />
+          <Button Grid.Column="3"
+                  Content="清空"
+                  MinHeight="36"
+                  Style="{StaticResource StudioGhostButtonStyle}"
+                  Click="OnClearInput"
+                  AutomationProperties.AutomationId="AssetParserClear" />
+        </Grid>
+
+        <!-- 单行工具条：模式切换 + 下载位置 + 完成后打开 + 支持平台 -->
+        <Grid ColumnSpacing="10">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+
+          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <Button x:Name="ModeManualButton"
+                    Content="先预览"
+                    Tag="manual"
+                    Style="{StaticResource ParserModeButton}"
+                    Click="OnDownloadModeButtonClick"
+                    AutomationProperties.AutomationId="ParserModeManual" />
+            <Button x:Name="ModeAutoButton"
+                    Content="自动最高画质"
+                    Tag="automatic"
+                    Style="{StaticResource ParserModeButton}"
+                    Click="OnDownloadModeButtonClick"
+                    AutomationProperties.AutomationId="ParserModeAuto" />
+            <Border x:Name="DownloadModeBadge"
+                    Visibility="Collapsed"
+                    Padding="6,1"
+                    CornerRadius="5"
+                    Background="{ThemeResource StudioAccentSubtleBrush}"
+                    BorderBrush="{ThemeResource StudioAccentBorderBrush}"
+                    BorderThickness="1">
+              <TextBlock x:Name="DownloadModeBadgeText" Text="先预览" FontSize="10.5" Foreground="{ThemeResource StudioAccentBrush}" />
+            </Border>
+          </StackPanel>
+
+          <TextBlock x:Name="DownloadModeHint"
+                     Grid.Column="1"
+                     Visibility="Collapsed"
+                     FontSize="11"
+                     Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                     VerticalAlignment="Center" />
+
+          <Grid Grid.Column="2" ColumnSpacing="6" VerticalAlignment="Center" MaxWidth="420" HorizontalAlignment="Left">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="保存到" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+            <TextBox x:Name="DownloadPathBox"
+                     Grid.Column="1"
+                     IsReadOnly="True"
+                     TextWrapping="NoWrap"
+                     FontSize="11"
+                     MinHeight="26"
+                     Height="26"
+                     MinWidth="120"
+                     Padding="6,2"
+                     VerticalContentAlignment="Center"
+                     PlaceholderText="下载目录"
+                     AutomationProperties.AutomationId="AssetParserDownloadDirectory" />
+            <Button Grid.Column="2"
+                    Content="更改"
+                    Style="{StaticResource ParserMicroAction}"
+                    Click="OnChooseDownloadDirectory"
+                    AutomationProperties.AutomationId="AssetParserChooseDirectory" />
+            <CheckBox x:Name="OpenFolderCheckBox"
+                      Grid.Column="3"
+                      Content="完后打开"
+                      FontSize="11.5"
+                      MinWidth="0"
+                      MinHeight="24"
+                      Margin="4,0,0,0"
+                      Padding="6,0,0,0"
+                      VerticalAlignment="Center"
+                      Click="OnOpenFolderSettingChanged" />
+          </Grid>
+
+          <StackPanel Grid.Column="3"
+                      Orientation="Horizontal"
+                      Spacing="4"
+                      VerticalAlignment="Center"
+                      ToolTipService.ToolTip="支持：抖音、快手、小红书、微信视频号、B站、微博、微视、皮皮虾、西瓜视频、好看视频、火山小视频、YouTube、TikTok、Instagram、Twitter（视频失败自动尝试图片接口）"
+                      AutomationProperties.AutomationId="ParserSupportedPlatforms">
+            <FontIcon Glyph="&#xE774;" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+            <TextBlock x:Name="SupportedPlatformsLine"
+                       Text="抖音 · 视频号 · 小红书 · B站等"
+                       FontSize="11"
+                       Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <!-- 独立提示条 -->
+    <StackPanel Grid.Row="2" Spacing="5">
+      <InfoBar x:Name="ParserFeedback"
+               IsOpen="False"
+               IsClosable="True"
+               Severity="Error"
+               Title="解析失败"
+               AutomationProperties.AutomationId="AssetParserErrorBar" />
+      <InfoBar x:Name="AccountFeedback"
+               IsOpen="False"
+               IsClosable="True"
+               Severity="Success"
+               Title="账号已保存"
+               AutomationProperties.AutomationId="AssetParserAccountBar" />
+    </StackPanel>
+
+    <!-- 下方主体：铺满宽度的解析结果区 + 精简历史侧栏 -->
+    <Grid x:Name="WorkspaceGrid" Grid.Row="3" ColumnSpacing="10">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
-        <ColumnDefinition x:Name="SideColumn" Width="304" />
+        <ColumnDefinition x:Name="SideColumn" Width="244" />
       </Grid.ColumnDefinitions>
 
-      <!-- 左主区：紧凑输入卡 + 独立提示条 + 主结果区 -->
-      <Grid Grid.Column="0" RowSpacing="10">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+      <!-- 主结果区：占据剩余全部宽高 -->
+      <Border x:Name="CurrentResultPanel" Grid.Column="0" Style="{StaticResource ParserPanelCard}" Padding="12,10">
+        <Grid RowSpacing="7">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
 
-        <!-- 置顶紧凑输入卡 + 单行支持平台小字装饰 -->
-        <Border Style="{StaticResource ParserPanelCard}" Padding="12,10">
-          <StackPanel Spacing="7">
+          <!-- 结果顶栏 -->
+          <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="1" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                <TextBlock Text="解析结果"
+                           FontSize="14.5"
+                           FontWeight="SemiBold"
+                           Foreground="{ThemeResource StudioTextPrimaryBrush}" />
+                <Border x:Name="FallbackBadge"
+                        Visibility="Collapsed"
+                        Padding="6,1"
+                        CornerRadius="5"
+                        Background="{ThemeResource StudioWarningSubtleBrush}"
+                        BorderBrush="{ThemeResource StudioWarningBorderBrush}"
+                        BorderThickness="1"
+                        VerticalAlignment="Center">
+                  <TextBlock x:Name="FallbackBadgeText"
+                             Text="已自动切图片接口"
+                             FontSize="10.5"
+                             FontWeight="Medium"
+                             Foreground="{ThemeResource StudioWarningBrush}" />
+                </Border>
+                <TextBlock x:Name="CurrentSummary"
+                           FontSize="11.5"
+                           Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+              <TextBlock x:Name="CurrentTitle"
+                         Text="尚无解析结果"
+                         FontSize="12"
+                         Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         MaxLines="1" />
+            </StackPanel>
+            <Button x:Name="DownloadSelectedButton"
+                    Grid.Column="1"
+                    Content="下载已选 (0)"
+                    IsEnabled="False"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource StudioPrimaryButtonStyle}"
+                    Padding="14,5"
+                    Click="OnDownloadSelected"
+                    AutomationProperties.AutomationId="AssetParserDownloadSelected" />
+          </Grid>
+
+          <!-- 筛选标签 + 快捷勾选合在一行 -->
+          <Grid Grid.Row="1" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <Button x:Name="AllFilterButton" Content="全部 0" Tag="全部" Style="{StaticResource ParserFilterButton}" Click="OnFilterClick" AutomationProperties.AutomationId="ParserFilterAll" />
+              <Button x:Name="ImageFilterButton" Content="图片 0" Tag="图片" Style="{StaticResource ParserFilterButton}" Click="OnFilterClick" AutomationProperties.AutomationId="ParserFilterImages" />
+              <Button x:Name="VideoFilterButton" Content="视频 0" Tag="视频" Style="{StaticResource ParserFilterButton}" Click="OnFilterClick" AutomationProperties.AutomationId="ParserFilterVideos" />
+              <Button x:Name="AudioFilterButton" Content="音频 0" Tag="音频" Style="{StaticResource ParserFilterButton}" Click="OnFilterClick" AutomationProperties.AutomationId="ParserFilterAudio" />
+            </StackPanel>
+            <TextBlock x:Name="SelectionSummary"
+                       Grid.Column="1"
+                       Text="已选 0 项 · 默认最高画质"
+                       FontSize="11"
+                       Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                       HorizontalAlignment="Right"
+                       VerticalAlignment="Center"
+                       Margin="0,0,4,0" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+              <Button Content="全选" Style="{StaticResource ParserMicroAction}" Click="OnSelectAllClick" AutomationProperties.AutomationId="ParserSelectAll" />
+              <Button Content="取消" Style="{StaticResource ParserMicroAction}" Click="OnClearSelectionClick" AutomationProperties.AutomationId="ParserClearSelection" />
+              <Button Content="只选视频" Style="{StaticResource ParserMicroAction}" Click="OnSelectVideosClick" AutomationProperties.AutomationId="ParserSelectVideos" />
+              <Button Content="只选图片" Style="{StaticResource ParserMicroAction}" Click="OnSelectImagesClick" AutomationProperties.AutomationId="ParserSelectImages" />
+            </StackPanel>
+          </Grid>
+
+          <!-- 文案栏 -->
+          <Border x:Name="CaptionPanel"
+                  Grid.Row="2"
+                  Background="{ThemeResource StudioSurfaceInsetBrush}"
+                  BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="10,6"
+                  Visibility="Collapsed">
             <Grid ColumnSpacing="8">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <TextBox x:Name="LinksBox"
-                       AcceptsReturn="True"
-                       TextWrapping="Wrap"
-                       MinHeight="38"
-                       MaxHeight="68"
-                       VerticalContentAlignment="Center"
-                       PlaceholderText="粘贴一个或多个 http(s) 链接，换行批量解析"
-                       AutomationProperties.Name="媒体链接输入框"
-                       AutomationProperties.AutomationId="AssetParserLinksInput" />
-              <Button Grid.Column="1"
-                      Content="粘贴"
-                      MinHeight="38"
-                      Style="{StaticResource StudioCompactButtonStyle}"
-                      Click="OnPasteClick"
-                      AutomationProperties.AutomationId="AssetParserPaste" />
-              <Button x:Name="ParseButton"
-                      Grid.Column="2"
-                      Content="解析链接"
-                      MinHeight="38"
-                      Padding="16,6"
-                      Style="{StaticResource StudioPrimaryButtonStyle}"
-                      Click="OnParseClick"
-                      AutomationProperties.AutomationId="AssetParserParse" />
-              <Button Grid.Column="3"
-                      Content="清空"
-                      MinHeight="38"
-                      Style="{StaticResource StudioGhostButtonStyle}"
-                      Click="OnClearInput"
-                      AutomationProperties.AutomationId="AssetParserClear" />
-            </Grid>
-
-            <!-- 单行轻量支持平台提示 + 队列状态 -->
-            <Grid ColumnSpacing="10">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel Orientation="Horizontal"
-                          Spacing="5"
-                          VerticalAlignment="Center"
-                          ToolTipService.ToolTip="支持：抖音、快手、小红书、微信视频号、B站、微博、微视、皮皮虾、西瓜视频、好看视频、火山小视频、YouTube、TikTok、Instagram、Twitter（实际可用性以解析接口返回为准）"
-                          AutomationProperties.AutomationId="ParserSupportedPlatforms">
-                <FontIcon Glyph="&#xE774;"
-                          FontSize="11.5"
-                          Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                          VerticalAlignment="Center" />
-                <TextBlock x:Name="SupportedPlatformsLine"
-                           Text="支持：抖音 · 快手 · 小红书 · 微信视频号 · B站 · 微博 · 微视 · 皮皮虾 · 西瓜 · 好看 · 火山 · YouTube · TikTok · Instagram · Twitter"
-                           FontSize="11"
-                           Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                           TextTrimming="CharacterEllipsis"
-                           MaxLines="1"
-                           VerticalAlignment="Center" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <ProgressRing x:Name="QueueProgress" Width="14" Height="14" IsActive="False" VerticalAlignment="Center" />
-                <TextBlock x:Name="QueueStatus"
-                           Text="准备就绪"
-                           FontSize="11"
-                           Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                           VerticalAlignment="Center" />
-              </StackPanel>
-            </Grid>
-          </StackPanel>
-        </Border>
-
-        <!-- 解析失败与账号保存完全分离的独立提示条 -->
-        <StackPanel Grid.Row="1" Spacing="6">
-          <InfoBar x:Name="ParserFeedback"
-                   IsOpen="False"
-                   IsClosable="True"
-                   Severity="Error"
-                   Title="解析失败"
-                   AutomationProperties.AutomationId="AssetParserErrorBar" />
-          <InfoBar x:Name="AccountFeedback"
-                   IsOpen="False"
-                   IsClosable="True"
-                   Severity="Success"
-                   Title="账号已保存"
-                   AutomationProperties.AutomationId="AssetParserAccountBar" />
-        </StackPanel>
-
-        <!-- 主结果区：占据剩余全部高度，内部滚动 -->
-        <Border x:Name="CurrentResultPanel" Grid.Row="2" Style="{StaticResource ParserPanelCard}" Padding="12">
-          <Grid RowSpacing="8">
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-
-            <!-- 结果顶栏 -->
-            <Grid ColumnSpacing="10">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel Spacing="1" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                  <TextBlock Text="解析结果"
-                             FontSize="15"
-                             FontWeight="SemiBold"
-                             Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                  <TextBlock x:Name="CurrentSummary"
-                             FontSize="11.5"
-                             Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                             TextTrimming="CharacterEllipsis"
-                             VerticalAlignment="Center" />
-                </StackPanel>
-                <TextBlock x:Name="CurrentTitle"
-                           Text="尚无解析结果"
-                           FontSize="12"
-                           Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                           TextTrimming="CharacterEllipsis"
-                           MaxLines="1" />
-              </StackPanel>
-              <Button x:Name="DownloadSelectedButton"
-                      Grid.Column="1"
-                      Content="下载已选 (0)"
-                      IsEnabled="False"
-                      VerticalAlignment="Center"
-                      Style="{StaticResource StudioPrimaryButtonStyle}"
-                      Padding="14,6"
-                      Click="OnDownloadSelected"
-                      AutomationProperties.AutomationId="AssetParserDownloadSelected" />
-            </Grid>
-
-            <!-- 分类筛选标签 + 选中统计 -->
-            <Grid Grid.Row="1" ColumnSpacing="8">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <Button x:Name="AllFilterButton" Content="全部 0" Tag="全部" Style="{StaticResource ParserFilterButton}" Click="OnFilterClick" AutomationProperties.AutomationId="ParserFilterAll" />
-                <Button x:Name="ImageFilterButton" Content="图片 0" Tag="图片" Style="{StaticResource ParserFilterButton}" Click="OnFilterClick" AutomationProperties.AutomationId="ParserFilterImages" />
-                <Button x:Name="VideoFilterButton" Content="视频 0" Tag="视频" Style="{StaticResource ParserFilterButton}" Click="OnFilterClick" AutomationProperties.AutomationId="ParserFilterVideos" />
-                <Button x:Name="AudioFilterButton" Content="音频 0" Tag="音频" Style="{StaticResource ParserFilterButton}" Click="OnFilterClick" AutomationProperties.AutomationId="ParserFilterAudio" />
-              </StackPanel>
-              <TextBlock x:Name="SelectionSummary"
-                         Grid.Column="1"
-                         Text="已选 0 项 · 默认最高画质"
-                         FontSize="11.5"
+              <TextBlock x:Name="CaptionText"
+                         FontSize="12"
+                         TextWrapping="Wrap"
+                         MaxLines="2"
+                         TextTrimming="CharacterEllipsis"
                          Foreground="{ThemeResource StudioTextSecondaryBrush}"
                          VerticalAlignment="Center" />
+              <Button x:Name="CopyTextButton" Grid.Column="1" Content="复制文案" Style="{StaticResource ParserMicroAction}" Click="OnCopyText" IsEnabled="False" />
+              <Button x:Name="SaveTextButton" Grid.Column="2" Content="保存文案" Style="{StaticResource ParserMicroAction}" Click="OnSaveText" IsEnabled="False" />
             </Grid>
+          </Border>
 
-            <!-- 文案栏 -->
-            <Border x:Name="CaptionPanel"
-                    Grid.Row="2"
-                    Background="{ThemeResource StudioSurfaceInsetBrush}"
-                    BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="10,7"
-                    Visibility="Collapsed">
-              <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="CaptionText"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           MaxLines="2"
-                           TextTrimming="CharacterEllipsis"
-                           Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                           VerticalAlignment="Center" />
-                <Button x:Name="CopyTextButton" Grid.Column="1" Content="复制文案" Style="{StaticResource StudioCompactButtonStyle}" Click="OnCopyText" IsEnabled="False" />
-                <Button x:Name="SaveTextButton" Grid.Column="2" Content="保存文案" Style="{StaticResource StudioCompactButtonStyle}" Click="OnSaveText" IsEnabled="False" />
-              </Grid>
-            </Border>
+          <!-- 附加字段 -->
+          <Border x:Name="ExtraInfoPanel"
+                  Grid.Row="3"
+                  Background="{ThemeResource StudioSurfaceInsetBrush}"
+                  BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="8,4"
+                  Visibility="Collapsed">
+            <TextBlock x:Name="ExtraInfoText"
+                       FontSize="10.5"
+                       TextTrimming="CharacterEllipsis"
+                       MaxLines="1"
+                       Foreground="{ThemeResource StudioTextTertiaryBrush}" />
+          </Border>
 
-            <!-- 附加字段 -->
-            <Border x:Name="ExtraInfoPanel"
-                    Grid.Row="3"
-                    Background="{ThemeResource StudioSurfaceInsetBrush}"
-                    BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="8,5"
-                    Visibility="Collapsed">
-              <TextBlock x:Name="ExtraInfoText"
-                         FontSize="10.5"
-                         TextTrimming="CharacterEllipsis"
-                         MaxLines="1"
-                         Foreground="{ThemeResource StudioTextTertiaryBrush}" />
-            </Border>
-
-            <!-- 内部滚动素材网格 -->
-            <Grid Grid.Row="4">
-              <StackPanel x:Name="EmptyResultsPanel"
-                          Spacing="8"
-                          HorizontalAlignment="Center"
-                          VerticalAlignment="Center">
-                <FontIcon Glyph="&#xE8B9;"
-                          FontSize="28"
-                          Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                          HorizontalAlignment="Center" />
-                <TextBlock x:Name="EmptyResults"
-                           Text="粘贴链接并点击「解析链接」，素材将显示在这里。"
-                           FontSize="13"
-                           Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                           HorizontalAlignment="Center"
-                           TextAlignment="Center" />
-              </StackPanel>
-              <GridView x:Name="ResultsList"
-                        SelectionMode="None"
-                        IsItemClickEnabled="False"
-                        Padding="0,2,4,4"
-                        ItemTemplate="{StaticResource ParserResultCardTemplate}"
-                        ItemContainerStyle="{StaticResource ParserResultItemContainer}"
-                        Visibility="Collapsed"
-                        ScrollViewer.VerticalScrollBarVisibility="Auto"
-                        ScrollViewer.VerticalScrollMode="Enabled"
-                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                        ScrollViewer.HorizontalScrollMode="Disabled"
-                        AutomationProperties.AutomationId="AssetParserResults" />
-            </Grid>
-          </Grid>
-        </Border>
-      </Grid>
-
-      <!-- 右控制栏：只留下载控制与解析历史 -->
-      <Grid Grid.Column="1" RowSpacing="10">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-
-        <!-- 下载控制卡：模式 + 多选 + 目录 -->
-        <Border Style="{StaticResource ParserPanelCard}" Padding="12">
-          <StackPanel Spacing="10">
-            <!-- 下载模式（简化为清晰二选一，切换有可见反馈） -->
-            <StackPanel Spacing="5">
-              <Grid ColumnSpacing="6">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="下载模式" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                <Border x:Name="DownloadModeBadge"
-                        Grid.Column="1"
-                        Padding="6,1"
-                        CornerRadius="5"
-                        Background="{ThemeResource StudioAccentSubtleBrush}"
-                        BorderBrush="{ThemeResource StudioAccentBorderBrush}"
-                        BorderThickness="1">
-                  <TextBlock x:Name="DownloadModeBadgeText"
-                             Text="先预览"
-                             FontSize="10.5"
-                             FontWeight="Medium"
-                             Foreground="{ThemeResource StudioAccentBrush}" />
-                </Border>
-              </Grid>
-              <Grid ColumnSpacing="6">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Button x:Name="ModeManualButton"
-                        Content="先预览再下"
-                        Tag="manual"
-                        Style="{StaticResource ParserModeButton}"
-                        Click="OnDownloadModeButtonClick"
-                        AutomationProperties.AutomationId="ParserModeManual" />
-                <Button x:Name="ModeAutoButton"
-                        Grid.Column="1"
-                        Content="自动下最高画质"
-                        Tag="automatic"
-                        Style="{StaticResource ParserModeButton}"
-                        Click="OnDownloadModeButtonClick"
-                        AutomationProperties.AutomationId="ParserModeAuto" />
-              </Grid>
-              <TextBlock x:Name="DownloadModeHint"
-                         Text="解析只出结果，勾选确认后再下载（推荐）"
-                         FontSize="11"
-                         Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                         TextWrapping="Wrap" />
-            </StackPanel>
-
-            <Border Height="1" Background="{ThemeResource StudioBorderSubtleBrush}" />
-
-            <!-- 批量选择 -->
-            <StackPanel Spacing="5">
-              <TextBlock Text="快捷勾选" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-              <Grid ColumnSpacing="5" RowSpacing="5">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                  <RowDefinition Height="Auto" />
-                  <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <Button Content="全选" HorizontalAlignment="Stretch" Style="{StaticResource StudioCompactButtonStyle}" Click="OnSelectAllClick" AutomationProperties.AutomationId="ParserSelectAll" />
-                <Button Grid.Column="1" Content="取消选择" HorizontalAlignment="Stretch" Style="{StaticResource StudioCompactButtonStyle}" Click="OnClearSelectionClick" AutomationProperties.AutomationId="ParserClearSelection" />
-                <Button Grid.Row="1" Content="只选视频" HorizontalAlignment="Stretch" Style="{StaticResource StudioCompactButtonStyle}" Click="OnSelectVideosClick" AutomationProperties.AutomationId="ParserSelectVideos" />
-                <Button Grid.Row="1" Grid.Column="1" Content="只选图片" HorizontalAlignment="Stretch" Style="{StaticResource StudioCompactButtonStyle}" Click="OnSelectImagesClick" AutomationProperties.AutomationId="ParserSelectImages" />
-              </Grid>
-            </StackPanel>
-
-            <Border Height="1" Background="{ThemeResource StudioBorderSubtleBrush}" />
-
-            <!-- 下载目录 -->
-            <StackPanel Spacing="5">
-              <TextBlock Text="下载位置" FontSize="12.5" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-              <Grid ColumnSpacing="6">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBox x:Name="DownloadPathBox"
-                         IsReadOnly="True"
-                         TextWrapping="NoWrap"
-                         FontSize="11.5"
-                         PlaceholderText="下载目录"
-                         AutomationProperties.AutomationId="AssetParserDownloadDirectory" />
-                <Button Grid.Column="1"
-                        Content="更改"
-                        Style="{StaticResource StudioCompactButtonStyle}"
-                        Click="OnChooseDownloadDirectory"
-                        AutomationProperties.AutomationId="AssetParserChooseDirectory" />
-              </Grid>
-              <CheckBox x:Name="OpenFolderCheckBox"
-                        Content="下载完成后打开文件夹"
-                        FontSize="12"
-                        MinHeight="24"
-                        Click="OnOpenFolderSettingChanged" />
-            </StackPanel>
-          </StackPanel>
-        </Border>
-
-        <!-- 解析历史卡：占据右栏剩余全部高度，内部滚动 -->
-        <Border x:Name="ParserHistoryCard" Grid.Row="1" Style="{StaticResource ParserPanelCard}" Padding="12">
-          <Grid RowSpacing="8">
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-            <Grid ColumnSpacing="6">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel Spacing="1">
-                <TextBlock Text="解析历史" FontSize="13.5" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                <TextBlock Text="接口不可用时仍可重试与重下载" FontSize="10.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" />
-              </StackPanel>
-              <TextBlock x:Name="HistoryCount"
-                         Grid.Column="1"
-                         VerticalAlignment="Center"
-                         FontSize="11"
-                         Foreground="{ThemeResource StudioTextTertiaryBrush}" />
-            </Grid>
-            <Grid Grid.Row="1">
-              <TextBlock x:Name="EmptyHistory"
-                         Text="还没有解析记录"
-                         FontSize="12"
-                         Foreground="{ThemeResource StudioTextTertiaryBrush}"
+          <!-- 铺满全宽的内部滚动素材网格 -->
+          <Grid Grid.Row="4">
+            <StackPanel x:Name="EmptyResultsPanel"
+                        Spacing="8"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+              <FontIcon Glyph="&#xE8B9;"
+                        FontSize="30"
+                        Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                        HorizontalAlignment="Center" />
+              <TextBlock x:Name="EmptyResults"
+                         Text="粘贴链接并点击「解析链接」，素材将铺满显示在这里。"
+                         FontSize="13"
+                         Foreground="{ThemeResource StudioTextSecondaryBrush}"
                          HorizontalAlignment="Center"
-                         VerticalAlignment="Center" />
-              <ListView x:Name="HistoryList"
-                        SelectionMode="None"
-                        ItemTemplate="{StaticResource ParserHistoryItemTemplate}"
-                        ItemContainerStyle="{StaticResource ParserHistoryItemContainer}"
-                        ScrollViewer.VerticalScrollBarVisibility="Auto"
-                        ScrollViewer.VerticalScrollMode="Enabled"
-                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                        AutomationProperties.AutomationId="AssetParserHistory" />
-            </Grid>
+                         TextAlignment="Center" />
+            </StackPanel>
+            <GridView x:Name="ResultsList"
+                      SelectionMode="None"
+                      IsItemClickEnabled="False"
+                      Padding="0,2,4,4"
+                      ItemTemplate="{StaticResource ParserResultCardTemplate}"
+                      ItemContainerStyle="{StaticResource ParserResultItemContainer}"
+                      Visibility="Collapsed"
+                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                      ScrollViewer.VerticalScrollMode="Enabled"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      ScrollViewer.HorizontalScrollMode="Disabled"
+                      AutomationProperties.AutomationId="AssetParserResults" />
           </Grid>
-        </Border>
-      </Grid>
+        </Grid>
+      </Border>
+
+      <!-- 精简历史侧栏：整高内部滚动 -->
+      <Border x:Name="ParserHistoryCard" Grid.Column="1" Style="{StaticResource ParserPanelCard}" Padding="10">
+        <Grid RowSpacing="7">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <Grid ColumnSpacing="6">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="解析历史" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" />
+            <TextBlock x:Name="HistoryCount"
+                       Grid.Column="1"
+                       VerticalAlignment="Center"
+                       FontSize="11"
+                       Foreground="{ThemeResource StudioTextTertiaryBrush}" />
+          </Grid>
+          <Grid Grid.Row="1">
+            <TextBlock x:Name="EmptyHistory"
+                       Text="还没有解析记录"
+                       FontSize="12"
+                       Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+            <ListView x:Name="HistoryList"
+                      SelectionMode="None"
+                      ItemTemplate="{StaticResource ParserHistoryItemTemplate}"
+                      ItemContainerStyle="{StaticResource ParserHistoryItemContainer}"
+                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                      ScrollViewer.VerticalScrollMode="Enabled"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      AutomationProperties.AutomationId="AssetParserHistory" />
+          </Grid>
+        </Grid>
+      </Border>
     </Grid>
   </Grid>
 </Page>

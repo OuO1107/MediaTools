@@ -126,18 +126,25 @@ public sealed class ParserDownloadManager : IDisposable
                 Raise(job.Request, ParserDownloadStatus.Downloading, p);
             }).ConfigureAwait(false);
             string extension = GetFinalExtension(job.Request, transfer);
-            finalPath = ReserveDestination(job.Request, extension);
             try
             {
-                string stagedPath = finalPath + "." + Guid.NewGuid().ToString("N") + ".part";
+                finalPath = ReserveDestination(job.Request, extension);
                 try
                 {
-                    File.Copy(transfer.PartPath, stagedPath, false);
-                    File.Move(stagedPath, finalPath, false);
+                    string stagedPath = finalPath + "." + Guid.NewGuid().ToString("N") + ".part";
+                    try
+                    {
+                        File.Copy(transfer.PartPath, stagedPath, false);
+                        File.Move(stagedPath, finalPath, false);
+                    }
+                    finally { if (File.Exists(stagedPath)) File.Delete(stagedPath); }
                 }
-                finally { if (File.Exists(stagedPath)) File.Delete(stagedPath); }
+                finally { ReleaseDestination(finalPath); }
             }
-            finally { ReleaseDestination(finalPath); }
+            catch (Exception copyError) when (copyError is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException("写入下载目录失败。", copyError);
+            }
             DeletePartialFiles(job.Request);
             finalStatus = ParserDownloadStatus.Completed;
         }
@@ -149,10 +156,23 @@ public sealed class ParserDownloadManager : IDisposable
             finalStatus = paused && !cancelled ? ParserDownloadStatus.Paused : ParserDownloadStatus.Cancelled;
             if (finalStatus == ParserDownloadStatus.Cancelled) DeletePartialFiles(job.Request);
         }
-        catch (Exception)
+        catch (IOException ex) when (ex.InnerException is UnauthorizedAccessException or DirectoryNotFoundException)
         {
             finalStatus = ParserDownloadStatus.Failed;
-            errorMessage = "下载失败，已自动重试 3 次。任务已保留，可稍后重新下载。";
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"下载目标写入失败（{job.Request.DownloadDirectory}）：{ex.GetType().Name} HRESULT=0x{ex.HResult:X8}", ex);
+            errorMessage = global::MediaTools.Core.AppPaths.FormatStorageError("保存下载文件", job.Request.DownloadDirectory, ex.InnerException ?? ex);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            finalStatus = ParserDownloadStatus.Failed;
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"下载目录无写入权限（{job.Request.DownloadDirectory}）：HRESULT=0x{ex.HResult:X8}", ex);
+            errorMessage = global::MediaTools.Core.AppPaths.FormatStorageError("保存下载文件", job.Request.DownloadDirectory, ex);
+        }
+        catch (Exception ex)
+        {
+            finalStatus = ParserDownloadStatus.Failed;
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"下载失败，资源ID={job.Request.ItemId}，目标={SafeHost(job.Request.Url)}，异常={ex.GetType().Name}，HRESULT=0x{ex.HResult:X8}。", ex);
+            errorMessage = FormatDownloadError(ex, job.Request.DownloadDirectory);
         }
         finally
         {
@@ -171,26 +191,49 @@ public sealed class ParserDownloadManager : IDisposable
         for (int retry = 0; retry <= MaxRetries; retry++)
         {
             job.Cancellation.Token.ThrowIfCancellationRequested();
-            try { return await DownloadTransferAsync(job.Request, job.Cancellation.Token, reportProgress).ConfigureAwait(false); }
-            catch (OperationCanceledException) { throw; }
+            bool useProxy = retry >= 2;
+            try
+            {
+                return await DownloadTransferAsync(job.Request, useProxy, job.Cancellation.Token, reportProgress).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (job.Cancellation.IsCancellationRequested) { throw; }
             catch (Exception error)
             {
                 lastError = error;
+                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser",
+                    $"下载尝试 {retry + 1}/{MaxRetries + 1} 失败（{(useProxy ? "代理" : "直连")}，{SafeHost(job.Request.Url)}）：{error.GetType().Name} {error.Message}");
                 if (retry == MaxRetries) break;
+                // 若直连明确返回 401/403/404/410 防盗链错误，下一轮直接切代理重试，不空耗直连次数。
+                if (!useProxy && error is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.Gone })
+                    retry = 1;
                 await Task.Delay(TimeSpan.FromMilliseconds(350 * (retry + 1)), job.Cancellation.Token).ConfigureAwait(false);
             }
         }
         throw new IOException("下载重试次数已用完。", lastError);
     }
 
-    private async Task<TransferResult> DownloadTransferAsync(ParserDownloadRequest request, CancellationToken cancellationToken, Action<double> reportProgress)
+    private async Task<TransferResult> DownloadTransferAsync(ParserDownloadRequest request, bool useProxy, CancellationToken cancellationToken, Action<double> reportProgress)
     {
-        if (!Uri.TryCreate(request.Url, UriKind.Absolute, out Uri? uri)
-            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        if (!Uri.TryCreate(request.Url, UriKind.Absolute, out Uri? rawUri)
+            || (rawUri.Scheme != Uri.UriSchemeHttp && rawUri.Scheme != Uri.UriSchemeHttps))
             throw new InvalidDataException("下载链接无效。");
 
+        Uri uri = useProxy ? BuildProxyUri(rawUri, request) : rawUri;
+        string? referer = useProxy ? null : ResolveReferer(rawUri, request.OriginalLink);
         string partPath = GetPartialPath(request);
-        using var probeRequest = CreateRequest(uri);
+        if (useProxy)
+        {
+            // 代理流直接走完整请求，避免对 PHP 代理发 Range 探测。
+            using HttpResponseMessage proxyResponse = await SendFullRequestAsync(uri, referer, cancellationToken).ConfigureAwait(false);
+            EnsureSuccess(proxyResponse);
+            long? proxyLength = proxyResponse.Content.Headers.ContentLength;
+            string proxyContentType = proxyResponse.Content.Headers.ContentType?.MediaType ?? string.Empty;
+            string proxyContentName = proxyResponse.Content.Headers.ContentDisposition?.FileNameStar ?? string.Empty;
+            await CopyResponseAsync(proxyResponse, partPath, cancellationToken, reportProgress, proxyLength).ConfigureAwait(false);
+            return new TransferResult(partPath, proxyContentType, proxyContentName, proxyLength ?? 0);
+        }
+
+        using var probeRequest = CreateRequest(uri, referer);
         probeRequest.Headers.Range = new RangeHeaderValue(0, 0);
         using HttpResponseMessage probe = await _httpClient.SendAsync(probeRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (probe.StatusCode == HttpStatusCode.PartialContent && probe.Content.Headers.ContentRange?.Length is long totalLength)
@@ -202,7 +245,7 @@ public sealed class ParserDownloadManager : IDisposable
             }
             string contentType = probe.Content.Headers.ContentType?.MediaType ?? string.Empty;
             string contentName = probe.Content.Headers.ContentDisposition?.FileNameStar ?? string.Empty;
-            await DownloadRangesAsync(uri, request, partPath, totalLength, cancellationToken, reportProgress).ConfigureAwait(false);
+            await DownloadRangesAsync(uri, referer, request, partPath, totalLength, cancellationToken, reportProgress).ConfigureAwait(false);
             return new TransferResult(partPath, contentType, contentName, totalLength);
         }
 
@@ -216,7 +259,7 @@ public sealed class ParserDownloadManager : IDisposable
             return new TransferResult(partPath, contentType, contentName, length ?? 0);
         }
 
-        using HttpResponseMessage response = await SendFullRequestAsync(uri, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await SendFullRequestAsync(uri, referer, cancellationToken).ConfigureAwait(false);
         EnsureSuccess(response);
         long? fullLength = response.Content.Headers.ContentLength;
         string fullContentType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
@@ -225,7 +268,7 @@ public sealed class ParserDownloadManager : IDisposable
         return new TransferResult(partPath, fullContentType, fullContentName, fullLength ?? 0);
     }
 
-    private async Task DownloadRangesAsync(Uri uri, ParserDownloadRequest request, string partPath, long totalLength, CancellationToken cancellationToken, Action<double> reportProgress)
+    private async Task DownloadRangesAsync(Uri uri, string? referer, ParserDownloadRequest request, string partPath, long totalLength, CancellationToken cancellationToken, Action<double> reportProgress)
     {
         int segmentCount = (int)Math.Min(RangeWorkerCount, totalLength);
         long segmentLength = (totalLength + segmentCount - 1) / segmentCount;
@@ -248,7 +291,7 @@ public sealed class ParserDownloadManager : IDisposable
         long lastReport = 0;
         bool rangeUnsupported = false;
         using var rangeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task[] work = ranges.Select(segment => DownloadSegmentAsync(uri, segment, totalLength, rangeCancellation.Token,
+        Task[] work = ranges.Select(segment => DownloadSegmentAsync(uri, referer, segment, totalLength, rangeCancellation.Token,
             bytes =>
             {
                 long value = Interlocked.Add(ref downloaded, bytes);
@@ -267,7 +310,7 @@ public sealed class ParserDownloadManager : IDisposable
             rangeCancellation.Cancel();
             if (!rangeUnsupported) throw;
             foreach (RangeSegment segment in ranges) TryDelete(segment.Path);
-            using HttpResponseMessage full = await SendFullRequestAsync(uri, cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage full = await SendFullRequestAsync(uri, referer, cancellationToken).ConfigureAwait(false);
             EnsureSuccess(full);
             await CopyResponseAsync(full, partPath, cancellationToken, reportProgress, full.Content.Headers.ContentLength).ConfigureAwait(false);
             return;
@@ -289,7 +332,7 @@ public sealed class ParserDownloadManager : IDisposable
         foreach (RangeSegment segment in ranges) TryDelete(segment.Path);
     }
 
-    private async Task DownloadSegmentAsync(Uri uri, RangeSegment segment, long totalLength, CancellationToken cancellationToken, Action<int> progress, Action markUnsupported)
+    private async Task DownloadSegmentAsync(Uri uri, string? referer, RangeSegment segment, long totalLength, CancellationToken cancellationToken, Action<int> progress, Action markUnsupported)
     {
         cancellationToken.ThrowIfCancellationRequested();
         long expectedLength = segment.End - segment.Start + 1;
@@ -297,7 +340,7 @@ public sealed class ParserDownloadManager : IDisposable
         if (currentLength == expectedLength) return;
         if (currentLength > expectedLength) { File.Delete(segment.Path); currentLength = 0; }
         long rangeStart = segment.Start + currentLength;
-        using var request = CreateRequest(uri);
+        using var request = CreateRequest(uri, referer);
         request.Headers.Range = new RangeHeaderValue(rangeStart, segment.End);
         using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.OK)
@@ -353,17 +396,77 @@ public sealed class ParserDownloadManager : IDisposable
         if (totalLength is > 0 && written != totalLength.Value) throw new IOException("文件未完整下载。");
     }
 
-    private async Task<HttpResponseMessage> SendFullRequestAsync(Uri uri, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendFullRequestAsync(Uri uri, string? referer, CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(uri);
+        using var request = CreateRequest(uri, referer);
         return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
     }
 
-    private static HttpRequestMessage CreateRequest(Uri uri)
+    private static HttpRequestMessage CreateRequest(Uri uri, string? referer)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.AcceptEncoding.ParseAdd("identity");
+        if (!string.IsNullOrWhiteSpace(referer) && Uri.TryCreate(referer, UriKind.Absolute, out Uri? refUri))
+            request.Headers.Referrer = refUri;
         return request;
+    }
+
+    private static string? ResolveReferer(Uri uri, string? originalLink)
+    {
+        string host = uri.Host.ToLowerInvariant();
+        if (host.Contains("sinaimg", StringComparison.Ordinal) || host.Contains("weibo", StringComparison.Ordinal))
+            return "https://weibo.com/";
+        if (host.Contains("hdslb", StringComparison.Ordinal) || host.Contains("bilivideo", StringComparison.Ordinal) || host.Contains("bilibili", StringComparison.Ordinal))
+            return "https://www.bilibili.com/";
+        if (host.Contains("douyin", StringComparison.Ordinal))
+            return "https://www.douyin.com/";
+        if (host.Contains("xhscdn", StringComparison.Ordinal) || host.Contains("xiaohongshu", StringComparison.Ordinal))
+            return "https://www.xiaohongshu.com/";
+        if (!string.IsNullOrWhiteSpace(originalLink) && Uri.TryCreate(originalLink, UriKind.Absolute, out Uri? orig)
+            && orig.Scheme is "http" or "https")
+            return orig.GetLeftPart(UriPartial.Authority) + "/";
+        return null;
+    }
+
+    private static Uri BuildProxyUri(Uri rawUri, ParserDownloadRequest request)
+    {
+        string referer = ResolveReferer(rawUri, request.OriginalLink) ?? string.Empty;
+        string raw = rawUri.AbsoluteUri;
+        bool isM3u8 = raw.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
+        string mediaType = request.Type switch
+        {
+            "视频" => "video",
+            "图片" => "image",
+            "音频" => "audio",
+            _ => "file"
+        };
+        string fileName = SanitizeFileName(string.IsNullOrWhiteSpace(request.Title) ? request.ItemName : request.Title);
+        if (string.IsNullOrWhiteSpace(fileName)) fileName = "media";
+        string endpoint = isM3u8 ? "m3u8_download.php" : "media_proxy.php";
+        string query = isM3u8
+            ? $"url={Uri.EscapeDataString(raw)}&referer={Uri.EscapeDataString(referer)}&filename={Uri.EscapeDataString(fileName)}"
+            : $"url={Uri.EscapeDataString(raw)}&referer={Uri.EscapeDataString(referer)}&type={mediaType}&download=1&filename={Uri.EscapeDataString(fileName)}";
+        return new Uri(MediaParserApiClient.DefaultBaseAddress, endpoint + "?" + query);
+    }
+
+    private static string SafeHost(string? url)
+        => Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ? uri.Host : "无效地址";
+
+    private static string FormatDownloadError(Exception ex, string directory)
+    {
+        Exception leaf = ex is IOException && ex.InnerException is not null ? ex.InnerException : ex;
+        if (leaf is UnauthorizedAccessException || leaf.HResult == unchecked((int)0x80070005))
+            return global::MediaTools.Core.AppPaths.FormatStorageError("保存下载文件", directory, leaf);
+        if (leaf is HttpRequestException http && http.StatusCode is HttpStatusCode status)
+            return status switch
+            {
+                HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => $"服务器拒绝访问（HTTP {(int)status}），已尝试代理仍失败。",
+                HttpStatusCode.NotFound or HttpStatusCode.Gone => $"链接已失效（HTTP {(int)status}），请重新解析。",
+                _ => $"下载失败（HTTP {(int)status}），已重试与切换代理。"
+            };
+        if (leaf is TimeoutException or TaskCanceledException)
+            return "下载超时，已自动重试与切换代理，请稍后重试。";
+        return "下载失败，已自动重试并尝试代理。任务已保留，可稍后重新下载。";
     }
 
     private static void EnsureSuccess(HttpResponseMessage response)

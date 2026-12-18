@@ -32,7 +32,7 @@ namespace MediaTools.WinUI
             {
                 Id = TrayRegistrationId.FromExecutable(Environment.ProcessPath
                     ?? throw new InvalidOperationException("无法确定主程序路径，不能创建托盘标识。")),
-                ToolTipText = "素材工作台",
+                ToolTipText = "MediaTools",
                 Icon = _image,
                 ContextMenuMode = ContextMenuMode.PopupMenu,
                 ContextFlyout = menu,

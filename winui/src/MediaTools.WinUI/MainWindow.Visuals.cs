@@ -169,12 +169,7 @@ public sealed partial class MainWindow
 
     private void OnShellAccentResourcesChanged(object? sender, EventArgs args)
     {
-        if (AppAccentMark is null) return;
-        var target = StudioMotion.Brush(AppAccentMark, "StudioAccentBrush") as SolidColorBrush;
-        if (target is null) return;
-        var brush = new SolidColorBrush((AppAccentMark.Background as SolidColorBrush)?.Color ?? target.Color);
-        AppAccentMark.Background = brush;
-        StudioMotion.ColorTo(brush, target.Color, 220);
+        // 标题栏已移除旧品牌方块图标，仅保留英文名 MediaTools。
     }
 
     private void AnimateCommandPanel()

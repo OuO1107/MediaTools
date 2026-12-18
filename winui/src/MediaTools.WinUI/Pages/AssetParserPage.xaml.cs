@@ -74,7 +74,7 @@ public sealed partial class AssetParserPage : Page
 
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        SideColumn.Width = new GridLength(args.NewSize.Width < 1040 ? 268 : 304);
+        SideColumn.Width = new GridLength(args.NewSize.Width < 1040 ? 216 : 244);
     }
 
     private async void OnPageLoaded(object sender, RoutedEventArgs args)
@@ -320,7 +320,7 @@ public sealed partial class AssetParserPage : Page
                     _currentEntry = entry;
                     _results.Clear();
                     foreach (ParserMediaItem item in result.MediaItems) _results.Add(item);
-                    DisplayResult(entry, result.AdditionalInfo);
+                    DisplayResult(entry, result.AdditionalInfo, result.UsedImageFallback, result.FallbackReason);
                     ApplyDownloadMode(entry);
                     await SaveStateAsync();
                 }
@@ -380,6 +380,7 @@ public sealed partial class AssetParserPage : Page
         _visibleResultGroups.Clear();
         CurrentTitle.Text = entry.Title;
         CurrentSummary.Text = status;
+        FallbackBadge.Visibility = Visibility.Collapsed;
         SetEmptyResults("解析失败，修正链接后可重新解析。");
         UpdateFilterCounts();
         UpdateSelectionSummary();
@@ -432,10 +433,16 @@ public sealed partial class AssetParserPage : Page
         };
     }
 
-    private void DisplayResult(ParserHistoryEntry entry, string additionalInfo)
+    private void DisplayResult(ParserHistoryEntry entry, string additionalInfo, bool usedImageFallback = false, string fallbackReason = "")
     {
         CurrentTitle.Text = entry.Title;
         CurrentSummary.Text = entry.Summary;
+        FallbackBadge.Visibility = usedImageFallback ? Visibility.Visible : Visibility.Collapsed;
+        if (usedImageFallback)
+        {
+            FallbackBadgeText.Text = string.IsNullOrWhiteSpace(fallbackReason) ? "已自动切图片接口" : "已自动切图片结果";
+            ToolTipService.SetToolTip(FallbackBadge, string.IsNullOrWhiteSpace(fallbackReason) ? "视频接口返回失败或无视频，已自动改用图片结果。" : fallbackReason);
+        }
         CaptionText.Text = entry.Text;
         CaptionPanel.Visibility = string.IsNullOrWhiteSpace(entry.Text) ? Visibility.Collapsed : Visibility.Visible;
         CopyTextButton.IsEnabled = !string.IsNullOrWhiteSpace(entry.Text);
@@ -508,6 +515,7 @@ public sealed partial class AssetParserPage : Page
             EntryId = entry.Id,
             ItemId = item.Id,
             Url = item.Url,
+            OriginalLink = entry.OriginalLink,
             Title = entry.Title,
             ItemName = safeItemName,
             Type = item.Type,
@@ -678,6 +686,11 @@ public sealed partial class AssetParserPage : Page
             {
                 DetachProgressBinding(bar);
                 AttachProgressBinding(bar);
+            }
+            if (FindCardChildByTag<TextBlock>(element, "item-error-text") is TextBlock errorText)
+            {
+                DetachErrorBinding(errorText);
+                AttachErrorBinding(errorText);
             }
             if (FindCardChild<Button>(element, "ParserMediaCancel") is Button cancel)
             {
@@ -960,6 +973,52 @@ public sealed partial class AssetParserPage : Page
         if (sender is ProgressBar bar) DetachProgressBinding(bar);
     }
 
+    private void OnItemErrorLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is TextBlock block) AttachErrorBinding(block);
+    }
+
+    private void OnItemErrorDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        if (sender is TextBlock block) AttachErrorBinding(block);
+    }
+
+    private void OnItemErrorUnloaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is TextBlock block) DetachErrorBinding(block);
+    }
+
+    private static void AttachErrorBinding(TextBlock block)
+    {
+        DetachErrorBinding(block);
+        if (block.DataContext is not ParserResultGroup group) return;
+        ParserMediaItem item = group.SelectedVariant;
+        void Sync()
+        {
+            string msg = item.ErrorMessage ?? string.Empty;
+            block.Text = msg;
+            ToolTipService.SetToolTip(block, string.IsNullOrWhiteSpace(msg) ? null : msg);
+            block.Visibility = string.IsNullOrWhiteSpace(msg) ? Visibility.Collapsed : Visibility.Visible;
+        }
+        PropertyChangedEventHandler handler = (_, change) =>
+        {
+            if (change.PropertyName is nameof(ParserMediaItem.ErrorMessage) or nameof(ParserMediaItem.HasErrorMessage))
+                Sync();
+        };
+        item.PropertyChanged += handler;
+        block.Tag = new ErrorBinding(item, handler);
+        Sync();
+    }
+
+    private static void DetachErrorBinding(TextBlock block)
+    {
+        if (block.Tag is ErrorBinding binding)
+        {
+            binding.Item.PropertyChanged -= binding.Handler;
+            block.Tag = "item-error-text";
+        }
+    }
+
     private static void AttachProgressBinding(ProgressBar bar)
     {
         DetachProgressBinding(bar);
@@ -1164,6 +1223,30 @@ public sealed partial class AssetParserPage : Page
         return null;
     }
 
+    private static T? FindCardChildByTag<T>(DependencyObject element, string tag) where T : FrameworkElement
+    {
+        for (DependencyObject? current = VisualTreeHelper.GetParent(element); current is not null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is Border border && FindVisualChildByTag<T>(border, tag) is T match) return match;
+        }
+        return null;
+    }
+
+    private static T? FindVisualChildByTag<T>(DependencyObject root, string tag) where T : FrameworkElement
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int index = 0; index < count; index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            if (child is T match && (string.Equals(match.Tag as string, tag, StringComparison.Ordinal)
+                || (match.Tag is ErrorBinding && tag == "item-error-text")))
+                return match;
+            T? nested = FindVisualChildByTag<T>(child, tag);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
     private void ScheduleSave()
     {
         _persistTimer.Stop();
@@ -1344,6 +1427,7 @@ public sealed partial class AssetParserPage : Page
     private sealed record QueuedLink(string Link, string Key);
     private sealed record ProgressBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
     private sealed record CancelBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
+    private sealed record ErrorBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
 }
 
 public sealed class ParserResultGroup : INotifyPropertyChanged
