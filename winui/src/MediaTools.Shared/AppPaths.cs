@@ -122,7 +122,7 @@ namespace MediaTools.Core
         private static volatile LogPathCache? _logPathCache;
 
         public const string AppName = "MediaTools";
-        public const string DisplayName = "素材工作台";
+        public const string DisplayName = "MediaTools";
 
         /// <summary>传统主数据目录（%APPDATA%\MediaTools），用于兼容读取旧数据。</summary>
         public static string LegacyAppFolder

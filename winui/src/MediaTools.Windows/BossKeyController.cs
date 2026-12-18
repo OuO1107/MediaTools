@@ -161,7 +161,8 @@ namespace MediaTools.Windows.BossKey
                 : $"计划任务注册失败（{detail}）；";
         }
 
-        // 部署形态不止一种：默认子目录、平铺同目录、以及上一级 bosskey-agent；缺文件时给出可直接排查的路径。
+        // 部署形态不止一种：默认子目录、平铺同目录、以及上一级 bosskey-agent；
+        // 优先选择同目录依赖完整（存在 MediaTools.Windows.dll 或自包含 coreclr.dll）的副本，防止不完整垫片遮蔽主目录。
         internal static string ResolveAgentPath()
         {
             string baseDirectory = AppContext.BaseDirectory;
@@ -172,8 +173,18 @@ namespace MediaTools.Windows.BossKey
                 Path.Combine(baseDirectory, "MediaTools.BossKeyAgent.exe"),
                 Path.Combine(parent ?? baseDirectory, "bosskey-agent", "MediaTools.BossKeyAgent.exe")
             };
+            string? firstExisting = null;
             foreach (string candidate in candidates)
-                if (File.Exists(candidate)) return candidate;
+            {
+                if (!File.Exists(candidate)) continue;
+                firstExisting ??= candidate;
+                string? dir = Path.GetDirectoryName(candidate);
+                if (!string.IsNullOrEmpty(dir)
+                    && (File.Exists(Path.Combine(dir, "MediaTools.Windows.dll"))
+                        || File.Exists(Path.Combine(dir, "coreclr.dll"))))
+                    return candidate;
+            }
+            if (firstExisting is not null) return firstExisting;
             throw new FileNotFoundException("缺少bosskey-agent完整输出，请重新部署本应用。", candidates[0]);
         }
 

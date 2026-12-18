@@ -51,7 +51,7 @@ namespace MediaTools.WinUI.Settings
         {
             if (!Path.IsPathFullyQualified(executable)) throw new ArgumentException("自启路径必须是绝对路径。");
             var xml = new XDocument(new XElement(TaskNs + "Task", new XAttribute("version", "1.2"),
-                new XElement(TaskNs + "RegistrationInfo", new XElement(TaskNs + "Description", "素材工作台 · 当前用户登录后启动（普通权限）")),
+                new XElement(TaskNs + "RegistrationInfo", new XElement(TaskNs + "Description", "MediaTools · 当前用户登录后启动（普通权限）")),
                 new XElement(TaskNs + "Triggers", new XElement(TaskNs + "LogonTrigger",
                     new XElement(TaskNs + "Enabled", true), new XElement(TaskNs + "UserId", userId))),
                 new XElement(TaskNs + "Principals", new XElement(TaskNs + "Principal", new XAttribute("id", "Author"),
