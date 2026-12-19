@@ -33,6 +33,7 @@ public static class AssetParserSelfTest
             await ApiReauthenticationAsync();
             await ApiReauthenticationFailureAsync();
             await ApiFirstLoginAsync();
+            await ApiVideoFailureFallbackAndMergeAsync();
             AuthEncryption(root);
             AuthFallbackAndLegacyPriority(root);
             StorageErrorAndAppPathsTest(root);
@@ -205,6 +206,47 @@ public static class AssetParserSelfTest
         Check(auth.Data.SessionId == "first-login-session", "显式登录后保存本地会话");
         ParserParseResult result = await client.ParseAsync("https://source.example.invalid/after-login");
         Check(loginCount == 1 && result.Title == "首登后解析", "首次登录后自动解析且不重复登录");
+    }
+
+    private static async Task ApiVideoFailureFallbackAndMergeAsync()
+    {
+        int primaryCalls = 0;
+        int imageFallbackCalls = 0;
+        var auth = new MemoryAuthStore { Data = new ParserAuthData { Email = "test@example.invalid", Password = "fixture-only", SessionId = "cached-session" } };
+        using var handler = new FixtureHandler(async (request, token) =>
+        {
+            string body = await request.Content!.ReadAsStringAsync(token);
+            using JsonDocument doc = JsonDocument.Parse(body);
+            string url = doc.RootElement.GetProperty("url").GetString()!;
+            bool isImageMode = doc.RootElement.TryGetProperty("mode", out JsonElement modeEl) && modeEl.GetString() == "image";
+            if (url.EndsWith("/fail-video", StringComparison.Ordinal))
+            {
+                if (!isImageMode)
+                {
+                    primaryCalls++;
+                    return JsonResponse("""{"code":500,"message":"视频解析失败"}""");
+                }
+                imageFallbackCalls++;
+                return JsonResponse("""{"code":200,"data":{"title":"降级图集","images":[{"url":"https://media.example.invalid/img1.jpg"}]}}""");
+            }
+            if (url.EndsWith("/images-only", StringComparison.Ordinal))
+                return JsonResponse("""{"code":200,"data":{"title":"纯图结果","images":[{"url":"https://media.example.invalid/only.png"}]}}""");
+            return JsonResponse("""{"code":200,"data":{"title":"混合结果","videos":[{"url":"https://media.example.invalid/v.mp4","quality":"1080p"}],"images":[{"url":"https://media.example.invalid/i.jpg"}]}}""");
+        });
+        using var http = new HttpClient(handler);
+        using var client = new MediaParserApiClient(auth, http, new Uri("https://parser.test.invalid/api/"));
+
+        ParserParseResult fallbackResult = await client.ParseAsync("https://source.example.invalid/fail-video");
+        Check(primaryCalls == 1 && imageFallbackCalls == 1 && fallbackResult.UsedImageFallback && fallbackResult.MediaItems.Count == 1
+            && fallbackResult.MediaItems[0].Type == "图片", "视频接口失败时自动改调图片接口并返回图片结果");
+
+        ParserParseResult imagesOnly = await client.ParseAsync("https://source.example.invalid/images-only");
+        Check(imagesOnly.UsedImageFallback && imagesOnly.MediaItems.Count == 1 && imagesOnly.MediaItems[0].Type == "图片",
+            "仅返回图片时标记已改用图片结果");
+
+        ParserParseResult merged = await client.ParseAsync("https://source.example.invalid/mixed");
+        Check(!merged.UsedImageFallback && merged.MediaItems.Count(item => item.Type == "视频") == 1
+            && merged.MediaItems.Count(item => item.Type == "图片") == 1, "视频与图片结果合并保留在同一列表");
     }
 
     private static void AuthEncryption(string root)

@@ -1,0 +1,423 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using MediaTools.Services.AssetParser;
+
+namespace MediaTools.WinUI.Pages;
+
+/// <summary>媒体解析页无 UI 协调器：负责链接入队、结果分组与清晰度排序、筛选统计、下载请求构造与快照。</summary>
+internal sealed class AssetParserQueueCoordinator
+{
+    internal const string SupportedPlatformsShort = "抖音 · 视频号 · 小红书 · B站 · 快手等";
+    internal const string SupportedPlatformsTooltip =
+        "支持：抖音、快手、小红书、微信视频号、B站、微博、微视、皮皮虾、西瓜视频、好看视频、火山小视频、YouTube、TikTok、Instagram、Twitter（未解析到视频时自动展示图片结果）";
+
+    private static readonly HashSet<string> GenericItemNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "stodownload", "download", "media", "file", "video", "image", "audio", "untitled", "index"
+    };
+
+    private readonly Queue<QueuedLink> _pendingLinks = new();
+    private readonly HashSet<string> _processingLinks = new(StringComparer.OrdinalIgnoreCase);
+
+    internal bool IsRunning { get; private set; }
+    internal int PendingCount => _pendingLinks.Count;
+
+    internal bool BeginQueue()
+    {
+        if (IsRunning) return false;
+        IsRunning = true;
+        return true;
+    }
+
+    internal void EndQueue() => IsRunning = false;
+
+    internal EnqueueResult EnqueueLinks(string? rawText)
+    {
+        string[] links = ExtractLinks(rawText ?? string.Empty);
+        if (links.Length == 0)
+            return new EnqueueResult(0, 0, 0, false, false);
+
+        bool startingNewBatch = !IsRunning && _pendingLinks.Count == 0;
+        int enqueued = 0;
+        int invalid = 0;
+        int duplicate = 0;
+        foreach (string link in links)
+        {
+            if (!IsWebLink(link))
+            {
+                invalid++;
+                continue;
+            }
+            string key = NormalizeLink(link);
+            if (!_processingLinks.Add(key))
+            {
+                duplicate++;
+                continue;
+            }
+            _pendingLinks.Enqueue(new QueuedLink(link.Trim(), key));
+            enqueued++;
+        }
+        return new EnqueueResult(enqueued, invalid, duplicate, true, startingNewBatch);
+    }
+
+    internal QueuedLink? TryDequeue() => _pendingLinks.Count > 0 ? _pendingLinks.Dequeue() : null;
+
+    internal void ReleaseLink(string key) => _processingLinks.Remove(key);
+
+    internal string FormatQueueStatus(string? currentLink)
+    {
+        if (IsRunning)
+            return _pendingLinks.Count == 0
+                ? "正在解析：" + GetLinkDisplayName(currentLink ?? string.Empty)
+                : $"正在解析，余 {_pendingLinks.Count} 条";
+        if (_pendingLinks.Count > 0)
+            return $"排队中：{_pendingLinks.Count} 条";
+        return "准备就绪";
+    }
+
+    internal static List<ParserResultGroup> BuildResultGroups(ParserHistoryEntry entry)
+    {
+        var groups = new List<ParserResultGroup>();
+        int ordinal = 0;
+        foreach (IGrouping<string, ParserMediaItem> group in entry.MediaItems.GroupBy(item =>
+            item.Type + ":" + (string.IsNullOrWhiteSpace(item.GroupKey) ? item.Id : item.GroupKey)))
+        {
+            ordinal++;
+            List<ParserMediaItem> variants = group.ToList();
+            ParserMediaItem preferred = variants
+                .OrderByDescending(GetQualityScore)
+                .ThenByDescending(GetBitrateScore)
+                .First();
+            string displayName = ResolveGroupDisplayName(entry, preferred, ordinal);
+            groups.Add(new ParserResultGroup(entry.Id, variants, preferred, displayName));
+        }
+        return groups;
+    }
+
+    internal static FilterCounts CountFilters(IReadOnlyList<ParserResultGroup> groups)
+    {
+        int images = 0, videos = 0, audio = 0;
+        foreach (ParserResultGroup group in groups)
+        {
+            switch (group.Type)
+            {
+                case "图片": images++; break;
+                case "视频": videos++; break;
+                case "音频": audio++; break;
+            }
+        }
+        return new FilterCounts(groups.Count, images, videos, audio);
+    }
+
+    internal static IEnumerable<ParserResultGroup> FilterGroups(IEnumerable<ParserResultGroup> groups, string filter)
+        => filter == "全部"
+            ? groups
+            : groups.Where(item => string.Equals(item.Type, filter, StringComparison.Ordinal));
+
+    internal static int GetQualityScore(ParserMediaItem item)
+    {
+        Match match = Regex.Match(item.Quality, @"(?<number>\d+(?:\.\d+)?)\s*(?<unit>[KkPp]?)");
+        if (!match.Success) return 0;
+        if (!double.TryParse(match.Groups["number"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)) return 0;
+        if (match.Groups["unit"].Value.Equals("K", StringComparison.OrdinalIgnoreCase)) value *= 1000;
+        return (int)Math.Clamp(Math.Round(value), 0, int.MaxValue);
+    }
+
+    internal static double GetBitrateScore(ParserMediaItem item)
+    {
+        Match match = Regex.Match(item.Bitrate, @"(?<number>\d+(?:\.\d+)?)\s*(?<unit>[KMG]?)", RegexOptions.IgnoreCase);
+        if (!match.Success || !double.TryParse(match.Groups["number"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)) return 0;
+        return match.Groups["unit"].Value.ToUpperInvariant() switch
+        {
+            "K" => value * 1_000,
+            "M" => value * 1_000_000,
+            "G" => value * 1_000_000_000,
+            _ => value
+        };
+    }
+
+    internal static string ResolveGroupDisplayName(ParserHistoryEntry entry, ParserMediaItem item, int ordinal)
+    {
+        string raw = (item.Name ?? string.Empty).Trim();
+        string stem = Path.GetFileNameWithoutExtension(raw).Trim();
+        bool generic = string.IsNullOrWhiteSpace(stem) || GenericItemNames.Contains(stem);
+        int duplicates = entry.MediaItems.Count(other =>
+            string.Equals(other.Name, item.Name, StringComparison.OrdinalIgnoreCase));
+        if (!generic && duplicates <= 1) return raw;
+        return $"{item.Type} {ordinal}";
+    }
+
+    internal static ParserDownloadRequest CreateDownloadRequest(ParserHistoryEntry entry, ParserMediaItem item, string downloadDirectory)
+        => new()
+        {
+            EntryId = entry.Id,
+            ItemId = item.Id,
+            Url = item.Url,
+            OriginalLink = entry.OriginalLink,
+            Title = entry.Title,
+            ItemName = BuildDescriptiveItemName(entry, item),
+            Type = item.Type,
+            Format = ResolveFallbackFormat(item),
+            DownloadDirectory = downloadDirectory
+        };
+
+    internal static string BuildDescriptiveItemName(ParserHistoryEntry entry, ParserMediaItem item)
+    {
+        string raw = (item.Name ?? string.Empty).Trim();
+        string stem = Path.GetFileNameWithoutExtension(raw).Trim();
+        bool generic = string.IsNullOrWhiteSpace(stem) || GenericItemNames.Contains(stem);
+        int duplicateCount = entry.MediaItems.Count(other =>
+            string.Equals(other.Name, item.Name, StringComparison.OrdinalIgnoreCase));
+        if (!generic && duplicateCount <= 1) return raw;
+
+        int index = Math.Max(1, entry.MediaItems.IndexOf(item) + 1);
+        string quality = string.IsNullOrWhiteSpace(item.Quality) ? string.Empty : "_" + item.Quality.Trim();
+        string prefix = string.IsNullOrWhiteSpace(item.Type) ? "素材" : item.Type;
+        return $"{prefix}_{index:00}{quality}";
+    }
+
+    internal static string ResolveFallbackFormat(ParserMediaItem item)
+    {
+        if (!string.IsNullOrWhiteSpace(item.Format)) return item.Format;
+        if (Uri.TryCreate(item.Url, UriKind.Absolute, out Uri? uri))
+        {
+            string ext = Path.GetExtension(uri.AbsolutePath);
+            if (ext.Length is > 1 and <= 10 && ext.Skip(1).All(char.IsLetterOrDigit))
+                return ext.TrimStart('.');
+        }
+        return item.Type switch
+        {
+            "视频" => "mp4",
+            "图片" => "jpg",
+            "音频" => "mp3",
+            _ => string.Empty
+        };
+    }
+
+    internal static string SummarizeDownloadStatus(IEnumerable<ParserMediaItem> items)
+    {
+        ParserDownloadStatus[] statuses = items.Select(item => item.DownloadStatus).ToArray();
+        if (statuses.Length == 0) return "未下载";
+        if (statuses.Any(status => status == ParserDownloadStatus.Downloading)) return "下载中";
+        if (statuses.Any(status => status == ParserDownloadStatus.Queued)) return "排队中";
+        if (statuses.All(status => status == ParserDownloadStatus.Completed)) return "已完成";
+        if (statuses.Any(status => status == ParserDownloadStatus.Failed)) return "有下载失败项";
+        if (statuses.Any(status => status == ParserDownloadStatus.Paused)) return "已暂停";
+        if (statuses.Any(status => status == ParserDownloadStatus.Completed)) return "部分完成";
+        if (statuses.Any(status => status == ParserDownloadStatus.Cancelled)) return "已取消";
+        return "未下载";
+    }
+
+    internal static ParserLocalData CreateSnapshot(ParserLocalData source, string downloadMode)
+    {
+        var snapshot = new ParserLocalData
+        {
+            Options = new ParserAppOptions
+            {
+                DownloadDirectory = source.Options.DownloadDirectory,
+                DownloadMode = downloadMode,
+                OpenFolderAfterDownload = source.Options.OpenFolderAfterDownload
+            }
+        };
+        foreach (ParserHistoryEntry entry in source.History)
+        {
+            var copy = new ParserHistoryEntry
+            {
+                Id = entry.Id,
+                OriginalLink = entry.OriginalLink,
+                CreatedAt = entry.CreatedAt,
+                Source = entry.Source,
+                Title = entry.Title,
+                Text = entry.Text,
+                Status = entry.Status,
+                Summary = entry.Summary,
+                DownloadStatus = entry.DownloadStatus,
+                LocalPath = entry.LocalPath
+            };
+            foreach (ParserMediaItem item in entry.MediaItems)
+            {
+                copy.MediaItems.Add(new ParserMediaItem
+                {
+                    Id = item.Id,
+                    GroupKey = item.GroupKey,
+                    Name = item.Name,
+                    Url = item.Url,
+                    ThumbnailUrl = item.ThumbnailUrl,
+                    Type = item.Type,
+                    Quality = item.Quality,
+                    Bitrate = item.Bitrate,
+                    Format = item.Format,
+                    Size = item.Size,
+                    IsSelected = false,
+                    DownloadStatus = item.DownloadStatus,
+                    Progress = item.Progress,
+                    LocalPath = item.LocalPath,
+                    ErrorMessage = item.ErrorMessage
+                });
+            }
+            snapshot.History.Add(copy);
+        }
+        return snapshot;
+    }
+
+    internal static string[] ExtractLinks(string text)
+        => (text ?? string.Empty).Split(new[] { '\r', '\n', '\t', ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(value => value.Trim().Trim('"', '\'', '<', '>'))
+            .Where(value => value.Length > 0)
+            .ToArray();
+
+    internal static bool IsWebLink(string value)
+        => Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    internal static string NormalizeLink(string value)
+        => Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ? uri.AbsoluteUri : value.Trim();
+
+    internal static string GetLinkDisplayName(string link)
+        => Uri.TryCreate(link, UriKind.Absolute, out Uri? uri) ? uri.Host : link;
+
+    internal static string SanitizeTextFileName(string value)
+    {
+        string name = string.Concat((value ?? string.Empty).Select(character =>
+            Path.GetInvalidFileNameChars().Contains(character) || "<>:\"/\\|?*".Contains(character) ? '_' : character));
+        if (name.Length > 140) name = name[..140];
+        return string.IsNullOrWhiteSpace(name.Trim('.', ' ')) ? "文案" : name.Trim().TrimEnd('.', ' ');
+    }
+
+    internal static string FindUniqueTextPath(string directory, string baseName)
+    {
+        string path = Path.Combine(directory, baseName + ".txt");
+        for (int index = 2; File.Exists(path); index++)
+            path = Path.Combine(directory, baseName + " (" + index.ToString(CultureInfo.InvariantCulture) + ").txt");
+        return path;
+    }
+
+    internal sealed record QueuedLink(string Link, string Key);
+    internal sealed record EnqueueResult(int EnqueuedCount, int InvalidCount, int DuplicateCount, bool HasInput, bool StartingNewBatch);
+    internal sealed record FilterCounts(int All, int Image, int Video, int Audio);
+}
+
+public sealed class ParserResultGroup : INotifyPropertyChanged
+{
+    private ParserMediaItem _selectedVariant;
+    private bool _isSelected;
+    private string _thumbnailStatus;
+    private bool _thumbnailFailureLogged;
+
+    public string EntryId { get; }
+    public ObservableCollection<ParserMediaItem> Variants { get; }
+    public string Name => Variants[0].Name;
+    public string DisplayName { get; }
+    public string Type => Variants[0].Type;
+
+    public string TypeGlyph => Type switch
+    {
+        "视频" => "\uE714",
+        "图片" => "\uEB9F",
+        "音频" => "\uE8D6",
+        _ => "\uE7C3"
+    };
+
+    public string ThumbnailUrl
+    {
+        get
+        {
+            string? explicitThumb = Variants.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.ThumbnailUrl))?.ThumbnailUrl;
+            if (!string.IsNullOrWhiteSpace(explicitThumb)) return explicitThumb;
+            if (string.Equals(Type, "图片", StringComparison.Ordinal))
+                return Variants.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.Url))?.Url ?? string.Empty;
+            return string.Empty;
+        }
+    }
+
+    public string VariantCountLabel => Variants.Count > 1 ? $"{Variants.Count} 档画质" : "单档";
+    public string QualityHint => Variants.Count > 1 ? "默认最高画质，点击切换清晰度" : "仅此一档清晰度";
+
+    public bool CanChooseQuality => Variants.Count > 1 && !Variants.Any(item =>
+        item.DownloadStatus is ParserDownloadStatus.Queued or ParserDownloadStatus.Downloading or ParserDownloadStatus.Paused);
+
+    public ParserMediaItem SelectedVariant
+    {
+        get => _selectedVariant;
+        set
+        {
+            if (value is null || !Variants.Contains(value) || ReferenceEquals(_selectedVariant, value)) return;
+            _selectedVariant.IsSelected = false;
+            _selectedVariant = value;
+            _selectedVariant.IsSelected = _isSelected;
+            OnPropertyChanged(nameof(SelectedVariant));
+            OnPropertyChanged(nameof(Name));
+            OnPropertyChanged(nameof(Type));
+            OnPropertyChanged(nameof(ThumbnailUrl));
+        }
+    }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
+            foreach (ParserMediaItem item in Variants) item.IsSelected = value && ReferenceEquals(item, _selectedVariant);
+            OnPropertyChanged();
+        }
+    }
+
+    public string ThumbnailStatus
+    {
+        get => _thumbnailStatus;
+        set
+        {
+            if (string.Equals(_thumbnailStatus, value, StringComparison.Ordinal)) return;
+            _thumbnailStatus = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public ParserResultGroup(string entryId, IEnumerable<ParserMediaItem> variants, ParserMediaItem preferred, string displayName)
+    {
+        EntryId = entryId;
+        DisplayName = string.IsNullOrWhiteSpace(displayName) ? preferred.Name : displayName;
+        Variants = new ObservableCollection<ParserMediaItem>(variants);
+        if (Variants.Count == 0) throw new ArgumentException("素材分组至少需要一个清晰度选项。", nameof(variants));
+        _selectedVariant = preferred;
+        _isSelected = Variants.Any(item => item.IsSelected);
+        _thumbnailStatus = string.IsNullOrWhiteSpace(ThumbnailUrl) ? "暂无封面" : "加载封面中…";
+        foreach (ParserMediaItem item in Variants)
+        {
+            item.PropertyChanged += OnVariantChanged;
+            item.IsSelected = _isSelected && ReferenceEquals(item, _selectedVariant);
+        }
+    }
+
+    public void CommitQualitySelection()
+    {
+        foreach (ParserMediaItem item in Variants) item.IsSelected = _isSelected && ReferenceEquals(item, _selectedVariant);
+        OnPropertyChanged(nameof(SelectedVariant));
+    }
+
+    public bool TryMarkThumbnailFailureLogged()
+    {
+        if (_thumbnailFailureLogged) return false;
+        _thumbnailFailureLogged = true;
+        return true;
+    }
+
+    private void OnVariantChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(ParserMediaItem.DownloadStatus) or nameof(ParserMediaItem.Progress))
+            OnPropertyChanged(nameof(CanChooseQuality));
+    }
+
+    private void OnPropertyChanged([System.Runtime.CompilerServices.CallerMemberName] string? propertyName = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+}
