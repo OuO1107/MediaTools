@@ -3,9 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Text;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Sorter;
 
@@ -167,100 +165,6 @@ namespace MediaTools.WinUI.Pages
         public static string DescribeLiveCounts(IReadOnlyList<int> counts, int copied, bool running)
             => $"本批 {counts.Sum()} 项 · 已整理 {copied} 项 · 需处理 {counts[4]} 项"
                 + (running ? "（进行中，数字持续刷新）" : string.Empty);
-    }
-
-    /// <summary>跑后留存原版逐文件报告；运行日志另存完整 CSV，与页面反馈共用回调。</summary>
-    internal sealed class SorterRunReport : IDisposable
-    {
-        private readonly object _gate = new object();
-        private StreamWriter? _writer;
-        public string LogPath { get; private set; } = string.Empty;
-        public string FileReportPath { get; private set; } = string.Empty;
-        public string Error { get; private set; } = string.Empty;
-        public bool LogIncomplete { get; private set; }
-
-        private static void CheckReportPath(string path)
-        {
-            if (MediaTools.Core.AppPaths.IsTestIsolationEnabled && !MediaTools.Core.AppPaths.IsPathWithinTestRoot(path))
-                throw new IOException("隔离报告和运行日志仅允许使用 TestRoot 内的无链接路径。");
-        }
-
-        public void Start(string directory)
-        {
-            lock (_gate)
-            {
-                try
-                {
-                    CheckReportPath(directory);
-                    Directory.CreateDirectory(directory);
-                    string path = Path.Combine(directory, "sorter_run_" + UniqueStamp() + ".csv");
-                    _writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
-                    _writer.WriteLine("时间,运行日志");
-                    _writer.Flush();
-                    LogPath = path;
-                }
-                catch (Exception error)
-                {
-                    LogIncomplete = true;
-                    CloseWriter();
-                    RecordError("运行日志 CSV 未能创建：" + error.Message);
-                }
-            }
-        }
-
-        public void RecordError(string error)
-        {
-            lock (_gate) Error += (Error.Length > 0 ? "\n" : string.Empty) + error;
-        }
-
-        public void Log(string line)
-        {
-            lock (_gate)
-            {
-                if (_writer is null) return;
-                try
-                {
-                    _writer.WriteLine(Csv(DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture)) + "," + Csv(line));
-                    _writer.Flush();
-                }
-                catch (Exception error)
-                {
-                    LogIncomplete = true;
-                    RecordError("运行日志 CSV 写入失败：" + error.Message);
-                    CloseWriter();
-                }
-            }
-        }
-
-        public void PreserveFileReport(string source, string directory)
-        {
-            if (string.IsNullOrWhiteSpace(source)) return;
-            try
-            {
-                CheckReportPath(source);
-                CheckReportPath(directory);
-                Directory.CreateDirectory(directory);
-                // 服务源名已带唯一批次标识；完整保留，再加留存标识以支持同一批重复留存。
-                string destination = Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + "_" + UniqueStamp() + ".csv");
-                File.Copy(source, destination, overwrite: false);
-                FileReportPath = destination;
-            }
-            catch (Exception error) { RecordError("逐文件 CSV 留存失败（源报告：" + source + "）：" + error.Message); }
-        }
-
-        private static string UniqueStamp() => DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture)
-            + "_" + Guid.NewGuid().ToString("N");
-        private static string Csv(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
-
-        private void CloseWriter()
-        {
-            StreamWriter? writer = _writer;
-            _writer = null;
-            try { writer?.Dispose(); }
-            catch (Exception error) { LogIncomplete = true; RecordError("运行日志 CSV 关闭失败：" + error.Message); }
-        }
-
-        public void Dispose() { lock (_gate) CloseWriter(); }
     }
 
     internal sealed record SorterScanGroup(string Name, string HorizontalText, string VerticalText,

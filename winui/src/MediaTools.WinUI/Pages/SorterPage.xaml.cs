@@ -48,7 +48,8 @@ namespace MediaTools.WinUI.Pages
         private string _scanSignature = string.Empty;
         private IReadOnlyList<MediaFile> _scanPreview = Array.Empty<MediaFile>();
         private string _markdownReportPath = string.Empty;
-        private string _runLogPath = string.Empty;
+        private string _jsonReportPath = string.Empty;
+        private string _previousJsonReportPath = string.Empty;
         private string _previousMarkdownReportPath = string.Empty;
         private string _previousReportRoot = string.Empty;
         private string _currentReportRoot = string.Empty;
@@ -739,12 +740,18 @@ namespace MediaTools.WinUI.Pages
             GroupSelector.IsEnabled = !IsLocked && _settings.CanSave;
             AdvancedExpander.IsEnabled = !IsLocked && _settings.CanSave;
             OpenOutputCheck.IsEnabled = !testIsolation && !IsLocked && _settings.CanSave;
-            OpenRunLogButton.IsEnabled = !testIsolation && !IsLocked && !string.IsNullOrWhiteSpace(_runLogPath);
             bool currentReport = !string.IsNullOrWhiteSpace(_markdownReportPath)
                 && string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_currentReportRoot), StringComparison.OrdinalIgnoreCase);
             bool previousReport = !string.IsNullOrWhiteSpace(_previousMarkdownReportPath)
                 && string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_previousReportRoot), StringComparison.OrdinalIgnoreCase);
             OpenMarkdownReportButton.IsEnabled = !testIsolation && !IsLocked && (currentReport || previousReport);
+            OpenJsonReportButton.IsEnabled = !testIsolation && !IsLocked
+                && (currentReport && !string.IsNullOrWhiteSpace(_jsonReportPath)
+                    || previousReport && !string.IsNullOrWhiteSpace(_previousJsonReportPath));
+            CopyReportsButton.IsEnabled = !testIsolation && !IsLocked
+                && (currentReport || previousReport)
+                && (currentReport && !string.IsNullOrWhiteSpace(_jsonReportPath)
+                    || previousReport && !string.IsNullOrWhiteSpace(_previousJsonReportPath));
             if (_tasks.IsMutating && !IsBusy)
             {
                 StatusText.Text = _tasks.ActiveTaskName switch
@@ -1067,31 +1074,25 @@ namespace MediaTools.WinUI.Pages
             ScanStateText.Text = reusedScan ? "执行前重新核对本批素材。" : "本次直接整理。";
             int revision = _tasks.Revision;
             var feedback = new SorterFeedback();
-            using var runReport = new SorterRunReport();
-            void Log(string line) { feedback.Log(line); runReport.Log(line); }
-            _markdownReportPath = _runLogPath = string.Empty;
+            void Log(string line) => feedback.Log(line);
+            _markdownReportPath = _jsonReportPath = string.Empty;
             MarkdownReportNameText.Text = "本次整理报告正在生成…";
-            RunLogNameText.Text = "正在准备运行日志 CSV…";
+            JsonReportNameText.Text = "本次 JSON 报告正在生成…";
             ExtensionSortResult? extensionResult = null;
             string outcome = "整理未返回完整结果。";
             string reportPath = string.Empty;
             string markdownReportPath = string.Empty;
-            string logFolder = string.Empty;
             string resultDetails = string.Empty;
             bool showDetails = false;
             try
             {
                 var cancellation = BeginOperation(feedback, "正在准备工具与枚举素材…", hasProgress: true);
-                await Task.Run(() =>
-                {
-                    try { logFolder = AppPaths.LogFolder; runReport.Start(logFolder); }
-                    catch (Exception error) { runReport.RecordError("应用日志目录不可用：" + error.Message); }
-                    Log("目标目录：" + root);
-                    Log(SorterPageSupport.DescribeOptions(options));
-                });
+                Log("目标目录：" + root);
+                Log(SorterPageSupport.DescribeOptions(options));
                 SortResult result = await _tasks.SortAsync(sorter, root, options, _selectedFiles,
                     progress => ReportShellProgress(feedback, progress), Log, cancellation.Token);
                 _previousMarkdownReportPath = result.MarkdownReportPath;
+                _previousJsonReportPath = result.ReportPath;
                 _previousReportRoot = root;
                 _currentReportRoot = root;
                 OpenMarkdownReportButton.IsEnabled = !string.IsNullOrWhiteSpace(_previousMarkdownReportPath);
@@ -1153,33 +1154,20 @@ namespace MediaTools.WinUI.Pages
                         if (reportPath.Length == 0) reportPath = sorter.LastReportPath;
                         if (markdownReportPath.Length == 0) markdownReportPath = sorter.LastMarkdownReportPath;
                         if (!string.IsNullOrWhiteSpace(reportPath))
-                        {
                             Log("逐文件报告：" + reportPath);
-                            if (logFolder.Length > 0) runReport.PreserveFileReport(reportPath, logFolder);
-                        }
                         Log("本次结果：" + outcome);
-                        runReport.Dispose();
                     });
                     _markdownReportPath = markdownReportPath;
-                    _runLogPath = runReport.LogPath;
+                    _jsonReportPath = reportPath;
                     MarkdownReportNameText.Text = _markdownReportPath.Length > 0 ? Path.GetFileName(_markdownReportPath) : "本次未生成 Markdown 整理报告";
-                    RunLogNameText.Text = _runLogPath.Length > 0
-                        ? Path.GetFileName(_runLogPath) + (runReport.LogIncomplete ? "（不完整）" : string.Empty) : "运行日志 CSV 未生成";
+                    JsonReportNameText.Text = _jsonReportPath.Length > 0 ? Path.GetFileName(_jsonReportPath) : "本次未生成 JSON 整理报告";
                     OpenMarkdownReportButton.Content = _markdownReportPath.Length > 0 ? "MD 报告" : "MD 报告未生成";
-                    OpenRunLogButton.Content = "运行日志";
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OpenRunLogButton,
-                        runReport.LogIncomplete ? "打开不完整的运行日志 CSV，部分日志未保存" : "打开与本次页面服务日志同源的完整 CSV，包括已省略的历史行");
-                    if (runReport.Error.Length > 0)
-                    {
-                        ShowPageError("CSV 报告未完整保存", runReport.Error);
-                        resultDetails += "\n" + runReport.Error;
-                        showDetails = true;
-                    }
+                    OpenJsonReportButton.Content = _jsonReportPath.Length > 0 ? "JSON 报告" : "JSON 报告未生成";
                 }
                 catch (Exception error)
                 {
-                    ShowPageError("CSV 报告收尾失败", error.Message);
-                    resultDetails += "\nCSV 报告收尾失败：" + error.Message;
+                    ShowPageError("报告收尾失败", error.Message);
+                    resultDetails += "\n报告收尾失败：" + error.Message;
                     showDetails = true;
                 }
                 finally
@@ -1433,7 +1421,43 @@ namespace MediaTools.WinUI.Pages
             }
             await OpenReportAsync(path, "Markdown");
         }
-        private async void OnOpenRunLog(object sender, RoutedEventArgs args) => await OpenReportAsync(_runLogPath, "运行日志");
+
+        private async void OnOpenJsonReport(object sender, RoutedEventArgs args)
+        {
+            bool currentReport = string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_currentReportRoot), StringComparison.OrdinalIgnoreCase);
+            string path = currentReport && !string.IsNullOrWhiteSpace(_jsonReportPath)
+                ? _jsonReportPath : _previousJsonReportPath;
+            if (!string.IsNullOrWhiteSpace(_previousReportRoot)
+                && !string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_previousReportRoot), StringComparison.OrdinalIgnoreCase))
+            {
+                ShowPageError("无法打开 JSON 报告", "当前目录与最近一次报告所属目录不同；请先选择原目录或重新整理。");
+                return;
+            }
+            await OpenReportAsync(path, "JSON");
+        }
+
+        private void OnCopyReports(object sender, RoutedEventArgs args)
+        {
+            bool currentReport = string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_currentReportRoot), StringComparison.OrdinalIgnoreCase);
+            string markdownPath = currentReport && !string.IsNullOrWhiteSpace(_markdownReportPath)
+                ? _markdownReportPath : _previousMarkdownReportPath;
+            string jsonPath = currentReport && !string.IsNullOrWhiteSpace(_jsonReportPath)
+                ? _jsonReportPath : _previousJsonReportPath;
+            if (string.IsNullOrWhiteSpace(markdownPath) || string.IsNullOrWhiteSpace(jsonPath)) return;
+
+            if (!File.Exists(markdownPath) || !File.Exists(jsonPath))
+            {
+                ShowPageError("无法复制报告", "Markdown 或 JSON 报告文件已不存在。");
+                return;
+            }
+
+            var package = new DataPackage();
+            package.SetText("Markdown 整理报告" + Environment.NewLine
+                + File.ReadAllText(markdownPath) + Environment.NewLine + Environment.NewLine
+                + "JSON 整理报告" + Environment.NewLine + File.ReadAllText(jsonPath));
+            Clipboard.SetContent(package);
+            StatusText.Text = "已复制 Markdown 与 JSON 报告内容。";
+        }
 
         private async Task OpenReportAsync(string path, string format)
         {

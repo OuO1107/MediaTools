@@ -119,7 +119,9 @@ namespace MediaTools.Modules.Sorter
                     });
                 }
                 (result.Verified, result.MissingOrBad) = Verify(plans, reporter, isCancelled);
-                if (options.DeleteOriginalsAfterVerify && result.MissingOrBad == 0)
+                bool hasUnclassifiedVideo = plans.Any(plan =>
+                    Videos.Contains(Path.GetExtension(plan.Source)) && IsReview(plan));
+                if (options.DeleteOriginalsAfterVerify && result.MissingOrBad == 0 && !hasUnclassifiedVideo)
                     (result.Deleted, result.DeleteSkipped) = DeleteOriginals(plans, options.OrientationMode, manifest, reporter, isCancelled);
                 bool plannedSuccess = result.MissingOrBad == 0 && !manifest.HasPending
                     && !plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan));
