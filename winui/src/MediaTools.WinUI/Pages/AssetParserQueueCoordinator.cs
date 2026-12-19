@@ -40,9 +40,12 @@ internal sealed class AssetParserQueueCoordinator
 
     internal EnqueueResult EnqueueLinks(string? rawText)
     {
-        string[] links = ExtractLinks(rawText ?? string.Empty);
+        if (string.IsNullOrWhiteSpace(rawText))
+            return new EnqueueResult(0, 0, 0, HasInput: false, StartingNewBatch: false, NoLinkFound: false);
+
+        string[] links = ExtractLinks(rawText);
         if (links.Length == 0)
-            return new EnqueueResult(0, 0, 0, false, false);
+            return new EnqueueResult(0, 0, 0, HasInput: true, StartingNewBatch: false, NoLinkFound: true);
 
         bool startingNewBatch = !IsRunning && _pendingLinks.Count == 0;
         int enqueued = 0;
@@ -64,7 +67,7 @@ internal sealed class AssetParserQueueCoordinator
             _pendingLinks.Enqueue(new QueuedLink(link.Trim(), key));
             enqueued++;
         }
-        return new EnqueueResult(enqueued, invalid, duplicate, true, startingNewBatch);
+        return new EnqueueResult(enqueued, invalid, duplicate, HasInput: true, StartingNewBatch: startingNewBatch, NoLinkFound: enqueued == 0 && duplicate == 0 && invalid > 0);
     }
 
     internal QueuedLink? TryDequeue() => _pendingLinks.Count > 0 ? _pendingLinks.Dequeue() : null;
@@ -267,14 +270,11 @@ internal sealed class AssetParserQueueCoordinator
         return snapshot;
     }
 
-    internal static string[] ExtractLinks(string text)
-        => (text ?? string.Empty).Split(new[] { '\r', '\n', '\t', ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(value => value.Trim().Trim('"', '\'', '<', '>'))
-            .Where(value => value.Length > 0)
-            .ToArray();
+    internal static string[] ExtractLinks(string? text)
+        => ParserLinkExtractor.ExtractWebLinks(text);
 
-    internal static bool IsWebLink(string value)
-        => Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+    internal static bool IsWebLink(string? value)
+        => ParserLinkExtractor.IsWebLink(value);
 
     internal static string NormalizeLink(string value)
         => Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ? uri.AbsoluteUri : value.Trim();
@@ -299,7 +299,7 @@ internal sealed class AssetParserQueueCoordinator
     }
 
     internal sealed record QueuedLink(string Link, string Key);
-    internal sealed record EnqueueResult(int EnqueuedCount, int InvalidCount, int DuplicateCount, bool HasInput, bool StartingNewBatch);
+    internal sealed record EnqueueResult(int EnqueuedCount, int InvalidCount, int DuplicateCount, bool HasInput, bool StartingNewBatch, bool NoLinkFound);
     internal sealed record FilterCounts(int All, int Image, int Video, int Audio);
 }
 

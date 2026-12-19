@@ -53,7 +53,6 @@
           <StackPanel x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" IsHitTestVisible="False">
             <FontIcon Glyph="&#xE91B;" FontSize="34" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" />
             <TextBlock Text="把照片或文件夹拖到这里" FontSize="16" Foreground="{ThemeResource StudioTextPrimaryBrush}" HorizontalAlignment="Center" />
-            <TextBlock Text="导入后会自动检查尺寸并排好" Style="{StaticResource StudioCaptionTextStyle}" HorizontalAlignment="Center" />
           </StackPanel>
           <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Padding="9,5" CornerRadius="7"
                   Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
@@ -76,6 +75,31 @@
             <TextBlock x:Name="GroupCount" Style="{StaticResource StudioCaptionTextStyle}" AutomationProperties.AutomationId="PhotoLayoutGroupCount" />
             <TextBlock x:Name="SelectionCount" Style="{StaticResource StudioCaptionTextStyle}" AutomationProperties.AutomationId="PhotoLayoutSelectionCount" />
             <TextBlock x:Name="UngroupedWarning" Foreground="{ThemeResource StudioWarningBrush}" TextWrapping="Wrap" AutomationProperties.AutomationId="PhotoLayoutUngrouped" />
+            <Border Padding="10,8" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderSubtleBrush}" BorderThickness="1" Margin="0,4,0,0">
+              <StackPanel Spacing="6">
+                <StackPanel Spacing="2">
+                  <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBlock Text="导入路径" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
+                    <Button x:Name="CopyImportPathButton" Grid.Column="1" Content="复制" Style="{StaticResource StudioGhostButtonStyle}" Height="22" MinHeight="22" MinWidth="0" Padding="6,0" FontSize="11" IsEnabled="False" Click="OnCopyImportPath" AutomationProperties.AutomationId="PhotoLayoutCopyImportPath" />
+                  </Grid>
+                  <TextBlock x:Name="ImportDirectoryText" Text="尚未导入" Style="{StaticResource StudioMonoPathStyle}" AutomationProperties.AutomationId="PhotoLayoutImportPath" />
+                </StackPanel>
+                <Border Height="1" Background="{ThemeResource StudioBorderSubtleBrush}" />
+                <StackPanel Spacing="2">
+                  <Grid ColumnSpacing="4">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBlock Text="导出路径" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
+                    <Button x:Name="CopyOutputPathButton" Grid.Column="1" Content="复制" Style="{StaticResource StudioGhostButtonStyle}" Height="22" MinHeight="22" MinWidth="0" Padding="6,0" FontSize="11" IsEnabled="False" Click="OnCopyOutputPath" AutomationProperties.AutomationId="PhotoLayoutCopyOutputPath" />
+                    <Button x:Name="ChooseOutputFolderButton" Grid.Column="2" Content="更改" Style="{StaticResource StudioGhostButtonStyle}" Height="22" MinHeight="22" MinWidth="0" Padding="6,0" FontSize="11" Click="OnChooseOutputFolder" AutomationProperties.AutomationId="PhotoLayoutOutputFolder" />
+                  </Grid>
+                  <TextBlock x:Name="OutputDirectoryText" Text="导入照片后自动设为“拼版输出”" Style="{StaticResource StudioMonoPathStyle}" AutomationProperties.AutomationId="PhotoLayoutOutputPath" />
+                </StackPanel>
+                <CheckBox x:Name="OpenOutputFolderCheck" Content="完成后打开输出目录" FontSize="12" MinWidth="0" MinHeight="26" Height="26" Padding="8,0,0,0" VerticalContentAlignment="Center"
+                          Checked="OnOpenOutputFolderChanged" Unchecked="OnOpenOutputFolderChanged"
+                          AutomationProperties.AutomationId="PhotoLayoutOpenFolder" />
+              </StackPanel>
+            </Border>
           </StackPanel>
           <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Enabled">
             <StackPanel Spacing="14">
@@ -130,14 +154,6 @@
                             AutomationProperties.AutomationId="PhotoLayoutTransparentBackground" />
                 </StackPanel>
                 <TextBlock x:Name="PrintSizeHint" Style="{StaticResource StudioCaptionTextStyle}" />
-                <Button x:Name="ChooseOutputFolderButton" Content="更改输出文件夹" HorizontalAlignment="Left"
-                        Click="OnChooseOutputFolder" Style="{StaticResource StudioGhostButtonStyle}"
-                        AutomationProperties.AutomationId="PhotoLayoutOutputFolder" />
-                <TextBlock x:Name="OutputDirectoryText" TextWrapping="Wrap" Style="{StaticResource StudioCaptionTextStyle}"
-                           AutomationProperties.AutomationId="PhotoLayoutOutputPath" />
-                <CheckBox x:Name="OpenOutputFolderCheck" Content="完成后打开输出目录"
-                          Checked="OnOpenOutputFolderChanged" Unchecked="OnOpenOutputFolderChanged"
-                          AutomationProperties.AutomationId="PhotoLayoutOpenFolder" />
               </StackPanel>
 
               <Border Height="1" Background="{ThemeResource StudioBorderBrush}" />

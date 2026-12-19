@@ -35,7 +35,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private readonly ObservableCollection<ParserHistoryEntry> _history = new();
     private readonly List<ParserResultGroup> _allResultGroups = new();
     private readonly ObservableCollection<ParserResultGroup> _visibleResultGroups = new();
-    private readonly HashSet<string> _autoOpenedEntries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _pendingOpenEntries = new(StringComparer.OrdinalIgnoreCase);
     private readonly DpapiParserAuthStore _authStore = new();
     private readonly ParserLocalStore _localStore = new();
     private readonly MediaParserApiClient _apiClient;
@@ -53,10 +53,8 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
         ResultsList.ItemsSource = _visibleResultGroups;
         HistoryList.ItemsSource = _history;
-        SupportedPlatformsLine.Text = $"支持：{AssetParserQueueCoordinator.SupportedPlatformsShort}（悬停查看全部）";
+        SupportedPlatformsLine.Text = $"支持：{AssetParserQueueCoordinator.SupportedPlatformsShort}";
         ToolTipService.SetToolTip(SupportedPlatformsLine, AssetParserQueueCoordinator.SupportedPlatformsTooltip);
-        EmptyPlatformsLine.Text = $"{AssetParserQueueCoordinator.SupportedPlatformsShort} · 未解析到视频时自动展示图片结果";
-        ToolTipService.SetToolTip(EmptyPlatformsLine, AssetParserQueueCoordinator.SupportedPlatformsTooltip);
 
         _apiClient = new MediaParserApiClient(_authStore);
         _downloadManager = new ParserDownloadManager();
@@ -68,7 +66,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         UpdateDownloadModeUi(notify: false);
         UpdateSelectionSummary();
         UpdateHistorySummary();
-        SetEmptyResults("粘贴链接并点击「解析链接」，解析出的素材会显示在这里");
+        SetEmptyResults("粘贴链接或分享文本后解析");
         SyncFeedbackHostVisibility();
 
         ActualThemeChanged += (_, _) =>
@@ -226,9 +224,6 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         ModeAutoButton.IsChecked = !manual;
         DownloadModeBadge.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
         DownloadModeBadgeText.Text = "自动下载";
-        DownloadModeHint.Text = manual
-            ? "先预览，勾选后再下载"
-            : "解析后自动按最高画质下载";
         if (notify)
         {
             Shell?.ShowToast(manual
@@ -258,7 +253,10 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
                     item.ErrorMessage = string.Empty;
                 }
                 if (item.DownloadStatus == ParserDownloadStatus.Queued)
+                {
+                    _pendingOpenEntries.Add(entry.Id);
                     _downloadManager.Enqueue(AssetParserQueueCoordinator.CreateDownloadRequest(entry, item, _localData.Options.DownloadDirectory));
+                }
             }
             if (hasPendingItems && _currentEntry is null)
             {
@@ -280,7 +278,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             DataPackageView clipboard = Clipboard.GetContent();
             if (!clipboard.Contains(StandardDataFormats.Text)) return;
             string text = await clipboard.GetTextAsync();
-            string[] links = AssetParserQueueCoordinator.ExtractLinks(text).Where(AssetParserQueueCoordinator.IsWebLink).ToArray();
+            string[] links = AssetParserQueueCoordinator.ExtractLinks(text);
             if (links.Length > 0) LinksBox.Text = string.Join(Environment.NewLine, links);
         }
         catch (Exception) { }
@@ -291,11 +289,14 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         AssetParserQueueCoordinator.EnqueueResult result = _coordinator.EnqueueLinks(LinksBox.Text);
         if (!result.HasInput)
         {
-            ShowFeedback("请先粘贴一个或多个链接。", InfoBarSeverity.Warning);
+            ShowFeedback("请先粘贴链接或分享文本。", InfoBarSeverity.Warning);
             return;
         }
-        if (result.InvalidCount > 0)
-            ShowFeedback("链接格式不正确，请使用 http:// 或 https:// 链接。", InfoBarSeverity.Warning);
+        if (result.NoLinkFound)
+        {
+            ShowFeedback("没有找到可解析的链接，请粘贴包含 http:// 或 https:// 的分享文本。", InfoBarSeverity.Warning);
+            return;
+        }
         if (result.DuplicateCount > 0)
             Shell?.ShowToast("该链接正在处理中，请稍候");
         if (result.EnqueuedCount == 0) return;
@@ -519,6 +520,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
 
     private void QueueDownloads(ParserHistoryEntry entry, IEnumerable<ParserMediaItem> items)
     {
+        bool queuedAny = false;
         foreach (ParserMediaItem item in items)
         {
             if (item.DownloadStatus is ParserDownloadStatus.Queued or ParserDownloadStatus.Downloading)
@@ -529,9 +531,12 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             item.ErrorMessage = string.Empty;
             item.Progress = 0;
             item.DownloadStatus = ParserDownloadStatus.Queued;
-            if (!_downloadManager.Enqueue(AssetParserQueueCoordinator.CreateDownloadRequest(entry, item, _localData.Options.DownloadDirectory)))
+            if (_downloadManager.Enqueue(AssetParserQueueCoordinator.CreateDownloadRequest(entry, item, _localData.Options.DownloadDirectory)))
+                queuedAny = true;
+            else
                 item.ErrorMessage = "该素材正在下载。";
         }
+        if (queuedAny) _pendingOpenEntries.Add(entry.Id);
         entry.DownloadStatus = AssetParserQueueCoordinator.SummarizeDownloadStatus(entry.MediaItems);
         UpdateHistorySummary();
         ScheduleSave();
@@ -553,10 +558,16 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             UpdateHistorySummary();
             UpdateSelectionSummary();
             if (args.Status == ParserDownloadStatus.Completed && _localData.Options.OpenFolderAfterDownload
-                && entry.MediaItems.Count > 0
-                && entry.MediaItems.All(media => media.DownloadStatus == ParserDownloadStatus.Completed)
-                && _autoOpenedEntries.Add(entry.Id))
+                && !entry.MediaItems.Any(media => media.DownloadStatus is ParserDownloadStatus.Queued or ParserDownloadStatus.Downloading)
+                && _pendingOpenEntries.Remove(entry.Id))
                 OpenContainingFolder(args.LocalPath);
+            else if (args.Status is ParserDownloadStatus.Failed or ParserDownloadStatus.Cancelled
+                && !entry.MediaItems.Any(media => media.DownloadStatus is ParserDownloadStatus.Queued or ParserDownloadStatus.Downloading))
+            {
+                string? completedPath = entry.MediaItems.LastOrDefault(media => media.DownloadStatus == ParserDownloadStatus.Completed && !string.IsNullOrWhiteSpace(media.LocalPath))?.LocalPath;
+                if (_pendingOpenEntries.Remove(entry.Id) && _localData.Options.OpenFolderAfterDownload && !string.IsNullOrWhiteSpace(completedPath))
+                    OpenContainingFolder(completedPath);
+            }
             if (args.Status is ParserDownloadStatus.Completed or ParserDownloadStatus.Failed or ParserDownloadStatus.Paused or ParserDownloadStatus.Cancelled)
                 _ = SaveStateAsync();
             else
@@ -570,6 +581,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         {
             item.DownloadStatus = ParserDownloadStatus.Queued;
             item.ErrorMessage = string.Empty;
+            _pendingOpenEntries.Add(entry.Id);
             _downloadManager.Enqueue(AssetParserQueueCoordinator.CreateDownloadRequest(entry, item, _localData.Options.DownloadDirectory));
         }
     }
@@ -805,7 +817,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
                 CurrentTitle.Text = "尚无解析结果";
                 CurrentSummary.Text = string.Empty;
                 FallbackBadge.Visibility = Visibility.Collapsed;
-                SetEmptyResults("粘贴链接并点击「解析链接」，解析出的素材会显示在这里");
+                SetEmptyResults("粘贴链接或分享文本后解析");
             }
             else
             {
@@ -1112,9 +1124,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private void UpdateSelectionSummary()
     {
         int selected = _allResultGroups.Count(group => group.IsSelected);
-        SelectionSummary.Text = selected == 0
-            ? "已选 0 项 · 默认最高画质"
-            : $"已选 {selected} 项 · 点击右上按钮开始下载";
+        SelectionSummary.Text = $"已选 {selected} 项";
         DownloadSelectedButton.Content = $"下载已选 ({selected})";
         DownloadSelectedButton.IsEnabled = selected > 0 && _currentEntry is not null;
     }
@@ -1217,9 +1227,33 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
 
     private static void OpenContainingFolder(string path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
-        try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"") { UseShellExecute = true }); }
-        catch (Exception) { }
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "下载完成但文件路径为空，无法自动打开资源管理器。");
+            return;
+        }
+        try
+        {
+            string? dir = Path.GetDirectoryName(path);
+            if (File.Exists(path))
+            {
+                global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"下载完成，自动打开资源管理器并定位：{path}");
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = false })?.Dispose();
+            }
+            else if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+            {
+                global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"下载完成，自动打开下载目录：{dir}");
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = false })?.Dispose();
+            }
+            else
+            {
+                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"下载完成但目标文件与目录均不存在，跳过打开：{path}");
+            }
+        }
+        catch (Exception error)
+        {
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"自动打开下载目录失败：{path}", error);
+        }
     }
 
     private async Task ShowDemoResultAsync()

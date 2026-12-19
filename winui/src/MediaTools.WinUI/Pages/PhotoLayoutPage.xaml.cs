@@ -336,11 +336,58 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         string colorLabel = _exportSettings.BackgroundColorHex == "#000000" ? "黑色" : _exportSettings.BackgroundColorHex;
         BackgroundColorButton.Content = $"空角：{colorLabel}";
         string? outputDirectory = CurrentOutputDirectory();
-        OutputDirectoryText.Text = outputDirectory is null
-            ? "输出位置：首张照片旁的“拼版输出”文件夹"
-            : "输出位置：" + outputDirectory;
+        OutputDirectoryText.Text = outputDirectory is null ? "导入后自动设为“拼版输出”" : outputDirectory;
+        ToolTipService.SetToolTip(OutputDirectoryText, outputDirectory);
+        CopyOutputPathButton.IsEnabled = !string.IsNullOrWhiteSpace(outputDirectory);
         ChooseOutputFolderButton.IsEnabled = !_busy;
+        UpdateImportDirectoryPresentation();
         UpdatePrintSizeHint();
+    }
+
+    private string? CurrentImportDirectorySummary(out string fullTooltip)
+    {
+        string[] dirs = _photos
+            .Select(photo => Path.GetDirectoryName(photo.SourcePath) ?? string.Empty)
+            .Where(dir => !string.IsNullOrWhiteSpace(dir))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (dirs.Length == 0)
+        {
+            fullTooltip = string.Empty;
+            return null;
+        }
+        fullTooltip = string.Join(Environment.NewLine, dirs);
+        return dirs.Length == 1 ? dirs[0] : $"{dirs[0]} 等 {dirs.Length} 个目录";
+    }
+
+    private void UpdateImportDirectoryPresentation()
+    {
+        if (ImportDirectoryText is null) return;
+        string? summary = CurrentImportDirectorySummary(out string tooltip);
+        ImportDirectoryText.Text = summary ?? "尚未导入";
+        ToolTipService.SetToolTip(ImportDirectoryText, string.IsNullOrWhiteSpace(tooltip) ? null : tooltip);
+        CopyImportPathButton.IsEnabled = !string.IsNullOrWhiteSpace(summary);
+    }
+
+    private void OnCopyImportPath(object sender, RoutedEventArgs args)
+    {
+        string? summary = CurrentImportDirectorySummary(out string tooltip);
+        if (string.IsNullOrWhiteSpace(summary)) return;
+        string text = tooltip.Contains(Environment.NewLine, StringComparison.Ordinal) ? tooltip : summary;
+        var package = new DataPackage();
+        package.SetText(text);
+        Clipboard.SetContent(package);
+        Shell?.ShowToast("已复制导入路径");
+    }
+
+    private void OnCopyOutputPath(object sender, RoutedEventArgs args)
+    {
+        string? outputDirectory = CurrentOutputDirectory();
+        if (string.IsNullOrWhiteSpace(outputDirectory)) return;
+        var package = new DataPackage();
+        package.SetText(outputDirectory);
+        Clipboard.SetContent(package);
+        Shell?.ShowToast("已复制导出路径");
     }
 
     private string? CurrentOutputDirectory()
@@ -1837,10 +1884,21 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo { FileName = outputDirectory, UseShellExecute = true });
+                    string targetFile = generated[0];
+                    if (File.Exists(targetFile))
+                    {
+                        MediaTools.Core.Logging.AppLog.Info("照片拼版", $"导出完成，自动打开资源管理器并定位：{targetFile}");
+                        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{targetFile}\"") { UseShellExecute = false })?.Dispose();
+                    }
+                    else
+                    {
+                        MediaTools.Core.Logging.AppLog.Info("照片拼版", $"导出完成，自动打开输出目录：{outputDirectory}");
+                        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{outputDirectory}\"") { UseShellExecute = false })?.Dispose();
+                    }
                 }
                 catch (Exception error)
                 {
+                    MediaTools.Core.Logging.AppLog.Warn("照片拼版", $"自动打开输出目录失败：{outputDirectory}", error);
                     Feedback.Text += " 输出文件夹未能打开：" + error.Message;
                 }
             }

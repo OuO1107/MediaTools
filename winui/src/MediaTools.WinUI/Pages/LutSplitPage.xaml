@@ -309,7 +309,9 @@
                 <ScrollViewer x:Name="ZoomScrollViewer" HorizontalScrollMode="Disabled" VerticalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                   <Grid x:Name="SingleImageStage" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
                     <Image x:Name="OriginalImage" Stretch="Uniform" Visibility="Collapsed" AutomationProperties.Name="当前参考原图或视频当前帧" />
-                    <Image x:Name="ResultImage" Stretch="Uniform" AutomationProperties.Name="当前模式处理后的参考帧" />
+                    <Grid x:Name="ResultClipLayer" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False">
+                      <Image x:Name="ResultImage" Stretch="Uniform" AutomationProperties.Name="当前模式处理后的参考帧" />
+                    </Grid>
                   </Grid>
                 </ScrollViewer>
 
@@ -455,7 +457,7 @@
                     <ToggleButton x:Name="OriginalModeButton" Grid.Row="1" Grid.Column="1" Tag="original" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" AutomationProperties.Name="原始效果" AutomationProperties.AutomationId="LutOriginalModeButton">
                       <StackPanel Spacing="2">
                         <TextBlock Text="原始效果" FontSize="13" FontWeight="SemiBold" />
-                        <TextBlock Text="直接套用原 LUT 对照" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="直接套用原 LUT" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
                     </ToggleButton>
                   </Grid>

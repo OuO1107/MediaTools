@@ -51,6 +51,17 @@ namespace MediaTools.Core.Logging
             Write("ERROR", module, message + Environment.NewLine + FormatException(ex));
         }
 
+        public static void Fatal(string module, string message, Exception ex = null)
+        {
+            string payload = ex == null ? message : message + Environment.NewLine + FormatException(ex);
+            Write("FATAL", module, payload, flushImmediately: true);
+        }
+
+        public static void Flush()
+        {
+            Writer.Flush();
+        }
+
         public static void Warn(string module, string message, Exception ex)
         {
             Write("WARN", module, message + Environment.NewLine + FormatException(ex));
@@ -69,14 +80,14 @@ namespace MediaTools.Core.Logging
             return sb.ToString();
         }
 
-        private static void Write(string level, string module, string message)
+        private static void Write(string level, string module, string message, bool flushImmediately = false)
         {
             try
             {
                 // 格式化与原实现逐字节一致：HH:mm:ss.fff [LEVEL] [module] message + 换行。
                 string line = DateTime.Now.ToString("HH:mm:ss.fff")
                     + " [" + level + "] [" + module + "] " + message;
-                Writer.WriteLine(line);
+                Writer.WriteLine(line, flushImmediately);
             }
             catch
             {
@@ -116,8 +127,18 @@ namespace MediaTools.Core.Logging
                 _timer = new Timer(OnTimer, null, FlushIntervalMs, FlushIntervalMs);
             }
 
+            /// <summary>立即把内存缓冲刷到磁盘。</summary>
+            public void Flush()
+            {
+                lock (_lock)
+                {
+                    try { FlushLocked(); }
+                    catch { DisposeWriterLocked(); }
+                }
+            }
+
             /// <summary>写入一行（不含换行）。线程安全：32 个 worker 并发调用不会丢行、不会交错。</summary>
-            public void WriteLine(string line)
+            public void WriteLine(string line, bool flushImmediately = false)
             {
                 lock (_lock)
                 {
@@ -127,7 +148,7 @@ namespace MediaTools.Core.Logging
                         EnsureWriter(AppPaths.LogPath);
                         if (_writer == null) return;
                         _writer.WriteLine(line);
-                        if (++_pending >= FlushThreshold)
+                        if (flushImmediately || ++_pending >= FlushThreshold)
                         {
                             FlushLocked();
                         }

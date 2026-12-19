@@ -27,6 +27,7 @@ public static class AssetParserSelfTest
         Directory.CreateDirectory(root);
         try
         {
+            LinkExtractor();
             Adapter();
             ToolCatalog();
             await ApiSessionReuseAsync();
@@ -53,6 +54,42 @@ public static class AssetParserSelfTest
             Console.Error.WriteLine("FAIL AssetParserSelfTest: " + error);
             return 1;
         }
+    }
+
+    private static void LinkExtractor()
+    {
+        string douyin = "8.74 G@v.fB Dhb:/ :1pm 08/22 大肥鱼没有卡用啦# 大肥鱼 # deepseek # 国模 https://v.douyin.com/e2BospmBhXc/ 复制此链接，打开Dou音搜索，直接观看视频!";
+        string[] dy = ParserLinkExtractor.ExtractWebLinks(douyin);
+        Check(dy.Length == 1 && dy[0] == "https://v.douyin.com/e2BospmBhXc/", "抖音分享文本准确提取短链且忽略前后口令：" + string.Join(",", dy));
+
+        string xhs = "看这个超实用！https://www.xiaohongshu.com/explore/67a1b2c3d4e5?xsec_token=Ab_Cd-123&xsec_source=pc_share快去看看，别错过！";
+        string[] xhsLinks = ParserLinkExtractor.ExtractWebLinks(xhs);
+        Check(xhsLinks.Length == 1 && xhsLinks[0] == "https://www.xiaohongshu.com/explore/67a1b2c3d4e5?xsec_token=Ab_Cd-123&xsec_source=pc_share",
+            "小红书链接紧贴中文无空格也能准确截断：" + string.Join(",", xhsLinks));
+
+        string bili = "【超清实测】 https://b23.tv/AbCd123，以及完整地址（https://www.bilibili.com/video/BV1xx411c7mD?p=1&t=32）。";
+        string[] biliLinks = ParserLinkExtractor.ExtractWebLinks(bili);
+        Check(biliLinks.Length == 2
+            && biliLinks[0] == "https://b23.tv/AbCd123"
+            && biliLinks[1] == "https://www.bilibili.com/video/BV1xx411c7mD?p=1&t=32",
+            "B站多链接与中文括号/句号标点正确分离：" + string.Join(",", biliLinks));
+
+        string ks = "快手分享 https://v.kuaishou.com/9XyZ12 复制打开快手；视频号 https://channels.weixin.qq.com/web/pages/feed?oid=123&nid=456!";
+        string[] ksLinks = ParserLinkExtractor.ExtractWebLinks(ks);
+        Check(ksLinks.Length == 2
+            && ksLinks[0] == "https://v.kuaishou.com/9XyZ12"
+            && ksLinks[1] == "https://channels.weixin.qq.com/web/pages/feed?oid=123&nid=456",
+            "快手与视频号分享文本都能提取：" + string.Join(",", ksLinks));
+
+        string parens = "百科 (https://example.com/wiki/Foo_(bar))，重复 https://example.com/wiki/Foo_(bar)";
+        string[] parenLinks = ParserLinkExtractor.ExtractWebLinks(parens);
+        Check(parenLinks.Length == 1 && parenLinks[0] == "https://example.com/wiki/Foo_(bar)",
+            "保留链接内成对括号并去除外层括号与重复链接：" + string.Join(",", parenLinks));
+
+        string[] none = ParserLinkExtractor.ExtractWebLinks("这是一段纯中文分享文本，没有网址，只有口令 8.74 G@v.fB");
+        Check(none.Length == 0, "不含 http/https 链接时返回空数组");
+
+        Console.WriteLine("INFO LinkExtractor 抖音实测输出: " + string.Join(", ", dy));
     }
 
     private static void Adapter()

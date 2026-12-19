@@ -111,25 +111,71 @@ public sealed partial class LutSplitPage
 
     private void LeaveStudioPage()
     {
-        _active = false; _compare.Leave(); _wipeDragging = false; _valueDragging = null;
-        _flyoutOpen = false;
-        _flyoutAuditionDebounce?.Cancel(); _flyoutAuditionDebounce = null;
-        _previewDebounce?.Cancel(); _previewDebounce = null;
-        _navigationVersion++;
-        if (_probeOperation is not null) _selecting = false;
-        _lutLoad?.Cancel();
-        _operation?.Cancel(); InvalidatePreview(); CloseVideo();
-        _cachedFrame = null;
-        _cachedCube = null;
-        _lutReady = false;
-        if (_frameRenderer is { } renderer && !Shutdown.IsCancellationRequested)
+        try
         {
-            // 页面由导航缓存持有。离页归还帧与色表纹理，退出令牌负责销毁共用设备。
-            if (Shutdown.CanBeCanceled) _ = Task.Run(renderer.ReleaseMediaAsync);
-            else { _frameRenderer = null; _ = renderer.DisposeAsync(); }
+            bool wasActive = _active;
+            if (wasActive) MediaTools.Core.Logging.AppLog.Info("LUT", $"离页释放开始 hasLut={_lutReady} hasFrame={_cachedFrame is not null}");
+            _active = false; _compare.Leave(); _wipeDragging = false; _valueDragging = null;
+            _flyoutOpen = false;
+            CancelAndClear(ref _flyoutAuditionDebounce);
+            CancelAndClear(ref _previewDebounce);
+            _navigationVersion++;
+            if (_probeOperation is not null) _selecting = false;
+            CancelAndClear(ref _lutLoad);
+            _operation?.Cancel(); InvalidatePreview(); CloseVideo();
+            _cachedFrame = null;
+            _cachedCube = null;
+            _lutReady = false;
+            if (_frameRenderer is { } renderer && !Shutdown.IsCancellationRequested)
+            {
+                // 页面由导航缓存持有。离页归还帧与色表纹理，退出令牌负责销毁共用设备。
+                if (Shutdown.CanBeCanceled)
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await renderer.ReleaseMediaAsync().ConfigureAwait(false);
+                            MediaTools.Core.Logging.AppLog.Info("LUT", "离页释放 GPU 媒体纹理完成");
+                        }
+                        catch (ObjectDisposedException) { }
+                        catch (OperationCanceledException) { }
+                        catch (Exception error)
+                        {
+                            MediaTools.Core.Logging.AppLog.Warn("LUT", "离页释放 GPU 媒体纹理失败", error);
+                            UiErrorBlackBox.Record("分离 LUT", error, "ReleaseMediaAsync");
+                        }
+                    });
+                }
+                else
+                {
+                    _frameRenderer = null;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await renderer.DisposeAsync().ConfigureAwait(false);
+                        }
+                        catch (ObjectDisposedException) { }
+                        catch (OperationCanceledException) { }
+                        catch (Exception error)
+                        {
+                            MediaTools.Core.Logging.AppLog.Warn("LUT", "离页销毁 GPU 渲染器失败", error);
+                            UiErrorBlackBox.Record("分离 LUT", error, "DisposeAsync");
+                        }
+                    });
+                }
+            }
+            ResultClipLayer.Clip = null;
+            ResultImage.Clip = null;
+            OriginalImage.Source = null; ResultImage.Source = null;
+            OriginalSideImage.Source = null; ResultSideImage.Source = null;
         }
-        OriginalImage.Source=null; ResultImage.Source=null;
-        OriginalSideImage.Source = null; ResultSideImage.Source = null;
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("LUT", "离页清理异常", error);
+            UiErrorBlackBox.Record("分离 LUT", error, "LeaveStudioPage");
+        }
     }
 
     private bool InputFocused() => StudioInputFocus.IsEditing(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject);
@@ -262,21 +308,26 @@ public sealed partial class LutSplitPage
 
         Rect img = ComputeRenderedImageRect();
         double splitX = img.X + img.Width * _compare.Split / 100.0;
+        // 分屏裁剪必须施加在与 Viewport/WipeOverlay 同原点且撑满的 ResultClipLayer 上，
+        // 若直接裁剪 Stretch=Uniform 的 ResultImage，会导致局部坐标与 Viewport 相差左侧黑边宽度 img.X。
+        ResultImage.Clip = null;
         if (_zoomOneToOne)
         {
             double stageW = SingleImageStage.ActualWidth > 0 ? SingleImageStage.ActualWidth : vw;
             double stageH = SingleImageStage.ActualHeight > 0 ? SingleImageStage.ActualHeight : vh;
-            double zoomSplit = stageW * _compare.Split / 100.0;
-            ResultImage.Clip = wipe ? new RectangleGeometry { Rect = new Rect(zoomSplit, 0, Math.Max(0, stageW - zoomSplit), stageH) } : null;
+            double zoomSplit = Math.Round(stageW * _compare.Split / 100.0);
+            ResultClipLayer.Clip = wipe ? new RectangleGeometry { Rect = new Rect(zoomSplit, 0, Math.Max(0, stageW - zoomSplit), stageH) } : null;
         }
         else
         {
-            ResultImage.Clip = wipe ? new RectangleGeometry { Rect = new Rect(splitX, 0, Math.Max(0, vw - splitX), vh) } : null;
+            double alignedSplitX = Math.Round(splitX);
+            ResultClipLayer.Clip = wipe ? new RectangleGeometry { Rect = new Rect(alignedSplitX, 0, Math.Max(0, vw - alignedSplitX), vh) } : null;
+            splitX = alignedSplitX;
         }
 
         WipeOverlay.Visibility = wipe && HasReference && !_zoomOneToOne ? Visibility.Visible : Visibility.Collapsed;
         WipeLine.Height = Math.Max(0, img.Height);
-        Canvas.SetLeft(WipeLine, splitX - 1);
+        Canvas.SetLeft(WipeLine, splitX - WipeLine.Width / 2.0);
         Canvas.SetTop(WipeLine, img.Y);
         Canvas.SetLeft(WipeKnob, splitX - 14);
         Canvas.SetTop(WipeKnob, img.Y + img.Height / 2.0 - 14);
@@ -465,7 +516,7 @@ public sealed partial class LutSplitPage
             "color" => "保持原片明暗",
             "light" => "保持原片色彩",
             "rebuild" => "分别调节色彩与明暗比例",
-            _ => "直接套用原 LUT 对照"
+            _ => "直接套用原 LUT"
         };
 
         SlogFormulaHint.Text = mode switch
@@ -853,7 +904,7 @@ public sealed partial class LutSplitPage
     private void ScheduleFlyoutAudition(string path)
     {
         if (string.Equals(path, _inputPath, StringComparison.OrdinalIgnoreCase)) return;
-        _flyoutAuditionDebounce?.Cancel();
+        CancelAndClear(ref _flyoutAuditionDebounce);
         var cts = new System.Threading.CancellationTokenSource();
         _flyoutAuditionDebounce = cts;
         _ = RunFlyoutAuditionAsync(path, cts);

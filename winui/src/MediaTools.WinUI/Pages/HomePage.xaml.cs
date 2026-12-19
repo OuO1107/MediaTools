@@ -95,9 +95,18 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     private void ShowClock()
     {
         var shell = Shell;
-        if (!_active || shell is null || !shell.AppWindow.IsVisible
-            || shell.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
-        { _clock.Stop(); return; }
+        if (!_active || shell is null) { _clock.Stop(); return; }
+        Microsoft.UI.Windowing.AppWindow? appWindow;
+        try { appWindow = shell.AppWindow; }
+        catch (Exception) { _clock.Stop(); return; }
+        if (appWindow is null) { _clock.Stop(); return; }
+        try
+        {
+            if (!appWindow.IsVisible
+                || appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+            { _clock.Stop(); return; }
+        }
+        catch (Exception) { _clock.Stop(); return; }
         var now = DateTime.Now;
         if (_clockHour != (now.Date, now.Hour))
         {

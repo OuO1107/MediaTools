@@ -145,7 +145,7 @@
                       </Button>
                       <Button Content="更换目录" Style="{StaticResource StudioCompactButtonStyle}" Height="34" MinHeight="34" Click="OnPickFolder" />
                     </StackPanel>
-                    <TextBlock Text="或直接拖入新文件夹 / 素材文件立即替换并自动扫描" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" />
+                    <TextBlock Text="拖入文件夹或文件自动扫描" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" />
                   </StackPanel>
                 </Border>
                 <Border x:Name="EmptyDropHighlight" BorderBrush="{ThemeResource StudioAccentBrush}" Background="{ThemeResource StudioAccentSubtleBrush}" BorderThickness="2" CornerRadius="10" Opacity="0" IsHitTestVisible="False"><Border HorizontalAlignment="Center" VerticalAlignment="Center" Padding="14,8" CornerRadius="8" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1"><TextBlock Text="松手即载入并自动扫描素材" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource StudioAccentBrush}" /></Border></Border>
@@ -156,7 +156,7 @@
                 <Grid ColumnSpacing="8">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                   <Ellipse x:Name="HoverInspectorDot" Width="7" Height="7" Fill="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-                  <TextBlock x:Name="HoverInspectorText" Grid.Column="1" Text="悬停画布色块可查看文件名、分辨率、体积与待确认原因" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <TextBlock x:Name="HoverInspectorText" Grid.Column="1" Text="悬停色块查看详情" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                   <Button x:Name="ClearCategoryFilterButton" Grid.Column="2" Content="显示全部" Visibility="Collapsed" Style="{StaticResource StudioGhostButtonStyle}" Height="22" MinHeight="22" Padding="7,0" FontSize="11" Click="OnClearCategoryFilter" />
                 </Grid>
               </Border>

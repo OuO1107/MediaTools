@@ -360,11 +360,17 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
 
     internal void ReleaseMedia()
     {
+        if (_disposed) return;
         ReleaseFrame();
         Release(ref _lutView); Release(ref _lutTexture);
         _lutValues = null;
         _lutSize = 0;
-        if (_context != 0) ((delegate* unmanaged[Stdcall]<nint, void>)Method(_context, 111))(_context);
+        if (_device != 0 && _context != 0)
+        {
+            int removed = ((delegate* unmanaged[Stdcall]<nint, int>)Method(_device, 39))(_device);
+            if (removed >= 0)
+                ((delegate* unmanaged[Stdcall]<nint, void>)Method(_context, 111))(_context);
+        }
     }
 
     public void Dispose()

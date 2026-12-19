@@ -11,6 +11,7 @@ public sealed record LutRenderedFrame(byte[] OriginalBgra, byte[]? PreviewBgra, 
 public sealed class LutFrameRenderer : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Action<string>? _log;
     private GpuLutPreviewEngine? _engine;
     private bool _enabled;
     private CubeLut? _source;
@@ -19,8 +20,9 @@ public sealed class LutFrameRenderer : IAsyncDisposable
     private volatile bool _disposed;
     private readonly CancellationTokenRegistration _shutdown;
 
-    public LutFrameRenderer(CancellationToken shutdown = default)
+    public LutFrameRenderer(CancellationToken shutdown = default, Action<string>? log = null)
     {
+        _log = log;
         _shutdown = shutdown.Register(static state => { _ = ((LutFrameRenderer)state!).DisposeAsync(); }, this);
     }
 
@@ -44,7 +46,7 @@ public sealed class LutFrameRenderer : IAsyncDisposable
             if (source is null && baseLut is null) return new LutRenderedFrame(original, null, frame.Width, frame.Height, "原图");
             if (_engine is null)
             {
-                _engine = new GpuLutPreviewEngine(enableGpu: enableGpu);
+                _engine = new GpuLutPreviewEngine(log: _log, enableGpu: enableGpu);
                 _enabled = enableGpu;
             }
             if (baseLut is not null)

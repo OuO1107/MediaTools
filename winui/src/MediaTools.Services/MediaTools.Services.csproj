@@ -100,5 +100,6 @@
     <Compile Include="AssetParser\ParserResponseAdapter.cs" />
     <Compile Include="AssetParser\ParserLocalStore.cs" />
     <Compile Include="AssetParser\ParserDownloadManager.cs" />
+    <Compile Include="AssetParser\ParserLinkExtractor.cs" />
   </ItemGroup>
 </Project>

@@ -420,7 +420,7 @@
                          MinHeight="40"
                          MaxHeight="88"
                          VerticalContentAlignment="Center"
-                         PlaceholderText="粘贴链接（支持多行批量），自动识别视频与图片"
+                         PlaceholderText="粘贴链接或分享文本（支持多行）"
                          AutomationProperties.Name="媒体链接输入框"
                          AutomationProperties.AutomationId="AssetParserLinksInput" />
                 <Button Grid.Column="1"
@@ -506,8 +506,11 @@
                           Style="{StaticResource StudioGhostButtonStyle}"
                           MinWidth="0"
                           MinHeight="28"
-                          Padding="8,2"
+                          Height="28"
+                          Padding="10,0"
                           FontSize="12"
+                          VerticalAlignment="Center"
+                          VerticalContentAlignment="Center"
                           Click="OnChooseDownloadDirectory"
                           AutomationProperties.AutomationId="AssetParserChooseDirectory" />
                 </StackPanel>
@@ -516,6 +519,9 @@
                           Content="下载完成后打开"
                           FontSize="12"
                           MinWidth="0"
+                          MinHeight="28"
+                          Height="28"
+                          Padding="8,0,0,0"
                           VerticalAlignment="Center"
                           VerticalContentAlignment="Center"
                           Click="OnOpenFolderSettingChanged" />
@@ -526,7 +532,6 @@
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <FontIcon Glyph="&#xE774;"
                           FontSize="11"
@@ -540,12 +545,6 @@
                            MaxLines="1"
                            VerticalAlignment="Center"
                            AutomationProperties.AutomationId="ParserSupportedPlatforms" />
-                <TextBlock x:Name="DownloadModeHint"
-                           Grid.Column="2"
-                           FontSize="11"
-                           Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                           VerticalAlignment="Center"
-                           Margin="8,0,0,0" />
               </Grid>
             </StackPanel>
           </Border>
@@ -652,7 +651,7 @@
                     <ToggleButton x:Name="AudioFilterButton" Content="音频 0" Tag="音频" Style="{StaticResource StudioSegmentToggleStyle}" Padding="10,2" FontSize="12" Click="OnFilterClick" AutomationProperties.AutomationId="ParserFilterAudio" />
                   </controls:StudioSegmentBar>
                   <TextBlock x:Name="SelectionSummary"
-                             Text="已选 0 项 · 默认最高画质"
+                             Text="已选 0 项"
                              FontSize="11.5"
                              Foreground="{ThemeResource StudioTextTertiaryBrush}"
                              VerticalAlignment="Center" />
@@ -722,14 +721,9 @@
                             Foreground="{ThemeResource StudioTextTertiaryBrush}"
                             HorizontalAlignment="Center" />
                   <TextBlock x:Name="EmptyResults"
-                             Text="粘贴链接并点击「解析链接」，解析出的素材会显示在这里"
+                             Text="粘贴链接或分享文本后解析"
                              FontSize="13.5"
                              Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                             HorizontalAlignment="Center"
-                             TextAlignment="Center" />
-                  <TextBlock x:Name="EmptyPlatformsLine"
-                             FontSize="11"
-                             Foreground="{ThemeResource StudioTextTertiaryBrush}"
                              HorizontalAlignment="Center"
                              TextAlignment="Center" />
                 </StackPanel>

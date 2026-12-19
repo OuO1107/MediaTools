@@ -45,7 +45,7 @@ public sealed partial class LutSplitPage
         token.ThrowIfCancellationRequested();
         if (!_active || Shutdown.IsCancellationRequested) return;
         var clock = Stopwatch.StartNew();
-        var renderer = _frameRenderer ??= new LutFrameRenderer(Shutdown);
+        var renderer = _frameRenderer ??= new LutFrameRenderer(Shutdown, message => MediaTools.Core.Logging.AppLog.Warn("LUT.GPU", message));
         bool applySlog3Base = _slog3BaseEnabled && !IsBuiltInSlog3Active;
         CubeLut? baseLut = applySlog3Base ? BuiltInLuts.Get(BuiltInLuts.Slog3ToRec709Id) : null;
         var rendered = await renderer.RenderAsync(frame, _lutReady ? _cachedCube : null, settings,

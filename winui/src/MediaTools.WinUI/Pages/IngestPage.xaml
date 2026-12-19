@@ -229,7 +229,7 @@
                     </Border>
                     <StackPanel Spacing="4">
                       <TextBlock Text="选择存储卡后点「开始收卡」" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextAlignment="Center" />
-                      <TextBlock x:Name="IdleDetailText" Text="高速拷贝且全程只读源卡，实时查看速率与进度" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                      <TextBlock x:Name="IdleDetailText" Visibility="Collapsed" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" />
                     </StackPanel>
                     <local:StudioWrapPanel HorizontalAlignment="Center" Spacing="8">
                       <Border Style="{StaticResource StudioBadgeBorderStyle}"><TextBlock Text="大文件高速读写 · 小文件并发" FontSize="11.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" /></Border>

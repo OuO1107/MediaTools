@@ -41,6 +41,7 @@ namespace MediaTools.WinUI
             UnhandledException += (_, args) =>
             {
                 StartupTrace.Failure("Application.UnhandledException", args.Exception, args.Message);
+                MediaTools.Core.Logging.AppLog.Fatal("WinUI.Unhandled", args.Message ?? "Application.UnhandledException", args.Exception);
                 UiErrorBlackBox.RecordUnhandled(args.Exception, args.Message);
             };
             StartupTrace.Run("App.InitializeComponent", InitializeComponent);
@@ -407,14 +408,20 @@ namespace MediaTools.WinUI
                 Exception? error = args.ExceptionObject as Exception;
                 string detail = "IsTerminating=" + args.IsTerminating;
                 Failure("AppDomain.UnhandledException", error, detail);
+                MediaTools.Core.Logging.AppLog.Fatal("AppDomain.Unhandled", detail, error);
                 UiErrorBlackBox.RecordUnhandled(error, detail);
             };
             TaskScheduler.UnobservedTaskException += (_, args) =>
             {
                 Failure("TaskScheduler.UnobservedTaskException", args.Exception);
+                MediaTools.Core.Logging.AppLog.Fatal("Task.Unobserved", "TaskScheduler.UnobservedTaskException", args.Exception);
                 UiErrorBlackBox.RecordUnhandled(args.Exception, "TaskScheduler.UnobservedTaskException");
             };
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => Mark("ProcessExit code=" + Environment.ExitCode);
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                Mark("ProcessExit code=" + Environment.ExitCode);
+                MediaTools.Core.Logging.AppLog.Flush();
+            };
             Mark("App.static.handlers-ready");
         }
 

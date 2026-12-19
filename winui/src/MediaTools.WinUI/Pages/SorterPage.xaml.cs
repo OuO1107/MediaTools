@@ -355,7 +355,7 @@ namespace MediaTools.WinUI.Pages
             HoverInspectorDot.Fill = StudioMotion.Brush(HoverInspectorDot, _activeCategoryFilter.HasValue ? "StudioAccentBrush" : "StudioTextTertiaryBrush");
             HoverInspectorText.Text = _activeCategoryFilter is int slot
                 ? $"已筛选「{CategorySlotLabel(slot)}」· 显示 {visibleCount:N0} / {_lastResultFiles.Count:N0} 项 · 悬停色块查看详情"
-                : $"共 {_lastResultFiles.Count:N0} 项 · 悬停色块可查看文件名、分辨率、体积与待确认原因";
+                : $"共 {_lastResultFiles.Count:N0} 项 · 悬停色块查看详情";
         }
 
         private void OnHoveredFileChanged(MediaFile? file)

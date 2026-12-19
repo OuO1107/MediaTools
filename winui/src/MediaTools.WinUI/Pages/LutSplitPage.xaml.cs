@@ -93,9 +93,20 @@ namespace MediaTools.WinUI.Pages
             StartupTrace.Run("Lut.UpdateControls", UpdateControls);
         }
 
+        private static void CancelAndClear(ref CancellationTokenSource? slot)
+        {
+            CancellationTokenSource? cts = slot;
+            slot = null;
+            if (cts is null) return;
+            try { cts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+
         protected override async void OnNavigatedTo(NavigationEventArgs args)
         {
             base.OnNavigatedTo(args);
+            try
+            {
             Shutdown = Shell?.Tasks.Shutdown ?? CancellationToken.None;
             if (Shutdown.IsCancellationRequested) return;
             _active = true;
@@ -144,6 +155,15 @@ namespace MediaTools.WinUI.Pages
             }
             if (_active && HasReference) QueuePreview();
             UpdateControls();
+            }
+            catch (OperationCanceledException) { }
+            catch (ObjectDisposedException) { }
+            catch (Exception error)
+            {
+                MediaTools.Core.Logging.AppLog.Error("LUT", "进入分离 LUT 页异常", error);
+                UiErrorBlackBox.Record("分离 LUT", error, "OnNavigatedTo");
+                if (_active) ShowError("页面加载失败", error.Message);
+            }
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs args)
@@ -210,7 +230,7 @@ namespace MediaTools.WinUI.Pages
             if (!_active || Shutdown.IsCancellationRequested) return;
             int version = ++_lutVersion;
             using var source = CancellationTokenSource.CreateLinkedTokenSource(Shutdown);
-            _lutLoad?.Cancel();
+            CancelAndClear(ref _lutLoad);
             _lutLoad = source;
             _loadingLut = true;
             UpdateControls();
@@ -301,7 +321,7 @@ namespace MediaTools.WinUI.Pages
             }
             finally
             {
-                if (version == _lutVersion)
+                if (ReferenceEquals(_lutLoad, source))
                 {
                     _lutLoad = null;
                     _loadingLut = false;
@@ -564,10 +584,10 @@ namespace MediaTools.WinUI.Pages
         {
             if (!_ready || Shutdown.IsCancellationRequested) return;
             PauseVideo(queuePreview: false);
-            _previewDebounce?.Cancel();
+            CancelAndClear(ref _previewDebounce);
             var debounce = _previewDebounce = CancellationTokenSource.CreateLinkedTokenSource(Shutdown);
             _previewTimer.Stop();
-            _previewOperation?.Cancel();
+            CancelAndClear(ref _previewOperation);
             UpdateParameterText();
             QueuePreview(defer: true);
             if (_active && _previewPending && !IsLocked)
@@ -633,7 +653,7 @@ namespace MediaTools.WinUI.Pages
         private void QueuePreview(bool defer = false)
         {
             _previewVersion++;
-            _previewOperation?.Cancel();
+            CancelAndClear(ref _previewOperation);
             _previewTimer.Stop();
             _previewPending = _active && !Shutdown.IsCancellationRequested && HasReference && (_videoPath.Length == 0 || _videoReady);
             _previewFailure = string.Empty;
@@ -646,10 +666,9 @@ namespace MediaTools.WinUI.Pages
         {
             _previewVersion++;
             _referenceVersion++;
-            _previewDebounce?.Cancel();
-            _previewDebounce = null;
+            CancelAndClear(ref _previewDebounce);
             _previewPending = false;
-            _previewOperation?.Cancel();
+            CancelAndClear(ref _previewOperation);
             _previewTimer.Stop();
         }
 
@@ -848,8 +867,7 @@ namespace MediaTools.WinUI.Pages
         {
             if (!_playing) return;
             _playing = false;
-            _playbackOperation?.Cancel();
-            _playbackOperation = null;
+            CancelAndClear(ref _playbackOperation);
             PlayPauseIcon.Symbol = Symbol.Play;
             AutomationProperties.SetName(PlayPauseButton, "播放参考视频");
             if (queuePreview) QueuePreview();
@@ -899,7 +917,7 @@ namespace MediaTools.WinUI.Pages
 
         private void CloseVideo()
         {
-            _probeOperation?.Cancel();
+            CancelAndClear(ref _probeOperation);
             PauseVideo(queuePreview: false);
             _videoReady = false;
             _ffmpeg = null;
