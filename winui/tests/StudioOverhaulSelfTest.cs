@@ -227,7 +227,7 @@ internal static class StudioOverhaulSelfTest
         candidate.Sorter.DeleteOriginalsAfterVerify = true;
         settings.Save(candidate);
         var retained = new SettingsService(new JsonSettingsStore(settingsDirectory)).CreateSorterOptions();
-        Check(retained.SortByOrientation && retained.OrientationMode == 1 && !retained.DeleteOriginalsAfterVerify, "方向模式可记忆，隐藏删原值不生效");
+        Check(retained.SortByOrientation && retained.OrientationMode == 1 && retained.DeleteOriginalsAfterVerify, "方向模式和核验后删原开关均可记忆");
         await CheckTaskCoordination();
         CheckDirection(fixture);
         CheckExports(fixture);

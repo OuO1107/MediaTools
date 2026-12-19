@@ -802,6 +802,11 @@ namespace MediaTools.WinUI.Pages
                 args.DragUIOverride.Caption = "松手即载入并自动扫描";
                 args.DragUIOverride.IsCaptionVisible = true;
             }
+            else if (IsLocked)
+            {
+                args.DragUIOverride.Caption = "整理页正忙，请稍后再拖入素材";
+                args.DragUIOverride.IsCaptionVisible = true;
+            }
             SetEmptyDropHighlight(accepted);
             // 包括忙时和非法载荷，页面都不把拖放冒泡成外壳的“仅验证”成功回执。
             args.Handled = true;
@@ -813,7 +818,12 @@ namespace MediaTools.WinUI.Pages
             _lastDropTimestamp = Stopwatch.GetTimestamp();
             args.Handled = true;
             SetEmptyDropHighlight(false);
-            if (IsLocked) return;
+            if (IsLocked)
+            {
+                MediaTools.Core.Logging.AppLog.Info("素材整理", "拖放已拒绝：整理页正忙，等待当前操作完成");
+                ShowPageError("正在处理中", "整理页正在忙，暂时无法载入；请等待当前操作完成后再拖入素材。");
+                return;
+            }
             if (!args.DataView.Contains(StandardDataFormats.StorageItems))
             {
                 MediaTools.Core.Logging.AppLog.Info("素材整理", "拖放已拒绝：不支持的载荷类型");
