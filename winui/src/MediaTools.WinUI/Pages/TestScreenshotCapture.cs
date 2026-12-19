@@ -13,7 +13,7 @@ internal static class TestScreenshotCapture
     {
         if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
             || !string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), pageName, StringComparison.Ordinal)) return;
-        if (MainWindow.ActiveShell?.Content is UIElement target) await CaptureElementAsync(pageName, target);
+        if (StudioShell.Current?.Content is UIElement target) await CaptureElementAsync(pageName, target);
     }
 
     public static async Task CaptureElementAsync(string pageName, UIElement target)

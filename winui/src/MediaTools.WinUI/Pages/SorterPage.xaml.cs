@@ -24,8 +24,11 @@ using global::Windows.Storage;
 
 namespace MediaTools.WinUI.Pages
 {
-    public sealed partial class SorterPage : Page
+    public sealed partial class SorterPage : Page, IStudioShellAware
     {
+        private IStudioShellHost? _shell;
+        private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
+        void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
         private readonly SettingsService _settings;
         private readonly IngestTaskCoordinator _tasks = IngestTaskCoordinator.Shared;
         private int _sharedRevision;
@@ -1221,7 +1224,7 @@ namespace MediaTools.WinUI.Pages
 
         private CancellationTokenSource BeginOperation(SorterFeedback feedback, string message, bool hasProgress, bool isScan = false)
         {
-            _shellTask = MainWindow.ActiveShell?.Tasks.Begin("sorter", isScan ? "事前扫描" : hasProgress ? "素材整理" : "安全撤销");
+            _shellTask = Shell?.Tasks.Begin("sorter", isScan ? "事前扫描" : hasProgress ? "素材整理" : "安全撤销");
             _cancellation = CancellationTokenSource.CreateLinkedTokenSource(_shellTask?.Shutdown ?? CancellationToken.None);
             _feedback = feedback;
             _hasProgress = hasProgress;

@@ -21,8 +21,11 @@ using MediaTools.Services.AssetParser;
 
 namespace MediaTools.WinUI.Pages;
 
-public sealed partial class AssetParserPage : Page
+public sealed partial class AssetParserPage : Page, IStudioShellAware
 {
+    private IStudioShellHost? _shell;
+    private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
+    void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
     private const string ModeManual = "manual";
     private const string ModeAutomatic = "automatic";
 
@@ -179,7 +182,7 @@ public sealed partial class AssetParserPage : Page
             : "解析完成后自动按最高画质下载全部素材";
         if (notify)
         {
-            MainWindow.ActiveShell?.ShowToast(manual
+            Shell?.ShowToast(manual
                 ? "已切换为「先预览再下」：解析后需手动勾选确认"
                 : "已切换为「自动下最高画质」：解析完成即开始下载");
         }
@@ -269,7 +272,7 @@ public sealed partial class AssetParserPage : Page
             string key = NormalizeLink(link);
             if (!_processingLinks.Add(key))
             {
-                MainWindow.ActiveShell?.ShowToast("该链接正在处理中，请稍候");
+                Shell?.ShowToast("该链接正在处理中，请稍候");
                 continue;
             }
             _pendingLinks.Enqueue(new QueuedLink(link.Trim(), key));
@@ -399,7 +402,7 @@ public sealed partial class AssetParserPage : Page
             ParserMediaItem[] autoTargets = _allResultGroups.Select(group => group.SelectedVariant).ToArray();
             global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"自动下载模式已触发，素材数={autoTargets.Length}。");
             QueueDownloads(entry, autoTargets);
-            MainWindow.ActiveShell?.ShowToast($"已自动加入下载队列（{autoTargets.Length} 项）");
+            Shell?.ShowToast($"已自动加入下载队列（{autoTargets.Length} 项）");
         }
         UpdateSelectionSummary();
         UpdateHistorySummary();
@@ -481,7 +484,7 @@ public sealed partial class AssetParserPage : Page
         ParserMediaItem[] selected = _currentEntry?.MediaItems.Where(item => item.IsSelected).ToArray() ?? Array.Empty<ParserMediaItem>();
         if (selected.Length == 0)
         {
-            MainWindow.ActiveShell?.ShowToast("先勾选要下载的素材");
+            Shell?.ShowToast("先勾选要下载的素材");
             return;
         }
         global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"用户确认下载已选素材，数量={selected.Length}。");
@@ -627,7 +630,7 @@ public sealed partial class AssetParserPage : Page
         else if (item.DownloadStatus == ParserDownloadStatus.Paused)
             OnResumeDownload(element, args);
         else if (item.DownloadStatus == ParserDownloadStatus.Queued)
-            MainWindow.ActiveShell?.ShowToast("该素材已在下载队列中");
+            Shell?.ShowToast("该素材已在下载队列中");
         else
         {
             global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"用户确认下载单项素材，资源ID={item.Id}。");
@@ -642,7 +645,7 @@ public sealed partial class AssetParserPage : Page
         var package = new DataPackage();
         package.SetText(item.Url);
         Clipboard.SetContent(package);
-        MainWindow.ActiveShell?.ShowToast("素材链接已复制");
+        Shell?.ShowToast("素材链接已复制");
     }
 
     private void OnCancelDownload(object sender, RoutedEventArgs args)
@@ -721,11 +724,10 @@ public sealed partial class AssetParserPage : Page
 
     private async void OnChooseDownloadDirectory(object sender, RoutedEventArgs args)
     {
-        MainWindow? window = MainWindow.ActiveShell;
-        if (window is null) return;
+        if (Shell is not { } shell || !shell.TryGetWindowHandle(out nint hwnd)) return;
         var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.Downloads };
         picker.FileTypeFilter.Add("*");
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
         global::Windows.Storage.StorageFolder? folder = await picker.PickSingleFolderAsync();
         if (folder is null) return;
         _localData.Options.DownloadDirectory = folder.Path;
@@ -769,7 +771,7 @@ public sealed partial class AssetParserPage : Page
         var package = new DataPackage();
         package.SetText(_currentEntry.Text);
         Clipboard.SetContent(package);
-        MainWindow.ActiveShell?.ShowToast("文案已复制");
+        Shell?.ShowToast("文案已复制");
         await Task.CompletedTask;
     }
 
@@ -782,7 +784,7 @@ public sealed partial class AssetParserPage : Page
             string baseName = SanitizeTextFileName(_currentEntry.Title);
             string path = FindUniqueTextPath(_localData.Options.DownloadDirectory, baseName);
             await File.WriteAllTextAsync(path, _currentEntry.Text, new System.Text.UTF8Encoding(false));
-            MainWindow.ActiveShell?.ShowToast("文案已保存：" + Path.GetFileName(path));
+            Shell?.ShowToast("文案已保存：" + Path.GetFileName(path));
         }
         catch (Exception)
         {
@@ -806,7 +808,7 @@ public sealed partial class AssetParserPage : Page
         ParserHistoryEntry? entry = _localData.History.FirstOrDefault(record => record.Id == id);
         if (entry is null || entry.MediaItems.Count == 0)
         {
-            MainWindow.ActiveShell?.ShowToast("这条历史记录没有可重新下载的素材");
+            Shell?.ShowToast("这条历史记录没有可重新下载的素材");
             return;
         }
         _currentEntry = entry;

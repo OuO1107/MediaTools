@@ -13,7 +13,7 @@ namespace MediaTools.WinUI;
 /// <summary>窗口级服务接线；切页不取消下载，退出会取消。令牌不进入任何状态或日志。</summary>
 internal sealed class StudioUpdateCoordinator : IDisposable, IUpdateInstallHost
 {
-    private readonly MainWindow _shell;
+    private readonly IStudioShellHost _shell;
     private readonly App _app;
     private readonly UpdateService _service;
     private readonly GitHubReleaseSource _source;
@@ -26,7 +26,7 @@ internal sealed class StudioUpdateCoordinator : IDisposable, IUpdateInstallHost
     internal DpapiTokenStore? TokenStore { get; }
     internal UpdateSnapshot Snapshot => _service.Snapshot;
     internal event Action<UpdateSnapshot>? Changed;
-    internal StudioUpdateCoordinator(MainWindow shell)
+    internal StudioUpdateCoordinator(IStudioShellHost shell)
     {
         _shell = shell; _app = (App)Application.Current;
         if (_app.Settings.FilePath is string path) TokenStore = new(Path.GetDirectoryName(path)!);
@@ -93,7 +93,7 @@ internal sealed class StudioUpdateCoordinator : IDisposable, IUpdateInstallHost
         _shell.SetUpdateInstalling(true);
         return new InstallationLease(_shell, reservation);
     }
-    private sealed class InstallationLease(MainWindow shell, IDisposable reservation) : IDisposable
+    private sealed class InstallationLease(IStudioShellHost shell, IDisposable reservation) : IDisposable
     {
         public void Dispose() { reservation.Dispose(); shell.SetUpdateInstalling(false); }
     }

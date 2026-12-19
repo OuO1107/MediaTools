@@ -8,7 +8,6 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
-using MediaTools.WinUI.Pages;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using VirtualKey = global::Windows.System.VirtualKey;
@@ -46,7 +45,7 @@ public sealed partial class MainWindow
         var search = new KeyboardAccelerator { Key = VirtualKey.K, Modifiers = global::Windows.System.VirtualKeyModifiers.Control };
         search.Invoked += (_, args) =>
         {
-            if (ContentFrame.Content is Pages.BossKeyPage { IsRecordingHotkey: true }) return;
+            if (ContentFrame.Content is IStudioShortcutGuard { BlocksShellShortcuts: true }) return;
             if (IsEditing(FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as DependencyObject)) return;
             OpenCommands(); args.Handled = true;
         };
@@ -66,12 +65,7 @@ public sealed partial class MainWindow
         return false;
     }
 
-    internal static bool IsEditing(DependencyObject? element)
-    {
-        for (var current = element; current is not null; current = VisualTreeHelper.GetParent(current))
-            if (current is TextBox or RichEditBox or PasswordBox or ComboBox or NumberBox or AutoSuggestBox) return true;
-        return false;
-    }
+    internal static bool IsEditing(DependencyObject? element) => StudioInputFocus.IsEditing(element);
 
     private static bool KeyDown(VirtualKey key) => (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) != 0;
 
@@ -93,7 +87,7 @@ public sealed partial class MainWindow
             if (args.Key == VirtualKey.Escape || commandShortcut) { CloseCommands(); args.Handled = true; }
             return;
         }
-        if (ContentFrame.Content is Pages.BossKeyPage { IsRecordingHotkey: true }) return;
+        if (ContentFrame.Content is IStudioShortcutGuard { BlocksShellShortcuts: true }) return;
         if (IsEditing(FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as DependencyObject)) return;
         if (helpShortcut || (args.Key == SlashKey && KeyDown(VirtualKey.Shift) && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Menu)))
         {
@@ -112,7 +106,7 @@ public sealed partial class MainWindow
     {
         if (ShortcutOverlay.Visibility == Visibility.Visible) return;
         if (CommandOverlay.Visibility == Visibility.Visible) CloseCommands(restoreFocus: false);
-        if (ContentFrame.Content is Pages.BossKeyPage { IsRecordingHotkey: true }) return;
+        if (ContentFrame.Content is IStudioShortcutGuard { BlocksShellShortcuts: true }) return;
         _previousFocus = FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as Control;
         Navigation.IsEnabled = false;
         ShortcutOverlay.Visibility = Visibility.Visible;
@@ -151,7 +145,7 @@ public sealed partial class MainWindow
     private void OpenCommands()
     {
         if (CommandOverlay.Visibility == Visibility.Visible) { CommandQuery.Focus(FocusState.Programmatic); return; }
-        if (ContentFrame.Content is Pages.BossKeyPage { IsRecordingHotkey: true }) return;
+        if (ContentFrame.Content is IStudioShortcutGuard { BlocksShellShortcuts: true }) return;
         _previousFocus = FocusManager.GetFocusedElement(ShellRoot.XamlRoot) as Control;
         Navigation.IsEnabled = false;
         CommandOverlay.Visibility = Visibility.Visible;
@@ -222,11 +216,11 @@ public sealed partial class MainWindow
         commands.Add(new("操作", "查看快捷键速查 (Ctrl+/)", OpenShortcuts, "shortcut help ? 快捷键 帮助"));
         commands.Add(new("操作", "切换 S-Log3 官方还原预览", () =>
         {
-            if (NavigateTo("lut") && ContentFrame.Content is Pages.LutSplitPage lut) lut.ToggleSlog3BaseFromShell();
+            if (NavigateTo("lut") && ContentFrame.Content is IStudioShellAction lut) lut.TryInvokeShellAction(StudioShellActions.ToggleSlog3Base);
         }, "slog3 lut 还原 灰片 rec709"));
         commands.Add(new("操作", "录制新的老板键", () =>
         {
-            if (NavigateTo("bosskey") && ContentFrame.Content is Pages.BossKeyPage boss) boss.RecordFromShell();
+            if (NavigateTo("bosskey") && ContentFrame.Content is IStudioShellAction boss) boss.TryInvokeShellAction(StudioShellActions.RecordBossKey);
         }, "热键 bosskey"));
         if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
         {
@@ -253,7 +247,7 @@ public sealed partial class MainWindow
                 ? string.Join("\n", visible[index].Group, visible[index].Title, visible[index].Keywords) : visible[index].AutomationKey;
             visible[index] = visible[index] with
             {
-                AutomationId = StudioAutomationIds.ForStableKey("StudioCommandItem", key),
+                AutomationId = Pages.StudioAutomationIds.ForStableKey("StudioCommandItem", key),
                 AutomationName = visible[index].Title
             };
         }

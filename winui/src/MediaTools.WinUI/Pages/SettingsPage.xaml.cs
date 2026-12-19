@@ -18,8 +18,12 @@ using global::Windows.System;
 
 namespace MediaTools.WinUI.Pages
 {
-    public sealed partial class SettingsPage : Page
+    public sealed partial class SettingsPage : Page, IStudioRevealable, IStudioShellAware
     {
+        private IStudioShellHost? _shell;
+        private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
+        void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
+        void IStudioRevealable.Reveal() => Reveal();
         private bool _updating = true;
         private bool _changingStartup;
         private bool _choosingTool;
@@ -77,7 +81,12 @@ namespace MediaTools.WinUI.Pages
             _settings.DeferredSaveFailed += OnDeferredSaveFailed;
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             _bringToolsIntoView = args.Parameter is string section && section == "tools";
-            if (MainWindow.ActiveShell is MainWindow shell) { shell.Updates.Changed += ShowUpdate; ShowUpdate(shell.Updates.Snapshot); }
+            if (Shell is { } shell)
+            {
+                shell.ThemeModeChanged += SyncThemeSelection;
+                shell.Updates.Changed += ShowUpdate;
+                ShowUpdate(shell.Updates.Snapshot);
+            }
             ShowTokenState();
         }
 
@@ -93,7 +102,11 @@ namespace MediaTools.WinUI.Pages
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
             _settings.DeferredSaveFailed -= OnDeferredSaveFailed;
-            if (MainWindow.ActiveShell is MainWindow shell) shell.Updates.Changed -= ShowUpdate;
+            if (Shell is { } shell)
+            {
+                shell.ThemeModeChanged -= SyncThemeSelection;
+                shell.Updates.Changed -= ShowUpdate;
+            }
             if (_hasAccentPreview && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) _app.ApplyTheme();
             _hasAccentPreview = false;
             TokenPassword.Password = string.Empty;
@@ -278,10 +291,10 @@ namespace MediaTools.WinUI.Pages
                     case "sorter": candidate.Sorter.LastRoot = string.Empty; break;
                 }
             });
-            if (ok) MainWindow.ActiveShell?.ShowToast("已清除该工作区路径记忆");
+            if (ok) Shell?.ShowToast("已清除该工作区路径记忆");
         }
 
-        private void OnOpenShortcutsFromSettings(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.OpenShortcuts();
+        private void OnOpenShortcutsFromSettings(object sender, RoutedEventArgs args) => Shell?.OpenShortcuts();
 
         internal void SyncThemeSelection(string mode)
         {
@@ -409,7 +422,7 @@ namespace MediaTools.WinUI.Pages
                 try
                 {
                     await Task.Run(() => registration.SetEnabled(enabled));
-                    MainWindow.ActiveShell?.ShowToast(enabled ? "设置已保存，开机自启已启用" : "设置已保存，开机自启已关闭");
+                    Shell?.ShowToast(enabled ? "设置已保存，开机自启已启用" : "设置已保存，开机自启已关闭");
                 }
                 catch (Exception error)
                 {
@@ -585,7 +598,7 @@ namespace MediaTools.WinUI.Pages
             SettingsFeedback.Title = title;
             SettingsFeedback.Message = message;
             SettingsFeedback.IsOpen = true;
-            if (notify) MainWindow.ActiveShell?.ShowToast(title + "：" + message, ToastSeverity.Error);
+            if (notify) Shell?.ShowToast(title + "：" + message, ToastSeverity.Error);
         }
     }
 }

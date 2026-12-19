@@ -22,8 +22,17 @@ using global::Windows.Storage;
 
 namespace MediaTools.WinUI.Pages
 {
-    public sealed partial class LutSplitPage : Page
+    public sealed partial class LutSplitPage : Page, IStudioShellAction, IStudioShellAware
     {
+        private IStudioShellHost? _shell;
+        private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
+        void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
+        bool IStudioShellAction.TryInvokeShellAction(string actionId)
+        {
+            if (actionId != StudioShellActions.ToggleSlog3Base) return false;
+            ToggleSlog3BaseFromShell();
+            return true;
+        }
         private double _videoFps = 25;
         private long VideoStepMilliseconds => (long)Math.Ceiling(1000 / _videoFps);
         // 扩展名表只留一份：服务层 LutDropClassifier（拖放、选择器、测试共用同一张表）。
@@ -87,7 +96,7 @@ namespace MediaTools.WinUI.Pages
         protected override async void OnNavigatedTo(NavigationEventArgs args)
         {
             base.OnNavigatedTo(args);
-            Shutdown = MainWindow.ActiveShell?.Tasks.Shutdown ?? CancellationToken.None;
+            Shutdown = Shell?.Tasks.Shutdown ?? CancellationToken.None;
             if (Shutdown.IsCancellationRequested) return;
             _active = true;
             _compare.Enter();
@@ -228,11 +237,11 @@ namespace MediaTools.WinUI.Pages
             if (!restoring && !fromFlyoutPreview)
             {
                 if (switchedToOriginal && disabledPreSlog3)
-                    MainWindow.ActiveShell?.ShowToast("已切至「原始效果」完整还原 S-Log3，并自动锁定前置还原防止双重叠加");
+                    Shell?.ShowToast("已切至「原始效果」完整还原 S-Log3，并自动锁定前置还原防止双重叠加");
                 else if (switchedToOriginal)
-                    MainWindow.ActiveShell?.ShowToast("已切至「原始效果」以完整呈现 S-Log3 影调与色彩还原");
+                    Shell?.ShowToast("已切至「原始效果」以完整呈现 S-Log3 影调与色彩还原");
                 else if (disabledPreSlog3)
-                    MainWindow.ActiveShell?.ShowToast("已载入内置 S-Log3 还原 LUT，自动锁定前置还原防止双重叠加");
+                    Shell?.ShowToast("已载入内置 S-Log3 还原 LUT，自动锁定前置还原防止双重叠加");
             }
             LutPathText.Text = BuiltInLuts.FormatDisplayName(path, BuiltInLutDirectory());
             ToolTipService.SetToolTip(LutPathText, path);
@@ -244,7 +253,7 @@ namespace MediaTools.WinUI.Pages
             LutInfoText.Text = "正在校验…";
             try
             {
-                using var shellTask = MainWindow.ActiveShell?.Tasks.Begin("lut", "校验 LUT");
+                using var shellTask = Shell?.Tasks.Begin("lut", "校验 LUT");
                 CubeLut cube = await Task.Run(() => CubeLut.Load(path, source.Token), source.Token);
                 source.Token.ThrowIfCancellationRequested();
                 if (version != _lutVersion || !_active) return;
@@ -688,7 +697,7 @@ namespace MediaTools.WinUI.Pages
                 && referenceVersion == _referenceVersion && !_playing;
             try
             {
-                using var shellTask = MainWindow.ActiveShell?.Tasks.Begin("lut", "LUT 预览");
+                using var shellTask = Shell?.Tasks.Begin("lut", "LUT 预览");
                 string image = _imagePath, video = _videoPath;
                 long position = _positionMilliseconds, duration = _durationMilliseconds;
                 var frame = _cachedFrame;
@@ -775,7 +784,7 @@ namespace MediaTools.WinUI.Pages
             _probeOperation = source;
             try
             {
-                using var shellTask = MainWindow.ActiveShell?.Tasks.Begin("lut", "探测参考视频");
+                using var shellTask = Shell?.Tasks.Begin("lut", "探测参考视频");
                 var ffmpeg = await Task.Run(() => ToolLocator.LocateFfmpeg(tools, false), source.Token);
                 if (!ffmpeg.Found) throw new IOException("未找到 FFmpeg，请在工具设置中检查路径。");
                 var info = await LutVideoPreview.ProbeAsync(ffmpeg.Path, path, source.Token);
@@ -811,7 +820,7 @@ namespace MediaTools.WinUI.Pages
             UpdatePreviewVisibility();
             try
             {
-                using var shellTask = MainWindow.ActiveShell?.Tasks.Begin("lut", "播放参考视频");
+                using var shellTask = Shell?.Tasks.Begin("lut", "播放参考视频");
                 long start = _positionMilliseconds >= MaximumPosition ? 0 : _positionMilliseconds;
                 await foreach (var frame in LutVideoPreview.PlayAsync(_ffmpeg.Path, _videoPath, start, playback.Token))
                 {
@@ -988,7 +997,7 @@ namespace MediaTools.WinUI.Pages
             UpdateControls();
             try
             {
-                using var shellTask = MainWindow.ActiveShell?.Tasks.Begin("lut", request.Action == "inspect" ? "加载 LUT" : "导出 LUT");
+                using var shellTask = Shell?.Tasks.Begin("lut", request.Action == "inspect" ? "加载 LUT" : "导出 LUT");
                 IProgress<LutProgress> progress = new Progress<LutProgress>(value =>
                 {
                     shellTask?.Report(value.Percent, value.Message);
@@ -1036,8 +1045,8 @@ namespace MediaTools.WinUI.Pages
         private void OnGoSettings(object sender, RoutedEventArgs args)
         {
             if (IsLocked) return;
-            if (Frame.Navigate(typeof(SettingsPage), "tools")) Frame.BackStack.Clear();
-            else ShowError("无法打开设置", "请从侧栏打开设置的外部工具组。");
+            if (Shell?.NavigateTo("settings", "tools") != true)
+                ShowError("无法打开设置", "请从侧栏打开设置的外部工具组。");
         }
 
         private void ClearPreview()

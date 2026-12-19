@@ -254,12 +254,12 @@ internal static class StudioShellSelfTest
             "#4 LUT 页由页面自行接管，壳层不抢");
         Check(shell.Contains("NavigateTo(\"sorter\", folder.Path)", StringComparison.Ordinal),
             "#4 概览页拖入文件夹仍正常载入素材整理");
-        Check(StudioPages.Order.SequenceEqual(new[] { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings", "assetparser" })
+        Check(StudioPages.Order.SequenceEqual(new[] { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings", "assetparser", "photolayout" })
             && StudioPages.Order[7] == "settings"
             && StudioPages.IsKnown("photolayout") && StudioPages.IsKnown("assetparser")
             && StudioPages.Title("watermark") == "批量水印" && StudioPages.Title("bosskey") == "老板键"
             && StudioPages.Title("photolayout") == "照片拼版",
-            "命令面板保留 Alt+8 设置，新增媒体解析，照片拼版标题仍正确");
+            "命令面板保留 Alt+8 设置，覆盖全部 10 页（含媒体解析与照片拼版）");
         var navButtons = XDocument.Parse(xaml).Descendants().Where(node => node.Name.LocalName == "ToggleButton");
         string[] NavTags(string click) => navButtons.Where(node => (string?)node.Attribute("Click") == click)
             .Select(node => (string?)node.Attribute("Tag") ?? "").ToArray();

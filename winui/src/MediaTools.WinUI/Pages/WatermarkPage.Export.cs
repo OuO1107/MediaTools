@@ -70,8 +70,8 @@ public sealed partial class WatermarkPage
                     PrimaryButtonText = "仅导出就绪项", CloseButtonText = "先补齐水印" };
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             }
-            using var task = MainWindow.ActiveShell!.Tasks.Begin("watermark", "批量水印");
-            using var work = CancellationTokenSource.CreateLinkedTokenSource(task.Shutdown);
+            using var task = Shell?.Tasks.Begin("watermark", "批量水印");
+            using var work = CancellationTokenSource.CreateLinkedTokenSource(task?.Shutdown ?? CancellationToken.None);
             _work = work;
             SetBusy(true);
             Progress.Value = 0;
@@ -101,7 +101,7 @@ public sealed partial class WatermarkPage
                 {
                     string message = $"正在处理 {count} / {items.Length}";
                     double percent = 100.0 * count / items.Length;
-                    task.Report(percent, Path.GetFileName(path));
+                    task?.Report(percent, Path.GetFileName(path));
                     DispatcherQueue.TryEnqueue(() => { Progress.Value = percent; Feedback.Text = message; });
                 },
                 () => OnUiAsync(() => { Cancel.IsEnabled = false; Feedback.Text = "正在保存…"; failing = null; }),
@@ -109,7 +109,7 @@ public sealed partial class WatermarkPage
             foreach (var row in ready) row.SetStatus(this, "已完成", outputs[row.Item.SourcePath]);
             _output = options.UseCustomOutputDirectory ? options.CustomOutputDirectory : Path.GetDirectoryName(outputs.Values.First());
             Feedback.Text = $"已导出 {outputs.Count} 张，跳过 {_rows.Count - outputs.Count} 张";
-            MainWindow.ActiveShell?.ShowToast(Feedback.Text, ToastSeverity.Success);
+            Shell?.ShowToast(Feedback.Text, ToastSeverity.Success);
             if (options.OpenOutputAfterExport) await OpenOutputAsync();
         }
         catch (OperationCanceledException) { Feedback.Text = "已取消，未导出图片"; }

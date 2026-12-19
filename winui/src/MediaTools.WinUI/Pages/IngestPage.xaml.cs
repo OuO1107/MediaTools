@@ -22,8 +22,11 @@ using global::Windows.System;
 
 namespace MediaTools.WinUI.Pages
 {
-    public sealed partial class IngestPage : Page
+    public sealed partial class IngestPage : Page, IStudioShellAware
     {
+        private IStudioShellHost? _shell;
+        private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
+        void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
         private CardIngestService _service;
         private CardIngestService? _nextService;
         private string _destinationRoot = string.Empty;
@@ -126,8 +129,8 @@ namespace MediaTools.WinUI.Pages
             base.OnNavigatedTo(args);
             _active = true;
             if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                && _deviceWatcher is null && MainWindow.ActiveShell is { } shell)
-                _deviceWatcher = new RemovableDeviceWatcher(WinRT.Interop.WindowNative.GetWindowHandle(shell),
+                && _deviceWatcher is null && Shell is { } shell && shell.TryGetWindowHandle(out nint hwnd))
+                _deviceWatcher = new RemovableDeviceWatcher(hwnd,
                     () => DispatcherQueue.TryEnqueue(() => { if (_active && !IsBusy) _ = RefreshDrivesAsync(); }));
             if (!IsBusy && !_opening && !_tasks.IsMutating && _destinationRoot != _settings.Snapshot.Workspace.IngestDestinationRoot)
             {
@@ -801,7 +804,7 @@ namespace MediaTools.WinUI.Pages
 
         private void BeginOperation(string message, bool copying = false)
         {
-            _shellTask = MainWindow.ActiveShell?.Tasks.Begin("ingest", "收卡台");
+            _shellTask = Shell?.Tasks.Begin("ingest", "收卡台");
             _progress.Clear();
             _liveFeed.Clear();
             _liveCompletedCount = 0;
@@ -1236,11 +1239,11 @@ namespace MediaTools.WinUI.Pages
                     string text = await data.GetView().GetTextAsync();
                     string target = Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, $"ingest-clipboard-{Guid.NewGuid():N}.txt");
                     await File.WriteAllTextAsync(target, text);
-                    MainWindow.ActiveShell?.ShowToast("目的地路径已写入隔离目录，系统剪贴板未改动");
+                    Shell?.ShowToast("目的地路径已写入隔离目录，系统剪贴板未改动");
                     return;
                 }
                 Clipboard.SetContent(data);
-                MainWindow.ActiveShell?.ShowToast("已复制收卡目的地路径");
+                Shell?.ShowToast("已复制收卡目的地路径");
             }
             catch (Exception error) { ShowError("复制路径失败", error.Message); }
         }
@@ -1280,7 +1283,7 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 // 参数交给缓存整理页更新当前 _root；不是仅写 LastRoot 设置。
-                if (!Frame.Navigate(typeof(SorterPage), directory)) ShowError("无法去整理", "导航失败，当前目标未切换。");
+                if (Shell?.NavigateTo("sorter", directory) != true) ShowError("无法去整理", "导航失败，当前目标未切换。");
             }
             catch (Exception error) { ShowError("无法去整理", error.Message); }
         }

@@ -55,8 +55,7 @@ public sealed partial class MainWindow
         if (_loaded) StudioMotion.Reveal(page, 0, 150, 5, fadeIn: false);
         if (!_revealedPages.Add(page.GetType())) return;
         StudioMotion.Wire(page);
-        if (page is Pages.HomePage home) home.Reveal();
-        else if (page is Pages.SettingsPage settings) settings.Reveal();
+        if (page is IStudioRevealable revealable) revealable.Reveal();
         else
         {
             var header = page.FindName("HeaderGrid") ?? page.FindName("PageHeader");

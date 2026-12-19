@@ -18,8 +18,11 @@ using Microsoft.UI.Xaml.Navigation;
 
 namespace MediaTools.WinUI.Pages;
 
-public sealed partial class WatermarkPage : Page
+public sealed partial class WatermarkPage : Page, IStudioShellAware
 {
+    private IStudioShellHost? _shell;
+    private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
+    void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
     private readonly SettingsService _settings = ((App)Application.Current).Settings;
     private readonly ObservableCollection<WatermarkRow> _rows = [];
     private readonly WatermarkOptions _options;
@@ -30,9 +33,9 @@ public sealed partial class WatermarkPage : Page
     private bool _busy;
     private string? _output;
     private CancellationTokenSource? _work;
-    private static CancellationToken Shutdown => MainWindow.ActiveShell?.Tasks.Shutdown ?? CancellationToken.None;
+    private CancellationToken Shutdown => Shell?.Tasks.Shutdown ?? CancellationToken.None;
     private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
-    private static void Warn(string text) => MainWindow.ActiveShell?.ShowToast(text, ToastSeverity.Warning);
+    private void Warn(string text) => Shell?.ShowToast(text, ToastSeverity.Warning);
 
     public WatermarkPage()
     {

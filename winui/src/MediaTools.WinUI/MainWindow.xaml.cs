@@ -18,7 +18,7 @@ using global::Windows.Graphics;
 
 namespace MediaTools.WinUI;
 
-public sealed partial class MainWindow : Window
+public sealed partial class MainWindow : Window, IStudioShellHost
 {
     private const string ShellTitle = "MediaTools";
     private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing, _sidebarOpen;
@@ -41,17 +41,47 @@ public sealed partial class MainWindow : Window
     private long _navigationStarted;
     private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, AssetParserNav, BossKeyNav, SettingsNav };
     private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopAssetParserNav, TopBossKeyNav };
-    internal static MainWindow? ActiveShell { get; private set; }
+    private event Action<string>? _themeModeChanged;
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
     internal StudioUpdateCoordinator Updates { get; private set; } = null!;
+    StudioTaskHub IStudioShellHost.Tasks => Tasks;
+    StudioUpdateCoordinator IStudioShellHost.Updates => Updates;
+    MediaTools.Windows.BossKey.BossKeyController IStudioShellHost.BossKey => BossKey;
+    Microsoft.UI.Dispatching.DispatcherQueue IStudioShellHost.DispatcherQueue => DispatcherQueue;
+    AppWindow IStudioShellHost.AppWindow => AppWindow;
+    UIElement? IStudioShellHost.Content => Content;
+    event Action<string>? IStudioShellHost.ThemeModeChanged
+    {
+        add => _themeModeChanged += value;
+        remove => _themeModeChanged -= value;
+    }
+    bool IStudioShellHost.TryGetWindowHandle(out nint handle)
+    {
+        if (_isClosed)
+        {
+            handle = 0;
+            return false;
+        }
+        handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        return handle != 0;
+    }
+    bool IStudioShellHost.NavigateTo(string page, object? parameter) => NavigateTo(page, parameter);
+    void IStudioShellHost.ShowToast(string message) => ShowToast(message);
+    void IStudioShellHost.ShowToast(string message, ToastSeverity severity, string subtitle) => ShowToast(message, severity, subtitle);
+    void IStudioShellHost.ReplaceCommands(string provider, IEnumerable<StudioCommand> commands) => ReplaceCommands(provider, commands);
+    void IStudioShellHost.RemoveCommands(string provider) => RemoveCommands(provider);
+    void IStudioShellHost.OpenShortcuts() => OpenShortcuts();
+    void IStudioShellHost.SetUpdateAvailable(bool available) => SetUpdateAvailable(available);
+    void IStudioShellHost.SetUpdateInstalling(bool value) => SetUpdateInstalling(value);
+    void IStudioShellHost.CloseForExit() => CloseForExit();
     private App Host => (App)Application.Current;
 
     public MainWindow()
     {
         StartupTrace.Run("MainWindow.InitializeComponent", InitializeComponent);
         Title = ShellTitle;
-        ActiveShell = this;
+        StudioShell.Attach(this);
         Host.Settings.DeferredSaveFailed += OnPreferenceSaveFailed;
         var saved = Host.Settings.Snapshot.Shell;
         _normalWidth = saved.Width; _normalHeight = saved.Height;
@@ -173,7 +203,7 @@ public sealed partial class MainWindow : Window
 
     internal bool NavigateTo(string page, object? parameter = null)
     {
-        if (_updateInstalling) return false;
+        if (_isClosed || _updateInstalling) return false;
         Type? type = page switch
         {
             "home" => typeof(HomePage), "ingest" => typeof(IngestPage), "sorter" => typeof(SorterPage),
@@ -238,6 +268,7 @@ public sealed partial class MainWindow : Window
             : args.SourcePageType == typeof(AssetParserPage) ? "assetparser"
             : args.SourcePageType == typeof(BossKeyPage) ? "bosskey" : args.SourcePageType == typeof(SettingsPage) ? "settings" : null;
         if (page is not null) SyncNavigation(page);
+        if (ContentFrame.Content is IStudioShellAware aware) aware.SetShellHost(this);
         if (ContentFrame.Content is Page current)
         {
             current.Loaded -= OnPageVisualsLoaded;
@@ -359,7 +390,7 @@ public sealed partial class MainWindow : Window
         {
             Host.Settings.SaveDeferred(saved);
             Host.ApplyTheme();
-            if (ContentFrame.Content is SettingsPage settings) settings.SyncThemeSelection(saved.ThemeMode);
+            _themeModeChanged?.Invoke(saved.ThemeMode);
         }
         catch (Exception error) { Host.ReportRuntimeFailure("主题保存失败，保留原主题。", error); ShowToast("主题未保存，保留原主题"); }
     }
@@ -519,7 +550,7 @@ public sealed partial class MainWindow : Window
         Activated -= OnShellActivated; AppWindow.Closing -= OnAppWindowClosing; AppWindow.Changed -= OnAppWindowChanged;
         ShellRoot.ActualThemeChanged -= OnShellActualThemeChanged; ShellRoot.Loaded -= OnShellLoaded; ShellRoot.SizeChanged -= OnShellSizeChanged;
         ContentFrame.NavigationFailed -= OnContentNavigationFailed;
-        Updates.Dispose(); BossKey.Dispose(); ActiveShell = null;
+        Updates.Dispose(); BossKey.Dispose(); StudioShell.Detach(this);
         _firstFrame?.Dispose(); _firstFrame = null;
         _renderDiagnostics?.Dispose(); _renderDiagnostics = null;
     }

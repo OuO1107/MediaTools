@@ -132,7 +132,7 @@ public sealed partial class LutSplitPage
         OriginalSideImage.Source = null; ResultSideImage.Source = null;
     }
 
-    private bool InputFocused() => MainWindow.IsEditing(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject);
+    private bool InputFocused() => StudioInputFocus.IsEditing(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject);
 
     private void OnStudioKeyDown(object sender, KeyRoutedEventArgs args)
     {
@@ -320,7 +320,7 @@ public sealed partial class LutSplitPage
         if (_compare.VisibleMode == "side") return;
         _compare.Center();
         UpdateWipe();
-        MainWindow.ActiveShell?.ShowToast("分屏已归中 50%");
+        Shell?.ShowToast("分屏已归中 50%");
         args.Handled = true;
     }
 
@@ -495,7 +495,7 @@ public sealed partial class LutSplitPage
         if (!_ready || IsLocked) return;
         if (IsBuiltInSlog3Active)
         {
-            MainWindow.ActiveShell?.ShowToast("当前主 LUT 已是内置 S-Log3 官方还原，无需重复叠加前置还原");
+            Shell?.ShowToast("当前主 LUT 已是内置 S-Log3 官方还原，无需重复叠加前置还原");
             return;
         }
         Slog3BaseToggle.IsChecked = !_slog3BaseEnabled;
@@ -509,7 +509,7 @@ public sealed partial class LutSplitPage
         {
             _slog3BaseEnabled = false;
             UpdateSlog3BaseVisual();
-            MainWindow.ActiveShell?.ShowToast("当前主 LUT 已是内置 S-Log3 官方还原，无需重复叠加前置还原");
+            Shell?.ShowToast("当前主 LUT 已是内置 S-Log3 官方还原，无需重复叠加前置还原");
             return;
         }
         _slog3BaseEnabled = Slog3BaseToggle.IsChecked == true;
@@ -616,7 +616,7 @@ public sealed partial class LutSplitPage
             ShowError("未找到 .cube 文件", "所选文件夹及其子目录内没有可加载的 .cube LUT。");
             return;
         }
-        MainWindow.ActiveShell?.ShowToast($"已导入 LUT 目录 · 共 {_siblingCubes.Count} 个 .cube，可用 [ ] 自由切换");
+        Shell?.ShowToast($"已导入 LUT 目录 · 共 {_siblingCubes.Count} 个 .cube，可用 [ ] 自由切换");
         if (loadFirst && (_inputPath.Length == 0 || !_siblingCubes.Any(p => string.Equals(p, _inputPath, StringComparison.OrdinalIgnoreCase))))
             await LoadLutAsync(_siblingCubes[0]);
     }
@@ -669,7 +669,7 @@ public sealed partial class LutSplitPage
         {
             _settings.SaveDeferred(saved);
             RebuildSwitchItems(_inputPath, _lutLibraryFolder.Length > 0);
-            MainWindow.ActiveShell?.ShowToast(added ? "已收藏 LUT（自动置顶）" : "已取消收藏");
+            Shell?.ShowToast(added ? "已收藏 LUT（自动置顶）" : "已取消收藏");
         }
         catch (Exception error)
         {
@@ -783,7 +783,7 @@ public sealed partial class LutSplitPage
         }
         if (!await RefreshSiblingCubesAsync(_inputPath)) return;
         UpdateControls();
-        MainWindow.ActiveShell?.ShowToast("已按 Esc 还原至预览前 LUT");
+        Shell?.ShowToast("已按 Esc 还原至预览前 LUT");
     }
 
     private async Task<string?> ResolveSwitchItemPathAsync(string rawPath)

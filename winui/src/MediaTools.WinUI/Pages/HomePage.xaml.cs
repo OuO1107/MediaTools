@@ -22,8 +22,12 @@ using global::Windows.Storage;
 
 namespace MediaTools.WinUI.Pages;
 
-public sealed partial class HomePage : Page
+public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAware
 {
+    private IStudioShellHost? _shell;
+    private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
+    void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
+    void IStudioRevealable.Reveal() => Reveal();
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private readonly DispatcherTimer _status = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool _active, _refreshing;
@@ -90,7 +94,7 @@ public sealed partial class HomePage : Page
     { _active = false; _clock.Stop(); _status.Stop(); base.OnNavigatedFrom(args); }
     private void ShowClock()
     {
-        var shell = MainWindow.ActiveShell;
+        var shell = Shell;
         if (!_active || shell is null || !shell.AppWindow.IsVisible
             || shell.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
         { _clock.Stop(); return; }
@@ -137,12 +141,12 @@ public sealed partial class HomePage : Page
                 DraftName.Text = _drafts.FirstOrDefault()?.Entry.Title ?? "尚未发现剪映草稿";
                 DraftDetail.Text = _drafts.FirstOrDefault()?.Detail ?? "剪映草稿转达芬奇 XML";
                 await ShowDraftCoverAsync(_drafts.FirstOrDefault());
-                MainWindow.ActiveShell?.ReplaceCommands("home-drafts", _drafts.Select(d => new StudioCommand("剪映草稿", d.Entry.Title, () => MainWindow.ActiveShell?.NavigateTo("timeline", d.Entry.JsonPath), d.Entry.ProjectPath, "draft:" + d.Entry.JsonPath)));
+                Shell?.ReplaceCommands("home-drafts", _drafts.Select(d => new StudioCommand("剪映草稿", d.Entry.Title, () => Shell?.NavigateTo("timeline", d.Entry.JsonPath), d.Entry.ProjectPath, "draft:" + d.Entry.JsonPath)));
                 DrawDraft();
             }
             ShowStatus();
         }
-        catch (Exception error) { MainWindow.ActiveShell?.ShowToast("概览状态暂不可读：" + error.Message, ToastSeverity.Warning); }
+        catch (Exception error) { Shell?.ShowToast("概览状态暂不可读：" + error.Message, ToastSeverity.Warning); }
         finally { _refreshing = false; }
     }
     private Brush ResourceBrush(string key)
@@ -161,7 +165,7 @@ public sealed partial class HomePage : Page
     }
     private void ShowStatus()
     {
-        if (!_active || MainWindow.ActiveShell is not MainWindow shell) return;
+        if (!_active || Shell is not { } shell) return;
         ShowClock();
         var boss = shell.BossKey.Snapshot;
         BossState.Text = boss.Summary;
@@ -289,8 +293,8 @@ public sealed partial class HomePage : Page
         }
     }
     private void OnDraftCanvasSizeChanged(object sender, SizeChangedEventArgs args) => DrawDraft();
-    private void OnNavigate(object sender, RoutedEventArgs args) { if (sender is Button { Tag: string page }) MainWindow.ActiveShell?.NavigateTo(page); }
-    private void OnRecentDraft(object sender, RoutedEventArgs args) => MainWindow.ActiveShell?.NavigateTo("timeline", _drafts.FirstOrDefault()?.Entry.JsonPath);
+    private void OnNavigate(object sender, RoutedEventArgs args) { if (sender is Button { Tag: string page }) Shell?.NavigateTo(page); }
+    private void OnRecentDraft(object sender, RoutedEventArgs args) => Shell?.NavigateTo("timeline", _drafts.FirstOrDefault()?.Entry.JsonPath);
     private void OnFolderDragOver(object sender, DragEventArgs args)
     { args.Handled = true; args.AcceptedOperation = args.DataView.Contains(StandardDataFormats.StorageItems) ? DataPackageOperation.Copy : DataPackageOperation.None; }
     private async void OnWatermarkDrop(object sender, DragEventArgs args)
@@ -303,12 +307,12 @@ public sealed partial class HomePage : Page
             var items = await args.DataView.GetStorageItemsAsync();
             string[] paths = items.Select(item => item.Path).Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
             if (!_active) return;
-            if (paths.Length == 0) MainWindow.ActiveShell?.ShowToast("请拖入本地图片或文件夹");
+            if (paths.Length == 0) Shell?.ShowToast("请拖入本地图片或文件夹");
             else if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && paths.Any(path => !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path)))
-                MainWindow.ActiveShell?.ShowToast("隔离模式未接收外部图片或文件夹。");
-            else MainWindow.ActiveShell?.NavigateTo("watermark", paths);
+                Shell?.ShowToast("隔离模式未接收外部图片或文件夹。");
+            else Shell?.NavigateTo("watermark", paths);
         }
-        catch (Exception) { MainWindow.ActiveShell?.ShowToast("无法读取拖入的图片或文件夹"); }
+        catch (Exception) { Shell?.ShowToast("无法读取拖入的图片或文件夹"); }
         finally { deferral.Complete(); }
     }
     private async void OnFolderDrop(object sender, DragEventArgs args)
@@ -316,7 +320,7 @@ public sealed partial class HomePage : Page
         args.Handled = true;
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
         {
-            MainWindow.ActiveShell?.ShowToast("隔离模式未接收外部素材目录。");
+            Shell?.ShowToast("隔离模式未接收外部素材目录。");
             return;
         }
         var deferral = args.GetDeferral();
@@ -324,10 +328,10 @@ public sealed partial class HomePage : Page
         {
             if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
             var items = await args.DataView.GetStorageItemsAsync();
-            if (items.Count == 1 && items[0] is StorageFolder folder) MainWindow.ActiveShell?.NavigateTo("sorter", folder.Path);
-            else MainWindow.ActiveShell?.ShowToast("请拖入一个本地文件夹");
+            if (items.Count == 1 && items[0] is StorageFolder folder) Shell?.NavigateTo("sorter", folder.Path);
+            else Shell?.ShowToast("请拖入一个本地文件夹");
         }
-        catch (Exception) { MainWindow.ActiveShell?.ShowToast("无法读取拖入的文件夹"); }
+        catch (Exception) { Shell?.ShowToast("无法读取拖入的文件夹"); }
         finally { deferral.Complete(); }
     }
     private void ApplyLayout()

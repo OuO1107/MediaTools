@@ -209,26 +209,26 @@ public sealed partial class SettingsPage
             ShowError("隔离测试期间已停用在线更新。");
             return;
         }
-        if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.CheckAsync();
+        if (Shell is { } shell) await shell.Updates.CheckAsync();
     }
     private async void OnDownloadUpdate(object sender, RoutedEventArgs args)
     {
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowError("隔离测试期间已停用在线更新下载。"); return; }
-        if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.DownloadAsync();
+        if (Shell is { } shell) await shell.Updates.DownloadAsync();
     }
     private async void OnInstallUpdate(object sender, RoutedEventArgs args)
     {
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowError("隔离测试期间已停用程序安装。"); return; }
-        if (MainWindow.ActiveShell is MainWindow shell) await shell.Updates.InstallAsync();
+        if (Shell is { } shell) await shell.Updates.InstallAsync();
     }
     private void OnCancelUpdate(object sender, RoutedEventArgs args)
     {
-        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) MainWindow.ActiveShell?.Updates.CancelDownload();
+        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) Shell?.Updates.CancelDownload();
     }
     private void OnSkipUpdate(object sender, RoutedEventArgs args)
     {
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-        var updates = MainWindow.ActiveShell?.Updates;
+        var updates = Shell?.Updates;
         if (updates?.Snapshot.Release is UpdateRelease release && SaveSettings(c => c.Updates.SkippedVersion = release.Version.Value, immediate: true)) updates.MarkSkipped();
     }
     private void OnOpenReleases(object sender, RoutedEventArgs args)
@@ -297,7 +297,7 @@ public sealed partial class SettingsPage
             TokenPassword.Password = string.Empty;
             return;
         }
-        var store = MainWindow.ActiveShell?.Updates.TokenStore;
+        var store = Shell?.Updates.TokenStore;
         bool configured = store?.IsConfigured == true;
         TokenStatus.Text = store is null ? "本地设置目录不可用" : configured ? "已配置 · Windows 当前用户加密" : "未配置";
         TokenEntry.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
@@ -324,9 +324,9 @@ public sealed partial class SettingsPage
         }
         try
         {
-            var store = MainWindow.ActiveShell?.Updates.TokenStore ?? throw new InvalidOperationException();
+            var store = Shell?.Updates.TokenStore ?? throw new InvalidOperationException();
             if (string.IsNullOrWhiteSpace(TokenPassword.Password)) { ShowError("请输入新的访问令牌。", "令牌未保存"); return; }
-            store.Save(TokenPassword.Password); ShowTokenState(); MainWindow.ActiveShell?.ShowToast("访问令牌已加密保存");
+            store.Save(TokenPassword.Password); ShowTokenState(); Shell?.ShowToast("访问令牌已加密保存");
         }
         catch (Exception) { ShowError("令牌未保存，请检查本地目录权限后重试。", "令牌未保存"); }
         finally { TokenPassword.Password = string.Empty; }
@@ -334,7 +334,7 @@ public sealed partial class SettingsPage
     private void OnClearToken(object sender, RoutedEventArgs args)
     {
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-        try { MainWindow.ActiveShell?.Updates.TokenStore?.Clear(); ShowTokenState(); MainWindow.ActiveShell?.ShowToast("访问令牌已清除"); }
+        try { Shell?.Updates.TokenStore?.Clear(); ShowTokenState(); Shell?.ShowToast("访问令牌已清除"); }
         catch (Exception) { ShowError("无法清除访问令牌，请检查本地目录权限。", "清除失败"); }
     }
 }

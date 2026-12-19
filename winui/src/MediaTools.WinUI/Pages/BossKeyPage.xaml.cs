@@ -25,8 +25,18 @@ using global::Windows.UI.Core;
 
 namespace MediaTools.WinUI.Pages
 {
-    public sealed partial class BossKeyPage : Page
+    public sealed partial class BossKeyPage : Page, IStudioShortcutGuard, IStudioShellAction, IStudioShellAware
     {
+        private IStudioShellHost? _shell;
+        private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
+        void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
+        bool IStudioShortcutGuard.BlocksShellShortcuts => _recording;
+        bool IStudioShellAction.TryInvokeShellAction(string actionId)
+        {
+            if (actionId != StudioShellActions.RecordBossKey) return false;
+            RecordFromShell();
+            return true;
+        }
         private readonly BossKeyController _controller;
         private readonly SettingsService _settings = ((App)Application.Current).Settings;
         private readonly DispatcherQueueTimer _timer;
@@ -81,7 +91,7 @@ namespace MediaTools.WinUI.Pages
                 UpdateControls();
             };
             NavigationCacheMode = NavigationCacheMode.Required;
-            _controller = MainWindow.ActiveShell?.BossKey ?? throw new InvalidOperationException("主窗口老板键宿主尚未就绪。");
+            _controller = Shell?.BossKey ?? throw new InvalidOperationException("主窗口老板键宿主尚未就绪。");
             _candidate = _controller.Preferences.Saved;
             _timer = DispatcherQueue.CreateTimer();
             _timer.Interval = TimeSpan.FromMilliseconds(400);
@@ -359,7 +369,7 @@ namespace MediaTools.WinUI.Pages
             }
             else
             {
-                nint ownHwnd = MainWindow.ActiveShell is { } shell ? WinRT.Interop.WindowNative.GetWindowHandle(shell) : 0;
+                nint ownHwnd = Shell is { } shell && shell.TryGetWindowHandle(out nint hwnd) ? hwnd : 0;
                 picked = await Task.Run(() => BossKeyNative.GetLocalForegroundWindow(ownHwnd));
                 if (!_recordingGuard.CanComplete(generation)) return;
                 if (picked is null)
@@ -389,7 +399,7 @@ namespace MediaTools.WinUI.Pages
             else
             {
                 localFallback = true;
-                nint ownHwnd = MainWindow.ActiveShell is { } shell ? WinRT.Interop.WindowNative.GetWindowHandle(shell) : 0;
+                nint ownHwnd = Shell is { } shell && shell.TryGetWindowHandle(out nint hwnd) ? hwnd : 0;
                 BossKeyBinding[] candidates = await Task.Run(() => BossKeyNative.EnumerateLocalWindows(ownHwnd));
                 if (!_recordingGuard.CanComplete(generation)) return;
                 result = new BossKeyPacket

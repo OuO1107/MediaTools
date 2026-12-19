@@ -1,4 +1,4 @@
-# Windows PowerShell 7 桌面 UIA 轻量验收入口；只启动隔离发布包，不操作真实素材。
+﻿# Windows PowerShell 7 桌面 UIA 轻量验收入口；只启动隔离发布包，不操作真实素材。
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Package,
@@ -230,8 +230,8 @@ try {
     } | ConvertTo-Json -Depth 8 -Compress
     [IO.File]::WriteAllText($settingsPath, $settingsPayload, [Text.UTF8Encoding]::new($false))
     $seedSettings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
-    if (-not $seedSettings -or $seedSettings.Version -ne 1
-        -or -not [IO.Path]::GetFullPath($seedSettings.Sorter.LastRoot).StartsWith($testRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) {
+    if (-not $seedSettings -or $seedSettings.Version -ne 1 -or
+        -not [IO.Path]::GetFullPath($seedSettings.Sorter.LastRoot).StartsWith($testRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) {
         throw '隔离设置种子为空、无效或路径越界。'
     }
     New-Item -ItemType Directory -Path (Join-Path $testRoot 'CardDestination') -Force | Out-Null
@@ -263,34 +263,72 @@ try {
     do {
         $process.Refresh()
         if ($process.HasExited) { throw "隔离发布包启动后退出，代码 $($process.ExitCode)" }
-        if ($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -eq '素材工作台') { break }
+        if ($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -eq 'MediaTools') { break }
         Start-Sleep -Milliseconds 200
     } while ([DateTimeOffset]::Now -lt $until)
-    if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -ne '素材工作台') { throw '20 秒内未取得预期主窗口句柄/标题。' }
+    if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -ne 'MediaTools') { throw '20 秒内未取得预期主窗口句柄/标题。' }
     $window = $null
     $readyUntil = [DateTimeOffset]::Now.AddSeconds(15)
     do {
         $process.Refresh()
         if ($process.HasExited) { throw "隔离发布包在 UI 树就绪前退出，代码 $($process.ExitCode)" }
         $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-        $navProbe = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NavHome')))
-        if ($navProbe.Count -eq 1) { break }
+        $paneToggleProbe = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'TitleBarPaneToggleButton')))
+        if ($paneToggleProbe.Count -eq 1) { break }
         Start-Sleep -Milliseconds 250
     } while ([DateTimeOffset]::Now -lt $readyUntil)
-    if ($null -eq $window -or $navProbe.Count -ne 1) { throw '主窗口已出现，但 15 秒内 UI Automation 树仍未载入 NavHome。' }
+    if ($null -eq $window -or $paneToggleProbe.Count -ne 1) { throw '主窗口已出现，但 15 秒内 UI Automation 树仍未载入 TitleBarPaneToggleButton。' }
     Add-Result 'Shell' 'isolated-startup' 'PASS' '唯一发布包真实窗口与 UI Automation 树就绪；测试根环境已在进程创建前设置' ("pid=$($process.Id); title=$($process.MainWindowTitle); root=$testRoot")
     Save-Screenshot 'Shell-isolated' $window | Out-Null
+
+    # 顶栏折叠态探针（默认 NarrowPaneOpen=false：顶部胶囊导航可见，左侧边栏收起）
+    $topNavIds = @('TopNavHome','TopNavIngest','TopNavSorter','TopNavTimeline','TopNavLut','TopNavWatermark','TopNavPhotoLayout','TopNavAssetParser','TopNavBossKey','StudioSettingsButton')
+    $topCollapsedOk = $true
+    $missingTop = [System.Collections.Generic.List[string]]::new()
+    foreach ($topId in $topNavIds) {
+        $hits = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $topId)) |
+            Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button })
+        if ($hits.Count -ne 1 -or $hits[0].Current.IsOffscreen -or $hits[0].Current.BoundingRectangle.IsEmpty) {
+            $topCollapsedOk = $false
+            $missingTop.Add($topId)
+        }
+    }
+    $sidebarCollapsedHits = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NavHome')) |
+        Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and -not $_.Current.IsOffscreen -and -not $_.Current.BoundingRectangle.IsEmpty -and $_.Current.BoundingRectangle.Width -gt 0 })
+    Add-Result 'Shell' 'topbar-collapsed-state' $(if($topCollapsedOk -and $sidebarCollapsedHits.Count -eq 0){'PASS'}else{'FAIL'}) '折叠侧栏态下 9 个顶栏导航+设置圆钮均可见，且左侧 NavHome 收起不可见' ("missing=$($missingTop -join ','); visibleNavHome=$($sidebarCollapsedHits.Count)")
+    Save-Screenshot 'Shell-topbar-collapsed' $window | Out-Null
+
+    # 展开侧栏以便逐页核验 Nav* 与 BreadcrumbText
+    $paneToggleProbe[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $navReadyUntil = [DateTimeOffset]::Now.AddSeconds(8)
+    do {
+        $navProbe = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NavHome')) |
+            Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and -not $_.Current.IsOffscreen -and -not $_.Current.BoundingRectangle.IsEmpty -and $_.Current.BoundingRectangle.Width -gt 0 })
+        if ($navProbe.Count -eq 1) { break }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTimeOffset]::Now -lt $navReadyUntil)
+    $topHiddenHits = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'TopNavHome')) |
+        Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and -not $_.Current.IsOffscreen -and -not $_.Current.BoundingRectangle.IsEmpty -and $_.Current.BoundingRectangle.Width -gt 0 })
+    Add-Result 'Shell' 'sidebar-expanded-state' $(if($navProbe.Count -eq 1 -and $topHiddenHits.Count -eq 0){'PASS'}else{'FAIL'}) '展开侧栏后 NavHome 可见且 TopNavHome 收起' ("visibleNavHome=$($navProbe.Count); visibleTopNavHome=$($topHiddenHits.Count)")
+    Save-Screenshot 'Shell-sidebar-expanded' $window | Out-Null
 
     $manifest = Get-Content -LiteralPath (Join-Path $testRoot 'Local\MediaTools.WinUI\settings.json') -Raw | ConvertFrom-Json
     if (-not [IO.Path]::GetFullPath($manifest.Sorter.LastRoot).StartsWith($testRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw '测试设置中的 Sorter.LastRoot 越过 TestRoot。' }
     $pages = @(
-        @{Key='Home';Title='概览';Nav='NavHome';Ids=@('Greeting','ClockText','HomeFlowIngest','HomeFlowSorter','HomeFlowTimeline','HomeFlowLut','HomeSorterTile','HomeIngestTile','HomeLutTile','HomeDraftTile','HomeBossKeyTile'); Types=@('Text','Text','Button','Button','Button','Button','Button','Button','Button','Button','Button'); Names=@{HomeFlowIngest='01 插卡收卡';HomeFlowSorter='02 横竖分类';HomeFlowTimeline='03 剪映转达芬奇';HomeFlowLut='04 分离 LUT 调色'}},
+        @{Key='Home';Title='概览';Nav='NavHome';Ids=@('Greeting','ClockText','HomeFlowIngest','HomeFlowSorter','HomeFlowTimeline','HomeFlowLut','HomeFlowWatermark','HomeSorterTile','HomeIngestTile','HomeLutTile','HomeDraftTile','HomeBossKeyTile'); Types=@('Text','Text','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button'); Names=@{HomeFlowIngest='插卡收卡';HomeFlowSorter='横竖分类';HomeFlowTimeline='剪映转达芬奇';HomeFlowLut='分离 LUT 调色';HomeFlowWatermark='批量水印'}},
         @{Key='Ingest';Title='收卡台';Nav='NavIngest';Ids=@('IngestPage','IngestDriveSelector','IngestProjectSuffixBox','IngestStartButton','IngestRefreshButton','IngestLoadManifestButton'); Types=@('Pane','List','Edit','Button','Button','Button')},
         @{Key='Sorter';Title='素材整理';Nav='NavSorter';Ids=@('SorterPage','SorterPickFolderButton','SorterModeSelector','SorterGroupSelector','SorterAdvancedExpander','SorterScanButton','SorterStartButton','SorterScanGroups','SorterViewModeSelector'); Types=@('Pane','Button','ComboBox','ComboBox','Button','Button','Button','List','List')},
         @{Key='Timeline';Title='时间线转换';Nav='NavTimeline';Ids=@('TimelinePage','TimelineScanButton','TimelineDraftSearch','TimelineDraftList','TimelineBoard','TimelineConvertButton','TimelineAdvancedToggle','TimelineOpenOutputButton','TimelineDetailsToggle'); Types=@('Pane','Button','Edit','List','Pane','Button','Button','Button','Button')},
         @{Key='Lut';Title='分离 LUT';Nav='NavLut';Ids=@('LutPage','LutDetailsButton','LutGoSettingsButton','LutPickLutButton','LutPickImageButton','LutWipeButton','LutResultButton','LutCompareButton','LutPreviousFrameButton','LutPlayPauseButton','LutPositionSlider','LutNextFrameButton','LutRefreshButton','LutColorModeButton','LutLightModeButton','LutOriginalModeButton','LutRebuildModeButton','LutColorSlider','LutLightSlider','LutProtectSlider','LutSlogBox','LutResetButton','LutExportButton','LutExportAllButton'); Types=@('Pane','Button','Button','Button','Button','Button','Button','Button','Button','Button','Slider','Button','Button','Button','Button','Button','Button','Button','Slider','Slider','Slider','CheckBox','Button','Button')},
-        @{Key='BossKey';Title='老板键';Nav='NavBossKey';Ids=@('BossKeyPage','StartButton','BossKeyStopButton','RestoreButton','BossKeyHeaderStatusPill','BossKeyRecordButton','BossKeyApplyButton','BossKeyApplyCandidateButton','BossKeyDiscardCandidateButton','BossKeyPendingWindows','BossKeyRebindLegacyButton','BossKeyBoundWindowsList','BossKeyChooseWindowButton','BossKeyBindForegroundButton','ToggleButton','BossKeyPresetNameBox','BossKeySavePresetButton','BossKeyRenamePresetButton','BossKeyDeletePresetButton','BossKeyMatchProcessSwitch','BossKeyPauseAudioSwitch','BossKeyRestoreOnExitSwitch','BossKeyHideSelfSwitch','BossKeyHideTraySwitch'); Types=@('Pane','Button','Button','Button','Button','Button','Button','Button','Button','ComboBox','Button','List','Button','Button','Button','Edit','Button','Button','Button','CheckBox','CheckBox','CheckBox','CheckBox','CheckBox')},
+        @{Key='Watermark';Title='批量水印';Nav='NavWatermark';Ids=@('WatermarkPage','WatermarkStats','WatermarkClear','WatermarkOpen','WatermarkPickImages','WatermarkPickFolder','WatermarkQueue','WatermarkPreset','WatermarkStart'); Types=@('Pane','Text','Button','Button','Button','Button','List','ComboBox','Button')},
+        @{Key='PhotoLayout';Title='照片拼版';Nav='NavPhotoLayout';Ids=@('PhotoLayoutPage','PhotoLayoutSummary','PhotoLayoutPickPhotos','PhotoLayoutPickFolder','PhotoLayoutFit','PhotoLayoutClear','PhotoLayoutHorizontal','PhotoLayoutVertical','PhotoLayoutZoomOut','PhotoLayoutZoom','PhotoLayoutZoomIn','PhotoLayoutExport','PhotoLayoutFeedback'); Types=@('Pane','Text','Button','Button','Button','Button','Button','Button','Button','Text','Button','Button','Text')},
+        @{Key='AssetParser';Title='媒体解析';Nav='NavAssetParser';Ids=@('AssetParserPage','AssetParserOpenSettings','AssetParserRefreshHistory','AssetParserLinksInput','AssetParserPaste','AssetParserParse','AssetParserClear','ParserModeManual','ParserModeAuto','AssetParserDownloadDirectory','AssetParserChooseDirectory','AssetParserHistory'); Types=@('Pane','Button','Button','Edit','Button','Button','Button','Button','Button','Edit','Button','List')},
+        @{Key='BossKey';Title='老板键';Nav='NavBossKey';Ids=@('BossKeyPage','BossKeyStartButton','BossKeyStopButton','BossKeyRestoreButton','BossKeyHeaderStatusPill','BossKeyRecordButton','BossKeyApplyButton','BossKeyApplyCandidateButton','BossKeyDiscardCandidateButton','BossKeyPendingWindows','BossKeyRebindLegacyButton','BossKeyBoundWindowsList','BossKeyChooseWindowButton','BossKeyBindForegroundButton','BossKeyToggleButton','BossKeyPresetNameBox','BossKeySavePresetButton','BossKeyRenamePresetButton','BossKeyDeletePresetButton','BossKeyMatchProcessSwitch','BossKeyPauseAudioSwitch','BossKeyRestoreOnExitSwitch','BossKeyHideSelfSwitch','BossKeyHideTraySwitch'); Types=@('Pane','Button','Button','Button','Button','Button','Button','Button','Button','ComboBox','Button','List','Button','Button','Button','Edit','Button','Button','Button','CheckBox','CheckBox','CheckBox','CheckBox','CheckBox')},
         @{Key='Settings';Title='设置';Nav='NavSettings';Ids=@('SettingsPage','SettingsThemeSelector','SettingsAccentFollowToggle','SettingsAccentBlueButton','SettingsAccentTealButton','SettingsAccentOrangeButton','SettingsAccentVioletButton','SettingsAccentRoseButton','SettingsAccentYellowButton','SettingsAccentHexBox','SettingsAccentColorPickerButton','SettingsStartWithWindowsToggle','SettingsStartMinimizedToggle','SettingsCloseToTrayToggle','SettingsGpuAccelerationToggle','ConfigureTools','SettingsManualTools','SettingsOnnxModelPathBox','SettingsChooseModelButton','SettingsChooseFfprobeButton','SettingsResetFfprobeButton','SettingsChooseFfmpegButton','SettingsResetFfmpegButton','SettingsCheckUpdateButton','SettingsOpenReleasesButton','SettingsDownloadUpdateButton','SettingsInstallUpdateButton','SettingsCancelUpdateButton','SettingsSkipUpdateButton','SettingsManualDownloadButton','SettingsAutoUpdateToggle','SettingsStableChannel','SettingsPrereleaseChannel','SettingsTokenExpander','SettingsTokenPassword','SettingsOpenSettingsFileButton','SettingsOpenLogsButton','SettingsLocation'); Types=@('Pane','Group','CheckBox','Button','Button','Button','Button','Button','Button','Edit','Button','CheckBox','CheckBox','CheckBox','CheckBox','Button','Button','Edit','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','Button','CheckBox','Button','Button','Button','Edit','Button','Button','Text')}
     )
     function Find-ReadyElement([string]$AutomationId,[System.Windows.Automation.ControlType]$Type,[int]$TimeoutSeconds = 8) {
@@ -321,6 +359,9 @@ try {
                     'NavSorter' { '素材整理' }
                     'NavTimeline' { '时间线转换' }
                     'NavLut' { '分离 LUT' }
+                    'NavWatermark' { '批量水印' }
+                    'NavPhotoLayout' { '照片拼版' }
+                    'NavAssetParser' { '媒体解析' }
                     'NavBossKey' { '老板键' }
                     'NavSettings' { '设置' }
                     default { $NavId }
@@ -349,7 +390,7 @@ try {
             } else {
                 $nodes=@($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id))|Where-Object{$_.Current.ControlType -eq $type})
             }
-            if ($id -in @('IngestPage','SorterPage','TimelinePage','LutPage','BossKeyPage','SettingsPage','HomePage')) {
+            if ($id -in @('IngestPage','SorterPage','TimelinePage','LutPage','WatermarkPage','PhotoLayoutPage','AssetParserPage','BossKeyPage','SettingsPage','HomePage')) {
                 if ($nodes.Count -ne 1) { Add-Result $page.Key "page-id-$id" 'FAIL' '页面唯一AutomationId存在' "匹配=$($nodes.Count)"; continue }
             } elseif ($id -in @('TimelineCancelButton','LutCancelButton','BossKeyApplyCandidateButton','BossKeyDiscardCandidateButton')) {
                 Add-Result $page.Key "conditional-$id" 'NOT_RUN' '条件折叠控件需要逐状态单独显露及截图' '未强制进入操作/录制状态'
@@ -372,6 +413,11 @@ try {
             $bounds=$element.Current.BoundingRectangle
             $visible=-not $element.Current.IsOffscreen -and -not $bounds.IsEmpty -and $bounds.Width -gt 0 -and $bounds.Height -gt 0
             Add-Result $page.Key "element-$id" $(if($visible){'PASS'}else{'FAIL'}) 'ID 唯一、边界非空且当前可见' "name=$($element.Current.Name); enabled=$($element.Current.IsEnabled); rect=$($bounds.Left),$($bounds.Top),$($bounds.Width),$($bounds.Height)"
+            if ($page.ContainsKey('Names') -and $page.Names.ContainsKey($id)) {
+                $expectedName = $page.Names[$id]
+                $actualName = Read-Text $element
+                Add-Result $page.Key ("name-$id") $(if($actualName -eq $expectedName){'PASS'}else{'FAIL'}) "控件文案=$expectedName" $actualName
+            }
             if ($id -in @('IngestStartButton','SorterStartButton','TimelineScanButton','LutExportButton')) {
                 $invoke = $null
                 $supported = $element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)
@@ -406,6 +452,13 @@ try {
 
         }
         if ($page.Key -eq 'Timeline') {
+            $advancedToggle = Find-ReadyElement 'TimelineAdvancedToggle' ([System.Windows.Automation.ControlType]::Button)
+            $rootMatches = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'TimelineRootPathBox')))
+            if ($rootMatches.Count -eq 0 -and $advancedToggle.Current.IsEnabled) {
+                $advancedToggle.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                Start-Sleep -Milliseconds 200
+            }
             $source=Read-Text (Find-UniqueElement $window 'TimelineRootPathBox' ([System.Windows.Automation.ControlType]::Edit))
             $output=Read-Text (Find-UniqueElement $window 'TimelineOutputPathBox' ([System.Windows.Automation.ControlType]::Edit))
             $draftsRoot=Join-Path $testRoot 'Drafts'
@@ -429,6 +482,54 @@ try {
             Add-Result 'Settings' 'startup-settings-tasks' 'NOT_RUN' '系统自启/旧注册接管涉及任务计划与注册表，均禁止操作' '未切换系统自启'
         }
     }
+    # 壳层路由收口探针：Lut -> Settings 跳转且侧栏高亮同步
+    Invoke-PageNavigation 'NavLut'
+    $lutGoSettings = Find-ReadyElement 'LutGoSettingsButton' ([System.Windows.Automation.ControlType]::Button)
+    if ($lutGoSettings.Current.IsEnabled) {
+        $lutGoSettings.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Milliseconds 350
+        $crumb = Find-ReadyElement 'BreadcrumbText' ([System.Windows.Automation.ControlType]::Text)
+        $navSettings = Find-ReadyElement 'NavSettings' ([System.Windows.Automation.ControlType]::Button)
+        $navLut = Find-ReadyElement 'NavLut' ([System.Windows.Automation.ControlType]::Button)
+        $settingsToggle = $null; $lutToggle = $null
+        $settingsChecked = ($navSettings.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$settingsToggle) -and $settingsToggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On)
+        $lutUnchecked = ($navLut.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$lutToggle) -and $lutToggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off)
+        Add-Result 'Shell' 'route-lut-to-settings-highlight' $(if($crumb.Current.Name -eq '设置' -and $settingsChecked -and $lutUnchecked){'PASS'}else{'FAIL'}) 'Lut->Settings 经壳层入口跳转后面包屑=设置且 NavSettings 高亮、NavLut 取消' ("crumb=$($crumb.Current.Name); settingsChecked=$settingsChecked; lutUnchecked=$lutUnchecked")
+    } else {
+        Add-Result 'Shell' 'route-lut-to-settings-highlight' 'BLOCKED' 'LutGoSettingsButton 可点击并跳转设置' '按钮当前禁用'
+    }
+
+    # Ctrl+K 命令面板可搜到全部 10 页
+    $searchBtn = Find-ReadyElement 'StudioSearch' ([System.Windows.Automation.ControlType]::Button)
+    $searchBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $cmdQuery = Find-ReadyElement 'StudioCommandQuery' ([System.Windows.Automation.ControlType]::Edit)
+    $cmdValue = $cmdQuery.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $expectedPages = @(
+        @{Key='home';Title='概览'},@{Key='ingest';Title='收卡台'},@{Key='sorter';Title='素材整理'},
+        @{Key='timeline';Title='时间线转换'},@{Key='lut';Title='分离 LUT'},@{Key='watermark';Title='批量水印'},
+        @{Key='bosskey';Title='老板键'},@{Key='settings';Title='设置'},@{Key='assetparser';Title='媒体解析'},
+        @{Key='photolayout';Title='照片拼版'}
+    )
+    $missingCmdPages = [System.Collections.Generic.List[string]]::new()
+    foreach ($ep in $expectedPages) {
+        $bytes = [Text.Encoding]::UTF8.GetBytes('page:' + $ep.Key)
+        $hash = [Security.Cryptography.SHA256]::HashData($bytes)
+        $cmdId = 'StudioCommandItem_' + [Convert]::ToHexString($hash)
+        $cmdValue.SetValue($ep.Title)
+        $cmdDeadline = [DateTimeOffset]::Now.AddSeconds(2)
+        $matches = @()
+        do {
+            $matches = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $cmdId)))
+            if ($matches.Count -ge 1) { break }
+            Start-Sleep -Milliseconds 120
+        } while ([DateTimeOffset]::Now -lt $cmdDeadline)
+        if ($matches.Count -lt 1) { $missingCmdPages.Add("$($ep.Key)($($ep.Title))") }
+    }
+    $cmdClose = Find-ReadyElement 'StudioCommandClose' ([System.Windows.Automation.ControlType]::Button)
+    $cmdClose.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Add-Result 'Shell' 'command-palette-all-10-pages' $(if($missingCmdPages.Count -eq 0){'PASS'}else{'FAIL'}) '命令面板可检索到全部 10 页' ("missing=$($missingCmdPages -join ',')")
+
     $themeButton=$null
     try { $themeButton=Find-UniqueElement $window 'StudioTheme' ([System.Windows.Automation.ControlType]::Button) } catch { }
     Add-Result 'Shell' 'four-way-layout-matrix' 'NOT_RUN' '宽浅/宽深/窄浅/窄深四组每页完整交互截图' '当前 Runner 只完成一次宽浅静态可见性截图，不冒称完成完整矩阵'

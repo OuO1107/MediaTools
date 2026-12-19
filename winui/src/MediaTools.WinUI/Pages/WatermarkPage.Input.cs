@@ -209,8 +209,8 @@ public sealed partial class WatermarkPage
         string? lastError = null;
         try
         {
-            using var task = MainWindow.ActiveShell!.Tasks.Begin("watermark", "读取图片");
-            using var work = CancellationTokenSource.CreateLinkedTokenSource(task.Shutdown);
+            using var task = Shell?.Tasks.Begin("watermark", "读取图片");
+            using var work = CancellationTokenSource.CreateLinkedTokenSource(task?.Shutdown ?? CancellationToken.None);
             _work = work;
             var token = work.Token;
             SetBusy(true);

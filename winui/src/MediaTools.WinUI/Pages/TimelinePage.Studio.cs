@@ -609,11 +609,11 @@ public sealed partial class TimelinePage
                 string target = System.IO.Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, $"clipboard-{Guid.NewGuid():N}.txt");
                 await using var file = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true);
                 await file.WriteAsync(System.Text.Encoding.UTF8.GetBytes(text));
-                MainWindow.ActiveShell?.ShowToast("输出路径已写入隔离目录，系统剪贴板未改动。");
+                Shell?.ShowToast("输出路径已写入隔离目录，系统剪贴板未改动。");
                 return;
             }
             Clipboard.SetContent(data);
-            MainWindow.ActiveShell?.ShowToast("已复制输出路径");
+            Shell?.ShowToast("已复制输出路径");
         }
         catch (Exception error) { ShowPageError("复制输出路径失败", error.Message); }
     }

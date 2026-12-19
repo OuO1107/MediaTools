@@ -51,7 +51,7 @@ internal static class MediaToolPrompt
         ContentDialogResult choice = await dialog.ShowAsync();
         if (choice == ContentDialogResult.Secondary)
         {
-            MainWindow.ActiveShell?.NavigateTo("settings", "tools");
+            StudioShell.Current?.NavigateTo("settings", "tools");
             return false;
         }
         if (choice != ContentDialogResult.Primary) return false;

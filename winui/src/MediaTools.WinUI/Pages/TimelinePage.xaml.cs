@@ -22,8 +22,11 @@ using global::Windows.Storage;
 
 namespace MediaTools.WinUI.Pages
 {
-    public sealed partial class TimelinePage : Page
+    public sealed partial class TimelinePage : Page, IStudioShellAware
     {
+        private IStudioShellHost? _shell;
+        private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
+        void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
         private readonly SettingsService _settings;
         private readonly DispatcherTimer _progressTimer;
         private CancellationTokenSource? _cancellation;
@@ -40,7 +43,7 @@ namespace MediaTools.WinUI.Pages
         private bool _canvasResourcesSubscribed;
 
         private long _operationVersion;
-        private static CancellationToken Shutdown => MainWindow.ActiveShell?.Tasks.Shutdown ?? CancellationToken.None;
+        private CancellationToken Shutdown => Shell?.Tasks.Shutdown ?? CancellationToken.None;
         private bool IsBusy => _cancellation is not null;
         private bool IsLocked => IsBusy || _scanning || _selecting || _opening || Shutdown.IsCancellationRequested;
 
@@ -494,7 +497,7 @@ namespace MediaTools.WinUI.Pages
             UpdateControls();
             try
             {
-                _shellTask = MainWindow.ActiveShell?.Tasks.Begin("timeline", "时间线转换");
+                _shellTask = Shell?.Tasks.Begin("timeline", "时间线转换");
                 cancellation.Token.ThrowIfCancellationRequested();
                 ConvertResult result = await Task.Run(() =>
                 {
@@ -548,7 +551,7 @@ namespace MediaTools.WinUI.Pages
                     _scrubPercent = 100;
                     _resultOutput = result.OutputDirectory;
                     ShowDoneCard(options.TimecodeMode == 1 ? result.Summary.BackupXml : result.Summary.FinalXml);
-                    MainWindow.ActiveShell?.ShowToast(needsAttention ? "转换返回成功，请核对异常日志与输出" : "XML 已生成，请在达芬奇：文件 → 导入 → 时间线");
+                    Shell?.ShowToast(needsAttention ? "转换返回成功，请核对异常日志与输出" : "XML 已生成，请在达芬奇：文件 → 导入 → 时间线");
                 }
                 // 不用成功 Toast 掩盖失败；取消请求即使较晚到达也不自动打开。
                 if (result.Success && !cancellation.IsCancellationRequested && options.OpenOutputAfterConvert)

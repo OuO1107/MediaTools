@@ -29,6 +29,7 @@ internal sealed class FirstFramePresenter : IDisposable
     private const uint GwOwner = 4;
     private const uint GaRoot = 2;
 
+    private readonly Window _window;
     private readonly nint _hwnd;
     private readonly DispatcherQueueTimer _timeout;
     private readonly DispatcherQueueTimer _reattach;
@@ -38,6 +39,7 @@ internal sealed class FirstFramePresenter : IDisposable
 
     internal FirstFramePresenter(Window window, DispatcherQueue queue)
     {
+        _window = window;
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
         _timeout = queue.CreateTimer();
         _timeout.Interval = TimeSpan.FromMilliseconds(2500);
@@ -84,7 +86,7 @@ internal sealed class FirstFramePresenter : IDisposable
         _releasing = true;
         try
         {
-            if (Application.Current is App && MainWindow.ActiveShell?.Content is UIElement content)
+            if (Application.Current is App && _window.Content is UIElement content)
                 await ElementCompositionPreview.GetElementVisual(content).Compositor.RequestCommitAsync();
             if (_disposed) return;
             DwmFlush();

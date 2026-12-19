@@ -7,6 +7,7 @@ using System.Linq;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core;
 using MediaTools.Services.PhotoLayout;
@@ -29,8 +30,21 @@ using Windows.System;
 
 namespace MediaTools.WinUI.Pages;
 
-public sealed partial class PhotoLayoutPage : Page
+public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 {
+    private IStudioShellHost? _shell;
+    private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
+    void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
+    private bool TryInitializePicker(object picker)
+    {
+        if (Shell is { } shell && shell.TryGetWindowHandle(out nint hwnd))
+        {
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            return true;
+        }
+        Feedback.Text = "窗口尚未就绪，暂时无法打开选择器。";
+        return false;
+    }
     private const double ImportGap = 40;
     private const double MinimumFrameSize = 8;
     private const double EdgeHitSize = 12;
@@ -189,7 +203,7 @@ public sealed partial class PhotoLayoutPage : Page
         if (missing > 0)
         {
             Feedback.Text = $"有 {missing} 张原图无法找到；点击对应照片上的“原图不可用”重新定位。";
-            MainWindow.ActiveShell?.ShowToast($"有 {missing} 张原图无法找到，可逐张重新定位。", ToastSeverity.Warning);
+            Shell?.ShowToast($"有 {missing} 张原图无法找到，可逐张重新定位。", ToastSeverity.Warning);
         }
         UpdateStatus();
     }
@@ -288,7 +302,7 @@ public sealed partial class PhotoLayoutPage : Page
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
             Feedback.Text = "导出设置未能自动保存：" + error.Message;
-            MainWindow.ActiveShell?.ShowToast("拼版导出设置未能保存。", ToastSeverity.Error, error.Message);
+            Shell?.ShowToast("拼版导出设置未能保存。", ToastSeverity.Error, error.Message);
         }
     }
 
@@ -376,12 +390,12 @@ public sealed partial class PhotoLayoutPage : Page
         if (_busy) return;
         var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
         picker.FileTypeFilter.Add("*");
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(MainWindow.ActiveShell!));
+        if (!TryInitializePicker(picker)) return;
         StorageFolder? folder = await picker.PickSingleFolderAsync();
         if (folder is null) return;
         if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(folder.Path))
         {
-            MainWindow.ActiveShell?.ShowToast("隔离模式不允许把拼版输出到测试目录外。", ToastSeverity.Warning);
+            Shell?.ShowToast("隔离模式不允许把拼版输出到测试目录外。", ToastSeverity.Warning);
             return;
         }
         _exportSettings.OutputDirectory = Path.GetFullPath(folder.Path);
@@ -423,12 +437,12 @@ public sealed partial class PhotoLayoutPage : Page
         if (photo is null) return;
         var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
         foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(MainWindow.ActiveShell!));
+        if (!TryInitializePicker(picker)) return;
         StorageFile? file = await picker.PickSingleFileAsync();
         if (file is null) return;
         if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(file.Path))
         {
-            MainWindow.ActiveShell?.ShowToast("隔离模式未接收测试目录外的照片。", ToastSeverity.Warning);
+            Shell?.ShowToast("隔离模式未接收测试目录外的照片。", ToastSeverity.Warning);
             return;
         }
         try
@@ -446,7 +460,7 @@ public sealed partial class PhotoLayoutPage : Page
         catch (Exception error)
         {
             Feedback.Text = "无法读取所选原图：" + error.Message;
-            MainWindow.ActiveShell?.ShowToast("重新定位失败。", ToastSeverity.Error, error.Message);
+            Shell?.ShowToast("重新定位失败。", ToastSeverity.Error, error.Message);
         }
     }
 
@@ -571,7 +585,7 @@ public sealed partial class PhotoLayoutPage : Page
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
             Feedback.Text = "水印设置未能自动保存：" + error.Message;
-            MainWindow.ActiveShell?.ShowToast("拼版水印设置未能保存。", ToastSeverity.Error, error.Message);
+            Shell?.ShowToast("拼版水印设置未能保存。", ToastSeverity.Error, error.Message);
         }
     }
 
@@ -587,7 +601,7 @@ public sealed partial class PhotoLayoutPage : Page
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
             Feedback.Text = "画布未能自动保存：" + error.Message;
-            MainWindow.ActiveShell?.ShowToast("拼版画布未能保存。", ToastSeverity.Error, error.Message);
+            Shell?.ShowToast("拼版画布未能保存。", ToastSeverity.Error, error.Message);
         }
     }
 
@@ -616,12 +630,12 @@ public sealed partial class PhotoLayoutPage : Page
             string[] paths = items.Select(item => item.Path).Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
             if (AppPaths.IsTestIsolationEnabled && paths.Any(path => !AppPaths.IsPathWithinTestRoot(path)))
             {
-                MainWindow.ActiveShell?.ShowToast("隔离模式未接收测试目录外的照片或文件夹。");
+                Shell?.ShowToast("隔离模式未接收测试目录外的照片或文件夹。");
                 return;
             }
             await ImportPathsAsync(paths);
         }
-        catch (Exception error) { MainWindow.ActiveShell?.ShowToast("无法读取拖入的照片或文件夹。", ToastSeverity.Warning, error.Message); }
+        catch (Exception error) { Shell?.ShowToast("无法读取拖入的照片或文件夹。", ToastSeverity.Warning, error.Message); }
         finally { deferral.Complete(); }
     }
 
@@ -629,7 +643,7 @@ public sealed partial class PhotoLayoutPage : Page
     {
         var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
         foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(MainWindow.ActiveShell!));
+        if (!TryInitializePicker(picker)) return;
         IReadOnlyList<StorageFile> files = await picker.PickMultipleFilesAsync();
         if (files.Count > 0) await ImportPathsAsync(files.Select(file => file.Path));
     }
@@ -638,7 +652,7 @@ public sealed partial class PhotoLayoutPage : Page
     {
         var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
         picker.FileTypeFilter.Add("*");
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(MainWindow.ActiveShell!));
+        if (!TryInitializePicker(picker)) return;
         StorageFolder? folder = await picker.PickSingleFolderAsync();
         if (folder is not null) await ImportPathsAsync([folder.Path]);
     }
@@ -651,7 +665,7 @@ public sealed partial class PhotoLayoutPage : Page
         string[] additions = files.Where(path => !known.Contains(path)).ToArray();
         if (additions.Length == 0)
         {
-            MainWindow.ActiveShell?.ShowToast(files.Length == 0 ? "没有找到支持的照片。" : "这些照片已经在当前画布中。");
+            Shell?.ShowToast(files.Length == 0 ? "没有找到支持的照片。" : "这些照片已经在当前画布中。");
             return;
         }
 
@@ -681,7 +695,7 @@ public sealed partial class PhotoLayoutPage : Page
         if (failures.Count > 0)
         {
             Feedback.Text = $"本次导入未添加；{failures.Count} 张照片无法读取尺寸。";
-            MainWindow.ActiveShell?.ShowToast(Feedback.Text, ToastSeverity.Warning, string.Join(Environment.NewLine, failures.Take(5)));
+            Shell?.ShowToast(Feedback.Text, ToastSeverity.Warning, string.Join(Environment.NewLine, failures.Take(5)));
             return;
         }
 
@@ -697,7 +711,7 @@ public sealed partial class PhotoLayoutPage : Page
                 ? validation.Message
                 : "新增照片与当前拼接不匹配，原来的照片和顺序没有改变。";
             if (!string.IsNullOrWhiteSpace(details)) Feedback.Text += " 不匹配：" + details;
-            MainWindow.ActiveShell?.ShowToast(Feedback.Text, ToastSeverity.Warning);
+            Shell?.ShowToast(Feedback.Text, ToastSeverity.Warning);
             return;
         }
 
@@ -1117,7 +1131,7 @@ public sealed partial class PhotoLayoutPage : Page
         if (_busy) return;
         var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
         foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(MainWindow.ActiveShell!));
+        if (!TryInitializePicker(picker)) return;
         StorageFile? file = await picker.PickSingleFileAsync();
         if (file is null) return;
         try
@@ -1137,7 +1151,7 @@ public sealed partial class PhotoLayoutPage : Page
         catch (Exception error)
         {
             Feedback.Text = "无法读取这张水印图片：" + error.Message;
-            MainWindow.ActiveShell?.ShowToast("水印图片读取失败。", ToastSeverity.Warning, error.Message);
+            Shell?.ShowToast("水印图片读取失败。", ToastSeverity.Warning, error.Message);
         }
     }
 
@@ -1737,7 +1751,7 @@ public sealed partial class PhotoLayoutPage : Page
         if (_photos.Count == 0 || !validation.IsCompatible)
         {
             Feedback.Text = validation.Message;
-            MainWindow.ActiveShell?.ShowToast("请先导入符合尺寸规则的照片。", ToastSeverity.Warning);
+            Shell?.ShowToast("请先导入符合尺寸规则的照片。", ToastSeverity.Warning);
             return;
         }
 
@@ -1755,7 +1769,8 @@ public sealed partial class PhotoLayoutPage : Page
         SetBusy(true);
         try
         {
-            using var task = MainWindow.ActiveShell!.Tasks.Begin("photolayout", "导出照片拼版");
+            using var task = Shell?.Tasks.Begin("photolayout", "导出照片拼版");
+            CancellationToken shutdown = task?.Shutdown ?? CancellationToken.None;
             Directory.CreateDirectory(outputDirectory);
             while (true)
             {
@@ -1771,8 +1786,8 @@ public sealed partial class PhotoLayoutPage : Page
                         staged.Add((temporary, destinations[index]));
                         Feedback.Text = "正在导出拼接图…";
                         var result = await Task.Run(async () => await _exporter.ExportAsync(
-                            selected, temporary, settings, watermark, task.Shutdown));
-                        task.Report(100,
+                            selected, temporary, settings, watermark, shutdown));
+                        task?.Report(100,
                             $"{Path.GetFileName(destinations[index])} · {result.Width}×{result.Height}px");
                     }
                     break;
@@ -1817,7 +1832,7 @@ public sealed partial class PhotoLayoutPage : Page
             }
             _selectedPhotoIds.Clear();
             Feedback.Text = $"已导出拼接图：{Path.GetFileName(generated[0])}。";
-            MainWindow.ActiveShell?.ShowToast("拼接图导出完成。", ToastSeverity.Success);
+            Shell?.ShowToast("拼接图导出完成。", ToastSeverity.Success);
             if (_exportSettings.OpenOutputFolder)
             {
                 try
@@ -1842,7 +1857,7 @@ public sealed partial class PhotoLayoutPage : Page
                 if (File.Exists(path)) File.Delete(path);
             Feedback.Text = generated.Count == 0 ? "导出失败：" + error.Message : $"已生成 {generated.Count} 张，后续导出失败：{error.Message}";
             if (generated.Count > 0) Feedback.Text = "导出失败，已撤销本批临时输出：" + error.Message;
-            MainWindow.ActiveShell?.ShowToast("照片拼版导出失败。", ToastSeverity.Error, error.Message);
+            Shell?.ShowToast("照片拼版导出失败。", ToastSeverity.Error, error.Message);
         }
         finally
         {

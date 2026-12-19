@@ -43,7 +43,7 @@ public sealed partial class SettingsPage
                 ParserCredentialsStatus.Text = _parserAuthStore.FallbackNotice is not null
                     ? $"账号已加密保存至备用目录（{_parserAuthStore.ActivePath}），将在解析时自动登录。"
                     : $"账号已加密保存在本机（{_parserAuthStore.ActivePath}），将在解析时自动登录。";
-                MainWindow.ActiveShell?.ShowToast(ParserCredentialsStatus.Text, ToastSeverity.Success);
+                Shell?.ShowToast(ParserCredentialsStatus.Text, ToastSeverity.Success);
             }
         }
         catch (Exception error)
