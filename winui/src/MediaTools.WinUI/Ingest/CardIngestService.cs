@@ -169,10 +169,50 @@ namespace MediaTools.WinUI.Ingest
                 return Path.Combine(pictures, "素材工作台", "收卡");
             }
         }
-        private const int CopyChunkBytes = 4 * 1024 * 1024;
-        // 小文件（< 2 MiB，如 Sony XML 边车/缩略图/照片）走 4 路并发减少 NTFS 元数据句柄开销；大视频保持单路 4 MB 双缓冲顺序读写避免寻道抖动。
+        private const int DefaultCopyChunkBytes = 4 * 1024 * 1024;
+        // 小文件（< 2 MiB，如 Sony XML 边车/缩略图/照片）走 4 路并发；大文件走可配置的 2/4 路动态补位队列。
         private const long SmallFileThresholdBytes = 2 * 1024 * 1024;
         private const int SmallFileMaxConcurrency = 4;
+        internal int CopyChunkBytes { get; set; } = DefaultCopyChunkBytes;
+        // 0=按目标盘自动选择：机械盘 1 路、固态盘 4 路、未知盘保守 2 路；非 0 为显式路数（1..8，自测与基准使用）。
+        internal int LargeFileParallelism { get; set; }
+
+        internal static int SelectLargeFileParallelism(int configured, bool? incursSeekPenalty)
+        {
+            if (configured > 0) return Math.Clamp(configured, 1, 8);
+            if (incursSeekPenalty == true) return 1;
+            return incursSeekPenalty == false ? 4 : 2;
+        }
+
+        private int ResolveLargeFileParallelism(string directory)
+            => SelectLargeFileParallelism(LargeFileParallelism, ProbeSeekPenalty(directory));
+
+        private static bool? ProbeSeekPenalty(string directory)
+        {
+            try
+            {
+                string? root = Path.GetPathRoot(Path.GetFullPath(directory));
+                if (string.IsNullOrEmpty(root) || root.Length < 3 || root[1] != ':') return null;
+                IntPtr handle = CreateFileW(@"\\.\" + root.TrimEnd('\\'), 0, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                if (handle == new IntPtr(-1)) return null;
+                try
+                {
+                    byte[] input = new byte[12];
+                    BitConverter.GetBytes((uint)7).CopyTo(input, 0);
+                    BitConverter.GetBytes((uint)0).CopyTo(input, 4);
+                    byte[] output = new byte[16];
+                    if (!DeviceIoControl(handle, 0x002D1400, input, input.Length, output, output.Length, out int returned, IntPtr.Zero)
+                        || returned < 9) return null;
+                    return output[8] != 0;
+                }
+                finally { CloseHandle(handle); }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                or DllNotFoundException or EntryPointNotFoundException or ArgumentException)
+            {
+                return null;
+            }
+        }
 
         private sealed class CopyBatchContext
         {
@@ -254,6 +294,18 @@ namespace MediaTools.WinUI.Ingest
         [DllImport("kernel32.dll", EntryPoint = "GetVolumeNameForVolumeMountPointW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetVolumeNameForVolumeMountPoint(string root, StringBuilder volumeName, uint capacity);
+
+        [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DeviceIoControl(IntPtr handle, uint code, byte[] input, int inputSize,
+            byte[] output, int outputSize, out int returned, IntPtr overlapped);
+
+        [DllImport("kernel32.dll", EntryPoint = "CloseHandle", ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CloseHandle(IntPtr handle);
 
         private static string ReadWindowsVolumeIdentity(string source)
         {
@@ -355,7 +407,8 @@ namespace MediaTools.WinUI.Ingest
                     lock (progressGate) progress(update with { BatchCopiedBytes = batch.CurrentCopiedBytes });
                 };
 
-                // 冷热分流：无同名冲突的小文件（< 2 MiB）先走 4 路并发，大视频及重名项走顺序 4 MB 双缓冲流水线，避免机械盘/SD 卡寻道抖动并保证同名冲突判定确定性。
+                // 无同名冲突的小文件继续 4 路并发；大文件按目标盘自动选路（HDD 1 / SSD 4 / 未知 2）动态补位；
+                // 同名项保留顺序执行，保证首个占用目标、后续冲突的判定稳定。
                 var destCounts = new Dictionary<string, int>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
                 foreach (var item in session.Files)
                 {
@@ -363,6 +416,7 @@ namespace MediaTools.WinUI.Ingest
                     destCounts[item.Destination] = destCounts.TryGetValue(item.Destination, out int c) ? c + 1 : 1;
                 }
                 var smallParallel = new List<(IngestFile File, int Slot)>();
+                var largeParallel = new List<(IngestFile File, int Slot)>();
                 var sequential = new List<(IngestFile File, int Slot)>();
                 for (int index = 0; index < session.Files.Count; index++)
                 {
@@ -371,6 +425,8 @@ namespace MediaTools.WinUI.Ingest
                     bool uniqueDest = destCounts.TryGetValue(item.Destination, out int count) && count == 1;
                     if (!item.IsDirectory && uniqueDest && item.SourceSize < SmallFileThresholdBytes)
                         smallParallel.Add((item, index + 1));
+                    else if (!item.IsDirectory && uniqueDest)
+                        largeParallel.Add((item, index + 1));
                     else
                         sequential.Add((item, index + 1));
                 }
@@ -381,35 +437,10 @@ namespace MediaTools.WinUI.Ingest
                 }
 
                 if (smallParallel.Count > 1)
-                {
-                    using var parallelCts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                    SourceCardChangedException? cardAbort = null;
-                    var parallelOptions = new ParallelOptions
-                    {
-                        MaxDegreeOfParallelism = SmallFileMaxConcurrency,
-                        CancellationToken = parallelCts.Token
-                    };
-                    try
-                    {
-                        await Parallel.ForEachAsync(smallParallel, parallelOptions, async (entry, ct) =>
-                        {
-                            try
-                            {
-                                await CopyOneAsync(session, entry.File, entry.Slot, safeProgress, ct, batch: batch).ConfigureAwait(false);
-                            }
-                            catch (SourceCardChangedException ex)
-                            {
-                                Interlocked.CompareExchange(ref cardAbort, ex, null);
-                                parallelCts.Cancel();
-                            }
-                        }).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (cardAbort is not null)
-                    {
-                        throw cardAbort;
-                    }
-                    if (cardAbort is not null) throw cardAbort;
-                }
+                    await CopyEntriesAsync(session, smallParallel, SmallFileMaxConcurrency, safeProgress, cancellation, batch).ConfigureAwait(false);
+
+                if (largeParallel.Count > 0)
+                    await CopyEntriesAsync(session, largeParallel, ResolveLargeFileParallelism(initial), safeProgress, cancellation, batch).ConfigureAwait(false);
 
                 foreach (var entry in sequential)
                 {
@@ -434,6 +465,48 @@ namespace MediaTools.WinUI.Ingest
             }
             return session;
         });
+
+        private async Task CopyEntriesAsync(IngestSession session, IReadOnlyList<(IngestFile File, int Slot)> entries,
+            int concurrency, Action<IngestProgress> safeProgress, CancellationToken cancellation, CopyBatchContext batch)
+        {
+            if (entries.Count == 0) return;
+            if (concurrency <= 1 || entries.Count == 1)
+            {
+                foreach (var entry in entries)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    await CopyOneAsync(session, entry.File, entry.Slot, safeProgress, cancellation, batch: batch).ConfigureAwait(false);
+                }
+                return;
+            }
+            using var parallelCts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            SourceCardChangedException? cardAbort = null;
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = concurrency,
+                CancellationToken = parallelCts.Token
+            };
+            try
+            {
+                await Parallel.ForEachAsync(entries, parallelOptions, async (entry, ct) =>
+                {
+                    try
+                    {
+                        await CopyOneAsync(session, entry.File, entry.Slot, safeProgress, ct, batch: batch).ConfigureAwait(false);
+                    }
+                    catch (SourceCardChangedException error)
+                    {
+                        Interlocked.CompareExchange(ref cardAbort, error, null);
+                        parallelCts.Cancel();
+                    }
+                }).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cardAbort is not null)
+            {
+                throw cardAbort;
+            }
+            if (cardAbort is not null) throw cardAbort;
+        }
 
         public Task RetryAsync(IngestSession session, IngestFile file,
             Action<IngestProgress> progress, CancellationToken cancellation) => Task.Run(async () =>
@@ -861,8 +934,9 @@ namespace MediaTools.WinUI.Ingest
                 {
                     stagedIdentity = IngestFileIdentity.Read(output.SafeFileHandle);
                     // 双缓冲异步流水线：读源卡与写目标盘并行重叠（4MB 对齐缓冲 + 预分配簇，去掉逐文件 FlushFileBuffers 磁盘停顿）。
+                    int configuredChunk = Math.Clamp(CopyChunkBytes, 65536, 64 * 1024 * 1024);
                     int chunkSize = file.SourceSize > 0
-                        ? (int)Math.Min(CopyChunkBytes, Math.Max(65536L, file.SourceSize))
+                        ? (int)Math.Min(configuredChunk, Math.Max(65536L, file.SourceSize))
                         : 65536;
                     byte[] readBuffer = ArrayPool<byte>.Shared.Rent(chunkSize);
                     byte[] writeBuffer = ArrayPool<byte>.Shared.Rent(chunkSize);

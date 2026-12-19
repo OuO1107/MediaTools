@@ -1,11 +1,15 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using MediaTools.Services.Gpu;
 #if MEDIATOOLS_BUNDLED_MEDIA
 using MediaTools.Services.Orientation;
@@ -17,13 +21,37 @@ namespace MediaTools.Modules.Sorter
 
     internal sealed class OrientationContentAnalyzer : IDisposable
     {
+        private const int MaxInferenceBatch = 8;
+        private const int BatchCoalesceMilliseconds = 3;
         private readonly OrientationSortOptions _options;
+        private readonly int _inferenceBatchSize;
         private readonly object _gate = new();
+        private readonly object _pendingGate = new();
+        private readonly Queue<PendingInference> _pending = new();
         private OnnxOrientationClassifier? _classifier;
+        private Thread? _inferenceThread;
         private bool _preflightDone;
         private string _preflightError = string.Empty;
+        private bool _disposeRequested;
+        private int _batchesRun;
+        private int _maxBatchSeen;
+#if MEDIATOOLS_BUNDLED_MEDIA
+        private FastKeyframeExtractor? _inProcessExtractor;
+#endif
 
-        internal OrientationContentAnalyzer(OrientationSortOptions options) => _options = options;
+        internal OrientationContentAnalyzer(OrientationSortOptions options)
+        {
+            _options = options;
+            _inferenceBatchSize = Math.Clamp(options.Workers, 1, MaxInferenceBatch);
+        }
+
+        private sealed class PendingInference
+        {
+            internal PendingInference(float[] input) => Input = input;
+            internal float[] Input { get; }
+            internal TaskCompletionSource<OrientationPrediction> Completion { get; } =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         internal OrientationContentResult Detect(string path, double durationSeconds, Func<bool>? isCancelled)
         {
@@ -31,28 +59,12 @@ namespace MediaTools.Modules.Sorter
             try
             {
                 if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
-                lock (_gate)
+                EnsurePreflight();
+                if (_preflightError.Length > 0)
                 {
-                    if (!_preflightDone)
-                    {
-                        try
-                        {
-                            string model = string.IsNullOrWhiteSpace(_options.OnnxModelPath)
-                                ? Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx") : _options.OnnxModelPath;
-                            _classifier = new OnnxOrientationClassifier(model, _options.EnableDirectMl, _options.Log);
-                        }
-                        catch (Exception error)
-                        {
-                            _preflightError = MediaTools.Core.AppPaths.IsTestIsolationEnabled ? error.GetBaseException().Message : error.Message;
-                        }
-                        _preflightDone = true;
-                    }
-                    if (_preflightError.Length > 0)
-                    {
-                        if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-                            throw new InvalidOperationException("隔离方向识别无法加载 ONNX 模型或运行库：" + _preflightError);
-                        return Unavailable(_preflightError);
-                    }
+                    if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                        throw new InvalidOperationException("隔离方向识别无法加载 ONNX 模型或运行库：" + _preflightError);
+                    return Unavailable(_preflightError);
                 }
                 if (!double.IsFinite(durationSeconds) || durationSeconds <= 0)
                     durationSeconds = ProbeDuration(path, isCancelled);
@@ -77,6 +89,47 @@ namespace MediaTools.Modules.Sorter
             catch (Exception error)
             {
                 return Unavailable("媒资解码/分析失败：" + error.GetBaseException().Message) with { FramesUsed = framesUsed };
+            }
+        }
+
+        private string ModelPath() => string.IsNullOrWhiteSpace(_options.OnnxModelPath)
+            ? Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx") : _options.OnnxModelPath;
+
+        private void EnsurePreflight()
+        {
+            lock (_gate)
+            {
+                if (_preflightDone) return;
+                _preflightDone = true;
+                int workers = Math.Clamp(_options.Workers, 1, 32);
+                try
+                {
+                    _classifier = new OnnxOrientationClassifier(ModelPath(), _options.EnableDirectMl, _options.Log);
+#if MEDIATOOLS_BUNDLED_MEDIA
+                    int decoderThreads = Math.Clamp(Environment.ProcessorCount / workers, 1, 4);
+                    if (FastKeyframeExtractor.LocateRuntime() is not null && InProcessMediaProbe.IsAvailable)
+                        _inProcessExtractor = new FastKeyframeExtractor(decoderThreads);
+                    _options.Log?.Invoke($"方向识别并发：workers={workers}; mode=single-session-batch; "
+                        + $"batch_size={_inferenceBatchSize}; directml={_classifier.UsedDirectMl}; "
+                        + $"inprocess_extract={_inProcessExtractor is not null}; decoder_threads={decoderThreads}");
+#else
+                    _options.Log?.Invoke($"方向识别并发：workers={workers}; mode=single-session-batch; "
+                        + $"batch_size={_inferenceBatchSize}; directml={_classifier.UsedDirectMl}; inprocess_extract=false");
+#endif
+                    if (_inferenceBatchSize > 1)
+                    {
+                        _inferenceThread = new Thread(InferenceLoop)
+                        {
+                            IsBackground = true,
+                            Name = "MediaTools-OrientationBatch"
+                        };
+                        _inferenceThread.Start();
+                    }
+                }
+                catch (Exception error)
+                {
+                    _preflightError = MediaTools.Core.AppPaths.IsTestIsolationEnabled ? error.GetBaseException().Message : error.Message;
+                }
             }
         }
 
@@ -141,13 +194,7 @@ namespace MediaTools.Modules.Sorter
 
         private OrientationPrediction PredictFrame(string path, double duration, double fraction, Func<bool>? isCancelled, ref int framesUsed)
         {
-            byte[] rgb =
-#if MEDIATOOLS_BUNDLED_MEDIA
-                !File.Exists(_options.FfmpegPath) && InProcessMediaProbe.IsAvailable
-                ? new FastKeyframeExtractor().Extract(path, fraction, isCancelled).Rgb
-                :
-#endif
-                ReadFrame(path, duration * fraction, isCancelled);
+            byte[] rgb = ExtractFrame(path, duration, fraction, isCancelled);
             framesUsed++; // 只统计实际取到的完整帧；后续投票失败也保留已完成的抽帧数。
             var normalized = new float[rgb.Length];
             float[] means = { 0.485f, 0.456f, 0.406f };
@@ -156,7 +203,118 @@ namespace MediaTools.Modules.Sorter
                 for (int channel = 0; channel < 3; channel++)
                     normalized[channel * 384 * 384 + pixel] = (rgb[pixel * 3 + channel] / 255f - means[channel]) / deviations[channel];
             if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
-            return _classifier!.Predict(normalized);
+            return PredictNormalized(normalized, isCancelled);
+        }
+
+        private OrientationPrediction PredictNormalized(float[] normalized, Func<bool>? isCancelled)
+        {
+            OnnxOrientationClassifier? classifier;
+            lock (_gate) classifier = _classifier;
+            if (classifier is null)
+                throw new InvalidOperationException(_preflightError.Length > 0 ? _preflightError : "方向识别会话尚未就绪。");
+            if (_inferenceBatchSize <= 1) return classifier.Predict(normalized);
+            var pending = new PendingInference(normalized);
+            lock (_pendingGate)
+            {
+                if (_disposeRequested) throw new ObjectDisposedException(nameof(OrientationContentAnalyzer));
+                _pending.Enqueue(pending);
+                Monitor.Pulse(_pendingGate);
+            }
+            Task<OrientationPrediction> task = pending.Completion.Task;
+            while (!task.IsCompleted)
+            {
+                if (isCancelled?.Invoke() == true)
+                {
+                    pending.Completion.TrySetCanceled();
+                    throw new OperationCanceledException();
+                }
+                try { task.Wait(25); }
+                catch (AggregateException error) when (error.InnerExceptions.Count == 1)
+                {
+                    ExceptionDispatchInfo.Capture(error.InnerExceptions[0]).Throw();
+                    throw;
+                }
+            }
+            return task.GetAwaiter().GetResult();
+        }
+
+        private void InferenceLoop()
+        {
+            var batch = new List<PendingInference>(_inferenceBatchSize);
+            while (true)
+            {
+                batch.Clear();
+                lock (_pendingGate)
+                {
+                    while (_pending.Count == 0 && !_disposeRequested)
+                        Monitor.Wait(_pendingGate);
+                    if (_pending.Count == 0 && _disposeRequested) return;
+                    long deadline = Stopwatch.GetTimestamp() + BatchCoalesceMilliseconds * Stopwatch.Frequency / 1000;
+                    while (_pending.Count < _inferenceBatchSize && !_disposeRequested)
+                    {
+                        double remainingMs = (deadline - Stopwatch.GetTimestamp()) * 1000.0 / Stopwatch.Frequency;
+                        if (remainingMs <= 0) break;
+                        Monitor.Wait(_pendingGate, Math.Max(1, (int)Math.Ceiling(remainingMs)));
+                    }
+                    while (batch.Count < _inferenceBatchSize && _pending.Count > 0)
+                    {
+                        PendingInference next = _pending.Dequeue();
+                        if (!next.Completion.Task.IsCompleted) batch.Add(next);
+                    }
+                }
+                if (batch.Count == 0) continue;
+                OnnxOrientationClassifier? classifier;
+                lock (_gate) classifier = _classifier;
+                if (classifier is null)
+                {
+                    foreach (PendingInference item in batch)
+                        item.Completion.TrySetException(new ObjectDisposedException(nameof(OrientationContentAnalyzer)));
+                    continue;
+                }
+                int batchCount = batch.Count;
+                Interlocked.Increment(ref _batchesRun);
+                UpdateMaxBatch(batchCount);
+                try
+                {
+                    OrientationPrediction[] predictions = batchCount == 1
+                        ? new[] { classifier.Predict(batch[0].Input) }
+                        : classifier.PredictBatch(batch.Select(item => item.Input).ToArray());
+                    for (int index = 0; index < batchCount; index++)
+                        batch[index].Completion.TrySetResult(predictions[index]);
+                }
+                catch (Exception error)
+                {
+                    foreach (PendingInference item in batch) item.Completion.TrySetException(error);
+                }
+            }
+        }
+
+        private void UpdateMaxBatch(int batchCount)
+        {
+            int observed = Volatile.Read(ref _maxBatchSeen);
+            while (batchCount > observed)
+            {
+                int previous = Interlocked.CompareExchange(ref _maxBatchSeen, batchCount, observed);
+                if (previous == observed) return;
+                observed = previous;
+            }
+        }
+
+        private byte[] ExtractFrame(string path, double duration, double fraction, Func<bool>? isCancelled)
+        {
+#if MEDIATOOLS_BUNDLED_MEDIA
+            FastKeyframeExtractor? extractor = _inProcessExtractor;
+            if (extractor is not null)
+            {
+                try { return extractor.Extract(path, fraction, isCancelled).Rgb; }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception error) when (File.Exists(_options.FfmpegPath))
+                {
+                    _options.Log?.Invoke("进程内抽帧失败，回退 FFmpeg：" + error.GetBaseException().Message);
+                }
+            }
+#endif
+            return ReadFrame(path, duration * fraction, isCancelled);
         }
 
         private byte[] ReadFrame(string path, double seconds, Func<bool>? isCancelled)
@@ -194,6 +352,27 @@ namespace MediaTools.Modules.Sorter
 
         private static OrientationContentResult Unavailable(string message) => new(null, 0, 0, "accurate mode unavailable: " + message);
 
-        public void Dispose() => _classifier?.Dispose();
+        public void Dispose()
+        {
+            Thread? inferenceThread;
+            lock (_pendingGate)
+            {
+                _disposeRequested = true;
+                Monitor.PulseAll(_pendingGate);
+            }
+            lock (_gate) inferenceThread = _inferenceThread;
+            inferenceThread?.Join(5000);
+            lock (_pendingGate)
+                while (_pending.Count > 0) _pending.Dequeue().Completion.TrySetCanceled();
+            OnnxOrientationClassifier? classifier;
+            lock (_gate)
+            {
+                _options.Log?.Invoke($"方向识别会话统计：mode=single-session-batch; batches={_batchesRun}; max_batch={_maxBatchSeen}");
+                classifier = _classifier;
+                _classifier = null;
+                _inferenceThread = null;
+            }
+            classifier?.Dispose();
+        }
     }
 }

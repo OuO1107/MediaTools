@@ -1,0 +1,752 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using MediaTools.Core;
+using MediaTools.Core.Settings;
+using MediaTools.Modules.Sorter;
+using MediaTools.Services.Orientation;
+using MediaTools.WinUI.Ingest;
+
+internal static partial class BugBatchABackendSelfTest
+{
+    private static int _acceptanceChecks;
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException("自测失败：" + message);
+        _acceptanceChecks++;
+        Console.WriteLine("PASS " + message);
+    }
+
+    private static string Sha256(string path)
+        => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+
+    private static string FindOnPath(string fileName)
+    {
+        string? path = Environment.GetEnvironmentVariable("PATH");
+        foreach (string candidate in (path ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string trimmed = candidate.Trim().Trim('"');
+            if (trimmed.Length == 0) continue;
+            string full = Path.Combine(trimmed, fileName);
+            if (File.Exists(full)) return Path.GetFullPath(full);
+        }
+        throw new FileNotFoundException("PATH 中找不到 " + fileName + "。");
+    }
+
+    private static async Task<(int ExitCode, string StdOut, string StdErr)> RunProcessAsync(
+        string fileName, IReadOnlyList<string> arguments, int timeoutMilliseconds)
+    {
+        var start = new ProcessStartInfo(fileName)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (string argument in arguments) start.ArgumentList.Add(argument);
+        using Process process = Process.Start(start) ?? throw new IOException("无法启动进程：" + fileName);
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(timeoutMilliseconds))
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            process.WaitForExit(3000);
+            throw new TimeoutException("进程超时：" + fileName);
+        }
+        return (process.ExitCode, await output.ConfigureAwait(false), await error.ConfigureAwait(false));
+    }
+
+    private static async Task<string> CreateTinyVideoAsync(string ffmpeg, string directory, string name, int width, int height)
+    {
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, name);
+        if (File.Exists(path)) File.Delete(path);
+        var result = await RunProcessAsync(ffmpeg, new[]
+        {
+            "-y", "-nostdin", "-v", "error", "-f", "lavfi", "-i", $"testsrc2=size={width}x{height}:rate=5",
+            "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", "-threads", "1", path
+        }, 30000).ConfigureAwait(false);
+        if (result.ExitCode != 0) throw new InvalidOperationException("生成测试视频失败：" + result.StdErr.Trim());
+        return path;
+    }
+
+    private static void ResetDirectory(string path)
+    {
+        if (!AppPaths.IsPathWithinTestRoot(path)) throw new InvalidOperationException("测试夹具路径越出 TestRoot：" + path);
+        if (Directory.Exists(path)) Directory.Delete(path, true);
+        Directory.CreateDirectory(path);
+    }
+
+    private static void WritePatternFile(string path, int length, int seed)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        byte[] buffer = new byte[1024 * 1024];
+        new Random(seed).NextBytes(buffer);
+        using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.SequentialScan);
+        long remaining = length;
+        while (remaining > 0)
+        {
+            int count = (int)Math.Min(buffer.Length, remaining);
+            output.Write(buffer, 0, count);
+            remaining -= count;
+        }
+    }
+
+    private static JsonElement ReadJson(string path)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        return document.RootElement.Clone();
+    }
+
+    private static void CheckNoCsv(string root)
+    {
+        string[] csv = Directory.GetFiles(root, "*.csv", SearchOption.AllDirectories);
+        Check(csv.Length == 0, "报告/素材目录不生成 CSV：" + root);
+    }
+
+    private sealed class ObservedStagingStream : FileStream
+    {
+        private readonly Action _onOpen;
+        private readonly Action _onClose;
+        private readonly int _delayMilliseconds;
+        private int _closed;
+
+        public ObservedStagingStream(string path, Action onOpen, Action onClose, int delayMilliseconds)
+            : base(path, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 0,
+                Options = FileOptions.Asynchronous | FileOptions.SequentialScan
+            })
+        {
+            _onOpen = onOpen;
+            _onClose = onClose;
+            _delayMilliseconds = delayMilliseconds;
+            _onOpen();
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_delayMilliseconds > 0) await Task.Delay(_delayMilliseconds, cancellationToken).ConfigureAwait(false);
+            await base.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            CloseOnce();
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            CloseOnce();
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
+
+        private void CloseOnce()
+        {
+            if (Interlocked.Exchange(ref _closed, 1) == 0) _onClose();
+        }
+    }
+
+    private sealed class ConcurrencyProbe
+    {
+        private readonly object _gate = new();
+        private readonly List<int> _starts = new();
+        private int _active;
+        private int _maxActive;
+        private int _completions;
+
+        public int MaxActive { get { lock (_gate) return _maxActive; } }
+        public int[] StartCompletionCounts { get { lock (_gate) return _starts.ToArray(); } }
+        public int Opens { get { lock (_gate) return _starts.Count; } }
+
+        public void OnOpen()
+        {
+            lock (_gate)
+            {
+                _starts.Add(_completions);
+                _active++;
+                if (_active > _maxActive) _maxActive = _active;
+            }
+        }
+
+        public void OnClose()
+        {
+            lock (_gate)
+            {
+                _active--;
+                _completions++;
+            }
+        }
+    }
+
+    private static async Task<int> SelfTestAsync(string[] args)
+    {
+        string testRoot = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "bugbatch-a-selftest-" + Guid.NewGuid().ToString("N")));
+        Directory.CreateDirectory(testRoot);
+        Environment.SetEnvironmentVariable("MEDIATOOLS_TEST_ROOT", testRoot);
+        Environment.SetEnvironmentVariable("MEDIATOOLS_SORTER_STATE", Path.Combine(testRoot, "sorter-state"));
+        Directory.CreateDirectory(Path.Combine(testRoot, "sorter-state"));
+        Directory.CreateDirectory(Path.Combine(testRoot, "Tools"));
+        File.WriteAllBytes(Path.Combine(testRoot, "Tools", "ffprobe.exe"), Array.Empty<byte>());
+        File.WriteAllBytes(Path.Combine(testRoot, "Tools", "ffmpeg.exe"), Array.Empty<byte>());
+
+        string? modelSource = null;
+        for (int index = 1; index + 1 < args.Length; index++)
+            if (args[index] == "--model") modelSource = Path.GetFullPath(args[index + 1]);
+        if (modelSource is null)
+        {
+            string local = Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx");
+            if (File.Exists(local)) modelSource = local;
+        }
+        string? modelPath = null;
+        if (modelSource is not null && File.Exists(modelSource))
+        {
+            modelPath = Path.Combine(testRoot, "Tools", "orientation.onnx");
+            File.Copy(modelSource, modelPath);
+        }
+
+        Console.WriteLine("SELFTEST_ROOT " + testRoot);
+        try
+        {
+            string ffmpeg = FindOnPath("ffmpeg.exe");
+            Console.WriteLine("SELFTEST_FFMPEG " + ffmpeg);
+            Console.WriteLine("SELFTEST_MODEL " + (modelPath ?? "(未提供，准确模式子项跳过)"));
+            await TestIngestParallelAsync(testRoot).ConfigureAwait(false);
+            TestDateFolder(testRoot);
+            await TestDateFolderServiceAsync(testRoot).ConfigureAwait(false);
+            await TestScanReuseAsync(testRoot, ffmpeg).ConfigureAwait(false);
+            await TestReportsAsync(testRoot, ffmpeg).ConfigureAwait(false);
+            await TestDeleteOriginalsSwitchAsync(testRoot, ffmpeg).ConfigureAwait(false);
+            await TestAccurateReuseAsync(testRoot, ffmpeg, modelPath).ConfigureAwait(false);
+            TestProductionReportPath();
+            Console.WriteLine("PASS_SELFTEST checks=" + _acceptanceChecks);
+            return 0;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MEDIATOOLS_TEST_ROOT", null);
+            Environment.SetEnvironmentVariable("MEDIATOOLS_SORTER_STATE", null);
+            try { if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true); }
+            catch (Exception error) { Console.WriteLine("WARN 清理自测目录失败：" + error.Message); }
+        }
+    }
+
+    private static async Task TestIngestParallelAsync(string testRoot)
+    {
+        Check(CardIngestService.SelectLargeFileParallelism(0, false) == 4, "SSD 自动选择 4 路");
+        Check(CardIngestService.SelectLargeFileParallelism(0, true) == 1, "机械盘自动选择 1 路（实测 1 路吞吐最优）");
+        Check(CardIngestService.SelectLargeFileParallelism(0, null) == 2, "未知磁盘自动保守 2 路");
+        Check(CardIngestService.SelectLargeFileParallelism(4, true) == 4 && CardIngestService.SelectLargeFileParallelism(16, false) == 8,
+            "显式路数生效且有上限");
+
+        string fixtureRoot = Path.Combine(testRoot, "ingest-parallel");
+        string source = Path.Combine(fixtureRoot, "source");
+        string destinationRoot = Path.Combine(fixtureRoot, "dest");
+        string dataRoot = Path.Combine(fixtureRoot, "data");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(destinationRoot);
+        var clock = new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.FromHours(8));
+        for (int index = 1; index <= 4; index++)
+            WritePatternFile(Path.Combine(source, $"big-{index}.mp4"), 3 * 1024 * 1024 + index * 17, index);
+
+        foreach (int parallelism in new[] { 2, 4 })
+        {
+            ResetDirectory(destinationRoot);
+            ResetDirectory(dataRoot);
+            var probe = new ConcurrencyProbe();
+            var service = new CardIngestService(destinationRoot, () => clock, _ => "card-A", path =>
+                new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024,
+                    FileOptions.Asynchronous | FileOptions.SequentialScan), dataDirectory: dataRoot,
+                createStagingStream: path => new ObservedStagingStream(path, probe.OnOpen, probe.OnClose, 8))
+            {
+                LargeFileParallelism = parallelism,
+                CopyChunkBytes = 1024 * 1024
+            };
+            IngestSession session = await service.StartAsync(source, service.GetDestination(clock), _ => { }, CancellationToken.None,
+                options: new IngestOptions(CopyAndSort: false)).ConfigureAwait(false);
+            Check(session.AllCopied && session.Files.Count == 4
+                && session.Files.All(file => File.Exists(file.Destination) && Sha256(file.Source) == Sha256(file.Destination)),
+                $"{parallelism} 路补位完整拷贝 4 个大文件且内容一致");
+            Check(probe.Opens == 4 && probe.MaxActive == parallelism,
+                $"{parallelism} 路大文件真实并发上限={probe.MaxActive}");
+            int[] starts = probe.StartCompletionCounts;
+            Check(starts.Length == 4 && starts.Skip(parallelism).All(completed => completed >= 1),
+                $"{parallelism} 路一路完成后自动补下一项");
+            Check(!Directory.EnumerateFiles(destinationRoot, "*.tmp", SearchOption.AllDirectories).Any(),
+                $"{parallelism} 路完成后无临时文件残留");
+        }
+
+        string conflictSource = Path.Combine(fixtureRoot, "conflict-source");
+        ResetDirectory(conflictSource);
+        WritePatternFile(Path.Combine(conflictSource, "a", "same.mp4"), 3 * 1024 * 1024, 11);
+        WritePatternFile(Path.Combine(conflictSource, "b", "same.mp4"), 3 * 1024 * 1024, 12);
+        ResetDirectory(destinationRoot);
+        ResetDirectory(dataRoot);
+        var conflictService = new CardIngestService(destinationRoot, () => clock, _ => "card-conflict", dataDirectory: dataRoot)
+        {
+            LargeFileParallelism = 4,
+            CopyChunkBytes = 1024 * 1024
+        };
+        IngestSession conflictSession = await conflictService.StartAsync(conflictSource, conflictService.GetDestination(clock), _ => { },
+            CancellationToken.None, options: new IngestOptions(CopyAndSort: false)).ConfigureAwait(false);
+        Check(conflictSession.Files.Count == 2 && conflictSession.Files[0].State == IngestState.Copied
+            && conflictSession.Files[1].State == IngestState.Conflict,
+            "并行补位下同名冲突按扫描顺序一个成功、一个冲突");
+        Check(Sha256(conflictSession.Files[0].Destination) == Sha256(conflictSession.Files[0].Source)
+            && conflictSession.Files[0].Destination == conflictSession.Files[1].Destination,
+            "同名冲突目标内容等于先到项、未覆盖也未产生半成品");
+        Check(!Directory.EnumerateFiles(destinationRoot, "*.tmp", SearchOption.AllDirectories).Any(), "同名冲突无临时文件残留");
+
+        ResetDirectory(destinationRoot);
+        ResetDirectory(dataRoot);
+        using var cancellation = new CancellationTokenSource();
+        var cancelService = new CardIngestService(destinationRoot, () => clock, _ => "card-cancel", path =>
+            new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan), dataDirectory: dataRoot,
+            createStagingStream: path => new ObservedStagingStream(path, () => { }, () => { }, 20))
+        {
+            LargeFileParallelism = 2,
+            CopyChunkBytes = 1024 * 1024
+        };
+        IngestSession cancelled = await cancelService.StartAsync(source, cancelService.GetDestination(clock), progress =>
+        {
+            if (progress.Phase == "拷贝" && progress.BytesCopied > 0) cancellation.Cancel();
+        }, cancellation.Token, options: new IngestOptions(CopyAndSort: false)).ConfigureAwait(false);
+        Check(cancelled.Cancelled && !cancelled.AllCopied && cancelled.Files.Any(file => file.State == IngestState.Cancelled),
+            "并行补位中途取消返回取消状态");
+        Check(!Directory.EnumerateFiles(destinationRoot, "*.tmp", SearchOption.AllDirectories).Any(), "并行取消清理临时文件");
+        foreach (IngestFile file in cancelled.Files)
+        {
+            if (file.State is IngestState.Copied or IngestState.Verified or IngestState.Verifying)
+                Check(File.Exists(file.Destination) && Sha256(file.Source) == Sha256(file.Destination), "取消前已发布文件完整");
+            else
+                Check(!File.Exists(file.Destination), "取消后未完成文件不得发布正式文件");
+        }
+
+        ResetDirectory(destinationRoot);
+        ResetDirectory(dataRoot);
+        string cardIdentity = "card-A";
+        bool switched = false;
+        var swapService = new CardIngestService(destinationRoot, () => clock, _ => cardIdentity, path =>
+            new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan), dataDirectory: dataRoot,
+            createStagingStream: path => new ObservedStagingStream(path, () => { }, () => { }, 15))
+        {
+            LargeFileParallelism = 2,
+            CopyChunkBytes = 1024 * 1024
+        };
+        IngestSession swapped = await swapService.StartAsync(source, swapService.GetDestination(clock), progress =>
+        {
+            if (progress.Phase == "拷贝" && progress.FileCompleted && !switched)
+            {
+                switched = true;
+                cardIdentity = "card-B";
+            }
+        }, CancellationToken.None, options: new IngestOptions(CopyAndSort: false)).ConfigureAwait(false);
+        Check(switched && swapped.SourceChanged && !swapped.AllCopied && swapped.Error.Contains("源卡身份", StringComparison.Ordinal),
+            "并行补位中换卡立即中止并标记源卡变化");
+        Check(swapped.CopiedCount is >= 1 and <= 2 && swapped.Files.Any(file => file.State is IngestState.Failed or IngestState.Cancelled),
+            "换卡后未开始项不再发布");
+        foreach (IngestFile file in swapped.Files.Where(file => file.State is not (IngestState.Copied or IngestState.Verified)))
+            Check(!File.Exists(file.Destination), "换卡中止后未完成项没有正式文件");
+    }
+
+    private static void TestDateFolder(string testRoot)
+    {
+        string automatic = Path.Combine(testRoot, "automatic", "2612", "261220");
+        string picked = Path.Combine(testRoot, "picked");
+        var plain = ProjectSuffixPath.Resolve(automatic, picked, string.Empty);
+        Check(plain.FinalPath == Path.Combine(picked, "2612", "261220")
+            && plain.ExplicitDestination == plain.FinalPath,
+            "自选文件夹内新建当天 YYMM/YYMMDD 日期夹");
+        var suffixed = ProjectSuffixPath.Resolve(automatic, picked, " 商业:TVC ");
+        Check(suffixed.FinalPath == Path.Combine(picked, "2612", "261220_商业_TVC")
+            && suffixed.ExplicitDestination == suffixed.FinalPath,
+            "自选日期夹后追加合法项目后缀");
+        Check(ProjectSuffixPath.Resolve(automatic, suffixed.FinalPath, "商业:TVC").FinalPath == suffixed.FinalPath,
+            "已带日期与后缀的自选目的地重复解析不叠加");
+        Check(ProjectSuffixPath.Resolve(automatic, Path.Combine(picked, "2612", "261220"), "商业:TVC").FinalPath == suffixed.FinalPath,
+            "自选日期夹解析幂等");
+        var auto = ProjectSuffixPath.Resolve(automatic, null, null);
+        Check(auto.FinalPath == automatic && auto.ExplicitDestination is null, "自动目的地保持原日期口径");
+        Check(ProjectSuffixPath.Resolve(automatic, null, "项目").FinalPath == automatic + "_项目", "自动目的地后缀行为保持兼容");
+    }
+
+    private static async Task TestDateFolderServiceAsync(string testRoot)
+    {
+        var clock = new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.FromHours(8));
+        string source = Path.Combine(testRoot, "date-source");
+        string destinationRoot = Path.Combine(testRoot, "date-out");
+        string dataRoot = Path.Combine(testRoot, "date-data");
+        string picked = Path.Combine(testRoot, "date-picked");
+        ResetDirectory(source);
+        ResetDirectory(destinationRoot);
+        ResetDirectory(dataRoot);
+        File.WriteAllText(Path.Combine(source, "photo.jpg"), "date-folder-fixture");
+        var service = new CardIngestService(destinationRoot, () => clock, _ => "date-card", dataDirectory: dataRoot);
+        string automatic = service.GetDestination(clock);
+        IngestDestination selected = ProjectSuffixPath.Resolve(automatic, picked, string.Empty);
+        IngestSession session = await service.StartAsync(source, selected.FinalPath, _ => { }, CancellationToken.None,
+            selected.ExplicitDestination, new IngestOptions(CopyAndSort: false)).ConfigureAwait(false);
+        Check(session.AllCopied && File.Exists(Path.Combine(selected.FinalPath, "photo.jpg")),
+            "真实收卡落入选定文件夹内的日期夹");
+        Check(!File.Exists(Path.Combine(picked, "photo.jpg"))
+            && Directory.GetFiles(picked, "*", SearchOption.TopDirectoryOnly).Length == 0,
+            "所选文件夹根目录不直接落素材");
+        Check(Directory.Exists(Path.Combine(picked, clock.ToString("yyMM", CultureInfo.InvariantCulture))),
+            "所选文件夹内按月/日层级建日期夹");
+    }
+
+    private static void PrepareExtensionFixture(string root)
+    {
+        ResetDirectory(root);
+        File.WriteAllBytes(Path.Combine(root, "alpha.jpg"), new byte[101]);
+        File.WriteAllBytes(Path.Combine(root, "beta.mp4"), new byte[202]);
+    }
+
+    private static SorterOptions ExtensionOptions(int workers = 2)
+        => new() { SortByOrientation = false, GroupMode = 1, Workers = workers, DeleteOriginalsAfterVerify = false };
+
+    private static SorterOptions FastOrientationOptions(bool deleteOriginals = false, int workers = 2)
+        => new()
+        {
+            SortByOrientation = true, OrientationMode = 0, GroupMode = 1, Workers = workers,
+            DeleteOriginalsAfterVerify = deleteOriginals
+        };
+
+    private static async Task<string[]> PrepareOrientationFixtureAsync(string testRoot, string ffmpeg)
+    {
+        string generated = Path.Combine(testRoot, "generated-videos");
+        string horizontal = await CreateTinyVideoAsync(ffmpeg, generated, "horizontal.mp4", 320, 180).ConfigureAwait(false);
+        string vertical = await CreateTinyVideoAsync(ffmpeg, generated, "vertical.mp4", 180, 320).ConfigureAwait(false);
+        string root = Path.Combine(testRoot, "SorterInput");
+        ResetDirectory(root);
+        string h = Path.Combine(root, "horizontal.mp4");
+        string v = Path.Combine(root, "vertical.mp4");
+        File.Copy(horizontal, h);
+        File.Copy(vertical, v);
+        return new[] { h, v };
+    }
+
+    private static async Task TestScanReuseAsync(string testRoot, string ffmpeg)
+    {
+        string root = Path.Combine(testRoot, "SorterInput");
+        var service = new SorterService();
+
+        PrepareExtensionFixture(root);
+        var options = ExtensionOptions();
+        var progress = new List<SortProgress>();
+        var logs = new List<string>();
+        ScanSummary scan = service.Scan(root, options, logs.Add, progress.Add);
+        Check(scan.TotalFiles == 2 && scan.Message.Length == 0, "后缀整理事前扫描返回 2 个素材");
+        progress.Clear();
+        logs.Clear();
+        SortResult moved = service.Run(root, options, progress.Add, logs.Add, () => false);
+        Check(moved.Success && moved.Copied == 2 && service.LastRunReusedPreScan,
+            "后缀整理点开始直接复用事前扫描计划");
+        Check(progress.Any(item => item.Message.Contains("复用事前扫描计划", StringComparison.Ordinal))
+            && !progress.Any(item => item.Message.Contains("后缀扫描完成", StringComparison.Ordinal)),
+            "后缀整理执行阶段无重新枚举");
+        Check(moved.Files.All(file => File.Exists(file.TargetPath)), "复用计划后文件实际移动到目标");
+
+        PrepareExtensionFixture(root);
+        service = new SorterService();
+        service.Scan(root, options, logs.Add);
+        File.WriteAllBytes(Path.Combine(root, "added.jpg"), new byte[303]);
+        SortResult added = service.Run(root, options, null, logs.Add, () => false);
+        Check(!added.Success && added.Message.Contains("重新扫描", StringComparison.Ordinal)
+            && File.Exists(Path.Combine(root, "alpha.jpg")) && File.Exists(Path.Combine(root, "added.jpg")),
+            "扫描后新增文件拒绝旧计划且不移动");
+
+        PrepareExtensionFixture(root);
+        service = new SorterService();
+        service.Scan(root, options, logs.Add);
+        File.Delete(Path.Combine(root, "alpha.jpg"));
+        SortResult deleted = service.Run(root, options, null, logs.Add, () => false);
+        Check(!deleted.Success && deleted.Message.Contains("重新扫描", StringComparison.Ordinal)
+            && File.Exists(Path.Combine(root, "beta.mp4")),
+            "扫描后删除文件拒绝旧计划且不移动");
+
+        PrepareExtensionFixture(root);
+        service = new SorterService();
+        service.Scan(root, options, logs.Add);
+        File.SetLastWriteTimeUtc(Path.Combine(root, "alpha.jpg"), DateTime.UtcNow.AddMinutes(2));
+        SortResult modified = service.Run(root, options, null, logs.Add, () => false);
+        Check(!modified.Success && modified.Message.Contains("重新扫描", StringComparison.Ordinal)
+            && File.Exists(Path.Combine(root, "alpha.jpg")),
+            "扫描后文件修改拒绝旧计划且不移动");
+
+        PrepareExtensionFixture(root);
+        service = new SorterService();
+        service.Scan(root, options, logs.Add);
+        File.Move(Path.Combine(root, "alpha.jpg"), Path.Combine(root, "renamed.jpg"));
+        SortResult renamed = service.Run(root, options, null, logs.Add, () => false);
+        Check(!renamed.Success && renamed.Message.Contains("重新扫描", StringComparison.Ordinal)
+            && File.Exists(Path.Combine(root, "renamed.jpg")),
+            "扫描后改名拒绝旧计划且不移动");
+
+        PrepareExtensionFixture(root);
+        service = new SorterService();
+        service.Scan(root, options, logs.Add);
+        SorterOptions changedOptions = ExtensionOptions(workers: 3);
+        SortResult changed = service.Run(root, changedOptions, null, logs.Add, () => false);
+        Check(changed.Success && !service.LastRunReusedPreScan && changed.Copied == 2,
+            "扫描与执行选项不一致时放弃缓存并重新枚举");
+
+        string[] videos = await PrepareOrientationFixtureAsync(testRoot, ffmpeg).ConfigureAwait(false);
+        service = new SorterService();
+        SorterOptions fast = FastOrientationOptions();
+        var orientationProgress = new List<SortProgress>();
+        ScanSummary directionScan = service.Scan(root, fast, logs.Add, orientationProgress.Add);
+        Check(directionScan.TotalFiles == 2
+            && directionScan.Files.Any(file => file.Category == MediaOrientation.Horizontal)
+            && directionScan.Files.Any(file => file.Category == MediaOrientation.Vertical),
+            "方向快速扫描识别横竖测试视频");
+        orientationProgress.Clear();
+        logs.Clear();
+        SortResult direction = service.Run(root, fast, orientationProgress.Add, logs.Add, () => false);
+        Check(direction.Success && direction.Copied == 2 && service.LastRunReusedPreScan,
+            "方向整理点开始直接复用事前扫描计划");
+        Check(direction.Files.All(file => File.Exists(file.TargetPath) && !File.Exists(file.Path))
+            && direction.Files.All(file => file.OriginalArchivePath.Length == 0),
+            "复用方向计划后完成快速移动");
+
+        await PrepareOrientationFixtureAsync(testRoot, ffmpeg).ConfigureAwait(false);
+        service = new SorterService();
+        service.Scan(root, fast, logs.Add);
+        File.SetLastWriteTimeUtc(videos[0], File.GetLastWriteTimeUtc(videos[0]).AddSeconds(4));
+        SortResult directionChanged = service.Run(root, fast, null, logs.Add, () => false);
+        Check(!directionChanged.Success && directionChanged.Message.Contains("重新扫描", StringComparison.Ordinal)
+            && File.Exists(videos[0]) && File.Exists(videos[1]),
+            "方向扫描后源文件变化拒绝旧计划且不移动");
+
+        await PrepareOrientationFixtureAsync(testRoot, ffmpeg).ConfigureAwait(false);
+        service = new SorterService();
+        string[] selected = { videos[0] };
+        service.Scan(root, fast, logs.Add, selectedFiles: selected);
+        SortResult selectedRun = service.Run(root, fast, null, logs.Add, () => false, selected);
+        Check(selectedRun.Success && selectedRun.Copied == 1 && service.LastRunReusedPreScan
+            && File.Exists(videos[1]),
+            "白名单事前扫描复用且不移动未选文件");
+    }
+
+    private static async Task TestReportsAsync(string testRoot, string ffmpeg)
+    {
+        string reportsRoot = SorterReportPaths.ReportsRoot;
+        string expectedRoot = Path.Combine(testRoot, "Roaming", "MediaTools", "reports");
+        Check(reportsRoot == expectedRoot, "隔离模式报告根目录映射到 TestRoot/Roaming/MediaTools/reports");
+        string today = SorterReportPaths.Today;
+        string expectedToday = Path.Combine(reportsRoot, DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
+        Check(today == expectedToday, "报告按当天日期文件夹存放");
+
+        string root = Path.Combine(testRoot, "SorterInput");
+        PrepareExtensionFixture(root);
+        var service = new SorterService();
+        SortResult extension = service.Run(root, ExtensionOptions(), null, _ => { }, () => false);
+        Check(extension.Success && extension.ReportPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+            && extension.MarkdownReportPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+            && Path.GetDirectoryName(extension.ReportPath) == today
+            && Path.GetDirectoryName(extension.MarkdownReportPath) == today,
+            "后缀整理输出 JSON 清单 + Markdown 报告到当天报告目录");
+        JsonElement extensionJson = ReadJson(extension.ReportPath);
+        Check(extensionJson.GetProperty("schema").GetString() == "mediatools.sorter.report.v1"
+            && extensionJson.GetProperty("kind").GetString() == "extension"
+            && extensionJson.GetProperty("summary").GetProperty("total").GetInt32() == 2,
+            "后缀整理 JSON 含 schema/kind/summary");
+        string extensionMd = File.ReadAllText(extension.MarkdownReportPath);
+        Check(extensionMd.StartsWith("# 素材整理报告", StringComparison.Ordinal)
+            && extensionMd.Contains("机器清单（JSON）", StringComparison.Ordinal),
+            "后缀整理 Markdown 为人类可读报告并关联 JSON");
+        CheckNoCsv(reportsRoot);
+        CheckNoCsv(root);
+        Check(!Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories).Any()
+            && !Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories).Any(),
+            "整理报告不写入素材文件夹");
+
+        await PrepareOrientationFixtureAsync(testRoot, ffmpeg).ConfigureAwait(false);
+        service = new SorterService();
+        SortResult direction = service.Run(root, FastOrientationOptions(), null, _ => { }, () => false);
+        Check(direction.Success && Path.GetDirectoryName(direction.ReportPath) == today
+            && Path.GetDirectoryName(direction.MarkdownReportPath) == today,
+            "方向整理报告同样落在当天报告目录");
+        JsonElement directionJson = ReadJson(direction.ReportPath);
+        Check(directionJson.GetProperty("kind").GetString() == "orientation"
+            && directionJson.GetProperty("undo_supported").GetBoolean()
+            && directionJson.GetProperty("manifest_path").GetString() == direction.ManifestPath,
+            "方向整理 JSON 声明撤销清单与撤销支持");
+        string manifestPath = directionJson.GetProperty("manifest_path").GetString()!;
+        JsonElement manifest = ReadJson(manifestPath);
+        Check(manifestPath.EndsWith("manifest.json", StringComparison.OrdinalIgnoreCase)
+            && manifest.GetProperty("State").GetString() == "Completed"
+            && manifest.GetProperty("Entries").GetArrayLength() == 2,
+            "撤销清单为 JSON 且记录完整动作");
+        string directionMd = File.ReadAllText(direction.MarkdownReportPath);
+        Check(directionMd.StartsWith("# 方向整理报告", StringComparison.Ordinal)
+            && directionMd.Contains("撤销清单（JSON）", StringComparison.Ordinal),
+            "方向整理 Markdown 为人类可读报告并关联 JSON 撤销清单");
+        CheckNoCsv(reportsRoot);
+        CheckNoCsv(root);
+
+        SortUndoResult undo = new SortUndoService().Undo(manifestPath, _ => { }, () => false);
+        Check(undo.Success && File.Exists(Path.Combine(root, "horizontal.mp4")) && File.Exists(Path.Combine(root, "vertical.mp4")),
+            "JSON 撤销清单可实际撤销方向整理");
+    }
+
+    private static async Task TestDeleteOriginalsSwitchAsync(string testRoot, string ffmpeg)
+    {
+        Check(!new SorterOptions().DeleteOriginalsAfterVerify, "删原文件开关默认关闭");
+        Check(OrientationSortOptions.FromSettings(new SorterOptions { DeleteOriginalsAfterVerify = true }).DeleteOriginalsAfterVerify
+            && !OrientationSortOptions.FromSettings(new SorterOptions { DeleteOriginalsAfterVerify = false }).DeleteOriginalsAfterVerify,
+            "设置中的删原文件开关原样透传到方向整理选项");
+
+        string root = Path.Combine(testRoot, "SorterInput");
+        string[] videos = await PrepareOrientationFixtureAsync(testRoot, ffmpeg).ConfigureAwait(false);
+        string[] originalHashes = videos.Select(Sha256).ToArray();
+        var service = new SorterService();
+        SorterOptions on = FastOrientationOptions(deleteOriginals: true);
+        ScanSummary scan = service.Scan(root, on, _ => { });
+        Check(scan.TotalFiles == 2 && File.Exists(videos[0]) && File.Exists(videos[1]),
+            "事前扫描开启删原文件也不删除源码文件");
+        SortResult preview = service.Preview(root, on, null, _ => { }, () => false);
+        Check(preview.DryRun && File.Exists(videos[0]) && File.Exists(videos[1]) && preview.ManifestPath.Length == 0,
+            "预览模式开启删原文件也不删除、不建撤销清单");
+
+        service = new SorterService();
+        service.Scan(root, on, _ => { });
+        SortResult applied = service.Run(root, on, null, _ => { }, () => false);
+        Check(applied.Success && applied.Copied == 2 && service.LastRunReusedPreScan,
+            "开关打开并校验通过时完成整理");
+        Check(!File.Exists(videos[0]) && !File.Exists(videos[1]), "开关打开且校验通过后删除视频原件");
+        for (int index = 0; index < videos.Length; index++)
+        {
+            MediaFile file = applied.Files.Single(item => item.Path == videos[index]);
+            Check(File.Exists(file.TargetPath) && Sha256(file.TargetPath) == originalHashes[index],
+                "删除原件后分类副本内容一致：" + Path.GetFileName(videos[index]));
+        }
+        JsonElement appliedReport = ReadJson(applied.ReportPath);
+        JsonElement appliedSummary = appliedReport.GetProperty("summary");
+        Check(appliedSummary.GetProperty("missing_or_bad").GetInt32() == 0
+            && appliedSummary.GetProperty("deleted").GetInt32() == 2
+            && appliedSummary.GetProperty("verified").GetInt32() == 2,
+            "报告记录校验 2 项通过且删除 2 个原件");
+        JsonElement appliedManifest = ReadJson(applied.ManifestPath);
+        Check(appliedManifest.GetProperty("Entries").EnumerateArray()
+            .Count(entry => entry.GetProperty("Kind").GetString() == "Delete" && entry.GetProperty("State").GetString() == "Applied") == 2,
+            "撤销清单以 JSON 记录两笔已确认删除");
+
+        await PrepareOrientationFixtureAsync(testRoot, ffmpeg).ConfigureAwait(false);
+        service = new SorterService();
+        SorterOptions off = FastOrientationOptions(deleteOriginals: false);
+        service.Scan(root, off, _ => { });
+        SortResult offResult = service.Run(root, off, null, _ => { }, () => false);
+        Check(offResult.Success && offResult.Copied == 2, "开关关闭时整理成功");
+        JsonElement offReport = ReadJson(offResult.ReportPath);
+        JsonElement offSummary = offReport.GetProperty("summary");
+        Check(offSummary.GetProperty("deleted").GetInt32() == 0
+            && offSummary.GetProperty("missing_or_bad").GetInt32() == 0,
+            "开关关闭时报告删除数为 0");
+        JsonElement offManifest = ReadJson(offResult.ManifestPath);
+        string[] offKinds = offManifest.GetProperty("Entries").EnumerateArray().Select(entry => entry.GetProperty("Kind").GetString() ?? string.Empty).ToArray();
+        Check(!offKinds.Contains("Delete") && offResult.Files.All(file => File.Exists(file.TargetPath)),
+            "开关关闭时不执行 Delete，原内容保留在目标位置");
+        Check(offResult.Files.All(file => !File.Exists(file.Path) && file.OriginalArchivePath.Length == 0),
+            "快速模式关闭开关沿用同卷移动，不误走删除路径");
+        await PrepareOrientationFixtureAsync(testRoot, ffmpeg).ConfigureAwait(false);
+        service = new SorterService();
+        ScanSummary badScan = service.Scan(root, on, _ => { });
+        MediaFile blocked = badScan.Files.Single(file => file.Path.EndsWith("vertical.mp4", StringComparison.OrdinalIgnoreCase));
+        Directory.CreateDirectory(Path.GetDirectoryName(blocked.TargetPath)!);
+        File.WriteAllBytes(blocked.TargetPath, new byte[7]);
+        byte[] blockedTargetBefore = File.ReadAllBytes(blocked.TargetPath);
+        SortResult blockedResult = service.Run(root, on, null, _ => { }, () => false);
+        Check(!blockedResult.Success, "存在校验坏项时整理不报成功");
+        JsonElement blockedReport = ReadJson(blockedResult.ReportPath ?? service.LastReportPath);
+        JsonElement blockedSummary = blockedReport.GetProperty("summary");
+        Check(blockedSummary.GetProperty("missing_or_bad").GetInt32() > 0
+            && blockedSummary.GetProperty("deleted").GetInt32() == 0,
+            "校验存在缺失/坏项时禁止删除任何原件");
+        Check(File.Exists(Path.Combine(root, "horizontal.mp4")) && File.Exists(Path.Combine(root, "vertical.mp4")),
+            "校验坏项场景两个视频原件均保留");
+        Check(File.ReadAllBytes(blocked.TargetPath).SequenceEqual(blockedTargetBefore),
+            "校验坏项场景不覆盖冲突目标");
+        Check(Path.GetDirectoryName(blocked.TargetPath) == Path.Combine(root, SortBatchNaming.BaseName(root) + "竖版素材"),
+            "方向整理按原名目录与分类夹生成目标");
+    }
+
+    private static async Task TestAccurateReuseAsync(string testRoot, string ffmpeg, string? modelPath)
+    {
+        if (modelPath is null || FastKeyframeExtractor.LocateRuntime() is null)
+        {
+            Console.WriteLine("SKIP 准确模式复用子项：缺少模型或 ffmpeg-shared 运行库");
+            return;
+        }
+        string root = Path.Combine(testRoot, "SorterInput");
+        await PrepareOrientationFixtureAsync(testRoot, ffmpeg).ConfigureAwait(false);
+        var options = new SorterOptions
+        {
+            SortByOrientation = true,
+            OrientationMode = 1,
+            GroupMode = 1,
+            Workers = 2,
+            EnableDirectMl = false,
+            OnnxModelPath = modelPath,
+            FfprobePath = Path.Combine(testRoot, "Tools", "ffprobe.exe"),
+            FfmpegPath = Path.Combine(testRoot, "Tools", "ffmpeg.exe")
+        };
+        var scanLogs = new List<string>();
+        var service = new SorterService();
+        ScanSummary scan = service.Scan(root, options, scanLogs.Add);
+        Check(scan.TotalFiles == 2 && scanLogs.Any(line => line.Contains("mode=single-session-batch", StringComparison.Ordinal))
+            && scanLogs.Any(line => line.Contains("batch_size=2", StringComparison.Ordinal)),
+            "准确模式按并发设置启用单会话批推理：" + string.Join(" | ", scanLogs.Where(line => line.Contains("方向识别", StringComparison.Ordinal))));
+        Check(scan.Files.All(file => file.FramesUsed > 0), "准确模式真实抽帧并推理");
+
+        var runLogs = new List<string>();
+        SortResult result = service.Run(root, options, null, runLogs.Add, () => false);
+        Check(service.LastRunReusedPreScan && result.ReportPath.Length > 0,
+            "准确模式点开始直接复用事前扫描计划");
+        Check(runLogs.Any(line => line.Contains("batches=0", StringComparison.Ordinal))
+            && !runLogs.Any(line => line.Contains("方向识别并发：", StringComparison.Ordinal)),
+            "准确模式复用计划时未重新初始化或运行 ONNX 推理");
+    }
+
+    private static void TestProductionReportPath()
+    {
+        string exe = Environment.ProcessPath ?? throw new InvalidOperationException("无法定位当前测试进程。");
+        var start = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        start.ArgumentList.Add("report-path-probe");
+        start.Environment.Remove("MEDIATOOLS_TEST_ROOT");
+        start.Environment.Remove("MEDIATOOLS_SORTER_STATE");
+        using Process process = Process.Start(start) ?? throw new IOException("无法启动报告路径探针。");
+        string output = process.StandardOutput.ReadToEnd().Trim();
+        string error = process.StandardError.ReadToEnd().Trim();
+        process.WaitForExit(10000);
+        string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "MediaTools", "reports", DateTimeOffset.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
+        Check(process.ExitCode == 0 && string.Equals(output, expected, StringComparison.OrdinalIgnoreCase),
+            "正式模式报告路径为 %AppData%/MediaTools/reports/<日期>" + (error.Length > 0 ? "：" + error : string.Empty));
+    }
+}

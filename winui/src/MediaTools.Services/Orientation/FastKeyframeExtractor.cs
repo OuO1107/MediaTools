@@ -14,10 +14,14 @@ public sealed record KeyframeResult(int Width, int Height, byte[] Rgb, double Ti
 public sealed unsafe class FastKeyframeExtractor
 {
     private readonly string? _runtimeDirectory;
+    private readonly int _decoderThreads;
     private static readonly string[] Libraries = { "avcodec-62.dll", "avformat-62.dll", "avutil-60.dll", "swscale-9.dll", "swresample-6.dll" };
 
-    public FastKeyframeExtractor()
+    public FastKeyframeExtractor() : this(0) { }
+
+    public FastKeyframeExtractor(int decoderThreads)
     {
+        _decoderThreads = decoderThreads > 0 ? decoderThreads : Math.Clamp(Environment.ProcessorCount / 4, 1, 4);
         _runtimeDirectory = LocateRuntime();
     }
 
@@ -57,7 +61,7 @@ public sealed unsafe class FastKeyframeExtractor
             if (codec == null || ffmpeg.avcodec_parameters_to_context(codec, stream->codecpar) < 0)
                 throw new IOException("无法创建视频解码上下文。");
             codec->flags2 |= ffmpeg.AV_CODEC_FLAG2_FAST;
-            codec->skip_frame = AVDiscard.AVDISCARD_NONKEY;
+            codec->thread_count = _decoderThreads;
             codec->skip_loop_filter = AVDiscard.AVDISCARD_ALL;
             status = ffmpeg.avcodec_open2(codec, decoder, &options);
             if (status < 0) throw new IOException("无法打开视频解码器：" + status);
@@ -99,8 +103,15 @@ public sealed unsafe class FastKeyframeExtractor
                     if (draining) break;
                     continue;
                 }
-                if (status < 0) throw new IOException("解码关键帧失败：" + status);
+                if (status < 0) throw new IOException("解码视频帧失败：" + status);
                 {
+                    long frameTimestamp = frame->best_effort_timestamp != ffmpeg.AV_NOPTS_VALUE
+                        ? frame->best_effort_timestamp : frame->pts;
+                    if (frameTimestamp != ffmpeg.AV_NOPTS_VALUE && frameTimestamp + 1 < target)
+                    {
+                        ffmpeg.av_frame_unref(frame);
+                        continue;
+                    }
                     AVPixelFormat sourceFormat = (AVPixelFormat)frame->format;
                     AVPixelFormat scaleFormat = sourceFormat switch
                     {
@@ -131,7 +142,7 @@ public sealed unsafe class FastKeyframeExtractor
                 }
             }
             if (cancelled?.Invoke() == true) throw new OperationCanceledException();
-            throw new IOException("目标位置未解出关键帧。");
+            throw new IOException("目标位置未解出视频帧。");
         }
         finally
         {

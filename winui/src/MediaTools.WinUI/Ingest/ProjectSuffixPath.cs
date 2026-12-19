@@ -26,19 +26,69 @@ namespace MediaTools.WinUI.Ingest
 
         public static IngestDestination Resolve(string automaticDestination, string? customDestination, string? suffix)
         {
-            string basePath = customDestination ?? automaticDestination;
-            if (!Path.IsPathFullyQualified(basePath)) throw new ArgumentException("目的地必须是完整路径。", nameof(customDestination));
-            basePath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(basePath));
+            if (!Path.IsPathFullyQualified(automaticDestination)) throw new ArgumentException("自动目的地必须是完整路径。", nameof(automaticDestination));
+            string automatic = Path.TrimEndingDirectorySeparator(Path.GetFullPath(automaticDestination));
+            string automaticMonth = Path.GetFileName(Path.GetDirectoryName(automatic) ?? string.Empty);
+            string automaticDay = Path.GetFileName(automatic);
+            bool automaticHasDate = IsDigits(automaticMonth, 4) && IsDigits(automaticDay, 6);
             string safe = Sanitize(suffix);
-            string final = basePath;
-            if (safe.Length > 0)
+            if (customDestination is null)
             {
-                // 盘根没有可追加的文件夹名；在该盘根下建立项目文件夹。
-                final = Path.GetFileName(basePath).Length == 0
-                    ? Path.Combine(basePath, IsReservedName(safe) ? "_" + safe : safe) : basePath + "_" + safe;
-                if (Path.GetFileName(final).Length > 255) throw new ArgumentException("项目名称过长，请缩短后缀。", nameof(suffix));
+                string final = automatic;
+                if (safe.Length > 0)
+                {
+                    // 盘根没有可追加的文件夹名；在该盘根下建立项目文件夹。
+                    final = Path.GetFileName(automatic).Length == 0
+                        ? Path.Combine(automatic, IsReservedName(safe) ? "_" + safe : safe) : automatic + "_" + safe;
+                    if (Path.GetFileName(final).Length > 255) throw new ArgumentException("项目名称过长，请缩短后缀。", nameof(suffix));
+                }
+                return new(final, safe.Length > 0 ? final : null);
             }
-            return new(final, customDestination is not null || safe.Length > 0 ? final : null);
+            if (!Path.IsPathFullyQualified(customDestination)) throw new ArgumentException("目的地必须是完整路径。", nameof(customDestination));
+            string selected = Path.TrimEndingDirectorySeparator(Path.GetFullPath(customDestination));
+            if (IsResolvedDateDestination(selected))
+            {
+                string leaf = Path.GetFileName(selected);
+                if (safe.Length > 0 && IsDigits(leaf, 6))
+                {
+                    string withSuffix = selected + "_" + safe;
+                    if (Path.GetFileName(withSuffix).Length > 255) throw new ArgumentException("项目名称过长，请缩短后缀。", nameof(suffix));
+                    return new(withSuffix, withSuffix);
+                }
+                // 已带日期与项目后缀的完整目的地原样复用，重拷或重复解析不叠加后缀。
+                return new(selected, selected);
+            }
+            string finalPath = selected;
+            if (automaticHasDate)
+            {
+                string dayName = automaticDay + (safe.Length > 0 ? "_" + safe : string.Empty);
+                if (dayName.Length > 255) throw new ArgumentException("项目名称过长，请缩短后缀。", nameof(suffix));
+                finalPath = Path.Combine(selected, automaticMonth, dayName);
+            }
+            else if (safe.Length > 0)
+            {
+                finalPath = Path.GetFileName(selected).Length == 0
+                    ? Path.Combine(selected, IsReservedName(safe) ? "_" + safe : safe) : selected + "_" + safe;
+                if (Path.GetFileName(finalPath).Length > 255) throw new ArgumentException("项目名称过长，请缩短后缀。", nameof(suffix));
+            }
+            return new(finalPath, finalPath);
+        }
+
+        private static bool IsDigits(string value, int length)
+        {
+            if (value.Length != length) return false;
+            foreach (char character in value)
+                if (character < '0' || character > '9') return false;
+            return true;
+        }
+
+        private static bool IsResolvedDateDestination(string path)
+        {
+            string leaf = Path.GetFileName(path);
+            string parent = Path.GetFileName(Path.GetDirectoryName(path) ?? string.Empty);
+            if (!IsDigits(parent, 4)) return false;
+            if (IsDigits(leaf, 6)) return true;
+            return leaf.Length > 7 && IsDigits(leaf[..6], 6) && leaf[6] == '_';
         }
 
         private static bool IsReservedName(string name)

@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -55,16 +56,29 @@ internal static class Stage3IngestSelfTest
             "后缀最终路径同时进入服务显式目的地参数");
         Check(Path.GetDirectoryName(project.FinalPath) == Path.GetDirectoryName(automatic), "后缀只改变最后一级文件夹");
         string custom = Path.Combine(fixture, "custom");
+        string month = clock.ToString("yyMM", CultureInfo.InvariantCulture);
+        string dayName = clock.ToString("yyMMdd", CultureInfo.InvariantCulture);
+        string datedCustom = Path.Combine(custom, month, dayName);
         var selected = ProjectSuffixPath.Resolve(automatic, custom + Path.DirectorySeparatorChar, "商业:TVC");
-        Check(selected.FinalPath == custom + "_商业_TVC" && selected.ExplicitDestination == selected.FinalPath, "自选目的地也追加合法后缀");
-        Check(ProjectSuffixPath.Resolve(automatic, custom, "").ExplicitDestination == custom, "自选目的地空后缀保持原路径");
+        Check(selected.FinalPath == datedCustom + "_商业_TVC" && selected.ExplicitDestination == selected.FinalPath,
+            "自选目的地内先建当天日期夹，再追加合法后缀");
+        Check(ProjectSuffixPath.Resolve(automatic, custom, "").FinalPath == datedCustom
+            && ProjectSuffixPath.Resolve(automatic, custom, "").ExplicitDestination == datedCustom,
+            "自选目的地空后缀也落在所选文件夹内的当天日期夹");
+        Check(ProjectSuffixPath.Resolve(automatic, selected.FinalPath, "商业:TVC").FinalPath == selected.FinalPath,
+            "已带日期和项目后缀的自选目的地重复解析不叠加后缀");
+        Check(ProjectSuffixPath.Resolve(automatic, datedCustom, "商业:TVC").FinalPath == selected.FinalPath,
+            "自选日期夹解析与自动日期口径一致");
         string volumeRoot = Path.GetPathRoot(automatic)!;
         var volumeTarget = ProjectSuffixPath.Resolve(automatic, volumeRoot, "项目");
-        Check(volumeTarget.FinalPath == Path.Combine(volumeRoot, "项目") && Path.IsPathFullyQualified(volumeTarget.FinalPath),
-            "盘根目的地创建项目子文件夹，保持绝对路径");
+        Check(volumeTarget.FinalPath == Path.Combine(volumeRoot, month, dayName + "_项目")
+            && Path.IsPathFullyQualified(volumeTarget.FinalPath),
+            "盘根目的地也在所选盘根内创建日期夹，保持绝对路径");
+        string plainAutomatic = Path.Combine(fixture, "output");
         foreach (string reserved in new[] { "CON", "nul.txt", "COM1", "LPT²" })
-            Check(ProjectSuffixPath.Resolve(automatic, volumeRoot, reserved).FinalPath == Path.Combine(volumeRoot, "_" + reserved),
-                "盘根目的地避开 Windows 保留名称：" + reserved);
+            Check(ProjectSuffixPath.Resolve(plainAutomatic, volumeRoot, reserved).FinalPath
+                == Path.Combine(volumeRoot, "_" + reserved),
+                "无日期口径的盘根目的地避开 Windows 保留名称：" + reserved);
         Check(ProjectSuffixPath.Resolve(automatic, null, "CON").FinalPath == automatic + "_CON", "日期目录追加保留名称不多加分隔符");
         bool rejectedRelative = false;
         try { ProjectSuffixPath.Resolve(automatic, "relative-path", "项目"); }

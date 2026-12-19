@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -152,5 +153,66 @@ namespace MediaTools.Modules.Sorter
 
         /// <summary>快速模式位置记录目录。</summary>
         public static string Locations(string root) => StateDirectory(root, "locations");
+    }
+
+    /// <summary>
+    /// 整理报告统一落盘位置：<c>%APPDATA%\MediaTools\reports\yyyyMMdd\</c>。
+    /// 隔离自测映射到 <c>TestRoot\Roaming\MediaTools\reports</c>，不会污染真实 AppData，也不写入素材目录。
+    /// </summary>
+    public static class SorterReportPaths
+    {
+        public const string FolderName = "reports";
+
+        public static string ReportsRoot
+        {
+            get
+            {
+                string appData = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                    ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Roaming")
+                    : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                if (string.IsNullOrWhiteSpace(appData))
+                    throw new IOException("无法定位 AppData 目录，整理报告未生成。");
+                return Check(Path.Combine(appData, "MediaTools", FolderName));
+            }
+        }
+
+        public static string ForDate(DateTimeOffset date) =>
+            Check(Path.Combine(ReportsRoot, date.ToString("yyyyMMdd", CultureInfo.InvariantCulture)));
+
+        public static string Today => ForDate(DateTimeOffset.Now);
+
+        public static string EnsureToday() => EnsureDirectory(Today);
+
+        public static string EnsureDirectory(string directory)
+        {
+            directory = Check(directory);
+            Directory.CreateDirectory(directory);
+            return Check(directory);
+        }
+
+        public static string NewPath(string directory, string prefix, string extension)
+        {
+            string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)
+                + "_" + Guid.NewGuid().ToString("N");
+            return Check(Path.Combine(directory, prefix + "_" + stamp + extension));
+        }
+
+        internal static string Check(string path)
+        {
+            string full = SortManifestStore.AbsolutePath(path);
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                return SortManifestStore.CheckPath(global::MediaTools.Core.AppPaths.TestRoot, full, allowBatch: true);
+            for (string? current = full; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+            {
+                try
+                {
+                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("报告路径经过重解析点：" + current);
+                }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+            }
+            return full;
+        }
     }
 }

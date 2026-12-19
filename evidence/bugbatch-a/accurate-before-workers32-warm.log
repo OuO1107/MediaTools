@@ -1,0 +1,4 @@
+run=1 elapsed=4471ms visual=90165ms frames=30 files=30 review=0 errors=0
+run=2 elapsed=4297ms visual=95818ms frames=30 files=30 review=0 errors=0
+run=3 elapsed=3707ms visual=85902ms frames=30 files=30 review=0 errors=0
+WROTE C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-a-backend\evidence\bugbatch-a\accurate-before-workers32-warm.json

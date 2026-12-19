@@ -33,12 +33,10 @@ namespace MediaTools.Modules.Sorter
                     header.DisplayHeight > 0 ? header.DisplayHeight : header.Height, string.Empty)
                     { InProcess = true, DurationSeconds = header.DurationSeconds };
 #if MEDIATOOLS_BUNDLED_MEDIA
-            if (!File.Exists(ffprobe) && InProcessMediaProbe.IsAvailable)
+            if (InProcessMediaProbe.TryProbe(path, out var stream))
             {
-                if (InProcessMediaProbe.TryProbe(path, out var stream))
-                    return new OrientationMetadata(stream.Width, stream.Height, stream.Rotation, stream.DisplayWidth, stream.DisplayHeight, string.Empty)
-                        { DurationSeconds = stream.DurationSeconds, InProcess = true };
-                return new OrientationMetadata(null, null, 0, null, null, stream.Error ?? "无法读取视频方向，请人工确认。") { InProcess = true };
+                return new OrientationMetadata(stream.Width, stream.Height, stream.Rotation, stream.DisplayWidth, stream.DisplayHeight, string.Empty)
+                    { DurationSeconds = stream.DurationSeconds, InProcess = true };
             }
 #endif
             try

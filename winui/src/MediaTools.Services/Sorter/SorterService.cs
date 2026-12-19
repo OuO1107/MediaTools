@@ -7,6 +7,8 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using MediaTools.Core;
 using MediaTools.Core.Platform;
@@ -22,7 +24,11 @@ namespace MediaTools.Modules.Sorter
         public string LastManifestPath { get; private set; } = string.Empty;
         public string LastReportPath { get; private set; } = string.Empty;
         public string LastMarkdownReportPath { get; private set; } = string.Empty;
+        /// <summary>最近一次执行是否直接复用事前扫描计划（没有重新枚举或识别）。</summary>
+        public bool LastRunReusedPreScan { get; private set; }
         private readonly object _countsGate = new();
+        private readonly object _scanCacheGate = new();
+        private ScanPlanCache _scanCache;
         private int[] _lastLiveCounts = new int[5];
         public int[] LastLiveCounts { get { lock (_countsGate) return (int[])_lastLiveCounts.Clone(); } }
 
@@ -65,6 +71,7 @@ namespace MediaTools.Modules.Sorter
             IEnumerable<string> selectedFiles = null)
         {
             RequireIsolatedInputRoot(root);
+            ClearScanCache();
             var summary = new ScanSummary();
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
             {
@@ -72,10 +79,12 @@ namespace MediaTools.Modules.Sorter
                 return summary;
             }
             var errors = new List<string>();
-            var allowed = selectedFiles == null ? null : new HashSet<string>(selectedFiles.Select(Path.GetFullPath), PathComparer);
-            var files = options.SortByOrientation
-                ? new OrientationSortService().Identify(root, DirectionOptions(options, log), allowed,
-                    value => ReportDirection(value, progress), isCancelled).Select(ProjectPlan).ToList()
+            string[] selectedArray = selectedFiles?.ToArray();
+            var allowed = selectedArray == null ? null : new HashSet<string>(selectedArray.Select(Path.GetFullPath), PathComparer);
+            List<OrientationSortPlan> directionPlans = null;
+            List<MediaFile> files = options.SortByOrientation
+                ? (directionPlans = new OrientationSortService().Identify(root, DirectionOptions(options, log), allowed,
+                    value => ReportDirection(value, progress), isCancelled).ToList()).Select(ProjectPlan).ToList()
                 : Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, errors);
             summary.Files.AddRange(files);
             summary.TotalFiles = files.Count;
@@ -92,6 +101,36 @@ namespace MediaTools.Modules.Sorter
                 });
             // 既有整理页把非空 Message 当作扫描失败；正常说明只写日志。
             summary.Message = errors.Count > 0 ? "枚举失败：" + string.Join("；", errors) : string.Empty;
+            if (errors.Count == 0)
+            {
+                var stamps = new Dictionary<string, ScanStamp>(PathComparer);
+                bool complete = true;
+                IEnumerable<string> planned = directionPlans != null
+                    ? directionPlans.Select(plan => plan.Source)
+                    : files.Select(file => file.Path);
+                foreach (string path in planned)
+                {
+                    ScanStamp? stamp = CaptureStamp(path);
+                    if (stamp is null) { complete = false; break; }
+                    stamps[path] = stamp.Value;
+                }
+                if (complete)
+                {
+                    lock (_scanCacheGate)
+                    {
+                        _scanCache = new ScanPlanCache
+                        {
+                            Root = NormalizeCacheRoot(root),
+                            Options = BuildScanOptionsKey(options),
+                            Selected = NormalizeSelection(selectedArray),
+                            Orientation = options.SortByOrientation,
+                            DirectionPlans = directionPlans?.ToList() ?? new List<OrientationSortPlan>(),
+                            ExtensionFiles = directionPlans == null ? files.Select(CloneMediaFile).ToList() : new List<MediaFile>(),
+                            Stamps = stamps
+                        };
+                    }
+                }
+            }
             log?.Invoke((options.SortByOrientation ? "按方向扫描" : "按后缀扫描") + $"：{files.Count} 个素材。" + summary.Message);
             return summary;
         }
@@ -135,22 +174,55 @@ namespace MediaTools.Modules.Sorter
                         || Path.GetFullPath(root).StartsWith(card + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
                 if (!cardBatch) RequireIsolatedInputRoot(root);
                 // 写入前同时核对分批目录和报告目录，不能在文件已移动后才发现状态路径越界。
-                _ = SorterStatePaths.Reports(root);
+                _ = SorterReportPaths.Today;
                 _ = options.SortByOrientation ? SorterStatePaths.Batches(root) : SorterStatePaths.Locations(root);
                 if (onlyFiles != null)
                     foreach (string path in onlyFiles) SortManifestStore.CheckPath(root, path);
             }
             LastManifestPath = LastReportPath = LastMarkdownReportPath = options.LastManifestPath = string.Empty;
+            LastRunReusedPreScan = false;
             lock (_countsGate) _lastLiveCounts = new int[5];
-            if (options.SortByOrientation) return RunDirection(root, options, progress, log, isCancelled, onlyFiles, options.DryRun);
+            // 预览只读，不消费事前扫描计划，避免“扫描→预览→开始”被迫重扫。
+            ScanPlanCache cache = options.DryRun ? null : TakeMatchingScanCache(root, options, onlyFiles);
+            if (options.SortByOrientation)
+            {
+                if (!options.DryRun && cache != null)
+                {
+                    string problem = ValidateScanCache(cache, options);
+                    if (problem.Length > 0)
+                        return new SortResult { Success = false, Message = problem };
+                    LastRunReusedPreScan = true;
+                }
+                return RunDirection(root, options, progress, log, isCancelled, onlyFiles, options.DryRun,
+                    options.DryRun ? null : cache?.DirectionPlans);
+            }
             if (options.DryRun) return Preview(root, options, progress, log, isCancelled);
             root = SortManifestStore.CanonicalRoot(root);
             var result = new ExtensionSortResult();
+            if (cache != null)
+            {
+                string problem = ValidateScanCache(cache, options);
+                if (problem.Length > 0)
+                {
+                    result.Success = false;
+                    result.Message = problem;
+                    return result;
+                }
+                LastRunReusedPreScan = true;
+            }
             // null 表示全量；空集合表示本轮没有文件，绝不能退化为全量整理。
             HashSet<string> allowed = onlyFiles == null ? null
                 : new HashSet<string>(onlyFiles.Select(Path.GetFullPath), PathComparer);
             List<MediaFile> files;
-            try { files = Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, result.EnumerationErrors); }
+            try
+            {
+                if (cache != null)
+                {
+                    files = cache.ExtensionFiles.Select(CloneMediaFile).ToList();
+                    progress?.Invoke(new SortProgress { Message = $"复用事前扫描计划：{files.Count} 个素材" });
+                }
+                else files = Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, result.EnumerationErrors);
+            }
             catch (OperationCanceledException)
             {
                 result.Cancelled = true;
@@ -279,7 +351,7 @@ namespace MediaTools.Modules.Sorter
             catch (Exception error)
             {
                 result.Success = false;
-                result.Message += " CSV 报告保存失败：" + error.Message;
+                result.Message += " JSON 清单保存失败：" + error.Message;
             }
             try { LastMarkdownReportPath = result.MarkdownReportPath = WriteMarkdownReport(root, result); }
             catch (Exception error)
@@ -296,7 +368,6 @@ namespace MediaTools.Modules.Sorter
         {
             var tools = new ToolOptions { FfmpegPath = options.FfmpegPath, FfprobePath = options.FfprobePath };
             var direction = OrientationSortOptions.FromSettings(options, tools);
-            direction.DeleteOriginalsAfterVerify = false;
             direction.Log = log;
             // 隔离模式只在识别视频时核对本轮工具，禁止探测正式设置、程序目录或 PATH。
             if (AppPaths.IsTestIsolationEnabled) return direction;
@@ -306,6 +377,138 @@ namespace MediaTools.Modules.Sorter
             if (decoder.Found) direction.FfmpegPath = decoder.Path;
             return direction;
         }
+
+        private sealed record ScanOptionsKey(bool Orientation, int OrientationMode, int GroupMode, int Workers,
+            string OnnxModelPath, string FfmpegPath, string FfprobePath, bool EnableDirectMl);
+
+        private readonly record struct ScanStamp(long Length, long WriteTicks, string Identity);
+
+        private sealed class ScanPlanCache
+        {
+            public string Root { get; init; } = string.Empty;
+            public ScanOptionsKey Options { get; init; }
+            public string[] Selected { get; init; }
+            public bool Orientation { get; init; }
+            public List<OrientationSortPlan> DirectionPlans { get; init; } = new();
+            public List<MediaFile> ExtensionFiles { get; init; } = new();
+            public Dictionary<string, ScanStamp> Stamps { get; init; } = new(PathComparer);
+        }
+
+        private void ClearScanCache()
+        {
+            lock (_scanCacheGate) _scanCache = null;
+        }
+
+        private static string NormalizeCacheRoot(string root) =>
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+
+        private static ScanOptionsKey BuildScanOptionsKey(SorterOptions options) => new(
+            options.SortByOrientation, options.OrientationMode, options.GroupMode, Math.Clamp(options.Workers, 1, 32),
+            options.OnnxModelPath ?? string.Empty, options.FfmpegPath ?? string.Empty, options.FfprobePath ?? string.Empty,
+            options.EnableDirectMl);
+
+        private static string[] NormalizeSelection(IEnumerable<string> selectedFiles)
+        {
+            if (selectedFiles is null) return null;
+            return selectedFiles.Select(Path.GetFullPath).Distinct(PathComparer)
+                .OrderBy(path => path, PathComparer).ToArray();
+        }
+
+        private static bool SelectionMatches(string[] cached, IReadOnlyCollection<string> requested)
+        {
+            if (cached is null) return requested is null;
+            if (requested is null) return false;
+            return cached.SequenceEqual(NormalizeSelection(requested), PathComparer);
+        }
+
+        private ScanPlanCache TakeMatchingScanCache(string root, SorterOptions options, IReadOnlyCollection<string> onlyFiles)
+        {
+            ScanPlanCache cache;
+            lock (_scanCacheGate)
+            {
+                cache = _scanCache;
+                _scanCache = null;
+            }
+            if (cache is null) return null;
+            if (cache.Orientation != options.SortByOrientation) return null;
+            if (!PathComparer.Equals(cache.Root, NormalizeCacheRoot(root))) return null;
+            if (cache.Options != BuildScanOptionsKey(options)) return null;
+            if (!SelectionMatches(cache.Selected, onlyFiles)) return null;
+            return cache;
+        }
+
+        private static ScanStamp? CaptureStamp(string path)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0) return null;
+                string identity = string.Empty;
+                try { identity = IngestFileIdentity.Read(path); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception) { }
+                return new ScanStamp(info.Length, info.LastWriteTimeUtc.Ticks, identity);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        private static bool SameStamp(ScanStamp expected, ScanStamp actual) =>
+            expected.Length == actual.Length && expected.WriteTicks == actual.WriteTicks
+            && (expected.Identity.Length == 0 || actual.Identity.Length == 0
+                || string.Equals(expected.Identity, actual.Identity, StringComparison.Ordinal));
+
+        private static bool SamePathSet(IEnumerable<string> cached, IEnumerable<string> current)
+        {
+            var expected = new HashSet<string>(cached, PathComparer);
+            return expected.SetEquals(current);
+        }
+
+        private static string ValidateScanCache(ScanPlanCache cache, SorterOptions options)
+        {
+            if (cache.Selected is null)
+            {
+                List<string> current;
+                if (cache.Orientation)
+                {
+                    OrientationSortOptions direction = DirectionOptions(options, null);
+                    current = OrientationSortService.EnumeratePlannedSources(cache.Root, direction).ToList();
+                }
+                else
+                {
+                    var errors = new List<string>();
+                    current = Enumerate(cache.Root, options.GroupMode, null, null, null, null, errors).Select(file => file.Path).ToList();
+                    if (errors.Count > 0)
+                        return "扫描后目录无法完整枚举：" + string.Join("；", errors) + "；请重新扫描后再整理。";
+                }
+                if (!SamePathSet(cache.Stamps.Keys, current))
+                    return "扫描后素材目录发生了新增、删除或改名，已停止整理；请重新扫描后再开始。";
+            }
+            foreach (var pair in cache.Stamps)
+            {
+                ScanStamp? actual = CaptureStamp(pair.Key);
+                if (actual is null)
+                    return "扫描后素材已不存在或不可读取：" + pair.Key + "；请重新扫描后再开始。";
+                if (!SameStamp(pair.Value, actual.Value))
+                    return "扫描后素材已被修改：" + pair.Key + "；请重新扫描后再开始。";
+            }
+            return string.Empty;
+        }
+
+        private static MediaFile CloneMediaFile(MediaFile file) => new()
+        {
+            TargetPath = file.TargetPath, FramesUsed = file.FramesUsed, AiConfidence = file.AiConfidence,
+            OrientationProbabilities = file.OrientationProbabilities.ToArray(), DesiredRotation = file.DesiredRotation,
+            RotationFixPlanned = file.RotationFixPlanned, Path = file.Path, IsVideo = file.IsVideo, Group = file.Group,
+            GroupFolder = file.GroupFolder, RelativePath = file.RelativePath, Width = file.Width, Height = file.Height,
+            Rotation = file.Rotation, DisplayWidth = file.DisplayWidth, DisplayHeight = file.DisplayHeight,
+            ProbeSource = file.ProbeSource, Review = file.Review, Category = file.Category, Error = file.Error,
+            OriginalArchivePath = file.OriginalArchivePath, SourceStateKnown = file.SourceStateKnown,
+            SourceLength = file.SourceLength, SourceLastWriteUtcTicks = file.SourceLastWriteUtcTicks,
+            CacheHit = file.CacheHit, IdentifyMilliseconds = file.IdentifyMilliseconds,
+            VisualMilliseconds = file.VisualMilliseconds, FfprobeProcesses = file.FfprobeProcesses
+        };
 
         private static MediaFile ProjectPlan(OrientationSortPlan plan) => new()
         {
@@ -332,7 +535,8 @@ namespace MediaTools.Modules.Sorter
             progress?.Invoke(new SortProgress { Percent = (int)value.Percent, Message = value.Message, IsBatchProgress = true, Counts = value.Counts, Copied = value.Copied });
 
         private SortResult RunDirection(string root, SorterOptions options, Action<SortProgress> progress,
-            Action<string> log, Func<bool> cancelled, IReadOnlyCollection<string> files, bool preview)
+            Action<string> log, Func<bool> cancelled, IReadOnlyCollection<string> files, bool preview,
+            IReadOnlyList<OrientationSortPlan> cachedPlans = null)
         {
             var service = new OrientationSortService();
             var direction = DirectionOptions(options, log);
@@ -342,6 +546,12 @@ namespace MediaTools.Modules.Sorter
                 ReportDirection(value, progress);
             }
             var batch = preview ? service.Preview(root, direction, files, Report, cancelled)
+                : cachedPlans != null ? service.RunFromScan(root, direction, cachedPlans, progress: Report, isCancelled: cancelled,
+                    manifestCreated: path =>
+                    {
+                        LastManifestPath = options.LastManifestPath = path;
+                        log?.Invoke("方向整理清单：" + path);
+                    })
                 : service.Run(root, direction, files, progress: Report, isCancelled: cancelled,
                     manifestCreated: path =>
                     {
@@ -556,26 +766,56 @@ namespace MediaTools.Modules.Sorter
 
         private static string WriteReport(string root, ExtensionSortResult result)
         {
-            string directory = SorterStatePaths.Reports(root);
-            Directory.CreateDirectory(directory);
-            string path = Path.Combine(directory, "orientation_sort_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)
-                + "_" + Guid.NewGuid().ToString("N") + ".csv");
-            using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
-            writer.WriteLine("后缀,原文件,分类目标,移动已完成,最终归属,移动方式,残留副本,失败原因");
-            foreach (ExtensionSortOutcome outcome in result.Outcomes)
-                writer.WriteLine(string.Join(",", new[] { Path.GetExtension(outcome.Source), outcome.Source, outcome.Target,
-                    outcome.Copied ? "true" : "false", outcome.Archive, outcome.MoveMethod,
-                    outcome.RetainedCopy ? "true" : "false", outcome.Error }.Select(Csv)));
-            foreach (string error in result.EnumerationErrors) writer.WriteLine(",,,,,,," + Csv(error));
+            string directory = SorterReportPaths.EnsureToday();
+            string path = SorterReportPaths.NewPath(directory, "sorter", ".json");
+            var payload = new
+            {
+                Schema = "mediatools.sorter.report.v1",
+                Kind = "extension",
+                GeneratedAt = DateTimeOffset.Now,
+                Root = root,
+                DryRun = result.DryRun,
+                Cancelled = result.Cancelled,
+                Success = result.Success,
+                Message = result.Message,
+                UndoSupported = false,
+                LocationRecordPath = result.LocationRecordPath,
+                UndoManifestPath = string.Empty,
+                Summary = new
+                {
+                    Total = result.Outcomes.Count,
+                    Copied = result.Copied,
+                    Skipped = result.Skipped,
+                    Review = result.Review,
+                    HorizontalCount = result.HorizontalCount,
+                    VerticalCount = result.VerticalCount,
+                    SquareCount = result.SquareCount,
+                    ImageRawCount = result.ImageRawCount,
+                    ReviewCount = result.ReviewCount
+                },
+                Outcomes = result.Outcomes.Select(item => new
+                {
+                    Extension = Path.GetExtension(item.Source),
+                    item.Source,
+                    item.Target,
+                    item.Copied,
+                    item.Archive,
+                    item.MoveMethod,
+                    item.RetainedCopy,
+                    item.Cancelled,
+                    item.Error
+                }).ToArray(),
+                EnumerationErrors = result.EnumerationErrors.ToArray()
+            };
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            JsonSerializer.Serialize(stream, payload, ReportJsonOptions);
             return path;
         }
 
         private static string WriteMarkdownReport(string root, ExtensionSortResult result)
         {
-            string directory = SorterStatePaths.Reports(root);
-            Directory.CreateDirectory(directory);
-            string path = Path.Combine(directory, "sorter_summary_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)
-                + "_" + Guid.NewGuid().ToString("N") + ".md");
+            if (string.IsNullOrWhiteSpace(result.ReportPath)) throw new IOException("JSON 清单路径尚未生成。");
+            string path = SorterReportPaths.Check(Path.ChangeExtension(result.ReportPath, ".md"));
             using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
             writer.WriteLine("# 素材整理报告");
             writer.WriteLine();
@@ -583,7 +823,9 @@ namespace MediaTools.Modules.Sorter
             writer.WriteLine("- 目录：" + MarkdownCell(root));
             writer.WriteLine("- 状态：" + (result.DryRun ? "预览，未移动文件" : result.Cancelled ? "已取消" : result.Success ? "完成" : "未全部完成"));
             writer.WriteLine("- 移动：" + result.Copied + "；未移动：" + result.Skipped + "；失败/未完成：" + result.Review);
-            writer.WriteLine("- 逐文件明细：" + MarkdownCell(result.ReportPath));
+            writer.WriteLine("- 机器清单（JSON）：" + MarkdownCell(result.ReportPath));
+            if (result.LocationRecordPath.Length > 0)
+                writer.WriteLine("- 位置记录（JSON）：" + MarkdownCell(result.LocationRecordPath));
             writer.WriteLine();
             writer.WriteLine("| 后缀 | 文件 | 结果 | 移动方式 | 说明 |");
             writer.WriteLine("| --- | --- | --- | --- | --- |");
@@ -599,7 +841,11 @@ namespace MediaTools.Modules.Sorter
         private static string MarkdownCell(string value) => (value ?? string.Empty).Replace("|", "\\|")
             .Replace("\r", " ").Replace("\n", " ").Replace("`", "\\`");
 
-        private static string Csv(string value) => string.IsNullOrEmpty(value) ? string.Empty
-            : "\"" + value.Replace("\"", "\"\"") + "\"";
+        private static readonly JsonSerializerOptions ReportJsonOptions = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
     }
 }

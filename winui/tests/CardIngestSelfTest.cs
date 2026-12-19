@@ -197,11 +197,18 @@ internal static class CardIngestSelfTest
         Check(stale.Files.Count == 0 && stale.Error.Contains("日期已变化"), "跨零点旧预览不允许静默开拷");
         string nextDay = service.GetDestination(clock);
         string rolloverSource = Path.Combine(fixture, "rollover"); Directory.CreateDirectory(rolloverSource);
-        File.WriteAllText(Path.Combine(rolloverSource, "one.bin"), "first");
-        File.WriteAllText(Path.Combine(rolloverSource, "two.bin"), "second");
+        // 小文件 4 路并发启动；跨零点需要第 5 个文件在首批完成、时钟推进后才开始，
+        // 否则两文件同时起跑无法稳定覆盖“批内跨零点进入新当天夹”的场景。
+        for (int index = 1; index <= 5; index++)
+            File.WriteAllText(Path.Combine(rolloverSource, $"roll-{index}.bin"), "rollover-" + index);
+        bool rolledOver = false;
         IngestSession rollover = await service.StartAsync(rolloverSource, nextDay, p =>
         {
-            if (p.Phase == "拷贝" && p.Index == 1) clock = clock.AddDays(1);
+            if (p.Phase == "拷贝" && p.FileCompleted && !rolledOver)
+            {
+                rolledOver = true;
+                clock = clock.AddDays(1);
+            }
         }, CancellationToken.None, options: includeXml);
         Check(rollover.AllCopied && !rollover.AllVerified && rollover.Directories.Count == 2 && rollover.ManifestPaths.Count == 1
             && Path.GetDirectoryName(rollover.ManifestPaths[0]) == Path.Combine(data, "Ingest"),
@@ -212,8 +219,15 @@ internal static class CardIngestSelfTest
         Check(!Directory.GetFiles(root, "收卡记录-*.json", SearchOption.AllDirectories).Any(), "跨日仍不得向任一素材夹落收卡记账");
         await service.VerifyAsync(rollover, Ignore, CancellationToken.None);
         Check(rollover.AllVerified, "跨零点两夹副本独立校验通过");
-        Check(Path.GetDirectoryName(rollover.Files[0].Destination) == nextDay
-            && Path.GetDirectoryName(rollover.Files[1].Destination) == service.GetDestination(clock), "逐文件实际日期落点");
+        string rolledDay = service.GetDestination(clock);
+        Check(rollover.Files.Any(file => Path.GetDirectoryName(file.Destination) == nextDay)
+            && rollover.Files.Any(file => Path.GetDirectoryName(file.Destination) == rolledDay)
+            && rollover.Files.All(file =>
+            {
+                string? day = Path.GetDirectoryName(file.Destination);
+                return day == nextDay || day == rolledDay;
+            }),
+            "逐文件实际日期落点");
 
         string links = Path.Combine(fixture, "links"); Directory.CreateDirectory(links);
         CreateFixtureLink(Path.Combine(links, "outside.txt"), original.Keys.First());

@@ -1,0 +1,963 @@
+{
+  "Schema": "bugbatch-a-accurate-scan-v1",
+  "CapturedAt": "2026-12-20T03:19:23.0313717+08:00",
+  "Machine": "LLWBGEAOOTCLROJ",
+  "ProcessorCount": 20,
+  "Runtime": "10.0.13",
+  "Root": "D:\\muse\\mediatools-real-samples\\video",
+  "InputFiles": 30,
+  "InputBytes": 3896853654,
+  "Model": "D:\\muse\\MediaTools-debug\\winui\\src\\MediaTools.WinUI\\Assets\\Models\\orientation.onnx",
+  "ModelBytes": 80578424,
+  "Workers": 8,
+  "Runs": [
+    {
+      "Run": 1,
+      "ElapsedMs": 3418.2,
+      "SumIdentifyMs": 21903.88,
+      "SumVisualMs": 21804.16,
+      "FramesUsed": 30,
+      "Files": 30,
+      "Review": 0,
+      "Errors": 0,
+      "Categories": {
+        "Horizontal": 30
+      },
+      "FileDetails": [
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7079.MP4",
+          "Bytes": 67254525,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1376.84,
+          "VisualMs": 1368.36
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7080.MP4",
+          "Bytes": 67254233,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 539.41,
+          "VisualMs": 538.71
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7081.MP4",
+          "Bytes": 67254007,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 629,
+          "VisualMs": 628.19
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7082.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1555.8,
+          "VisualMs": 1547.11
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7083.MP4",
+          "Bytes": 134367505,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 637.65,
+          "VisualMs": 635.87
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7084.MP4",
+          "Bytes": 67256585,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 478.83,
+          "VisualMs": 477.7
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7085.MP4",
+          "Bytes": 67254595,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1232.19,
+          "VisualMs": 1219.68
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7086.MP4",
+          "Bytes": 67257465,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 505.95,
+          "VisualMs": 505.29
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7087.MP4",
+          "Bytes": 201483497,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 639.23,
+          "VisualMs": 638.19
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7088.MP4",
+          "Bytes": 134368751,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1555.88,
+          "VisualMs": 1547.17
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7089.MP4",
+          "Bytes": 67257243,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 296.26,
+          "VisualMs": 294.1
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7090.MP4",
+          "Bytes": 67255409,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 693.18,
+          "VisualMs": 692.34
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7091.MP4",
+          "Bytes": 134370223,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1555.82,
+          "VisualMs": 1547.13
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7092.MP4",
+          "Bytes": 67255479,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 822.02,
+          "VisualMs": 820.27
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7093.MP4",
+          "Bytes": 1073970761,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 433.73,
+          "VisualMs": 432.95
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7094.MP4",
+          "Bytes": 134370445,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1232.15,
+          "VisualMs": 1219.73
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7095.MP4",
+          "Bytes": 67254525,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 322.97,
+          "VisualMs": 322.13
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7096.MP4",
+          "Bytes": 67256585,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 821.99,
+          "VisualMs": 820.25
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7097.MP4",
+          "Bytes": 67257465,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1555.78,
+          "VisualMs": 1547.13
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7098.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 637.68,
+          "VisualMs": 636.12
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7099.MP4",
+          "Bytes": 201481733,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 351.83,
+          "VisualMs": 350.58
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7100.MP4",
+          "Bytes": 67255997,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1376.88,
+          "VisualMs": 1368.43
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7101.MP4",
+          "Bytes": 67255701,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 361.36,
+          "VisualMs": 360.68
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7102.MP4",
+          "Bytes": 201481371,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 807.02,
+          "VisualMs": 805.6
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7103.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 342.67,
+          "VisualMs": 341.89
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7104.MP4",
+          "Bytes": 67256877,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 152.56,
+          "VisualMs": 151.93
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7105.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 363.21,
+          "VisualMs": 362.68
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7106.MP4",
+          "Bytes": 134369269,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 188.08,
+          "VisualMs": 187.29
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7107.MP4",
+          "Bytes": 201483135,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 277.65,
+          "VisualMs": 276.95
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7108.MP4",
+          "Bytes": 67254525,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 160.24,
+          "VisualMs": 159.71
+        }
+      ],
+      "AdapterLog": "DirectML adapter=NVIDIA GeForce RTX 3060; device_id=0 | \u65B9\u5411\u8BC6\u522B\u5E76\u53D1\uFF1Aworkers=8; mode=single-session-batch; batch_size=8; directml=True; inprocess_extract=True; decoder_threads=2 | \u65B9\u5411\u8BC6\u522B\u4F1A\u8BDD\u7EDF\u8BA1\uFF1Amode=single-session-batch; batches=17; max_batch=5"
+    },
+    {
+      "Run": 2,
+      "ElapsedMs": 3073.89,
+      "SumIdentifyMs": 20383.37,
+      "SumVisualMs": 20349.27,
+      "FramesUsed": 30,
+      "Files": 30,
+      "Review": 0,
+      "Errors": 0,
+      "Categories": {
+        "Horizontal": 30
+      },
+      "FileDetails": [
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7079.MP4",
+          "Bytes": 67254525,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1046.04,
+          "VisualMs": 1044.46
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7080.MP4",
+          "Bytes": 67254233,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 526.84,
+          "VisualMs": 526.18
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7081.MP4",
+          "Bytes": 67254007,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 749.36,
+          "VisualMs": 748.39
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7082.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1368.47,
+          "VisualMs": 1366.81
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7083.MP4",
+          "Bytes": 134367505,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 602.23,
+          "VisualMs": 601.08
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7084.MP4",
+          "Bytes": 67256585,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 606.65,
+          "VisualMs": 605.76
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7085.MP4",
+          "Bytes": 67254595,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1045.98,
+          "VisualMs": 1044.23
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7086.MP4",
+          "Bytes": 67257465,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 494.66,
+          "VisualMs": 493.95
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7087.MP4",
+          "Bytes": 201483497,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 609.34,
+          "VisualMs": 608.12
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7088.MP4",
+          "Bytes": 134368751,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1368.5,
+          "VisualMs": 1366.58
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7089.MP4",
+          "Bytes": 67257243,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 250.14,
+          "VisualMs": 249.03
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7090.MP4",
+          "Bytes": 67255409,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 703.5,
+          "VisualMs": 702.6
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7091.MP4",
+          "Bytes": 134370223,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1368.48,
+          "VisualMs": 1366.57
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7092.MP4",
+          "Bytes": 67255479,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 781.55,
+          "VisualMs": 780.42
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7093.MP4",
+          "Bytes": 1073970761,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 560.57,
+          "VisualMs": 559.9
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7094.MP4",
+          "Bytes": 134370445,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 856.43,
+          "VisualMs": 854.64
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7095.MP4",
+          "Bytes": 67254525,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 330.64,
+          "VisualMs": 329.64
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7096.MP4",
+          "Bytes": 67256585,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 493.22,
+          "VisualMs": 492.46
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7097.MP4",
+          "Bytes": 67257465,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1368.43,
+          "VisualMs": 1366.55
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7098.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 602.21,
+          "VisualMs": 601.09
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7099.MP4",
+          "Bytes": 201481733,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 351.51,
+          "VisualMs": 350.46
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7100.MP4",
+          "Bytes": 67255997,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1187.07,
+          "VisualMs": 1185.14
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7101.MP4",
+          "Bytes": 67255701,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 353.53,
+          "VisualMs": 352.75
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7102.MP4",
+          "Bytes": 201481371,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 781.55,
+          "VisualMs": 780.17
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7103.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 641.75,
+          "VisualMs": 640.72
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7104.MP4",
+          "Bytes": 67256877,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 255.17,
+          "VisualMs": 254.43
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7105.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 363.12,
+          "VisualMs": 362.62
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7106.MP4",
+          "Bytes": 134369269,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 196.82,
+          "VisualMs": 196.19
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7107.MP4",
+          "Bytes": 201483135,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 363.71,
+          "VisualMs": 362.95
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7108.MP4",
+          "Bytes": 67254525,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 155.92,
+          "VisualMs": 155.36
+        }
+      ],
+      "AdapterLog": "DirectML adapter=NVIDIA GeForce RTX 3060; device_id=0 | \u65B9\u5411\u8BC6\u522B\u5E76\u53D1\uFF1Aworkers=8; mode=single-session-batch; batch_size=8; directml=True; inprocess_extract=True; decoder_threads=2 | \u65B9\u5411\u8BC6\u522B\u4F1A\u8BDD\u7EDF\u8BA1\uFF1Amode=single-session-batch; batches=16; max_batch=5"
+    },
+    {
+      "Run": 3,
+      "ElapsedMs": 3083.11,
+      "SumIdentifyMs": 19246.34,
+      "SumVisualMs": 19217.71,
+      "FramesUsed": 30,
+      "Files": 30,
+      "Review": 0,
+      "Errors": 0,
+      "Categories": {
+        "Horizontal": 30
+      },
+      "FileDetails": [
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7079.MP4",
+          "Bytes": 67254525,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1081.85,
+          "VisualMs": 1080.7
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7080.MP4",
+          "Bytes": 67254233,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 675.41,
+          "VisualMs": 674.21
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7081.MP4",
+          "Bytes": 67254007,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 441.03,
+          "VisualMs": 440.04
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7082.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1443.29,
+          "VisualMs": 1442.27
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7083.MP4",
+          "Bytes": 134367505,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 364.76,
+          "VisualMs": 363.98
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7084.MP4",
+          "Bytes": 67256585,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 658.64,
+          "VisualMs": 657.95
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7085.MP4",
+          "Bytes": 67254595,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1081.85,
+          "VisualMs": 1080.59
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7086.MP4",
+          "Bytes": 67257465,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 514.3,
+          "VisualMs": 513.22
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7087.MP4",
+          "Bytes": 201483497,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 385.18,
+          "VisualMs": 384.55
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7088.MP4",
+          "Bytes": 134368751,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1254.99,
+          "VisualMs": 1253.68
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7089.MP4",
+          "Bytes": 67257243,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 502.22,
+          "VisualMs": 501.01
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7090.MP4",
+          "Bytes": 67255409,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 518.82,
+          "VisualMs": 517.91
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7091.MP4",
+          "Bytes": 134370223,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1443.23,
+          "VisualMs": 1441.97
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261212_7092.MP4",
+          "Bytes": 67255479,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 491.07,
+          "VisualMs": 490.21
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7093.MP4",
+          "Bytes": 1073970761,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 679.75,
+          "VisualMs": 679.07
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7094.MP4",
+          "Bytes": 134370445,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 851.05,
+          "VisualMs": 849.84
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7095.MP4",
+          "Bytes": 67254525,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 403.83,
+          "VisualMs": 403
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7096.MP4",
+          "Bytes": 67256585,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 524.98,
+          "VisualMs": 523.73
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7097.MP4",
+          "Bytes": 67257465,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1254.95,
+          "VisualMs": 1253.65
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7098.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 502.27,
+          "VisualMs": 501.01
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7099.MP4",
+          "Bytes": 201481733,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 145.54,
+          "VisualMs": 144.65
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7100.MP4",
+          "Bytes": 67255997,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 1254.92,
+          "VisualMs": 1253.58
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7101.MP4",
+          "Bytes": 67255701,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 341.2,
+          "VisualMs": 339.95
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7102.MP4",
+          "Bytes": 201481371,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 510.44,
+          "VisualMs": 509.83
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7103.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 446.89,
+          "VisualMs": 446.31
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7104.MP4",
+          "Bytes": 67256877,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 387.22,
+          "VisualMs": 386.6
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7105.MP4",
+          "Bytes": 67253937,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 348.74,
+          "VisualMs": 348.28
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7106.MP4",
+          "Bytes": 134369269,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 156.66,
+          "VisualMs": 155.99
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7107.MP4",
+          "Bytes": 201483135,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 407.14,
+          "VisualMs": 406.43
+        },
+        {
+          "Path": "D:\\muse\\mediatools-real-samples\\video\\C20261213_7108.MP4",
+          "Bytes": 67254525,
+          "Category": "Horizontal",
+          "FramesUsed": 1,
+          "Review": false,
+          "Error": "",
+          "IdentifyMs": 174.12,
+          "VisualMs": 173.49
+        }
+      ],
+      "AdapterLog": "DirectML adapter=NVIDIA GeForce RTX 3060; device_id=0 | \u65B9\u5411\u8BC6\u522B\u5E76\u53D1\uFF1Aworkers=8; mode=single-session-batch; batch_size=8; directml=True; inprocess_extract=True; decoder_threads=2 | \u65B9\u5411\u8BC6\u522B\u4F1A\u8BDD\u7EDF\u8BA1\uFF1Amode=single-session-batch; batches=20; max_batch=4"
+    }
+  ]
+}

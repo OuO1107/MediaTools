@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -159,23 +160,38 @@ public sealed class OnnxOrientationClassifier : IDisposable
     }
 
     public OrientationPrediction Predict(float[] normalizedNchwRgb)
+        => PredictBatch(new[] { normalizedNchwRgb })[0];
+
+    public OrientationPrediction[] PredictBatch(IReadOnlyList<float[]> normalizedNchwRgbInputs)
     {
-        if (normalizedNchwRgb.Length != 3 * 384 * 384)
-            throw new ArgumentException("方向模型输入必须是 384×384 RGB NCHW 张量。", nameof(normalizedNchwRgb));
+        ArgumentNullException.ThrowIfNull(normalizedNchwRgbInputs);
+        int count = normalizedNchwRgbInputs.Count;
+        if (count == 0) return Array.Empty<OrientationPrediction>();
+        for (int index = 0; index < count; index++)
+            if (normalizedNchwRgbInputs[index] is null || normalizedNchwRgbInputs[index].Length != 3 * 384 * 384)
+                throw new ArgumentException("方向模型输入必须是 384×384 RGB NCHW 张量。", nameof(normalizedNchwRgbInputs));
         lock (_gate)
         {
-            var input = new DenseTensor<float>(normalizedNchwRgb, new[] { 1, 3, 384, 384 });
-            var named = NamedOnnxValue.CreateFromTensor(_session!.InputMetadata.Keys.First(), input);
+            InferenceSession session = _session ?? throw new ObjectDisposedException(nameof(OnnxOrientationClassifier));
+            float[] data = normalizedNchwRgbInputs[0];
+            if (count > 1)
+            {
+                data = new float[count * 3 * 384 * 384];
+                for (int index = 0; index < count; index++)
+                    Array.Copy(normalizedNchwRgbInputs[index], 0, data, index * 3 * 384 * 384, 3 * 384 * 384);
+            }
+            var input = new DenseTensor<float>(data, new[] { count, 3, 384, 384 });
+            var named = NamedOnnxValue.CreateFromTensor(session.InputMetadata.Keys.First(), input);
             float[] scores;
             try
             {
-                using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> output = _session.Run(new[] { named });
+                using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> output = session.Run(new[] { named });
                 scores = output[0].AsTensor<float>().ToArray();
             }
             catch (OnnxRuntimeException error) when (UsedDirectMl)
             {
                 _log?.Invoke("DirectML 推理失败，回退 CPU：" + error.Message);
-                _session.Dispose();
+                _session?.Dispose();
                 using var options = new SessionOptions();
                 _session = new InferenceSession(ModelPath, options);
                 UsedDirectMl = false;
@@ -183,16 +199,23 @@ public sealed class OnnxOrientationClassifier : IDisposable
                 using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> output = _session.Run(new[] { named });
                 scores = output[0].AsTensor<float>().ToArray();
             }
-            if (scores.Length != 4) throw new InvalidDataException("方向模型必须输出 4 项分类分数。");
-            float max = scores.Max();
-            float[] probabilities = Softmax(scores, max);
-            double horizontal = probabilities[0] + probabilities[2];
-            double vertical = probabilities[1] + probabilities[3];
-            double dominant = Math.Max(horizontal, vertical);
-            OrientationDecision decision = dominant < 0.70 ? OrientationDecision.Review
-                : horizontal > vertical ? OrientationDecision.Horizontal : OrientationDecision.Vertical;
-            return new OrientationPrediction(decision, (float)horizontal, (float)vertical,
-                probabilities, UsedDirectMl, dominant);
+            if (scores.Length != count * 4) throw new InvalidDataException("方向模型必须输出与输入批次一致的 4 项分类分数。");
+            var predictions = new OrientationPrediction[count];
+            for (int index = 0; index < count; index++)
+            {
+                float[] row = new float[4];
+                Array.Copy(scores, index * 4, row, 0, 4);
+                float max = row.Max();
+                float[] probabilities = Softmax(row, max);
+                double horizontal = probabilities[0] + probabilities[2];
+                double vertical = probabilities[1] + probabilities[3];
+                double dominant = Math.Max(horizontal, vertical);
+                OrientationDecision decision = dominant < 0.70 ? OrientationDecision.Review
+                    : horizontal > vertical ? OrientationDecision.Horizontal : OrientationDecision.Vertical;
+                predictions[index] = new OrientationPrediction(decision, (float)horizontal, (float)vertical,
+                    probabilities, UsedDirectMl, dominant);
+            }
+            return predictions;
         }
     }
 

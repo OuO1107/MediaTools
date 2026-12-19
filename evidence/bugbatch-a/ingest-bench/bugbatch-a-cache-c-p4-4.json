@@ -1,0 +1,150 @@
+{
+  "Schema": "bugbatch-a-ingest-bench-v1",
+  "CapturedAt": "2026-12-20T03:30:24.9013983+08:00",
+  "Machine": "LLWBGEAOOTCLROJ",
+  "ProcessorCount": 20,
+  "Runtime": "10.0.13",
+  "Source": "C:\\Users\\Administrator\\orca\\workspaces\\MediaTools-debug\\bugbatch-a-backend\\winui\\tests\\bin\\BugBatchABackendSelfTest\\ingest-fixture\\source",
+  "DestinationRoot": "C:\\Users\\Administrator\\orca\\workspaces\\MediaTools-debug\\bugbatch-a-backend\\winui\\tests\\bin\\BugBatchABackendSelfTest\\ingest-fixture\\dest-ssd",
+  "FileCount": 8,
+  "TotalBytes": 2147483648,
+  "Parallelism": 4,
+  "ChunkBytes": 4194304,
+  "Mode": "cached",
+  "Runs": [
+    {
+      "Run": 1,
+      "ElapsedMs": 632.65,
+      "FlushMs": 732.55,
+      "DurableTotalMs": 1365.2,
+      "CopySpanMs": 483.91,
+      "ThroughputMiBps": 3237.16,
+      "DurableThroughputMiBps": 1500.14,
+      "CopySpanThroughputMiBps": 4232.22,
+      "MergedGapMs": 0,
+      "MergedGapPercent": 0,
+      "MaxFileStartGapMs": 8.98,
+      "AvgFileStartGapMs": 5.54,
+      "MaxConcurrent": 4,
+      "Ok": true,
+      "Error": "",
+      "Files": [
+        {
+          "Name": "C20261220_0001.MP4",
+          "OpenMs": 136.97,
+          "CompleteMs": 383.54,
+          "DurationMs": 246.58
+        },
+        {
+          "Name": "C20261220_0002.MP4",
+          "OpenMs": 138.53,
+          "CompleteMs": 372.09,
+          "DurationMs": 233.55
+        },
+        {
+          "Name": "C20261220_0003.MP4",
+          "OpenMs": 143.86,
+          "CompleteMs": 383.57,
+          "DurationMs": 239.71
+        },
+        {
+          "Name": "C20261220_0004.MP4",
+          "OpenMs": 140.71,
+          "CompleteMs": 372.13,
+          "DurationMs": 231.42
+        },
+        {
+          "Name": "C20261220_0005.MP4",
+          "OpenMs": 379.44,
+          "CompleteMs": 598.24,
+          "DurationMs": 218.8
+        },
+        {
+          "Name": "C20261220_0006.MP4",
+          "OpenMs": 383.58,
+          "CompleteMs": 618.96,
+          "DurationMs": 235.39
+        },
+        {
+          "Name": "C20261220_0007.MP4",
+          "OpenMs": 389.46,
+          "CompleteMs": 610.69,
+          "DurationMs": 221.23
+        },
+        {
+          "Name": "C20261220_0008.MP4",
+          "OpenMs": 392.55,
+          "CompleteMs": 620.87,
+          "DurationMs": 228.32
+        }
+      ]
+    },
+    {
+      "Run": 2,
+      "ElapsedMs": 507.29,
+      "FlushMs": 1014.15,
+      "DurableTotalMs": 1521.44,
+      "CopySpanMs": 485.01,
+      "ThroughputMiBps": 4037.11,
+      "DurableThroughputMiBps": 1346.09,
+      "CopySpanThroughputMiBps": 4222.62,
+      "MergedGapMs": 0,
+      "MergedGapPercent": 0,
+      "MaxFileStartGapMs": 7.13,
+      "AvgFileStartGapMs": 4.07,
+      "MaxConcurrent": 4,
+      "Ok": true,
+      "Error": "",
+      "Files": [
+        {
+          "Name": "C20261220_0001.MP4",
+          "OpenMs": 12.78,
+          "CompleteMs": 242.22,
+          "DurationMs": 229.44
+        },
+        {
+          "Name": "C20261220_0002.MP4",
+          "OpenMs": 14.88,
+          "CompleteMs": 251.82,
+          "DurationMs": 236.93
+        },
+        {
+          "Name": "C20261220_0003.MP4",
+          "OpenMs": 21.1,
+          "CompleteMs": 261.45,
+          "DurationMs": 240.34
+        },
+        {
+          "Name": "C20261220_0004.MP4",
+          "OpenMs": 17.53,
+          "CompleteMs": 252.74,
+          "DurationMs": 235.21
+        },
+        {
+          "Name": "C20261220_0005.MP4",
+          "OpenMs": 245.89,
+          "CompleteMs": 479.9,
+          "DurationMs": 234.01
+        },
+        {
+          "Name": "C20261220_0006.MP4",
+          "OpenMs": 257.73,
+          "CompleteMs": 480.07,
+          "DurationMs": 222.34
+        },
+        {
+          "Name": "C20261220_0007.MP4",
+          "OpenMs": 261.92,
+          "CompleteMs": 494.75,
+          "DurationMs": 232.83
+        },
+        {
+          "Name": "C20261220_0008.MP4",
+          "OpenMs": 268.58,
+          "CompleteMs": 497.78,
+          "DurationMs": 229.2
+        }
+      ]
+    }
+  ]
+}

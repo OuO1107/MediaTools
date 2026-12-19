@@ -1,0 +1,217 @@
+{
+  "Schema": "bugbatch-a-ingest-bench-v1",
+  "CapturedAt": "2026-12-20T03:29:42.834483+08:00",
+  "Machine": "LLWBGEAOOTCLROJ",
+  "ProcessorCount": 20,
+  "Runtime": "10.0.13",
+  "Source": "C:\\Users\\Administrator\\orca\\workspaces\\MediaTools-debug\\bugbatch-a-backend\\winui\\tests\\bin\\BugBatchABackendSelfTest\\ingest-fixture\\source",
+  "DestinationRoot": "C:\\Users\\Administrator\\orca\\workspaces\\MediaTools-debug\\bugbatch-a-backend\\winui\\tests\\bin\\BugBatchABackendSelfTest\\ingest-fixture\\dest-ssd",
+  "FileCount": 8,
+  "TotalBytes": 2147483648,
+  "Parallelism": 4,
+  "ChunkBytes": 4194304,
+  "Mode": "writethrough",
+  "Runs": [
+    {
+      "Run": 1,
+      "ElapsedMs": 1541.95,
+      "FlushMs": 2.96,
+      "DurableTotalMs": 1544.91,
+      "CopySpanMs": 1401.69,
+      "ThroughputMiBps": 1328.19,
+      "DurableThroughputMiBps": 1325.65,
+      "CopySpanThroughputMiBps": 1461.09,
+      "MergedGapMs": 4.34,
+      "MergedGapPercent": 0.31,
+      "MaxFileStartGapMs": 11.61,
+      "AvgFileStartGapMs": 7.94,
+      "MaxConcurrent": 4,
+      "Ok": true,
+      "Error": "",
+      "Files": [
+        {
+          "Name": "C20261220_0001.MP4",
+          "OpenMs": 124.27,
+          "CompleteMs": 982.65,
+          "DurationMs": 858.39
+        },
+        {
+          "Name": "C20261220_0002.MP4",
+          "OpenMs": 125.42,
+          "CompleteMs": 982.27,
+          "DurationMs": 856.84
+        },
+        {
+          "Name": "C20261220_0003.MP4",
+          "OpenMs": 127.05,
+          "CompleteMs": 982.3,
+          "DurationMs": 855.25
+        },
+        {
+          "Name": "C20261220_0004.MP4",
+          "OpenMs": 129.45,
+          "CompleteMs": 982.58,
+          "DurationMs": 853.13
+        },
+        {
+          "Name": "C20261220_0005.MP4",
+          "OpenMs": 986.99,
+          "CompleteMs": 1525.93,
+          "DurationMs": 538.94
+        },
+        {
+          "Name": "C20261220_0006.MP4",
+          "OpenMs": 989.34,
+          "CompleteMs": 1521.88,
+          "DurationMs": 532.54
+        },
+        {
+          "Name": "C20261220_0007.MP4",
+          "OpenMs": 994.26,
+          "CompleteMs": 1525.96,
+          "DurationMs": 531.7
+        },
+        {
+          "Name": "C20261220_0008.MP4",
+          "OpenMs": 991.79,
+          "CompleteMs": 1521.86,
+          "DurationMs": 530.07
+        }
+      ]
+    },
+    {
+      "Run": 2,
+      "ElapsedMs": 1918.14,
+      "FlushMs": 20.09,
+      "DurableTotalMs": 1938.23,
+      "CopySpanMs": 1866.95,
+      "ThroughputMiBps": 1067.7,
+      "DurableThroughputMiBps": 1056.63,
+      "CopySpanThroughputMiBps": 1096.98,
+      "MergedGapMs": 0,
+      "MergedGapPercent": 0,
+      "MaxFileStartGapMs": 12.98,
+      "AvgFileStartGapMs": 6.96,
+      "MaxConcurrent": 4,
+      "Ok": true,
+      "Error": "",
+      "Files": [
+        {
+          "Name": "C20261220_0001.MP4",
+          "OpenMs": 13.08,
+          "CompleteMs": 593.69,
+          "DurationMs": 580.61
+        },
+        {
+          "Name": "C20261220_0002.MP4",
+          "OpenMs": 15.35,
+          "CompleteMs": 607.15,
+          "DurationMs": 591.8
+        },
+        {
+          "Name": "C20261220_0003.MP4",
+          "OpenMs": 19.8,
+          "CompleteMs": 618.32,
+          "DurationMs": 598.52
+        },
+        {
+          "Name": "C20261220_0004.MP4",
+          "OpenMs": 17.13,
+          "CompleteMs": 619.35,
+          "DurationMs": 602.22
+        },
+        {
+          "Name": "C20261220_0005.MP4",
+          "OpenMs": 597.64,
+          "CompleteMs": 1809.94,
+          "DurationMs": 1212.3
+        },
+        {
+          "Name": "C20261220_0006.MP4",
+          "OpenMs": 613.16,
+          "CompleteMs": 1834.93,
+          "DurationMs": 1221.78
+        },
+        {
+          "Name": "C20261220_0007.MP4",
+          "OpenMs": 624.25,
+          "CompleteMs": 1869.55,
+          "DurationMs": 1245.31
+        },
+        {
+          "Name": "C20261220_0008.MP4",
+          "OpenMs": 632.33,
+          "CompleteMs": 1880.03,
+          "DurationMs": 1247.7
+        }
+      ]
+    },
+    {
+      "Run": 3,
+      "ElapsedMs": 3130.55,
+      "FlushMs": 24.86,
+      "DurableTotalMs": 3155.41,
+      "CopySpanMs": 3093.08,
+      "ThroughputMiBps": 654.2,
+      "DurableThroughputMiBps": 649.04,
+      "CopySpanThroughputMiBps": 662.12,
+      "MergedGapMs": 0,
+      "MergedGapPercent": 0,
+      "MaxFileStartGapMs": 20.85,
+      "AvgFileStartGapMs": 7.94,
+      "MaxConcurrent": 4,
+      "Ok": true,
+      "Error": "",
+      "Files": [
+        {
+          "Name": "C20261220_0001.MP4",
+          "OpenMs": 18.76,
+          "CompleteMs": 1516.28,
+          "DurationMs": 1497.52
+        },
+        {
+          "Name": "C20261220_0002.MP4",
+          "OpenMs": 20.88,
+          "CompleteMs": 1516.03,
+          "DurationMs": 1495.15
+        },
+        {
+          "Name": "C20261220_0003.MP4",
+          "OpenMs": 27.19,
+          "CompleteMs": 1525.62,
+          "DurationMs": 1498.43
+        },
+        {
+          "Name": "C20261220_0004.MP4",
+          "OpenMs": 26.11,
+          "CompleteMs": 1516.3,
+          "DurationMs": 1490.19
+        },
+        {
+          "Name": "C20261220_0005.MP4",
+          "OpenMs": 1520.05,
+          "CompleteMs": 3092.98,
+          "DurationMs": 1572.93
+        },
+        {
+          "Name": "C20261220_0006.MP4",
+          "OpenMs": 1522.47,
+          "CompleteMs": 3092.98,
+          "DurationMs": 1570.51
+        },
+        {
+          "Name": "C20261220_0007.MP4",
+          "OpenMs": 1526.6,
+          "CompleteMs": 3111.84,
+          "DurationMs": 1585.24
+        },
+        {
+          "Name": "C20261220_0008.MP4",
+          "OpenMs": 1546.47,
+          "CompleteMs": 3111.82,
+          "DurationMs": 1565.35
+        }
+      ]
+    }
+  ]
+}

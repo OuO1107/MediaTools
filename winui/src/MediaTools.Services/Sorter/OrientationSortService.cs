@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -36,7 +37,7 @@ namespace MediaTools.Modules.Sorter
         {
             root = Validate(root, options, false, true);
             var reporter = new Reporter(progress);
-            return BuildPlans(root, options, sources, null, reporter, isCancelled, false);
+            return BuildPlans(root, options, sources, null, reporter, isCancelled, false, false);
         }
 
         public OrientationSortResult Preview(string root, OrientationSortOptions options,
@@ -44,12 +45,14 @@ namespace MediaTools.Modules.Sorter
         {
             root = Validate(root, options, false, false);
             var reporter = new Reporter(progress);
-            IReadOnlyList<OrientationSortPlan> plans = BuildPlans(root, options, sources, null, reporter, isCancelled, false);
+            IReadOnlyList<OrientationSortPlan> plans = BuildPlans(root, options, sources, null, reporter, isCancelled, false, false);
             var result = new OrientationSortResult { Plans = plans, ExitCode = 0 };
+            bool plannedSuccess = !plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan));
+            result.ExitCode = plannedSuccess ? 0 : 1;
             try
             {
-                result.ReportPath = WriteReport(root, options.ReportDirectory, plans);
-                result.MarkdownReportPath = WriteMarkdownReport(root, options.ReportDirectory, plans, result.ReportPath);
+                result.ReportPath = WriteReport(root, options, plans, result, dryRun: true, plannedSuccess);
+                result.MarkdownReportPath = WriteMarkdownReport(root, plans, result.ReportPath, result, dryRun: true);
                 reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
             }
             catch (Exception error)
@@ -57,8 +60,7 @@ namespace MediaTools.Modules.Sorter
                 result.ExitCode = 1;
                 result.Message = "方向整理报告生成失败：" + error.Message;
             }
-            if (plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan))
-                || result.ReportPath.Length == 0 || result.MarkdownReportPath.Length == 0) result.ExitCode = 1;
+            if (result.ReportPath.Length == 0 || result.MarkdownReportPath.Length == 0) result.ExitCode = 1;
             Complete(result);
             return result;
         }
@@ -66,7 +68,19 @@ namespace MediaTools.Modules.Sorter
         public OrientationSortResult Run(string root, OrientationSortOptions options,
             IReadOnlyCollection<string>? sources = null, IReadOnlyCollection<OrientationSortPlan>? identified = null,
             SortManifestSession? manifest = null, Action<OrientationSortProgress>? progress = null, Func<bool>? isCancelled = null,
-            Action<string>? manifestCreated = null)
+            Action<string>? manifestCreated = null) =>
+            RunCore(root, options, sources, identified, manifest, progress, isCancelled, manifestCreated, false);
+
+        internal OrientationSortResult RunFromScan(string root, OrientationSortOptions options,
+            IReadOnlyList<OrientationSortPlan> identified, SortManifestSession? manifest = null,
+            Action<OrientationSortProgress>? progress = null, Func<bool>? isCancelled = null,
+            Action<string>? manifestCreated = null) =>
+            RunCore(root, options, null, identified, manifest, progress, isCancelled, manifestCreated, true);
+
+        private OrientationSortResult RunCore(string root, OrientationSortOptions options,
+            IReadOnlyCollection<string>? sources, IReadOnlyCollection<OrientationSortPlan>? identified,
+            SortManifestSession? manifest, Action<OrientationSortProgress>? progress, Func<bool>? isCancelled,
+            Action<string>? manifestCreated, bool trustedIdentified)
         {
             root = Validate(root, options, true, false);
             if (sources != null && identified != null) throw new ArgumentException("sources 与 identified 必须互斥。");
@@ -81,7 +95,7 @@ namespace MediaTools.Modules.Sorter
                 result.ManifestPath = manifest.ManifestPath;
                 manifest.EnsureWritable();
                 manifestCreated?.Invoke(result.ManifestPath);
-                IReadOnlyList<OrientationSortPlan> plans = BuildPlans(root, options, sources, identified, reporter, isCancelled, true);
+                IReadOnlyList<OrientationSortPlan> plans = BuildPlans(root, options, sources, identified, reporter, isCancelled, true, trustedIdentified);
                 result.Plans = plans;
                 if (options.OrientationMode == OrientationDetectionMode.Fast && !options.DeleteOriginalsAfterVerify)
                 {
@@ -107,18 +121,19 @@ namespace MediaTools.Modules.Sorter
                 (result.Verified, result.MissingOrBad) = Verify(plans, reporter, isCancelled);
                 if (options.DeleteOriginalsAfterVerify && result.MissingOrBad == 0)
                     (result.Deleted, result.DeleteSkipped) = DeleteOriginals(plans, options.OrientationMode, manifest, reporter, isCancelled);
-                if (!options.DeleteOriginalsAfterVerify || result.MissingOrBad == 0)
+                bool plannedSuccess = result.MissingOrBad == 0 && !manifest.HasPending
+                    && !plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan));
+                result.ExitCode = plannedSuccess ? 0 : 1;
+                try
                 {
-                    try
-                    {
-                        result.ReportPath = WriteReport(root, options.ReportDirectory, plans);
-                        result.MarkdownReportPath = WriteMarkdownReport(root, options.ReportDirectory, plans, result.ReportPath);
-                        reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
-                    }
-                    catch (Exception error)
-                    {
-                        result.Message = "方向整理报告生成失败：" + error.Message;
-                    }
+                    result.ReportPath = WriteReport(root, options, plans, result, dryRun: false, plannedSuccess);
+                    result.MarkdownReportPath = WriteMarkdownReport(root, plans, result.ReportPath, result, dryRun: false);
+                    reporter.Advance("report", "写入整理报告：" + result.ReportPath, 1, 1);
+                }
+                catch (Exception error)
+                {
+                    result.ExitCode = 1;
+                    result.Message = "方向整理报告生成失败：" + error.Message;
                 }
                 result.ExitCode = result.MissingOrBad == 0 && !manifest.HasPending
                     && !plans.Any(plan => plan.Error.Length > 0 && !IsReview(plan))
@@ -175,30 +190,29 @@ namespace MediaTools.Modules.Sorter
         {
             ArgumentNullException.ThrowIfNull(options);
             SorterService.RequireIsolatedInputRoot(root);
-            if (AppPaths.IsTestIsolationEnabled && (options.DeleteOriginalsAfterVerify || options.ReportDirectory != "_orientation_sort_reports"))
-                throw new IOException("隔离模式禁止删除原件或自定义方向报告目录。");
+            if (AppPaths.IsTestIsolationEnabled && options.ReportDirectory != "_orientation_sort_reports")
+                throw new IOException("隔离模式禁止自定义方向报告目录。");
             root = SortManifestStore.CanonicalRoot(root);
             if (!Enum.IsDefined(options.GroupMode) || !Enum.IsDefined(options.OrientationMode)) throw new ArgumentException("分组或方向模式无效。");
             _ = new Regex(options.DateFolderRegex, RegexOptions.None, TimeSpan.FromSeconds(2));
             if (execute && options.OverwriteMismatched) throw new ArgumentException("执行时不允许覆盖已有分类件。");
-            if (!execute && options.DeleteOriginalsAfterVerify) throw new ArgumentException("删除原件只能用于执行模式。");
             if (string.IsNullOrWhiteSpace(options.FfprobePath)) throw new ArgumentException("ffprobe 路径不能为空。");
             if (!identify)
             {
                 if (string.IsNullOrWhiteSpace(options.ReportDirectory) || Path.IsPathRooted(options.ReportDirectory))
                     throw new ArgumentException("报告目录必须是根目录内的相对路径。");
-                ReportFolder(root, options.ReportDirectory);
+                _ = SorterReportPaths.Today;
             }
             return root;
         }
 
         private static IReadOnlyList<OrientationSortPlan> BuildPlans(string root, OrientationSortOptions options,
             IReadOnlyCollection<string>? sources, IReadOnlyCollection<OrientationSortPlan>? identified,
-            Reporter reporter, Func<bool>? isCancelled, bool execute)
+            Reporter reporter, Func<bool>? isCancelled, bool execute, bool trustedIdentified)
         {
             reporter.Emit("scan", "正在扫描素材文件...", 0, 0);
             var inherited = new Dictionary<string, OrientationSortPlan>(Paths);
-            if (AppPaths.IsTestIsolationEnabled && identified != null)
+            if (AppPaths.IsTestIsolationEnabled && identified != null && !trustedIdentified)
                 throw new IOException("隔离模式必须重新识别样本，不能复用外部识别清单。");
             if (identified != null)
                 foreach (OrientationSortPlan plan in identified)
@@ -269,6 +283,16 @@ namespace MediaTools.Modules.Sorter
             result.Sort(Paths);
             reporter.Emit("scan", $"枚举完成：检查 {checkedFiles} 个文件，找到 {result.Count} 个素材", checkedFiles, checkedFiles);
             return result;
+        }
+
+        internal static IReadOnlyList<string> EnumeratePlannedSources(string root, OrientationSortOptions options, Func<bool>? isCancelled = null)
+        {
+            var reporter = new Reporter(null);
+            IReadOnlyCollection<string> enumerated = Enumerate(root, reporter, isCancelled);
+            var pattern = new Regex(options.DateFolderRegex, RegexOptions.None, TimeSpan.FromSeconds(2));
+            return enumerated
+                .Where(path => SorterService.SupportsExtension(path) && Group(root, path, pattern, options.GroupMode) != null)
+                .ToArray();
         }
 
         private static (string Name, string Folder, string Relative)? Group(string root, string source, Regex pattern, OrientationGroupMode mode)
@@ -601,47 +625,93 @@ namespace MediaTools.Modules.Sorter
             "horizontal" => 0, "vertical" => 1, "square" => 2, "image" => 3, _ => 4
         };
 
-        private static string ReportFolder(string root, string relative) => relative == "_orientation_sort_reports"
-            ? SortManifestStore.CheckStatePath(SorterStatePaths.Reports(root))
-            : SortManifestStore.CheckPath(root, Path.Combine(root, relative));
-
-        private static string WriteReport(string root, string relative, IReadOnlyList<OrientationSortPlan> plans)
+        private static string WriteReport(string root, OrientationSortOptions options, IReadOnlyList<OrientationSortPlan> plans,
+            OrientationSortResult result, bool dryRun, bool success)
         {
-            bool local = relative == "_orientation_sort_reports";
-            string directory = ReportFolder(root, relative);
-            Directory.CreateDirectory(directory);
-            string file = Path.Combine(directory, "orientation_sort_"
-                + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + "_" + Guid.NewGuid().ToString("N") + ".csv");
-            string path = local ? SortManifestStore.CheckStatePath(file) : SortManifestStore.CheckPath(root, file);
-            using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
-            writer.WriteLine("group_name,group_folder,category_name,status,width,height,rotation,display_width,display_height,orientation_source,visual_rotation,visual_score,source,destination,archive_destination,error,frames_used");
-            foreach (OrientationSortPlan plan in plans)
+            string directory = SorterReportPaths.EnsureToday();
+            string path = SorterReportPaths.NewPath(directory, "orientation", ".json");
+            var payload = new
             {
-                object?[] fields = { plan.GroupName, plan.GroupFolder, plan.CategoryName, plan.Status, plan.Width, plan.Height, plan.Rotation,
-                    plan.DisplayWidth, plan.DisplayHeight, plan.OrientationSource, plan.VisualRotation, plan.VisualScore, plan.Source, plan.Destination,
-                    plan.Status == "original_archived" ? plan.ArchiveDestination : string.Empty, plan.Error, plan.FramesUsed };
-                writer.WriteLine(string.Join(",", fields.Select(value => Csv(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty))));
-            }
+                Schema = "mediatools.sorter.report.v1",
+                Kind = "orientation",
+                GeneratedAt = DateTimeOffset.Now,
+                Root = root,
+                Mode = options.OrientationMode.ToString().ToLowerInvariant(),
+                Workers = Math.Clamp(options.Workers, 1, 32),
+                DirectMlRequested = options.EnableDirectMl,
+                DryRun = dryRun,
+                Success = success,
+                ExitCode = success ? 0 : 1,
+                Message = result.Message,
+                UndoSupported = !dryRun && result.ManifestPath.Length > 0,
+                ManifestPath = result.ManifestPath,
+                Summary = new
+                {
+                    Total = plans.Count,
+                    Copied = plans.Count(plan => plan.WasCopied),
+                    Skipped = plans.Count(plan => !plan.WasCopied && plan.Category != "review"),
+                    Review = plans.Count(plan => plan.Category == "review"),
+                    Verified = result.Verified,
+                    MissingOrBad = result.MissingOrBad,
+                    Deleted = result.Deleted,
+                    DeleteSkipped = result.DeleteSkipped,
+                    FramesUsed = plans.Sum(plan => plan.FramesUsed),
+                    VisualMilliseconds = Math.Round(plans.Sum(plan => plan.VisualMilliseconds), 2)
+                },
+                Plans = plans.Select(plan => new
+                {
+                    plan.GroupName,
+                    plan.GroupFolder,
+                    plan.Category,
+                    plan.CategoryName,
+                    plan.Status,
+                    plan.Width,
+                    plan.Height,
+                    plan.Rotation,
+                    plan.DisplayWidth,
+                    plan.DisplayHeight,
+                    plan.OrientationSource,
+                    plan.VisualRotation,
+                    plan.VisualScore,
+                    plan.Source,
+                    plan.Destination,
+                    ArchiveDestination = plan.Status == "original_archived" ? plan.ArchiveDestination ?? string.Empty : string.Empty,
+                    plan.Error,
+                    plan.FramesUsed,
+                    plan.WasCopied,
+                    plan.Review,
+                    plan.SourceLength,
+                    plan.SourceMtimeNanoseconds,
+                    plan.IdentifyMilliseconds,
+                    plan.VisualMilliseconds,
+                    plan.FfprobeProcesses
+                }).ToArray()
+            };
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            JsonSerializer.Serialize(stream, payload, ReportJsonOptions);
             return path;
         }
 
-        private static string WriteMarkdownReport(string root, string relative, IReadOnlyList<OrientationSortPlan> plans, string csvPath)
+        private static string WriteMarkdownReport(string root, IReadOnlyList<OrientationSortPlan> plans, string jsonPath,
+            OrientationSortResult result, bool dryRun)
         {
-            string directory = ReportFolder(root, relative);
-            Directory.CreateDirectory(directory);
-            string path = Path.Combine(directory, "orientation_summary_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)
-                + "_" + Guid.NewGuid().ToString("N") + ".md");
-            string safePath = relative == "_orientation_sort_reports" ? SortManifestStore.CheckStatePath(path) : SortManifestStore.CheckPath(root, path);
-            using var writer = new StreamWriter(new FileStream(safePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
+            if (string.IsNullOrWhiteSpace(jsonPath)) throw new IOException("JSON 清单路径尚未生成。");
+            string path = SorterReportPaths.Check(Path.ChangeExtension(jsonPath, ".md"));
+            using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
             writer.WriteLine("# 方向整理报告");
             writer.WriteLine();
             writer.WriteLine("- 时间：" + DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture));
             writer.WriteLine("- 目录：" + MarkdownCell(root));
+            writer.WriteLine("- 状态：" + (dryRun ? "预览，未移动文件" : result.MissingOrBad == 0 ? "完成" : "未全部完成"));
             writer.WriteLine("- 总计：" + plans.Count + "；待确认：" + plans.Count(plan => IsReview(plan)));
             writer.WriteLine("- 实际抽帧：" + plans.Sum(plan => plan.FramesUsed) + " 帧");
+            if (!dryRun)
+                writer.WriteLine("- 已删除原件：" + result.Deleted + "；跳过删除：" + result.DeleteSkipped);
             if (plans.Any(plan => plan.Status == "moved"))
                 writer.WriteLine("- 快速同卷移动只按文件标识、时间和长度核对。撤销只恢复位置，不校验文件内容。");
-            writer.WriteLine("- 逐文件明细：" + MarkdownCell(csvPath));
+            writer.WriteLine("- 机器清单（JSON）：" + MarkdownCell(jsonPath));
+            if (!dryRun && result.ManifestPath.Length > 0)
+                writer.WriteLine("- 撤销清单（JSON）：" + MarkdownCell(result.ManifestPath));
             writer.WriteLine();
             writer.WriteLine("| 分类 | 数量 | 文件 | 识别来源 | 抽帧数 | 说明 |");
             writer.WriteLine("| --- | ---: | --- | --- | ---: | --- |");
@@ -652,13 +722,18 @@ namespace MediaTools.Modules.Sorter
                     writer.WriteLine("|  |  | " + MarkdownCell(plan.Source) + " | " + MarkdownCell(plan.OrientationSource)
                         + " | " + plan.FramesUsed + " | " + MarkdownCell(plan.Error) + " |");
             }
-            return safePath;
+            return path;
         }
 
         private static string MarkdownCell(string value) => (value ?? string.Empty).Replace("|", "\\|")
             .Replace("\r", " ").Replace("\n", " ").Replace("`", "\\`");
 
-        private static string Csv(string value) => value.IndexOfAny(new[] { ',', '"', '\n', '\r' }) < 0 ? value : "\"" + value.Replace("\"", "\"\"") + "\"";
+        private static readonly JsonSerializerOptions ReportJsonOptions = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
 
         private static void Complete(OrientationSortResult result)
         {

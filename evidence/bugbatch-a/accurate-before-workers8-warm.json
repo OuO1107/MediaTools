@@ -1,0 +1,57 @@
+{
+  "Schema": "bugbatch-a-accurate-scan-v1",
+  "CapturedAt": "2026-12-20T02:35:18.7288762+08:00",
+  "Machine": "LLWBGEAOOTCLROJ",
+  "ProcessorCount": 20,
+  "Runtime": "10.0.13",
+  "Root": "D:\\muse\\mediatools-real-samples\\video",
+  "InputFiles": 30,
+  "InputBytes": 3896853654,
+  "Model": "D:\\muse\\MediaTools-debug\\winui\\src\\MediaTools.WinUI\\Assets\\Models\\orientation.onnx",
+  "ModelBytes": 80578424,
+  "Workers": 8,
+  "Runs": [
+    {
+      "Run": 1,
+      "ElapsedMs": 4692.78,
+      "SumIdentifyMs": 29993.88,
+      "SumVisualMs": 29884.5,
+      "FramesUsed": 30,
+      "Files": 30,
+      "Review": 0,
+      "Errors": 0,
+      "Categories": {
+        "Horizontal": 30
+      },
+      "AdapterLog": "DirectML adapter=NVIDIA GeForce RTX 3060; device_id=0"
+    },
+    {
+      "Run": 2,
+      "ElapsedMs": 4296.72,
+      "SumIdentifyMs": 27775.43,
+      "SumVisualMs": 27737.81,
+      "FramesUsed": 30,
+      "Files": 30,
+      "Review": 0,
+      "Errors": 0,
+      "Categories": {
+        "Horizontal": 30
+      },
+      "AdapterLog": "DirectML adapter=NVIDIA GeForce RTX 3060; device_id=0"
+    },
+    {
+      "Run": 3,
+      "ElapsedMs": 4075.72,
+      "SumIdentifyMs": 25278.64,
+      "SumVisualMs": 25245.79,
+      "FramesUsed": 30,
+      "Files": 30,
+      "Review": 0,
+      "Errors": 0,
+      "Categories": {
+        "Horizontal": 30
+      },
+      "AdapterLog": "DirectML adapter=NVIDIA GeForce RTX 3060; device_id=0"
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+PASS 空后缀保留原有自动日期目的地
+PASS 空白后缀不追加分隔符
+PASS 清理后缀首尾空白和句点
+PASS Windows 非法字符与控制字符合法化
+PASS 路径穿越文本不能生成额外目录层级
+PASS 全句点后缀清理为空
+PASS 后缀最终路径同时进入服务显式目的地参数
+PASS 后缀只改变最后一级文件夹
+PASS 自选目的地内先建当天日期夹，再追加合法后缀
+PASS 自选目的地空后缀也落在所选文件夹内的当天日期夹
+PASS 已带日期和项目后缀的自选目的地重复解析不叠加后缀
+PASS 自选日期夹解析与自动日期口径一致
+PASS 盘根目的地也在所选盘根内创建日期夹，保持绝对路径
+PASS 无日期口径的盘根目的地避开 Windows 保留名称：CON
+PASS 无日期口径的盘根目的地避开 Windows 保留名称：nul.txt
+PASS 无日期口径的盘根目的地避开 Windows 保留名称：COM1
+PASS 无日期口径的盘根目的地避开 Windows 保留名称：LPT²
+PASS 日期目录追加保留名称不多加分隔符
+PASS 相对目的地明确拒绝
+PASS 过长文件夹名称明确拒绝
+PASS 完整复制且真实校验通过时允许成功
+PASS 完整纯拷允许成功，未执行校验不得显示通过
+PASS 同法复现并拦住旧 AllCopied=True 的历史坏项误报
+PASS 校验坏项提供备份后单项重拷入口
+PASS 所有未完成状态阻止成功，只有终态错误列为问题：Pending
+PASS 所有未完成状态阻止成功，只有终态错误列为问题：Copying
+PASS 所有未完成状态阻止成功，只有终态错误列为问题：Conflict
+PASS 所有未完成状态阻止成功，只有终态错误列为问题：Failed
+PASS 所有未完成状态阻止成功，只有终态错误列为问题：Cancelled
+PASS 所有未完成状态阻止成功，只有终态错误列为问题：Unsupported
+PASS 已有副本但逐项错误仍阻止成功
+PASS 整理坏项阻止成功
+PASS 枚举不全不能成功
+PASS 复制未结束不能成功
+PASS 取消批次不能成功
+PASS 源卡身份变化不能成功
+PASS 记账错误不能成功
+PASS 批次级错误不能成功
+PASS 最终位置错误不能成功
+PASS 历史校验失败不能成功
+PASS 待整理项目保留继续整理并阻止最终成功
+PASS 整理完才显示最终成功
+PASS 历史坏副本不送入继续整理
+PASS 纯拷成功，校验仍未开始：allCopied=True copyFinished=True enumComplete=True error= manifestError= verify=NotStarted files=1 first=Copied firstError=
+PASS 真实服务完成后缀目录复制
+PASS Start 的后缀目的地写入 Session 与实际目录
+PASS 实际文件确实落在预览后缀目录
+PASS 真实复制输出一致且原卡未变
+PASS 去整理目标来自批次实际目录，不回落到未加后缀的预览
+PASS 重载记录保留后缀目标
+PASS 真实同名冲突显示坏项并保留逐项重拷资格
+PASS 逐项重拷仍拒绝覆盖既有目标
+PASS 真实读取失败形成可重拷坏项
+PASS 逐项重拷后应可校验：copyFinished=True enumComplete=True error= manifestError= state=Copied fileError=
+PASS 逐项重拷恢复成功并保持原批次后缀路径
+PASS 真实取消不能显示完成
+FIXTURE C:\Users\Administrator\AppData\Local\Temp\bugbatch-a-stage3-5982398a\.git\studio-phase3\ingest-selftest\fixtures\e0e35fde83034b1aa21d11893229550b
+PASS_STAGE3_INGEST checks=56

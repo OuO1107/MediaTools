@@ -1,0 +1,82 @@
+{
+  "Schema": "bugbatch-a-ingest-bench-v1",
+  "CapturedAt": "2026-12-20T03:23:40.4897617+08:00",
+  "Machine": "LLWBGEAOOTCLROJ",
+  "ProcessorCount": 20,
+  "Runtime": "10.0.13",
+  "Source": "C:\\Users\\Administrator\\orca\\workspaces\\MediaTools-debug\\bugbatch-a-backend\\winui\\tests\\bin\\BugBatchABackendSelfTest\\ingest-fixture\\source",
+  "DestinationRoot": "D:\\bugbatch-a-bench\\dest",
+  "FileCount": 8,
+  "TotalBytes": 2147483648,
+  "Parallelism": 1,
+  "ChunkBytes": 4194304,
+  "Runs": [
+    {
+      "Run": 1,
+      "ElapsedMs": 1223.61,
+      "FlushMs": 15680.87,
+      "DurableTotalMs": 16904.48,
+      "CopySpanMs": 1061.28,
+      "ThroughputMiBps": 1673.74,
+      "DurableThroughputMiBps": 121.15,
+      "CopySpanThroughputMiBps": 1929.74,
+      "MergedGapMs": 20.81,
+      "MergedGapPercent": 1.96,
+      "MaxFileStartGapMs": 4.46,
+      "AvgFileStartGapMs": 2.97,
+      "MaxConcurrent": 1,
+      "Ok": true,
+      "Error": "",
+      "Files": [
+        {
+          "Name": "C20261220_0001.MP4",
+          "OpenMs": 146.97,
+          "CompleteMs": 289.81,
+          "DurationMs": 142.84
+        },
+        {
+          "Name": "C20261220_0002.MP4",
+          "OpenMs": 292.6,
+          "CompleteMs": 417.8,
+          "DurationMs": 125.2
+        },
+        {
+          "Name": "C20261220_0003.MP4",
+          "OpenMs": 420.65,
+          "CompleteMs": 546.86,
+          "DurationMs": 126.21
+        },
+        {
+          "Name": "C20261220_0004.MP4",
+          "OpenMs": 551.32,
+          "CompleteMs": 671.33,
+          "DurationMs": 120.01
+        },
+        {
+          "Name": "C20261220_0005.MP4",
+          "OpenMs": 674.16,
+          "CompleteMs": 809.41,
+          "DurationMs": 135.24
+        },
+        {
+          "Name": "C20261220_0006.MP4",
+          "OpenMs": 812.54,
+          "CompleteMs": 944.92,
+          "DurationMs": 132.38
+        },
+        {
+          "Name": "C20261220_0007.MP4",
+          "OpenMs": 947.68,
+          "CompleteMs": 1078.31,
+          "DurationMs": 130.63
+        },
+        {
+          "Name": "C20261220_0008.MP4",
+          "OpenMs": 1080.29,
+          "CompleteMs": 1208.26,
+          "DurationMs": 127.96
+        }
+      ]
+    }
+  ]
+}

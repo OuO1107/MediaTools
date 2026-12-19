@@ -1,0 +1,419 @@
+{
+  "Schema": "bugbatch-a-ingest-bench-v1",
+  "CapturedAt": "2026-12-20T04:22:45.298815+08:00",
+  "Machine": "LLWBGEAOOTCLROJ",
+  "ProcessorCount": 20,
+  "Runtime": "10.0.13",
+  "Source": "C:\\Users\\Administrator\\orca\\workspaces\\MediaTools-debug\\bugbatch-a-backend\\winui\\tests\\bin\\BugBatchABackendSelfTest\\ingest-fixture-many",
+  "DestinationRoot": "C:\\Users\\Administrator\\orca\\workspaces\\MediaTools-debug\\bugbatch-a-backend\\winui\\tests\\bin\\BugBatchABackendSelfTest\\dest-many-ssd",
+  "FileCount": 64,
+  "TotalBytes": 2147483648,
+  "Parallelism": 4,
+  "ChunkBytes": 4194304,
+  "Mode": "writethrough",
+  "Runs": [
+    {
+      "Run": 1,
+      "ElapsedMs": 5882.36,
+      "FlushMs": 54.69,
+      "DurableTotalMs": 5937.05,
+      "CopySpanMs": 5670.71,
+      "ThroughputMiBps": 348.16,
+      "DurableThroughputMiBps": 344.95,
+      "CopySpanThroughputMiBps": 361.15,
+      "MergedGapMs": 6.4,
+      "MergedGapPercent": 0.11,
+      "MaxFileStartGapMs": 26.68,
+      "AvgFileStartGapMs": 7.77,
+      "MaxConcurrent": 4,
+      "Ok": true,
+      "Error": "",
+      "Files": [
+        {
+          "Name": "C20261220_0001.MP4",
+          "OpenMs": 165.51,
+          "CompleteMs": 449.54,
+          "DurationMs": 284.03
+        },
+        {
+          "Name": "C20261220_0002.MP4",
+          "OpenMs": 170.45,
+          "CompleteMs": 462.44,
+          "DurationMs": 291.98
+        },
+        {
+          "Name": "C20261220_0003.MP4",
+          "OpenMs": 173.98,
+          "CompleteMs": 449.54,
+          "DurationMs": 275.57
+        },
+        {
+          "Name": "C20261220_0004.MP4",
+          "OpenMs": 167.81,
+          "CompleteMs": 449.5,
+          "DurationMs": 281.68
+        },
+        {
+          "Name": "C20261220_0005.MP4",
+          "OpenMs": 454.39,
+          "CompleteMs": 727.81,
+          "DurationMs": 273.42
+        },
+        {
+          "Name": "C20261220_0006.MP4",
+          "OpenMs": 458.19,
+          "CompleteMs": 700.44,
+          "DurationMs": 242.25
+        },
+        {
+          "Name": "C20261220_0007.MP4",
+          "OpenMs": 462.99,
+          "CompleteMs": 797.56,
+          "DurationMs": 334.56
+        },
+        {
+          "Name": "C20261220_0008.MP4",
+          "OpenMs": 476.89,
+          "CompleteMs": 797.58,
+          "DurationMs": 320.69
+        },
+        {
+          "Name": "C20261220_0009.MP4",
+          "OpenMs": 703.41,
+          "CompleteMs": 1037.97,
+          "DurationMs": 334.57
+        },
+        {
+          "Name": "C20261220_0010.MP4",
+          "OpenMs": 730.25,
+          "CompleteMs": 1038.17,
+          "DurationMs": 307.92
+        },
+        {
+          "Name": "C20261220_0011.MP4",
+          "OpenMs": 801.19,
+          "CompleteMs": 1168.91,
+          "DurationMs": 367.71
+        },
+        {
+          "Name": "C20261220_0012.MP4",
+          "OpenMs": 814.36,
+          "CompleteMs": 1168.91,
+          "DurationMs": 354.54
+        },
+        {
+          "Name": "C20261220_0013.MP4",
+          "OpenMs": 1041.25,
+          "CompleteMs": 1374.21,
+          "DurationMs": 332.96
+        },
+        {
+          "Name": "C20261220_0014.MP4",
+          "OpenMs": 1057.5,
+          "CompleteMs": 1374.14,
+          "DurationMs": 316.64
+        },
+        {
+          "Name": "C20261220_0015.MP4",
+          "OpenMs": 1174.62,
+          "CompleteMs": 1547.2,
+          "DurationMs": 372.58
+        },
+        {
+          "Name": "C20261220_0016.MP4",
+          "OpenMs": 1185.58,
+          "CompleteMs": 1549.86,
+          "DurationMs": 364.28
+        },
+        {
+          "Name": "C20261220_0017.MP4",
+          "OpenMs": 1380.95,
+          "CompleteMs": 1701.3,
+          "DurationMs": 320.35
+        },
+        {
+          "Name": "C20261220_0018.MP4",
+          "OpenMs": 1391.73,
+          "CompleteMs": 1701.27,
+          "DurationMs": 309.54
+        },
+        {
+          "Name": "C20261220_0019.MP4",
+          "OpenMs": 1555.38,
+          "CompleteMs": 1869.78,
+          "DurationMs": 314.4
+        },
+        {
+          "Name": "C20261220_0020.MP4",
+          "OpenMs": 1564.18,
+          "CompleteMs": 1946.31,
+          "DurationMs": 382.13
+        },
+        {
+          "Name": "C20261220_0021.MP4",
+          "OpenMs": 1705.6,
+          "CompleteMs": 1993.68,
+          "DurationMs": 288.09
+        },
+        {
+          "Name": "C20261220_0022.MP4",
+          "OpenMs": 1717.44,
+          "CompleteMs": 2028.15,
+          "DurationMs": 310.71
+        },
+        {
+          "Name": "C20261220_0023.MP4",
+          "OpenMs": 1875.24,
+          "CompleteMs": 2289.71,
+          "DurationMs": 414.47
+        },
+        {
+          "Name": "C20261220_0024.MP4",
+          "OpenMs": 1950.95,
+          "CompleteMs": 2316.71,
+          "DurationMs": 365.76
+        },
+        {
+          "Name": "C20261220_0025.MP4",
+          "OpenMs": 1999.11,
+          "CompleteMs": 2338.83,
+          "DurationMs": 339.72
+        },
+        {
+          "Name": "C20261220_0026.MP4",
+          "OpenMs": 2032.55,
+          "CompleteMs": 2405.2,
+          "DurationMs": 372.65
+        },
+        {
+          "Name": "C20261220_0027.MP4",
+          "OpenMs": 2316.39,
+          "CompleteMs": 3059.15,
+          "DurationMs": 742.77
+        },
+        {
+          "Name": "C20261220_0028.MP4",
+          "OpenMs": 2331.43,
+          "CompleteMs": 2724.77,
+          "DurationMs": 393.33
+        },
+        {
+          "Name": "C20261220_0029.MP4",
+          "OpenMs": 2342.06,
+          "CompleteMs": 2723.31,
+          "DurationMs": 381.25
+        },
+        {
+          "Name": "C20261220_0030.MP4",
+          "OpenMs": 2407.99,
+          "CompleteMs": 2738.29,
+          "DurationMs": 330.3
+        },
+        {
+          "Name": "C20261220_0031.MP4",
+          "OpenMs": 2727.74,
+          "CompleteMs": 3059.18,
+          "DurationMs": 331.44
+        },
+        {
+          "Name": "C20261220_0032.MP4",
+          "OpenMs": 2736.61,
+          "CompleteMs": 3058.96,
+          "DurationMs": 322.34
+        },
+        {
+          "Name": "C20261220_0033.MP4",
+          "OpenMs": 2742.15,
+          "CompleteMs": 3069.55,
+          "DurationMs": 327.4
+        },
+        {
+          "Name": "C20261220_0034.MP4",
+          "OpenMs": 3063.08,
+          "CompleteMs": 3378.58,
+          "DurationMs": 315.5
+        },
+        {
+          "Name": "C20261220_0035.MP4",
+          "OpenMs": 3065.27,
+          "CompleteMs": 3378.7,
+          "DurationMs": 313.43
+        },
+        {
+          "Name": "C20261220_0036.MP4",
+          "OpenMs": 3069.49,
+          "CompleteMs": 3378.33,
+          "DurationMs": 308.84
+        },
+        {
+          "Name": "C20261220_0037.MP4",
+          "OpenMs": 3074.14,
+          "CompleteMs": 3406.85,
+          "DurationMs": 332.71
+        },
+        {
+          "Name": "C20261220_0038.MP4",
+          "OpenMs": 3383.37,
+          "CompleteMs": 3728.95,
+          "DurationMs": 345.58
+        },
+        {
+          "Name": "C20261220_0039.MP4",
+          "OpenMs": 3386.81,
+          "CompleteMs": 3726.06,
+          "DurationMs": 339.24
+        },
+        {
+          "Name": "C20261220_0040.MP4",
+          "OpenMs": 3394.81,
+          "CompleteMs": 3739.04,
+          "DurationMs": 344.24
+        },
+        {
+          "Name": "C20261220_0041.MP4",
+          "OpenMs": 3411.81,
+          "CompleteMs": 3740.43,
+          "DurationMs": 328.62
+        },
+        {
+          "Name": "C20261220_0042.MP4",
+          "OpenMs": 3732.27,
+          "CompleteMs": 4190.77,
+          "DurationMs": 458.5
+        },
+        {
+          "Name": "C20261220_0043.MP4",
+          "OpenMs": 3738.05,
+          "CompleteMs": 4193.02,
+          "DurationMs": 454.98
+        },
+        {
+          "Name": "C20261220_0044.MP4",
+          "OpenMs": 3744.95,
+          "CompleteMs": 4193.61,
+          "DurationMs": 448.66
+        },
+        {
+          "Name": "C20261220_0045.MP4",
+          "OpenMs": 3750.05,
+          "CompleteMs": 4194.1,
+          "DurationMs": 444.05
+        },
+        {
+          "Name": "C20261220_0046.MP4",
+          "OpenMs": 4196.04,
+          "CompleteMs": 4536.54,
+          "DurationMs": 340.5
+        },
+        {
+          "Name": "C20261220_0047.MP4",
+          "OpenMs": 4197.59,
+          "CompleteMs": 4536.55,
+          "DurationMs": 338.96
+        },
+        {
+          "Name": "C20261220_0048.MP4",
+          "OpenMs": 4206.99,
+          "CompleteMs": 4536.33,
+          "DurationMs": 329.34
+        },
+        {
+          "Name": "C20261220_0049.MP4",
+          "OpenMs": 4199.2,
+          "CompleteMs": 4536.27,
+          "DurationMs": 337.07
+        },
+        {
+          "Name": "C20261220_0050.MP4",
+          "OpenMs": 4541,
+          "CompleteMs": 4815.48,
+          "DurationMs": 274.48
+        },
+        {
+          "Name": "C20261220_0051.MP4",
+          "OpenMs": 4544.95,
+          "CompleteMs": 4858.69,
+          "DurationMs": 313.75
+        },
+        {
+          "Name": "C20261220_0052.MP4",
+          "OpenMs": 4554.2,
+          "CompleteMs": 4886.4,
+          "DurationMs": 332.2
+        },
+        {
+          "Name": "C20261220_0053.MP4",
+          "OpenMs": 4547.81,
+          "CompleteMs": 4858.48,
+          "DurationMs": 310.67
+        },
+        {
+          "Name": "C20261220_0054.MP4",
+          "OpenMs": 4820.18,
+          "CompleteMs": 5121.21,
+          "DurationMs": 301.03
+        },
+        {
+          "Name": "C20261220_0055.MP4",
+          "OpenMs": 4863.48,
+          "CompleteMs": 5196.5,
+          "DurationMs": 333.02
+        },
+        {
+          "Name": "C20261220_0056.MP4",
+          "OpenMs": 4876.67,
+          "CompleteMs": 5196.74,
+          "DurationMs": 320.07
+        },
+        {
+          "Name": "C20261220_0057.MP4",
+          "OpenMs": 4892.11,
+          "CompleteMs": 5225.71,
+          "DurationMs": 333.6
+        },
+        {
+          "Name": "C20261220_0058.MP4",
+          "OpenMs": 5124.73,
+          "CompleteMs": 5446.35,
+          "DurationMs": 321.62
+        },
+        {
+          "Name": "C20261220_0059.MP4",
+          "OpenMs": 5200.97,
+          "CompleteMs": 5630.26,
+          "DurationMs": 429.29
+        },
+        {
+          "Name": "C20261220_0060.MP4",
+          "OpenMs": 5214.33,
+          "CompleteMs": 5617.06,
+          "DurationMs": 402.73
+        },
+        {
+          "Name": "C20261220_0061.MP4",
+          "OpenMs": 5229.6,
+          "CompleteMs": 5633.82,
+          "DurationMs": 404.22
+        },
+        {
+          "Name": "C20261220_0062.MP4",
+          "OpenMs": 5448.74,
+          "CompleteMs": 5750.61,
+          "DurationMs": 301.87
+        },
+        {
+          "Name": "C20261220_0063.MP4",
+          "OpenMs": 5633.92,
+          "CompleteMs": 5827.18,
+          "DurationMs": 193.26
+        },
+        {
+          "Name": "C20261220_0064.MP4",
+          "OpenMs": 5635.05,
+          "CompleteMs": 5836.22,
+          "DurationMs": 201.16
+        }
+      ]
+    }
+  ]
+}

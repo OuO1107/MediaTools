@@ -1,0 +1,18 @@
+{
+  "Schema": "bugbatch-a-onnx-bench-v1",
+  "CapturedAt": "2026-12-20T02:51:55.7330418+08:00",
+  "Model": "D:\\muse\\MediaTools-debug\\winui\\src\\MediaTools.WinUI\\Assets\\Models\\orientation.onnx",
+  "Sessions": 4,
+  "Calls": 40,
+  "CreateMs": 1985.91,
+  "RunMs": 309.3,
+  "PerCallMs": 7.733,
+  "DirectMl": true,
+  "Adapter": "NVIDIA GeForce RTX 3060",
+  "Logs": [
+    "DirectML adapter=NVIDIA GeForce RTX 3060; device_id=0",
+    "DirectML adapter=NVIDIA GeForce RTX 3060; device_id=0",
+    "DirectML adapter=NVIDIA GeForce RTX 3060; device_id=0",
+    "DirectML adapter=NVIDIA GeForce RTX 3060; device_id=0"
+  ]
+}

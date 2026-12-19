@@ -1,0 +1,13 @@
+  正在确定要还原的项目…
+  已还原 C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-a-backend\winui\src\MediaTools.Shared\MediaTools.Shared.csproj (用时 93 毫秒)。
+  已还原 C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-a-backend\winui\src\MediaTools.Services\MediaTools.Services.csproj (用时 247 毫秒)。
+  已还原 C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-a-backend\winui\tests\BugBatchABackendSelfTest.csproj (用时 247 毫秒)。
+  MediaTools.Shared -> C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-a-backend\winui\src\MediaTools.Shared\bin\Release\net10.0\MediaTools.Shared.dll
+  MediaTools.Services -> C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-a-backend\winui\src\MediaTools.Services\bin\Release\net10.0\MediaTools.Services.dll
+  BugBatchABackendSelfTest -> C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-a-backend\winui\tests\bin\BugBatchABackendSelfTest\Release\net10.0\BugBatchABackendSelfTest.dll
+
+已成功生成。
+    0 个警告
+    0 个错误
+
+已用时间 00:00:02.68
