@@ -309,7 +309,7 @@ public sealed partial class TimelinePage
         WorkspacePrimaryRow.Height = narrow ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         Grid.SetRow(SettingsCard, narrow ? 1 : 0); Grid.SetColumn(SettingsCard, narrow ? 0 : 1);
         DraftList.MaxHeight = narrow ? 200 : Math.Max(300, args.NewSize.Height - 265);
-        Grid.SetColumn(HeaderActions, narrow ? 0 : 1); Grid.SetRow(HeaderActions, narrow ? 1 : 0);
+        HeaderGrid.WrapActions = narrow;
         Grid.SetColumn(FooterActions, narrow ? 0 : 1); Grid.SetRow(FooterActions, narrow ? 1 : 0);
     }
     private void OnBoardSizeChanged(object sender, SizeChangedEventArgs args) => TimelineBoard.Invalidate();

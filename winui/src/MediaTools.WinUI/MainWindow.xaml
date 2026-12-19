@@ -253,10 +253,7 @@
       </Style>
 
       <!-- 侧栏分组标题 -->
-      <Style x:Key="StudioSidebarSectionLabel" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
+      <Style x:Key="StudioSidebarSectionLabel" TargetType="TextBlock" BasedOn="{StaticResource StudioSectionLabelStyle}">
         <Setter Property="Margin" Value="12,12,12,4" />
       </Style>
 
@@ -544,7 +541,7 @@
                   <TextBlock Text="全局导航与命令" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource StudioAccentBrush}" />
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="打开命令面板" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Ctrl + K" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="打开 / 关闭快捷键速查" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Ctrl + /  或  ?" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
-                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="直达 8 个工作台页面" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Alt + 1 ~ 8" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="直达工作台页面" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Alt + 1 ~ 8" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="概览页拖入文件夹" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="直达素材整理" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
                 </StackPanel>
               </Border>
@@ -555,7 +552,7 @@
                   <TextBlock Text="分离 LUT 暗房" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource StudioAccentBrush}" />
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="按住瞬间对比原图" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="\ (反斜杠)" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="切换上 / 下一个 LUT" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="[  /  ]" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
-                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="浮层实时盲刷 / 还原" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="↑↓ 预览 · Esc 还原" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
+                  <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="浮层实时预览 / 还原" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="↑↓ 预览 · Esc 还原" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="播放 / 逐帧 / 10 帧步进" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}"/><TextBlock Grid.Column="1" Text="Space · ←→ · Shift" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Grid>
                 </StackPanel>
               </Border>

@@ -134,6 +134,7 @@ namespace MediaTools.WinUI.Pages
             double topPad = narrow ? 14 : 16;
             double bottomPad = narrow ? 24 : args.NewSize.Width < 1080 ? 28 : 22;
             HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 16);
+            HeaderGrid.WrapActions = narrow;
             FeedbackScroll.Margin = new Thickness(sidePad, 0, sidePad, 0);
             SorterWorkspace.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
         }

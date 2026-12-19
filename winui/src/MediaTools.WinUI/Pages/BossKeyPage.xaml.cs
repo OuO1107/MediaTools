@@ -490,11 +490,7 @@ namespace MediaTools.WinUI.Pages
             double width = args.NewSize.Width;
             bool stacked = width < 1080;
             bool headerWrapped = width < 900;
-            Grid.SetRow(HeaderActions, headerWrapped ? 1 : 0);
-            Grid.SetColumn(HeaderActions, headerWrapped ? 0 : 1);
-            Grid.SetColumnSpan(HeaderCopy, headerWrapped ? 2 : 1);
-            Grid.SetColumnSpan(HeaderActions, headerWrapped ? 2 : 1);
-            HeaderActions.HorizontalAlignment = headerWrapped ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            PageHeader.WrapActions = headerWrapped;
             BossLayout.ColumnDefinitions[0].Width = stacked ? new GridLength(1, GridUnitType.Star) : new GridLength(1.2, GridUnitType.Star);
             BossLayout.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             Grid.SetRow(ControlColumn, stacked ? 1 : 0);
@@ -527,7 +523,7 @@ namespace MediaTools.WinUI.Pages
             CapsPanel.Children.Clear();
             if (_recording)
             {
-                var cancel = new Button { Content = "取消录制", Style = (Style)Resources["BossKeySecondaryButtonStyle"] };
+                var cancel = new Button { Content = "取消录制", Style = (Style)Application.Current.Resources["StudioCompactButtonStyle"] };
                 cancel.Click += OnRecord;
                 AutomationProperties.SetAutomationId(cancel, "CancelRecording");
                 CapsPanel.Children.Add(cancel);

@@ -48,7 +48,7 @@ internal static class ParserAccountDialog
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "邮箱和密码使用 Windows DPAPI 加密保存。", TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = "邮箱和密码仅在本机加密保存。", TextWrapping = TextWrapping.Wrap },
                     email,
                     password,
                     status

@@ -159,7 +159,7 @@ public sealed partial class SettingsPage
         var button = new Button
         {
             Content = label,
-            Style = Resources["SettingsButton"] as Style,
+            Style = Application.Current.Resources["StudioCompactButtonStyle"] as Style,
             IsEnabled = _settings.CanSave && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
         };
         AutomationProperties.SetAutomationId(button, "SettingsTool" + action + "_" + label);

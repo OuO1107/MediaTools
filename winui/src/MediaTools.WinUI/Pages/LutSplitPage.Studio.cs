@@ -210,14 +210,10 @@ public sealed partial class LutSplitPage
         HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 12);
         WorkspaceGrid.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
 
-        // 顶栏断点：窄屏时把 LUT 快切槽与按钮自然折到第二行，绝不裁切。
-        Grid.SetRow(LutDropZone, narrow ? 1 : 0);
-        Grid.SetColumn(LutDropZone, narrow ? 0 : 1);
-        Grid.SetColumnSpan(LutDropZone, narrow ? 3 : 1);
+        // 顶栏断点：窄屏时把 LUT 快切槽自然折到第二行，绝不裁切。
+        HeaderGrid.WrapMiddle = narrow;
         LutDropZone.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         LutDropZone.MaxWidth = narrow ? double.PositiveInfinity : Math.Max(320, width - 340);
-        Grid.SetRow(HeaderActions, 0);
-        Grid.SetColumn(HeaderActions, 2);
 
         // 宽屏一屏全高暗房（零外层滚动），中/窄屏堆叠滚动。
         WorkspaceScroll.VerticalScrollBarVisibility = stacked ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
@@ -459,24 +455,24 @@ public sealed partial class LutSplitPage
         LowFrequencyPanel.Opacity = slogActive ? 1.0 : 0.36;
 
         ColorLockHint.Visibility = colorActive ? Visibility.Collapsed : Visibility.Visible;
-        ColorLockHint.Text = mode == "light" ? "纯光影模式不参与" : "原样模式不参与";
+        ColorLockHint.Text = mode == "light" ? "保留明暗模式不参与" : "原始效果模式不参与";
         LightLockHint.Visibility = lightActive ? Visibility.Collapsed : Visibility.Visible;
-        LightLockHint.Text = mode == "color" ? "纯颜色模式不参与" : "原样模式不参与";
+        LightLockHint.Text = mode == "color" ? "保留色彩模式不参与" : "原始效果模式不参与";
         ProtectLockHint.Visibility = protectActive ? Visibility.Collapsed : Visibility.Visible;
 
         ModeHintText.Text = mode switch
         {
             "color" => "保持原片明暗",
             "light" => "保持原片色彩",
-            "rebuild" => "色彩 + 光影自由混合",
-            _ => "原样直通对照"
+            "rebuild" => "分别调节色彩与明暗比例",
+            _ => "直接套用原 LUT 对照"
         };
 
         SlogFormulaHint.Text = mode switch
         {
-            "rebuild" => "开启后颜色 ×0.85 · 光影封顶 35%",
-            "color" => "开启后颜色强度按 ×0.85 收敛",
-            _ => "仅在颜色 / 重组模式下生效"
+            "rebuild" => "开启后色彩 85% · 明暗上限 35%",
+            "color" => "开启后色彩强度按 85% 收敛",
+            _ => "仅在保留色彩 / 色彩明暗混合模式下生效"
         };
 
         ColorResetButton.Visibility = colorActive && Math.Abs(ColorSlider.Value - 100) >= 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -1114,9 +1110,9 @@ public sealed partial class LutSplitPage
         _lastChromaDelta = chromaSum / samples * 100.0;
         ChromaDeltaText.Text = $"{_lastChromaDelta:0.0}%";
         LumaDeltaText.Text = $"{_lastLumaDelta:0.0}%";
-        DeltaSummaryText.Text = _lastLumaDelta < 0.8 && _lastChromaDelta >= 0.8 ? "影调已锁 · 纯色分离"
-            : _lastChromaDelta < 0.8 && _lastLumaDelta >= 0.8 ? "色彩已锁 · 纯光影分离"
-            : _lastChromaDelta < 0.4 && _lastLumaDelta < 0.4 ? "与原图基本一致" : "色彩与影调联动";
+        DeltaSummaryText.Text = _lastLumaDelta < 0.8 && _lastChromaDelta >= 0.8 ? "明暗不变 · 仅调色彩"
+            : _lastChromaDelta < 0.8 && _lastLumaDelta >= 0.8 ? "色彩不变 · 仅调明暗"
+            : _lastChromaDelta < 0.4 && _lastLumaDelta < 0.4 ? "与原图基本一致" : "色彩与明暗联动";
         RefreshDeltaBarWidths();
     }
 

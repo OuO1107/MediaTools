@@ -12,6 +12,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
@@ -63,6 +64,7 @@ public sealed partial class AssetParserPage : Page
         SetFilter("全部");
         UpdateDownloadModeUi(notify: false);
         UpdateSelectionSummary();
+        UpdatePrimaryActionEmphasis(hasResults: false);
         ActualThemeChanged += (_, _) =>
         {
             SetFilter(_activeFilter);
@@ -150,7 +152,7 @@ public sealed partial class AssetParserPage : Page
 
     private void OnDownloadModeButtonClick(object sender, RoutedEventArgs args)
     {
-        if (sender is not Button { Tag: string mode }) return;
+        if (sender is not ToggleButton { Tag: string mode }) return;
         string normalized = NormalizeDownloadMode(mode);
         if (string.Equals(_downloadMode, normalized, StringComparison.Ordinal))
         {
@@ -166,8 +168,8 @@ public sealed partial class AssetParserPage : Page
     private void UpdateDownloadModeUi(bool notify)
     {
         bool manual = _downloadMode == ModeManual;
-        ApplyModeButtonVisual(ModeManualButton, active: manual);
-        ApplyModeButtonVisual(ModeAutoButton, active: !manual);
+        ModeManualButton.IsChecked = manual;
+        ModeAutoButton.IsChecked = !manual;
         DownloadModeBadgeText.Text = manual ? "先预览" : "自动下载";
         DownloadModeBadge.Background = StudioMotion.Brush(DownloadModeBadge, manual ? "StudioAccentSubtleBrush" : "StudioWarningSubtleBrush");
         DownloadModeBadge.BorderBrush = StudioMotion.Brush(DownloadModeBadge, manual ? "StudioAccentBorderBrush" : "StudioWarningBorderBrush");
@@ -181,13 +183,6 @@ public sealed partial class AssetParserPage : Page
                 ? "已切换为「先预览再下」：解析后需手动勾选确认"
                 : "已切换为「自动下最高画质」：解析完成即开始下载");
         }
-    }
-
-    private static void ApplyModeButtonVisual(Button button, bool active)
-    {
-        button.Background = StudioMotion.Brush(button, active ? "StudioAccentBrush" : "StudioSurfaceInsetBrush");
-        button.Foreground = StudioMotion.Brush(button, active ? "StudioTextOnAccentBrush" : "StudioTextPrimaryBrush");
-        button.BorderBrush = StudioMotion.Brush(button, active ? "StudioAccentBrush" : "StudioBorderBrush");
     }
 
     private void SetDownloadPathText(string path)
@@ -440,8 +435,8 @@ public sealed partial class AssetParserPage : Page
         FallbackBadge.Visibility = usedImageFallback ? Visibility.Visible : Visibility.Collapsed;
         if (usedImageFallback)
         {
-            FallbackBadgeText.Text = string.IsNullOrWhiteSpace(fallbackReason) ? "已自动切图片接口" : "已自动切图片结果";
-            ToolTipService.SetToolTip(FallbackBadge, string.IsNullOrWhiteSpace(fallbackReason) ? "视频接口返回失败或无视频，已自动改用图片结果。" : fallbackReason);
+            FallbackBadgeText.Text = "已改用图片结果";
+            ToolTipService.SetToolTip(FallbackBadge, string.IsNullOrWhiteSpace(fallbackReason) ? "未解析到视频，已自动展示图片结果" : fallbackReason);
         }
         CaptionText.Text = entry.Text;
         CaptionPanel.Visibility = string.IsNullOrWhiteSpace(entry.Text) ? Visibility.Collapsed : Visibility.Visible;
@@ -462,12 +457,23 @@ public sealed partial class AssetParserPage : Page
         EmptyResults.Text = message;
         EmptyResultsPanel.Visibility = Visibility.Visible;
         ResultsList.Visibility = Visibility.Collapsed;
+        UpdatePrimaryActionEmphasis(hasResults: false);
     }
 
     private void ShowResultsGrid()
     {
         EmptyResultsPanel.Visibility = Visibility.Collapsed;
         ResultsList.Visibility = Visibility.Visible;
+        UpdatePrimaryActionEmphasis(hasResults: true);
+    }
+
+    // 单视图主强调规则：空态主按钮为「解析链接」，出结果后主强调切给「下载已选」。
+    private void UpdatePrimaryActionEmphasis(bool hasResults)
+    {
+        Style? primary = Application.Current.Resources["StudioPrimaryButtonStyle"] as Style;
+        Style? secondary = Application.Current.Resources["StudioSecondaryButtonStyle"] as Style;
+        if (ParseButton is not null) ParseButton.Style = hasResults ? secondary : primary;
+        if (DownloadSelectedButton is not null) DownloadSelectedButton.Style = hasResults ? primary : secondary;
     }
 
     private async Task DownloadSelectedAsync()
@@ -666,7 +672,7 @@ public sealed partial class AssetParserPage : Page
 
     private void OnFilterClick(object sender, RoutedEventArgs args)
     {
-        if (sender is Button { Tag: string filter }) SetFilter(filter);
+        if (sender is ToggleButton { Tag: string filter }) SetFilter(filter);
     }
 
     private void OnResultSelectionChanged(object sender, RoutedEventArgs args)
@@ -841,7 +847,7 @@ public sealed partial class AssetParserPage : Page
                 _visibleResultGroups.Clear();
                 CurrentTitle.Text = "尚无解析结果";
                 CurrentSummary.Text = string.Empty;
-                SetEmptyResults("粘贴链接并点击「解析链接」，素材将显示在这里。");
+                SetEmptyResults("粘贴链接并点击「解析链接」，解析出的素材会显示在这里");
             }
             else
             {
@@ -896,7 +902,7 @@ public sealed partial class AssetParserPage : Page
 
         if (string.IsNullOrWhiteSpace(thumbnail))
         {
-            group.ThumbnailStatus = "接口未提供封面";
+            group.ThumbnailStatus = "暂无封面";
             ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
             if (group.TryMarkThumbnailFailureLogged())
                 global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"缩略图缺失，资源ID={group.SelectedVariant.Id}。");
@@ -1135,12 +1141,9 @@ public sealed partial class AssetParserPage : Page
     private void SetFilter(string filter)
     {
         _activeFilter = filter;
-        foreach (Button button in new[] { AllFilterButton, ImageFilterButton, VideoFilterButton, AudioFilterButton })
+        foreach (ToggleButton button in new[] { AllFilterButton, ImageFilterButton, VideoFilterButton, AudioFilterButton })
         {
-            bool active = string.Equals(button.Tag as string, filter, StringComparison.Ordinal);
-            button.Background = StudioMotion.Brush(button, active ? "StudioAccentBrush" : "StudioSurfaceInsetBrush");
-            button.Foreground = StudioMotion.Brush(button, active ? "StudioTextOnAccentBrush" : "StudioTextPrimaryBrush");
-            button.BorderBrush = StudioMotion.Brush(button, active ? "StudioAccentBrush" : "StudioBorderBrush");
+            button.IsChecked = string.Equals(button.Tag as string, filter, StringComparison.Ordinal);
         }
         RefreshVisibleResultGroups();
     }
@@ -1464,7 +1467,7 @@ public sealed class ParserResultGroup : INotifyPropertyChanged
     }
 
     public string VariantCountLabel => Variants.Count > 1 ? $"{Variants.Count} 档画质" : "单档";
-    public string QualityHint => Variants.Count > 1 ? "默认最高画质，点击切换清晰度" : "接口仅提供此一档清晰度";
+    public string QualityHint => Variants.Count > 1 ? "默认最高画质，点击切换清晰度" : "仅此一档清晰度";
 
     public bool CanChooseQuality => Variants.Count > 1 && !Variants.Any(item =>
         item.DownloadStatus is ParserDownloadStatus.Queued or ParserDownloadStatus.Downloading or ParserDownloadStatus.Paused);
@@ -1518,7 +1521,7 @@ public sealed class ParserResultGroup : INotifyPropertyChanged
         if (Variants.Count == 0) throw new ArgumentException("素材分组至少需要一个清晰度选项。", nameof(variants));
         _selectedVariant = preferred;
         _isSelected = Variants.Any(item => item.IsSelected);
-        _thumbnailStatus = string.IsNullOrWhiteSpace(ThumbnailUrl) ? "接口未提供封面" : "加载封面中…";
+        _thumbnailStatus = string.IsNullOrWhiteSpace(ThumbnailUrl) ? "暂无封面" : "加载封面中…";
         foreach (ParserMediaItem item in Variants)
         {
             item.PropertyChanged += OnVariantChanged;

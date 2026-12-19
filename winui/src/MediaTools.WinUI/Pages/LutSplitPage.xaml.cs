@@ -228,9 +228,9 @@ namespace MediaTools.WinUI.Pages
             if (!restoring && !fromFlyoutPreview)
             {
                 if (switchedToOriginal && disabledPreSlog3)
-                    MainWindow.ActiveShell?.ShowToast("已切至「原 LUT 效果」完整还原 S-Log3，并自动锁定前置还原防止双重叠加");
+                    MainWindow.ActiveShell?.ShowToast("已切至「原始效果」完整还原 S-Log3，并自动锁定前置还原防止双重叠加");
                 else if (switchedToOriginal)
-                    MainWindow.ActiveShell?.ShowToast("已切至「原 LUT 效果」以完整呈现 S-Log3 影调与色彩还原");
+                    MainWindow.ActiveShell?.ShowToast("已切至「原始效果」以完整呈现 S-Log3 影调与色彩还原");
                 else if (disabledPreSlog3)
                     MainWindow.ActiveShell?.ShowToast("已载入内置 S-Log3 还原 LUT，自动锁定前置还原防止双重叠加");
             }
@@ -588,11 +588,11 @@ namespace MediaTools.WinUI.Pages
 
         private static string ModeTitle(string mode) => mode switch
         {
-            "color" => "只保留颜色",
-            "light" => "只保留光影",
-            "rebuild" => "颜色＋光影重组",
-            "original" => "原 LUT 效果",
-            _ => "只保留颜色"
+            "color" => "保留色彩",
+            "light" => "保留明暗",
+            "rebuild" => "色彩明暗混合",
+            "original" => "原始效果",
+            _ => "保留色彩"
         };
 
         private void UpdateParameterText()

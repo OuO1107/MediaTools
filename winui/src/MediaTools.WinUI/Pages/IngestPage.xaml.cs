@@ -179,11 +179,7 @@ namespace MediaTools.WinUI.Pages
             MonitorColumn.Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             Grid.SetRow(MonitorPanel, narrow ? 1 : 0);
             Grid.SetColumn(MonitorPanel, narrow ? 0 : 1);
-            bool headerBelow = width < 900;
-            Grid.SetRow(HeaderActions, headerBelow ? 1 : 0);
-            Grid.SetColumn(HeaderActions, headerBelow ? 0 : 1);
-            Grid.SetColumnSpan(HeaderActions, headerBelow ? 2 : 1);
-            Grid.SetColumnSpan(HeadingPanel, headerBelow ? 2 : 1);
+            HeaderGrid.WrapActions = width < 900;
             bool monitorWrapped = width < 1180;
             Grid.SetRow(ReadOnlyTag, monitorWrapped ? 1 : 0);
             Grid.SetColumn(ReadOnlyTag, monitorWrapped ? 0 : 1);
@@ -923,7 +919,7 @@ namespace MediaTools.WinUI.Pages
             bar.IsIndeterminate = progress.Total == 0;
             if (progress.Total > 0) bar.Value = TransferPercent(progress);
             StageStateText.Text = HeaderStateText.Text = sorting ? "整理中" : _backgroundSorting ? "正在完成" : progress.Total == 0 ? "枚举中" : "拷贝中";
-            FooterMessageText.Text = sorting ? "正在按后缀整理本批文件" : _backgroundSorting ? "正在保存拷贝结果" : "正在高速双缓冲拷贝，源卡保持连接";
+            FooterMessageText.Text = sorting ? "正在按后缀整理本批文件" : _backgroundSorting ? "正在保存拷贝结果" : "正在高速拷贝，源卡保持连接";
             string message = progress.Total == 0 ? progress.Phase : sorting
                 ? $"{Math.Clamp(progress.Index - 1, 0, 100)}% · {progress.Phase}\n{progress.RelativePath}"
                 : $"第 {progress.Index}／共 {progress.Total} 个 · {progress.Phase}\n{progress.RelativePath}";

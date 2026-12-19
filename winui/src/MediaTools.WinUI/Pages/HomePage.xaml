@@ -11,10 +11,6 @@
       <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
-    <Style x:Key="HomeCaption" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12.5" /><Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
-    </Style>
     <Style x:Key="HomeTile" TargetType="Button">
       <Setter Property="UseSystemFocusVisuals" Value="False" />
       <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
@@ -62,10 +58,6 @@
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="WorkflowButton" TargetType="Button" BasedOn="{StaticResource StudioCompactButtonStyle}">
-      <Setter Property="HorizontalAlignment" Value="Left" />
-      <Setter Property="FontSize" Value="12" />
-    </Style>
   </Page.Resources>
   <ScrollViewer x:Name="HomeScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
     <Grid x:Name="PageContent" Padding="24,10,24,16">
@@ -89,11 +81,11 @@
       </Grid>
 
       <local:StudioWrapPanel x:Name="Workflow" Grid.Row="1" HorizontalAlignment="Stretch" Margin="0,0,0,10">
-        <Button x:Name="FlowIngest" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowIngest" Content="插卡收卡" Tag="ingest" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowSorter" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowSorter" Content="横竖分类" Tag="sorter" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowTimeline" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowTimeline" Content="剪映转达芬奇" Tag="timeline" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowLut" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowLut" Content="分离 LUT 调色" Tag="lut" Click="OnNavigate" Style="{StaticResource WorkflowButton}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-        <Button x:Name="FlowWatermark" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowWatermark" Content="批量水印" Tag="watermark" Click="OnNavigate" Style="{StaticResource WorkflowButton}" />
+        <Button x:Name="FlowIngest" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowIngest" Content="插卡收卡" Tag="ingest" Click="OnNavigate" Style="{StaticResource StudioCompactButtonStyle}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowSorter" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowSorter" Content="横竖分类" Tag="sorter" Click="OnNavigate" Style="{StaticResource StudioCompactButtonStyle}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowTimeline" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowTimeline" Content="剪映转达芬奇" Tag="timeline" Click="OnNavigate" Style="{StaticResource StudioCompactButtonStyle}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowLut" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowLut" Content="分离 LUT 调色" Tag="lut" Click="OnNavigate" Style="{StaticResource StudioCompactButtonStyle}" /><TextBlock Text="→" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+        <Button x:Name="FlowWatermark" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowWatermark" Content="批量水印" Tag="watermark" Click="OnNavigate" Style="{StaticResource StudioCompactButtonStyle}" />
       </local:StudioWrapPanel>
 
       <Grid x:Name="Bento" Grid.Row="2" ColumnSpacing="12" RowSpacing="12" VerticalAlignment="Stretch">
@@ -137,7 +129,7 @@
               </Border>
               <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="整理素材" Style="{StaticResource HomeTitle}" />
-                <TextBlock Text="视频 / 图片 / RAW · 拖入目录即开工" Style="{StaticResource HomeCaption}" />
+                <TextBlock Text="视频 / 图片 / RAW · 拖入目录即开工" Style="{StaticResource StudioCaptionTextStyle}" />
               </StackPanel>
             </Grid>
           </Grid>
@@ -159,7 +151,7 @@
               <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
               <StackPanel Spacing="4" VerticalAlignment="Top">
                 <TextBlock x:Name="CardName" Text="尚未插入存储卡" Style="{StaticResource HomeTitle}" AutomationProperties.AutomationId="HomeCardName" />
-                <TextBlock x:Name="CardDetail" Text="拷入素材，可选按后缀整理" Style="{StaticResource HomeCaption}" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" />
+                <TextBlock x:Name="CardDetail" Text="拷入素材，可选按后缀整理" Style="{StaticResource StudioCaptionTextStyle}" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" />
               </StackPanel>
               <!-- 精密工业矢量插画：存储卡 → 双通道高速流水线 → 本地素材阵列 -->
               <Viewbox Grid.Row="1" Stretch="Uniform" MaxHeight="192" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,4" IsHitTestVisible="False">
@@ -209,7 +201,7 @@
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
                   <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="CapacityText" Text="等待插入存储卡" Style="{StaticResource HomeCaption}" />
+                    <TextBlock x:Name="CapacityText" Text="等待插入存储卡" Style="{StaticResource StudioCaptionTextStyle}" />
                     <TextBlock x:Name="CapacityPercent" Grid.Column="1" Text="0%" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
                   </Grid>
                   <Border Height="4" CornerRadius="2" Background="{ThemeResource StudioSurfaceControlBrush}">
@@ -266,7 +258,7 @@
               </Border>
               <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="排成一张拼图" Style="{StaticResource HomeTitle}" />
-                <TextBlock Text="多张照片 · 直接拼版导出" Style="{StaticResource HomeCaption}" />
+                <TextBlock Text="多张照片 · 直接拼版导出" Style="{StaticResource StudioCaptionTextStyle}" />
               </StackPanel>
             </Grid>
           </Grid>
@@ -285,7 +277,7 @@
               <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
               <StackPanel Spacing="4" VerticalAlignment="Top">
                 <TextBlock Text="颜色 / 光影独立拆解" Style="{StaticResource HomeTitle}" />
-                <TextBlock Text="将 .cube 拆分为纯颜色与纯光影，支持目录快切与 S-Log3 还原" Style="{StaticResource HomeCaption}" />
+                <TextBlock Text="拆解色彩与明暗 · 支持 S-Log3 还原" Style="{StaticResource StudioCaptionTextStyle}" />
               </StackPanel>
               <!-- 精密工业矢量插画：3D LUT 立方体 → 光学分束 → 色相示波器 + S-Log3 影调曲线 -->
               <Viewbox Grid.Row="1" Stretch="Uniform" MaxHeight="192" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,4" IsHitTestVisible="False">
@@ -361,7 +353,7 @@
                 <Grid x:Name="DraftArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
               </Grid>
               <TextBlock x:Name="DraftName" Text="尚未发现剪映草稿" Style="{StaticResource HomeTitle}" AutomationProperties.AutomationId="HomeDraftName" />
-              <TextBlock x:Name="DraftDetail" Text="剪映转达芬奇" Style="{StaticResource HomeCaption}" AutomationProperties.AutomationId="HomeDraftDetail" />
+              <TextBlock x:Name="DraftDetail" Text="剪映转达芬奇" Style="{StaticResource StudioCaptionTextStyle}" AutomationProperties.AutomationId="HomeDraftDetail" />
             </StackPanel>
             <Grid x:Name="DraftCoverHost" Grid.Row="1" MinHeight="82" VerticalAlignment="Stretch" />
             <Grid x:Name="DraftTimelineHost" Grid.Row="2" Height="46" SizeChanged="OnDraftCanvasSizeChanged">
@@ -382,7 +374,7 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <StackPanel Spacing="6" VerticalAlignment="Center">
                 <TextBlock x:Name="WatermarkName" Style="{StaticResource HomeTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="HomeWatermarkName" />
-                <TextBlock x:Name="WatermarkStatus" Style="{StaticResource HomeCaption}" AutomationProperties.AutomationId="HomeWatermarkStatus" />
+                <TextBlock x:Name="WatermarkStatus" Style="{StaticResource StudioCaptionTextStyle}" AutomationProperties.AutomationId="HomeWatermarkStatus" />
               </StackPanel>
               <Viewbox Grid.Column="1" Width="92" Height="70">
                 <Canvas Width="92" Height="70">
@@ -394,7 +386,7 @@
                 </Canvas>
               </Viewbox>
             </Grid>
-            <TextBlock Grid.Row="2" Text="拖入图片或文件夹" Style="{StaticResource HomeCaption}" />
+            <TextBlock Grid.Row="2" Text="拖入图片或文件夹" Style="{StaticResource StudioCaptionTextStyle}" />
           </Grid>
         </Button>
 
@@ -418,7 +410,7 @@
                 <Path Canvas.Left="73" Canvas.Top="40" Style="{StaticResource StudioLinePath}" Data="M4 8h12M12 4l4 4-4 4" Stroke="{ThemeResource StudioAccentBrush}" />
               </Canvas>
             </Grid>
-            <TextBlock Grid.Row="2" Text="粘贴链接，预览后下载素材" Style="{StaticResource HomeCaption}" />
+            <TextBlock Grid.Row="2" Text="粘贴链接，预览后下载素材" Style="{StaticResource StudioCaptionTextStyle}" />
           </Grid>
         </Button>
 
@@ -468,7 +460,7 @@
                 </Canvas>
               </Viewbox>
             </Grid>
-            <TextBlock x:Name="BossTarget" Grid.Row="2" Text="→ 未绑定窗口" Style="{StaticResource HomeCaption}" TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="BossTarget" Grid.Row="2" Text="→ 未绑定窗口" Style="{StaticResource StudioCaptionTextStyle}" TextTrimming="CharacterEllipsis" />
           </Grid>
         </Button>
       </Grid>

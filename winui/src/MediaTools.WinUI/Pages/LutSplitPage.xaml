@@ -2,30 +2,9 @@
   x:Class="MediaTools.WinUI.Pages.LutSplitPage"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-  xmlns:local="using:MediaTools.WinUI" Language="zh-CN">
+  xmlns:local="using:MediaTools.WinUI"
+  xmlns:controls="using:MediaTools.WinUI.Controls" Language="zh-CN">
   <Page.Resources>
-    <Style x:Key="LutCaptionStyle" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-    <Style x:Key="LutSectionLabelStyle" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="{StaticResource StudioTextFontFamily}" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
-    </Style>
-    <Style x:Key="LutCompareSegmentStyle" TargetType="ToggleButton" BasedOn="{StaticResource StudioSegmentToggleStyle}">
-      <Setter Property="Padding" Value="9,3" />
-      <Setter Property="FontSize" Value="12" />
-    </Style>
-    <Style x:Key="LutIconToolButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioCompactButtonStyle}">
-      <Setter Property="Width" Value="28" />
-      <Setter Property="MinWidth" Value="28" />
-      <Setter Property="Height" Value="28" />
-      <Setter Property="MinHeight" Value="28" />
-      <Setter Property="Padding" Value="0" />
-    </Style>
     <Style x:Key="LutMiniResetButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioGhostButtonStyle}">
       <Setter Property="Width" Value="22" />
       <Setter Property="Height" Value="22" />
@@ -109,20 +88,10 @@
     </Grid.RowDefinitions>
 
     <!-- 顶栏：页标题 + 嵌入式 LUT 快切器（支持拖放、同目录上下切 [ ] 与最近列表）+ 辅助工具 -->
-    <Grid x:Name="HeaderGrid" Margin="28,14,28,12" ColumnSpacing="12" RowSpacing="8">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="Auto" />
-      </Grid.ColumnDefinitions>
-      <Grid.RowDefinitions>
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-      </Grid.RowDefinitions>
-      <TextBlock Text="分离 LUT" FontWeight="SemiBold" FontSize="24" Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
-
+    <controls:StudioPageHeader x:Name="HeaderGrid" Title="分离 LUT" Margin="28,14,28,12">
+      <controls:StudioPageHeader.MiddleContent>
       <!-- LUT 顶栏快切槽（同时保留 LutDropZone 拖放靶点，支持导入 LUT 文件夹、内置 S-Log3 还原与 [ ] 自由切换） -->
-      <Border x:Name="LutDropZone" Grid.Column="1" HorizontalAlignment="Left" MaxWidth="620" MinHeight="34" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" CornerRadius="9" Padding="3" AllowDrop="True" DragOver="OnLutDragOver" DragLeave="OnPageDragLeave" Drop="OnLutDrop">
+      <Border x:Name="LutDropZone" HorizontalAlignment="Left" MaxWidth="620" MinHeight="34" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" CornerRadius="9" Padding="3" AllowDrop="True" DragOver="OnLutDragOver" DragLeave="OnPageDragLeave" Drop="OnLutDrop">
         <Grid ColumnSpacing="3">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
@@ -131,7 +100,7 @@
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <Button x:Name="PrevCubeButton" Style="{StaticResource LutIconToolButtonStyle}" Click="OnPreviousCube" IsEnabled="False" ToolTipService.ToolTip="上一个 LUT ([)" AutomationProperties.Name="上一个 LUT" AutomationProperties.AutomationId="LutPrevCubeButton">
+          <Button x:Name="PrevCubeButton" Style="{StaticResource StudioIconButtonStyle}" Click="OnPreviousCube" IsEnabled="False" ToolTipService.ToolTip="上一个 LUT ([)" AutomationProperties.Name="上一个 LUT" AutomationProperties.AutomationId="LutPrevCubeButton">
             <FontIcon Glyph="&#xE76B;" FontSize="11" />
           </Button>
           <Button x:Name="LutSwitcherButton" Grid.Column="1" Style="{StaticResource StudioGhostButtonStyle}" Height="28" MinHeight="28" Padding="8,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ToolTipService.ToolTip="展开 LUT 目录库、内置 S-Log3 还原与快速检索" AutomationProperties.Name="切换 LUT 列表" AutomationProperties.AutomationId="LutSwitcherButton">
@@ -161,7 +130,7 @@
                   <StackPanel Spacing="6">
                     <Grid ColumnSpacing="8">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                      <TextBlock Text="内置官方还原 LUT" Style="{StaticResource LutSectionLabelStyle}" VerticalAlignment="Center" />
+                      <TextBlock Text="内置官方还原 LUT" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
                       <TextBlock Grid.Column="1" Text="Sony S-Gamut3.Cine · 33³" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
                     </Grid>
                     <Grid ColumnSpacing="6">
@@ -186,22 +155,20 @@
                     <Grid ColumnSpacing="6">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                       <StackPanel Spacing="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="LutFolderTitleText" Text="同目录与最近 LUT" Style="{StaticResource LutSectionLabelStyle}" />
+                        <TextBlock x:Name="LutFolderTitleText" Text="同目录与最近 LUT" Style="{StaticResource StudioSectionLabelStyle}" />
                         <TextBlock x:Name="LutInfoText" Text="未加载 LUT" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                       </StackPanel>
                       <TextBlock x:Name="SiblingCountText" Grid.Column="1" Text="0 个" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0" />
                       <Button x:Name="ClearLutFolderButton" Grid.Column="2" Content="清除目录" Style="{StaticResource StudioGhostButtonStyle}" Height="24" MinHeight="24" Padding="6,0" FontSize="11" Visibility="Collapsed" Click="OnClearLutFolder" />
                     </Grid>
-                    <TextBox x:Name="LutSearchBox" PlaceholderText="搜索 LUT，按 ↑ / ↓ 实时盲刷预览…" Height="30" MinHeight="30" FontSize="12.5" TextChanged="OnLutSearchChanged" AutomationProperties.AutomationId="LutSearchBox" />
+                    <TextBox x:Name="LutSearchBox" PlaceholderText="搜索 LUT，按 ↑ / ↓ 实时预览…" Height="30" MinHeight="30" FontSize="12.5" TextChanged="OnLutSearchChanged" AutomationProperties.AutomationId="LutSearchBox" />
                     <Grid ColumnSpacing="6">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                      <Border Background="{ThemeResource StudioSurfaceRecessedBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="2" HorizontalAlignment="Left">
-                        <StackPanel Orientation="Horizontal" Spacing="2">
-                          <ToggleButton x:Name="LutFilterAllButton" Content="全部" Tag="all" IsChecked="True" Click="OnLutFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="LutFilterAllButton" />
-                          <ToggleButton x:Name="LutFilterFavButton" Content="★ 收藏" Tag="fav" Click="OnLutFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="LutFilterFavButton" />
-                          <ToggleButton x:Name="LutFilterBuiltInButton" Content="内置" Tag="builtin" Click="OnLutFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="LutFilterBuiltInButton" />
-                        </StackPanel>
-                      </Border>
+                      <controls:StudioSegmentBar HorizontalAlignment="Left">
+                        <ToggleButton x:Name="LutFilterAllButton" Content="全部" Tag="all" IsChecked="True" Click="OnLutFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="LutFilterAllButton" />
+                        <ToggleButton x:Name="LutFilterFavButton" Content="★ 收藏" Tag="fav" Click="OnLutFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="LutFilterFavButton" />
+                        <ToggleButton x:Name="LutFilterBuiltInButton" Content="内置" Tag="builtin" Click="OnLutFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="LutFilterBuiltInButton" />
+                      </controls:StudioSegmentBar>
                       <ComboBox x:Name="LutSortBox" Grid.Column="1" SelectedIndex="0" Width="108" Height="26" MinHeight="26" FontSize="11.5" Padding="8,1,6,1" SelectionChanged="OnLutSortChanged" AutomationProperties.Name="LUT 排序方式" AutomationProperties.AutomationId="LutSortBox">
                         <ComboBoxItem Content="目录顺序" />
                         <ComboBoxItem Content="名称 A-Z" />
@@ -244,7 +211,7 @@
               </Flyout>
             </Button.Flyout>
           </Button>
-          <Button x:Name="NextCubeButton" Grid.Column="2" Style="{StaticResource LutIconToolButtonStyle}" Click="OnNextCube" IsEnabled="False" ToolTipService.ToolTip="下一个 LUT (])" AutomationProperties.Name="下一个 LUT" AutomationProperties.AutomationId="LutNextCubeButton">
+          <Button x:Name="NextCubeButton" Grid.Column="2" Style="{StaticResource StudioIconButtonStyle}" Click="OnNextCube" IsEnabled="False" ToolTipService.ToolTip="下一个 LUT (])" AutomationProperties.Name="下一个 LUT" AutomationProperties.AutomationId="LutNextCubeButton">
             <FontIcon Glyph="&#xE76C;" FontSize="11" />
           </Button>
           <Button x:Name="PickLutFolderButton" Grid.Column="3" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickLutFolder" ToolTipService.ToolTip="导入包含 .cube 的文件夹（支持子目录），用 [ ] 自由切换" AutomationProperties.Name="导入 LUT 文件夹" AutomationProperties.AutomationId="LutPickFolderButton">
@@ -256,8 +223,9 @@
           <Button x:Name="PickLutButton" Grid.Column="4" Content="选择 LUT" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickLut" AutomationProperties.AutomationId="LutPickLutButton" />
         </Grid>
       </Border>
-
-      <StackPanel x:Name="HeaderActions" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+      </controls:StudioPageHeader.MiddleContent>
+      <controls:StudioPageHeader.ActionsContent>
+      <StackPanel x:Name="HeaderActions" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
         <Button Content="处理日志" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="LutDetailsButton">
           <Button.Flyout>
             <Flyout>
@@ -269,7 +237,8 @@
         </Button>
         <Button x:Name="GoSettingsButton" Content="工具设置" Style="{StaticResource StudioCompactButtonStyle}" Click="OnGoSettings" AutomationProperties.AutomationId="LutGoSettingsButton" />
       </StackPanel>
-    </Grid>
+      </controls:StudioPageHeader.ActionsContent>
+    </controls:StudioPageHeader>
 
     <!-- 主工作区：宽屏单屏撑满（零外层滚动），窄屏自动上下堆叠滚动 -->
     <ScrollViewer x:Name="WorkspaceScroll" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
@@ -316,14 +285,12 @@
                 </ToggleButton>
               </StackPanel>
 
-              <Border x:Name="ComparisonPanel" Grid.Column="1" Background="{ThemeResource StudioSurfaceRecessedBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="2" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="2">
-                  <ToggleButton x:Name="WipeButton" Content="分屏" IsChecked="True" Tag="wipe" Click="OnComparisonMode" Style="{StaticResource LutCompareSegmentStyle}" AutomationProperties.Name="分屏对比" AutomationProperties.AutomationId="LutWipeButton" />
-                  <ToggleButton x:Name="SideBySideButton" Content="并排" Tag="side" Click="OnComparisonMode" Style="{StaticResource LutCompareSegmentStyle}" AutomationProperties.Name="左右并排对比" AutomationProperties.AutomationId="LutSideBySideButton" />
-                  <ToggleButton x:Name="ResultButton" Content="成片" Tag="result" Click="OnComparisonMode" Style="{StaticResource LutCompareSegmentStyle}" AutomationProperties.Name="纯效果" AutomationProperties.AutomationId="LutResultButton" />
-                  <ToggleButton x:Name="CompareButton" Content="原图" Tag="original" Click="OnComparisonMode" Style="{StaticResource LutCompareSegmentStyle}" AutomationProperties.Name="原图与当前效果切换" AutomationProperties.AutomationId="LutCompareButton" />
-                </StackPanel>
-              </Border>
+              <controls:StudioSegmentBar x:Name="ComparisonPanel" Grid.Column="1">
+                <ToggleButton x:Name="WipeButton" Content="分屏" IsChecked="True" Tag="wipe" Click="OnComparisonMode" Style="{StaticResource StudioSegmentToggleStyle}" Padding="9,3" FontSize="12" AutomationProperties.Name="分屏对比" AutomationProperties.AutomationId="LutWipeButton" />
+                <ToggleButton x:Name="SideBySideButton" Content="并排" Tag="side" Click="OnComparisonMode" Style="{StaticResource StudioSegmentToggleStyle}" Padding="9,3" FontSize="12" AutomationProperties.Name="左右并排对比" AutomationProperties.AutomationId="LutSideBySideButton" />
+                <ToggleButton x:Name="ResultButton" Content="成片" Tag="result" Click="OnComparisonMode" Style="{StaticResource StudioSegmentToggleStyle}" Padding="9,3" FontSize="12" AutomationProperties.Name="纯效果" AutomationProperties.AutomationId="LutResultButton" />
+                <ToggleButton x:Name="CompareButton" Content="原图" Tag="original" Click="OnComparisonMode" Style="{StaticResource StudioSegmentToggleStyle}" Padding="9,3" FontSize="12" AutomationProperties.Name="原图与当前效果切换" AutomationProperties.AutomationId="LutCompareButton" />
+              </controls:StudioSegmentBar>
 
               <Button x:Name="HoldOriginalButton" Grid.Column="2" Style="{StaticResource StudioCompactButtonStyle}" ToolTipService.ToolTip="按住不放查看原图（快捷键 \）" AutomationProperties.Name="按住查看原图" AutomationProperties.AutomationId="LutHoldOriginalButton">
                 <StackPanel Orientation="Horizontal" Spacing="5">
@@ -363,7 +330,7 @@
                   <Grid Grid.Column="2">
                     <Image x:Name="ResultSideImage" Stretch="Uniform" />
                     <Border Background="{ThemeResource StudioDarkroomOverlayBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="8" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False">
-                      <TextBlock x:Name="SideEffectPillText" Text="只保留颜色" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" />
+                      <TextBlock x:Name="SideEffectPillText" Text="保留色彩" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" />
                     </Border>
                   </Grid>
                 </Grid>
@@ -388,13 +355,13 @@
                   <TextBlock x:Name="OriginalPillText" Text="原图" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" />
                 </Border>
                 <Border x:Name="EffectPill" Background="{ThemeResource StudioDarkroomOverlaySoftBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="8,3" Margin="12" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False">
-                  <TextBlock x:Name="EffectPillText" Text="只保留颜色" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" />
+                  <TextBlock x:Name="EffectPillText" Text="保留色彩" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" />
                 </Border>
 
                 <Border x:Name="PreviewStatusBar" VerticalAlignment="Bottom" Background="{ThemeResource StudioDarkroomOverlayBrush}" Padding="12,5" IsHitTestVisible="False" Visibility="Collapsed">
                   <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="PreviewModeText" Text="只保留颜色" FontSize="11.5" Foreground="{ThemeResource StudioDarkroomTextSecondaryBrush}" />
+                    <TextBlock x:Name="PreviewModeText" Text="保留色彩" FontSize="11.5" Foreground="{ThemeResource StudioDarkroomTextSecondaryBrush}" />
                     <TextBlock x:Name="PreviewStateText" Grid.Column="1" FontSize="11.5" Foreground="{ThemeResource StudioDarkroomTextSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
                   </Grid>
                 </Border>
@@ -418,25 +385,25 @@
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Button x:Name="PreviousFrameButton" Style="{StaticResource LutIconToolButtonStyle}" Click="OnPreviousFrame" AutomationProperties.Name="向后步进" ToolTipService.ToolTip="上一帧 (← / Shift+← 10帧)" AutomationProperties.AutomationId="LutPreviousFrameButton">
+                <Button x:Name="PreviousFrameButton" Style="{StaticResource StudioIconButtonStyle}" Click="OnPreviousFrame" AutomationProperties.Name="向后步进" ToolTipService.ToolTip="上一帧 (← / Shift+← 10帧)" AutomationProperties.AutomationId="LutPreviousFrameButton">
                   <FontIcon Glyph="&#xE892;" FontSize="11" />
                 </Button>
-                <Button x:Name="PlayPauseButton" Grid.Column="1" Style="{StaticResource LutIconToolButtonStyle}" Click="OnPlayPause" AutomationProperties.Name="播放参考视频" ToolTipService.ToolTip="播放 / 暂停 (空格)" AutomationProperties.AutomationId="LutPlayPauseButton">
+                <Button x:Name="PlayPauseButton" Grid.Column="1" Style="{StaticResource StudioIconButtonStyle}" Click="OnPlayPause" AutomationProperties.Name="播放参考视频" ToolTipService.ToolTip="播放 / 暂停 (空格)" AutomationProperties.AutomationId="LutPlayPauseButton">
                   <SymbolIcon x:Name="PlayPauseIcon" Symbol="Play" />
                 </Button>
-                <Button x:Name="NextFrameButton" Grid.Column="2" Style="{StaticResource LutIconToolButtonStyle}" Click="OnNextFrame" AutomationProperties.Name="向前步进" ToolTipService.ToolTip="下一帧 (→ / Shift+→ 10帧)" AutomationProperties.AutomationId="LutNextFrameButton">
+                <Button x:Name="NextFrameButton" Grid.Column="2" Style="{StaticResource StudioIconButtonStyle}" Click="OnNextFrame" AutomationProperties.Name="向前步进" ToolTipService.ToolTip="下一帧 (→ / Shift+→ 10帧)" AutomationProperties.AutomationId="LutNextFrameButton">
                   <FontIcon Glyph="&#xE893;" FontSize="11" />
                 </Button>
                 <Slider x:Name="PositionSlider" Grid.Column="3" Minimum="0" Maximum="1" StepFrequency="1" SmallChange="40" LargeChange="1000" VerticalAlignment="Center" Margin="4,0" ValueChanged="OnPositionChanged" PointerWheelChanged="OnVideoWheel" AutomationProperties.Name="视频进度，毫秒" AutomationProperties.AutomationId="LutPositionSlider" />
                 <TextBlock x:Name="TimeText" Grid.Column="4" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11.5" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" Margin="2,0" />
-                <Button x:Name="RefreshButton" Grid.Column="5" Style="{StaticResource LutIconToolButtonStyle}" Click="OnRefresh" ToolTipService.ToolTip="重新抽帧刷新当前预览" AutomationProperties.Name="刷新预览" AutomationProperties.AutomationId="LutRefreshButton">
+                <Button x:Name="RefreshButton" Grid.Column="5" Style="{StaticResource StudioIconButtonStyle}" Click="OnRefresh" ToolTipService.ToolTip="重新抽帧刷新当前预览" AutomationProperties.Name="刷新预览" AutomationProperties.AutomationId="LutRefreshButton">
                   <FontIcon Glyph="&#xE72C;" FontSize="11" />
                 </Button>
               </Grid>
 
               <!-- 静态图或空闲时的轻量快捷提示 -->
               <StackPanel x:Name="StaticFootHint" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <TextBlock x:Name="PreviewModeFoot" Text="只保留颜色 · C100 L100 P0" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" MaxWidth="230" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock x:Name="PreviewModeFoot" Text="保留色彩 · C100 L100 P0" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" MaxWidth="230" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 <TextBlock Text="按住 \ 看原图 · [ ] 切 LUT · 双击归中" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               </StackPanel>
 
@@ -460,35 +427,35 @@
                 <StackPanel Spacing="7">
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <TextBlock Text="输出意图" Style="{StaticResource LutSectionLabelStyle}" VerticalAlignment="Center" />
+                    <TextBlock Text="输出意图" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
                     <TextBlock x:Name="ModeHintText" Grid.Column="1" Text="保持原片明暗" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
                   </Grid>
                   <Grid x:Name="ModePanel" RowSpacing="7" ColumnSpacing="7" AutomationProperties.Name="LUT 模式，四选一">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
 
-                    <ToggleButton x:Name="ColorModeButton" Tag="color" IsChecked="True" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" AutomationProperties.Name="只保留颜色" AutomationProperties.AutomationId="LutColorModeButton">
+                    <ToggleButton x:Name="ColorModeButton" Tag="color" IsChecked="True" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" AutomationProperties.Name="保留色彩" AutomationProperties.AutomationId="LutColorModeButton">
                       <StackPanel Spacing="2">
-                        <TextBlock Text="只保留颜色" FontSize="13" FontWeight="SemiBold" />
-                        <TextBlock Text="剥离明暗，仅留色偏" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="保留色彩" FontSize="13" FontWeight="SemiBold" />
+                        <TextBlock Text="保持原片明暗" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
                     </ToggleButton>
-                    <ToggleButton x:Name="LightModeButton" Grid.Column="1" Tag="light" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" AutomationProperties.Name="只保留光影" AutomationProperties.AutomationId="LutLightModeButton">
+                    <ToggleButton x:Name="LightModeButton" Grid.Column="1" Tag="light" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" AutomationProperties.Name="保留明暗" AutomationProperties.AutomationId="LutLightModeButton">
                       <StackPanel Spacing="2">
-                        <TextBlock Text="只保留光影" FontSize="13" FontWeight="SemiBold" />
-                        <TextBlock Text="剥离色彩，仅留影调" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="保留明暗" FontSize="13" FontWeight="SemiBold" />
+                        <TextBlock Text="保持原片色彩" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
                     </ToggleButton>
-                    <ToggleButton x:Name="RebuildModeButton" Grid.Row="1" Tag="rebuild" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" AutomationProperties.Name="颜色＋光影重组" AutomationProperties.AutomationId="LutRebuildModeButton">
+                    <ToggleButton x:Name="RebuildModeButton" Grid.Row="1" Tag="rebuild" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" AutomationProperties.Name="色彩明暗混合" AutomationProperties.AutomationId="LutRebuildModeButton">
                       <StackPanel Spacing="2">
-                        <TextBlock Text="颜色＋光影重组" FontSize="13" FontWeight="SemiBold" />
-                        <TextBlock Text="按比例独立混合两路" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="色彩明暗混合" FontSize="13" FontWeight="SemiBold" />
+                        <TextBlock Text="分别调节色彩与明暗比例" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
                     </ToggleButton>
-                    <ToggleButton x:Name="OriginalModeButton" Grid.Row="1" Grid.Column="1" Tag="original" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" AutomationProperties.Name="原 LUT 效果" AutomationProperties.AutomationId="LutOriginalModeButton">
+                    <ToggleButton x:Name="OriginalModeButton" Grid.Row="1" Grid.Column="1" Tag="original" Style="{StaticResource LutModeStyle}" Click="OnModeChanged" AutomationProperties.Name="原始效果" AutomationProperties.AutomationId="LutOriginalModeButton">
                       <StackPanel Spacing="2">
-                        <TextBlock Text="原 LUT 效果" FontSize="13" FontWeight="SemiBold" />
-                        <TextBlock Text="原样直通，作基准对照" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="原始效果" FontSize="13" FontWeight="SemiBold" />
+                        <TextBlock Text="直接套用原 LUT 对照" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
                     </ToggleButton>
                   </Grid>
@@ -498,7 +465,7 @@
                 <StackPanel Spacing="10" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <TextBlock Text="通道混合" Style="{StaticResource LutSectionLabelStyle}" VerticalAlignment="Center" />
+                    <TextBlock Text="通道混合" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
                     <Button x:Name="ResetButton" Grid.Column="1" Content="重置参数" Style="{StaticResource StudioGhostButtonStyle}" MinHeight="24" Height="24" Padding="7,0" FontSize="11.5" Click="OnReset" ToolTipService.ToolTip="将滑杆恢复 100% / 100% / 0% 并关闭 S-Log（保留当前模式）" AutomationProperties.Name="重置通道参数为默认" AutomationProperties.AutomationId="LutResetButton" />
                   </Grid>
 
@@ -532,7 +499,7 @@
                       <Ellipse Width="7" Height="7" Fill="{ThemeResource StudioScopeLumaBrush}" VerticalAlignment="Center" Margin="0,0,4,0" />
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <TextBlock Text="光影强度" FontSize="13" FontWeight="Medium" />
-                        <TextBlock x:Name="LightLockHint" Text="纯颜色模式不参与" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
+                        <TextBlock x:Name="LightLockHint" Text="保留色彩模式不参与" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
                       </StackPanel>
                       <Border x:Name="LightValueCapsule" Grid.Column="2" Padding="6,1" CornerRadius="5" Background="Transparent" VerticalAlignment="Center" ToolTipService.ToolTip="单击输入精确值 · 左右拖拽微调 · 双击恢复 100%">
                         <TextBlock x:Name="LightValueText" Text="100%" Tag="light" FontSize="12.5" Foreground="{ThemeResource StudioTextPrimaryBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" Typography.NumeralAlignment="Tabular" PointerPressed="OnValuePressed" PointerMoved="OnValueMoved" PointerReleased="OnValueReleased" DoubleTapped="OnValueDoubleTapped" PointerWheelChanged="OnValueWheel" AutomationProperties.AutomationId="LutLightValueText" />
@@ -555,7 +522,7 @@
                       <Ellipse Width="7" Height="7" Fill="{ThemeResource StudioWarningBrush}" VerticalAlignment="Center" Margin="0,0,4,0" />
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <TextBlock Text="保守保护" FontSize="13" FontWeight="Medium" />
-                        <TextBlock x:Name="ProtectLockHint" Text="原样模式不参与" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
+                        <TextBlock x:Name="ProtectLockHint" Text="原始效果模式不参与" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
                       </StackPanel>
                       <Border x:Name="ProtectValueCapsule" Grid.Column="2" Padding="6,1" CornerRadius="5" Background="Transparent" VerticalAlignment="Center" ToolTipService.ToolTip="收拢极端饱和与反差溢出 · 双击恢复 0%">
                         <TextBlock x:Name="ProtectValueText" Text="0%" Tag="protect" FontSize="12.5" Foreground="{ThemeResource StudioWarningBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" Typography.NumeralAlignment="Tabular" PointerPressed="OnValuePressed" PointerMoved="OnValueMoved" PointerReleased="OnValueReleased" DoubleTapped="OnValueDoubleTapped" PointerWheelChanged="OnValueWheel" AutomationProperties.AutomationId="LutProtectValueText" />
@@ -573,7 +540,7 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <StackPanel Spacing="2" VerticalAlignment="Center">
                       <TextBlock Text="S-Log 保守保护" FontSize="13" FontWeight="Medium" />
-                      <TextBlock x:Name="SlogFormulaHint" Text="颜色 ×0.85 · 重组光影封顶 35%" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock x:Name="SlogFormulaHint" Text="色彩 85% · 明暗上限 35%" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <ToggleSwitch x:Name="SlogBox" Grid.Column="1" IsOn="False" Style="{StaticResource StudioToggleSwitch}" Toggled="OnSlogChanged" AutomationProperties.Name="启用 S-Log 保守模式" AutomationProperties.AutomationId="LutSlogBox" />
                   </Grid>
@@ -584,7 +551,7 @@
                   <StackPanel Spacing="7">
                     <Grid>
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                      <TextBlock Text="当前帧分离实测" Style="{StaticResource LutSectionLabelStyle}" />
+                      <TextBlock Text="当前帧分离实测" Style="{StaticResource StudioSectionLabelStyle}" />
                       <TextBlock x:Name="DeltaSummaryText" Grid.Column="1" Text="等待渲染" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" />
                     </Grid>
                     <Grid ColumnSpacing="10" RowSpacing="5">
@@ -626,7 +593,7 @@
                     <RowDefinition Height="Auto" />
                   </Grid.RowDefinitions>
                   <Button x:Name="ExportButton" Content="导出当前 .cube" HorizontalAlignment="Stretch" Style="{StaticResource StudioCtaButtonStyle}" Click="OnExport" AutomationProperties.AutomationId="LutExportButton" />
-                  <Button x:Name="ExportAllButton" Grid.Column="1" Content="导出全套 4 份" HorizontalAlignment="Stretch" MinHeight="38" Style="{StaticResource StudioSecondaryButtonStyle}" Click="OnExportAll" ToolTipService.ToolTip="一次性导出：只保留颜色、只保留光影、颜色＋光影重组、原 LUT 四份 .cube（不覆盖原文件）" AutomationProperties.AutomationId="LutExportAllButton" />
+                  <Button x:Name="ExportAllButton" Grid.Column="1" Content="导出全套 4 份" HorizontalAlignment="Stretch" MinHeight="38" Style="{StaticResource StudioSecondaryButtonStyle}" Click="OnExportAll" ToolTipService.ToolTip="一次性导出：保留色彩、保留明暗、色彩明暗混合、原始效果四份 .cube（不覆盖原文件）" AutomationProperties.AutomationId="LutExportAllButton" />
                   <Button x:Name="CancelButton" Grid.Row="1" Grid.ColumnSpan="2" Content="取消处理" HorizontalAlignment="Stretch" Style="{StaticResource StudioSecondaryButtonStyle}" Visibility="Collapsed" Click="OnCancel" AutomationProperties.Name="取消当前 LUT 处理操作，输出可能不完整" AutomationProperties.AutomationId="LutCancelButton" />
                 </Grid>
 
@@ -636,7 +603,7 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                   <StackPanel Spacing="1" VerticalAlignment="Center">
                     <TextBlock x:Name="StatusText" Text="未加载 LUT" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextSecondaryBrush}" MaxLines="2" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="UTF-8 · 6 位小数 · 不覆盖原文件" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="导出不覆盖原文件" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
                   </StackPanel>
                   <Button x:Name="OpenOutputButton" Grid.Column="1" Content="打开目录" Style="{StaticResource StudioCompactButtonStyle}" Visibility="Collapsed" VerticalAlignment="Center" Click="OnOpenExportFolder" AutomationProperties.Name="在资源管理器中打开导出目录" AutomationProperties.AutomationId="LutOpenOutputButton" />
                 </Grid>
