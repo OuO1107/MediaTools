@@ -195,6 +195,13 @@ namespace MediaTools.WinUI
 
         private async Task<bool> RegisterAppInstanceAsync()
         {
+            // 拼版隔离验收运行在专用桌面，不能把启动请求重定向到办公室主实例。
+            if (MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_PHOTO_LAYOUT_VERIFY"), "1", StringComparison.Ordinal))
+            {
+                StartupTrace.Mark("App.SingleInstance.photoLayoutIsolation");
+                return true;
+            }
             AppInstance current;
             AppInstance primary;
             try

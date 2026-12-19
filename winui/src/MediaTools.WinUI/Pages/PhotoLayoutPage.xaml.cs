@@ -45,25 +45,21 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         Feedback.Text = "窗口尚未就绪，暂时无法打开选择器。";
         return false;
     }
-    private const double ImportGap = 40;
-    private const double MinimumFrameSize = 8;
-    private const double EdgeHitSize = 12;
     private const int PreviewWidth = 1600;
     private static readonly string[] ImageExtensions = [".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif"];
     private static readonly Regex NaturalParts = new(@"(\d+)", RegexOptions.CultureInvariant);
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private const int MaximumHistoryItems = 80;
-    private static readonly CropPreset[] CropPresets =
-    [
-        new("原", -1), new("自由", 0), new("1:1", 1), new("4:3", 4d / 3), new("3:2", 3d / 2),
-        new("16:9", 16d / 9), new("9:16", 9d / 16), new("21:9", 21d / 9), new("2:3", 2d / 3), new("3:4", 3d / 4)
-    ];
-
-    private readonly List<PhotoLayoutPhoto> _photos;
+    private readonly List<PhotoLayoutPhoto> _landscape = [];
+    private readonly List<PhotoLayoutPhoto> _portrait = [];
+    private List<PhotoLayoutPhoto> Photos => _layout.Portrait ? _portrait : _landscape;
+    private IEnumerable<PhotoLayoutPhoto> AllPhotos => _landscape.Concat(_portrait);
+    private bool HasBoth => _landscape.Count > 0 && _portrait.Count > 0;
     private readonly Dictionary<Guid, PhotoVisual> _visuals = [];
-    private readonly List<GroupVisual> _groupVisuals = [];
-    private readonly HashSet<Guid> _selectedPhotoIds = [];
-    private readonly HashSet<Guid> _previewLoaded = [];
+    private readonly Border _paper = new() { IsHitTestVisible = false };
+    private readonly Border _insertionMarker = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly record struct LayoutState(PhotoLayoutOrientation Mode, bool Portrait, int Gap, int Rows, int Columns);
+    private sealed record Snapshot(LayoutState Layout, PhotoLayoutPhoto[] Photos);
     private readonly List<string> _undoHistory = [];
     private readonly List<string> _redoHistory = [];
     private readonly List<WatermarkSourceEntry> _watermarkSources = [];
@@ -74,9 +70,13 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private readonly string _orientationStatePath = Path.Combine(AppPaths.AppFolder, "photo-layout-orientation.json");
     private readonly PhotoLayoutWatermark _watermark;
     private PhotoLayoutExportSettings _exportSettings = new();
-    private PhotoLayoutOrientation _orientation = PhotoLayoutOrientation.Horizontal;
-    private Border? _insertionMarker;
-    private bool _batchReady;
+    private LayoutState _layout;
+    private PhotoLayoutOptions Options => new(_layout.Mode, _exportSettings.OutputWidth, _layout.Gap, _layout.Rows, _layout.Columns);
+    private PhotoLayoutBounds _bounds;
+    private Guid? _panPhotoId;
+    private bool _syncingLayout;
+    private bool _fit = true;
+    private string[]? _pendingImport;
     private PhotoLayoutDragState? _drag;
     private double _zoom = 0.5;
     private double _originX;
@@ -88,14 +88,10 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private bool _watermarkControlsInitialized;
     private bool _exportSettingsSyncing;
     private bool _draggingWatermarkSplit;
-    private bool _draggingWatermarkTop;
-    private bool _draggingWatermarkBottom;
     private uint _watermarkSplitPointerId;
 
-    private enum DragKind { MovePhoto, MoveGroup, ResizeFrame, PanImage, RotatePhoto, PanCanvas }
-    [Flags]
-    private enum ResizeEdges { None = 0, Left = 1, Right = 2, Top = 4, Bottom = 8 }
-    private sealed record CropPreset(string Label, double Ratio);
+    private enum DragKind { MovePhoto, PanImage, PanCanvas }
+    private enum ImportChoice { Cancel, Landscape, Portrait, Both }
     private sealed record WatermarkSourceEntry(string Label, string Path, double Opacity);
     private sealed record ExportFormatEntry(string Label, PhotoLayoutExportFormat Format);
 
@@ -104,42 +100,17 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         internal Grid Root { get; } = new() { Background = new SolidColorBrush(global::Microsoft.UI.Colors.Transparent) };
         internal Canvas ImageLayer { get; } = new();
         internal Image Image { get; } = new() { Stretch = Stretch.Fill, IsHitTestVisible = false };
-        internal Button Frame { get; } = new() { Background = new SolidColorBrush(global::Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(1), IsHitTestVisible = false };
-        internal Border LabelBackground { get; } = new() { Height = 22, Padding = new Thickness(5, 1, 5, 1), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
-        internal TextBlock Label { get; } = new() { FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        internal Button Missing { get; } = new() { Content = "原图不可用 · 点击重新定位", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 3, 6, 3), Visibility = Visibility.Collapsed };
-        internal Canvas RotationLayer { get; } = new() { IsHitTestVisible = true };
-        internal List<Border> RotationHandles { get; } = [];
+        internal Border Frame { get; } = new() { IsHitTestVisible = false };
+        internal Button Missing { get; } = new() { Content = "重新定位原图", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 3, 6, 3), Visibility = Visibility.Collapsed };
     }
 
-    private sealed class GroupVisual(Button frame, Guid[] photoIds)
+    private sealed record PhotoLayoutDragState(UIElement Source, uint PointerId, DragKind Kind, Point StartCanvas,
+        PhotoLayoutPhoto? Photo, double StartX, double StartY, string StartSnapshot, Action ReleaseCapture)
     {
-        internal Button Frame { get; } = frame;
-        internal Guid[] PhotoIds { get; } = photoIds;
-    }
-
-    private sealed class PhotoLayoutDragState
-    {
-        internal required UIElement Source { get; init; }
-        internal required uint PointerId { get; init; }
-        internal required DragKind Kind { get; init; }
-        internal required Point StartCanvas { get; init; }
-        internal required Guid PhotoId { get; init; }
-        internal required Dictionary<Guid, (double X, double Y)> StartPositions { get; init; }
-        internal required double StartX { get; init; }
-        internal required double StartY { get; init; }
-        internal required double StartWidth { get; init; }
-        internal required double StartHeight { get; init; }
-        internal required double StartOffsetX { get; init; }
-        internal required double StartOffsetY { get; init; }
-        internal required double StartRotation { get; init; }
-        internal required double StartAngle { get; init; }
-        internal required string StartSnapshot { get; init; }
-        internal required Point StartLocal { get; init; }
-        internal required ResizeEdges Edges { get; init; }
-        internal Point LastCanvas { get; set; }
         internal bool Moved { get; set; }
     }
+
+    private readonly record struct DropTarget(int Index, double Left, double Top, double Length, bool HorizontalLine);
 
     public PhotoLayoutPage()
     {
@@ -149,20 +120,11 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         InitializeComponent();
         UiErrorBlackBox.Attach(this, "照片拼版");
         Loaded += OnPageLoaded;
+        Unloaded += (_, _) => CancelDrag();
         NavigationCacheMode = NavigationCacheMode.Required;
-        _photos = LoadState();
-        _orientation = LoadOrientation();
-        PhotoLayoutBatchValidation validation = PhotoLayoutBatchPlanner.Validate(_photos);
-        _batchReady = validation.IsCompatible;
-        if (_batchReady)
-        {
-            if (_orientation == PhotoLayoutOrientation.Horizontal && !validation.CanHorizontal
-                || _orientation == PhotoLayoutOrientation.Vertical && !validation.CanVertical)
-                _orientation = validation.DefaultOrientation;
-            PhotoLayoutBatchPlanner.ApplyLayout(_photos, _orientation);
-        }
+        _layout = LoadLayoutState();
+        SetPhotos(LoadState());
         LoadExportSettingsControls();
-        BuildCropPresetButtons();
         LoadWatermarkSources();
         WatermarkPreview.SizeChanged += OnWatermarkPreviewSizeChanged;
         CanvasScroll.SizeChanged += OnViewportSizeChanged;
@@ -170,9 +132,14 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         RefreshScene();
     }
 
-    private void OnPageLoaded(object sender, RoutedEventArgs args)
+    private async void OnPageLoaded(object sender, RoutedEventArgs args)
     {
-        if (_watermarkControlsInitialized) return;
+        if (!_watermarkControlsInitialized) InitializeWatermarkControls();
+        await GuardAsync(LoadPageAsync);
+    }
+
+    private void InitializeWatermarkControls()
+    {
         _watermarkControlsInitialized = true;
         _watermarkSyncing = true;
         WatermarkWidth.Maximum = 100;
@@ -189,23 +156,38 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         LoadWatermarkControls();
     }
 
-    protected override async void OnNavigatedTo(NavigationEventArgs args)
+    protected override void OnNavigatedTo(NavigationEventArgs args)
     {
         base.OnNavigatedTo(args);
-        if (args.Parameter is string[] paths && paths.Length > 0)
-            await ImportPathsAsync(paths);
-        else if (AppPaths.IsTestIsolationEnabled && _photos.Count == 0 && TestPhotoFixture() is string fixture
-            && !string.IsNullOrWhiteSpace(fixture))
-            await ImportPathsAsync([fixture]);
-        else
-            await LoadPreviewsAsync(_photos.Where(photo => !_previewLoaded.Contains(photo.Id)).ToArray());
-        int missing = _photos.Count(photo => !File.Exists(photo.SourcePath));
-        if (missing > 0)
+        _pendingImport = args.Parameter as string[];
+        if (IsLoaded) _ = GuardAsync(LoadPageAsync);
+    }
+
+    private async Task LoadPageAsync()
+    {
+        string[]? paths = _pendingImport;
+        _pendingImport = null;
+        if (IsVerificationRun)
         {
-            Feedback.Text = $"有 {missing} 张原图无法找到；点击对应照片上的“原图不可用”重新定位。";
-            Shell?.ShowToast($"有 {missing} 张原图无法找到，可逐张重新定位。", ToastSeverity.Warning);
+            await VerifyPhotoLayoutAsync();
+            return;
         }
-        UpdateStatus();
+        if (paths is { Length: > 0 }) await ImportPathsAsync(paths);
+        else if (AppPaths.IsTestIsolationEnabled && Photos.Count == 0 && TestPhotoFixture() is string fixture)
+            await ImportPathsAsync([fixture]);
+        await LoadPreviewsAsync();
+        int missing = AllPhotos.Count(photo => !File.Exists(photo.SourcePath));
+        if (missing > 0) Feedback.Text = $"有 {missing} 张原图找不到了，点击照片可重新定位。";
+    }
+
+    private async Task GuardAsync(Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception error)
+        {
+            Feedback.Text = "操作未完成：" + error.Message;
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", Feedback.Text, error);
+        }
     }
 
     private static List<PhotoLayoutPhoto> LoadState()
@@ -215,9 +197,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         try
         {
             return PhotoLayoutJsonStore.Load<List<PhotoLayoutPhoto>>(path, 32 * 1024 * 1024, JsonOptions)?
-                .Where(photo => photo.Id != Guid.Empty && !string.IsNullOrWhiteSpace(photo.SourcePath)
-                    && photo.Width > 0 && photo.Height > 0 && double.IsFinite(photo.X) && double.IsFinite(photo.Y))
-                .ToList() ?? [];
+                .Where(photo => photo is not null && photo.Id != Guid.Empty && !string.IsNullOrWhiteSpace(photo.SourcePath)
+                    && photo.PixelWidth > 0 && photo.PixelHeight > 0)
+                .DistinctBy(photo => photo.Id).ToList() ?? [];
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
@@ -226,33 +208,35 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         }
     }
 
-    private PhotoLayoutOrientation LoadOrientation()
+    private static bool IsPortrait(PhotoLayoutPhoto photo) => photo.PixelHeight > photo.PixelWidth;
+
+    private void SetPhotos(IEnumerable<PhotoLayoutPhoto> photos)
     {
-        if (!File.Exists(_orientationStatePath)) return PhotoLayoutOrientation.Horizontal;
+        _landscape.Clear();
+        _portrait.Clear();
+        foreach (PhotoLayoutPhoto photo in photos)
+            (IsPortrait(photo) ? _portrait : _landscape).Add(photo);
+        if (!HasBoth) _layout = _layout with { Portrait = _portrait.Count > 0 };
+        _panPhotoId = null;
+    }
+
+    private LayoutState LoadLayoutState()
+    {
+        if (!File.Exists(_orientationStatePath)) return default;
         try
         {
-            PhotoLayoutOrientation orientation = PhotoLayoutJsonStore.Load<PhotoLayoutOrientation>(
-                _orientationStatePath, 1024, JsonOptions);
-            return Enum.IsDefined(orientation) ? orientation : PhotoLayoutOrientation.Horizontal;
+            JsonElement value = PhotoLayoutJsonStore.Load<JsonElement>(_orientationStatePath, 1024, JsonOptions);
+            // 旧版方向文件只有一个枚举值，照片仍沿用原来的列表格式。
+            LayoutState saved = value.ValueKind == JsonValueKind.Number
+                ? new(value.Deserialize<PhotoLayoutOrientation>(), false, 0, 0, 0)
+                : value.Deserialize<LayoutState>();
+            return new(Enum.IsDefined(saved.Mode) ? saved.Mode : PhotoLayoutOrientation.Horizontal, saved.Portrait,
+                Math.Clamp(saved.Gap, 0, 1000), Math.Clamp(saved.Rows, 0, 2000), Math.Clamp(saved.Columns, 0, 2000));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
-            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "拼接方向读取失败：" + error.Message);
-            return PhotoLayoutOrientation.Horizontal;
-        }
-    }
-
-    private void SaveOrientation()
-    {
-        try
-        {
-            if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_orientationStatePath))
-                throw new IOException("测试隔离模式禁止写入测试目录外的拼接方向设置。");
-            PhotoLayoutJsonStore.SaveAtomic(_orientationStatePath, _orientation, JsonOptions);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        {
-            Feedback.Text = "拼接方向未能自动保存：" + error.Message;
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "拼版设置读取失败：" + error.Message);
+            return default;
         }
     }
 
@@ -275,7 +259,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private PhotoLayoutExportSettings LoadExportSettings()
     {
-        if (!File.Exists(_exportSettingsPath)) return new();
+        if (!File.Exists(_exportSettingsPath)) return new() { OpenOutputFolder = true };
         try
         {
             PhotoLayoutExportSettings settings = PhotoLayoutJsonStore.Load<PhotoLayoutExportSettings>(
@@ -334,7 +318,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         ExportSummary.Text = $"{format} · {width} · 单张上限 {_exportSettings.MaximumFileSizeMegabytes:0.##}MB";
         TransparentBackgroundCheck.IsEnabled = _exportSettings.Format == PhotoLayoutExportFormat.Png && !_busy;
         string colorLabel = _exportSettings.BackgroundColorHex == "#000000" ? "黑色" : _exportSettings.BackgroundColorHex;
-        BackgroundColorButton.Content = $"空角：{colorLabel}";
+        BackgroundColorButton.Content = $"背景颜色  {colorLabel}";
+        _paper.Background = new SolidColorBrush(_exportSettings.Format == PhotoLayoutExportFormat.Png && _exportSettings.TransparentBackground
+            ? global::Microsoft.UI.Colors.Transparent : ParseBackgroundColor(_exportSettings.BackgroundColorHex));
         string? outputDirectory = CurrentOutputDirectory();
         OutputDirectoryText.Text = outputDirectory is null ? "导入后自动设为“拼版输出”" : outputDirectory;
         ToolTipService.SetToolTip(OutputDirectoryText, outputDirectory);
@@ -346,7 +332,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private string? CurrentImportDirectorySummary(out string fullTooltip)
     {
-        string[] dirs = _photos
+        string[] dirs = AllPhotos
             .Select(photo => Path.GetDirectoryName(photo.SourcePath) ?? string.Empty)
             .Where(dir => !string.IsNullOrWhiteSpace(dir))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -393,7 +379,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private string? CurrentOutputDirectory()
     {
         if (!string.IsNullOrWhiteSpace(_exportSettings.OutputDirectory)) return _exportSettings.OutputDirectory;
-        string? source = _photos.FirstOrDefault()?.SourcePath;
+        string? source = AllPhotos.FirstOrDefault()?.SourcePath;
         return string.IsNullOrWhiteSpace(source) ? null
             : Path.Combine(Path.GetDirectoryName(source) ?? string.Empty, "拼版输出");
     }
@@ -414,7 +400,8 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         else if (ReferenceEquals(sender, ExportWidth)) _exportSettings.OutputWidth = (int)Math.Round(args.NewValue);
         else return;
         SaveExportSettings();
-        UpdateExportSettingsPresentation();
+        if (ReferenceEquals(sender, ExportWidth)) RefreshScene();
+        else UpdateExportSettingsPresentation();
     }
 
     private void OnTransparentBackgroundChanged(object sender, RoutedEventArgs args)
@@ -432,7 +419,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         SaveExportSettings();
     }
 
-    private async void OnChooseOutputFolder(object sender, RoutedEventArgs args)
+    private async void OnChooseOutputFolder(object sender, RoutedEventArgs args) => await GuardAsync(ChooseOutputFolderAsync);
+
+    private async Task ChooseOutputFolderAsync()
     {
         if (_busy) return;
         var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
@@ -450,7 +439,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         UpdateExportSettingsPresentation();
     }
 
-    private async void OnChooseBackgroundColor(object sender, RoutedEventArgs args)
+    private async void OnChooseBackgroundColor(object sender, RoutedEventArgs args) => await GuardAsync(ChooseBackgroundAsync);
+
+    private async Task ChooseBackgroundAsync()
     {
         if (_busy) return;
         ColorPicker picker = new() { Color = ParseBackgroundColor(_exportSettings.BackgroundColorHex) };
@@ -458,9 +449,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
-            Title = "选择空角颜色",
+            Title = "选择背景颜色",
             Content = picker,
-            PrimaryButtonText = "使用顏色",
+            PrimaryButtonText = "使用颜色",
             CloseButtonText = "取消"
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
@@ -479,9 +470,13 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private async void OnRelinkPhoto(object sender, RoutedEventArgs args)
     {
-        if (_busy || sender is not Button { Tag: Guid id }) return;
-        PhotoLayoutPhoto? photo = _photos.FirstOrDefault(item => item.Id == id);
-        if (photo is null) return;
+        if (_busy || _drag is not null || sender is not Button { Tag: Guid id }) return;
+        if (Photos.FirstOrDefault(item => item.Id == id) is { } photo)
+            await GuardAsync(() => RelinkAsync(photo));
+    }
+
+    private async Task RelinkAsync(PhotoLayoutPhoto photo)
+    {
         var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
         foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
         if (!TryInitializePicker(picker)) return;
@@ -492,87 +487,39 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             Shell?.ShowToast("隔离模式未接收测试目录外的照片。", ToastSeverity.Warning);
             return;
         }
-        try
+        (int width, int height) = await WicImageProbe.ReadAsync(file.Path, default);
+        if ((height > width) != IsPortrait(photo))
         {
-            (int width, int height) = await WicImageProbe.ReadAsync(file.Path, default);
-            photo.SourcePath = Path.GetFullPath(file.Path);
-            photo.PixelWidth = width;
-            photo.PixelHeight = height;
-            _previewLoaded.Remove(id);
-            SaveState();
-            RefreshScene();
-            await LoadPreviewAsync(photo);
-            Feedback.Text = $"已重新定位原图：{Path.GetFileName(file.Path)}。原排版、裁切和旋转已保留。";
+            Feedback.Text = "请选择与原照片方向相同的文件，或从导入照片添加到另一组。";
+            return;
         }
-        catch (Exception error)
-        {
-            Feedback.Text = "无法读取所选原图：" + error.Message;
-            Shell?.ShowToast("重新定位失败。", ToastSeverity.Error, error.Message);
-        }
+        RecordUndo(SnapshotPhotos());
+        photo.SourcePath = Path.GetFullPath(file.Path);
+        photo.PixelWidth = width;
+        photo.PixelHeight = height;
+        if (_visuals.Remove(photo.Id, out var old)) LayoutCanvas.Children.Remove(old.Root);
+        RefreshScene();
+        SaveState();
+        await LoadPreviewsAsync();
+        Feedback.Text = $"已重新定位 {Path.GetFileName(file.Path)}。";
     }
 
     private void UpdatePrintSizeHint()
     {
-        PhotoLayoutGroup? group = SelectedGroups(GetGroups()).FirstOrDefault();
-        if (group is null)
+        if (Photos.Count == 0)
         {
-            PrintSizeHint.Text = "PPI 只写入打印信息，不改变像素；成品像素不足时会显示实际打印尺寸。";
+            PrintSizeHint.Text = string.Empty;
             return;
         }
-        double naturalWidth = group.Bounds.Width * 10;
-        double scale = _exportSettings.OutputWidth > 0 ? _exportSettings.OutputWidth / naturalWidth : 1;
-        double naturalHeight = group.Bounds.Height * 10;
+        double naturalWidth = _bounds.Width;
+        double naturalHeight = _bounds.Height;
+        double scale = 1;
         double maxScale = Math.Min(16000 / naturalWidth, 16000 / naturalHeight);
         maxScale = Math.Min(maxScale, Math.Sqrt(40_000_000 / (naturalWidth * naturalHeight)));
         scale = Math.Min(scale, maxScale);
         int width = Math.Max(1, (int)Math.Round(naturalWidth * scale));
-        int height = Math.Max(1, (int)Math.Round(group.Bounds.Height * 10 * scale));
-        PrintSizeHint.Text = $"当前预估 {width}×{height}px；按 {_exportSettings.Ppi}PPI 约 {width / (double)_exportSettings.Ppi:0.##}×{height / (double)_exportSettings.Ppi:0.##} 英寸。";
-    }
-
-    private void BuildCropPresetButtons()
-    {
-        for (int index = 0; index < CropPresets.Length; index++)
-        {
-            CropPreset preset = CropPresets[index];
-            double ratio = preset.Ratio < 0 ? 4d / 3 : preset.Ratio > 0 ? preset.Ratio : 3d / 2;
-            double width = Math.Min(33, 24 * Math.Sqrt(ratio));
-            double height = width / ratio;
-            if (height > 23) { height = 23; width = height * ratio; }
-            var shape = new Border
-            {
-                Width = Math.Max(14, width),
-                Height = Math.Max(14, height),
-                BorderBrush = Brush("StudioTextSecondaryBrush"),
-                BorderThickness = new Thickness(1),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock
-                {
-                    Text = preset.Label,
-                    FontSize = preset.Label.Length > 3 ? 8 : 9,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextAlignment = TextAlignment.Center
-                }
-            };
-            var button = new Button
-            {
-                Height = 42,
-                MinWidth = 0,
-                Padding = new Thickness(1),
-                Style = (Style)Application.Current.Resources["StudioGhostButtonStyle"],
-                Content = shape,
-                Tag = preset
-            };
-            button.Click += (_, _) => ApplyCropPreset(preset);
-            ToolTipService.SetToolTip(button, preset.Ratio < 0 ? "原比例" : preset.Ratio == 0 ? "自由裁切" : preset.Label);
-            AutomationProperties.SetAutomationId(button, "PhotoLayoutCrop_" + (index + 1));
-            AutomationProperties.SetName(button, preset.Ratio < 0 ? "原比例" : preset.Ratio == 0 ? "自由裁切" : preset.Label);
-            Grid.SetColumn(button, index % 5);
-            Grid.SetRow(button, index / 5);
-            CropPresetPanel.Children.Add(button);
-        }
+        int height = Math.Max(1, (int)Math.Round(naturalHeight * scale));
+        PrintSizeHint.Text = $"预计 {width} × {height} px · {width / (double)_exportSettings.Ppi:0.##} × {height / (double)_exportSettings.Ppi:0.##} 英寸";
     }
 
     private void LoadWatermarkSources()
@@ -642,8 +589,8 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         {
             if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_statePath))
                 throw new IOException("测试隔离模式禁止写入测试目录外的拼版状态。");
-            PhotoLayoutJsonStore.SaveAtomic(_statePath, _photos, JsonOptions);
-            SaveOrientation();
+            PhotoLayoutJsonStore.SaveAtomic(_statePath, AllPhotos.ToArray(), JsonOptions);
+            PhotoLayoutJsonStore.SaveAtomic(_orientationStatePath, _layout, JsonOptions);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
@@ -654,9 +601,8 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private void OnViewportSizeChanged(object sender, SizeChangedEventArgs args)
     {
+        CancelDrag();
         UpdateCanvasGeometry();
-        foreach (PhotoLayoutPhoto photo in _photos) RenderPhoto(photo);
-        UpdateGroupFrames();
     }
 
     private void OnDragOver(object sender, DragEventArgs args)
@@ -686,95 +632,108 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         finally { deferral.Complete(); }
     }
 
-    private async void OnPickPhotos(object sender, RoutedEventArgs args)
+    private async void OnPickPhotos(object sender, RoutedEventArgs args) => await GuardAsync(async () =>
     {
+        if (_busy || _drag is not null) return;
         var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
         foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
         if (!TryInitializePicker(picker)) return;
         IReadOnlyList<StorageFile> files = await picker.PickMultipleFilesAsync();
         if (files.Count > 0) await ImportPathsAsync(files.Select(file => file.Path));
-    }
+    });
 
-    private async void OnPickFolder(object sender, RoutedEventArgs args)
+    private async void OnPickFolder(object sender, RoutedEventArgs args) => await GuardAsync(async () =>
     {
+        if (_busy || _drag is not null) return;
         var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
         picker.FileTypeFilter.Add("*");
         if (!TryInitializePicker(picker)) return;
         StorageFolder? folder = await picker.PickSingleFolderAsync();
         if (folder is not null) await ImportPathsAsync([folder.Path]);
-    }
+    });
 
     private async Task ImportPathsAsync(IEnumerable<string> paths)
     {
-        if (_busy) return;
-        string[] files = ExpandPhotoPaths(paths).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var known = new HashSet<string>(_photos.Select(photo => Path.GetFullPath(photo.SourcePath)), StringComparer.OrdinalIgnoreCase);
-        string[] additions = files.Where(path => !known.Contains(path)).ToArray();
-        if (additions.Length == 0)
+        if (_busy || _drag is not null) return;
+        try
         {
-            Shell?.ShowToast(files.Length == 0 ? "没有找到支持的照片。" : "这些照片已经在当前画布中。");
-            return;
-        }
-
-        var failures = new List<string>();
-        var candidates = new List<PhotoLayoutPhoto>();
-        foreach (string path in additions.OrderBy(Path.GetFileName, NaturalPathComparer.Instance))
-        {
-            try
+            SetBusy(true);
+            string[] inputs = paths.ToArray();
+            string[] files = await Task.Run(() => ExpandPhotoPaths(inputs).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+            var known = AllPhotos.Select(photo => photo.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var additions = new List<PhotoLayoutPhoto>();
+            int skipped = 0;
+            foreach (string path in files.Where(path => !known.Contains(path)).OrderBy(Path.GetFileName, NaturalPathComparer.Instance))
             {
-                (int width, int height) = await WicImageProbe.ReadAsync(path, default);
-                candidates.Add(new PhotoLayoutPhoto
+                try
                 {
-                    SourcePath = Path.GetFullPath(path),
-                    PixelWidth = width,
-                    PixelHeight = height,
-                    Width = width / 10.0,
-                    Height = height / 10.0,
-                    ImageScale = 1
-                });
+                    if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(path))
+                        throw new InvalidDataException("超出测试目录");
+                    (int width, int height) = await WicImageProbe.ReadAsync(path, default);
+                    if (width <= 0 || height <= 0) throw new InvalidDataException("照片尺寸无效");
+                    additions.Add(new PhotoLayoutPhoto { SourcePath = path, PixelWidth = width, PixelHeight = height });
+                }
+                catch (Exception error)
+                {
+                    skipped++;
+                    MediaTools.Core.Logging.AppLog.Warn("照片拼版", $"跳过 {Path.GetFileName(path)}：{error.Message}");
+                }
             }
-            catch (Exception error)
+            if (additions.Count == 0)
             {
-                failures.Add(Path.GetFileName(path) + "：" + error.Message);
+                Feedback.Text = skipped > 0 ? $"{skipped} 张照片无法读取。" : files.Length == 0 ? "没有找到支持的照片。" : "这些照片已导入。";
+                return;
             }
-        }
 
-        if (failures.Count > 0)
+            var combined = AllPhotos.Concat(additions).ToList();
+            int portraits = combined.Count(IsPortrait);
+            if (portraits > 0 && portraits < combined.Count)
+            {
+                ImportChoice choice = await ChooseImportAsync(combined.Count - portraits, portraits);
+                if (choice == ImportChoice.Cancel) return;
+                if (choice != ImportChoice.Both) combined.RemoveAll(photo => IsPortrait(photo) != (choice == ImportChoice.Portrait));
+                MediaTools.Core.Logging.AppLog.Info("照片拼版", $"混合导入 {choice}，保留 {combined.Count} 张");
+            }
+            RecordUndo(SnapshotPhotos());
+            SetPhotos(combined);
+            _fit = true;
+            RefreshScene();
+            SaveState();
+            await LoadPreviewsAsync();
+            Feedback.Text = skipped == 0 ? string.Empty : $"已跳过 {skipped} 张无法读取的照片。";
+        }
+        catch (Exception error)
         {
-            Feedback.Text = $"本次导入未添加；{failures.Count} 张照片无法读取尺寸。";
-            Shell?.ShowToast(Feedback.Text, ToastSeverity.Warning, string.Join(Environment.NewLine, failures.Take(5)));
-            return;
+            Feedback.Text = "导入未完成：" + error.Message;
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", Feedback.Text, error);
         }
+        finally { SetBusy(false); }
+    }
 
-        var combined = _photos.Concat(candidates).ToList();
-        PhotoLayoutBatchValidation validation = PhotoLayoutBatchPlanner.Validate(combined);
-        if (!validation.IsCompatible)
+    private async Task<ImportChoice> ChooseImportAsync(int landscape, int portrait)
+    {
+        var choices = new StackPanel { Spacing = 8 };
+        var dialog = new ContentDialog
         {
-            string details = string.Join("、", combined
-                .Where(photo => validation.IncompatiblePhotoIds.Contains(photo.Id))
-                .Select(photo => $"{Path.GetFileName(photo.SourcePath)}（{photo.PixelWidth}×{photo.PixelHeight}）")
-                .Take(8));
-            Feedback.Text = _photos.Count == 0
-                ? validation.Message
-                : "新增照片与当前拼接不匹配，原来的照片和顺序没有改变。";
-            if (!string.IsNullOrWhiteSpace(details)) Feedback.Text += " 不匹配：" + details;
-            Shell?.ShowToast(Feedback.Text, ToastSeverity.Warning);
-            return;
-        }
+            XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = $"有 {landscape} 张横图、{portrait} 张竖图，怎么拼？",
+            Content = choices, CloseButtonText = "取消"
+        };
+        ImportChoice selected = ImportChoice.Cancel;
+        AddChoice("只留横图（竖图移出）", ImportChoice.Landscape);
+        AddChoice("只留竖图", ImportChoice.Portrait);
+        AddChoice("分开拼两张分别导出", ImportChoice.Both);
+        var showing = dialog.ShowAsync();
+        if (IsVerificationRun) await VerifyChoiceAsync(dialog, choices);
+        await showing;
+        return selected;
 
-        if (_photos.Count == 0) _orientation = validation.DefaultOrientation;
-        else if (_orientation == PhotoLayoutOrientation.Horizontal && !validation.CanHorizontal
-            || _orientation == PhotoLayoutOrientation.Vertical && !validation.CanVertical)
-            _orientation = validation.DefaultOrientation;
-        _photos.AddRange(candidates);
-        _batchReady = true;
-        PhotoLayoutBatchPlanner.ApplyLayout(_photos, _orientation);
-        FitToWindow();
-        RefreshScene();
-        foreach (PhotoLayoutPhoto photo in candidates) await LoadPreviewAsync(photo);
-        FitToWindow();
-        SaveState();
-        Feedback.Text = $"已自动拼好 {_photos.Count} 张照片，可以拖动调整顺序。";
+        void AddChoice(string label, ImportChoice choice)
+        {
+            var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch, Tag = choice };
+            AutomationProperties.SetAutomationId(button, "PhotoLayoutImport" + choice);
+            button.Click += (_, _) => { selected = choice; dialog.Hide(); };
+            choices.Children.Add(button);
+        }
     }
 
     private static IEnumerable<string> ExpandPhotoPaths(IEnumerable<string> paths)
@@ -806,64 +765,56 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         return null;
     }
 
-    private async Task LoadPreviewsAsync(IEnumerable<PhotoLayoutPhoto> photos)
+    private async Task LoadPreviewsAsync()
     {
-        foreach (PhotoLayoutPhoto photo in photos) await LoadPreviewAsync(photo);
-        RefreshScene();
-    }
-
-    private async Task LoadPreviewAsync(PhotoLayoutPhoto photo)
-    {
-        if (!_visuals.TryGetValue(photo.Id, out PhotoVisual? visual))
+        foreach (PhotoLayoutPhoto photo in Photos.ToArray())
         {
-            RefreshScene();
-            if (!_visuals.TryGetValue(photo.Id, out visual)) return;
-        }
-        if (!File.Exists(photo.SourcePath))
-        {
-            visual.Missing.Visibility = Visibility.Visible;
-            _previewLoaded.Add(photo.Id);
-            return;
-        }
-        try
-        {
-            StorageFile file = await StorageFile.GetFileFromPathAsync(photo.SourcePath);
-            using var stream = await file.OpenReadAsync();
-            var bitmap = new BitmapImage { DecodePixelWidth = Math.Min(PreviewWidth, Math.Max(1, photo.PixelWidth)) };
-            await bitmap.SetSourceAsync(stream);
-            if (!_visuals.TryGetValue(photo.Id, out visual)) return;
-            visual.Image.Source = bitmap;
-            visual.Missing.Visibility = Visibility.Collapsed;
-            _previewLoaded.Add(photo.Id);
-            RenderPhoto(photo);
-        }
-        catch (Exception error)
-        {
-            if (_visuals.TryGetValue(photo.Id, out visual)) visual.Missing.Visibility = Visibility.Visible;
-            _previewLoaded.Add(photo.Id);
-            MediaTools.Core.Logging.AppLog.Warn("照片拼版", $"预览读取失败：{photo.SourcePath} 原因={error.Message}");
+            if (!_visuals.TryGetValue(photo.Id, out PhotoVisual? visual) || visual.Image.Source is not null) continue;
+            try
+            {
+                StorageFile file = await StorageFile.GetFileFromPathAsync(photo.SourcePath);
+                using var stream = await file.OpenReadAsync();
+                var bitmap = new BitmapImage();
+                int limit = Photos.Count > 50 ? 512 : PreviewWidth;
+                if (IsPortrait(photo)) bitmap.DecodePixelHeight = Math.Min(limit, photo.PixelHeight);
+                else bitmap.DecodePixelWidth = Math.Min(limit, photo.PixelWidth);
+                await bitmap.SetSourceAsync(stream);
+                if (_visuals.GetValueOrDefault(photo.Id) != visual) continue;
+                visual.Image.Source = bitmap;
+                visual.Missing.Visibility = Visibility.Collapsed;
+                RenderPhoto(photo);
+            }
+            catch (Exception error)
+            {
+                visual.Missing.Visibility = Visibility.Visible;
+                MediaTools.Core.Logging.AppLog.Warn("照片拼版", $"预览读取失败：{photo.SourcePath} 原因={error.Message}");
+            }
         }
     }
 
     private void RefreshScene()
     {
-        var previews = new Dictionary<Guid, ImageSource?>();
-        foreach (var pair in _visuals) previews.Add(pair.Key, pair.Value.Image.Source);
-        LayoutCanvas.Children.Clear();
-        _visuals.Clear();
-        _groupVisuals.Clear();
-        UpdateCanvasGeometry();
-        IReadOnlyList<PhotoLayoutGroup> groups = GetGroups();
-        NormalizeSelection(groups);
-        foreach (PhotoLayoutPhoto photo in _photos)
+        CancelDrag();
+        _bounds = PhotoLayoutBatchPlanner.ApplyLayout(Photos, Options);
+        var activeIds = Photos.Select(photo => photo.Id).ToHashSet();
+        foreach (Guid id in _visuals.Keys.Where(id => !activeIds.Contains(id)).ToArray())
         {
+            LayoutCanvas.Children.Remove(_visuals[id].Root);
+            _visuals.Remove(id);
+        }
+        if (_paper.Parent is null) LayoutCanvas.Children.Add(_paper);
+        if (_insertionMarker.Parent is null) LayoutCanvas.Children.Add(_insertionMarker);
+        _insertionMarker.Background = Brush("StudioAccentBrush");
+        Canvas.SetZIndex(_insertionMarker, 3);
+        foreach (PhotoLayoutPhoto photo in Photos)
+        {
+            if (_visuals.ContainsKey(photo.Id)) continue;
             PhotoVisual visual = CreatePhotoVisual(photo);
-            if (previews.TryGetValue(photo.Id, out ImageSource? preview)) visual.Image.Source = preview;
             _visuals.Add(photo.Id, visual);
             LayoutCanvas.Children.Add(visual.Root);
-            RenderPhoto(photo);
         }
-        ApplySelectionStyles(groups);
+        UpdateCanvasGeometry();
+        UpdateDirections();
         UpdateStatus();
     }
 
@@ -875,75 +826,19 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         visual.Missing.Style = Application.Current.Resources["StudioGhostButtonStyle"] as Style;
         visual.Missing.Click += OnRelinkPhoto;
         visual.ImageLayer.Children.Add(visual.Image);
-        visual.LabelBackground.Child = visual.Label;
-        visual.LabelBackground.Background = Brush("StudioSurfaceCardBrush");
         visual.Root.Children.Add(visual.ImageLayer);
         visual.Root.Children.Add(visual.Frame);
-        visual.Root.Children.Add(visual.LabelBackground);
         visual.Root.Children.Add(visual.Missing);
-        visual.Root.Children.Add(visual.RotationLayer);
-        for (int index = 0; index < 4; index++)
-        {
-            var handle = new Border
-            {
-                Width = 11,
-                Height = 11,
-                CornerRadius = new CornerRadius(6),
-                Background = Brush("StudioAccentBrush"),
-                BorderBrush = Brush("StudioSurfaceCardBrush"),
-                BorderThickness = new Thickness(1),
-                Tag = photo.Id
-            };
-            handle.PointerPressed += OnRotationHandlePressed;
-            ToolTipService.SetToolTip(handle, "拖动旋转");
-            AutomationProperties.SetName(handle, "照片旋转手柄");
-            AutomationProperties.SetAutomationId(handle, $"PhotoLayoutRotate_{index + 1}_{photo.Id:N}");
-            visual.RotationLayer.Children.Add(handle);
-            visual.RotationHandles.Add(handle);
-        }
         AutomationProperties.SetName(visual.Root, Path.GetFileName(photo.SourcePath));
         AutomationProperties.SetAutomationId(visual.Root, "PhotoLayoutPhoto_" + photo.Id.ToString("N"));
         visual.Root.PointerPressed += OnPhotoPointerPressed;
         visual.Root.PointerMoved += OnPhotoPointerMoved;
         visual.Root.PointerReleased += OnPhotoPointerReleased;
         visual.Root.PointerCaptureLost += OnPhotoPointerCaptureLost;
-        visual.Root.PointerCanceled += OnPhotoPointerReleased;
+        visual.Root.PointerCanceled += OnPhotoPointerCaptureLost;
         visual.Root.PointerWheelChanged += OnPhotoWheel;
+        visual.Root.DoubleTapped += OnPhotoDoubleTapped;
         return visual;
-    }
-
-    private void AddGroupFrame(PhotoLayoutGroup group)
-    {
-        var frame = new Button
-        {
-            Background = new SolidColorBrush(global::Microsoft.UI.Colors.Transparent),
-            BorderBrush = Brush("StudioBorderStrongBrush"),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(0),
-            MinWidth = 0,
-            MinHeight = 0,
-            Style = (Style)Resources["PhotoLayoutGroupFrame"],
-            Tag = group.Photos.Select(photo => photo.Id).ToArray()
-        };
-        var visual = new GroupVisual(frame, group.Photos.Select(photo => photo.Id).ToArray());
-        frame.PointerPressed += (sender, args) => OnGroupPointerPressed(visual, args);
-        frame.PointerMoved += OnPhotoPointerMoved;
-        frame.PointerReleased += OnPhotoPointerReleased;
-        frame.PointerCaptureLost += OnPhotoPointerCaptureLost;
-        frame.PointerCanceled += OnPhotoPointerReleased;
-        frame.Click += (_, _) =>
-        {
-            PhotoLayoutGroup? current = GetGroups().FirstOrDefault(candidate =>
-                candidate.Photos.Any(photo => visual.PhotoIds.Contains(photo.Id)));
-            if (current is not null) SelectGroup(current, false);
-        };
-        frame.IsHitTestVisible = true;
-        AutomationProperties.SetName(frame, $"照片组，{group.Photos.Count} 张");
-        AutomationProperties.SetAutomationId(frame, "PhotoLayoutGroup_" + group.Key.ToString("N"));
-        Canvas.SetZIndex(frame, 0);
-        LayoutCanvas.Children.Add(frame);
-        _groupVisuals.Add(visual);
-        RenderGroupFrame(visual, group);
     }
 
     private void RenderPhoto(PhotoLayoutPhoto photo)
@@ -955,195 +850,157 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         visual.Root.Height = height;
         visual.ImageLayer.Width = width;
         visual.ImageLayer.Height = height;
-        visual.RotationLayer.Width = width;
-        visual.RotationLayer.Height = height;
         visual.Root.Clip = new RectangleGeometry { Rect = new Rect(0, 0, width, height) };
         visual.ImageLayer.Clip = new RectangleGeometry { Rect = new Rect(0, 0, width, height) };
         Canvas.SetLeft(visual.Root, (photo.X - _originX) * _zoom);
         Canvas.SetTop(visual.Root, (photo.Y - _originY) * _zoom);
 
-        visual.Label.Text = Path.GetFileName(photo.SourcePath);
-        visual.LabelBackground.Visibility = Visibility.Collapsed;
-        bool selected = _selectedPhotoIds.Contains(photo.Id);
-        visual.LabelBackground.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
-        visual.Frame.BorderBrush = Brush(selected ? "StudioAccentBrush" : "StudioBorderStrongBrush");
-        visual.Frame.BorderThickness = new Thickness(selected ? 2 : 1);
-
+        visual.Frame.BorderBrush = Brush("StudioAccentBrush");
+        visual.Frame.BorderThickness = new Thickness(_panPhotoId == photo.Id ? 2 : 0);
         if (photo.PixelWidth <= 0 || photo.PixelHeight <= 0 || visual.Image.Source is null) return;
-        double fit = Math.Max(photo.Width / photo.PixelWidth, photo.Height / photo.PixelHeight);
-        double imageWidth = photo.PixelWidth * fit * Math.Clamp(photo.ImageScale, 1, 6) * _zoom;
-        double imageHeight = photo.PixelHeight * fit * Math.Clamp(photo.ImageScale, 1, 6) * _zoom;
+        (double imageWidth, double imageHeight) = ImageSize(photo);
         double panX = Math.Max(0, imageWidth - width) / 2 * Math.Clamp(photo.ImageOffsetX, -1, 1);
         double panY = Math.Max(0, imageHeight - height) / 2 * Math.Clamp(photo.ImageOffsetY, -1, 1);
         visual.Image.Width = imageWidth;
         visual.Image.Height = imageHeight;
-        visual.Image.RenderTransformOrigin = new Point(0.5, 0.5);
-        visual.Image.RenderTransform = new RotateTransform { Angle = PhotoLayoutEngine.NormalizeRotation(photo.RotationDegrees) };
+        visual.ImageLayer.RenderTransformOrigin = new Point(0.5, 0.5);
+        visual.ImageLayer.RenderTransform = new RotateTransform { Angle = PhotoLayoutEngine.NormalizeRotation(photo.RotationDegrees) };
         Canvas.SetLeft(visual.Image, (width - imageWidth) / 2 - panX);
         Canvas.SetTop(visual.Image, (height - imageHeight) / 2 - panY);
-
-        bool showRotationHandles = _selectedPhotoIds.Count == 1 && _selectedPhotoIds.Contains(photo.Id) && !_busy;
-        visual.RotationLayer.Visibility = Visibility.Collapsed;
-        visual.RotationLayer.IsHitTestVisible = showRotationHandles;
-        if (showRotationHandles)
-        {
-            Point[] corners = [new(0, 0), new(width, 0), new(0, height), new(width, height)];
-            for (int index = 0; index < visual.RotationHandles.Count; index++)
-            {
-                Border handle = visual.RotationHandles[index];
-                Canvas.SetLeft(handle, corners[index].X - handle.Width / 2);
-                Canvas.SetTop(handle, corners[index].Y - handle.Height / 2);
-            }
-        }
-    }
-
-    private void RenderGroupFrame(GroupVisual visual, PhotoLayoutGroup group)
-    {
-        double pad = 8;
-        double left = (group.Bounds.Left - _originX) * _zoom - pad;
-        double top = (group.Bounds.Top - _originY) * _zoom - pad;
-        visual.Frame.Width = group.Bounds.Width * _zoom + pad * 2;
-        visual.Frame.Height = group.Bounds.Height * _zoom + pad * 2;
-        Canvas.SetLeft(visual.Frame, left);
-        Canvas.SetTop(visual.Frame, top);
-        bool selected = group.Photos.Any(photo => _selectedPhotoIds.Contains(photo.Id));
-        visual.Frame.BorderBrush = Brush(selected ? "StudioAccentBrush" : "StudioBorderStrongBrush");
-        visual.Frame.BorderThickness = new Thickness(selected ? 2 : 1);
     }
 
     private void UpdateCanvasGeometry()
     {
-        double viewWidth = Math.Max(320, CanvasScroll.ActualWidth - 12);
-        double viewHeight = Math.Max(260, CanvasScroll.ActualHeight - 12);
-        if (_photos.Count == 0)
+        double viewWidth = Math.Max(1, CanvasScroll.ActualWidth - 4);
+        double viewHeight = Math.Max(1, CanvasScroll.ActualHeight - 4);
+        if (_fit && Photos.Count > 0)
         {
-            _originX = _originY = 0;
-            LayoutCanvas.Width = viewWidth;
-            LayoutCanvas.Height = viewHeight;
-            ZoomLabel.Text = $"{_zoom:P0}";
-            return;
+            double scaleX = Math.Max(1, viewWidth - 48) / _bounds.Width;
+            double scaleY = Math.Max(1, viewHeight - 88) / _bounds.Height;
+            _zoom = Math.Min(2, Math.Min(scaleX, scaleY));
         }
-        PhotoLayoutBounds bounds = PhotoLayoutEngine.BoundsOf(_photos);
-        _originX = Math.Min(0, bounds.Left - 40);
-        _originY = Math.Min(0, bounds.Top - 40);
-        LayoutCanvas.Width = Math.Max(viewWidth, (bounds.Right - _originX + 40) * _zoom);
-        LayoutCanvas.Height = Math.Max(viewHeight, (bounds.Bottom - _originY + 40) * _zoom);
-        ZoomLabel.Text = $"{_zoom:P0}";
+        _paper.Width = _bounds.Width * _zoom;
+        _paper.Height = _bounds.Height * _zoom;
+        LayoutCanvas.Width = Math.Max(viewWidth, _paper.Width + 48);
+        LayoutCanvas.Height = Math.Max(viewHeight, _paper.Height + 88);
+        double left = (LayoutCanvas.Width - _paper.Width) / 2;
+        double top = (LayoutCanvas.Height - _paper.Height - 36) / 2;
+        Canvas.SetLeft(_paper, left);
+        Canvas.SetTop(_paper, top);
+        _originX = -left / _zoom;
+        _originY = -top / _zoom;
+        ZoomLabel.Text = _zoom < 0.01 ? $"{_zoom:P1}" : $"{_zoom:P0}";
+        foreach (PhotoLayoutPhoto photo in Photos) RenderPhoto(photo);
+        if (_fit) CanvasScroll.ChangeView(0, 0, null, true);
     }
 
-    private void UpdateGroupFrames()
+    private void UpdateDirections()
     {
-        IReadOnlyList<PhotoLayoutGroup> groups = GetGroups();
-        foreach (GroupVisual visual in _groupVisuals)
+        DirectionPicker.Visibility = HasBoth ? Visibility.Visible : Visibility.Collapsed;
+        LandscapeStrip.Children.Clear();
+        PortraitStrip.Children.Clear();
+        if (!HasBoth) return;
+        FillStrip(_landscape, LandscapeStrip, LandscapeGroup, LandscapeLabel, "横图", !_layout.Portrait);
+        FillStrip(_portrait, PortraitStrip, PortraitGroup, PortraitLabel, "竖图", _layout.Portrait);
+
+        void FillStrip(List<PhotoLayoutPhoto> photos, StackPanel strip, Button button, TextBlock label, string direction, bool active)
         {
-            PhotoLayoutGroup? group = groups.FirstOrDefault(candidate => candidate.Photos.Any(photo => visual.PhotoIds.Contains(photo.Id)));
-            if (group is not null) RenderGroupFrame(visual, group);
-        }
-    }
-
-    private void ApplySelectionStyles()
-    {
-        ApplySelectionStyles(GetGroups());
-    }
-
-    private void ApplySelectionStyles(IReadOnlyList<PhotoLayoutGroup> groups)
-    {
-        foreach (PhotoLayoutGroup group in groups)
-        {
-            bool selected = group.Photos.Any(photo => _selectedPhotoIds.Contains(photo.Id));
-            foreach (PhotoLayoutPhoto photo in group.Photos)
+            button.Opacity = active ? 1 : 0.5;
+            button.BorderBrush = Brush(active ? "StudioAccentBrush" : "StudioBorderStrongBrush");
+            label.Text = $"{direction} · {photos.Count} 张";
+            AutomationProperties.SetName(button, label.Text);
+            ToolTipService.SetToolTip(button, $"切换到{direction}\n" + string.Join("、", photos.Take(12).Select(photo => Path.GetFileName(photo.SourcePath))));
+            foreach (PhotoLayoutPhoto photo in photos.Take(3))
             {
-                if (!_visuals.TryGetValue(photo.Id, out PhotoVisual? visual)) continue;
-                visual.LabelBackground.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
-                visual.Frame.BorderBrush = Brush(selected ? "StudioAccentBrush" : "StudioBorderStrongBrush");
-                visual.Frame.BorderThickness = new Thickness(selected ? 2 : 1);
-                bool showRotationHandles = selected && group.Photos.Count == 1 && !_busy;
-                visual.RotationLayer.Visibility = showRotationHandles ? Visibility.Visible : Visibility.Collapsed;
-                visual.RotationLayer.IsHitTestVisible = showRotationHandles;
-            }
-            GroupVisual? frame = _groupVisuals.FirstOrDefault(candidate => candidate.PhotoIds.Any(id => group.Photos.Any(photo => photo.Id == id)));
-            if (frame is not null)
-            {
-                frame.Frame.BorderBrush = Brush(selected ? "StudioAccentBrush" : "StudioBorderStrongBrush");
-                frame.Frame.BorderThickness = new Thickness(selected ? 2 : 1);
+                if (!Uri.TryCreate(photo.SourcePath, UriKind.Absolute, out Uri? uri) || !uri.IsFile) continue;
+                var bitmap = new BitmapImage { DecodePixelWidth = 72, UriSource = uri };
+                strip.Children.Add(new Image { Source = bitmap, Width = 30, Height = 27, Stretch = Stretch.UniformToFill });
             }
         }
-    }
-
-    private void NormalizeSelection(IReadOnlyList<PhotoLayoutGroup> groups)
-    {
-        foreach (PhotoLayoutGroup group in groups)
-            if (group.Photos.Any(photo => _selectedPhotoIds.Contains(photo.Id)))
-                foreach (PhotoLayoutPhoto photo in group.Photos) _selectedPhotoIds.Add(photo.Id);
     }
 
     private void UpdateStatus()
     {
-        IReadOnlyList<PhotoLayoutGroup> groups = GetGroups();
-        PhotoLayoutBatchValidation validation = PhotoLayoutBatchPlanner.Validate(_photos);
-        CanvasSummary.Text = _photos.Count == 0 ? "导入照片后自动拼接" : $"{_photos.Count} 张照片 · {_orientation switch { PhotoLayoutOrientation.Horizontal => "横拼", _ => "竖拼" }}";
-        PhotoCount.Text = $"照片：{_photos.Count} 张";
-        GroupCount.Text = validation.IsCompatible ? "尺寸检查：通过" : "尺寸检查：未通过";
-        SelectionCount.Text = _photos.Count == 0 ? string.Empty : "拖动照片即可调整顺序";
-        UngroupedWarning.Text = validation.IsCompatible ? string.Empty : validation.Message;
-        EmptyHint.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ExportButton.IsEnabled = _photos.Count > 0 && !_busy;
-        ClearButton.IsEnabled = _photos.Count > 0 && !_busy;
-        HorizontalButton.IsEnabled = !_busy && validation.CanHorizontal;
-        VerticalButton.IsEnabled = !_busy && validation.CanVertical;
-        HorizontalButton.Label = _orientation == PhotoLayoutOrientation.Horizontal ? "横拼 ✓" : "横拼";
-        VerticalButton.Label = _orientation == PhotoLayoutOrientation.Vertical ? "竖拼 ✓" : "竖拼";
+        bool grid = _layout.Mode == PhotoLayoutOrientation.Grid;
+        _syncingLayout = true;
+        (int rows, int columns) = PhotoLayoutBatchPlanner.ResolveGrid(Photos.Count, _layout.Rows, _layout.Columns);
+        GridSettings.Visibility = grid ? Visibility.Visible : Visibility.Collapsed;
+        GridRows.Value = Math.Max(1, rows);
+        GridColumns.Value = Math.Max(1, columns);
+        AutoGrid.IsEnabled = _layout.Rows > 0 || _layout.Columns > 0;
+        GapBox.Value = _layout.Gap;
+        _syncingLayout = false;
+        HorizontalButton.IsChecked = _layout.Mode == PhotoLayoutOrientation.Horizontal;
+        VerticalButton.IsChecked = _layout.Mode == PhotoLayoutOrientation.Vertical;
+        GridButton.IsChecked = grid;
+        JustifiedButton.IsChecked = _layout.Mode == PhotoLayoutOrientation.Justified;
+        string direction = _layout.Portrait ? "竖图" : "横图";
+        CanvasSummary.Text = Photos.Count == 0 ? "导入照片后自动拼接" : $"{direction} · {Photos.Count} 张 · 拖动调整顺序";
+        GridHelp.Text = _panPhotoId is null ? "滚轮缩放，双击后拖动调整取景" : "拖动调整取景，双击或按 Esc 完成";
+        EmptyHint.Visibility = Photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ExportButton.Content = HasBoth ? "分别导出两张" : "导出拼接图";
+        ExportButton.IsEnabled = ClearButton.IsEnabled = Photos.Count > 0 && !_busy;
+        ModeSelector.IsHitTestVisible = !_busy;
         PickPhotos.IsEnabled = PickFolder.IsEnabled = FitButton.IsEnabled = !_busy;
-        ExportFormat.IsEnabled = MaximumFileSize.IsEnabled = ExportPpi.IsEnabled = ExportWidth.IsEnabled = !_busy;
-        BackgroundColorButton.IsEnabled = TransparentBackgroundCheck.IsEnabled = !_busy;
         OpenOutputFolderCheck.IsEnabled = !_busy;
-        UpdateEditorControls(groups);
+        UpdateWatermarkSourceAvailability();
         UpdateExportSettingsPresentation();
         UpdateUndoButtons();
     }
 
-    private void SetOrientation(PhotoLayoutOrientation orientation)
+    private void OnLayoutModeClick(object sender, RoutedEventArgs args)
     {
-        if (_busy || _photos.Count == 0) return;
-        PhotoLayoutBatchValidation validation = PhotoLayoutBatchPlanner.Validate(_photos);
-        if (orientation == PhotoLayoutOrientation.Horizontal && !validation.CanHorizontal
-            || orientation == PhotoLayoutOrientation.Vertical && !validation.CanVertical)
+        if (sender is ToggleButton { Tag: string name } && Enum.TryParse(name, out PhotoLayoutOrientation mode))
+            ChangeLayout(_layout with { Mode = mode });
+    }
+
+    private void OnGapChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (!_syncingLayout && double.IsFinite(args.NewValue)) ChangeLayout(_layout with { Gap = (int)Math.Round(args.NewValue) });
+    }
+
+    private void OnGridSizeChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_syncingLayout || !double.IsFinite(args.NewValue)) return;
+        int value = Math.Max(1, (int)Math.Round(args.NewValue));
+        // 单独改一边时，另一边随张数自动计算。两边都指定时保留能装下所有照片的组合。
+        int rows = sender == GridRows ? value : _layout.Rows;
+        int columns = sender == GridColumns ? value : _layout.Columns;
+        if (rows * columns < Photos.Count)
         {
-            Feedback.Text = "当前照片尺寸不支持这个方向。";
-            return;
+            if (sender == GridRows) columns = 0;
+            else rows = 0;
         }
-        string snapshot = SnapshotPhotos();
-        _orientation = orientation;
-        PhotoLayoutBatchPlanner.ApplyLayout(_photos, _orientation);
-        RecordUndo(snapshot);
+        ChangeLayout(_layout with { Rows = rows, Columns = columns });
+    }
+
+    private void OnAutoGrid(object sender, RoutedEventArgs args) => ChangeLayout(_layout with { Rows = 0, Columns = 0 });
+
+    private void ChangeLayout(LayoutState next)
+    {
+        if (_busy || _drag is not null || _layout == next) { UpdateStatus(); return; }
+        if (Photos.Count > 0) RecordUndo(SnapshotPhotos());
+        _layout = next;
+        _fit = true;
+        _panPhotoId = null;
+        Feedback.Text = string.Empty;
         RefreshScene();
         SaveState();
-        FitToWindow();
     }
 
-    private void OnHorizontalLayout(object sender, RoutedEventArgs args) => SetOrientation(PhotoLayoutOrientation.Horizontal);
-    private void OnVerticalLayout(object sender, RoutedEventArgs args) => SetOrientation(PhotoLayoutOrientation.Vertical);
+    private async void OnSwitchGroup(object sender, RoutedEventArgs args) =>
+        await GuardAsync(() => SwitchGroupAsync(ReferenceEquals(sender, PortraitGroup)));
 
-    private PhotoLayoutPhoto? EditablePhoto(IReadOnlyList<PhotoLayoutGroup> groups)
+    private async Task SwitchGroupAsync(bool portrait)
     {
-        if (_selectedPhotoIds.Count != 1) return null;
-        Guid id = _selectedPhotoIds.First();
-        PhotoLayoutGroup? group = groups.FirstOrDefault(item => item.Photos.Any(photo => photo.Id == id));
-        return group?.Photos.Count == 1 ? group.Photos[0] : null;
-    }
-
-    private void UpdateEditorControls(IReadOnlyList<PhotoLayoutGroup> groups)
-    {
-        PhotoLayoutPhoto? photo = EditablePhoto(groups);
-        bool enabled = photo is not null && !_busy;
-        EditHint.Text = photo is null
-            ? "先选中一张未贴合的照片。"
-            : $"正在编辑：{Path.GetFileName(photo.SourcePath)}";
-        foreach (Button button in CropPresetPanel.Children.OfType<Button>()) button.IsEnabled = enabled;
-        ScalePhotoDownButton.IsEnabled = ScalePhotoUpButton.IsEnabled = enabled;
-        RotationValue.Text = photo is null ? "旋转 —" : $"旋转 {PhotoLayoutEngine.NormalizeRotation(photo.RotationDegrees):0.#}°";
-        ResetRotationButton.IsEnabled = enabled && Math.Abs(photo!.RotationDegrees % 360) > 0.01;
-        UpdateWatermarkSourceAvailability();
+        if (_busy || _drag is not null || !HasBoth || _layout.Portrait == portrait) return;
+        _layout = _layout with { Portrait = portrait };
+        _panPhotoId = null;
+        _fit = true;
+        Feedback.Text = string.Empty;
+        RefreshScene();
+        SaveState();
+        await LoadPreviewsAsync();
     }
 
     private void UpdateWatermarkSourceAvailability()
@@ -1275,7 +1132,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         Canvas.SetTop(WatermarkSplitLine, WatermarkPreview.ActualHeight * _watermark.SplitRatio - WatermarkSplitLine.Height / 2);
     }
 
-    private string SnapshotPhotos() => JsonSerializer.Serialize(_photos, JsonOptions);
+    private string SnapshotPhotos() => JsonSerializer.Serialize(new Snapshot(_layout, AllPhotos.ToArray()));
 
     private void RecordUndo(string snapshot)
     {
@@ -1297,385 +1154,214 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private void ApplyHistory(List<string> from, List<string> to)
     {
-        if (_busy || from.Count == 0) return;
-        string current = SnapshotPhotos();
-        string snapshot = from[^1];
-        from.RemoveAt(from.Count - 1);
-        to.Add(current);
+        if (_busy || _drag is not null || from.Count == 0) return;
         try
         {
-            List<PhotoLayoutPhoto> restored = JsonSerializer.Deserialize<List<PhotoLayoutPhoto>>(snapshot, JsonOptions) ?? [];
-            _photos.Clear();
-            _photos.AddRange(restored);
-            _selectedPhotoIds.RemoveWhere(id => !_photos.Any(photo => photo.Id == id));
+            Snapshot? restored = JsonSerializer.Deserialize<Snapshot>(from[^1]);
+            if (restored is null) return;
+            to.Add(SnapshotPhotos());
+            from.RemoveAt(from.Count - 1);
+            _layout = restored.Layout;
+            SetPhotos(restored.Photos);
+            _fit = true;
             RefreshScene();
             SaveState();
-            _ = LoadPreviewsAsync(_photos.Where(photo => !_previewLoaded.Contains(photo.Id)).ToArray());
+            _ = GuardAsync(LoadPreviewsAsync);
             Feedback.Text = from == _undoHistory ? "已撤销。" : "已重做。";
         }
-        catch (JsonException error)
-        {
-            from.Add(snapshot);
-            to.RemoveAt(to.Count - 1);
-            Feedback.Text = "无法恢复这一步操作：" + error.Message;
-        }
-        UpdateUndoButtons();
-    }
-
-    private void ApplyCropPreset(CropPreset preset)
-    {
-        PhotoLayoutPhoto? photo = EditablePhoto(GetGroups());
-        if (_busy || photo is null) return;
-        double ratio = preset.Ratio < 0
-            ? photo.PixelWidth > 0 && photo.PixelHeight > 0 ? (double)photo.PixelWidth / photo.PixelHeight : photo.Width / photo.Height
-            : preset.Ratio;
-        string snapshot = SnapshotPhotos();
-        PhotoLayoutEngine.SetCropAspectRatio(photo, ratio);
-        RecordUndo(snapshot);
-        RefreshScene();
-        SaveState();
-        Feedback.Text = preset.Ratio == 0 ? "已切换为自由裁切。" : $"已应用 {preset.Label} 裁切比例。";
-    }
-
-    private void ScaleSelectedPhoto(double factor)
-    {
-        PhotoLayoutPhoto? photo = EditablePhoto(GetGroups());
-        if (_busy || photo is null) return;
-        string snapshot = SnapshotPhotos();
-        PhotoLayoutEngine.ScalePhoto(photo, factor);
-        RecordUndo(snapshot);
-        RefreshScene();
-        SaveState();
-    }
-
-    private void OnScalePhotoDown(object sender, RoutedEventArgs args) => ScaleSelectedPhoto(0.9);
-    private void OnScalePhotoUp(object sender, RoutedEventArgs args) => ScaleSelectedPhoto(1.1);
-
-    private void OnResetRotation(object sender, RoutedEventArgs args)
-    {
-        PhotoLayoutPhoto? photo = EditablePhoto(GetGroups());
-        if (_busy || photo is null || Math.Abs(photo.RotationDegrees % 360) < 0.01) return;
-        RecordUndo(SnapshotPhotos());
-        photo.RotationDegrees = 0;
-        RefreshScene();
-        SaveState();
+        catch (JsonException error) { Feedback.Text = "无法恢复这一步操作：" + error.Message; }
     }
 
     private void OnUndo(object sender, RoutedEventArgs args) => Undo();
     private void OnRedo(object sender, RoutedEventArgs args) => Redo();
 
-    private IReadOnlyList<PhotoLayoutGroup> GetGroups() => PhotoLayoutEngine.GetGroups(_photos);
-
-    private PhotoLayoutGroup[] SelectedGroups(IReadOnlyList<PhotoLayoutGroup> groups) => groups
-        .Where(group => group.Photos.Any(photo => _selectedPhotoIds.Contains(photo.Id)))
-        .OrderBy(group => group.Bounds.Top).ThenBy(group => group.Bounds.Left).ToArray();
-
-    private void SelectGroup(PhotoLayoutGroup group, bool control)
-    {
-        Guid[] ids = group.Photos.Select(photo => photo.Id).ToArray();
-        bool wasSelected = ids.Any(_selectedPhotoIds.Contains);
-        if (!control) _selectedPhotoIds.Clear();
-        if (control && wasSelected)
-            foreach (Guid id in ids) _selectedPhotoIds.Remove(id);
-        else
-            foreach (Guid id in ids) _selectedPhotoIds.Add(id);
-        ApplySelectionStyles();
-        UpdateStatus();
-    }
-
     private void OnPhotoPointerPressed(object sender, PointerRoutedEventArgs args)
     {
-        if (_busy || sender is not Grid root || root.Tag is not Guid id || _photos.FirstOrDefault(photo => photo.Id == id) is not PhotoLayoutPhoto photo) return;
-        PhotoLayoutGroup? group = GetGroups().FirstOrDefault(candidate => candidate.Photos.Any(member => member.Id == id));
-        if (group is null) return;
-        bool control = args.KeyModifiers.HasFlag(VirtualKeyModifiers.Control);
-        SelectGroup(group, control);
-        if (control || !args.GetCurrentPoint(root).Properties.IsLeftButtonPressed) { args.Handled = true; return; }
-
-        Point local = args.GetCurrentPoint(root).Position;
-        double width = Math.Max(1, root.ActualWidth);
-        double height = Math.Max(1, root.ActualHeight);
-        BeginDrag(root, args, photo, DragKind.MovePhoto, ResizeEdges.None, [photo]);
-        args.Handled = true;
-    }
-
-    private void OnGroupPointerPressed(GroupVisual visual, PointerRoutedEventArgs args)
-    {
-        if (_busy || !args.GetCurrentPoint(visual.Frame).Properties.IsLeftButtonPressed) return;
-        PhotoLayoutPhoto[] members = _photos.Where(photo => visual.PhotoIds.Contains(photo.Id)).ToArray();
-        PhotoLayoutGroup? group = GetGroups().FirstOrDefault(candidate => candidate.Photos.Any(photo => members.Any(member => member.Id == photo.Id)));
-        if (group is null) return;
-        bool control = args.KeyModifiers.HasFlag(VirtualKeyModifiers.Control);
-        SelectGroup(group, control);
-        if (control) { args.Handled = true; return; }
-        BeginDrag(visual.Frame, args, group.Photos[0], DragKind.MoveGroup, ResizeEdges.None, group.Photos);
-        args.Handled = true;
-    }
-
-    private void BeginDrag(UIElement source, PointerRoutedEventArgs args, PhotoLayoutPhoto photo,
-        DragKind kind, ResizeEdges edges, IReadOnlyCollection<PhotoLayoutPhoto> members)
-    {
-        if (!source.CapturePointer(args.Pointer)) return;
-        Point canvas = args.GetCurrentPoint(LayoutCanvas).Position;
-        Point local = args.GetCurrentPoint(source).Position;
-        var positions = members.ToDictionary(member => member.Id, member => (member.X, member.Y));
-        _drag = new PhotoLayoutDragState
+        if (_busy || _drag is not null || _spacePressed || sender is not Grid root) return;
+        try
         {
-            Source = source,
-            PointerId = args.Pointer.PointerId,
-            Kind = kind,
-            StartCanvas = canvas,
-            LastCanvas = canvas,
-            PhotoId = photo.Id,
-            StartPositions = positions,
-            StartX = photo.X,
-            StartY = photo.Y,
-            StartWidth = photo.Width,
-            StartHeight = photo.Height,
-            StartOffsetX = photo.ImageOffsetX,
-            StartOffsetY = photo.ImageOffsetY,
-            StartRotation = photo.RotationDegrees,
-            StartAngle = AngleAt(local, photo.Width, photo.Height),
-            StartSnapshot = SnapshotPhotos(),
-            StartLocal = local,
-            Edges = edges
-        };
+            var point = args.GetCurrentPoint(LayoutCanvas);
+            if (!point.Properties.IsLeftButtonPressed) return;
+            Focus(FocusState.Programmatic);
+            args.Handled = BeginPhotoDrag(root, args.Pointer.PointerId, point.Position,
+                () => root.CapturePointer(args.Pointer), root.ReleasePointerCaptures);
+        }
+        catch (Exception error) { MediaTools.Core.Logging.AppLog.Warn("照片拼版", "无法开始拖动", error); }
     }
 
-    private void OnRotationHandlePressed(object sender, PointerRoutedEventArgs args)
+    private bool BeginPhotoDrag(Grid root, uint pointerId, Point start, Func<bool> capture, Action releaseCapture)
     {
-        if (_busy || sender is not Border handle || handle.Tag is not Guid id
-            || _visuals.GetValueOrDefault(id) is not PhotoVisual visual
-            || _photos.FirstOrDefault(photo => photo.Id == id) is not PhotoLayoutPhoto photo
-            || GetGroups().FirstOrDefault(group => group.Photos.Any(item => item.Id == id)) is not PhotoLayoutGroup group
-            || group.Photos.Count != 1)
-            return;
-        if (!args.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
-        SelectGroup(group, false);
-        BeginDrag(visual.Root, args, photo, DragKind.RotatePhoto, ResizeEdges.None, group.Photos);
+        if (root.Tag is not Guid id || Photos.FirstOrDefault(item => item.Id == id) is not { } photo) return false;
+        if (_panPhotoId != id) SetPanPhoto(null);
+        DragKind kind = _panPhotoId == photo.Id ? DragKind.PanImage : DragKind.MovePhoto;
+        string snapshot = SnapshotPhotos();
+        if (!capture()) return false;
+        _drag = new(root, pointerId, kind, start, photo, photo.ImageOffsetX, photo.ImageOffsetY, snapshot, releaseCapture);
+        return true;
+    }
+
+    private void OnPhotoPointerMoved(object sender, PointerRoutedEventArgs args)
+    {
+        if (_drag is not { } drag || args.Pointer.PointerId != drag.PointerId) return;
         args.Handled = true;
+        try { UpdateDrag(drag, args.GetCurrentPoint(LayoutCanvas).Position); }
+        catch (Exception error)
+        {
+            CancelDrag();
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "拖动已取消", error);
+        }
     }
 
-    private static double AngleAt(Point point, double width, double height) =>
-        Math.Atan2(point.Y - height / 2, point.X - width / 2) * 180 / Math.PI;
-
-    private static double SignedAngleDelta(double angle) =>
-        angle > 180 ? angle - 360 : angle < -180 ? angle + 360 : angle;
-
-    private void OnPhotoPointerMoved(object sender, PointerRoutedEventArgs args) => UpdateDrag(args);
-
-    private void UpdateDrag(PointerRoutedEventArgs args)
+    private void UpdateDrag(PhotoLayoutDragState drag, Point point)
     {
-        PhotoLayoutDragState? drag = _drag;
-        if (drag is null || args.Pointer.PointerId != drag.PointerId) return;
-        Point canvas = args.GetCurrentPoint(LayoutCanvas).Position;
-        drag.LastCanvas = canvas;
-        double dx = (canvas.X - drag.StartCanvas.X) / _zoom;
-        double dy = (canvas.Y - drag.StartCanvas.Y) / _zoom;
-        if (!drag.Moved && Math.Abs(dx) + Math.Abs(dy) < 2) return;
+        double dx = point.X - drag.StartCanvas.X;
+        double dy = point.Y - drag.StartCanvas.Y;
+        if (!drag.Moved && Math.Abs(dx) + Math.Abs(dy) < 4) return;
         drag.Moved = true;
-
         if (drag.Kind == DragKind.PanCanvas)
         {
-            CanvasScroll.ChangeView(Math.Max(0, drag.StartX - (canvas.X - drag.StartCanvas.X)),
-                Math.Max(0, drag.StartY - (canvas.Y - drag.StartCanvas.Y)), null, true);
-        }
-        else if (drag.Kind == DragKind.MoveGroup)
-        {
-            foreach (var pair in drag.StartPositions)
-                if (_photos.FirstOrDefault(photo => photo.Id == pair.Key) is PhotoLayoutPhoto member)
-                {
-                    member.X = pair.Value.X + dx;
-                    member.Y = pair.Value.Y + dy;
-                }
-            RenderMovingScene();
-        }
-        else if (_photos.FirstOrDefault(photo => photo.Id == drag.PhotoId) is PhotoLayoutPhoto photo)
-        {
-            switch (drag.Kind)
-            {
-                case DragKind.MovePhoto:
-                    photo.X = drag.StartX + dx;
-                    photo.Y = drag.StartY + dy;
-                    break;
-                case DragKind.ResizeFrame:
-                    ResizePhoto(photo, drag, dx, dy);
-                    break;
-                case DragKind.PanImage:
-                    Point local = args.GetCurrentPoint(drag.Source).Position;
-                    (double imageWidth, double imageHeight) = ImageSize(photo);
-                    double frameWidth = Math.Max(1, photo.Width * _zoom);
-                    double frameHeight = Math.Max(1, photo.Height * _zoom);
-                    double maxX = Math.Max(1, (imageWidth - frameWidth) / 2);
-                    double maxY = Math.Max(1, (imageHeight - frameHeight) / 2);
-                    photo.ImageOffsetX = Math.Clamp(drag.StartOffsetX - (local.X - drag.StartLocal.X) / maxX, -1, 1);
-                    photo.ImageOffsetY = Math.Clamp(drag.StartOffsetY - (local.Y - drag.StartLocal.Y) / maxY, -1, 1);
-                    break;
-                case DragKind.RotatePhoto:
-                    Point rotatePoint = args.GetCurrentPoint(drag.Source).Position;
-                    double angle = AngleAt(rotatePoint, drag.StartWidth, drag.StartHeight);
-                    photo.RotationDegrees = PhotoLayoutEngine.NormalizeRotation(drag.StartRotation
-                        + SignedAngleDelta(angle - drag.StartAngle));
-                    break;
-            }
-            RenderMovingScene();
-        }
-        args.Handled = true;
-    }
-
-    private static void ResizePhoto(PhotoLayoutPhoto photo, PhotoLayoutDragState drag, double dx, double dy)
-    {
-        bool left = drag.Edges.HasFlag(ResizeEdges.Left), right = drag.Edges.HasFlag(ResizeEdges.Right);
-        bool top = drag.Edges.HasFlag(ResizeEdges.Top), bottom = drag.Edges.HasFlag(ResizeEdges.Bottom);
-        if (photo.CropAspectRatio > 0)
-        {
-            double ratio = photo.CropAspectRatio;
-            double centerX = drag.StartX + drag.StartWidth / 2;
-            double centerY = drag.StartY + drag.StartHeight / 2;
-            double width;
-            double height;
-            if ((left || right) && (top || bottom))
-            {
-                double requestedWidth = Math.Max(MinimumFrameSize, drag.StartWidth + (right ? dx : -dx));
-                double requestedHeight = Math.Max(MinimumFrameSize / ratio, drag.StartHeight + (bottom ? dy : -dy));
-                if (Math.Abs(requestedWidth - drag.StartWidth) >= Math.Abs(requestedHeight - drag.StartHeight) * ratio)
-                {
-                    width = requestedWidth;
-                    height = width / ratio;
-                }
-                else
-                {
-                    height = requestedHeight;
-                    width = height * ratio;
-                }
-                photo.X = left ? drag.StartX + drag.StartWidth - width : drag.StartX;
-                photo.Y = top ? drag.StartY + drag.StartHeight - height : drag.StartY;
-            }
-            else if (left || right)
-            {
-                width = Math.Max(MinimumFrameSize, drag.StartWidth + (right ? dx : -dx));
-                height = width / ratio;
-                photo.X = left ? drag.StartX + drag.StartWidth - width : drag.StartX;
-                photo.Y = centerY - height / 2;
-            }
-            else if (top || bottom)
-            {
-                height = Math.Max(MinimumFrameSize / ratio, drag.StartHeight + (bottom ? dy : -dy));
-                width = height * ratio;
-                photo.Y = top ? drag.StartY + drag.StartHeight - height : drag.StartY;
-                photo.X = centerX - width / 2;
-            }
+            CanvasScroll.ChangeView(CanvasScroll.HorizontalOffset - dx, CanvasScroll.VerticalOffset - dy, null, true);
             return;
         }
-        if (left)
+        if (drag.Photo is not { } photo) return;
+        if (drag.Kind == DragKind.PanImage)
         {
-            double edge = drag.StartX + drag.StartWidth;
-            photo.X = Math.Min(drag.StartX + dx, edge - MinimumFrameSize);
-            photo.Width = edge - photo.X;
+            (double width, double height) = ImageSize(photo);
+            double slackX = (width - photo.Width * _zoom) / 2;
+            double slackY = (height - photo.Height * _zoom) / 2;
+            photo.ImageOffsetX = slackX > 0 ? Math.Clamp(drag.StartX - dx / slackX, -1, 1) : 0;
+            photo.ImageOffsetY = slackY > 0 ? Math.Clamp(drag.StartY - dy / slackY, -1, 1) : 0;
+            RenderPhoto(photo);
+            return;
         }
-        else if (right) photo.Width = Math.Max(MinimumFrameSize, drag.StartWidth + dx);
-        if (top)
-        {
-            double edge = drag.StartY + drag.StartHeight;
-            photo.Y = Math.Min(drag.StartY + dy, edge - MinimumFrameSize);
-            photo.Height = edge - photo.Y;
-        }
-        else if (bottom) photo.Height = Math.Max(MinimumFrameSize, drag.StartHeight + dy);
+
+        // 拖动只移动预览，照片的坐标和顺序到松手才更新。
+        drag.Source.Opacity = 0.65;
+        Canvas.SetZIndex(drag.Source, 2);
+        Canvas.SetLeft(drag.Source, (photo.X - _originX) * _zoom + dx);
+        Canvas.SetTop(drag.Source, (photo.Y - _originY) * _zoom + dy);
+        DropTarget? target = FindTarget(point);
+        _insertionMarker.Visibility = target.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (target is not { } line) return;
+        _insertionMarker.Width = line.HorizontalLine ? line.Length * _zoom : 4;
+        _insertionMarker.Height = line.HorizontalLine ? 4 : line.Length * _zoom;
+        Canvas.SetLeft(_insertionMarker, (line.Left - _originX) * _zoom - (line.HorizontalLine ? 0 : 2));
+        Canvas.SetTop(_insertionMarker, (line.Top - _originY) * _zoom - (line.HorizontalLine ? 2 : 0));
     }
 
-    private void OnPhotoPointerReleased(object sender, PointerRoutedEventArgs args) => FinishDrag(args, true);
-    private void OnPhotoPointerCaptureLost(object sender, PointerRoutedEventArgs args) => FinishDrag(args, false);
-
-    private void FinishDrag(PointerRoutedEventArgs args, bool release)
+    private DropTarget? FindTarget(Point point)
     {
-        PhotoLayoutDragState? drag = _drag;
-        if (drag is null || args.Pointer.PointerId != drag.PointerId) return;
-        drag.LastCanvas = args.GetCurrentPoint(LayoutCanvas).Position;
-        if (release) drag.Source.ReleasePointerCapture(args.Pointer);
+        double x = point.X / _zoom + _originX;
+        double y = point.Y / _zoom + _originY;
+        if (!(x >= 0 && y >= 0 && x <= _bounds.Width && y <= _bounds.Height)
+            || point.X < CanvasScroll.HorizontalOffset || point.Y < CanvasScroll.VerticalOffset
+            || point.X > CanvasScroll.HorizontalOffset + CanvasScroll.ActualWidth
+            || point.Y > CanvasScroll.VerticalOffset + CanvasScroll.ActualHeight) return null;
+        double nearest = double.PositiveInfinity;
+        DropTarget? best = null;
+        bool vertical = _layout.Mode == PhotoLayoutOrientation.Vertical;
+        for (int i = 0; i < Photos.Count; i++)
+        {
+            PhotoLayoutPhoto tile = Photos[i];
+            double dx = Math.Max(0, Math.Abs(x - tile.CenterX) - tile.Width / 2);
+            double dy = Math.Max(0, Math.Abs(y - tile.CenterY) - tile.Height / 2);
+            double distance = dx * dx + dy * dy;
+            if (distance >= nearest) continue;
+            nearest = distance;
+            bool after = vertical ? y >= tile.CenterY : x >= tile.CenterX;
+            int slot = after ? i + 1 : i;
+            best = vertical
+                ? new(slot, tile.X, after ? tile.Y + tile.Height : tile.Y, tile.Width, true)
+                : new(slot, after ? tile.X + tile.Width : tile.X, tile.Y, tile.Height, false);
+            if (distance == 0) break;
+        }
+        return best;
+    }
+
+    private void OnPhotoPointerReleased(object sender, PointerRoutedEventArgs args)
+    {
+        if (_drag is not { } drag || args.Pointer.PointerId != drag.PointerId) return;
+        args.Handled = true;
+        try { FinishDrag(args.GetCurrentPoint(LayoutCanvas).Position); }
+        catch (Exception error)
+        {
+            CancelDrag();
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "松手时已取消拖动", error);
+        }
+    }
+
+    private void OnPhotoPointerCaptureLost(object sender, PointerRoutedEventArgs args) => CaptureLost(args.Pointer.PointerId);
+
+    private void CaptureLost(uint pointerId)
+    {
+        if (_drag?.PointerId == pointerId) CancelDrag();
+    }
+
+    private void CancelDrag() => FinishDrag(null);
+
+    private void FinishDrag(Point? release)
+    {
+        if (_drag is not { } drag) return;
+        // 释放指针会同步触发 CaptureLost，先摘掉状态，避免重入提交。
         _drag = null;
-        if (!drag.Moved) return;
-
-        if (drag.Kind == DragKind.MovePhoto
-            && _photos.FirstOrDefault(photo => photo.Id == drag.PhotoId) is PhotoLayoutPhoto moving)
+        try
         {
-            double dropX = drag.LastCanvas.X / _zoom + _originX;
-            double dropY = drag.LastCanvas.Y / _zoom + _originY;
-            ReorderAfterDrop(moving, dropX, dropY);
+            _insertionMarker.Visibility = Visibility.Collapsed;
+            drag.Source.Opacity = 1;
+            Canvas.SetZIndex(drag.Source, 0);
+            if (!drag.Moved || drag.Photo is not { } photo) return;
+            DropTarget? target = release is Point point ? FindTarget(point) : null;
+            if (target is null)
+            {
+                photo.ImageOffsetX = drag.StartX;
+                photo.ImageOffsetY = drag.StartY;
+                RenderPhoto(photo);
+                return;
+            }
+            if (drag.Kind == DragKind.MovePhoto)
+            {
+                int from = Photos.IndexOf(photo);
+                int slot = target.Value.Index;
+                int to = slot > from ? slot - 1 : slot;
+                if (from < 0 || to == from || to < 0 || to >= Photos.Count) { RenderPhoto(photo); return; }
+                Photos.RemoveAt(from);
+                Photos.Insert(to, photo);
+            }
+            RecordUndo(drag.StartSnapshot);
+            RefreshScene();
+            SaveState();
         }
-        if (drag.Kind != DragKind.PanCanvas) RecordUndo(drag.StartSnapshot);
-        RefreshScene();
-        SaveState();
-    }
-
-    private void ReorderAfterDrop(PhotoLayoutPhoto moving, double dropX, double dropY)
-    {
-        int oldIndex = _photos.IndexOf(moving);
-        if (oldIndex < 0) return;
-        var remaining = _photos.Where(photo => photo.Id != moving.Id).ToList();
-        double pointer = _orientation == PhotoLayoutOrientation.Horizontal ? dropX : dropY;
-        int insertIndex = remaining.Count;
-        for (int index = 0; index < remaining.Count; index++)
+        catch (Exception error)
         {
-            double midpoint = _orientation == PhotoLayoutOrientation.Horizontal
-                ? remaining[index].X + remaining[index].Width / 2
-                : remaining[index].Y + remaining[index].Height / 2;
-            if (pointer < midpoint) { insertIndex = index; break; }
+            Feedback.Text = "未能调整照片：" + error.Message;
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", Feedback.Text, error);
         }
-        if (insertIndex == oldIndex) return;
-        remaining.Insert(Math.Clamp(insertIndex, 0, remaining.Count), moving);
-        _photos.Clear();
-        _photos.AddRange(remaining);
-        PhotoLayoutBatchPlanner.ApplyLayout(_photos, _orientation);
-        Feedback.Text = "顺序已调整。";
+        finally
+        {
+            try { drag.ReleaseCapture(); }
+            catch (Exception error) { MediaTools.Core.Logging.AppLog.Warn("照片拼版", "指针已失去捕获", error); }
+        }
     }
 
     private void OnCanvasPointerPressed(object sender, PointerRoutedEventArgs args)
     {
-        if (_busy) return;
-        if (_spacePressed && args.GetCurrentPoint(LayoutCanvas).Properties.IsLeftButtonPressed)
-        {
-            if (LayoutCanvas.CapturePointer(args.Pointer))
-            {
-                Point point = args.GetCurrentPoint(LayoutCanvas).Position;
-                _drag = new PhotoLayoutDragState
-                {
-                    Source = LayoutCanvas,
-                    PointerId = args.Pointer.PointerId,
-                    Kind = DragKind.PanCanvas,
-                    StartCanvas = point,
-                    LastCanvas = point,
-                    PhotoId = Guid.Empty,
-                    StartPositions = [],
-                    StartX = CanvasScroll.HorizontalOffset,
-                    StartY = CanvasScroll.VerticalOffset,
-                    StartWidth = 0,
-                    StartHeight = 0,
-                    StartOffsetX = 0,
-                    StartOffsetY = 0,
-                    StartRotation = 0,
-                    StartAngle = 0,
-                    StartSnapshot = string.Empty,
-                    StartLocal = point,
-                    Edges = ResizeEdges.None
-                };
-                args.Handled = true;
-            }
-            return;
-        }
-        if (!args.KeyModifiers.HasFlag(VirtualKeyModifiers.Control))
-        {
-            _selectedPhotoIds.Clear();
-            ApplySelectionStyles();
-            UpdateStatus();
-        }
+        if (_busy || _drag is not null) return;
+        SetPanPhoto(null);
+        if (!_spacePressed || !args.GetCurrentPoint(LayoutCanvas).Properties.IsLeftButtonPressed) return;
+        if (!LayoutCanvas.CapturePointer(args.Pointer)) return;
+        _drag = new(LayoutCanvas, args.Pointer.PointerId, DragKind.PanCanvas, args.GetCurrentPoint(LayoutCanvas).Position,
+            null, CanvasScroll.HorizontalOffset, CanvasScroll.VerticalOffset, string.Empty, LayoutCanvas.ReleasePointerCaptures);
+        args.Handled = true;
     }
-
-    private void OnCanvasPointerMoved(object sender, PointerRoutedEventArgs args) => UpdateDrag(args);
-    private void OnCanvasPointerReleased(object sender, PointerRoutedEventArgs args) => FinishDrag(args, true);
-    private void OnCanvasPointerCaptureLost(object sender, PointerRoutedEventArgs args) => FinishDrag(args, false);
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.Escape)
+        {
+            EscapeDrag();
+            args.Handled = true;
+            return;
+        }
         if (args.Key == VirtualKey.Control) _controlPressed = true;
         if (_controlPressed && args.Key == VirtualKey.Z)
         {
@@ -1692,6 +1378,12 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         if (args.Key == VirtualKey.Space) { _spacePressed = true; args.Handled = true; }
     }
 
+    private void EscapeDrag()
+    {
+        CancelDrag();
+        SetPanPhoto(null);
+    }
+
     private void OnKeyUp(object sender, KeyRoutedEventArgs args)
     {
         if (args.Key == VirtualKey.Control) _controlPressed = false;
@@ -1700,119 +1392,134 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private void OnCanvasWheel(object sender, PointerRoutedEventArgs args)
     {
+        if (_busy || _drag is not null) return;
         int delta = args.GetCurrentPoint(CanvasScroll).Properties.MouseWheelDelta;
         if (delta == 0) return;
         SetZoom(_zoom * Math.Pow(1.1, delta / 120.0));
         args.Handled = true;
     }
 
+    private void OnPhotoDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
+    {
+        if (_busy || _layout.Mode != PhotoLayoutOrientation.Grid || sender is not Grid { Tag: Guid id }) return;
+        SetPanPhoto(_panPhotoId == id ? null : id);
+        args.Handled = true;
+    }
+
+    private void SetPanPhoto(Guid? id)
+    {
+        if (_panPhotoId == id) return;
+        _panPhotoId = id;
+        foreach (PhotoLayoutPhoto photo in Photos) RenderPhoto(photo);
+        UpdateStatus();
+    }
+
     private void OnPhotoWheel(object sender, PointerRoutedEventArgs args)
     {
-        if (_busy || sender is not Grid root || root.Tag is not Guid id) return;
-        PhotoLayoutPhoto? photo = _photos.FirstOrDefault(item => item.Id == id);
-        PhotoLayoutGroup? group = GetGroups().FirstOrDefault(candidate => candidate.Photos.Any(item => item.Id == id));
-        if (photo is null || group is null || group.Photos.Count > 1) return;
-        int delta = args.GetCurrentPoint(root).Properties.MouseWheelDelta;
-        if (delta == 0) return;
-        string snapshot = SnapshotPhotos();
-        photo.ImageScale = Math.Clamp(photo.ImageScale * Math.Pow(1.1, delta / 120.0), 1, 6);
-        RenderPhoto(photo);
-        RecordUndo(snapshot);
-        SaveState();
+        if (_busy || _drag is not null || _layout.Mode != PhotoLayoutOrientation.Grid || sender is not Grid { Tag: Guid id } root) return;
+        if (Photos.FirstOrDefault(item => item.Id == id) is not { } photo) return;
+        var point = args.GetCurrentPoint(root);
+        ZoomPhoto(photo, point.Position, point.Properties.MouseWheelDelta);
         args.Handled = true;
+    }
+
+    private void ZoomPhoto(PhotoLayoutPhoto photo, Point cursor, int delta)
+    {
+        double previous = Math.Clamp(photo.ImageScale, 1, 6);
+        double scale = Math.Clamp(previous * Math.Pow(1.1, delta / 120.0), 1, 6);
+        if (previous == scale) return;
+        RecordUndo(SnapshotPhotos());
+        (double width, double height) = ImageSize(photo);
+        photo.ImageScale = scale;
+        photo.ImageOffsetX = Offset(photo.ImageOffsetX, width, photo.Width * _zoom, cursor.X);
+        photo.ImageOffsetY = Offset(photo.ImageOffsetY, height, photo.Height * _zoom, cursor.Y);
+        RenderPhoto(photo);
+        SaveState();
+
+        double Offset(double offset, double oldSize, double frame, double mouse)
+        {
+            double factor = scale / previous;
+            double room = oldSize * factor - frame;
+            if (room < 0.001) return 0;
+            return Math.Clamp(((oldSize - frame) * offset * factor + (2 * mouse - frame) * (factor - 1)) / room, -1, 1);
+        }
     }
 
     private (double Width, double Height) ImageSize(PhotoLayoutPhoto photo)
     {
-        if (photo.PixelWidth <= 0 || photo.PixelHeight <= 0) return (photo.Width * _zoom, photo.Height * _zoom);
         double fit = Math.Max(photo.Width / photo.PixelWidth, photo.Height / photo.PixelHeight);
-        double scale = fit * Math.Clamp(photo.ImageScale, 1, 6) * _zoom;
+        double scale = fit * (_layout.Mode == PhotoLayoutOrientation.Grid ? Math.Clamp(photo.ImageScale, 1, 6) : 1) * _zoom;
         return (photo.PixelWidth * scale, photo.PixelHeight * scale);
     }
-
-    private double SnapThreshold => Math.Clamp(18 / Math.Max(0.08, _zoom), 14, 120);
 
     private void OnZoomIn(object sender, RoutedEventArgs args) => SetZoom(_zoom * 1.15);
     private void OnZoomOut(object sender, RoutedEventArgs args) => SetZoom(_zoom / 1.15);
 
     private void SetZoom(double zoom)
     {
-        _zoom = Math.Clamp(zoom, 0.08, 1.25);
+        if (_drag is not null) return;
+        _fit = false;
+        _zoom = Math.Clamp(zoom, 1e-9, Math.Max(1e-9, Math.Min(4, 1000000 / Math.Max(_bounds.Width, _bounds.Height))));
         UpdateCanvasGeometry();
-        foreach (PhotoLayoutPhoto photo in _photos) RenderPhoto(photo);
-        UpdateGroupFrames();
     }
 
-    private void OnFit(object sender, RoutedEventArgs args) => FitToWindow();
-
-    private void FitToWindow()
+    private void OnFit(object sender, RoutedEventArgs args)
     {
-        if (_photos.Count == 0) { SetZoom(0.5); return; }
-        PhotoLayoutBounds bounds = PhotoLayoutEngine.BoundsOf(_photos);
-        double width = Math.Max(1, CanvasScroll.ActualWidth - 80);
-        double height = Math.Max(1, CanvasScroll.ActualHeight - 80);
-        _zoom = Math.Clamp(Math.Min(width / (bounds.Width + ImportGap * 2), height / (bounds.Height + ImportGap * 2)), 0.08, 1.25);
+        if (_drag is not null) return;
+        _fit = true;
         UpdateCanvasGeometry();
-        foreach (PhotoLayoutPhoto photo in _photos) RenderPhoto(photo);
-        UpdateGroupFrames();
-        CanvasScroll.ChangeView(0, 0, null, true);
     }
 
-    private void RenderMovingScene()
-    {
-        UpdateCanvasGeometry();
-        foreach (PhotoLayoutPhoto photo in _photos) RenderPhoto(photo);
-        UpdateGroupFrames();
-    }
-
-    private void OnClear(object sender, RoutedEventArgs args) => _ = ConfirmClearAsync();
+    private async void OnClear(object sender, RoutedEventArgs args) => await GuardAsync(ConfirmClearAsync);
 
     private async Task ConfirmClearAsync()
     {
-        if (_busy || _photos.Count == 0) return;
-        IReadOnlyList<PhotoLayoutGroup> groups = GetGroups();
+        if (_busy || _drag is not null || Photos.Count == 0) return;
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
             Title = "清空照片拼版",
-            Content = $"将清除画布上的 {_photos.Count} 张照片和 {groups.Count} 个组；原图不会删除。",
+            Content = $"移出全部 {AllPhotos.Count()} 张照片，原图会保留。",
             PrimaryButtonText = "清空画布",
             CloseButtonText = "取消"
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        _photos.Clear();
-        _selectedPhotoIds.Clear();
-        _previewLoaded.Clear();
-        _undoHistory.Clear();
-        _redoHistory.Clear();
-        SaveState();
+        if (_busy || _drag is not null) return;
+        RecordUndo(SnapshotPhotos());
+        SetPhotos([]);
+        _layout = _layout with { Rows = 0, Columns = 0 };
         RefreshScene();
-        Feedback.Text = "画布已清空，可以开始新一轮。";
+        SaveState();
+        Feedback.Text = "画布已清空。";
     }
 
-    private async void OnExport(object sender, RoutedEventArgs args)
-    {
-        if (_busy) return;
-        PhotoLayoutBatchValidation validation = PhotoLayoutBatchPlanner.Validate(_photos);
-        if (_photos.Count == 0 || !validation.IsCompatible)
-        {
-            Feedback.Text = validation.Message;
-            Shell?.ShowToast("请先导入符合尺寸规则的照片。", ToastSeverity.Warning);
-            return;
-        }
+    private async void OnExport(object sender, RoutedEventArgs args) => await GuardAsync(ExportAsync);
 
+    private async Task ExportAsync()
+    {
+        if (_busy || _drag is not null || Photos.Count == 0) return;
         string? outputDirectory = CurrentOutputDirectory();
-        if (string.IsNullOrWhiteSpace(outputDirectory))
+        if (string.IsNullOrWhiteSpace(outputDirectory)
+            || AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(outputDirectory))
         {
-            Feedback.Text = "请先导入照片，再选择输出位置。";
+            Feedback.Text = "请选择可用的导出目录。";
             return;
         }
-        PhotoLayoutBatchPlanner.ApplyLayout(_photos, _orientation);
-        PhotoLayoutGroup selected = new(Guid.NewGuid(), _photos.ToArray(), PhotoLayoutEngine.BoundsOf(_photos));
+        PhotoLayoutOptions options = Options;
+        var jobs = new List<PhotoLayoutGroup>();
+        foreach (var group in new[] { _landscape, _portrait })
+        {
+            if (group.Count == 0) continue;
+            var copies = group.Select(photo => photo.CopyForExport(options.Mode)).ToArray();
+            var bounds = PhotoLayoutBatchPlanner.ApplyLayout(copies, options);
+            jobs.Add(new PhotoLayoutGroup(copies[0].Id, copies, bounds) { PixelsPerUnit = 1 });
+        }
+        if (jobs.Count == 0) return;
         PhotoLayoutWatermark? watermark = _watermark.TopEnabled || _watermark.BottomEnabled ? _watermark.Copy() : null;
         var staged = new List<(string TemporaryPath, string Destination)>();
         var generated = new List<string>();
+        bool committed = false;
         SetBusy(true);
         try
         {
@@ -1823,26 +1530,24 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             {
                 staged.Clear();
                 PhotoLayoutExportSettings settings = _exportSettings.Copy();
-                settings.Format = PhotoLayoutExportFormat.Jpeg;
-                string[] destinations = PlanOutputPaths(outputDirectory, 1, ".jpg");
+                string extension = settings.Format == PhotoLayoutExportFormat.Png ? ".png" : ".jpg";
+                string[] destinations = PlanOutputPaths(outputDirectory, jobs.Count, extension);
                 try
                 {
-                    for (int index = 0; index < 1; index++)
+                    for (int index = 0; index < jobs.Count; index++)
                     {
                         string temporary = Path.Combine(outputDirectory, $".photolayout-{Guid.NewGuid():N}.stage");
                         staged.Add((temporary, destinations[index]));
-                        Feedback.Text = "正在导出拼接图…";
-                        var result = await Task.Run(async () => await _exporter.ExportAsync(
-                            selected, temporary, settings, watermark, shutdown));
-                        task?.Report(100,
+                        Feedback.Text = $"正在导出 {index + 1}/{jobs.Count}…";
+                        var result = await _exporter.ExportAsync(jobs[index], temporary, settings, watermark, shutdown);
+                        task?.Report(100 * (index + 1) / jobs.Count,
                             $"{Path.GetFileName(destinations[index])} · {result.Width}×{result.Height}px");
                     }
                     break;
                 }
                 catch (PhotoLayoutExportLimitException error)
                 {
-                    foreach ((string temporary, _) in staged)
-                        if (File.Exists(temporary)) File.Delete(temporary);
+                    foreach ((string temporary, _) in staged) TryDeleteOutput(temporary);
                     staged.Clear();
                     var dialog = new ContentDialog
                     {
@@ -1874,55 +1579,54 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
             foreach ((string temporary, string destination) in staged)
             {
+                shutdown.ThrowIfCancellationRequested();
                 File.Move(temporary, destination, false);
                 generated.Add(destination);
             }
-            _selectedPhotoIds.Clear();
-            Feedback.Text = $"已导出拼接图：{Path.GetFileName(generated[0])}。";
+            committed = true;
+            Feedback.Text = "已导出 " + string.Join("、", generated.Select(path => Path.GetFileName(path)));
             Shell?.ShowToast("拼接图导出完成。", ToastSeverity.Success);
-            if (_exportSettings.OpenOutputFolder)
-            {
-                try
-                {
-                    string targetFile = generated[0];
-                    if (File.Exists(targetFile))
-                    {
-                        MediaTools.Core.Logging.AppLog.Info("照片拼版", $"导出完成，自动打开资源管理器并定位：{targetFile}");
-                        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{targetFile}\"") { UseShellExecute = false })?.Dispose();
-                    }
-                    else
-                    {
-                        MediaTools.Core.Logging.AppLog.Info("照片拼版", $"导出完成，自动打开输出目录：{outputDirectory}");
-                        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{outputDirectory}\"") { UseShellExecute = false })?.Dispose();
-                    }
-                }
-                catch (Exception error)
-                {
-                    MediaTools.Core.Logging.AppLog.Warn("照片拼版", $"自动打开输出目录失败：{outputDirectory}", error);
-                    Feedback.Text += " 输出文件夹未能打开：" + error.Message;
-                }
-            }
+            if (_exportSettings.OpenOutputFolder && generated.Count > 0) OpenOutputFolder(generated[0]);
         }
-        catch (OperationCanceledException)
-        {
-            foreach (string path in generated)
-                if (File.Exists(path)) File.Delete(path);
-            Feedback.Text = "导出已取消，未完成的临时文件已清理。";
-        }
+        catch (OperationCanceledException) { Feedback.Text = "导出已取消。"; }
         catch (Exception error)
         {
-            foreach (string path in generated)
-                if (File.Exists(path)) File.Delete(path);
-            Feedback.Text = generated.Count == 0 ? "导出失败：" + error.Message : $"已生成 {generated.Count} 张，后续导出失败：{error.Message}";
-            if (generated.Count > 0) Feedback.Text = "导出失败，已撤销本批临时输出：" + error.Message;
-            Shell?.ShowToast("照片拼版导出失败。", ToastSeverity.Error, error.Message);
+            Feedback.Text = "导出失败：" + error.Message;
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", Feedback.Text, error);
         }
         finally
         {
-            foreach ((string temporary, _) in staged)
-                if (File.Exists(temporary)) File.Delete(temporary);
+            if (!committed)
+                foreach (string path in generated) TryDeleteOutput(path);
+            foreach ((string temporary, _) in staged) TryDeleteOutput(temporary);
             SetBusy(false);
-            RefreshScene();
+        }
+    }
+
+    private void TryDeleteOutput(string path)
+    {
+        try { File.Delete(path); }
+        catch (Exception error)
+        {
+            Feedback.Text += " 未能清理 " + Path.GetFileName(path);
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "清理失败：" + path, error);
+        }
+    }
+
+    private void OpenOutputFolder(string targetFile)
+    {
+        try
+        {
+            var start = new ProcessStartInfo("explorer.exe", $"/select,\"{targetFile}\"") { UseShellExecute = false };
+            if (IsVerificationRun) start.WindowStyle = ProcessWindowStyle.Hidden;
+            using var explorer = Process.Start(start);
+            if (explorer is null) throw new IOException("资源管理器未启动。");
+            MediaTools.Core.Logging.AppLog.Info("照片拼版", $"导出完成，自动打开资源管理器并定位：{targetFile}，PID={explorer.Id}");
+        }
+        catch (Exception error)
+        {
+            Feedback.Text += " 输出文件夹未能打开：" + error.Message;
+            MediaTools.Core.Logging.AppLog.Warn("照片拼版", Feedback.Text, error);
         }
     }
 

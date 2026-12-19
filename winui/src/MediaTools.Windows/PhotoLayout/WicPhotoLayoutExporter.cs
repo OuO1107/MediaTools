@@ -14,7 +14,6 @@ namespace MediaTools.Windows.PhotoLayout;
 public sealed class WicPhotoLayoutExporter
 {
     public const long MaximumFileBytes = 3L * 1024 * 1024;
-    private const double SourcePixelsPerUnit = 10;
     private const long MaximumPixels = 40_000_000;
     private const int MaximumDimension = 16_000;
 
@@ -26,9 +25,13 @@ public sealed class WicPhotoLayoutExporter
         PhotoLayoutWatermark? watermark, CancellationToken cancellationToken = default)
         => await ExportAsync(group, destination, new PhotoLayoutExportSettings(), watermark, cancellationToken);
 
-    public async Task<PhotoLayoutExportResult> ExportAsync(PhotoLayoutGroup group, string destination,
+    public Task<PhotoLayoutExportResult> ExportAsync(PhotoLayoutGroup group, string destination,
         PhotoLayoutExportSettings settings, PhotoLayoutWatermark? watermark = null,
         CancellationToken cancellationToken = default)
+        => Task.Run(() => ExportCoreAsync(group, destination, settings, watermark, cancellationToken), cancellationToken);
+
+    private static async Task<PhotoLayoutExportResult> ExportCoreAsync(PhotoLayoutGroup group, string destination,
+        PhotoLayoutExportSettings settings, PhotoLayoutWatermark? watermark, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(group);
         ArgumentNullException.ThrowIfNull(settings);
@@ -39,8 +42,8 @@ public sealed class WicPhotoLayoutExporter
         Directory.CreateDirectory(directory);
 
         PhotoLayoutBounds bounds = group.Bounds;
-        double naturalWidth = bounds.Width * SourcePixelsPerUnit;
-        double naturalHeight = bounds.Height * SourcePixelsPerUnit;
+        double naturalWidth = bounds.Width * group.PixelsPerUnit;
+        double naturalHeight = bounds.Height * group.PixelsPerUnit;
         if (!double.IsFinite(naturalWidth) || !double.IsFinite(naturalHeight) || naturalWidth <= 0 || naturalHeight <= 0)
             throw new InvalidDataException("拼版像素尺寸无效。 ");
         double scale = settings.OutputWidth > 0 ? settings.OutputWidth / naturalWidth : 1;
@@ -55,7 +58,7 @@ public sealed class WicPhotoLayoutExporter
                 cancellationToken.ThrowIfCancellationRequested();
                 int width = Math.Max(1, (int)Math.Round(naturalWidth * scale));
                 int height = Math.Max(1, (int)Math.Round(naturalHeight * scale));
-                byte[] pixels = await RenderAsync(group.Photos, bounds, width, height, scale, settings, watermark, cancellationToken);
+                byte[] pixels = await RenderAsync(group, width, height, scale, settings, watermark, cancellationToken);
                 await EncodePngAsync(temporary, pixels, width, height, settings.Ppi, cancellationToken);
                 long bytes = new FileInfo(temporary).Length;
                 if (bytes > settings.GetMaximumFileBytes())
@@ -65,12 +68,12 @@ public sealed class WicPhotoLayoutExporter
                 return new(width, height, bytes, 100);
             }
 
-            for (int attempt = 0; attempt < 12 && scale >= 0.04; attempt++, scale *= 0.82)
+            for (int attempt = 0; attempt < 12; attempt++, scale *= 0.82)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int width = Math.Max(1, (int)Math.Round(naturalWidth * scale));
                 int height = Math.Max(1, (int)Math.Round(naturalHeight * scale));
-                byte[] pixels = await RenderAsync(group.Photos, bounds, width, height, scale, settings, watermark, cancellationToken);
+                byte[] pixels = await RenderAsync(group, width, height, scale, settings, watermark, cancellationToken);
                 for (int quality = 92; quality >= 48; quality -= 8)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -91,8 +94,8 @@ public sealed class WicPhotoLayoutExporter
         }
     }
 
-    private static async Task<byte[]> RenderAsync(System.Collections.Generic.IReadOnlyList<PhotoLayoutPhoto> photos,
-        PhotoLayoutBounds bounds, int width, int height, double scale, PhotoLayoutExportSettings settings,
+    private static async Task<byte[]> RenderAsync(PhotoLayoutGroup group, int width, int height,
+        double scale, PhotoLayoutExportSettings settings,
         PhotoLayoutWatermark? watermark, CancellationToken cancellationToken)
     {
         long byteCount = checked((long)width * height * 4);
@@ -108,13 +111,19 @@ public sealed class WicPhotoLayoutExporter
             canvas[offset + 3] = transparent ? (byte)0 : (byte)255;
         }
 
-        foreach (PhotoLayoutPhoto photo in photos)
+        PhotoLayoutBounds bounds = group.Bounds;
+        double pixelsPerUnit = group.PixelsPerUnit * scale;
+        foreach (PhotoLayoutPhoto photo in group.Photos)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            int left = Math.Clamp((int)Math.Round((photo.X - bounds.Left) * SourcePixelsPerUnit * scale), 0, width - 1);
-            int top = Math.Clamp((int)Math.Round((photo.Y - bounds.Top) * SourcePixelsPerUnit * scale), 0, height - 1);
-            int tileWidth = Math.Clamp((int)Math.Round(photo.Width * SourcePixelsPerUnit * scale), 1, width - left);
-            int tileHeight = Math.Clamp((int)Math.Round(photo.Height * SourcePixelsPerUnit * scale), 1, height - top);
+            // 相邻图块共用同一个取整边界，避免单独取整宽高产生裂缝。
+            int left = Math.Clamp((int)Math.Round((photo.X - bounds.Left) * pixelsPerUnit), 0, width);
+            int top = Math.Clamp((int)Math.Round((photo.Y - bounds.Top) * pixelsPerUnit), 0, height);
+            int right = Math.Clamp((int)Math.Round((photo.X + photo.Width - bounds.Left) * pixelsPerUnit), 0, width);
+            int bottom = Math.Clamp((int)Math.Round((photo.Y + photo.Height - bounds.Top) * pixelsPerUnit), 0, height);
+            int tileWidth = right - left;
+            int tileHeight = bottom - top;
+            if (tileWidth <= 0 || tileHeight <= 0) continue;
             using var input = File.OpenRead(photo.SourcePath).AsRandomAccessStream();
             var decoder = await BitmapDecoder.CreateAsync(input);
             int sourceWidth = (int)decoder.OrientedPixelWidth;

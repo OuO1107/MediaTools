@@ -65,7 +65,8 @@ internal static class PhotoLayoutExportSelfTest
         PhotoLayoutExportResult result = await new WicPhotoLayoutExporter().ExportJpegAsync(groups[0], output);
         Check(File.Exists(output), "成品 JPG 已生成");
         Check(result.Bytes <= WicPhotoLayoutExporter.MaximumFileBytes, "成品未超过 3MB 硬上限");
-        Check(result.Width > 0 && result.Height > 0 && result.Quality >= 48, "输出尺寸与编码质量有效");
+        Check(result.Width == 1200 && result.Height == 1600 && result.Quality >= 48,
+            "旧画布的两张 120×80 图框按原比例输出 1200×1600");
         Check((await WicImageProbe.ReadAsync(output, default)) == (result.Width, result.Height), "成品可由 WIC 重新解码");
         Check(sources.Select(Hash).SequenceEqual(originalHashes), "原片内容未被改写");
 
@@ -74,7 +75,7 @@ internal static class PhotoLayoutExportSelfTest
             && defaultSettings.MaximumFileSizeMegabytes == 3 && defaultSettings.Ppi == 300
             && defaultSettings.OutputWidth == 0 && defaultSettings.BackgroundColorHex == "#000000",
             "导出默认 JPG、3MB、300PPI、原图宽度和黑色空角");
-        Check(result.Bytes <= defaultSettings.GetMaximumFileBytes(), "默认设置的 JPG 输出未超过 3MB 硬上限");
+        Check(result.Bytes == new FileInfo(output).Length, "JPG 返回字节数与成品文件一致");
 
         string ppiOutput = Path.Combine(runDirectory, "PPI-150.jpg");
         PhotoLayoutExportSettings ppiSettings = defaultSettings.Copy();
@@ -90,7 +91,13 @@ internal static class PhotoLayoutExportSelfTest
         PhotoLayoutExportSettings widthSettings = defaultSettings.Copy();
         widthSettings.OutputWidth = 640;
         PhotoLayoutExportResult widthResult = await new WicPhotoLayoutExporter().ExportAsync(groups[0], widthOutput, widthSettings);
-        Check(widthResult.Width == 640 && widthResult.Height > 0, "自定义输出宽度生效且保持等比例");
+        Check(widthResult.Width == 640 && widthResult.Height == 853
+            && await WicImageProbe.ReadAsync(widthOutput, default) == (640, 853), "自定义宽度等比例导出 640×853");
+        string tinyOutput = Path.Combine(runDirectory, "宽度-24.jpg");
+        widthSettings.OutputWidth = 24;
+        PhotoLayoutExportResult tiny = await new WicPhotoLayoutExporter().ExportAsync(groups[0], tinyOutput, widthSettings);
+        Check(tiny.Width == 24 && tiny.Height == 32 && await WicImageProbe.ReadAsync(tinyOutput, default) == (24, 32),
+            "缩至原宽 2% 的 JPG 可导出并回读 24×32");
 
         string preferencesPath = Path.Combine(root, "testroot-fixed", "Roaming", "MediaTools", "photo-layout-export-settings.json");
         PhotoLayoutExportSettings savedPreferences = new()
@@ -156,6 +163,10 @@ internal static class PhotoLayoutExportSelfTest
             "仅底部水印覆盖底部且不启用顶部");
         Check(bothTopPixel[2] > bothTopPixel[0] + 80 && bothBottomPixel[0] > bothBottomPixel[2] + 80,
             "上下水印同时输出各自分割内容");
+        byte[] outside = PixelAt(topPixels, result.Width, 290, topSampleY);
+        byte[] inside = PixelAt(topPixels, result.Width, 310, topSampleY);
+        Check(Difference(outside, PixelAt(baselinePixels, result.Width, 290, topSampleY)) < 60
+            && inside[2] > inside[0] + 80, "宽度 50% 的居中水印左边界在 x=290 和 x=310 之间");
         Check(topResult.Bytes <= WicPhotoLayoutExporter.MaximumFileBytes
             && bottomResult.Bytes <= WicPhotoLayoutExporter.MaximumFileBytes
             && bothResult.Bytes <= WicPhotoLayoutExporter.MaximumFileBytes,
@@ -216,6 +227,7 @@ internal static class PhotoLayoutExportSelfTest
 
         string noisePath = Path.Combine(fixture, "噪点限额.png");
         if (!File.Exists(noisePath)) await WriteNoisePngAsync(noisePath, 500, 400);
+        await CheckLayoutsAsync(runDirectory, sources[0], noisePath, watermarkPath);
         var noisePhoto = new PhotoLayoutPhoto
         {
             SourcePath = noisePath, PixelWidth = 500, PixelHeight = 400, X = 0, Y = 0, Width = 50, Height = 40
@@ -256,7 +268,7 @@ internal static class PhotoLayoutExportSelfTest
         string crashPhotosPath = Path.Combine(crashRoot, "photo-layout.json");
         string crashWatermarkPath = Path.Combine(crashRoot, "photo-layout-watermark.json");
         string crashSettingsPath = Path.Combine(crashRoot, "photo-layout-export-settings.json");
-        string crashMarkerPath = Path.Combine(crashRoot, "restore-marker.txt");
+        string crashMarkerPath = Path.Combine(runDirectory, "restore-marker.txt");
         var crashPhoto = new PhotoLayoutPhoto
         {
             SourcePath = sources[0], X = 321, Y = 654, Width = 120, Height = 80,
@@ -340,6 +352,49 @@ internal static class PhotoLayoutExportSelfTest
         await File.WriteAllTextAsync(Path.Combine(root, reportName),
             JsonSerializer.Serialize(evidence, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"PHOTO_LAYOUT_EXPORT_OK output={output} size={result.Width}x{result.Height} bytes={result.Bytes} checks={_checks}");
+    }
+
+    private static async Task CheckLayoutsAsync(string directory, string landscape, string noise, string split)
+    {
+        async Task<byte[]> Export(PhotoLayoutPhoto[] photos, PhotoLayoutOptions options, int width, int height)
+        {
+            PhotoLayoutBounds bounds = PhotoLayoutBatchPlanner.ApplyLayout(photos, options);
+            var group = new PhotoLayoutGroup(photos[0].Id, photos, bounds) { PixelsPerUnit = 1 };
+            var settings = new PhotoLayoutExportSettings { Format = PhotoLayoutExportFormat.Png, BackgroundColorHex = "#00FF00" };
+            string path = Path.Combine(directory, options.Mode + ".png");
+            PhotoLayoutExportResult actual = await new WicPhotoLayoutExporter().ExportAsync(group, path, settings);
+            Check(actual.Width == width && actual.Height == height && await WicImageProbe.ReadAsync(path, default) == (width, height),
+                $"{options.Mode} 成品回读 {width}×{height}，实际像素画布");
+            return await ReadBgraAsync(path);
+        }
+
+        PhotoLayoutPhoto Landscape() => new() { SourcePath = landscape, PixelWidth = 1200, PixelHeight = 800 };
+        var other = new PhotoLayoutPhoto { SourcePath = noise, PixelWidth = 500, PixelHeight = 400 };
+        byte[] strip = await Export([Landscape(), Landscape(), Landscape()],
+            new PhotoLayoutOptions(PhotoLayoutOrientation.Horizontal, 301), 301, 67);
+        Check(Enumerable.Range(0, 301).All(x => PixelAt(strip, 301, x, 33)[2] > 220),
+            "三等分 301 像素横拼逐列检查中线，含 x=200 的接缝无背景漏出");
+
+        byte[] vertical = await Export([Landscape(), other], new PhotoLayoutOptions(PhotoLayoutOrientation.Vertical, 300, 5), 300, 445);
+        Check(Enumerable.Range(200, 5).All(y => PixelAt(vertical, 300, 20, y)[1] == 255)
+            && PixelAt(vertical, 300, 20, 199)[2] > 220 && PixelAt(vertical, 300, 20, 205)[1] < 255,
+            "竖拼前 200 像素等宽缩放，随后 5 像素间距，再接 240 像素高的图");
+
+        byte[] justified = await Export([Landscape(), other], new PhotoLayoutOptions(PhotoLayoutOrientation.Justified, 553, 3), 553, 200);
+        Check(PixelAt(justified, 553, 299, 100)[2] > 220 && PixelAt(justified, 553, 301, 100)[1] == 255
+            && PixelAt(justified, 553, 552, 100)[1] < 255, "等高行两张异尺寸照片铺满 553 像素，间距 3 像素");
+
+        // 32×64 原图上红下蓝；裁到正方形后，分别取上半、下半和放大后偏下区域。
+        PhotoLayoutPhoto Tile(double y, double zoom) => new()
+        {
+            SourcePath = split, PixelWidth = 32, PixelHeight = 64, ImageOffsetY = y, ImageScale = zoom
+        };
+        byte[] grid = await Export([Tile(-1, 1), Tile(1, 1), Tile(0.5, 2)],
+            new PhotoLayoutOptions(PhotoLayoutOrientation.Grid, 207, 7, 2, 2), 207, 207);
+        Check(PixelAt(grid, 207, 50, 85)[2] > 240 && PixelAt(grid, 207, 157, 15)[0] > 240
+            && PixelAt(grid, 207, 50, 115)[0] > 240, "网格按各照片的偏移与缩放填格，三处取样分别为红、蓝、蓝");
+        Check(PixelAt(grid, 207, 103, 50)[1] == 255 && PixelAt(grid, 207, 50, 103)[1] == 255
+            && PixelAt(grid, 207, 157, 157)[1] == 255, "网格横纵间距和空格均显示设置的绿色背景");
     }
 
     private static void RunCrashRecoveryReader(string[] args)
