@@ -169,6 +169,12 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         Host.OnShellReady(this);
         _ = Updates.StartAutomaticCheckAsync();
         if (Host.Settings.LoadError is string error) ShowToast(error, ToastSeverity.Error);
+        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && MediaTools.Windows.BossKey.BossKeyNative.IsElevated())
+        {
+            const string message = "普通资源管理器无法拖放到管理员窗口。请用普通权限重开 MediaTools。";
+            MediaTools.Core.Logging.AppLog.Info("WinUI", message);
+            ShowToast(message, ToastSeverity.Warning);
+        }
         StartupTrace.Mark("Studio.ShellLoaded page=" + _currentPage);
         _renderWarmupTimer.Start();
         _renderDiagnostics ??= RenderPipelineDiagnostics.TryStart(this, ShellRoot, ContentFrame);
@@ -438,33 +444,31 @@ public sealed partial class MainWindow : Window, IStudioShellHost
 
     private bool ShellOwnsDrop => CommandOverlay.Visibility != Visibility.Visible
         && ShortcutOverlay.Visibility != Visibility.Visible
-        && ContentFrame.Content is Pages.HomePage
-        && ContentFrame.Content is not Pages.WatermarkPage
-        && ContentFrame.Content is not Pages.LutSplitPage;
+        && ContentFrame.Content is Pages.HomePage;
 
     private void OnShellDragOver(object sender, DragEventArgs args)
     {
-        // 子页面已接管（例如素材整理的整页投放区）：壳层绝不改写它设好的接受状态。
-        if (args.Handled) return;
+        // 壳层只接管首页的目录投放，业务页自行决定接收类型。
+        if (args.Handled || !ShellOwnsDrop || !args.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+        args.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
         args.Handled = true;
-        args.AcceptedOperation = ShellOwnsDrop
-            && args.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)
-            ? global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy
-            : global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
     }
     private async void OnShellDrop(object sender, DragEventArgs args)
     {
-        if (args.Handled) return;
+        if (args.Handled || !ShellOwnsDrop || !args.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
         args.Handled = true;
-        if (!ShellOwnsDrop || !args.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
         var deferral = args.GetDeferral();
         try
         {
             var items = await args.DataView.GetStorageItemsAsync();
-            // 只有单个文件夹才代表"用素材整理打开这个目录"；文件一律就地忽略，不猜、不弹错。
             if (items.Count == 1 && items[0] is global::Windows.Storage.StorageFolder folder) NavigateTo("sorter", folder.Path);
+            else ShowToast("请拖入一个文件夹进行素材整理。", ToastSeverity.Warning);
         }
-        catch (Exception error) { Host.ReportRuntimeFailure("读取拖放目录失败。", error); }
+        catch (Exception error)
+        {
+            Host.ReportRuntimeFailure("读取拖放目录失败。", error);
+            ShowToast("读取拖放目录失败。", ToastSeverity.Error);
+        }
         finally { deferral.Complete(); }
     }
 

@@ -1,0 +1,17 @@
+{
+  "at": "2026-12-20T02:33:49.274478+08:00",
+  "result": "卡住",
+  "desktop": "MediaToolsBugBatchB_3c5b32e8cbb94913a56772d6ba1acf9f",
+  "explorerDrag": "未实测，脚本不伪造资源管理器物理拖放",
+  "steps": [],
+  "error": "隔离桌面未出现系统选择器",
+  "windows": [],
+  "processExit": "隔离进程 PID 38644 退出码 0x1",
+  "environment": {
+    "toolProcessSession": 0,
+    "interactiveConsoleSession": 1,
+    "desktopCreated": true,
+    "visiblePicker": false
+  },
+  "limitation": "当前 Codex 工具在 session 0，无法把输入桌面切换到主人 console 1。未使用 SwitchDesktop、未注入主屏物理输入，因此不能把 Explorer 拖放或系统选择器确认记作通过。"
+}

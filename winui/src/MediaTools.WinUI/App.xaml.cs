@@ -3,6 +3,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -195,11 +196,10 @@ namespace MediaTools.WinUI
 
         private async Task<bool> RegisterAppInstanceAsync()
         {
-            // 拼版隔离验收运行在专用桌面，不能把启动请求重定向到办公室主实例。
-            if (MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_PHOTO_LAYOUT_VERIFY"), "1", StringComparison.Ordinal))
+            // 使用专用数据目录的验收窗口独立运行，避免激活正式实例。
+            if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
             {
-                StartupTrace.Mark("App.SingleInstance.photoLayoutIsolation");
+                StartupTrace.Mark("App.SingleInstance.testIsolation");
                 return true;
             }
             AppInstance current;
@@ -257,6 +257,14 @@ namespace MediaTools.WinUI
             StartupTrace.Mark("App.OnLaunched.begin");
             try
             {
+                // 资源管理器通常以普通权限运行。若应用被管理员父进程继承为高完整性，
+                // Windows 会在 OLE 拖放前拦截跨完整性消息，两个页面都会表现为“拖不进去”。
+                // 通过现有普通权限 Explorer 重新启动，选择器与拖放都使用同一个普通窗口句柄。
+                if (TryRelaunchUnelevated())
+                {
+                    Exit();
+                    return;
+                }
                 if (!await RegisterAppInstanceAsync())
                 {
                     Exit();
@@ -289,6 +297,38 @@ namespace MediaTools.WinUI
             {
                 StartupTrace.Failure("App.OnLaunched.throw", error);
                 throw;
+            }
+        }
+
+        private static bool TryRelaunchUnelevated()
+        {
+            if (MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                || !MediaTools.Windows.BossKey.BossKeyNative.IsElevated()
+                || Environment.GetCommandLineArgs().Any(item => string.Equals(item, "--unelevated-relaunch", StringComparison.OrdinalIgnoreCase)))
+                return false;
+            string? executable = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable)) return false;
+            try
+            {
+                string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                var start = new ProcessStartInfo
+                {
+                    FileName = explorer,
+                    WorkingDirectory = Path.GetDirectoryName(executable) ?? AppContext.BaseDirectory,
+                    UseShellExecute = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                start.ArgumentList.Add(executable);
+                foreach (string argument in Environment.GetCommandLineArgs().Skip(1)) start.ArgumentList.Add(argument);
+                start.ArgumentList.Add("--unelevated-relaunch");
+                Process.Start(start);
+                StartupTrace.Mark("App.UnelevatedRelaunch.requested");
+                return true;
+            }
+            catch (Exception error)
+            {
+                StartupTrace.Failure("App.UnelevatedRelaunch.failed", error);
+                return false;
             }
         }
 

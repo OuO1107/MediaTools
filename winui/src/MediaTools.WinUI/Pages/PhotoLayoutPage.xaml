@@ -3,9 +3,18 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="using:MediaTools.WinUI.Controls"
       Language="zh-CN" AutomationProperties.AutomationId="PhotoLayoutPage"
-      IsTabStop="True" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop"
+      IsTabStop="True" AllowDrop="True"
       KeyDown="OnKeyDown" KeyUp="OnKeyUp" Background="Transparent">
-  <Grid x:Name="Root" Padding="18,12,18,14" RowSpacing="8" RowDefinitions="Auto,Auto,*,Auto">
+  <Page.Resources>
+    <Style x:Key="PhotoLayoutModeButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource StudioSegmentToggleStyle}">
+      <Setter Property="Background" Value="{ThemeResource StudioButtonSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{ThemeResource StudioButtonBevelBorderBrush}" />
+      <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="10,0" />
+    </Style>
+  </Page.Resources>
+  <Grid x:Name="Root" Padding="18,12,18,14" RowSpacing="8" RowDefinitions="Auto,Auto,*,Auto" Background="Transparent">
     <controls:StudioPageHeader x:Name="HeaderGrid" Grid.Row="0" Title="照片拼版">
       <controls:StudioPageHeader.SubtitleContent>
         <TextBlock x:Name="CanvasSummary" Style="{StaticResource StudioCaptionTextStyle}" AutomationProperties.AutomationId="PhotoLayoutSummary" />
@@ -15,42 +24,56 @@
       </controls:StudioPageHeader.ActionsContent>
     </controls:StudioPageHeader>
 
-    <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="12">
-      <StackPanel x:Name="ModeSelector" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
-        <ToggleButton x:Name="HorizontalButton" Content="横向拼接" Tag="Horizontal" Style="{StaticResource StudioSegmentToggleStyle}" Padding="12,6" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutHorizontal" />
-        <ToggleButton x:Name="VerticalButton" Content="纵向拼接" Tag="Vertical" Style="{StaticResource StudioSegmentToggleStyle}" Padding="12,6" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutVertical" />
-        <ToggleButton x:Name="GridButton" Content="网格" Tag="Grid" Style="{StaticResource StudioSegmentToggleStyle}" Padding="12,6" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutGrid" />
-        <ToggleButton x:Name="JustifiedButton" Content="等高行" Tag="Justified" Style="{StaticResource StudioSegmentToggleStyle}" Padding="12,6" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutJustified" />
+    <Grid x:Name="Toolbar" Grid.Row="1" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+      <StackPanel x:Name="ModeSelector" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <ToggleButton x:Name="HorizontalButton" Content="横向拼接" Tag="Horizontal" Style="{StaticResource PhotoLayoutModeButtonStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutHorizontal" />
+        <ToggleButton x:Name="VerticalButton" Content="纵向拼接" Tag="Vertical" Style="{StaticResource PhotoLayoutModeButtonStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutVertical" />
+        <ToggleButton x:Name="GridButton" Content="网格" Tag="Grid" Style="{StaticResource PhotoLayoutModeButtonStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutGrid" />
+        <ToggleButton x:Name="JustifiedButton" Content="等高行" Tag="Justified" Style="{StaticResource PhotoLayoutModeButtonStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutJustified" />
       </StackPanel>
-      <CommandBar Grid.Column="1" Background="Transparent" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" AutomationProperties.AutomationId="PhotoLayoutCommands">
-        <CommandBar.PrimaryCommands>
-          <AppBarButton x:Name="PickPhotos" Label="导入照片" Click="OnPickPhotos" AutomationProperties.AutomationId="PhotoLayoutPickPhotos" />
-          <AppBarButton x:Name="PickFolder" Label="导入文件夹" Click="OnPickFolder" AutomationProperties.AutomationId="PhotoLayoutPickFolder" />
-          <AppBarButton x:Name="FitButton" Label="适应窗口" Click="OnFit" AutomationProperties.AutomationId="PhotoLayoutFit" />
-          <AppBarButton x:Name="UndoButton" Label="撤销" Click="OnUndo" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutUndo" />
-          <AppBarButton x:Name="RedoButton" Label="重做" Click="OnRedo" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutRedo" />
-          <AppBarButton x:Name="ClearButton" Label="清空画布" Click="OnClear" AutomationProperties.AutomationId="PhotoLayoutClear" />
-        </CommandBar.PrimaryCommands>
-      </CommandBar>
+      <StackPanel x:Name="ImportCommands" Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Left">
+        <Button x:Name="PickPhotos" Content="导入照片" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickPhotos" AutomationProperties.AutomationId="PhotoLayoutPickPhotos" />
+        <Button x:Name="PickFolder" Content="导入文件夹" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickFolder" AutomationProperties.AutomationId="PhotoLayoutPickFolder" />
+      </StackPanel>
+      <StackPanel x:Name="EditCommands" Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Left"
+                  AutomationProperties.AutomationId="PhotoLayoutCommands">
+        <Button x:Name="FitButton" Content="适应窗口" Style="{StaticResource StudioCompactButtonStyle}" Click="OnFit" AutomationProperties.AutomationId="PhotoLayoutFit" />
+        <Button x:Name="UndoButton" Content="撤销" Style="{StaticResource StudioCompactButtonStyle}" Click="OnUndo" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutUndo" />
+        <Button x:Name="RedoButton" Content="重做" Style="{StaticResource StudioCompactButtonStyle}" Click="OnRedo" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutRedo" />
+        <Button x:Name="ClearButton" Content="清空画布" Style="{StaticResource StudioCompactButtonStyle}" Click="OnClear" AutomationProperties.AutomationId="PhotoLayoutClear" />
+      </StackPanel>
     </Grid>
 
-    <Grid x:Name="Workspace" Grid.Row="2" ColumnSpacing="12" ColumnDefinitions="*,286">
+    <Grid x:Name="Workspace" Grid.Row="2" ColumnSpacing="12">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition x:Name="InspectorColumn" Width="286" />
+      </Grid.ColumnDefinitions>
+      <Grid.RowDefinitions>
+        <RowDefinition x:Name="CanvasRow" Height="*" />
+        <RowDefinition x:Name="InspectorRow" Height="0" />
+      </Grid.RowDefinitions>
       <Border x:Name="CanvasCard" Grid.Row="0" Grid.Column="0" Background="{ThemeResource StudioDarkroomBrush}"
               BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12">
         <Grid>
           <ScrollViewer x:Name="CanvasScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                         HorizontalScrollMode="Enabled" VerticalScrollMode="Enabled" HorizontalContentAlignment="Left"
-                        VerticalContentAlignment="Top" PointerWheelChanged="OnCanvasWheel" AutomationProperties.AutomationId="PhotoLayoutViewport">
-            <Canvas x:Name="LayoutCanvas" Background="Transparent" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop"
+                        VerticalContentAlignment="Top" AutomationProperties.AutomationId="PhotoLayoutViewport">
+            <Canvas x:Name="LayoutCanvas" Background="Transparent" AllowDrop="True"
                     PointerPressed="OnCanvasPointerPressed" PointerMoved="OnPhotoPointerMoved" PointerReleased="OnPhotoPointerReleased"
                     PointerCaptureLost="OnPhotoPointerCaptureLost" PointerCanceled="OnPhotoPointerCaptureLost"
-                    AutomationProperties.AutomationId="PhotoLayoutCanvas" />
+                    AutomationProperties.AutomationId="PhotoLayoutCanvas">
+              <Canvas x:Name="CanvasWatermarks" Canvas.ZIndex="1" IsHitTestVisible="False" Visibility="Collapsed">
+                <Canvas x:Name="CanvasWatermarkTop"><Image x:Name="CanvasWatermarkTopImage" Stretch="Fill" /></Canvas>
+                <Canvas x:Name="CanvasWatermarkBottom"><Image x:Name="CanvasWatermarkBottomImage" Stretch="Fill" /></Canvas>
+              </Canvas>
+            </Canvas>
           </ScrollViewer>
-          <StackPanel x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" IsHitTestVisible="False">
-            <FontIcon Glyph="&#xE91B;" FontSize="34" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" />
-            <TextBlock Text="把照片或文件夹拖到这里" FontSize="16" Foreground="{ThemeResource StudioTextPrimaryBrush}" HorizontalAlignment="Center" />
+          <StackPanel x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="8" IsHitTestVisible="False">
+            <FontIcon Glyph="&#xE91B;" FontSize="34" Foreground="{ThemeResource StudioDarkroomTextTertiaryBrush}" HorizontalAlignment="Center" />
+            <TextBlock Text="把照片或文件夹拖到这里" FontSize="16" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
-          <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Padding="9,5" CornerRadius="7"
+          <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,12,16,20" Padding="9,5" CornerRadius="7"
                   Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="−" Style="{StaticResource StudioIconButtonStyle}" Click="OnZoomOut" AutomationProperties.Name="缩小画布" AutomationProperties.AutomationId="PhotoLayoutZoomOut" />
@@ -62,29 +85,30 @@
       </Border>
 
       <Border x:Name="Inspector" Grid.Row="0" Grid.Column="1" Style="{StaticResource StudioCardBorderStyle}">
-        <Grid Padding="14,12" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+        <Grid Padding="14,12" RowDefinitions="*,Auto">
+          <ScrollViewer x:Name="InspectorScroll" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Enabled" Visibility="Collapsed">
+            <StackPanel Spacing="12" Margin="0,0,14,10">
           <Grid x:Name="DirectionPicker" ColumnDefinitions="*,*" ColumnSpacing="6" Visibility="Collapsed">
-            <Button x:Name="LandscapeGroup" HorizontalAlignment="Stretch" Padding="4,5" Click="OnSwitchGroup" AutomationProperties.AutomationId="PhotoLayoutLandscape">
+            <Button x:Name="LandscapeGroup" HorizontalAlignment="Stretch" Padding="4,5" Style="{StaticResource StudioSecondaryButtonStyle}" Click="OnSwitchGroup" AutomationProperties.AutomationId="PhotoLayoutLandscape">
               <StackPanel Spacing="3">
                 <StackPanel x:Name="LandscapeStrip" Orientation="Horizontal" Spacing="2" />
                 <TextBlock x:Name="LandscapeLabel" HorizontalAlignment="Center" FontSize="12" />
               </StackPanel>
             </Button>
-            <Button x:Name="PortraitGroup" Grid.Column="1" HorizontalAlignment="Stretch" Padding="4,5" Click="OnSwitchGroup" AutomationProperties.AutomationId="PhotoLayoutPortrait">
+            <Button x:Name="PortraitGroup" Grid.Column="1" HorizontalAlignment="Stretch" Padding="4,5" Style="{StaticResource StudioSecondaryButtonStyle}" Click="OnSwitchGroup" AutomationProperties.AutomationId="PhotoLayoutPortrait">
               <StackPanel Spacing="3">
                 <StackPanel x:Name="PortraitStrip" Orientation="Horizontal" Spacing="2" />
                 <TextBlock x:Name="PortraitLabel" HorizontalAlignment="Center" FontSize="12" />
               </StackPanel>
             </Button>
           </Grid>
-          <StackPanel Grid.Row="1" Spacing="5">
-            <Border Padding="10,8" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderSubtleBrush}" BorderThickness="1" Margin="0,4,0,0">
+            <Border Padding="10,8" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderSubtleBrush}" BorderThickness="1">
               <StackPanel Spacing="6">
                 <StackPanel Spacing="2">
                   <Grid ColumnSpacing="6">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <TextBlock Text="导入路径" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
-                    <Button x:Name="CopyImportPathButton" Grid.Column="1" Content="复制" Style="{StaticResource StudioGhostButtonStyle}" Height="22" MinHeight="22" MinWidth="0" Padding="6,0" FontSize="11" IsEnabled="False" Click="OnCopyImportPath" AutomationProperties.AutomationId="PhotoLayoutCopyImportPath" />
+                    <Button x:Name="CopyImportPathButton" Grid.Column="1" Content="复制" Style="{StaticResource StudioCompactButtonStyle}" Height="22" MinHeight="22" MinWidth="0" Padding="6,0" FontSize="11" IsEnabled="False" Click="OnCopyImportPath" AutomationProperties.AutomationId="PhotoLayoutCopyImportPath" />
                   </Grid>
                   <TextBlock x:Name="ImportDirectoryText" Text="尚未导入" Style="{StaticResource StudioMonoPathStyle}" TextWrapping="Wrap" MaxLines="3" AutomationProperties.AutomationId="PhotoLayoutImportPath" />
                 </StackPanel>
@@ -93,8 +117,8 @@
                   <Grid ColumnSpacing="4">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <TextBlock Text="导出路径" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
-                    <Button x:Name="CopyOutputPathButton" Grid.Column="1" Content="复制" Style="{StaticResource StudioGhostButtonStyle}" Height="22" MinHeight="22" MinWidth="0" Padding="6,0" FontSize="11" IsEnabled="False" Click="OnCopyOutputPath" AutomationProperties.AutomationId="PhotoLayoutCopyOutputPath" />
-                    <Button x:Name="ChooseOutputFolderButton" Grid.Column="2" Content="更改" Style="{StaticResource StudioGhostButtonStyle}" Height="22" MinHeight="22" MinWidth="0" Padding="6,0" FontSize="11" Click="OnChooseOutputFolder" AutomationProperties.AutomationId="PhotoLayoutOutputFolder" />
+                    <Button x:Name="CopyOutputPathButton" Grid.Column="1" Content="复制" Style="{StaticResource StudioCompactButtonStyle}" Height="22" MinHeight="22" MinWidth="0" Padding="6,0" FontSize="11" IsEnabled="False" Click="OnCopyOutputPath" AutomationProperties.AutomationId="PhotoLayoutCopyOutputPath" />
+                    <Button x:Name="ChooseOutputFolderButton" Grid.Column="2" Content="更改" Style="{StaticResource StudioCompactButtonStyle}" Height="22" MinHeight="22" MinWidth="0" Padding="6,0" FontSize="11" Click="OnChooseOutputFolder" AutomationProperties.AutomationId="PhotoLayoutOutputFolder" />
                   </Grid>
                   <TextBlock x:Name="OutputDirectoryText" Text="导入照片后自动设为“拼版输出”" Style="{StaticResource StudioMonoPathStyle}" TextWrapping="Wrap" MaxLines="3" AutomationProperties.AutomationId="PhotoLayoutOutputPath" />
                 </StackPanel>
@@ -103,14 +127,11 @@
                           AutomationProperties.AutomationId="PhotoLayoutOpenFolder" />
               </StackPanel>
             </Border>
-          </StackPanel>
-          <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Enabled">
-            <StackPanel Spacing="14">
               <StackPanel x:Name="GridSettings" Visibility="Collapsed" Spacing="5">
                 <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="6">
                   <NumberBox x:Name="GridRows" Minimum="1" Maximum="2000" Header="行" SpinButtonPlacementMode="Compact" ValueChanged="OnGridSizeChanged" AutomationProperties.AutomationId="PhotoLayoutRows" />
                   <NumberBox x:Name="GridColumns" Grid.Column="1" Minimum="1" Maximum="2000" Header="列" SpinButtonPlacementMode="Compact" ValueChanged="OnGridSizeChanged" AutomationProperties.AutomationId="PhotoLayoutColumns" />
-                  <Button x:Name="AutoGrid" Grid.Column="2" Content="自动" VerticalAlignment="Bottom" Padding="8,4" Click="OnAutoGrid" AutomationProperties.AutomationId="PhotoLayoutAutoGrid" />
+                  <Button x:Name="AutoGrid" Grid.Column="2" Content="自动" VerticalAlignment="Bottom" Style="{StaticResource StudioCompactButtonStyle}" Click="OnAutoGrid" AutomationProperties.AutomationId="PhotoLayoutAutoGrid" />
                 </Grid>
                 <TextBlock x:Name="GridHelp" Text="滚轮缩放，双击后拖动调整取景" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap" />
               </StackPanel>
@@ -120,7 +141,7 @@
                   <NumberBox x:Name="ExportWidth" Grid.Column="1" Header="宽度 (0 自动)" Maximum="16000" Minimum="0" SmallChange="100" ValueChanged="OnExportNumberChanged" AutomationProperties.AutomationId="PhotoLayoutWidth" />
                 </Grid>
                 <Button x:Name="BackgroundColorButton" Content="背景颜色" Click="OnChooseBackgroundColor" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                        Style="{StaticResource StudioGhostButtonStyle}" AutomationProperties.AutomationId="PhotoLayoutBackgroundColor" />
+                        Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="PhotoLayoutBackgroundColor" />
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                   <StackPanel Spacing="3">
                     <TextBlock Text="格式" Style="{StaticResource StudioCaptionTextStyle}" />
@@ -153,20 +174,20 @@
                 <ComboBox x:Name="WatermarkSources" PlaceholderText="选择现有水印预设" DisplayMemberPath="Label"
                           SelectionChanged="OnWatermarkSourceChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkSource" />
                 <Button Content="从图片导入水印" HorizontalAlignment="Left" Click="OnImportWatermark"
-                        Style="{StaticResource StudioGhostButtonStyle}" AutomationProperties.AutomationId="PhotoLayoutImportWatermark" />
+                        Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="PhotoLayoutImportWatermark" />
                 <Canvas x:Name="WatermarkPreview" Height="124" Background="{ThemeResource StudioDarkroomBrush}"
                         PointerPressed="OnWatermarkPreviewPressed" PointerMoved="OnWatermarkPreviewMoved"
                         PointerReleased="OnWatermarkPreviewReleased" PointerCaptureLost="OnWatermarkPreviewReleased"
                         AutomationProperties.Name="拖动分割线调整水印上下拆分位置">
-                  <Image x:Name="WatermarkPreviewImage" Stretch="Uniform" IsHitTestVisible="False" />
+                  <Image x:Name="WatermarkPreviewImage" Stretch="Fill" IsHitTestVisible="False" />
                   <Border x:Name="WatermarkSplitLine" Height="2" Background="{ThemeResource StudioAccentBrush}"
                           IsHitTestVisible="True" AutomationProperties.Name="水印分割线" />
                 </Canvas>
                 <TextBlock Text="拖动分割线调整上下水印位置" Style="{StaticResource StudioCaptionTextStyle}" />
                 <CheckBox x:Name="WatermarkTopEnabled" Content="应用顶部水印" IsChecked="False"
-                          Checked="OnWatermarkEnabledChanged" Unchecked="OnWatermarkEnabledChanged" />
+                          Checked="OnWatermarkEnabledChanged" Unchecked="OnWatermarkEnabledChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkTop" />
                 <CheckBox x:Name="WatermarkBottomEnabled" Content="应用底部水印" IsChecked="False"
-                          Checked="OnWatermarkEnabledChanged" Unchecked="OnWatermarkEnabledChanged" />
+                          Checked="OnWatermarkEnabledChanged" Unchecked="OnWatermarkEnabledChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkBottom" />
                 <TextBlock Text="水印大小" Style="{StaticResource StudioCaptionTextStyle}" />
                 <Slider x:Name="WatermarkWidth" TickFrequency="5"
                         ValueChanged="OnWatermarkPlacementChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkWidth" />
@@ -179,7 +200,9 @@
               </StackPanel>
             </StackPanel>
           </ScrollViewer>
-          <StackPanel Grid.Row="3" Spacing="8">
+          <StackPanel Grid.Row="1" Spacing="6">
+            <TextBlock x:Name="ExportUnavailable" Text="先导入照片，才能导出。" Style="{StaticResource StudioCaptionTextStyle}"
+                       TextWrapping="Wrap" AutomationProperties.AutomationId="PhotoLayoutExportUnavailable" />
             <Button x:Name="ExportButton" Content="导出拼接图" HorizontalAlignment="Stretch" Style="{StaticResource StudioCtaButtonStyle}"
                     Click="OnExport" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutExport" />
           </StackPanel>
@@ -187,6 +210,7 @@
       </Border>
     </Grid>
 
-    <TextBlock x:Name="Feedback" Grid.Row="3" MinHeight="18" Style="{StaticResource StudioCaptionTextStyle}" AutomationProperties.AutomationId="PhotoLayoutFeedback" />
+    <TextBlock x:Name="Feedback" Grid.Row="3" MinHeight="18" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap"
+               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="PhotoLayoutFeedback" />
   </Grid>
 </Page>

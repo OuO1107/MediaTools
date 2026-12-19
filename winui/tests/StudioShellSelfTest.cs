@@ -248,10 +248,12 @@ internal static class StudioShellSelfTest
         // ── #4/#11 壳层拖放不越权 ──
         Check(!shell.Contains("ShowToast(\"请拖入一个文件夹\")", StringComparison.Ordinal),
             "#4 壳层不再弹「请拖入一个文件夹」");
-        Check(shell.Contains("if (args.Handled) return;", StringComparison.Ordinal),
-            "#4 子页面已处理的拖放壳层直接返回");
-        Check(shell.Contains("ContentFrame.Content is not Pages.LutSplitPage", StringComparison.Ordinal),
-            "#4 LUT 页由页面自行接管，壳层不抢");
+        Check(shell.Contains("if (args.Handled || !ShellOwnsDrop || !args.DataView.Contains(", StringComparison.Ordinal)
+            && shell.Contains("private void OnShellDragOver", StringComparison.Ordinal),
+            "#4/#11 壳层拖放处理尊重已处理标记与接管范围");
+        Check(shell.Contains("private bool ShellOwnsDrop => CommandOverlay.Visibility != Visibility.Visible", StringComparison.Ordinal)
+            && shell.Contains("ContentFrame.Content is Pages.HomePage;", StringComparison.Ordinal),
+            "#4/#11 壳层当前仅为概览页接管目录投放");
         Check(shell.Contains("NavigateTo(\"sorter\", folder.Path)", StringComparison.Ordinal),
             "#4 概览页拖入文件夹仍正常载入素材整理");
         Check(StudioPages.Order.SequenceEqual(new[] { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings", "assetparser", "photolayout" })
@@ -268,7 +270,8 @@ internal static class StudioShellSelfTest
         Check(NavTags("OnRailClick").SequenceEqual(expectedRail)
             && NavTags("OnTopNavClick").SequenceEqual(expectedTop), "侧栏和顶栏各自保留既有入口并加入媒体解析");
         Check(commands.Contains("args.Key <= VirtualKey.Number8", StringComparison.Ordinal)
-            && shell.Contains("ContentFrame.Content is not Pages.WatermarkPage", StringComparison.Ordinal), "Alt+8 可达设置，水印页自行接收拖放");
+            && shell.Contains("ContentFrame.Content is Pages.HomePage;", StringComparison.Ordinal),
+            "Alt+8 保留设置快捷入口，壳层拖放范围对准当前首页判定");
         var home = XDocument.Load(Path.Combine(root, @"winui\src\MediaTools.WinUI\Pages\HomePage.xaml"));
         var entries = home.Descendants().Where(node => (string?)node.Attribute("Tag") == "watermark").ToList();
         Check(entries.Count == 2 && entries.All(node => (string?)node.Attribute("Click") == "OnNavigate")
@@ -350,6 +353,22 @@ internal static class StudioShellSelfTest
         Check(ingestCode.IndexOf("_lastBatchElapsedSeconds = _copyClock.Elapsed", StringComparison.Ordinal) < ingestCode.IndexOf("private void EndOperation", StringComparison.Ordinal)
             && ingestCode.Contains("_lastCopyPeakMbps = _peakSpeedMbps") && ingestCode.Contains("Math.Max(avgMbps, _lastCopyPeakMbps)"), "校验和整理不覆盖拷贝性能快照");
         string sorterCode = Source(root, @"winui\src\MediaTools.WinUI\Pages\SorterPage.xaml.cs");
+        int dropHandlerStart = sorterCode.IndexOf("private async void OnPageDrop", StringComparison.Ordinal);
+        int dropHandlerEnd = dropHandlerStart < 0 ? -1 : sorterCode.IndexOf("private void OnPageDragLeave", dropHandlerStart, StringComparison.Ordinal);
+        string dropHandler = dropHandlerEnd > dropHandlerStart ? sorterCode[dropHandlerStart..dropHandlerEnd] : string.Empty;
+        int busyGuardAt = dropHandler.IndexOf("if (IsLocked)", StringComparison.Ordinal);
+        int payloadCheckAt = dropHandler.IndexOf("if (!args.DataView.Contains(StandardDataFormats.StorageItems))", StringComparison.Ordinal);
+        string busyDropBranch = busyGuardAt >= 0 && payloadCheckAt > busyGuardAt
+            ? dropHandler[busyGuardAt..payloadCheckAt] : string.Empty;
+        Check(busyGuardAt >= 0 && payloadCheckAt > busyGuardAt
+            && busyDropBranch.Contains("AppLog.Info(\"素材整理\", \"拖放已拒绝：整理页正忙，等待当前操作完成\")", StringComparison.Ordinal)
+            && busyDropBranch.Contains("ShowPageError(\"正在处理中\", \"整理页正在忙，暂时无法载入；请等待当前操作完成后再拖入素材。\")", StringComparison.Ordinal)
+            && busyDropBranch.Contains("return;", StringComparison.Ordinal),
+            "忙时拖放在载入前记录日志、显示内联提示并拒绝处理");
+        Check(sorterCode.Contains("bool accepted = !IsLocked && args.DataView.Contains(StandardDataFormats.StorageItems);", StringComparison.Ordinal)
+            && sorterCode.Contains("args.AcceptedOperation = accepted ? DataPackageOperation.Copy : DataPackageOperation.None;", StringComparison.Ordinal)
+            && sorterCode.Contains("args.DragUIOverride.Caption = \"整理页正忙，请稍后再拖入素材\";", StringComparison.Ordinal),
+            "忙时拖动预览提示原因且仍拒绝载入");
         Check(sorterCode.Contains("FileCountSortOption.IsEnabled = _viewMode == 1") && sorterCode.Contains("GroupSortBox.SelectedIndex == 1) GroupSortBox.SelectedIndex = 0"), "按文件数仅用于分组视图，平铺时重置");
         Check(sorterCode.Contains("candidate.Sorter.GroupMode != GroupSelector.SelectedIndex") && sorterCode.Contains("if (modeChanged) ShowState(SorterViewState.Waiting)"), "切换分组时重置统计与预览");
         Check(sorterPage.Contains("SizeChanged=\"OnFilterHeaderSizeChanged\"") && sorterCode.Contains("Grid.SetRow(FilterActions, stack ? 1 : 0)")

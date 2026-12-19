@@ -146,7 +146,6 @@ namespace MediaTools.WinUI.Settings
                 ? options.OnnxModelPath : saved.OnnxModelPath;
             options.FfprobePath = saved.Tools.FfprobePath;
             if (!string.IsNullOrWhiteSpace(saved.Tools.FfmpegPath)) options.FfmpegPath = saved.Tools.FfmpegPath;
-            options.DeleteOriginalsAfterVerify = false;
             return options;
         }
     }

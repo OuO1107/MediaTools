@@ -1,0 +1,25 @@
+{
+  "at": "2026-12-20T02:43:28.071899+08:00",
+  "results": [
+    {
+      "page": "photolayout",
+      "theme": "Light",
+      "error": "photolayout/Light 未收到页面启动记录"
+    },
+    {
+      "page": "photolayout",
+      "theme": "Dark",
+      "error": "photolayout/Dark 未收到页面启动记录"
+    },
+    {
+      "page": "sorter",
+      "theme": "Light",
+      "error": "sorter/Light 未收到页面启动记录"
+    },
+    {
+      "page": "sorter",
+      "theme": "Dark",
+      "error": "sorter/Dark 未收到页面启动记录"
+    }
+  ]
+}

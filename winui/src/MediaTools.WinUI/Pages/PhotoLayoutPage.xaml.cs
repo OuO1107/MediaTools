@@ -14,6 +14,7 @@ using MediaTools.Services.PhotoLayout;
 using MediaTools.Services.Watermark;
 using MediaTools.Windows.PhotoLayout;
 using MediaTools.Windows.Watermark;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -22,11 +23,12 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
+using Microsoft.Windows.Storage.Pickers;
 using Windows.Foundation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
-using Windows.Storage.Pickers;
 using Windows.System;
+using Windows.UI.Core;
 
 namespace MediaTools.WinUI.Pages;
 
@@ -35,16 +37,14 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private IStudioShellHost? _shell;
     private IStudioShellHost? Shell => _shell ?? StudioShell.Current;
     void IStudioShellAware.SetShellHost(IStudioShellHost? host) => _shell = host;
-    private bool TryInitializePicker(object picker)
+    private FileOpenPicker PhotoPicker()
     {
-        if (Shell is { } shell && shell.TryGetWindowHandle(out nint hwnd))
-        {
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            return true;
-        }
-        Feedback.Text = "窗口尚未就绪，暂时无法打开选择器。";
-        return false;
+        var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
+        foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
+        return picker;
     }
+
+    private FolderPicker PhotoFolderPicker() => new(XamlRoot.ContentIslandEnvironment.AppWindowId);
     private const int PreviewWidth = 1600;
     private static readonly string[] ImageExtensions = [".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif"];
     private static readonly Regex NaturalParts = new(@"(\d+)", RegexOptions.CultureInvariant);
@@ -89,6 +89,10 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private bool _exportSettingsSyncing;
     private bool _draggingWatermarkSplit;
     private uint _watermarkSplitPointerId;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _watermarkSaveTimer;
+    private BitmapImage? _watermarkBitmap;
+    private int _watermarkPixelWidth;
+    private int _watermarkPixelHeight;
 
     private enum DragKind { MovePhoto, PanImage, PanCanvas }
     private enum ImportChoice { Cancel, Landscape, Portrait, Both }
@@ -119,8 +123,20 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         _exportSettingsSyncing = true;
         InitializeComponent();
         UiErrorBlackBox.Attach(this, "照片拼版");
+        _watermarkSaveTimer = this.DispatcherQueue.CreateTimer();
+        _watermarkSaveTimer.Interval = TimeSpan.FromMilliseconds(250);
+        _watermarkSaveTimer.IsRepeating = false;
+        _watermarkSaveTimer.Tick += (_, _) => SaveWatermarkState();
         Loaded += OnPageLoaded;
-        Unloaded += (_, _) => CancelDrag();
+        Unloaded += (_, _) =>
+        {
+            CancelDrag();
+            if (_watermarkSaveTimer.IsRunning) SaveWatermarkState();
+        };
+        AddHandler(UIElement.DragOverEvent, new DragEventHandler(OnDragOver), true);
+        AddHandler(UIElement.DropEvent, new DragEventHandler(OnDrop), true);
+        LayoutCanvas.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(OnCanvasWheel), true);
+        Root.SizeChanged += OnRootSizeChanged;
         NavigationCacheMode = NavigationCacheMode.Required;
         _layout = LoadLayoutState();
         SetPhotos(LoadState());
@@ -180,14 +196,17 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         if (missing > 0) Feedback.Text = $"有 {missing} 张原图找不到了，点击照片可重新定位。";
     }
 
-    private async Task GuardAsync(Func<Task> action)
+    private async Task GuardAsync(Func<Task> action, string failure = "操作未完成")
     {
         try { await action(); }
-        catch (Exception error)
-        {
-            Feedback.Text = "操作未完成：" + error.Message;
-            MediaTools.Core.Logging.AppLog.Warn("照片拼版", Feedback.Text, error);
-        }
+        catch (Exception error) { ReportFailure(failure, error); }
+    }
+
+    private void ReportFailure(string message, Exception? error = null)
+    {
+        Feedback.Text = error is null ? message : $"{message}：{error.Message}";
+        Shell?.ShowToast(message, ToastSeverity.Warning, error?.Message ?? string.Empty);
+        if (error is not null) MediaTools.Core.Logging.AppLog.Warn("照片拼版", Feedback.Text, error);
     }
 
     private static List<PhotoLayoutPhoto> LoadState()
@@ -419,19 +438,17 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         SaveExportSettings();
     }
 
-    private async void OnChooseOutputFolder(object sender, RoutedEventArgs args) => await GuardAsync(ChooseOutputFolderAsync);
+    private async void OnChooseOutputFolder(object sender, RoutedEventArgs args) =>
+        await GuardAsync(ChooseOutputFolderAsync, "无法选择导出文件夹");
 
     private async Task ChooseOutputFolderAsync()
     {
         if (_busy) return;
-        var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-        picker.FileTypeFilter.Add("*");
-        if (!TryInitializePicker(picker)) return;
-        StorageFolder? folder = await picker.PickSingleFolderAsync();
+        var folder = await PhotoFolderPicker().PickSingleFolderAsync();
         if (folder is null) return;
         if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(folder.Path))
         {
-            Shell?.ShowToast("隔离模式不允许把拼版输出到测试目录外。", ToastSeverity.Warning);
+            ReportFailure("隔离模式不允许把拼版输出到测试目录外。");
             return;
         }
         _exportSettings.OutputDirectory = Path.GetFullPath(folder.Path);
@@ -472,19 +489,16 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     {
         if (_busy || _drag is not null || sender is not Button { Tag: Guid id }) return;
         if (Photos.FirstOrDefault(item => item.Id == id) is { } photo)
-            await GuardAsync(() => RelinkAsync(photo));
+            await GuardAsync(() => RelinkAsync(photo), "无法重新定位原图");
     }
 
     private async Task RelinkAsync(PhotoLayoutPhoto photo)
     {
-        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-        foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
-        if (!TryInitializePicker(picker)) return;
-        StorageFile? file = await picker.PickSingleFileAsync();
+        var file = await PhotoPicker().PickSingleFileAsync();
         if (file is null) return;
         if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(file.Path))
         {
-            Shell?.ShowToast("隔离模式未接收测试目录外的照片。", ToastSeverity.Warning);
+            ReportFailure("隔离模式未接收测试目录外的照片。");
             return;
         }
         (int width, int height) = await WicImageProbe.ReadAsync(file.Path, default);
@@ -565,6 +579,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         _watermarkSyncing = false;
         UpdateWatermarkPreview();
         UpdateWatermarkSourceAvailability();
+        _ = RefreshWatermarkImageAsync();
     }
 
     private void SaveWatermarkState()
@@ -605,60 +620,99 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         UpdateCanvasGeometry();
     }
 
+    private void OnRootSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        double width = args.NewSize.Width - Root.Padding.Left - Root.Padding.Right;
+        bool splitToolbar = width < 720;
+        bool stackToolbar = width < 520;
+        Toolbar.RowSpacing = splitToolbar ? 5 : 0;
+        Grid.SetRow(ImportCommands, splitToolbar ? 1 : 0);
+        Grid.SetColumn(ImportCommands, splitToolbar ? 0 : 1);
+        Grid.SetRow(EditCommands, stackToolbar ? 2 : splitToolbar ? 1 : 0);
+        Grid.SetColumn(EditCommands, stackToolbar ? 0 : splitToolbar ? 1 : 2);
+        Grid.SetColumnSpan(EditCommands, stackToolbar ? 3 : splitToolbar ? 2 : 1);
+
+        bool stackWorkspace = width < 610;
+        Workspace.RowSpacing = stackWorkspace ? 10 : 0;
+        Workspace.ColumnSpacing = stackWorkspace ? 0 : 12;
+        CanvasRow.Height = new GridLength(stackWorkspace ? 3 : 1, GridUnitType.Star);
+        InspectorRow.Height = stackWorkspace ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
+        InspectorColumn.Width = new GridLength(stackWorkspace ? 0 : 286);
+        Grid.SetRow(Inspector, stackWorkspace ? 1 : 0);
+        Grid.SetColumn(Inspector, stackWorkspace ? 0 : 1);
+    }
+
     private void OnDragOver(object sender, DragEventArgs args)
     {
         args.Handled = true;
-        args.AcceptedOperation = args.DataView.Contains(StandardDataFormats.StorageItems)
-            ? DataPackageOperation.Copy : DataPackageOperation.None;
+        bool files = args.DataView.Contains(StandardDataFormats.StorageItems);
+        bool canDrop = files && !_busy && _drag is null;
+        args.AcceptedOperation = canDrop ? DataPackageOperation.Copy : DataPackageOperation.None;
+        if (files)
+        {
+            args.DragUIOverride.Caption = canDrop ? "松手即导入照片" : "请等待当前操作完成";
+            args.DragUIOverride.IsCaptionVisible = true;
+        }
     }
 
     private async void OnDrop(object sender, DragEventArgs args)
     {
         args.Handled = true;
-        if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        if (!args.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            ReportFailure("请拖入照片或包含照片的文件夹。");
+            return;
+        }
+        if (_busy || _drag is not null)
+        {
+            ReportFailure("请等待当前操作完成，再拖入照片。");
+            return;
+        }
+        args.AcceptedOperation = DataPackageOperation.Copy;
         var deferral = args.GetDeferral();
         try
         {
             var items = await args.DataView.GetStorageItemsAsync();
             string[] paths = items.Select(item => item.Path).Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
-            if (AppPaths.IsTestIsolationEnabled && paths.Any(path => !AppPaths.IsPathWithinTestRoot(path)))
-            {
-                Shell?.ShowToast("隔离模式未接收测试目录外的照片或文件夹。");
-                return;
-            }
             await ImportPathsAsync(paths);
         }
-        catch (Exception error) { Shell?.ShowToast("无法读取拖入的照片或文件夹。", ToastSeverity.Warning, error.Message); }
+        catch (Exception error)
+        {
+            ReportFailure("无法读取拖入的照片或文件夹", error);
+        }
         finally { deferral.Complete(); }
     }
 
     private async void OnPickPhotos(object sender, RoutedEventArgs args) => await GuardAsync(async () =>
     {
         if (_busy || _drag is not null) return;
-        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-        foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
-        if (!TryInitializePicker(picker)) return;
-        IReadOnlyList<StorageFile> files = await picker.PickMultipleFilesAsync();
-        if (files.Count > 0) await ImportPathsAsync(files.Select(file => file.Path));
-    });
+        var files = await PhotoPicker().PickMultipleFilesAsync();
+        if (files?.Count > 0) await ImportPathsAsync(files.Select(file => file.Path));
+    }, "无法打开照片选择器");
 
     private async void OnPickFolder(object sender, RoutedEventArgs args) => await GuardAsync(async () =>
     {
         if (_busy || _drag is not null) return;
-        var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-        picker.FileTypeFilter.Add("*");
-        if (!TryInitializePicker(picker)) return;
-        StorageFolder? folder = await picker.PickSingleFolderAsync();
+        var folder = await PhotoFolderPicker().PickSingleFolderAsync();
         if (folder is not null) await ImportPathsAsync([folder.Path]);
-    });
+    }, "无法打开文件夹选择器");
 
     private async Task ImportPathsAsync(IEnumerable<string> paths)
     {
-        if (_busy || _drag is not null) return;
+        if (_busy || _drag is not null)
+        {
+            ReportFailure("请等待当前操作完成，再导入照片。");
+            return;
+        }
         try
         {
             SetBusy(true);
             string[] inputs = paths.ToArray();
+            if (AppPaths.IsTestIsolationEnabled && inputs.Any(path => !AppPaths.IsPathWithinTestRoot(path)))
+            {
+                ReportFailure("隔离模式未接收测试目录外的照片或文件夹。");
+                return;
+            }
             string[] files = await Task.Run(() => ExpandPhotoPaths(inputs).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
             var known = AllPhotos.Select(photo => photo.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var additions = new List<PhotoLayoutPhoto>();
@@ -681,7 +735,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             }
             if (additions.Count == 0)
             {
-                Feedback.Text = skipped > 0 ? $"{skipped} 张照片无法读取。" : files.Length == 0 ? "没有找到支持的照片。" : "这些照片已导入。";
+                ReportFailure(skipped > 0 ? $"{skipped} 张照片无法读取。" : files.Length == 0 ? "没有找到支持的照片。" : "这些照片已导入。");
                 return;
             }
 
@@ -700,12 +754,12 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             RefreshScene();
             SaveState();
             await LoadPreviewsAsync();
-            Feedback.Text = skipped == 0 ? string.Empty : $"已跳过 {skipped} 张无法读取的照片。";
+            Feedback.Text = string.Empty;
+            if (skipped > 0) ReportFailure($"已跳过 {skipped} 张无法读取的照片。");
         }
         catch (Exception error)
         {
-            Feedback.Text = "导入未完成：" + error.Message;
-            MediaTools.Core.Logging.AppLog.Warn("照片拼版", Feedback.Text, error);
+            ReportFailure("导入未完成", error);
         }
         finally { SetBusy(false); }
     }
@@ -823,7 +877,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         var visual = new PhotoVisual();
         visual.Root.Tag = photo.Id;
         visual.Missing.Tag = photo.Id;
-        visual.Missing.Style = Application.Current.Resources["StudioGhostButtonStyle"] as Style;
+        visual.Missing.Style = Application.Current.Resources["StudioCompactButtonStyle"] as Style;
         visual.Missing.Click += OnRelinkPhoto;
         visual.ImageLayer.Children.Add(visual.Image);
         visual.Root.Children.Add(visual.ImageLayer);
@@ -891,6 +945,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         _originY = -top / _zoom;
         ZoomLabel.Text = _zoom < 0.01 ? $"{_zoom:P1}" : $"{_zoom:P0}";
         foreach (PhotoLayoutPhoto photo in Photos) RenderPhoto(photo);
+        UpdateCanvasWatermarkPreview();
         if (_fit) CanvasScroll.ChangeView(0, 0, null, true);
     }
 
@@ -937,11 +992,16 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         string direction = _layout.Portrait ? "竖图" : "横图";
         CanvasSummary.Text = Photos.Count == 0 ? "导入照片后自动拼接" : $"{direction} · {Photos.Count} 张 · 拖动调整顺序";
         GridHelp.Text = _panPhotoId is null ? "滚轮缩放，双击后拖动调整取景" : "拖动调整取景，双击或按 Esc 完成";
-        EmptyHint.Visibility = Photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool hasPhotos = Photos.Count > 0;
+        EmptyHint.Visibility = hasPhotos ? Visibility.Collapsed : Visibility.Visible;
+        InspectorScroll.Visibility = hasPhotos ? Visibility.Visible : Visibility.Collapsed;
         ExportButton.Content = HasBoth ? "分别导出两张" : "导出拼接图";
-        ExportButton.IsEnabled = ClearButton.IsEnabled = Photos.Count > 0 && !_busy;
+        ExportButton.IsEnabled = ClearButton.IsEnabled = hasPhotos && !_busy;
+        ExportUnavailable.Text = _busy ? "正在处理，请稍候。" : "先导入照片，才能导出。";
+        ExportUnavailable.Visibility = ExportButton.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
         ModeSelector.IsHitTestVisible = !_busy;
-        PickPhotos.IsEnabled = PickFolder.IsEnabled = FitButton.IsEnabled = !_busy;
+        PickPhotos.IsEnabled = PickFolder.IsEnabled = !_busy;
+        FitButton.IsEnabled = hasPhotos && !_busy;
         OpenOutputFolderCheck.IsEnabled = !_busy;
         UpdateWatermarkSourceAvailability();
         UpdateExportSettingsPresentation();
@@ -1027,19 +1087,17 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         _watermark.Opacity = source.Opacity;
         UpdateWatermarkPreview();
         UpdateWatermarkSourceAvailability();
+        _ = RefreshWatermarkImageAsync();
         SaveWatermarkState();
     }
 
     private async void OnImportWatermark(object sender, RoutedEventArgs args)
     {
-        if (_busy) return;
-        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-        foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
-        if (!TryInitializePicker(picker)) return;
-        StorageFile? file = await picker.PickSingleFileAsync();
-        if (file is null) return;
-        try
+        await GuardAsync(async () =>
         {
+            if (_busy) return;
+            var file = await PhotoPicker().PickSingleFileAsync();
+            if (file is null) return;
             await WicImageProbe.ReadAsync(file.Path, default);
             _watermark.SourcePath = file.Path;
             _watermark.Opacity = 1;
@@ -1049,14 +1107,10 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             WatermarkSources.SelectedItem = _watermarkSources.FirstOrDefault(source =>
                 string.Equals(source.Path, file.Path, StringComparison.OrdinalIgnoreCase));
             LoadWatermarkControls();
+            await RefreshWatermarkImageAsync();
             SaveWatermarkState();
             Feedback.Text = "水印图片已载入；可拖动分割线拆分上下部分。";
-        }
-        catch (Exception error)
-        {
-            Feedback.Text = "无法读取这张水印图片：" + error.Message;
-            Shell?.ShowToast("水印图片读取失败。", ToastSeverity.Warning, error.Message);
-        }
+        }, "无法打开水印图片");
     }
 
     private void OnWatermarkEnabledChanged(object sender, RoutedEventArgs args)
@@ -1064,6 +1118,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         if (_watermarkSyncing) return;
         _watermark.TopEnabled = WatermarkTopEnabled.IsChecked == true;
         _watermark.BottomEnabled = WatermarkBottomEnabled.IsChecked == true;
+        UpdateCanvasWatermarkPreview();
         SaveWatermarkState();
     }
 
@@ -1075,7 +1130,10 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         _watermark.TopYPercent = WatermarkTopY.Value;
         _watermark.BottomXPercent = WatermarkBottomX.Value;
         _watermark.BottomYPercent = WatermarkBottomY.Value;
-        SaveWatermarkState();
+        UpdateWatermarkPreview();
+        UpdateCanvasWatermarkPreview();
+        _watermarkSaveTimer.Stop();
+        _watermarkSaveTimer.Start();
     }
 
     private void OnWatermarkPreviewSizeChanged(object sender, SizeChangedEventArgs args) => UpdateWatermarkPreview();
@@ -1087,13 +1145,94 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         double height = Math.Max(0, WatermarkPreview.ActualHeight);
         WatermarkPreviewImage.Width = width;
         WatermarkPreviewImage.Height = height;
-        WatermarkPreviewImage.Source = !string.IsNullOrWhiteSpace(_watermark.SourcePath) && File.Exists(_watermark.SourcePath)
-            ? new BitmapImage { UriSource = new Uri(Path.GetFullPath(_watermark.SourcePath)) }
-            : null;
+        WatermarkPreviewImage.Source = _watermarkBitmap;
         WatermarkSplitLine.Width = width;
         Canvas.SetLeft(WatermarkSplitLine, 0);
         Canvas.SetTop(WatermarkSplitLine, height * _watermark.SplitRatio - WatermarkSplitLine.Height / 2);
         WatermarkSplitLine.Visibility = WatermarkPreviewImage.Source is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateCanvasWatermarkPreview();
+    }
+
+    private async Task RefreshWatermarkImageAsync()
+    {
+        string path = _watermark.SourcePath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            _watermarkBitmap = null;
+            _watermarkPixelWidth = _watermarkPixelHeight = 0;
+            UpdateWatermarkPreview();
+            return;
+        }
+
+        try
+        {
+            (int width, int height) = await WicImageProbe.ReadAsync(path, default);
+            StorageFile file = await StorageFile.GetFileFromPathAsync(path);
+            using var stream = await file.OpenReadAsync();
+            var bitmap = new BitmapImage();
+            await bitmap.SetSourceAsync(stream);
+            if (!string.Equals(path, _watermark.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
+            _watermarkBitmap = bitmap;
+            _watermarkPixelWidth = width;
+            _watermarkPixelHeight = height;
+            UpdateWatermarkPreview();
+        }
+        catch (Exception error)
+        {
+            if (!string.Equals(path, _watermark.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
+            _watermarkBitmap = null;
+            _watermarkPixelWidth = _watermarkPixelHeight = 0;
+            UpdateWatermarkPreview();
+            ReportFailure("无法读取水印图片", error);
+        }
+    }
+
+    private void UpdateCanvasWatermarkPreview()
+    {
+        if (CanvasWatermarks is null || _watermarkBitmap is null || _watermarkPixelWidth <= 0 || _watermarkPixelHeight <= 0
+            || _paper.Width <= 0 || _paper.Height <= 0)
+        {
+            if (CanvasWatermarks is not null) CanvasWatermarks.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        CanvasWatermarks.Width = _paper.Width;
+        CanvasWatermarks.Height = _paper.Height;
+        Canvas.SetLeft(CanvasWatermarks, Canvas.GetLeft(_paper));
+        Canvas.SetTop(CanvasWatermarks, Canvas.GetTop(_paper));
+        CanvasWatermarkTopImage.Source = _watermarkBitmap;
+        CanvasWatermarkBottomImage.Source = _watermarkBitmap;
+        CanvasWatermarkTopImage.Opacity = _watermark.Opacity;
+        CanvasWatermarkBottomImage.Opacity = _watermark.Opacity;
+
+        double scale = Math.Max(0.0001, _paper.Width * (_watermark.WidthPercent / 100) / _watermarkPixelWidth);
+        double totalHeight = _watermarkPixelHeight * scale;
+        int splitPixel = Math.Clamp((int)Math.Round(_watermarkPixelHeight * _watermark.SplitRatio), 1, _watermarkPixelHeight - 1);
+        double markWidth = _watermarkPixelWidth * scale;
+        double splitHeight = splitPixel * scale;
+        double bottomHeight = (_watermarkPixelHeight - splitPixel) * scale;
+        LayoutWatermarkPart(CanvasWatermarkTop, CanvasWatermarkTopImage, _watermark.TopEnabled,
+            0, markWidth, totalHeight, splitHeight, _watermark.TopXPercent / 100, _watermark.TopYPercent / 100);
+        LayoutWatermarkPart(CanvasWatermarkBottom, CanvasWatermarkBottomImage, _watermark.BottomEnabled,
+            splitPixel, markWidth, totalHeight, bottomHeight, _watermark.BottomXPercent / 100, _watermark.BottomYPercent / 100);
+        CanvasWatermarks.Visibility = _watermark.TopEnabled || _watermark.BottomEnabled
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void LayoutWatermarkPart(Canvas host, Image image, bool enabled, int sourceY,
+        double markWidth, double totalHeight, double markHeight, double x, double y)
+    {
+        host.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        if (!enabled) return;
+        host.Width = markWidth;
+        host.Height = markHeight;
+        host.Clip = new RectangleGeometry { Rect = new Rect(0, 0, markWidth, markHeight) };
+        image.Width = markWidth;
+        image.Height = totalHeight;
+        Canvas.SetLeft(image, 0);
+        Canvas.SetTop(image, -sourceY * (markWidth / Math.Max(1, _watermarkPixelWidth)));
+        Canvas.SetLeft(host, (CanvasWatermarks.Width - markWidth) * Math.Clamp(x, 0, 1));
+        Canvas.SetTop(host, (CanvasWatermarks.Height - markHeight) * Math.Clamp(y, 0, 1));
     }
 
     private void OnWatermarkPreviewPressed(object sender, PointerRoutedEventArgs args)
@@ -1130,6 +1269,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     {
         _watermark.SplitRatio = Math.Clamp(y / Math.Max(1, WatermarkPreview.ActualHeight), 0.05, 0.95);
         Canvas.SetTop(WatermarkSplitLine, WatermarkPreview.ActualHeight * _watermark.SplitRatio - WatermarkSplitLine.Height / 2);
+        UpdateCanvasWatermarkPreview();
     }
 
     private string SnapshotPhotos() => JsonSerializer.Serialize(new Snapshot(_layout, AllPhotos.ToArray()));
@@ -1392,10 +1532,25 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private void OnCanvasWheel(object sender, PointerRoutedEventArgs args)
     {
+        if (args.Handled) return;
         if (_busy || _drag is not null) return;
-        int delta = args.GetCurrentPoint(CanvasScroll).Properties.MouseWheelDelta;
+        var point = args.GetCurrentPoint(CanvasScroll);
+        int delta = point.Properties.MouseWheelDelta;
         if (delta == 0) return;
+        bool control = _controlPressed
+            || (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & CoreVirtualKeyStates.Down) != 0;
+        double oldZoom = _zoom;
+        double oldLeft = Canvas.GetLeft(_paper);
+        double oldTop = Canvas.GetTop(_paper);
+        double worldX = (CanvasScroll.HorizontalOffset + point.Position.X - oldLeft) / Math.Max(0.0001, oldZoom);
+        double worldY = (CanvasScroll.VerticalOffset + point.Position.Y - oldTop) / Math.Max(0.0001, oldZoom);
         SetZoom(_zoom * Math.Pow(1.1, delta / 120.0));
+        if (control && oldZoom != _zoom)
+        {
+            double left = Canvas.GetLeft(_paper) + worldX * _zoom - point.Position.X;
+            double top = Canvas.GetTop(_paper) + worldY * _zoom - point.Position.Y;
+            CanvasScroll.ChangeView(Math.Max(0, left), Math.Max(0, top), null, true);
+        }
         args.Handled = true;
     }
 
@@ -1417,6 +1572,13 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private void OnPhotoWheel(object sender, PointerRoutedEventArgs args)
     {
         if (_busy || _drag is not null || _layout.Mode != PhotoLayoutOrientation.Grid || sender is not Grid { Tag: Guid id } root) return;
+        bool control = _controlPressed
+            || (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & CoreVirtualKeyStates.Down) != 0;
+        if (control)
+        {
+            OnCanvasWheel(sender, args);
+            return;
+        }
         if (Photos.FirstOrDefault(item => item.Id == id) is not { } photo) return;
         var point = args.GetCurrentPoint(root);
         ZoomPhoto(photo, point.Position, point.Properties.MouseWheelDelta);
