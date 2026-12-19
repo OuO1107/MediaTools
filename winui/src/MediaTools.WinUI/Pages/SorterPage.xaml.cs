@@ -17,6 +17,8 @@ using MediaTools.WinUI.Win2D;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Windows.Storage.Pickers;
 using global::Windows.ApplicationModel.DataTransfer;
@@ -39,11 +41,8 @@ namespace MediaTools.WinUI.Pages
 
         private void ReportShellProgress(SorterFeedback feedback, SortProgress progress)
         {
-            feedback.ReportProgress(progress);
-            if (progress.IsBatchProgress)
-                _shellTask?.Report(Math.Clamp(progress.Percent, 0, 99), progress.Message);
-            else if (feedback.PeekProgress() is { } view)
-                _shellTask?.Report(view.IsIndeterminate ? null : view.Percent, view.Message);
+            SorterProgressView view = feedback.ReportProgress(progress);
+            _shellTask?.Report(view.IsIndeterminate ? null : view.Percent, view.Message);
         }
         private SorterService? _scanService;
         private string _scanSignature = string.Empty;
@@ -87,6 +86,12 @@ namespace MediaTools.WinUI.Pages
             UiErrorBlackBox.Attach(this, "素材整理");
             SizeChanged += OnWorkspaceSizeChanged;
             KeyDown += OnSorterPageKeyDown;
+            SorterRoot.AddHandler(UIElement.DragEnterEvent, new DragEventHandler(OnPageDragEnter), true);
+            SorterRoot.AddHandler(UIElement.DragOverEvent, new DragEventHandler(OnPageDragOver), true);
+            SorterRoot.AddHandler(UIElement.DragLeaveEvent, new DragEventHandler(OnPageDragLeave), true);
+            SorterRoot.AddHandler(UIElement.DropEvent, new DragEventHandler(OnPageDrop), true);
+            SorterRoot.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnWorkspacePointerPressed), true);
+            WorkersInput.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnWorkersKeyDown), true);
             VisualizationHost.HoveredFileChanged += OnHoveredFileChanged;
             ViewModeSelector.Loaded += (_, _) => ViewModeSelector.SelectedIndex = _viewMode;
             // Frame 清空历史不影响 Required 缓存；离开再进入仍是同一个写者及同一份结果。
@@ -96,7 +101,7 @@ namespace MediaTools.WinUI.Pages
             _root = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                 ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "SorterInput") : options.LastRoot;
             _manifestPath = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? string.Empty : options.LastManifestPath;
-            _progressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            _progressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
             _progressTimer.Tick += OnProgressTick;
             _tasks.Changed += OnSharedTaskChanged;
             SyncSharedManifest();
@@ -114,32 +119,54 @@ namespace MediaTools.WinUI.Pages
             Grid.SetRow(FilterActions, stack ? 1 : 0);
         }
 
+        private void OnPageDragEnter(object sender, DragEventArgs args) => OnPageDragOver(sender, args);
+
+        private void OnPathSizeChanged(object sender, SizeChangedEventArgs args)
+        {
+            if (sender is not TextBlock text || string.IsNullOrWhiteSpace(text.Text)) return;
+            ToolTipService.SetToolTip(text, text.Tag as string ?? text.Text);
+        }
+
+        private void SetRootPathDisplay(string path)
+        {
+            if (RootPathText is null) return;
+            string full = path ?? string.Empty;
+            RootPathText.Tag = full;
+            ToolTipService.SetToolTip(RootPathText, full.Length == 0 ? null : full);
+            if (full.Length <= 48)
+            {
+                RootPathText.Text = full;
+                return;
+            }
+            string tail = Path.GetFileName(Path.TrimEndingDirectorySeparator(full));
+            if (string.IsNullOrWhiteSpace(tail)) tail = full.Substring(Math.Max(0, full.Length - 16));
+            int headLength = Math.Clamp(48 - tail.Length - 3, 12, 30);
+            RootPathText.Text = full.Substring(0, Math.Min(headLength, full.Length)) + "..." + tail;
+        }
+
         private void OnWorkspaceSizeChanged(object sender, SizeChangedEventArgs args)
         {
             bool narrow = args.NewSize.Width < 760;
-            SorterWorkspace.Height = double.NaN;
             SorterWorkspace.ColumnDefinitions[0].Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(args.NewSize.Width < 1080 ? 268 : 308);
             SorterWorkspace.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-            SorterWorkspace.RowDefinitions.Clear();
-            SorterWorkspace.RowDefinitions.Add(new RowDefinition { Height = narrow ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
-            if (narrow) SorterWorkspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            SorterWorkspace.RowDefinitions[0].Height = narrow ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+            SorterWorkspace.RowSpacing = narrow ? 12 : 0;
+            SorterWorkspace.ColumnSpacing = narrow ? 0 : 12;
             Grid.SetRow(VisualizationPanel, narrow ? 1 : 0);
             Grid.SetColumn(VisualizationPanel, narrow ? 0 : 1);
             // 宽/中屏让画布自然撑满剩余视口高度（顶对齐铺开），窄屏上下堆叠时给定舒适高度。
             WorkspaceScroll.VerticalContentAlignment = narrow ? VerticalAlignment.Top : VerticalAlignment.Stretch;
             VisualizationHost.Height = narrow ? 360 : double.NaN;
             VisualizationHost.MinHeight = narrow ? 310 : 320;
-            Grid.SetRow(ScanResultsPanel, 1);
-            Grid.SetColumn(ScanResultsPanel, 0);
-            ScanResultsPanel.MinHeight = 0;
-            WorkspaceScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             double sidePad = narrow ? 14 : args.NewSize.Width < 1080 ? 20 : 28;
             double topPad = narrow ? 14 : 16;
             double bottomPad = narrow ? 24 : args.NewSize.Width < 1080 ? 28 : 22;
             HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 16);
             HeaderGrid.WrapActions = narrow;
             FeedbackScroll.Margin = new Thickness(sidePad, 0, sidePad, 0);
-            SorterWorkspace.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
+            OperationStatusRow.Margin = new Thickness(sidePad, 0, sidePad, 12);
+            // 滚动指示器覆盖视口边缘，右侧始终留出独立空隙。
+            SorterWorkspace.Padding = new Thickness(sidePad, 0, Math.Max(18, sidePad), bottomPad);
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs args)
@@ -156,8 +183,7 @@ namespace MediaTools.WinUI.Pages
                 }
                 else
                 {
-                    SelectRoot(ingestRoot);
-                    shouldAutoScan = true;
+                    shouldAutoScan = SelectRoot(ingestRoot);
                 }
             }
             if (IsBusy && _hasProgress) _progressTimer.Start();
@@ -208,10 +234,9 @@ namespace MediaTools.WinUI.Pages
             {
                 var saved = _settings.Snapshot;
                 WorkersInput.Value = saved.Sorter.Workers;
-                WorkersInput.IsEnabled = !IsLocked && _settings.CanSave;
-                AdvancedHint.Text = SorterPageSupport.DescribeAdvancedOptions(saved.Sorter);
                 ModeSelector.SelectedIndex = saved.Sorter.SortByOrientation ? saved.Sorter.OrientationMode + 1 : 0;
                 GroupSelector.SelectedIndex = saved.Sorter.GroupMode;
+                DeleteOriginalsCheck.IsOn = !AppPaths.IsTestIsolationEnabled && saved.Sorter.DeleteOriginalsAfterVerify;
                 OpenOutputCheck.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.SorterOpenOutputFolder;
             }
             finally { _updatingSettings = false; }
@@ -221,8 +246,36 @@ namespace MediaTools.WinUI.Pages
             UpdateControls();
         }
 
-        private void OnOptionSelectionChanged(object sender, SelectionChangedEventArgs args) => SaveOptions();
-        private void OnOpenOutputChanged(object sender, RoutedEventArgs args) => SaveOptions();
+        private void OnOptionSelectionChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (_updatingSettings || IsLocked || !_settings.CanSave || args.AddedItems.Count == 0) return;
+            var candidate = _settings.Snapshot;
+            if (ReferenceEquals(sender, ModeSelector) && ModeSelector.SelectedIndex is >= 0 and <= 2)
+            {
+                candidate.Sorter.SortByOrientation = ModeSelector.SelectedIndex > 0;
+                candidate.Sorter.OrientationMode = ModeSelector.SelectedIndex == 2 ? 1 : 0;
+            }
+            else if (ReferenceEquals(sender, GroupSelector) && GroupSelector.SelectedIndex is >= 0 and <= 2)
+                candidate.Sorter.GroupMode = GroupSelector.SelectedIndex;
+            else return;
+            SavePageOptions(candidate, modeChanged: true);
+        }
+
+        private void OnOpenOutputChanged(object sender, RoutedEventArgs args)
+        {
+            if (_updatingSettings || IsLocked || !_settings.CanSave || AppPaths.IsTestIsolationEnabled) return;
+            var candidate = _settings.Snapshot;
+            candidate.SorterOpenOutputFolder = OpenOutputCheck.IsOn;
+            SavePageOptions(candidate);
+        }
+
+        private void OnDeleteOriginalsChanged(object sender, RoutedEventArgs args)
+        {
+            if (_updatingSettings || IsLocked || !_settings.CanSave || AppPaths.IsTestIsolationEnabled) return;
+            var candidate = _settings.Snapshot;
+            candidate.Sorter.DeleteOriginalsAfterVerify = DeleteOriginalsCheck.IsOn;
+            SavePageOptions(candidate);
+        }
 
         private void OnAdvancedToggle(object sender, RoutedEventArgs args)
         {
@@ -244,6 +297,32 @@ namespace MediaTools.WinUI.Pages
             SavePageOptions(candidate);
         }
 
+        private static bool IsWithin(DependencyObject? element, DependencyObject target)
+        {
+            for (; element is not null; element = VisualTreeHelper.GetParent(element))
+                if (ReferenceEquals(element, target)) return true;
+            return false;
+        }
+
+        private void OnWorkersKeyDown(object sender, KeyRoutedEventArgs args)
+        {
+            if (args.Key != global::Windows.System.VirtualKey.Enter) return;
+            // NumberBox 先提交当前文本，再把焦点移出编辑框，避免同一个 Enter 误触其它按钮。
+            args.Handled = true;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (IsWithin(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject, WorkersInput))
+                    AdvancedExpander.Focus(FocusState.Programmatic);
+            });
+        }
+
+        private void OnWorkspacePointerPressed(object sender, PointerRoutedEventArgs args)
+        {
+            if (IsWithin(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject, WorkersInput)
+                && !IsWithin(args.OriginalSource as DependencyObject, WorkersInput))
+                AdvancedExpander.Focus(FocusState.Programmatic);
+        }
+
         private void OnVisualizationTapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs args)
         {
             // 拖放结束后的余波 Tapped 一律吞掉：拖入文件夹后 100% 直接载入目录，绝不弹系统选文件夹对话框。
@@ -252,7 +331,7 @@ namespace MediaTools.WinUI.Pages
                 args.Handled = true;
                 return;
             }
-            if (_lastResultFiles.Count == 0 && !IsLocked && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) OnPickFolder(sender, new RoutedEventArgs());
+            if (_lastResultFiles.Count == 0 && !IsLocked) OnPickFolder(sender, new RoutedEventArgs());
         }
 
         private void OnSorterPageKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
@@ -342,9 +421,9 @@ namespace MediaTools.WinUI.Pages
 
         private string CategorySlotLabel(int slot) => slot switch
         {
-            0 => VideoLabel?.Text ?? "横版",
-            1 => "竖版",
-            2 => "方版",
+            0 => VideoLabel?.Text ?? "横版素材",
+            1 => "竖版素材",
+            2 => "方版素材",
             3 => "图片/RAW",
             _ => "需处理"
         };
@@ -464,6 +543,7 @@ namespace MediaTools.WinUI.Pages
             {
                 _root = Path.Combine(AppPaths.TestRoot, "SorterInput");
                 RootInfoText.Text = "隔离样本 · SorterInput";
+                RootInfoText.Visibility = Visibility.Visible;
                 ToolTipService.SetToolTip(RootInfoText, _root);
                 // 隔离区只接收本会话在固定样本目录生成的批次，服务另核清单索引和逐项路径。
                 if (_manifestPath.Length > 0 && (!AppPaths.IsPathWithinTestRoot(_manifestPath)
@@ -471,7 +551,7 @@ namespace MediaTools.WinUI.Pages
                     _manifestPath = string.Empty;
             }
             bool hasRoot = !string.IsNullOrWhiteSpace(_root);
-            RootPathText.Text = hasRoot ? _root : "尚未选择目录";
+            SetRootPathDisplay(hasRoot ? _root : "尚未选择目录");
             ToolTipService.SetToolTip(RootPathText, hasRoot ? _root : null);
             if (!AppPaths.IsTestIsolationEnabled) RootInfoText.Visibility = Visibility.Collapsed;
             ManifestPathText.Text = string.IsNullOrWhiteSpace(_manifestPath) ? "暂无清单" : _manifestPath;
@@ -640,7 +720,9 @@ namespace MediaTools.WinUI.Pages
             CancelButton.IsEnabled = canCancel && !_cancellation!.IsCancellationRequested;
             if (ModeSelector is not null) ModeSelector.IsEnabled = !IsLocked && _settings.CanSave;
             bool direction = (ModeSelector?.SelectedIndex ?? 0) > 0;
-            VideoLabel.Text = direction ? "横版" : "视频";
+            DeleteOriginalsCheck.IsEnabled = direction && !testIsolation && !IsLocked && _settings.CanSave;
+            if (testIsolation) DeleteOriginalsCheck.IsOn = false;
+            VideoLabel.Text = direction ? "横版素材" : "视频";
             VerticalGroup.Visibility = SquareGroup.Visibility = direction ? Visibility.Visible : Visibility.Collapsed;
             ModeHint.Text = ModeSelector?.SelectedIndex switch
             {
@@ -684,7 +766,7 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnPickFolder(object sender, RoutedEventArgs args)
         {
-            if (IsLocked || AppPaths.IsTestIsolationEnabled) return;
+            if (IsLocked) return;
             _selecting = true;
             UpdateControls();
             bool picked = false;
@@ -695,8 +777,7 @@ namespace MediaTools.WinUI.Pages
                 var folder = await picker.PickSingleFolderAsync();
                 if (folder is not null)
                 {
-                    SelectRoot(folder.Path);
-                    picked = true;
+                    picked = SelectRoot(folder.Path);
                 }
             }
             catch (Exception error)
@@ -733,11 +814,6 @@ namespace MediaTools.WinUI.Pages
             args.Handled = true;
             SetEmptyDropHighlight(false);
             if (IsLocked) return;
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-            {
-                ShowPageError("隔离模式未接收拖放素材", "请使用本项目 TestRoot 内的预置测试素材；当前未读取拖入项目。");
-                return;
-            }
             if (!args.DataView.Contains(StandardDataFormats.StorageItems))
             {
                 MediaTools.Core.Logging.AppLog.Info("素材整理", "拖放已拒绝：不支持的载荷类型");
@@ -756,8 +832,7 @@ namespace MediaTools.WinUI.Pages
                     MediaTools.Core.Logging.AppLog.Info("素材整理", $"拖放接收 路径={item.Path} 类型={(item is StorageFolder ? "文件夹" : items.Count > 1 ? "多文件" : "单文件")} 文件数={items.Count}");
                 if (items.Count == 1 && items[0] is StorageFolder folder && !string.IsNullOrWhiteSpace(folder.Path))
                 {
-                    SelectRoot(folder.Path);
-                    folderSelected = true;
+                    folderSelected = SelectRoot(folder.Path);
                 }
                 else if (items.Count > 0 && items.All(item => item is StorageFile && !string.IsNullOrWhiteSpace(item.Path)))
                 {
@@ -777,9 +852,11 @@ namespace MediaTools.WinUI.Pages
                         ShowPageError("不支持的文件", "只接受常见视频、图片和 RAW 素材，快捷方式与文本不会处理。");
                         return;
                     }
-                    SelectRoot(parent);
+                    if (!SelectRoot(parent)) return;
                     _selectedFiles = supported;
-                    RootPathText.Text = parent + $"（仅拖入的 {supported.Length} 个文件）";
+                    SetRootPathDisplay(parent);
+                    RootInfoText.Text = $"仅拖入的 {supported.Length} 个文件";
+                    RootInfoText.Visibility = Visibility.Visible;
                     MediaTools.Core.Logging.AppLog.Info("素材整理", $"已选择文件：白名单={supported.Length}，等待手动扫描或整理");
                     filesSelected = true;
                 }
@@ -819,17 +896,17 @@ namespace MediaTools.WinUI.Pages
             StudioMotion.DoubleTo(EmptyDropHighlight, "Opacity", active ? 1 : 0, 180);
         }
 
-        private void SelectRoot(string path)
+        private bool SelectRoot(string path)
         {
             if (AppPaths.IsTestIsolationEnabled && !SorterService.IsIsolatedInputRoot(path))
             {
                 ShowPageError("目录不在测试隔离区", "隔离模式只允许选择 TestRoot/SorterInput 目录。");
-                return;
+                return false;
             }
             if (string.IsNullOrWhiteSpace(path))
             {
                 ShowPageError("未选择目录", "所选项目没有本地路径，请选择本地文件夹。");
-                return;
+                return false;
             }
             if (!string.Equals(_root, path, StringComparison.OrdinalIgnoreCase))
                 InvalidateScan("目标目录已改变，需重新扫描；也可直接开始整理。");
@@ -845,6 +922,7 @@ namespace MediaTools.WinUI.Pages
             string folderLabel = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
             if (string.IsNullOrEmpty(folderLabel)) folderLabel = path;
             VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty, $"当前目录：{folderLabel} · 拖入新目录可替换，或点「事前扫描」预览分布");
+            return true;
         }
 
         private string CurrentScanSignature() => SorterPageSupport.CreateScanSignature(_root,

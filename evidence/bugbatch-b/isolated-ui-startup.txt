@@ -1,0 +1,13 @@
+at=2026-12-20T03:17:40.3002375+08:00
+desktop=CreateDesktopW named desktop; no SwitchDesktop or injected physical input
+tool_process_session=0
+interactive_console_session=1
+result=WinUI process startup log stops after App.MainWindow.begin; no Studio.ShellLoaded, picker window, or RenderPipelineDiagnostics snapshot
+photolayout/light pid=56380 last=App.MainWindow.begin source_log=C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-b-ui\winui\obj\bugbatch-b-fixtures\capture-photolayout-light-5f0f33e0dcbf455fa8f6e00e2df0f662\StartupDiagnostics\startup-20261220-024107.8478736-p56380.log
+photolayout/dark pid=27316 last=App.MainWindow.begin source_log=C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-b-ui\winui\obj\bugbatch-b-fixtures\capture-photolayout-dark-a5b6007f02f3478c9e49b28ed3337387\StartupDiagnostics\startup-20261220-024142.8334506-p27316.log
+sorter/light pid=33736 last=App.MainWindow.begin source_log=C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-b-ui\winui\obj\bugbatch-b-fixtures\capture-sorter-light-3acc261f3b9a49b581b98d52defe44e2\StartupDiagnostics\startup-20261220-024217.8720467-p33736.log
+sorter/dark pid=19536 last=App.MainWindow.begin source_log=C:\Users\Administrator\orca\workspaces\MediaTools-debug\bugbatch-b-ui\winui\obj\bugbatch-b-fixtures\capture-sorter-dark-e37a755972784aeca7dc2160ac3ebd94\StartupDiagnostics\startup-20261220-024253.0410980-p19536.log
+native_picker_probe=evidence/bugbatch-b/preflight.json; picker not visible, child exited 0x1
+four theme captures=evidence/bugbatch-b/ui-capture-report.json; no ShellLoaded
+session1 token helper=WinError 1314 CreateProcessAsUser/WithToken; no UI process launched
+physical Explorer drag=not tested

@@ -53,32 +53,50 @@
     </Style>
   </Page.Resources>
 
-  <Grid Padding="0" AllowDrop="True" DragOver="OnPageDragOver" DragLeave="OnPageDragLeave" Drop="OnPageDrop">
-    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+  <Grid x:Name="SorterRoot" Background="Transparent" AllowDrop="True">
+    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
     <controls:StudioPageHeader x:Name="HeaderGrid" Title="素材整理" Margin="28,16,28,16">
       <controls:StudioPageHeader.ActionsContent>
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button x:Name="OpenMarkdownReportButton" Content="MD 报告" Style="{StaticResource StudioCompactButtonStyle}" IsEnabled="False" Click="OnOpenMarkdownReport" AutomationProperties.AutomationId="SorterOpenMarkdownReportButton" />
           <Button x:Name="OpenRunLogButton" Content="运行日志" Style="{StaticResource StudioCompactButtonStyle}" IsEnabled="False" Click="OnOpenRunLog" AutomationProperties.AutomationId="SorterOpenRunLogButton" />
           <Button x:Name="UndoButton" Content="一键撤销" Style="{StaticResource StudioCompactButtonStyle}" Visibility="Collapsed" Click="OnUndo" AutomationProperties.AutomationId="SorterUndoButton" />
-          <Border Style="{StaticResource StudioBadgeBorderStyle}"><TextBlock x:Name="StatusText" Text="就绪" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="12" TextLineBounds="Tight" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" /></Border>
         </StackPanel>
       </controls:StudioPageHeader.ActionsContent>
     </controls:StudioPageHeader>
     <ScrollViewer x:Name="FeedbackScroll" Grid.Row="1" Margin="28,0,28,0" MaxHeight="132" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <InfoBar x:Name="PageFeedback" IsOpen="False" IsClosable="True" Severity="Error" />
     </ScrollViewer>
-    <ScrollViewer x:Name="WorkspaceScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
-        <Grid x:Name="SorterWorkspace" Padding="28,0,28,32" ColumnSpacing="12">
+    <Grid x:Name="OperationStatusRow" Grid.Row="2" ColumnSpacing="12" Margin="28,0,28,12">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <StackPanel Spacing="6" VerticalAlignment="Center">
+        <TextBlock x:Name="StatusText" Text="就绪" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="SorterStatus" />
+        <ProgressBar x:Name="OperationProgress" Height="4" MinHeight="4" Visibility="Collapsed" IsIndeterminate="True" Minimum="0" Maximum="100" AutomationProperties.AutomationId="SorterOperationProgress" />
+      </StackPanel>
+      <Button x:Name="CancelButton" Grid.Column="1" Content="停止" MinWidth="0" Style="{StaticResource StudioSecondaryButtonStyle}" Visibility="Collapsed" Click="OnCancel" AutomationProperties.AutomationId="SorterCancelButton" />
+    </Grid>
+    <ScrollViewer x:Name="WorkspaceScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+        <Grid x:Name="SorterWorkspace" Padding="28,0,28,24" ColumnSpacing="12">
           <Grid.ColumnDefinitions><ColumnDefinition Width="308" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
           <Grid Grid.Column="0">
-            <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-            <Border Style="{StaticResource StudioCardBorderStyle}" Padding="16"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Border Style="{StaticResource StudioCardBorderStyle}" Padding="16">
               <Grid RowSpacing="12">
-                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                 <StackPanel Spacing="6">
                   <TextBlock Text="目标目录" Style="{StaticResource StudioSectionLabelStyle}" />
-                  <Border Style="{StaticResource StudioInsetFieldBorderStyle}"><Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="30" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><Border Width="30" Height="30" CornerRadius="7" Background="{ThemeResource StudioSurfaceControlBrush}"><Path Data="M1,5 L1,3 Q1,1 3,1 L7,1 L10,4 L19,4 Q21,4 21,6 L21,17 Q21,19 19,19 L3,19 Q1,19 1,17 Z" Stroke="{ThemeResource StudioTextSecondaryBrush}" StrokeThickness="1.3" Width="18" Height="16" Stretch="Uniform" /></Border><StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center"><TextBlock x:Name="RootPathText" Text="尚未选择" FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis" /><TextBlock x:Name="RootInfoText" Text="未选择" FontSize="12" ToolTipService.ToolTip="点击“更换”或拖入本地目录" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" /></StackPanel><Button x:Name="PickFolderButton" Grid.Column="2" Content="更换" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickFolder" AutomationProperties.AutomationId="SorterPickFolderButton" /></Grid></Border>
+                  <Border Style="{StaticResource StudioInsetFieldBorderStyle}">
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="30" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                      <Border Width="30" Height="30" CornerRadius="7" Background="{ThemeResource StudioSurfaceControlBrush}"><Path Data="M1,5 L1,3 Q1,1 3,1 L7,1 L10,4 L19,4 Q21,4 21,6 L21,17 Q21,19 19,19 L3,19 Q1,19 1,17 Z" Stroke="{ThemeResource StudioTextSecondaryBrush}" StrokeThickness="1.3" Width="18" Height="16" Stretch="Uniform" /></Border>
+                      <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock x:Name="RootPathText" Text="尚未选择" FontSize="13" FontWeight="Medium" TextWrapping="Wrap" SizeChanged="OnPathSizeChanged" AutomationProperties.AutomationId="SorterRootPath" />
+                        <TextBlock x:Name="RootInfoText" Visibility="Collapsed" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <Button x:Name="PickFolderButton" Grid.Column="2" Content="更换" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickFolder" AutomationProperties.AutomationId="SorterPickFolderButton" />
+                    </Grid>
+                  </Border>
                 </StackPanel>
                 <StackPanel Grid.Row="1" Spacing="7">
                   <TextBlock Text="分类方式" Style="{StaticResource StudioSectionLabelStyle}" />
@@ -89,10 +107,31 @@
                   </ComboBox>
                   <TextBlock x:Name="ModeHint" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
-                <StackPanel Grid.Row="3" Spacing="7"><TextBlock Text="分组方式" Style="{StaticResource StudioSectionLabelStyle}" /><ComboBox x:Name="GroupSelector" HorizontalAlignment="Stretch" Height="34" MinHeight="34" SelectionChanged="OnOptionSelectionChanged" FontSize="13" AutomationProperties.AutomationId="SorterGroupSelector"><ComboBoxItem Content="自动识别日期文件夹" /><ComboBoxItem Content="整个选中目录一组" /><ComboBoxItem Content="按日期分组" /></ComboBox></StackPanel>
-                <StackPanel Grid.Row="4" Spacing="8"><ToggleButton x:Name="AdvancedExpander" Content="高级设置" Style="{StaticResource StudioDisclosureStyle}" Click="OnAdvancedToggle" AutomationProperties.AutomationId="SorterAdvancedExpander" /><StackPanel x:Name="AdvancedBody" Visibility="Collapsed" Spacing="10" Padding="0,8,0,0"><Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="方向识别并发数" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/><NumberBox x:Name="WorkersInput" Grid.Column="1" Minimum="1" Maximum="32" Value="8" Width="88" SpinButtonPlacementMode="Compact" ValueChanged="OnWorkersChanged" AutomationProperties.Name="方向识别并发数" AutomationProperties.AutomationId="SorterWorkersInput" /></Grid><TextBlock x:Name="AdvancedHint" Text="" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap"/><Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="完成后打开输出目录" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/><ToggleSwitch x:Name="OpenOutputCheck" Grid.Column="1" IsOn="True" Style="{StaticResource StudioToggleSwitch}" Toggled="OnOpenOutputChanged" AutomationProperties.AutomationId="SorterOpenOutputCheck" /></Grid><TextBlock x:Name="MoveHint" Text="同名不覆盖，冲突项留在原地。" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" ToolTipService.ToolTip="同卷移动，跨卷复制后删除源文件。" AutomationProperties.AutomationId="SorterMoveHint"/></StackPanel></StackPanel>
-                <StackPanel Grid.Row="5" Spacing="8"><Button x:Name="ScanButton" Style="{StaticResource StudioSecondaryButtonStyle}" HorizontalAlignment="Stretch" Click="OnScan" AutomationProperties.Name="事前扫描" AutomationProperties.AutomationId="SorterScanButton"><StackPanel Orientation="Horizontal" Spacing="7"><TextBlock Text="事前扫描"/><TextBlock Text="Space" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="12" Opacity="0.65" VerticalAlignment="Center"/></StackPanel></Button><Button x:Name="StartButton" Style="{StaticResource StudioCtaButtonStyle}" Height="38" MinHeight="38" MinWidth="0" HorizontalAlignment="Stretch" Click="OnStart" AutomationProperties.Name="开始整理" AutomationProperties.AutomationId="SorterStartButton"><StackPanel Orientation="Horizontal" Spacing="7"><TextBlock Text="开始整理"/><TextBlock Text="↵" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="12" Opacity="0.65" VerticalAlignment="Center"/></StackPanel></Button><Button x:Name="CancelButton" Content="取消任务" HorizontalAlignment="Stretch" Style="{StaticResource StudioSecondaryButtonStyle}" Visibility="Collapsed" Click="OnCancel" AutomationProperties.AutomationId="SorterCancelButton" /></StackPanel>
-              </Grid></ScrollViewer>
+                <StackPanel Grid.Row="2" Spacing="7"><TextBlock Text="分组方式" Style="{StaticResource StudioSectionLabelStyle}" /><ComboBox x:Name="GroupSelector" HorizontalAlignment="Stretch" MinHeight="34" SelectionChanged="OnOptionSelectionChanged" FontSize="13" AutomationProperties.AutomationId="SorterGroupSelector"><ComboBoxItem Content="自动识别日期文件夹" /><ComboBoxItem Content="整个选中目录一组" /><ComboBoxItem Content="按日期分组" /></ComboBox></StackPanel>
+                <Grid Grid.Row="3" ColumnSpacing="8">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                  <TextBlock Text="校验通过后删除视频原件" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <ToggleSwitch x:Name="DeleteOriginalsCheck" Grid.Column="1" IsOn="False" Style="{StaticResource StudioToggleSwitch}" Toggled="OnDeleteOriginalsChanged" AutomationProperties.Name="校验通过后删除视频原件" AutomationProperties.AutomationId="SorterDeleteOriginalsCheck" />
+                </Grid>
+                <StackPanel Grid.Row="4" Spacing="8">
+                  <ToggleButton x:Name="AdvancedExpander" Content="高级设置" Style="{StaticResource StudioDisclosureStyle}" Click="OnAdvancedToggle" AutomationProperties.AutomationId="SorterAdvancedExpander" />
+                  <StackPanel x:Name="AdvancedBody" Visibility="Collapsed" Spacing="10" Padding="0,8,0,0">
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                      <TextBlock Text="方向识别并发数" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <NumberBox x:Name="WorkersInput" Grid.Column="1" Minimum="1" Maximum="32" Value="8" Width="84" SpinButtonPlacementMode="Hidden" ValueChanged="OnWorkersChanged" AutomationProperties.Name="方向识别并发数" AutomationProperties.AutomationId="SorterWorkersInput" />
+                    </Grid>
+                    <TextBlock Text="ONNX 按实际置信度自动核验最多三帧。" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                      <TextBlock Text="完成后打开输出目录" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <ToggleSwitch x:Name="OpenOutputCheck" Grid.Column="1" IsOn="True" Style="{StaticResource StudioToggleSwitch}" Toggled="OnOpenOutputChanged" AutomationProperties.AutomationId="SorterOpenOutputCheck" />
+                    </Grid>
+                    <TextBlock x:Name="MoveHint" Text="同名不覆盖，冲突项留在原地。" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" ToolTipService.ToolTip="同卷移动，跨卷复制后删除源文件。" AutomationProperties.AutomationId="SorterMoveHint" />
+                  </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Row="5" Spacing="8"><Button x:Name="ScanButton" Style="{StaticResource StudioSecondaryButtonStyle}" HorizontalAlignment="Stretch" Click="OnScan" AutomationProperties.Name="事前扫描" AutomationProperties.AutomationId="SorterScanButton"><StackPanel Orientation="Horizontal" Spacing="7"><TextBlock Text="事前扫描"/><TextBlock Text="Space" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="12" Opacity="0.65" VerticalAlignment="Center"/></StackPanel></Button><Button x:Name="StartButton" Style="{StaticResource StudioCtaButtonStyle}" Height="38" MinHeight="38" MinWidth="0" HorizontalAlignment="Stretch" Click="OnStart" AutomationProperties.Name="开始整理" AutomationProperties.AutomationId="SorterStartButton"><StackPanel Orientation="Horizontal" Spacing="7"><TextBlock Text="开始整理"/><TextBlock Text="↵" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="12" Opacity="0.65" VerticalAlignment="Center"/></StackPanel></Button></StackPanel>
+              </Grid>
             </Border>
             <Border x:Name="ScanResultsPanel" Grid.Row="1" Visibility="Collapsed" Style="{StaticResource StudioCardBorderStyle}" Padding="16" Margin="0,12,0,0"><StackPanel Spacing="8"><TextBlock Text="扫描结果" Style="{StaticResource StudioSectionLabelStyle}" /><TextBlock x:Name="ScanStateText" Text="" TextWrapping="Wrap" /><ListView x:Name="ScanGroups" MaxHeight="260" SelectionMode="None" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="SorterScanGroups"><ListView.ItemTemplate><DataTemplate><StackPanel Spacing="4" Margin="0,5"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="{Binding SummaryText}" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="{Binding AttentionText}" FontSize="12" Foreground="{ThemeResource StudioWarningBrush}" TextWrapping="Wrap" /></StackPanel></DataTemplate></ListView.ItemTemplate></ListView></StackPanel></Border>
           </Grid>
@@ -101,16 +140,16 @@
             <Border Style="{StaticResource StudioCardBorderStyle}" MinHeight="0"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="2" /><RowDefinition Height="12" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
               <Grid ColumnSpacing="10" RowSpacing="6" Margin="14,10" SizeChanged="OnFilterHeaderSizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <ScrollViewer x:Name="FilterButtons" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                <ScrollViewer x:Name="FilterButtons" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" Padding="0,0,0,6">
                   <StackPanel Orientation="Horizontal" Spacing="6">
-                    <ToggleButton x:Name="FilterHorizontalButton" Tag="0" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击筛选此分类，再次点击显示全部" AutomationProperties.Name="筛选横版与视频" AutomationProperties.AutomationId="SorterFilterHorizontal">
+                    <ToggleButton x:Name="FilterHorizontalButton" Tag="0" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击筛选此分类，再次点击显示全部" AutomationProperties.Name="筛选横版素材与视频" AutomationProperties.AutomationId="SorterFilterHorizontal">
                       <StackPanel><TextBlock x:Name="VideoLabel" Text="视频" Style="{StaticResource StudioSectionLabelStyle}"/><TextBlock x:Name="HorizontalLegend" Text="000" Style="{StaticResource StudioMetricCounterStyle}"/></StackPanel>
                     </ToggleButton>
-                    <ToggleButton x:Name="VerticalGroup" Tag="1" Visibility="Collapsed" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击仅查看竖版素材" AutomationProperties.Name="筛选竖版" AutomationProperties.AutomationId="SorterFilterVertical">
-                      <StackPanel><TextBlock Text="竖版" Style="{StaticResource StudioSectionLabelStyle}"/><TextBlock x:Name="VerticalLegend" Text="000" Style="{StaticResource StudioMetricCounterStyle}"/></StackPanel>
+                    <ToggleButton x:Name="VerticalGroup" Tag="1" Visibility="Collapsed" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击仅查看竖版素材" AutomationProperties.Name="筛选竖版素材" AutomationProperties.AutomationId="SorterFilterVertical">
+                      <StackPanel><TextBlock Text="竖版素材" Style="{StaticResource StudioSectionLabelStyle}"/><TextBlock x:Name="VerticalLegend" Text="000" Style="{StaticResource StudioMetricCounterStyle}"/></StackPanel>
                     </ToggleButton>
-                    <ToggleButton x:Name="SquareGroup" Tag="2" Visibility="Collapsed" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击仅查看方版素材" AutomationProperties.Name="筛选方版" AutomationProperties.AutomationId="SorterFilterSquare">
-                      <StackPanel><TextBlock Text="方版" Style="{StaticResource StudioSectionLabelStyle}"/><TextBlock x:Name="SquareLegend" Text="000" Style="{StaticResource StudioMetricCounterStyle}"/></StackPanel>
+                    <ToggleButton x:Name="SquareGroup" Tag="2" Visibility="Collapsed" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击仅查看方版素材" AutomationProperties.Name="筛选方版素材" AutomationProperties.AutomationId="SorterFilterSquare">
+                      <StackPanel><TextBlock Text="方版素材" Style="{StaticResource StudioSectionLabelStyle}"/><TextBlock x:Name="SquareLegend" Text="000" Style="{StaticResource StudioMetricCounterStyle}"/></StackPanel>
                     </ToggleButton>
                     <ToggleButton x:Name="FilterImageButton" Tag="3" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击仅查看图片/RAW 素材" AutomationProperties.Name="筛选图片与 RAW" AutomationProperties.AutomationId="SorterFilterImage">
                       <StackPanel><TextBlock Text="图片/RAW" Style="{StaticResource StudioSectionLabelStyle}"/><TextBlock x:Name="ImageLegend" Text="000" Style="{StaticResource StudioMetricCounterStyle}"/></StackPanel>
@@ -130,22 +169,22 @@
                   <controls:StudioSegmentBar><RadioButtons x:Name="ViewModeSelector" Style="{StaticResource StudioHorizontalSegments}" MaxColumns="2" SelectedIndex="1" SelectionChanged="OnViewModeChanged" AutomationProperties.AutomationId="SorterViewModeSelector"><RadioButton Content="全部" Style="{StaticResource StudioSegmentRadioStyle}"/><RadioButton Content="按文件夹" Style="{StaticResource StudioSegmentRadioStyle}"/></RadioButtons></controls:StudioSegmentBar>
                 </StackPanel>
               </Grid>
-              <Grid Grid.Row="1" Background="{ThemeResource StudioBorderBrush}"><ProgressBar x:Name="OperationProgress" Height="2" MinHeight="2" Visibility="Collapsed" IsIndeterminate="True" Minimum="0" Maximum="100" AutomationProperties.AutomationId="SorterOperationProgress" /></Grid><win2d:CategoryShareBar x:Name="CategoryShareBar" Grid.Row="2" Height="4" BarHeight="4" Margin="16,8,16,0" />
-              <Grid Grid.Row="4" MinHeight="310" Margin="16,10,16,12" AllowDrop="True" DragOver="OnPageDragOver" DragLeave="OnPageDragLeave" Drop="OnPageDrop">
+              <Border Grid.Row="1" Background="{ThemeResource StudioBorderBrush}" /><win2d:CategoryShareBar x:Name="CategoryShareBar" Grid.Row="2" Height="4" BarHeight="4" Margin="16,8,16,0" />
+              <Grid Grid.Row="4" MinHeight="310" Margin="16,10,16,12">
                 <Border CornerRadius="10" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" Background="{ThemeResource StudioSurfaceInsetBrush}"><win2d:CategoryBlocksCanvas x:Name="VisualizationHost" Tapped="OnVisualizationTapped" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" /></Border>
-                <Border x:Name="SmartEmptyActionPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420" Padding="22,18" CornerRadius="12" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1">
-                  <StackPanel Spacing="12" HorizontalAlignment="Center">
-                    <StackPanel Spacing="4" HorizontalAlignment="Center">
-                      <TextBlock x:Name="SmartEmptyFolderTitle" Text="当前目录已就绪" FontSize="14.5" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360" />
-                      <TextBlock x:Name="SmartEmptyFolderPath" Text="" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360" />
+                <Border x:Name="SmartEmptyActionPanel" Visibility="Collapsed" VerticalAlignment="Center" MaxWidth="390" Margin="12" Padding="14,18" CornerRadius="12" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1">
+                  <StackPanel Spacing="12">
+                    <StackPanel Spacing="4">
+                      <TextBlock x:Name="SmartEmptyFolderTitle" Text="当前目录已就绪" FontSize="14.5" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+                      <TextBlock x:Name="SmartEmptyFolderPath" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextAlignment="Center" TextTrimming="CharacterEllipsis" SizeChanged="OnPathSizeChanged" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                       <Button x:Name="SmartScanNowButton" Style="{StaticResource StudioSecondaryButtonStyle}" Height="34" MinHeight="34" Padding="14,0" Click="OnScan" AutomationProperties.Name="立即扫描当前目录" AutomationProperties.AutomationId="SorterSmartScanButton">
-                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE721;" FontSize="13" /><TextBlock Text="立即扫描当前目录（Space）" FontSize="12.5" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE721;" FontSize="13" /><TextBlock Text="立即扫描" FontSize="12.5" /></StackPanel>
                       </Button>
                       <Button Content="更换目录" Style="{StaticResource StudioCompactButtonStyle}" Height="34" MinHeight="34" Click="OnPickFolder" />
                     </StackPanel>
-                    <TextBlock Text="拖入文件夹或文件自动扫描" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" />
+                    <TextBlock Text="拖入文件夹或文件自动扫描" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
                   </StackPanel>
                 </Border>
                 <Border x:Name="EmptyDropHighlight" BorderBrush="{ThemeResource StudioAccentBrush}" Background="{ThemeResource StudioAccentSubtleBrush}" BorderThickness="2" CornerRadius="10" Opacity="0" IsHitTestVisible="False"><Border HorizontalAlignment="Center" VerticalAlignment="Center" Padding="14,8" CornerRadius="8" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1"><TextBlock Text="松手即载入并自动扫描素材" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource StudioAccentBrush}" /></Border></Border>
@@ -170,7 +209,7 @@
             <InfoBar Grid.Row="2" x:Name="SkippedNotice" IsOpen="False" IsClosable="False" Severity="Warning" Title="已跳过" />
             <InfoBar Grid.Row="3" x:Name="ReviewNotice" IsOpen="False" IsClosable="False" Severity="Warning" Title="需人工确认" />
             <InfoBar Grid.Row="4" x:Name="FileProblemsNotice" IsOpen="False" IsClosable="False" Severity="Warning" Title="部分文件需要核对" />
-            <StackPanel Grid.Row="5" x:Name="ResultSummary" Visibility="Collapsed"><TextBlock Text="统计为识别数，非最终移动数" Foreground="{ThemeResource StudioTextSecondaryBrush}" /></StackPanel>
+            <StackPanel Grid.Row="5" x:Name="ResultSummary" Visibility="Collapsed"><TextBlock Text="统计为识别数，非最终移动数" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" /></StackPanel>
             <StackPanel x:Name="RunningStatePanel" Visibility="Collapsed" />
           </Grid>
         </Grid>

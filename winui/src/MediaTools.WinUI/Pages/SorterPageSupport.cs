@@ -35,7 +35,8 @@ namespace MediaTools.WinUI.Pages
         public static string CreateScanSignature(string root, SorterOptions options, bool openOutput, ToolOptions? tools = null) =>
             string.Join("\n", root.TrimEnd('\\', '/'),
                 options.OrientationMode, options.GroupMode, options.Workers,
-                options.SortByOrientation, options.EnableDirectMl, options.OnnxModelPath,
+                options.SortByOrientation, options.DeleteOriginalsAfterVerify,
+                options.EnableDirectMl, options.OnnxModelPath,
                 openOutput, tools?.FfprobePath, tools?.FfmpegPath);
 
         public static IReadOnlyList<SorterScanGroup> BuildScanGroups(ScanSummary summary)
@@ -58,8 +59,8 @@ namespace MediaTools.WinUI.Pages
                 string Describe(int index) => counts[index].ToString("N0") + " 个 · " + FormatBytes(sizes[index]);
                 if (group.Status == "按方向整理")
                 {
-                    string horizontal = "横版  " + Describe(0), vertical = "竖版  " + Describe(1);
-                    string square = "方版  " + Describe(2), image = "图片  " + Describe(3), attention = "待确认  " + Describe(4);
+                    string horizontal = "横版素材  " + Describe(0), vertical = "竖版素材  " + Describe(1);
+                    string square = "方版素材  " + Describe(2), image = "图片  " + Describe(3), attention = "待确认  " + Describe(4);
                     groups.Add(new SorterScanGroup(group.Name, horizontal, vertical, square, image, string.Empty,
                         string.Join("  ·  ", horizontal, vertical, square, image, attention)));
                     continue;
@@ -289,7 +290,7 @@ namespace MediaTools.WinUI.Pages
         public int RetainedLineCount { get { lock (_gate) return _lines.Count; } }
         public string FirstProblem { get { lock (_gate) return _firstProblem; } }
 
-        public void ReportProgress(SortProgress value)
+        public SorterProgressView ReportProgress(SortProgress value)
         {
             lock (_gate)
             {
@@ -308,6 +309,7 @@ namespace MediaTools.WinUI.Pages
                 else
                     // 进度源未提供整批比例时显示不定条，不从消息文本推算百分比。
                     _pending = new SorterProgressView(_percent, message, true, _counts, _copied);
+                return _pending!;
             }
         }
 
