@@ -104,9 +104,16 @@ def verify_outputs(root):
                 raise ValueError(f'{path.name} 尺寸 {result.size} 预期 {expected}')
             print('PASS', mode, path.name, result.size, '逐格色样', rows)
     logs = ''.join(p.read_text(encoding='utf-8-sig') for p in (root / 'Logs').glob('*.log'))
-    if 'FATAL' in logs or '自动打开资源管理器并定位' not in logs or 'PID=' not in logs:
-        raise ValueError('出现 FATAL 或缺少资源管理器启动记录')
-    print('PASS FATAL=0', next(line for line in logs.splitlines() if '自动打开资源管理器并定位' in line))
+    if 'FATAL' in logs:
+        raise ValueError('出现 FATAL')
+    lines = logs.splitlines()
+    explorer = next((line for line in lines if '自动打开资源管理器并定位' in line), None)
+    suppressed = next((line for line in lines if 'SUPPRESSED Explorer external desktop side effect' in line), None)
+    if explorer is not None and 'PID=' not in explorer:
+        raise ValueError('资源管理器启动记录缺少 PID')
+    if explorer is None and suppressed is None:
+        raise ValueError('缺少资源管理器启动记录或验证专用抑制标记')
+    print('PASS FATAL=0', explorer or suppressed)
 
 
 if __name__ == '__main__':

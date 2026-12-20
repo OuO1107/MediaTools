@@ -11,7 +11,7 @@ using Windows.Storage.Streams;
 
 namespace MediaTools.Windows.PhotoLayout;
 
-public sealed class WicPhotoLayoutExporter
+public sealed class WicPhotoLayoutExporter : IPhotoLayoutRasterExporter
 {
     public const long MaximumFileBytes = 3L * 1024 * 1024;
     private const long MaximumPixels = 40_000_000;
@@ -311,14 +311,4 @@ public sealed class WicPhotoLayoutExporter
         cancellationToken.ThrowIfCancellationRequested();
         await encoder.FlushAsync();
     }
-}
-
-public readonly record struct PhotoLayoutExportResult(int Width, int Height, long Bytes, int Quality);
-
-public sealed class PhotoLayoutExportLimitException(PhotoLayoutExportFormat format, long bytes, long maximumBytes)
-    : IOException($"PNG 成品为 {bytes / 1024d / 1024d:0.##}MB，超过 {maximumBytes / 1024d / 1024d:0.##}MB 上限；未写出成品。")
-{
-    public PhotoLayoutExportFormat Format { get; } = format;
-    public long Bytes { get; } = bytes;
-    public long MaximumBytes { get; } = maximumBytes;
 }

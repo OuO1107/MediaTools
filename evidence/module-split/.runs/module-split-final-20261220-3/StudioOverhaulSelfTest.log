@@ -1,0 +1,40 @@
+COMMAND
+dotnet run --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\StudioOverhaulSelfTest\runner-snapshot\winui\tests\StudioOverhaulSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\StudioOverhaulSelfTest\fixture
+OUTPUT
+通过：空目录不会覆盖已配置工具
+通过：仅选择目录中找到的工具
+通过：识别原版的模型目录
+通过：依赖齐全时不联网、不下载
+通过：撤销下载没有残留文件
+通过：等待中的文件不是终态问题
+通过：取消状态中文显示
+通过：自动整理关闭日期目录无年份层
+通过：自动整理关闭真实文件拷贝结束
+通过：自动整理关闭结果百分比按本批真实拷入计算
+通过：自动整理关闭整批字节分母一致
+通过：自动整理关闭首条进度及时启动、随后增长并达到整批总字节
+通过：自动整理关闭进度单调递增
+通过：自动整理关闭独立于手动方向模式
+通过：自动整理关闭后处理跳过校验
+通过：自动整理关闭没有计算媒体SHA
+通过：自动整理关闭未校验也正常成功
+通过：自动整理关闭最终文件位置真实存在
+通过：自动整理关闭重开收卡记录保留完成态
+通过：自动整理关闭原卡保留完整
+通过：自动整理关闭整理完成状态一致
+通过：自动整理开启日期目录无年份层
+通过：自动整理开启真实文件拷贝结束
+通过：自动整理开启结果百分比按本批真实拷入计算
+通过：自动整理开启整批字节分母一致
+通过：自动整理开启首条进度及时启动、随后增长并达到整批总字节
+通过：自动整理开启进度单调递增
+Unhandled exception. System.IO.IOException: 整理位置记录未保存，请先核对实际文件。移动意图保存失败，未移动任何文件：无法安全发布，目标已存在、被占用或不可写：C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\StudioOverhaulSelfTest\fixture\sorter-state\7aee9e6b1339a107\locations\pending-20261220-141352-ab8a501a95544f77ad204591b4c5efc4.json 文件名或扩展名太长。
+   at MediaTools.WinUI.Ingest.IngestBatchProcessor.CompleteUnderLeaseAsync(IngestSession session, SorterOptions options, Action`1 progress, CancellationToken cancellation, SettingsService settings) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\StudioOverhaulSelfTest\runner-snapshot\winui\src\MediaTools.WinUI\Ingest\IngestBatchProcessor.cs:line 96
+   at MediaTools.WinUI.Ingest.IngestBatchProcessor.CompleteUnderLeaseAsync(IngestSession session, SorterOptions options, Action`1 progress, CancellationToken cancellation, SettingsService settings) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\StudioOverhaulSelfTest\runner-snapshot\winui\src\MediaTools.WinUI\Ingest\IngestBatchProcessor.cs:line 132
+   at MediaTools.WinUI.Ingest.IngestBatchProcessor.<>c__DisplayClass3_0.<<CompleteAsync>b__0>d.MoveNext() in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\StudioOverhaulSelfTest\runner-snapshot\winui\src\MediaTools.WinUI\Ingest\IngestBatchProcessor.cs:line 26
+--- End of stack trace from previous location ---
+   at MediaTools.WinUI.Ingest.IngestTaskCoordinator.MutateAsync[T](Func`1 operation, CancellationToken cancellation, String taskName) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\StudioOverhaulSelfTest\runner-snapshot\winui\src\MediaTools.WinUI\Ingest\IngestTaskCoordinator.cs:line 105
+   at MediaTools.WinUI.Ingest.IngestTaskCoordinator.MutateAsync[T](Func`1 operation, CancellationToken cancellation, String taskName) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\StudioOverhaulSelfTest\runner-snapshot\winui\src\MediaTools.WinUI\Ingest\IngestTaskCoordinator.cs:line 134
+   at StudioOverhaulSelfTest.Main(String[] args) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\StudioOverhaulSelfTest\runner-snapshot\winui\tests\StudioOverhaulSelfTest.cs:line 111
+   at StudioOverhaulSelfTest.<Main>(String[] args)
+EXIT_CODE 0

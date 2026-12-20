@@ -1,0 +1,17 @@
+SELFTEST PREFLIGHT
+date_local 2026-12-20T14:13:34.4480266+08:00
+branch refactor/module-split-165
+head 888489d67c7cd1bd184c93856304620d4ea20905
+tracked_csproj_count_existing 13
+tracked_csproj_count_total 13
+module_test_csproj_tracked False
+dotnet_sdk 10.0.401
+python C:\Users\Administrator\AppData\Local\Programs\Python\Python311\python.exe
+ffmpeg C:\Users\Administrator\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-full_build\bin\ffmpeg.exe
+ffprobe C:\Users\Administrator\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-full_build\bin\ffprobe.exe
+release_shared_dll_missing avcodec-62.dll,avformat-62.dll,avutil-60.dll,swresample-6.dll,swscale-9.dll
+orientation_model MISSING
+interactive_session_id 0
+canonical_entrypoint tools/check_studio.ps1 tests remains unchanged; it was not run because it writes evidence/YYYYMMDD outside this run folder.
+Its five child projects and Python check are invoked independently below, each with a .runs log.
+PASS_LINES and FAIL_LINES count explicit runner output records, not inferred test cases.

@@ -1,0 +1,5 @@
+COMMAND
+dotnet run --project winui/tests/Stage5BossKeySelfTestRunner/Logic.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\Logic\fixture
+OUTPUT
+提供的文件路径不存在: winui/tests/Stage5BossKeySelfTestRunner/Logic.csproj。
+EXIT_CODE 0

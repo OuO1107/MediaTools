@@ -1,0 +1,19 @@
+﻿14:39:36.252 [INFO] [WinUI] 安全模式：无
+14:39:36.647 [INFO] [WinUI] 窗口表面：纯色（Mica/SystemBackdrop 已禁用）
+14:39:36.647 [INFO] [WinUI] 窗口装饰：噪点层已禁用
+14:39:36.647 [INFO] [WinUI] 窗口装饰：CommandOverlay 改用实色（Acrylic 已移除）
+14:39:36.647 [INFO] [WinUI] 窗口装饰：ThemeShadow/BrushTransition 已移除
+14:39:36.868 [INFO] [WinUI] 主题切换：Light/Light
+14:39:36.926 [INFO] [WinUI] 应用启动；托盘=False
+14:39:37.357 [INFO] [WinUI] 首帧已显示：解除cloak=ok DWM_CLOAKED=0
+14:39:37.358 [INFO] [WinUI] 窗口状态[first-frame] hwnd=0x5917F8 root=0x5917F8 owner=0x0 visible=True iconic=False cloaked=0 style=0x14CF0000 ex=0x100 rect=38,38,2048,1448 client=1988x1399
+14:39:37.784 [WARN] [照片拼版] 跳过 13-broken.jpg：
+14:39:38.366 [INFO] [WinUI] 窗口状态[first-frame+1s] hwnd=0x5917F8 root=0x5917F8 owner=0x0 visible=True iconic=False cloaked=0 style=0x14CF0000 ex=0x100 rect=38,38,2048,1448 client=1988x1399
+14:39:39.032 [INFO] [照片拼版] 混合导入 Landscape，保留 9 张
+14:39:39.325 [WARN] [照片拼版] 跳过 13-broken.jpg：
+14:39:39.897 [INFO] [照片拼版] 混合导入 Portrait，保留 3 张
+14:39:39.978 [WARN] [照片拼版] 跳过 13-broken.jpg：
+14:39:40.546 [INFO] [照片拼版] 混合导入 Both，保留 12 张
+14:39:44.569 [INFO] [WinUI] 托盘图标创建失败；窗口不会隐藏，关闭窗口将正常退出。（0x80131509）
+14:39:52.723 [INFO] [照片拼版] SUPPRESSED Explorer external desktop side effect
+14:39:56.058 [INFO] [WinUI] 应用正常退出

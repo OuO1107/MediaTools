@@ -1,0 +1,5 @@
+COMMAND
+dotnet run --project winui/tests/LutSplitReworkSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165 C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\LutSplitReworkSelfTest-evidence C:\Users\Administrator\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-full_build\bin\ffmpeg.exe
+OUTPUT
+提供的文件路径不存在: winui/tests/LutSplitReworkSelfTest.csproj。
+EXIT_CODE 0

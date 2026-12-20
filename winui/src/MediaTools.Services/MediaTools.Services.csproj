@@ -86,6 +86,10 @@
     <Compile Include="Lut\LutSplitService.cs" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="PhotoLayout\PhotoLayoutStateStore.cs" />
+    <Compile Include="PhotoLayout\PhotoLayoutWorkspace.cs" />
+    <Compile Include="PhotoLayout\PhotoLayoutExportWorkflow.cs" />
+    <Compile Include="PhotoLayout\PhotoLayoutFaultBoundary.cs" />
     <Compile Include="PhotoLayout\PhotoLayoutPhoto.cs" />
     <Compile Include="PhotoLayout\PhotoLayoutEngine.cs" />
     <Compile Include="PhotoLayout\PhotoLayoutExportSettings.cs" />

@@ -20,7 +20,70 @@ public sealed partial class PhotoLayoutPage
 {
     private static bool IsVerificationRun => AppPaths.IsTestIsolationEnabled
         && Environment.GetEnvironmentVariable("MEDIATOOLS_PHOTO_LAYOUT_VERIFY") == "1";
-    private ImportChoice _testChoice;
+    private string? _faultProbeDirectory;
+    private int _faultProbeStarted;
+    private int _faultProbeInjected;
+    private PhotoLayoutImportChoice _testChoice;
+
+    private void InstallFaultProbe()
+    {
+        if (!AppPaths.IsTestIsolationEnabled) return;
+        string[] arguments = Environment.GetCommandLineArgs();
+        for (int index = 0; index < arguments.Length; index++)
+        {
+            if (!string.Equals(arguments[index], "--verify-photo-layout-fault", StringComparison.OrdinalIgnoreCase)
+                || index + 1 >= arguments.Length) continue;
+            string directory = arguments[index + 1];
+            if (!Path.IsPathFullyQualified(directory)) return;
+            directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+            if (string.Equals(directory, AppPaths.TestRoot, StringComparison.OrdinalIgnoreCase))
+                _faultProbeDirectory = directory;
+            break;
+        }
+    }
+
+    private async Task VerifyFaultIsolationAsync()
+    {
+        string directory = _faultProbeDirectory!;
+        Directory.CreateDirectory(directory);
+        Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE", "photolayout");
+        Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH", Path.Combine(directory, "fault-prompt.png"));
+        try
+        {
+            LogFaultProbe(directory, "START");
+            await Task.Delay(300);
+            OnLayoutModeClick(GridButton, new RoutedEventArgs());
+            await Task.Delay(450);
+            await TestScreenshotCapture.CaptureElementAsync("photolayout", XamlRoot.Content);
+            bool prompt = !string.IsNullOrWhiteSpace(Feedback.Text)
+                && Feedback.Text.Contains("PHOTO_LAYOUT_FAULT_PROBE", StringComparison.Ordinal);
+            LogFaultProbe(directory, prompt ? "PROMPT_PRESENT" : "PROMPT_MISSING");
+            if (!prompt) throw new InvalidDataException("故障隔离提示未出现");
+            if (!File.Exists(Path.Combine(directory, "fault-prompt.png")))
+                throw new InvalidDataException("故障提示截图未生成");
+            if (Shell?.NavigateTo("home") != true) throw new InvalidOperationException("返回首页失败");
+            await Task.Delay(750);
+            Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE", "home");
+            Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH", Path.Combine(directory, "after-navigation.png"));
+            await TestScreenshotCapture.CaptureAsync("home");
+            if (!File.Exists(Path.Combine(directory, "after-navigation.png")))
+                throw new InvalidDataException("导航后页面截图未生成");
+            MediaTools.Core.Logging.AppLog.Flush();
+            LogFaultProbe(directory, "LOG_FLUSH_REQUESTED");
+            File.WriteAllText(Path.Combine(directory, "fault-result.txt"), "PASS_PHOTO_LAYOUT_FAULT" + Environment.NewLine);
+        }
+        catch (Exception error)
+        {
+            LogFaultProbe(directory, "FAIL " + error);
+            File.WriteAllText(Path.Combine(directory, "fault-result.txt"), "FAIL_PHOTO_LAYOUT_FAULT" + Environment.NewLine + error);
+            Environment.ExitCode = 1;
+        }
+        finally { Application.Current.Exit(); }
+    }
+
+    private static void LogFaultProbe(string directory, string message)
+        => File.AppendAllText(Path.Combine(directory, "fault-probe.log"), $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
+
     private static string Evidence(string name) => Path.Combine(AppPaths.TestRoot, name);
 
     private static void LogCheck(string message) => File.AppendAllText(Evidence("verify.log"),
@@ -46,7 +109,7 @@ public sealed partial class PhotoLayoutPage
         try
         {
             await Task.Delay(350);
-            if (_testChoice == ImportChoice.Landscape) await ScreenshotAsync("mixed", dialog);
+            if (_testChoice == PhotoLayoutImportChoice.Landscape) await ScreenshotAsync("mixed", dialog);
             Button selected = choices.Children.OfType<Button>().Single(button => Equals(button.Tag, _testChoice));
             LogCheck("点击 " + selected.Content);
             ((IInvokeProvider)new ButtonAutomationPeer(selected)).Invoke();
@@ -61,13 +124,13 @@ public sealed partial class PhotoLayoutPage
             await Task.Delay(650);
             LogCheck($"WinUI {typeof(PhotoLayoutPage).Assembly.GetName().Version} {ActualTheme} PID={Environment.ProcessId}");
             string fixture = TestPhotoFixture() ?? throw new InvalidDataException("缺少照片夹具");
-            foreach (ImportChoice choice in new[] { ImportChoice.Landscape, ImportChoice.Portrait, ImportChoice.Both })
+            foreach (PhotoLayoutImportChoice choice in new[] { PhotoLayoutImportChoice.Landscape, PhotoLayoutImportChoice.Portrait, PhotoLayoutImportChoice.Both })
             {
                 _testChoice = choice;
                 await ImportPathsAsync([fixture]);
-                Check(_landscape.Count == (choice == ImportChoice.Portrait ? 0 : 9)
-                    && _portrait.Count == (choice == ImportChoice.Landscape ? 0 : 3)
-                    && _landscape.All(p => !IsPortrait(p)) && _portrait.All(IsPortrait)
+                Check(_landscape.Count == (choice == PhotoLayoutImportChoice.Portrait ? 0 : 9)
+                    && _portrait.Count == (choice == PhotoLayoutImportChoice.Landscape ? 0 : 3)
+                    && _landscape.All(p => p.PixelHeight <= p.PixelWidth) && _portrait.All(p => p.PixelHeight > p.PixelWidth)
                     && _visuals.Count == Photos.Count && _visuals.Values.All(v => v.Image.Source is not null),
                     $"{choice}: 横={_landscape.Count} 竖={_portrait.Count} 预览={_visuals.Count} {Feedback.Text}");
             }
@@ -127,18 +190,18 @@ public sealed partial class PhotoLayoutPage
         await ScreenshotAsync("portrait");
         await VerifyDragAsync(5);
         Check(_landscape.Select(photo => photo.Id).SequenceEqual(other), "竖图换位后横组 ID 和顺序完全一致");
-        var saved = LoadState();
-        Check(LoadLayoutState() == _layout && saved.Select(p => p.Id).SequenceEqual(AllPhotos.Select(p => p.Id)),
+        var saved = _workspace.ReadSavedPhotoIds();
+        Check(_workspace.ReadSavedLayout() == _layout && saved.SequenceEqual(AllPhotos.Select(p => p.Id)),
             "再读存档，方向、模式、设置及两组顺序一致");
     }
 
-    private Point At(PhotoLayoutPhoto photo, double fraction = 0.5) =>
+    private Point At(IPhotoLayoutTile photo, double fraction = 0.5) =>
         new((photo.X + photo.Width * fraction - _originX) * _zoom, (photo.Y + photo.Height * fraction - _originY) * _zoom);
 
     private async Task VerifyDragAsync(int number)
     {
         await Task.Delay(150);
-        PhotoLayoutPhoto[] before = Photos.ToArray();
+        IPhotoLayoutTile[] before = Photos.ToArray();
         var first = before[0];
         var start = At(first);
         var end = At(before[^1], 0.8);
@@ -148,7 +211,7 @@ public sealed partial class PhotoLayoutPage
             $"按下点命中 {Path.GetFileName(first.SourcePath)}");
         int releaseCount = 0;
         bool clearBeforeCaptureLost = false;
-        int historyCount = _undoHistory.Count;
+        int historyCount = _workspace.UndoCount;
         // 独立桌面没有系统输入光标，用实际控件的坐标回放，并在释放时同步重入捕获丢失。
         uint id = (uint)number;
         void Release()
@@ -162,8 +225,8 @@ public sealed partial class PhotoLayoutPage
             UpdateDrag(_drag!, new Point(start.X + (end.X - start.X) * step / 6, start.Y + (end.Y - start.Y) * step / 6));
         Check(_insertionMarker.Visibility == Visibility.Visible && Photos.SequenceEqual(before), "预览期间数组顺序未变");
         FinishDrag(end);
-        Check(clearBeforeCaptureLost && releaseCount == 1 && _undoHistory.Count == historyCount + 1,
-            $"松手同步重入 CaptureLost，释放 {releaseCount} 次，提交 {_undoHistory.Count - historyCount} 次");
+        Check(clearBeforeCaptureLost && releaseCount == 1 && _workspace.UndoCount == historyCount + 1,
+            $"松手同步重入 CaptureLost，释放 {releaseCount} 次，提交 {_workspace.UndoCount - historyCount} 次");
         Check(_drag is null && Photos.SequenceEqual(before.Skip(1).Append(first)),
             $"{_layout.Mode} 换位 {number}：{string.Join(",", Photos.Select(p => Path.GetFileNameWithoutExtension(p.SourcePath)))}");
     }
@@ -213,8 +276,7 @@ public sealed partial class PhotoLayoutPage
         Check(paths.Length == 2, $"{_layout.Mode} 导出 {paths.Length} 张 · {Feedback.Text}");
         for (int i = 0; i < 2; i++)
         {
-            var photos = i == 0 ? _landscape : _portrait;
-            var expected = PhotoLayoutBatchPlanner.ApplyLayout(photos.Select(p => p.CopyForExport(_layout.Mode)).ToArray(), Options);
+            var expected = _workspace.PrepareExport().GetBounds(i);
             var (width, height) = await WicImageProbe.ReadAsync(paths[i], default);
             Check(width == 1200 && height == (int)Math.Round(expected.Height),
                 $"{_layout.Mode} {Path.GetFileName(paths[i])} {width}x{height} 预期 1200x{expected.Height:0}");

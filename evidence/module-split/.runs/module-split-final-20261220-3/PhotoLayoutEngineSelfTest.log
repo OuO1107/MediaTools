@@ -1,0 +1,5 @@
+COMMAND
+dotnet run --project winui/tests/PhotoLayoutEngineSelfTest.csproj -c Release --
+OUTPUT
+提供的文件路径不存在: winui/tests/PhotoLayoutEngineSelfTest.csproj。
+EXIT_CODE 0

@@ -1,0 +1,10 @@
+dotnet run --project winui/tests/WatermarkWicSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.baseline-quick\data\WatermarkWicSelfTest
+通过 透明水印尺寸
+通过 拒绝错误水印 底图.png
+通过 拒绝错误水印 空白.png
+通过 拒绝错误水印 横拍.jpg
+Unhandled exception. System.Runtime.InteropServices.COMException (0x80070520)
+   at WatermarkWicSelfTest.CreateAsync(String path, Boolean logo, Boolean invisible, Boolean photo) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.tmp-baseline\winui\tests\WatermarkWicSelfTest.cs:line 38
+   at WatermarkWicSelfTest.Main() in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.tmp-baseline\winui\tests\WatermarkWicSelfTest.cs:line 71
+   at WatermarkWicSelfTest.<Main>()
+exit=-532462766

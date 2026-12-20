@@ -1,0 +1,6 @@
+RunId module-split-final-20261220-1
+Command pwsh.exe -NoLogo -NoProfile -NonInteractive -File evidence/module-split/run-self-tests.ps1 -RunId module-split-final-20261220-1
+Exit code 1
+Cause harness exception in Invoke-RecordedCase because StudioOverhaul's evidence snapshot had already created the case directory. A second New-Item without -Force failed before that runner started.
+The completed per-runner .log files in this directory are retained. This incomplete pass is not a final aggregate.
+Recovery harness change New-Item for case and temp directories uses -Force. The complete rerun uses a new RunId.

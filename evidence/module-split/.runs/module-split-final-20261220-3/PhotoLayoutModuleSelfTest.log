@@ -1,0 +1,5 @@
+COMMAND
+dotnet run --project winui/tests/PhotoLayoutModuleSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\PhotoLayoutModuleSelfTest\fixture\module-fixtures
+OUTPUT
+提供的文件路径不存在: winui/tests/PhotoLayoutModuleSelfTest.csproj。
+EXIT_CODE 0

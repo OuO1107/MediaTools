@@ -1,0 +1,17 @@
+DOTNET_COMMAND=dotnet build winui/MediaTools.WinUI.sln -c Release -p:Platform=x64 -m:1 --nologo -v minimal
+ASIA_SHANGHAI_START=2026-12-20T14:29:00.2273131+08:00
+  正在确定要还原的项目…
+  所有项目均是最新的，无法还原。
+  MediaTools.Shared -> C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\src\MediaTools.Shared\bin\x64\Release\net10.0\MediaTools.Shared.dll
+  MediaTools.Services -> C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\src\MediaTools.Services\bin\x64\Release\net10.0\MediaTools.Services.dll
+  MediaTools.Windows -> C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\src\MediaTools.Windows\bin\x64\Release\net10.0-windows10.0.26100.0\MediaTools.Windows.dll
+  MediaTools.BossKeyAgent -> C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\src\MediaTools.BossKeyAgent\bin\x64\Release\net10.0-windows10.0.26100.0\win-x64\MediaTools.BossKeyAgent.dll
+  MediaTools.WinUI -> C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\src\MediaTools.WinUI\bin\x64\Release\net10.0-windows10.0.26100.0\win-x64\MediaTools.WinUI.dll
+
+已成功生成。
+    0 个警告
+    0 个错误
+
+已用时间 00:00:44.99
+EXIT_CODE=0
+FILE_VERSION=1.0.65.0 PRODUCT_VERSION=1.0.65+888489d67c7cd1bd184c93856304620d4ea20905 SHA256=3B3367F9838C4C3C577A89C300C5EF114A057251F796A82C5BEB5232241256FC

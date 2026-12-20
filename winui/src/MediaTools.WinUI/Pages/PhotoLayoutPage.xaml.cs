@@ -4,9 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Numerics;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Core;
@@ -40,38 +38,27 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private FileOpenPicker PhotoPicker()
     {
         var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
-        foreach (string extension in ImageExtensions) picker.FileTypeFilter.Add(extension);
+        foreach (string extension in _workspace.ImageExtensions) picker.FileTypeFilter.Add(extension);
         return picker;
     }
 
     private FolderPicker PhotoFolderPicker() => new(XamlRoot.ContentIslandEnvironment.AppWindowId);
     private const int PreviewWidth = 1600;
-    private static readonly string[] ImageExtensions = [".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif"];
-    private static readonly Regex NaturalParts = new(@"(\d+)", RegexOptions.CultureInvariant);
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-    private const int MaximumHistoryItems = 80;
-    private readonly List<PhotoLayoutPhoto> _landscape = [];
-    private readonly List<PhotoLayoutPhoto> _portrait = [];
-    private List<PhotoLayoutPhoto> Photos => _layout.Portrait ? _portrait : _landscape;
-    private IEnumerable<PhotoLayoutPhoto> AllPhotos => _landscape.Concat(_portrait);
-    private bool HasBoth => _landscape.Count > 0 && _portrait.Count > 0;
+    private readonly IPhotoLayoutWorkspace _workspace;
+    private readonly PhotoLayoutFaultBoundary _faultBoundary;
+    private IReadOnlyList<IPhotoLayoutTile> _landscape => _workspace.Landscape;
+    private IReadOnlyList<IPhotoLayoutTile> _portrait => _workspace.Portrait;
+    private IReadOnlyList<IPhotoLayoutTile> Photos => _workspace.Photos;
+    private IEnumerable<IPhotoLayoutTile> AllPhotos => _workspace.AllPhotos;
+    private bool HasBoth => _workspace.HasBoth;
     private readonly Dictionary<Guid, PhotoVisual> _visuals = [];
     private readonly Border _paper = new() { IsHitTestVisible = false };
     private readonly Border _insertionMarker = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-    private readonly record struct LayoutState(PhotoLayoutOrientation Mode, bool Portrait, int Gap, int Rows, int Columns);
-    private sealed record Snapshot(LayoutState Layout, PhotoLayoutPhoto[] Photos);
-    private readonly List<string> _undoHistory = [];
-    private readonly List<string> _redoHistory = [];
     private readonly List<WatermarkSourceEntry> _watermarkSources = [];
-    private readonly WicPhotoLayoutExporter _exporter = new();
-    private readonly string _statePath = Path.Combine(AppPaths.AppFolder, "photo-layout.json");
-    private readonly string _watermarkStatePath = Path.Combine(AppPaths.AppFolder, "photo-layout-watermark.json");
-    private readonly string _exportSettingsPath = Path.Combine(AppPaths.AppFolder, "photo-layout-export-settings.json");
-    private readonly string _orientationStatePath = Path.Combine(AppPaths.AppFolder, "photo-layout-orientation.json");
-    private readonly PhotoLayoutWatermark _watermark;
-    private PhotoLayoutExportSettings _exportSettings = new();
-    private LayoutState _layout;
-    private PhotoLayoutOptions Options => new(_layout.Mode, _exportSettings.OutputWidth, _layout.Gap, _layout.Rows, _layout.Columns);
+    private PhotoLayoutModeState _layout => _workspace.Layout;
+    private PhotoLayoutOptions Options => _workspace.Options;
+    private PhotoLayoutExportSettings ExportSettings => _workspace.GetExportSettings();
+    private PhotoLayoutWatermark Watermark => _workspace.GetWatermark();
     private PhotoLayoutBounds _bounds;
     private Guid? _panPhotoId;
     private bool _syncingLayout;
@@ -95,7 +82,6 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private int _watermarkPixelHeight;
 
     private enum DragKind { MovePhoto, PanImage, PanCanvas }
-    private enum ImportChoice { Cancel, Landscape, Portrait, Both }
     private sealed record WatermarkSourceEntry(string Label, string Path, double Opacity);
     private sealed record ExportFormatEntry(string Label, PhotoLayoutExportFormat Format);
 
@@ -109,7 +95,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private sealed record PhotoLayoutDragState(UIElement Source, uint PointerId, DragKind Kind, Point StartCanvas,
-        PhotoLayoutPhoto? Photo, double StartX, double StartY, string StartSnapshot, Action ReleaseCapture)
+        IPhotoLayoutTile? Photo, double StartX, double StartY, string StartSnapshot, Action ReleaseCapture)
     {
         internal bool Moved { get; set; }
     }
@@ -118,28 +104,32 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     public PhotoLayoutPage()
     {
-        _watermark = LoadWatermarkState();
-        _exportSettings = LoadExportSettings();
+        _workspace = new PhotoLayoutWorkspace(new WicPhotoLayoutExporter(),
+            static (path, token) => WicImageProbe.ReadAsync(path, token));
+        _faultBoundary = new PhotoLayoutFaultBoundary(
+            static (operation, error) => MediaTools.Core.Logging.AppLog.Warn("照片拼版故障隔离", operation, error),
+            ShowFailure);
+        _workspace.RestorePreferences();
         _exportSettingsSyncing = true;
         InitializeComponent();
+        InstallFaultProbe();
         UiErrorBlackBox.Attach(this, "照片拼版");
         _watermarkSaveTimer = this.DispatcherQueue.CreateTimer();
         _watermarkSaveTimer.Interval = TimeSpan.FromMilliseconds(250);
         _watermarkSaveTimer.IsRepeating = false;
         _watermarkSaveTimer.Tick += (_, _) => SaveWatermarkState();
         Loaded += OnPageLoaded;
-        Unloaded += (_, _) =>
+        Unloaded += (_, _) => _faultBoundary.Run("离开拼版页时操作未完成", () =>
         {
             CancelDrag();
             if (_watermarkSaveTimer.IsRunning) SaveWatermarkState();
-        };
+        });
         AddHandler(UIElement.DragOverEvent, new DragEventHandler(OnDragOver), true);
         AddHandler(UIElement.DropEvent, new DragEventHandler(OnDrop), true);
         LayoutCanvas.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(OnCanvasWheel), true);
         Root.SizeChanged += OnRootSizeChanged;
         NavigationCacheMode = NavigationCacheMode.Required;
-        _layout = LoadLayoutState();
-        SetPhotos(LoadState());
+        _workspace.RestoreCanvas();
         LoadExportSettingsControls();
         LoadWatermarkSources();
         WatermarkPreview.SizeChanged += OnWatermarkPreviewSizeChanged;
@@ -150,8 +140,11 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private async void OnPageLoaded(object sender, RoutedEventArgs args)
     {
-        if (!_watermarkControlsInitialized) InitializeWatermarkControls();
-        await GuardAsync(LoadPageAsync);
+        await _faultBoundary.RunAsync("无法打开照片拼版页", async () =>
+        {
+            if (!_watermarkControlsInitialized) InitializeWatermarkControls();
+            await LoadPageAsync();
+        });
     }
 
     private void InitializeWatermarkControls()
@@ -173,14 +166,20 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs args)
-    {
-        base.OnNavigatedTo(args);
-        _pendingImport = args.Parameter as string[];
-        if (IsLoaded) _ = GuardAsync(LoadPageAsync);
-    }
+        => _faultBoundary.Run("无法进入照片拼版页", () =>
+        {
+            base.OnNavigatedTo(args);
+            _pendingImport = args.Parameter as string[];
+            if (IsLoaded) _ = GuardAsync(LoadPageAsync);
+        });
 
     private async Task LoadPageAsync()
     {
+        if (_faultProbeDirectory is not null)
+        {
+            if (Interlocked.Exchange(ref _faultProbeStarted, 1) == 0) await VerifyFaultIsolationAsync();
+            return;
+        }
         string[]? paths = _pendingImport;
         _pendingImport = null;
         if (IsVerificationRun)
@@ -196,121 +195,27 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         if (missing > 0) Feedback.Text = $"有 {missing} 张原图找不到了，点击照片可重新定位。";
     }
 
-    private async Task GuardAsync(Func<Task> action, string failure = "操作未完成")
-    {
-        try { await action(); }
-        catch (Exception error) { ReportFailure(failure, error); }
-    }
+    private Task GuardAsync(Func<Task> action, string failure = "操作未完成")
+        => _faultBoundary.RunAsync(failure, action);
 
     private void ReportFailure(string message, Exception? error = null)
     {
-        Feedback.Text = error is null ? message : $"{message}：{error.Message}";
+        ShowFailure(message, error);
+        if (error is not null) MediaTools.Core.Logging.AppLog.Warn("照片拼版", $"{message}：{error.Message}", error);
+    }
+
+    private void ShowFailure(string message, Exception? error)
+    {
+        if (Feedback is not null) Feedback.Text = error is null ? message : $"{message}：{error.Message}";
         Shell?.ShowToast(message, ToastSeverity.Warning, error?.Message ?? string.Empty);
-        if (error is not null) MediaTools.Core.Logging.AppLog.Warn("照片拼版", Feedback.Text, error);
     }
 
-    private static List<PhotoLayoutPhoto> LoadState()
-    {
-        string path = Path.Combine(AppPaths.AppFolder, "photo-layout.json");
-        if (!File.Exists(path)) return [];
-        try
-        {
-            return PhotoLayoutJsonStore.Load<List<PhotoLayoutPhoto>>(path, 32 * 1024 * 1024, JsonOptions)?
-                .Where(photo => photo is not null && photo.Id != Guid.Empty && !string.IsNullOrWhiteSpace(photo.SourcePath)
-                    && photo.PixelWidth > 0 && photo.PixelHeight > 0)
-                .DistinctBy(photo => photo.Id).ToList() ?? [];
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "画布状态读取失败：" + error.Message);
-            return [];
-        }
-    }
-
-    private static bool IsPortrait(PhotoLayoutPhoto photo) => photo.PixelHeight > photo.PixelWidth;
-
-    private void SetPhotos(IEnumerable<PhotoLayoutPhoto> photos)
-    {
-        _landscape.Clear();
-        _portrait.Clear();
-        foreach (PhotoLayoutPhoto photo in photos)
-            (IsPortrait(photo) ? _portrait : _landscape).Add(photo);
-        if (!HasBoth) _layout = _layout with { Portrait = _portrait.Count > 0 };
-        _panPhotoId = null;
-    }
-
-    private LayoutState LoadLayoutState()
-    {
-        if (!File.Exists(_orientationStatePath)) return default;
-        try
-        {
-            JsonElement value = PhotoLayoutJsonStore.Load<JsonElement>(_orientationStatePath, 1024, JsonOptions);
-            // 旧版方向文件只有一个枚举值，照片仍沿用原来的列表格式。
-            LayoutState saved = value.ValueKind == JsonValueKind.Number
-                ? new(value.Deserialize<PhotoLayoutOrientation>(), false, 0, 0, 0)
-                : value.Deserialize<LayoutState>();
-            return new(Enum.IsDefined(saved.Mode) ? saved.Mode : PhotoLayoutOrientation.Horizontal, saved.Portrait,
-                Math.Clamp(saved.Gap, 0, 1000), Math.Clamp(saved.Rows, 0, 2000), Math.Clamp(saved.Columns, 0, 2000));
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "拼版设置读取失败：" + error.Message);
-            return default;
-        }
-    }
-
-    private static PhotoLayoutWatermark LoadWatermarkState()
-    {
-        string path = Path.Combine(AppPaths.AppFolder, "photo-layout-watermark.json");
-        if (!File.Exists(path)) return new();
-        try
-        {
-            PhotoLayoutWatermark settings = PhotoLayoutJsonStore.Load<PhotoLayoutWatermark>(path, 1024 * 1024, JsonOptions) ?? new();
-            settings.Normalize();
-            return settings;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "水印设置读取失败：" + error.Message);
-            return new();
-        }
-    }
-
-    private PhotoLayoutExportSettings LoadExportSettings()
-    {
-        if (!File.Exists(_exportSettingsPath)) return new() { OpenOutputFolder = true };
-        try
-        {
-            PhotoLayoutExportSettings settings = PhotoLayoutJsonStore.Load<PhotoLayoutExportSettings>(
-                _exportSettingsPath, 1024 * 1024, JsonOptions) ?? new();
-            settings.Normalize();
-            return settings;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "导出设置读取失败：" + error.Message);
-            return new();
-        }
-    }
-
-    private void SaveExportSettings()
-    {
-        try
-        {
-            _exportSettings.Normalize();
-            if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_exportSettingsPath))
-                throw new IOException("测试隔离模式禁止写入测试目录外的导出设置。");
-            PhotoLayoutJsonStore.SaveAtomic(_exportSettingsPath, _exportSettings, JsonOptions);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        {
-            Feedback.Text = "导出设置未能自动保存：" + error.Message;
-            Shell?.ShowToast("拼版导出设置未能保存。", ToastSeverity.Error, error.Message);
-        }
-    }
+    private void SaveExportSettings() => SaveWithFeedback(_workspace.SaveExportSettings,
+        "导出设置未能自动保存", "拼版导出设置未能保存。");
 
     private void LoadExportSettingsControls()
     {
+        PhotoLayoutExportSettings settings = ExportSettings;
         _exportSettingsSyncing = true;
         ExportFormat.ItemsSource = new[]
         {
@@ -319,27 +224,31 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         };
         ExportFormat.DisplayMemberPath = nameof(ExportFormatEntry.Label);
         ExportFormat.SelectedItem = ((ExportFormatEntry[])ExportFormat.ItemsSource)
-            .First(entry => entry.Format == _exportSettings.Format);
-        MaximumFileSize.Value = _exportSettings.MaximumFileSizeMegabytes;
-        ExportPpi.Value = _exportSettings.Ppi;
-        ExportWidth.Value = _exportSettings.OutputWidth;
-        TransparentBackgroundCheck.IsChecked = _exportSettings.TransparentBackground;
-        OpenOutputFolderCheck.IsChecked = _exportSettings.OpenOutputFolder;
+            .First(entry => entry.Format == settings.Format);
+        MaximumFileSize.Value = settings.MaximumFileSizeMegabytes;
+        ExportPpi.Value = settings.Ppi;
+        ExportWidth.Value = settings.OutputWidth;
+        TransparentBackgroundCheck.IsChecked = settings.TransparentBackground;
+        OpenOutputFolderCheck.IsChecked = settings.OpenOutputFolder;
         _exportSettingsSyncing = false;
         UpdateExportSettingsPresentation();
     }
 
     private void UpdateExportSettingsPresentation()
+        => _faultBoundary.Run("更新拼版导出设置视图", UpdateExportSettingsPresentationCore);
+
+    private void UpdateExportSettingsPresentationCore()
     {
         if (ExportSummary is null) return;
-        string format = _exportSettings.Format == PhotoLayoutExportFormat.Png ? "PNG" : "JPG";
-        string width = _exportSettings.OutputWidth == 0 ? "原图宽度" : $"宽 {_exportSettings.OutputWidth}px";
-        ExportSummary.Text = $"{format} · {width} · 单张上限 {_exportSettings.MaximumFileSizeMegabytes:0.##}MB";
-        TransparentBackgroundCheck.IsEnabled = _exportSettings.Format == PhotoLayoutExportFormat.Png && !_busy;
-        string colorLabel = _exportSettings.BackgroundColorHex == "#000000" ? "黑色" : _exportSettings.BackgroundColorHex;
+        PhotoLayoutExportSettings settings = ExportSettings;
+        string format = settings.Format == PhotoLayoutExportFormat.Png ? "PNG" : "JPG";
+        string width = settings.OutputWidth == 0 ? "原图宽度" : $"宽 {settings.OutputWidth}px";
+        ExportSummary.Text = $"{format} · {width} · 单张上限 {settings.MaximumFileSizeMegabytes:0.##}MB";
+        TransparentBackgroundCheck.IsEnabled = settings.Format == PhotoLayoutExportFormat.Png && !_busy;
+        string colorLabel = settings.BackgroundColorHex == "#000000" ? "黑色" : settings.BackgroundColorHex;
         BackgroundColorButton.Content = $"背景颜色  {colorLabel}";
-        _paper.Background = new SolidColorBrush(_exportSettings.Format == PhotoLayoutExportFormat.Png && _exportSettings.TransparentBackground
-            ? global::Microsoft.UI.Colors.Transparent : ParseBackgroundColor(_exportSettings.BackgroundColorHex));
+        _paper.Background = new SolidColorBrush(settings.Format == PhotoLayoutExportFormat.Png && settings.TransparentBackground
+            ? global::Microsoft.UI.Colors.Transparent : ParseBackgroundColor(settings.BackgroundColorHex));
         string? outputDirectory = CurrentOutputDirectory();
         OutputDirectoryText.Text = outputDirectory is null ? "导入后自动设为“拼版输出”" : outputDirectory;
         ToolTipService.SetToolTip(OutputDirectoryText, outputDirectory);
@@ -350,20 +259,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private string? CurrentImportDirectorySummary(out string fullTooltip)
-    {
-        string[] dirs = AllPhotos
-            .Select(photo => Path.GetDirectoryName(photo.SourcePath) ?? string.Empty)
-            .Where(dir => !string.IsNullOrWhiteSpace(dir))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        if (dirs.Length == 0)
-        {
-            fullTooltip = string.Empty;
-            return null;
-        }
-        fullTooltip = string.Join(Environment.NewLine, dirs);
-        return dirs.Length == 1 ? dirs[0] : $"{dirs[0]} 等 {dirs.Length} 个目录";
-    }
+        => _workspace.GetImportDirectorySummary(out fullTooltip);
 
     private void UpdateImportDirectoryPresentation()
     {
@@ -375,6 +271,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnCopyImportPath(object sender, RoutedEventArgs args)
+        => _faultBoundary.Run("无法复制导入路径", CopyImportPath);
+
+    private void CopyImportPath()
     {
         string? summary = CurrentImportDirectorySummary(out string tooltip);
         if (string.IsNullOrWhiteSpace(summary)) return;
@@ -386,6 +285,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnCopyOutputPath(object sender, RoutedEventArgs args)
+        => _faultBoundary.Run("无法复制导出路径", CopyOutputPath);
+
+    private void CopyOutputPath()
     {
         string? outputDirectory = CurrentOutputDirectory();
         if (string.IsNullOrWhiteSpace(outputDirectory)) return;
@@ -396,47 +298,46 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private string? CurrentOutputDirectory()
-    {
-        if (!string.IsNullOrWhiteSpace(_exportSettings.OutputDirectory)) return _exportSettings.OutputDirectory;
-        string? source = AllPhotos.FirstOrDefault()?.SourcePath;
-        return string.IsNullOrWhiteSpace(source) ? null
-            : Path.Combine(Path.GetDirectoryName(source) ?? string.Empty, "拼版输出");
-    }
+        => _workspace.GetOutputDirectory();
 
     private void OnExportFormatChanged(object sender, SelectionChangedEventArgs args)
-    {
-        if (_exportSettingsSyncing || ExportFormat.SelectedItem is not ExportFormatEntry entry) return;
-        _exportSettings.Format = entry.Format;
-        SaveExportSettings();
-        UpdateExportSettingsPresentation();
-    }
+        => _faultBoundary.Run("更改导出格式", () =>
+        {
+            if (_exportSettingsSyncing || ExportFormat.SelectedItem is not ExportFormatEntry entry) return;
+            _workspace.EditExportSettings(settings => settings.Format = entry.Format);
+            SaveExportSettings();
+            UpdateExportSettingsPresentation();
+        });
 
     private void OnExportNumberChanged(object sender, NumberBoxValueChangedEventArgs args)
-    {
-        if (_exportSettingsSyncing || !double.IsFinite(args.NewValue)) return;
-        if (ReferenceEquals(sender, MaximumFileSize)) _exportSettings.MaximumFileSizeMegabytes = args.NewValue;
-        else if (ReferenceEquals(sender, ExportPpi)) _exportSettings.Ppi = (int)Math.Round(args.NewValue);
-        else if (ReferenceEquals(sender, ExportWidth)) _exportSettings.OutputWidth = (int)Math.Round(args.NewValue);
-        else return;
-        SaveExportSettings();
-        if (ReferenceEquals(sender, ExportWidth)) RefreshScene();
-        else UpdateExportSettingsPresentation();
-    }
+        => _faultBoundary.Run("更改导出尺寸", () =>
+        {
+            if (_exportSettingsSyncing || !double.IsFinite(args.NewValue)) return;
+            if (ReferenceEquals(sender, MaximumFileSize)) _workspace.EditExportSettings(settings => settings.MaximumFileSizeMegabytes = args.NewValue);
+            else if (ReferenceEquals(sender, ExportPpi)) _workspace.EditExportSettings(settings => settings.Ppi = (int)Math.Round(args.NewValue));
+            else if (ReferenceEquals(sender, ExportWidth)) _workspace.EditExportSettings(settings => settings.OutputWidth = (int)Math.Round(args.NewValue));
+            else return;
+            SaveExportSettings();
+            if (ReferenceEquals(sender, ExportWidth)) RefreshScene();
+            else UpdateExportSettingsPresentation();
+        });
 
     private void OnTransparentBackgroundChanged(object sender, RoutedEventArgs args)
-    {
-        if (_exportSettingsSyncing) return;
-        _exportSettings.TransparentBackground = TransparentBackgroundCheck.IsChecked == true;
-        SaveExportSettings();
-        UpdateExportSettingsPresentation();
-    }
+        => _faultBoundary.Run("更改透明背景", () =>
+        {
+            if (_exportSettingsSyncing) return;
+            _workspace.EditExportSettings(settings => settings.TransparentBackground = TransparentBackgroundCheck.IsChecked == true);
+            SaveExportSettings();
+            UpdateExportSettingsPresentation();
+        });
 
     private void OnOpenOutputFolderChanged(object sender, RoutedEventArgs args)
-    {
-        if (_exportSettingsSyncing) return;
-        _exportSettings.OpenOutputFolder = OpenOutputFolderCheck.IsChecked == true;
-        SaveExportSettings();
-    }
+        => _faultBoundary.Run("更改导出后打开目录", () =>
+        {
+            if (_exportSettingsSyncing) return;
+            _workspace.EditExportSettings(settings => settings.OpenOutputFolder = OpenOutputFolderCheck.IsChecked == true);
+            SaveExportSettings();
+        });
 
     private async void OnChooseOutputFolder(object sender, RoutedEventArgs args) =>
         await GuardAsync(ChooseOutputFolderAsync, "无法选择导出文件夹");
@@ -451,7 +352,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             ReportFailure("隔离模式不允许把拼版输出到测试目录外。");
             return;
         }
-        _exportSettings.OutputDirectory = Path.GetFullPath(folder.Path);
+        _workspace.EditExportSettings(settings => settings.OutputDirectory = Path.GetFullPath(folder.Path));
         SaveExportSettings();
         UpdateExportSettingsPresentation();
     }
@@ -461,7 +362,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private async Task ChooseBackgroundAsync()
     {
         if (_busy) return;
-        ColorPicker picker = new() { Color = ParseBackgroundColor(_exportSettings.BackgroundColorHex) };
+        ColorPicker picker = new() { Color = ParseBackgroundColor(ExportSettings.BackgroundColorHex) };
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -472,7 +373,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             CloseButtonText = "取消"
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        _exportSettings.BackgroundColorHex = $"#{picker.Color.R:X2}{picker.Color.G:X2}{picker.Color.B:X2}";
+        _workspace.EditExportSettings(settings => settings.BackgroundColorHex = $"#{picker.Color.R:X2}{picker.Color.G:X2}{picker.Color.B:X2}");
         SaveExportSettings();
         UpdateExportSettingsPresentation();
     }
@@ -492,7 +393,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             await GuardAsync(() => RelinkAsync(photo), "无法重新定位原图");
     }
 
-    private async Task RelinkAsync(PhotoLayoutPhoto photo)
+    private async Task RelinkAsync(IPhotoLayoutTile photo)
     {
         var file = await PhotoPicker().PickSingleFileAsync();
         if (file is null) return;
@@ -502,15 +403,11 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             return;
         }
         (int width, int height) = await WicImageProbe.ReadAsync(file.Path, default);
-        if ((height > width) != IsPortrait(photo))
+        if (!_workspace.Relink(photo, file.Path, width, height))
         {
             Feedback.Text = "请选择与原照片方向相同的文件，或从导入照片添加到另一组。";
             return;
         }
-        RecordUndo(SnapshotPhotos());
-        photo.SourcePath = Path.GetFullPath(file.Path);
-        photo.PixelWidth = width;
-        photo.PixelHeight = height;
         if (_visuals.Remove(photo.Id, out var old)) LayoutCanvas.Children.Remove(old.Root);
         RefreshScene();
         SaveState();
@@ -518,26 +415,11 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         Feedback.Text = $"已重新定位 {Path.GetFileName(file.Path)}。";
     }
 
-    private void UpdatePrintSizeHint()
-    {
-        if (Photos.Count == 0)
-        {
-            PrintSizeHint.Text = string.Empty;
-            return;
-        }
-        double naturalWidth = _bounds.Width;
-        double naturalHeight = _bounds.Height;
-        double scale = 1;
-        double maxScale = Math.Min(16000 / naturalWidth, 16000 / naturalHeight);
-        maxScale = Math.Min(maxScale, Math.Sqrt(40_000_000 / (naturalWidth * naturalHeight)));
-        scale = Math.Min(scale, maxScale);
-        int width = Math.Max(1, (int)Math.Round(naturalWidth * scale));
-        int height = Math.Max(1, (int)Math.Round(naturalHeight * scale));
-        PrintSizeHint.Text = $"预计 {width} × {height} px · {width / (double)_exportSettings.Ppi:0.##} × {height / (double)_exportSettings.Ppi:0.##} 英寸";
-    }
+    private void UpdatePrintSizeHint() => PrintSizeHint.Text = _workspace.GetPrintSizeHint(_bounds);
 
     private void LoadWatermarkSources()
     {
+        PhotoLayoutWatermark watermark = Watermark;
         _watermarkSyncing = true;
         _watermarkSources.Clear();
         WatermarkOptions options = ((App)Application.Current).Settings.Snapshot.Watermark;
@@ -546,13 +428,13 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             AddWatermarkSource(preset, false);
             AddWatermarkSource(preset, true);
         }
-        if (!string.IsNullOrWhiteSpace(_watermark.SourcePath) && File.Exists(_watermark.SourcePath)
-            && !_watermarkSources.Any(source => string.Equals(source.Path, _watermark.SourcePath, StringComparison.OrdinalIgnoreCase)))
-            _watermarkSources.Add(new("导入水印 · " + Path.GetFileName(_watermark.SourcePath), _watermark.SourcePath, _watermark.Opacity));
+        if (!string.IsNullOrWhiteSpace(watermark.SourcePath) && File.Exists(watermark.SourcePath)
+            && !_watermarkSources.Any(source => string.Equals(source.Path, watermark.SourcePath, StringComparison.OrdinalIgnoreCase)))
+            _watermarkSources.Add(new("导入水印 · " + Path.GetFileName(watermark.SourcePath), watermark.SourcePath, watermark.Opacity));
 
         WatermarkSources.ItemsSource = _watermarkSources;
         WatermarkSourceEntry? selected = _watermarkSources.FirstOrDefault(source =>
-            string.Equals(source.Path, _watermark.SourcePath, StringComparison.OrdinalIgnoreCase));
+            string.Equals(source.Path, watermark.SourcePath, StringComparison.OrdinalIgnoreCase));
         WatermarkSources.SelectedItem = selected;
         _watermarkSyncing = false;
     }
@@ -567,60 +449,51 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private void LoadWatermarkControls()
     {
-        _watermark.Normalize();
+        PhotoLayoutWatermark watermark = Watermark;
         _watermarkSyncing = true;
-        WatermarkTopEnabled.IsChecked = _watermark.TopEnabled;
-        WatermarkBottomEnabled.IsChecked = _watermark.BottomEnabled;
-        WatermarkWidth.Value = _watermark.WidthPercent;
-        WatermarkTopX.Value = _watermark.TopXPercent;
-        WatermarkTopY.Value = _watermark.TopYPercent;
-        WatermarkBottomX.Value = _watermark.BottomXPercent;
-        WatermarkBottomY.Value = _watermark.BottomYPercent;
+        WatermarkTopEnabled.IsChecked = watermark.TopEnabled;
+        WatermarkBottomEnabled.IsChecked = watermark.BottomEnabled;
+        WatermarkWidth.Value = watermark.WidthPercent;
+        WatermarkTopX.Value = watermark.TopXPercent;
+        WatermarkTopY.Value = watermark.TopYPercent;
+        WatermarkBottomX.Value = watermark.BottomXPercent;
+        WatermarkBottomY.Value = watermark.BottomYPercent;
         _watermarkSyncing = false;
         UpdateWatermarkPreview();
         UpdateWatermarkSourceAvailability();
         _ = RefreshWatermarkImageAsync();
     }
 
-    private void SaveWatermarkState()
-    {
-        try
-        {
-            _watermark.Normalize();
-            if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_watermarkStatePath))
-                throw new IOException("测试隔离模式禁止写入测试目录外的水印设置。");
-            PhotoLayoutJsonStore.SaveAtomic(_watermarkStatePath, _watermark, JsonOptions);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        {
-            Feedback.Text = "水印设置未能自动保存：" + error.Message;
-            Shell?.ShowToast("拼版水印设置未能保存。", ToastSeverity.Error, error.Message);
-        }
-    }
+    private void SaveWatermarkState() => SaveWithFeedback(_workspace.SaveWatermark,
+        "水印设置未能自动保存", "拼版水印设置未能保存。");
 
-    private void SaveState()
-    {
-        try
+    private void SaveState() => SaveWithFeedback(_workspace.SaveCanvas,
+        "画布未能自动保存", "拼版画布未能保存。");
+
+    private void SaveWithFeedback(Action save, string feedback, string toast)
+        => _faultBoundary.Run(feedback, () =>
         {
-            if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(_statePath))
-                throw new IOException("测试隔离模式禁止写入测试目录外的拼版状态。");
-            PhotoLayoutJsonStore.SaveAtomic(_statePath, AllPhotos.ToArray(), JsonOptions);
-            PhotoLayoutJsonStore.SaveAtomic(_orientationStatePath, _layout, JsonOptions);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        {
-            Feedback.Text = "画布未能自动保存：" + error.Message;
-            Shell?.ShowToast("拼版画布未能保存。", ToastSeverity.Error, error.Message);
-        }
-    }
+            try { save(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+            {
+                Feedback.Text = feedback + "：" + error.Message;
+                Shell?.ShowToast(toast, ToastSeverity.Error, error.Message);
+            }
+        });
 
     private void OnViewportSizeChanged(object sender, SizeChangedEventArgs args)
+        => _faultBoundary.Run("无法调整拼版画布视口", ResizeViewport);
+
+    private void ResizeViewport()
     {
         CancelDrag();
         UpdateCanvasGeometry();
     }
 
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs args)
+        => _faultBoundary.Run("无法调整拼版页面尺寸", () => ResizePage(args));
+
+    private void ResizePage(SizeChangedEventArgs args)
     {
         double width = args.NewSize.Width - Root.Padding.Left - Root.Padding.Right;
         bool splitToolbar = width < 720;
@@ -643,6 +516,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnDragOver(object sender, DragEventArgs args)
+        => _faultBoundary.Run("无法检查拖入的照片", () => HandleDragOver(args));
+
+    private void HandleDragOver(DragEventArgs args)
     {
         args.Handled = true;
         bool files = args.DataView.Contains(StandardDataFormats.StorageItems);
@@ -656,6 +532,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private async void OnDrop(object sender, DragEventArgs args)
+        => await GuardAsync(() => HandleDropAsync(args), "无法读取拖入的照片或文件夹");
+
+    private async Task HandleDropAsync(DragEventArgs args)
     {
         args.Handled = true;
         if (!args.DataView.Contains(StandardDataFormats.StorageItems))
@@ -707,55 +586,19 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         try
         {
             SetBusy(true);
-            string[] inputs = paths.ToArray();
-            if (AppPaths.IsTestIsolationEnabled && inputs.Any(path => !AppPaths.IsPathWithinTestRoot(path)))
+            PhotoLayoutImportResult result = await _workspace.ImportAsync(paths, ChooseImportAsync);
+            if (!result.Applied)
             {
-                ReportFailure("隔离模式未接收测试目录外的照片或文件夹。");
+                if (result.Warning is not null) ReportFailure(result.Warning);
                 return;
             }
-            string[] files = await Task.Run(() => ExpandPhotoPaths(inputs).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
-            var known = AllPhotos.Select(photo => photo.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var additions = new List<PhotoLayoutPhoto>();
-            int skipped = 0;
-            foreach (string path in files.Where(path => !known.Contains(path)).OrderBy(Path.GetFileName, NaturalPathComparer.Instance))
-            {
-                try
-                {
-                    if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(path))
-                        throw new InvalidDataException("超出测试目录");
-                    (int width, int height) = await WicImageProbe.ReadAsync(path, default);
-                    if (width <= 0 || height <= 0) throw new InvalidDataException("照片尺寸无效");
-                    additions.Add(new PhotoLayoutPhoto { SourcePath = path, PixelWidth = width, PixelHeight = height });
-                }
-                catch (Exception error)
-                {
-                    skipped++;
-                    MediaTools.Core.Logging.AppLog.Warn("照片拼版", $"跳过 {Path.GetFileName(path)}：{error.Message}");
-                }
-            }
-            if (additions.Count == 0)
-            {
-                ReportFailure(skipped > 0 ? $"{skipped} 张照片无法读取。" : files.Length == 0 ? "没有找到支持的照片。" : "这些照片已导入。");
-                return;
-            }
-
-            var combined = AllPhotos.Concat(additions).ToList();
-            int portraits = combined.Count(IsPortrait);
-            if (portraits > 0 && portraits < combined.Count)
-            {
-                ImportChoice choice = await ChooseImportAsync(combined.Count - portraits, portraits);
-                if (choice == ImportChoice.Cancel) return;
-                if (choice != ImportChoice.Both) combined.RemoveAll(photo => IsPortrait(photo) != (choice == ImportChoice.Portrait));
-                MediaTools.Core.Logging.AppLog.Info("照片拼版", $"混合导入 {choice}，保留 {combined.Count} 张");
-            }
-            RecordUndo(SnapshotPhotos());
-            SetPhotos(combined);
+            _panPhotoId = null;
             _fit = true;
             RefreshScene();
             SaveState();
             await LoadPreviewsAsync();
             Feedback.Text = string.Empty;
-            if (skipped > 0) ReportFailure($"已跳过 {skipped} 张无法读取的照片。");
+            if (result.Warning is not null) ReportFailure(result.Warning);
         }
         catch (Exception error)
         {
@@ -764,7 +607,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         finally { SetBusy(false); }
     }
 
-    private async Task<ImportChoice> ChooseImportAsync(int landscape, int portrait)
+    private async Task<PhotoLayoutImportChoice> ChooseImportAsync(int landscape, int portrait)
     {
         var choices = new StackPanel { Spacing = 8 };
         var dialog = new ContentDialog
@@ -772,16 +615,16 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = $"有 {landscape} 张横图、{portrait} 张竖图，怎么拼？",
             Content = choices, CloseButtonText = "取消"
         };
-        ImportChoice selected = ImportChoice.Cancel;
-        AddChoice("只留横图（竖图移出）", ImportChoice.Landscape);
-        AddChoice("只留竖图", ImportChoice.Portrait);
-        AddChoice("分开拼两张分别导出", ImportChoice.Both);
+        PhotoLayoutImportChoice selected = PhotoLayoutImportChoice.Cancel;
+        AddChoice("只留横图（竖图移出）", PhotoLayoutImportChoice.Landscape);
+        AddChoice("只留竖图", PhotoLayoutImportChoice.Portrait);
+        AddChoice("分开拼两张分别导出", PhotoLayoutImportChoice.Both);
         var showing = dialog.ShowAsync();
         if (IsVerificationRun) await VerifyChoiceAsync(dialog, choices);
         await showing;
         return selected;
 
-        void AddChoice(string label, ImportChoice choice)
+        void AddChoice(string label, PhotoLayoutImportChoice choice)
         {
             var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch, Tag = choice };
             AutomationProperties.SetAutomationId(button, "PhotoLayoutImport" + choice);
@@ -789,23 +632,6 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             choices.Children.Add(button);
         }
     }
-
-    private static IEnumerable<string> ExpandPhotoPaths(IEnumerable<string> paths)
-    {
-        var result = new List<string>();
-        foreach (string path in paths.Where(value => !string.IsNullOrWhiteSpace(value)))
-        {
-            if (Directory.Exists(path))
-            {
-                foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly))
-                    if (IsPhotoPath(file)) result.Add(Path.GetFullPath(file));
-            }
-            else if (File.Exists(path) && IsPhotoPath(path)) result.Add(Path.GetFullPath(path));
-        }
-        return result;
-    }
-
-    private static bool IsPhotoPath(string path) => ImageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     private static string? TestPhotoFixture()
     {
@@ -821,7 +647,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private async Task LoadPreviewsAsync()
     {
-        foreach (PhotoLayoutPhoto photo in Photos.ToArray())
+        foreach (IPhotoLayoutTile photo in Photos.ToArray())
         {
             if (!_visuals.TryGetValue(photo.Id, out PhotoVisual? visual) || visual.Image.Source is not null) continue;
             try
@@ -830,7 +656,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
                 using var stream = await file.OpenReadAsync();
                 var bitmap = new BitmapImage();
                 int limit = Photos.Count > 50 ? 512 : PreviewWidth;
-                if (IsPortrait(photo)) bitmap.DecodePixelHeight = Math.Min(limit, photo.PixelHeight);
+                if (photo.PixelHeight > photo.PixelWidth) bitmap.DecodePixelHeight = Math.Min(limit, photo.PixelHeight);
                 else bitmap.DecodePixelWidth = Math.Min(limit, photo.PixelWidth);
                 await bitmap.SetSourceAsync(stream);
                 if (_visuals.GetValueOrDefault(photo.Id) != visual) continue;
@@ -846,10 +672,12 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         }
     }
 
-    private void RefreshScene()
+    private void RefreshScene() => _faultBoundary.Run("更新拼版画布", RefreshSceneCore);
+
+    private void RefreshSceneCore()
     {
         CancelDrag();
-        _bounds = PhotoLayoutBatchPlanner.ApplyLayout(Photos, Options);
+        _bounds = _workspace.CalculateLayout();
         var activeIds = Photos.Select(photo => photo.Id).ToHashSet();
         foreach (Guid id in _visuals.Keys.Where(id => !activeIds.Contains(id)).ToArray())
         {
@@ -860,7 +688,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         if (_insertionMarker.Parent is null) LayoutCanvas.Children.Add(_insertionMarker);
         _insertionMarker.Background = Brush("StudioAccentBrush");
         Canvas.SetZIndex(_insertionMarker, 3);
-        foreach (PhotoLayoutPhoto photo in Photos)
+        foreach (IPhotoLayoutTile photo in Photos)
         {
             if (_visuals.ContainsKey(photo.Id)) continue;
             PhotoVisual visual = CreatePhotoVisual(photo);
@@ -872,7 +700,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         UpdateStatus();
     }
 
-    private PhotoVisual CreatePhotoVisual(PhotoLayoutPhoto photo)
+    private PhotoVisual CreatePhotoVisual(IPhotoLayoutTile photo)
     {
         var visual = new PhotoVisual();
         visual.Root.Tag = photo.Id;
@@ -895,7 +723,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         return visual;
     }
 
-    private void RenderPhoto(PhotoLayoutPhoto photo)
+    private void RenderPhoto(IPhotoLayoutTile photo)
     {
         if (!_visuals.TryGetValue(photo.Id, out PhotoVisual? visual)) return;
         double width = Math.Max(1, photo.Width * _zoom);
@@ -923,7 +751,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         Canvas.SetTop(visual.Image, (height - imageHeight) / 2 - panY);
     }
 
-    private void UpdateCanvasGeometry()
+    private void UpdateCanvasGeometry() => _faultBoundary.Run("更新拼版画布尺寸", UpdateCanvasGeometryCore);
+
+    private void UpdateCanvasGeometryCore()
     {
         double viewWidth = Math.Max(1, CanvasScroll.ActualWidth - 4);
         double viewHeight = Math.Max(1, CanvasScroll.ActualHeight - 4);
@@ -944,7 +774,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         _originX = -left / _zoom;
         _originY = -top / _zoom;
         ZoomLabel.Text = _zoom < 0.01 ? $"{_zoom:P1}" : $"{_zoom:P0}";
-        foreach (PhotoLayoutPhoto photo in Photos) RenderPhoto(photo);
+        foreach (IPhotoLayoutTile photo in Photos) RenderPhoto(photo);
         UpdateCanvasWatermarkPreview();
         if (_fit) CanvasScroll.ChangeView(0, 0, null, true);
     }
@@ -958,14 +788,14 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         FillStrip(_landscape, LandscapeStrip, LandscapeGroup, LandscapeLabel, "横图", !_layout.Portrait);
         FillStrip(_portrait, PortraitStrip, PortraitGroup, PortraitLabel, "竖图", _layout.Portrait);
 
-        void FillStrip(List<PhotoLayoutPhoto> photos, StackPanel strip, Button button, TextBlock label, string direction, bool active)
+        void FillStrip(IReadOnlyList<IPhotoLayoutTile> photos, StackPanel strip, Button button, TextBlock label, string direction, bool active)
         {
             button.Opacity = active ? 1 : 0.5;
             button.BorderBrush = Brush(active ? "StudioAccentBrush" : "StudioBorderStrongBrush");
             label.Text = $"{direction} · {photos.Count} 张";
             AutomationProperties.SetName(button, label.Text);
             ToolTipService.SetToolTip(button, $"切换到{direction}\n" + string.Join("、", photos.Take(12).Select(photo => Path.GetFileName(photo.SourcePath))));
-            foreach (PhotoLayoutPhoto photo in photos.Take(3))
+            foreach (IPhotoLayoutTile photo in photos.Take(3))
             {
                 if (!Uri.TryCreate(photo.SourcePath, UriKind.Absolute, out Uri? uri) || !uri.IsFile) continue;
                 var bitmap = new BitmapImage { DecodePixelWidth = 72, UriSource = uri };
@@ -974,11 +804,13 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         }
     }
 
-    private void UpdateStatus()
+    private void UpdateStatus() => _faultBoundary.Run("更新拼版页面状态", UpdateStatusCore);
+
+    private void UpdateStatusCore()
     {
         bool grid = _layout.Mode == PhotoLayoutOrientation.Grid;
         _syncingLayout = true;
-        (int rows, int columns) = PhotoLayoutBatchPlanner.ResolveGrid(Photos.Count, _layout.Rows, _layout.Columns);
+        (int rows, int columns) = _workspace.ResolveGrid();
         GridSettings.Visibility = grid ? Visibility.Visible : Visibility.Collapsed;
         GridRows.Value = Math.Max(1, rows);
         GridColumns.Value = Math.Max(1, columns);
@@ -1010,8 +842,14 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private void OnLayoutModeClick(object sender, RoutedEventArgs args)
     {
-        if (sender is ToggleButton { Tag: string name } && Enum.TryParse(name, out PhotoLayoutOrientation mode))
-            ChangeLayout(_layout with { Mode = mode });
+        _faultBoundary.Run("无法调整拼版布局", () =>
+        {
+            if (_faultProbeDirectory is not null && ReferenceEquals(sender, GridButton)
+                && Interlocked.Exchange(ref _faultProbeInjected, 1) == 0)
+                throw new IOException("PHOTO_LAYOUT_FAULT_PROBE");
+            if (sender is ToggleButton { Tag: string name } && Enum.TryParse(name, out PhotoLayoutOrientation mode))
+                ChangeLayout(_layout with { Mode = mode });
+        });
     }
 
     private void OnGapChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
@@ -1023,29 +861,22 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     {
         if (_syncingLayout || !double.IsFinite(args.NewValue)) return;
         int value = Math.Max(1, (int)Math.Round(args.NewValue));
-        // 单独改一边时，另一边随张数自动计算。两边都指定时保留能装下所有照片的组合。
-        int rows = sender == GridRows ? value : _layout.Rows;
-        int columns = sender == GridColumns ? value : _layout.Columns;
-        if (rows * columns < Photos.Count)
-        {
-            if (sender == GridRows) columns = 0;
-            else rows = 0;
-        }
-        ChangeLayout(_layout with { Rows = rows, Columns = columns });
+        ChangeLayout(_workspace.WithGridDimension(sender == GridRows, value));
     }
 
     private void OnAutoGrid(object sender, RoutedEventArgs args) => ChangeLayout(_layout with { Rows = 0, Columns = 0 });
 
-    private void ChangeLayout(LayoutState next)
+    private void ChangeLayout(PhotoLayoutModeState next)
     {
-        if (_busy || _drag is not null || _layout == next) { UpdateStatus(); return; }
-        if (Photos.Count > 0) RecordUndo(SnapshotPhotos());
-        _layout = next;
-        _fit = true;
-        _panPhotoId = null;
-        Feedback.Text = string.Empty;
-        RefreshScene();
-        SaveState();
+        _faultBoundary.Run("无法调整拼版布局", () =>
+        {
+            if (_busy || _drag is not null || !_workspace.ChangeLayout(next)) { UpdateStatus(); return; }
+            _fit = true;
+            _panPhotoId = null;
+            Feedback.Text = string.Empty;
+            RefreshScene();
+            SaveState();
+        });
     }
 
     private async void OnSwitchGroup(object sender, RoutedEventArgs args) =>
@@ -1053,8 +884,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private async Task SwitchGroupAsync(bool portrait)
     {
-        if (_busy || _drag is not null || !HasBoth || _layout.Portrait == portrait) return;
-        _layout = _layout with { Portrait = portrait };
+        if (_busy || _drag is not null || !_workspace.SwitchGroup(portrait)) return;
         _panPhotoId = null;
         _fit = true;
         Feedback.Text = string.Empty;
@@ -1064,32 +894,43 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void UpdateWatermarkSourceAvailability()
+        => _faultBoundary.Run("检查拼版水印状态", UpdateWatermarkSourceAvailabilityCore);
+
+    private void UpdateWatermarkSourceAvailabilityCore()
     {
-        bool sourceReady = !string.IsNullOrWhiteSpace(_watermark.SourcePath) && File.Exists(_watermark.SourcePath);
+        PhotoLayoutWatermark watermark = Watermark;
+        bool sourceReady = !string.IsNullOrWhiteSpace(watermark.SourcePath) && File.Exists(watermark.SourcePath);
         WatermarkTopEnabled.IsEnabled = sourceReady && !_busy;
         WatermarkBottomEnabled.IsEnabled = sourceReady && !_busy;
         WatermarkSources.IsEnabled = !_busy;
         WatermarkWidth.IsEnabled = sourceReady && !_busy;
         WatermarkTopX.IsEnabled = WatermarkTopY.IsEnabled = WatermarkBottomX.IsEnabled = WatermarkBottomY.IsEnabled = sourceReady && !_busy;
-        if (!sourceReady && (_watermark.TopEnabled || _watermark.BottomEnabled))
+        if (!sourceReady && (watermark.TopEnabled || watermark.BottomEnabled))
         {
-            _watermark.TopEnabled = false;
-            _watermark.BottomEnabled = false;
+            _workspace.EditWatermark(settings =>
+            {
+                settings.TopEnabled = false;
+                settings.BottomEnabled = false;
+            });
             if (WatermarkTopEnabled is not null) WatermarkTopEnabled.IsChecked = false;
             if (WatermarkBottomEnabled is not null) WatermarkBottomEnabled.IsChecked = false;
         }
     }
 
     private void OnWatermarkSourceChanged(object sender, SelectionChangedEventArgs args)
-    {
-        if (_watermarkSyncing || WatermarkSources.SelectedItem is not WatermarkSourceEntry source) return;
-        _watermark.SourcePath = source.Path;
-        _watermark.Opacity = source.Opacity;
+        => _faultBoundary.Run("更改拼版水印来源", () =>
+        {
+            if (_watermarkSyncing || WatermarkSources.SelectedItem is not WatermarkSourceEntry source) return;
+            _workspace.EditWatermark(watermark =>
+            {
+                watermark.SourcePath = source.Path;
+                watermark.Opacity = source.Opacity;
+        });
         UpdateWatermarkPreview();
         UpdateWatermarkSourceAvailability();
         _ = RefreshWatermarkImageAsync();
         SaveWatermarkState();
-    }
+        });
 
     private async void OnImportWatermark(object sender, RoutedEventArgs args)
     {
@@ -1099,10 +940,13 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             var file = await PhotoPicker().PickSingleFileAsync();
             if (file is null) return;
             await WicImageProbe.ReadAsync(file.Path, default);
-            _watermark.SourcePath = file.Path;
-            _watermark.Opacity = 1;
-            _watermark.TopEnabled = false;
-            _watermark.BottomEnabled = false;
+            _workspace.EditWatermark(watermark =>
+            {
+                watermark.SourcePath = file.Path;
+                watermark.Opacity = 1;
+                watermark.TopEnabled = false;
+                watermark.BottomEnabled = false;
+            });
             LoadWatermarkSources();
             WatermarkSources.SelectedItem = _watermarkSources.FirstOrDefault(source =>
                 string.Equals(source.Path, file.Path, StringComparison.OrdinalIgnoreCase));
@@ -1114,33 +958,45 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnWatermarkEnabledChanged(object sender, RoutedEventArgs args)
-    {
-        if (_watermarkSyncing) return;
-        _watermark.TopEnabled = WatermarkTopEnabled.IsChecked == true;
-        _watermark.BottomEnabled = WatermarkBottomEnabled.IsChecked == true;
+        => _faultBoundary.Run("更改拼版水印位置", () =>
+        {
+            if (_watermarkSyncing) return;
+            _workspace.EditWatermark(watermark =>
+            {
+                watermark.TopEnabled = WatermarkTopEnabled.IsChecked == true;
+                watermark.BottomEnabled = WatermarkBottomEnabled.IsChecked == true;
+        });
         UpdateCanvasWatermarkPreview();
         SaveWatermarkState();
-    }
+        });
 
     private void OnWatermarkPlacementChanged(object sender, RangeBaseValueChangedEventArgs args)
-    {
-        if (_watermarkSyncing) return;
-        _watermark.WidthPercent = WatermarkWidth.Value;
-        _watermark.TopXPercent = WatermarkTopX.Value;
-        _watermark.TopYPercent = WatermarkTopY.Value;
-        _watermark.BottomXPercent = WatermarkBottomX.Value;
-        _watermark.BottomYPercent = WatermarkBottomY.Value;
+        => _faultBoundary.Run("调整拼版水印位置", () =>
+        {
+            if (_watermarkSyncing) return;
+            _workspace.EditWatermark(watermark =>
+            {
+                watermark.WidthPercent = WatermarkWidth.Value;
+                watermark.TopXPercent = WatermarkTopX.Value;
+                watermark.TopYPercent = WatermarkTopY.Value;
+                watermark.BottomXPercent = WatermarkBottomX.Value;
+                watermark.BottomYPercent = WatermarkBottomY.Value;
+        });
         UpdateWatermarkPreview();
         UpdateCanvasWatermarkPreview();
         _watermarkSaveTimer.Stop();
         _watermarkSaveTimer.Start();
-    }
+        });
 
-    private void OnWatermarkPreviewSizeChanged(object sender, SizeChangedEventArgs args) => UpdateWatermarkPreview();
+    private void OnWatermarkPreviewSizeChanged(object sender, SizeChangedEventArgs args)
+        => _faultBoundary.Run("调整拼版水印预览大小", UpdateWatermarkPreview);
 
-    private void UpdateWatermarkPreview()
+    private void UpdateWatermarkPreview() => _faultBoundary.Run("更新拼版水印预览", UpdateWatermarkPreviewCore);
+
+    private void UpdateWatermarkPreviewCore()
     {
         if (WatermarkPreviewImage is null || WatermarkSplitLine is null || WatermarkPreview is null) return;
+        PhotoLayoutWatermark watermark = Watermark;
         double width = Math.Max(0, WatermarkPreview.ActualWidth);
         double height = Math.Max(0, WatermarkPreview.ActualHeight);
         WatermarkPreviewImage.Width = width;
@@ -1148,14 +1004,14 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         WatermarkPreviewImage.Source = _watermarkBitmap;
         WatermarkSplitLine.Width = width;
         Canvas.SetLeft(WatermarkSplitLine, 0);
-        Canvas.SetTop(WatermarkSplitLine, height * _watermark.SplitRatio - WatermarkSplitLine.Height / 2);
+        Canvas.SetTop(WatermarkSplitLine, height * watermark.SplitRatio - WatermarkSplitLine.Height / 2);
         WatermarkSplitLine.Visibility = WatermarkPreviewImage.Source is null ? Visibility.Collapsed : Visibility.Visible;
         UpdateCanvasWatermarkPreview();
     }
 
     private async Task RefreshWatermarkImageAsync()
     {
-        string path = _watermark.SourcePath;
+        string path = Watermark.SourcePath;
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
             _watermarkBitmap = null;
@@ -1171,7 +1027,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             using var stream = await file.OpenReadAsync();
             var bitmap = new BitmapImage();
             await bitmap.SetSourceAsync(stream);
-            if (!string.Equals(path, _watermark.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
+            if (!string.Equals(path, Watermark.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
             _watermarkBitmap = bitmap;
             _watermarkPixelWidth = width;
             _watermarkPixelHeight = height;
@@ -1179,7 +1035,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         }
         catch (Exception error)
         {
-            if (!string.Equals(path, _watermark.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
+            if (!string.Equals(path, Watermark.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
             _watermarkBitmap = null;
             _watermarkPixelWidth = _watermarkPixelHeight = 0;
             UpdateWatermarkPreview();
@@ -1188,7 +1044,11 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void UpdateCanvasWatermarkPreview()
+        => _faultBoundary.Run("更新拼版水印画布", UpdateCanvasWatermarkPreviewCore);
+
+    private void UpdateCanvasWatermarkPreviewCore()
     {
+        PhotoLayoutWatermark watermark = Watermark;
         if (CanvasWatermarks is null || _watermarkBitmap is null || _watermarkPixelWidth <= 0 || _watermarkPixelHeight <= 0
             || _paper.Width <= 0 || _paper.Height <= 0)
         {
@@ -1202,20 +1062,20 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         Canvas.SetTop(CanvasWatermarks, Canvas.GetTop(_paper));
         CanvasWatermarkTopImage.Source = _watermarkBitmap;
         CanvasWatermarkBottomImage.Source = _watermarkBitmap;
-        CanvasWatermarkTopImage.Opacity = _watermark.Opacity;
-        CanvasWatermarkBottomImage.Opacity = _watermark.Opacity;
+        CanvasWatermarkTopImage.Opacity = watermark.Opacity;
+        CanvasWatermarkBottomImage.Opacity = watermark.Opacity;
 
-        double scale = Math.Max(0.0001, _paper.Width * (_watermark.WidthPercent / 100) / _watermarkPixelWidth);
+        double scale = Math.Max(0.0001, _paper.Width * (watermark.WidthPercent / 100) / _watermarkPixelWidth);
         double totalHeight = _watermarkPixelHeight * scale;
-        int splitPixel = Math.Clamp((int)Math.Round(_watermarkPixelHeight * _watermark.SplitRatio), 1, _watermarkPixelHeight - 1);
+        int splitPixel = Math.Clamp((int)Math.Round(_watermarkPixelHeight * watermark.SplitRatio), 1, _watermarkPixelHeight - 1);
         double markWidth = _watermarkPixelWidth * scale;
         double splitHeight = splitPixel * scale;
         double bottomHeight = (_watermarkPixelHeight - splitPixel) * scale;
-        LayoutWatermarkPart(CanvasWatermarkTop, CanvasWatermarkTopImage, _watermark.TopEnabled,
-            0, markWidth, totalHeight, splitHeight, _watermark.TopXPercent / 100, _watermark.TopYPercent / 100);
-        LayoutWatermarkPart(CanvasWatermarkBottom, CanvasWatermarkBottomImage, _watermark.BottomEnabled,
-            splitPixel, markWidth, totalHeight, bottomHeight, _watermark.BottomXPercent / 100, _watermark.BottomYPercent / 100);
-        CanvasWatermarks.Visibility = _watermark.TopEnabled || _watermark.BottomEnabled
+        LayoutWatermarkPart(CanvasWatermarkTop, CanvasWatermarkTopImage, watermark.TopEnabled,
+            0, markWidth, totalHeight, splitHeight, watermark.TopXPercent / 100, watermark.TopYPercent / 100);
+        LayoutWatermarkPart(CanvasWatermarkBottom, CanvasWatermarkBottomImage, watermark.BottomEnabled,
+            splitPixel, markWidth, totalHeight, bottomHeight, watermark.BottomXPercent / 100, watermark.BottomYPercent / 100);
+        CanvasWatermarks.Visibility = watermark.TopEnabled || watermark.BottomEnabled
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -1236,86 +1096,87 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnWatermarkPreviewPressed(object sender, PointerRoutedEventArgs args)
-    {
-        if (_busy || !File.Exists(_watermark.SourcePath) || WatermarkPreview.ActualHeight <= 0
-            || !args.GetCurrentPoint(WatermarkPreview).Properties.IsLeftButtonPressed)
-            return;
-        Point point = args.GetCurrentPoint(WatermarkPreview).Position;
-        if (Math.Abs(point.Y - WatermarkPreview.ActualHeight * _watermark.SplitRatio) > 14) return;
-        if (!WatermarkPreview.CapturePointer(args.Pointer)) return;
-        _draggingWatermarkSplit = true;
-        _watermarkSplitPointerId = args.Pointer.PointerId;
-        UpdateWatermarkSplit(point.Y);
-        args.Handled = true;
-    }
+        => _faultBoundary.Run("拖动拼版水印分割线", () =>
+        {
+            PhotoLayoutWatermark watermark = Watermark;
+            if (_busy || !File.Exists(watermark.SourcePath) || WatermarkPreview.ActualHeight <= 0
+                || !args.GetCurrentPoint(WatermarkPreview).Properties.IsLeftButtonPressed)
+                return;
+            Point point = args.GetCurrentPoint(WatermarkPreview).Position;
+            if (Math.Abs(point.Y - WatermarkPreview.ActualHeight * watermark.SplitRatio) > 14) return;
+            if (!WatermarkPreview.CapturePointer(args.Pointer)) return;
+            _draggingWatermarkSplit = true;
+            _watermarkSplitPointerId = args.Pointer.PointerId;
+            UpdateWatermarkSplit(point.Y);
+            args.Handled = true;
+        });
 
     private void OnWatermarkPreviewMoved(object sender, PointerRoutedEventArgs args)
-    {
-        if (!_draggingWatermarkSplit || args.Pointer.PointerId != _watermarkSplitPointerId) return;
-        UpdateWatermarkSplit(args.GetCurrentPoint(WatermarkPreview).Position.Y);
-        args.Handled = true;
-    }
+        => _faultBoundary.Run("拖动拼版水印分割线", () =>
+        {
+            if (!_draggingWatermarkSplit || args.Pointer.PointerId != _watermarkSplitPointerId) return;
+            UpdateWatermarkSplit(args.GetCurrentPoint(WatermarkPreview).Position.Y);
+            args.Handled = true;
+        });
 
     private void OnWatermarkPreviewReleased(object sender, PointerRoutedEventArgs args)
-    {
-        if (!_draggingWatermarkSplit || args.Pointer.PointerId != _watermarkSplitPointerId) return;
-        _draggingWatermarkSplit = false;
-        WatermarkPreview.ReleasePointerCapture(args.Pointer);
-        SaveWatermarkState();
-        args.Handled = true;
-    }
+        => _faultBoundary.Run("结束拼版水印分割线拖动", () =>
+        {
+            if (!_draggingWatermarkSplit || args.Pointer.PointerId != _watermarkSplitPointerId) return;
+            _draggingWatermarkSplit = false;
+            WatermarkPreview.ReleasePointerCapture(args.Pointer);
+            SaveWatermarkState();
+            args.Handled = true;
+        });
 
     private void UpdateWatermarkSplit(double y)
     {
-        _watermark.SplitRatio = Math.Clamp(y / Math.Max(1, WatermarkPreview.ActualHeight), 0.05, 0.95);
-        Canvas.SetTop(WatermarkSplitLine, WatermarkPreview.ActualHeight * _watermark.SplitRatio - WatermarkSplitLine.Height / 2);
+        double splitRatio = Math.Clamp(y / Math.Max(1, WatermarkPreview.ActualHeight), 0.05, 0.95);
+        _workspace.EditWatermark(watermark => watermark.SplitRatio = splitRatio);
+        Canvas.SetTop(WatermarkSplitLine, WatermarkPreview.ActualHeight * splitRatio - WatermarkSplitLine.Height / 2);
         UpdateCanvasWatermarkPreview();
     }
 
-    private string SnapshotPhotos() => JsonSerializer.Serialize(new Snapshot(_layout, AllPhotos.ToArray()));
+    private string SnapshotPhotos() => _workspace.CaptureUndo();
 
     private void RecordUndo(string snapshot)
     {
-        if (string.IsNullOrWhiteSpace(snapshot)) return;
-        _undoHistory.Add(snapshot);
-        if (_undoHistory.Count > MaximumHistoryItems) _undoHistory.RemoveAt(0);
-        _redoHistory.Clear();
+        _workspace.RecordUndo(snapshot);
         UpdateUndoButtons();
     }
 
     private void UpdateUndoButtons()
     {
-        UndoButton.IsEnabled = !_busy && _undoHistory.Count > 0;
-        RedoButton.IsEnabled = !_busy && _redoHistory.Count > 0;
+        UndoButton.IsEnabled = !_busy && _workspace.CanUndo;
+        RedoButton.IsEnabled = !_busy && _workspace.CanRedo;
     }
 
-    private void Undo() => ApplyHistory(_undoHistory, _redoHistory);
-    private void Redo() => ApplyHistory(_redoHistory, _undoHistory);
+    private void Undo() => ApplyHistory(true);
+    private void Redo() => ApplyHistory(false);
 
-    private void ApplyHistory(List<string> from, List<string> to)
+    private void ApplyHistory(bool undo)
     {
-        if (_busy || _drag is not null || from.Count == 0) return;
+        if (_busy || _drag is not null) return;
         try
         {
-            Snapshot? restored = JsonSerializer.Deserialize<Snapshot>(from[^1]);
-            if (restored is null) return;
-            to.Add(SnapshotPhotos());
-            from.RemoveAt(from.Count - 1);
-            _layout = restored.Layout;
-            SetPhotos(restored.Photos);
+            if (!_workspace.ApplyHistory(undo)) return;
+            _panPhotoId = null;
             _fit = true;
             RefreshScene();
             SaveState();
             _ = GuardAsync(LoadPreviewsAsync);
-            Feedback.Text = from == _undoHistory ? "已撤销。" : "已重做。";
+            Feedback.Text = undo ? "已撤销。" : "已重做。";
         }
-        catch (JsonException error) { Feedback.Text = "无法恢复这一步操作：" + error.Message; }
+        catch (Exception error) { ReportFailure("无法恢复这一步操作", error); }
     }
 
     private void OnUndo(object sender, RoutedEventArgs args) => Undo();
     private void OnRedo(object sender, RoutedEventArgs args) => Redo();
 
     private void OnPhotoPointerPressed(object sender, PointerRoutedEventArgs args)
+        => _faultBoundary.Run("无法处理照片按下", () => HandlePhotoPointerPressed(sender, args));
+
+    private void HandlePhotoPointerPressed(object sender, PointerRoutedEventArgs args)
     {
         if (_busy || _drag is not null || _spacePressed || sender is not Grid root) return;
         try
@@ -1341,6 +1202,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnPhotoPointerMoved(object sender, PointerRoutedEventArgs args)
+        => _faultBoundary.Run("无法处理照片拖动", () => HandlePhotoPointerMoved(args));
+
+    private void HandlePhotoPointerMoved(PointerRoutedEventArgs args)
     {
         if (_drag is not { } drag || args.Pointer.PointerId != drag.PointerId) return;
         args.Handled = true;
@@ -1369,8 +1233,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             (double width, double height) = ImageSize(photo);
             double slackX = (width - photo.Width * _zoom) / 2;
             double slackY = (height - photo.Height * _zoom) / 2;
-            photo.ImageOffsetX = slackX > 0 ? Math.Clamp(drag.StartX - dx / slackX, -1, 1) : 0;
-            photo.ImageOffsetY = slackY > 0 ? Math.Clamp(drag.StartY - dy / slackY, -1, 1) : 0;
+            _workspace.SetPhotoOffset(photo,
+                slackX > 0 ? Math.Clamp(drag.StartX - dx / slackX, -1, 1) : 0,
+                slackY > 0 ? Math.Clamp(drag.StartY - dy / slackY, -1, 1) : 0);
             RenderPhoto(photo);
             return;
         }
@@ -1402,7 +1267,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         bool vertical = _layout.Mode == PhotoLayoutOrientation.Vertical;
         for (int i = 0; i < Photos.Count; i++)
         {
-            PhotoLayoutPhoto tile = Photos[i];
+            IPhotoLayoutTile tile = Photos[i];
             double dx = Math.Max(0, Math.Abs(x - tile.CenterX) - tile.Width / 2);
             double dy = Math.Max(0, Math.Abs(y - tile.CenterY) - tile.Height / 2);
             double distance = dx * dx + dy * dy;
@@ -1419,6 +1284,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnPhotoPointerReleased(object sender, PointerRoutedEventArgs args)
+        => _faultBoundary.Run("无法处理照片松手", () => HandlePhotoPointerReleased(args));
+
+    private void HandlePhotoPointerReleased(PointerRoutedEventArgs args)
     {
         if (_drag is not { } drag || args.Pointer.PointerId != drag.PointerId) return;
         args.Handled = true;
@@ -1430,7 +1298,8 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         }
     }
 
-    private void OnPhotoPointerCaptureLost(object sender, PointerRoutedEventArgs args) => CaptureLost(args.Pointer.PointerId);
+    private void OnPhotoPointerCaptureLost(object sender, PointerRoutedEventArgs args)
+        => _faultBoundary.Run("无法清理照片拖动", () => CaptureLost(args.Pointer.PointerId));
 
     private void CaptureLost(uint pointerId)
     {
@@ -1453,19 +1322,14 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             DropTarget? target = release is Point point ? FindTarget(point) : null;
             if (target is null)
             {
-                photo.ImageOffsetX = drag.StartX;
-                photo.ImageOffsetY = drag.StartY;
+                _workspace.SetPhotoOffset(photo, drag.StartX, drag.StartY);
                 RenderPhoto(photo);
                 return;
             }
-            if (drag.Kind == DragKind.MovePhoto)
+            if (drag.Kind == DragKind.MovePhoto && !_workspace.MovePhoto(photo, target.Value.Index))
             {
-                int from = Photos.IndexOf(photo);
-                int slot = target.Value.Index;
-                int to = slot > from ? slot - 1 : slot;
-                if (from < 0 || to == from || to < 0 || to >= Photos.Count) { RenderPhoto(photo); return; }
-                Photos.RemoveAt(from);
-                Photos.Insert(to, photo);
+                RenderPhoto(photo);
+                return;
             }
             RecordUndo(drag.StartSnapshot);
             RefreshScene();
@@ -1484,6 +1348,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnCanvasPointerPressed(object sender, PointerRoutedEventArgs args)
+        => _faultBoundary.Run("无法处理拼版画布按下", () => HandleCanvasPointerPressed(args));
+
+    private void HandleCanvasPointerPressed(PointerRoutedEventArgs args)
     {
         if (_busy || _drag is not null) return;
         SetPanPhoto(null);
@@ -1495,6 +1362,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs args)
+        => _faultBoundary.Run("无法处理拼版键盘输入", () => HandleKeyDown(args));
+
+    private void HandleKeyDown(KeyRoutedEventArgs args)
     {
         if (args.Key == VirtualKey.Escape)
         {
@@ -1525,12 +1395,18 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnKeyUp(object sender, KeyRoutedEventArgs args)
+        => _faultBoundary.Run("无法处理拼版键盘输入", () => HandleKeyUp(args));
+
+    private void HandleKeyUp(KeyRoutedEventArgs args)
     {
         if (args.Key == VirtualKey.Control) _controlPressed = false;
         if (args.Key == VirtualKey.Space) { _spacePressed = false; args.Handled = true; }
     }
 
     private void OnCanvasWheel(object sender, PointerRoutedEventArgs args)
+        => _faultBoundary.Run("无法处理拼版画布滚轮", () => HandleCanvasWheel(args));
+
+    private void HandleCanvasWheel(PointerRoutedEventArgs args)
     {
         if (args.Handled) return;
         if (_busy || _drag is not null) return;
@@ -1555,6 +1431,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnPhotoDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
+        => _faultBoundary.Run("无法切换照片取景", () => HandlePhotoDoubleTap(sender, args));
+
+    private void HandlePhotoDoubleTap(object sender, DoubleTappedRoutedEventArgs args)
     {
         if (_busy || _layout.Mode != PhotoLayoutOrientation.Grid || sender is not Grid { Tag: Guid id }) return;
         SetPanPhoto(_panPhotoId == id ? null : id);
@@ -1565,11 +1444,14 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     {
         if (_panPhotoId == id) return;
         _panPhotoId = id;
-        foreach (PhotoLayoutPhoto photo in Photos) RenderPhoto(photo);
+        foreach (IPhotoLayoutTile photo in Photos) RenderPhoto(photo);
         UpdateStatus();
     }
 
     private void OnPhotoWheel(object sender, PointerRoutedEventArgs args)
+        => _faultBoundary.Run("无法处理照片滚轮", () => HandlePhotoWheel(sender, args));
+
+    private void HandlePhotoWheel(object sender, PointerRoutedEventArgs args)
     {
         if (_busy || _drag is not null || _layout.Mode != PhotoLayoutOrientation.Grid || sender is not Grid { Tag: Guid id } root) return;
         bool control = _controlPressed
@@ -1585,16 +1467,16 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         args.Handled = true;
     }
 
-    private void ZoomPhoto(PhotoLayoutPhoto photo, Point cursor, int delta)
+    private void ZoomPhoto(IPhotoLayoutTile photo, Point cursor, int delta)
     {
         double previous = Math.Clamp(photo.ImageScale, 1, 6);
         double scale = Math.Clamp(previous * Math.Pow(1.1, delta / 120.0), 1, 6);
         if (previous == scale) return;
         RecordUndo(SnapshotPhotos());
         (double width, double height) = ImageSize(photo);
-        photo.ImageScale = scale;
-        photo.ImageOffsetX = Offset(photo.ImageOffsetX, width, photo.Width * _zoom, cursor.X);
-        photo.ImageOffsetY = Offset(photo.ImageOffsetY, height, photo.Height * _zoom, cursor.Y);
+        double offsetX = Offset(photo.ImageOffsetX, width, photo.Width * _zoom, cursor.X);
+        double offsetY = Offset(photo.ImageOffsetY, height, photo.Height * _zoom, cursor.Y);
+        if (!_workspace.SetPhotoCrop(photo, scale, offsetX, offsetY)) return;
         RenderPhoto(photo);
         SaveState();
 
@@ -1607,7 +1489,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         }
     }
 
-    private (double Width, double Height) ImageSize(PhotoLayoutPhoto photo)
+    private (double Width, double Height) ImageSize(IPhotoLayoutTile photo)
     {
         double fit = Math.Max(photo.Width / photo.PixelWidth, photo.Height / photo.PixelHeight);
         double scale = fit * (_layout.Mode == PhotoLayoutOrientation.Grid ? Math.Clamp(photo.ImageScale, 1, 6) : 1) * _zoom;
@@ -1626,6 +1508,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     }
 
     private void OnFit(object sender, RoutedEventArgs args)
+        => _faultBoundary.Run("无法适应拼版视口", FitCanvas);
+
+    private void FitCanvas()
     {
         if (_drag is not null) return;
         _fit = true;
@@ -1648,9 +1533,8 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         if (_busy || _drag is not null) return;
-        RecordUndo(SnapshotPhotos());
-        SetPhotos([]);
-        _layout = _layout with { Rows = 0, Columns = 0 };
+        _workspace.Clear();
+        _panPhotoId = null;
         RefreshScene();
         SaveState();
         Feedback.Text = "画布已清空。";
@@ -1668,49 +1552,17 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             Feedback.Text = "请选择可用的导出目录。";
             return;
         }
-        PhotoLayoutOptions options = Options;
-        var jobs = new List<PhotoLayoutGroup>();
-        foreach (var group in new[] { _landscape, _portrait })
-        {
-            if (group.Count == 0) continue;
-            var copies = group.Select(photo => photo.CopyForExport(options.Mode)).ToArray();
-            var bounds = PhotoLayoutBatchPlanner.ApplyLayout(copies, options);
-            jobs.Add(new PhotoLayoutGroup(copies[0].Id, copies, bounds) { PixelsPerUnit = 1 });
-        }
-        if (jobs.Count == 0) return;
-        PhotoLayoutWatermark? watermark = _watermark.TopEnabled || _watermark.BottomEnabled ? _watermark.Copy() : null;
-        var staged = new List<(string TemporaryPath, string Destination)>();
-        var generated = new List<string>();
-        bool committed = false;
+        PhotoLayoutExportBatch batch = _workspace.PrepareExport();
+        if (batch.Count == 0) return;
         SetBusy(true);
         try
         {
             using var task = Shell?.Tasks.Begin("photolayout", "导出照片拼版");
-            CancellationToken shutdown = task?.Shutdown ?? CancellationToken.None;
-            Directory.CreateDirectory(outputDirectory);
-            while (true)
-            {
-                staged.Clear();
-                PhotoLayoutExportSettings settings = _exportSettings.Copy();
-                string extension = settings.Format == PhotoLayoutExportFormat.Png ? ".png" : ".jpg";
-                string[] destinations = PlanOutputPaths(outputDirectory, jobs.Count, extension);
-                try
+            PhotoLayoutExportCallbacks callbacks = new(
+                message => Feedback.Text = message,
+                (percent, message) => task?.Report(percent, message),
+                async error =>
                 {
-                    for (int index = 0; index < jobs.Count; index++)
-                    {
-                        string temporary = Path.Combine(outputDirectory, $".photolayout-{Guid.NewGuid():N}.stage");
-                        staged.Add((temporary, destinations[index]));
-                        Feedback.Text = $"正在导出 {index + 1}/{jobs.Count}…";
-                        var result = await _exporter.ExportAsync(jobs[index], temporary, settings, watermark, shutdown);
-                        task?.Report(100 * (index + 1) / jobs.Count,
-                            $"{Path.GetFileName(destinations[index])} · {result.Width}×{result.Height}px");
-                    }
-                    break;
-                }
-                catch (PhotoLayoutExportLimitException error)
-                {
-                    foreach ((string temporary, _) in staged) TryDeleteOutput(temporary);
-                    staged.Clear();
                     var dialog = new ContentDialog
                     {
                         XamlRoot = XamlRoot,
@@ -1722,33 +1574,29 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
                         CloseButtonText = "暂不导出"
                     };
                     ContentDialogResult choice = await dialog.ShowAsync();
-                    if (choice != ContentDialogResult.Primary)
-                    {
-                        Feedback.Text = choice == ContentDialogResult.Secondary
-                            ? "已取消导出；可调低成品宽度后重新导出。"
-                            : "已取消超限 PNG 导出，未生成文件。";
-                        return;
-                    }
-                    _exportSettings.Format = PhotoLayoutExportFormat.Jpeg;
+                    return choice == ContentDialogResult.Primary ? PhotoLayoutPngChoice.UseJpeg
+                        : choice == ContentDialogResult.Secondary ? PhotoLayoutPngChoice.ReduceWidth
+                        : PhotoLayoutPngChoice.Cancel;
+                },
+                () =>
+                {
+                    _workspace.EditExportSettings(settings => settings.Format = PhotoLayoutExportFormat.Jpeg);
                     _exportSettingsSyncing = true;
                     ExportFormat.SelectedItem = ((ExportFormatEntry[])ExportFormat.ItemsSource)
                         .First(entry => entry.Format == PhotoLayoutExportFormat.Jpeg);
                     _exportSettingsSyncing = false;
                     SaveExportSettings();
                     UpdateExportSettingsPresentation();
-                }
-            }
-
-            foreach ((string temporary, string destination) in staged)
+                })
             {
-                shutdown.ThrowIfCancellationRequested();
-                File.Move(temporary, destination, false);
-                generated.Add(destination);
-            }
-            committed = true;
-            Feedback.Text = "已导出 " + string.Join("、", generated.Select(path => Path.GetFileName(path)));
-            Shell?.ShowToast("拼接图导出完成。", ToastSeverity.Success);
-            if (_exportSettings.OpenOutputFolder && generated.Count > 0) OpenOutputFolder(generated[0]);
+                Committed = generated =>
+                {
+                    Shell?.ShowToast("拼接图导出完成。", ToastSeverity.Success);
+                    if (ExportSettings.OpenOutputFolder && generated.Count > 0) OpenOutputFolder(generated[0]);
+                },
+                AppendFeedback = suffix => Feedback.Text += suffix
+            };
+            await _workspace.ExportAsync(outputDirectory, batch, callbacks, task?.Shutdown ?? CancellationToken.None);
         }
         catch (OperationCanceledException) { Feedback.Text = "导出已取消。"; }
         catch (Exception error)
@@ -1756,29 +1604,19 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             Feedback.Text = "导出失败：" + error.Message;
             MediaTools.Core.Logging.AppLog.Warn("照片拼版", Feedback.Text, error);
         }
-        finally
-        {
-            if (!committed)
-                foreach (string path in generated) TryDeleteOutput(path);
-            foreach ((string temporary, _) in staged) TryDeleteOutput(temporary);
-            SetBusy(false);
-        }
-    }
-
-    private void TryDeleteOutput(string path)
-    {
-        try { File.Delete(path); }
-        catch (Exception error)
-        {
-            Feedback.Text += " 未能清理 " + Path.GetFileName(path);
-            MediaTools.Core.Logging.AppLog.Warn("照片拼版", "清理失败：" + path, error);
-        }
+        finally { SetBusy(false); }
     }
 
     private void OpenOutputFolder(string targetFile)
     {
         try
         {
+            if (IsVerificationRun
+                && Environment.GetEnvironmentVariable("MEDIATOOLS_VERIFY_SUPPRESS_EXPLORER") == "1")
+            {
+                MediaTools.Core.Logging.AppLog.Info("照片拼版", "SUPPRESSED Explorer external desktop side effect");
+                return;
+            }
             var start = new ProcessStartInfo("explorer.exe", $"/select,\"{targetFile}\"") { UseShellExecute = false };
             if (IsVerificationRun) start.WindowStyle = ProcessWindowStyle.Hidden;
             using var explorer = Process.Start(start);
@@ -1792,25 +1630,6 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         }
     }
 
-    private static string[] PlanOutputPaths(string directory, int count, string extension)
-    {
-        var paths = new List<string>(count);
-        int index = 1;
-        while (paths.Count < count)
-        {
-            string name = $"拼版{index:00}";
-            if (File.Exists(Path.Combine(directory, name + ".jpg"))
-                || File.Exists(Path.Combine(directory, name + ".png")))
-            {
-                index++;
-                continue;
-            }
-            paths.Add(Path.Combine(directory, name + extension));
-            index++;
-        }
-        return paths.ToArray();
-    }
-
     private void SetBusy(bool busy)
     {
         _busy = busy;
@@ -1821,26 +1640,4 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private Brush Brush(string key) => Application.Current.Resources[key] as Brush
         ?? throw new InvalidOperationException("界面主题资源缺失：" + key);
 
-    private sealed class NaturalPathComparer : IComparer<string?>
-    {
-        internal static NaturalPathComparer Instance { get; } = new();
-
-        public int Compare(string? left, string? right)
-        {
-            if (ReferenceEquals(left, right)) return 0;
-            if (left is null) return -1;
-            if (right is null) return 1;
-            string[] a = NaturalParts.Split(Path.GetFileName(left));
-            string[] b = NaturalParts.Split(Path.GetFileName(right));
-            for (int index = 0; index < Math.Min(a.Length, b.Length); index++)
-            {
-                bool aNumber = BigInteger.TryParse(a[index], out BigInteger aValue);
-                bool bNumber = BigInteger.TryParse(b[index], out BigInteger bValue);
-                int comparison = aNumber && bNumber ? aValue.CompareTo(bValue)
-                    : StringComparer.OrdinalIgnoreCase.Compare(a[index], b[index]);
-                if (comparison != 0) return comparison;
-            }
-            return a.Length.CompareTo(b.Length);
-        }
-    }
 }
