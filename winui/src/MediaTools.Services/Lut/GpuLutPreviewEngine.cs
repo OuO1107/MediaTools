@@ -20,6 +20,8 @@ public sealed class GpuLutPreviewEngine : IDisposable
 
     /// <summary>给界面看的展示名：回退时补上「CPU 回退」与该原因；底层后端字段仍保持 CPU-SIMD 供金标自测判定。</summary>
     public string DisplayBackend => LastFallbackReason is null ? ActiveBackend : "CPU 回退（" + LastFallbackReason + "）";
+    /// <summary>底部状态栏精简标签：不暴露硬件型号，只报后端类别。</summary>
+    public string ShortDisplayBackend => LastFallbackReason is null ? (GpuActive ? "D3D11-GPU" : "CPU-SIMD") : "CPU 回退";
     public bool GpuActive => _gpu is not null;
     public int GpuFrameCount { get; private set; }
     public int CpuFrameCount { get; private set; }
@@ -40,10 +42,16 @@ public sealed class GpuLutPreviewEngine : IDisposable
 
     public Task<byte[]> RenderAsync(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut,
         float strength = 1f, CancellationToken cancellationToken = default) => Task.Run(() =>
+        RenderCore(rgba, width, height, lut, strength, destination: null, bgraPremultiplied: false, cancellationToken), cancellationToken);
+
+    internal byte[] RenderCore(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut,
+        float strength, byte[]? destination, bool bgraPremultiplied, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (width <= 0 || height <= 0 || rgba.Length != checked(width * height * 4))
             throw new ArgumentException("RGBA 缓冲区尺寸无效。", nameof(rgba));
+        if (destination is not null && destination.Length != rgba.Length)
+            throw new ArgumentException("输出缓冲区尺寸无效。", nameof(destination));
         if (!float.IsFinite(strength) || strength is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(strength));
         ArgumentNullException.ThrowIfNull(lut);
         if (lut.Size < 2 || lut.Values is null || lut.Values.LongLength != (long)lut.Size * lut.Size * lut.Size
@@ -62,9 +70,9 @@ public sealed class GpuLutPreviewEngine : IDisposable
             {
                 try
                 {
-                    byte[] gpu = _gpu.Render(rgba, width, height, lut, strength);
+                    byte[] gpu = _gpu.Render(rgba, width, height, lut, strength, destination, bgraPremultiplied);
                     cancellationToken.ThrowIfCancellationRequested();
-                    string? invalid = Validate(gpu, rgba, width, height, lut, strength, cancellationToken);
+                    string? invalid = Validate(gpu, rgba, width, height, lut, strength, bgraPremultiplied, cancellationToken);
                     if (invalid is null) { GpuFrameCount++; return gpu; }
                     FallBack(invalid);
                 }
@@ -73,26 +81,41 @@ public sealed class GpuLutPreviewEngine : IDisposable
             }
             cancellationToken.ThrowIfCancellationRequested();
             CpuFrameCount++;
-            return RenderCpu(rgba, width, height, lut, strength, cancellationToken);
+            return RenderCpu(rgba, width, height, lut, strength, destination, bgraPremultiplied, cancellationToken);
         }
-    }, cancellationToken);
+    }
 
     /// <summary>结果自检：GPU 回读必须「有像素、与输入不同（非恒等 LUT 时）、不透明」，否则视为 GPU 路径失效。</summary>
     private static string? Validate(byte[] rendered, ReadOnlyMemory<byte> source, int width, int height,
-        CubeLut lut, float strength, CancellationToken cancellationToken)
+        CubeLut lut, float strength, bool bgraPremultiplied, CancellationToken cancellationToken)
     {
         if (rendered.Length != width * height * 4) return $"GPU 回读长度异常（{rendered.Length} ≠ {width * height * 4}）。";
         int pixels = width * height;
         bool allTransparent = true, allZero = true, identical = true, sourceOpaque = false;
         ReadOnlySpan<byte> input = source.Span;
+        int rOffset = bgraPremultiplied ? 2 : 0;
+        int bOffset = bgraPremultiplied ? 0 : 2;
         for (int index = 0; index < rendered.Length; index += 4)
         {
             if ((index & 0x3fff) == 0) cancellationToken.ThrowIfCancellationRequested();
-            if (rendered[index + 3] != 0) allTransparent = false;
-            if (input[index + 3] != 0) sourceOpaque = true;
-            if (rendered[index] != 0 || rendered[index + 1] != 0 || rendered[index + 2] != 0) allZero = false;
-            if (rendered[index] != input[index] || rendered[index + 1] != input[index + 1] || rendered[index + 2] != input[index + 2])
-                identical = false;
+            byte rr = rendered[index + rOffset], rg = rendered[index + 1], rb = rendered[index + bOffset], ra = rendered[index + 3];
+            byte sr = input[index], sg = input[index + 1], sb = input[index + 2], sa = input[index + 3];
+            if (ra != 0) allTransparent = false;
+            if (sa != 0) sourceOpaque = true;
+            if (rr != 0 || rg != 0 || rb != 0) allZero = false;
+            if (identical)
+            {
+                if (bgraPremultiplied && sa != 255)
+                {
+                    if (rr != sr * sa / 255 || rg != sg * sa / 255 || rb != sb * sa / 255) identical = false;
+                }
+                else if (rr != sr || rg != sg || rb != sb)
+                {
+                    identical = false;
+                }
+            }
+            // 三项否证条件一旦全部达成，语义上已可确定有效，立即提前结束避免全帧扫描。
+            if (!allTransparent && !allZero && !identical) return null;
         }
         // alpha 由引擎原样透传：只有源帧本来就不透明、回读却全透明，才是读回纹理没写。
         if (allTransparent && sourceOpaque) return "GPU 回读整帧 alpha 全为 0（读回未初始化纹理），拒绝显示假结果。";
@@ -100,7 +123,7 @@ public sealed class GpuLutPreviewEngine : IDisposable
         {
             // 全 0 输出本身可能是合法调色结果（例如把整段压成黑的 LUT），
             // 所以只在「CPU 同参数算出的画面并非全黑」时才判定 Dispatch 没写输出。
-            byte[] expected = RenderCpu(source, width, height, lut, strength, cancellationToken);
+            byte[] expected = RenderCpu(source, width, height, lut, strength, destination: null, bgraPremultiplied: false, cancellationToken);
             for (int index = 0; index < expected.Length; index += 4)
             {
                 if ((index & 0x3fff) == 0) cancellationToken.ThrowIfCancellationRequested();
@@ -118,18 +141,35 @@ public sealed class GpuLutPreviewEngine : IDisposable
     }
 
     private static byte[] RenderCpu(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut,
-        float strength, CancellationToken cancellationToken)
+        float strength, byte[]? destination, bool bgraPremultiplied, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        byte[] result = rgba.ToArray();
+        byte[] result = destination ?? rgba.ToArray();
+        ReadOnlyMemory<byte> srcMem = rgba;
         Parallel.For(0, width * height, new ParallelOptions { CancellationToken = cancellationToken }, index =>
         {
+            ReadOnlySpan<byte> input = srcMem.Span;
             int offset = index * 4;
-            Vector3 source = new(result[offset] / 255f, result[offset + 1] / 255f, result[offset + 2] / 255f);
+            int sr = input[offset], sg = input[offset + 1], sb = input[offset + 2], sa = input[offset + 3];
+            Vector3 source = new(sr / 255f, sg / 255f, sb / 255f);
             Vector3 mapped = Sample(lut, source);
-            result[offset] = Mix(source.X, mapped.X, strength);
-            result[offset + 1] = Mix(source.Y, mapped.Y, strength);
-            result[offset + 2] = Mix(source.Z, mapped.Z, strength);
+            byte r = Mix(source.X, mapped.X, strength);
+            byte g = Mix(source.Y, mapped.Y, strength);
+            byte b = Mix(source.Z, mapped.Z, strength);
+            if (bgraPremultiplied)
+            {
+                result[offset] = (byte)(b * sa / 255);
+                result[offset + 1] = (byte)(g * sa / 255);
+                result[offset + 2] = (byte)(r * sa / 255);
+                result[offset + 3] = (byte)sa;
+            }
+            else
+            {
+                result[offset] = r;
+                result[offset + 1] = g;
+                result[offset + 2] = b;
+                result[offset + 3] = (byte)sa;
+            }
         });
         return result;
     }

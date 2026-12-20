@@ -127,6 +127,11 @@ internal static class LutSplitReworkSelfTest
         Check(cubeData.Contains("MaxDeviationFromIdentity") && engine.Contains("GPU 输出与原图逐字节相同"),
             "#6 引擎有「输出等于输入」自检");
         Check(engine.Contains("GPU 回读整帧 alpha 全为 0") && engine.Contains("CPU 回退"), "#6 静默失败即回退 CPU 并如实报后端");
+        Check(gpu.Contains("ShortDisplayBackend") || frameRenderer.Contains("_engine.ShortDisplayBackend"), "界面渲染标签走精简后端名，不拼显卡型号");
+        Check(xaml.Contains("x:Name=\"PositionSlider\"") && xaml.Contains("MinWidth=\"120\"")
+            && xaml.Contains("x:Name=\"RenderMsText\"") && xaml.Contains("Typography.NumeralAlignment=\"Tabular\""),
+            "底部时间线设最小宽度，遥测文字使用等宽数字防止抖动");
+        Check(page.Contains("LutAudioPreview.TryStart") && page.Contains("_videoHasAudio"), "LUT 视频播放接入音频预览");
         Check(renderer.Contains("HRESULT=0x") && Regex.Matches(renderer, @"Check\(|NonNull\(|InvalidOperationException\(").Count >= 20,
             "#6 D3D11 每个返回 HRESULT 的调用都校验");
         Check(!renderer.Contains("Method(_context, 110)") && renderer.Contains("Method(_context, 111)"),
@@ -227,6 +232,39 @@ internal static class LutSplitReworkSelfTest
         Note("ActiveBackend", engine.ActiveBackend);
         Check(engine.GpuActive, "D3D11 GPU 路径可用（后端=" + engine.ActiveBackend + "，回退原因=" + (engine.LastFallbackReason ?? "无") + "）");
         Check(engine.ActiveBackend.Contains("D3D11-GPU") && engine.ActiveBackend.Contains("FL "), "后端标签如实带适配器名与特性级别");
+        Check(engine.ShortDisplayBackend == "D3D11-GPU", "精简后端标签仅显示 D3D11-GPU（不含显卡名）");
+
+        // 验证池化与非池化 GPU 直出预乘 BGRA 输出一致（含半透明 alpha）
+        var frameRenderer = new LutFrameRenderer();
+        try
+        {
+            var probeFrame = new LutVideoFrame(image, width, height, 0);
+            var settingsDefault = new LutPreviewSettings("color", 100, 100, 0, false);
+            var unpooled = frameRenderer.RenderAsync(probeFrame, lut, settingsDefault, true, default, baseLut: null, poolOutput: false).GetAwaiter().GetResult();
+            var pooled = frameRenderer.RenderAsync(probeFrame, lut, settingsDefault, true, default, baseLut: null, poolOutput: true).GetAwaiter().GetResult();
+            try
+            {
+                Check(pooled.Backend == "D3D11-GPU" && unpooled.Backend == "D3D11-GPU", "帧渲染器返回精简后端名 D3D11-GPU");
+                Check(MaxAbs(unpooled.OriginalBgra, pooled.OriginalBgra) == 0 && MaxAbs(unpooled.PreviewBgra!, pooled.PreviewBgra!) == 0,
+                    "池化 GPU 直出预乘 BGRA 与非池化逐字节一致");
+                // 对齐 CPU 预乘 BGRA 参考值（含非全不透明 alpha）
+                byte[] alphaImg = (byte[])image.Clone();
+                for (int i = 3; i < alphaImg.Length; i += 4) alphaImg[i] = 180;
+                var alphaFrame = new LutVideoFrame(alphaImg, width, height, 0);
+                var alphaGpu = frameRenderer.RenderAsync(alphaFrame, lut, settingsDefault, true, default, baseLut: null, poolOutput: false).GetAwaiter().GetResult();
+                var alphaCpu = frameRenderer.RenderAsync(alphaFrame, lut, settingsDefault, false, default, baseLut: null, poolOutput: false).GetAwaiter().GetResult();
+                int alphaDiff = MaxAbs(alphaGpu.PreviewBgra!, alphaCpu.PreviewBgra!);
+                Check(alphaDiff <= 1, $"含半透明 alpha 的 GPU 直出预乘 BGRA 与 CPU 误差 ≤ 1（实测 {alphaDiff}）");
+            }
+            finally
+            {
+                frameRenderer.ReturnFrameBuffers(pooled);
+            }
+        }
+        finally
+        {
+            frameRenderer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
 
         // 1) 原 LUT 效果 vs 原图：必须明显 > 15/255，绝不能是原图直通
         CubeLut originalLut = LutPreviewMapper.Map(lut, new LutPreviewSettings("original", 100, 100, 0, false));
@@ -435,6 +473,20 @@ internal static class LutSplitReworkSelfTest
         // 未知时长（duration=0）时不做夹紧，但仍要能出帧
         Check(LutFrameExtraction.ClampToSafe(999_999, 0) == 999_999, "时长未知时不做片尾夹紧");
         Check(LutFrameExtraction.ClampToSafe(5000, 4000) == 3500, "时长 4000 时 5000 → 3500");
+
+        // 音轨探测与预览管线验证（有音轨 / 无音轨）
+        string withAudio = Path.Combine(evidence, "含音轨样本.mp4");
+        Run(ffmpeg, $"-hide_banner -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=25:duration=2 "
+            + "-f lavfi -i sine=frequency=440:sample_rate=48000:duration=2 "
+            + "-c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -ac 2 -movflags +faststart \"" + withAudio + "\"");
+        var probeSilent = LutVideoPreview.ProbeAsync(ffmpeg, intact, default).GetAwaiter().GetResult();
+        var probeAudio = LutVideoPreview.ProbeAsync(ffmpeg, withAudio, default).GetAwaiter().GetResult();
+        Check(!probeSilent.HasAudio && probeAudio.HasAudio, $"ProbeAsync 准确识别无音轨/含音轨（silent={probeSilent.HasAudio}, audio={probeAudio.HasAudio}）");
+        using (var silentAudio = LutAudioPreview.TryStart(ffmpeg, intact, 0, default))
+        {
+            System.Threading.Thread.Sleep(250);
+            Check(silentAudio is null || !silentAudio.IsActive, "无音轨素材静默跳过声卡打开且不抛异常");
+        }
     }
 
     private static void Run(string executable, string arguments, bool throwOnError = true)

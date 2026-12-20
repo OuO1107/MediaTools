@@ -29,6 +29,7 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
 {
     private nint _device, _context, _shader, _sampler, _constants;
     private nint _lutTexture, _lutView, _input, _inputView, _output, _outputView, _staging;
+    private CubeLut? _lastLut;
     private Vector3[]? _lutValues;
     private int _lutSize, _width, _height;
     private bool _disposed;
@@ -40,7 +41,7 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
         Texture2D<float4> Source : register(t0);
         Texture3D<float4> Grid : register(t1);
         RWTexture2D<uint> Target : register(u0);
-        cbuffer Parameters : register(b0) { float4 MinimumStrength; float4 InverseSpanSize; };
+        cbuffer Parameters : register(b0) { float4 MinimumStrength; float4 InverseSpanSize; float4 OutputOptions; };
         [numthreads(16, 16, 1)]
         void main(uint3 id : SV_DispatchThreadID)
         {
@@ -68,9 +69,19 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
             float3 octet2 = lerp(c001, c101, fraction.x);
             float3 octet3 = lerp(c011, c111, fraction.x);
             float3 mapped = saturate(lerp(lerp(octet0, octet1, fraction.y), lerp(octet2, octet3, fraction.y), fraction.z));
-            uint3 rgb = (uint3)round(saturate(lerp(source.rgb, mapped, MinimumStrength.w)) * 255.0);
+            float3 blended = saturate(lerp(source.rgb, mapped, MinimumStrength.w));
             uint alpha = (uint)round(source.a * 255.0);
-            Target[id.xy] = rgb.r | (rgb.g << 8) | (rgb.b << 16) | (alpha << 24);
+            if (OutputOptions.x > 0.5)
+            {
+                // 直接在 GPU 输出预乘 BGRA，省去播放每帧的 CPU 逐像素重排与 LOH 分配。
+                uint3 rgb = (uint3)round(blended * source.a * 255.0);
+                Target[id.xy] = rgb.b | (rgb.g << 8) | (rgb.r << 16) | (alpha << 24);
+            }
+            else
+            {
+                uint3 rgb = (uint3)round(blended * 255.0);
+                Target[id.xy] = rgb.r | (rgb.g << 8) | (rgb.b << 16) | (alpha << 24);
+            }
         }
         """;
 
@@ -90,7 +101,7 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
             Check(((delegate* unmanaged[Stdcall]<nint, SamplerDescription*, nint*, int>)Method(_device, 23))(_device, &sampler, &created),
                 "CreateSamplerState");
             _sampler = NonNull(created, "CreateSamplerState");
-            var buffer = new BufferDescription { ByteWidth = 32, Usage = 0, BindFlags = 4 };
+            var buffer = new BufferDescription { ByteWidth = 48, Usage = 0, BindFlags = 4 };
             created = 0;
             Check(((delegate* unmanaged[Stdcall]<nint, BufferDescription*, SubresourceData*, nint*, int>)Method(_device, 3))(_device, &buffer, null, &created),
                 "CreateBuffer(常量缓冲)");
@@ -172,11 +183,17 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
     }
 
     /// <summary>渲染一帧；任何一步失败都抛异常，绝不留静默失败。</summary>
-    public byte[] Render(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut, float strength)
+    public byte[] Render(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut, float strength) =>
+        Render(rgba, width, height, lut, strength, destination: null, bgraPremultiplied: false);
+
+    public byte[] Render(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut, float strength,
+        byte[]? destination, bool bgraPremultiplied)
     {
         ObjectDisposedException.ThrowIf(_disposed || _device == 0 || _context == 0, this);
         if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(width), "渲染尺寸必须为正。");
         if (rgba.Length != checked(width * height * 4)) throw new ArgumentException("RGBA 缓冲区尺寸无效。", nameof(rgba));
+        if (destination is not null && destination.Length != rgba.Length)
+            throw new ArgumentException("输出缓冲区尺寸无效。", nameof(destination));
 
         // 设备被驱动重置（TDR/拔显卡）后所有调用都会静默失败，必须先查一次真实原因码。
         Check(((delegate* unmanaged[Stdcall]<nint, int>)Method(_device, 39))(_device), "GetDeviceRemovedReason");
@@ -187,10 +204,11 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
             UpdateSubresource(_input, pixels, (uint)(width * 4));
 
         Vector3 inverse = Vector3.One / (lut.DomainMax - lut.DomainMin);
-        float* parameters = stackalloc float[8]
+        float* parameters = stackalloc float[12]
         {
             lut.DomainMin.X, lut.DomainMin.Y, lut.DomainMin.Z, strength,
-            inverse.X, inverse.Y, inverse.Z, lut.Size
+            inverse.X, inverse.Y, inverse.Z, lut.Size,
+            bgraPremultiplied ? 1f : 0f, 0f, 0f, 0f
         };
         UpdateSubresource(_constants, parameters, 0);
 
@@ -218,10 +236,18 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
                 if (mapped.Data == 0) throw new InvalidOperationException("Map 返回空指针，D3D11 回读失败。");
                 if (mapped.RowPitch < (uint)(width * 4))
                     throw new InvalidOperationException($"Map 行距异常（RowPitch={mapped.RowPitch} < {width * 4}）。");
-                byte[] result = new byte[rgba.Length];
-                for (int row = 0; row < height; row++)
-                    new ReadOnlySpan<byte>((byte*)mapped.Data + (nuint)row * mapped.RowPitch, width * 4)
-                        .CopyTo(result.AsSpan(row * width * 4, width * 4));
+                byte[] result = destination ?? new byte[rgba.Length];
+                if (mapped.RowPitch == (uint)(width * 4))
+                {
+                    new ReadOnlySpan<byte>((byte*)mapped.Data, rgba.Length).CopyTo(result);
+                }
+                else
+                {
+                    int rowBytes = width * 4;
+                    for (int row = 0; row < height; row++)
+                        new ReadOnlySpan<byte>((byte*)mapped.Data + (nuint)row * mapped.RowPitch, rowBytes)
+                            .CopyTo(result.AsSpan(row * rowBytes, rowBytes));
+                }
                 return result;
             }
             finally { ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)Method(_context, 15))(_context, _staging, 0); }
@@ -276,9 +302,15 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
 
     private void UploadLut(CubeLut lut)
     {
-        if (_lutSize == lut.Size && _lutValues is not null && lut.Values.AsSpan().SequenceEqual(_lutValues)) return;
+        if (_lutTexture != 0 && _lutSize == lut.Size && ReferenceEquals(_lastLut, lut)) return;
+        if (_lutTexture != 0 && _lutSize == lut.Size && _lutValues is not null && lut.Values.AsSpan().SequenceEqual(_lutValues))
+        {
+            _lastLut = lut;
+            return;
+        }
         Release(ref _lutView);
         Release(ref _lutTexture);
+        _lastLut = null;
         _lutValues = null;
         var values = new Vector4[lut.Values.Length];
         for (int index = 0; index < values.Length; index++) values[index] = new Vector4(lut.Values[index], 1);
@@ -301,6 +333,7 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
         _lutView = CreateView(_lutTexture, 7, "CreateShaderResourceView(LUT)");
         _lutValues = (Vector3[])lut.Values.Clone();
         _lutSize = lut.Size;
+        _lastLut = lut;
     }
 
     private void EnsureFrame(int width, int height)
@@ -363,6 +396,7 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
         if (_disposed) return;
         ReleaseFrame();
         Release(ref _lutView); Release(ref _lutTexture);
+        _lastLut = null;
         _lutValues = null;
         _lutSize = 0;
         if (_device != 0 && _context != 0)

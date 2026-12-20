@@ -124,6 +124,9 @@ public sealed partial class LutSplitPage
             CancelAndClear(ref _lutLoad);
             _operation?.Cancel(); InvalidatePreview(); CloseVideo();
             _cachedFrame = null;
+            _cachedFramePool?.Clear();
+            _cachedFramePool = null;
+            _playbackPool?.Clear();
             _cachedCube = null;
             _lutReady = false;
             if (_frameRenderer is { } renderer && !Shutdown.IsCancellationRequested)
@@ -277,6 +280,16 @@ public sealed partial class LutSplitPage
         Grid.SetColumnSpan(ComparisonPanel, narrow ? 2 : 1);
         Grid.SetRow(HoldOriginalButton, narrow ? 1 : 0);
         Grid.SetColumn(HoldOriginalButton, 2);
+
+        // 底部播控条极窄屏折行：常规与窄窗（含 740）单行完整展示时间线；≤620 时把状态文本折到次行避免挤压进度条。
+        bool ultraNarrow = width <= 620;
+        FooterBar.RowSpacing = ultraNarrow ? 4 : 0;
+        Grid.SetColumnSpan(VideoTransport, ultraNarrow ? 2 : 1);
+        Grid.SetColumnSpan(StaticFootHint, ultraNarrow ? 2 : 1);
+        Grid.SetRow(RenderMsText, ultraNarrow ? 1 : 0);
+        Grid.SetColumn(RenderMsText, ultraNarrow ? 0 : 1);
+        Grid.SetColumnSpan(RenderMsText, ultraNarrow ? 2 : 1);
+        RenderMsText.HorizontalAlignment = ultraNarrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
 
         UpdateWipe();
     }

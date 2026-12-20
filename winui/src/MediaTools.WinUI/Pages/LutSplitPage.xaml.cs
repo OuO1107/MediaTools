@@ -59,7 +59,10 @@ namespace MediaTools.WinUI.Pages
         // 预览失败文案：状态栏唯一写者 UpdatePreviewVisibility() 读它，失败后状态条不会闪一下就消失。
         private string _previewFailure = string.Empty;
         private bool _videoReady;
+        private bool _videoHasAudio;
         private bool _playing;
+        private LutAudioPreview? _audioPreview;
+        private LutBufferPool? _playbackPool;
         private bool _updatingPosition;
         private long _previewVersion;
         private long _referenceVersion;
@@ -80,6 +83,7 @@ namespace MediaTools.WinUI.Pages
         {
             StartupTrace.Run("Lut.InitializeComponent", InitializeComponent);
             UiErrorBlackBox.Attach(this, "分离 LUT");
+            LutVersionBadgeText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
             HeaderActions.VerticalAlignment = VerticalAlignment.Center;
             ComparisonPanel.CornerRadius = new CornerRadius(8);
             _settings = ((App)Application.Current).Settings;
@@ -467,6 +471,8 @@ namespace MediaTools.WinUI.Pages
             InvalidatePreview();
             CloseVideo();
             _cachedFrame = null;
+            _cachedFramePool = null;
+            _playbackPool?.Clear();
             ClearPreview();
             _positionMilliseconds = 0;
             _durationMilliseconds = 0;
@@ -811,6 +817,7 @@ namespace MediaTools.WinUI.Pages
                 if (!_active || referenceVersion != _referenceVersion) return;
                 _ffmpeg = ffmpeg;
                 _videoFps = info.Fps;
+                _videoHasAudio = info.HasAudio;
                 _durationMilliseconds = info.DurationMs;
                 _positionMilliseconds = Math.Clamp(_positionMilliseconds, 0, MaximumPosition);
                 _updatingPosition = true;
@@ -837,15 +844,25 @@ namespace MediaTools.WinUI.Pages
             PlayPauseIcon.Symbol = Symbol.Pause;
             AutomationProperties.SetName(PlayPauseButton, "暂停参考视频并更新效果");
             UpdatePreviewVisibility();
+            var pool = _playbackPool ??= new LutBufferPool();
+            LutAudioPreview? audio = null;
             try
             {
                 using var shellTask = Shell?.Tasks.Begin("lut", "播放参考视频");
                 long start = _positionMilliseconds >= MaximumPosition ? 0 : _positionMilliseconds;
-                await foreach (var frame in LutVideoPreview.PlayAsync(_ffmpeg.Path, _videoPath, start, playback.Token))
+                await foreach (var frame in LutVideoPreview.PlayAsync(_ffmpeg.Path, _videoPath, start, playback.Token,
+                    audioClockMs: () => audio?.TryGetPositionMs(), bufferPool: pool))
                 {
                     playback.Token.ThrowIfCancellationRequested();
                     bool first = OriginalImage.Source is null || (_lutReady && ResultImage.Source is null);
-                    await PresentFrameAsync(frame, _playbackSettings, playback.Token);
+                    // 首帧到达后立刻以该帧时间戳同步拉起音频预览，保证音画零抢跑。
+                    if (audio is null && _videoHasAudio && _playing && playback == _playbackOperation)
+                    {
+                        audio = LutAudioPreview.TryStart(_ffmpeg.Path, _videoPath, frame.PositionMs, playback.Token,
+                            message => MediaTools.Core.Logging.AppLog.Warn("LUT.Audio", message));
+                        _audioPreview = audio;
+                    }
+                    await PresentFrameAsync(frame, _playbackSettings, playback.Token, pool);
                     playback.Token.ThrowIfCancellationRequested();
                     _positionMilliseconds = frame.PositionMs;
                     SyncPosition();
@@ -859,15 +876,23 @@ namespace MediaTools.WinUI.Pages
             }
             finally
             {
+                if (ReferenceEquals(_audioPreview, audio)) _audioPreview = null;
+                audio?.Dispose();
                 if (playback == _playbackOperation) PauseVideo();
             }
         }
 
         private void PauseVideo(bool queuePreview = true)
         {
-            if (!_playing) return;
+            var audio = Interlocked.Exchange(ref _audioPreview, null);
+            if (!_playing)
+            {
+                audio?.Dispose();
+                return;
+            }
             _playing = false;
             CancelAndClear(ref _playbackOperation);
+            audio?.Dispose();
             PlayPauseIcon.Symbol = Symbol.Play;
             AutomationProperties.SetName(PlayPauseButton, "播放参考视频");
             if (queuePreview) QueuePreview();
@@ -920,6 +945,7 @@ namespace MediaTools.WinUI.Pages
             CancelAndClear(ref _probeOperation);
             PauseVideo(queuePreview: false);
             _videoReady = false;
+            _videoHasAudio = false;
             _ffmpeg = null;
         }
 

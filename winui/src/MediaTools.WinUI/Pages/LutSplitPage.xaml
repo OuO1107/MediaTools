@@ -89,6 +89,11 @@
 
     <!-- 顶栏：页标题 + 嵌入式 LUT 快切器（支持拖放、同目录上下切 [ ] 与最近列表）+ 辅助工具 -->
     <controls:StudioPageHeader x:Name="HeaderGrid" Title="分离 LUT" Margin="28,14,28,12">
+      <controls:StudioPageHeader.TitleBadgeContent>
+        <Border CornerRadius="5" Padding="6,2" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
+          <TextBlock x:Name="LutVersionBadgeText" FontSize="11" TextLineBounds="Tight" Foreground="{ThemeResource StudioTextTertiaryBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" AutomationProperties.AutomationId="LutVersionBadge" />
+        </Border>
+      </controls:StudioPageHeader.TitleBadgeContent>
       <controls:StudioPageHeader.MiddleContent>
       <!-- LUT 顶栏快切槽（同时保留 LutDropZone 拖放靶点，支持导入 LUT 文件夹、内置 S-Log3 还原与 [ ] 自由切换） -->
       <Border x:Name="LutDropZone" HorizontalAlignment="Left" MaxWidth="620" MinHeight="34" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" CornerRadius="9" Padding="3" AllowDrop="True" DragOver="OnLutDragOver" DragLeave="OnPageDragLeave" Drop="OnLutDrop">
@@ -370,12 +375,16 @@
               </Grid>
             </Border>
 
-            <!-- 底部单行精简播控与遥测条（原 3 行合并为 1 行，省出 ~70px 视口高度） -->
-            <Grid Grid.Row="2" MinHeight="42" Padding="12,6" ColumnSpacing="10" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0">
+            <!-- 底部精简播控与遥测条（默认单行；极窄窗口自动把状态标签折到第二行以保住完整时间线） -->
+            <Grid x:Name="FooterBar" Grid.Row="2" MinHeight="42" Padding="12,6" ColumnSpacing="10" RowSpacing="4" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
 
               <!-- 视频播控条（视频加载时显示） -->
               <Grid x:Name="VideoTransport" Visibility="Collapsed" ColumnSpacing="6" VerticalAlignment="Center">
@@ -396,7 +405,7 @@
                 <Button x:Name="NextFrameButton" Grid.Column="2" Style="{StaticResource StudioIconButtonStyle}" Click="OnNextFrame" AutomationProperties.Name="向前步进" ToolTipService.ToolTip="下一帧 (→ / Shift+→ 10帧)" AutomationProperties.AutomationId="LutNextFrameButton">
                   <FontIcon Glyph="&#xE893;" FontSize="11" />
                 </Button>
-                <Slider x:Name="PositionSlider" Grid.Column="3" Minimum="0" Maximum="1" StepFrequency="1" SmallChange="40" LargeChange="1000" VerticalAlignment="Center" Margin="4,0" ValueChanged="OnPositionChanged" PointerWheelChanged="OnVideoWheel" AutomationProperties.Name="视频进度，毫秒" AutomationProperties.AutomationId="LutPositionSlider" />
+                <Slider x:Name="PositionSlider" Grid.Column="3" Minimum="0" Maximum="1" MinWidth="120" StepFrequency="1" SmallChange="40" LargeChange="1000" VerticalAlignment="Center" Margin="4,0" ValueChanged="OnPositionChanged" PointerWheelChanged="OnVideoWheel" AutomationProperties.Name="视频进度，毫秒" AutomationProperties.AutomationId="LutPositionSlider" />
                 <TextBlock x:Name="TimeText" Grid.Column="4" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11.5" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" Margin="2,0" />
                 <Button x:Name="RefreshButton" Grid.Column="5" Style="{StaticResource StudioIconButtonStyle}" Click="OnRefresh" ToolTipService.ToolTip="重新抽帧刷新当前预览" AutomationProperties.Name="刷新预览" AutomationProperties.AutomationId="LutRefreshButton">
                   <FontIcon Glyph="&#xE72C;" FontSize="11" />
@@ -409,7 +418,7 @@
                 <TextBlock Text="按住 \ 看原图 · [ ] 切 LUT · 双击归中" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               </StackPanel>
 
-              <TextBlock x:Name="RenderMsText" Grid.Column="1" Text="等待参考素材" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+              <TextBlock x:Name="RenderMsText" Grid.Column="1" Text="等待参考素材" MinWidth="102" TextAlignment="Right" TextWrapping="NoWrap" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" AutomationProperties.AutomationId="LutRenderMsText" />
             </Grid>
           </Grid>
         </Border>
