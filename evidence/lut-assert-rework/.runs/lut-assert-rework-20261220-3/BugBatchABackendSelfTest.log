@@ -1,0 +1,6 @@
+COMMAND dotnet run --project winui/tests/BugBatchABackendSelfTest.csproj -c Release -- selftest
+STATUS SKIPPED
+REASON 其 fixture 通过 Environment.SpecialFolder.UserProfile 写入临时目录。授权只允许本 worktree 与 evidence 写入，因此不启动该 runner。
+EXIT_CODE N/A
+PASS_LINES 0
+FAIL_LINES 0

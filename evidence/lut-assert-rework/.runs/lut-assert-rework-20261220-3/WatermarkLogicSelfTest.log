@@ -1,0 +1,112 @@
+COMMAND
+dotnet run --artifacts-path C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.runs\lut-assert-rework-20261220-3\.artifacts --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\WatermarkLogicSelfTest.csproj -c Release --
+OUTPUT
+PASS 1 横竖与正方形判定
+PASS 2 手动方向覆盖
+PASS 3 初次使用不自动创建预设
+PASS 4 Contain 居中
+PASS 5 Cover 裁切
+PASS 6 九宫格 0
+PASS 7 九宫格 1
+PASS 8 九宫格 2
+PASS 9 九宫格 3
+PASS 10 九宫格 4
+PASS 11 九宫格 5
+PASS 12 九宫格 6
+PASS 13 九宫格 7
+PASS 14 九宫格 8
+PASS 15 缩放后拖动保持百分比
+PASS 16 横竖参数隔离
+PASS 17 预设深拷贝
+PASS 18 文件夹递归、去重、跳过新旧输出目录和 RAW
+PASS 19 默认目录保持文件名
+PASS 20 直接拖入水印目录或成片也会跳过
+PASS 21 自定义目录保留结构且 HEIC 转 PNG
+PASS 22 统一 JPG
+PASS 23 单侧水印不能保存为预设
+PASS 24 上传横竖水印只更新草稿
+PASS 25 清空或修改草稿不改变原预设
+PASS 26 移除原水印后缓存可用
+PASS 27 重启恢复页面和选中预设
+PASS 28 切回原预设后能找到两侧缓存
+PASS 29 缺单侧水印拒绝导出
+PASS 30 处理一张后取消无成片无临时文件
+PASS 31 跳过、保留原片和历史输出、序号自增
+PASS 32 预设删除清理缓存
+PASS 缺文件默认系统主题
+PASS 整理默认值与真实旧模型一致
+PASS 读取缺文件不偷偷写盘
+PASS 整理与收卡完成后打开默认勾选
+PASS 两个打开选项独立持久化且副本不丢值
+PASS 收卡关闭选项持久化
+PASS 重启后保留深色
+PASS 重启后保留整理不自动打开
+PASS 重启后保留收卡不自动打开
+PASS 重启后保留准确模式
+PASS 重启后保留分组
+PASS 重启后保留并发
+PASS 重启后保留抽帧
+PASS 重启后保留核验后删除开关
+PASS 成功保存后无临时文件
+PASS 页面快照与已保存状态隔离
+PASS 服务参数副本与设置隔离
+PASS 保存后不持有调用者可变引用
+PASS 主题往返：System
+PASS 主题往返：Light
+PASS 主题往返：Dark
+PASS 准确和开启状态可改回快速和关闭并持久化
+PASS 真实 JSON 文件保存整数模式，不复刻另一份存储算法
+PASS 抽帧白名单往返：3
+PASS 抽帧白名单往返：5
+PASS 抽帧白名单往返：8
+PASS 抽帧白名单往返：10
+PASS 分组字段映射：0
+PASS 分组字段映射：1
+PASS 分组字段映射：2
+PASS 越界字段恢复合法范围和真实默认值
+PASS 并发下限为一
+PASS 空整理对象恢复真实默认值
+PASS 缺字段用默认值
+PASS 拒绝坏 JSON／类型：{
+PASS 坏文件原样保留
+PASS 拒绝坏 JSON／类型：null
+PASS 坏文件原样保留
+PASS 拒绝坏 JSON／类型：[]
+PASS 坏文件原样保留
+PASS 拒绝坏 JSON／类型：{"Sorter":{"Workers":"bad"}}
+PASS 坏文件原样保留
+PASS 未来版本不被旧宿主覆盖
+PASS 未来版本原样保留
+PASS 允许达到 4 MiB 上限的有效配置
+PASS 拒绝超过 4 MiB 的设置文件
+PASS 损坏迁移记录在读取期转只读，首次快照安全
+PASS 拒绝延迟覆盖旧绑定
+PASS 损坏绑定原文件不变
+PASS 损坏迁移记录在读取期转只读，首次快照安全
+PASS 拒绝延迟覆盖旧绑定
+PASS 损坏绑定原文件不变
+PASS 损坏迁移记录在读取期转只读，首次快照安全
+PASS 拒绝延迟覆盖旧绑定
+PASS 损坏绑定原文件不变
+PASS 缺少迁移字段兼容保存并可重读
+PASS 目录不可写时保存失败明确上抛
+PASS 失败不污染内存快照
+PASS 失败不改现有文件
+PASS 原子替换失败明确上抛
+PASS 替换失败保留内存旧值
+PASS 替换失败未动先前设置
+PASS 替换失败清理本次临时文件
+PASS 并发改同段的两个字段，重启都在
+PASS 同字段并发冲突明确提示
+PASS 冲突不能覆盖他人更改
+PASS 延迟写的会话快照立即可见且与调用者隔离
+PASS 退出等待最后一次偏好变更
+PASS 延迟写失败由退出等待者观测
+PASS 失败只通知一次，内存与原文件回到已提交版
+PASS 同步保存携带未提交偏好，旧写者不能覆盖新版本
+PASS 读取失败显式暴露只读状态
+PASS 只读状态禁止写盘
+PASS 非 UI 持久化断言 73 项
+PASS 33 既有设置持久化回归
+PASS_WATERMARK_LOGIC checks=33
+EXIT_CODE 0

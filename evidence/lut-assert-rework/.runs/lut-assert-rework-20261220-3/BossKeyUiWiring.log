@@ -1,0 +1,5 @@
+COMMAND
+python winui/tools/verify_bosskey_ui_v2.py
+OUTPUT
+{"result": "PASS", "actions": 16, "scope": "Studio �ϰ�����߾�̬�Լ�"}
+EXIT_CODE 0

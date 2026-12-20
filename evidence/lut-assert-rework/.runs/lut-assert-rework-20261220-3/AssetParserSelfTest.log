@@ -1,0 +1,6 @@
+COMMAND
+dotnet run --artifacts-path C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.runs\lut-assert-rework-20261220-3\.artifacts --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\AssetParserSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.fixtures\2f6193cd\AssetParserSelfTest\AssetParserFixture
+OUTPUT
+INFO LinkExtractor 抖音实测输出: https://v.douyin.com/e2BospmBhXc/
+PASS AssetParserSelfTest: 83 assertions; 2026-12-20T16:34:35.8826203+08:00; fixtures=C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.fixtures\2f6193cd\AssetParserSelfTest\AssetParserFixture
+EXIT_CODE 0

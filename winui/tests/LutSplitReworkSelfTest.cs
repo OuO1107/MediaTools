@@ -79,7 +79,7 @@ internal static class LutSplitReworkSelfTest
         string xaml = Read(Path.Combine(pages, "LutSplitPage.xaml"));
         string page = Read(Path.Combine(pages, "LutSplitPage.xaml.cs"));
         string studio = Read(Path.Combine(pages, "LutSplitPage.Studio.cs"));
-        Check(studio.Contains("MainWindow.IsEditing(FocusManager.GetFocusedElement") && studio.Contains("args.Handled || _flyoutOpen || InputFocused()"), "下拉框、复合输入、弹窗和已处理键不触发局部播放");
+        Check(studio.Contains("StudioInputFocus.IsEditing(FocusManager.GetFocusedElement") && studio.Contains("args.Handled || _flyoutOpen || InputFocused()"), "下拉框、复合输入、弹窗和已处理键不触发局部播放");
         Check(studio.Contains("Task.Run(() => ReadCubeDirectory") && !studio.Contains(".Take(500)"), "后台读完整 LUT 目录，支持超过五百项");
         Check(studio.Contains("2 => items.OrderByDescending(item => item.IsFavorite).ThenBy(item => item.RecentRank).ThenBy(item => item.DefaultOrder)"),
             "最近使用排序先将收藏置顶，组内再比较最近使用名次和原顺序");

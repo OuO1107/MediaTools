@@ -1,0 +1,74 @@
+COMMAND
+dotnet run --artifacts-path C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.runs\lut-assert-rework-20261220-3\.artifacts --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\TimelineReworkSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.fixtures\2f6193cd\TimelineReworkSelfTest\fixture
+OUTPUT
+证据目录：C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.fixtures\2f6193cd\TimelineReworkSelfTest\fixture
+PASS 中文零警告摘要保留在日志中，不触发异常提示
+PASS 后续真实警告仍可见
+PASS 同一行后面的警告仍可见
+PASS 子草稿明文可读且无错误
+PASS 子草稿 canvas 为 0×0 时回溯父工程得到 1920×1080
+PASS 子草稿真实时长与帧率
+PASS 子草稿解析出真实轨道片段
+PASS 空视频轨省略 segments 时保留后续有效片段
+PASS 损坏轨道仍然报错：null
+PASS 损坏轨道仍然报错：{}
+PASS 损坏轨道仍然报错：{"type":"video","segments":null}
+PASS 损坏轨道仍然报错：{"type":"video","segments":{}}
+PASS 字符串画布宽高按数字解析
+PASS 画布为 0 时回退主视频素材分辨率
+PASS 取不到尺寸时显示未知而不是 0×0
+PASS 嵌套画布结构也能取到
+PASS 字符串帧率与时长按数字解析
+PASS 加密草稿不会伪造出时间线
+PASS 加密草稿不再报 JSON 起始字节错误
+PASS 隔离模式明确拒绝非明文且不走本机组件
+PASS 加密草稿错误说明指向剪映解密组件
+PASS 加密草稿不伪造分辨率与轨道
+PASS 加密判定：base64 密文不算 JSON
+PASS 加密判定：带 BOM 的明文算 JSON
+PASS 加密判定：数组明文算 JSON
+PASS subdraft 不再被算成独立工程
+PASS 两种子时间线布局都收到同一次扫描
+PASS Timelines 与 subdraft 都识别为子时间线
+PASS Timelines 标题来自 project.json
+PASS subdraft 标题来自 sub_draft_config.json
+PASS 子时间线都归到父工程，输出目录不再落进 GUID 目录
+PASS 输出目录为父工程 resolve_output
+PASS 重复扫描结果一致（命中缓存）
+PASS 缓存返回副本，展示层替换 Drafts 不会污染下一次扫描
+PASS 调用方清空列表不影响缓存内容
+PASS 从草稿总目录扫描三层 subdraft 保留孙时间线
+PASS 三层 subdraft 归入同一工程，实际 1 个工程
+PASS 三层 subdraft 保留直接父级 A
+PASS 从草稿总目录扫描三层 Timelines 保留孙时间线
+PASS 三层 Timelines 归入同一工程，实际 1 个工程
+PASS 三层 Timelines 保留直接父级 A
+SKIP 隔离运行不发现本机组件、不访问真实草稿。改验明文限制与隔离转换边界。
+PASS 隔离转换不加载本机组件
+PASS 隔离拒绝后没有发布且原件不变
+PASS 坏轨道只影响该草稿
+PASS 同长度同时间戳的显式重扫会重新读取
+PASS 无有效内容不发布空序列
+PASS 仅有无素材视频片段的草稿不列为可转换
+PASS 纯标记草稿仍可转换
+PASS 仅有可保留标记时仍可发布完整版本
+PASS 提交前取消不留下第二个版本或暂存
+PASS 同名取消后旧 XML、报告和摘要哈希不变
+PASS 同名重试发布不同版本
+PASS 源出点恰好等于总帧数时允许发布
+PASS 两段目标保留完整 240 帧
+PASS 镜头 1 的目标切点、源入出点和文件时长
+PASS 镜头 2 的目标切点、源入出点和文件时长
+PASS 第二个镜头源出点越界时拒绝整批并指明片段和帧数
+PASS 末镜失败不改同名旧版本、不留暂存
+PASS 复合片段缺媒体时在报告和 XML 中说明无法还原
+PASS 关闭标记后没有可发布内容仍提示复合片段
+PASS 转换按钮显式读屏名称
+PASS 展开收起同步刷新轨道提示并保留波形信息
+PASS 首页 03 时间线卡片走统一解密读取入口
+PASS 首页不再直接整读草稿原文
+PASS 首页卡片会标出加密草稿已自动解密
+PASS 时间线页 Stage4Timeline.Read 走统一解密读取入口
+PASS 时间线页不再直接解析草稿原文流
+TimelineReworkSelfTest: 67 checks PASS at 2026-12-20T16:35:21+08:00
+EXIT_CODE 0
