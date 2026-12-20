@@ -126,6 +126,7 @@ internal static class PhotoLayoutModuleSelfTest
             watermark.Opacity = 2;
         });
         PhotoLayoutWatermark normalizedPreview = workspace.GetWatermark();
+        PhotoLayoutWatermark? normalizedBatch = workspace.PrepareExport().Watermark;
         workspace.SaveCanvas();
         workspace.SaveExportSettings();
         workspace.SaveWatermark();
@@ -148,6 +149,9 @@ internal static class PhotoLayoutModuleSelfTest
             && normalizedPreview is { WidthPercent: 100, Opacity: 1, SplitRatio: 0.5, TopXPercent: 0 }
             && normalizedPreview.SourcePath == Path.Combine(testRoot, "mark.png"),
             "水印预览设置在隔离目录中保存并恢复");
+        Check(normalizedBatch is { WidthPercent: 100, Opacity: 1, SplitRatio: 0.5, TopXPercent: 0 }
+            && normalizedBatch.SourcePath == Path.Combine(testRoot, "mark.png"),
+            "实际导出批次携带规范化后的水印副本");
     }
 
     private static async Task CheckFaultBoundaryAsync()

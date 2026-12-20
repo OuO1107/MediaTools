@@ -8,7 +8,7 @@ namespace MediaTools.Windows.PhotoLayout;
 
 public sealed class ExplorerFileLauncher : IFileExplorerLauncher
 {
-    public int Reveal(string targetFile)
+    public int? Reveal(string targetFile)
     {
         if (string.IsNullOrWhiteSpace(targetFile)) throw new ArgumentException("缺少要定位的文件。", nameof(targetFile));
         var start = new ProcessStartInfo("explorer.exe", $"/select,\"{targetFile}\"") { UseShellExecute = false };

@@ -45,8 +45,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private readonly IPhotoLayoutWorkspace _workspace;
     private readonly FaultBoundary _faultBoundary;
     private readonly IPhotoLayoutSettingsSource _settingsSource = new AppPhotoLayoutSettingsSource();
-    private readonly IPhotoLayoutOutputFolderOpener _outputFolders =
-        new PhotoLayoutOutputFolderOpener(new ExplorerFileLauncher());
+    private readonly IPhotoLayoutOutputFolderOpener _outputFolders;
     private IReadOnlyList<IPhotoLayoutTile> _landscape => _workspace.Landscape;
     private IReadOnlyList<IPhotoLayoutTile> _portrait => _workspace.Portrait;
     private IReadOnlyList<IPhotoLayoutTile> Photos => _workspace.Photos;
@@ -104,8 +103,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     public PhotoLayoutPage()
     {
-        _workspace = new PhotoLayoutWorkspace(new WicPhotoLayoutExporter(),
-            static (path, token) => WicImageProbe.ReadAsync(path, token));
+        _workspace = WrapWorkspaceForVerification(new PhotoLayoutWorkspace(new WicPhotoLayoutExporter(),
+            static (path, token) => WicImageProbe.ReadAsync(path, token)));
+        _outputFolders = CreateOutputFolderOpener();
         _workspace.RestorePreferences();
         _exportSettingsSyncing = true;
         InitializeComponent();
@@ -193,7 +193,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         _pendingImport = null;
         if (IsVerificationRun)
         {
-            await VerifyPhotoLayoutAsync();
+            await RunVerificationAsync();
             return;
         }
         if (paths is { Length: > 0 }) await ImportPathsAsync(paths);

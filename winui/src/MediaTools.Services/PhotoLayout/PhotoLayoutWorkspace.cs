@@ -92,7 +92,7 @@ public sealed class PhotoLayoutExportBatch
         => (Jobs, Watermark) = (jobs, watermark);
 
     internal IReadOnlyList<PhotoLayoutGroup> Jobs { get; }
-    internal PhotoLayoutWatermark? Watermark { get; }
+    public PhotoLayoutWatermark? Watermark { get; }
     public int Count => Jobs.Count;
     public PhotoLayoutBounds GetBounds(int index) => Jobs[index].Bounds;
 }
@@ -394,7 +394,13 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
             var bounds = PhotoLayoutBatchPlanner.ApplyLayout(copies, options);
             jobs.Add(new PhotoLayoutGroup(copies[0].Id, copies, bounds) { PixelsPerUnit = 1 });
         }
-        return new(jobs, _watermark.TopEnabled || _watermark.BottomEnabled ? _watermark.Copy() : null);
+        PhotoLayoutWatermark? watermark = null;
+        if (_watermark.TopEnabled || _watermark.BottomEnabled)
+        {
+            watermark = _watermark.Copy();
+            watermark.Normalize();
+        }
+        return new(jobs, watermark);
     }
 
     public Task ExportAsync(string directory, PhotoLayoutExportBatch batch, PhotoLayoutExportCallbacks callbacks, CancellationToken shutdown)

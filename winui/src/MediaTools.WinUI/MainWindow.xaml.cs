@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing, _sidebarOpen;
     private bool _draining, _readyToClose;
     private bool _recoveringNavigation;
+    private int _navigationAttempt, _handledNavigationFailure;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
     private string _currentPage = "home";
     internal string CurrentPageForDiagnostics => _currentPage;
@@ -115,7 +116,6 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
                 "settings-tools" => "settings",
                 "photolayout" => "photolayout",
-                "navigation-fault" => "navigation-fault",
                 _ => saved.LastPage
             }
             : saved.LastPage;
@@ -221,7 +221,16 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             NavigationTransitionInfo transition = _loaded
                 ? new EntranceNavigationTransitionInfo()
                 : new SuppressNavigationTransitionInfo();
-            if (!ContentFrame.Navigate(type, parameter, transition)) return false;
+            int attempt = ++_navigationAttempt;
+            try
+            {
+                if (!ContentFrame.Navigate(type, parameter, transition)) return false;
+            }
+            catch (Exception error)
+            {
+                ReportNavigationFailure(page, attempt, error);
+                return false;
+            }
         }
         else SyncNavigation(page);
         if (_narrow) Navigation.IsPaneOpen = false;
@@ -240,14 +249,11 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         "assetparser" => typeof(AssetParserPage),
         "bosskey" => typeof(BossKeyPage),
         "settings" => typeof(SettingsPage),
-        "navigation-fault" when global::MediaTools.Core.AppPaths.IsTestIsolationEnabled => typeof(NavigationFailurePage),
         _ => null
     };
 
     private static string? PageKey(Type? pageType)
     {
-        if (pageType == typeof(NavigationFailurePage)
-            && global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return "navigation-fault";
         foreach (string page in StudioPages.Order)
             if (PageType(page) == pageType) return page;
         return null;
@@ -303,11 +309,20 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     {
         args.Handled = true;
         string pageKey = PageKey(args.SourcePageType) ?? _currentPage;
+        ReportNavigationFailure(pageKey, _navigationAttempt, args.Exception);
+    }
+
+    private void ReportNavigationFailure(string pageKey, int attempt, Exception error)
+    {
+        if (attempt != 0 && attempt == _handledNavigationFailure) return;
+        if (attempt != 0) _handledNavigationFailure = attempt;
+        pageKey = StudioPages.IsKnown(pageKey) ? pageKey
+            : StudioPages.IsKnown(_currentPage) ? _currentPage : "home";
         string pageTitle = StudioPages.Title(pageKey);
-        MediaTools.Core.Logging.AppLog.Warn("页面故障隔离", $"无法打开页面：{pageTitle}", args.Exception);
-        ShowToast($"无法打开 {pageTitle}", ToastSeverity.Warning, args.Exception.Message);
-        StartupTrace.Failure("Frame.NavigationFailed " + pageKey, args.Exception);
-        Host.ReportRuntimeFailure("页面打开失败：" + pageTitle, args.Exception);
+        MediaTools.Core.Logging.AppLog.Warn("页面故障隔离", $"无法打开页面：{pageTitle}", error);
+        ShowToast($"无法打开 {pageTitle}", ToastSeverity.Warning, error.Message);
+        StartupTrace.Failure("Frame.NavigationFailed " + pageKey, error);
+        Host.ReportRuntimeFailure("页面打开失败：" + pageTitle, error);
         RecoverNavigation();
     }
 
@@ -341,7 +356,19 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             NavigationTransitionInfo transition = _loaded
                 ? new EntranceNavigationTransitionInfo()
                 : new SuppressNavigationTransitionInfo();
-            if (!ContentFrame.Navigate(typeof(HomePage), null, transition))
+            bool navigated = false;
+            try
+            {
+                navigated = ContentFrame.Navigate(typeof(HomePage), null, transition);
+            }
+            catch (Exception error)
+            {
+                MediaTools.Core.Logging.AppLog.Warn("页面故障隔离", "无法恢复概览页。", error);
+                StartupTrace.Failure("Frame.NavigationFailed.home-unavailable", error);
+                SyncNavigation(fallback);
+                return;
+            }
+            if (!navigated)
             {
                 StartupTrace.Failure("Frame.NavigationFailed.home-unavailable",
                     new InvalidOperationException("无法恢复概览页。"));

@@ -65,11 +65,20 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         _clock.Tick += (_, _) => ShowClock();
         _status.Tick += async (_, _) => { ShowStatus(); await RefreshAsync(); };
         Loaded += (_, _) => InstallCardMotion();
-        Loaded += async (_, _) => await TestScreenshotCapture.CaptureAsync("home");
         Loaded += async (_, _) =>
         {
-            if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_MODE"), "navigation-recovery", StringComparison.Ordinal))
+            if (!MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                || string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_MODE"), "navigation-recovery", StringComparison.Ordinal))
+                return;
+            await TestScreenshotCapture.CaptureAsync("home");
+        };
+        Loaded += async (_, _) =>
+        {
+            if (MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_MODE"), "navigation-recovery", StringComparison.Ordinal))
             {
+                Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE", "home");
+                await TestScreenshotCapture.CaptureAsync("home");
                 LogNavigationRecovery();
                 return;
             }
@@ -93,6 +102,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
             string log = Path.Combine(root, "verify.log");
             string text = File.Exists(log) ? File.ReadAllText(log) : string.Empty;
             File.WriteAllText(log, text + "PASS_NAVIGATION_RECOVERY" + Environment.NewLine);
+            MediaTools.Core.Logging.AppLog.Flush();
             Environment.ExitCode = 0;
         }
         catch (Exception error)

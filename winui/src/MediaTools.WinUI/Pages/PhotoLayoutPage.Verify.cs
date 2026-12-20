@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -18,9 +19,96 @@ namespace MediaTools.WinUI.Pages;
 // 仅 tools/verify_photolayout_desktop.py 在独立桌面和专用数据目录中启用。
 public sealed partial class PhotoLayoutPage
 {
+    private sealed class FaultInjectingWorkspace(IPhotoLayoutWorkspace inner) : IPhotoLayoutWorkspace
+    {
+        public IReadOnlyList<string> ImageExtensions => inner.ImageExtensions;
+        public PhotoLayoutModeState Layout => inner.Layout;
+        public PhotoLayoutOptions Options => inner.Options;
+        public IReadOnlyList<IPhotoLayoutTile> Photos => inner.Photos;
+        public IReadOnlyList<IPhotoLayoutTile> Landscape => inner.Landscape;
+        public IReadOnlyList<IPhotoLayoutTile> Portrait => inner.Portrait;
+        public IEnumerable<IPhotoLayoutTile> AllPhotos => inner.AllPhotos;
+        public bool HasBoth => inner.HasBoth;
+        public bool CanUndo => inner.CanUndo;
+        public bool CanRedo => inner.CanRedo;
+        public int UndoCount => inner.UndoCount;
+        public PhotoLayoutExportSettings GetExportSettings() => inner.GetExportSettings();
+        public PhotoLayoutWatermark GetWatermark() => inner.GetWatermark();
+        public void SetExportSettings(PhotoLayoutExportSettings settings) => inner.SetExportSettings(settings);
+        public void EditExportSettings(Action<PhotoLayoutExportSettings> update) => inner.EditExportSettings(update);
+        public void SetWatermark(PhotoLayoutWatermark watermark) => inner.SetWatermark(watermark);
+        public void EditWatermark(Action<PhotoLayoutWatermark> update) => inner.EditWatermark(update);
+        public void RestorePreferences() => inner.RestorePreferences();
+        public void RestoreCanvas() => inner.RestoreCanvas();
+        public void SaveExportSettings() => inner.SaveExportSettings();
+        public void SaveWatermark() => inner.SaveWatermark();
+        public void SaveCanvas() => inner.SaveCanvas();
+        public PhotoLayoutModeState ReadSavedLayout() => inner.ReadSavedLayout();
+        public IReadOnlyList<Guid> ReadSavedPhotoIds() => inner.ReadSavedPhotoIds();
+        public bool ChangeLayout(PhotoLayoutModeState next)
+        {
+            if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_PHOTO_LAYOUT_FAULT_INJECT"), "1", StringComparison.Ordinal))
+                throw new IOException("PHOTO_LAYOUT_FAULT_PROBE");
+            return inner.ChangeLayout(next);
+        }
+        public string? GetImportDirectorySummary(out string fullTooltip) => inner.GetImportDirectorySummary(out fullTooltip);
+        public string? GetOutputDirectory() => inner.GetOutputDirectory();
+        public string GetPrintSizeHint(PhotoLayoutBounds bounds) => inner.GetPrintSizeHint(bounds);
+        public PhotoLayoutBounds CalculateLayout() => inner.CalculateLayout();
+        public (int Rows, int Columns) ResolveGrid() => inner.ResolveGrid();
+        public PhotoLayoutModeState WithGridDimension(bool changeRows, int value) => inner.WithGridDimension(changeRows, value);
+        public bool SwitchGroup(bool portrait) => inner.SwitchGroup(portrait);
+        public void Clear() => inner.Clear();
+        public string CaptureUndo() => inner.CaptureUndo();
+        public void RecordUndo(string snapshot) => inner.RecordUndo(snapshot);
+        public bool ApplyHistory(bool undo) => inner.ApplyHistory(undo);
+        public bool MovePhoto(IPhotoLayoutTile photo, int slot) => inner.MovePhoto(photo, slot);
+        public bool SetPhotoOffset(IPhotoLayoutTile photo, double x, double y) => inner.SetPhotoOffset(photo, x, y);
+        public bool SetPhotoCrop(IPhotoLayoutTile photo, double scale, double x, double y) => inner.SetPhotoCrop(photo, scale, x, y);
+        public bool Relink(IPhotoLayoutTile photo, string path, int width, int height) => inner.Relink(photo, path, width, height);
+        public Task<(int Width, int Height)> ProbeImageAsync(string path, System.Threading.CancellationToken cancellationToken = default)
+            => inner.ProbeImageAsync(path, cancellationToken);
+        public Task<PhotoLayoutImportResult> ImportAsync(IEnumerable<string> paths, Func<int, int, Task<PhotoLayoutImportChoice>> choose)
+            => inner.ImportAsync(paths, choose);
+        public PhotoLayoutExportBatch PrepareExport() => inner.PrepareExport();
+        public Task ExportAsync(string directory, PhotoLayoutExportBatch batch, PhotoLayoutExportCallbacks callbacks, System.Threading.CancellationToken shutdown)
+            => inner.ExportAsync(directory, batch, callbacks, shutdown);
+    }
+
+    private sealed class NoOpExplorerLauncher : IFileExplorerLauncher
+    {
+        public int? Reveal(string targetFile)
+        {
+            MediaTools.Core.Logging.AppLog.Info("照片拼版", "SUPPRESSED Explorer external desktop side effect");
+            return null;
+        }
+    }
+
     private static bool IsVerificationRun => AppPaths.IsTestIsolationEnabled
         && Environment.GetEnvironmentVariable("MEDIATOOLS_PHOTO_LAYOUT_VERIFY") == "1";
     private PhotoLayoutImportChoice _testChoice;
+
+    private static IPhotoLayoutWorkspace WrapWorkspaceForVerification(IPhotoLayoutWorkspace workspace)
+    {
+        if (!IsVerificationRun) return workspace;
+        string? fault = Environment.GetEnvironmentVariable("MEDIATOOLS_PHOTO_LAYOUT_FAULT_INJECT");
+        if (string.Equals(fault, "constructor", StringComparison.Ordinal))
+            throw new IOException("PHOTO_LAYOUT_CONSTRUCTOR_FAULT_PROBE");
+        return string.Equals(fault, "1", StringComparison.Ordinal)
+            ? new FaultInjectingWorkspace(workspace) : workspace;
+    }
+
+    private static IPhotoLayoutOutputFolderOpener CreateOutputFolderOpener()
+        => IsVerificationRun
+            && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_VERIFY_SUPPRESS_EXPLORER"), "1", StringComparison.Ordinal)
+            ? new PhotoLayoutOutputFolderOpener(new NoOpExplorerLauncher())
+            : new PhotoLayoutOutputFolderOpener(new MediaTools.Windows.PhotoLayout.ExplorerFileLauncher());
+
+    private static bool IsFaultReplayRun => IsVerificationRun
+        && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_PHOTO_LAYOUT_FAULT_INJECT"), "1", StringComparison.Ordinal);
+
+    private Task RunVerificationAsync()
+        => IsFaultReplayRun ? VerifyFaultIsolationAsync() : VerifyPhotoLayoutAsync();
 
     private static string? TestPhotoFixture()
     {
@@ -66,6 +154,48 @@ public sealed partial class PhotoLayoutPage
         }
         catch { dialog.Hide(); throw; }
     }
+
+    private async Task VerifyFaultIsolationAsync()
+    {
+        string directory = AppPaths.TestRoot;
+        Directory.CreateDirectory(directory);
+        Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE", "photolayout");
+        Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH", Path.Combine(directory, "fault-prompt.png"));
+        try
+        {
+            LogFaultProbe(directory, "START");
+            await Task.Delay(300);
+            OnLayoutModeClick(GridButton, new RoutedEventArgs());
+            await Task.Delay(450);
+            await TestScreenshotCapture.CaptureElementAsync("photolayout", XamlRoot.Content);
+            bool prompt = !string.IsNullOrWhiteSpace(Feedback.Text)
+                && Feedback.Text.Contains("PHOTO_LAYOUT_FAULT_PROBE", StringComparison.Ordinal);
+            LogFaultProbe(directory, prompt ? "PROMPT_PRESENT" : "PROMPT_MISSING");
+            if (!prompt) throw new InvalidDataException("故障隔离提示未出现");
+            if (!File.Exists(Path.Combine(directory, "fault-prompt.png")))
+                throw new InvalidDataException("故障提示截图未生成");
+            if (Shell?.NavigateTo("home") != true) throw new InvalidOperationException("返回首页失败");
+            await Task.Delay(750);
+            Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE", "home");
+            Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH", Path.Combine(directory, "after-navigation.png"));
+            await TestScreenshotCapture.CaptureAsync("home");
+            if (!File.Exists(Path.Combine(directory, "after-navigation.png")))
+                throw new InvalidDataException("导航后页面截图未生成");
+            MediaTools.Core.Logging.AppLog.Flush();
+            LogFaultProbe(directory, "LOG_FLUSH_REQUESTED");
+            File.WriteAllText(Path.Combine(directory, "fault-result.txt"), "PASS_PHOTO_LAYOUT_FAULT" + Environment.NewLine);
+        }
+        catch (Exception error)
+        {
+            LogFaultProbe(directory, "FAIL " + error);
+            File.WriteAllText(Path.Combine(directory, "fault-result.txt"), "FAIL_PHOTO_LAYOUT_FAULT" + Environment.NewLine + error);
+            Environment.ExitCode = 1;
+        }
+        finally { Application.Current.Exit(); }
+    }
+
+    private static void LogFaultProbe(string directory, string message)
+        => File.AppendAllText(Path.Combine(directory, "fault-probe.log"), $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
 
     private async Task VerifyPhotoLayoutAsync()
     {
