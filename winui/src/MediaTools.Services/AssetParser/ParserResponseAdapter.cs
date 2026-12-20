@@ -307,6 +307,7 @@ public static class ParserResponseAdapter
             }
             else
             {
+                group.HasNonRoot = true;
                 group.IsRootCollection = false;
             }
         }
@@ -314,11 +315,12 @@ public static class ParserResponseAdapter
         if (videoGroups.Count == 0) return map;
 
         // 先全量登记图片所属组（含无效图）及有效候选，避免视频先于图片或本组图无效时串借旁组图。
-        var exactGroupsWithAnyImage = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var exactGroupKinds = new Dictionary<string, ExactGroupImageState>(StringComparer.OrdinalIgnoreCase);
         var identitiesWithAnyImage = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool hasAnyExplicitImageId = false;
         bool hasAnyUnknownImage = false;
-        var byExactGroupKey = new Dictionary<string, List<ImageCoverCandidate>>(StringComparer.OrdinalIgnoreCase);
+        var byExactGroupKeyNonRoot = new Dictionary<string, List<ImageCoverCandidate>>(StringComparer.OrdinalIgnoreCase);
+        var byExactGroupKeyRoot = new Dictionary<string, List<ImageCoverCandidate>>(StringComparer.OrdinalIgnoreCase);
         var bySharedIdentity = new Dictionary<string, List<ImageCoverCandidate>>(StringComparer.OrdinalIgnoreCase);
         var unpairedRootImages = new List<ImageCoverCandidate>();
 
@@ -326,11 +328,6 @@ public static class ParserResponseAdapter
         {
             ParserMediaItem item = items[index];
             if (!string.Equals(item.Type, "图片", StringComparison.Ordinal)) continue;
-
-            string groupKey = item.GroupKey?.Trim() ?? string.Empty;
-            bool canMatchExactGroupKey = !string.IsNullOrEmpty(groupKey) && !IsCollectionIndexedGroupKey(groupKey);
-            if (canMatchExactGroupKey)
-                exactGroupsWithAnyImage.Add(groupKey);
 
             CoverIdentityKind imageIdentityKind = ReadCoverIdentity(item, out string imageId, out _);
             if (imageIdentityKind == CoverIdentityKind.ExplicitId)
@@ -343,18 +340,48 @@ public static class ParserResponseAdapter
                 hasAnyUnknownImage = true;
             }
 
+            string groupKey = item.GroupKey?.Trim() ?? string.Empty;
+            bool canMatchExactGroupKey = !string.IsNullOrEmpty(groupKey) && !IsCollectionIndexedGroupKey(groupKey);
+            if (canMatchExactGroupKey)
+            {
+                if (!exactGroupKinds.TryGetValue(groupKey, out ExactGroupImageState? state))
+                {
+                    state = new ExactGroupImageState();
+                    exactGroupKinds[groupKey] = state;
+                }
+                switch (imageIdentityKind)
+                {
+                    case CoverIdentityKind.NonRoot: state.HasNonRoot = true; break;
+                    case CoverIdentityKind.RootUntagged: state.HasRootUntagged = true; break;
+                    case CoverIdentityKind.ExplicitId: state.HasExplicitId = true; break;
+                    default: state.HasUnknown = true; break;
+                }
+            }
+
             if (!TryGetImageCoverCandidate(item, videoUrls, allowIsolatedLocalFile, out string coverUrl, out bool isPrimaryUrl))
                 continue;
 
             var candidate = new ImageCoverCandidate(coverUrl, isPrimaryUrl, GetCoverQualityScore(item.Quality), GetBitrateScore(item.Bitrate), index);
-            if (canMatchExactGroupKey && imageIdentityKind != CoverIdentityKind.ExplicitId)
+            if (canMatchExactGroupKey)
             {
-                if (!byExactGroupKey.TryGetValue(groupKey, out List<ImageCoverCandidate>? exactList))
+                if (imageIdentityKind == CoverIdentityKind.NonRoot)
                 {
-                    exactList = new List<ImageCoverCandidate>();
-                    byExactGroupKey[groupKey] = exactList;
+                    if (!byExactGroupKeyNonRoot.TryGetValue(groupKey, out List<ImageCoverCandidate>? exactList))
+                    {
+                        exactList = new List<ImageCoverCandidate>();
+                        byExactGroupKeyNonRoot[groupKey] = exactList;
+                    }
+                    exactList.Add(candidate);
                 }
-                exactList.Add(candidate);
+                else if (imageIdentityKind == CoverIdentityKind.RootUntagged)
+                {
+                    if (!byExactGroupKeyRoot.TryGetValue(groupKey, out List<ImageCoverCandidate>? exactRootList))
+                    {
+                        exactRootList = new List<ImageCoverCandidate>();
+                        byExactGroupKeyRoot[groupKey] = exactRootList;
+                    }
+                    exactRootList.Add(candidate);
+                }
             }
 
             if (imageIdentityKind == CoverIdentityKind.ExplicitId)
@@ -377,9 +404,11 @@ public static class ParserResponseAdapter
             if (group.Variants.Any(item => IsValidCoverUrl(item.ThumbnailUrl, videoUrls, allowIsolatedLocalFile)))
                 continue;
 
-            // 同组出现多个互相冲突的显式身份，或显式身份与无身份/缺失归属混杂时不猜测借图。
-            if (group.ExplicitIds.Count > 1
-                || (group.ExplicitIds.Count == 1 && (group.HasRootUntagged || group.HasUnknown)))
+            // 含归属不明/冲突、多个显式身份、或同组混合不同归属类型时，一律不猜测借图。
+            if (group.HasUnknown
+                || group.ExplicitIds.Count > 1
+                || (group.ExplicitIds.Count == 1 && (group.HasRootUntagged || group.HasNonRoot))
+                || (group.HasRootUntagged && group.HasNonRoot))
                 continue;
 
             string? explicitVideoId = group.ExplicitIds.Count == 1 ? group.ExplicitIds.First() : null;
@@ -407,21 +436,45 @@ public static class ParserResponseAdapter
                 continue;
             }
 
-            // 2) 精确 GroupKey 匹配：排除集合序号前缀与纯数字下标，避免拿数组下标当组身份；本组有声明图片（含无效图）时不向外组兜底。
+            // 2) 精确 GroupKey 匹配：排除集合序号前缀与纯数字下标，且仅允许双方归属明确一致（纯 NonRoot 或纯 RootUntagged），
+            //    并确认该键下不存在未知/混合归属图片；本组有声明图片（含无效图）时不向外组兜底。
             if (!string.IsNullOrEmpty(group.GroupKey)
                 && !IsCollectionIndexedGroupKey(group.GroupKey)
-                && exactGroupsWithAnyImage.Contains(group.GroupKey))
+                && exactGroupKinds.TryGetValue(group.GroupKey, out ExactGroupImageState? imageState))
             {
-                string? exactBest = byExactGroupKey.TryGetValue(group.GroupKey, out List<ImageCoverCandidate>? exactCandidates)
-                    ? PickBestCover(exactCandidates)
-                    : null;
-                if (!string.IsNullOrEmpty(exactBest))
-                    map[group.ResultGroupKey] = exactBest;
+                if (group.HasNonRoot)
+                {
+                    if (!imageState.HasUnknown && !imageState.HasRootUntagged && !imageState.HasExplicitId
+                        && imageState.HasNonRoot
+                        && byExactGroupKeyNonRoot.TryGetValue(group.GroupKey, out List<ImageCoverCandidate>? exactCandidates))
+                    {
+                        string? exactBest = PickBestCover(exactCandidates);
+                        if (!string.IsNullOrEmpty(exactBest))
+                            map[group.ResultGroupKey] = exactBest;
+                    }
+                    continue;
+                }
+
+                if (group.HasRootUntagged)
+                {
+                    if (!imageState.HasUnknown && !imageState.HasNonRoot && !imageState.HasExplicitId
+                        && imageState.HasRootUntagged
+                        && byExactGroupKeyRoot.TryGetValue(group.GroupKey, out List<ImageCoverCandidate>? exactRootCandidates))
+                    {
+                        string? exactBest = PickBestCover(exactRootCandidates);
+                        if (!string.IsNullOrEmpty(exactBest))
+                            map[group.ResultGroupKey] = exactBest;
+                    }
+                    continue;
+                }
+
                 continue;
             }
 
-            // 3) 无 ID 根集合兜底：仅限持久化标记明确为同条目未标号根集合的新记录；缺字段旧历史一律不借图。
+            // 3) 无 ID 根集合兜底：仅限持久化标记明确为同条目未标号根集合的新记录；缺字段旧历史与非根视频一律不借图。
             bool canUseRootFallback = group.IsRootCollection
+                && group.HasRootUntagged
+                && !group.HasNonRoot
                 && !group.HasUnknown
                 && !hasAnyExplicitImageId
                 && !hasAnyUnknownImage;
@@ -549,6 +602,15 @@ public static class ParserResponseAdapter
         public HashSet<string> ExplicitIds { get; } = new(StringComparer.OrdinalIgnoreCase);
         public bool IsRootCollection { get; set; } = true;
         public bool HasRootUntagged { get; set; }
+        public bool HasNonRoot { get; set; }
+        public bool HasUnknown { get; set; }
+    }
+
+    private sealed class ExactGroupImageState
+    {
+        public bool HasNonRoot { get; set; }
+        public bool HasRootUntagged { get; set; }
+        public bool HasExplicitId { get; set; }
         public bool HasUnknown { get; set; }
     }
 

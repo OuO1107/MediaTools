@@ -206,13 +206,13 @@ public static class AssetParserSelfTest
         Check(!noUsableMap.ContainsKey("视频:videos:0"), "无可用图片且候选仅为视频地址时保持无封面");
         Console.WriteLine("INFO VideoCoverFallback case=no_usable_image group=videos:0 fallback=<none>");
 
-        // 5) 两个组交错（显式共享 GroupKey）：各取本组，绝不串组借图
+        // 5) 两个组交错（显式非根归属 + 共享 GroupKey）：各取本组，绝不串组借图
         var interleavedGroups = new List<ParserMediaItem>
         {
-            new() { GroupKey = "g1", Type = "视频", Url = "https://media.example.invalid/v1.mp4", ThumbnailUrl = string.Empty },
-            new() { GroupKey = "g2", Type = "视频", Url = "https://media.example.invalid/v2.mp4", ThumbnailUrl = string.Empty },
-            new() { GroupKey = "g1", Type = "图片", Quality = "高清", Url = "https://media.example.invalid/g1.jpg", ThumbnailUrl = "https://media.example.invalid/g1-thumb.jpg" },
-            new() { GroupKey = "g2", Type = "图片", Quality = "4K", Url = "https://media.example.invalid/g2.jpg", ThumbnailUrl = "https://media.example.invalid/g2-thumb.jpg" }
+            new() { GroupKey = "g1", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/v1.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "g2", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/v2.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "g1", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "高清", Url = "https://media.example.invalid/g1.jpg", ThumbnailUrl = "https://media.example.invalid/g1-thumb.jpg" },
+            new() { GroupKey = "g2", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "4K", Url = "https://media.example.invalid/g2.jpg", ThumbnailUrl = "https://media.example.invalid/g2-thumb.jpg" }
         };
         Dictionary<string, string> interleavedMap = ParserResponseAdapter.ResolveFallbackThumbnailMap(interleavedGroups);
         Check(interleavedMap.GetValueOrDefault("视频:g1") == "https://media.example.invalid/g1.jpg"
@@ -222,9 +222,9 @@ public static class AssetParserSelfTest
 
         var missingOneGroup = new List<ParserMediaItem>
         {
-            new() { GroupKey = "g1", Type = "视频", Url = "https://media.example.invalid/v1.mp4", ThumbnailUrl = string.Empty },
-            new() { GroupKey = "g2", Type = "视频", Url = "https://media.example.invalid/v2.mp4", ThumbnailUrl = string.Empty },
-            new() { GroupKey = "g2", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/g2.jpg", ThumbnailUrl = "https://media.example.invalid/g2.jpg" }
+            new() { GroupKey = "g1", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/v1.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "g2", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/v2.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "g2", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "原图", Url = "https://media.example.invalid/g2.jpg", ThumbnailUrl = "https://media.example.invalid/g2.jpg" }
         };
         Dictionary<string, string> missingOneMap = ParserResponseAdapter.ResolveFallbackThumbnailMap(missingOneGroup);
         Check(!missingOneMap.ContainsKey("视频:g1") && missingOneMap.GetValueOrDefault("视频:g2") == "https://media.example.invalid/g2.jpg",
@@ -562,6 +562,165 @@ public static class AssetParserSelfTest
         };
         Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(legacyInvalidOwnGroup).Count == 0,
             "旧历史本组 g1 图无效且旁组 g2 有图时不得借用 g2");
+
+        // 9) 返工契约回归：相同非索引 GroupKey（如 extra:gallery）不得绕过归属检查
+        var legacyExtraBothMissing = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", Type = "视频", Url = "https://media.example.invalid/ex-old-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-old-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-old-i.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(legacyExtraBothMissing).Count == 0,
+            "旧记录 extra:gallery 双方均无归属字段时不得按同键借图");
+
+        var conflictRootIdAVideoNonRootImg = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeRoot, CoverGroupId = "A", Type = "视频", Url = "https://media.example.invalid/ex-c1-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-c1-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-c1-i.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(conflictRootIdAVideoNonRootImg).Count == 0,
+            "视频 scope=root 且 ID=A 冲突时不得凭相同 extra:gallery 键借图");
+
+        var conflictRootIdAVideoMissingImg = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeRoot, CoverGroupId = "A", Type = "视频", Url = "https://media.example.invalid/ex-c2-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-c2-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-c2-i.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(conflictRootIdAVideoMissingImg).Count == 0,
+            "视频 scope=root+A 冲突且图片无归属时不得借图");
+
+        var imageOnlyMissingScope = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/ex-i1-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-i1-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-i1-i.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(imageOnlyMissingScope).Count == 0,
+            "仅图片缺失归属标识时不得进入精确键表被借用");
+
+        var imageConflictRootIdA = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/ex-i2-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeRoot, CoverGroupId = "A", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-i2-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-i2-i.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(imageConflictRootIdA).Count == 0,
+            "仅图片 scope=root+A 冲突时不得被借用");
+
+        var videoOnlyMissingScope = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", Type = "视频", Url = "https://media.example.invalid/ex-v1-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-v1-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-v1-i.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(videoOnlyMissingScope).Count == 0,
+            "仅视频缺失归属标识时不得借用非根图片");
+
+        var mixedVideoOwnership = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/ex-mv-1.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", Type = "视频", Url = "https://media.example.invalid/ex-mv-2.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-mv-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-mv-i.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(mixedVideoOwnership).Count == 0,
+            "同组视频变体混有缺失归属项时不得借图");
+
+        var mixedVideoRootAndNonRoot = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/ex-mvr-1.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeRoot, Type = "视频", Url = "https://media.example.invalid/ex-mvr-2.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-mvr-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-mvr-i.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(mixedVideoRootAndNonRoot).Count == 0,
+            "同组视频变体混有 root 与 nonroot 归属时不得借图");
+
+        var mixedImageWithUnknown = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/ex-mi1-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "720p", Url = "https://media.example.invalid/ex-mi1-known.jpg", ThumbnailUrl = "https://media.example.invalid/ex-mi1-known.jpg" },
+            new() { GroupKey = "extra:gallery", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-mi1-unknown.jpg", ThumbnailUrl = "https://media.example.invalid/ex-mi1-unknown.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(mixedImageWithUnknown).Count == 0,
+            "同键图片混有未知归属项时整组按归属不明拒绝借图");
+
+        var mixedImageWithRoot = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/ex-mi2-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "720p", Url = "https://media.example.invalid/ex-mi2-nr.jpg", ThumbnailUrl = "https://media.example.invalid/ex-mi2-nr.jpg" },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeRoot, Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-mi2-root.jpg", ThumbnailUrl = "https://media.example.invalid/ex-mi2-root.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(mixedImageWithRoot).Count == 0,
+            "同键图片混有 nonroot 与 root 时整组拒绝借图");
+
+        var mixedImageWithExplicitId = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/ex-mi3-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "720p", Url = "https://media.example.invalid/ex-mi3-nr.jpg", ThumbnailUrl = "https://media.example.invalid/ex-mi3-nr.jpg" },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeId, CoverGroupId = "X", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-mi3-id.jpg", ThumbnailUrl = "https://media.example.invalid/ex-mi3-id.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(mixedImageWithExplicitId).Count == 0,
+            "同键图片混有 nonroot 与显式 ID 时整组拒绝借图");
+
+        var incompatibleScopes = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/ex-inc-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeRoot, Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-inc-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-inc-i.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(incompatibleScopes).Count == 0,
+            "视频 nonroot 与图片 root 即使同键也不得借图");
+
+        var incompatibleScopesReverse = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeRoot, Type = "视频", Url = "https://media.example.invalid/ex-incr-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-incr-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-incr-i.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(incompatibleScopesReverse).Count == 0,
+            "视频 root 与图片 nonroot 即使同键也不得借图");
+
+        var validNonRootWithUnrelatedUnknown = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "视频", Url = "https://media.example.invalid/ex-ok-v.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "extra:gallery", CoverGroupScope = ParserResponseAdapter.CoverScopeNonRoot, Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-ok-i.jpg", ThumbnailUrl = "https://media.example.invalid/ex-ok-i.jpg" },
+            new() { GroupKey = "legacy:0", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/ex-other-unk.jpg", ThumbnailUrl = "https://media.example.invalid/ex-other-unk.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(validNonRootWithUnrelatedUnknown).GetValueOrDefault("视频:extra:gallery") == "https://media.example.invalid/ex-ok-i.jpg",
+            "其他键的未知图片不应破坏明确同组 nonroot 的正常借图");
+
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "本组A图webm不同URL不被去重",
+          "videos": [{ "id": "A", "url": "https://media.example.invalid/inv-webm-a.mp4" }],
+          "images": [
+            { "id": "A", "url": "https://media.example.invalid/inv-webm-a-clip.webm", "quality": "4K" },
+            { "id": "B", "url": "https://media.example.invalid/inv-webm-b.jpg", "quality": "原图" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            Check(parsed.MediaItems.Count(item => item.Type == "图片") == 2,
+                "A组无效图片使用不同 .webm URL 时不得被去重，必须真实保留两条图片项");
+            ParserMediaItem vA = parsed.MediaItems.Single(item => item.Type == "视频");
+            Check(string.IsNullOrEmpty(vA.ThumbnailUrl),
+                "A组 .webm 无效图未被去重时视频 A 仍不得借用旁组 B 图：" + vA.ThumbnailUrl);
+            Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(parsed.MediaItems).Count == 0,
+                "二次解析时 A组 .webm 仍阻断向旁组 B 借图");
+        }
+
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "根集合与非根集合共存正例",
+          "videos": [{ "url": "https://media.example.invalid/mix-root-v.mp4", "quality": "1080p" }],
+          "images": [{ "url": "https://media.example.invalid/mix-root-i.jpg", "quality": "原图" }],
+          "gallery": [
+            { "url": "https://media.example.invalid/mix-ext-v.mp4", "name": "扩展视频" },
+            { "url": "https://media.example.invalid/mix-ext-i.jpg", "quality": "原图", "name": "扩展图" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem rootV = parsed.MediaItems.Single(item => item.Url.EndsWith("mix-root-v.mp4", StringComparison.Ordinal));
+            ParserMediaItem extV = parsed.MediaItems.Single(item => item.Url.EndsWith("mix-ext-v.mp4", StringComparison.Ordinal));
+            Check(rootV.ThumbnailUrl == "https://media.example.invalid/mix-root-i.jpg", "共存时根集合视频取根集合图片");
+            Check(extV.ThumbnailUrl == "https://media.example.invalid/mix-ext-i.jpg", "共存时非根 gallery 视频取同组 gallery 图片");
+        }
         // 注：AssetParserSelfTest.csproj 仅引用 MediaTools.Services，不引用 WinUI；
         // AssetParserQueueCoordinator.BuildResultGroups / ParserResultGroup.ThumbnailUrl / AssetParserPage.xaml.cs:438-441 自动下载目标数=2 及卡片真实渲染，待末段合并候选联调执行（夹具见 evidence/field-1220/cover/integration-fixture.json）。
     }
