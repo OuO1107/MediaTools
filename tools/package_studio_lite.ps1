@@ -39,7 +39,7 @@ $updateSource = Join-Path $root 'winui/src/MediaTools.Services/Updates/Install-U
 $updateDestination = Join-Path $destination 'updates/Install-Update.ps1'
 New-Item -ItemType Directory -Path (Split-Path -Parent $updateDestination) -Force | Out-Null
 Copy-Item -LiteralPath $updateSource -Destination $updateDestination
-foreach ($name in 'MediaTools.WinUI.exe','MediaTools.WinUI.pri','MediaTools.WinUI.dll','MediaTools.BossKeyAgent.exe','MediaTools.BossKeyAgent.dll','MediaTools.BossKeyAgent.deps.json','MediaTools.BossKeyAgent.runtimeconfig.json','Microsoft.WindowsAppRuntime.Bootstrap.dll','Assets/MediaTools.ico','Pages/SettingsPage.xbf') {
+foreach ($name in 'MediaTools.WinUI.exe','MediaTools.WinUI.pri','MediaTools.WinUI.dll','MediaTools.BossKeyAgent.exe','MediaTools.BossKeyAgent.dll','MediaTools.BossKeyAgent.deps.json','MediaTools.BossKeyAgent.runtimeconfig.json','Microsoft.WindowsAppRuntime.Bootstrap.dll','Assets/MediaTools.ico','Assets/Fonts/HarmonyOS_Sans_SC_Thin.ttf','Assets/Fonts/HarmonyOS_Sans_SC_Light.ttf','Assets/Fonts/HarmonyOS_Sans_SC_Regular.ttf','Assets/Fonts/HarmonyOS_Sans_SC_Medium.ttf','Assets/Fonts/HarmonyOS_Sans_SC_Bold.ttf','Assets/Fonts/HarmonyOS_Sans_SC_Black.ttf','Assets/Fonts/LICENSE.txt','Pages/SettingsPage.xbf') {
     if (!(Test-Path -LiteralPath (Join-Path $destination $name) -PathType Leaf)) { throw "轻量包缺少 $name" }
 }
 Assert-StudioPublishIntegrity -Path $destination

@@ -411,7 +411,14 @@
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
-  <FontFamily x:Key="ContentControlThemeFontFamily">HarmonyOS Sans SC, PingFang SC, Noto Sans SC, Segoe UI Variable, Microsoft YaHei UI</FontFamily>
+  <!-- 包内原版 HarmonyOS Sans SC 全套静态字重（无 VF、无 600 SemiBold）；不依赖系统安装，不覆盖 SymbolThemeFontFamily。 -->
+  <FontFamily x:Key="StudioFontThin">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Thin.ttf#HarmonyOS Sans SC</FontFamily>
+  <FontFamily x:Key="StudioFontLight">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Light.ttf#HarmonyOS Sans SC</FontFamily>
+  <FontFamily x:Key="StudioFontRegular">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Regular.ttf#HarmonyOS Sans SC</FontFamily>
+  <FontFamily x:Key="StudioFontMedium">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Medium.ttf#HarmonyOS Sans SC</FontFamily>
+  <FontFamily x:Key="StudioFontBold">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Bold.ttf#HarmonyOS Sans SC</FontFamily>
+  <FontFamily x:Key="StudioFontBlack">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Black.ttf#HarmonyOS Sans SC</FontFamily>
+  <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Regular.ttf#HarmonyOS Sans SC</FontFamily>
   <Thickness x:Key="FocusVisualPrimaryThickness">1</Thickness>
   <Thickness x:Key="FocusVisualSecondaryThickness">0</Thickness>
   <Thickness x:Key="FocusVisualMargin">0</Thickness>
@@ -484,8 +491,9 @@
   <CornerRadius x:Key="StudioNavRadius">8</CornerRadius>
   <CornerRadius x:Key="StudioKeycapRadius">10</CornerRadius>
   <CornerRadius x:Key="StudioCommandRadius">12</CornerRadius>
-  <FontFamily x:Key="StudioDisplayFontFamily">HarmonyOS Sans SC, PingFang SC, Noto Sans SC, Segoe UI Variable Display, Microsoft YaHei UI</FontFamily>
-  <FontFamily x:Key="StudioTextFontFamily">HarmonyOS Sans SC, PingFang SC, Noto Sans SC, Segoe UI Variable Text, Microsoft YaHei UI</FontFamily>
+  <!-- Display 仅用于页面大标题（原 SemiBold 600），映射至包内真实 Bold 700 避免从 Regular 合成伪粗体。 -->
+  <FontFamily x:Key="StudioDisplayFontFamily">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Bold.ttf#HarmonyOS Sans SC</FontFamily>
+  <FontFamily x:Key="StudioTextFontFamily">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Regular.ttf#HarmonyOS Sans SC</FontFamily>
   <FontFamily x:Key="StudioMonoFontFamily">Cascadia Mono, Consolas</FontFamily>
 
   <Style x:Key="StudioLinePath" TargetType="Path">
@@ -502,8 +510,9 @@
     <Setter Property="MinHeight" Value="34" />
     <Setter Property="Padding" Value="14,6" />
     <Setter Property="CornerRadius" Value="{StaticResource StudioButtonRadius}" />
+    <Setter Property="FontFamily" Value="{StaticResource StudioFontBold}" />
     <Setter Property="FontSize" Value="13.5" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontWeight" Value="Bold" />
     <Setter Property="Background" Value="{ThemeResource StudioPrimarySurfaceBrush}" />
     <Setter Property="Foreground" Value="{ThemeResource StudioPrimaryActionForegroundBrush}" />
     <Setter Property="BorderBrush" Value="{ThemeResource StudioPrimaryBevelBorderBrush}" />
@@ -556,6 +565,7 @@
     <Setter Property="MinHeight" Value="34" />
     <Setter Property="Padding" Value="12,5" />
     <Setter Property="CornerRadius" Value="{StaticResource StudioButtonRadius}" />
+    <Setter Property="FontFamily" Value="{StaticResource StudioFontMedium}" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Background" Value="{ThemeResource StudioButtonSurfaceBrush}" />
@@ -613,6 +623,7 @@
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="Padding" Value="8,4" />
     <Setter Property="CornerRadius" Value="{StaticResource StudioButtonRadius}" />
+    <Setter Property="FontFamily" Value="{StaticResource StudioFontMedium}" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Background" Value="Transparent" />
@@ -660,6 +671,7 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="0,4" />
+    <Setter Property="FontFamily" Value="{StaticResource StudioFontMedium}" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -697,6 +709,7 @@
     <Setter Property="MinWidth" Value="0" />
     <Setter Property="Padding" Value="{StaticResource StudioSegmentPadding}" />
     <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="FontFamily" Value="{StaticResource StudioFontMedium}" />
     <Setter Property="FontSize" Value="12.5" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Background" Value="Transparent" />
@@ -761,6 +774,7 @@
     <Setter Property="MinWidth" Value="0" />
     <Setter Property="Padding" Value="11,4" />
     <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="FontFamily" Value="{StaticResource StudioFontMedium}" />
     <Setter Property="FontSize" Value="12.5" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
@@ -873,19 +887,20 @@
 
   <!-- 公共排版、容器与图标钮样式（收口原 Stage3Controls 与跨页重复私有样式） -->
   <Style x:Key="StudioSectionLabelStyle" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{StaticResource StudioTextFontFamily}" />
+    <Setter Property="FontFamily" Value="{StaticResource StudioFontBold}" />
     <Setter Property="FontSize" Value="{StaticResource StudioLabelFontSize}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontWeight" Value="Bold" />
     <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
   </Style>
   <Style x:Key="StudioCaptionTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource StudioTextFontFamily}" />
     <Setter Property="FontSize" Value="{StaticResource StudioCaptionFontSize}" />
     <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
   <Style x:Key="StudioMonoPathStyle" TargetType="TextBlock" BasedOn="{StaticResource StudioCaptionTextStyle}">
     <Setter Property="IsTextSelectionEnabled" Value="True" />
-    <Setter Property="FontFamily" Value="{StaticResource StudioMonoFontFamily}" />
+    <Setter Property="FontFamily" Value="{StaticResource StudioTextFontFamily}" />
     <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
     <Setter Property="TextWrapping" Value="NoWrap" />
     <Setter Property="TextTrimming" Value="CharacterEllipsis" />

@@ -264,8 +264,8 @@ public sealed class CategoryBlocksCanvas : UserControl
             DrawGrid(session, width, height, border);
             using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
             session.DrawRoundedRectangle(new Rect(16, 16, Math.Max(0, width - 32), Math.Max(0, height - 32)), 12, 12, border, 1, dash);
-            using var title = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 14, HorizontalAlignment = CanvasHorizontalAlignment.Center };
-            using var caption = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 11, HorizontalAlignment = CanvasHorizontalAlignment.Center, WordWrapping = CanvasWordWrapping.Wrap };
+            using var title = new CanvasTextFormat { FontFamily = StudioFontResources.Regular, FontSize = 14, HorizontalAlignment = CanvasHorizontalAlignment.Center };
+            using var caption = new CanvasTextFormat { FontFamily = StudioFontResources.Regular, FontSize = 11, HorizontalAlignment = CanvasHorizontalAlignment.Center, WordWrapping = CanvasWordWrapping.Wrap };
             if (_placeholder == CategoryPlaceholder.Running)
             {
                 // 运行中绝不画“拖入素材文件夹”：那正是用户看到“已写入 19 + 空态”的根因。
@@ -323,13 +323,13 @@ public sealed class CategoryBlocksCanvas : UserControl
         Color cardBg = ReadColor("StudioSurfaceCardBrush", Color.FromArgb(255, 28, 28, 34));
         Color cardBorder = ReadColor("StudioBorderBrush", Color.FromArgb(64, 255, 255, 255));
         Color pillBg = ReadColor("StudioSurfaceControlBrush", Color.FromArgb(255, 36, 36, 44));
-        using var label = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 11.5f,
+        using var label = new CanvasTextFormat { FontFamily = StudioFontResources.Regular, FontSize = 11.5f,
             HorizontalAlignment = CanvasHorizontalAlignment.Center, VerticalAlignment = CanvasVerticalAlignment.Center,
             WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
-        using var folder = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 13.5f,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        using var folder = new CanvasTextFormat { FontFamily = StudioFontResources.Bold, FontSize = 13.5f,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
             WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
-        using var path = new CanvasTextFormat { FontFamily = "Consolas", FontSize = 11,
+        using var path = new CanvasTextFormat { FontFamily = StudioFontResources.Regular, FontSize = 11,
             WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
         int groupIndex = 0;
         float cardLeft = 14;

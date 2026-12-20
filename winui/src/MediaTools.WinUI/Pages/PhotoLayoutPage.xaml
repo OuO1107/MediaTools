@@ -225,7 +225,7 @@
               <Border Height="1" Background="{ThemeResource StudioBorderBrush}" />
 
               <StackPanel Spacing="7">
-                <TextBlock Text="水印（可选）" FontSize="14" FontWeight="SemiBold" />
+                <TextBlock Text="水印（可选）" Style="{StaticResource StudioSectionLabelStyle}" />
                 <ComboBox x:Name="WatermarkSources" PlaceholderText="选择现有水印预设" DisplayMemberPath="Label"
                           SelectionChanged="OnWatermarkSourceChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkSource" />
                 <Button Content="从图片导入水印" HorizontalAlignment="Left" Click="OnImportWatermark"

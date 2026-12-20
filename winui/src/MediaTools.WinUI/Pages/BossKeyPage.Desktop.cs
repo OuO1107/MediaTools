@@ -76,7 +76,7 @@ public sealed partial class BossKeyPage
             var bounds = new Rect(blurPadding, blurPadding, windowWidth, windowHeight);
             drawing.FillRoundedRectangle(bounds, 6, 6, ThemeColor("StudioSurfaceCardBrush"));
             drawing.DrawRoundedRectangle(bounds, 6, 6, ThemeColor(target ? "StudioAccentBorderBrush" : "StudioBorderStrongBrush"), 1);
-            using var text = new CanvasTextFormat { FontSize = 9.5f, FontFamily = "HarmonyOS Sans SC, Segoe UI", WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
+            using var text = new CanvasTextFormat { FontSize = 9.5f, FontFamily = StudioFontResources.Regular, WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character };
             drawing.DrawText(title, new Rect(blurPadding + 8, blurPadding + 4, Math.Max(1, windowWidth - 16), 16), ThemeColor("StudioTextSecondaryBrush"), text);
             if (target)
                 drawing.FillRoundedRectangle(new Rect(blurPadding + 8, blurPadding + 24, Math.Max(1, windowWidth - 16), Math.Max(8, windowHeight - 32)), 4, 4, ThemeColor("StudioAccentSubtleBrush"));
