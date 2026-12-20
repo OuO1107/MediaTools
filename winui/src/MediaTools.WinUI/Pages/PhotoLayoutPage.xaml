@@ -6,36 +6,91 @@
       IsTabStop="True" AllowDrop="True"
       KeyDown="OnKeyDown" KeyUp="OnKeyUp" Background="Transparent">
   <Page.Resources>
-    <Style x:Key="PhotoLayoutModeButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource StudioSegmentToggleStyle}">
-      <Setter Property="Background" Value="{ThemeResource StudioButtonSurfaceBrush}" />
-      <Setter Property="BorderBrush" Value="{ThemeResource StudioButtonBevelBorderBrush}" />
-      <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
-      <Setter Property="MinHeight" Value="28" />
-      <Setter Property="Padding" Value="10,0" />
+    <Style x:Key="PhotoLayoutModeRadioStyle" TargetType="RadioButton">
+      <Setter Property="UseSystemFocusVisuals" Value="False" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="10,2" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Grid x:Name="SegRoot" Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}">
+              <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="CommonStates">
+                  <VisualState x:Name="Normal" />
+                  <VisualState x:Name="PointerOver">
+                    <VisualState.Setters>
+                      <Setter Target="HoverBg.Background" Value="{ThemeResource StudioHoverBrush}" />
+                    </VisualState.Setters>
+                  </VisualState>
+                  <VisualState x:Name="Pressed">
+                    <VisualState.Setters>
+                      <Setter Target="HoverBg.Background" Value="{ThemeResource StudioPressedBrush}" />
+                    </VisualState.Setters>
+                  </VisualState>
+                  <VisualState x:Name="Disabled">
+                    <VisualState.Setters>
+                      <Setter Target="SegRoot.Opacity" Value="0.38" />
+                    </VisualState.Setters>
+                  </VisualState>
+                </VisualStateGroup>
+                <VisualStateGroup x:Name="CheckStates">
+                  <VisualState x:Name="Unchecked" />
+                  <VisualState x:Name="Checked">
+                    <VisualState.Setters>
+                      <Setter Target="CheckedBg.Opacity" Value="1" />
+                      <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
+                    </VisualState.Setters>
+                  </VisualState>
+                </VisualStateGroup>
+              </VisualStateManager.VisualStateGroups>
+              <Border x:Name="CheckedBg" Opacity="0"
+                      Background="{ThemeResource StudioSegmentActiveSurfaceBrush}"
+                      BorderBrush="{ThemeResource StudioSegmentActiveBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="{TemplateBinding CornerRadius}" />
+              <Border x:Name="HoverBg" Background="Transparent"
+                      CornerRadius="{TemplateBinding CornerRadius}" />
+              <ContentPresenter x:Name="SegContent"
+                                Margin="{TemplateBinding Padding}"
+                                Content="{TemplateBinding Content}"
+                                Foreground="{TemplateBinding Foreground}"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Page.Resources>
   <Grid x:Name="Root" Padding="18,12,18,14" RowSpacing="8" RowDefinitions="Auto,Auto,*,Auto" Background="Transparent">
     <controls:StudioPageHeader x:Name="HeaderGrid" Grid.Row="0" Title="照片拼版">
       <controls:StudioPageHeader.SubtitleContent>
-        <TextBlock x:Name="CanvasSummary" Style="{StaticResource StudioCaptionTextStyle}" AutomationProperties.AutomationId="PhotoLayoutSummary" />
+        <TextBlock x:Name="CanvasSummary" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap" AutomationProperties.AutomationId="PhotoLayoutSummary" />
       </controls:StudioPageHeader.SubtitleContent>
       <controls:StudioPageHeader.ActionsContent>
-        <TextBlock x:Name="ExportSummary" Text="JPG · 每组一张" Style="{StaticResource StudioCaptionTextStyle}" VerticalAlignment="Center" />
+        <TextBlock x:Name="ExportSummary" Text="JPG · 每组一张" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap" VerticalAlignment="Center" />
       </controls:StudioPageHeader.ActionsContent>
     </controls:StudioPageHeader>
 
-    <Grid x:Name="Toolbar" Grid.Row="1" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
-      <StackPanel x:Name="ModeSelector" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-        <ToggleButton x:Name="HorizontalButton" Content="横向拼接" Tag="Horizontal" Style="{StaticResource PhotoLayoutModeButtonStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutHorizontal" />
-        <ToggleButton x:Name="VerticalButton" Content="纵向拼接" Tag="Vertical" Style="{StaticResource PhotoLayoutModeButtonStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutVertical" />
-        <ToggleButton x:Name="GridButton" Content="网格" Tag="Grid" Style="{StaticResource PhotoLayoutModeButtonStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutGrid" />
-        <ToggleButton x:Name="JustifiedButton" Content="等高行" Tag="Justified" Style="{StaticResource PhotoLayoutModeButtonStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutJustified" />
-      </StackPanel>
-      <StackPanel x:Name="ImportCommands" Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Left">
+    <Grid x:Name="Toolbar" Grid.Row="1" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="0" RowSpacing="0">
+      <controls:StudioSegmentBar x:Name="ModeSelector" Grid.Row="0" Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Center">
+        <RadioButton x:Name="HorizontalButton" Content="横向拼接" GroupName="PhotoLayoutMode" Tag="Horizontal" Style="{StaticResource PhotoLayoutModeRadioStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutHorizontal" />
+        <RadioButton x:Name="VerticalButton" Content="纵向拼接" GroupName="PhotoLayoutMode" Tag="Vertical" Style="{StaticResource PhotoLayoutModeRadioStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutVertical" />
+        <RadioButton x:Name="GridButton" Content="网格" GroupName="PhotoLayoutMode" Tag="Grid" Style="{StaticResource PhotoLayoutModeRadioStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutGrid" />
+        <RadioButton x:Name="JustifiedButton" Content="等高行" GroupName="PhotoLayoutMode" Tag="Justified" Style="{StaticResource PhotoLayoutModeRadioStyle}" Click="OnLayoutModeClick" AutomationProperties.AutomationId="PhotoLayoutJustified" />
+      </controls:StudioSegmentBar>
+      <StackPanel x:Name="ImportCommands" Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
         <Button x:Name="PickPhotos" Content="导入照片" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickPhotos" AutomationProperties.AutomationId="PhotoLayoutPickPhotos" />
         <Button x:Name="PickFolder" Content="导入文件夹" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickFolder" AutomationProperties.AutomationId="PhotoLayoutPickFolder" />
       </StackPanel>
-      <StackPanel x:Name="EditCommands" Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Left"
+      <Border x:Name="ToolbarActionDivider" Grid.Row="0" Grid.Column="3" Width="1" Height="16" Margin="8,0" VerticalAlignment="Center"
+              Background="{ThemeResource StudioBorderStrongBrush}" />
+      <StackPanel x:Name="EditCommands" Grid.Row="0" Grid.Column="4" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center"
                   AutomationProperties.AutomationId="PhotoLayoutCommands">
         <Button x:Name="FitButton" Content="适应窗口" Style="{StaticResource StudioCompactButtonStyle}" Click="OnFit" AutomationProperties.AutomationId="PhotoLayoutFit" />
         <Button x:Name="UndoButton" Content="撤销" Style="{StaticResource StudioCompactButtonStyle}" Click="OnUndo" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutUndo" />

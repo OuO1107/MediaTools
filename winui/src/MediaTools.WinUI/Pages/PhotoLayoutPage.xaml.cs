@@ -528,14 +528,62 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private void ResizePage(SizeChangedEventArgs args)
     {
         double width = args.NewSize.Width - Root.Padding.Left - Root.Padding.Right;
-        bool splitToolbar = width < 720;
-        bool stackToolbar = width < 520;
-        Toolbar.RowSpacing = splitToolbar ? 5 : 0;
-        Grid.SetRow(ImportCommands, splitToolbar ? 1 : 0);
-        Grid.SetColumn(ImportCommands, splitToolbar ? 0 : 1);
-        Grid.SetRow(EditCommands, stackToolbar ? 2 : splitToolbar ? 1 : 0);
-        Grid.SetColumn(EditCommands, stackToolbar ? 0 : splitToolbar ? 1 : 2);
-        Grid.SetColumnSpan(EditCommands, stackToolbar ? 3 : splitToolbar ? 2 : 1);
+        HeaderGrid.WrapActions = width < 560;
+
+        static double MeasureWidth(FrameworkElement element, double fallback)
+        {
+            if (element.ActualWidth > 1) return element.ActualWidth;
+            if (element.DesiredSize.Width > 1) return element.DesiredSize.Width;
+            return fallback;
+        }
+
+        double modeWidth = MeasureWidth(ModeSelector, 290);
+        double importWidth = MeasureWidth(ImportCommands, 180);
+        double editWidth = MeasureWidth(EditCommands, 285);
+        const double dividerWidth = 17;
+        const double toolbarGap = 20;
+        bool splitToolbar = width < modeWidth + importWidth + dividerWidth + editWidth + toolbarGap;
+        bool stackToolbar = splitToolbar && width < importWidth + editWidth + 16;
+
+        Toolbar.RowSpacing = splitToolbar ? 6 : 0;
+        ToolbarActionDivider.Visibility = splitToolbar ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumnSpan(ModeSelector, splitToolbar ? 5 : 1);
+        if (stackToolbar)
+        {
+            Grid.SetRow(ImportCommands, 1);
+            Grid.SetColumn(ImportCommands, 0);
+            Grid.SetColumnSpan(ImportCommands, 5);
+            ImportCommands.HorizontalAlignment = HorizontalAlignment.Left;
+
+            Grid.SetRow(EditCommands, 2);
+            Grid.SetColumn(EditCommands, 0);
+            Grid.SetColumnSpan(EditCommands, 5);
+            EditCommands.HorizontalAlignment = HorizontalAlignment.Left;
+        }
+        else if (splitToolbar)
+        {
+            Grid.SetRow(ImportCommands, 1);
+            Grid.SetColumn(ImportCommands, 0);
+            Grid.SetColumnSpan(ImportCommands, 2);
+            ImportCommands.HorizontalAlignment = HorizontalAlignment.Left;
+
+            Grid.SetRow(EditCommands, 1);
+            Grid.SetColumn(EditCommands, 2);
+            Grid.SetColumnSpan(EditCommands, 3);
+            EditCommands.HorizontalAlignment = HorizontalAlignment.Right;
+        }
+        else
+        {
+            Grid.SetRow(ImportCommands, 0);
+            Grid.SetColumn(ImportCommands, 2);
+            Grid.SetColumnSpan(ImportCommands, 1);
+            ImportCommands.HorizontalAlignment = HorizontalAlignment.Right;
+
+            Grid.SetRow(EditCommands, 0);
+            Grid.SetColumn(EditCommands, 4);
+            Grid.SetColumnSpan(EditCommands, 1);
+            EditCommands.HorizontalAlignment = HorizontalAlignment.Right;
+        }
 
         bool stackWorkspace = width < 610;
         Workspace.RowSpacing = stackWorkspace ? 10 : 0;
@@ -1438,21 +1486,33 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         var point = args.GetCurrentPoint(CanvasScroll);
         int delta = point.Properties.MouseWheelDelta;
         if (delta == 0) return;
-        bool control = _controlPressed
-            || (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & CoreVirtualKeyStates.Down) != 0;
+        Point canvasPoint = args.GetCurrentPoint(LayoutCanvas).Position;
+        // 普通滚轮与 Ctrl+滚轮共用同一套以鼠标为锚点的缩放路径，避免只缩放不平移导致向左上漂移。
+        ZoomCanvasAt(_zoom * Math.Pow(1.1, delta / 120.0), canvasPoint);
+        args.Handled = true;
+    }
+
+    private void ZoomCanvasAt(double targetZoom, Point canvasPoint)
+    {
         double oldZoom = _zoom;
         double oldLeft = Canvas.GetLeft(_paper);
         double oldTop = Canvas.GetTop(_paper);
-        double worldX = (CanvasScroll.HorizontalOffset + point.Position.X - oldLeft) / Math.Max(0.0001, oldZoom);
-        double worldY = (CanvasScroll.VerticalOffset + point.Position.Y - oldTop) / Math.Max(0.0001, oldZoom);
-        SetZoom(_zoom * Math.Pow(1.1, delta / 120.0));
-        if (control && oldZoom != _zoom)
-        {
-            double left = Canvas.GetLeft(_paper) + worldX * _zoom - point.Position.X;
-            double top = Canvas.GetTop(_paper) + worldY * _zoom - point.Position.Y;
-            CanvasScroll.ChangeView(Math.Max(0, left), Math.Max(0, top), null, true);
-        }
-        args.Handled = true;
+        if (!double.IsFinite(oldLeft)) oldLeft = 0;
+        if (!double.IsFinite(oldTop)) oldTop = 0;
+        double oldScrollX = CanvasScroll.HorizontalOffset;
+        double oldScrollY = CanvasScroll.VerticalOffset;
+        double worldX = (canvasPoint.X - oldLeft) / Math.Max(1e-9, oldZoom);
+        double worldY = (canvasPoint.Y - oldTop) / Math.Max(1e-9, oldZoom);
+        SetZoom(targetZoom);
+        if (oldZoom == _zoom) return;
+        CanvasScroll.UpdateLayout();
+        double newLeft = Canvas.GetLeft(_paper);
+        double newTop = Canvas.GetTop(_paper);
+        double targetOffsetX = oldScrollX + (newLeft + worldX * _zoom - canvasPoint.X);
+        double targetOffsetY = oldScrollY + (newTop + worldY * _zoom - canvasPoint.Y);
+        double maxOffsetX = Math.Max(0, CanvasScroll.ScrollableWidth);
+        double maxOffsetY = Math.Max(0, CanvasScroll.ScrollableHeight);
+        CanvasScroll.ChangeView(Math.Clamp(targetOffsetX, 0, maxOffsetX), Math.Clamp(targetOffsetY, 0, maxOffsetY), null, true);
     }
 
     private void OnPhotoDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
@@ -1488,7 +1548,9 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         }
         if (Photos.FirstOrDefault(item => item.Id == id) is not { } photo) return;
         var point = args.GetCurrentPoint(root);
-        ZoomPhoto(photo, point.Position, point.Properties.MouseWheelDelta);
+        int delta = point.Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        ZoomPhoto(photo, point.Position, delta);
         args.Handled = true;
     }
 
