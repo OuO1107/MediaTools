@@ -29,6 +29,7 @@ public static class AssetParserSelfTest
         {
             LinkExtractor();
             Adapter();
+            VideoCoverFallback();
             ToolCatalog();
             await ApiSessionReuseAsync();
             await ApiReauthenticationAsync();
@@ -129,6 +130,178 @@ public static class AssetParserSelfTest
         using JsonDocument mixed = JsonDocument.Parse("""{"title":null,"videos":null,"video":5,"images":{"unexpected":[false,{}]},"another_new_field":{"x":{"y":{"z":0}}}}""");
         ParserParseResult tolerant = ParserResponseAdapter.Parse(mixed.RootElement);
         Check(tolerant.MediaItems.Count == 0, "空值和新结构不导致解析崩溃");
+    }
+
+    private static void VideoCoverFallback()
+    {
+        // 1) 组内视频先于图片：无封面视频取同条目/同组高清图片原图（优先 item.Url 而非低清 thumb）
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "视频先于图片",
+          "videos": [{ "url": "https://media.example.invalid/v-main.mp4", "quality": "1080p" }],
+          "images": [
+            { "url": "https://media.example.invalid/cover-low.jpg", "thumbnail": "https://media.example.invalid/cover-low-thumb.jpg", "quality": "360p" },
+            { "url": "https://media.example.invalid/cover-hd.jpg", "thumbnail": "https://media.example.invalid/cover-hd-thumb.jpg", "quality": "1080p" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem video = parsed.MediaItems.Single(item => item.Type == "视频");
+            Check(video.ThumbnailUrl == "https://media.example.invalid/cover-hd.jpg", "视频先于图片时取最高清图片原图作封面：" + video.ThumbnailUrl);
+            Console.WriteLine($"INFO VideoCoverFallback case=video_before_image group={video.GroupKey} display={video.ThumbnailUrl}");
+        }
+
+        // 2) 视频已有有效封面：不覆盖（即使同组有更高清图片）
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "已有封面不换",
+          "videos": [{ "url": "https://media.example.invalid/v-keep.mp4", "cover": "https://media.example.invalid/v-existing.jpg", "quality": "720p" }],
+          "images": [{ "url": "https://media.example.invalid/img-4k.jpg", "quality": "4K" }]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem video = parsed.MediaItems.Single(item => item.Type == "视频");
+            Check(video.ThumbnailUrl == "https://media.example.invalid/v-existing.jpg", "已有有效视频封面时不得被图片替换：" + video.ThumbnailUrl);
+            Console.WriteLine($"INFO VideoCoverFallback case=existing_cover group={video.GroupKey} display={video.ThumbnailUrl}");
+        }
+
+        // 3) 多清晰度同一视频组中只要任一清晰度已有有效封面，整组不借图片封面
+        var multiVariantItems = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "videos:multi", Type = "视频", Quality = "1080p", Url = "https://media.example.invalid/m-1080.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "videos:multi", Type = "视频", Quality = "720p", Url = "https://media.example.invalid/m-720.mp4", ThumbnailUrl = "https://media.example.invalid/m-cover.jpg" },
+            new() { GroupKey = "images:0", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/other-orig.jpg", ThumbnailUrl = "https://media.example.invalid/other-orig.jpg" }
+        };
+        Dictionary<string, string> multiMap = ParserResponseAdapter.ResolveFallbackThumbnailMap(multiVariantItems);
+        Check(!multiMap.ContainsKey("视频:videos:multi"), "同视频组任一清晰度已有有效封面时不生成回退覆盖");
+        Console.WriteLine("INFO VideoCoverFallback case=multi_variant_existing group=videos:multi fallback=<none>");
+
+        // 4) 视频下载地址/视频后缀不得当封面：坏 cover 回退到高清图；无可用图保持为空
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "拒绝视频地址作封面",
+          "videos": [{ "url": "https://media.example.invalid/bad.mp4", "cover": "https://media.example.invalid/bad.mp4" }],
+          "images": [
+            { "url": "https://media.example.invalid/fake-img.mp4", "quality": "4K" },
+            { "url": "https://media.example.invalid/real-img.jpg", "quality": "高清" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem video = parsed.MediaItems.Single(item => item.Type == "视频");
+            Check(video.ThumbnailUrl == "https://media.example.invalid/real-img.jpg", "拒绝视频下载地址及视频后缀作为封面并改取真实图片：" + video.ThumbnailUrl);
+            Console.WriteLine($"INFO VideoCoverFallback case=reject_video_url group={video.GroupKey} display={video.ThumbnailUrl}");
+        }
+
+        var noUsableImageItems = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "videos:0", Type = "视频", Url = "https://media.example.invalid/play-noext", ThumbnailUrl = "https://media.example.invalid/play-noext" },
+            new() { GroupKey = "images:0", Type = "图片", Url = "https://media.example.invalid/play-noext", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "images:1", Type = "图片", Url = "https://media.example.invalid/clip.webm", ThumbnailUrl = string.Empty }
+        };
+        Dictionary<string, string> noUsableMap = ParserResponseAdapter.ResolveFallbackThumbnailMap(noUsableImageItems);
+        Check(!noUsableMap.ContainsKey("视频:videos:0"), "无可用图片且候选仅为视频地址时保持无封面");
+        Console.WriteLine("INFO VideoCoverFallback case=no_usable_image group=videos:0 fallback=<none>");
+
+        // 5) 两个组交错（显式共享 GroupKey）：各取本组，绝不串组借图
+        var interleavedGroups = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "g1", Type = "视频", Url = "https://media.example.invalid/v1.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "g2", Type = "视频", Url = "https://media.example.invalid/v2.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "g1", Type = "图片", Quality = "高清", Url = "https://media.example.invalid/g1.jpg", ThumbnailUrl = "https://media.example.invalid/g1-thumb.jpg" },
+            new() { GroupKey = "g2", Type = "图片", Quality = "4K", Url = "https://media.example.invalid/g2.jpg", ThumbnailUrl = "https://media.example.invalid/g2-thumb.jpg" }
+        };
+        Dictionary<string, string> interleavedMap = ParserResponseAdapter.ResolveFallbackThumbnailMap(interleavedGroups);
+        Check(interleavedMap.GetValueOrDefault("视频:g1") == "https://media.example.invalid/g1.jpg"
+            && interleavedMap.GetValueOrDefault("视频:g2") == "https://media.example.invalid/g2.jpg",
+            "显式同组交错时各自取本组高清图片封面");
+        Console.WriteLine($"INFO VideoCoverFallback case=interleaved_explicit g1={interleavedMap["视频:g1"]} g2={interleavedMap["视频:g2"]}");
+
+        var missingOneGroup = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "g1", Type = "视频", Url = "https://media.example.invalid/v1.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "g2", Type = "视频", Url = "https://media.example.invalid/v2.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "g2", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/g2.jpg", ThumbnailUrl = "https://media.example.invalid/g2.jpg" }
+        };
+        Dictionary<string, string> missingOneMap = ParserResponseAdapter.ResolveFallbackThumbnailMap(missingOneGroup);
+        Check(!missingOneMap.ContainsKey("视频:g1") && missingOneMap.GetValueOrDefault("视频:g2") == "https://media.example.invalid/g2.jpg",
+            "显式分组中缺图组绝不借用别组图片封面");
+        Console.WriteLine($"INFO VideoCoverFallback case=no_cross_group_borrow g1=<none> g2={missingOneMap["视频:g2"]}");
+
+        // 6) 根集合 JSON 跨 videos/images 共享业务 id（含纯数字 id）：交错匹配且缺图组不串图（含存在未配对图片 id3 也不误借）
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "跨集合ID交错",
+          "videos": [
+            { "id": "1", "url": "https://media.example.invalid/id1.mp4" },
+            { "id": "2", "url": "https://media.example.invalid/id2.mp4" }
+          ],
+          "images": [
+            { "id": "2", "url": "https://media.example.invalid/id2.jpg", "quality": "1080p" },
+            { "id": "3", "url": "https://media.example.invalid/id3.jpg", "quality": "4K" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem v1 = parsed.MediaItems.Single(item => item.Url.EndsWith("id1.mp4", StringComparison.Ordinal));
+            ParserMediaItem v2 = parsed.MediaItems.Single(item => item.Url.EndsWith("id2.mp4", StringComparison.Ordinal));
+            Check(string.IsNullOrEmpty(v1.ThumbnailUrl), "跨集合共享id场景中无匹配图片的 id1 视频保持无封面：" + v1.ThumbnailUrl);
+            Check(v2.ThumbnailUrl == "https://media.example.invalid/id2.jpg", "跨集合共享id场景中 id2 视频取 id2 图片封面：" + v2.ThumbnailUrl);
+            Console.WriteLine($"INFO VideoCoverFallback case=cross_collection_id v1Group={v1.GroupKey} v1={v1.ThumbnailUrl} v2Group={v2.GroupKey} v2={v2.ThumbnailUrl}");
+        }
+
+        // 7) 纯图片与纯视频保持原样
+        using (JsonDocument doc = JsonDocument.Parse("""{"title":"纯图","images":[{"url":"https://media.example.invalid/only.jpg","thumbnail":"https://media.example.invalid/only-thumb.jpg"}]}"""))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem img = parsed.MediaItems.Single();
+            Check(img.Type == "图片" && img.ThumbnailUrl == "https://media.example.invalid/only-thumb.jpg", "纯图片保留既有缩略图不变");
+        }
+        using (JsonDocument doc = JsonDocument.Parse("""{"title":"纯视频","videos":[{"url":"https://media.example.invalid/only.mp4"}]}"""))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem vid = parsed.MediaItems.Single();
+            Check(vid.Type == "视频" && string.IsNullOrEmpty(vid.ThumbnailUrl), "纯视频无封面保持为空");
+        }
+
+        // 8) 不跨条目串图 + 历史记录旧条目兼容
+        var entry1 = new ParserHistoryEntry
+        {
+            Id = "entry-1",
+            MediaItems = new List<ParserMediaItem>
+            {
+                new() { GroupKey = "videos:0", Type = "视频", Url = "https://media.example.invalid/e1.mp4", ThumbnailUrl = string.Empty }
+            }
+        };
+        var entry2 = new ParserHistoryEntry
+        {
+            Id = "entry-2",
+            MediaItems = new List<ParserMediaItem>
+            {
+                new() { GroupKey = "images:0", Type = "图片", Url = "https://media.example.invalid/e2.jpg", ThumbnailUrl = "https://media.example.invalid/e2.jpg" }
+            }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(entry1.MediaItems).Count == 0
+            && ParserResponseAdapter.ResolveFallbackThumbnailMap(entry2.MediaItems).Count == 0,
+            "不同解析条目之间不得串图借封面");
+
+        var legacyEntry = new ParserHistoryEntry
+        {
+            Id = "entry-legacy",
+            MediaItems = new List<ParserMediaItem>
+            {
+                new() { GroupKey = "videos:0", Type = "视频", Url = "https://media.example.invalid/legacy.mp4", ThumbnailUrl = string.Empty },
+                new() { GroupKey = "images:0", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/legacy-orig.jpg", ThumbnailUrl = "https://media.example.invalid/legacy-small.jpg" }
+            }
+        };
+        Dictionary<string, string> legacyMap = ParserResponseAdapter.ResolveFallbackThumbnailMap(legacyEntry.MediaItems);
+        Check(legacyMap.GetValueOrDefault("视频:videos:0") == "https://media.example.invalid/legacy-orig.jpg",
+            "旧历史条目按条目内 MediaItems 直接解析出同组高清图片封面");
+        Console.WriteLine($"INFO VideoCoverFallback case=legacy_history entry={legacyEntry.Id} display={legacyMap["视频:videos:0"]}");
     }
 
     private static void ToolCatalog()

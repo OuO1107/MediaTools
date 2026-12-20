@@ -87,10 +87,12 @@ internal sealed class AssetParserQueueCoordinator
 
     internal static List<ParserResultGroup> BuildResultGroups(ParserHistoryEntry entry)
     {
+        bool allowIsolatedLocalFile = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+        HashSet<string> videoUrls = ParserResponseAdapter.CollectVideoUrlSet(entry.MediaItems);
+        Dictionary<string, string> fallbackMap = ParserResponseAdapter.ResolveFallbackThumbnailMap(entry.MediaItems, allowIsolatedLocalFile);
         var groups = new List<ParserResultGroup>();
         int ordinal = 0;
-        foreach (IGrouping<string, ParserMediaItem> group in entry.MediaItems.GroupBy(item =>
-            item.Type + ":" + (string.IsNullOrWhiteSpace(item.GroupKey) ? item.Id : item.GroupKey)))
+        foreach (IGrouping<string, ParserMediaItem> group in entry.MediaItems.GroupBy(ParserResponseAdapter.GetResultGroupKey))
         {
             ordinal++;
             List<ParserMediaItem> variants = group.ToList();
@@ -99,7 +101,8 @@ internal sealed class AssetParserQueueCoordinator
                 .ThenByDescending(GetBitrateScore)
                 .First();
             string displayName = ResolveGroupDisplayName(entry, preferred, ordinal);
-            groups.Add(new ParserResultGroup(entry.Id, variants, preferred, displayName));
+            fallbackMap.TryGetValue(group.Key, out string? fallbackThumbnail);
+            groups.Add(new ParserResultGroup(entry.Id, variants, preferred, displayName, fallbackThumbnail, videoUrls, allowIsolatedLocalFile));
         }
         return groups;
     }
@@ -305,6 +308,9 @@ internal sealed class AssetParserQueueCoordinator
 
 public sealed class ParserResultGroup : INotifyPropertyChanged
 {
+    private readonly string _fallbackThumbnailUrl;
+    private readonly HashSet<string> _videoUrls;
+    private readonly bool _allowIsolatedLocalFile;
     private ParserMediaItem _selectedVariant;
     private bool _isSelected;
     private string _thumbnailStatus;
@@ -328,10 +334,20 @@ public sealed class ParserResultGroup : INotifyPropertyChanged
     {
         get
         {
-            string? explicitThumb = Variants.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.ThumbnailUrl))?.ThumbnailUrl;
-            if (!string.IsNullOrWhiteSpace(explicitThumb)) return explicitThumb;
+            string? explicitThumb = Variants
+                .Select(item => item.ThumbnailUrl)
+                .FirstOrDefault(url => ParserResponseAdapter.IsValidCoverUrl(url, _videoUrls, _allowIsolatedLocalFile));
+            if (!string.IsNullOrWhiteSpace(explicitThumb)) return explicitThumb.Trim();
             if (string.Equals(Type, "图片", StringComparison.Ordinal))
-                return Variants.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.Url))?.Url ?? string.Empty;
+            {
+                string? imageUrl = Variants
+                    .Select(item => item.Url)
+                    .FirstOrDefault(url => ParserResponseAdapter.IsValidCoverUrl(url, _videoUrls, _allowIsolatedLocalFile));
+                if (!string.IsNullOrWhiteSpace(imageUrl)) return imageUrl.Trim();
+            }
+            if (string.Equals(Type, "视频", StringComparison.Ordinal)
+                && ParserResponseAdapter.IsValidCoverUrl(_fallbackThumbnailUrl, _videoUrls, _allowIsolatedLocalFile))
+                return _fallbackThumbnailUrl.Trim();
             return string.Empty;
         }
     }
@@ -384,11 +400,28 @@ public sealed class ParserResultGroup : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public ParserResultGroup(string entryId, IEnumerable<ParserMediaItem> variants, ParserMediaItem preferred, string displayName)
+        : this(entryId, variants, preferred, displayName, fallbackThumbnailUrl: null, videoUrls: null, allowIsolatedLocalFile: false)
+    {
+    }
+
+    public ParserResultGroup(
+        string entryId,
+        IEnumerable<ParserMediaItem> variants,
+        ParserMediaItem preferred,
+        string displayName,
+        string? fallbackThumbnailUrl,
+        ISet<string>? videoUrls,
+        bool allowIsolatedLocalFile)
     {
         EntryId = entryId;
         DisplayName = string.IsNullOrWhiteSpace(displayName) ? preferred.Name : displayName;
         Variants = new ObservableCollection<ParserMediaItem>(variants);
         if (Variants.Count == 0) throw new ArgumentException("素材分组至少需要一个清晰度选项。", nameof(variants));
+        _fallbackThumbnailUrl = fallbackThumbnailUrl?.Trim() ?? string.Empty;
+        _videoUrls = videoUrls is not null
+            ? new HashSet<string>(videoUrls, StringComparer.OrdinalIgnoreCase)
+            : ParserResponseAdapter.CollectVideoUrlSet(Variants);
+        _allowIsolatedLocalFile = allowIsolatedLocalFile;
         _selectedVariant = preferred;
         _isSelected = Variants.Any(item => item.IsSelected);
         _thumbnailStatus = string.IsNullOrWhiteSpace(ThumbnailUrl) ? "暂无封面" : "加载封面中…";
