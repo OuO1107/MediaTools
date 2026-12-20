@@ -21,8 +21,6 @@ public sealed partial class PhotoLayoutPage
     private static bool IsVerificationRun => AppPaths.IsTestIsolationEnabled
         && Environment.GetEnvironmentVariable("MEDIATOOLS_PHOTO_LAYOUT_VERIFY") == "1";
     private string? _faultProbeDirectory;
-    private int _faultProbeStarted;
-    private int _faultProbeInjected;
     private PhotoLayoutImportChoice _testChoice;
 
     private void InstallFaultProbe()

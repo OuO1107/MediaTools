@@ -107,16 +107,13 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         _renderWarmupTimer.Tick += OnRenderWarmupTick;
         InstallKeyboard();
         string capturePage = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE") ?? string.Empty;
-        bool photoLayoutFaultProbe = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-            && Environment.GetCommandLineArgs().Any(argument => string.Equals(
-                argument, "--verify-photo-layout-fault", StringComparison.OrdinalIgnoreCase));
-        string startupPage = photoLayoutFaultProbe ? "photolayout"
-            : global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+        string startupPage = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
             ? capturePage switch
             {
                 "home" or "home-top" or "home-sidebar" => "home",
                 "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
                 "settings-tools" => "settings",
+                "photolayout" => "photolayout",
                 _ => saved.LastPage
             }
             : saved.LastPage;
@@ -291,14 +288,12 @@ public sealed partial class MainWindow : Window, IStudioShellHost
 
     private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args)
     {
-        if (args.SourcePageType == typeof(PhotoLayoutPage))
-        {
-            args.Handled = true;
-            MediaTools.Core.Logging.AppLog.Warn("照片拼版故障隔离", "无法打开照片拼版页", args.Exception);
-            ShowToast("无法打开照片拼版页", ToastSeverity.Warning, args.Exception.Message);
-        }
+        args.Handled = true;
+        string pageName = args.SourcePageType.Name;
+        MediaTools.Core.Logging.AppLog.Warn("页面故障隔离", $"无法打开页面：{pageName}", args.Exception);
+        ShowToast($"无法打开 {pageName}", ToastSeverity.Warning, args.Exception.Message);
         StartupTrace.Failure("Frame.NavigationFailed " + args.SourcePageType.FullName, args.Exception);
-        Host.ReportRuntimeFailure("页面打开失败：" + args.SourcePageType.Name, args.Exception);
+        Host.ReportRuntimeFailure("页面打开失败：" + pageName, args.Exception);
         SyncNavigation(_currentPage);
     }
     private void OnTitleBarPaneToggleClick(object sender, RoutedEventArgs args)

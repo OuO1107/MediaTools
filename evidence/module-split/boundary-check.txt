@@ -1,5 +1,0 @@
-ASIA_SHANGHAI_TIME=2026-12-20T14:13:25.6606711+08:00
-PAGE_TYPES=0 matches
-CHECK=project references Services→Shared; Windows→Services+Shared; WinUI→Services+Windows
-CHECK=PhotoLayout module files appear explicitly in Services.csproj
-RESULT=PASS

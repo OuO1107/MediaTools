@@ -8,6 +8,7 @@
     <Compile Include="Settings\AppSettings.cs" />
     <Compile Include="AppPaths.cs" />
     <Compile Include="Logging\AppLog.cs" />
+    <Compile Include="FaultBoundary.cs" />
     <Compile Include="Platform\ExternalProcessRunner.cs" />
     <Compile Include="Platform\ToolLocator.cs" />
   </ItemGroup>

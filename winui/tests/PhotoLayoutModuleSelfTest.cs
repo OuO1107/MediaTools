@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using MediaTools.Core;
 using MediaTools.Services.PhotoLayout;
 
 internal static class PhotoLayoutModuleSelfTest
@@ -133,7 +134,7 @@ internal static class PhotoLayoutModuleSelfTest
         var log = new List<(string Operation, Exception Error)>();
         var notices = new List<(string Operation, Exception Error)>();
         var signalOrder = new List<string>();
-        var boundary = new PhotoLayoutFaultBoundary(
+        var boundary = new FaultBoundary(
             (operation, error) => { signalOrder.Add("log"); log.Add((operation, error)); },
             (operation, error) => { signalOrder.Add("notify"); notices.Add((operation, error)); });
         int nextActions = 0;
@@ -150,7 +151,7 @@ internal static class PhotoLayoutModuleSelfTest
         Check(nextActions == 1, "同步异常后其他页面操作仍可继续");
 
         var notifyFailure = new IOException("提示 UI 注入错误");
-        var notifyFailureBoundary = new PhotoLayoutFaultBoundary(
+        var notifyFailureBoundary = new FaultBoundary(
             (operation, error) => log.Add((operation, error)),
             (_, _) => throw notifyFailure);
         int followupAction = 0;

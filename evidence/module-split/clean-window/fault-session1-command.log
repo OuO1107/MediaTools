@@ -1,5 +1,0 @@
-COMMAND=python evidence/module-split/verify-desktop.py --exe winui/src/MediaTools.WinUI/bin/x64/Release/net10.0-windows10.0.26100.0/win-x64/MediaTools.WinUI.exe --out evidence/module-split/clean-window/fault-20261220-1436-independent
-ASIA_SHANGHAI_START=2026-12-20T14:37:55.3974911+08:00
-PASS Session 1 C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\clean-window\fault-20261220-1436-independent\launcher.json
-ASIA_SHANGHAI_FINISH=2026-12-20T14:38:00.7286145+08:00
-EXIT_CODE=0

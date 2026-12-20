@@ -1,5 +1,0 @@
-source=winui/src/MediaTools.WinUI/Settings/SettingsService.cs
-copy_from_saved_sorter=True
-forced_false_assignment_present=False
-true_input=>true_output=True
-false_input=>false_output=True

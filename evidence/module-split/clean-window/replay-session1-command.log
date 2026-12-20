@@ -1,5 +1,0 @@
-COMMAND=python evidence/module-split/verify-desktop.py --replay-four-modes --exe winui/src/MediaTools.WinUI/bin/x64/Release/net10.0-windows10.0.26100.0/win-x64/MediaTools.WinUI.exe --out evidence/module-split/clean-window/replay-20261220-1440-independent --timeout 360
-ASIA_SHANGHAI_START=2026-12-20T14:39:35.5405331+08:00
-PASS Session 1 C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\clean-window\replay-20261220-1440-independent\launcher.json
-ASIA_SHANGHAI_FINISH=2026-12-20T14:39:56.5082636+08:00
-EXIT_CODE=0

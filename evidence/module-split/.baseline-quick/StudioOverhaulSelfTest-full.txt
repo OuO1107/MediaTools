@@ -1,6 +1,0 @@
-dotnet run --project winui/tests/StudioOverhaulSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.baseline-quick\data\StudioOverhaulSelfTest-full
-Unhandled exception. System.InvalidOperationException: 空目录不会覆盖已配置工具
-   at StudioOverhaulSelfTest.Check(Boolean passed, String message) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.tmp-baseline\winui\tests\StudioOverhaulSelfTest.cs:line 33
-   at StudioOverhaulSelfTest.Main(String[] args) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.tmp-baseline\winui\tests\StudioOverhaulSelfTest.cs:line 67
-   at StudioOverhaulSelfTest.<Main>(String[] args)
-exit=-532462766

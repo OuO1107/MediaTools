@@ -1,5 +1,0 @@
-COMMAND
-dotnet run --project winui/tests/StudioShellSelfTestRunner/StudioShellSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-3\StudioShellSelfTest\fixture\settings
-OUTPUT
-提供的文件路径不存在: winui/tests/StudioShellSelfTestRunner/StudioShellSelfTest.csproj。
-EXIT_CODE 0

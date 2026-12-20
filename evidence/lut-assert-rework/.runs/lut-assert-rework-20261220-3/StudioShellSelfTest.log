@@ -1,7 +1,0 @@
-COMMAND
-dotnet run --artifacts-path C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.runs\lut-assert-rework-20261220-3\.artifacts --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\StudioShellSelfTestRunner\StudioShellSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.fixtures\2f6193cd\StudioShellSelfTest\fixture
-OUTPUT
-PASS_SORTER_PAGE_SUPPORT checks=50
-只验证真实展示/反馈代码；未执行整理或撤销文件操作，未运行 WinUI。
-PASS_STUDIO_SHELL checks=100; 平台资源替身不代替 WinUI 真机验收
-EXIT_CODE 0

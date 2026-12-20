@@ -3,9 +3,9 @@ using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
-namespace MediaTools.Services.PhotoLayout;
+namespace MediaTools.Core;
 
-public sealed class PhotoLayoutFaultBoundary(Action<string, Exception> log, Action<string, Exception> notify)
+public sealed class FaultBoundary(Action<string, Exception> log, Action<string, Exception> notify)
 {
     public void Run(string operation, Action action)
     {
@@ -22,13 +22,13 @@ public sealed class PhotoLayoutFaultBoundary(Action<string, Exception> log, Acti
     private void Report(string operation, Exception error)
     {
         try { log(operation, error); }
-        catch (Exception logError) { Debug.WriteLine($"无法记录拼版异常：{operation} {logError}"); }
+        catch (Exception logError) { Debug.WriteLine($"无法记录异常：{operation} {logError}"); }
 
         try { notify(operation, error); }
         catch (Exception notifyError)
         {
             try { log(operation + "（提示失败）", notifyError); }
-            catch (Exception logError) { Debug.WriteLine($"无法记录拼版提示异常：{logError}"); }
+            catch (Exception logError) { Debug.WriteLine($"无法记录提示异常：{logError}"); }
         }
     }
 }

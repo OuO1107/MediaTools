@@ -1,5 +1,0 @@
-COMMAND
-dotnet run --artifacts-path C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.runs\lut-assert-rework-20261220-3\.artifacts --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\UpdateServiceSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.fixtures\2f6193cd\UpdateServiceSelfTest\UpdateServiceFixture
-OUTPUT
-PASS UpdateServiceSelfTest: 135 assertions; 2026-12-20T16:35:25.4844042+08:00; fixtures=C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\lut-assert-rework\.fixtures\2f6193cd\UpdateServiceSelfTest\UpdateServiceFixture
-EXIT_CODE 0
