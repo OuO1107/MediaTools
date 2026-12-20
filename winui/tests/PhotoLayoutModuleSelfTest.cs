@@ -73,7 +73,8 @@ internal static class PhotoLayoutModuleSelfTest
         Check(otherImport.Applied
             && !workspace.SetPhotoOffset(otherWorkspace.Photos[0], 0.5, 0.5)
             && !workspace.SetPhotoCrop(otherWorkspace.Photos[0], 2, 0.25, 0.25)
-            && !workspace.Relink(otherWorkspace.Photos[0], firstTile.SourcePath, firstTile.PixelWidth, firstTile.PixelHeight),
+            && !workspace.Relink(otherWorkspace.Photos[0], firstTile.SourcePath, firstTile.PixelWidth, firstTile.PixelHeight)
+            && workspace.ProbeImageAsync(firstTile.SourcePath).GetAwaiter().GetResult() == (720, 360),
             "模块拒绝另一工作区的照片引用且不暴露内部类型");
 
         workspace.SetExportSettings(new PhotoLayoutExportSettings { OutputWidth = 1380 });
@@ -107,9 +108,24 @@ internal static class PhotoLayoutModuleSelfTest
         {
             OutputWidth = 1380,
             OutputDirectory = Path.Combine(testRoot, "exports"),
-            MaximumFileSizeMegabytes = 7
+            MaximumFileSizeMegabytes = 7,
+            Ppi = 0
         });
-        workspace.SetWatermark(new PhotoLayoutWatermark { SourcePath = Path.Combine(testRoot, "mark.png"), TopEnabled = true });
+        workspace.SetWatermark(new PhotoLayoutWatermark
+        {
+            SourcePath = "  " + Path.Combine(testRoot, "mark.png") + "  ",
+            TopEnabled = true,
+            WidthPercent = 500,
+            Opacity = -1,
+            SplitRatio = double.NaN,
+            TopXPercent = -10
+        });
+        workspace.EditWatermark(watermark =>
+        {
+            watermark.WidthPercent = 250;
+            watermark.Opacity = 2;
+        });
+        PhotoLayoutWatermark normalizedPreview = workspace.GetWatermark();
         workspace.SaveCanvas();
         workspace.SaveExportSettings();
         workspace.SaveWatermark();
@@ -123,10 +139,15 @@ internal static class PhotoLayoutModuleSelfTest
             "保存并恢复两组照片及换序结果");
         Check(restored.GetExportSettings().OutputWidth == 1380
             && restored.GetExportSettings().OutputDirectory == Path.Combine(testRoot, "exports")
-            && restored.GetExportSettings().MaximumFileSizeMegabytes == 7,
+            && restored.GetExportSettings().MaximumFileSizeMegabytes == 7
+            && restored.GetExportSettings().Ppi == 1,
             "导出设置在隔离目录中保存并恢复");
         Check(restored.GetWatermark() is { TopEnabled: true, SourcePath: var mark }
-            && mark == Path.Combine(testRoot, "mark.png"), "水印预览设置在隔离目录中保存并恢复");
+            && mark == Path.Combine(testRoot, "mark.png")
+            && restored.GetWatermark() is { WidthPercent: 100, Opacity: 1, SplitRatio: 0.5, TopXPercent: 0 }
+            && normalizedPreview is { WidthPercent: 100, Opacity: 1, SplitRatio: 0.5, TopXPercent: 0 }
+            && normalizedPreview.SourcePath == Path.Combine(testRoot, "mark.png"),
+            "水印预览设置在隔离目录中保存并恢复");
     }
 
     private static async Task CheckFaultBoundaryAsync()
@@ -185,6 +206,51 @@ internal static class PhotoLayoutModuleSelfTest
             && log[^1].Operation == "异步读取原图",
             "真正 await 后的异常被日志和提示捕获为同一异常");
         Check(followupAction == 2, "异步异常后后续操作仍可继续");
+
+        int dispatches = 0;
+        var dispatchedLog = new List<string>();
+        var dispatchedNotices = new List<(string Operation, Exception Error)>();
+        var dispatchBoundary = new FaultBoundary(
+            (operation, _) => dispatchedLog.Add(operation),
+            (operation, error) => dispatchedNotices.Add((operation, error)),
+            action => { dispatches++; action(); return true; });
+        var dispatchedError = new InvalidOperationException("派发注入错误");
+        dispatchBoundary.Run("界面线程派发", () => throw dispatchedError);
+        Check(dispatches == 1 && dispatchedNotices.Count == 1
+            && ReferenceEquals(dispatchedNotices[0].Error, dispatchedError)
+            && dispatchedLog.SequenceEqual(["界面线程派发"]),
+            "提示经调度器派发后保留原异常");
+
+        var rejectedNotices = 0;
+        var rejectedBoundary = new FaultBoundary(
+            (operation, _) => dispatchedLog.Add(operation),
+            (_, _) => rejectedNotices++,
+            _ => false);
+        rejectedBoundary.Run("队列关闭", () => throw dispatchedError);
+        Check(rejectedNotices == 0
+            && dispatchedLog.Any(operation => operation == "队列关闭（提示派发失败）"),
+            "TryEnqueue 返回 false 时记录派发失败，不静默吞掉");
+
+        var throwingNotices = 0;
+        var dispatchFailure = new InvalidOperationException("调度器抛出异常");
+        var throwingDispatch = new FaultBoundary(
+            (operation, _) => dispatchedLog.Add(operation),
+            (_, _) => throwingNotices++,
+            _ => throw dispatchFailure);
+        throwingDispatch.Run("调度器异常", () => throw dispatchedError);
+        Check(throwingNotices == 0
+            && dispatchedLog.Contains("调度器异常"),
+            "提示调度器自身抛错时被边界捕获并记录");
+
+        var queuedNotifyFailure = new IOException("派发后界面提示抛错");
+        var queuedNotifyLog = new List<string>();
+        var queuedNotify = new FaultBoundary(
+            (operation, _) => queuedNotifyLog.Add(operation),
+            (_, _) => throw queuedNotifyFailure,
+            action => { action(); return true; });
+        queuedNotify.Run("派发后提示", () => throw dispatchedError);
+        Check(queuedNotifyLog.SequenceEqual(["派发后提示", "派发后提示（提示失败）"]),
+            "派发执行后的提示异常仍被兜底记录，不逃出 FaultBoundary");
     }
 
     private static async Task CheckExportWorkflowAsync(string testRoot)

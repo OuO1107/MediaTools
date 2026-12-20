@@ -20,67 +20,19 @@ public sealed partial class PhotoLayoutPage
 {
     private static bool IsVerificationRun => AppPaths.IsTestIsolationEnabled
         && Environment.GetEnvironmentVariable("MEDIATOOLS_PHOTO_LAYOUT_VERIFY") == "1";
-    private string? _faultProbeDirectory;
     private PhotoLayoutImportChoice _testChoice;
 
-    private void InstallFaultProbe()
+    private static string? TestPhotoFixture()
     {
-        if (!AppPaths.IsTestIsolationEnabled) return;
-        string[] arguments = Environment.GetCommandLineArgs();
-        for (int index = 0; index < arguments.Length; index++)
+        string? fixture = Environment.GetEnvironmentVariable("MEDIATOOLS_PHOTO_LAYOUT_FIXTURE");
+        if (!string.IsNullOrWhiteSpace(fixture)) return fixture;
+        foreach (string argument in Environment.GetCommandLineArgs())
         {
-            if (!string.Equals(arguments[index], "--verify-photo-layout-fault", StringComparison.OrdinalIgnoreCase)
-                || index + 1 >= arguments.Length) continue;
-            string directory = arguments[index + 1];
-            if (!Path.IsPathFullyQualified(directory)) return;
-            directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-            if (string.Equals(directory, AppPaths.TestRoot, StringComparison.OrdinalIgnoreCase))
-                _faultProbeDirectory = directory;
-            break;
+            const string prefix = "--studio-photo-layout-fixture=";
+            if (argument.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return argument[prefix.Length..];
         }
+        return null;
     }
-
-    private async Task VerifyFaultIsolationAsync()
-    {
-        string directory = _faultProbeDirectory!;
-        Directory.CreateDirectory(directory);
-        Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE", "photolayout");
-        Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH", Path.Combine(directory, "fault-prompt.png"));
-        try
-        {
-            LogFaultProbe(directory, "START");
-            await Task.Delay(300);
-            OnLayoutModeClick(GridButton, new RoutedEventArgs());
-            await Task.Delay(450);
-            await TestScreenshotCapture.CaptureElementAsync("photolayout", XamlRoot.Content);
-            bool prompt = !string.IsNullOrWhiteSpace(Feedback.Text)
-                && Feedback.Text.Contains("PHOTO_LAYOUT_FAULT_PROBE", StringComparison.Ordinal);
-            LogFaultProbe(directory, prompt ? "PROMPT_PRESENT" : "PROMPT_MISSING");
-            if (!prompt) throw new InvalidDataException("故障隔离提示未出现");
-            if (!File.Exists(Path.Combine(directory, "fault-prompt.png")))
-                throw new InvalidDataException("故障提示截图未生成");
-            if (Shell?.NavigateTo("home") != true) throw new InvalidOperationException("返回首页失败");
-            await Task.Delay(750);
-            Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE", "home");
-            Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH", Path.Combine(directory, "after-navigation.png"));
-            await TestScreenshotCapture.CaptureAsync("home");
-            if (!File.Exists(Path.Combine(directory, "after-navigation.png")))
-                throw new InvalidDataException("导航后页面截图未生成");
-            MediaTools.Core.Logging.AppLog.Flush();
-            LogFaultProbe(directory, "LOG_FLUSH_REQUESTED");
-            File.WriteAllText(Path.Combine(directory, "fault-result.txt"), "PASS_PHOTO_LAYOUT_FAULT" + Environment.NewLine);
-        }
-        catch (Exception error)
-        {
-            LogFaultProbe(directory, "FAIL " + error);
-            File.WriteAllText(Path.Combine(directory, "fault-result.txt"), "FAIL_PHOTO_LAYOUT_FAULT" + Environment.NewLine + error);
-            Environment.ExitCode = 1;
-        }
-        finally { Application.Current.Exit(); }
-    }
-
-    private static void LogFaultProbe(string directory, string message)
-        => File.AppendAllText(Path.Combine(directory, "fault-probe.log"), $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
 
     private static string Evidence(string name) => Path.Combine(AppPaths.TestRoot, name);
 
@@ -98,7 +50,7 @@ public sealed partial class PhotoLayoutPage
         string path = Evidence(name + ".png");
         Environment.SetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH", path);
         await TestScreenshotCapture.CaptureElementAsync("photolayout", element ?? XamlRoot.Content);
-        var (width, height) = await WicImageProbe.ReadAsync(path, default);
+        var (width, height) = await _workspace.ProbeImageAsync(path);
         Check(width > 100 && height > 100, $"{name}.png {width}x{height}");
     }
 
@@ -275,7 +227,7 @@ public sealed partial class PhotoLayoutPage
         for (int i = 0; i < 2; i++)
         {
             var expected = _workspace.PrepareExport().GetBounds(i);
-            var (width, height) = await WicImageProbe.ReadAsync(paths[i], default);
+            var (width, height) = await _workspace.ProbeImageAsync(paths[i]);
             Check(width == 1200 && height == (int)Math.Round(expected.Height),
                 $"{_layout.Mode} {Path.GetFileName(paths[i])} {width}x{height} 预期 1200x{expected.Height:0}");
         }

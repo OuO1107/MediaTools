@@ -80,6 +80,7 @@ public interface IPhotoLayoutWorkspace
     bool SetPhotoOffset(IPhotoLayoutTile photo, double x, double y);
     bool SetPhotoCrop(IPhotoLayoutTile photo, double scale, double x, double y);
     bool Relink(IPhotoLayoutTile photo, string path, int width, int height);
+    Task<(int Width, int Height)> ProbeImageAsync(string path, CancellationToken cancellationToken = default);
     Task<PhotoLayoutImportResult> ImportAsync(IEnumerable<string> paths, Func<int, int, Task<PhotoLayoutImportChoice>> choose);
     PhotoLayoutExportBatch PrepareExport();
     Task ExportAsync(string directory, PhotoLayoutExportBatch batch, PhotoLayoutExportCallbacks callbacks, CancellationToken shutdown);
@@ -119,7 +120,7 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
         public double ImageScale => Photo.ImageScale;
         public double ImageOffsetX => Photo.ImageOffsetX;
         public double ImageOffsetY => Photo.ImageOffsetY;
-        public double RotationDegrees => Photo.RotationDegrees;
+        public double RotationDegrees => PhotoLayoutEngine.NormalizeRotation(Photo.RotationDegrees);
     }
 
     private sealed record Snapshot(PhotoLayoutModeState Layout, PhotoLayoutPhoto[] Photos);
@@ -159,14 +160,22 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
 
     public PhotoLayoutExportSettings GetExportSettings() => _settings.Copy();
     public PhotoLayoutWatermark GetWatermark() => _watermark.Copy();
-    public void SetExportSettings(PhotoLayoutExportSettings settings) => _settings = settings.Copy();
+    public void SetExportSettings(PhotoLayoutExportSettings settings)
+    {
+        _settings = settings.Copy();
+        _settings.Normalize();
+    }
     public void EditExportSettings(Action<PhotoLayoutExportSettings> update)
     {
         PhotoLayoutExportSettings updated = _settings.Copy();
         update(updated);
         SetExportSettings(updated);
     }
-    public void SetWatermark(PhotoLayoutWatermark watermark) => _watermark = watermark.Copy();
+    public void SetWatermark(PhotoLayoutWatermark watermark)
+    {
+        _watermark = watermark.Copy();
+        _watermark.Normalize();
+    }
     public void EditWatermark(Action<PhotoLayoutWatermark> update)
     {
         PhotoLayoutWatermark updated = _watermark.Copy();
@@ -177,7 +186,9 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
     public void RestorePreferences()
     {
         _watermark = _store.LoadWatermark();
+        _watermark.Normalize();
         _settings = _store.LoadExportSettings();
+        _settings.Normalize();
     }
 
     public void RestoreCanvas()
@@ -322,6 +333,13 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
         return true;
     }
 
+    public async Task<(int Width, int Height)> ProbeImageAsync(string path, CancellationToken cancellationToken = default)
+    {
+        (int width, int height) = await _probe(path, cancellationToken);
+        if (width <= 0 || height <= 0) throw new InvalidDataException("图片尺寸无效。");
+        return (width, height);
+    }
+
     public async Task<PhotoLayoutImportResult> ImportAsync(IEnumerable<string> paths,
         Func<int, int, Task<PhotoLayoutImportChoice>> choose)
     {
@@ -338,8 +356,7 @@ public sealed class PhotoLayoutWorkspace : IPhotoLayoutWorkspace
             {
                 if (AppPaths.IsTestIsolationEnabled && !AppPaths.IsPathWithinTestRoot(path))
                     throw new InvalidDataException("超出测试目录");
-                (int width, int height) = await _probe(path, default);
-                if (width <= 0 || height <= 0) throw new InvalidDataException("照片尺寸无效");
+                (int width, int height) = await ProbeImageAsync(path, default);
                 additions.Add(new PhotoLayoutPhoto { SourcePath = path, PixelWidth = width, PixelHeight = height });
             }
             catch (Exception error)

@@ -29,5 +29,6 @@
     <Compile Include="Watermark\WicWatermarkProcessor.cs" />
     <Compile Include="Watermark\WicPhotoMetadata.cs" />
     <Compile Include="PhotoLayout\WicPhotoLayoutExporter.cs" />
+    <Compile Include="PhotoLayout\ExplorerFileLauncher.cs" />
   </ItemGroup>
 </Project>

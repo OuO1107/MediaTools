@@ -5,8 +5,20 @@ using System.Threading.Tasks;
 
 namespace MediaTools.Core;
 
-public sealed class FaultBoundary(Action<string, Exception> log, Action<string, Exception> notify)
+public sealed class FaultBoundary
 {
+    private readonly Action<string, Exception> _log;
+    private readonly Action<string, Exception> _notify;
+    private readonly Func<Action, bool>? _dispatch;
+
+    public FaultBoundary(Action<string, Exception> log, Action<string, Exception> notify,
+        Func<Action, bool>? dispatch = null)
+    {
+        _log = log;
+        _notify = notify;
+        _dispatch = dispatch;
+    }
+
     public void Run(string operation, Action action)
     {
         try { action(); }
@@ -21,14 +33,31 @@ public sealed class FaultBoundary(Action<string, Exception> log, Action<string, 
 
     private void Report(string operation, Exception error)
     {
-        try { log(operation, error); }
-        catch (Exception logError) { Debug.WriteLine($"无法记录异常：{operation} {logError}"); }
+        Log(operation, error);
 
-        try { notify(operation, error); }
-        catch (Exception notifyError)
+        void Deliver()
         {
-            try { log(operation + "（提示失败）", notifyError); }
-            catch (Exception logError) { Debug.WriteLine($"无法记录提示异常：{logError}"); }
+            try { _notify(operation, error); }
+            catch (Exception notifyError) { Log(operation + "（提示失败）", notifyError); }
         }
+
+        if (_dispatch is null)
+        {
+            Deliver();
+            return;
+        }
+
+        try
+        {
+            if (!_dispatch(Deliver))
+                Log(operation + "（提示派发失败）", new InvalidOperationException("故障提示未能派发到界面线程。"));
+        }
+        catch (Exception dispatchError) { Log(operation + "（提示派发失败）", dispatchError); }
+    }
+
+    private void Log(string operation, Exception error)
+    {
+        try { _log(operation, error); }
+        catch (Exception logError) { Debug.WriteLine($"无法记录异常：{operation} {logError}"); }
     }
 }

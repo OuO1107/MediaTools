@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private const string ShellTitle = "MediaTools";
     private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing, _sidebarOpen;
     private bool _draining, _readyToClose;
+    private bool _recoveringNavigation;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
     private string _currentPage = "home";
     internal string CurrentPageForDiagnostics => _currentPage;
@@ -114,6 +115,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
                 "settings-tools" => "settings",
                 "photolayout" => "photolayout",
+                "navigation-fault" => "navigation-fault",
                 _ => saved.LastPage
             }
             : saved.LastPage;
@@ -211,15 +213,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     internal bool NavigateTo(string page, object? parameter = null)
     {
         if (_isClosed || _updateInstalling) return false;
-        Type? type = page switch
-        {
-            "home" => typeof(HomePage), "ingest" => typeof(IngestPage), "sorter" => typeof(SorterPage),
-            "timeline" => typeof(TimelinePage), "lut" => typeof(LutSplitPage), "watermark" => typeof(WatermarkPage),
-            "photolayout" => typeof(PhotoLayoutPage),
-            "assetparser" => typeof(AssetParserPage),
-            "bosskey" => typeof(BossKeyPage),
-            "settings" => typeof(SettingsPage), _ => null
-        };
+        Type? type = PageType(page);
         if (type is null) return false;
         if (ContentFrame.CurrentSourcePageType != type || parameter is not null)
         {
@@ -232,6 +226,31 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         else SyncNavigation(page);
         if (_narrow) Navigation.IsPaneOpen = false;
         return true;
+    }
+
+    private static Type? PageType(string page) => page switch
+    {
+        "home" => typeof(HomePage),
+        "ingest" => typeof(IngestPage),
+        "sorter" => typeof(SorterPage),
+        "timeline" => typeof(TimelinePage),
+        "lut" => typeof(LutSplitPage),
+        "watermark" => typeof(WatermarkPage),
+        "photolayout" => typeof(PhotoLayoutPage),
+        "assetparser" => typeof(AssetParserPage),
+        "bosskey" => typeof(BossKeyPage),
+        "settings" => typeof(SettingsPage),
+        "navigation-fault" when global::MediaTools.Core.AppPaths.IsTestIsolationEnabled => typeof(NavigationFailurePage),
+        _ => null
+    };
+
+    private static string? PageKey(Type? pageType)
+    {
+        if (pageType == typeof(NavigationFailurePage)
+            && global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return "navigation-fault";
+        foreach (string page in StudioPages.Order)
+            if (PageType(page) == pageType) return page;
+        return null;
     }
 
     private bool _updateInstalling;
@@ -267,13 +286,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
 
     private void OnContentNavigated(object sender, NavigationEventArgs args)
     {
-        string? page = args.SourcePageType == typeof(HomePage) ? "home"
-            : args.SourcePageType == typeof(IngestPage) ? "ingest" : args.SourcePageType == typeof(SorterPage) ? "sorter"
-            : args.SourcePageType == typeof(TimelinePage) ? "timeline" : args.SourcePageType == typeof(LutSplitPage) ? "lut"
-            : args.SourcePageType == typeof(WatermarkPage) ? "watermark"
-            : args.SourcePageType == typeof(PhotoLayoutPage) ? "photolayout"
-            : args.SourcePageType == typeof(AssetParserPage) ? "assetparser"
-            : args.SourcePageType == typeof(BossKeyPage) ? "bosskey" : args.SourcePageType == typeof(SettingsPage) ? "settings" : null;
+        string? page = PageKey(args.SourcePageType);
         if (page is not null) SyncNavigation(page);
         if (ContentFrame.Content is IStudioShellAware aware) aware.SetShellHost(this);
         if (ContentFrame.Content is Page current)
@@ -289,12 +302,56 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args)
     {
         args.Handled = true;
-        string pageName = args.SourcePageType.Name;
-        MediaTools.Core.Logging.AppLog.Warn("页面故障隔离", $"无法打开页面：{pageName}", args.Exception);
-        ShowToast($"无法打开 {pageName}", ToastSeverity.Warning, args.Exception.Message);
-        StartupTrace.Failure("Frame.NavigationFailed " + args.SourcePageType.FullName, args.Exception);
-        Host.ReportRuntimeFailure("页面打开失败：" + pageName, args.Exception);
-        SyncNavigation(_currentPage);
+        string pageKey = PageKey(args.SourcePageType) ?? _currentPage;
+        string pageTitle = StudioPages.Title(pageKey);
+        MediaTools.Core.Logging.AppLog.Warn("页面故障隔离", $"无法打开页面：{pageTitle}", args.Exception);
+        ShowToast($"无法打开 {pageTitle}", ToastSeverity.Warning, args.Exception.Message);
+        StartupTrace.Failure("Frame.NavigationFailed " + pageKey, args.Exception);
+        Host.ReportRuntimeFailure("页面打开失败：" + pageTitle, args.Exception);
+        RecoverNavigation();
+    }
+
+    private void RecoverNavigation()
+    {
+        if (_recoveringNavigation)
+        {
+            SyncNavigation(StudioPages.IsKnown(_currentPage) ? _currentPage : "home");
+            return;
+        }
+
+        _recoveringNavigation = true;
+        try
+        {
+            string fallback = StudioPages.IsKnown(_currentPage) ? _currentPage : "home";
+            Type? fallbackType = PageType(fallback);
+            if (ContentFrame.Content is not null && ContentFrame.CurrentSourcePageType == fallbackType)
+            {
+                SyncNavigation(fallback);
+                return;
+            }
+
+            fallback = "home";
+            if (ContentFrame.Content is not null && ContentFrame.CurrentSourcePageType == typeof(HomePage))
+            {
+                SyncNavigation(fallback);
+                return;
+            }
+
+            _navigationStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            NavigationTransitionInfo transition = _loaded
+                ? new EntranceNavigationTransitionInfo()
+                : new SuppressNavigationTransitionInfo();
+            if (!ContentFrame.Navigate(typeof(HomePage), null, transition))
+            {
+                StartupTrace.Failure("Frame.NavigationFailed.home-unavailable",
+                    new InvalidOperationException("无法恢复概览页。"));
+                SyncNavigation(fallback);
+            }
+        }
+        finally
+        {
+            _recoveringNavigation = false;
+        }
     }
     private void OnTitleBarPaneToggleClick(object sender, RoutedEventArgs args)
     {

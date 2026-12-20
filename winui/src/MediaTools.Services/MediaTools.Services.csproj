@@ -94,6 +94,8 @@
     <Compile Include="PhotoLayout\PhotoLayoutExportSettings.cs" />
     <Compile Include="PhotoLayout\PhotoLayoutJsonStore.cs" />
     <Compile Include="PhotoLayout\PhotoLayoutWatermark.cs" />
+    <Compile Include="PhotoLayout\PhotoLayoutWatermarkSources.cs" />
+    <Compile Include="PhotoLayout\PhotoLayoutOutputFolder.cs" />
     <Compile Include="PhotoLayout\PhotoLayoutBatchPlanner.cs" />
   </ItemGroup>
   <ItemGroup>

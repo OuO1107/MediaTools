@@ -68,6 +68,11 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         Loaded += async (_, _) => await TestScreenshotCapture.CaptureAsync("home");
         Loaded += async (_, _) =>
         {
+            if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_MODE"), "navigation-recovery", StringComparison.Ordinal))
+            {
+                LogNavigationRecovery();
+                return;
+            }
             string? capture = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE");
             if (capture is "home-top" or "home-sidebar")
             {
@@ -78,6 +83,24 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
             await TestScreenshotCapture.CaptureAsync("home-top");
             await TestScreenshotCapture.CaptureAsync("home-sidebar");
         };
+    }
+
+    private void LogNavigationRecovery()
+    {
+        try
+        {
+            string root = MediaTools.Core.AppPaths.TestRoot;
+            string log = Path.Combine(root, "verify.log");
+            string text = File.Exists(log) ? File.ReadAllText(log) : string.Empty;
+            File.WriteAllText(log, text + "PASS_NAVIGATION_RECOVERY" + Environment.NewLine);
+            Environment.ExitCode = 0;
+        }
+        catch (Exception error)
+        {
+            Environment.ExitCode = 1;
+            MediaTools.Core.Logging.AppLog.Warn("页面故障隔离", "无法记录导航恢复验收结果：" + error.Message, error);
+        }
+        finally { Application.Current.Exit(); }
     }
     protected override void OnNavigatedTo(NavigationEventArgs args)
     {
