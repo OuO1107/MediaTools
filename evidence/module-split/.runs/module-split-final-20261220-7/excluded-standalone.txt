@@ -1,0 +1,9 @@
+winui/tests/IngestVerifySelfTest.cs: no tracked .csproj or established runner command.
+winui/tests/CardIngestSelfTest.cs: no tracked .csproj or established runner command.
+winui/tests/Stage3IngestSelfTest.cs: no tracked .csproj or established runner command.
+winui/tests/Stage4TimelineLutSelfTest.cs: no tracked .csproj or established runner command.
+winui/tests/SettingsRestoreSelfTest.cs: no tracked .csproj or established runner command.
+winui/tests/BossKeySelfTest.cs: no tracked .csproj or established runner command.
+winui/tests/BossKeyLaunchSelfTest.cs: no tracked .csproj or established runner command.
+winui/tests/TimelinePageSupportSelfTest.cs: no tracked .csproj or established runner command.
+winui/tests/Win2DProjectionSelfTest.cs: no tracked .csproj or established runner command.

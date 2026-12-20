@@ -1,0 +1,5 @@
+COMMAND
+dotnet run --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\UpdateServiceSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\.t\0bd6224e\UpdateServiceSelfTest\UpdateServiceFixture
+OUTPUT
+PASS UpdateServiceSelfTest: 135 assertions; 2026-12-20T15:28:30.7218393+08:00; fixtures=C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\.t\0bd6224e\UpdateServiceSelfTest\UpdateServiceFixture
+EXIT_CODE 0

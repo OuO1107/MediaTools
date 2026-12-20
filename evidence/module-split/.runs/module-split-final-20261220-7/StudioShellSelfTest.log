@@ -1,0 +1,7 @@
+COMMAND
+dotnet run --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\StudioShellSelfTestRunner\StudioShellSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\.t\0bd6224e\StudioShellSelfTest\fixture
+OUTPUT
+PASS_SORTER_PAGE_SUPPORT checks=50
+只验证真实展示/反馈代码；未执行整理或撤销文件操作，未运行 WinUI。
+PASS_STUDIO_SHELL checks=100; 平台资源替身不代替 WinUI 真机验收
+EXIT_CODE 0

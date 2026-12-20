@@ -1,0 +1,6 @@
+COMMAND dotnet run --project winui/tests/WatermarkWicSelfTest.csproj -c Release
+STATUS SKIPPED
+REASON 当前进程处于 Session 0。按 runner 约定从 Session 1 重跑，不以服务会话结果判 WinUI/HEIF。
+EXIT_CODE N/A
+PASS_LINES 0
+FAIL_LINES 0

@@ -1,0 +1,97 @@
+COMMAND
+dotnet run --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\PhotoLayoutExportSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\.t\0bd6224e\PhotoLayoutExportSelfTest\fixture
+OUTPUT
+PASS 1 固定比例裁切不拉伸照片
+PASS 2 切换裁切比例保持中心位置
+PASS 3 等比例缩放保持裁切比例
+PASS 4 自由裁切解除比例锁定
+PASS 5 裁切比例 1.778 保持不变形
+PASS 6 裁切比例 1 保持不变形
+PASS 7 裁切比例 1.333 保持不变形
+PASS 8 裁切比例 1.5 保持不变形
+PASS 9 裁切比例 1.778 保持不变形
+PASS 10 裁切比例 0.563 保持不变形
+PASS 11 裁切比例 2.333 保持不变形
+PASS 12 裁切比例 0.667 保持不变形
+PASS 13 裁切比例 0.75 保持不变形
+PASS 14 自由旋转角度归一化
+PASS 15 Right 方向识别
+PASS 16 Right 无缝落位
+PASS 17 Left 方向识别
+PASS 18 Left 无缝落位
+PASS 19 Down 方向识别
+PASS 20 Down 无缝落位
+PASS 21 Up 方向识别
+PASS 22 Up 无缝落位
+PASS 23 贴合照片自动成组
+PASS 24 拖开照片拆组
+PASS 25 识别横向接缝
+PASS 26 横向插入让位且无缝
+PASS 27 识别纵向接缝
+PASS 28 纵向插入让位且无缝
+PASS 29 相同比例的不同像素尺寸允许两种方向并默认横拼
+PASS 30 横拼按最低分辨率等比排列且无缝
+PASS 31 竖拼按最低分辨率等比排列且无缝
+PASS 32 同高不同宽照片允许横拼和竖拼
+PASS 33 同高照片不放大且保持原高度
+PASS 34 同宽不同高照片允许横拼和竖拼
+PASS 35 无共同边且不同比例的照片允许两种方向
+PASS 36 横拼宽 1380 间距 15，三张图同高且各自保留原比例
+PASS 37 预排版不改原图位置或大小
+PASS 38 横拼自然宽度随原图尺寸计算
+PASS 39 竖拼宽 320 间距 9，按高宽比计算高度与起点
+PASS 40 九张照片自动排成 3×3，含间距铺满 1200 像素
+PASS 41 指定四行两列含空行，画布高度按实设行数保留
+PASS 42 只指定行或列可补齐另一边，容量不足时加行
+PASS 43 等高行按比例分成两行，首末行均铺满 1060 像素且所有照片保留原比例
+PASS 44 调序和切换模式保留照片裁切、缩放、偏移和旋转
+PASS 45 损坏尺寸只标出对应的照片
+PASS 46 空画布重排返回空边界
+PASS 47 空序列返回空边界
+PASS 48 旧存档里空的单项标为损坏照片
+PASS 49 空选项默认横拼，跳过空项写回并保留后续照片的下标与自然尺寸
+PASS 50 Horizontal 在尺寸异常、宽度 1 和超大间距下仍给出有限正尺寸
+PASS 51 Vertical 在尺寸异常、宽度 1 和超大间距下仍给出有限正尺寸
+PASS 52 Grid 在尺寸异常、宽度 1 和超大间距下仍给出有限正尺寸
+PASS 53 Justified 在尺寸异常、宽度 1 和超大间距下仍给出有限正尺寸
+PASS 54 不同尺寸照片沿边居中吸附
+PASS_PHOTO_LAYOUT_ENGINE checks=54
+PASS 1 两张验收原片已就绪
+PASS 2 贴合两张照片形成一个组
+PASS 3 成品 JPG 已生成
+PASS 4 成品未超过 3MB 硬上限
+PASS 5 旧画布的两张 120×80 图框按原比例输出 1200×1600
+PASS 6 成品可由 WIC 重新解码
+PASS 7 原片内容未被改写
+PASS 8 导出默认 JPG、3MB、300PPI、原图宽度和黑色空角
+PASS 9 JPG 返回字节数与成品文件一致
+PASS 10 修改 PPI 不改变输出像素宽高
+PASS 11 JPEG 文件实际写入 150PPI 元数据
+PASS 12 自定义宽度等比例导出 640×853
+PASS 13 缩至原宽 2% 的 JPG 可导出并回读 24×32
+PASS 14 格式、上限、PPI、宽度、背景、路径和打开开关均持久化
+PASS 15 仅顶部水印覆盖顶部且不启用底部
+PASS 16 仅底部水印覆盖底部且不启用顶部
+PASS 17 上下水印同时输出各自分割内容
+PASS 18 宽度 50% 的居中水印左边界在 x=290 和 x=310 之间
+PASS 19 三种水印输出均遵守 3MB 硬上限
+PASS 20 旋转成品维持画框尺寸
+PASS 21 自由角度旋转改变成品像素
+PASS 22 PNG 导出可选透明空角且遵守文件上限
+PASS 23 PNG 文件实际写入 300PPI 元数据
+PASS 24 PNG 纯色空角按用户选择输出
+PASS 25 PNG 默认空角填黑色
+PASS 26 Horizontal 成品回读 301×67，实际像素画布
+PASS 27 三等分 301 像素横拼逐列检查中线，含 x=200 的接缝无背景漏出
+PASS 28 Vertical 成品回读 300×445，实际像素画布
+PASS 29 竖拼前 200 像素等宽缩放，随后 5 像素间距，再接 240 像素高的图
+PASS 30 Justified 成品回读 553×200，实际像素画布
+PASS 31 等高行两张异尺寸照片铺满 553 像素，间距 3 像素
+PASS 32 Grid 成品回读 207×207，实际像素画布
+PASS 33 网格按各照片的偏移与缩放填格，三处取样分别为红、蓝、蓝
+PASS 34 网格横纵间距和空格均显示设置的绿色背景
+PASS 35 PNG 超过可改硬上限时先拒绝落盘并返回提示条件
+PASS 36 修改 JPG 文件上限后单组成品仍不越限
+PASS 37 强制异常退出后恢复位置、分组成员、裁切、旋转及水印和导出设置
+PHOTO_LAYOUT_EXPORT_OK output=C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\.t\0bd6224e\PhotoLayoutExportSelfTest\fixture\exports\20261220-152757-032\group-regression\拼版01.jpg size=1200x1600 bytes=32171 checks=37
+EXIT_CODE 0

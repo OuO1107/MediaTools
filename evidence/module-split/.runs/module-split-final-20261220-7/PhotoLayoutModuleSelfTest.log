@@ -1,0 +1,35 @@
+COMMAND
+dotnet run --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\PhotoLayoutModuleSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\.t\0bd6224e\PhotoLayoutModuleSelfTest\module-fixtures
+OUTPUT
+PASS 1 导入保留横图、方图及竖图，并按方向分组
+PASS 2 导入后活动组为横图
+PASS 3 活动组可切换为竖图
+PASS 4 活动组可切回横图
+PASS 5 模块拒绝另一工作区的照片引用且不暴露内部类型
+PASS 6 Horizontal 布局边界及首张照片尺寸保持现有计算
+PASS 7 Vertical 布局边界及首张照片尺寸保持现有计算
+PASS 8 Grid 布局边界及首张照片尺寸保持现有计算
+PASS 9 Justified 布局边界及首张照片尺寸保持现有计算
+PASS 10 可按目标槽位移动照片
+PASS 11 换序提交后照片位于末尾并记录历史
+PASS 12 撤销恢复原顺序并可重做
+PASS 13 重做恢复换序结果
+PASS 14 保存并恢复布局模式及活动组
+PASS 15 保存并恢复两组照片及换序结果
+PASS 16 导出设置在隔离目录中保存并恢复
+PASS 17 水印预览设置在隔离目录中保存并恢复
+PASS 18 同步异常按先记日志再提示的顺序保留同一异常
+PASS 19 同步异常后其他页面操作仍可继续
+PASS 20 用户提示自身失败时记录提示异常，且原异常先行记日志
+PASS 21 提示失败后后续操作仍可继续
+PASS 22 故障边界等待实际异步工作完成
+PASS 23 真正 await 后的异常被日志和提示捕获为同一异常
+PASS 24 异步异常后后续操作仍可继续
+PASS 25 PNG 超限后按选择切换 JPG 并从新设置重试
+PASS 26 工作流提交输出并通过提交回调交还结果
+PASS 27 成功时保留原导出提示
+PASS 28 导出结束清除临时文件
+PASS 29 第二组导出异常按失败提示终止整批
+PASS 30 第二组导出失败时首组暂存文件回滚且没有半成品
+PASS_PHOTO_LAYOUT_MODULE checks=30
+EXIT_CODE 0

@@ -38,20 +38,30 @@ function Write-Utf8([string]$Path, [string[]]$Lines) {
 function Get-CountedRecords([string]$Path) {
     $lines = [IO.File]::ReadAllLines($Path)
     $passes = @($lines | Where-Object {
-        $_ -match '^\s*(?:PASS(?:[_\s:]|$)|通过[：\s])'
-        -or $_ -match '^\s*\{\s*"result"\s*:\s*"PASS"'
+        ($_ -match '^\s*(?:PASS(?:[_\s:]|$)|通过[：\s])') -or
+        ($_ -match '^\s*\{\s*"result"\s*:\s*"PASS"')
     }).Count
     $failures = @($lines | Where-Object {
-        $_ -match '^\s*(?:FAIL(?:[_\s:]|$)|失败[：\s]|Unhandled exception[.:]|error [A-Z]+\d{4}:)'
-        -or $_ -match '提供的文件路径不存在'
+        ($_ -match '^\s*(?:FAIL(?:[_\s:]|$)|失败[：\s]|Unhandled exception[.:]|error [A-Z]+\d{4}:)') -or
+        ($_ -match '提供的文件路径不存在')
     }).Count
     [pscustomobject]@{ PassLines = $passes; FailLines = $failures }
 }
 
-function Get-TestFixtureRoot([string]$Name) {
-    $path = [IO.Path]::GetFullPath((Join-Path (Join-Path $fixtureRunRoot $Name) 'fixture'))
+function Get-TestRunnerRoot([string]$Name) {
+    $path = [IO.Path]::GetFullPath((Join-Path $fixtureRunRoot $Name))
     if (-not $path.StartsWith($fixturePrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw ('Runner fixture path escaped the project .t directory: {0}' -f $path)
+        throw ('Runner root escaped the project .t directory: {0}' -f $path)
+    }
+    return $path
+}
+
+function Get-TestFixturePath([string]$Name, [string]$ChildName = 'fixture') {
+    $runnerRoot = Get-TestRunnerRoot $Name
+    $path = [IO.Path]::GetFullPath((Join-Path $runnerRoot $ChildName))
+    $runnerPrefix = $runnerRoot + [IO.Path]::DirectorySeparatorChar
+    if (-not $path.StartsWith($runnerPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw ('Runner fixture escaped its root: {0}' -f $path)
     }
     return $path
 }
@@ -61,7 +71,7 @@ function Invoke-RecordedCase([string]$Name, [string]$CommandText, [scriptblock]$
     $logPath = Join-Path $runRoot ($Name + '.log')
     $tempRoot = Join-Path $runRoot ('.temp-' + $Name)
     New-Item -ItemType Directory -Force -Path $caseRoot, $tempRoot | Out-Null
-    $testRoot = Get-TestFixtureRoot $Name
+    $testRoot = Get-TestRunnerRoot $Name
     New-Item -ItemType Directory -Force -Path $testRoot | Out-Null
     $env:MEDIATOOLS_TEST_ROOT = $testRoot
     $env:MEDIATOOLS_SORTER_STATE = Join-Path $testRoot 'sorter-state'
@@ -96,7 +106,7 @@ function Invoke-RecordedCase([string]$Name, [string]$CommandText, [scriptblock]$
     Write-Utf8 $logPath $log.ToArray()
     $counts = Get-CountedRecords $logPath
     if ($exitCode -ne 0 -and $counts.FailLines -eq 0) { $counts.FailLines = 1 }
-    $status = if ($exitCode -eq 0) { 'PASS' } else { 'FAIL' }
+    $status = if ($exitCode -eq 0 -and $counts.FailLines -eq 0) { 'PASS' } else { 'FAIL' }
     [pscustomobject]@{ Name = $Name; Status = $status; ExitCode = $exitCode; PassLines = $counts.PassLines; FailLines = $counts.FailLines; Log = $logPath; Command = $CommandText }
 }
 
@@ -115,11 +125,7 @@ function Add-SkippedCase([string]$Name, [string]$CommandText, [string]$Reason) {
 
 function Link-OrCopyFile([string]$Source, [string]$Destination) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Destination) | Out-Null
-    try {
-        New-Item -ItemType HardLink -Path $Destination -Value $Source -ErrorAction Stop | Out-Null
-    } catch {
-        Copy-Item -LiteralPath $Source -Destination $Destination -ErrorAction Stop
-    }
+    Copy-Item -LiteralPath $Source -Destination $Destination -ErrorAction Stop
 }
 
 function Prepare-StudioRunnerSnapshot([string]$CaseDirectory, [string]$ProjectRoot) {
@@ -257,7 +263,7 @@ try {
             }
 
             $caseDirectory = Join-Path $runRoot $name
-            $fixture = Get-TestFixtureRoot $name
+            $fixture = Get-TestFixturePath $name
             $runnerProject = Join-Path $projectRoot $project
             $studioAssets = $null
             if ($name -eq 'StudioOverhaulSelfTest') {
@@ -267,7 +273,7 @@ try {
             $arguments = @('run', '--project', $runnerProject, '-c', 'Release', '--')
             switch ($name) {
                 'AssetParserSelfTest' {
-                    $assetFixture = Join-Path (Join-Path $fixtureRunRoot $name) 'AssetParserFixture'
+                    $assetFixture = Get-TestFixturePath $name 'AssetParserFixture'
                     $arguments += $assetFixture
                 }
                 'LutSplitReworkSelfTest' {
@@ -282,16 +288,16 @@ try {
                 'Controller' { $arguments += $fixture }
                 'Logic' { $arguments += $fixture }
                 'StudioOverhaulSelfTest' {
-                    $toolDirectory = Join-Path $fixture 'Tools'
+                    $toolDirectory = Join-Path (Get-TestRunnerRoot $name) 'Tools'
                     New-Item -ItemType Directory -Force -Path $toolDirectory | Out-Null
                     Link-OrCopyFile $ffmpeg.Source (Join-Path $toolDirectory 'ffmpeg.exe')
                     Link-OrCopyFile $ffprobe.Source (Join-Path $toolDirectory 'ffprobe.exe')
                     Link-OrCopyFile $studioAssets.Model (Join-Path $toolDirectory 'orientation.onnx')
                     $arguments += $fixture
                 }
-                'StudioShellSelfTest' { $arguments += (Join-Path $fixture 'settings') }
+                'StudioShellSelfTest' { $arguments += $fixture }
                 'TimelineReworkSelfTest' { $arguments += $fixture }
-                'UpdateServiceSelfTest' { $arguments += $fixture }
+                'UpdateServiceSelfTest' { $arguments += (Get-TestFixturePath $name 'UpdateServiceFixture') }
             }
             $command = 'dotnet ' + ($arguments -join ' ')
             $actionArguments = @($arguments)
@@ -305,7 +311,7 @@ try {
             $case = 'PhotoLayoutModuleSelfTest'
             $caseDirectory = Join-Path $runRoot $case
             $moduleRunner = Join-Path $projectRoot $moduleProject
-            $arguments = @('run', '--project', $moduleRunner, '-c', 'Release', '--', (Join-Path (Get-TestFixtureRoot $case) 'module-fixtures'))
+            $arguments = @('run', '--project', $moduleRunner, '-c', 'Release', '--', (Get-TestFixturePath $case 'module-fixtures'))
             $actionArguments = @($arguments)
             $results.Add((Invoke-RecordedCase $case ('dotnet ' + ($arguments -join ' ')) {
                 & dotnet @actionArguments

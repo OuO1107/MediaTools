@@ -40,7 +40,7 @@ Release x64 命令如下。
 
 [static-review.md](static-review.md) 为单独 code review 记录。新照片拼版 Services 模块对 WinUI Page、XAML 控件和 PhotoLayoutPage 的 grep 结果为 0；Services、Windows、WinUI 引用方向符合项目依赖。三个 tile 修改接口现在拒绝其他 workspace 的 tile 并在修改前返回 false，单测覆盖拒绝路径。
 
-全量测试入口经三次尝试暴露了脚本 harness 错误，三个 RunId 原始日志均保留在上一级 .runs。前两轮中断于目录创建，第三轮仍用相对 csproj 路径并误报 dotnet 退出码。唯一实际执行到的 StudioOverhaul 测试已通过 27 项，随后因长 263 字符的 fixture 状态路径抛出 IOException。之后修改脚本改用绝对项目路径、明确传递子进程退出码和短 fixture root，只做 PowerShell AST 与隔离路径模拟，尚未重跑全量入口。全量自测目前是未验证，不能用那三轮摘要报告通过。
+全量测试入口先后经过脚本修正。早期 RunId 1–6 暴露了目录、相对路径、退出码、隔离根层级和工具硬链接问题，原始日志均保留。最终 RunId module-split-final-20261220-7 使用短隔离根、真实工具副本和 FAIL 行优先分类，13 个 tracked 项目串行运行。11 项 PASS，LutSplitRework 的既有源码断言 FAIL；WatermarkWic、BugBatch 和无正式 runner 的 standalone .cs 按范围跳过。StudioOverhaul 94 项 PASS。完整命令、逐项退出和计数见 evidence/module-split/full-selftest-final-command.log 与 evidence/module-split/.runs/module-split-final-20261220-7/summary.txt。测试入口全绿条件未达到，报告保留该失败与跳过项。
 
 基线对原样 IngestVerify 代码的隔离运行包含 257 assertions、7 个失败用例，主人点名的两项也在该失败集内。基线摘要和 raw logs 见上一级 baseline-888489d.md 与 .baseline-quick。
 

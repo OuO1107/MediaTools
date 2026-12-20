@@ -79,5 +79,6 @@ __pycache__/
 
 # 历史证据与备份应保存到仓库外，防止重新混入源码。
 evidence/
+.t/
 backups/
 baseline/

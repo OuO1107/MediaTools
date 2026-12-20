@@ -1,0 +1,12 @@
+COMMAND
+dotnet run --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\LutSplitReworkSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165 C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-7\LutSplitReworkSelfTest-evidence C:\Users\Administrator\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-full_build\bin\ffmpeg.exe
+OUTPUT
+LutSplitReworkSelfTest 开始 2026-12-20T15:27:50+08:00
+root=C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165
+evidence=C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\evidence\module-split\.runs\module-split-final-20261220-7\LutSplitReworkSelfTest-evidence
+ffmpeg=C:\Users\Administrator\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1.1-full_build\bin\ffmpeg.exe
+Unhandled exception. System.InvalidOperationException: FAIL 下拉框、复合输入、弹窗和已处理键不触发局部播放
+   at LutSplitReworkSelfTest.Check(Boolean value, String label) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\LutSplitReworkSelfTest.cs:line 26
+   at LutSplitReworkSelfTest.StaticChecks(String root) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\LutSplitReworkSelfTest.cs:line 77
+   at LutSplitReworkSelfTest.Main(String[] args) in C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\LutSplitReworkSelfTest.cs:line 46
+EXIT_CODE 0

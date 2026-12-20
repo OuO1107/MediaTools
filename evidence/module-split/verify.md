@@ -14,7 +14,9 @@
 
     dotnet run --project winui/tests/PhotoLayoutModuleSelfTest.csproj -c Release
 
-本轮全量 runner 的前三次证据不能作通过结果：前两次中断于 harness 的目录初始化，第三次记录到相对项目路径及脚本退出码捕获错误。第三次唯一以绝对路径执行的 StudioOverhaulSelfTest 在 27 条 PASS 后遇到 263 字符状态文件路径，抛出 IOException。脚本已改用绝对项目路径、显式子进程退出码和短隔离夹具目录，StudioOverhaul 路径模拟从 263 缩短到 217 字符，并通过 PowerShell AST 与隔离路径模拟。修改后的全量 runner 尚未在本轮运行。不得用 .runs/module-split-final-20261220-1/-2/-3 的摘要宣称项目自测通过。当前可确认的模块自测为上面的独立 PhotoLayoutModuleSelfTest 30 PASS。本地基线 runner 失败见 baseline-888489d.md 与原始日志。
+本轮全量 runner 入口先后经过脚本修正。早期 RunId 1–6 暴露了目录、相对项目路径、退出码、隔离根层级和 Studio 工具硬链接问题，原始日志均保留。最终 RunId module-split-final-20261220-7 在短夹具根、真实工具副本和 FAIL 行优先分类下串行运行完毕，结果为 11 项 PASS、LutSplitRework 1 项 FAIL、WatermarkWic 1 项 SKIPPED、BugBatchABackendSelfTest 1 项 SKIPPED，9 个无仓内正式 runner 的 standalone .cs 合并列为 1 项 SKIPPED。StudioOverhaul 94 PASS，Controller 21、Logic 51、Timeline 67、PhotoLayoutEngine 55、PhotoLayoutExport 92、PhotoLayoutModule 31、UpdateService 1 条摘要、AssetParser 1 条摘要、StudioShell 2 条、老板键接线 1 条、WatermarkLogic 108 条。LutSplitRework 原始错误是既有源码断言“下拉框、复合输入、弹窗和已处理键不触发局部播放”，在 888489d 基线 runner 中也失败。Run7 wrapper exit 1。详细计数见 evidence/module-split/.runs/module-split-final-20261220-7/summary.txt，命令和时间见 evidence/module-split/full-selftest-final-command.log。
+
+基线对原样 IngestVerify 代码的隔离运行包含 257 assertions、7 个失败用例，主人点名的两项也在该失败集中。基线摘要和 raw logs 见 baseline-888489d.md 与 .baseline-quick。对基线两项以外的当前 runner，没有“全部通过”的证据，因此按原始结果逐项报告，没有修改断言。
 
 异常注入由拼版页的真实网格按钮事件抛出一次 PHOTO_LAYOUT_FAULT_PROBE。页面边界须记录日志、显示反馈，再导航到首页继续运行。外层脚本在应用退出后检查 marker，以避免和应用仍打开的日志句柄竞争。每次必须使用新的空输出目录。
 

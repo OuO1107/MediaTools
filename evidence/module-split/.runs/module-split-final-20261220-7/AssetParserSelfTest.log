@@ -1,0 +1,6 @@
+COMMAND
+dotnet run --project C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\winui\tests\AssetParserSelfTest.csproj -c Release -- C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\.t\0bd6224e\AssetParserSelfTest\AssetParserFixture
+OUTPUT
+INFO LinkExtractor 抖音实测输出: https://v.douyin.com/e2BospmBhXc/
+PASS AssetParserSelfTest: 83 assertions; 2026-12-20T15:27:47.2787356+08:00; fixtures=C:\Users\Administrator\orca\workspaces\MediaTools-debug\module-split-165\.t\0bd6224e\AssetParserSelfTest\AssetParserFixture
+EXIT_CODE 0
