@@ -35,31 +35,7 @@
   <ItemGroup>
     <Content Include="Assets\noise.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\MediaTools.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- 完整包与轻量包均随附官方原版 HarmonyOS Sans SC 全套静态字重与许可协议（不修改、不子集化）。 -->
-    <Content Include="Assets\Fonts\HarmonyOS_Sans_SC_Thin.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\Fonts\HarmonyOS_Sans_SC_Light.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\Fonts\HarmonyOS_Sans_SC_Regular.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\Fonts\HarmonyOS_Sans_SC_Medium.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\Fonts\HarmonyOS_Sans_SC_Bold.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\Fonts\HarmonyOS_Sans_SC_Black.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\Fonts\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="VerifyBundledFonts" BeforeTargets="Publish">
-    <ItemGroup>
-      <_RequiredFontAsset Include="Assets\Fonts\HarmonyOS_Sans_SC_Thin.ttf" />
-      <_RequiredFontAsset Include="Assets\Fonts\HarmonyOS_Sans_SC_Light.ttf" />
-      <_RequiredFontAsset Include="Assets\Fonts\HarmonyOS_Sans_SC_Regular.ttf" />
-      <_RequiredFontAsset Include="Assets\Fonts\HarmonyOS_Sans_SC_Medium.ttf" />
-      <_RequiredFontAsset Include="Assets\Fonts\HarmonyOS_Sans_SC_Bold.ttf" />
-      <_RequiredFontAsset Include="Assets\Fonts\HarmonyOS_Sans_SC_Black.ttf" />
-      <_RequiredFontAsset Include="Assets\Fonts\LICENSE.txt" />
-    </ItemGroup>
-    <ItemGroup>
-      <_MissingFontAsset Include="@(_RequiredFontAsset)" Condition="!Exists('%(Identity)')" />
-    </ItemGroup>
-    <Error Condition="'@(_MissingFontAsset)' != ''"
-           Text="缺少内置字体或许可文件：@(_MissingFontAsset->'%(Identity)', '、')。请按 Assets\Fonts\SHA256SUMS.txt 核对补齐后重试。" />
-  </Target>
   <ItemGroup Condition="'$(MediaToolsLite)' != 'true'">
     <Content Include="Assets\Models\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- 只分发最小必需的 5 个 FFmpeg 8.0.1 shared DLL：解码 / 解封装 / 基础 / 缩放 / 重采样。

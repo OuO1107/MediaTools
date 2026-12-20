@@ -80,23 +80,6 @@ $required += [pscustomobject]@{
     SumsFile = $null
     Name     = 'MediaTools.ico'
 }
-$fontFiles = @(
-    'HarmonyOS_Sans_SC_Thin.ttf',
-    'HarmonyOS_Sans_SC_Light.ttf',
-    'HarmonyOS_Sans_SC_Regular.ttf',
-    'HarmonyOS_Sans_SC_Medium.ttf',
-    'HarmonyOS_Sans_SC_Bold.ttf',
-    'HarmonyOS_Sans_SC_Black.ttf',
-    'LICENSE.txt'
-)
-foreach ($fontFile in $fontFiles) {
-    $required += [pscustomobject]@{
-        Path     = Join-Path $assetsDir "Fonts\$fontFile"
-        Display  = "内置字体资产 $fontFile"
-        SumsFile = Join-Path $assetsDir 'Fonts\SHA256SUMS.txt'
-        Name     = $fontFile
-    }
-}
 
 # ---------------------------------------------------------------- 1. 校验原料
 Write-Step '1/5 校验随包原料（缺任一即终止，不出半残包）'
@@ -271,10 +254,6 @@ $agentCore = Join-Path $OutputDirectory 'bosskey-agent\coreclr.dll'
 if (-not (Test-Path -LiteralPath $agentCore)) { $problems.Add('出包缺少 bosskey-agent\coreclr.dll（守护进程又变成框架依赖，干净机会弹缺 .NET）') }
 $icon = Join-Path $OutputDirectory 'Assets\MediaTools.ico'
 if (-not (Test-Path -LiteralPath $icon)) { $problems.Add('出包缺少 Assets\MediaTools.ico') }
-foreach ($fontFile in $fontFiles) {
-    $fontOut = Join-Path $OutputDirectory "Assets\Fonts\$fontFile"
-    if (-not (Test-Path -LiteralPath $fontOut)) { $problems.Add("出包缺少 Assets\Fonts\$fontFile") }
-}
 foreach ($runtime in @('coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'Microsoft.UI.Xaml.dll', 'Microsoft.WindowsAppRuntime.dll')) {
     if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $runtime))) {
         $problems.Add("出包缺少 $runtime（主程序不是自包含，干净机需要预装 .NET / Windows App Runtime）")
@@ -344,7 +323,6 @@ foreach ($item in $required) {
     $outPath = switch ($item.Name) {
         'orientation.onnx' { Join-Path $OutputDirectory 'Assets\Models\orientation.onnx' }
         'MediaTools.ico' { Join-Path $OutputDirectory 'Assets\MediaTools.ico' }
-        { $fontFiles -contains $_ } { Join-Path $OutputDirectory "Assets\Fonts\$($item.Name)" }
         default { Join-Path $OutputDirectory "ffmpeg-shared\$($item.Name)" }
     }
     if (Test-Path -LiteralPath $outPath) {
