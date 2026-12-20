@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -23,6 +24,8 @@ public static class ParserResponseAdapter
     private static readonly Regex ResolutionPairRegex = new(@"(?<a>\d{2,5})\s*[xX×]\s*(?<b>\d{2,5})", RegexOptions.Compiled);
     private static readonly Regex QualityNumberRegex = new(@"(?<number>\d+(?:\.\d+)?)\s*(?<unit>[KkPp]?)", RegexOptions.Compiled);
     private static readonly Regex BitrateRegex = new(@"(?<number>\d+(?:\.\d+)?)\s*(?<unit>[KMG]?)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // 封面匹配身份独立保存在弱引用表，避免改动 GroupKey/下载分组或把业务字符串当内部前缀。
+    private static readonly ConditionalWeakTable<ParserMediaItem, CoverIdentityMeta> CoverMetaTable = new();
 
     public static ParserParseResult Parse(JsonElement data)
     {
@@ -34,23 +37,12 @@ public static class ParserResponseAdapter
         var items = new List<ParserMediaItem>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        bool hasVideos = TryGetProperty(data, "videos", out JsonElement videos);
-        bool hasVideo = TryGetProperty(data, "video", out JsonElement video);
-        bool hasImages = TryGetProperty(data, "images", out JsonElement images);
-        var videoIdentities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var imageIdentities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (hasVideos) CollectRootIdentities(videos, videoIdentities);
-        if (hasVideo) CollectRootIdentities(video, videoIdentities);
-        if (hasImages) CollectRootIdentities(images, imageIdentities);
-        var sharedIdentities = new HashSet<string>(videoIdentities, StringComparer.OrdinalIgnoreCase);
-        sharedIdentities.IntersectWith(imageIdentities);
-
-        if (hasVideos)
-            AddRootCollection(videos, "视频", "videos", items, seen, sharedIdentities);
-        if (hasVideo)
-            AddRootCollection(video, "视频", "video", items, seen, sharedIdentities);
-        if (hasImages)
-            AddRootCollection(images, "图片", "images", items, seen, sharedIdentities);
+        if (TryGetProperty(data, "videos", out JsonElement videos))
+            AddRootCollection(videos, "视频", "videos", items, seen);
+        if (TryGetProperty(data, "video", out JsonElement video))
+            AddRootCollection(video, "视频", "video", items, seen);
+        if (TryGetProperty(data, "images", out JsonElement images))
+            AddRootCollection(images, "图片", "images", items, seen);
         if (TryGetProperty(data, "audios", out JsonElement audios))
             AddRootCollection(audios, "音频", "audios", items, seen);
         if (TryGetProperty(data, "audio", out JsonElement audio))
@@ -120,26 +112,9 @@ public static class ParserResponseAdapter
         return false;
     }
 
-    private static void CollectRootIdentities(JsonElement value, HashSet<string> target)
+    private static void AddRootCollection(JsonElement value, string kind, string groupPrefix, List<ParserMediaItem> items, HashSet<string> seen)
     {
-        if (value.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement element in value.EnumerateArray())
-            {
-                string? identity = GetVideoGroupIdentity(element);
-                if (!string.IsNullOrWhiteSpace(identity)) target.Add(identity);
-            }
-            return;
-        }
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            string? identity = GetVideoGroupIdentity(value);
-            if (!string.IsNullOrWhiteSpace(identity)) target.Add(identity);
-        }
-    }
-
-    private static void AddRootCollection(JsonElement value, string kind, string groupPrefix, List<ParserMediaItem> items, HashSet<string> seen, ISet<string>? sharedIdentities = null)
-    {
+        bool isRootCoverCollection = kind is "视频" or "图片";
         if (value.ValueKind == JsonValueKind.Array)
         {
             JsonElement[] elements = value.EnumerateArray().ToArray();
@@ -150,24 +125,18 @@ public static class ParserResponseAdapter
             for (int index = 0; index < elements.Length; index++)
             {
                 string? identity = identities[index];
-                string group;
-                if (!string.IsNullOrWhiteSpace(identity) && sharedIdentities is not null && sharedIdentities.Contains(identity))
-                    group = groupPrefix + ":id:" + identity;
-                else if (!string.IsNullOrWhiteSpace(identity) && identityCounts.TryGetValue(identity, out int count) && count > 1)
-                    group = groupPrefix + ":" + identity;
-                else
-                    group = groupPrefix + ":" + index.ToString(CultureInfo.InvariantCulture);
-                Collect(elements[index], groupPrefix, group, string.Empty, items, seen, kind, 0);
+                // 保持与基线一致的 GroupKey 规则，不向 GroupKey 注入内部前缀，避免业务 id 撞键并改变分组/下载数量。
+                string group = !string.IsNullOrWhiteSpace(identity) && identityCounts.TryGetValue(identity, out int count) && count > 1
+                    ? groupPrefix + ":" + identity
+                    : groupPrefix + ":" + index.ToString(CultureInfo.InvariantCulture);
+                Collect(elements[index], groupPrefix, group, string.Empty, items, seen, kind, 0, identity, isRootCoverCollection);
             }
             return;
         }
         if (value.ValueKind is JsonValueKind.Object or JsonValueKind.String)
         {
             string? identity = value.ValueKind == JsonValueKind.Object ? GetVideoGroupIdentity(value) : null;
-            string group = !string.IsNullOrWhiteSpace(identity) && sharedIdentities is not null && sharedIdentities.Contains(identity)
-                ? groupPrefix + ":id:" + identity
-                : groupPrefix + ":single";
-            Collect(value, groupPrefix, group, string.Empty, items, seen, kind, 0);
+            Collect(value, groupPrefix, groupPrefix + ":single", string.Empty, items, seen, kind, 0, identity, isRootCoverCollection);
         }
     }
 
@@ -177,40 +146,40 @@ public static class ParserResponseAdapter
         return string.IsNullOrWhiteSpace(id) ? null : id;
     }
 
-    private static void Collect(JsonElement value, string hint, string group, string nameFallback, List<ParserMediaItem> items, HashSet<string> seen, string? forcedKind, int depth)
+    private static void Collect(JsonElement value, string hint, string group, string nameFallback, List<ParserMediaItem> items, HashSet<string> seen, string? forcedKind, int depth, string? rawIdentity = null, bool isRootCoverCollection = false)
     {
         if (depth > 32) return;
         if (value.ValueKind == JsonValueKind.String)
         {
             if (TryAbsoluteWebUrl(value.GetString(), out Uri? uri) && uri is not null && (forcedKind is not null || LooksLikeUrlField(hint)))
-                AddItem(uri, hint, group, nameFallback, null, items, seen, forcedKind);
+                AddItem(uri, hint, group, nameFallback, null, items, seen, forcedKind, rawIdentity, isRootCoverCollection);
             return;
         }
         if (value.ValueKind == JsonValueKind.Array)
         {
             foreach (JsonElement child in value.EnumerateArray())
-                Collect(child, hint, group, nameFallback, items, seen, forcedKind, depth + 1);
+                Collect(child, hint, group, nameFallback, items, seen, forcedKind, depth + 1, rawIdentity, isRootCoverCollection);
             return;
         }
         if (value.ValueKind != JsonValueKind.Object) return;
 
         Uri? mediaUri = FindMediaUri(value);
-        if (mediaUri is not null) AddItem(mediaUri, hint, group, nameFallback, value, items, seen, forcedKind);
+        if (mediaUri is not null) AddItem(mediaUri, hint, group, nameFallback, value, items, seen, forcedKind, rawIdentity, isRootCoverCollection);
 
         foreach (JsonProperty property in value.EnumerateObject())
         {
             string normalized = Normalize(property.Name);
             if (IsThumbnailField(normalized) || IsMetadataField(normalized)) continue;
             if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-                Collect(property.Value, property.Name, group, nameFallback, items, seen, forcedKind ?? InferKind(property.Name, null), depth + 1);
+                Collect(property.Value, property.Name, group, nameFallback, items, seen, forcedKind ?? InferKind(property.Name, null), depth + 1, rawIdentity, isRootCoverCollection);
             else if (property.Value.ValueKind == JsonValueKind.String
                 && TryAbsoluteWebUrl(property.Value.GetString(), out _)
                 && (forcedKind is not null || LooksLikeUrlField(property.Name)))
-                Collect(property.Value, property.Name, group, nameFallback, items, seen, forcedKind ?? InferKind(property.Name, null), depth + 1);
+                Collect(property.Value, property.Name, group, nameFallback, items, seen, forcedKind ?? InferKind(property.Name, null), depth + 1, rawIdentity, isRootCoverCollection);
         }
     }
 
-    private static void AddItem(Uri uri, string hint, string group, string nameFallback, JsonElement? source, List<ParserMediaItem> items, HashSet<string> seen, string? forcedKind)
+    private static void AddItem(Uri uri, string hint, string group, string nameFallback, JsonElement? source, List<ParserMediaItem> items, HashSet<string> seen, string? forcedKind, string? rawIdentity = null, bool isRootCoverCollection = false)
     {
         string url = uri.AbsoluteUri;
         if (!seen.Add(url)) return;
@@ -238,7 +207,7 @@ public static class ParserResponseAdapter
         {
             normalizedThumb = thumb!.Trim();
         }
-        items.Add(new ParserMediaItem
+        var mediaItem = new ParserMediaItem
         {
             GroupKey = group,
             Url = url,
@@ -249,7 +218,13 @@ public static class ParserResponseAdapter
             Bitrate = bitrate?.Trim() ?? string.Empty,
             Format = format?.Trim() ?? string.Empty,
             Size = NormalizeSize(size)
-        });
+        };
+        if (isRootCoverCollection || !string.IsNullOrWhiteSpace(rawIdentity))
+        {
+            string? trimmedIdentity = string.IsNullOrWhiteSpace(rawIdentity) ? null : rawIdentity.Trim();
+            CoverMetaTable.AddOrUpdate(mediaItem, new CoverIdentityMeta(trimmedIdentity, isRootCoverCollection));
+        }
+        items.Add(mediaItem);
     }
 
     public static string GetResultGroupKey(ParserMediaItem item)
@@ -296,28 +271,37 @@ public static class ParserResponseAdapter
         if (items.Count == 0) return map;
 
         HashSet<string> videoUrls = CollectVideoUrlSet(items);
-        var videoGroupIdentities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var videoGroups = new List<(string ResultGroupKey, string GroupKey, List<ParserMediaItem> Variants)>();
-        var videoGroupLookup = new Dictionary<string, List<ParserMediaItem>>(StringComparer.Ordinal);
+        var allExplicitVideoIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var videoGroups = new List<VideoCoverGroup>();
+        var videoGroupLookup = new Dictionary<string, VideoCoverGroup>(StringComparer.Ordinal);
 
         foreach (ParserMediaItem item in items)
         {
             if (!string.Equals(item.Type, "视频", StringComparison.Ordinal)) continue;
             string resultKey = GetResultGroupKey(item);
-            if (!videoGroupLookup.TryGetValue(resultKey, out List<ParserMediaItem>? variants))
+            if (!videoGroupLookup.TryGetValue(resultKey, out VideoCoverGroup? group))
             {
-                variants = new List<ParserMediaItem>();
-                videoGroupLookup[resultKey] = variants;
-                videoGroups.Add((resultKey, item.GroupKey?.Trim() ?? string.Empty, variants));
+                group = new VideoCoverGroup(resultKey, item.GroupKey?.Trim() ?? string.Empty);
+                videoGroupLookup[resultKey] = group;
+                videoGroups.Add(group);
             }
-            variants.Add(item);
-            if (TryExtractCollectionIdentity(item.GroupKey, expectImage: false, out string videoId))
-                videoGroupIdentities.Add(videoId);
+            group.Variants.Add(item);
+            bool hasExplicitVideoId = TryGetExplicitIdentity(item, expectImage: false, out string videoId, out bool fromMetadata);
+            if (fromMetadata) group.HasMetadata = true;
+            if (!IsRootOrEmptyForCover(item, expectImage: false)) group.IsRootOrEmpty = false;
+            if (hasExplicitVideoId)
+            {
+                group.ExplicitIds.Add(videoId);
+                allExplicitVideoIds.Add(videoId);
+            }
         }
 
         if (videoGroups.Count == 0) return map;
 
-        // 先全量收集候选图片，避免组内视频排在图片前面时漏配。
+        // 先全量登记图片所属组（含无效图）及有效候选，避免视频先于图片或本组图无效时串借旁组图。
+        var exactGroupsWithAnyImage = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var identitiesWithAnyImage = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool hasAnyExplicitImageId = false;
         var byExactGroupKey = new Dictionary<string, List<ImageCoverCandidate>>(StringComparer.OrdinalIgnoreCase);
         var bySharedIdentity = new Dictionary<string, List<ImageCoverCandidate>>(StringComparer.OrdinalIgnoreCase);
         var unpairedRootImages = new List<ImageCoverCandidate>();
@@ -326,11 +310,22 @@ public static class ParserResponseAdapter
         {
             ParserMediaItem item = items[index];
             if (!string.Equals(item.Type, "图片", StringComparison.Ordinal)) continue;
+
+            string groupKey = item.GroupKey?.Trim() ?? string.Empty;
+            if (!string.IsNullOrEmpty(groupKey))
+                exactGroupsWithAnyImage.Add(groupKey);
+
+            bool hasExplicitImageId = TryGetExplicitIdentity(item, expectImage: true, out string imageId, out _);
+            if (hasExplicitImageId)
+            {
+                hasAnyExplicitImageId = true;
+                identitiesWithAnyImage.Add(imageId);
+            }
+
             if (!TryGetImageCoverCandidate(item, videoUrls, allowIsolatedLocalFile, out string coverUrl, out bool isPrimaryUrl))
                 continue;
 
             var candidate = new ImageCoverCandidate(coverUrl, isPrimaryUrl, GetCoverQualityScore(item.Quality), GetBitrateScore(item.Bitrate), index);
-            string groupKey = item.GroupKey?.Trim() ?? string.Empty;
             if (!string.IsNullOrEmpty(groupKey))
             {
                 if (!byExactGroupKey.TryGetValue(groupKey, out List<ImageCoverCandidate>? exactList))
@@ -341,8 +336,7 @@ public static class ParserResponseAdapter
                 exactList.Add(candidate);
             }
 
-            bool hasExplicitIdentity = TryExtractCollectionIdentity(groupKey, expectImage: true, out string imageId);
-            if (hasExplicitIdentity)
+            if (hasExplicitImageId)
             {
                 if (!bySharedIdentity.TryGetValue(imageId, out List<ImageCoverCandidate>? idList))
                 {
@@ -352,30 +346,56 @@ public static class ParserResponseAdapter
                 idList.Add(candidate);
             }
 
-            bool isPairedToVideoIdentity = hasExplicitIdentity && videoGroupIdentities.Contains(imageId);
-            if (!isPairedToVideoIdentity && IsRootImageOrEmptyGroupKey(groupKey))
+            if (!hasExplicitImageId && IsRootOrEmptyForCover(item, expectImage: true))
                 unpairedRootImages.Add(candidate);
         }
 
-        bool hasAnyCrossCollectionPair = bySharedIdentity.Keys.Any(videoGroupIdentities.Contains);
-
-        foreach ((string resultKey, string groupKey, List<ParserMediaItem> variants) in videoGroups)
+        foreach (VideoCoverGroup group in videoGroups)
         {
             // 视频组任意清晰度已带有效封面时，保留既有封面不替换。
-            if (variants.Any(item => IsValidCoverUrl(item.ThumbnailUrl, videoUrls, allowIsolatedLocalFile)))
+            if (group.Variants.Any(item => IsValidCoverUrl(item.ThumbnailUrl, videoUrls, allowIsolatedLocalFile)))
                 continue;
 
-            string? best = null;
-            if (!string.IsNullOrEmpty(groupKey) && byExactGroupKey.TryGetValue(groupKey, out List<ImageCoverCandidate>? exactCandidates))
-                best = PickBestCover(exactCandidates);
-            else if (TryExtractCollectionIdentity(groupKey, expectImage: false, out string videoId)
-                && bySharedIdentity.TryGetValue(videoId, out List<ImageCoverCandidate>? pairedCandidates))
-                best = PickBestCover(pairedCandidates);
-            else if (!hasAnyCrossCollectionPair && IsRootVideoOrEmptyGroupKey(groupKey))
-                best = PickBestCover(unpairedRootImages);
+            // 同组出现多个互相冲突的显式身份时不猜测借图。
+            if (group.ExplicitIds.Count > 1)
+                continue;
 
-            if (!string.IsNullOrEmpty(best))
-                map[resultKey] = best;
+            string? explicitVideoId = group.ExplicitIds.Count == 1 ? group.ExplicitIds.First() : null;
+
+            // 1) 显式同组身份匹配：若本组已声明图片（哪怕全部无效），直接停在本组，绝不借用旁组图片。
+            if (explicitVideoId is not null && identitiesWithAnyImage.Contains(explicitVideoId))
+            {
+                string? pairedBest = bySharedIdentity.TryGetValue(explicitVideoId, out List<ImageCoverCandidate>? pairedCandidates)
+                    ? PickBestCover(pairedCandidates)
+                    : null;
+                if (!string.IsNullOrEmpty(pairedBest))
+                    map[group.ResultGroupKey] = pairedBest;
+                continue;
+            }
+
+            // 2) 精确 GroupKey 匹配：同样遵循本组有声明图片（含无效图）时不向外组兜底。
+            if (!string.IsNullOrEmpty(group.GroupKey) && exactGroupsWithAnyImage.Contains(group.GroupKey))
+            {
+                string? exactBest = byExactGroupKey.TryGetValue(group.GroupKey, out List<ImageCoverCandidate>? exactCandidates)
+                    ? PickBestCover(exactCandidates)
+                    : null;
+                if (!string.IsNullOrEmpty(exactBest))
+                    map[group.ResultGroupKey] = exactBest;
+                continue;
+            }
+
+            // 3) 无 ID 根集合兜底：保留同条目无 ID 根集合路径，禁止任何明确不同显式身份之间互借。
+            bool canUseRootFallback = group.IsRootOrEmpty
+                && !hasAnyExplicitImageId
+                && (group.HasMetadata
+                    ? (explicitVideoId is null || allExplicitVideoIds.Count <= 1)
+                    : allExplicitVideoIds.Count == 0);
+            if (!canUseRootFallback)
+                continue;
+
+            string? rootBest = PickBestCover(unpairedRootImages);
+            if (!string.IsNullOrEmpty(rootBest))
+                map[group.ResultGroupKey] = rootBest;
         }
 
         return map;
@@ -433,6 +453,30 @@ public static class ParserResponseAdapter
             .Url;
     }
 
+    private static bool TryGetExplicitIdentity(ParserMediaItem item, bool expectImage, out string identity, out bool fromMetadata)
+    {
+        if (CoverMetaTable.TryGetValue(item, out CoverIdentityMeta? meta))
+        {
+            fromMetadata = true;
+            if (!string.IsNullOrWhiteSpace(meta.ExplicitIdentity))
+            {
+                identity = meta.ExplicitIdentity.Trim();
+                return true;
+            }
+            identity = string.Empty;
+            return false;
+        }
+        fromMetadata = false;
+        return TryExtractCollectionIdentity(item.GroupKey, expectImage, out identity);
+    }
+
+    private static bool IsRootOrEmptyForCover(ParserMediaItem item, bool expectImage)
+    {
+        if (CoverMetaTable.TryGetValue(item, out CoverIdentityMeta? meta))
+            return meta.IsRootCollection;
+        return expectImage ? IsRootImageOrEmptyGroupKey(item.GroupKey) : IsRootVideoOrEmptyGroupKey(item.GroupKey);
+    }
+
     private static bool TryExtractCollectionIdentity(string? groupKey, bool expectImage, out string identity)
     {
         identity = string.Empty;
@@ -443,24 +487,27 @@ public static class ParserResponseAdapter
         {
             if (!trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
             string rest = trimmed[prefix.Length..].Trim();
-            if (rest.StartsWith("id:", StringComparison.OrdinalIgnoreCase))
-            {
-                string explicitId = rest[3..].Trim();
-                if (!string.IsNullOrEmpty(explicitId))
-                {
-                    identity = explicitId;
-                    return true;
-                }
-                return false;
-            }
             if (string.IsNullOrEmpty(rest) || rest.Equals("single", StringComparison.OrdinalIgnoreCase))
                 return false;
             if (rest.All(char.IsAsciiDigit))
                 return false;
+            // 按字面保留业务后缀（例如 "id:a" 不剥离 "id:"）。
             identity = rest;
             return true;
         }
         return false;
+    }
+
+    private sealed record CoverIdentityMeta(string? ExplicitIdentity, bool IsRootCollection);
+
+    private sealed class VideoCoverGroup(string resultGroupKey, string groupKey)
+    {
+        public string ResultGroupKey { get; } = resultGroupKey;
+        public string GroupKey { get; } = groupKey;
+        public List<ParserMediaItem> Variants { get; } = new();
+        public HashSet<string> ExplicitIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public bool HasMetadata { get; set; }
+        public bool IsRootOrEmpty { get; set; } = true;
     }
 
     private static bool IsRootVideoOrEmptyGroupKey(string? groupKey)

@@ -231,7 +231,7 @@ public static class AssetParserSelfTest
             "显式分组中缺图组绝不借用别组图片封面");
         Console.WriteLine($"INFO VideoCoverFallback case=no_cross_group_borrow g1=<none> g2={missingOneMap["视频:g2"]}");
 
-        // 6) 根集合 JSON 跨 videos/images 共享业务 id（含纯数字 id）：交错匹配且缺图组不串图（含存在未配对图片 id3 也不误借）
+        // 6) 根集合 JSON 跨 videos/images 共享业务 id（含纯数字 id）：交错匹配且缺图组不串图（含存在未配对图片 id3 也不误借）且保持基线 GroupKey
         using (JsonDocument doc = JsonDocument.Parse("""
         {
           "title": "跨集合ID交错",
@@ -249,9 +249,172 @@ public static class AssetParserSelfTest
             ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
             ParserMediaItem v1 = parsed.MediaItems.Single(item => item.Url.EndsWith("id1.mp4", StringComparison.Ordinal));
             ParserMediaItem v2 = parsed.MediaItems.Single(item => item.Url.EndsWith("id2.mp4", StringComparison.Ordinal));
+            Check(v1.GroupKey == "videos:0" && v2.GroupKey == "videos:1",
+                $"跨集合共享id不改变基线 GroupKey：v1={v1.GroupKey}, v2={v2.GroupKey}");
             Check(string.IsNullOrEmpty(v1.ThumbnailUrl), "跨集合共享id场景中无匹配图片的 id1 视频保持无封面：" + v1.ThumbnailUrl);
             Check(v2.ThumbnailUrl == "https://media.example.invalid/id2.jpg", "跨集合共享id场景中 id2 视频取 id2 图片封面：" + v2.ThumbnailUrl);
+            Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(parsed.MediaItems).Count == 0,
+                "解析后再次走 BuildResultGroups 路径时 id1 仍不得误借 id2/id3 图片");
             Console.WriteLine($"INFO VideoCoverFallback case=cross_collection_id v1Group={v1.GroupKey} v1={v1.ThumbnailUrl} v2Group={v2.GroupKey} v2={v2.ThumbnailUrl}");
+        }
+
+        // 6b) 返工反例①：根数组视频 id=A、图片 id=B 均唯一且无交集，A 绝不得误借 B（解析态与再查询均一致）
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "显式不同组无交集",
+          "videos": [{ "id": "A", "url": "https://media.example.invalid/disjoint-a.mp4" }],
+          "images": [{ "id": "B", "url": "https://media.example.invalid/disjoint-b.jpg", "quality": "原图" }]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem vA = parsed.MediaItems.Single(item => item.Type == "视频");
+            Check(vA.GroupKey == "videos:0", "唯一显式 id=A 保持基线 GroupKey=videos:0：" + vA.GroupKey);
+            Check(string.IsNullOrEmpty(vA.ThumbnailUrl), "根数组视频 id=A 不得误借无交集图片 id=B：" + vA.ThumbnailUrl);
+            Check(!ParserResponseAdapter.ResolveFallbackThumbnailMap(parsed.MediaItems).ContainsKey(ParserResponseAdapter.GetResultGroupKey(vA)),
+                "再次按 BuildResultGroups 键解析时 id=A 仍不得误借 id=B");
+            Console.WriteLine($"INFO VideoCoverFallback case=disjoint_explicit_ab vGroup={ParserResponseAdapter.GetResultGroupKey(vA)} vCover=<none>");
+        }
+
+        // 6c) 返工反例①：本组图无效（视频直链/后缀）且旁组有有效图，本组不得向外组借图
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "本组图无效且旁组有图",
+          "videos": [{ "id": "A", "url": "https://media.example.invalid/inv-a.mp4" }],
+          "images": [
+            { "id": "A", "url": "https://media.example.invalid/inv-a.mp4", "quality": "4K" },
+            { "id": "B", "url": "https://media.example.invalid/adj-b.jpg", "quality": "原图" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem vA = parsed.MediaItems.Single(item => item.Type == "视频");
+            Check(string.IsNullOrEmpty(vA.ThumbnailUrl), "本组 id=A 图片无效时不得借用旁组 id=B 图片：" + vA.ThumbnailUrl);
+            Check(!ParserResponseAdapter.ResolveFallbackThumbnailMap(parsed.MediaItems).ContainsKey(ParserResponseAdapter.GetResultGroupKey(vA)),
+                "二次解析时本组图无效仍不得借旁组图");
+            Console.WriteLine($"INFO VideoCoverFallback case=own_group_invalid_adj_valid vGroup={ParserResponseAdapter.GetResultGroupKey(vA)} vCover=<none>");
+        }
+
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "本组图无效且存在无ID图",
+          "videos": [{ "id": "A", "url": "https://media.example.invalid/inv2-a.mp4" }],
+          "images": [
+            { "id": "A", "url": "https://media.example.invalid/inv2-clip.webm", "quality": "4K" },
+            { "url": "https://media.example.invalid/untagged-other.jpg", "quality": "原图" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem vA = parsed.MediaItems.Single(item => item.Type == "视频");
+            Check(string.IsNullOrEmpty(vA.ThumbnailUrl), "本组 id=A 已声明无效图时也不得借用无 ID 图片：" + vA.ThumbnailUrl);
+        }
+
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "多个显式视频ID与无ID图",
+          "videos": [
+            { "id": "A", "url": "https://media.example.invalid/two-a.mp4" },
+            { "id": "B", "url": "https://media.example.invalid/two-b.mp4" }
+          ],
+          "images": [{ "url": "https://media.example.invalid/ambiguous.jpg", "quality": "原图" }]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            Check(parsed.MediaItems.Where(item => item.Type == "视频").All(item => string.IsNullOrEmpty(item.ThumbnailUrl)),
+                "存在多个显式视频身份时不得猜测借用无 ID 图片");
+        }
+
+        // 6d) 返工反例②：视频 id 依次为 a、id:a、id:a，图片 id=a —— 不撞键、保持 2 个视频组（选中下载目标数=2），且仅 a 借到图
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "业务前缀碰撞回归",
+          "videos": [
+            { "id": "a", "name": "视频A", "url": "https://media.example.invalid/col-a.mp4", "quality": "1080p" },
+            { "id": "id:a", "name": "视频ID冒号A", "url": "https://media.example.invalid/col-ida-1080.mp4", "quality": "1080p" },
+            { "id": "id:a", "name": "视频ID冒号A", "url": "https://media.example.invalid/col-ida-720.mp4", "quality": "720p" }
+          ],
+          "images": [
+            { "id": "a", "url": "https://media.example.invalid/col-img-a.jpg", "quality": "原图" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem vA = parsed.MediaItems.Single(item => item.Url.EndsWith("col-a.mp4", StringComparison.Ordinal));
+            ParserMediaItem vIdA1080 = parsed.MediaItems.Single(item => item.Url.EndsWith("col-ida-1080.mp4", StringComparison.Ordinal));
+            ParserMediaItem vIdA720 = parsed.MediaItems.Single(item => item.Url.EndsWith("col-ida-720.mp4", StringComparison.Ordinal));
+            string[] videoGroupKeys = parsed.MediaItems
+                .Where(item => item.Type == "视频")
+                .Select(ParserResponseAdapter.GetResultGroupKey)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            Check(vA.GroupKey == "videos:0" && vIdA1080.GroupKey == "videos:id:a" && vIdA720.GroupKey == "videos:id:a",
+                $"业务 id=a 与 id=id:a 不得撞键：a={vA.GroupKey}, id:a1={vIdA1080.GroupKey}, id:a2={vIdA720.GroupKey}");
+            Check(videoGroupKeys.Length == 2
+                && videoGroupKeys.Contains("视频:videos:0", StringComparer.Ordinal)
+                && videoGroupKeys.Contains("视频:videos:id:a", StringComparer.Ordinal),
+                "真实视频分组键必须保持 2 组（视频下载目标数=2），实际：" + string.Join(", ", videoGroupKeys));
+            Check(vA.ThumbnailUrl == "https://media.example.invalid/col-img-a.jpg", "id=a 视频取得 id=a 图片封面：" + vA.ThumbnailUrl);
+            Check(string.IsNullOrEmpty(vIdA1080.ThumbnailUrl) && string.IsNullOrEmpty(vIdA720.ThumbnailUrl),
+                "id=id:a 视频组不得串借 id=a 图片封面");
+            Check(!ParserResponseAdapter.ResolveFallbackThumbnailMap(parsed.MediaItems).ContainsKey("视频:videos:id:a"),
+                "二次按 BuildResultGroups 路径解析时视频组 videos:id:a 仍不得串借 id=a 图片");
+            Console.WriteLine($"INFO VideoCoverFallback case=id_prefix_collision videoGroups={videoGroupKeys.Length} keys={string.Join("|", videoGroupKeys)} vACover={vA.ThumbnailUrl} vIdACover=<none>");
+        }
+
+        // 反向核验：图片 id=id:a 时，仅视频 id=id:a 借到图，视频 id=a 不串图，仍保持 2 个视频组
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "业务前缀碰撞反向回归",
+          "videos": [
+            { "id": "a", "url": "https://media.example.invalid/rev-a.mp4", "quality": "1080p" },
+            { "id": "id:a", "url": "https://media.example.invalid/rev-ida-1080.mp4", "quality": "1080p" },
+            { "id": "id:a", "url": "https://media.example.invalid/rev-ida-720.mp4", "quality": "720p" }
+          ],
+          "images": [
+            { "id": "id:a", "url": "https://media.example.invalid/rev-img-ida.jpg", "quality": "原图" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem vA = parsed.MediaItems.Single(item => item.Url.EndsWith("rev-a.mp4", StringComparison.Ordinal));
+            ParserMediaItem vIdA1080 = parsed.MediaItems.Single(item => item.Url.EndsWith("rev-ida-1080.mp4", StringComparison.Ordinal));
+            ParserMediaItem vIdA720 = parsed.MediaItems.Single(item => item.Url.EndsWith("rev-ida-720.mp4", StringComparison.Ordinal));
+            int videoGroupCount = parsed.MediaItems.Where(item => item.Type == "视频").Select(ParserResponseAdapter.GetResultGroupKey).Distinct(StringComparer.Ordinal).Count();
+            Check(videoGroupCount == 2, "反向碰撞场景仍保持 2 个视频组");
+            Check(string.IsNullOrEmpty(vA.ThumbnailUrl), "反向碰撞场景 id=a 不得串借 id=id:a 图片");
+            Check(vIdA1080.ThumbnailUrl == "https://media.example.invalid/rev-img-ida.jpg"
+                && vIdA720.ThumbnailUrl == "https://media.example.invalid/rev-img-ida.jpg",
+                "反向碰撞场景 id=id:a 两档清晰度均取得 id=id:a 图片封面");
+        }
+
+        // 6e) 同名不同档回归：同组两档无封面取同组高清图；其中一档已有有效封面则不换
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "同名不同档无封面",
+          "videos": [
+            { "id": "same-name", "name": "主视频", "url": "https://media.example.invalid/sn-1080.mp4", "quality": "1080p" },
+            { "id": "same-name", "name": "主视频", "url": "https://media.example.invalid/sn-720.mp4", "quality": "720p" }
+          ],
+          "images": [
+            { "id": "same-name", "url": "https://media.example.invalid/sn-low.jpg", "quality": "480p" },
+            { "id": "same-name", "url": "https://media.example.invalid/sn-hd.jpg", "quality": "原图" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            ParserMediaItem[] vids = parsed.MediaItems.Where(item => item.Type == "视频").ToArray();
+            Check(vids.Select(ParserResponseAdapter.GetResultGroupKey).Distinct(StringComparer.Ordinal).Single() == "视频:videos:same-name",
+                "同名不同档归入同一视频组");
+            Check(vids.All(item => item.ThumbnailUrl == "https://media.example.invalid/sn-hd.jpg"),
+                "同名不同档均取本组最高清图片原图");
+            Console.WriteLine("INFO VideoCoverFallback case=same_name_multi_quality group=视频:videos:same-name display=https://media.example.invalid/sn-hd.jpg");
         }
 
         // 7) 纯图片与纯视频保持原样
@@ -268,7 +431,7 @@ public static class AssetParserSelfTest
             Check(vid.Type == "视频" && string.IsNullOrEmpty(vid.ThumbnailUrl), "纯视频无封面保持为空");
         }
 
-        // 8) 不跨条目串图 + 历史记录旧条目兼容
+        // 8) 不跨条目串图 + 旧历史记录回归（无 ID 正例、显式不同组反例、字面 id:a 不剥离前缀）
         var entry1 = new ParserHistoryEntry
         {
             Id = "entry-1",
@@ -300,8 +463,36 @@ public static class AssetParserSelfTest
         };
         Dictionary<string, string> legacyMap = ParserResponseAdapter.ResolveFallbackThumbnailMap(legacyEntry.MediaItems);
         Check(legacyMap.GetValueOrDefault("视频:videos:0") == "https://media.example.invalid/legacy-orig.jpg",
-            "旧历史条目按条目内 MediaItems 直接解析出同组高清图片封面");
+            "旧历史无 ID 条目按条目内根集合解析出同组高清图片封面");
         Console.WriteLine($"INFO VideoCoverFallback case=legacy_history entry={legacyEntry.Id} display={legacyMap["视频:videos:0"]}");
+
+        var legacyDisjoint = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "videos:A", Type = "视频", Url = "https://media.example.invalid/old-a.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "images:B", Type = "图片", Url = "https://media.example.invalid/old-b.jpg", ThumbnailUrl = "https://media.example.invalid/old-b.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(legacyDisjoint).Count == 0,
+            "旧历史显式不同组 videos:A 与 images:B 不得互借");
+
+        var legacyLiteralIdPrefix = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "videos:id:a", Type = "视频", Url = "https://media.example.invalid/old-ida.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "videos:0", Type = "视频", Url = "https://media.example.invalid/old-a0.mp4", ThumbnailUrl = "https://media.example.invalid/old-a0.jpg" },
+            new() { GroupKey = "images:0", Type = "图片", Url = "https://media.example.invalid/old-a0.jpg", ThumbnailUrl = "https://media.example.invalid/old-a0.jpg" }
+        };
+        Check(!ParserResponseAdapter.ResolveFallbackThumbnailMap(legacyLiteralIdPrefix).ContainsKey("视频:videos:id:a"),
+            "旧历史字面 videos:id:a 不得剥离 id: 前缀并借用 images:0");
+
+        var legacyInvalidOwnGroup = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "g1", Type = "视频", Url = "https://media.example.invalid/lg1.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "g1", Type = "图片", Url = "https://media.example.invalid/lg1.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "g2", Type = "图片", Url = "https://media.example.invalid/lg2.jpg", ThumbnailUrl = "https://media.example.invalid/lg2.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(legacyInvalidOwnGroup).Count == 0,
+            "旧历史本组 g1 图无效且旁组 g2 有图时不得借用 g2");
+        // 注：AssetParserSelfTest.csproj 仅引用 MediaTools.Services，不引用 WinUI；
+        // AssetParserQueueCoordinator.BuildResultGroups / ParserResultGroup.ThumbnailUrl / AssetParserPage.xaml.cs:438-441 自动下载目标数=2 及卡片真实渲染，待末段合并候选联调执行（夹具见 evidence/field-1220/cover/integration-fixture.json）。
     }
 
     private static void ToolCatalog()
