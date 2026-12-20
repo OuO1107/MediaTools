@@ -108,7 +108,7 @@ internal static class SorterPageSupportSelfTest
         result.Success = true;
         Require(SorterPageSupport.DescribeResult(result).Contains("报告未生成"), "成功但报告缺失不能报无条件完成");
         Require(SorterPageSupport.ReportWarning(result).Contains("具体原因"), "不能编造服务未提供的报告失败原因");
-        result.ReportPath = "服务报告.csv";
+        result.ReportPath = "服务报告.json";
         Require(SorterPageSupport.ReportWarning(result).Length == 0, "有效报告不应误报缺失");
         Require(SorterPageSupport.DescribeFileProblems(files).Contains("复制失败"), "不能只依赖日志关键词而漏掉文件错误");
         var conflict = new List<MediaFile> { new MediaFile { Path = "测试素材", Error = "原素材归置同名冲突，保留原件" } };

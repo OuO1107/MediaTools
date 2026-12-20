@@ -17,7 +17,7 @@ namespace MediaTools.Modules.Sorter
     /// <c>_orientation_sort_batches</c>、<c>_orientation_sort_reports</c>、
     /// <c>_extension_sort_results</c>，用户一打开素材盘就看到三个下划线垃圾夹。
     /// 现在统一按“根路径哈希”索引到本机应用数据目录，素材目录里只剩原件与定版归类夹，
-    /// 而一键撤销 / CSV 报告 / 运行日志仍然照常工作（记录内容与校验逻辑一字未改）。</para>
+    /// 而一键撤销 / MD 与 JSON 报告 / 运行日志仍然照常工作（记录内容与校验逻辑一字未改）。</para>
     ///
     /// <para><b>rootKey</b>：对规范化后的素材根做 SHA-256，取前 16 位小写 hex。
     /// 同一根永远得到同一个目录；不同根互不覆盖。用哈希而不是路径名，是因为根名可能是中文、
@@ -148,7 +148,7 @@ namespace MediaTools.Modules.Sorter
         /// <summary>整理清单（可撤销批次）目录。</summary>
         public static string Batches(string root) => StateDirectory(root, "batches");
 
-        /// <summary>逐文件 CSV 报告目录。</summary>
+        /// <summary>逐文件报告目录。</summary>
         public static string Reports(string root) => StateDirectory(root, "reports");
 
         /// <summary>快速模式位置记录目录。</summary>
