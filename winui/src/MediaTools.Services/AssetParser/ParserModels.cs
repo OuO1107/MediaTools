@@ -167,6 +167,10 @@ public sealed class ParserMediaItem : INotifyPropertyChanged
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string GroupKey { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CoverGroupId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CoverGroupScope { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Url { get; set; } = string.Empty;
     public string ThumbnailUrl { get; set; } = string.Empty;

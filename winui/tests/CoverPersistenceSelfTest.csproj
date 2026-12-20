@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
+    <Compile Include="../src/MediaTools.WinUI/Pages/AssetParserQueueCoordinator.cs" Link="AssetParserQueueCoordinator.cs" />
+    <Compile Include="CoverPersistenceSelfTest.cs" />
+  </ItemGroup>
+</Project>

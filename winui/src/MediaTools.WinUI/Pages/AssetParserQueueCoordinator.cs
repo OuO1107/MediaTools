@@ -253,6 +253,8 @@ internal sealed class AssetParserQueueCoordinator
                 {
                     Id = item.Id,
                     GroupKey = item.GroupKey,
+                    CoverGroupId = item.CoverGroupId,
+                    CoverGroupScope = item.CoverGroupScope,
                     Name = item.Name,
                     Url = item.Url,
                     ThumbnailUrl = item.ThumbnailUrl,

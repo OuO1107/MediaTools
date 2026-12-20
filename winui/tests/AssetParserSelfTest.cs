@@ -452,6 +452,7 @@ public static class AssetParserSelfTest
             && ParserResponseAdapter.ResolveFallbackThumbnailMap(entry2.MediaItems).Count == 0,
             "不同解析条目之间不得串图借封面");
 
+        // 旧历史无归属字段（只有 videos:0/images:0 序号）：按裁决宁可无封面不许串图，不得再借图
         var legacyEntry = new ParserHistoryEntry
         {
             Id = "entry-legacy",
@@ -462,9 +463,79 @@ public static class AssetParserSelfTest
             }
         };
         Dictionary<string, string> legacyMap = ParserResponseAdapter.ResolveFallbackThumbnailMap(legacyEntry.MediaItems);
-        Check(legacyMap.GetValueOrDefault("视频:videos:0") == "https://media.example.invalid/legacy-orig.jpg",
-            "旧历史无 ID 条目按条目内根集合解析出同组高清图片封面");
-        Console.WriteLine($"INFO VideoCoverFallback case=legacy_history entry={legacyEntry.Id} display={legacyMap["视频:videos:0"]}");
+        Check(!legacyMap.ContainsKey("视频:videos:0"),
+            "旧历史只有 videos:0/images:0 序号且无归属字段时不得借图");
+        Console.WriteLine($"INFO VideoCoverFallback case=legacy_history entry={legacyEntry.Id} display=<none>");
+
+        // 旧历史 videos:A / images:A 缺持久化字段时，不凭跨集合名称猜测重配
+        var legacySameNamedNoScope = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "videos:A", Type = "视频", Url = "https://media.example.invalid/old-same-a.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "images:A", Type = "图片", Url = "https://media.example.invalid/old-same-a.jpg", ThumbnailUrl = "https://media.example.invalid/old-same-a.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(legacySameNamedNoScope).Count == 0,
+            "旧历史 videos:A 与 images:A 缺少持久化归属字段时不得跨集合猜借");
+
+        // 新记录持久化往返：A/B 显式异组、a/id:a 碰撞、A 图无效、无 ID 根集合正例与矛盾字段拦截
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "持久化异组AB",
+          "videos": [{ "id": "A", "url": "https://media.example.invalid/pers-a.mp4" }],
+          "images": [{ "id": "B", "url": "https://media.example.invalid/pers-b.jpg", "quality": "原图" }]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            string json = JsonSerializer.Serialize(parsed.MediaItems);
+            List<ParserMediaItem> reloaded = JsonSerializer.Deserialize<List<ParserMediaItem>>(json)!;
+            ParserMediaItem vA = reloaded.Single(item => item.Type == "视频");
+            Check(vA.CoverGroupScope == ParserResponseAdapter.CoverScopeRootId && vA.CoverGroupId == "A",
+                "序列化往返保留视频显式封面归属 A");
+            Check(!ParserResponseAdapter.ResolveFallbackThumbnailMap(reloaded).ContainsKey(ParserResponseAdapter.GetResultGroupKey(vA)),
+                "持久化重载后视频 A 仍不得借用图片 B");
+        }
+
+        using (JsonDocument doc = JsonDocument.Parse("""
+        {
+          "title": "持久化无ID根集合正例",
+          "videos": [{ "url": "https://media.example.invalid/pers-root.mp4" }],
+          "images": [
+            { "url": "https://media.example.invalid/pers-root-low.jpg", "quality": "360p" },
+            { "url": "https://media.example.invalid/pers-root-hd.jpg", "quality": "1080p" }
+          ]
+        }
+        """))
+        {
+            ParserParseResult parsed = ParserResponseAdapter.Parse(doc.RootElement);
+            string json = JsonSerializer.Serialize(parsed.MediaItems);
+            List<ParserMediaItem> reloaded = JsonSerializer.Deserialize<List<ParserMediaItem>>(json)!;
+            ParserMediaItem vRoot = reloaded.Single(item => item.Type == "视频");
+            vRoot.ThumbnailUrl = string.Empty;
+            Dictionary<string, string> reloadedFallback = ParserResponseAdapter.ResolveFallbackThumbnailMap(reloaded);
+            Check(vRoot.CoverGroupScope == ParserResponseAdapter.CoverScopeRoot && vRoot.CoverGroupId is null,
+                "序列化往返保留新记录未标号根集合标记");
+            Check(reloadedFallback.GetValueOrDefault(ParserResponseAdapter.GetResultGroupKey(vRoot)) == "https://media.example.invalid/pers-root-hd.jpg",
+                "明确同一根集合无 ID 新记录重载后仍回退到高清图片");
+        }
+
+        var corruptScopeItems = new List<ParserMediaItem>
+        {
+            new() { GroupKey = "videos:0", CoverGroupScope = ParserResponseAdapter.CoverScopeRoot, CoverGroupId = "A", Type = "视频", Url = "https://media.example.invalid/corrupt.mp4", ThumbnailUrl = string.Empty },
+            new() { GroupKey = "images:0", CoverGroupScope = ParserResponseAdapter.CoverScopeRoot, Type = "图片", Url = "https://media.example.invalid/corrupt.jpg", ThumbnailUrl = "https://media.example.invalid/corrupt.jpg" }
+        };
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(corruptScopeItems).Count == 0,
+            "CoverGroupScope 与 CoverGroupId 矛盾时按归属不明拒绝借图");
+
+        var legacyRawJson = """[{"Id":"v1","GroupKey":"videos:0","Type":"视频","Url":"https://media.example.invalid/old0.mp4","ThumbnailUrl":""},{"Id":"i1","GroupKey":"images:0","Type":"图片","Url":"https://media.example.invalid/old0.jpg","ThumbnailUrl":"https://media.example.invalid/old0.jpg"}]""";
+        List<ParserMediaItem> legacyDeserialized = JsonSerializer.Deserialize<List<ParserMediaItem>>(legacyRawJson)!;
+        Check(legacyDeserialized.All(item => item.CoverGroupScope is null && item.CoverGroupId is null),
+            "缺字段旧记录反序列化后不伪造归属字段");
+        Check(ParserResponseAdapter.ResolveFallbackThumbnailMap(legacyDeserialized).Count == 0,
+            "缺字段旧记录反序列化后不借图");
+        string reserializedLegacy = JsonSerializer.Serialize(legacyDeserialized);
+        Check(!reserializedLegacy.Contains("CoverGroupScope", StringComparison.Ordinal)
+            && !reserializedLegacy.Contains("CoverGroupId", StringComparison.Ordinal),
+            "缺字段旧记录再次序列化不写入空归属字段");
 
         var legacyDisjoint = new List<ParserMediaItem>
         {
