@@ -17,7 +17,7 @@ public sealed class MpvSoftwarePlayer : IAsyncDisposable
     public static MpvSoftwarePlayer Open(string dllPath, string path, int width, int height, long positionMs, CancellationToken token)
     {
         var api=new Api(dllPath); IntPtr h=api.Create(); if(h==IntPtr.Zero) throw new InvalidDataException("mpv_create 失败");
-        try { api.SetOption(h,"vo","libmpv");api.SetOption(h,"hwdec","auto-safe");api.SetOption(h,"keep-open","yes"); if(api.Initialize(h)<0) throw new InvalidDataException("mpv_initialize 失败");
+        try { api.SetOption(h,"vo","libmpv");api.SetOption(h,"gpu-api","d3d11");api.SetOption(h,"hwdec","d3d11va-copy");api.SetOption(h,"hwdec-codecs","hevc");api.SetOption(h,"keep-open","yes"); if(api.Initialize(h)<0) throw new InvalidDataException("mpv_initialize 失败");
             api.Command(h,"loadfile",path,"replace"); if(positionMs>0) api.Command(h,"seek",(positionMs/1000d).ToString(System.Globalization.CultureInfo.InvariantCulture),"absolute");
             using var type=new Utf8("sw"); var p=new Param[]{new(){Type=1,Data=type.Pointer},new(){Type=0,Data=IntPtr.Zero}}; IntPtr ctx=api.RenderCreate(h,p); if(ctx==IntPtr.Zero) throw new InvalidDataException("mpv_render_context_create 失败");
             return new MpvSoftwarePlayer(api,h,ctx,width,height);
