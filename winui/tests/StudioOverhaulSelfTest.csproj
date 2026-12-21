@@ -10,6 +10,7 @@
     <Compile Include="../src/MediaTools.Windows/BossKeyProtocol.cs;../src/MediaTools.Windows/BossKeyPreferences.cs" Link="BossKey/%(Filename)%(Extension)"/>
     <Compile Include="../src/MediaTools.WinUI/Ingest/*.cs" Link="Ingest/%(Filename)%(Extension)"/>
     <Compile Include="../src/MediaTools.WinUI/Settings/WinUiSettings.cs;../src/MediaTools.WinUI/Settings/AccentColorSettings.cs;../src/MediaTools.WinUI/Settings/SettingsService.cs;../src/MediaTools.WinUI/Settings/JsonSettingsStore.cs" Link="Settings/%(Filename)%(Extension)"/>
+    <Compile Include="../src/MediaTools.WinUI/Settings/UiFontCatalog.cs" Link="Settings/UiFontCatalog.cs"/>
     <Compile Include="../src/MediaTools.WinUI/Pages/TimelinePageSupport.cs" Link="TimelinePageSupport.cs"/>
     <Compile Include="../src/MediaTools.WinUI/Pages/SorterPageSupport.cs" Link="SorterPageSupport.cs"/>
     <Compile Include="../src/MediaTools.WinUI/Win2D/CategoryBlockProjection.cs" Link="CategoryBlockProjection.cs"/>
