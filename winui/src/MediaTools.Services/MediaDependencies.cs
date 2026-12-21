@@ -154,6 +154,12 @@ public static class MediaDependencies
         {
             if (tool.Kind.Equals("executable", StringComparison.OrdinalIgnoreCase)
                 || tool.Kind.Equals("range-entry", StringComparison.OrdinalIgnoreCase)) return ReadExecutableVersion(tool, fullPath);
+            if (tool.Id.Equals("mpv", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!MediaTools.Services.Lut.MpvRuntimeProbe.TryLoad(fullPath, out string reason))
+                    throw new InvalidDataException(reason);
+                return tool.Version;
+            }
             if (tool.Kind.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase))
             {
                 IntPtr library = NativeLibrary.Load(fullPath);

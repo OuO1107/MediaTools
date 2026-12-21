@@ -191,15 +191,17 @@ namespace MediaTools.WinUI.Pages
             MediaTools.Core.Logging.AppLog.Info("LUT.MPV", $"预热：ready={ready} path={path ?? "<none>"} reason={reason}");
         }
 
-        private void OnPreviewBackendChanged(object sender, SelectionChangedEventArgs args)
+        private async void OnPreviewBackendChanged(object sender, SelectionChangedEventArgs args)
         {
             if (_settings is null || PreviewBackendBox is null) return;
             if (PreviewBackendBox.SelectedItem is ComboBoxItem item && item.Tag is string tag)
                 _previewBackend = tag;
             if (_previewBackend == "mpv")
             {
+                if (!await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "mpv"))
+                    _previewBackend = "ffmpeg";
                 bool ready = MpvRuntimeProbe.TryLoad(_settings.Snapshot.Tools.MpvPath, out string reason);
-                PreviewBackendStatusText.Text = ready ? "MPV 已加载 · 同进程" : "MPV 不可用 · 已回退 FFmpeg";
+                PreviewBackendStatusText.Text = ready && _previewBackend == "mpv" ? "MPV 已加载 · 同进程" : "MPV 不可用 · 已回退 FFmpeg";
                 if (!ready) _previewBackend = "ffmpeg";
             }
             else PreviewBackendStatusText.Text = "FFmpeg · 外部解码进程";
@@ -868,6 +870,19 @@ namespace MediaTools.WinUI.Pages
             finally { if (_probeOperation == source) _probeOperation = null; }
         }
 
+        private void SetPreviewBackendStatus(string text)
+        {
+            if (DispatcherQueue.HasThreadAccess)
+            {
+                if (_active) PreviewBackendStatusText.Text = text;
+                return;
+            }
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_active) PreviewBackendStatusText.Text = text;
+            });
+        }
+
         private async IAsyncEnumerable<LutVideoFrame> PlaySelectedAsync(long start, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token, LutBufferPool pool, Func<long?>? audioClock)
         {
             if (_previewBackend == "mpv")
@@ -876,13 +891,19 @@ namespace MediaTools.WinUI.Pages
                 if (!MpvRuntimeProbe.TryLoad(mpvPath, out string reason)) throw new InvalidDataException(reason);
                 await using var player = MpvSoftwarePlayer.Open(mpvPath!, _videoPath, 1920, 1080, start, token);
                 _mpvPlayer = player;
-                PreviewBackendStatusText.Text = $"MPV · hwdec-current={player.HwdecCurrent} · vo={player.VideoOutput}";
+                string lastStatus = $"MPV · hwdec-current={player.HwdecCurrent} · vo={player.VideoOutput}";
+                SetPreviewBackendStatus(lastStatus);
                 try
                 {
                     while (!token.IsCancellationRequested)
                     {
                         if (!player.Render()) throw new InvalidDataException("MPV render_context_render 失败。");
-                        PreviewBackendStatusText.Text = $"MPV · hwdec-current={player.HwdecCurrent} · vo={player.VideoOutput}";
+                        string currentStatus = $"MPV · hwdec-current={player.HwdecCurrent} · vo={player.VideoOutput}";
+                        if (!string.Equals(lastStatus, currentStatus, StringComparison.Ordinal))
+                        {
+                            lastStatus = currentStatus;
+                            SetPreviewBackendStatus(currentStatus);
+                        }
                         byte[] pixels = player.CopyPixels();
                         yield return new LutVideoFrame(pixels, 1920, 1080, player.PositionMs);
                         await Task.Delay(16, token).ConfigureAwait(false);
