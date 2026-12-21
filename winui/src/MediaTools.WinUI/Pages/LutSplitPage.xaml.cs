@@ -62,6 +62,7 @@ namespace MediaTools.WinUI.Pages
         private bool _videoHasAudio;
         private bool _playing;
         private LutAudioPreview? _audioPreview;
+        private MpvSoftwarePlayer? _mpvPlayer;
         private LutBufferPool? _playbackPool;
         private bool _updatingPosition;
         private long _previewVersion;
@@ -866,6 +867,31 @@ namespace MediaTools.WinUI.Pages
             finally { if (_probeOperation == source) _probeOperation = null; }
         }
 
+        private async IAsyncEnumerable<LutVideoFrame> PlaySelectedAsync(long start, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token, LutBufferPool pool, Func<long?>? audioClock)
+        {
+            if (_previewBackend == "mpv")
+            {
+                string? mpvPath = _settings.Snapshot.Tools.MpvPath;
+                if (!MpvRuntimeProbe.TryLoad(mpvPath, out string reason)) throw new InvalidDataException(reason);
+                await using var player = MpvSoftwarePlayer.Open(mpvPath!, _videoPath, 1920, 1080, start, token);
+                _mpvPlayer = player;
+                PreviewBackendStatusText.Text = $"MPV · hwdec-current={player.HwdecCurrent} · vo={player.VideoOutput}";
+                try
+                {
+                    while (!token.IsCancellationRequested)
+                    {
+                        if (!player.Render()) throw new InvalidDataException("MPV render_context_render 失败。");
+                        byte[] pixels = player.CopyPixels();
+                        yield return new LutVideoFrame(pixels, 1920, 1080, player.PositionMs);
+                        await Task.Delay(16, token).ConfigureAwait(false);
+                    }
+                }
+                finally { _mpvPlayer = null; }
+                yield break;
+            }
+            await foreach (var frame in LutVideoPreview.PlayAsync(_ffmpeg!.Path, _videoPath, start, token, audioClockMs: audioClock, bufferPool: pool).ConfigureAwait(false)) yield return frame;
+        }
+
         private long MaximumPosition => Math.Max(0,
             _durationMilliseconds - Math.Max(3 * VideoStepMilliseconds, LutFrameExtraction.TailMarginMilliseconds));
 
@@ -889,8 +915,8 @@ namespace MediaTools.WinUI.Pages
             {
                 using var shellTask = Shell?.Tasks.Begin("lut", "播放参考视频");
                 long start = _positionMilliseconds >= MaximumPosition ? 0 : _positionMilliseconds;
-                await foreach (var frame in LutVideoPreview.PlayAsync(_ffmpeg.Path, _videoPath, start, playback.Token,
-                    audioClockMs: () => audio?.TryGetPositionMs(), bufferPool: pool))
+                await foreach (var frame in PlaySelectedAsync(start, playback.Token, pool,
+                    audioClock: () => audio?.TryGetPositionMs()))
                 {
                     // 所有权转移点 1：PlayAsync yield 后 pooled frame 归本循环。立即建立 LutFrameDelivery（初始引用 1）。
                     // 在调用 PresentFrameAsync 之前若取消/抛异常/音频启动失败/取消检查抛出，finally 中 delivery.Complete()
@@ -937,7 +963,14 @@ namespace MediaTools.WinUI.Pages
             catch (OperationCanceledException) when (playback.IsCancellationRequested) { }
             catch (Exception error)
             {
-                if (_active && playback == _playbackOperation) ShowError("视频播放失败", error.Message);
+                if (_active && playback == _playbackOperation && _previewBackend == "mpv")
+                {
+                    _previewBackend = "ffmpeg";
+                    PreviewBackendStatusText.Text = "MPV 播放失败 · 已自动回退 FFmpeg";
+                    MediaTools.Core.Logging.AppLog.Warn("LUT.MPV", "播放失败，自动回退 FFmpeg", error);
+                    QueuePreview();
+                }
+                else if (_active && playback == _playbackOperation) ShowError("视频播放失败", error.Message);
             }
             finally
             {
