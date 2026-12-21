@@ -63,6 +63,7 @@ public sealed class MediaToolFileDefinition
 public static class MediaDependencies
 {
     private const long MaximumDownloadBytes = 256L * 1024 * 1024;
+    private const long MaximumArchiveDictionaryBytes = 128L * 1024 * 1024;
     private static readonly Lazy<IReadOnlyList<MediaToolDefinition>> CatalogValue = new(LoadCatalog);
     private static readonly HttpClient Client = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All })
     {
@@ -268,6 +269,8 @@ public static class MediaDependencies
             if (Path.GetExtension(stagedPackage).Equals(".7z", StringComparison.OrdinalIgnoreCase)
                 || tool.DownloadUrl.EndsWith(".7z", StringComparison.OrdinalIgnoreCase))
             {
+                DictionarySizeLimits.Lzma = Math.Max(DictionarySizeLimits.Lzma, MaximumArchiveDictionaryBytes);
+                DictionarySizeLimits.Lzma2 = Math.Max(DictionarySizeLimits.Lzma2, MaximumArchiveDictionaryBytes);
                 using var archive7 = ArchiveFactory.OpenArchive(stagedPackage);
                 foreach ((string fileName, string entryPath, string sha256) in files)
                 {

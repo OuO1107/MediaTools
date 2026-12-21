@@ -279,15 +279,15 @@ public sealed partial class LutSplitPage
         Grid.SetRow(HoldOriginalButton, narrow ? 1 : 0);
         Grid.SetColumn(HoldOriginalButton, 2);
 
-        // 底部播控条极窄屏折行：常规与窄窗（含 740）单行完整展示时间线；≤620 时把状态文本折到次行避免挤压进度条。
-        bool ultraNarrow = width <= 620;
-        FooterBar.RowSpacing = ultraNarrow ? 4 : 0;
-        Grid.SetColumnSpan(VideoTransport, ultraNarrow ? 2 : 1);
-        Grid.SetColumnSpan(StaticFootHint, ultraNarrow ? 2 : 1);
-        Grid.SetRow(RenderMsText, ultraNarrow ? 1 : 0);
-        Grid.SetColumn(RenderMsText, ultraNarrow ? 0 : 1);
-        Grid.SetColumnSpan(RenderMsText, ultraNarrow ? 2 : 1);
-        RenderMsText.HorizontalAlignment = ultraNarrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        // 底部播控条：窄窗把后端状态整体折到次行，时间线、时间码与按钮仍占满第一行。
+        bool wrapFooterTelemetry = width <= 1000;
+        FooterBar.RowSpacing = wrapFooterTelemetry ? 4 : 0;
+        Grid.SetColumnSpan(VideoTransport, wrapFooterTelemetry ? 2 : 1);
+        Grid.SetColumnSpan(StaticFootHint, wrapFooterTelemetry ? 2 : 1);
+        Grid.SetRow(FooterTelemetry, wrapFooterTelemetry ? 1 : 0);
+        Grid.SetColumn(FooterTelemetry, wrapFooterTelemetry ? 0 : 1);
+        Grid.SetColumnSpan(FooterTelemetry, wrapFooterTelemetry ? 2 : 1);
+        FooterTelemetry.HorizontalAlignment = wrapFooterTelemetry ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
 
         UpdateWipe();
     }
