@@ -1,8 +1,10 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -30,6 +32,10 @@ namespace MediaTools.WinUI.Pages
         private bool _bringToolsIntoView;
         private bool _updatingAccentControls;
         private bool _hasAccentPreview;
+        private bool _updatingFontControls;
+        private bool _fontDialogOpen;
+        private bool _fontsLoaded;
+        private IReadOnlyList<UiFontOption> _uiFonts = Array.Empty<UiFontOption>();
         private readonly App _app;
         private readonly SettingsService _settings;
 
@@ -67,6 +73,8 @@ namespace MediaTools.WinUI.Pages
             SettingsLocation.Text = _settings.FilePath ?? "本地设置目录不可用。";
             VersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
             CurrentVersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
+            HeaderVersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
+            UpdateHeaderTime();
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) UpdateCard.Visibility = Visibility.Collapsed;
             SizeChanged += (_, _) => ApplyPageLayout();
             Loaded += OnPageLoaded;
@@ -119,6 +127,7 @@ namespace MediaTools.WinUI.Pages
             {
                 global::MediaTools.Core.Logging.AppLog.Info("Settings", "设置页 Loaded 开始。");
                 ApplyPageLayout();
+                await InitializeUiFontPickerAsync();
                 bool runGpuProbe = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                     || string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_SETTINGS_GPU_PROBE"), "1", StringComparison.Ordinal);
                 if (runGpuProbe)
@@ -179,8 +188,15 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
+        private void UpdateHeaderTime()
+        {
+            if (HeaderTimeText is not null)
+                HeaderTimeText.Text = "· " + DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss");
+        }
+
         private void ShowSavedSettings(bool refreshTools = true)
         {
+            UpdateHeaderTime();
             _updating = true;
             try
             {
@@ -234,6 +250,7 @@ namespace MediaTools.WinUI.Pages
                 }
                 else if (refreshTools) RenderToolCards();
                 ShowAccentSettings(saved);
+                SyncUiFontSelection(saved.UiFontFamily);
                 ShowWorkspaceOverview(saved);
             }
             finally { _updating = false; }
@@ -295,6 +312,161 @@ namespace MediaTools.WinUI.Pages
         }
 
         private void OnOpenShortcutsFromSettings(object sender, RoutedEventArgs args) => Shell?.OpenShortcuts();
+
+        private async Task InitializeUiFontPickerAsync()
+        {
+            if (_fontsLoaded)
+            {
+                SyncUiFontSelection(_settings.Snapshot.UiFontFamily);
+                return;
+            }
+            _updatingFontControls = true;
+            UiFontComboBox.IsEnabled = false;
+            try
+            {
+                IReadOnlyList<UiFontOption> installed = await Task.Run(UiFontCatalog.EnumerateSystemFonts);
+                var items = new List<UiFontOption>(installed.Count + 1)
+                {
+                    new(UiFontCatalog.DefaultFontId, UiFontCatalog.DefaultDisplayName, Array.Empty<int>())
+                };
+                items.AddRange(installed);
+                _uiFonts = items;
+                UiFontComboBox.ItemsSource = _uiFonts;
+                _fontsLoaded = true;
+                SyncUiFontSelection(_settings.Snapshot.UiFontFamily);
+            }
+            catch (Exception error)
+            {
+                _app.ReportRuntimeFailure("读取系统已安装字体失败。", error);
+                UiFontStatus.Text = "字体列表暂不可用：" + error.Message;
+            }
+            finally
+            {
+                _updatingFontControls = false;
+                UiFontComboBox.IsEnabled = _settings.CanSave;
+            }
+        }
+
+        private void SyncUiFontSelection(string savedFontFamily)
+        {
+            if (UiFontComboBox is null || UiFontStatus is null) return;
+            bool wasUpdating = _updatingFontControls;
+            _updatingFontControls = true;
+            try
+            {
+                string saved = UiFontCatalog.NormalizeFontFamily(savedFontFamily);
+                if (_fontsLoaded && _uiFonts.Count > 0)
+                {
+                    UiFontOption? match = saved.Length == 0
+                        ? _uiFonts[0]
+                        : UiFontCatalog.FindFamily(_uiFonts, saved);
+                    if (match is not null)
+                    {
+                        UiFontComboBox.SelectedItem = match;
+                    }
+                    else
+                    {
+                        UiFontComboBox.SelectedItem = _uiFonts[0];
+                    }
+                }
+                UpdateUiFontStatus(saved);
+            }
+            finally { _updatingFontControls = wasUpdating; }
+        }
+
+        private void UpdateUiFontStatus(string savedFontFamily)
+        {
+            string active = UiFontRuntime.ActiveFontFamily;
+            string saved = UiFontCatalog.NormalizeFontFamily(savedFontFamily);
+            string activeLabel = UiFontRuntime.HasCustomFont && UiFontRuntime.ActiveFontOption is not null
+                ? $"{UiFontRuntime.ActiveFontOption.DisplayName} · {UiFontCatalog.FormatWeightSummary(UiFontRuntime.ActiveFontOption)}"
+                : UiFontCatalog.DefaultDisplayName;
+            if (!string.Equals(active, saved, StringComparison.OrdinalIgnoreCase))
+            {
+                UiFontOption? pendingOpt = saved.Length == 0 ? null : UiFontCatalog.FindFamily(_uiFonts, saved);
+                string pendingName = saved.Length == 0 ? UiFontCatalog.DefaultDisplayName : (pendingOpt?.DisplayName ?? saved);
+                string pendingWeights = pendingOpt is null ? string.Empty : $"（{UiFontCatalog.FormatWeightSummary(pendingOpt)}）";
+                UiFontStatus.Text = $"当前：{activeLabel} · 下次启动生效：{pendingName}{pendingWeights}";
+            }
+            else
+            {
+                UiFontStatus.Text = $"当前：{activeLabel}";
+            }
+        }
+
+        private async void OnUiFontSelectionChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (_updating || _updatingFontControls || _fontDialogOpen || !_fontsLoaded || !_settings.CanSave) return;
+            if (UiFontComboBox.SelectedItem is not UiFontOption selected) return;
+            string target = UiFontCatalog.NormalizeFontFamily(selected.FamilyName);
+            string previousSaved = UiFontCatalog.NormalizeFontFamily(_settings.Snapshot.UiFontFamily);
+            if (string.Equals(target, previousSaved, StringComparison.OrdinalIgnoreCase)) return;
+
+            bool savedOk = SaveSettings(candidate => candidate.UiFontFamily = target, immediate: true);
+            if (!savedOk)
+            {
+                SyncUiFontSelection(previousSaved);
+                return;
+            }
+            UpdateUiFontStatus(target);
+
+            // 若所选字体与当前运行字体完全一致（例如改回系统默认后未重启），无需再弹重启确认框。
+            if (string.Equals(target, UiFontRuntime.ActiveFontFamily, StringComparison.OrdinalIgnoreCase))
+            {
+                Shell?.ShowToast("已恢复当前界面字体设置");
+                return;
+            }
+
+            await PromptRestartForFontAsync(selected);
+        }
+
+        private async Task PromptRestartForFontAsync(UiFontOption selected)
+        {
+            if (_fontDialogOpen || XamlRoot is null) return;
+            _fontDialogOpen = true;
+            try
+            {
+                string weightLine = selected.IsDefault
+                    ? "将恢复使用 Windows 系统默认字体与字重。"
+                    : UiFontCatalog.FormatWeightSummary(selected);
+                string dialogStamp = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                string dialogVersion = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = ActualTheme,
+                    Title = "重启以应用界面字体",
+                    Content = new TextBlock
+                    {
+                        Text = $"已选择：{selected.DisplayName}\n{weightLine}\n\n选择“确认重启”将保存设置并重启应用，立即生效；选择“稍后重启”将保持当前界面不变，下次启动时加载。\n\nMediaTools {dialogVersion} · {dialogStamp}",
+                        TextWrapping = TextWrapping.Wrap,
+                        MaxWidth = 380
+                    },
+                    PrimaryButtonText = "确认重启",
+                    SecondaryButtonText = "稍后重启",
+                    DefaultButton = ContentDialogButton.Primary
+                };
+                ContentDialogResult result = await dialog.ShowAsync();
+                if (result == ContentDialogResult.Primary)
+                {
+                    if (Shell is { } shell)
+                        await shell.RequestRestartAsync();
+                }
+                else
+                {
+                    Shell?.ShowToast("字体设置已保存，将在下次启动时生效");
+                }
+            }
+            catch (Exception error)
+            {
+                _app.ReportRuntimeFailure("显示字体重启确认框失败，设置已保存；请稍后手动重启。", error);
+                Shell?.ShowToast("字体设置已保存，将在下次启动时生效");
+            }
+            finally
+            {
+                _fontDialogOpen = false;
+            }
+        }
 
         internal void SyncThemeSelection(string mode)
         {

@@ -72,7 +72,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
         <StackPanel Spacing="3">
           <TextBlock x:Name="DateText" Style="{StaticResource HomeLabel}" />
-          <TextBlock x:Name="Greeting" FontSize="26" CharacterSpacing="-24" LineHeight="30" LineStackingStrategy="BlockLineHeight" FontWeight="SemiBold" FontFamily="{StaticResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"><Run x:Name="GreetingWord" /><Run Text="，" Foreground="{ThemeResource StudioTextMutedBrush}" /><Run Text="从哪一步开始" /><Run Text="？" Foreground="{ThemeResource StudioTextMutedBrush}" /></TextBlock>
+          <TextBlock x:Name="Greeting" FontSize="26" CharacterSpacing="-24" LineHeight="30" LineStackingStrategy="BlockLineHeight" FontWeight="SemiBold" FontFamily="{ThemeResource StudioDisplayFontFamily}" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"><Run x:Name="GreetingWord" /><Run Text="，" Foreground="{ThemeResource StudioTextMutedBrush}" /><Run Text="从哪一步开始" /><Run Text="？" Foreground="{ThemeResource StudioTextMutedBrush}" /></TextBlock>
         </StackPanel>
         <StackPanel x:Name="ClockPanel" Grid.Column="1" VerticalAlignment="Bottom" Spacing="2">
           <TextBlock x:Name="ClockText" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="18" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextPrimaryBrush}" />

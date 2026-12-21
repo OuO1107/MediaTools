@@ -76,6 +76,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     void IStudioShellHost.OpenShortcuts() => OpenShortcuts();
     void IStudioShellHost.SetUpdateAvailable(bool available) => SetUpdateAvailable(available);
     void IStudioShellHost.SetUpdateInstalling(bool value) => SetUpdateInstalling(value);
+    System.Threading.Tasks.Task<bool> IStudioShellHost.RequestRestartAsync() => RequestRestartAsync();
     void IStudioShellHost.CloseForExit() => CloseForExit();
     private App Host => (App)Application.Current;
 
@@ -170,6 +171,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         // 高对比度与动画开关改为 UI 线程 2s 轮询（Win32 SPI），不再订阅 WinRT 事件。
         _appearanceTimer.Start();
         Host.OnShellReady(this);
+        if (Settings.UiFontRuntime.HasCustomFont) Settings.UiFontRuntime.ApplyWeightsToTree(ShellRoot);
         _ = Updates.StartAutomaticCheckAsync();
         if (Host.Settings.LoadError is string error) ShowToast(error, ToastSeverity.Error);
         if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && MediaTools.Windows.BossKey.BossKeyNative.IsElevated())
@@ -300,6 +302,12 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             current.Loaded -= OnPageVisualsLoaded;
             current.Loaded += OnPageVisualsLoaded;
             if (current.IsLoaded) OnPageVisualsLoaded(current, new RoutedEventArgs());
+            if (Settings.UiFontRuntime.HasCustomFont)
+            {
+                current.Loaded -= OnPageFontWeightsLoaded;
+                current.Loaded += OnPageFontWeightsLoaded;
+                if (current.IsLoaded) Settings.UiFontRuntime.ApplyWeightsToTree(current);
+            }
         }
         double milliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(_navigationStarted).TotalMilliseconds;
         StartupTrace.Mark("duration=" + milliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "ms Studio.Navigated " + page);
@@ -625,6 +633,115 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         }
         _readyToClose = true;
         Close();
+    }
+
+    private void OnPageFontWeightsLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is Page page)
+        {
+            page.Loaded -= OnPageFontWeightsLoaded;
+            Settings.UiFontRuntime.ApplyWeightsToTree(page);
+        }
+    }
+
+    internal async System.Threading.Tasks.Task<bool> RequestRestartAsync()
+    {
+        if (_draining || _isClosed || _updateInstalling) return false;
+        if (Tasks.Snapshot.Length > 0)
+        {
+            ShowToast("仍有后台任务正在运行，请等待结束后再重启。", ToastSeverity.Warning);
+            return false;
+        }
+        using var reservation = Tasks.TryReserveInstallation();
+        if (reservation is null)
+        {
+            ShowToast("仍有后台任务正在运行，请等待结束后再重启。", ToastSeverity.Warning);
+            return false;
+        }
+        SetUpdateInstalling(true);
+        bool launchingExit = false;
+        try
+        {
+            if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                await Updates.RestoreHiddenWindowsAsync(default);
+                await Updates.StopBossKeyAgentAsync(default);
+            }
+            if (Tasks.Snapshot.Length > 0)
+            {
+                ShowToast("检测到新的后台任务，请等待结束后再重启。", ToastSeverity.Warning);
+                return false;
+            }
+            SaveShellPreferences();
+            await Host.Settings.FlushAsync();
+            MediaTools.Core.Logging.AppLog.Flush();
+
+            string? executable = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(executable) || !System.IO.File.Exists(executable))
+                throw new System.InvalidOperationException("无法确定当前程序路径。");
+            string installDir = System.IO.Path.GetDirectoryName(executable) ?? AppContext.BaseDirectory;
+            string[] relaunchArgs = Settings.UiFontCatalog.ResolveRelaunchArgs(Environment.GetCommandLineArgs());
+            using var current = System.Diagnostics.Process.GetCurrentProcess();
+            string ticks = current.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            string launcher = System.IO.Path.Combine(installDir, "素材工作台.exe");
+            System.Diagnostics.ProcessStartInfo start;
+            if (System.IO.File.Exists(launcher))
+            {
+                start = new System.Diagnostics.ProcessStartInfo(launcher)
+                {
+                    WorkingDirectory = installDir,
+                    UseShellExecute = false
+                };
+                start.ArgumentList.Add("--wait-relaunch");
+                start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                start.ArgumentList.Add(ticks);
+                foreach (string arg in relaunchArgs) start.ArgumentList.Add(arg);
+            }
+            else
+            {
+                string pwsh = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7", "pwsh.exe");
+                if (!System.IO.File.Exists(pwsh))
+                    pwsh = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+                string escapedExe = executable.Replace("'", "''");
+                string escapedDir = installDir.Replace("'", "''");
+                string argArray = string.Join(",", relaunchArgs.Select(a => "'" + a.Replace("'", "''") + "'"));
+                string command =
+                    $"$p = Get-Process -Id {Environment.ProcessId} -ErrorAction SilentlyContinue; " +
+                    $"if ($p -and $p.StartTime.ToUniversalTime().Ticks -eq {ticks}) {{ if (-not $p.WaitForExit(45000)) {{ exit 3 }} }}; " +
+                    "Start-Sleep -Milliseconds 150; " +
+                    $"Start-Process -FilePath '{escapedExe}' -WorkingDirectory '{escapedDir}' -ArgumentList @({argArray})";
+                start = new System.Diagnostics.ProcessStartInfo(pwsh)
+                {
+                    WorkingDirectory = installDir,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+                };
+                start.ArgumentList.Add("-NoProfile");
+                start.ArgumentList.Add("-NonInteractive");
+                start.ArgumentList.Add("-WindowStyle");
+                start.ArgumentList.Add("Hidden");
+                start.ArgumentList.Add("-Command");
+                start.ArgumentList.Add(command);
+            }
+            using var helper = System.Diagnostics.Process.Start(start)
+                ?? throw new System.InvalidOperationException("无法启动重启辅助进程。");
+            StartupTrace.Mark("Studio.Restart.requested helperPid=" + helper.Id);
+            launchingExit = true;
+            CloseForExit();
+            return true;
+        }
+        catch (Exception error)
+        {
+            Host.ReportRuntimeFailure("自动重启失败，字体设置已保存；请手动关闭并重新打开。", error);
+            ShowToast("自动重启失败，请手动重新打开应用。", ToastSeverity.Error, error.Message);
+            return false;
+        }
+        finally
+        {
+            if (!launchingExit) SetUpdateInstalling(false);
+        }
     }
     internal void ShowFromTray()
     {

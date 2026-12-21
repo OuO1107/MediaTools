@@ -874,20 +874,20 @@
 
   <!-- 公共排版、容器与图标钮样式（收口原 Stage3Controls 与跨页重复私有样式） -->
   <Style x:Key="StudioSectionLabelStyle" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{StaticResource StudioTextFontFamily}" />
+    <Setter Property="FontFamily" Value="{ThemeResource StudioTextFontFamily}" />
     <Setter Property="FontSize" Value="{StaticResource StudioLabelFontSize}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
   </Style>
   <Style x:Key="StudioCaptionTextStyle" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{StaticResource StudioTextFontFamily}" />
+    <Setter Property="FontFamily" Value="{ThemeResource StudioTextFontFamily}" />
     <Setter Property="FontSize" Value="{StaticResource StudioCaptionFontSize}" />
     <Setter Property="Foreground" Value="{ThemeResource StudioTextSecondaryBrush}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
   <Style x:Key="StudioMonoPathStyle" TargetType="TextBlock" BasedOn="{StaticResource StudioCaptionTextStyle}">
     <Setter Property="IsTextSelectionEnabled" Value="True" />
-    <Setter Property="FontFamily" Value="{StaticResource StudioTextFontFamily}" />
+    <Setter Property="FontFamily" Value="{ThemeResource StudioTextFontFamily}" />
     <Setter Property="Foreground" Value="{ThemeResource StudioTextTertiaryBrush}" />
     <Setter Property="TextWrapping" Value="NoWrap" />
     <Setter Property="TextTrimming" Value="CharacterEllipsis" />

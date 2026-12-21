@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using MediaTools.Windows.BossKey;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -29,6 +30,7 @@ internal interface IStudioShellHost
     void OpenShortcuts();
     void SetUpdateAvailable(bool available);
     void SetUpdateInstalling(bool value);
+    Task<bool> RequestRestartAsync();
     void CloseForExit();
 }
 

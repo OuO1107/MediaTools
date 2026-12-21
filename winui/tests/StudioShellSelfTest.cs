@@ -100,6 +100,7 @@ internal static class StudioShellSelfTest
         Check(!Directory.EnumerateFiles(args[0], ".settings-*").Any(), "失败临时文件清理");
 
         ShellContracts(args.Length > 1 ? args[1] : null);
+        UiFontAndInstallerChecks(args[0], args.Length > 1 ? args[1] : null);
         await DeferredSettingsChecks(args[0]);
         SorterPageSupportSelfTest.Run();
         Console.WriteLine($"PASS_STUDIO_SHELL checks={_checks}; 平台资源替身不代替 WinUI 真机验收");
@@ -384,6 +385,83 @@ internal static class StudioShellSelfTest
             && bossKeyUiCheck.Contains("RenamePresetButton", StringComparison.Ordinal)
             && bossKeyUiCheck.Contains("DeletePresetButton", StringComparison.Ordinal),
             "老板键接线检查覆盖场景管理控件");
+    }
+
+    private static void UiFontAndInstallerChecks(string directory, string? rootHint)
+    {
+        // 最近可用字重匹配（确定性、对称性、边界）
+        var exact = UiFontCatalog.ResolveNearestWeight(600, new[] { 300, 400, 600, 700 });
+        Check(exact.ExactMatch && exact.ResolvedWeight == 600, "字重精确命中 600");
+        var single = UiFontCatalog.ResolveNearestWeight(700, new[] { 400 });
+        Check(!single.ExactMatch && single.ResolvedWeight == 400, "单字重字体 700 回退到 400");
+        var yahei = new[] { 700, 290, 400, 400 };
+        Check(UiFontCatalog.ResolveNearestWeight(300, yahei).ResolvedWeight == 290, "YaHei 300 最近为 290");
+        Check(UiFontCatalog.ResolveNearestWeight(400, yahei).ResolvedWeight == 400, "YaHei 400 精确命中");
+        Check(UiFontCatalog.ResolveNearestWeight(500, yahei).ResolvedWeight == 400, "YaHei 500 最近为 400");
+        Check(UiFontCatalog.ResolveNearestWeight(600, yahei).ResolvedWeight == 700, "YaHei 600 最近为 700");
+        Check(UiFontCatalog.ResolveNearestWeight(400, new[] { 300, 500 }).ResolvedWeight == 300, "等距且 <500 取较细");
+        Check(UiFontCatalog.ResolveNearestWeight(500, new[] { 400, 600 }).ResolvedWeight == 600, "等距且 >=500 取较粗");
+        Check(UiFontCatalog.ResolveNearestWeight(600, Array.Empty<int>()).ExactMatch
+            && UiFontCatalog.ResolveNearestWeight(600, Array.Empty<int>()).ResolvedWeight == 600, "空字重集合原样回退");
+        Check(UiFontCatalog.BuildWeightMap(new[] { 400, 700 })[600].ResolvedWeight == 700, "字重映射表 600→700");
+        Check(UiFontCatalog.BuildFontFamilyFallback("", "text") == UiFontCatalog.DefaultTextFamily, "空字体使用系统默认回退");
+        Check(UiFontCatalog.BuildFontFamilyFallback("KaiTi", "text") == "KaiTi, Segoe UI, Microsoft YaHei UI", "自定义字体附带系统兜底");
+        Check(UiFontCatalog.BuildFontFamilyFallback("KaiTi", "canvas") == "KaiTi", "Win2D 画布直接使用字体族名");
+        Check(UiFontCatalog.NormalizeFontFamily("  KaiTi  ") == "KaiTi", "字体名去除首尾空白");
+        Check(UiFontCatalog.NormalizeFontFamily("Bad\nFont") == string.Empty, "拒绝控制字符字体名");
+        var summary = UiFontCatalog.FormatWeightSummary(new UiFontOption("KaiTi", "楷体 (KaiTi)", new[] { 400 }));
+        Check(summary.Contains("400", StringComparison.Ordinal) && summary.Contains("半粗600→400", StringComparison.Ordinal), "字重摘要如实显示映射");
+
+        var relaunch = UiFontCatalog.ResolveRelaunchArgs(new[] { "MediaTools.WinUI.exe", "--startup", "--minimized", "--unelevated-relaunch", "--studio-test-root=C:\\tmp\\t" });
+        Check(relaunch.SequenceEqual(new[] { "--studio-test-root=C:\\tmp\\t", "--no-start-hidden" }), "重启参数保留隔离路径并移除自动最小化");
+
+        // 实机 Windows DirectWrite 系统字体枚举
+        if (OperatingSystem.IsWindows())
+        {
+            var systemFonts = UiFontCatalog.EnumerateSystemFonts();
+            Check(systemFonts.Count > 5, $"DirectWrite 枚举到系统字体 {systemFonts.Count} 项");
+            Check(systemFonts.All(f => f.FamilyName.Length > 0 && f.Weights.Length > 0 && f.Weights.All(w => w >= 100 && w <= 900)),
+                "系统字体均含合法非空字重");
+        }
+
+        // UiFontFamily 持久化与旧 JSON 兼容
+        string fontDir = Directory.CreateDirectory(Path.Combine(directory, "font-settings")).FullName;
+        var fontStore = new JsonSettingsStore(fontDir);
+        File.WriteAllText(fontStore.FilePath, "{\"Version\":1,\"ThemeMode\":\"Light\"}");
+        var legacyFont = fontStore.Load();
+        Check(legacyFont.UiFontFamily == string.Empty, "旧配置缺少 UiFontFamily 时默认系统字体");
+        var fontService = new SettingsService(fontStore);
+        var updated = fontService.Snapshot;
+        updated.UiFontFamily = "  Microsoft YaHei UI  ";
+        fontService.Save(updated);
+        var reloaded = new SettingsService(fontStore).Snapshot;
+        Check(reloaded.UiFontFamily == "Microsoft YaHei UI", "界面字体保存后重读一致且已规范化");
+
+        // 源码静态契约
+        string root = RepositoryRoot(rootHint);
+        string settingsXaml = Source(root, @"winui\src\MediaTools.WinUI\Pages\SettingsPage.xaml");
+        string settingsCode = Source(root, @"winui\src\MediaTools.WinUI\Pages\SettingsPage.xaml.cs");
+        string appCode = Source(root, @"winui\src\MediaTools.WinUI\App.xaml.cs");
+        string tokens = Source(root, @"winui\src\MediaTools.WinUI\Themes\StudioTokens.xaml");
+        string launcher = Source(root, @"tools\StudioLauncher.cs");
+        string mainCode = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.xaml.cs");
+        Check(settingsXaml.Contains("SettingsUiFontComboBox", StringComparison.Ordinal)
+            && settingsXaml.Contains("SettingsVersionBadge", StringComparison.Ordinal)
+            && settingsXaml.Contains("SettingsBuildTimeText", StringComparison.Ordinal)
+            && settingsCode.Contains("HeaderTimeText.Text", StringComparison.Ordinal), "设置页包含字体选择、版本徽标与可见时间");
+        Check(settingsCode.Contains("\"确认重启\"", StringComparison.Ordinal)
+            && settingsCode.Contains("\"稍后重启\"", StringComparison.Ordinal)
+            && settingsCode.Contains("immediate: true", StringComparison.Ordinal)
+            && settingsCode.Contains("RequestRestartAsync()", StringComparison.Ordinal)
+            && settingsCode.Contains("MediaTools {dialogVersion} · {dialogStamp}", StringComparison.Ordinal), "设置页选字体后同步保存并弹含版本时间的确认/稍后重启框");
+        Check(appCode.IndexOf("UiFontRuntime.ApplyStartupFont", StringComparison.Ordinal) > 0
+            && appCode.IndexOf("UiFontRuntime.ApplyStartupFont", StringComparison.Ordinal) < appCode.IndexOf("new MainWindow()", StringComparison.Ordinal),
+            "启动时在创建 MainWindow 前应用字体");
+        Check(mainCode.Contains("Task<bool> RequestRestartAsync()", StringComparison.Ordinal)
+            && mainCode.Contains("--wait-relaunch", StringComparison.Ordinal), "主窗支持安全等待父进程退出的重启交接");
+        Check(launcher.Contains("--wait-relaunch", StringComparison.Ordinal), "启动器支持 --wait-relaunch 防止双实例");
+        Check(tokens.Contains("StudioMonoFontFamily", StringComparison.Ordinal)
+            && !tokens.Contains("x:Key=\"SymbolThemeFontFamily\"", StringComparison.Ordinal), "未覆盖图标字体且保留等宽字体");
     }
 
 

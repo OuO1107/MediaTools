@@ -65,6 +65,7 @@ namespace MediaTools.WinUI.Settings
         public string ThemeMode { get; set; } = "System";
         public bool FollowAccentColor { get; set; } = true;
         public string CustomAccentColor { get; set; } = AccentColorSettings.DefaultColor;
+        public string UiFontFamily { get; set; } = string.Empty;
         public bool GpuAccelerationEnabled { get; set; } = true;
         public string OnnxModelPath { get; set; } = string.Empty;
         public string OnnxRuntimePath { get; set; } = string.Empty;
@@ -102,6 +103,7 @@ namespace MediaTools.WinUI.Settings
             }
 
             CustomAccentColor = AccentColorSettings.Normalize(CustomAccentColor, AccentColorSettings.DefaultColor);
+            UiFontFamily = UiFontCatalog.NormalizeFontFamily(UiFontFamily);
             OnnxModelPath = OnnxModelPath?.Trim() ?? string.Empty;
             OnnxRuntimePath = OnnxRuntimePath?.Trim() ?? string.Empty;
             ToolInstallations ??= new(StringComparer.OrdinalIgnoreCase);
@@ -157,6 +159,7 @@ namespace MediaTools.WinUI.Settings
                 ThemeMode = ThemeMode,
                 FollowAccentColor = FollowAccentColor,
                 CustomAccentColor = CustomAccentColor,
+                UiFontFamily = UiFontFamily,
                 GpuAccelerationEnabled = GpuAccelerationEnabled,
                 OnnxModelPath = OnnxModelPath,
                 OnnxRuntimePath = OnnxRuntimePath,

@@ -118,11 +118,89 @@ internal static class StudioLauncher
         return ready;
     }
 
+    private static int WaitAndRelaunch(string[] args)
+    {
+        if (args.Length < 3) return 2;
+        int parentPid;
+        long startTicks;
+        if (!int.TryParse(args[1], out parentPid) || !long.TryParse(args[2], out startTicks)) return 2;
+        string directory = AppDomain.CurrentDomain.BaseDirectory;
+        string appExe = Path.Combine(directory, "MediaTools.WinUI.exe");
+        try
+        {
+            using (var parent = Process.GetProcessById(parentPid))
+            {
+                if (parent.StartTime.ToUniversalTime().Ticks == startTicks)
+                {
+                    if (!parent.WaitForExit(45000)) return 3;
+                }
+            }
+        }
+        catch (ArgumentException) { }
+        catch (InvalidOperationException) { }
+
+        bool testIsolation = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"));
+        var forward = new System.Collections.Generic.List<string>();
+        for (int i = 3; i < args.Length; i++)
+        {
+            if (args[i].StartsWith("--studio-test-root=", StringComparison.OrdinalIgnoreCase)) testIsolation = true;
+            forward.Add(args[i]);
+        }
+
+        // 确保单实例键释放完毕，且非隔离模式下绝不启动第二个重复进程。
+        System.Threading.Thread.Sleep(150);
+        if (!testIsolation)
+        {
+            string expectedPath = Path.GetFullPath(appExe);
+            foreach (var proc in Process.GetProcessesByName("MediaTools.WinUI"))
+            {
+                try
+                {
+                    string file = proc.MainModule != null ? proc.MainModule.FileName : null;
+                    if (!string.IsNullOrEmpty(file) && string.Equals(Path.GetFullPath(file), expectedPath, StringComparison.OrdinalIgnoreCase))
+                        return 0;
+                }
+                catch { }
+                finally { proc.Dispose(); }
+            }
+        }
+
+        var argBuilder = new System.Text.StringBuilder();
+        for (int i = 0; i < forward.Count; i++)
+        {
+            if (i > 0) argBuilder.Append(' ');
+            argBuilder.Append(QuoteArgument(forward[i]));
+        }
+        using (Process.Start(new ProcessStartInfo(appExe, argBuilder.ToString())
+            { WorkingDirectory = directory, UseShellExecute = false })) return 0;
+    }
+
+    private static string QuoteArgument(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return "\"\"";
+        if (value.IndexOfAny(new[] { ' ', '\t', '"', '\\' }) < 0) return value;
+        var sb = new System.Text.StringBuilder();
+        sb.Append('"');
+        int backslashes = 0;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (c == '\\') { backslashes++; }
+            else if (c == '"') { sb.Append('\\', backslashes * 2 + 1); sb.Append('"'); backslashes = 0; }
+            else { if (backslashes > 0) { sb.Append('\\', backslashes); backslashes = 0; } sb.Append(c); }
+        }
+        if (backslashes > 0) sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
         try
         {
+            if (args.Length >= 3 && string.Equals(args[0], "--wait-relaunch", StringComparison.OrdinalIgnoreCase))
+                return WaitAndRelaunch(args);
             bool dotnet = HasDotnet(), windows = HasWindowsRuntime();
             if (args.Length == 1 && args[0] == "--check") return (dotnet ? 0 : 1) + (windows ? 0 : 2);
             Application.EnableVisualStyles();

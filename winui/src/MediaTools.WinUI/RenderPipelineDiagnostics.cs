@@ -139,9 +139,29 @@ internal sealed class RenderPipelineDiagnostics : IDisposable
             DateTime created = File.GetLastWriteTimeUtc(request);
             if (_lastRequest == created) return;
             _lastRequest = created;
+            string reqText = File.ReadAllText(request).Trim();
+            UIElement targetElement = _root;
+            if (reqText.StartsWith("popup:", StringComparison.OrdinalIgnoreCase) && _root.XamlRoot is not null)
+            {
+                var popups = VisualTreeHelper.GetOpenPopupsForXamlRoot(_root.XamlRoot);
+                UIElement? dialogElement = null;
+                UIElement? fallbackElement = null;
+                for (int i = popups.Count - 1; i >= 0; i--)
+                {
+                    if (popups[i].Child is not FrameworkElement child || child.ActualWidth <= 0 || child.ActualHeight <= 0) continue;
+                    fallbackElement ??= child;
+                    if (FindContentDialog(child) is { } dialog)
+                    {
+                        dialogElement = dialog;
+                        break;
+                    }
+                }
+                if (dialogElement is not null || fallbackElement is not null)
+                    targetElement = dialogElement ?? fallbackElement!;
+            }
             string path = Path.Combine(MediaTools.Core.AppPaths.TestRoot, $"snapshot-{Guid.NewGuid():N}.png");
             var bitmap = new RenderTargetBitmap();
-            await bitmap.RenderAsync(_root);
+            await bitmap.RenderAsync(targetElement);
             var pixels = await bitmap.GetPixelsAsync();
             var data = new byte[pixels.Length];
             using (var reader = DataReader.FromBuffer(pixels)) reader.ReadBytes(data);
@@ -155,6 +175,17 @@ internal sealed class RenderPipelineDiagnostics : IDisposable
         }
         catch (Exception error) { Failure("IsolatedSnapshot", error); }
         finally { _capturing = false; }
+    }
+
+    private static ContentDialog? FindContentDialog(DependencyObject root)
+    {
+        if (root is ContentDialog dialog) return dialog;
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            if (FindContentDialog(VisualTreeHelper.GetChild(root, i)) is { } found) return found;
+        }
+        return null;
     }
 
     private async Task ProbeBitmapAsync()

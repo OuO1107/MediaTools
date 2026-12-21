@@ -270,7 +270,18 @@ namespace MediaTools.WinUI
                     Exit();
                     return;
                 }
-                // 在任何页面创建前发布原生强调色画刷，后续更新同一画刷使主按钮即时变色。
+                // 在任何页面创建前发布原生强调色画刷与已保存界面字体；稍后重启期间不会二次改写。
+                StartupTrace.Run("App.UiFont.apply", () => UiFontRuntime.ApplyStartupFont(Resources, Settings.Snapshot.UiFontFamily));
+                if (UiFontRuntime.ActiveFallbackNotice is string fontNotice)
+                {
+                    RuntimeWarning = string.IsNullOrEmpty(RuntimeWarning) ? fontNotice : RuntimeWarning + " " + fontNotice;
+                    WriteLog(fontNotice);
+                }
+                else
+                {
+                    StartupTrace.Mark("Studio.UiFont.active=" + (UiFontRuntime.HasCustomFont ? UiFontRuntime.ActiveFontFamily : "SystemDefault"));
+                    WriteLog("界面字体：" + UiFontRuntime.ActiveSummary());
+                }
                 _accent = StartupTrace.Create("App.AccentResources", () => new AccentResources(Resources));
                 StartupTrace.Run("App.ApplyTheme.before-window", ApplyTheme);
                 _window = StartupTrace.Create("App.MainWindow", () => new MainWindow());
@@ -288,7 +299,8 @@ namespace MediaTools.WinUI
                     MediaTools.Core.Logging.AppLog.Info("WinUI", "托盘：已禁用（安全模式）");
                 }
                 else StartupTrace.Run("App.TrayApplicationIcon", () => CreateTray());
-                if (ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs()))
+                bool noStartHidden = Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--no-start-hidden", StringComparison.OrdinalIgnoreCase));
+                if (!noStartHidden && ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs()))
                     StartupTrace.Run("App.StartHidden", () => _window.AppWindow.Hide());
                 LogStartup();
                 StartupTrace.Mark("App.OnLaunched.end");

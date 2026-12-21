@@ -18,6 +18,7 @@
     <Compile Include="..\..\src\MediaTools.WinUI\Settings\AccentColorSettings.cs" Link="Settings/AccentColorSettings.cs" />
     <Compile Include="..\..\src\MediaTools.WinUI\Settings\SettingsService.cs" Link="Settings/SettingsService.cs" />
     <Compile Include="..\..\src\MediaTools.WinUI\Settings\JsonSettingsStore.cs" Link="Settings/JsonSettingsStore.cs" />
+    <Compile Include="..\..\src\MediaTools.WinUI\Settings\UiFontCatalog.cs" Link="Settings/UiFontCatalog.cs" />
     <Compile Include="..\..\src\MediaTools.WinUI\TrayRegistrationId.cs" Link="TrayRegistrationId.cs" />
     <Compile Include="..\..\src\MediaTools.WinUI\Pages\SorterPageSupport.cs" Link="SorterPageSupport.cs" />
     <Compile Include="..\StudioShellSelfTest.cs" Link="StudioShellSelfTest.cs" />

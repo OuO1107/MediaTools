@@ -350,7 +350,8 @@ public sealed partial class TimelinePage
         };
         using var clipFormat = new CanvasTextFormat
         {
-            FontFamily = "Segoe UI",
+            FontFamily = Settings.UiFontRuntime.CanvasFontFamily,
+            FontWeight = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.Normal),
             FontSize = 10.5f,
             WordWrapping = CanvasWordWrapping.NoWrap,
             TrimmingGranularity = CanvasTextTrimmingGranularity.Character
@@ -358,7 +359,7 @@ public sealed partial class TimelinePage
 
         if (_timeline.Duration <= 0)
         {
-            using var emptyFormat = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 12 };
+            using var emptyFormat = new CanvasTextFormat { FontFamily = Settings.UiFontRuntime.CanvasFontFamily, FontWeight = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.Normal), FontSize = 12 };
             session.DrawText("选择草稿后显示真实时间线", new Rect(TimelinePadLeft, 78, Math.Max(0, width - TimelinePadLeft - TimelinePadRight), 24), secondary, emptyFormat);
             return;
         }
@@ -401,7 +402,8 @@ public sealed partial class TimelinePage
         using var dashed = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
         using var markerTagFormat = new CanvasTextFormat
         {
-            FontFamily = "Segoe UI",
+            FontFamily = Settings.UiFontRuntime.CanvasFontFamily,
+            FontWeight = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.Normal),
             FontSize = 9.5f,
             HorizontalAlignment = CanvasHorizontalAlignment.Center,
             WordWrapping = CanvasWordWrapping.NoWrap
@@ -487,7 +489,8 @@ public sealed partial class TimelinePage
         {
             using var flagFormat = new CanvasTextFormat
             {
-                FontFamily = "Segoe UI",
+                FontFamily = Settings.UiFontRuntime.CanvasFontFamily,
+                FontWeight = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.Normal),
                 FontSize = 9.5f,
                 WordWrapping = CanvasWordWrapping.NoWrap,
                 TrimmingGranularity = CanvasTextTrimmingGranularity.Character
