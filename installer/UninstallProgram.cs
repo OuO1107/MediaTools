@@ -37,12 +37,28 @@ namespace MediaTools.Installer
                         opts.TargetDir = selfDir;
                 }
                 opts.TargetDir = InstallHelpers.NormalizeDirectoryPath(opts.TargetDir);
+                string defaultManifestPath = Path.Combine(opts.TargetDir, InstallHelpers.UninstallRelativeDir, InstallHelpers.ManifestFileName);
                 if (string.IsNullOrWhiteSpace(opts.ManifestPath))
-                    opts.ManifestPath = Path.Combine(opts.TargetDir, InstallHelpers.UninstallRelativeDir, InstallHelpers.ManifestFileName);
-
+                    opts.ManifestPath = defaultManifestPath;
+                opts.ManifestPath = Path.GetFullPath(opts.ManifestPath);
+                string fullDefaultManifestPath = Path.GetFullPath(defaultManifestPath);
+                if (!opts.Worker)
+                {
+                    if (!string.Equals(opts.ManifestPath, fullDefaultManifestPath, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("卸载清单路径必须位于安装目录 uninstall 子目录，已拒绝读取：" + opts.ManifestPath);
+                }
+                else
+                {
+                    string tempRoot = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    if (!string.Equals(opts.ManifestPath, fullDefaultManifestPath, StringComparison.OrdinalIgnoreCase)
+                        && !opts.ManifestPath.StartsWith(tempRoot, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("卸载工作进程清单路径无效，已拒绝读取：" + opts.ManifestPath);
+                }
+                InstallHelpers.AssertNoReparsePointInChain(opts.ManifestPath);
                 InstallManifest manifest = InstallHelpers.ReadManifest(opts.ManifestPath);
                 if (manifest == null)
                     throw new FileNotFoundException("找不到安装清单，无法安全卸载：" + opts.ManifestPath);
+                InstallHelpers.ValidateManifest(manifest, opts.TargetDir);
                 if (!string.Equals(
                     Path.GetFullPath(manifest.InstallDirectory).TrimEnd(Path.DirectorySeparatorChar),
                     opts.TargetDir, StringComparison.OrdinalIgnoreCase))
@@ -129,8 +145,12 @@ namespace MediaTools.Installer
         {
             string selfExe = Process.GetCurrentProcess().MainModule.FileName;
             string tempCopy = Path.Combine(Path.GetTempPath(), "MediaTools-Uninstall-" + Guid.NewGuid().ToString("N") + ".exe");
+            InstallHelpers.AssertNoReparsePointInChain(tempCopy);
+            if (InstallHelpers.PathEntryExistsNoFollow(tempCopy)) throw new IOException("卸载临时路径已存在，拒绝覆盖：" + tempCopy);
             File.Copy(selfExe, tempCopy, false);
             string tempManifest = Path.Combine(Path.GetTempPath(), "MediaTools-Manifest-" + Guid.NewGuid().ToString("N") + ".json");
+            InstallHelpers.AssertNoReparsePointInChain(tempManifest);
+            if (InstallHelpers.PathEntryExistsNoFollow(tempManifest)) throw new IOException("卸载清单临时路径已存在，拒绝覆盖：" + tempManifest);
             File.Copy(opts.ManifestPath, tempManifest, false);
 
             string parentPid, parentTicks;
@@ -329,69 +349,122 @@ namespace MediaTools.Installer
             return exitCode;
         }
 
+        private static void RequireSafeRegularFileForDelete(string fullPath, string label)
+        {
+            InstallHelpers.AssertNoReparsePointInChain(fullPath);
+            uint attrs = InstallHelpers.GetAttributesNoFollow(fullPath);
+            if (attrs == 0xFFFFFFFF) return;
+            if ((attrs & 0x400) != 0)
+                throw new InvalidOperationException(label + "包含符号链接或目录联接，已中止卸载：" + fullPath);
+            if ((attrs & 0x10) != 0)
+                throw new InvalidDataException(label + "是目录而不是文件，已中止卸载：" + fullPath);
+        }
+
         private static void ExecuteUninstall(InstallManifest manifest, Options opts, Action<int, string> report)
         {
             string installDir = InstallHelpers.NormalizeDirectoryPath(opts.TargetDir);
+            InstallHelpers.ValidateManifest(manifest, installDir);
             InstallHelpers.WriteLog(opts.LogPath, "UNINSTALL_BEGIN target=" + installDir + " version=" + manifest.Version);
 
             if (InstallHelpers.IsAppRunningInDirectory(installDir))
-                throw new InvalidOperationException("检测到该目录中的 MediaTools 正在运行，请先退出后再卸载。");
+                throw new InvalidOperationException("检测到该目录中的 MediaTools 正在运行。请先退出应用后再卸载。");
 
-            int removedFiles = 0;
-            int totalFiles = manifest.Files.Count + 2;
-            int index = 0;
+            string uninstallDir = Path.Combine(installDir, InstallHelpers.UninstallRelativeDir);
+            string defaultManifestPath = Path.Combine(uninstallDir, InstallHelpers.ManifestFileName);
+            string installedUninstallExe = Path.Combine(uninstallDir, InstallHelpers.UninstallExeName);
 
+            // 预检：在任何删除前验证完整清单路径、reparse/链接、文件类型与快捷方式所有权。
+            var filesToDelete = new List<string>();
+            var protectedFiles = new List<string>();
             foreach (string relative in manifest.Files)
             {
-                index++;
-                if (InstallHelpers.IsProtectedUserRelativePath(relative))
+                string normalized = InstallHelpers.NormalizeRelativePathStrict(relative);
+                string full = InstallHelpers.ResolveChildPath(installDir, normalized);
+                if (InstallHelpers.IsProtectedUserRelativePath(normalized))
                 {
-                    InstallHelpers.WriteLog(opts.LogPath, "SKIP_PROTECTED " + relative);
+                    protectedFiles.Add(normalized);
                     continue;
                 }
-                string full = InstallHelpers.ResolveChildPath(installDir, relative);
-                if (File.Exists(full))
-                {
-                    InstallHelpers.AssertNoReparsePointInChain(full);
-                    File.SetAttributes(full, FileAttributes.Normal);
-                    File.Delete(full);
-                    removedFiles++;
-                }
-                if (report != null && (index % 5 == 0 || index == manifest.Files.Count))
-                    report((int)(index * 70L / Math.Max(1, totalFiles)), "正在移除程序文件（" + index + "/" + manifest.Files.Count + "）…");
+                if (!InstallHelpers.PathEntryExistsNoFollow(full)) continue;
+                RequireSafeRegularFileForDelete(full, "清单文件条目");
+                filesToDelete.Add(full);
             }
+            if (!InstallHelpers.IsDirectoryNoFollow(installDir))
+                throw new InvalidDataException("安装目录不是常规目录，已中止卸载：" + installDir);
+            if (InstallHelpers.PathEntryExistsNoFollow(uninstallDir) && !InstallHelpers.IsDirectoryNoFollow(uninstallDir))
+                throw new InvalidOperationException("uninstall 路径不是常规目录，已中止卸载：" + uninstallDir);
+            if (InstallHelpers.PathEntryExistsNoFollow(defaultManifestPath))
+                RequireSafeRegularFileForDelete(defaultManifestPath, "卸载清单");
+            if (InstallHelpers.PathEntryExistsNoFollow(installedUninstallExe))
+                RequireSafeRegularFileForDelete(installedUninstallExe, "卸载程序");
 
-            // 移除卸载清单与卸载程序本身（位于 uninstall 子目录）
-            string uninstallDir = Path.Combine(installDir, InstallHelpers.UninstallRelativeDir);
-            foreach (string name in new[] { InstallHelpers.ManifestFileName, InstallHelpers.UninstallExeName })
-            {
-                string full = InstallHelpers.ResolveChildPath(installDir, InstallHelpers.UninstallRelativeDir + "\\" + name);
-                if (File.Exists(full))
-                {
-                    InstallHelpers.AssertNoReparsePointInChain(full);
-                    File.SetAttributes(full, FileAttributes.Normal);
-                    File.Delete(full);
-                    removedFiles++;
-                }
-            }
-
-            // 仅删除由安装器创建且仍指向当前安装目录的快捷方式
-            int removedShortcuts = 0;
+            var shortcutsToDelete = new List<string>();
             string normPrefix = installDir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             foreach (string lnk in manifest.Shortcuts)
             {
-                if (string.IsNullOrWhiteSpace(lnk) || !File.Exists(lnk)) continue;
-                string target = InstallHelpers.TryReadShortcutTarget(lnk);
+                string full = InstallHelpers.NormalizeAbsolutePathStrict(lnk, "快捷方式");
+                if (!InstallHelpers.PathEntryExistsNoFollow(full)) continue;
+                RequireSafeRegularFileForDelete(full, "快捷方式");
+                string target = InstallHelpers.TryReadShortcutTarget(full);
                 if (target != null && target.StartsWith(normPrefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    File.Delete(lnk);
-                    removedShortcuts++;
-                    InstallHelpers.WriteLog(opts.LogPath, "REMOVED_SHORTCUT " + lnk);
-                }
+                    shortcutsToDelete.Add(full);
                 else
+                    InstallHelpers.WriteLog(opts.LogPath, "SKIP_SHORTCUT_MISMATCH " + full + " target=" + (target ?? ""));
+            }
+
+            var directoriesToTry = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string relative in manifest.Directories)
+            {
+                string normalized = InstallHelpers.NormalizeRelativePathStrict(relative);
+                string full = InstallHelpers.ResolveChildPath(installDir, normalized);
+                if (InstallHelpers.IsProtectedUserRelativePath(normalized)) continue;
+                if (!InstallHelpers.PathEntryExistsNoFollow(full)) continue;
+                if (!InstallHelpers.IsDirectoryNoFollow(full))
+                    throw new InvalidOperationException("清单目录条目不是常规目录或包含链接，已中止卸载：" + full);
+                directoriesToTry.Add(full);
+            }
+            directoriesToTry.Add(uninstallDir);
+            directoriesToTry.Add(installDir);
+
+            foreach (string relative in protectedFiles)
+                InstallHelpers.WriteLog(opts.LogPath, "SKIP_PROTECTED " + relative);
+
+            int removedFiles = 0;
+            int totalFiles = filesToDelete.Count + 2;
+            int index = 0;
+            foreach (string full in filesToDelete)
+            {
+                index++;
+                RequireSafeRegularFileForDelete(full, "清单文件条目");
+                if (InstallHelpers.PathEntryExistsNoFollow(full))
                 {
-                    InstallHelpers.WriteLog(opts.LogPath, "SKIP_SHORTCUT_MISMATCH " + lnk + " target=" + (target ?? ""));
+                    File.SetAttributes(full, FileAttributes.Normal);
+                    File.Delete(full);
+                    removedFiles++;
                 }
+                if (report != null && (index % 5 == 0 || index == filesToDelete.Count))
+                    report((int)(index * 70L / Math.Max(1, totalFiles)), "正在移除程序文件（" + index + "/" + filesToDelete.Count + "）…");
+            }
+
+            // 移除卸载清单与卸载程序本身（位于 uninstall 子目录）
+            foreach (string full in new[] { defaultManifestPath, installedUninstallExe })
+            {
+                if (!InstallHelpers.PathEntryExistsNoFollow(full)) continue;
+                RequireSafeRegularFileForDelete(full, "卸载组件");
+                File.SetAttributes(full, FileAttributes.Normal);
+                File.Delete(full);
+                removedFiles++;
+            }
+
+            int removedShortcuts = 0;
+            foreach (string lnk in shortcutsToDelete)
+            {
+                if (!InstallHelpers.PathEntryExistsNoFollow(lnk)) continue;
+                RequireSafeRegularFileForDelete(lnk, "快捷方式");
+                File.SetAttributes(lnk, FileAttributes.Normal);
+                File.Delete(lnk);
+                removedShortcuts++;
+                InstallHelpers.WriteLog(opts.LogPath, "REMOVED_SHORTCUT " + lnk);
             }
             if (report != null) report(85, "正在移除卸载登记…");
 
@@ -399,17 +472,10 @@ namespace MediaTools.Installer
             InstallHelpers.WriteLog(opts.LogPath, "REMOVED_REGISTRY key=" + manifest.RegistryKeyName);
 
             // 从深到浅只删除空目录（若用户留下 data / Dependencies / 自定义文件则保留目录）
-            var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string relDir in manifest.Directories)
+            foreach (string dir in directoriesToTry.OrderByDescending(d => d.Length))
             {
-                if (InstallHelpers.IsProtectedUserRelativePath(relDir)) continue;
-                try { dirs.Add(InstallHelpers.ResolveChildPath(installDir, relDir)); } catch { }
-            }
-            dirs.Add(uninstallDir);
-            dirs.Add(installDir);
-            foreach (string dir in dirs.OrderByDescending(d => d.Length))
-            {
-                if (!Directory.Exists(dir)) continue;
+                if (!InstallHelpers.PathEntryExistsNoFollow(dir)) continue;
+                if (!InstallHelpers.IsDirectoryNoFollow(dir)) continue;
                 try
                 {
                     if (!Directory.EnumerateFileSystemEntries(dir).Any())
@@ -425,11 +491,17 @@ namespace MediaTools.Installer
                 catch { }
             }
 
-            // 清理暂存到 TEMP 的清单副本
+            // 清理暂存到 TEMP 的清单副本（仅本轮 worker 自己创建的临时副本）
             try
             {
-                if (opts.ManifestPath.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase) && File.Exists(opts.ManifestPath))
+                string tempRoot = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (opts.ManifestPath.StartsWith(tempRoot, StringComparison.OrdinalIgnoreCase)
+                    && InstallHelpers.PathEntryExistsNoFollow(opts.ManifestPath)
+                    && InstallHelpers.IsRegularFileNoFollow(opts.ManifestPath))
+                {
+                    InstallHelpers.AssertNoReparsePointInChain(opts.ManifestPath);
                     File.Delete(opts.ManifestPath);
+                }
             }
             catch { }
 

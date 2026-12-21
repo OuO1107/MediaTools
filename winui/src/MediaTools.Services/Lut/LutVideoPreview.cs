@@ -18,6 +18,34 @@ namespace MediaTools.Services.Lut;
 public sealed record LutVideoFrame(byte[] Rgba, int Width, int Height, long PositionMs);
 public sealed record LutVideoInfo(long DurationMs, double Fps, bool HasAudio = false);
 
+/// <summary>帧池所有权计数：Produced 守恒于 Yielded + 各丢弃/归还路径，供诊断与压力测试核对。</summary>
+public sealed class LutPreviewPipelineStats
+{
+    private long _produced, _yielded, _droppedByChannel, _droppedByAudioCatchUp;
+    private long _returnedOnWriteFailure, _returnedOnDecodeAbort, _returnedOnCancelAfterRead, _returnedOnDrain;
+
+    public long Produced => Interlocked.Read(ref _produced);
+    public long Yielded => Interlocked.Read(ref _yielded);
+    public long DroppedByChannel => Interlocked.Read(ref _droppedByChannel);
+    public long DroppedByAudioCatchUp => Interlocked.Read(ref _droppedByAudioCatchUp);
+    public long ReturnedOnWriteFailure => Interlocked.Read(ref _returnedOnWriteFailure);
+    public long ReturnedOnDecodeAbort => Interlocked.Read(ref _returnedOnDecodeAbort);
+    public long ReturnedOnCancelAfterRead => Interlocked.Read(ref _returnedOnCancelAfterRead);
+    public long ReturnedOnDrain => Interlocked.Read(ref _returnedOnDrain);
+    public long DroppedTotal => DroppedByChannel + DroppedByAudioCatchUp;
+    public long ReturnedByPipeline => ReturnedOnWriteFailure + ReturnedOnDecodeAbort + ReturnedOnCancelAfterRead + ReturnedOnDrain;
+    public long Accounted => Yielded + DroppedTotal + ReturnedByPipeline;
+
+    internal void RecordProduced() => Interlocked.Increment(ref _produced);
+    internal void RecordYielded() => Interlocked.Increment(ref _yielded);
+    internal void RecordDroppedByChannel() => Interlocked.Increment(ref _droppedByChannel);
+    internal void RecordDroppedByAudioCatchUp() => Interlocked.Increment(ref _droppedByAudioCatchUp);
+    internal void RecordReturnedOnWriteFailure() => Interlocked.Increment(ref _returnedOnWriteFailure);
+    internal void RecordReturnedOnDecodeAbort() => Interlocked.Increment(ref _returnedOnDecodeAbort);
+    internal void RecordReturnedOnCancelAfterRead() => Interlocked.Increment(ref _returnedOnCancelAfterRead);
+    internal void RecordReturnedOnDrain() => Interlocked.Increment(ref _returnedOnDrain);
+}
+
 /// <summary>一次播放只启动一个 FFmpeg。PAM 头带实际旋转、缩放后的尺寸，避免竖片错行。</summary>
 public static class LutVideoPreview
 {
@@ -85,42 +113,66 @@ public static class LutVideoPreview
     }, token);
 
     public static IAsyncEnumerable<LutVideoFrame> PlayAsync(string ffmpeg, string path, long positionMs,
-        CancellationToken token) => PlayAsync(ffmpeg, path, positionMs, token, audioClockMs: null, bufferPool: null);
+        CancellationToken token) => PlayAsync(ffmpeg, path, positionMs, token, audioClockMs: null, bufferPool: null, stats: null);
 
     public static async IAsyncEnumerable<LutVideoFrame> PlayAsync(string ffmpeg, string path, long positionMs,
-        [EnumeratorCancellation] CancellationToken token, Func<long?>? audioClockMs = null, LutBufferPool? bufferPool = null)
+        [EnumeratorCancellation] CancellationToken token, Func<long?>? audioClockMs = null, LutBufferPool? bufferPool = null,
+        LutPreviewPipelineStats? stats = null)
     {
         // 解码与绘制独立。渲染跟不上时只取最新帧，既不积压，也不让上一帧阻塞界面操作。
+        // 每个 pooled frame 的所有权只转移一次：TryWrite 接受后归 channel，itemDropped 回调归还被淘汰帧；
+        // TryRead 后、yield 前取消或异常时归还；yield 之后的所有权交给消费者，绝不在 PlayAsync 中提前回收。
         var frames = Channel.CreateBounded<LutVideoFrame>(new BoundedChannelOptions(1)
         {
             SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest
+        }, frame =>
+        {
+            stats?.RecordDroppedByChannel();
+            bufferPool?.Return(frame.Rgba);
         });
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         var producer = Task.Run(async () =>
         {
-            try { await DecodeAsync(ffmpeg, path, positionMs, frames.Writer, stop.Token, audioClockMs, bufferPool); frames.Writer.TryComplete(); }
+            try
+            {
+                await DecodeAsync(ffmpeg, path, positionMs, frames.Writer, stop.Token, audioClockMs, bufferPool, stats).ConfigureAwait(false);
+                frames.Writer.TryComplete();
+            }
             catch (Exception error) { frames.Writer.TryComplete(error); }
         });
         try
         {
-            await foreach (var frame in frames.Reader.ReadAllAsync(token).ConfigureAwait(false))
+            while (await frames.Reader.WaitToReadAsync(token).ConfigureAwait(false))
             {
-                token.ThrowIfCancellationRequested();
-                yield return frame;
+                while (frames.Reader.TryRead(out var frame))
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        bufferPool?.Return(frame.Rgba);
+                        stats?.RecordReturnedOnCancelAfterRead();
+                        token.ThrowIfCancellationRequested();
+                    }
+                    stats?.RecordYielded();
+                    yield return frame;
+                }
             }
         }
         finally
         {
             await stop.CancelAsync().ConfigureAwait(false);
             await producer.ConfigureAwait(false);
-            // 释放通道中可能尚未被消费的残留帧缓冲。
+            // 释放通道中可能尚未被消费的残留帧缓冲（生产者已结束，不再有并发写入）。
             while (frames.Reader.TryRead(out var leftover))
+            {
                 bufferPool?.Return(leftover.Rgba);
+                stats?.RecordReturnedOnDrain();
+            }
         }
     }
 
     private static async Task DecodeAsync(string ffmpeg, string path, long positionMs,
-        ChannelWriter<LutVideoFrame> writer, CancellationToken token, Func<long?>? audioClockMs, LutBufferPool? bufferPool)
+        ChannelWriter<LutVideoFrame> writer, CancellationToken token, Func<long?>? audioClockMs, LutBufferPool? bufferPool,
+        LutPreviewPipelineStats? stats)
     {
         token.ThrowIfCancellationRequested();
         string scale = $"fps={PreviewFps},scale='min({MaxSide},iw)':'min({MaxSide},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
@@ -147,27 +199,51 @@ public static class LutVideoPreview
                 long targetPos = positionMs + offset;
                 var frame = ReadFrame(output, targetPos, bufferPool);
                 if (frame is null) break;
-                if (!clock.IsRunning) clock.Start();
+                stats?.RecordProduced();
+                bool ownsFrame = true;
+                try
+                {
+                    if (!clock.IsRunning) clock.Start();
 
-                // 优先跟随真实音频主时钟；无音频时用高精度等待定时器替代 15.6ms 粒度的 Task.Delay。
-                long? audioPos = audioClockMs?.Invoke();
-                double waitMs = audioPos.HasValue
-                    ? targetPos - audioPos.Value
-                    : offset - clock.Elapsed.TotalMilliseconds;
-                if (waitMs >= 0.5)
-                {
-                    pacer.Wait(Math.Min(waitMs, 250.0), token);
-                }
-                else if (audioPos.HasValue && waitMs < -80.0 && index > 0)
-                {
-                    // 视频明显落后于音频时跳过本帧以快速追齐音画。
-                    bufferPool?.Return(frame.Rgba);
+                    // 优先跟随真实音频主时钟；无音频时用高精度等待定时器替代 15.6ms 粒度的 Task.Delay。
+                    long? audioPos = audioClockMs?.Invoke();
+                    double waitMs = audioPos.HasValue
+                        ? targetPos - audioPos.Value
+                        : offset - clock.Elapsed.TotalMilliseconds;
+                    if (waitMs >= 0.5)
+                    {
+                        pacer.Wait(Math.Min(waitMs, 250.0), token);
+                    }
+                    else if (audioPos.HasValue && waitMs < -80.0 && index > 0)
+                    {
+                        // 视频明显落后于音频时跳过本帧以快速追齐音画。
+                        bufferPool?.Return(frame.Rgba);
+                        ownsFrame = false;
+                        stats?.RecordDroppedByAudioCatchUp();
+                        index++;
+                        continue;
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if (writer.TryWrite(frame))
+                    {
+                        ownsFrame = false;
+                    }
+                    else
+                    {
+                        bufferPool?.Return(frame.Rgba);
+                        ownsFrame = false;
+                        stats?.RecordReturnedOnWriteFailure();
+                    }
                     index++;
-                    continue;
                 }
-                token.ThrowIfCancellationRequested();
-                writer.TryWrite(frame);
-                index++;
+                finally
+                {
+                    if (ownsFrame)
+                    {
+                        bufferPool?.Return(frame.Rgba);
+                        stats?.RecordReturnedOnDecodeAbort();
+                    }
+                }
             }
             await process.WaitForExitAsync(timeout.Token);
             string message = await errors;

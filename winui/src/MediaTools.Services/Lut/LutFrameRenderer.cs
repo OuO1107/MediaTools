@@ -1,6 +1,8 @@
 #nullable enable
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -15,25 +17,70 @@ public sealed record LutRenderedFrame(byte[] OriginalBgra, byte[]? PreviewBgra, 
 public sealed class LutBufferPool
 {
     private const int MaxCachedPerSize = 6;
+
+    private sealed class ReferenceComparer : IEqualityComparer<byte[]>
+    {
+        public static readonly ReferenceComparer Instance = new ReferenceComparer();
+        public bool Equals(byte[]? x, byte[]? y) => ReferenceEquals(x, y);
+        public int GetHashCode(byte[] obj) => RuntimeHelpers.GetHashCode(obj);
+    }
+
+    private readonly object _trackGate = new();
+    private readonly HashSet<byte[]> _outstanding = new(ReferenceComparer.Instance);
+    private long _rentCount;
+    private long _returnCount;
+    private long _newAllocationCount;
+    private long _duplicateReturnCount;
+    private long _rentTotalBytes;
     private int _cachedSize;
     private readonly ConcurrentQueue<byte[]> _buffers = new();
+
+    public long RentCount => Interlocked.Read(ref _rentCount);
+    public long ReturnCount => Interlocked.Read(ref _returnCount);
+    public long NewAllocationCount => Interlocked.Read(ref _newAllocationCount);
+    public long DuplicateReturnCount => Interlocked.Read(ref _duplicateReturnCount);
+    public long RentTotalBytes => Interlocked.Read(ref _rentTotalBytes);
+    public int OutstandingCount { get { lock (_trackGate) return _outstanding.Count; } }
+    public int CachedCount => _buffers.Count;
 
     public byte[] Rent(int length)
     {
         if (length <= 0) throw new ArgumentOutOfRangeException(nameof(length));
+        byte[]? buffer = null;
         if (Volatile.Read(ref _cachedSize) == length)
         {
             while (_buffers.TryDequeue(out var existing))
             {
-                if (existing.Length == length) return existing;
+                if (existing.Length == length) { buffer = existing; break; }
             }
         }
-        return GC.AllocateUninitializedArray<byte>(length);
+        if (buffer is null)
+        {
+            buffer = GC.AllocateUninitializedArray<byte>(length);
+            Interlocked.Increment(ref _newAllocationCount);
+        }
+        lock (_trackGate)
+        {
+            if (!_outstanding.Add(buffer))
+                throw new InvalidOperationException("帧缓冲池检测到同一缓冲被重复借出。");
+        }
+        Interlocked.Increment(ref _rentCount);
+        Interlocked.Add(ref _rentTotalBytes, buffer.Length);
+        return buffer;
     }
 
     public void Return(byte[]? buffer)
     {
         if (buffer is null || buffer.Length == 0) return;
+        lock (_trackGate)
+        {
+            if (!_outstanding.Remove(buffer))
+            {
+                Interlocked.Increment(ref _duplicateReturnCount);
+                throw new InvalidOperationException("帧缓冲被重复归还或并非来自本缓冲池。");
+            }
+        }
+        Interlocked.Increment(ref _returnCount);
         int current = Volatile.Read(ref _cachedSize);
         if (current != buffer.Length)
         {

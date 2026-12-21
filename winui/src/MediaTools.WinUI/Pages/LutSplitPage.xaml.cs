@@ -470,8 +470,7 @@ namespace MediaTools.WinUI.Pages
             if (!_active || Shutdown.IsCancellationRequested) return;
             InvalidatePreview();
             CloseVideo();
-            _cachedFrame = null;
-            _cachedFramePool = null;
+            ReleaseCachedFrame();
             _playbackPool?.Clear();
             ClearPreview();
             _positionMilliseconds = 0;

@@ -528,6 +528,110 @@ internal static class LutSplitReworkSelfTest
             }
             Check(videoFrames >= 5, $"声卡打开失败降级后视频仍连续解码出帧（实测 {videoFrames} 帧）");
         }
+        PlaybackRecyclingChecks(evidence, ffmpeg, withAudio);
+    }
+
+    private static void PlaybackRecyclingChecks(string evidence, string ffmpeg, string videoPath)
+    {
+        // 1) 可确定的慢消费者压力：消费 100ms/帧 > 24fps 生产间隔，容量 1 的 DropOldest 通道必然淘汰旧帧。
+        var pool = new LutBufferPool();
+        var stats = new LutPreviewPipelineStats();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        long allocBefore = GC.GetTotalAllocatedBytes(true);
+        long heapBefore = GC.GetTotalMemory(false);
+        var memBefore = GC.GetGCMemoryInfo();
+        long lohBefore = memBefore.GenerationInfo.Length > 3 ? memBefore.GenerationInfo[3].SizeBeforeBytes : -1;
+        int g0Before = GC.CollectionCount(0), g1Before = GC.CollectionCount(1), g2Before = GC.CollectionCount(2);
+        int consumedSlow = 0;
+        using (var cts = new System.Threading.CancellationTokenSource())
+        {
+            var enumerator = LutVideoPreview.PlayAsync(ffmpeg, videoPath, 0, cts.Token,
+                audioClockMs: null, bufferPool: pool, stats: stats).GetAsyncEnumerator();
+            LutVideoFrame? cached = null;
+            try
+            {
+                while (enumerator.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+                {
+                    var frame = enumerator.Current;
+                    consumedSlow++;
+                    if (cached is not null) pool.Return(cached.Rgba);
+                    cached = frame;
+                    System.Threading.Thread.Sleep(100);
+                }
+                if (cached is not null) pool.Return(cached.Rgba);
+            }
+            finally { enumerator.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }
+        long allocAfter = GC.GetTotalAllocatedBytes(true);
+        long heapAfter = GC.GetTotalMemory(false);
+        var memAfter = GC.GetGCMemoryInfo();
+        long lohAfter = memAfter.GenerationInfo.Length > 3 ? memAfter.GenerationInfo[3].SizeAfterBytes : -1;
+        int g0After = GC.CollectionCount(0), g1After = GC.CollectionCount(1), g2After = GC.CollectionCount(2);
+        long allocDelta = allocAfter - allocBefore;
+        long lohDelta = (lohBefore >= 0 && lohAfter >= 0) ? lohAfter - lohBefore : -1;
+        Note("drop-oldest stats", $"produced={stats.Produced} yielded={stats.Yielded} droppedChannel={stats.DroppedByChannel} droppedAudio={stats.DroppedByAudioCatchUp} writeFail={stats.ReturnedOnWriteFailure} decodeAbort={stats.ReturnedOnDecodeAbort} cancelAfterRead={stats.ReturnedOnCancelAfterRead} drain={stats.ReturnedOnDrain} accounted={stats.Accounted}");
+        Note("drop-oldest pool", $"rent={pool.RentCount} return={pool.ReturnCount} outstanding={pool.OutstandingCount} cached={pool.CachedCount} newAlloc={pool.NewAllocationCount} duplicateReturn={pool.DuplicateReturnCount} rentTotalBytes={pool.RentTotalBytes}");
+        Note("drop-oldest LOH/GC", $"allocatedBefore={allocBefore} allocatedAfter={allocAfter} allocatedDelta={allocDelta} lohSizeBefore={lohBefore} lohSizeAfter={lohAfter} lohDelta={lohDelta} heapBefore={heapBefore} heapAfter={heapAfter} gen0={g0Before}->{g0After} gen1={g1Before}->{g1After} gen2={g2Before}->{g2After}");
+        Check(stats.DroppedByChannel > 0, $"慢消费者压力下 DropOldest 实际发生（droppedChannel={stats.DroppedByChannel}）");
+        Check(consumedSlow == stats.Yielded && stats.Produced == stats.Accounted,
+            $"慢消费者压力下帧数守恒：yielded={stats.Yielded}/{consumedSlow} produced={stats.Produced} accounted={stats.Accounted}");
+        Check(pool.RentCount == stats.Produced && pool.RentCount == pool.ReturnCount && pool.OutstandingCount == 0 && pool.DuplicateReturnCount == 0,
+            $"慢消费者压力下 pooled frame 恰好借出/归还一次：rent={pool.RentCount} return={pool.ReturnCount} outstanding={pool.OutstandingCount}");
+        Check(pool.NewAllocationCount < pool.RentCount && allocDelta < pool.RentTotalBytes / 2,
+            $"帧缓冲复用且无逐帧 LOH：newAlloc={pool.NewAllocationCount} rent={pool.RentCount} allocatedDelta={allocDelta} rentTotalBytes={pool.RentTotalBytes}");
+
+        // 2) 显式音画追赶丢帧路径：音频时钟远领先 -> index>0 的帧全部被跳过并立即归还。
+        var catchPool = new LutBufferPool();
+        var catchStats = new LutPreviewPipelineStats();
+        int catchConsumed = 0;
+        var catchEnum = LutVideoPreview.PlayAsync(ffmpeg, videoPath, 0, default,
+            audioClockMs: () => 10_000, bufferPool: catchPool, stats: catchStats).GetAsyncEnumerator();
+        try
+        {
+            while (catchEnum.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+            {
+                catchConsumed++;
+                catchPool.Return(catchEnum.Current.Rgba);
+            }
+        }
+        finally { catchEnum.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        Note("audio-catchup stats", $"produced={catchStats.Produced} yielded={catchStats.Yielded} droppedAudio={catchStats.DroppedByAudioCatchUp} droppedChannel={catchStats.DroppedByChannel} drain={catchStats.ReturnedOnDrain} accounted={catchStats.Accounted}");
+        Note("audio-catchup pool", $"rent={catchPool.RentCount} return={catchPool.ReturnCount} outstanding={catchPool.OutstandingCount} newAlloc={catchPool.NewAllocationCount} duplicateReturn={catchPool.DuplicateReturnCount}");
+        Check(catchStats.DroppedByAudioCatchUp > 0, $"音画追赶跳帧实际发生并回收（droppedAudio={catchStats.DroppedByAudioCatchUp}）");
+        Check(catchConsumed == catchStats.Yielded && catchStats.Produced == catchStats.Accounted,
+            $"音画追赶帧数守恒：yielded={catchStats.Yielded}/{catchConsumed} produced={catchStats.Produced} accounted={catchStats.Accounted}");
+        Check(catchPool.RentCount == catchStats.Produced && catchPool.RentCount == catchPool.ReturnCount && catchPool.OutstandingCount == 0 && catchPool.DuplicateReturnCount == 0,
+            $"音画追赶 pooled frame 恰好借出/归还一次：rent={catchPool.RentCount} return={catchPool.ReturnCount} outstanding={catchPool.OutstandingCount}");
+
+        // 3) 取消 + 最终 drain + 消费者仍持有的帧绝不提前回收。
+        var cancelPool = new LutBufferPool();
+        var cancelStats = new LutPreviewPipelineStats();
+        LutVideoFrame? held = null;
+        using (var cancelCts = new System.Threading.CancellationTokenSource())
+        {
+            var cancelEnum = LutVideoPreview.PlayAsync(ffmpeg, videoPath, 0, cancelCts.Token,
+                bufferPool: cancelPool, stats: cancelStats).GetAsyncEnumerator();
+            try
+            {
+                if (cancelEnum.MoveNextAsync().AsTask().GetAwaiter().GetResult()) held = cancelEnum.Current;
+                // 消费者暂停：让生产者写入的残留帧留在容量 1 的通道中，再由取消/Dispose 的 finally drain 回收。
+                System.Threading.Thread.Sleep(250);
+                cancelCts.Cancel();
+            }
+            finally { cancelEnum.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }
+        int outstandingWhileHeld = cancelPool.OutstandingCount;
+        Check(held is not null && outstandingWhileHeld == 1,
+            $"取消后消费者仍持有的帧未被提前回收：outstandingWhileHeld={outstandingWhileHeld}");
+        if (held is not null) cancelPool.Return(held.Rgba);
+        Note("cancel-drain stats", $"produced={cancelStats.Produced} yielded={cancelStats.Yielded} droppedChannel={cancelStats.DroppedByChannel} droppedAudio={cancelStats.DroppedByAudioCatchUp} decodeAbort={cancelStats.ReturnedOnDecodeAbort} cancelAfterRead={cancelStats.ReturnedOnCancelAfterRead} drain={cancelStats.ReturnedOnDrain} accounted={cancelStats.Accounted}");
+        Note("cancel-drain pool", $"rent={cancelPool.RentCount} return={cancelPool.ReturnCount} outstanding={cancelPool.OutstandingCount} newAlloc={cancelPool.NewAllocationCount} duplicateReturn={cancelPool.DuplicateReturnCount}");
+        Check(cancelStats.Produced == cancelStats.Accounted && cancelStats.ReturnedOnDrain > 0,
+            $"取消后最终 drain 回收残留帧且计数守恒：produced={cancelStats.Produced} accounted={cancelStats.Accounted} drain={cancelStats.ReturnedOnDrain}");
+        Check(cancelPool.RentCount == cancelPool.ReturnCount && cancelPool.OutstandingCount == 0 && cancelPool.DuplicateReturnCount == 0,
+            $"取消/最终 drain 后缓冲池无泄漏：rent={cancelPool.RentCount} return={cancelPool.ReturnCount} outstanding={cancelPool.OutstandingCount}");
     }
 
     private static void Run(string executable, string arguments, bool throwOnError = true)

@@ -21,6 +21,14 @@ public sealed partial class LutSplitPage
     private LutBufferPool? _cachedFramePool;
     private bool _lastRenderedWithSlog3Base;
 
+    private void ReleaseCachedFrame()
+    {
+        if (_cachedFrame is not null && _cachedFramePool is not null)
+            _cachedFramePool.Return(_cachedFrame.Rgba);
+        _cachedFrame = null;
+        _cachedFramePool = null;
+    }
+
     private static async Task<LutVideoFrame> DecodeImageAsync(string path, long position, CancellationToken token)
     {
         var file = await StorageFile.GetFileFromPathAsync(path);

@@ -123,9 +123,7 @@ public sealed partial class LutSplitPage
             if (_probeOperation is not null) _selecting = false;
             CancelAndClear(ref _lutLoad);
             _operation?.Cancel(); InvalidatePreview(); CloseVideo();
-            _cachedFrame = null;
-            _cachedFramePool?.Clear();
-            _cachedFramePool = null;
+            ReleaseCachedFrame();
             _playbackPool?.Clear();
             _cachedCube = null;
             _lutReady = false;
