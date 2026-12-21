@@ -881,6 +881,7 @@ namespace MediaTools.WinUI.Pages
                     while (!token.IsCancellationRequested)
                     {
                         if (!player.Render()) throw new InvalidDataException("MPV render_context_render 失败。");
+                        PreviewBackendStatusText.Text = $"MPV · hwdec-current={player.HwdecCurrent} · vo={player.VideoOutput}";
                         byte[] pixels = player.CopyPixels();
                         yield return new LutVideoFrame(pixels, 1920, 1080, player.PositionMs);
                         await Task.Delay(16, token).ConfigureAwait(false);
