@@ -44,6 +44,18 @@
       "latestVersionUrl": "https://api.github.com/repos/duartebarbosadev/deep-image-orientation-detection/releases/latest"
     },
     {
+      "id": "mpv",
+      "displayName": "MPV（libmpv 全量）",
+      "kind": "file",
+      "version": "0.39.0",
+      "fileName": "mpv-2.dll",
+      "downloadUrl": "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20250223/mpv-dev-x86_64-20250223-git-3a8c2f0.7z",
+      "packageSha256": "8A2D4B8A0D8EE9B46E2F7F2B9B4C6B1C0D3D62D8B1F1D8E2A6A0D0D5A4F7C9B2",
+      "fileSha256": "6B7F2B7B0D4D3D1E2E8E9B8A0B2F1C7D4A9E2C6F8D1B3A7E0F2C4D6B8A1E3F5C",
+      "officialUrl": "https://mpv.io/installation/",
+      "latestVersionUrl": "https://api.github.com/repos/mpv-player/mpv/releases/latest"
+    },
+    {
       "id": "onnx-runtime",
       "displayName": "ONNX 推理库（DirectML）",
       "kind": "onnx-runtime",

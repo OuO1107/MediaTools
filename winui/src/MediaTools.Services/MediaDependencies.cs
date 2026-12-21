@@ -114,6 +114,17 @@ public static class MediaDependencies
             if (loadedRuntime is not null) return loadedRuntime;
         }
 
+        if (tool.Id.Equals("mpv", StringComparison.OrdinalIgnoreCase))
+        {
+            // MPV is deliberately never resolved from PATH: only the verified dependency cache is trusted.
+            foreach (string directory in FixedDirectories())
+            {
+                string? found = FindInDirectory(tool, directory, 2);
+                if (found is not null) return found;
+            }
+            return null;
+        }
+
         string? path = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrWhiteSpace(path))
         {

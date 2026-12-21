@@ -354,6 +354,7 @@ public sealed partial class SettingsPage
         switch (tool.Id)
         {
             case "ffmpeg": settings.Tools.FfmpegPath = path; break;
+            case "mpv": settings.Tools.MpvPath = path; break;
             case "ffprobe": settings.Tools.FfprobePath = path; break;
             case "orientation-model": settings.OnnxModelPath = path; break;
             case "onnx-runtime": settings.OnnxRuntimePath = path; break;
@@ -367,6 +368,7 @@ public sealed partial class SettingsPage
         return id switch
         {
             "ffmpeg" => settings.Tools.FfmpegPath,
+            "mpv" => settings.Tools.MpvPath,
             "ffprobe" => settings.Tools.FfprobePath,
             "orientation-model" => settings.OnnxModelPath,
             "onnx-runtime" => settings.OnnxRuntimePath,

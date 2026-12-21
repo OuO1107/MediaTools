@@ -71,6 +71,8 @@ namespace MediaTools.WinUI.Pages
         private string _inputPath = string.Empty;
         private string _imagePath = string.Empty;
         private string _videoPath = string.Empty;
+        private string _previewBackend = "mpv";
+        private bool _mpvPrewarmed;
 
         private bool IsLocked => Shutdown.IsCancellationRequested || _selecting || _loadingLut || _operation is not null;
         private bool IsBuiltInSlog3Active => BuiltInLuts.IsBuiltInCubePath(_inputPath, BuiltInLutDirectory());
@@ -114,7 +116,9 @@ namespace MediaTools.WinUI.Pages
             Shutdown = Shell?.Tasks.Shutdown ?? CancellationToken.None;
             if (Shutdown.IsCancellationRequested) return;
             _active = true;
+            PrewarmMpvRuntime();
             _compare.Enter();
+
             long navigation = ++_navigationVersion;
             if (!_settings.Snapshot.GpuAccelerationEnabled && _frameRenderer is { } previous)
             {
@@ -176,9 +180,34 @@ namespace MediaTools.WinUI.Pages
             base.OnNavigatedFrom(args);
         }
 
+        private void PrewarmMpvRuntime()
+        {
+            if (_mpvPrewarmed) return;
+            _mpvPrewarmed = true;
+            string? path = _settings.Snapshot.Tools.MpvPath;
+            bool ready = MpvRuntimeProbe.TryLoad(path, out string reason);
+            PreviewBackendStatusText.Text = ready ? "MPV 已预热 · 同进程" : "MPV 不可用 · 将自动回退 FFmpeg";
+            MediaTools.Core.Logging.AppLog.Info("LUT.MPV", $"预热：ready={ready} path={path ?? "<none>"} reason={reason}");
+        }
+
+        private void OnPreviewBackendChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (PreviewBackendBox.SelectedItem is ComboBoxItem item && item.Tag is string tag)
+                _previewBackend = tag;
+            if (_previewBackend == "mpv")
+            {
+                bool ready = MpvRuntimeProbe.TryLoad(_settings.Snapshot.Tools.MpvPath, out string reason);
+                PreviewBackendStatusText.Text = ready ? "MPV 已加载 · 同进程" : "MPV 不可用 · 已回退 FFmpeg";
+                if (!ready) _previewBackend = "ffmpeg";
+            }
+            else PreviewBackendStatusText.Text = "FFmpeg · 外部解码进程";
+            if (_active && HasReference) QueuePreview();
+        }
+
         private void UpdateControls()
         {
             string mode = Mode;
+
             bool colorActive = mode is "color" or "rebuild";
             bool lightActive = mode is "light" or "rebuild";
             bool protectActive = mode is "color" or "light" or "rebuild";

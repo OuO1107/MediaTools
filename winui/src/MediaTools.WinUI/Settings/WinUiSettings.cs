@@ -119,6 +119,7 @@ namespace MediaTools.WinUI.Settings
             Tools.PythonPath = Tools.PythonPath?.Trim() ?? string.Empty;
             Tools.FfprobePath = Tools.FfprobePath?.Trim() ?? string.Empty;
             Tools.FfmpegPath = Tools.FfmpegPath?.Trim() ?? string.Empty;
+            Tools.MpvPath = Tools.MpvPath?.Trim() ?? string.Empty;
             Sorter ??= new SorterOptions();
             Resolve ??= new ResolveOptions();
             Sorter.OrientationMode = Sorter.OrientationMode == 1 ? 1 : 0;
@@ -176,7 +177,8 @@ namespace MediaTools.WinUI.Settings
                 {
                     PythonPath = Tools?.PythonPath ?? string.Empty,
                     FfprobePath = Tools?.FfprobePath ?? string.Empty,
-                    FfmpegPath = Tools?.FfmpegPath ?? string.Empty
+                    FfmpegPath = Tools?.FfmpegPath ?? string.Empty,
+                    MpvPath = Tools?.MpvPath ?? string.Empty
                 },
                 AdditionalSettings = AdditionalSettings is null ? null
                     : new Dictionary<string, JsonElement>(AdditionalSettings),

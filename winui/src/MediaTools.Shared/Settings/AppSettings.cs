@@ -131,12 +131,14 @@ namespace MediaTools.Core.Settings
         [DataMember] public string PythonPath { get; set; }
         [DataMember] public string FfprobePath { get; set; }
         [DataMember] public string FfmpegPath { get; set; }
+        [DataMember] public string MpvPath { get; set; }
 
         public ToolOptions()
         {
             PythonPath = string.Empty;
             FfprobePath = string.Empty;
             FfmpegPath = string.Empty;
+            MpvPath = string.Empty;
         }
     }
 

@@ -33,6 +33,7 @@
     <Compile Include="Lut\LutDropClassifier.cs" />
     <Compile Include="Lut\LutFrameExtraction.cs" />
     <Compile Include="Lut\LutVideoPreview.cs" />
+    <Compile Include="Lut\MpvRuntimeProbe.cs" />
     <Compile Include="Lut\LutAudioPreview.cs" />
     <Compile Include="Lut\LutFrameRenderer.cs" />
     <Compile Include="Lut\LutFrameOwnership.cs" />
