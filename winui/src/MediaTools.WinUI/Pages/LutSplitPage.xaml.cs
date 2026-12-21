@@ -904,7 +904,7 @@ namespace MediaTools.WinUI.Pages
                             lastStatus = currentStatus;
                             SetPreviewBackendStatus(currentStatus);
                         }
-                        byte[] pixels = player.CopyPixels();
+                        byte[] pixels = player.CopyPixels(pool);
                         yield return new LutVideoFrame(pixels, 1920, 1080, player.PositionMs);
                         await Task.Delay(16, token).ConfigureAwait(false);
                     }

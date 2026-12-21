@@ -29,7 +29,21 @@ public sealed class MpvSoftwarePlayer : IAsyncDisposable
     public void Seek(long ms)=>_api.Command(_handle,"seek",(ms/1000d).ToString(System.Globalization.CultureInfo.InvariantCulture),"absolute");
     public bool Render()
     { _api.Pump(_handle); IntPtr sizeMem=Marshal.AllocHGlobal(sizeof(int)*2); Marshal.WriteInt32(sizeMem,_width); Marshal.WriteInt32(sizeMem+sizeof(int),_height); var size=new[]{_width,_height}; using var fmt=new Utf8("rgba"); IntPtr stride=Marshal.AllocHGlobal(sizeof(int));try{Marshal.WriteInt32(stride,_width*4);var p=new Param[]{new(){Type=17,Data=sizeMem},new(){Type=18,Data=fmt.Pointer},new(){Type=19,Data=stride},new(){Type=20,Data=_bufferPin.AddrOfPinnedObject()},new(){Type=0,Data=IntPtr.Zero}};return _api.Render(_context,p)>=0;}finally{Marshal.FreeHGlobal(stride);Marshal.FreeHGlobal(sizeMem);} }
-    public byte[] CopyPixels(){var x=new byte[_buffer.Length];Buffer.BlockCopy(_buffer,0,x,0,x.Length);return x;}
+    public byte[] CopyPixels() => CopyPixels(null);
+    public byte[] CopyPixels(LutBufferPool? pool)
+    {
+        byte[] pixels = pool?.Rent(_buffer.Length) ?? new byte[_buffer.Length];
+        try
+        {
+            Buffer.BlockCopy(_buffer, 0, pixels, 0, pixels.Length);
+            return pixels;
+        }
+        catch
+        {
+            pool?.Return(pixels);
+            throw;
+        }
+    }
     private static IntPtr Pin(int[] value)=>IntPtr.Zero;
     public ValueTask DisposeAsync(){if(_disposed)return ValueTask.CompletedTask;_disposed=true;_api.RenderFree(_context);_bufferPin.Free();_api.Destroy(_handle);_api.Dispose();return ValueTask.CompletedTask;}
     private sealed class Utf8:IDisposable{public readonly IntPtr Pointer;public Utf8(string s)=>Pointer=Marshal.StringToCoTaskMemUTF8(s);public void Dispose()=>Marshal.FreeCoTaskMem(Pointer);}
