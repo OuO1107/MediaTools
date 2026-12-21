@@ -14,6 +14,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using SharpCompress.Archives;
+using SharpCompress.Common;
 using MediaTools.Core.Settings;
 
 namespace MediaTools.Services;
@@ -252,15 +254,36 @@ public static class MediaDependencies
             if (!tool.Kind.Equals("archive-files", StringComparison.OrdinalIgnoreCase)
                 && !tool.Kind.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"工具清单中的下载类型无效：{tool.Kind}");
-            using var archive = ZipFile.OpenRead(stagedPackage);
             var files = new List<(string FileName, string EntryPath, string Sha256)>
             {
                 (tool.FileName, tool.EntryPath, tool.FileSha256)
             };
             files.AddRange(tool.CompanionFiles.Select(item => (item.FileName, item.EntryPath, item.FileSha256)));
+            if (Path.GetExtension(stagedPackage).Equals(".7z", StringComparison.OrdinalIgnoreCase)
+                || tool.DownloadUrl.EndsWith(".7z", StringComparison.OrdinalIgnoreCase))
+            {
+                using var archive7 = ArchiveFactory.OpenArchive(stagedPackage);
+                foreach ((string fileName, string entryPath, string sha256) in files)
+                {
+                    var entry = archive7.Entries.FirstOrDefault(item => !item.IsDirectory
+                        && item.Key is string key
+                        && key.Replace('\\', '/').Equals(entryPath, StringComparison.OrdinalIgnoreCase));
+                    if (entry is null) throw new InvalidDataException($"{tool.DisplayName} 包内缺少 {entryPath}。");
+                    string destination = Path.Combine(targetDirectory, fileName);
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    string temp = destination + ".part";
+                    await using (Stream input = entry.OpenEntryStream())
+                    await using (FileStream output = new(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                        await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+                    await VerifyFileAsync(temp, sha256, tool.DisplayName, cancellationToken).ConfigureAwait(false);
+                    File.Move(temp, destination, true);
+                }
+                return target;
+            }
+            using var archiveZip = ZipFile.OpenRead(stagedPackage);
             foreach ((string fileName, string entryPath, string sha256) in files)
             {
-                ZipArchiveEntry entry = archive.GetEntry(entryPath)
+                ZipArchiveEntry entry = archiveZip.GetEntry(entryPath)
                     ?? throw new InvalidDataException($"{tool.DisplayName} 包内缺少 {entryPath}。");
                 string destination = Path.Combine(targetDirectory, fileName);
                 await ExtractVerifiedAsync(entry, destination, sha256, cancellationToken).ConfigureAwait(false);

@@ -14,6 +14,7 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="[10.0.0]" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
     <PackageReference Include="System.Management" Version="10.0.0" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\MediaTools.WinUI\Assets\Models\orientation.onnx" Link="Assets\Models\orientation.onnx"
