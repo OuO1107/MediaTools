@@ -1,0 +1,11 @@
+{
+  "source": "https://github.com/zhongfly/mpv-winbuild/releases/tag/2026-12-21-af4a2cd749",
+  "asset": "mpv-dev-lgpl-x86_64-20261221-git-af4a2cd749.7z",
+  "downloadUrl": "https://github.com/OuO1107/MediaTools/releases/download/mpv-libmpv-20261221/mpv-dev-lgpl-x86_64-20261221-git-af4a2cd749.7z",
+  "packageSha256": "49fd21e4abf58b61a0616e2a5b00ee894f380a694bdbcf25c087d6e4ebb04e3d",
+  "packageBytes": 29776923,
+  "extractedBytes": 103929339,
+  "dll": "libmpv-2.dll",
+  "dllSha256": "71569a78353098046aa1c4682ab0d538621a7438d0a931c017cbff5d05dd8052",
+  "license": "LGPLv2.1+ variant; upstream notes FFmpeg LGPLv3 and requests retaining applicable notices."
+}
