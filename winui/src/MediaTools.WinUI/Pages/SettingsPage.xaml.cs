@@ -444,6 +444,7 @@ namespace MediaTools.WinUI.Pages
                     },
                     PrimaryButtonText = "确认重启",
                     SecondaryButtonText = "稍后重启",
+                    PrimaryButtonStyle = (Style)Application.Current.Resources["StudioPrimaryButtonStyle"],
                     DefaultButton = ContentDialogButton.Primary
                 };
                 ContentDialogResult result = await dialog.ShowAsync();

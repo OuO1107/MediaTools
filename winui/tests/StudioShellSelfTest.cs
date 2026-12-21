@@ -451,6 +451,7 @@ internal static class StudioShellSelfTest
             && settingsCode.Contains("HeaderTimeText.Text", StringComparison.Ordinal), "设置页包含字体选择、版本徽标与可见时间");
         Check(settingsCode.Contains("\"确认重启\"", StringComparison.Ordinal)
             && settingsCode.Contains("\"稍后重启\"", StringComparison.Ordinal)
+            && settingsCode.Contains("StudioPrimaryButtonStyle", StringComparison.Ordinal)
             && settingsCode.Contains("immediate: true", StringComparison.Ordinal)
             && settingsCode.Contains("RequestRestartAsync()", StringComparison.Ordinal)
             && settingsCode.Contains("MediaTools {dialogVersion} · {dialogStamp}", StringComparison.Ordinal), "设置页选字体后同步保存并弹含版本时间的确认/稍后重启框");
