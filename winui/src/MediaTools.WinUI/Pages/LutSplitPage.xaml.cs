@@ -724,11 +724,13 @@ namespace MediaTools.WinUI.Pages
                 using var shellTask = Shell?.Tasks.Begin("lut", "LUT 预览");
                 string image = _imagePath, video = _videoPath;
                 long position = _positionMilliseconds, duration = _durationMilliseconds;
-                var frame = _cachedFrame;
-                if (frame is null || frame.PositionMs != position)
+                var cachedLease = _frameCache.Owner;
+                var cachedFrame = cachedLease?.Frame;
+                bool fromCache = cachedFrame is not null && cachedFrame.PositionMs == position;
+                if (!fromCache)
                 {
                     var ffmpeg = _ffmpeg;
-                    frame = await Task.Run(async () =>
+                    var decodedFrame = await Task.Run(async () =>
                     {
                         if (video.Length == 0) return await DecodeImageAsync(image, 0, source.Token);
                         if (ffmpeg is null) throw new IOException("未找到 FFmpeg，请在工具设置中检查路径。");
@@ -746,8 +748,16 @@ namespace MediaTools.WinUI.Pages
                         }
                         finally { CleanupPreview(directory); }
                     }, source.Token);
+                    // 抽帧等待期间可能已取消/离页/切换素材/开始播放：此时 decodedFrame 从未进入任何缓存或池，
+                    // 直接丢弃即可；随后建立唯一 delivery，由 PresentFrameAsync 在 finally 恰好闭合一次。
+                    if (!Current()) return;
+                    var delivery = new LutFrameDelivery(new LutFrameLease(decodedFrame, null));
+                    await PresentFrameAsync(delivery, CurrentSettings(), source.Token);
                 }
-                if (Current()) await PresentFrameAsync(frame, CurrentSettings(), source.Token);
+                else if (Current())
+                {
+                    await PresentCachedFrameAsync(CurrentSettings(), source.Token);
+                }
             }
             catch (OperationCanceledException) when (source.IsCancellationRequested) { }
             catch (Exception error)
@@ -853,28 +863,46 @@ namespace MediaTools.WinUI.Pages
                 await foreach (var frame in LutVideoPreview.PlayAsync(_ffmpeg.Path, _videoPath, start, playback.Token,
                     audioClockMs: () => audio?.TryGetPositionMs(), bufferPool: pool))
                 {
-                    playback.Token.ThrowIfCancellationRequested();
-                    bool first = OriginalImage.Source is null || (_lutReady && ResultImage.Source is null);
-                    // 首帧到达后立刻以该帧时间戳同步拉起音频预览，保证音画零抢跑。
-                    if (audio is null && _playing && playback == _playbackOperation)
+                    // 所有权转移点 1：PlayAsync yield 后 pooled frame 归本循环。立即建立 LutFrameDelivery（初始引用 1）。
+                    // 在调用 PresentFrameAsync 之前若取消/抛异常/音频启动失败/取消检查抛出，finally 中 delivery.Complete()
+                    // 释放初始引用恰好一次。调用 PresentFrameAsync 后 delivery 所有权整体移交，其内部 finally 恰好 Complete；
+                    // 本循环不再触碰该 delivery/帧，因此不会出现 UI 缓存已接管又被调用方提前 Return 的竞态。
+                    var frameLease = new LutFrameLease(frame, pool);
+                    var delivery = new LutFrameDelivery(frameLease);
+                    bool handedOff = false;
+                    try
                     {
-                        if (_videoHasAudio)
+                        playback.Token.ThrowIfCancellationRequested();
+                        bool first = OriginalImage.Source is null || (_lutReady && ResultImage.Source is null);
+                        long framePositionMs = frame.PositionMs;
+                        // 首帧到达后立刻以该帧时间戳同步拉起音频预览，保证音画零抢跑。
+                        if (audio is null && _playing && playback == _playbackOperation)
                         {
-                            audio = LutAudioPreview.TryStart(_ffmpeg.Path, _videoPath, frame.PositionMs, playback.Token,
-                                message => MediaTools.Core.Logging.AppLog.Warn("LUT.Audio", message));
-                            _audioPreview = audio;
+                            if (_videoHasAudio)
+                            {
+                                audio = LutAudioPreview.TryStart(_ffmpeg.Path, _videoPath, framePositionMs, playback.Token,
+                                    message => MediaTools.Core.Logging.AppLog.Warn("LUT.Audio", message));
+                                _audioPreview = audio;
+                            }
+                            else if (!loggedNoAudio)
+                            {
+                                loggedNoAudio = true;
+                                MediaTools.Core.Logging.AppLog.Info("LUT.Audio", $"无音轨，已降级为静音视频时钟：{Path.GetFileName(_videoPath)}");
+                            }
                         }
-                        else if (!loggedNoAudio)
-                        {
-                            loggedNoAudio = true;
-                            MediaTools.Core.Logging.AppLog.Info("LUT.Audio", $"无音轨，已降级为静音视频时钟：{Path.GetFileName(_videoPath)}");
-                        }
+                        // 转移点 2：交给 PresentFrameAsync 独占；由它决定缓存或释放，并在所有路径 finally Complete。
+                        // 此后循环只用提前保存的不可变时间戳，不再读取 frame 像素或触碰 lease。
+                        handedOff = true;
+                        await PresentFrameAsync(delivery, _playbackSettings, playback.Token);
+                        playback.Token.ThrowIfCancellationRequested();
+                        _positionMilliseconds = framePositionMs;
+                        SyncPosition();
+                        if (first) UpdatePreviewVisibility();
                     }
-                    await PresentFrameAsync(frame, _playbackSettings, playback.Token, pool);
-                    playback.Token.ThrowIfCancellationRequested();
-                    _positionMilliseconds = frame.PositionMs;
-                    SyncPosition();
-                    if (first) UpdatePreviewVisibility();
+                    finally
+                    {
+                        if (!handedOff) delivery.Complete();
+                    }
                 }
             }
             catch (OperationCanceledException) when (playback.IsCancellationRequested) { }
@@ -887,6 +915,7 @@ namespace MediaTools.WinUI.Pages
                 if (ReferenceEquals(_audioPreview, audio)) _audioPreview = null;
                 audio?.Dispose();
                 if (playback == _playbackOperation) PauseVideo();
+                MediaTools.Core.Logging.AppLog.Info("LUT.Ownership", $"playback-end cacheOwner={_cachedFrameLease is not null} cacheLoanCount={_frameCache.LoanCount} cacheReplace={_frameCache.ReplaceCount} cacheClear={_frameCache.ClearCount} rent={pool.RentCount} return={pool.ReturnCount} outstanding={pool.OutstandingCount} cached={pool.CachedCount} duplicate={pool.DuplicateReturnCount}");
             }
         }
 

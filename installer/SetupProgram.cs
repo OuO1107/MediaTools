@@ -401,8 +401,62 @@ namespace MediaTools.Installer
             public List<TxShortcutEntry> Shortcuts = new List<TxShortcutEntry>();
             public InstallHelpers.RegistryEntrySnapshot RegistrySnapshot;
             public bool RegistryTouched;
-            public string State = "prepared";
+            public bool RegistryCommitted;
+            public bool ManifestCommitted;
+            public bool Committed;
+            public string Phase = "Initialized";
             public bool InstallDirCreated;
+        }
+
+        private static bool FaultMatches(string point)
+        {
+            string spec = Environment.GetEnvironmentVariable("MEDIATOOLS_INSTALLER_TEST_FAULT");
+            if (string.IsNullOrWhiteSpace(spec)) return false;
+            foreach (string raw in spec.Split(','))
+            {
+                string token = raw.Trim();
+                if (token.Length == 0) continue;
+                if (token.EndsWith("*", StringComparison.Ordinal))
+                {
+                    if (point.StartsWith(token.Substring(0, token.Length - 1), StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                else if (string.Equals(token, point, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        private static void InjectFaultIfConfigured(string logPath, string point)
+        {
+            if (!FaultMatches(point)) return;
+            InstallHelpers.WriteLog(logPath, "TEST_FAULT_INJECTED point=" + point);
+            throw new IOException("注入故障：" + point);
+        }
+
+        private static void SetPhase(InstallTransaction txn, string nextPhase, string logPath, string detail)
+        {
+            string previous = txn.Phase;
+            txn.Phase = nextPhase;
+            try { WriteJournal(txn); }
+            catch (Exception journalError)
+            {
+                InstallHelpers.WriteLog(logPath, "PHASE_JOURNAL_WRITE_FAILED id=" + txn.Id + " from=" + previous + " to=" + nextPhase + " error=" + journalError.Message);
+                if (nextPhase == "Committed" || nextPhase == "RolledBack")
+                {
+                    txn.Phase = previous;
+                    throw;
+                }
+            }
+            InstallHelpers.WriteLog(logPath, "PHASE_TRANSITION id=" + txn.Id + " from=" + previous + " to=" + nextPhase + (string.IsNullOrEmpty(detail) ? "" : " " + detail) + " backupExists=" + InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir).ToString().ToLowerInvariant());
+        }
+
+        private static void WriteJournalOrWarn(InstallTransaction txn, List<string> failures, string label)
+        {
+            try { WriteJournal(txn); }
+            catch (Exception journalError)
+            {
+                failures.Add(label + ": " + journalError.Message);
+                InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_JOURNAL_WRITE_FAILED label=" + label + " error=" + journalError.Message);
+            }
         }
 
         private static string Sha256Hex(byte[] bytes)
@@ -534,7 +588,8 @@ namespace MediaTools.Installer
         {
             var root = new Dictionary<string, object>();
             root["TransactionId"] = txn.Id;
-            root["State"] = txn.State;
+            root["State"] = txn.Phase;
+            root["Phase"] = txn.Phase;
             root["InstallDir"] = txn.InstallDir;
             root["StageDir"] = txn.StageDir;
             root["BackupDir"] = txn.BackupDir;
@@ -542,6 +597,9 @@ namespace MediaTools.Installer
             root["RegistryKeyPath"] = txn.RegistryKeyPath;
             root["FirstInstall"] = txn.FirstInstall;
             root["RegistryTouched"] = txn.RegistryTouched;
+            root["RegistryCommitted"] = txn.RegistryCommitted;
+            root["ManifestCommitted"] = txn.ManifestCommitted;
+            root["Committed"] = txn.Committed;
             root["CreatedAt"] = DateTimeOffset.Now.ToOffset(TimeSpan.FromHours(8)).ToString("o");
             var files = new List<Dictionary<string, object>>();
             foreach (TxFileEntry f in txn.Files)
@@ -623,6 +681,13 @@ namespace MediaTools.Installer
                 StagedSha256 = stagedSha256 ?? "",
                 IsDeleteOnly = isDeleteOnly
             };
+            // 在任何目标写入之前固化原文件存在性与原始 SHA-256，使备份阶段失败也能核对原文件未被改动。
+            entry.Existed = InstallHelpers.PathEntryExistsNoFollow(fullPath);
+            if (entry.Existed)
+            {
+                RequireSafeRegularForWrite(fullPath, "安装目标");
+                entry.OriginalSha256 = HashFileRead(fullPath);
+            }
             txn.Files.Add(entry);
             return entry;
         }
@@ -630,19 +695,22 @@ namespace MediaTools.Installer
         private static void BackUpTrackedFile(InstallTransaction txn, TxFileEntry entry, ref int backupIndex)
         {
             InstallHelpers.AssertNoReparsePointInChain(entry.FullPath);
-            if (!InstallHelpers.PathEntryExistsNoFollow(entry.FullPath))
+            bool existsNow = InstallHelpers.PathEntryExistsNoFollow(entry.FullPath);
+            if (existsNow != entry.Existed)
+                throw new IOException("备份前目标状态发生变化，已中止并保留可恢复备份：" + entry.FullPath);
+            if (!entry.Existed)
             {
-                entry.Existed = false;
                 InstallHelpers.WriteLog(txn.LogPath, "BACKUP_ABSENT label=" + entry.Label + " path=" + entry.FullPath);
                 return;
             }
             RequireSafeRegularForWrite(entry.FullPath, "安装目标");
             string backup = Path.Combine(txn.BackupDir, "f-" + (++backupIndex).ToString("D4") + ".bak");
+            // 先把备份映射写入条目；复制中途失败时回滚只核对原目标哈希，绝不把半备份当作可恢复备份。
+            entry.BackupPath = backup;
             string hash;
             CopyFileToBackup(entry.FullPath, backup, out hash);
-            entry.Existed = true;
-            entry.BackupPath = backup;
-            entry.OriginalSha256 = hash;
+            if (!string.Equals(hash, entry.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("备份前原文件哈希发生变化，已中止：" + entry.FullPath);
             InstallHelpers.WriteLog(txn.LogPath, "BACKUP_FILE label=" + entry.Label + " path=" + entry.FullPath + " sha256=" + hash);
         }
 
@@ -657,11 +725,13 @@ namespace MediaTools.Installer
             }
             RequireSafeRegularForWrite(entry.FullPath, "快捷方式");
             string backup = Path.Combine(txn.BackupDir, "s-" + (++backupIndex).ToString("D4") + ".bak");
-            string hash;
-            CopyFileToBackup(entry.FullPath, backup, out hash);
             entry.Existed = true;
             entry.BackupPath = backup;
-            entry.OriginalSha256 = hash;
+            entry.OriginalSha256 = HashFileRead(entry.FullPath);
+            string hash;
+            CopyFileToBackup(entry.FullPath, backup, out hash);
+            if (!string.Equals(hash, entry.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("备份前原快捷方式哈希发生变化，已中止：" + entry.FullPath);
             InstallHelpers.WriteLog(txn.LogPath, "BACKUP_FILE label=shortcut path=" + entry.FullPath + " sha256=" + hash);
         }
 
@@ -790,35 +860,29 @@ namespace MediaTools.Installer
             if (report != null) report(5, "正在校验安装包…");
             Assembly asm = Assembly.GetExecutingAssembly();
             string expectedHash = ReadEmbeddedText(PayloadHashResource).Trim();
-            string tempZip = Path.Combine(Path.GetTempPath(), "MediaTools-Payload-" + Guid.NewGuid().ToString("N") + ".zip");
-            try
+            byte[] payloadBytes;
+            using (Stream payload = asm.GetManifestResourceStream(PayloadResource))
             {
-                using (Stream payload = asm.GetManifestResourceStream(PayloadResource))
+                if (payload == null) throw new InvalidDataException("安装包缺少嵌入的程序资源。");
+                using (var ms = new MemoryStream())
                 {
-                    if (payload == null) throw new InvalidDataException("安装包缺少嵌入的程序资源。");
-                    InstallHelpers.AssertNoReparsePointInChain(tempZip);
-                    if (InstallHelpers.PathEntryExistsNoFollow(tempZip))
-                        throw new IOException("安装载荷临时路径已存在，拒绝覆盖：" + tempZip);
-                    using (var fs = new FileStream(tempZip, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    {
-                        payload.CopyTo(fs);
-                        fs.Flush(true);
-                    }
+                    payload.CopyTo(ms);
+                    payloadBytes = ms.ToArray();
                 }
-
-                if (!string.IsNullOrEmpty(expectedHash))
+            }
+            if (!string.IsNullOrEmpty(expectedHash))
+            {
+                using (var sha = SHA256.Create())
                 {
-                    using (var sha = SHA256.Create())
-                    using (var fs = File.OpenRead(tempZip))
-                    {
-                        string actual = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
-                        if (!string.Equals(actual, expectedHash.ToLowerInvariant(), StringComparison.Ordinal))
-                            throw new InvalidDataException("安装包校验失败（SHA-256 不一致），已中止安装。");
-                    }
+                    string actual = BitConverter.ToString(sha.ComputeHash(payloadBytes)).Replace("-", "").ToLowerInvariant();
+                    if (!string.Equals(actual, expectedHash.ToLowerInvariant(), StringComparison.Ordinal))
+                        throw new InvalidDataException("安装包校验失败（SHA-256 不一致），已中止安装。");
                 }
+            }
 
-                using (ZipArchive archive = ZipFile.OpenRead(tempZip))
-                {
+            using (var zipStream = new MemoryStream(payloadBytes, false))
+            using (ZipArchive archive = new ZipArchive(zipStream, ZipArchiveMode.Read))
+            {
                     string manifestPath = Path.Combine(installDir, InstallHelpers.UninstallRelativeDir, InstallHelpers.ManifestFileName);
                     string uninstallDir = Path.Combine(installDir, InstallHelpers.UninstallRelativeDir);
                     string uninstallExe = Path.Combine(uninstallDir, InstallHelpers.UninstallExeName);
@@ -836,6 +900,12 @@ namespace MediaTools.Installer
                             throw new InvalidOperationException("uninstall 路径不是常规目录或包含链接，已拒绝：" + uninstallDir);
                         if (InstallHelpers.PathEntryExistsNoFollow(uninstallExe + ".tmp"))
                             throw new IOException("检测到既存临时文件或链接，已拒绝覆盖：" + uninstallExe + ".tmp");
+                        if (InstallHelpers.PathEntryExistsNoFollow(uninstallExe))
+                        {
+                            if (!InstallHelpers.IsRegularFileNoFollow(uninstallExe))
+                                throw new InvalidOperationException("既存卸载程序不是常规文件或包含链接，已拒绝覆盖：" + uninstallExe);
+                            InstallHelpers.AssertNoSemanticPathAlias(installDir, uninstallExe, @"uninstall\" + InstallHelpers.UninstallExeName, "既存卸载程序");
+                        }
                         if (InstallHelpers.PathEntryExistsNoFollow(manifestPath))
                         {
                             previous = InstallHelpers.ReadManifest(manifestPath);
@@ -863,6 +933,7 @@ namespace MediaTools.Installer
                         foreach (PayloadEntry entry in entries)
                         {
                             string target = InstallHelpers.ResolveChildPath(installDir, entry.Relative);
+                            InstallHelpers.AssertNoSemanticPathAlias(installDir, target, entry.Relative, entry.IsDirectory ? "安装目录项" : "安装文件项");
                             if (entry.IsDirectory)
                             {
                                 if (InstallHelpers.PathEntryExistsNoFollow(target) && !InstallHelpers.IsDirectoryNoFollow(target))
@@ -873,6 +944,28 @@ namespace MediaTools.Installer
                             string legacyTemp = target + ".mt-install.tmp";
                             if (InstallHelpers.PathEntryExistsNoFollow(legacyTemp))
                                 throw new IOException("检测到既存临时文件或链接，已拒绝覆盖：" + legacyTemp);
+                            // 安装会创建的临时事务对象若已存在（文件、目录或链接）一律预检拒绝，不触碰既存对象。
+                            foreach (string reserved in new[]
+                            {
+                                target + ".mt-install.tmp",
+                                Path.Combine(installDir, "." + InstallHelpers.ManifestFileName + ".tmp")
+                            })
+                            {
+                                if (InstallHelpers.PathEntryExistsNoFollow(reserved))
+                                    throw new IOException("检测到既存事务临时路径或链接，已拒绝覆盖：" + reserved);
+                            }
+                        }
+                        // 事务对象拥有固定前缀；若安装根内预置了同名 .mt-* 对象或链接，在任何写入前拒绝。
+                        if (Directory.Exists(installDir))
+                        {
+                            foreach (string probe in Directory.EnumerateFileSystemEntries(installDir, ".mt-*"))
+                            {
+                                string name = Path.GetFileName(probe);
+                                if (name.StartsWith(".mt-stage-", StringComparison.OrdinalIgnoreCase)
+                                    || name.StartsWith(".mt-backup-", StringComparison.OrdinalIgnoreCase)
+                                    || name.StartsWith(".mt-txn-", StringComparison.OrdinalIgnoreCase))
+                                    throw new IOException("检测到既存事务对象或链接，已拒绝覆盖：" + probe);
+                            }
                         }
 
                         var newSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -883,8 +976,10 @@ namespace MediaTools.Installer
                             foreach (string rel in previous.Files)
                             {
                                 string normalized = InstallHelpers.NormalizeRelativePathStrict(rel);
-                                if (newSet.Contains(normalized) || InstallHelpers.IsProtectedUserRelativePath(normalized)) continue;
                                 string full = InstallHelpers.ResolveChildPath(installDir, normalized);
+                                InstallHelpers.AssertNoSemanticPathAlias(installDir, full, normalized, "旧版本清单文件项");
+                                string ignoredProtectedRelative = string.Empty; bool protectedUser = InstallHelpers.IsProtectedUserFullPath(installDir, full, out ignoredProtectedRelative);
+                                if (newSet.Contains(normalized) || protectedUser) continue;
                                 if (!InstallHelpers.PathEntryExistsNoFollow(full)) continue;
                                 RequireSafeRegularForWrite(full, "旧版本程序文件");
                                 oldRelativeFiles.Add(normalized);
@@ -907,6 +1002,8 @@ namespace MediaTools.Installer
                         InstallHelpers.WriteLog(opts.LogPath, "PREFLIGHT_REJECTED: " + preflightError.Message);
                         throw;
                     }
+
+                    InjectFaultIfConfigured(opts.LogPath, "txn-before-write");
 
                     var txn = new InstallTransaction
                     {
@@ -933,8 +1030,9 @@ namespace MediaTools.Installer
                             throw new IOException("事务日志路径已存在，拒绝覆盖：" + txn.JournalPath);
                         txn.RegistrySnapshot = InstallHelpers.CaptureUninstallEntry(opts.RegistryKeyName);
                         InstallHelpers.WriteLog(opts.LogPath, "TXN_BEGIN id=" + txn.Id + " mode=" + (txn.FirstInstall ? "first-install" : "overwrite") + " stage=" + txn.StageDir + " backup=" + txn.BackupDir + " journal=" + txn.JournalPath);
-                        WriteJournal(txn);
+                        SetPhase(txn, "Prepared", opts.LogPath, "mode=" + (txn.FirstInstall ? "first-install" : "overwrite"));
 
+                        InjectFaultIfConfigured(opts.LogPath, "stage-begin");
                         // Stage payload into private staging directory (no user target touched yet).
                         if (report != null) report(10, "正在暂存程序文件…");
                         long totalBytes = 0;
@@ -1030,6 +1128,7 @@ namespace MediaTools.Installer
                                 throw new IOException("暂存后缺少程序文件：" + entry.Relative);
                         }
 
+                        SetPhase(txn, "Staged", opts.LogPath, "entries=" + entries.Count);
                         // Build tracked target list.
                         foreach (PayloadEntry entry in entries)
                         {
@@ -1045,6 +1144,7 @@ namespace MediaTools.Installer
                         txn.Uninstaller = AddTrackedFile(txn, uninstallExe, @"uninstall\" + InstallHelpers.UninstallExeName, "uninstaller", stageUninstaller, uninstallerSha, false);
                         txn.Manifest = AddTrackedFile(txn, manifestPath, @"uninstall\" + InstallHelpers.ManifestFileName, "manifest", null, null, false);
 
+                        InjectFaultIfConfigured(opts.LogPath, "backup-begin");
                         // Backup all existing targets before any destructive step.
                         int backupIndex = 0;
                         foreach (TxFileEntry entry in txn.Files)
@@ -1062,13 +1162,12 @@ namespace MediaTools.Installer
                             txn.Shortcuts.Add(sc);
                             BackUpShortcut(txn, sc, ref backupIndex);
                         }
-                        txn.State = "backed-up";
-                        WriteJournal(txn);
+                        InjectFaultIfConfigured(opts.LogPath, "backup-before-commit");
+                        SetPhase(txn, "BackedUp", opts.LogPath, "files=" + txn.Files.Count + " shortcuts=" + txn.Shortcuts.Count);
                         InstallHelpers.WriteLog(opts.LogPath, "BACKUP_COMPLETE files=" + txn.Files.Count + " shortcuts=" + txn.Shortcuts.Count + " journal=" + txn.JournalPath);
 
                         // Commit payload files.
-                        txn.State = "committing";
-                        WriteJournal(txn);
+                        SetPhase(txn, "CommittingFiles", opts.LogPath, "");
                         int commitIndex = 0;
                         int commitTotal = 0;
                         foreach (TxFileEntry f in txn.Files) if (!f.IsDeleteOnly) commitTotal++;
@@ -1076,6 +1175,7 @@ namespace MediaTools.Installer
                         {
                             if (f.IsDeleteOnly) continue;
                             if (ReferenceEquals(f, txn.Uninstaller) || ReferenceEquals(f, txn.Manifest)) continue;
+                            InjectFaultIfConfigured(opts.LogPath, "commit-file:" + f.Relative);
                             CommitReplace(txn, f);
                             commitIndex++;
                             WriteJournal(txn);
@@ -1083,6 +1183,7 @@ namespace MediaTools.Installer
                                 report(58 + (int)(commitIndex * 25L / Math.Max(1, commitTotal)), "正在提交程序文件（" + commitIndex + "/" + commitTotal + "）…");
                         }
 
+                        SetPhase(txn, "CommittingPayload", opts.LogPath, "remove-obsolete-and-uninstaller");
                         // Remove obsolete previous-manifest program files.
                         foreach (TxFileEntry f in txn.Files)
                         {
@@ -1098,20 +1199,26 @@ namespace MediaTools.Installer
 
                         // Commit uninstaller.
                         InstallHelpers.EnsureDirectoryPath(uninstallDir, txn.CreatedDirectories);
+                        InjectFaultIfConfigured(opts.LogPath, "commit-uninstaller");
                         CommitReplace(txn, txn.Uninstaller);
                         WriteJournal(txn);
 
                         // Commit shortcuts.
+                        SetPhase(txn, "CommittingShortcuts", opts.LogPath, "");
                         if (report != null) report(88, "正在创建快捷方式…");
                         foreach (TxShortcutEntry sc in txn.Shortcuts)
                         {
+                            InjectFaultIfConfigured(opts.LogPath, "commit-shortcut:" + sc.FullPath);
                             CommitShortcut(txn, sc);
                             WriteJournal(txn);
                         }
 
                         // Commit manifest (validated + safe atomic write).
+                        SetPhase(txn, "CommittingManifest", opts.LogPath, "");
                         var manifest = new InstallManifest
                         {
+                            // 清单中持久化规范化的实际安装根（与 ValidateManifest 之后的卸载严格一致），
+                            // 不使用可能带 . / .. / 非规范分隔符的原始 --dir 文本。
                             ProductName = InstallHelpers.ProductName,
                             Version = version,
                             InstallDirectory = installDir,
@@ -1123,19 +1230,27 @@ namespace MediaTools.Installer
                         };
                         InstallHelpers.ValidateManifest(manifest, installDir);
                         if (report != null) report(94, "正在写入安装清单…");
+                        InjectFaultIfConfigured(opts.LogPath, "commit-manifest");
                         InstallHelpers.WriteManifestAtomic(manifestPath, manifest);
                         txn.Manifest.Modified = true;
+                        txn.ManifestCommitted = true;
                         InstallHelpers.WriteLog(opts.LogPath, "COMMIT_MANIFEST path=" + manifestPath);
                         WriteJournal(txn);
 
                         // Registry registration last.
+                        SetPhase(txn, "CommittingRegistry", opts.LogPath, "");
                         if (report != null) report(97, "正在登记卸载信息…");
                         txn.RegistryTouched = true;
                         WriteJournal(txn);
+                        InjectFaultIfConfigured(opts.LogPath, "commit-registry");
                         InstallHelpers.RegisterUninstallEntry(manifest, totalBytes);
+                        InstallHelpers.VerifyUninstallEntryRegistered(manifest);
+                        txn.RegistryCommitted = true;
                         InstallHelpers.WriteLog(opts.LogPath, "COMMIT_REGISTRY key=" + txn.RegistryKeyPath);
                         WriteJournal(txn);
 
+                        SetPhase(txn, "Verifying", opts.LogPath, "");
+                        InjectFaultIfConfigured(opts.LogPath, "verify-begin");
                         // Verify committed state.
                         foreach (TxFileEntry f in txn.Files)
                         {
@@ -1167,26 +1282,60 @@ namespace MediaTools.Installer
                             if (!string.Equals(target, sc.TargetPath, StringComparison.OrdinalIgnoreCase))
                                 throw new IOException("提交后快捷方式目标不一致：" + sc.FullPath);
                         }
+                        InstallHelpers.VerifyUninstallEntryRegistered(manifest);
+                        if (!txn.ManifestCommitted || !txn.RegistryCommitted)
+                            throw new IOException("提交状态核验失败：清单或注册表提交标记缺失。");
 
-                        // Complete: remove journal/stage/backup.
-                        DeleteOwnedDirectoryTree(txn.StageDir);
-                        DeleteOwnedDirectoryTree(txn.BackupDir);
-                        if (InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath))
+                        // All four commit groups verified: confirm commit before touching backups.
+                        // 全四组（程序文件、安装清单、快捷方式、uninstall registry）已在 Verifying 阶段核验；
+                        // 持久化 Committed 是唯一确认提交点，写入失败则仍走回滚；确认后绝不回滚。
+                        SetPhase(txn, "Committed", opts.LogPath, "files=" + manifest.Files.Count + " shortcuts=" + manifest.Shortcuts.Count + " registry=true");
+                        txn.Committed = true;
+
+                        // Cleanup only after Committed is durable; any cleanup failure must NOT roll back committed install.
+                        try
                         {
-                            RequireSafeRegularForWrite(txn.JournalPath, "事务日志");
-                            File.Delete(txn.JournalPath);
+                            // 删除顺序：先删暂存，最后才删可恢复备份；任一步失败即保留剩余恢复与日志材料。
+                            InjectFaultIfConfigured(opts.LogPath, "cleanup-stage");
+                            DeleteOwnedDirectoryTree(txn.StageDir);
+                            bool stageGone = !InstallHelpers.PathEntryExistsNoFollow(txn.StageDir);
+                            if (!stageGone) throw new IOException("安装后暂存目录仍有残留。");
+                            InjectFaultIfConfigured(opts.LogPath, "cleanup-backup");
+                            DeleteOwnedDirectoryTree(txn.BackupDir);
+                            bool backupGone = !InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir);
+                            if (!backupGone) throw new IOException("安装后备份目录仍有残留。");
+                            InjectFaultIfConfigured(opts.LogPath, "cleanup-journal");
+                            if (InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath))
+                            {
+                                RequireSafeRegularForWrite(txn.JournalPath, "事务日志");
+                                File.Delete(txn.JournalPath);
+                            }
+                            bool journalGone = !InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath);
+                            if (!journalGone) throw new IOException("安装后事务日志仍有残留。");
                         }
-                        bool cleanupOk = !InstallHelpers.PathEntryExistsNoFollow(txn.StageDir)
-                            && !InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir)
-                            && !InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath);
-                        if (!cleanupOk) throw new IOException("安装后临时事务目录未能完全清理。");
-                        InstallHelpers.WriteLog(opts.LogPath, "TRANSACTION_COMMITTED id=" + txn.Id + " journalRemoved=true stageRemoved=true backupRemoved=true files=" + manifest.Files.Count + " shortcuts=" + manifest.Shortcuts.Count);
+                        catch (Exception cleanupError)
+                        {
+                            string fromPhase = txn.Phase;
+                            txn.Phase = "CleanupIncomplete";
+                            if (InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath)) { try { WriteJournal(txn); } catch { } }
+                            InstallHelpers.WriteLog(opts.LogPath, "PHASE_TRANSITION id=" + txn.Id + " from=" + fromPhase + " to=CleanupIncomplete error=" + cleanupError.Message + " backupRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir).ToString().ToLowerInvariant() + " journalRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath).ToString().ToLowerInvariant());
+                            InstallHelpers.WriteLog(opts.LogPath, "INSTALL_COMMITTED_CLEANUP_FAILED id=" + txn.Id + " committed=true rollback=false error=" + cleanupError.Message);
+                            throw new InvalidOperationException("安装已提交并核验，但临时事务清理未完成（已保留余下可恢复备份/日志，未回滚已提交文件）：" + cleanupError.Message, cleanupError);
+                        }
+                        txn.Phase = "CleanupComplete";
+                        InstallHelpers.WriteLog(opts.LogPath, "PHASE_TRANSITION id=" + txn.Id + " from=Committed to=CleanupComplete backupExists=false journalExists=false stageExists=false");
+                        InstallHelpers.WriteLog(opts.LogPath, "TRANSACTION_COMMITTED id=" + txn.Id + " phase=CleanupComplete journalRemoved=true stageRemoved=true backupRemoved=true files=" + manifest.Files.Count + " shortcuts=" + manifest.Shortcuts.Count);
                         if (report != null) report(100, "安装完成。");
                         InstallHelpers.WriteLog(opts.LogPath, "INSTALL_OK dir=" + installDir + " version=" + version + " files=" + manifest.Files.Count + " bytes=" + totalBytes);
                         return manifest;
                     }
                     catch (Exception error)
                     {
+                        if (txn.Committed || txn.Phase == "Committed" || txn.Phase == "CleanupIncomplete" || txn.Phase == "CleanupComplete")
+                        {
+                            InstallHelpers.WriteLog(opts.LogPath, "INSTALL_COMMITTED_CLEANUP_FAILED id=" + txn.Id + " phase=" + txn.Phase + " committed=true rollback=false error=" + error.Message);
+                            throw;
+                        }
                         bool rollbackVerified = false;
                         string rollbackError = "";
                         try { rollbackVerified = RollbackTransaction(txn, error); }
@@ -1196,19 +1345,9 @@ namespace MediaTools.Installer
                             InstallHelpers.WriteLog(opts.LogPath, "INSTALL_FAILED_ROLLED_BACK: " + error.Message);
                             throw new InvalidOperationException("安装失败，已回滚并核对原状态：" + error.Message, error);
                         }
-                        InstallHelpers.WriteLog(opts.LogPath, "INSTALL_FAILED_ROLLBACK_VERIFY_FAILED: " + error.Message + " | rollback=" + rollbackError);
-                        throw new InvalidOperationException("安装失败且回滚核对未通过：" + error.Message + (string.IsNullOrEmpty(rollbackError) ? "" : " / " + rollbackError), error);
+                        InstallHelpers.WriteLog(opts.LogPath, "INSTALL_FAILED_ROLLBACK_INCOMPLETE: " + error.Message + (string.IsNullOrEmpty(rollbackError) ? "" : " | rollback=" + rollbackError));
+                        throw new InvalidOperationException("安装失败且回滚不完整，已保留可恢复备份，禁止视为已回滚：" + error.Message + (string.IsNullOrEmpty(rollbackError) ? "" : " / " + rollbackError), error);
                     }
-                }
-            }
-            finally
-            {
-                try
-                {
-                    if (InstallHelpers.PathEntryExistsNoFollow(tempZip) && InstallHelpers.IsRegularFileNoFollow(tempZip))
-                        File.Delete(tempZip);
-                }
-                catch { }
             }
         }
 
@@ -1223,149 +1362,284 @@ namespace MediaTools.Installer
             int verifiedShortcuts = 0;
             int removedCreatedDirs = 0;
             int keptNonEmptyDirs = 0;
-            bool registryVerified = true;
+            bool registryVerified = false;
+            var failures = new List<string>();
+            string previousPhase = txn.Phase;
+            InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_BEGIN id=" + txn.Id + " mode=" + (txn.FirstInstall ? "first-install" : "overwrite") + " fromPhase=" + previousPhase + " reason=" + original.GetType().Name + ": " + original.Message);
             try
             {
-                InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_BEGIN id=" + txn.Id + " mode=" + (txn.FirstInstall ? "first-install" : "overwrite") + " reason=" + original.GetType().Name + ": " + original.Message);
+                txn.Phase = "RollingBack";
+                WriteJournalOrWarn(txn, failures, "journal-rollingback");
+                InstallHelpers.WriteLog(txn.LogPath, "PHASE_TRANSITION id=" + txn.Id + " from=" + previousPhase + " to=RollingBack backupExists=" + InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir).ToString().ToLowerInvariant());
 
+                // Every item is attempted independently: one failure must not skip remaining files, shortcuts or registry.
                 foreach (TxFileEntry f in txn.Files)
                 {
-                    if (f.Modified)
+                    try
                     {
-                        if (f.Existed)
+                        if (f.Modified)
                         {
+                            if (f.Existed)
+                            {
+                                InjectFaultIfConfigured(txn.LogPath, "restore-file:" + f.Relative);
+                                RestoreBackupToTarget(f);
+                                restoredFiles++;
+                                InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_RESTORE_FILE label=" + f.Label + " path=" + f.FullPath + " sha256=" + f.OriginalSha256);
+                            }
+                            else if (InstallHelpers.PathEntryExistsNoFollow(f.FullPath))
+                            {
+                                InjectFaultIfConfigured(txn.LogPath, "rollback-delete-created:" + f.Relative);
+                                RequireSafeRegularForWrite(f.FullPath, "回滚清理目标");
+                                File.SetAttributes(f.FullPath, FileAttributes.Normal);
+                                File.Delete(f.FullPath);
+                                removedCreatedFiles++;
+                                InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_REMOVE_CREATED_FILE label=" + f.Label + " path=" + f.FullPath);
+                            }
+                        }
+                        else if (f.DeletePerformed && f.Existed)
+                        {
+                            InjectFaultIfConfigured(txn.LogPath, "restore-file:" + f.Relative);
                             RestoreBackupToTarget(f);
                             restoredFiles++;
-                            InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_RESTORE_FILE label=" + f.Label + " path=" + f.FullPath + " sha256=" + f.OriginalSha256);
-                        }
-                        else if (InstallHelpers.PathEntryExistsNoFollow(f.FullPath))
-                        {
-                            RequireSafeRegularForWrite(f.FullPath, "回滚清理目标");
-                            File.SetAttributes(f.FullPath, FileAttributes.Normal);
-                            File.Delete(f.FullPath);
-                            removedCreatedFiles++;
-                            InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_REMOVE_CREATED_FILE label=" + f.Label + " path=" + f.FullPath);
+                            InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_RESTORE_OLD_FILE path=" + f.FullPath + " sha256=" + f.OriginalSha256);
                         }
                     }
-                    else if (f.DeletePerformed && f.Existed)
+                    catch (Exception itemError)
                     {
-                        RestoreBackupToTarget(f);
-                        restoredFiles++;
-                        InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_RESTORE_OLD_FILE path=" + f.FullPath + " sha256=" + f.OriginalSha256);
+                        failures.Add("restore-file:" + f.Relative + ": " + itemError.Message);
+                        InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_FILE_FAILED label=" + f.Label + " path=" + f.FullPath + " error=" + itemError.ToString());
                     }
                 }
 
                 foreach (TxFileEntry f in txn.Files)
                 {
-                    if (f.Existed)
+                    try
                     {
-                        if (!InstallHelpers.IsRegularFileNoFollow(f.FullPath))
-                            throw new IOException("回滚核对失败：原文件不存在或类型改变：" + f.FullPath);
-                        string actual = HashFileRead(f.FullPath);
-                        if (!string.Equals(actual, f.OriginalSha256, StringComparison.OrdinalIgnoreCase))
-                            throw new IOException("回滚核对失败：文件哈希不一致：" + f.FullPath);
-                        verifiedOriginalFiles++;
+                        if (f.Existed)
+                        {
+                            if (!InstallHelpers.IsRegularFileNoFollow(f.FullPath))
+                                throw new IOException("原文件不存在或类型改变：" + f.FullPath);
+                            string actual = HashFileRead(f.FullPath);
+                            if (!string.Equals(actual, f.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                                throw new IOException("文件哈希不一致：" + f.FullPath);
+                            verifiedOriginalFiles++;
+                        }
+                        else
+                        {
+                            if (InstallHelpers.PathEntryExistsNoFollow(f.FullPath))
+                                throw new IOException("首次安装残留文件：" + f.FullPath);
+                            verifiedAbsentFiles++;
+                        }
                     }
-                    else
+                    catch (Exception verifyError)
                     {
-                        if (InstallHelpers.PathEntryExistsNoFollow(f.FullPath))
-                            throw new IOException("回滚核对失败：首次安装残留文件：" + f.FullPath);
-                        verifiedAbsentFiles++;
+                        failures.Add("verify-file:" + f.Relative + ": " + verifyError.Message);
+                        InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_FILE_VERIFY_FAILED label=" + f.Label + " path=" + f.FullPath + " error=" + verifyError.Message);
                     }
                 }
 
                 foreach (TxShortcutEntry sc in txn.Shortcuts)
                 {
-                    if (sc.TempCreated && InstallHelpers.PathEntryExistsNoFollow(sc.TempPath))
+                    try
                     {
-                        RequireSafeRegularForWrite(sc.TempPath, "快捷方式临时文件");
-                        File.Delete(sc.TempPath);
-                    }
-                    if (sc.Modified)
-                    {
+                        if (sc.TempCreated && InstallHelpers.PathEntryExistsNoFollow(sc.TempPath))
+                        {
+                            RequireSafeRegularForWrite(sc.TempPath, "快捷方式临时文件");
+                            File.Delete(sc.TempPath);
+                        }
+                        if (sc.Modified)
+                        {
+                            if (sc.Existed)
+                            {
+                                InjectFaultIfConfigured(txn.LogPath, "restore-shortcut:" + sc.FullPath);
+                                RestoreShortcut(sc);
+                                restoredShortcuts++;
+                            }
+                            else if (InstallHelpers.PathEntryExistsNoFollow(sc.FullPath))
+                            {
+                                InjectFaultIfConfigured(txn.LogPath, "restore-shortcut:" + sc.FullPath);
+                                RequireSafeRegularForWrite(sc.FullPath, "快捷方式");
+                                File.SetAttributes(sc.FullPath, FileAttributes.Normal);
+                                File.Delete(sc.FullPath);
+                                removedCreatedShortcuts++;
+                            }
+                        }
                         if (sc.Existed)
                         {
-                            RestoreShortcut(sc);
-                            restoredShortcuts++;
+                            if (!InstallHelpers.IsRegularFileNoFollow(sc.FullPath)
+                                || !string.Equals(HashFileRead(sc.FullPath), sc.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                                throw new IOException("快捷方式状态不一致：" + sc.FullPath);
                         }
                         else if (InstallHelpers.PathEntryExistsNoFollow(sc.FullPath))
                         {
-                            RequireSafeRegularForWrite(sc.FullPath, "快捷方式");
-                            File.SetAttributes(sc.FullPath, FileAttributes.Normal);
-                            File.Delete(sc.FullPath);
-                            removedCreatedShortcuts++;
+                            throw new IOException("首次安装残留快捷方式：" + sc.FullPath);
                         }
+                        verifiedShortcuts++;
                     }
-                    if (sc.Existed)
+                    catch (Exception scError)
                     {
-                        if (!InstallHelpers.IsRegularFileNoFollow(sc.FullPath)
-                            || !string.Equals(HashFileRead(sc.FullPath), sc.OriginalSha256, StringComparison.OrdinalIgnoreCase))
-                            throw new IOException("回滚核对失败：快捷方式状态不一致：" + sc.FullPath);
+                        failures.Add("restore-shortcut:" + sc.FullPath + ": " + scError.Message);
+                        InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_SHORTCUT_FAILED path=" + sc.FullPath + " error=" + scError.ToString());
                     }
-                    else if (InstallHelpers.PathEntryExistsNoFollow(sc.FullPath))
-                    {
-                        throw new IOException("回滚核对失败：首次安装残留快捷方式：" + sc.FullPath);
-                    }
-                    verifiedShortcuts++;
                 }
 
                 if (txn.RegistryTouched)
                 {
-                    InstallHelpers.RestoreUninstallEntry(txn.RegistrySnapshot);
-                    registryVerified = InstallHelpers.VerifyUninstallEntryMatches(txn.RegistrySnapshot);
-                    if (!registryVerified)
-                        throw new IOException("回滚核对失败：卸载登记项与原始快照不一致。");
-                    InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_REGISTRY_VERIFIED key=" + txn.RegistryKeyPath + " existed=" + txn.RegistrySnapshot.Existed);
-                }
-
-                // Cleanup owned temporary objects.
-                DeleteOwnedDirectoryTree(txn.StageDir);
-                DeleteOwnedDirectoryTree(txn.BackupDir);
-                if (InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath))
-                {
-                    RequireSafeRegularForWrite(txn.JournalPath, "事务日志");
-                    File.Delete(txn.JournalPath);
-                }
-
-                var dirs = new List<string>(txn.CreatedDirectories);
-                dirs.Sort(delegate(string a, string b) { return b.Length.CompareTo(a.Length); });
-                foreach (string dir in dirs)
-                {
-                    if (!InstallHelpers.PathEntryExistsNoFollow(dir)) continue;
-                    if (!InstallHelpers.IsDirectoryNoFollow(dir))
-                        throw new IOException("回滚核对失败：创建的目录变成链接或文件：" + dir);
-                    if (!Directory.EnumerateFileSystemEntries(dir).Any())
+                    try
                     {
-                        Directory.Delete(dir, false);
-                        removedCreatedDirs++;
-                        InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_REMOVE_CREATED_DIR path=" + dir);
+                        InjectFaultIfConfigured(txn.LogPath, "restore-registry");
+                        InstallHelpers.RestoreUninstallEntry(txn.RegistrySnapshot);
+                        registryVerified = InstallHelpers.VerifyUninstallEntryMatches(txn.RegistrySnapshot);
+                        if (!registryVerified)
+                            throw new IOException("卸载登记项与原始快照不一致。");
+                        InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_REGISTRY_VERIFIED key=" + txn.RegistryKeyPath + " existed=" + txn.RegistrySnapshot.Existed);
                     }
-                    else
+                    catch (Exception regError)
                     {
-                        keptNonEmptyDirs++;
-                        InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_KEEP_NONEMPTY_DIR path=" + dir);
+                        failures.Add("restore-registry: " + regError.Message);
+                        InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_REGISTRY_FAILED key=" + txn.RegistryKeyPath + " error=" + regError.ToString());
                     }
                 }
+                else
+                {
+                    registryVerified = true;
+                }
 
-                bool stageGone = !InstallHelpers.PathEntryExistsNoFollow(txn.StageDir);
-                bool backupGone = !InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir);
-                bool journalGone = !InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath);
-                if (!stageGone || !backupGone || !journalGone)
-                    throw new IOException("回滚核对失败：临时事务对象仍有残留。");
-                if (txn.FirstInstall && txn.InstallDirCreated && InstallHelpers.PathEntryExistsNoFollow(txn.InstallDir))
-                    throw new IOException("回滚核对失败：首次安装未清理安装目录：" + txn.InstallDir);
+                if (failures.Count > 0)
+                {
+                    txn.Phase = "RollbackIncomplete";
+                    try { WriteJournal(txn); }
+                    catch (Exception journalError) { InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_JOURNAL_WRITE_FAILED error=" + journalError.Message); }
+                    InstallHelpers.WriteLog(txn.LogPath, "PHASE_TRANSITION id=" + txn.Id + " from=RollingBack to=RollbackIncomplete failureCount=" + failures.Count + " backupExists=" + InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir).ToString().ToLowerInvariant());
+                    InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_INCOMPLETE id=" + txn.Id + " mode=" + (txn.FirstInstall ? "first-install" : "overwrite")
+                        + " failureCount=" + failures.Count + " failures=" + string.Join(" || ", failures.ToArray())
+                        + " originalFilesVerified=" + verifiedOriginalFiles + " verifiedAbsentFiles=" + verifiedAbsentFiles
+                        + " restoredFiles=" + restoredFiles + " removedCreatedFiles=" + removedCreatedFiles
+                        + " shortcutsVerified=" + verifiedShortcuts + " restoredShortcuts=" + restoredShortcuts + " removedCreatedShortcuts=" + removedCreatedShortcuts
+                        + " registryVerified=" + registryVerified
+                        + " backupRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir).ToString().ToLowerInvariant()
+                        + " journalRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath).ToString().ToLowerInvariant()
+                        + " stageRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.StageDir).ToString().ToLowerInvariant());
+                    return false;
+                }
+
+                // All restore + verification passed; commit RolledBack durably before removing any backup/journal/stage.
+                txn.Phase = "RolledBack";
+                try { WriteJournal(txn); }
+                catch (Exception journalError)
+                {
+                    txn.Phase = "RollbackIncomplete";
+                    failures.Add("journal-rolledback: " + journalError.Message);
+                }
+                if (failures.Count > 0)
+                {
+                    try { WriteJournal(txn); } catch { }
+                    InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_INCOMPLETE id=" + txn.Id + " mode=" + (txn.FirstInstall ? "first-install" : "overwrite")
+                        + " failureCount=" + failures.Count + " failures=" + string.Join(" || ", failures.ToArray())
+                        + " originalFilesVerified=" + verifiedOriginalFiles + " verifiedAbsentFiles=" + verifiedAbsentFiles
+                        + " restoredFiles=" + restoredFiles + " removedCreatedFiles=" + removedCreatedFiles
+                        + " shortcutsVerified=" + verifiedShortcuts + " restoredShortcuts=" + restoredShortcuts + " removedCreatedShortcuts=" + removedCreatedShortcuts
+                        + " registryVerified=" + registryVerified
+                        + " backupRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir).ToString().ToLowerInvariant()
+                        + " journalRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath).ToString().ToLowerInvariant()
+                        + " stageRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.StageDir).ToString().ToLowerInvariant());
+                    return false;
+                }
+                InstallHelpers.WriteLog(txn.LogPath, "PHASE_TRANSITION id=" + txn.Id + " from=RollingBack to=RolledBack backupExists=" + InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir).ToString().ToLowerInvariant());
+                // 回滚已核对并持久化：现在才允许清理临时对象；备份必须保留到其他清理全部成功后再删除。
+                try
+                {
+                    InjectFaultIfConfigured(txn.LogPath, "rollback-cleanup-stage");
+                    DeleteOwnedDirectoryTree(txn.StageDir);
+
+                    var dirs = new List<string>(txn.CreatedDirectories);
+                    dirs.Sort(delegate(string a, string b) { return b.Length.CompareTo(a.Length); });
+                    Action removeEmptyCreatedDirs = delegate
+                    {
+                        foreach (string dir in dirs)
+                        {
+                            if (!InstallHelpers.PathEntryExistsNoFollow(dir)) continue;
+                            if (!InstallHelpers.IsDirectoryNoFollow(dir))
+                                throw new IOException("创建的目录变成链接或文件：" + dir);
+                            if (!Directory.EnumerateFileSystemEntries(dir).Any())
+                            {
+                                Directory.Delete(dir, false);
+                                removedCreatedDirs++;
+                                InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_REMOVE_CREATED_DIR path=" + dir);
+                            }
+                        }
+                    };
+                    removeEmptyCreatedDirs();
+
+                    bool stageGone = !InstallHelpers.PathEntryExistsNoFollow(txn.StageDir);
+                    if (!stageGone) throw new IOException("回滚暂存目录仍有残留。");
+
+                    // 回滚本体已核对完成，现在才处理可恢复备份与日志；若备份清理失败则保留日志并 fail closed。
+                    InjectFaultIfConfigured(txn.LogPath, "rollback-cleanup-backup");
+                    // 删除备份而是最后一步；此时回滚本体已完整核验，若之后清理失败会 fail closed 并保留可恢复备份。
+                    DeleteOwnedDirectoryTree(txn.BackupDir);
+                    bool backupGone = !InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir);
+                    if (!backupGone) throw new IOException("回滚备份目录仍有残留。");
+
+                    InjectFaultIfConfigured(txn.LogPath, "rollback-cleanup-journal");
+                    if (InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath))
+                    {
+                        RequireSafeRegularForWrite(txn.JournalPath, "事务日志");
+                        File.Delete(txn.JournalPath);
+                    }
+                    bool journalGone = !InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath);
+                    if (!journalGone) throw new IOException("回滚事务日志仍有残留。");
+                    // 备份/日志删除后，首次安装新建的空安装根/父级目录才变空，再从深到浅清理。
+                    removeEmptyCreatedDirs();
+                    if (txn.FirstInstall && txn.InstallDirCreated && InstallHelpers.PathEntryExistsNoFollow(txn.InstallDir))
+                    {
+                        if (InstallHelpers.IsDirectoryNoFollow(txn.InstallDir) && !Directory.EnumerateFileSystemEntries(txn.InstallDir).Any())
+                        {
+                            Directory.Delete(txn.InstallDir, false);
+                            removedCreatedDirs++;
+                            InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_REMOVE_CREATED_DIR path=" + txn.InstallDir);
+                        }
+                        else
+                        {
+                            throw new IOException("首次安装未清理安装目录：" + txn.InstallDir);
+                        }
+                    }
+                }
+                catch (Exception cleanupError)
+                {
+                    failures.Add("rollback-cleanup: " + cleanupError.Message);
+                    txn.Phase = "RollbackCleanupIncomplete";
+                    try { WriteJournal(txn); } catch { }
+                    InstallHelpers.WriteLog(txn.LogPath, "PHASE_TRANSITION id=" + txn.Id + " from=RolledBack to=RollbackCleanupIncomplete error=" + cleanupError.Message + " backupExists=" + InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir).ToString().ToLowerInvariant() + " journalExists=" + InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath).ToString().ToLowerInvariant());
+                    InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_CLEANUP_INCOMPLETE id=" + txn.Id + " mode=" + (txn.FirstInstall ? "first-install" : "overwrite")
+                        + " rollbackVerified=true"
+                        + " originalFilesVerified=" + verifiedOriginalFiles + " verifiedAbsentFiles=" + verifiedAbsentFiles
+                        + " restoredFiles=" + restoredFiles + " removedCreatedFiles=" + removedCreatedFiles
+                        + " shortcutsVerified=" + verifiedShortcuts + " restoredShortcuts=" + restoredShortcuts + " removedCreatedShortcuts=" + removedCreatedShortcuts
+                        + " registryVerified=" + registryVerified + " createdDirsRemoved=" + removedCreatedDirs + " keptNonEmptyDirs=" + keptNonEmptyDirs
+                        + " failure=" + cleanupError.Message
+                        + " backupRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir).ToString().ToLowerInvariant()
+                        + " journalRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath).ToString().ToLowerInvariant()
+                        + " stageRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.StageDir).ToString().ToLowerInvariant());
+                    // 回滚本体虽已核验，但事务清理未完成：fail closed 报 rollback 不完整，保留备份/日志供恢复/排查。
+                    return false;
+                }
 
                 InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_VERIFIED id=" + txn.Id + " mode=" + (txn.FirstInstall ? "first-install" : "overwrite")
                     + " originalFilesVerified=" + verifiedOriginalFiles + " verifiedAbsentFiles=" + verifiedAbsentFiles
                     + " restoredFiles=" + restoredFiles + " removedCreatedFiles=" + removedCreatedFiles
                     + " shortcutsVerified=" + verifiedShortcuts + " restoredShortcuts=" + restoredShortcuts + " removedCreatedShortcuts=" + removedCreatedShortcuts
                     + " registryVerified=" + registryVerified + " createdDirsRemoved=" + removedCreatedDirs + " keptNonEmptyDirs=" + keptNonEmptyDirs
-                    + " stageRemoved=" + stageGone + " backupRemoved=" + backupGone + " journalRemoved=" + journalGone);
+                    + " stageRemoved=true backupRemoved=true journalRemoved=true");
                 return true;
             }
             catch (Exception rollbackError)
             {
-                InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_VERIFY_FAILED id=" + txn.Id + " originalError=" + original.Message + " rollbackError=" + rollbackError);
+                failures.Add("rollback-fatal: " + rollbackError.Message);
+                txn.Phase = "RollbackIncomplete";
+                InstallHelpers.WriteLog(txn.LogPath, "ROLLBACK_INCOMPLETE id=" + txn.Id + " fatal=true failureCount=" + failures.Count + " failures=" + string.Join(" || ", failures.ToArray())
+                    + " backupRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.BackupDir).ToString().ToLowerInvariant()
+                    + " journalRetained=" + InstallHelpers.PathEntryExistsNoFollow(txn.JournalPath).ToString().ToLowerInvariant());
                 return false;
             }
         }

@@ -120,9 +120,31 @@ internal static class LutSplitReworkSelfTest
         Check(frameStair.Contains("-err_detect ignore_err") && frameStair.Contains("+discardcorrupt"), "#5 ffmpeg 命令行带容错参数");
 
         // #6：模式/滑杆映射只有一份实现；渲染严格校验 + 结果自检 + 如实报后端
+        string ownership = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/LutFrameOwnership.cs"));
         Check(!gpu.Contains("MapPreviewCube") && frameRenderer.Contains("LutPreviewMapper.Map(source, settings, token)")
             && page.Contains("LutVideoPreview.PlayAsync") && page.Contains("PresentFrameAsync"),
             "#6 播放、暂停和静态预览共用帧渲染器与参数映射");
+        Check(gpu.Contains("LutFrameDelivery") && gpu.Contains("LutFrameCacheSlot _frameCache")
+            && gpu.Contains("deliveryForUi.TransferToCache(_frameCache)") && gpu.Contains("delivery.Complete()")
+            && gpu.Contains("_frameCache.AcquireLoan(lease)") && !gpu.Contains("_cachedFramePool"),
+            "帧所有权单槽和唯一转移点：PresentFrameAsync/缓存预览经由 delivery/loan 闭合，无旧原始 pool 提前归还");
+        Check(page.Contains("new LutFrameDelivery(frameLease)") && page.Contains("if (!handedOff) delivery.Complete()")
+            && page.Contains("handedOff = true;") && page.Contains("long framePositionMs = frame.PositionMs;")
+            && page.Contains("_positionMilliseconds = framePositionMs;") && !page.Contains("if (!consumed) lease.Release()")
+            && page.IndexOf("long framePositionMs = frame.PositionMs;", StringComparison.Ordinal) < page.IndexOf("handedOff = true;", StringComparison.Ordinal)
+            && page.IndexOf("_positionMilliseconds = framePositionMs;", StringComparison.Ordinal) > page.IndexOf("handedOff = true;", StringComparison.Ordinal),
+            "播放循环 yield 后交给 delivery，调用 PresentFrameAsync 前异常只 Complete 一次，调用后不再读取 frame 像素");
+        Check(ownership.Contains("class LutFrameDelivery") && ownership.Contains("TransferToCache") && ownership.Contains("class LutFrameCacheSlot")
+            && ownership.Contains("AcquireTrackedLoan") && ownership.Contains("IsReturned") && ownership.Contains("LutFrameCacheSlot"),
+            "LutFrameOwnership 提供 lease/loan/单槽缓存/交付事务与归还后 fail-closed 拒绝");
+        int renderAwait = gpu.IndexOf("await renderer.RenderAsync(frame", StringComparison.Ordinal);
+        int transferPoint = gpu.IndexOf("deliveryForUi.TransferToCache(_frameCache)", StringComparison.Ordinal);
+        Check(renderAwait > 0 && transferPoint > renderAwait && gpu.Contains(".ConfigureAwait(false);")
+            && gpu.Contains("using (var loan = delivery.AcquireLoan())") && gpu.Contains("using (var loan = _frameCache.AcquireLoan(lease))"),
+            "后台 RenderAsync/UI dispatch 均在 loan 内，TransferToCache 只在 UI 发布成功后执行");
+        Check(gpu.IndexOf("oldLease = deliveryForUi.TransferToCache", StringComparison.Ordinal) > 0
+            && gpu.IndexOf("oldLease.Release()", StringComparison.Ordinal) > gpu.IndexOf("oldLease = deliveryForUi.TransferToCache", StringComparison.Ordinal),
+            "旧缓存 owner 在槽外释放，不在 TransferToCache 内嵌套 Return");
         Check(frameRenderer.Contains("frame.Rgba, frame.Width, frame.Height, _mapped, 1f"), "#6 strength 显式传 1，不再依赖默认值");
         Check(cubeData.Contains("MaxDeviationFromIdentity") && engine.Contains("GPU 输出与原图逐字节相同"),
             "#6 引擎有「输出等于输入」自检");
@@ -131,7 +153,7 @@ internal static class LutSplitReworkSelfTest
         string videoPreview = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/LutVideoPreview.cs"));
         Check(!videoPreview.Contains("-hwaccel") && !videoPreview.Contains("d3d11va") && !videoPreview.Contains("dxva2"),
             "视频帧解码未启用硬件解码，与界面 FFmpeg 解码标签一致");
-        Check(gpu.Contains("FFmpeg 解码") && gpu.Contains("{rendered.Backend} LUT") && !gpu.Contains("AdapterName"),
+        Check(gpu.Contains("FFmpeg 解码") && (gpu.Contains("{rendered.Backend} LUT") || gpu.Contains("{renderedFrame.Backend} LUT")) && !gpu.Contains("AdapterName"),
             "底部标签准确区分 FFmpeg 解码与 LUT GPU 后处理且不显示显卡名");
         Check(xaml.Contains("x:Name=\"PositionSlider\"") && xaml.Contains("MinWidth=\"120\"")
             && xaml.Contains("x:Name=\"RenderMsText\"") && xaml.Contains("Typography.NumeralAlignment=\"Tabular\""),
@@ -536,15 +558,22 @@ internal static class LutSplitReworkSelfTest
         // 1) 可确定的慢消费者压力：消费 100ms/帧 > 24fps 生产间隔，容量 1 的 DropOldest 通道必然淘汰旧帧。
         var pool = new LutBufferPool();
         var stats = new LutPreviewPipelineStats();
-        GC.Collect();
+        // 正确的 GC 口径：先强制多轮 GC 收敛，再隔离测量区间；不把 last-GC 的旧 GenerationInfo 当成本轮 LOH 分配量。
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
         GC.WaitForPendingFinalizers();
-        GC.Collect();
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
         long allocBefore = GC.GetTotalAllocatedBytes(true);
         long heapBefore = GC.GetTotalMemory(false);
         var memBefore = GC.GetGCMemoryInfo();
-        long lohBefore = memBefore.GenerationInfo.Length > 3 ? memBefore.GenerationInfo[3].SizeBeforeBytes : -1;
+        // 强制收敛后读到的 GenerationInfo.SizeAfterBytes 是本轮分配区间之前的 LOH 存活/容量快照，仅作 before 基线。
+        long lohBefore = memBefore.GenerationInfo.Length > 3 ? memBefore.GenerationInfo[3].SizeAfterBytes : -1;
+        long lohBeforeLastGc = memBefore.GenerationInfo.Length > 3 ? memBefore.GenerationInfo[3].SizeBeforeBytes : -1;
         int g0Before = GC.CollectionCount(0), g1Before = GC.CollectionCount(1), g2Before = GC.CollectionCount(2);
+        long pauseBefore = GC.GetTotalPauseDuration().Ticks;
         int consumedSlow = 0;
+        int firstFrameBytes = 0;
+        long slowThreadAllocBefore = GC.GetAllocatedBytesForCurrentThread();
+        var slowClock = Stopwatch.StartNew();
         using (var cts = new System.Threading.CancellationTokenSource())
         {
             var enumerator = LutVideoPreview.PlayAsync(ffmpeg, videoPath, 0, cts.Token,
@@ -555,6 +584,7 @@ internal static class LutSplitReworkSelfTest
                 while (enumerator.MoveNextAsync().AsTask().GetAwaiter().GetResult())
                 {
                     var frame = enumerator.Current;
+                    if (firstFrameBytes == 0) firstFrameBytes = frame.Rgba.Length;
                     consumedSlow++;
                     if (cached is not null) pool.Return(cached.Rgba);
                     cached = frame;
@@ -564,23 +594,36 @@ internal static class LutSplitReworkSelfTest
             }
             finally { enumerator.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }
+        slowClock.Stop();
         long allocAfter = GC.GetTotalAllocatedBytes(true);
         long heapAfter = GC.GetTotalMemory(false);
+        int g0After = GC.CollectionCount(0), g1After = GC.CollectionCount(1), g2After = GC.CollectionCount(2);
+        long pauseAfter = GC.GetTotalPauseDuration().Ticks;
+        long slowThreadAllocAfter = GC.GetAllocatedBytesForCurrentThread();
+        long allocDelta = allocAfter - allocBefore;
+        long allocatedPerFrame = stats.Produced > 0 ? allocDelta / stats.Produced : 0;
+        long threadAllocDelta = slowThreadAllocAfter - slowThreadAllocBefore;
+        long estimatedLohAllocated = pool.NewAllocationCount * (long)firstFrameBytes;
+        // 区间结束后再强制 GC 收敛，量测存活的 LOH 增量；它只是 live 变化，不能冒充区间 LOH 分配量。
+        // 区间 LOH 分配事件按池的新分配次数（每次 NewAllocation 对应一个 >85KB 的 RGBA 数组）估算。
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
         var memAfter = GC.GetGCMemoryInfo();
         long lohAfter = memAfter.GenerationInfo.Length > 3 ? memAfter.GenerationInfo[3].SizeAfterBytes : -1;
-        int g0After = GC.CollectionCount(0), g1After = GC.CollectionCount(1), g2After = GC.CollectionCount(2);
-        long allocDelta = allocAfter - allocBefore;
-        long lohDelta = (lohBefore >= 0 && lohAfter >= 0) ? lohAfter - lohBefore : -1;
-        Note("drop-oldest stats", $"produced={stats.Produced} yielded={stats.Yielded} droppedChannel={stats.DroppedByChannel} droppedAudio={stats.DroppedByAudioCatchUp} writeFail={stats.ReturnedOnWriteFailure} decodeAbort={stats.ReturnedOnDecodeAbort} cancelAfterRead={stats.ReturnedOnCancelAfterRead} drain={stats.ReturnedOnDrain} accounted={stats.Accounted}");
-        Note("drop-oldest pool", $"rent={pool.RentCount} return={pool.ReturnCount} outstanding={pool.OutstandingCount} cached={pool.CachedCount} newAlloc={pool.NewAllocationCount} duplicateReturn={pool.DuplicateReturnCount} rentTotalBytes={pool.RentTotalBytes}");
-        Note("drop-oldest LOH/GC", $"allocatedBefore={allocBefore} allocatedAfter={allocAfter} allocatedDelta={allocDelta} lohSizeBefore={lohBefore} lohSizeAfter={lohAfter} lohDelta={lohDelta} heapBefore={heapBefore} heapAfter={heapAfter} gen0={g0Before}->{g0After} gen1={g1Before}->{g1After} gen2={g2Before}->{g2After}");
+        long lohAfterLastGc = memAfter.GenerationInfo.Length > 3 ? memAfter.GenerationInfo[3].SizeBeforeBytes : -1;
+        long lohLiveDelta = (lohBefore >= 0 && lohAfter >= 0) ? lohAfter - lohBefore : -1;
+        int g0AfterGc = GC.CollectionCount(0), g1AfterGc = GC.CollectionCount(1), g2AfterGc = GC.CollectionCount(2);
+        Note("drop-oldest stats", $"produced={stats.Produced} consumed={consumedSlow} yielded={stats.Yielded} droppedChannel={stats.DroppedByChannel} droppedAudio={stats.DroppedByAudioCatchUp} writeFail={stats.ReturnedOnWriteFailure} decodeAbort={stats.ReturnedOnDecodeAbort} cancelAfterRead={stats.ReturnedOnCancelAfterRead} drain={stats.ReturnedOnDrain} accounted={stats.Accounted}");
+        Note("drop-oldest pool", $"rent={pool.RentCount} return={pool.ReturnCount} outstanding={pool.OutstandingCount} cached={pool.CachedCount} newAlloc={pool.NewAllocationCount} duplicateReturn={pool.DuplicateReturnCount} rentTotalBytes={pool.RentTotalBytes} frameBytes={firstFrameBytes}");
+        Note("drop-oldest LOH/GC", $"elapsedMs={slowClock.ElapsedMilliseconds} allocatedBefore={allocBefore} allocatedAfter={allocAfter} allocatedDelta={allocDelta} allocatedPerFrame={allocatedPerFrame} threadAllocatedDelta={threadAllocDelta} lohLiveSizeBeforeForcedGc={lohBefore} lohLiveSizeAfterForcedGc={lohAfter} lohLiveDelta={lohLiveDelta} lohBeforeLastGcBeforeBytes={lohBeforeLastGc} lohAfterLastGcBeforeBytes={lohAfterLastGc} lohAllocatedEstimateBytes={estimatedLohAllocated} lohAllocationEventEstimate={pool.NewAllocationCount} gen0Before={g0Before} gen0AfterMeasure={g0After} gen0AfterConvergeGc={g0AfterGc} gen1Before={g1Before} gen1AfterMeasure={g1After} gen1AfterConvergeGc={g1AfterGc} gen2Before={g2Before} gen2AfterMeasure={g2After} gen2AfterConvergeGc={g2AfterGc} heapBefore={heapBefore} heapAfter={heapAfter} gcPauseMsMeasure={(pauseAfter - pauseBefore) / (double)Stopwatch.Frequency * 1000.0:0.0}");
         Check(stats.DroppedByChannel > 0, $"慢消费者压力下 DropOldest 实际发生（droppedChannel={stats.DroppedByChannel}）");
         Check(consumedSlow == stats.Yielded && stats.Produced == stats.Accounted,
             $"慢消费者压力下帧数守恒：yielded={stats.Yielded}/{consumedSlow} produced={stats.Produced} accounted={stats.Accounted}");
         Check(pool.RentCount == stats.Produced && pool.RentCount == pool.ReturnCount && pool.OutstandingCount == 0 && pool.DuplicateReturnCount == 0,
             $"慢消费者压力下 pooled frame 恰好借出/归还一次：rent={pool.RentCount} return={pool.ReturnCount} outstanding={pool.OutstandingCount}");
-        Check(pool.NewAllocationCount < pool.RentCount && allocDelta < pool.RentTotalBytes / 2,
-            $"帧缓冲复用且无逐帧 LOH：newAlloc={pool.NewAllocationCount} rent={pool.RentCount} allocatedDelta={allocDelta} rentTotalBytes={pool.RentTotalBytes}");
+        Check(pool.NewAllocationCount < pool.RentCount && allocDelta < pool.RentTotalBytes / 2 && allocatedPerFrame < 85000 && estimatedLohAllocated < pool.RentTotalBytes / 2 && pool.NewAllocationCount < stats.Produced,
+            $"帧缓冲复用且无逐帧 LOH：newAlloc={pool.NewAllocationCount} rent={pool.RentCount} allocatedDelta={allocDelta} allocatedPerFrame={allocatedPerFrame} lohEstimate={estimatedLohAllocated} lohEvents={pool.NewAllocationCount} rentTotalBytes={pool.RentTotalBytes}");
 
         // 2) 显式音画追赶丢帧路径：音频时钟远领先 -> index>0 的帧全部被跳过并立即归还。
         var catchPool = new LutBufferPool();
@@ -632,7 +675,395 @@ internal static class LutSplitReworkSelfTest
             $"取消后最终 drain 回收残留帧且计数守恒：produced={cancelStats.Produced} accounted={cancelStats.Accounted} drain={cancelStats.ReturnedOnDrain}");
         Check(cancelPool.RentCount == cancelPool.ReturnCount && cancelPool.OutstandingCount == 0 && cancelPool.DuplicateReturnCount == 0,
             $"取消/最终 drain 后缓冲池无泄漏：rent={cancelPool.RentCount} return={cancelPool.ReturnCount} outstanding={cancelPool.OutstandingCount}");
+        PlaybackBoundaryAndOwnershipChecks(evidence, ffmpeg, videoPath);
     }
+
+    private static void PlaybackBoundaryAndOwnershipChecks(string evidence, string ffmpeg, string videoPath)
+    {
+        // A. Lease：后台 loan 未释放前，缓存 owner Release 不得把 RGBA 归还给池；重复 Release 明确抛出。
+        var leasePool = new LutBufferPool();
+        var leaseBuf = leasePool.Rent(64);
+        var lease = new LutFrameLease(new LutVideoFrame(leaseBuf, 4, 4, 0), leasePool);
+        var loan = lease.AcquireLoan();
+        Check(lease.ReferenceCount == 2 && leasePool.RentCount == 1 && leasePool.ReturnCount == 0, "帧租约：后台 loan 持有期间引用计数为 2");
+        lease.Release();
+        Check(!lease.IsReturned && lease.ReturnCount == 0 && leasePool.ReturnCount == 0 && leasePool.OutstandingCount == 1,
+            "LutFrameLease：缓存 owner 提前 Release 但后台 loan 仍在使用时，池不得提前 Return");
+        loan.Dispose();
+        Check(lease.IsReturned && lease.ReturnCount == 1 && leasePool.ReturnCount == 1 && leasePool.OutstandingCount == 0 && leasePool.DuplicateReturnCount == 0,
+            "LutFrameLease：最后一个 loan 释放后恰好 Return 一次，rent=return");
+        bool useAfterReturnRejected = false;
+        try { lease.AcquireLoan(); } catch (ObjectDisposedException) { useAfterReturnRejected = true; }
+        Check(useAfterReturnRejected, "LutFrameLease：已归还后拒绝再次借出/读取（use-after-return fail closed）");
+        bool doubleReleaseRejected = false;
+        try { lease.Release(); } catch (InvalidOperationException) { doubleReleaseRejected = true; }
+        Check(doubleReleaseRejected && lease.DoubleReleaseCount == 1 && leasePool.DuplicateReturnCount == 0 && leasePool.ReturnCount == 1,
+            "LutFrameLease：重复 Release 被拒绝且不产生二次池归还");
+
+        // B. dispatcher 排队等待中 cancel：排队的 UI 动作不得执行，租约由调用方恰好归还一次。
+        var queue = new Queue<Action>();
+        var cancelDispatchPool = new LutBufferPool();
+        var cancelDispatchLease = new LutFrameLease(new LutVideoFrame(cancelDispatchPool.Rent(64), 4, 4, 0), cancelDispatchPool);
+        bool queuedActionRan = false;
+        using (var dispatchCts = new CancellationTokenSource())
+        {
+            var task = LutUiDispatch.DispatchAsync(a => { queue.Enqueue(a); return true; },
+                () => { queuedActionRan = true; cancelDispatchLease.Release(); }, dispatchCts.Token);
+            dispatchCts.Cancel();
+            bool canceled = false;
+            try { task.GetAwaiter().GetResult(); } catch (OperationCanceledException) { canceled = true; }
+            Check(canceled && !queuedActionRan, "LutUiDispatch：dispatcher 等待中 cancel，任务取消且未执行 UI 动作");
+            if (!cancelDispatchLease.IsReturned) cancelDispatchLease.Release();
+            while (queue.Count > 0) queue.Dequeue()();
+        }
+        Check(!queuedActionRan && cancelDispatchLease.ReturnCount == 1 && cancelDispatchPool.RentCount == 1 && cancelDispatchPool.ReturnCount == 1
+            && cancelDispatchPool.OutstandingCount == 0 && cancelDispatchPool.DuplicateReturnCount == 0,
+            "LutUiDispatch：排队取消后迟到回调不执行，帧租约恰好归还一次");
+        Note("dispatcher-cancel stats", $"returnCount={cancelDispatchLease.ReturnCount} rent={cancelDispatchPool.RentCount} return={cancelDispatchPool.ReturnCount} duplicate={cancelDispatchPool.DuplicateReturnCount} outstanding={cancelDispatchPool.OutstandingCount}");
+
+        // C. TryPost=false（UI dispatcher 拒绝投递）与 action 抛异常：调用方经 finally 归还恰好一次。
+        var rejectPool = new LutBufferPool();
+        var rejectLease = new LutFrameLease(new LutVideoFrame(rejectPool.Rent(64), 4, 4, 0), rejectPool);
+        bool rejectFaulted = false;
+        try { LutUiDispatch.DispatchAsync(_ => false, () => { }, default).GetAwaiter().GetResult(); }
+        catch (InvalidOperationException) { rejectFaulted = true; }
+        rejectLease.Release();
+        Check(rejectFaulted && rejectLease.ReturnCount == 1 && rejectPool.RentCount == 1 && rejectPool.ReturnCount == 1 && rejectPool.OutstandingCount == 0,
+            "LutUiDispatch：TryPost=false 失败路径归还帧租约恰好一次");
+        var throwPool = new LutBufferPool();
+        var throwLease = new LutFrameLease(new LutVideoFrame(throwPool.Rent(64), 4, 4, 0), throwPool);
+        var throwQueue = new Queue<Action>();
+        bool throwActionRan = false;
+        var throwTask = LutUiDispatch.DispatchAsync(a => { throwQueue.Enqueue(a); return true; },
+            () => { throwActionRan = true; throw new InvalidOperationException("注入 UI 发布异常"); }, default);
+        throwQueue.Dequeue()();
+        bool throwFaulted = false;
+        try { throwTask.GetAwaiter().GetResult(); } catch (InvalidOperationException) { throwFaulted = true; }
+        throwLease.Release();
+        Check(throwFaulted && throwActionRan && throwLease.ReturnCount == 1 && throwPool.RentCount == 1 && throwPool.ReturnCount == 1 && throwPool.OutstandingCount == 0,
+            "LutUiDispatch：UI 发布动作抛异常后仍恰好归还帧租约一次");
+
+        // D. 读取首帧后立刻 cancel：生产者/通道所有权守恒，消费者持有帧由 lease 释放。
+        var immPool = new LutBufferPool();
+        var immStats = new LutPreviewPipelineStats();
+        LutFrameLease? immLease = null;
+        using (var immCts = new CancellationTokenSource())
+        {
+            var immEnum = LutVideoPreview.PlayAsync(ffmpeg, videoPath, 0, immCts.Token,
+                bufferPool: immPool, stats: immStats).GetAsyncEnumerator();
+            try
+            {
+                if (immEnum.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+                    immLease = new LutFrameLease(immEnum.Current, immPool);
+                immCts.Cancel();
+            }
+            finally { immEnum.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }
+        Check(immLease is not null && immPool.OutstandingCount == 1, "读取后立刻 cancel：消费者仍持有首帧 lease，未被提前回收");
+        if (immLease is not null) immLease.Release();
+        Note("immediate-cancel stats", $"produced={immStats.Produced} yielded={immStats.Yielded} droppedChannel={immStats.DroppedByChannel} decodeAbort={immStats.ReturnedOnDecodeAbort} drain={immStats.ReturnedOnDrain} accounted={immStats.Accounted} rent={immPool.RentCount} return={immPool.ReturnCount} duplicate={immPool.DuplicateReturnCount}");
+        Check(immStats.Produced == immStats.Accounted && immPool.RentCount == immPool.ReturnCount && immPool.OutstandingCount == 0 && immPool.DuplicateReturnCount == 0,
+            "读取后立刻 cancel：produced=accounted 且 rent=return=produced，无泄漏/double-return");
+
+        // E. 枚举器提前 Dispose/drain（不取消 token）时，消费者持有 lease 不提前归还，残余帧由 drain 回收。
+        var disposePool = new LutBufferPool();
+        var disposeStats = new LutPreviewPipelineStats();
+        LutFrameLease? held1 = null, held2 = null;
+        var disposeEnum = LutVideoPreview.PlayAsync(ffmpeg, videoPath, 0, default,
+            bufferPool: disposePool, stats: disposeStats).GetAsyncEnumerator();
+        try
+        {
+            if (disposeEnum.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+                held1 = new LutFrameLease(disposeEnum.Current, disposePool);
+            if (disposeEnum.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+                held2 = new LutFrameLease(disposeEnum.Current, disposePool);
+        }
+        finally { disposeEnum.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        Check(disposePool.OutstandingCount == 2, "枚举器 Dispose：消费者持有的 2 帧仍由 lease 持有，未提前归还");
+        held1?.Release();
+        held2?.Release();
+        Note("dispose-drain stats", $"produced={disposeStats.Produced} yielded={disposeStats.Yielded} droppedChannel={disposeStats.DroppedByChannel} decodeAbort={disposeStats.ReturnedOnDecodeAbort} drain={disposeStats.ReturnedOnDrain} accounted={disposeStats.Accounted} rent={disposePool.RentCount} return={disposePool.ReturnCount} duplicate={disposePool.DuplicateReturnCount}");
+        Check(disposeStats.Produced == disposeStats.Accounted && disposePool.RentCount == disposePool.ReturnCount && disposePool.OutstandingCount == 0 && disposePool.DuplicateReturnCount == 0,
+            "枚举器提前 Dispose/drain：produced=accounted，rent=return，无泄漏");
+
+        // F. 解码错误：缺失/无效输入抛出错误且不泄漏任何池缓冲。
+        var errPool = new LutBufferPool();
+        var errStats = new LutPreviewPipelineStats();
+        bool decodeErrorCaught = false;
+        try
+        {
+            var errEnum = LutVideoPreview.PlayAsync(ffmpeg, Path.Combine(evidence, "decode-error-missing.mp4"), 0, default,
+                bufferPool: errPool, stats: errStats).GetAsyncEnumerator();
+            try { errEnum.MoveNextAsync().AsTask().GetAwaiter().GetResult(); }
+            finally { errEnum.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }
+        catch (Exception error) when (error is IOException or System.Threading.Channels.ChannelClosedException || error.InnerException is IOException)
+        {
+            decodeErrorCaught = true;
+        }
+        Note("decode-error stats", $"produced={errStats.Produced} accounted={errStats.Accounted} rent={errPool.RentCount} return={errPool.ReturnCount} outstanding={errPool.OutstandingCount} duplicate={errPool.DuplicateReturnCount}");
+        Check(decodeErrorCaught && errStats.Produced == errStats.Accounted && errPool.RentCount == errPool.ReturnCount && errPool.OutstandingCount == 0 && errPool.DuplicateReturnCount == 0,
+            "decode error：异常传播且池计数守恒，无泄漏/double-return");
+
+        FrameDeliveryOwnershipChecks(ffmpeg, videoPath);
+    }
+
+    private static void FrameDeliveryOwnershipChecks(string ffmpeg, string videoPath)
+    {
+        // G. LutFrameDelivery 正常缓存转移：transfer 后 Complete 不释放缓存 owner；替换时旧 owner 在槽外恰好释放一次。
+        var slotPool = new LutBufferPool();
+        var slot = new LutFrameCacheSlot();
+        var first = new LutFrameDelivery(new LutFrameLease(new LutVideoFrame(slotPool.Rent(64), 4, 4, 0), slotPool));
+        using (var gpuLoan = first.AcquireLoan())
+        {
+            Check(slotPool.OutstandingCount == 1 && first.ActiveLoans == 1, "交付事务：后台渲染 loan 活跃时池仍借出 1 个缓冲");
+            using (var uiLoan = first.AcquireLoan())
+                Check(first.ActiveLoans == 2, "交付事务：UI 发布与后台渲染可同时持 loan，引用嵌套正确");
+        }
+        LutFrameLease? old = first.TransferToCache(slot);
+        Check(old is null && first.Transferred && slot.IsOwner(first.Lease) && first.Lease.ReferenceCount == 1 && first.Lease.ReturnCount == 0,
+            "交付事务：像素发布成功后唯一转移点把初始引用交给缓存槽");
+        Check(!first.Complete() == false && first.Completed && first.Lease.ReturnCount == 0 && slotPool.OutstandingCount == 1 && slotPool.ReturnCount == 0,
+            "交付事务：转移后 Complete 仅闭合不释放缓存 owner，缓冲仍可被缓存使用");
+        bool doubleCompleteRejected = first.Complete() == false;
+        Check(doubleCompleteRejected && first.CompleteCount == 1 && slotPool.DuplicateReturnCount == 0 && slotPool.ReturnCount == 0,
+            "交付事务：重复 Complete 被拒绝且不二次归还");
+        bool transferAfterCompleteRejected = false;
+        try { first.TransferToCache(slot); } catch (InvalidOperationException) { transferAfterCompleteRejected = true; }
+        Check(transferAfterCompleteRejected && slotPool.DuplicateReturnCount == 0 && slotPool.ReturnCount == 0,
+            "交付事务：Complete 后禁止转移");
+
+        // H. ReleaseCachedFrame 清空槽时后台仍持 loan：不得提前 Return；最后 loan Dispose 后恰好 Return 一次。
+        var second = new LutFrameDelivery(new LutFrameLease(new LutVideoFrame(slotPool.Rent(64), 4, 4, 1), slotPool));
+        var secondLoan = second.AcquireLoan();
+        var oldOnReplace = second.TransferToCache(slot);
+        second.Complete();
+        Check(oldOnReplace == first.Lease && oldOnReplace is not null && oldOnReplace.ReferenceCount == 1,
+            "缓存槽替换返回旧 owner，由调用方在槽外释放");
+        oldOnReplace!.Release();
+        Check(oldOnReplace.IsReturned && oldOnReplace.ReturnCount == 1 && slotPool.OutstandingCount == 1 && slotPool.ReturnCount == 1,
+            "旧缓存 owner 无后台 loan 时替换后立即 Return 一次");
+        var taken = slot.Take();
+        Check(taken == second.Lease && slot.IsEmpty, "缓存槽清空返回当前 owner 并置空，不代替调用方 Return");
+        taken!.Release();
+        Check(!taken.IsReturned && taken.ReturnCount == 0 && slotPool.OutstandingCount == 1 && slotPool.ReturnCount == 1,
+            "缓存槽清空时后台 loan 仍读取帧：不得提前 Return（outstanding 保持 1）");
+        var staleLoan = slot.AcquireLoan(taken);
+        Check(staleLoan is null, "缓存槽清空后拒绝按旧 owner 再次借出 loan（不触碰已移出帧）");
+        secondLoan.Dispose();
+        Check(taken.IsReturned && taken.ReturnCount == 1 && slotPool.OutstandingCount == 0 && slotPool.ReturnCount == 2 && slotPool.DuplicateReturnCount == 0,
+            "最后一个后台 loan 释放后才 Return，恰好一次且 rent=return");
+        bool secondLoanDoubleDisposeSafe = true;
+        try { secondLoan.Dispose(); secondLoan.Dispose(); } catch { secondLoanDoubleDisposeSafe = false; }
+        Check(secondLoanDoubleDisposeSafe && taken.ReturnCount == 1 && slotPool.ReturnCount == 2 && slotPool.DuplicateReturnCount == 0,
+            "LutFrameLoan 重复 Dispose 幂等，不产生二次池归还");
+        bool useAfterReturn = false;
+        try { taken.AcquireLoan(); } catch (ObjectDisposedException) { useAfterReturn = true; }
+        Check(useAfterReturn, "use-after-return：已归还缓存帧再借 loan 被 ObjectDisposedException 拒绝");
+
+        // I. 后台渲染中取消/异常（未到转移点）：Complete 恰好释放初始引用；后台 loan 释放前池不回收。
+        var cancelPool = new LutBufferPool();
+        var cancelSlot = new LutFrameCacheSlot();
+        var cancelDelivery = new LutFrameDelivery(new LutFrameLease(new LutVideoFrame(cancelPool.Rent(64), 4, 4, 0), cancelPool));
+        var cancelLoan = cancelDelivery.AcquireLoan();
+        bool renderCancelled = false;
+        try
+        {
+            using var cts = new System.Threading.CancellationTokenSource();
+            cts.Cancel();
+            cts.Token.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) { renderCancelled = true; }
+        finally
+        {
+            cancelDelivery.Complete();
+            Check(renderCancelled && cancelDelivery.Completed && !cancelDelivery.Transferred && cancelDelivery.Lease.ReferenceCount == 1
+                && !cancelDelivery.Lease.IsReturned && cancelPool.OutstandingCount == 1 && cancelPool.ReturnCount == 0,
+                "后台渲染取消且 loan 未释放：Complete 释放初始引用，loan 仍持有时池不得提前 Return");
+            cancelLoan.Dispose();
+        }
+        Check(cancelDelivery.Lease.IsReturned && cancelDelivery.Lease.ReturnCount == 1 && cancelPool.OutstandingCount == 0
+            && cancelPool.RentCount == 1 && cancelPool.ReturnCount == 1 && cancelPool.DuplicateReturnCount == 0 && cancelSlot.IsEmpty,
+            "取消路径离场后恰好归还一次，缓存槽未收到任何转移");
+
+        // J. UI dispatcher 等待中 cancel / TryPost 异常 / action 抛异常：与真实 PresentFrameAsync 相同的 finally 顺序。
+        var uiCancelPool = new LutBufferPool();
+        var uiCancelSlot = new LutFrameCacheSlot();
+        var uiCancelDelivery = new LutFrameDelivery(new LutFrameLease(new LutVideoFrame(uiCancelPool.Rent(64), 4, 4, 0), uiCancelPool));
+        var uiQueue = new Queue<Action>();
+        bool uiActionRan = false;
+        using (var uiCts = new System.Threading.CancellationTokenSource())
+        {
+            Task dispatchTask;
+            using (var renderLoan = uiCancelDelivery.AcquireLoan())
+            {
+                dispatchTask = LutUiDispatch.DispatchAsync(a => { uiQueue.Enqueue(a); return true; },
+                    () => { uiActionRan = true; uiCancelDelivery.TransferToCache(uiCancelSlot); }, uiCts.Token);
+                uiCts.Cancel();
+                bool canceled = false;
+                try { dispatchTask.GetAwaiter().GetResult(); } catch (OperationCanceledException) { canceled = true; }
+                Check(canceled && !uiActionRan && uiQueue.Count == 1 && uiCancelDelivery.Lease.ReferenceCount == 2 && !uiCancelDelivery.Lease.IsReturned,
+                    "dispatcher 等待中 cancel：UI 动作未执行、未转移、后台 loan 仍持有帧");
+                uiCancelDelivery.Complete();
+                Check(uiCancelDelivery.Lease.ReferenceCount == 1 && uiCancelPool.OutstandingCount == 1 && uiCancelPool.ReturnCount == 0,
+                    "dispatcher 等待中 cancel 的 finally Complete：未转移则只释放初始引用，后台 loan 期间池不回收");
+            }
+            // 迟到回调执行时因 DispatchState 已取消不得触碰 delivery/帧。
+            while (uiQueue.Count > 0) uiQueue.Dequeue()();
+            Check(!uiActionRan && uiCancelSlot.IsEmpty && uiCancelDelivery.Lease.IsReturned && uiCancelDelivery.Lease.ReturnCount == 1
+                && uiCancelPool.RentCount == 1 && uiCancelPool.ReturnCount == 1 && uiCancelPool.OutstandingCount == 0 && uiCancelPool.DuplicateReturnCount == 0,
+                "dispatcher 等待中 cancel + 迟到回调：loan 释放后恰好 Return 一次，无 double-return");
+        }
+
+        // J2. PresentCachedFrameAsync 等价路径：缓存 owner 已存在，dispatcher 等待中 cancel；
+        //     不得释放缓存 owner，也不得提前归还；退出时仅 loan 释放，owner 仍由缓存槽持有，离页 Take/Release 才归还。
+        var cachedPool = new LutBufferPool();
+        var cachedSlot = new LutFrameCacheSlot();
+        var cachedSeed = new LutFrameDelivery(new LutFrameLease(new LutVideoFrame(cachedPool.Rent(64), 4, 4, 0), cachedPool));
+        cachedSeed.TransferToCache(cachedSlot);
+        cachedSeed.Complete();
+        var cachedOwner = cachedSlot.Owner!;
+        var cachedQueue = new Queue<Action>();
+        bool cachedActionRan = false;
+        using (var cachedCts = new System.Threading.CancellationTokenSource())
+        {
+            Task cachedTask;
+            using (var cachedLoan = cachedSlot.AcquireLoan(cachedOwner))
+            {
+                Check(cachedLoan is not null && cachedOwner.ReferenceCount == 2 && cachedPool.OutstandingCount == 1,
+                    "缓存命中取消用例：后台预览持 loan 时引用计数为 2");
+                cachedTask = LutUiDispatch.DispatchAsync(a => { cachedQueue.Enqueue(a); return true; },
+                    () => { cachedActionRan = true; }, cachedCts.Token);
+                cachedCts.Cancel();
+                bool canceled = false;
+                try { cachedTask.GetAwaiter().GetResult(); } catch (OperationCanceledException) { canceled = true; }
+                Check(canceled && !cachedActionRan && cachedQueue.Count == 1, "缓存命中 dispatcher 等待中 cancel：任务取消且 UI 动作未执行");
+            }
+            while (cachedQueue.Count > 0) cachedQueue.Dequeue()();
+            Check(!cachedActionRan && cachedSlot.IsOwner(cachedOwner) && !cachedOwner.IsReturned && cachedOwner.ReturnCount == 0
+                && cachedPool.OutstandingCount == 1 && cachedPool.ReturnCount == 0,
+                "缓存命中 dispatcher 取消：loan 释放后缓存 owner 仍持有，迟到的 UI 回调不读取也不归还");
+        }
+        var cachedTaken = cachedSlot.Take()!;
+        cachedTaken.Release();
+        Check(cachedTaken.IsReturned && cachedTaken.ReturnCount == 1 && cachedPool.RentCount == 1 && cachedPool.ReturnCount == 1
+            && cachedPool.OutstandingCount == 0 && cachedPool.DuplicateReturnCount == 0 && cachedSlot.IsEmpty,
+            "缓存命中取消后离页：缓存 owner 清空释放一次，rent=return");
+
+        // UI action 在转移前抛异常：Complete 归还未转移的初始引用一次。
+        var uiThrowPool = new LutBufferPool();
+        var uiThrowSlot = new LutFrameCacheSlot();
+        var uiThrowDelivery = new LutFrameDelivery(new LutFrameLease(new LutVideoFrame(uiThrowPool.Rent(64), 4, 4, 0), uiThrowPool));
+        var uiThrowQueue = new Queue<Action>();
+        var uiThrowTask = LutUiDispatch.DispatchAsync(a => { uiThrowQueue.Enqueue(a); return true; }, () =>
+        {
+            throw new InvalidOperationException("注入 UI 发布异常");
+        }, default);
+        uiThrowQueue.Dequeue()();
+        bool uiThrowFaulted = false;
+        try { uiThrowTask.GetAwaiter().GetResult(); } catch (InvalidOperationException) { uiThrowFaulted = true; }
+        uiThrowDelivery.Complete();
+        Check(uiThrowFaulted && uiThrowDelivery.Lease.ReturnCount == 1 && uiThrowPool.RentCount == 1 && uiThrowPool.ReturnCount == 1
+            && uiThrowPool.OutstandingCount == 0 && uiThrowPool.DuplicateReturnCount == 0 && uiThrowSlot.IsEmpty,
+            "UI 发布动作抛异常且未转移：Complete 恰好释放一次，无泄漏/double-return");
+
+        // K. 真实 PlayAsync + delivery + 缓存槽的慢消费者确定性压力：逐帧经 delivery 转移缓存，
+        //    最后关页清空缓存；验证 produced=consumed+returned+dropped、rent=return、缓存替换不泄漏。
+        var uiPool = new LutBufferPool();
+        var uiStats = new LutPreviewPipelineStats();
+        var uiCacheSlot = new LutFrameCacheSlot();
+        int delivered = 0, completedDeliveries = 0, transfers = 0, earlyReturnFailures = 0, useAfterReturnFailures = 0, doubleReturnFailures = 0;
+        var liveOwners = new List<LutFrameLease>();
+        var uiEnum = LutVideoPreview.PlayAsync(ffmpeg, videoPath, 0, default,
+            bufferPool: uiPool, stats: uiStats).GetAsyncEnumerator();
+        try
+        {
+            while (uiEnum.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+            {
+                var delivery = new LutFrameDelivery(new LutFrameLease(uiEnum.Current, uiPool));
+                try
+                {
+                    using (var renderLoan = delivery.AcquireLoan())
+                    {
+                        System.Threading.Thread.Sleep(40);
+                        using (var publishLoan = delivery.AcquireLoan())
+                        {
+                            if (delivered == 0)
+                                Check(delivery.Lease.Pool == uiPool && delivery.Lease.ReferenceCount == 3,
+                                    "真实播放帧交付：后台+发布 loan 并存时引用计数为 3（首帧检查）");
+                            // 缓存槽中旧 owner 在替换前仍不得被提前归还：即使它可能正被其他 loann 持有，由池统一验证 outstanding。
+                            var replacedOwner = delivery.TransferToCache(uiCacheSlot);
+                            transfers++;
+                            if (replacedOwner is not null)
+                            {
+                                if (replacedOwner.IsReturned) doubleReturnFailures++;
+                                replacedOwner.Release();
+                                if (!replacedOwner.IsReturned || replacedOwner.ReturnCount != 1) earlyReturnFailures++;
+                            }
+                            liveOwners.Add(delivery.Lease);
+                        }
+                    }
+                    delivered++;
+                }
+                finally
+                {
+                    if (delivery.Complete()) completedDeliveries++;
+                }
+            }
+        }
+        finally { uiEnum.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        // 已在缓存中被替换的旧 owner 应已 Return；当前槽 owner 尚未清空，仍可读且未归还。
+        int returnedOwnersBeforeTake = liveOwners.Count(x => x.IsReturned);
+        var currentOwnerBeforeTake = uiCacheSlot.Owner;
+        Check(currentOwnerBeforeTake is not null && !currentOwnerBeforeTake.IsReturned && currentOwnerBeforeTake.ReferenceCount == 1
+            && returnedOwnersBeforeTake == Math.Max(0, delivered - 1) && earlyReturnFailures == 0 && doubleReturnFailures == 0,
+            $"真实播放每帧缓存替换：仅被替换的旧 owner 各 Return 一次，当前缓存仍持有（delivered={delivered} returnedOld={returnedOwnersBeforeTake}）");
+        var playbackEndLease = uiCacheSlot.Take();
+        playbackEndLease?.Release();
+        Check(transfers == delivered && completedDeliveries == delivered && delivered == uiStats.Yielded
+            && uiStats.Produced == delivered + uiStats.DroppedTotal + uiStats.ReturnedByPipeline
+            && uiStats.Produced == uiStats.Accounted,
+            $"真实 PlayAsync+delivery+缓存槽守恒：produced={uiStats.Produced} consumed={delivered} pipelineReturned={uiStats.ReturnedByPipeline} dropped={uiStats.DroppedTotal} accounted={uiStats.Accounted}");
+        Check(uiPool.RentCount == uiPool.ReturnCount && uiPool.OutstandingCount == 0 && uiPool.DuplicateReturnCount == 0
+            && uiCacheSlot.IsEmpty && uiCacheSlot.ReplaceCount == delivered
+            && currentOwnerBeforeTake!.IsReturned && currentOwnerBeforeTake.ReturnCount == 1
+            && liveOwners.All(x => x.IsReturned && x.ReturnCount == 1),
+            $"真实 PlayAsync+缓存槽替换/清空后 rent=return 且无泄漏/double-return：rent={uiPool.RentCount} return={uiPool.ReturnCount} outstanding={uiPool.OutstandingCount} replace={uiCacheSlot.ReplaceCount}");
+        // 已全部归还后，逐个尝试再借出 loan 必须被拒绝（use-after-return fail closed）。
+        foreach (var returnedOwner in liveOwners)
+        {
+            try { returnedOwner.AcquireLoan(); useAfterReturnFailures++; } catch (ObjectDisposedException) { }
+        }
+        Check(useAfterReturnFailures == 0 && liveOwners.All(x => x.DoubleReleaseCount == 0),
+            $"真实播放结束：所有 pooled frame 归还后拒绝再借出，无 use-after-return/double-release（owners={liveOwners.Count}）");
+
+        // L. 缓存命中重渲染路径（PresentCachedFrameAsync 的 loan）：清页释放缓存 owner，但后台 loan 未退回前不 Return。
+        var hitPool = new LutBufferPool();
+        var hitSlot = new LutFrameCacheSlot();
+        var hitDelivery = new LutFrameDelivery(new LutFrameLease(new LutVideoFrame(hitPool.Rent(64), 4, 4, 0), hitPool));
+        hitDelivery.TransferToCache(hitSlot);
+        hitDelivery.Complete();
+        var hitOwner = hitSlot.Owner!;
+        var hitLoan = hitSlot.AcquireLoan(hitOwner);
+        Check(hitLoan is not null && hitOwner.ReferenceCount == 2 && hitPool.OutstandingCount == 1, "缓存命中：槽内原子借 loan 引用计数为 2");
+        var hitTaken = hitSlot.Take()!;
+        hitTaken.Release();
+        Check(!hitOwner.IsReturned && hitPool.OutstandingCount == 1 && hitPool.ReturnCount == 0,
+            "缓存命中 + 离页 Take：后台仍持 loan 时不提前归还帧缓冲");
+        var hitSecondLoan = hitSlot.AcquireLoan(hitOwner);
+        Check(hitSecondLoan is null, "缓存命中：离页后槽为空，迟到预览不能再借出旧帧");
+        bool doubleOwnerReleaseRejectedWhileLoanActive = false;
+        try { hitOwner.Release(); } catch (InvalidOperationException) { doubleOwnerReleaseRejectedWhileLoanActive = true; }
+        Check(doubleOwnerReleaseRejectedWhileLoanActive && hitOwner.ReferenceCount == 1 && !hitOwner.IsReturned && hitPool.OutstandingCount == 1
+            && hitPool.DuplicateReturnCount == 0,
+            "缓存命中离页：重复 owner Release 即使 loan 未释放也被拒绝，不误吞 loan 引用");
+        hitLoan!.Dispose();
+        Check(hitOwner.IsReturned && hitOwner.ReturnCount == 1 && hitPool.OutstandingCount == 0 && hitPool.ReturnCount == 1 && hitPool.DuplicateReturnCount == 0,
+            "缓存命中离页：最后一个 loan 释放后 Return 一次，rent=return");
+        Check(hitOwner.DoubleReleaseCount == 1, "缓存命中离页：owner 重复释放被计数且不产生池 duplicate-return");
+    }
+
+
 
     private static void Run(string executable, string arguments, bool throwOnError = true)
     {

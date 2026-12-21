@@ -35,6 +35,7 @@
     <Compile Include="Lut\LutVideoPreview.cs" />
     <Compile Include="Lut\LutAudioPreview.cs" />
     <Compile Include="Lut\LutFrameRenderer.cs" />
+    <Compile Include="Lut\LutFrameOwnership.cs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LutSplitReworkSelfTest" />
