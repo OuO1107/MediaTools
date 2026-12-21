@@ -846,6 +846,7 @@ namespace MediaTools.WinUI.Pages
             UpdatePreviewVisibility();
             var pool = _playbackPool ??= new LutBufferPool();
             LutAudioPreview? audio = null;
+            bool loggedNoAudio = false;
             try
             {
                 using var shellTask = Shell?.Tasks.Begin("lut", "播放参考视频");
@@ -856,11 +857,19 @@ namespace MediaTools.WinUI.Pages
                     playback.Token.ThrowIfCancellationRequested();
                     bool first = OriginalImage.Source is null || (_lutReady && ResultImage.Source is null);
                     // 首帧到达后立刻以该帧时间戳同步拉起音频预览，保证音画零抢跑。
-                    if (audio is null && _videoHasAudio && _playing && playback == _playbackOperation)
+                    if (audio is null && _playing && playback == _playbackOperation)
                     {
-                        audio = LutAudioPreview.TryStart(_ffmpeg.Path, _videoPath, frame.PositionMs, playback.Token,
-                            message => MediaTools.Core.Logging.AppLog.Warn("LUT.Audio", message));
-                        _audioPreview = audio;
+                        if (_videoHasAudio)
+                        {
+                            audio = LutAudioPreview.TryStart(_ffmpeg.Path, _videoPath, frame.PositionMs, playback.Token,
+                                message => MediaTools.Core.Logging.AppLog.Warn("LUT.Audio", message));
+                            _audioPreview = audio;
+                        }
+                        else if (!loggedNoAudio)
+                        {
+                            loggedNoAudio = true;
+                            MediaTools.Core.Logging.AppLog.Info("LUT.Audio", $"无音轨，已降级为静音视频时钟：{Path.GetFileName(_videoPath)}");
+                        }
                     }
                     await PresentFrameAsync(frame, _playbackSettings, playback.Token, pool);
                     playback.Token.ThrowIfCancellationRequested();

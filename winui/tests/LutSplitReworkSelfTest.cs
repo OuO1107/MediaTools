@@ -128,10 +128,16 @@ internal static class LutSplitReworkSelfTest
             "#6 引擎有「输出等于输入」自检");
         Check(engine.Contains("GPU 回读整帧 alpha 全为 0") && engine.Contains("CPU 回退"), "#6 静默失败即回退 CPU 并如实报后端");
         Check(gpu.Contains("ShortDisplayBackend") || frameRenderer.Contains("_engine.ShortDisplayBackend"), "界面渲染标签走精简后端名，不拼显卡型号");
+        string videoPreview = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/LutVideoPreview.cs"));
+        Check(!videoPreview.Contains("-hwaccel") && !videoPreview.Contains("d3d11va") && !videoPreview.Contains("dxva2"),
+            "视频帧解码未启用硬件解码，与界面 FFmpeg 解码标签一致");
+        Check(gpu.Contains("FFmpeg 解码") && gpu.Contains("{rendered.Backend} LUT") && !gpu.Contains("AdapterName"),
+            "底部标签准确区分 FFmpeg 解码与 LUT GPU 后处理且不显示显卡名");
         Check(xaml.Contains("x:Name=\"PositionSlider\"") && xaml.Contains("MinWidth=\"120\"")
             && xaml.Contains("x:Name=\"RenderMsText\"") && xaml.Contains("Typography.NumeralAlignment=\"Tabular\""),
             "底部时间线设最小宽度，遥测文字使用等宽数字防止抖动");
-        Check(page.Contains("LutAudioPreview.TryStart") && page.Contains("_videoHasAudio"), "LUT 视频播放接入音频预览");
+        Check(page.Contains("LutAudioPreview.TryStart") && page.Contains("_videoHasAudio") && page.Contains("无音轨，已降级为静音视频时钟"),
+            "LUT 视频播放接入音频预览及无音轨降级日志");
         Check(renderer.Contains("HRESULT=0x") && Regex.Matches(renderer, @"Check\(|NonNull\(|InvalidOperationException\(").Count >= 20,
             "#6 D3D11 每个返回 HRESULT 的调用都校验");
         Check(!renderer.Contains("Method(_context, 110)") && renderer.Contains("Method(_context, 111)"),
@@ -482,10 +488,45 @@ internal static class LutSplitReworkSelfTest
         var probeSilent = LutVideoPreview.ProbeAsync(ffmpeg, intact, default).GetAwaiter().GetResult();
         var probeAudio = LutVideoPreview.ProbeAsync(ffmpeg, withAudio, default).GetAwaiter().GetResult();
         Check(!probeSilent.HasAudio && probeAudio.HasAudio, $"ProbeAsync 准确识别无音轨/含音轨（silent={probeSilent.HasAudio}, audio={probeAudio.HasAudio}）");
-        using (var silentAudio = LutAudioPreview.TryStart(ffmpeg, intact, 0, default))
+        var silentLogs = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using (var silentAudio = LutAudioPreview.TryStart(ffmpeg, intact, 0, default, log: m => silentLogs.Enqueue(m)))
         {
-            System.Threading.Thread.Sleep(250);
-            Check(silentAudio is null || !silentAudio.IsActive, "无音轨素材静默跳过声卡打开且不抛异常");
+            System.Threading.Thread.Sleep(350);
+            Check(silentAudio is null || (!silentAudio.IsActive && silentAudio.TryGetPositionMs() is null),
+                "无音轨素材静默跳过声卡打开、保持静音时钟且不抛异常");
+            Note("silentAudioLogs", string.Join(" | ", silentLogs));
+            Check(silentLogs.Any(m => m.Contains("无音轨")), "无音轨素材触发明确降级日志");
+        }
+
+        // 模拟真实 winmm.dll waveOutOpen 设备不可用错误（deviceId=9999 -> MMSYSERR_BADDEVICEID=2）：
+        // 验证同一条降级分支能回退静音时钟，且视频播放仍能连续出帧不中断。
+        var deviceErrLogs = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using (var failedAudio = LutAudioPreview.TryStartOnDevice(ffmpeg, withAudio, 0, default, deviceId: 9999, log: m => deviceErrLogs.Enqueue(m)))
+        {
+            var deadline = Stopwatch.StartNew();
+            while (deadline.ElapsedMilliseconds < 2000 && !deviceErrLogs.Any(m => m.Contains("waveOutOpen=")))
+                System.Threading.Thread.Sleep(25);
+            Note("deviceErrLogs", string.Join(" | ", deviceErrLogs));
+            Check(deviceErrLogs.Any(m => m.Contains("waveOutOpen=")), "无效声卡设备触发真实 winmm waveOutOpen 错误并记录降级日志");
+            Check(failedAudio is not null && !failedAudio.IsActive && failedAudio.TryGetPositionMs() is null,
+                "声卡打开失败后音频保持非激活并回退 null 音频时钟");
+            int videoFrames = 0;
+            using (var playCts = new System.Threading.CancellationTokenSource())
+            {
+                var enumerator = LutVideoPreview.PlayAsync(ffmpeg, withAudio, 0, playCts.Token,
+                    audioClockMs: () => failedAudio?.TryGetPositionMs()).GetAsyncEnumerator();
+                try
+                {
+                    while (enumerator.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+                    {
+                        videoFrames++;
+                        if (videoFrames >= 5) { playCts.Cancel(); break; }
+                    }
+                }
+                catch (OperationCanceledException) { }
+                finally { enumerator.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            }
+            Check(videoFrames >= 5, $"声卡打开失败降级后视频仍连续解码出帧（实测 {videoFrames} 帧）");
         }
     }
 

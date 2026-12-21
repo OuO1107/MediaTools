@@ -85,9 +85,18 @@ public sealed partial class LutSplitPage
             UpdateDeltaScope(rendered.OriginalBgra, rendered.PreviewBgra);
             if (frameChanged) ApplyZoomMode();
             UpdateWipe();
-            RenderMsText.Text = $"{rendered.Backend} · {clock.ElapsedMilliseconds}ms";
+            // 按实际链路区分输入解码（FFmpeg 软解 / 图片解码）与 D3D11-GPU LUT 后处理，不显示显卡型号。
+            string decodeLabel = _videoPath.Length > 0 ? "FFmpeg 解码" : "图片解码";
+            string displayLabel = rendered.Backend == "原图"
+                ? (_videoPath.Length > 0 ? $"{decodeLabel} · 原帧" : "原图")
+                : rendered.Backend == "CPU 回退"
+                    ? $"{decodeLabel} · CPU 回退"
+                    : $"{decodeLabel} · {rendered.Backend} LUT";
+            RenderMsText.Text = $"{displayLabel} · {clock.ElapsedMilliseconds}ms";
             Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(RenderMsText,
-                renderer.LastFallbackReason is string reason ? $"渲染后端：CPU 回退（{reason}）" : $"渲染后端：{rendered.Backend}");
+                renderer.LastFallbackReason is string reason
+                    ? $"解码：{decodeLabel}；LUT 后处理：CPU 回退（{reason}）"
+                    : $"解码：{decodeLabel}；LUT 后处理：{rendered.Backend}");
         }
         catch
         {

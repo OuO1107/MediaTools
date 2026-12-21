@@ -35,6 +35,11 @@
     <Compile Include="Lut\LutVideoPreview.cs" />
     <Compile Include="Lut\LutAudioPreview.cs" />
     <Compile Include="Lut\LutFrameRenderer.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="LutSplitReworkSelfTest" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="Lut\D3D11LutRenderer.cs" />
     <Compile Include="Ingest\IngestFileIdentity.cs" />
     <Compile Include="Ingest\Sha256IngestVerifier.cs" />

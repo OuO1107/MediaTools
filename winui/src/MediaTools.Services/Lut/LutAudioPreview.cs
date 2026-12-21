@@ -34,6 +34,7 @@ public sealed class LutAudioPreview : IDisposable
     private const int MMSYSERR_NOERROR = 0;
 
     private readonly long _startPositionMs;
+    private readonly uint _deviceId;
     private readonly Action<string>? _log;
     private readonly CancellationTokenSource _cts;
     private readonly Process _process;
@@ -51,9 +52,10 @@ public sealed class LutAudioPreview : IDisposable
     public bool IsActive => _audioActive && !_failed && !_disposed;
     public long StartPositionMs => _startPositionMs;
 
-    private LutAudioPreview(string ffmpeg, string path, long startPositionMs, Action<string>? log, CancellationToken token)
+    private LutAudioPreview(string ffmpeg, string path, long startPositionMs, uint deviceId, Action<string>? log, CancellationToken token)
     {
         _startPositionMs = Math.Max(0, startPositionMs);
+        _deviceId = deviceId;
         _log = log;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(token);
 
@@ -97,10 +99,14 @@ public sealed class LutAudioPreview : IDisposable
     }
 
     public static LutAudioPreview? TryStart(string ffmpeg, string path, long startPositionMs,
-        CancellationToken token, Action<string>? log = null)
+        CancellationToken token, Action<string>? log = null) =>
+        TryStartOnDevice(ffmpeg, path, startPositionMs, token, WAVE_MAPPER, log);
+
+    internal static LutAudioPreview? TryStartOnDevice(string ffmpeg, string path, long startPositionMs,
+        CancellationToken token, uint deviceId, Action<string>? log = null)
     {
         if (!OperatingSystem.IsWindows()) return null;
-        try { return new LutAudioPreview(ffmpeg, path, startPositionMs, log, token); }
+        try { return new LutAudioPreview(ffmpeg, path, startPositionMs, deviceId, log, token); }
         catch (Exception error)
         {
             log?.Invoke("LUT 音频预览启动失败，已回退静音时钟：" + error.Message);
@@ -175,7 +181,7 @@ public sealed class LutAudioPreview : IDisposable
             };
 
             nint waveOut = 0;
-            int openResult = waveOutOpen(out waveOut, WAVE_MAPPER, ref fmt,
+            int openResult = waveOutOpen(out waveOut, _deviceId, ref fmt,
                 doneEvent.SafeWaitHandle.DangerousGetHandle(), 0, CALLBACK_EVENT);
             if (openResult != MMSYSERR_NOERROR || waveOut == 0)
             {
