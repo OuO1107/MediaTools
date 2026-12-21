@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -49,6 +51,9 @@ public sealed partial class LutSplitPage
     private string _lastExportPath = string.Empty;
     private double _lastChromaDelta = -1;
     private double _lastLumaDelta = -1;
+    private Flyout? _processingLogFlyout;
+    private bool _previewFullscreen;
+    private bool _fullscreenWasMaximized;
 
     private sealed record CubeSwitchItem(string Path, string Name, string Tag, bool IsFavorite, bool IsBuiltIn, int RecentRank, int DefaultOrder)
     {
@@ -115,6 +120,7 @@ public sealed partial class LutSplitPage
         {
             bool wasActive = _active;
             if (wasActive) MediaTools.Core.Logging.AppLog.Info("LUT", $"离页释放开始 hasLut={_lutReady} hasFrame={_cachedFrame is not null}");
+            SetPreviewFullscreen(false);
             _active = false; _compare.Leave(); _wipeDragging = false; _valueDragging = null;
             _flyoutOpen = false;
             CancelAndClear(ref _flyoutAuditionDebounce);
@@ -187,6 +193,12 @@ public sealed partial class LutSplitPage
         if (args.Key == BackslashKey) { _compare.Hold(true); UpdatePreviewVisibility(); args.Handled = true; }
         else if (args.Key == VirtualKey.Space) { OnPlayPause(sender, args); args.Handled = true; }
         else if (args.Key is VirtualKey.Left or VirtualKey.Right) { StepVideo((args.Key == VirtualKey.Left ? -1 : 1) * (ShiftHeld ? 10 : 1)); args.Handled = true; }
+        else if (args.Key == VirtualKey.F) { SetPreviewFullscreen(!_previewFullscreen); args.Handled = true; }
+        else if (args.Key == VirtualKey.Escape && _previewFullscreen) { SetPreviewFullscreen(false); args.Handled = true; }
+        else if (args.Key == VirtualKey.PageUp) { SetPosition(_positionMilliseconds - 5000); args.Handled = true; }
+        else if (args.Key == VirtualKey.PageDown) { SetPosition(_positionMilliseconds + 5000); args.Handled = true; }
+        else if (args.Key == VirtualKey.Home) { SetPosition(0); args.Handled = true; }
+        else if (args.Key == VirtualKey.End) { SetPosition(MaximumPosition); args.Handled = true; }
         else if (args.Key == OpenBracketKey && PrevCubeButton.IsEnabled) { _ = StepSiblingCubeAsync(-1); args.Handled = true; }
         else if (args.Key == CloseBracketKey && NextCubeButton.IsEnabled) { _ = StepSiblingCubeAsync(1); args.Handled = true; }
     }
@@ -194,6 +206,46 @@ public sealed partial class LutSplitPage
     private void OnStudioKeyUp(object sender, KeyRoutedEventArgs args)
     {
         if (args.Key == BackslashKey) { _compare.Hold(false); UpdatePreviewVisibility(); args.Handled = true; }
+    }
+
+    private void OnShowProcessingLog(object sender, RoutedEventArgs args)
+    {
+        if (_processingLogFlyout is not null)
+        {
+            _processingLogFlyout.Hide();
+            return;
+        }
+        string text = string.IsNullOrWhiteSpace(DetailsText.Text) ? "暂无处理日志。" : DetailsText.Text;
+        var content = new TextBlock
+        {
+            Text = text,
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true,
+            FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
+            FontSize = 12,
+            Foreground = StudioMotion.Brush(DetailsButton, "StudioTextPrimaryBrush")
+        };
+        var scroller = new ScrollViewer
+        {
+            Content = content,
+            MaxWidth = 520,
+            MaxHeight = 420,
+            Padding = new Thickness(0, 0, 12, 0),
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        var flyout = new Flyout
+        {
+            Content = scroller,
+            Placement = FlyoutPlacementMode.BottomEdgeAlignedRight
+        };
+        flyout.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_processingLogFlyout, flyout)) _processingLogFlyout = null;
+        };
+        _processingLogFlyout = flyout;
+        flyout.ShowAt(DetailsButton);
     }
 
     private void OnComparisonMode(object sender, RoutedEventArgs args)
@@ -279,8 +331,9 @@ public sealed partial class LutSplitPage
         Grid.SetRow(HoldOriginalButton, narrow ? 1 : 0);
         Grid.SetColumn(HoldOriginalButton, 2);
 
-        // 底部播控条：窄窗把后端状态整体折到次行，时间线、时间码与按钮仍占满第一行。
-        bool wrapFooterTelemetry = width <= 1000;
+        // 底部播控条：后端状态文本最宽约 600，左侧播控含进度条至少需约 600；页面宽度不足 2100 时
+        // 整体折到次行，避免长状态把进度条挤成 0 宽而无法拖动（1920 宽窗口实测会触发）。
+        bool wrapFooterTelemetry = width <= 2100;
         FooterBar.RowSpacing = wrapFooterTelemetry ? 4 : 0;
         Grid.SetColumnSpan(VideoTransport, wrapFooterTelemetry ? 2 : 1);
         Grid.SetColumnSpan(StaticFootHint, wrapFooterTelemetry ? 2 : 1);
@@ -379,11 +432,44 @@ public sealed partial class LutSplitPage
 
     private void OnViewportDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
     {
-        if (_compare.VisibleMode == "side") return;
-        _compare.Center();
-        UpdateWipe();
-        Shell?.ShowToast("分屏已归中 50%");
+        if (!_active) return;
+        SetPreviewFullscreen(!_previewFullscreen);
         args.Handled = true;
+    }
+
+    private void SetPreviewFullscreen(bool enabled)
+    {
+        if (_previewFullscreen == enabled) return;
+        AppWindow? appWindow = Shell?.AppWindow;
+        if (appWindow is null)
+        {
+            if (enabled) Shell?.ShowToast("无法进入全屏：窗口宿主尚未就绪");
+            return;
+        }
+        try
+        {
+            if (enabled)
+            {
+                _fullscreenWasMaximized = appWindow.Presenter is OverlappedPresenter
+                    { State: OverlappedPresenterState.Maximized };
+                appWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+                _previewFullscreen = true;
+                StartupTrace.Mark("Lut.Fullscreen.enter");
+            }
+            else
+            {
+                appWindow.SetPresenter(AppWindowPresenterKind.Default);
+                if (_fullscreenWasMaximized && appWindow.Presenter is OverlappedPresenter presenter)
+                    presenter.Maximize();
+                _previewFullscreen = false;
+                StartupTrace.Mark("Lut.Fullscreen.exit");
+            }
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or COMException)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("LUT.Fullscreen", enabled ? "进入全屏失败" : "退出全屏失败", error);
+            Shell?.ShowToast((enabled ? "进入全屏失败：" : "退出全屏失败：") + error.Message);
+        }
     }
 
     private Slider ParameterSlider(object tag) => (tag as string) switch { "light" => LightSlider, "protect" => ProtectSlider, _ => ColorSlider };

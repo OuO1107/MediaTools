@@ -64,9 +64,6 @@ namespace MediaTools.WinUI.Pages
                 AutoUpdateToggle.IsEnabled = false;
                 StableChannel.IsEnabled = PrereleaseChannel.IsEnabled = false;
                 CheckUpdateButton.IsEnabled = OpenReleasesButton.IsEnabled = false;
-                TokenExpander.IsEnabled = false;
-                TokenEntry.Visibility = Visibility.Collapsed;
-                ResetTokenButton.Visibility = ClearTokenButton.Visibility = Visibility.Collapsed;
                 OnnxModelPathBox.IsEnabled = false;
                 ManualTools.IsEnabled = false;
             }
@@ -95,7 +92,6 @@ namespace MediaTools.WinUI.Pages
                 shell.Updates.Changed += ShowUpdate;
                 ShowUpdate(shell.Updates.Snapshot);
             }
-            ShowTokenState();
         }
 
         private void OnDeferredSaveFailed(Exception error) => DispatcherQueue.TryEnqueue(() =>
@@ -117,7 +113,6 @@ namespace MediaTools.WinUI.Pages
             }
             if (_hasAccentPreview && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) _app.ApplyTheme();
             _hasAccentPreview = false;
-            TokenPassword.Password = string.Empty;
             base.OnNavigatedFrom(args);
         }
 
@@ -237,12 +232,6 @@ namespace MediaTools.WinUI.Pages
                 StableChannel.IsChecked = saved.Updates.Channel != "Prerelease";
                 PrereleaseChannel.IsChecked = !StableChannel.IsChecked;
                 StableChannel.IsEnabled = PrereleaseChannel.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
-                if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-                {
-                    TokenEntry.Visibility = Visibility.Collapsed;
-                    ResetTokenButton.Visibility = Visibility.Collapsed;
-                    ClearTokenButton.Visibility = Visibility.Collapsed;
-                }
                 if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
                 {
                     DependencyStatus.Text = "隔离测试期间已停用工具探测";

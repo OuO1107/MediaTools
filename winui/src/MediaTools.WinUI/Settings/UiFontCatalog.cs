@@ -9,7 +9,7 @@ using System.Text;
 
 namespace MediaTools.WinUI.Settings
 {
-    public sealed record UiFontOption(string FamilyName, string DisplayName, int[] Weights)
+    public sealed partial record UiFontOption(string FamilyName, string DisplayName, int[] Weights)
     {
         public bool IsDefault => FamilyName.Length == 0;
         public override string ToString() => DisplayName;

@@ -33,15 +33,18 @@ public sealed partial class LutSplitPage
             MediaTools.Core.Logging.AppLog.Info("LUT.Ownership", $"cache-release leaseReturned={lease.IsReturned} refs={lease.ReferenceCount} rent={pool.RentCount} return={pool.ReturnCount} outstanding={pool.OutstandingCount} duplicate={pool.DuplicateReturnCount}");
     }
 
-    private static async Task<LutVideoFrame> DecodeImageAsync(string path, long position, CancellationToken token)
+    private static async Task<LutVideoFrame> DecodeImageAsync(string path, long position, CancellationToken token,
+        double viewportWidthPx = 1920, double viewportHeightPx = 1080)
     {
         var file = await StorageFile.GetFileFromPathAsync(path);
         using var stream = await file.OpenReadAsync();
         var decoder = await BitmapDecoder.CreateAsync(stream);
         token.ThrowIfCancellationRequested();
-        double scale = Math.Min(1, (double)LutFrameExtraction.DefaultMaxWidth / Math.Max(decoder.OrientedPixelWidth, decoder.OrientedPixelHeight));
-        uint width = Math.Max(1, (uint)Math.Round(decoder.OrientedPixelWidth * scale));
-        uint height = Math.Max(1, (uint)Math.Round(decoder.OrientedPixelHeight * scale));
+        int sourceWidth = decoder.OrientedPixelWidth > int.MaxValue ? int.MaxValue : (int)decoder.OrientedPixelWidth;
+        int sourceHeight = decoder.OrientedPixelHeight > int.MaxValue ? int.MaxValue : (int)decoder.OrientedPixelHeight;
+        LutPreviewDimensions target = LutPreviewSizing.Resolve(sourceWidth, sourceHeight, viewportWidthPx, viewportHeightPx);
+        uint width = (uint)target.Width;
+        uint height = (uint)target.Height;
         var pixels = await decoder.GetPixelDataAsync(BitmapPixelFormat.Rgba8, BitmapAlphaMode.Straight,
             new BitmapTransform { ScaledWidth = width, ScaledHeight = height },
             ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
@@ -95,7 +98,8 @@ public sealed partial class LutSplitPage
                     UpdateDeltaScope(renderedFrame.OriginalBgra, renderedFrame.PreviewBgra);
                     if (frameChanged) ApplyZoomMode();
                     UpdateWipe();
-                    string decodeLabel = _videoPath.Length > 0 ? "FFmpeg 解码" : "图片解码";
+                    _cachedFrameViaMpv = _playing && _previewBackend == "mpv";
+                    string decodeLabel = DecodeLabel(_cachedFrameViaMpv);
                     string displayLabel = renderedFrame.Backend == "原图"
                         ? (_videoPath.Length > 0 ? $"{decodeLabel} · 原帧" : "原图")
                         : renderedFrame.Backend == "CPU 回退"
@@ -168,7 +172,7 @@ public sealed partial class LutSplitPage
                     UpdateDeltaScope(renderedFrame.OriginalBgra, renderedFrame.PreviewBgra);
                     if (frameChanged) ApplyZoomMode();
                     UpdateWipe();
-                    string decodeLabel = _videoPath.Length > 0 ? "FFmpeg 解码" : "图片解码";
+                    string decodeLabel = DecodeLabel(_cachedFrameViaMpv);
                     string displayLabel = renderedFrame.Backend == "原图"
                         ? (_videoPath.Length > 0 ? $"{decodeLabel} · 原帧" : "原图")
                         : renderedFrame.Backend == "CPU 回退"
@@ -190,6 +194,10 @@ public sealed partial class LutSplitPage
                 MediaTools.Core.Logging.AppLog.Info("LUT.Ownership", $"deferred-return-complete refs={lease.ReferenceCount} rent={pool.RentCount} return={pool.ReturnCount} outstanding={pool.OutstandingCount} duplicate={pool.DuplicateReturnCount}");
         }
     }
+
+    private bool _cachedFrameViaMpv;
+    private string DecodeLabel(bool viaMpv)
+        => _videoPath.Length == 0 ? "图片解码" : viaMpv ? "MPV 解码" : "FFmpeg 解码";
 
     private static void PublishPixels(Image target, byte[] pixels, int width, int height)
     {

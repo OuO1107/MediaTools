@@ -33,6 +33,7 @@
     <Compile Include="Lut\LutPreviewMapper.cs" />
     <Compile Include="Lut\LutDropClassifier.cs" />
     <Compile Include="Lut\LutFrameExtraction.cs" />
+    <Compile Include="Lut\LutPreviewSizing.cs" />
     <Compile Include="Lut\LutVideoPreview.cs" />
     <Compile Include="Lut\MpvRuntimeProbe.cs" />
     <Compile Include="Lut\MpvSoftwarePlayer.cs" />
@@ -50,7 +51,6 @@
     <Compile Include="Ingest\SortRecordReader.cs" />
     <Compile Include="Updates\SemVersion.cs" />
     <Compile Include="Updates\UpdateModels.cs" />
-    <Compile Include="Updates\DpapiTokenStore.cs" />
     <Compile Include="Updates\GitHubReleaseSource.cs" />
     <Compile Include="Updates\UpdateService.cs" />
     <Compile Include="Updates\UpdateInstaller.cs" />

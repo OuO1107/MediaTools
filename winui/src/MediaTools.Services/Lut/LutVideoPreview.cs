@@ -16,7 +16,7 @@ using MediaTools.Modules.Sorter.Probing;
 namespace MediaTools.Services.Lut;
 
 public sealed record LutVideoFrame(byte[] Rgba, int Width, int Height, long PositionMs);
-public sealed record LutVideoInfo(long DurationMs, double Fps, bool HasAudio = false);
+public sealed record LutVideoInfo(long DurationMs, double Fps, bool HasAudio = false, int Width = 0, int Height = 0);
 
 /// <summary>帧池所有权计数：Produced 守恒于 Yielded + 各丢弃/归还路径，供诊断与压力测试核对。</summary>
 public sealed class LutPreviewPipelineStats
@@ -49,8 +49,9 @@ public sealed class LutPreviewPipelineStats
 /// <summary>一次播放只启动一个 FFmpeg。PAM 头带实际旋转、缩放后的尺寸，避免竖片错行。</summary>
 public static class LutVideoPreview
 {
-    private const int PreviewFps = 24;
-    private const int MaxSide = LutFrameExtraction.DefaultMaxWidth;
+    private const int DefaultPreviewWidth = 900;
+    private const int DefaultPreviewHeight = 900;
+    private const double DefaultPreviewFps = 24;
     private const uint CREATE_WAITABLE_TIMER_HIGH_RESOLUTION = 0x00000002;
     private const uint TIMER_ALL_ACCESS = 0x1F0003;
     private const uint WAIT_OBJECT_0 = 0;
@@ -95,8 +96,9 @@ public static class LutVideoPreview
             var duration = Regex.Match(text, @"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)");
             var rate = Regex.Match(text, @"Video:[^\r\n]*?([\d.]+) fps\b");
             bool hasAudio = Regex.IsMatch(text, @"Stream\s+#\d+:\d+.*?:\s*Audio:", RegexOptions.CultureInvariant);
+            bool hasHeader = ContainerHeaderProbe.TryProbe(path, out var header);
             double seconds = 0;
-            if (ContainerHeaderProbe.TryProbe(path, out var header) && header.DurationSeconds > 0)
+            if (hasHeader && header.DurationSeconds > 0)
                 seconds = header.DurationSeconds;
             else if (duration.Success)
                 seconds = double.Parse(duration.Groups[1].Value, CultureInfo.InvariantCulture) * 3600
@@ -105,8 +107,33 @@ public static class LutVideoPreview
             if (seconds <= 0 || seconds >= TimeSpan.MaxValue.TotalSeconds || !double.IsFinite(seconds))
                 throw new IOException("未读取到有效视频时长。" + text[^Math.Min(text.Length, 300)..]);
             double fps = double.TryParse(rate.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
-                && value is > 0 and <= 1000 ? value : 25;
-            return new LutVideoInfo((long)Math.Round(seconds * 1000), fps, hasAudio);
+                && double.IsFinite(value) && value is > 0 and <= 1000 ? LutPreviewSizing.NormalizeFps(value) : 25;
+            int width = 0, height = 0;
+            if (hasHeader && header.Width > 0 && header.Height > 0)
+            {
+                width = header.DisplayWidth > 0 ? header.DisplayWidth : header.Width;
+                height = header.DisplayHeight > 0 ? header.DisplayHeight : header.Height;
+                if (Math.Abs(header.Rotation) % 180 == 90) (width, height) = (height, width);
+            }
+            if (width <= 0 || height <= 0)
+            {
+                Match videoLine = Regex.Match(text, @"Video:[^\r\n]*");
+                Match size = Regex.Match(videoLine.Value, @"\b(\d{2,5})x(\d{2,5})\b", RegexOptions.CultureInvariant);
+                if (size.Success
+                    && int.TryParse(size.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int parsedWidth)
+                    && int.TryParse(size.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int parsedHeight)
+                    && parsedWidth > 0 && parsedHeight > 0)
+                {
+                    width = parsedWidth;
+                    height = parsedHeight;
+                }
+                Match rotation = Regex.Match(text, @"displaymatrix: rotation of\s+(-?[\d.]+)\s+degrees", RegexOptions.CultureInvariant);
+                if (rotation.Success
+                    && double.TryParse(rotation.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double degrees)
+                    && Math.Abs(degrees) % 180 is > 45 and < 135)
+                    (width, height) = (height, width);
+            }
+            return new LutVideoInfo((long)Math.Round(seconds * 1000), fps, hasAudio, width, height);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new IOException("FFmpeg 探测视频超时。"); }
         finally { Stop(process); }
@@ -117,8 +144,12 @@ public static class LutVideoPreview
 
     public static async IAsyncEnumerable<LutVideoFrame> PlayAsync(string ffmpeg, string path, long positionMs,
         [EnumeratorCancellation] CancellationToken token, Func<long?>? audioClockMs = null, LutBufferPool? bufferPool = null,
-        LutPreviewPipelineStats? stats = null)
+        LutPreviewPipelineStats? stats = null, int previewWidth = DefaultPreviewWidth,
+        int previewHeight = DefaultPreviewHeight, double previewFps = DefaultPreviewFps)
     {
+        int width = Math.Max(2, previewWidth);
+        int height = Math.Max(2, previewHeight);
+        double fps = LutPreviewSizing.NormalizeFps(previewFps);
         // 解码与绘制独立。渲染跟不上时只取最新帧，既不积压，也不让上一帧阻塞界面操作。
         // 每个 pooled frame 的所有权只转移一次：TryWrite 接受后归 channel，itemDropped 回调归还被淘汰帧；
         // TryRead 后、yield 前取消或异常时归还；yield 之后的所有权交给消费者，绝不在 PlayAsync 中提前回收。
@@ -135,7 +166,8 @@ public static class LutVideoPreview
         {
             try
             {
-                await DecodeAsync(ffmpeg, path, positionMs, frames.Writer, stop.Token, audioClockMs, bufferPool, stats).ConfigureAwait(false);
+                await DecodeAsync(ffmpeg, path, positionMs, frames.Writer, stop.Token, audioClockMs, bufferPool,
+                    stats, width, height, fps).ConfigureAwait(false);
                 frames.Writer.TryComplete();
             }
             catch (Exception error) { frames.Writer.TryComplete(error); }
@@ -172,10 +204,11 @@ public static class LutVideoPreview
 
     private static async Task DecodeAsync(string ffmpeg, string path, long positionMs,
         ChannelWriter<LutVideoFrame> writer, CancellationToken token, Func<long?>? audioClockMs, LutBufferPool? bufferPool,
-        LutPreviewPipelineStats? stats)
+        LutPreviewPipelineStats? stats, int previewWidth, int previewHeight, double previewFps)
     {
         token.ThrowIfCancellationRequested();
-        string scale = $"fps={PreviewFps},scale='min({MaxSide},iw)':'min({MaxSide},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+        string scale = "fps=" + previewFps.ToString("0.###", CultureInfo.InvariantCulture) + ","
+            + LutPreviewSizing.BuildContainFilter(previewWidth, previewHeight);
         using var process = Start(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-err_detect", "ignore_err",
             "-fflags", "+discardcorrupt+genpts", "-ss", (positionMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture),
             "-i", path, "-map", "0:V:0", "-an", "-sn", "-dn", "-vf", scale, "-threads", "0",
@@ -195,9 +228,9 @@ public static class LutVideoPreview
             {
                 token.ThrowIfCancellationRequested();
                 timeout.CancelAfter(TimeSpan.FromSeconds(15));
-                long offset = (long)Math.Round(index * 1000.0 / PreviewFps);
+                long offset = (long)Math.Round(index * 1000.0 / previewFps);
                 long targetPos = positionMs + offset;
-                var frame = ReadFrame(output, targetPos, bufferPool);
+                var frame = ReadFrame(output, targetPos, bufferPool, previewWidth, previewHeight);
                 if (frame is null) break;
                 stats?.RecordProduced();
                 bool ownsFrame = true;
@@ -260,7 +293,8 @@ public static class LutVideoPreview
         }
     }
 
-    private static LutVideoFrame? ReadFrame(Stream output, long position, LutBufferPool? bufferPool)
+    private static LutVideoFrame? ReadFrame(Stream output, long position, LutBufferPool? bufferPool,
+        int previewWidth, int previewHeight)
     {
         Span<byte> header = stackalloc byte[256];
         for (int i = 0; i < header.Length; i++)
@@ -274,7 +308,7 @@ public static class LutVideoPreview
             if (fields.Length < 7 || fields[0] != "P7" || !fields[1].StartsWith("WIDTH ", StringComparison.Ordinal)
                 || !fields[2].StartsWith("HEIGHT ", StringComparison.Ordinal) || fields[3] != "DEPTH 4" || fields[4] != "MAXVAL 255"
                 || !int.TryParse(fields[1].AsSpan(6), out int width) || !int.TryParse(fields[2].AsSpan(7), out int height)
-                || width is < 1 or > MaxSide || height is < 1 or > MaxSide) break;
+                || width < 1 || height < 1 || width > previewWidth || height > previewHeight) break;
             int length = width * height * 4;
             byte[] rgba = bufferPool is not null ? bufferPool.Rent(length) : GC.AllocateUninitializedArray<byte>(length);
             try

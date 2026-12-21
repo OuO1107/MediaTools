@@ -10,6 +10,6 @@
   <ItemGroup>
     <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
     <Compile Include="WatermarkLogicSelfTest.cs;SettingsPersistenceSelfTest.cs" />
-    <Compile Include="../src/MediaTools.WinUI/Settings/WinUiSettings.cs;../src/MediaTools.WinUI/Settings/AccentColorSettings.cs;../src/MediaTools.WinUI/Settings/SettingsService.cs;../src/MediaTools.WinUI/Settings/JsonSettingsStore.cs" Link="Settings/%(Filename)%(Extension)" />
+    <Compile Include="../src/MediaTools.WinUI/Settings/WinUiSettings.cs;../src/MediaTools.WinUI/Settings/AccentColorSettings.cs;../src/MediaTools.WinUI/Settings/SettingsService.cs;../src/MediaTools.WinUI/Settings/JsonSettingsStore.cs;../src/MediaTools.WinUI/Settings/UiFontCatalog.cs;../src/MediaTools.WinUI/Settings/ToolPathSettings.cs" Link="Settings/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

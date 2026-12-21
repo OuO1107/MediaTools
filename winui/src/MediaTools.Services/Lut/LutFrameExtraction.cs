@@ -79,7 +79,7 @@ public static class LutFrameExtraction
         };
         return "-hide_banner -loglevel warning -nostdin -y -an -sn -dn -err_detect ignore_err"
             + " -fflags +discardcorrupt+genpts " + timeline
-            + " -map 0:v:0 -frames:v 1 -vf " + Quote(filter ?? $"scale='min({maxWidth},iw)':-2")
+            + " -map 0:v:0 -frames:v 1 -vf " + Quote(filter ?? LutPreviewSizing.BuildContainFilter(maxWidth, maxWidth))
             + " -threads 2 " + Quote(outputPath);
     }
 
@@ -88,7 +88,8 @@ public static class LutFrameExtraction
     /// </summary>
     public static bool TryExtract(string ffmpegPath, string videoPath, long position, long duration,
         string outputPath, int maxWidth, out string error, Action<string>? log = null,
-        Func<bool>? cancelled = null, TimeSpan? perAttemptTimeout = null, Action<LutFrameAttempt>? onAttempt = null)
+        Func<bool>? cancelled = null, TimeSpan? perAttemptTimeout = null, Action<LutFrameAttempt>? onAttempt = null,
+        string? filter = null)
     {
         error = string.Empty;
         if (string.IsNullOrWhiteSpace(ffmpegPath) || !File.Exists(ffmpegPath))
@@ -116,7 +117,7 @@ public static class LutFrameExtraction
             log?.Invoke($"抽帧尝试 {attemptIndex}/{plan.Attempts.Count}：{attempt.Description}");
             onAttempt?.Invoke(attempt);
             DeleteQuietly(outputPath);
-            string arguments = BuildArguments(attempt, videoPath, outputPath, maxWidth, null);
+            string arguments = BuildArguments(attempt, videoPath, outputPath, maxWidth, filter);
             if (Run(ffmpegPath, arguments, timeout, cancelled, out tail, log) && IsValidPng(outputPath))
             {
                 log?.Invoke($"抽帧成功：{attempt.Description}（目标 {position}ms，安全值 {plan.SafeMilliseconds}ms）");

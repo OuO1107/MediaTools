@@ -446,9 +446,10 @@ internal static class StudioShellSelfTest
         string launcher = Source(root, @"tools\StudioLauncher.cs");
         string mainCode = Source(root, @"winui\src\MediaTools.WinUI\MainWindow.xaml.cs");
         Check(settingsXaml.Contains("SettingsUiFontComboBox", StringComparison.Ordinal)
+            && settingsXaml.Contains("FontFamily=\"{Binding PreviewFontFamily}\"", StringComparison.Ordinal)
             && settingsXaml.Contains("SettingsVersionBadge", StringComparison.Ordinal)
             && settingsXaml.Contains("SettingsBuildTimeText", StringComparison.Ordinal)
-            && settingsCode.Contains("HeaderTimeText.Text", StringComparison.Ordinal), "设置页包含字体选择、版本徽标与可见时间");
+            && settingsCode.Contains("HeaderTimeText.Text", StringComparison.Ordinal), "设置页包含逐项字体预览、版本徽标与可见时间");
         Check(settingsCode.Contains("\"确认重启\"", StringComparison.Ordinal)
             && settingsCode.Contains("\"稍后重启\"", StringComparison.Ordinal)
             && settingsCode.Contains("StudioPrimaryButtonStyle", StringComparison.Ordinal)

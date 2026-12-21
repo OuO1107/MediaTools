@@ -345,6 +345,11 @@ public sealed partial class SettingsPage
 
     private static void SaveInstallationRecord(WinUiSettings settings, MediaToolDefinition tool, string path, string version)
     {
+        if (tool.Id == "mpv")
+        {
+            ToolPathSettings.SaveMpvInstallation(settings, path, version, DateTimeOffset.Now);
+            return;
+        }
         settings.ToolInstallations[tool.Id] = new ToolInstallationRecord
         {
             Path = Path.GetFullPath(path),
@@ -354,7 +359,6 @@ public sealed partial class SettingsPage
         switch (tool.Id)
         {
             case "ffmpeg": settings.Tools.FfmpegPath = path; break;
-            case "mpv": settings.Tools.MpvPath = path; break;
             case "ffprobe": settings.Tools.FfprobePath = path; break;
             case "orientation-model": settings.OnnxModelPath = path; break;
             case "onnx-runtime": settings.OnnxRuntimePath = path; break;
@@ -363,6 +367,7 @@ public sealed partial class SettingsPage
 
     private static string? ReadConfiguredPath(WinUiSettings settings, string id)
     {
+        if (id == "mpv") return ToolPathSettings.ResolveMpvPath(settings);
         if (settings.ToolInstallations.TryGetValue(id, out ToolInstallationRecord? record)
             && !string.IsNullOrWhiteSpace(record?.Path)) return record.Path;
         return id switch

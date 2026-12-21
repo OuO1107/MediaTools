@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using MediaTools.Core.Settings;
@@ -245,6 +246,46 @@ internal static class SettingsPersistenceSelfTest
         preferences.Save(immediate);
         preferences.FlushAsync().GetAwaiter().GetResult();
         Check(shared.Load().Startup.StartMinimized && shared.Load().IngestCopyXml, "同步保存携带未提交偏好，旧写者不能覆盖新版本");
+
+        string mpvPath = Path.Combine(root, "mpv", "libmpv-2.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(mpvPath)!);
+        File.WriteAllBytes(mpvPath, new byte[] { 1, 2, 3 });
+        var legacyMpvStore = new JsonSettingsStore(Path.Combine(root, "legacy-mpv"));
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyMpvStore.FilePath)!);
+        File.WriteAllText(legacyMpvStore.FilePath, JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            ToolInstallations = new Dictionary<string, object>
+            {
+                ["mpv"] = new { Path = mpvPath, Version = "legacy", VerifiedAt = DateTimeOffset.Now }
+            },
+            Tools = new { MpvPath = "" }
+        }));
+        var legacyMpv = new SettingsService(legacyMpvStore).Snapshot;
+        Check(legacyMpv.Tools.MpvPath == mpvPath && ToolPathSettings.ResolveMpvPath(legacyMpv) == mpvPath,
+            "旧设置仅有工具安装路径时自动补齐统一 MPV 路径");
+        var legacyShell = new SettingsService(legacyMpvStore).Snapshot;
+        legacyShell.Shell.Width = 1360;
+        legacyShell.Normalize();
+        new SettingsService(legacyMpvStore).Save(legacyShell);
+        var reloadedMpv = legacyMpvStore.Load();
+        Check(reloadedMpv.Tools.MpvPath == mpvPath && reloadedMpv.ToolInstallations["mpv"].Path == mpvPath,
+            "统一 MPV 路径保存后两份记录一致");
+
+        var firstInstance = new SettingsService(shared);
+        var staleExitSnapshot = firstInstance.Snapshot;
+        var secondInstance = new SettingsService(shared);
+        var secondEditSnapshot = secondInstance.Snapshot;
+        ToolPathSettings.SaveMpvInstallation(secondEditSnapshot, mpvPath, "second", DateTimeOffset.Now);
+        secondInstance.Save(secondEditSnapshot);
+        staleExitSnapshot.Shell.Width = 1320;
+        firstInstance.SaveDeferred(staleExitSnapshot);
+        firstInstance.FlushAsync().GetAwaiter().GetResult();
+        var afterStaleExit = shared.Load();
+        Check(afterStaleExit.Tools.MpvPath == mpvPath
+            && afterStaleExit.ToolInstallations["mpv"].Path == mpvPath
+            && afterStaleExit.Shell.Width == 1320,
+            "旧实例退出回写外壳不覆盖新实例保存的 MPV 路径");
 
         var readOnly = SettingsService.ReadOnly("合成的读取错误");
         Check(!readOnly.CanSave && readOnly.LoadError is not null, "读取失败显式暴露只读状态");

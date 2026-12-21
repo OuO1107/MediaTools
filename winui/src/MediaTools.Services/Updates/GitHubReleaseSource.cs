@@ -1,62 +1,166 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Text.Json;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace MediaTools.Services.Updates;
 
-/// <summary>固定仓库、凭据仅发 GitHub API；资产重定向不携带 Authorization。</summary>
+/// <summary>
+/// 通过 GitHub 公开发布页读取更新，避开需要配额和令牌的 api.github.com：
+/// releases.atom 列出候选 SemVer tag，发布页判断 Pre-release，expanded_assets 取资产直链。
+/// HttpClient 保持默认系统代理，匿名请求，不带任何令牌。
+/// </summary>
 public sealed class GitHubReleaseSource : IReleaseSource, IDisposable
 {
     public const string Repository = "OuO1107/MediaTools";
     public const string ReleasesPage = "https://github.com/" + Repository + "/releases";
+    public const string ReleasesAtom = ReleasesPage + ".atom";
+    private const string GithubOrigin = "https://github.com";
+    private const long MaxPageBytes = 4L * 1024 * 1024;
+    private const long MaxAtomBytes = 2L * 1024 * 1024;
+    private const long MaxAssetListBytes = 1024 * 1024;
+    private const string HtmlAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+    private const string AtomAccept = "application/atom+xml,application/xml;q=0.9,text/xml;q=0.8";
+    private static readonly Regex TagLinkPattern = new(@"/releases/tag/([^/?#]+)", RegexOptions.CultureInvariant);
+    private static readonly Regex PrereleaseLabelPattern = new(@">\s*Pre-release\s*</span>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex AssetHrefPattern = new(@"href=""([^""]+)""", RegexOptions.CultureInvariant);
     private readonly HttpClient _http;
-    private readonly Func<string?> _readToken;
     private readonly string _version;
-    public GitHubReleaseSource(string version, Func<string?> readToken, HttpClient? httpClient = null)
+    private readonly SemVersion _current;
+
+    public GitHubReleaseSource(string version, HttpClient? httpClient = null)
     {
-        _version = version; _readToken = readToken;
-        _http = httpClient ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(15) };
+        if (!SemVersion.TryParse(version, out var current)) throw new ArgumentException("当前程序集版本不是有效 SemVer。", nameof(version));
+        _current = current!;
+        _version = version;
+        _http = httpClient ?? new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.All,
+            UseProxy = true,
+            Proxy = null
+        }) { Timeout = TimeSpan.FromMinutes(15) };
     }
+
+    private sealed record Candidate(string Tag, SemVersion Version, DateTimeOffset UpdatedAt, string Notes);
+
     public async Task<UpdateRelease?> GetLatestAsync(UpdateChannel channel, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(25));
-        var uri = new Uri("https://api.github.com/repos/" + Repository + "/releases" + (channel == UpdateChannel.Stable ? "/latest" : "?per_page=10"));
-        using var response = await GetAsync(uri, false, deadline.Token).ConfigureAwait(false);
-        using var memory = new MemoryStream();
-        await CopyLimitedAsync(response, memory, 2 * 1024 * 1024, null, deadline.Token).ConfigureAwait(false);
-        using var document = JsonDocument.Parse(memory.ToArray());
-        JsonElement[] candidates = document.RootElement.ValueKind == JsonValueKind.Array ? document.RootElement.EnumerateArray().ToArray() : new[] { document.RootElement };
-        foreach (var release in candidates.Where(r => !r.GetProperty("draft").GetBoolean())
-            .OrderByDescending(r => r.GetProperty("published_at").GetDateTimeOffset()))
+        CancellationToken token = deadline.Token;
+        string atom = await GetTextAsync(new Uri(ReleasesAtom), AtomAccept, MaxAtomBytes, token).ConfigureAwait(false);
+        Candidate[] candidates = ParseAtom(atom)
+            .Where(candidate => candidate.Version.CompareTo(_current) > 0)
+            .OrderByDescending(candidate => candidate.Version)
+            .ThenByDescending(candidate => candidate.UpdatedAt)
+            .ToArray();
+        foreach (Candidate candidate in candidates)
         {
-            if (channel == UpdateChannel.Stable && release.GetProperty("prerelease").GetBoolean()) continue;
-            if (!SemVersion.TryParse(release.GetProperty("tag_name").GetString(), out var version)) continue;
-            var assets = release.GetProperty("assets").EnumerateArray().Select(a => new ReleaseAsset(
-                a.GetProperty("name").GetString() ?? "", new Uri(a.GetProperty("url").GetString()!), a.GetProperty("size").GetInt64())).ToArray();
-            string filename = "MediaTools-" + version!.Value + "-win-x64.zip";
-            var package = assets.SingleOrDefault(a => a.Name.Equals(filename, StringComparison.OrdinalIgnoreCase));
-            if (package is null) throw new InvalidDataException("此版本缺少完整的 win-x64 ZIP 更新包，请在发布页查看分发说明。");
-            if (package.Size <= 0 || package.Size > 4L * 1024 * 1024 * 1024) throw new InvalidDataException("更新包大小超出支持范围。");
-            var sums = assets.FirstOrDefault(a => a.Name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
-                ?? assets.FirstOrDefault(a => a.Name.Equals("VERSION.txt", StringComparison.OrdinalIgnoreCase));
-            return new(version, release.GetProperty("published_at").GetDateTimeOffset(),
-                release.TryGetProperty("body", out var body) ? (body.GetString() ?? "") : "", package, sums);
+            string pageUrl = ReleasesPage + "/tag/" + Uri.EscapeDataString(candidate.Tag);
+            string page = await GetTextAsync(new Uri(pageUrl), HtmlAccept, MaxPageBytes, token).ConfigureAwait(false);
+            bool prerelease = IsPrereleasePage(page);
+            // 正式版只看主线非预发布 Release；尝鲜版接收支线 prerelease，也允许在更高正式版发布后跟进升级。
+            if (channel == UpdateChannel.Stable && prerelease) continue;
+            IReadOnlyList<ReleaseAsset> assets = await LoadAssetsAsync(candidate, token).ConfigureAwait(false);
+            string packageName = "MediaTools-" + candidate.Version.Value + "-win-x64.zip";
+            ReleaseAsset? package = assets.FirstOrDefault(asset => asset.Name.Equals(packageName, StringComparison.OrdinalIgnoreCase));
+            if (package is null)
+                throw new InvalidDataException($"版本 v{candidate.Version} 缺少 {packageName}，无法应用内更新，请前往发布页手动下载。");
+            ReleaseAsset? sums = assets.FirstOrDefault(asset => asset.Name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase));
+            if (sums is null)
+                throw new InvalidDataException($"版本 v{candidate.Version} 缺少 SHA256SUMS.txt，已拒绝下载和安装。");
+            return new UpdateRelease(candidate.Version, candidate.UpdatedAt, candidate.Notes, package, sums);
         }
         return null;
     }
 
+    private async Task<IReadOnlyList<ReleaseAsset>> LoadAssetsAsync(Candidate candidate, CancellationToken token)
+    {
+        string url = ReleasesPage + "/expanded_assets/" + Uri.EscapeDataString(candidate.Tag);
+        string html = await GetTextAsync(new Uri(url), HtmlAccept, MaxAssetListBytes, token).ConfigureAwait(false);
+        string prefix = "/" + Repository + "/releases/download/";
+        string expectedPrefix = prefix + candidate.Tag + "/";
+        var assets = new List<ReleaseAsset>();
+        foreach (Match match in AssetHrefPattern.Matches(html))
+        {
+            string href = WebUtility.HtmlDecode(match.Groups[1].Value);
+            if (!href.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            Uri download = new(GithubOrigin + href);
+            string path = Uri.UnescapeDataString(download.AbsolutePath);
+            if (!path.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+            string name = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]);
+            if (name.Length == 0 || assets.Any(existing => existing.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
+            assets.Add(new ReleaseAsset(name, download, 0));
+        }
+        return assets;
+    }
+
+    private static IReadOnlyList<Candidate> ParseAtom(string xml)
+    {
+        XDocument document;
+        using (var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersInDocument = MaxAtomBytes
+        }))
+            document = XDocument.Load(reader);
+        XNamespace ns = "http://www.w3.org/2005/Atom";
+        var candidates = new List<Candidate>();
+        foreach (XElement entry in document.Root?.Elements(ns + "entry") ?? Enumerable.Empty<XElement>())
+        {
+            string? href = entry.Elements(ns + "link")
+                .FirstOrDefault(link => string.Equals((string?)link.Attribute("rel"), "alternate", StringComparison.OrdinalIgnoreCase))
+                ?.Attribute("href")?.Value;
+            Match tagMatch = TagLinkPattern.Match(href ?? string.Empty);
+            if (!tagMatch.Success) continue;
+            string tag = Uri.UnescapeDataString(tagMatch.Groups[1].Value);
+            if (!tag.StartsWith("v", StringComparison.Ordinal) || !SemVersion.TryParse(tag, out var version)) continue;
+            DateTimeOffset updated = DateTimeOffset.TryParse(entry.Element(ns + "updated")?.Value, CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed) ? parsed : DateTimeOffset.MinValue;
+            string notes = HtmlToText(entry.Element(ns + "content")?.Value ?? string.Empty);
+            candidates.Add(new Candidate(tag, version!, updated, notes));
+        }
+        return candidates;
+    }
+
+    private static bool IsPrereleasePage(string html) => PrereleaseLabelPattern.IsMatch(html);
+
+    private static string HtmlToText(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return string.Empty;
+        string text = Regex.Replace(html, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        text = Regex.Replace(text, @"</(p|div|li|h[1-6]|ul|ol)>", "\n", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        text = Regex.Replace(text, @"<li[^>]*>", "• ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        text = Regex.Replace(text, @"<[^>]+>", string.Empty, RegexOptions.CultureInvariant);
+        text = WebUtility.HtmlDecode(text).Replace("\r\n", "\n").Replace('\r', '\n');
+        return string.Join("\n", text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+    }
+
+    private async Task<string> GetTextAsync(Uri uri, string accept, long limit, CancellationToken token)
+    {
+        using var response = await GetAsync(uri, accept, token).ConfigureAwait(false);
+        using var memory = new MemoryStream();
+        await CopyLimitedAsync(response, memory, limit, null, token).ConfigureAwait(false);
+        return Encoding.UTF8.GetString(memory.GetBuffer(), 0, (int)memory.Length);
+    }
+
     public async Task DownloadAssetAsync(ReleaseAsset asset, string destination, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken)
     {
-        ValidateApiAsset(asset.DownloadUri);
+        ValidateAssetUri(asset.DownloadUri);
         long limit = asset.Name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? 1024 * 1024 : 4L * 1024 * 1024 * 1024;
         long maximum = Math.Min(limit, asset.Size > 0 ? asset.Size : limit);
         // 本轮传输断线可断点重试；取消或最终失败由状态机清除整轮缓存，绝不保留坏包待安装。
@@ -67,21 +171,25 @@ public sealed class GitHubReleaseSource : IReleaseSource, IDisposable
             long offset = file.Length;
             try
             {
-                using var response = await GetAsync(asset.DownloadUri, true, cancellationToken, offset, etag).ConfigureAwait(false);
+                using var response = await GetAsync(asset.DownloadUri, "application/octet-stream", cancellationToken, offset, etag).ConfigureAwait(false);
                 if (offset > 0)
                 {
                     if (response.StatusCode == HttpStatusCode.PartialContent)
                     {
                         if (response.Content.Headers.ContentRange?.From != offset
-                            || response.Content.Headers.ContentRange?.Length is long total && asset.Size > 0 && total != asset.Size)
+                            || response.Content.Headers.ContentRange?.Length is long rangeTotal && asset.Size > 0 && rangeTotal != asset.Size)
                             throw new InvalidDataException("断点下载范围与更新包不一致。");
                     }
                     else { file.SetLength(0); offset = 0; }
                 }
                 etag = response.Headers.ETag;
-                await CopyLimitedAsync(response, file, maximum, progress, cancellationToken, offset, asset.Size).ConfigureAwait(false);
+                long? expected = response.Content.Headers.ContentRange?.Length
+                    ?? (response.Content.Headers.ContentLength is long length ? length + offset : null);
+                if (expected is long size && (size <= 0 || size > maximum)) throw new InvalidDataException("更新包大小超出支持范围。");
+                await CopyLimitedAsync(response, file, maximum, progress, cancellationToken, offset, expected ?? asset.Size).ConfigureAwait(false);
                 await file.FlushAsync(cancellationToken).ConfigureAwait(false);
                 if (asset.Size > 0 && file.Length != asset.Size) throw new IOException("更新包传输未完成。");
+                if (expected is long expectedLength && file.Length != expectedLength) throw new IOException("更新包传输未完成。");
                 return;
             }
             catch (Exception error) when (attempt < 2 && !cancellationToken.IsCancellationRequested
@@ -91,64 +199,83 @@ public sealed class GitHubReleaseSource : IReleaseSource, IDisposable
         }
     }
 
-    private async Task<HttpResponseMessage> GetAsync(Uri uri, bool binary, CancellationToken token, long offset = 0, EntityTagHeaderValue? etag = null)
+    private async Task<HttpResponseMessage> GetAsync(Uri uri, string accept, CancellationToken token,
+        long offset = 0, EntityTagHeaderValue? etag = null)
     {
-        for (int redirect = 0; redirect < 6; redirect++)
+        for (int redirect = 0; redirect < 8; redirect++)
         {
-            if (uri.Scheme != "https" || !(uri.Host == "api.github.com" || uri.Host == "github.com"
-                || uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidDataException("更新下载地址不属于 GitHub 安全分发域。");
+            ValidateUri(uri);
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.UserAgent.ParseAdd("MediaTools/" + _version);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(binary ? "application/octet-stream" : "application/vnd.github+json"));
-            request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+            request.Headers.Accept.ParseAdd(accept);
             if (offset > 0)
             {
                 request.Headers.Range = new RangeHeaderValue(offset, null);
                 if (etag is not null && !etag.IsWeak) request.Headers.IfRange = new RangeConditionHeaderValue(etag);
             }
-            if (uri.Host == "api.github.com")
-            {
-                if (!uri.AbsolutePath.StartsWith("/repos/" + Repository + "/releases", StringComparison.Ordinal)) throw new InvalidDataException("更新 API 地址越界。");
-                string? secret;
-                try { secret = _readToken(); } catch { throw new InvalidOperationException("无法解密私仓令牌，请在设置中重新配置。"); }
-                if (!string.IsNullOrEmpty(secret)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
-            }
             HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is Uri location)
             {
-                uri = location.IsAbsoluteUri ? location : new Uri(uri, location); response.Dispose(); continue;
+                uri = location.IsAbsoluteUri ? location : new Uri(uri, location);
+                response.Dispose();
+                continue;
             }
             if (response.IsSuccessStatusCode) return response;
-            var code = response.StatusCode; response.Dispose();
-            throw new HttpRequestException(code switch
-            {
-                HttpStatusCode.NotFound => "未找到 Release；私有仓库请配置有读取权限的令牌，也可能尚未发布版本。",
-                HttpStatusCode.Unauthorized => "GitHub 令牌无效或已失效，请重新设置。",
-                HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests => "GitHub 拒绝请求或已限流，请稍后重试并检查令牌权限。",
-                _ => "GitHub 请求失败（HTTP " + (int)code + "），请稍后重试。"
-            }, null, code);
+            HttpStatusCode code = response.StatusCode;
+            response.Dispose();
+            throw new HttpRequestException(DescribeHttpError(code), null, code);
         }
-        throw new HttpRequestException("GitHub 下载重定向过多。");
+        throw new HttpRequestException("GitHub 发布页重定向次数过多，请稍后重试。");
     }
-    private static void ValidateApiAsset(Uri uri)
+
+    private static void ValidateUri(Uri uri)
     {
-        if (uri.Scheme != "https" || uri.Host != "api.github.com"
-            || !uri.AbsolutePath.StartsWith("/repos/" + Repository + "/releases/assets/", StringComparison.Ordinal))
-            throw new InvalidDataException("Release 资产地址无效。");
-    }
-    private static async Task CopyLimitedAsync(HttpResponseMessage response, Stream destination, long maximum, IProgress<DownloadProgress>? progress, CancellationToken token, long offset = 0, long total = 0)
-    {
-        if (response.Content.Headers.ContentLength > maximum - offset) throw new InvalidDataException("下载内容超出大小限制。");
-        using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        byte[] buffer = new byte[131072]; long count = offset; var clock = Stopwatch.StartNew();
-        int read;
-        while ((read = await source.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+        if (uri.Scheme != Uri.UriSchemeHttps) throw new InvalidDataException("更新地址必须使用 HTTPS。");
+        if (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
         {
-            count += read; if (count > maximum) throw new InvalidDataException("下载内容超出大小限制。");
+            if (!uri.AbsolutePath.StartsWith("/" + Repository + "/", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("更新地址不属于 MediaTools 公开仓库。");
+            return;
+        }
+        if (uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)
+            && uri.Host.Length > ".githubusercontent.com".Length)
+            return;
+        throw new InvalidDataException("更新下载地址不属于 GitHub 安全分发域。");
+    }
+
+    private static void ValidateAssetUri(Uri uri)
+    {
+        if (uri.Scheme != Uri.UriSchemeHttps || !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+            || !uri.AbsolutePath.StartsWith("/" + Repository + "/releases/download/", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("更新资产地址无效。");
+    }
+
+    private static string DescribeHttpError(HttpStatusCode code) => code switch
+    {
+        HttpStatusCode.NotFound => "未找到 GitHub 发布页或发布版本（HTTP 404），请确认仓库已公开且已发布版本。",
+        HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests => "GitHub 发布页请求被拒绝或限流（HTTP " + (int)code + "），请稍后重试。",
+        _ => "GitHub 发布页请求失败（HTTP " + (int)code + "），请稍后重试。"
+    };
+
+    private static async Task CopyLimitedAsync(HttpResponseMessage response, Stream destination, long maximum,
+        IProgress<DownloadProgress>? progress, CancellationToken token, long offset = 0, long total = 0)
+    {
+        if (response.Content.Headers.ContentLength is long announced && announced > maximum - offset)
+            throw new InvalidDataException("下载内容超出大小限制。");
+        using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        byte[] buffer = new byte[131072];
+        long count = offset;
+        long resolvedTotal = total > 0 ? total : response.Content.Headers.ContentLength is long length ? length + offset : 0;
+        var clock = Stopwatch.StartNew();
+        int read;
+        while ((read = await source.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) > 0)
+        {
+            count += read;
+            if (count > maximum) throw new InvalidDataException("下载内容超出大小限制。");
             await destination.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-            progress?.Report(new(count, total > 0 ? total : response.Content.Headers.ContentLength is long length ? length + offset : 0, (count - offset) / Math.Max(clock.Elapsed.TotalSeconds, .001)));
+            progress?.Report(new(count, resolvedTotal, (count - offset) / Math.Max(clock.Elapsed.TotalSeconds, .001)));
         }
     }
+
     public void Dispose() => _http.Dispose();
 }

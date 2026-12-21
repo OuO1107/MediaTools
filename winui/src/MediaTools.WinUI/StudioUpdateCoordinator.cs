@@ -10,7 +10,7 @@ using Microsoft.UI.Xaml;
 
 namespace MediaTools.WinUI;
 
-/// <summary>窗口级服务接线；切页不取消下载，退出会取消。令牌不进入任何状态或日志。</summary>
+/// <summary>窗口级服务接线；切页不取消下载，退出会取消。公开发布页匿名访问，不读取令牌。</summary>
 internal sealed class StudioUpdateCoordinator : IDisposable, IUpdateInstallHost
 {
     private readonly IStudioShellHost _shell;
@@ -23,15 +23,13 @@ internal sealed class StudioUpdateCoordinator : IDisposable, IUpdateInstallHost
     private bool _installing;
     internal static string CurrentVersion => typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
-    internal DpapiTokenStore? TokenStore { get; }
     internal UpdateSnapshot Snapshot => _service.Snapshot;
     internal event Action<UpdateSnapshot>? Changed;
     internal StudioUpdateCoordinator(IStudioShellHost shell)
     {
         _shell = shell; _app = (App)Application.Current;
-        if (_app.Settings.FilePath is string path) TokenStore = new(Path.GetDirectoryName(path)!);
         string local = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? global::MediaTools.Core.AppPaths.TestRoot : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        _source = new(CurrentVersion, () => global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? null : TokenStore?.Read());
+        _source = new(CurrentVersion);
         _service = new(_source, CurrentVersion, Path.Combine(local, "MediaTools", "updates"));
         _service.Changed += OnChanged;
     }

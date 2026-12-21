@@ -21,13 +21,14 @@ public static class UpdateServiceSelfTest
     private static SemVersion V(string value) { Check(SemVersion.TryParse(value, out var version), "版本应合法：" + value); return version!; }
     public static async Task<int> Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--live") return await Live(args[1]);
         if (args.Length != 1) throw new ArgumentException("请传入独立夹具目录。");
         string root = Path.GetFullPath(args[0]);
         if (Directory.Exists(root)) throw new IOException("夹具目录已存在，拒绝覆盖。");
         Directory.CreateDirectory(root);
         try
         {
-            Versions(); Dpapi(root); TaskReservation();
+            Versions(); TaskReservation();
             await States(root); await Rejections(root); await Installation(root); await ZipSafety(root); await Transport(root);
             Console.WriteLine($"PASS UpdateServiceSelfTest: {_checks} assertions; {DateTimeOffset.Now:o}; fixtures={root}"); return 0;
         }
@@ -43,24 +44,6 @@ public static class UpdateServiceSelfTest
         var ordered = new[] { "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "1.0.1", "1.2.0", "1.10.0" }.Select(V).ToArray();
         for (int i = 1; i < ordered.Length; i++) Check(ordered[i - 1].CompareTo(ordered[i]) < 0, "SemVer 优先级");
         Check(V("1.2.3+aaa").CompareTo(V("1.2.3+bbb")) == 0, "构建标识不参与比较");
-    }
-    private static void Dpapi(string root)
-    {
-        string directory = Path.Combine(root, "credential");
-        var store = new DpapiTokenStore(directory);
-        string secret = "selftest_" + Guid.NewGuid().ToString("N");
-        Check(!store.IsConfigured && store.Read() is null, "空凭据");
-        store.Save(secret); Check(store.IsConfigured && store.Read() == secret, "CurrentUser DPAPI 往返");
-        foreach (string file in Directory.GetFiles(directory))
-        {
-            byte[] bytes = File.ReadAllBytes(file);
-            Check(!Encoding.UTF8.GetString(bytes).Contains(secret) && !Encoding.Unicode.GetString(bytes).Contains(secret), "磁盘绝无令牌明文");
-            Check(!file.EndsWith(".json"), "凭据独立于 JSON");
-        }
-        Check(Directory.GetFiles(directory).Length == 1, "原子写不留临时文件");
-        File.WriteAllText(Path.Combine(directory, "github-token.dpapi"), "broken-ciphertext");
-        bool rejected = false; try { store.Read(); } catch (CryptographicException) { rejected = true; }
-        Check(rejected, "损坏密文拒绝读取"); store.Clear(); Check(!store.IsConfigured, "清除密文");
     }
     private static void TaskReservation()
     {
@@ -152,34 +135,128 @@ public static class UpdateServiceSelfTest
     }
     private static async Task Transport(string root)
     {
-        var calls = new List<(string Host, string? Auth)>();
+        const string atom = """
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry><updated>2026-12-20T00:00:00Z</updated><link rel="alternate" href="https://github.com/OuO1107/MediaTools/releases/tag/v0.9.0-test.1"/><content type="html">&lt;p&gt;旧预发布&lt;/p&gt;</content></entry>
+  <entry><updated>2026-12-20T01:00:00Z</updated><link rel="alternate" href="https://github.com/OuO1107/MediaTools/releases/tag/v0.9.1"/><content type="html">&lt;p&gt;旧正式版&lt;/p&gt;</content></entry>
+  <entry><updated>2026-12-21T10:00:00Z</updated><link rel="alternate" href="https://github.com/OuO1107/MediaTools/releases/tag/mpv-libmpv-20261221"/><content type="html">&lt;p&gt;libmpv 依赖包&lt;/p&gt;</content></entry>
+  <entry><updated>2026-12-21T10:01:00Z</updated><link rel="alternate" href="https://github.com/OuO1107/MediaTools/releases/tag/app-v1.0.82"/><content type="html">&lt;p&gt;旧 tag 命名&lt;/p&gt;</content></entry>
+  <entry><updated>2026-12-21T10:02:00Z</updated><link rel="alternate" href="https://github.com/OuO1107/MediaTools/releases/tag/v1.2.0"/><content type="html">&lt;p&gt;正式版&lt;/p&gt;&lt;ul&gt;&lt;li&gt;修复 A&lt;/li&gt;&lt;/ul&gt;</content></entry>
+  <entry><updated>2026-12-21T10:03:00Z</updated><link rel="alternate" href="https://github.com/OuO1107/MediaTools/releases/tag/v1.3.0-rc.1"/><content type="html">&lt;p&gt;支线尝鲜&lt;/p&gt;</content></entry>
+</feed>
+""";
+        var requests = new List<string>();
+        var calls = new List<string>();
         using var handler = new FixtureHandler(request =>
         {
-            calls.Add((request.RequestUri!.Host, request.Headers.Authorization?.ToString()));
+            requests.Add(request.RequestUri!.ToString());
+            Check(request.Headers.Authorization is null, "更新通道匿名访问，不带令牌");
+            Check(!request.RequestUri.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase), "不再访问限流 API");
             Check(request.Headers.UserAgent.ToString().StartsWith("MediaTools/1.0.0"), "GitHub User-Agent");
-            if (request.RequestUri.Host == "api.github.com") return new(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://release-assets.githubusercontent.com/fixture.zip") } };
-            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes("fixture")) };
+            string path = request.RequestUri.AbsolutePath;
+            calls.Add(path);
+            if (path == "/OuO1107/MediaTools/releases.atom") return Html(atom);
+            if (path == "/OuO1107/MediaTools/releases/tag/v1.3.0-rc.1")
+                return Html("<span class=\"Label Label--warning\">Pre-release</span>");
+            if (path == "/OuO1107/MediaTools/releases/tag/v1.2.0") return Html("<h1>MediaTools v1.2.0</h1>");
+            if (path == "/OuO1107/MediaTools/releases/expanded_assets/v1.3.0-rc.1")
+                return Html(AssetLinks("v1.3.0-rc.1", "MediaTools-1.3.0-rc.1-win-x64.zip"));
+            if (path == "/OuO1107/MediaTools/releases/expanded_assets/v1.2.0")
+                return Html(AssetLinks("v1.2.0", "MediaTools-1.2.0-win-x64.zip"));
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
-        using var http = new HttpClient(handler); using var source = new GitHubReleaseSource("1.0.0", () => "selftest-not-a-real-token", http);
-        await source.DownloadAssetAsync(new("asset.zip", new Uri("https://api.github.com/repos/OuO1107/MediaTools/releases/assets/1"), 7), Path.Combine(root, "http.bin"), null, default);
-        Check(calls[0].Auth == "Bearer selftest-not-a-real-token", "私仓 API 鉴权"); Check(calls[1].Auth is null, "重定向不泄露鉴权");
-        using var publicHandler = new FixtureHandler(request => { Check(request.Headers.Authorization is null, "公开检查无需令牌"); return new(HttpStatusCode.NotFound); });
-        using var publicHttp = new HttpClient(publicHandler); using var publicSource = new GitHubReleaseSource("1.0.0", () => null, publicHttp);
+        using var http = new HttpClient(handler); using var source = new GitHubReleaseSource("1.0.0", http);
+        var stable = await source.GetLatestAsync(UpdateChannel.Stable, default);
+        Check(stable is not null && stable.Version.Value == "1.2.0", "正式版通道跳过 Pre-release 并取最高 SemVer 正式版");
+        Check(stable!.Notes == "正式版\n• 修复 A", "Atom 正文转成可读发行说明");
+        Check(stable.Package.Name == "MediaTools-1.2.0-win-x64.zip"
+            && stable.Package.DownloadUri.ToString() == "https://github.com/OuO1107/MediaTools/releases/download/v1.2.0/MediaTools-1.2.0-win-x64.zip"
+            && stable.Checksums?.Name == "SHA256SUMS.txt", "正式版资产名与发布页直链符合发版合同");
+        var prerelease = await source.GetLatestAsync(UpdateChannel.Prerelease, default);
+        Check(prerelease is not null && prerelease.Version.Value == "1.3.0-rc.1"
+            && prerelease.Package.Name == "MediaTools-1.3.0-rc.1-win-x64.zip", "尝鲜版通道查到支线 prerelease 及对应包");
+        Check(calls.All(path => !path.Contains("mpv-libmpv") && !path.Contains("app-v1.0.82") && !path.Contains("v0.9.")),
+            "非 SemVer tag 与不高于当前版本的旧版不占通道");
+        Check(!requests.Any(uri => uri.Contains("api.github.com", StringComparison.OrdinalIgnoreCase)), "请求记录中没有 api.github.com");
+        using var publicHandler = new FixtureHandler(request => { Check(request.Headers.Authorization is null, "失败请求也不带令牌"); return new(HttpStatusCode.NotFound); });
+        using var publicHttp = new HttpClient(publicHandler); using var publicSource = new GitHubReleaseSource("1.0.0", publicHttp);
         bool notFound = false; try { await publicSource.GetLatestAsync(UpdateChannel.Stable, default); } catch (HttpRequestException error) { notFound = error.StatusCode == HttpStatusCode.NotFound; }
-        Check(notFound, "真实 HTTP 错误保留状态码");
-        byte[] payload = Encoding.UTF8.GetBytes("resumable-download"); int attempts = 0;
+        Check(notFound, "发布页 HTTP 错误保留状态码 404");
+        byte[] payload = Encoding.UTF8.GetBytes("resumable-download"); int payloadAttempts = 0; int redirects = 0;
         using var resumeHandler = new FixtureHandler(request =>
         {
-            attempts++;
-            if (attempts == 1) return new(HttpStatusCode.OK) { Content = new StreamContent(new InterruptStream(payload, 5)) };
-            Check(request.Headers.Range?.Ranges.Single().From == 5, "发送真实 Range 断点");
-            var response = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(payload[5..]) };
-            response.Content.Headers.ContentRange = new(5, payload.Length - 1, payload.Length); return response;
+            Check(request.Headers.Authorization is null, "下载跳转全程不带令牌");
+            if (request.RequestUri!.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+            {
+                redirects++;
+                return new(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://release-assets.githubusercontent.com/signed/resume.zip") } };
+            }
+            payloadAttempts++;
+            if (request.Headers.Range is not null)
+            {
+                Check(request.Headers.Range.Ranges.Single().From == 5, "发送真实 Range 断点");
+                var partial = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(payload[5..]) };
+                partial.Content.Headers.ContentRange = new(5, payload.Length - 1, payload.Length);
+                return partial;
+            }
+            if (payloadAttempts != 1) throw new Exception("第二次资产请求必须带 Range");
+            return new(HttpStatusCode.OK) { Content = new StreamContent(new InterruptStream(payload, 5)) };
         });
-        using var resumeHttp = new HttpClient(resumeHandler); using var resumeSource = new GitHubReleaseSource("1.0.0", () => null, resumeHttp);
+        using var resumeHttp = new HttpClient(resumeHandler); using var resumeSource = new GitHubReleaseSource("1.0.0", resumeHttp);
         string resumed = Path.Combine(root, "resumed.bin");
-        await resumeSource.DownloadAssetAsync(new("resume.zip", new Uri("https://api.github.com/repos/OuO1107/MediaTools/releases/assets/2"), payload.Length), resumed, null, default);
-        Check(attempts == 2 && File.ReadAllBytes(resumed).SequenceEqual(payload), "断线后无重复字节续传");
+        await resumeSource.DownloadAssetAsync(new("MediaTools-1.2.0-win-x64.zip",
+            new Uri("https://github.com/OuO1107/MediaTools/releases/download/v1.2.0/MediaTools-1.2.0-win-x64.zip"), payload.Length), resumed, null, default);
+        Check(redirects == 2 && payloadAttempts == 2 && File.ReadAllBytes(resumed).SequenceEqual(payload), "302 跳转后断线仍无重复字节续传");
+        using var evilHandler = new FixtureHandler(_ => new(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://evil.example/asset.zip") } });
+        using var evilHttp = new HttpClient(evilHandler); using var evilSource = new GitHubReleaseSource("1.0.0", evilHttp);
+        bool rejectedRedirect = false;
+        try
+        {
+            await evilSource.DownloadAssetAsync(new("MediaTools-1.2.0-win-x64.zip",
+                new Uri("https://github.com/OuO1107/MediaTools/releases/download/v1.2.0/MediaTools-1.2.0-win-x64.zip"), 7),
+                Path.Combine(root, "evil.bin"), null, default);
+        }
+        catch (InvalidDataException) { rejectedRedirect = true; }
+        Check(rejectedRedirect, "拒绝跳转到非 GitHub 分发域");
+    }
+
+    private static HttpResponseMessage Html(string text) => new(HttpStatusCode.OK)
+    {
+        Content = new ByteArrayContent(Encoding.UTF8.GetBytes(text))
+    };
+
+    private static string AssetLinks(string tag, string package)
+        => $"<a href=\"/OuO1107/MediaTools/releases/download/{tag}/{package}\">{package}</a>"
+         + $"<a href=\"/OuO1107/MediaTools/releases/download/{tag}/SHA256SUMS.txt\">SHA256SUMS.txt</a>";
+
+    private static async Task<int> Live(string directory)
+    {
+        string root = Path.GetFullPath(directory);
+        if (Directory.Exists(root)) throw new IOException("实测目录已存在，拒绝覆盖。");
+        Directory.CreateDirectory(root);
+        try
+        {
+            const string current = "1.0.88";
+            using var source = new GitHubReleaseSource(current);
+            using var service = new UpdateService(source, current, Path.Combine(root, "cache"));
+            await service.CheckAsync(UpdateChannel.Stable);
+            Console.WriteLine($"LIVE stable state={service.Snapshot.State} release={(service.Snapshot.Release is null ? "<none>" : "v" + service.Snapshot.Release.Version)} message={service.Snapshot.Message}");
+            Check(service.Snapshot.State == UpdateState.UpToDate, "正式版通道不把支线 prerelease 当正式版");
+            await service.CheckAsync(UpdateChannel.Prerelease);
+            UpdateRelease? release = service.Snapshot.Release;
+            Console.WriteLine($"LIVE prerelease state={service.Snapshot.State} release={(release is null ? "<none>" : "v" + release.Version)} package={release?.Package.Name} checksums={release?.Checksums?.Name} message={service.Snapshot.Message}");
+            Check(service.Snapshot.State == UpdateState.Available && release is not null, "尝鲜版通道从公开 release 页查到新版");
+            Check(release!.Version.Value == "1.0.89", "尝鲜版通道查到 v1.0.89");
+            Check(release.Package.Name == "MediaTools-1.0.89-win-x64.zip", "更新包命名符合发版合同");
+            Check(release.Checksums?.Name == "SHA256SUMS.txt", "校验清单命名符合发版合同");
+            await service.DownloadAsync();
+            Console.WriteLine($"LIVE download state={service.Snapshot.State} message={service.Snapshot.Message}");
+            Check(service.Snapshot.State == UpdateState.ReadyToInstall, "尝鲜版更新包下载并校验 SHA-256 通过");
+            Console.WriteLine($"PASS UpdateServiceSelfTest LIVE: {_checks} assertions; {DateTimeOffset.Now:o}; fixtures={root}");
+            return 0;
+        }
+        catch (Exception error) { Console.Error.WriteLine("FAIL UpdateServiceSelfTest LIVE: " + error); return 1; }
     }
     private static UpdateService New(FixtureSource source, string root, string name) => new(source, "1.0.0", Path.Combine(root, name));
     private sealed class FixtureSource : IReleaseSource

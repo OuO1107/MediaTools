@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaTools.Core.Logging;
 
 namespace MediaTools.Services.Updates;
 
@@ -42,16 +43,33 @@ public sealed class UpdateService : IDisposable
         {
             CleanDownload();
             RemoveOldCache();
-            Publish(new(UpdateState.Checking, Message: "正在查询 GitHub Releases…"));
+            Publish(new(UpdateState.Checking, Message: "正在查询 GitHub 发布页…"));
             var release = await _source.GetLatestAsync(channel, linked.Token).ConfigureAwait(false);
             var at = DateTimeOffset.Now;
             bool skipped = release is not null && SemVersion.TryParse(skippedVersion, out var skippedValue) && release.Version.CompareTo(skippedValue) <= 0;
             if (release is null || release.Version.CompareTo(_current) <= 0 || skipped)
+            {
+                AppLog.Info("Update", $"检查完成 channel={channel} state=UpToDate release={(release is null ? "<none>" : "v" + release.Version)}");
                 Publish(new(UpdateState.UpToDate, Message: skipped ? "已跳过此版本，下次发布再提醒" : "已是最新版本", CheckedAt: at));
-            else Publish(new(UpdateState.Available, release, "新版本 v" + release.Version + " 可用", at));
+            }
+            else
+            {
+                AppLog.Info("Update", $"检查完成 channel={channel} state=Available release=v{release.Version} package={release.Package.Name}");
+                Publish(new(UpdateState.Available, release, "新版本 v" + release.Version + " 可用", at));
+            }
         }
-        catch (OperationCanceledException) { Publish(new(UpdateState.Error, Message: linked.IsCancellationRequested ? "检查已取消" : "查询超时，请稍后重试")); }
-        catch (Exception error) { Publish(new(UpdateState.Error, Message: Describe(error))); }
+        catch (OperationCanceledException error)
+        {
+            string message = linked.IsCancellationRequested ? "检查已取消" : "查询超时，请稍后重试";
+            AppLog.Warn("Update", "检查更新未完成：" + message, error);
+            Publish(new(UpdateState.Error, Message: message));
+        }
+        catch (Exception error)
+        {
+            string message = Describe(error);
+            AppLog.Error("Update", "检查更新失败：" + message, error);
+            Publish(new(UpdateState.Error, Message: message));
+        }
         finally { _gate.Release(); }
     }
     public void MarkSkipped()
@@ -84,14 +102,23 @@ public sealed class UpdateService : IDisposable
             }), linked.Token).ConfigureAwait(false);
             Publish(Snapshot with { Message = "正在校验 SHA-256…", BytesPerSecond = 0 });
             await VerifyHashAsync(_packagePath, _expectedHash, linked.Token).ConfigureAwait(false);
+            AppLog.Info("Update", $"更新包下载并校验通过 v{release.Version} package={release.Package.Name} sha256={_expectedHash}");
             Publish(previous with { State = UpdateState.ReadyToInstall, Message = "v" + release.Version + " 已下载并校验通过 · SHA-256 一致" });
         }
         catch (OperationCanceledException)
         {
             string? failure = TryCleanDownload();
-            Publish(previous with { State = failure is null ? UpdateState.Available : UpdateState.Error, Message = failure ?? "已取消下载，可重新下载" });
+            string message = failure ?? "已取消下载，可重新下载";
+            AppLog.Warn("Update", "下载已取消：" + message);
+            Publish(previous with { State = failure is null ? UpdateState.Available : UpdateState.Error, Message = message });
         }
-        catch (Exception error) { string? failure = TryCleanDownload(); Publish(previous with { State = UpdateState.Error, Message = Describe(error) + (failure is null ? "" : " " + failure) }); }
+        catch (Exception error)
+        {
+            string? failure = TryCleanDownload();
+            string message = Describe(error) + (failure is null ? "" : " " + failure);
+            AppLog.Error("Update", "下载或校验失败：" + message, error);
+            Publish(previous with { State = UpdateState.Error, Message = message });
+        }
         finally { _gate.Release(); }
     }
     public async Task InstallAsync(IUpdateInstallHost host, CancellationToken cancellationToken = default)
@@ -111,7 +138,13 @@ public sealed class UpdateService : IDisposable
             await host.LaunchUpdaterAsync(_packagePath, _workingDirectory, linked.Token).ConfigureAwait(false);
             host.ExitApplication();
         }
-        catch (Exception error) { string message = Describe(error); try { CleanDownload(); } catch { message += " 临时缓存未能清除，请检查目录权限后重试。"; } Publish(Snapshot with { State = UpdateState.Error, Message = message }); }
+        catch (Exception error)
+        {
+            string message = Describe(error);
+            try { CleanDownload(); } catch { message += " 临时缓存未能清除，请检查目录权限后重试。"; }
+            AppLog.Error("Update", "安装更新失败：" + message, error);
+            Publish(Snapshot with { State = UpdateState.Error, Message = message });
+        }
         finally { _gate.Release(); }
     }
     public static string ParseChecksum(string text, string assetName)
@@ -178,14 +211,18 @@ public sealed class UpdateService : IDisposable
             }
         }
     }
-    private static string Describe(Exception error) => error switch
+    private static string Describe(Exception error)
     {
-        InvalidDataException or InvalidOperationException or HttpRequestException => error.Message,
-        OperationCanceledException => "更新已取消或等待超时，请重试。",
-        UnauthorizedAccessException => "更新缓存无法写入，请检查本地目录权限。",
-        IOException => "更新文件读写失败，请检查磁盘空间后重试。",
-        _ => "更新失败，请稍后重试或前往发布页手动下载。"
-    };
+        string detail = string.IsNullOrWhiteSpace(error.Message) ? error.GetType().Name : error.Message.Trim();
+        return error switch
+        {
+            InvalidDataException or InvalidOperationException or HttpRequestException => detail,
+            OperationCanceledException => "更新已取消或等待超时，请重试。",
+            UnauthorizedAccessException => "更新缓存无法写入，请检查本地目录权限：" + detail,
+            IOException => "更新文件读写失败，请检查磁盘空间后重试：" + detail,
+            _ => "更新失败：" + detail
+        };
+    }
     public void Dispose() { _lifetime.Cancel(); _cacheLock?.Dispose(); }
     private sealed class InlineProgress(Action<DownloadProgress> report) : IProgress<DownloadProgress>
     { public void Report(DownloadProgress value) => report(value); }

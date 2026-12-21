@@ -64,6 +64,7 @@ internal static class LutSplitReworkSelfTest
         string repaired = BuiltInLuts.EnsureCubeFile(BuiltInLuts.All[0].Id, cache);
         Check(CubeLut.Load(repaired).Values.Length == 35937, "截断至 112000 字节的缓存自动重建为 35937 点");
         PreviewChecks(evidence, cube);
+        SizingChecks();
         FrameChecks(evidence, ffmpeg);
         ExportChecks(evidence, cube);
 
@@ -168,6 +169,21 @@ internal static class LutSplitReworkSelfTest
     }
 
     // ——— 真实生成的 64³ 非单位 .cube ———
+    private static void SizingChecks()
+    {
+        var landscape = LutPreviewSizing.Resolve(3840, 2160, 1600, 900);
+        Check(landscape.Width == 1600 && landscape.Height == 900, "4K 横屏按预览区物理像素缩放到 1600x900，不再写死 900");
+        var portrait = LutPreviewSizing.Resolve(2160, 3840, 1600, 900);
+        Check(portrait.Width == 506 && portrait.Height == 900, "竖屏素材保持竖幅并完整放入预览区");
+        var small = LutPreviewSizing.Resolve(1280, 720, 2560, 1440);
+        Check(small.Width == 1280 && small.Height == 720, "预览区大于源时不放大，保持源分辨率");
+        var huge = LutPreviewSizing.Resolve(7680, 4320, 8000, 5000);
+        Check(huge.Width == 3840 && huge.Height == 2160, "超 4K 源长边封顶 3840");
+        Check(LutPreviewSizing.NormalizeFps(59.94) == 59.94 && LutPreviewSizing.NormalizeFps(0) == 24, "源帧率保留并夹紧异常值");
+        Check(LutPreviewSizing.BuildFilter(506, 900).Contains("scale=506:900", StringComparison.Ordinal)
+            && LutPreviewSizing.BuildContainFilter(1600, 900).Contains("min(1600,iw)", StringComparison.Ordinal), "FFmpeg 缩放滤镜按目标尺寸生成");
+    }
+
     private static string CubeChecks(string evidence)
     {
         string path = Path.Combine(evidence, "强偏色黑金64.cube");

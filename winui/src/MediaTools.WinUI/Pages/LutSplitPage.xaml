@@ -231,15 +231,7 @@
       </controls:StudioPageHeader.MiddleContent>
       <controls:StudioPageHeader.ActionsContent>
       <StackPanel x:Name="HeaderActions" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <Button Content="处理日志" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="LutDetailsButton">
-          <Button.Flyout>
-            <Flyout>
-              <ScrollViewer MaxWidth="420" MaxHeight="300" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch">
-                <TextBlock x:Name="DetailsText" MaxWidth="396" Margin="0,0,12,0" Text="暂无处理日志。" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="12" />
-              </ScrollViewer>
-            </Flyout>
-          </Button.Flyout>
-        </Button>
+        <Button x:Name="DetailsButton" Content="处理日志" Click="OnShowProcessingLog" ToolTipService.ToolTip="查看处理日志" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="LutDetailsButton" />
         <Button x:Name="GoSettingsButton" Content="工具设置" Style="{StaticResource StudioCompactButtonStyle}" Click="OnGoSettings" AutomationProperties.AutomationId="LutGoSettingsButton" />
       </StackPanel>
       </controls:StudioPageHeader.ActionsContent>
@@ -415,7 +407,7 @@
               <!-- 静态图或空闲时的轻量快捷提示 -->
               <StackPanel x:Name="StaticFootHint" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <TextBlock x:Name="PreviewModeFoot" Text="保留色彩 · C100 L100 P0" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" MaxWidth="230" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                <TextBlock Text="按住 \ 看原图 · [ ] 切 LUT · 双击归中" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock Text="按住 \ 看原图 · [ ] 切 LUT · 双击/F 全屏 · Esc 退出" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               </StackPanel>
 
               <Grid x:Name="FooterTelemetry" Grid.Column="1" ColumnSpacing="8" VerticalAlignment="Center">
@@ -638,5 +630,6 @@
     </ScrollViewer>
 
     <InfoBar x:Name="PageFeedback" Grid.Row="1" Margin="28,8,28,0" IsOpen="False" IsClosable="True" Severity="Error" VerticalAlignment="Top" />
+    <TextBlock x:Name="DetailsText" Text="暂无处理日志。" Visibility="Collapsed" />
   </Grid>
 </Page>

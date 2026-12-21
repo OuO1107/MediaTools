@@ -120,6 +120,7 @@ namespace MediaTools.WinUI.Settings
             Tools.FfprobePath = Tools.FfprobePath?.Trim() ?? string.Empty;
             Tools.FfmpegPath = Tools.FfmpegPath?.Trim() ?? string.Empty;
             Tools.MpvPath = Tools.MpvPath?.Trim() ?? string.Empty;
+            ToolPathSettings.NormalizeMpvPath(this);
             Sorter ??= new SorterOptions();
             Resolve ??= new ResolveOptions();
             Sorter.OrientationMode = Sorter.OrientationMode == 1 ? 1 : 0;

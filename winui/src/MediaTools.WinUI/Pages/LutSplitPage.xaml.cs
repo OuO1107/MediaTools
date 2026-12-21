@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Threading;
@@ -34,6 +35,8 @@ namespace MediaTools.WinUI.Pages
             return true;
         }
         private double _videoFps = 25;
+        private int _videoWidth;
+        private int _videoHeight;
         private long VideoStepMilliseconds => (long)Math.Ceiling(1000 / _videoFps);
         // 扩展名表只留一份：服务层 LutDropClassifier（拖放、选择器、测试共用同一张表）。
         private static readonly string[] ImageExtensions = LutDropClassifier.ImageExtensions;
@@ -185,7 +188,7 @@ namespace MediaTools.WinUI.Pages
         {
             if (_mpvPrewarmed) return;
             _mpvPrewarmed = true;
-            string? path = _settings.Snapshot.Tools.MpvPath;
+            string? path = ToolPathSettings.ResolveMpvPath(_settings.Snapshot);
             bool ready = MpvRuntimeProbe.TryLoad(path, out string reason);
             PreviewBackendStatusText.Text = ready ? "MPV 已预热 · 同进程" : "MPV 不可用 · 将自动回退 FFmpeg";
             MediaTools.Core.Logging.AppLog.Info("LUT.MPV", $"预热：ready={ready} path={path ?? "<none>"} reason={reason}");
@@ -200,7 +203,7 @@ namespace MediaTools.WinUI.Pages
             {
                 if (!await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "mpv"))
                     _previewBackend = "ffmpeg";
-                bool ready = MpvRuntimeProbe.TryLoad(_settings.Snapshot.Tools.MpvPath, out string reason);
+                bool ready = MpvRuntimeProbe.TryLoad(ToolPathSettings.ResolveMpvPath(_settings.Snapshot), out string reason);
                 PreviewBackendStatusText.Text = ready && _previewBackend == "mpv" ? "MPV 已加载 · 同进程" : "MPV 不可用 · 已回退 FFmpeg";
                 if (!ready) _previewBackend = "ffmpeg";
             }
@@ -748,6 +751,9 @@ namespace MediaTools.WinUI.Pages
             if (IsLocked || _previewOperation is not null || !HasReference || _playing) return;
             _previewPending = false;
             long referenceVersion = _referenceVersion, version = _previewVersion;
+            double rasterScale = Viewport.XamlRoot?.RasterizationScale ?? 1;
+            double viewportWidthPx = Math.Max(0, Viewport.ActualWidth) * rasterScale;
+            double viewportHeightPx = Math.Max(0, Viewport.ActualHeight) * rasterScale;
             using var source = CancellationTokenSource.CreateLinkedTokenSource(Shutdown);
             _previewOperation = source;
             bool Current() => _active && !source.IsCancellationRequested && version == _previewVersion
@@ -763,9 +769,10 @@ namespace MediaTools.WinUI.Pages
                 if (!fromCache)
                 {
                     var ffmpeg = _ffmpeg;
+                    LutPreviewDimensions videoTarget = LutPreviewSizing.Resolve(_videoWidth, _videoHeight, viewportWidthPx, viewportHeightPx);
                     var decodedFrame = await Task.Run(async () =>
                     {
-                        if (video.Length == 0) return await DecodeImageAsync(image, 0, source.Token);
+                        if (video.Length == 0) return await DecodeImageAsync(image, 0, source.Token, viewportWidthPx, viewportHeightPx);
                         if (ffmpeg is null) throw new IOException("未找到 FFmpeg，请在工具设置中检查路径。");
                         string root = AppPaths.IsTestIsolationEnabled ? Path.Combine(AppPaths.TestRoot, "Temp") : Path.GetTempPath();
                         string directory = Path.Combine(root, "MediaTools.WinUI", "LutPreview", Guid.NewGuid().ToString("N"));
@@ -774,10 +781,10 @@ namespace MediaTools.WinUI.Pages
                         string png = Path.Combine(directory, "frame.png");
                         try
                         {
-                            ExtractVideoFrame(ffmpeg, video, position, duration, png, () => source.IsCancellationRequested,
+                            ExtractVideoFrame(ffmpeg, video, position, duration, png, videoTarget, () => source.IsCancellationRequested,
                                 line => MediaTools.Core.Logging.AppLog.Info("LUT抽帧", line));
                             source.Token.ThrowIfCancellationRequested();
-                            return await DecodeImageAsync(png, position, source.Token);
+                            return await DecodeImageAsync(png, position, source.Token, viewportWidthPx, viewportHeightPx);
                         }
                         finally { CleanupPreview(directory); }
                     }, source.Token);
@@ -805,7 +812,7 @@ namespace MediaTools.WinUI.Pages
         }
 
         private static void ExtractVideoFrame(ToolStatus ffmpeg, string video, long position, long duration,
-            string output, Func<bool> cancelled, Action<string> log)
+            string output, LutPreviewDimensions target, Func<bool> cancelled, Action<string> log)
         {
             if (!ffmpeg.Found)
             {
@@ -814,9 +821,10 @@ namespace MediaTools.WinUI.Pages
                 throw new InvalidOperationException("未找到 FFmpeg，请在工具设置中检查路径。");
             }
             if (cancelled()) return;
-            log($"抽帧开始：路径={video} 目标={position}ms 时长={duration}ms");
+            log($"抽帧开始：路径={video} 目标={position}ms 时长={duration}ms 输出={target.Width}x{target.Height}");
             bool ok = LutFrameExtraction.TryExtract(ffmpeg.Path, video, position, duration, output,
-                LutFrameExtraction.DefaultMaxWidth, out string error, log, cancelled);
+                Math.Max(target.Width, target.Height), out string error, log, cancelled,
+                filter: LutPreviewSizing.BuildFilter(target.Width, target.Height));
             if (ok) return;
             if (cancelled()) return;
             log("抽帧最终失败：" + error);
@@ -859,8 +867,12 @@ namespace MediaTools.WinUI.Pages
                 if (!_active || referenceVersion != _referenceVersion) return;
                 _ffmpeg = ffmpeg;
                 _videoFps = info.Fps;
+                _videoWidth = info.Width;
+                _videoHeight = info.Height;
                 _videoHasAudio = info.HasAudio;
                 _durationMilliseconds = info.DurationMs;
+                MediaTools.Core.Logging.AppLog.Info("LUT.Video",
+                    $"探测规格：{_videoWidth}x{_videoHeight} @ {info.Fps.ToString("0.###", CultureInfo.InvariantCulture)} fps，音轨={info.HasAudio}");
                 _positionMilliseconds = Math.Clamp(_positionMilliseconds, 0, MaximumPosition);
                 _updatingPosition = true;
                 PositionSlider.Maximum = Math.Max(1, MaximumPosition);
@@ -887,12 +899,20 @@ namespace MediaTools.WinUI.Pages
         {
             if (_previewBackend == "mpv")
             {
-                string? mpvPath = _settings.Snapshot.Tools.MpvPath;
+                string? mpvPath = ToolPathSettings.ResolveMpvPath(_settings.Snapshot);
                 if (!MpvRuntimeProbe.TryLoad(mpvPath, out string reason)) throw new InvalidDataException(reason);
-                await using var player = MpvSoftwarePlayer.Open(mpvPath!, _videoPath, 1920, 1080, start, token);
+                LutPreviewDimensions target = ResolvePreviewDimensions();
+                MediaTools.Core.Logging.AppLog.Info("LUT.Video",
+                    $"MPV 渲染规格：{target.Width}x{target.Height} @ {_videoFps.ToString("0.###", CultureInfo.InvariantCulture)} fps，源={_videoWidth}x{_videoHeight}");
+                await using var player = MpvSoftwarePlayer.Open(mpvPath!, _videoPath, target.Width, target.Height, start, token);
                 _mpvPlayer = player;
                 string lastStatus = $"MPV · hwdec-current={player.HwdecCurrent} · vo={player.VideoOutput}";
                 SetPreviewBackendStatus(lastStatus);
+                double frameIntervalMs = 1000.0 / LutPreviewSizing.NormalizeFps(_videoFps);
+                // keep-open 下 mpv 到片尾仍会保持最后一帧；接近片尾时主动收束，让外层按正常播完复位按钮并同步末帧。
+                long eofThreshold = _durationMilliseconds - Math.Max(50, VideoStepMilliseconds);
+                var clock = Stopwatch.StartNew();
+                double nextFrameDueMs = 0;
                 try
                 {
                     while (!token.IsCancellationRequested)
@@ -904,15 +924,33 @@ namespace MediaTools.WinUI.Pages
                             lastStatus = currentStatus;
                             SetPreviewBackendStatus(currentStatus);
                         }
+                        long positionMs = player.PositionMs;
                         byte[] pixels = player.CopyPixels(pool);
-                        yield return new LutVideoFrame(pixels, 1920, 1080, player.PositionMs);
-                        await Task.Delay(16, token).ConfigureAwait(false);
+                        yield return new LutVideoFrame(pixels, target.Width, target.Height, positionMs);
+                        if (positionMs >= eofThreshold) break;
+                        nextFrameDueMs += frameIntervalMs;
+                        double waitMs = nextFrameDueMs - clock.Elapsed.TotalMilliseconds;
+                        if (waitMs >= 1) await Task.Delay(TimeSpan.FromMilliseconds(waitMs), token).ConfigureAwait(false);
+                        else if (waitMs < -250) nextFrameDueMs = clock.Elapsed.TotalMilliseconds;
                     }
                 }
                 finally { _mpvPlayer = null; }
                 yield break;
             }
-            await foreach (var frame in LutVideoPreview.PlayAsync(_ffmpeg!.Path, _videoPath, start, token, audioClockMs: audioClock, bufferPool: pool).ConfigureAwait(false)) yield return frame;
+            LutPreviewDimensions ffmpegTarget = ResolvePreviewDimensions();
+            MediaTools.Core.Logging.AppLog.Info("LUT.Video",
+                $"FFmpeg 渲染规格：{ffmpegTarget.Width}x{ffmpegTarget.Height} @ {_videoFps.ToString("0.###", CultureInfo.InvariantCulture)} fps，源={_videoWidth}x{_videoHeight}");
+            await foreach (var frame in LutVideoPreview.PlayAsync(_ffmpeg!.Path, _videoPath, start, token,
+                audioClockMs: audioClock, bufferPool: pool, previewWidth: ffmpegTarget.Width,
+                previewHeight: ffmpegTarget.Height, previewFps: _videoFps).ConfigureAwait(false)) yield return frame;
+        }
+
+        private LutPreviewDimensions ResolvePreviewDimensions()
+        {
+            double rasterScale = Viewport.XamlRoot?.RasterizationScale ?? 1;
+            return LutPreviewSizing.Resolve(_videoWidth, _videoHeight,
+                Math.Max(0, Viewport.ActualWidth) * rasterScale,
+                Math.Max(0, Viewport.ActualHeight) * rasterScale);
         }
 
         private long MaximumPosition => Math.Max(0,
@@ -954,7 +992,7 @@ namespace MediaTools.WinUI.Pages
                         bool first = OriginalImage.Source is null || (_lutReady && ResultImage.Source is null);
                         long framePositionMs = frame.PositionMs;
                         // 首帧到达后立刻以该帧时间戳同步拉起音频预览，保证音画零抢跑。
-                        if (audio is null && _playing && playback == _playbackOperation)
+                        if (audio is null && _playing && playback == _playbackOperation && _previewBackend != "mpv")
                         {
                             if (_videoHasAudio)
                             {

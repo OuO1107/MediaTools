@@ -246,8 +246,9 @@ public sealed partial class SettingsPage
         bool busy = state.State is UpdateState.Checking or UpdateState.Downloading;
         CheckUpdateButton.IsEnabled = !busy;
         CheckUpdateButton.Content = state.State == UpdateState.Checking ? "检查中…" : state.State == UpdateState.Error ? "重试" : "检查更新";
-        // 错误原因只在下方错误卡显示一次；版本行只保留上次检查时间。
-        UpdateStateText.Text = "win-x64 · " + GitHubReleaseSource.Repository + " · " + (state.State == UpdateState.Error ? "检查未完成" : state.Message)
+        // 错误原因只在下方错误卡显示一次；版本行只保留失败类别与上次检查时间。
+        string stateLabel = state.State == UpdateState.Error ? (state.Release is null ? "检查失败" : "更新失败") : state.Message;
+        UpdateStateText.Text = "win-x64 · " + GitHubReleaseSource.Repository + " · " + stateLabel
             + (state.CheckedAt is DateTimeOffset at ? " · " + at.ToLocalTime().ToString("MM-dd HH:mm") : "");
         bool wasVisible = UpdateCard.Visibility == Visibility.Visible;
         UpdateCard.Visibility = state.State is UpdateState.Available or UpdateState.Downloading or UpdateState.ReadyToInstall or UpdateState.Error ? Visibility.Visible : Visibility.Collapsed;
@@ -256,7 +257,9 @@ public sealed partial class SettingsPage
         UpdateTitle.Foreground = StudioMotion.Brush(UpdateTitle, state.State == UpdateState.Error ? "StudioErrorBrush" : "StudioTextPrimaryBrush");
         UpdateCard.Background = StudioMotion.Brush(UpdateCard, state.State == UpdateState.Error ? "StudioSurfaceInsetBrush" : "StudioAccentSubtleBrush");
         UpdateCard.BorderBrush = StudioMotion.Brush(UpdateCard, state.State == UpdateState.Error ? "StudioErrorBrush" : "StudioAccentBorderBrush");
-        UpdateMeta.Text = state.Release is UpdateRelease item ? $"{item.Package.Size / 1048576.0:0.#} MB · {item.PublishedAt.ToLocalTime():yyyy-MM-dd}" : "";
+        UpdateMeta.Text = state.Release is UpdateRelease item
+            ? (item.Package.Size > 0 ? $"{item.Package.Size / 1048576.0:0.#} MB · " : "") + item.PublishedAt.ToLocalTime().ToString("yyyy-MM-dd")
+            : "";
         UpdateNotes.Text = string.Join("\n", (state.Release?.Notes ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => "• " + line.Trim().TrimStart('-', '*', '•', ' ')));
         UpdateMeta.Visibility = state.Release is null ? Visibility.Collapsed : Visibility.Visible;
         UpdateNotes.Visibility = UpdateNotes.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -286,55 +289,5 @@ public sealed partial class SettingsPage
                 if (child is Border) index++;
             }
         }
-    }
-    private void ShowTokenState()
-    {
-        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-        {
-            TokenStatus.Text = "隔离测试期间已停用访问令牌";
-            TokenEntry.Visibility = Visibility.Collapsed;
-            ResetTokenButton.Visibility = ClearTokenButton.Visibility = Visibility.Collapsed;
-            TokenPassword.Password = string.Empty;
-            return;
-        }
-        var store = Shell?.Updates.TokenStore;
-        bool configured = store?.IsConfigured == true;
-        TokenStatus.Text = store is null ? "本地设置目录不可用" : configured ? "已配置 · Windows 当前用户加密" : "未配置";
-        TokenEntry.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
-        ResetTokenButton.Visibility = ClearTokenButton.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
-        TokenPassword.Password = string.Empty;
-    }
-    private void OnResetToken(object sender, RoutedEventArgs args)
-    {
-        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-        TokenEntry.Visibility = Visibility.Visible;
-        TokenPassword.Password = string.Empty;
-    }
-    private void OnTokenLostFocus(object sender, RoutedEventArgs args)
-    {
-        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-            && !string.IsNullOrWhiteSpace(TokenPassword.Password)) OnSaveToken(sender, args);
-    }
-    private void OnSaveToken(object sender, RoutedEventArgs args)
-    {
-        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-        {
-            TokenPassword.Password = string.Empty;
-            return;
-        }
-        try
-        {
-            var store = Shell?.Updates.TokenStore ?? throw new InvalidOperationException();
-            if (string.IsNullOrWhiteSpace(TokenPassword.Password)) { ShowError("请输入新的访问令牌。", "令牌未保存"); return; }
-            store.Save(TokenPassword.Password); ShowTokenState(); Shell?.ShowToast("访问令牌已加密保存");
-        }
-        catch (Exception) { ShowError("令牌未保存，请检查本地目录权限后重试。", "令牌未保存"); }
-        finally { TokenPassword.Password = string.Empty; }
-    }
-    private void OnClearToken(object sender, RoutedEventArgs args)
-    {
-        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-        try { Shell?.Updates.TokenStore?.Clear(); ShowTokenState(); Shell?.ShowToast("访问令牌已清除"); }
-        catch (Exception) { ShowError("无法清除访问令牌，请检查本地目录权限。", "清除失败"); }
     }
 }
