@@ -193,6 +193,7 @@ namespace MediaTools.WinUI.Pages
 
         private void OnPreviewBackendChanged(object sender, SelectionChangedEventArgs args)
         {
+            if (_settings is null || PreviewBackendBox is null) return;
             if (PreviewBackendBox.SelectedItem is ComboBoxItem item && item.Tag is string tag)
                 _previewBackend = tag;
             if (_previewBackend == "mpv")
