@@ -81,6 +81,8 @@ namespace MediaTools.WinUI.Pages
         private string _videoPath = string.Empty;
         private string _previewBackend = "mpv";
         private bool _mpvPrewarmed;
+        private int _exportDecimalPlaces = 9;
+        private bool _syncingExportOptions;
 
         private bool IsLocked => Shutdown.IsCancellationRequested || _selecting || _loadingLut || _operation is not null;
         private bool IsBuiltInSlog3Active => BuiltInLuts.IsBuiltInCubePath(_inputPath, BuiltInLutDirectory());
@@ -274,7 +276,10 @@ namespace MediaTools.WinUI.Pages
             HoldOriginalButton.IsEnabled = !IsLocked && HasReference;
             CompareButton.IsEnabled = !IsLocked && HasReference;
             RefreshButton.IsEnabled = !IsLocked && (_lutReady || _slog3BaseEnabled) && HasReference;
-            ExportButton.IsEnabled = ExportAllButton.IsEnabled = !IsLocked && _lutReady;
+            ExportSizeBox.IsEnabled = ExportCustomSizeBox.IsEnabled = ExportInterpolationBox.IsEnabled = !IsLocked;
+            ExportPrecision6Button.IsEnabled = ExportPrecision9Button.IsEnabled = ExportPrecision15Button.IsEnabled = !IsLocked;
+            bool exportSpecValid = TryBuildExportOptions(out _, out _);
+            ExportButton.IsEnabled = ExportAllButton.IsEnabled = !IsLocked && _lutReady && exportSpecValid;
             GoSettingsButton.IsEnabled = !IsLocked;
             PlayPauseButton.IsEnabled = !IsLocked && _videoReady;
             PreviousFrameButton.IsEnabled = !IsLocked && _videoReady;
@@ -352,6 +357,7 @@ namespace MediaTools.WinUI.Pages
                 if (version != _lutVersion || !_active) return;
                 _cachedCube = cube;
                 _lutReady = true;
+                CacheLutGridSize(path, cube.Size);
                 if (audition is { } previous)
                 {
                     SelectMode(previous.Mode);
@@ -618,11 +624,138 @@ namespace MediaTools.WinUI.Pages
             finally { _selecting = false; UpdateControls(); }
         }
 
-        private LutSplitRequest Capture(string action, string output = "", string? mode = null) =>
+        private LutSplitRequest Capture(string action, string output = "", string? mode = null, LutExportOptions? exportOptions = null) =>
             new LutSplitRequest(action, _inputPath, output, mode ?? Mode,
                 (int)Math.Round(ColorSlider.Value), (int)Math.Round(LightSlider.Value),
                 (int)Math.Round(ProtectSlider.Value), SlogBox.IsOn,
-                action == "preview" ? _imagePath : string.Empty);
+                action == "preview" ? _imagePath : string.Empty,
+                ExportOptions: action == "export" ? (exportOptions ?? BuildExportOptionsOrDefault()) : null);
+
+        private LutExportOptions BuildExportOptionsOrDefault() =>
+            TryBuildExportOptions(out LutExportOptions options, out _) ? options : LutExportOptions.Default;
+
+        private bool TryBuildExportOptions(out LutExportOptions options, out string error)
+        {
+            error = string.Empty;
+            string sizeTag = (ExportSizeBox?.SelectedItem as ComboBoxItem)?.Tag as string ?? "original";
+            int? targetSize = null;
+            if (sizeTag == "custom")
+            {
+                if (!LutResampler.TryParseCustomGridSize(ExportCustomSizeBox?.Text, out int custom, out error))
+                {
+                    options = LutExportOptions.Default;
+                    return false;
+                }
+                targetSize = custom;
+            }
+            else if (sizeTag != "original" && int.TryParse(sizeTag, NumberStyles.Integer, CultureInfo.InvariantCulture, out int preset))
+            {
+                targetSize = preset;
+            }
+
+            string interpTag = (ExportInterpolationBox?.SelectedItem as ComboBoxItem)?.Tag as string ?? "tetrahedral";
+            LutInterpolationMethod interpolation = interpTag switch
+            {
+                "trilinear" => LutInterpolationMethod.Trilinear,
+                "none" => LutInterpolationMethod.None,
+                _ => LutInterpolationMethod.Tetrahedral
+            };
+
+            if (interpolation == LutInterpolationMethod.None && targetSize is int ts
+                && (_cachedCube is null || ts != _cachedCube.Size))
+            {
+                error = "选择「不重采样」时输出尺寸需保持原始尺寸。";
+                options = LutExportOptions.Default;
+                return false;
+            }
+
+            options = new LutExportOptions(targetSize, interpolation, _exportDecimalPlaces);
+            return true;
+        }
+
+        private void OnExportOptionChanged(object sender, SelectionChangedEventArgs args)
+        {
+            if (!_ready || _syncingExportOptions) return;
+            _syncingExportOptions = true;
+            try
+            {
+                string sizeTag = (ExportSizeBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "original";
+                string interpTag = (ExportInterpolationBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "tetrahedral";
+                if (ReferenceEquals(sender, ExportInterpolationBox) && interpTag == "none" && sizeTag != "original")
+                {
+                    ExportSizeBox.SelectedIndex = 0;
+                }
+                else if (ReferenceEquals(sender, ExportSizeBox) && sizeTag != "original" && interpTag == "none")
+                {
+                    ExportInterpolationBox.SelectedIndex = 0;
+                }
+            }
+            finally
+            {
+                _syncingExportOptions = false;
+            }
+            UpdateParameterText();
+            UpdateControls();
+        }
+
+        private void OnExportCustomSizeChanged(object sender, TextChangedEventArgs args)
+        {
+            if (!_ready || _syncingExportOptions) return;
+            UpdateParameterText();
+            UpdateControls();
+        }
+
+        private void OnExportPrecisionClick(object sender, RoutedEventArgs args)
+        {
+            if (!_ready || IsLocked || sender is not ToggleButton { Tag: string tag }) return;
+            if (!int.TryParse(tag, NumberStyles.Integer, CultureInfo.InvariantCulture, out int places)
+                || places is not (6 or 9 or 15))
+                return;
+            _exportDecimalPlaces = places;
+            ExportPrecision6Button.IsChecked = places == 6;
+            ExportPrecision9Button.IsChecked = places == 9;
+            ExportPrecision15Button.IsChecked = places == 15;
+            UpdateParameterText();
+        }
+
+        private void UpdateExportSpecUi()
+        {
+            if (ExportSizeBox is null || ExportSpecSummaryText is null) return;
+            string sizeTag = (ExportSizeBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "original";
+            bool isCustom = sizeTag == "custom";
+            if (ExportCustomSizePanel is not null)
+                ExportCustomSizePanel.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+
+            bool valid = TryBuildExportOptions(out LutExportOptions options, out string error);
+            if (isCustom && ExportCustomSizeHint is not null)
+            {
+                if (valid && options.TargetSize is int custom)
+                {
+                    long points = (long)custom * custom * custom;
+                    ExportCustomSizeHint.Text = $"有效范围 2–256，共 {points:N0} 个网格点";
+                    ExportCustomSizeHint.Foreground = StudioMotion.Brush(ExportCustomSizeHint, "StudioTextTertiaryBrush");
+                }
+                else
+                {
+                    ExportCustomSizeHint.Text = error;
+                    ExportCustomSizeHint.Foreground = StudioMotion.Brush(ExportCustomSizeHint, "StudioErrorBrush");
+                }
+            }
+
+            if (!valid)
+            {
+                ExportSpecSummaryText.Text = "导出参数无效";
+                return;
+            }
+
+            int? sourceSize = _cachedCube?.Size;
+            int? targetSize = options.TargetSize;
+            string sizeSummary = targetSize is int ts
+                ? (sourceSize is int ss && ss != ts ? $"{ss}³→{ts}³" : $"{ts}³")
+                : (sourceSize is int s ? $"{s}³ 原始" : "原始");
+            string methodSummary = LutResampler.FormatInterpolationName(options.Interpolation);
+            ExportSpecSummaryText.Text = $"{sizeSummary} · {methodSummary} · {options.DecimalPlaces}位";
+        }
 
         private void OnParameterChanged(object sender, RangeBaseValueChangedEventArgs args)
         {
@@ -718,8 +851,10 @@ namespace MediaTools.WinUI.Pages
             SideEffectPillText.Text = EffectPillText.Text;
             PreviewModeFoot.Text = EffectPillText.Text + (SlogBox.IsOn && Mode is "color" or "rebuild" ? " · S-Log保护" : "");
             UpdateSlog3BaseVisual();
+            UpdateExportSpecUi();
+            int? previewTargetSize = TryBuildExportOptions(out LutExportOptions previewOpt, out _) ? previewOpt.TargetSize : null;
             ExportFileNamePreview.Text = _lutReady && _inputPath.Length > 0
-                ? LutSplitService.SuggestedFileName(_inputPath, Mode, (int)Math.Round(ColorSlider.Value), (int)Math.Round(LightSlider.Value), (int)Math.Round(ProtectSlider.Value))
+                ? LutSplitService.SuggestedFileName(_inputPath, Mode, (int)Math.Round(ColorSlider.Value), (int)Math.Round(LightSlider.Value), (int)Math.Round(ProtectSlider.Value), previewTargetSize, _cachedCube?.Size)
                 : "加载 .cube 后预览输出文件名";
             UpdateChannelStates();
         }
@@ -1341,6 +1476,11 @@ namespace MediaTools.WinUI.Pages
         private async Task ExportAsync(bool all)
         {
             if (IsLocked || !_lutReady) return;
+            if (!TryBuildExportOptions(out LutExportOptions exportOptions, out string specError))
+            {
+                ShowError("导出规格无效", specError);
+                return;
+            }
             PauseVideo();
             _previewTimer.Stop();
             _selecting = true;
@@ -1352,7 +1492,8 @@ namespace MediaTools.WinUI.Pages
                 {
                     string folder = Path.Combine(AppPaths.TestRoot, "LutOutput", Guid.NewGuid().ToString("N"));
                     output = all ? folder : Path.Combine(folder, LutSplitService.SuggestedFileName(_inputPath, Mode,
-                        (int)Math.Round(ColorSlider.Value), (int)Math.Round(LightSlider.Value), (int)Math.Round(ProtectSlider.Value)));
+                        (int)Math.Round(ColorSlider.Value), (int)Math.Round(LightSlider.Value), (int)Math.Round(ProtectSlider.Value),
+                        exportOptions.TargetSize, _cachedCube?.Size));
                 }
                 else if (all)
                 {
@@ -1361,11 +1502,12 @@ namespace MediaTools.WinUI.Pages
                 }
                 else
                 {
-                    LutSplitRequest suggestion = Capture("export");
+                    LutSplitRequest suggestion = Capture("export", exportOptions: exportOptions);
                     var picker = new FileSavePicker(XamlRoot.ContentIslandEnvironment.AppWindowId)
                     {
                         SuggestedFileName = LutSplitService.SuggestedFileName(suggestion.InputPath, suggestion.Mode,
-                            suggestion.ColorStrength, suggestion.LightStrength, suggestion.Protect),
+                            suggestion.ColorStrength, suggestion.LightStrength, suggestion.Protect,
+                            exportOptions.TargetSize, _cachedCube?.Size),
                         DefaultFileExtension = ".cube"
                     };
                     picker.FileTypeChoices.Add("Cube LUT", new List<string> { ".cube" });
@@ -1375,7 +1517,7 @@ namespace MediaTools.WinUI.Pages
             catch (Exception error) { ShowError("选择导出位置失败", error.Message); }
             finally { _selecting = false; UpdateControls(); }
             if (output is null || !_active) return;
-            await RunOperationAsync(Capture("export", output, all ? "all" : Mode), result =>
+            await RunOperationAsync(Capture("export", output, all ? "all" : Mode, exportOptions), result =>
             {
                 StatusText.Text = result.Message;
                 DetailsText.Text += "\n" + string.Join("\n", result.Outputs);

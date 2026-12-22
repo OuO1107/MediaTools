@@ -29,6 +29,7 @@
     <Compile Include="Gpu\OnnxOrientationClassifier.cs" />
     <Compile Include="Lut\GpuLutPreviewEngine.cs" />
     <Compile Include="Lut\CubeLut.cs" />
+    <Compile Include="Lut\LutResampler.cs" />
     <Compile Include="Lut\BuiltInLuts.cs" />
     <Compile Include="Lut\LutPreviewMapper.cs" />
     <Compile Include="Lut\LutDropClassifier.cs" />

@@ -1,7 +1,9 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -55,10 +57,62 @@ public sealed partial class LutSplitPage
     private bool _previewFullscreen;
     private bool _fullscreenWasMaximized;
 
-    private sealed record CubeSwitchItem(string Path, string Name, string Tag, bool IsFavorite, bool IsBuiltIn, int RecentRank, int DefaultOrder)
+    private sealed record CubeSwitchItem(
+        string Path,
+        string Name,
+        string Tag,
+        int GridSize,
+        bool IsFavorite,
+        bool IsBuiltIn,
+        int RecentRank,
+        int DefaultOrder)
     {
         public string StarGlyph => IsFavorite ? "\uE735" : "\uE734";
         public double StarOpacity => IsFavorite ? 1.0 : 0.42;
+        public string SizeBadge => GridSize >= 2 ? $"{GridSize}³" : "未知";
+        public string FullTooltip => GridSize >= 2
+            ? $"{Name}（{GridSize}×{GridSize}×{GridSize}）\n{Path}"
+            : $"{Name}\n{Path}";
+    }
+
+    private readonly record struct CachedCubeGridSize(long Length, long LastWriteUtcTicks, int Size);
+    private static readonly ConcurrentDictionary<string, CachedCubeGridSize> LutGridSizeCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private void CacheLutGridSize(string path, int size)
+    {
+        if (string.IsNullOrWhiteSpace(path) || size < 2) return;
+        try
+        {
+            if (File.Exists(path))
+            {
+                var info = new FileInfo(path);
+                LutGridSizeCache[path] = new CachedCubeGridSize(info.Length, info.LastWriteTimeUtc.Ticks, size);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException) { }
+    }
+
+    private static int ResolveCubeGridSize(string path, string builtInDir)
+    {
+        if (MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(path, builtInDir))
+            return MediaTools.Services.Lut.BuiltInLuts.DefaultGridSize;
+        if (string.IsNullOrWhiteSpace(path)) return 0;
+        try
+        {
+            if (!File.Exists(path)) return 0;
+            var info = new FileInfo(path);
+            if (LutGridSizeCache.TryGetValue(path, out var cached)
+                && cached.Length == info.Length
+                && cached.LastWriteUtcTicks == info.LastWriteTimeUtc.Ticks)
+                return cached.Size;
+            int size = MediaTools.Services.Lut.CubeLut.TryReadGridSize(path, out int parsed) ? parsed : 0;
+            LutGridSizeCache[path] = new CachedCubeGridSize(info.Length, info.LastWriteTimeUtc.Ticks, size);
+            return size;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return 0;
+        }
     }
 
     private static bool ShiftHeld => (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & CoreVirtualKeyStates.Down) != 0;
@@ -873,6 +927,8 @@ public sealed partial class LutSplitPage
         {
             items = items.Where(item => item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || item.Tag.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || item.SizeBadge.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (item.GridSize >= 2 && item.GridSize.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.OrdinalIgnoreCase))
                 || Path.GetFileName(item.Path).Contains(query, StringComparison.OrdinalIgnoreCase));
         }
 
@@ -1068,16 +1124,23 @@ public sealed partial class LutSplitPage
     }
 
     private int _libraryVersion;
+    private Dictionary<string, int> _cubeGridSizes = new(StringComparer.OrdinalIgnoreCase);
 
     private async Task<bool> RefreshSiblingCubesAsync(string activePath)
     {
         int version = ++_libraryVersion;
         long navigation = _navigationVersion;
         string folder = _lutLibraryFolder;
-        var library = await Task.Run(() => ReadCubeDirectory(folder, activePath));
+        string builtInDir = BuiltInLutDirectory();
+        var extras = new List<string>(_recentCubes.Count + _settings.Snapshot.Workspace.FavoriteLuts.Count + 1);
+        if (!string.IsNullOrWhiteSpace(activePath)) extras.Add(activePath);
+        extras.AddRange(_settings.Snapshot.Workspace.FavoriteLuts);
+        extras.AddRange(_recentCubes);
+        var library = await Task.Run(() => ReadCubeDirectory(folder, activePath, builtInDir, extras));
         if (!_active || Shutdown.IsCancellationRequested || version != _libraryVersion || navigation != _navigationVersion) return false;
         _siblingCubes.Clear();
         _siblingCubes.AddRange(library.Files);
+        _cubeGridSizes = library.GridSizes;
         if (!string.IsNullOrWhiteSpace(activePath))
         {
             _recentCubes.RemoveAll(p => string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase));
@@ -1089,9 +1152,11 @@ public sealed partial class LutSplitPage
         return true;
     }
 
-    private static (List<string> Files, bool HasLibrary) ReadCubeDirectory(string folder, string activePath)
+    private static (List<string> Files, bool HasLibrary, Dictionary<string, int> GridSizes) ReadCubeDirectory(
+        string folder, string activePath, string builtInDir, IReadOnlyList<string> extraPaths)
     {
         var files = new List<string>();
+        var sizes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         bool hasLibrary = !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder)
             && (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(folder));
 
@@ -1122,7 +1187,14 @@ public sealed partial class LutSplitPage
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
 
-        return (files, hasLibrary);
+        foreach (string file in files)
+            if (!sizes.ContainsKey(file))
+                sizes[file] = ResolveCubeGridSize(file, builtInDir);
+        foreach (string extra in extraPaths)
+            if (!string.IsNullOrWhiteSpace(extra) && !sizes.ContainsKey(extra))
+                sizes[extra] = ResolveCubeGridSize(extra, builtInDir);
+
+        return (files, hasLibrary, sizes);
     }
 
     private void RebuildSwitchItems(string activePath, bool hasLibrary)
@@ -1140,6 +1212,13 @@ public sealed partial class LutSplitPage
 
         // 1. 当前导入目录或同目录的 .cube
         string builtInDir = BuiltInLutDirectory();
+        int GridSizeOf(string path, bool isBuiltIn)
+        {
+            if (isBuiltIn) return MediaTools.Services.Lut.BuiltInLuts.DefaultGridSize;
+            if (_cachedCube is not null && string.Equals(path, _inputPath, StringComparison.OrdinalIgnoreCase))
+                return _cachedCube.Size;
+            return _cubeGridSizes.TryGetValue(path, out int cached) ? cached : 0;
+        }
         foreach (string p in _siblingCubes)
         {
             if (!seen.Add(p)) continue;
@@ -1154,7 +1233,7 @@ public sealed partial class LutSplitPage
             }
             else tag = "同目录";
             _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p, builtInDir), tag,
-                favorites.Contains(p), isBuiltIn, RecentRankOf(p), order++));
+                GridSizeOf(p, isBuiltIn), favorites.Contains(p), isBuiltIn, RecentRankOf(p), order++));
         }
         // 2. 跨目录收藏的 LUT（即便切换了目录也能随时在 ★ 收藏里切回）
         foreach (string p in _settings.Snapshot.Workspace.FavoriteLuts)
@@ -1164,7 +1243,7 @@ public sealed partial class LutSplitPage
                 bool isBuiltIn = MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p, builtInDir);
                 string tag = string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase) ? "当前" : isBuiltIn ? "内置" : "收藏";
                 _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p, builtInDir), tag,
-                    true, isBuiltIn, RecentRankOf(p), order++));
+                    GridSizeOf(p, isBuiltIn), true, isBuiltIn, RecentRankOf(p), order++));
             }
         }
         // 3. 最近使用过的 LUT
@@ -1174,7 +1253,7 @@ public sealed partial class LutSplitPage
             {
                 bool isBuiltIn = MediaTools.Services.Lut.BuiltInLuts.IsBuiltInCubePath(p, builtInDir);
                 _allSwitchItems.Add(new CubeSwitchItem(p, MediaTools.Services.Lut.BuiltInLuts.FormatDisplayName(p, builtInDir),
-                    isBuiltIn ? "内置" : "最近", favorites.Contains(p), isBuiltIn, RecentRankOf(p), order++));
+                    isBuiltIn ? "内置" : "最近", GridSizeOf(p, isBuiltIn), favorites.Contains(p), isBuiltIn, RecentRankOf(p), order++));
             }
         }
         // 4. 始终列出 2 个内置 Sony S-Log3 官方还原 LUT（供「内置」筛选及方向键盲刷）
@@ -1187,6 +1266,7 @@ public sealed partial class LutSplitPage
             seen.Add(keyPath);
             string tag = string.Equals(expectedPath, activePath, StringComparison.OrdinalIgnoreCase) ? "当前" : "内置";
             _allSwitchItems.Add(new CubeSwitchItem(keyPath, preset.DisplayName, tag,
+                MediaTools.Services.Lut.BuiltInLuts.DefaultGridSize,
                 favorites.Contains(keyPath) || favorites.Contains(expectedPath), true, RecentRankOf(expectedPath), order++));
         }
 

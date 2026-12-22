@@ -25,7 +25,8 @@ namespace MediaTools.Modules.Lut
         int Protect = 0,
         bool SlogConservative = false,
         string ImagePath = "",
-        bool Overwrite = false);
+        bool Overwrite = false,
+        LutExportOptions? ExportOptions = null);
 
     public sealed class LutSplitResult
     {
@@ -34,9 +35,11 @@ namespace MediaTools.Modules.Lut
         public string Message { get; init; } = string.Empty;
         public string Title { get; init; } = string.Empty;
         public int Size { get; init; }
+        public int SourceSize { get; init; }
         public int Width { get; init; }
         public int Height { get; init; }
         public IReadOnlyList<string> Outputs { get; init; } = Array.Empty<string>();
+        public IReadOnlyList<LutResampleVerification> Verifications { get; init; } = Array.Empty<LutResampleVerification>();
         public string Details { get; init; } = string.Empty;
     }
 
@@ -98,6 +101,12 @@ namespace MediaTools.Modules.Lut
                 var sources = new List<string> { source };
                 string[] modes = request.Mode == "all" ? Modes : new[] { request.Mode };
                 var outputs = new List<string>();
+                var verifications = new List<LutResampleVerification>();
+                LutExportOptions effectiveOptions = request.ExportOptions ?? LutExportOptions.Legacy;
+                int? peekedSourceSize = request.Action == "export" && request.Mode == "all" && request.ExportOptions?.TargetSize is not null
+                    && CubeLut.TryReadGridSize(source, out int detectedSize)
+                    ? detectedSize
+                    : null;
                 if (request.Action != "inspect")
                 {
                     string output = ExpandPath(request.OutputPath);
@@ -111,14 +120,19 @@ namespace MediaTools.Modules.Lut
                     {
                         foreach (string mode in modes)
                             outputs.Add(Path.Combine(output, SuggestedFileName(request.InputPath, mode,
-                                request.ColorStrength, request.LightStrength, request.Protect)));
+                                request.ColorStrength, request.LightStrength, request.Protect,
+                                request.ExportOptions?.TargetSize, peekedSourceSize)));
                     }
                     else outputs.Add(output);
                     PreflightOutputs(outputs, sources, request.Overwrite);
                 }
 
                 Report(5, "读取 LUT…");
-                CubeLut cube = CubeLut.LoadChecked(source, Check);
+                bool requireFloatFinite = request.Action != "export" || request.ExportOptions is null;
+                HighPrecisionCubeLut loaded = CubeLut.LoadHighPrecisionChecked(source, Check, requireFloatFinite);
+                if (request.Action == "export")
+                    LutResampler.ValidateOptions(effectiveOptions, loaded.Size);
+                int exportSize = request.Action == "export" ? (effectiveOptions.TargetSize ?? loaded.Size) : loaded.Size;
                 int width = 0;
                 int height = 0;
                 if (request.Action != "inspect")
@@ -129,7 +143,7 @@ namespace MediaTools.Modules.Lut
                     {
                         Report(20, "读取静态参考图片…");
                         image = LoadPreviewImage(sources[1], Check);
-                        preview = ApplyLut(image, cube, request, Check);
+                        preview = ApplyLut(image, loaded.ToCubeLut(), request, Check);
                         width = image.Width;
                         height = image.Height;
                     }
@@ -161,7 +175,9 @@ namespace MediaTools.Modules.Lut
                     {
                         for (int index = 0; index < modes.Length; index++)
                         {
-                            SaveCube(cube, staged[index], owned[staged[index]], request with { Mode = modes[index] }, Check);
+                            LutResampleVerification verification = SaveCube(loaded, staged[index], owned[staged[index]],
+                                request with { Mode = modes[index] }, effectiveOptions, Check, Log);
+                            verifications.Add(verification);
                             Report(20 + 65 * (index + 1) / modes.Length, "已生成：" + ModeLabel(modes[index]));
                         }
                     }
@@ -169,11 +185,19 @@ namespace MediaTools.Modules.Lut
                     PublishOutputs(staged, owned, outputs, sources, request.Overwrite, Check, Log);
                 }
                 Report(100, request.Action == "inspect" ? "LUT 检查完成" : request.Action == "preview" ? "静态预览完成" : "LUT 导出完成");
+                string doneMessage = request.Action == "inspect"
+                    ? "LUT 已加载。"
+                    : request.Action == "preview"
+                        ? "静态预览已更新。"
+                        : request.ExportOptions is null
+                            ? "已导出 " + outputs.Count + " 份 LUT。"
+                            : exportSize != loaded.Size
+                                ? $"已导出 {outputs.Count} 份 LUT（{loaded.Size}³→{exportSize}³，{LutResampler.FormatInterpolationName(effectiveOptions.Interpolation)}，{effectiveOptions.DecimalPlaces} 位小数）。"
+                                : $"已导出 {outputs.Count} 份 LUT（{exportSize}³，{effectiveOptions.DecimalPlaces} 位小数）。";
                 result = new LutSplitResult
                 {
-                    Success = true, Title = cube.Title, Size = cube.Size, Outputs = outputs,
-                    Width = width, Height = height,
-                    Message = request.Action == "inspect" ? "LUT 已加载。" : request.Action == "preview" ? "静态预览已更新。" : "已导出 " + outputs.Count + " 份 LUT。"
+                    Success = true, Title = loaded.Title, Size = exportSize, SourceSize = loaded.Size, Outputs = outputs,
+                    Verifications = verifications, Width = width, Height = height, Message = doneMessage
                 };
             }
             catch (OperationCanceledException error)
@@ -204,8 +228,9 @@ namespace MediaTools.Modules.Lut
             return new LutSplitResult
             {
                 Success = result!.Success, Cancelled = result.Cancelled, Message = result.Message,
-                Title = result.Title, Size = result.Size, Outputs = result.Outputs,
-                Width = result.Width, Height = result.Height, Details = string.Join(Environment.NewLine, lines)
+                Title = result.Title, Size = result.Size, SourceSize = result.SourceSize, Outputs = result.Outputs,
+                Verifications = result.Verifications, Width = result.Width, Height = result.Height,
+                Details = string.Join(Environment.NewLine, lines)
             };
         }
 
@@ -220,6 +245,7 @@ namespace MediaTools.Modules.Lut
             if (string.IsNullOrWhiteSpace(request.InputPath)) throw new ArgumentException("请先选择 .cube LUT。");
             if (request.Action != "inspect" && string.IsNullOrWhiteSpace(request.OutputPath)) throw new ArgumentException("请选择输出路径。");
             if (request.Action == "preview" && string.IsNullOrWhiteSpace(request.ImagePath)) throw new ArgumentException("请选择参考图片。");
+            if (request.ExportOptions is not null) LutResampler.ValidateOptions(request.ExportOptions);
         }
 
         private static string ModeLabel(string mode) => mode switch
@@ -233,36 +259,54 @@ namespace MediaTools.Modules.Lut
             LutPreviewMapper.MapChecked(cube, new LutPreviewSettings(request.Mode, request.ColorStrength,
                 request.LightStrength, request.Protect, request.SlogConservative), checkCancelled);
 
-        private static void SaveCube(CubeLut cube, string path, string identity, LutSplitRequest request, Action checkCancelled)
+        // 严格顺序：读原始（已完成）→ 现有拆分（原始网格尺寸）→ 重采样 → 按精度输出 → 落盘后重读验证。禁止先升 65 再拆分。
+        private static LutResampleVerification SaveCube(
+            HighPrecisionCubeLut source,
+            string path,
+            string identity,
+            LutSplitRequest request,
+            LutExportOptions options,
+            Action checkCancelled,
+            Action<string> log)
         {
-            var mapped = MapCube(cube, request, checkCancelled);
-            using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-            if (IngestFileIdentity.Read(file.SafeFileHandle) != identity) throw new IOException("暂存文件已替换：" + path);
-            using var writer = new StreamWriter(file, new UTF8Encoding(false)) { NewLine = "\n" };
-            writer.WriteLine("TITLE \"" + ModeLabel(request.Mode) + " C" + request.ColorStrength.ToString(CultureInfo.InvariantCulture)
-                + " L" + request.LightStrength.ToString(CultureInfo.InvariantCulture) + " P" + request.Protect.ToString(CultureInfo.InvariantCulture)
-                + " - " + (cube.Title.Length > 0 ? cube.Title : "Separated LUT") + "\"");
-            writer.WriteLine("LUT_3D_SIZE " + cube.Size.ToString(CultureInfo.InvariantCulture));
-            writer.WriteLine("DOMAIN_MIN " + FormatDomain(cube.DomainMin));
-            writer.WriteLine("DOMAIN_MAX " + FormatDomain(cube.DomainMax));
-            for (int index = 0; index < mapped.Values.Length; index++)
+            HighPrecisionCubeLut split;
+            if (request.Mode == "original")
             {
-                if ((index & 1023) == 0) checkCancelled();
-                Vector3 value = mapped.Values[index];
-                writer.WriteLine(FormattableString.Invariant($"{value.X:F6} {value.Y:F6} {value.Z:F6}"));
+                // 原 LUT 效果直通，保留双精度与超出 [0,1] 的合法数值，不随意 Clamp。
+                split = source;
             }
-        }
+            else
+            {
+                CubeLut mapped = MapCube(source.ToCubeLut(), request, checkCancelled);
+                split = HighPrecisionCubeLut.FromCubeLut(mapped) with
+                {
+                    Title = source.Title,
+                    DomainMin = source.DomainMin,
+                    DomainMax = source.DomainMax
+                };
+            }
 
-        // 常规域保留六位小数。窄域边界若会被舍入改变，则用可无损读回的表示。
-        private static string FormatDomain(Vector3 value)
-        {
-            static string Format(float channel)
+            HighPrecisionCubeLut resampled = LutResampler.Resample(split, options, checkCancelled);
+            string title = ModeLabel(request.Mode)
+                + " C" + request.ColorStrength.ToString(CultureInfo.InvariantCulture)
+                + " L" + request.LightStrength.ToString(CultureInfo.InvariantCulture)
+                + " P" + request.Protect.ToString(CultureInfo.InvariantCulture)
+                + " - " + (source.Title.Length > 0 ? source.Title : "Separated LUT");
+
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
-                string text = channel.ToString("F6", CultureInfo.InvariantCulture);
-                return float.Parse(text, CultureInfo.InvariantCulture) == channel
-                    ? text : channel.ToString("R", CultureInfo.InvariantCulture);
+                if (IngestFileIdentity.Read(file.SafeFileHandle) != identity) throw new IOException("暂存文件已替换：" + path);
+                using var writer = new StreamWriter(file, new UTF8Encoding(false)) { NewLine = "\n" };
+                LutResampler.WriteCube(writer, resampled, options.DecimalPlaces, title, checkCancelled);
             }
-            return $"{Format(value.X)} {Format(value.Y)} {Format(value.Z)}";
+
+            HighPrecisionCubeLut written = CubeLut.LoadHighPrecisionChecked(path, checkCancelled);
+            LutResampleVerification verification = LutResampler.Verify(
+                split, written, resampled.Size, options.Interpolation, options.DecimalPlaces, checkCancelled: checkCancelled);
+            log(ModeLabel(request.Mode) + " · " + verification.FormatSummary());
+            if (!verification.Passed)
+                throw new InvalidDataException("导出 LUT 校验未通过：" + verification.FormatSummary());
+            return verification;
         }
 
         private sealed record RgbImage(int Width, int Height, byte[] Pixels);
@@ -894,10 +938,19 @@ namespace MediaTools.Modules.Lut
         }
 
         public static string SuggestedFileName(string input, string mode, int color, int light, int protect) =>
-            Path.GetFileNameWithoutExtension(input) + "_" + mode
-            + "_C" + color.ToString("D3", CultureInfo.InvariantCulture)
-            + "_L" + light.ToString("D3", CultureInfo.InvariantCulture)
-            + "_P" + protect.ToString("D3", CultureInfo.InvariantCulture) + ".cube";
+            SuggestedFileName(input, mode, color, light, protect, targetSize: null, sourceSize: null);
+
+        public static string SuggestedFileName(string input, string mode, int color, int light, int protect, int? targetSize, int? sourceSize)
+        {
+            string sizeSuffix = targetSize is int ts && (sourceSize is null || ts != sourceSize.Value)
+                ? "_" + ts.ToString(CultureInfo.InvariantCulture)
+                : string.Empty;
+            return Path.GetFileNameWithoutExtension(input) + "_" + mode
+                + "_C" + color.ToString("D3", CultureInfo.InvariantCulture)
+                + "_L" + light.ToString("D3", CultureInfo.InvariantCulture)
+                + "_P" + protect.ToString("D3", CultureInfo.InvariantCulture)
+                + sizeSuffix + ".cube";
+        }
 
         private static LutSplitResult Failure(string message, bool cancelled = false) =>
             new LutSplitResult { Message = message, Cancelled = cancelled };

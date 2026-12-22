@@ -130,7 +130,15 @@
             </Grid>
             <Button.Flyout>
               <Flyout x:Name="LutSwitcherFlyout" Placement="BottomEdgeAlignedLeft" AreOpenCloseAnimationsEnabled="False" Opened="OnLutFlyoutOpened" Closed="OnLutFlyoutClosed">
-                <StackPanel Width="396" Spacing="10" PreviewKeyDown="OnLutFlyoutPreviewKeyDown">
+                <Flyout.FlyoutPresenterStyle>
+                  <Style TargetType="FlyoutPresenter">
+                    <Setter Property="MaxWidth" Value="520" />
+                    <Setter Property="Padding" Value="14,12,14,12" />
+                    <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
+                    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                  </Style>
+                </Flyout.FlyoutPresenterStyle>
+                <StackPanel Width="444" Spacing="10" PreviewKeyDown="OnLutFlyoutPreviewKeyDown">
                   <!-- 内置 Sony S-Log3 官方还原 LUT -->
                   <StackPanel Spacing="6">
                     <Grid ColumnSpacing="8">
@@ -180,25 +188,33 @@
                         <ComboBoxItem Content="最近使用" />
                       </ComboBox>
                     </Grid>
-                    <ListView x:Name="SiblingLutList" MaxHeight="230" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="OnSiblingLutClicked" HorizontalContentAlignment="Stretch" AutomationProperties.Name="LUT 目录库及最近列表">
+                    <ListView x:Name="SiblingLutList" MaxHeight="230" Padding="0,0,12,0" ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="OnSiblingLutClicked" HorizontalContentAlignment="Stretch" AutomationProperties.Name="LUT 目录库及最近列表">
                       <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem">
                           <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                          <Setter Property="MinHeight" Value="32" />
-                          <Setter Property="Padding" Value="6,3" />
+                          <Setter Property="MinHeight" Value="34" />
+                          <Setter Property="Padding" Value="6,4,8,4" />
                           <Setter Property="CornerRadius" Value="6" />
                         </Style>
                       </ListView.ItemContainerStyle>
                       <ListView.ItemTemplate>
                         <DataTemplate>
-                          <Grid ColumnSpacing="6">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                          <Grid ColumnSpacing="6" HorizontalAlignment="Stretch">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="Auto" />
+                              <ColumnDefinition Width="*" MinWidth="0" />
+                              <ColumnDefinition Width="Auto" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <Button Tag="{Binding Path}" Click="OnToggleFavoriteLut" Style="{StaticResource StudioGhostButtonStyle}" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" CornerRadius="5" VerticalAlignment="Center" ToolTipService.ToolTip="收藏 / 取消收藏此 LUT" AutomationProperties.Name="收藏 LUT">
                               <FontIcon Glyph="{Binding StarGlyph}" FontSize="12" Foreground="{ThemeResource StudioWarningBrush}" Opacity="{Binding StarOpacity}" />
                             </Button>
-                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <Border Grid.Column="2" Padding="5,1" CornerRadius="4" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
-                              <TextBlock Text="{Binding Tag}" FontSize="10.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextLineBounds="Tight" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding FullTooltip}" />
+                            <Border Grid.Column="2" Padding="6,2" CornerRadius="4" Background="{ThemeResource StudioAccentSubtleBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding SizeBadge}" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                            </Border>
+                            <Border Grid.Column="3" Padding="7,2" CornerRadius="4" MaxWidth="96" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding Tag}" FontSize="11" FontFamily="{StaticResource StudioTextFontFamily}" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                             </Border>
                           </Grid>
                         </DataTemplate>
@@ -588,6 +604,60 @@
                       </Border>
                       <TextBlock x:Name="LumaDeltaText" Grid.Row="1" Grid.Column="2" Text="—" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Right" Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" />
                     </Grid>
+                  </StackPanel>
+                </Border>
+
+                <!-- 4. 高精度导出规格（独立重采样链路，不替换实时预览采样） -->
+                <Border Background="{ThemeResource StudioSurfaceRecessedBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="11,9">
+                  <StackPanel Spacing="8">
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                      <TextBlock Text="导出规格" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
+                      <TextBlock x:Name="ExportSpecSummaryText" Grid.Column="1" Text="原始 · 四面体 · 9位" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" AutomationProperties.AutomationId="LutExportSpecSummaryText" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="58" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                      <TextBlock Text="输出尺寸" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" />
+                      <ComboBox x:Name="ExportSizeBox" Grid.Column="1" SelectedIndex="0" HorizontalAlignment="Stretch" Height="30" MinHeight="30" FontSize="12" Padding="9,3,8,3" SelectionChanged="OnExportOptionChanged" AutomationProperties.Name="LUT 导出输出尺寸" AutomationProperties.AutomationId="LutExportSizeBox">
+                        <ComboBoxItem Content="保持原始（默认）" Tag="original" />
+                        <ComboBoxItem Content="17³" Tag="17" />
+                        <ComboBoxItem Content="33³" Tag="33" />
+                        <ComboBoxItem Content="65³（重采样）" Tag="65" />
+                        <ComboBoxItem Content="自定义尺寸…" Tag="custom" />
+                      </ComboBox>
+                    </Grid>
+
+                    <StackPanel x:Name="ExportCustomSizePanel" Spacing="4" Visibility="Collapsed">
+                      <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="58" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="自定义" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" />
+                        <TextBox x:Name="ExportCustomSizeBox" Grid.Column="1" Text="65" PlaceholderText="2–256（如 49 / 65）" Height="30" MinHeight="30" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" TextChanged="OnExportCustomSizeChanged" AutomationProperties.Name="自定义 LUT 网格边长" AutomationProperties.AutomationId="LutExportCustomSizeBox" />
+                      </Grid>
+                      <TextBlock x:Name="ExportCustomSizeHint" Text="有效范围 2–256，共 274,625 个网格点" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" Margin="66,0,0,0" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="58" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                      <TextBlock Text="插值方式" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" />
+                      <ComboBox x:Name="ExportInterpolationBox" Grid.Column="1" SelectedIndex="0" HorizontalAlignment="Stretch" Height="30" MinHeight="30" FontSize="12" Padding="9,3,8,3" SelectionChanged="OnExportOptionChanged" AutomationProperties.Name="LUT 重采样插值方式" AutomationProperties.AutomationId="LutExportInterpolationBox">
+                        <ComboBoxItem Content="四面体（默认）" Tag="tetrahedral" />
+                        <ComboBoxItem Content="三线性" Tag="trilinear" />
+                        <ComboBoxItem Content="不重采样" Tag="none" />
+                      </ComboBox>
+                    </Grid>
+
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="58" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                      <TextBlock Text="小数精度" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" />
+                      <controls:StudioSegmentBar Grid.Column="1" HorizontalAlignment="Left">
+                        <ToggleButton x:Name="ExportPrecision6Button" Content="6 位" Tag="6" Click="OnExportPrecisionClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="10,2" FontSize="11.5" AutomationProperties.AutomationId="LutExportPrecision6Button" />
+                        <ToggleButton x:Name="ExportPrecision9Button" Content="9 位" Tag="9" IsChecked="True" Click="OnExportPrecisionClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="10,2" FontSize="11.5" AutomationProperties.AutomationId="LutExportPrecision9Button" />
+                        <ToggleButton x:Name="ExportPrecision15Button" Content="15 位" Tag="15" Click="OnExportPrecisionClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="10,2" FontSize="11.5" AutomationProperties.AutomationId="LutExportPrecision15Button" />
+                      </controls:StudioSegmentBar>
+                    </Grid>
+
+                    <TextBlock x:Name="ExportResampleNoteText" Text="重采样仅按插值重建网格，不新增源 LUT 之外的色彩信息；保留 TITLE/DOMAIN 与超域值。" FontSize="10.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" />
                   </StackPanel>
                 </Border>
               </StackPanel>

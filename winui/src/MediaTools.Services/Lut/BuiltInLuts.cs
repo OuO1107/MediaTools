@@ -16,6 +16,7 @@ public sealed record BuiltInLutDescriptor(string Id, string DisplayName, string 
 /// </summary>
 public static class BuiltInLuts
 {
+    public const int DefaultGridSize = 33;
     public const string Slog3ToRec709Id = "sony-slog3-rec709";
     public const string Slog3ToLc709Id = "sony-slog3-lc709";
 
