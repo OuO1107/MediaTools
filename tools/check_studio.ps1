@@ -19,7 +19,7 @@ try {
         return
     }
     if ($Step -ne 'tests') {
-        Invoke-StudioCheck 'build' @('build','winui/MediaTools.WinUI.sln','-c','Release','-p:Platform=x64','-m:1','--nologo','-v','minimal')
+        Invoke-StudioCheck 'build' @('build','winui/MediaTools.WinUI.sln','-c','Release','-p:Platform=x64','--nologo','-v','minimal')
     }
     if ($Step -ne 'build') {
         $scriptLog = Join-Path $output 'bosskey-v2.log'
