@@ -166,6 +166,23 @@ internal static class LutSplitReworkSelfTest
         Check(!renderer.Contains("Method(_context, 110)") && renderer.Contains("Method(_context, 111)"),
             "#6 不再误用 110(ClearState) 当 Flush");
         Check(renderer.Contains("Grid.Load(int4(") && !renderer.Contains("Grid.SampleLevel"), "#6 着色器手写三线性，对齐 CPU 采样");
+
+        // 1.0.90 五项真机问题回归契约
+        string mpv = Read(Path.Combine(root, "winui/src/MediaTools.Services/Lut/MpvSoftwarePlayer.cs"));
+        string mainWindow = Read(Path.Combine(root, "winui/src/MediaTools.WinUI/MainWindow.xaml.cs"));
+        Check(mpv.Contains("\"hwdec-codecs\", \"all\"") && mpv.Contains("RenderIfReady") && mpv.Contains("HasOpaquePixel"),
+            "MPV 启用全编码硬解、按帧更新渲染并拦截首帧未就绪全零缓冲");
+        Check(page.Contains("player.Matches(mpvPath!, _videoPath") && page.Contains("player.Pause(true);")
+            && page.Contains("_scrubbingPosition") && page.Contains("_resumePlaybackAfterScrub")
+            && page.Contains("OnPositionThumbDragStarted") && page.Contains("OnPositionThumbDragCompleted")
+            && page.Contains("if (args.Pointer.IsInContact) return;"),
+            "LUT 页热复用 MPV 实例防暂停闪黑，并在拖动进度条后恢复拖动前播放状态");
+        Check(xaml.Contains("x:Name=\"PreviewBackendBox\"") && xaml.Contains("Placement=\"TopEdgeAlignedLeft\"")
+            && xaml.Contains("RadioMenuFlyoutItem"),
+            "左下角预览后端选择器向上弹出，避免被窗口底部截断");
+        Check(mainWindow.Contains("UpdateTitleBarCentering") && mainWindow.Contains("t.ShowInTitleBar")
+            && page.Contains("showInTitleBar: false"),
+            "顶部导航岛居中锁定且 LUT 页即时预览/播放不再触发顶栏任务胶囊抖动");
     }
 
     // ——— 真实生成的 64³ 非单位 .cube ———
@@ -384,6 +401,33 @@ internal static class LutSplitReworkSelfTest
         byte[] identityOut = identityEngine.RenderAsync(image, width, height,
             new CubeLut(2, Identity(size: 2), "identity", Vector3.Zero, Vector3.One), 1f).GetAwaiter().GetResult();
         Check(identityEngine.GpuActive && MeanAbs(image, identityOut) < 1, "恒等 LUT 走 GPU 且输出等于原图（不误判为失败）");
+
+        // 6) 合法纯黑帧（RGB=0, A=255）+ 非恒等 LUT（黑点映射为黑）不得误杀 GPU 回退 CPU
+        byte[] pureBlack = new byte[width * height * 4];
+        for (int index = 3; index < pureBlack.Length; index += 4) pureBlack[index] = 255;
+        CubeLut slog3 = BuiltInLuts.Get(BuiltInLuts.Slog3ToRec709Id);
+        using var blackEngine = new GpuLutPreviewEngine();
+        byte[] blackOut = blackEngine.RenderAsync(pureBlack, width, height, slog3, 1f).GetAwaiter().GetResult();
+        Check(blackEngine.GpuActive && blackEngine.CpuFrameCount == 0 && blackEngine.LastFallbackReason is null,
+            "合法纯黑视频帧在 S-Log3 LUT 下保持 D3D11-GPU 不误回退 CPU");
+        byte[] colorAfterBlack = blackEngine.RenderAsync(image, width, height, slog3, 1f).GetAwaiter().GetResult();
+        Check(blackEngine.GpuActive && blackEngine.CpuFrameCount == 0 && MeanAbs(image, colorAfterBlack) > 5,
+            "纯黑帧之后继续渲染彩色帧仍走 GPU 并真实改变像素");
+
+        // 7) 全透明预乘帧在抬黑 LUT 下输出预乘全 0，不得被误判为 Dispatch 未写输出
+        byte[] transparent = new byte[width * height * 4];
+        var transparentFrame = new LutVideoFrame(transparent, width, height, 0);
+        var transparentRenderer = new LutFrameRenderer();
+        try
+        {
+            var tf = transparentRenderer.RenderAsync(transparentFrame, lut, LutPreviewSettings.Default, true, default, null, false).GetAwaiter().GetResult();
+            Check(tf.Backend == "D3D11-GPU" && transparentRenderer.LastFallbackReason is null,
+                "全透明帧预乘 BGRA 输出全 0 不误杀 GPU 回退");
+        }
+        finally
+        {
+            transparentRenderer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
     }
 
     private static byte[] TestImage(int width, int height)

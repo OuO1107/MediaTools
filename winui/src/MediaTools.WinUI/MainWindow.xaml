@@ -323,7 +323,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
 
         <!-- 左侧：品牌胶囊 + 侧栏态面包屑 -->
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <StackPanel x:Name="TitleLeftGroup" Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <Border x:Name="BrandCapsule" UseLayoutRounding="True" Height="40" Padding="6,0,16,0" CornerRadius="20" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <Button x:Name="TitleBarPaneToggleButton" Click="OnTitleBarPaneToggleClick" Style="{StaticResource StudioCapsuleToggleStyle}" AutomationProperties.Name="切换侧栏导航" AutomationProperties.AutomationId="TitleBarPaneToggleButton" ToolTipService.ToolTip="切换侧栏 / 顶部悬浮导航">

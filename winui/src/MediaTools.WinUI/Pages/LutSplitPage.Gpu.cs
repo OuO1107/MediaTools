@@ -23,6 +23,9 @@ public sealed partial class LutSplitPage
     private LutFrameLease? _cachedFrameLease => _frameCache.Owner;
     private LutVideoFrame? _cachedFrame => _cachedFrameLease?.Frame;
     private bool _lastRenderedWithSlog3Base;
+    private long _lastPlaybackTelemetryTick;
+    private string _lastRenderDisplayLabel = string.Empty;
+    private string? _lastRenderTooltip;
 
     /// <summary>清空缓存槽并释放其 owner 引用一次；若后台仍持有 loan，池会等到最后一个 loan 释放后才真正 Return。</summary>
     private void ReleaseCachedFrame()
@@ -95,7 +98,6 @@ public sealed partial class LutSplitPage
                     else ResultImage.Source = null;
                     OriginalSideImage.Source = OriginalImage.Source;
                     ResultSideImage.Source = ResultImage.Source;
-                    UpdateDeltaScope(renderedFrame.OriginalBgra, renderedFrame.PreviewBgra);
                     if (frameChanged) ApplyZoomMode();
                     UpdateWipe();
                     _cachedFrameViaMpv = _playing && _previewBackend == "mpv";
@@ -105,11 +107,24 @@ public sealed partial class LutSplitPage
                         : renderedFrame.Backend == "CPU 回退"
                             ? $"{decodeLabel} · CPU 回退"
                             : $"{decodeLabel} · {renderedFrame.Backend} LUT";
-                    RenderMsText.Text = $"{displayLabel} · {clockForUi.ElapsedMilliseconds}ms";
-                    Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(RenderMsText,
-                        rendererForUi.LastFallbackReason is string reason
-                            ? $"解码：{decodeLabel}；LUT 后处理：CPU 回退（{reason}）"
-                            : $"解码：{decodeLabel}；LUT 后处理：{renderedFrame.Backend}");
+                    long nowTick = Environment.TickCount64;
+                    bool labelChanged = !string.Equals(_lastRenderDisplayLabel, displayLabel, StringComparison.Ordinal);
+                    bool refreshTelemetry = !_playing || labelChanged || nowTick - _lastPlaybackTelemetryTick >= 100;
+                    if (refreshTelemetry)
+                    {
+                        _lastPlaybackTelemetryTick = nowTick;
+                        _lastRenderDisplayLabel = displayLabel;
+                        UpdateDeltaScope(renderedFrame.OriginalBgra, renderedFrame.PreviewBgra);
+                        RenderMsText.Text = $"{displayLabel} · {clockForUi.ElapsedMilliseconds}ms";
+                    }
+                    string tooltip = rendererForUi.LastFallbackReason is string reason
+                        ? $"解码：{decodeLabel}；LUT 后处理：CPU 回退（{reason}）"
+                        : $"解码：{decodeLabel}；LUT 后处理：{renderedFrame.Backend}";
+                    if (!string.Equals(_lastRenderTooltip, tooltip, StringComparison.Ordinal))
+                    {
+                        _lastRenderTooltip = tooltip;
+                        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(RenderMsText, tooltip);
+                    }
                     // 像素已全部发布成功，最后一步才原子转移缓存 owner；旧缓存 owner 在槽外释放一次。
                     var oldLease = deliveryForUi.TransferToCache(_frameCache);
                     if (oldLease is not null && !ReferenceEquals(oldLease, lease)) oldLease.Release();
@@ -178,11 +193,17 @@ public sealed partial class LutSplitPage
                         : renderedFrame.Backend == "CPU 回退"
                             ? $"{decodeLabel} · CPU 回退"
                             : $"{decodeLabel} · {renderedFrame.Backend} LUT";
+                    _lastRenderDisplayLabel = displayLabel;
+                    _lastPlaybackTelemetryTick = Environment.TickCount64;
                     RenderMsText.Text = $"{displayLabel} · {clockForUi.ElapsedMilliseconds}ms";
-                    Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(RenderMsText,
-                        rendererForUi.LastFallbackReason is string reason
-                            ? $"解码：{decodeLabel}；LUT 后处理：CPU 回退（{reason}）"
-                            : $"解码：{decodeLabel}；LUT 后处理：{renderedFrame.Backend}");
+                    string tooltip = rendererForUi.LastFallbackReason is string reason
+                        ? $"解码：{decodeLabel}；LUT 后处理：CPU 回退（{reason}）"
+                        : $"解码：{decodeLabel}；LUT 后处理：{renderedFrame.Backend}";
+                    if (!string.Equals(_lastRenderTooltip, tooltip, StringComparison.Ordinal))
+                    {
+                        _lastRenderTooltip = tooltip;
+                        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(RenderMsText, tooltip);
+                    }
                 }, token).ConfigureAwait(false);
             }
         }

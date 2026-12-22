@@ -418,8 +418,25 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         bool showTopNav = !_sidebarOpen && ShellRoot.ActualWidth >= (BackgroundTaskButton.Visibility == Visibility.Visible ? 960 : 780);
         CenterNavCapsule.Visibility = showTopNav ? Visibility.Visible : Visibility.Collapsed;
         BreadcrumbGroup.Visibility = _sidebarOpen && ShellRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTitleBarCentering();
         MoveNavIndicator(_currentPage, animate: false);
         UpdateTitleBarRegions();
+    }
+
+    private void UpdateTitleBarCentering()
+    {
+        if (CenterNavCapsule is null || AppTitleBar is null || TitleLeftGroup is null || TitleActions is null) return;
+        double barWidth = AppTitleBar.ActualWidth > 0 ? AppTitleBar.ActualWidth : Math.Max(0, ShellRoot.ActualWidth - 32);
+        double navWidth = CenterNavCapsule.ActualWidth > 0 ? CenterNavCapsule.ActualWidth : 394;
+        double leftWidth = TitleLeftGroup.ActualWidth > 0 ? TitleLeftGroup.ActualWidth : 140;
+        double rightWidth = TitleActions.ActualWidth > 0 ? TitleActions.ActualWidth : 260;
+        double centeredLeft = (barWidth - navWidth) / 2.0;
+        double centeredRight = (barWidth + navWidth) / 2.0;
+        bool canCenterFull = barWidth > 0 && centeredLeft >= leftWidth + 12 && centeredRight <= barWidth - rightWidth - 12;
+        int targetCol = canCenterFull ? 0 : 1;
+        int targetSpan = canCenterFull ? 3 : 1;
+        if (Grid.GetColumn(CenterNavCapsule) != targetCol) Grid.SetColumn(CenterNavCapsule, targetCol);
+        if (Grid.GetColumnSpan(CenterNavCapsule) != targetSpan) Grid.SetColumnSpan(CenterNavCapsule, targetSpan);
     }
 
     private void UpdateLayout()
@@ -500,7 +517,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
 
     private void OnShellTick(object? sender, object args)
     {
-        var tasks = Tasks.Snapshot;
+        var tasks = Tasks.Snapshot.Where(t => t.ShowInTitleBar).ToArray();
         var task = tasks.FirstOrDefault(t => t.Page != _currentPage) ?? tasks.FirstOrDefault();
         var visibility = task is null ? Visibility.Collapsed : Visibility.Visible;
         bool changed = BackgroundTaskButton.Visibility != visibility;

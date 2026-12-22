@@ -36,7 +36,7 @@ public sealed partial class MainWindow
         SetTitleBar(AppTitleBar);
         try { _nonClient = InputNonClientPointerSource.GetForWindowId(AppWindow.Id); }
         catch (Exception error) { Host.ReportRuntimeFailure("标题栏透传接口不可用，使用排除交互区的原生拖拽矩形。", error); }
-        AppTitleBar.SizeChanged += (_, _) => UpdateTitleBarRegions();
+        AppTitleBar.SizeChanged += (_, _) => { UpdateTitleBarCentering(); UpdateTitleBarRegions(); };
         AppTitleBar.LayoutUpdated += (_, _) => UpdateTitleBarRegions();
         SyncWindowCaptionState();
         StartupTrace.Mark("Studio.TitleBar.floating-capsules");
@@ -51,8 +51,10 @@ public sealed partial class MainWindow
         double scale = ShellRoot.XamlRoot.RasterizationScale;
         var bar = AppWindow.TitleBar;
         double titleHeight = CustomTitleBarHeight;
-        AppTitleBar.Height = titleHeight;
-        ShellRoot.RowDefinitions[0].Height = new GridLength(titleHeight);
+        if (AppTitleBar.Height != titleHeight) AppTitleBar.Height = titleHeight;
+        var expectedRowHeight = new GridLength(titleHeight);
+        if (!ShellRoot.RowDefinitions[0].Height.Equals(expectedRowHeight))
+            ShellRoot.RowDefinitions[0].Height = expectedRowHeight;
 
         var margin = new Thickness(16, 0, 16, 0);
         if (AppTitleBar.Margin != margin) AppTitleBar.Margin = margin;

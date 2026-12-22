@@ -3,6 +3,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -221,12 +223,73 @@ public sealed class LutFrameRenderer : IAsyncDisposable
         _pool.Return(frame.PreviewBgra);
     }
 
-    private static void ToBgra(byte[] rgba, byte[] destination, CancellationToken token)
+    private static unsafe void ToBgra(byte[] rgba, byte[] destination, CancellationToken token)
     {
         int length = rgba.Length;
-        for (int offset = 0; offset < length; offset += 4)
+        int offset = 0;
+        // 播放视频帧绝大多数像素 alpha == 255：用 AVX2/SSSE3 批量做 RGBA -> BGRA 字节重排，
+        // 碰到非 255 透明像素立即退回精确预乘，保持与原标量路径逐字节一致。
+        if (length >= 32 && Avx2.IsSupported)
         {
-            if ((offset & 0xffff) == 0) token.ThrowIfCancellationRequested();
+            Vector256<byte> shuffle = Vector256.Create(
+                (byte)2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15,
+                2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
+            Vector256<byte> alphaMask = Vector256.Create(
+                (byte)0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255,
+                0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255);
+            fixed (byte* src = rgba)
+            fixed (byte* dst = destination)
+            {
+                int vectorEnd = length & ~31;
+                for (; offset < vectorEnd; offset += 32)
+                {
+                    if ((offset & 0xffff) == 0) token.ThrowIfCancellationRequested();
+                    Vector256<byte> chunk = Avx.LoadVector256(src + offset);
+                    if (Avx2.MoveMask(Avx2.CompareEqual(Avx2.And(chunk, alphaMask), alphaMask)) == -1)
+                    {
+                        Avx.Store(dst + offset, Avx2.Shuffle(chunk, shuffle));
+                    }
+                    else
+                    {
+                        ToBgraScalar(rgba, destination, offset, offset + 32);
+                    }
+                }
+            }
+        }
+        else if (length >= 16 && Ssse3.IsSupported)
+        {
+            Vector128<byte> shuffle = Vector128.Create((byte)2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
+            Vector128<byte> alphaMask = Vector128.Create((byte)0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255);
+            fixed (byte* src = rgba)
+            fixed (byte* dst = destination)
+            {
+                int vectorEnd = length & ~15;
+                for (; offset < vectorEnd; offset += 16)
+                {
+                    if ((offset & 0xffff) == 0) token.ThrowIfCancellationRequested();
+                    Vector128<byte> chunk = Sse2.LoadVector128(src + offset);
+                    if (Sse2.MoveMask(Sse2.CompareEqual(Sse2.And(chunk, alphaMask), alphaMask)) == 0xffff)
+                    {
+                        Sse2.Store(dst + offset, Ssse3.Shuffle(chunk, shuffle));
+                    }
+                    else
+                    {
+                        ToBgraScalar(rgba, destination, offset, offset + 16);
+                    }
+                }
+            }
+        }
+        if (offset < length)
+        {
+            token.ThrowIfCancellationRequested();
+            ToBgraScalar(rgba, destination, offset, length);
+        }
+    }
+
+    private static void ToBgraScalar(byte[] rgba, byte[] destination, int start, int end)
+    {
+        for (int offset = start; offset < end; offset += 4)
+        {
             int alpha = rgba[offset + 3];
             if (alpha == 255)
             {

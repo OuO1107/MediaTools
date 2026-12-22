@@ -66,8 +66,12 @@ namespace MediaTools.WinUI.Pages
         private bool _playing;
         private LutAudioPreview? _audioPreview;
         private MpvSoftwarePlayer? _mpvPlayer;
+        private Task _activePlaybackTask = Task.CompletedTask;
         private LutBufferPool? _playbackPool;
         private bool _updatingPosition;
+        private bool _scrubbingPosition;
+        private bool _resumePlaybackAfterScrub;
+        private bool _backendFlyoutOpen;
         private long _previewVersion;
         private long _referenceVersion;
         private long _positionMilliseconds;
@@ -191,14 +195,34 @@ namespace MediaTools.WinUI.Pages
             string? path = ToolPathSettings.ResolveMpvPath(_settings.Snapshot);
             bool ready = MpvRuntimeProbe.TryLoad(path, out string reason);
             PreviewBackendStatusText.Text = ready ? "MPV 已预热 · 同进程" : "MPV 不可用 · 将自动回退 FFmpeg";
+            SyncPreviewBackendUi();
             MediaTools.Core.Logging.AppLog.Info("LUT.MPV", $"预热：ready={ready} path={path ?? "<none>"} reason={reason}");
         }
 
-        private async void OnPreviewBackendChanged(object sender, SelectionChangedEventArgs args)
+        private void SyncPreviewBackendUi()
+        {
+            if (PreviewBackendBox is null) return;
+            bool isMpv = string.Equals(_previewBackend, "mpv", StringComparison.OrdinalIgnoreCase);
+            PreviewBackendBox.Content = isMpv ? "MPV（同进程）" : "FFmpeg";
+            if (PreviewBackendMpvItem is not null) PreviewBackendMpvItem.IsChecked = isMpv;
+            if (PreviewBackendFfmpegItem is not null) PreviewBackendFfmpegItem.IsChecked = !isMpv;
+        }
+
+        private void OnPreviewBackendFlyoutOpened(object sender, object args) => _backendFlyoutOpen = true;
+        private void OnPreviewBackendFlyoutClosed(object sender, object args) => _backendFlyoutOpen = false;
+
+        private async void OnPreviewBackendMenuClick(object sender, RoutedEventArgs args)
         {
             if (_settings is null || PreviewBackendBox is null) return;
-            if (PreviewBackendBox.SelectedItem is ComboBoxItem item && item.Tag is string tag)
-                _previewBackend = tag;
+            if (sender is not FrameworkElement { Tag: string tag }) return;
+            bool wasPlaying = _playing;
+            if (string.Equals(_previewBackend, tag, StringComparison.OrdinalIgnoreCase))
+            {
+                SyncPreviewBackendUi();
+                return;
+            }
+            if (wasPlaying) PauseVideo(queuePreview: false, keepMpvAlive: tag == "mpv");
+            _previewBackend = tag;
             if (_previewBackend == "mpv")
             {
                 if (!await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "mpv"))
@@ -207,8 +231,17 @@ namespace MediaTools.WinUI.Pages
                 PreviewBackendStatusText.Text = ready && _previewBackend == "mpv" ? "MPV 已加载 · 同进程" : "MPV 不可用 · 已回退 FFmpeg";
                 if (!ready) _previewBackend = "ffmpeg";
             }
-            else PreviewBackendStatusText.Text = "FFmpeg · 外部解码进程";
-            if (_active && HasReference) QueuePreview();
+            else
+            {
+                DisposeMpvPlayer();
+                PreviewBackendStatusText.Text = "FFmpeg · 外部解码进程";
+            }
+            SyncPreviewBackendUi();
+            if (_active && HasReference)
+            {
+                if (wasPlaying && _videoReady) StartPlayback(restartFromBeginningAtEnd: false);
+                else QueuePreview();
+            }
         }
 
         private void UpdateControls()
@@ -313,7 +346,7 @@ namespace MediaTools.WinUI.Pages
             LutInfoText.Text = "正在校验…";
             try
             {
-                using var shellTask = Shell?.Tasks.Begin("lut", "校验 LUT");
+                using var shellTask = Shell?.Tasks.Begin("lut", "校验 LUT", showInTitleBar: false);
                 CubeLut cube = await Task.Run(() => CubeLut.Load(path, source.Token), source.Token);
                 source.Token.ThrowIfCancellationRequested();
                 if (version != _lutVersion || !_active) return;
@@ -760,7 +793,7 @@ namespace MediaTools.WinUI.Pages
                 && referenceVersion == _referenceVersion && !_playing;
             try
             {
-                using var shellTask = Shell?.Tasks.Begin("lut", "LUT 预览");
+                using var shellTask = Shell?.Tasks.Begin("lut", "LUT 预览", showInTitleBar: false);
                 string image = _imagePath, video = _videoPath;
                 long position = _positionMilliseconds, duration = _durationMilliseconds;
                 var cachedLease = _frameCache.Owner;
@@ -859,7 +892,7 @@ namespace MediaTools.WinUI.Pages
             _probeOperation = source;
             try
             {
-                using var shellTask = Shell?.Tasks.Begin("lut", "探测参考视频");
+                using var shellTask = Shell?.Tasks.Begin("lut", "探测参考视频", showInTitleBar: false);
                 var ffmpeg = await Task.Run(() => ToolLocator.LocateFfmpeg(tools, false), source.Token);
                 if (!ffmpeg.Found) throw new IOException("未找到 FFmpeg，请在工具设置中检查路径。");
                 var info = await LutVideoPreview.ProbeAsync(ffmpeg.Path, path, source.Token);
@@ -895,6 +928,18 @@ namespace MediaTools.WinUI.Pages
             });
         }
 
+        private void DisposeMpvPlayer()
+        {
+            MpvSoftwarePlayer? player = Interlocked.Exchange(ref _mpvPlayer, null);
+            if (player is null) return;
+            Task waitPrevious = _activePlaybackTask;
+            _ = Task.Run(async () =>
+            {
+                try { await waitPrevious.ConfigureAwait(false); } catch { }
+                try { await player.DisposeAsync().ConfigureAwait(false); } catch { }
+            });
+        }
+
         private async IAsyncEnumerable<LutVideoFrame> PlaySelectedAsync(long start, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token, LutBufferPool pool, Func<long?>? audioClock)
         {
             if (_previewBackend == "mpv")
@@ -902,22 +947,56 @@ namespace MediaTools.WinUI.Pages
                 string? mpvPath = ToolPathSettings.ResolveMpvPath(_settings.Snapshot);
                 if (!MpvRuntimeProbe.TryLoad(mpvPath, out string reason)) throw new InvalidDataException(reason);
                 LutPreviewDimensions target = ResolvePreviewDimensions();
-                MediaTools.Core.Logging.AppLog.Info("LUT.Video",
-                    $"MPV 渲染规格：{target.Width}x{target.Height} @ {_videoFps.ToString("0.###", CultureInfo.InvariantCulture)} fps，源={_videoWidth}x{_videoHeight}");
-                await using var player = MpvSoftwarePlayer.Open(mpvPath!, _videoPath, target.Width, target.Height, start, token);
-                _mpvPlayer = player;
+                MpvSoftwarePlayer? player = _mpvPlayer;
+                bool reused = player is not null && player.Matches(mpvPath!, _videoPath, target.Width, target.Height);
+                bool awaitingSeek = false;
+                long seekTargetMs = start;
+                long preSeekPosMs = 0;
+                if (!reused)
+                {
+                    if (player is not null)
+                    {
+                        _mpvPlayer = null;
+                        try { await player.DisposeAsync().ConfigureAwait(false); } catch { }
+                    }
+                    MediaTools.Core.Logging.AppLog.Info("LUT.Video",
+                        $"MPV 渲染规格：{target.Width}x{target.Height} @ {_videoFps.ToString("0.###", CultureInfo.InvariantCulture)} fps，源={_videoWidth}x{_videoHeight}");
+                    player = MpvSoftwarePlayer.Open(mpvPath!, _videoPath, target.Width, target.Height, start, token);
+                    _mpvPlayer = player;
+                }
+                else
+                {
+                    preSeekPosMs = player!.PositionMs;
+                    long tolerance = Math.Max(40, VideoStepMilliseconds * 2);
+                    if (player.EofReached || Math.Abs(preSeekPosMs - start) > tolerance)
+                    {
+                        player.Seek(start, exact: true);
+                        awaitingSeek = Math.Abs(preSeekPosMs - start) > 600;
+                    }
+                    player.Pause(false);
+                }
+
                 string lastStatus = $"MPV · hwdec-current={player.HwdecCurrent} · vo={player.VideoOutput}";
                 SetPreviewBackendStatus(lastStatus);
-                double frameIntervalMs = 1000.0 / LutPreviewSizing.NormalizeFps(_videoFps);
                 // keep-open 下 mpv 到片尾仍会保持最后一帧；接近片尾时主动收束，让外层按正常播完复位按钮并同步末帧。
                 long eofThreshold = _durationMilliseconds - Math.Max(50, VideoStepMilliseconds);
-                var clock = Stopwatch.StartNew();
-                double nextFrameDueMs = 0;
+                var seekClock = awaitingSeek ? Stopwatch.StartNew() : null;
+                bool failed = false;
                 try
                 {
                     while (!token.IsCancellationRequested)
                     {
-                        if (!player.Render()) throw new InvalidDataException("MPV render_context_render 失败。");
+                        if (!player.RenderIfReady(requireUpdate: true, out bool frameReady))
+                        {
+                            failed = true;
+                            throw new InvalidDataException("MPV render_context_render 失败。");
+                        }
+                        if (!frameReady)
+                        {
+                            if (player.EofReached && player.HasDeliveredFrame) break;
+                            await Task.Run(() => player.WaitForUpdate(15, token), token).ConfigureAwait(false);
+                            continue;
+                        }
                         string currentStatus = $"MPV · hwdec-current={player.HwdecCurrent} · vo={player.VideoOutput}";
                         if (!string.Equals(lastStatus, currentStatus, StringComparison.Ordinal))
                         {
@@ -925,16 +1004,34 @@ namespace MediaTools.WinUI.Pages
                             SetPreviewBackendStatus(currentStatus);
                         }
                         long positionMs = player.PositionMs;
+                        if (awaitingSeek)
+                        {
+                            if (Math.Abs(positionMs - seekTargetMs) <= 500 || seekClock!.ElapsedMilliseconds >= 450)
+                                awaitingSeek = false;
+                            else
+                            {
+                                await Task.Run(() => player.WaitForUpdate(10, token), token).ConfigureAwait(false);
+                                continue;
+                            }
+                        }
                         byte[] pixels = player.CopyPixels(pool);
                         yield return new LutVideoFrame(pixels, target.Width, target.Height, positionMs);
-                        if (positionMs >= eofThreshold) break;
-                        nextFrameDueMs += frameIntervalMs;
-                        double waitMs = nextFrameDueMs - clock.Elapsed.TotalMilliseconds;
-                        if (waitMs >= 1) await Task.Delay(TimeSpan.FromMilliseconds(waitMs), token).ConfigureAwait(false);
-                        else if (waitMs < -250) nextFrameDueMs = clock.Elapsed.TotalMilliseconds;
+                        if (positionMs >= eofThreshold || player.EofReached) break;
                     }
                 }
-                finally { _mpvPlayer = null; }
+                finally
+                {
+                    if (failed)
+                    {
+                        if (ReferenceEquals(_mpvPlayer, player)) _mpvPlayer = null;
+                        try { await player.DisposeAsync().ConfigureAwait(false); } catch { }
+                    }
+                    else
+                    {
+                        // 暂停或播完保留热实例并静音冻结，再次播放时毫秒级续播且不闪黑。
+                        player.Pause(true);
+                    }
+                }
                 yield break;
             }
             LutPreviewDimensions ffmpegTarget = ResolvePreviewDimensions();
@@ -956,12 +1053,22 @@ namespace MediaTools.WinUI.Pages
         private long MaximumPosition => Math.Max(0,
             _durationMilliseconds - Math.Max(3 * VideoStepMilliseconds, LutFrameExtraction.TailMarginMilliseconds));
 
-        private async void OnPlayPause(object sender, RoutedEventArgs args)
+        private void OnPlayPause(object sender, RoutedEventArgs args)
         {
             if (IsLocked || !_videoReady || _ffmpeg is null) return;
+            _scrubbingPosition = false;
+            _resumePlaybackAfterScrub = false;
             if (_playing) { PauseVideo(); return; }
+            StartPlayback(restartFromBeginningAtEnd: true);
+        }
+
+        private void StartPlayback(bool restartFromBeginningAtEnd)
+        {
+            if (IsLocked || !_videoReady || _ffmpeg is null || !_active) return;
             InvalidatePreview();
-            using var playback = CancellationTokenSource.CreateLinkedTokenSource(Shutdown);
+            CancelAndClear(ref _playbackOperation);
+            Task previousPlayback = _activePlaybackTask;
+            var playback = CancellationTokenSource.CreateLinkedTokenSource(Shutdown);
             _playbackOperation = playback;
             _playing = true;
             _previewFailure = string.Empty;
@@ -969,13 +1076,22 @@ namespace MediaTools.WinUI.Pages
             PlayPauseIcon.Symbol = Symbol.Pause;
             AutomationProperties.SetName(PlayPauseButton, "暂停参考视频并更新效果");
             UpdatePreviewVisibility();
+            _activePlaybackTask = RunPlaybackLoopAsync(playback, previousPlayback, restartFromBeginningAtEnd);
+        }
+
+        private async Task RunPlaybackLoopAsync(CancellationTokenSource playback, Task previousPlayback, bool restartFromBeginningAtEnd)
+        {
             var pool = _playbackPool ??= new LutBufferPool();
             LutAudioPreview? audio = null;
             bool loggedNoAudio = false;
             try
             {
-                using var shellTask = Shell?.Tasks.Begin("lut", "播放参考视频");
-                long start = _positionMilliseconds >= MaximumPosition ? 0 : _positionMilliseconds;
+                // 严格串行等待上一轮播放循环退出后再复用热 MPV 实例，杜绝暂停/拖动切播竞态。
+                try { await previousPlayback; } catch { }
+                playback.Token.ThrowIfCancellationRequested();
+                if (!_active || playback != _playbackOperation) return;
+                using var shellTask = Shell?.Tasks.Begin("lut", "播放参考视频", showInTitleBar: false);
+                long start = restartFromBeginningAtEnd && _positionMilliseconds >= MaximumPosition ? 0 : _positionMilliseconds;
                 await foreach (var frame in PlaySelectedAsync(start, playback.Token, pool,
                     audioClock: () => audio?.TryGetPositionMs()))
                 {
@@ -996,7 +1112,7 @@ namespace MediaTools.WinUI.Pages
                         {
                             if (_videoHasAudio)
                             {
-                                audio = LutAudioPreview.TryStart(_ffmpeg.Path, _videoPath, framePositionMs, playback.Token,
+                                audio = LutAudioPreview.TryStart(_ffmpeg!.Path, _videoPath, framePositionMs, playback.Token,
                                     message => MediaTools.Core.Logging.AppLog.Warn("LUT.Audio", message));
                                 _audioPreview = audio;
                             }
@@ -1027,6 +1143,7 @@ namespace MediaTools.WinUI.Pages
                 if (_active && playback == _playbackOperation && _previewBackend == "mpv")
                 {
                     _previewBackend = "ffmpeg";
+                    SyncPreviewBackendUi();
                     PreviewBackendStatusText.Text = "MPV 播放失败 · 已自动回退 FFmpeg";
                     MediaTools.Core.Logging.AppLog.Warn("LUT.MPV", "播放失败，自动回退 FFmpeg", error);
                     QueuePreview();
@@ -1038,21 +1155,33 @@ namespace MediaTools.WinUI.Pages
                 if (ReferenceEquals(_audioPreview, audio)) _audioPreview = null;
                 audio?.Dispose();
                 if (playback == _playbackOperation) PauseVideo();
+                playback.Dispose();
                 MediaTools.Core.Logging.AppLog.Info("LUT.Ownership", $"playback-end cacheOwner={_cachedFrameLease is not null} cacheLoanCount={_frameCache.LoanCount} cacheReplace={_frameCache.ReplaceCount} cacheClear={_frameCache.ClearCount} rent={pool.RentCount} return={pool.ReturnCount} outstanding={pool.OutstandingCount} cached={pool.CachedCount} duplicate={pool.DuplicateReturnCount}");
             }
         }
 
-        private void PauseVideo(bool queuePreview = true)
+        private void PauseVideo(bool queuePreview = true, bool keepMpvAlive = true)
         {
             var audio = Interlocked.Exchange(ref _audioPreview, null);
             if (!_playing)
             {
                 audio?.Dispose();
+                if (!keepMpvAlive) DisposeMpvPlayer();
                 return;
             }
             _playing = false;
+            if (keepMpvAlive && _mpvPlayer is { IsDisposed: false } activeMpv)
+                activeMpv.Pause(true);
             CancelAndClear(ref _playbackOperation);
+            if (!keepMpvAlive) DisposeMpvPlayer();
             audio?.Dispose();
+            // 暂停瞬间将位置对齐已渲染缓存帧，避免 PreviewAsync 仅因十余毫秒偏差再额外拉起外部 FFmpeg 抽帧。
+            if (_frameCache.Owner?.Frame is { } cached && _videoPath.Length > 0
+                && Math.Abs(cached.PositionMs - _positionMilliseconds) <= Math.Max(100, VideoStepMilliseconds * 2))
+            {
+                _positionMilliseconds = Math.Clamp(cached.PositionMs, 0, MaximumPosition);
+                SyncPosition();
+            }
             PlayPauseIcon.Symbol = Symbol.Play;
             AutomationProperties.SetName(PlayPauseButton, "播放参考视频");
             if (queuePreview) QueuePreview();
@@ -1061,9 +1190,12 @@ namespace MediaTools.WinUI.Pages
 
         private void SyncPosition()
         {
-            _updatingPosition = true;
-            PositionSlider.Value = _positionMilliseconds;
-            _updatingPosition = false;
+            if (!_scrubbingPosition)
+            {
+                _updatingPosition = true;
+                PositionSlider.Value = _positionMilliseconds;
+                _updatingPosition = false;
+            }
             UpdateTimeText();
         }
 
@@ -1076,10 +1208,77 @@ namespace MediaTools.WinUI.Pages
                 : span.ToString(@"mm\:ss\.ff", CultureInfo.InvariantCulture);
         }
 
+        private void BeginPositionScrub()
+        {
+            if (!_ready || IsLocked || !_videoReady || _scrubbingPosition) return;
+            _scrubbingPosition = true;
+            _resumePlaybackAfterScrub = _playing;
+            if (_playing) PauseVideo(queuePreview: false, keepMpvAlive: true);
+        }
+
+        private void OnPositionSliderPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+        {
+            BeginPositionScrub();
+        }
+
+        private void OnPositionSliderPointerEnded(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+        {
+            EndPositionScrub();
+        }
+
+        private void OnPositionSliderPointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+        {
+            // WinUI Slider 点击轨道并将捕获移交给内部 Thumb 时可能先发一次 PointerCaptureLost；
+            // 指针仍处于接触按压态时绝不提前结束拖拽，等真正松手或 DragCompleted 再恢复播放状态。
+            if (args.Pointer.IsInContact) return;
+            EndPositionScrub();
+        }
+
+        private void OnPositionThumbDragStarted(object sender, DragStartedEventArgs args) => BeginPositionScrub();
+        private void OnPositionThumbDragCompleted(object sender, DragCompletedEventArgs args) => EndPositionScrub();
+
+        private void EndPositionScrub()
+        {
+            if (!_scrubbingPosition) return;
+            _scrubbingPosition = false;
+            bool shouldResume = _resumePlaybackAfterScrub;
+            _resumePlaybackAfterScrub = false;
+            if (!_active || IsLocked || !_videoReady) return;
+            _positionMilliseconds = Math.Clamp((long)Math.Round(PositionSlider.Value), 0, MaximumPosition);
+            SyncPosition();
+            if (shouldResume) StartPlayback(restartFromBeginningAtEnd: false);
+            else QueuePreview();
+        }
+
         private void OnPositionChanged(object sender, RangeBaseValueChangedEventArgs args)
         {
             if (!_ready || _updatingPosition || IsLocked || !_videoReady) return;
-            SetPosition((long)Math.Round(args.NewValue));
+            long targetMs = Math.Clamp((long)Math.Round(args.NewValue), 0, MaximumPosition);
+            if (_scrubbingPosition)
+            {
+                _positionMilliseconds = targetMs;
+                UpdateTimeText();
+                return;
+            }
+            // 未经过鼠标按住（如点击轨道后迟到变更、键盘操作或 UIA RangeValue 设置）：保留拖动/跳转前的播放状态。
+            if (_playing)
+            {
+                _positionMilliseconds = targetMs;
+                UpdateTimeText();
+                if (_previewBackend == "mpv" && _mpvPlayer is { IsDisposed: false } activeMpv)
+                {
+                    activeMpv.Seek(targetMs, exact: true);
+                }
+                else
+                {
+                    PauseVideo(queuePreview: false, keepMpvAlive: true);
+                    _positionMilliseconds = targetMs;
+                    SyncPosition();
+                    StartPlayback(restartFromBeginningAtEnd: false);
+                }
+                return;
+            }
+            SetPosition(targetMs);
         }
 
         private void OnPreviousFrame(object sender, RoutedEventArgs args) => StepVideo(-1);
@@ -1103,7 +1302,10 @@ namespace MediaTools.WinUI.Pages
         private void CloseVideo()
         {
             CancelAndClear(ref _probeOperation);
-            PauseVideo(queuePreview: false);
+            _scrubbingPosition = false;
+            _resumePlaybackAfterScrub = false;
+            PauseVideo(queuePreview: false, keepMpvAlive: false);
+            DisposeMpvPlayer();
             _videoReady = false;
             _videoHasAudio = false;
             _ffmpeg = null;

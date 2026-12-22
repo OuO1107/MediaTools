@@ -416,10 +416,14 @@
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <ComboBox x:Name="PreviewBackendBox" Width="118" Height="28" MinHeight="28" FontSize="11" SelectedIndex="0" SelectionChanged="OnPreviewBackendChanged" AutomationProperties.Name="视频预览后端" AutomationProperties.AutomationId="LutPreviewBackendBox">
-                  <ComboBoxItem Content="MPV（同进程）" Tag="mpv" />
-                  <ComboBoxItem Content="FFmpeg" Tag="ffmpeg" />
-                </ComboBox>
+                <DropDownButton x:Name="PreviewBackendBox" MinWidth="136" Height="28" MinHeight="28" Padding="10,0,8,0" FontSize="11.5" Content="MPV（同进程）" AutomationProperties.Name="视频预览后端" AutomationProperties.AutomationId="LutPreviewBackendBox">
+                  <DropDownButton.Flyout>
+                    <MenuFlyout x:Name="PreviewBackendFlyout" Placement="TopEdgeAlignedLeft" Opened="OnPreviewBackendFlyoutOpened" Closed="OnPreviewBackendFlyoutClosed">
+                      <RadioMenuFlyoutItem x:Name="PreviewBackendMpvItem" Text="MPV（同进程）" GroupName="LutPreviewBackend" IsChecked="True" Tag="mpv" Click="OnPreviewBackendMenuClick" AutomationProperties.AutomationId="LutPreviewBackendMpvItem" />
+                      <RadioMenuFlyoutItem x:Name="PreviewBackendFfmpegItem" Text="FFmpeg" GroupName="LutPreviewBackend" Tag="ffmpeg" Click="OnPreviewBackendMenuClick" AutomationProperties.AutomationId="LutPreviewBackendFfmpegItem" />
+                    </MenuFlyout>
+                  </DropDownButton.Flyout>
+                </DropDownButton>
                 <TextBlock x:Name="PreviewBackendStatusText" Grid.Column="1" Text="未初始化 · 进入 LUT 页后预热" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="280" VerticalAlignment="Center" />
                 <TextBlock x:Name="RenderMsText" Grid.Column="2" Text="等待参考素材" MinWidth="102" TextAlignment="Right" TextWrapping="NoWrap" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" AutomationProperties.AutomationId="LutRenderMsText" />
               </Grid>

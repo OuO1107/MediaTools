@@ -96,6 +96,14 @@ public sealed partial class LutSplitPage
         HoldOriginalButton.PointerCaptureLost += (_, _) => ReleaseHold();
         HoldOriginalButton.PointerExited += (_, _) => { if (!HoldOriginalButton.IsPressed) ReleaseHold(); };
 
+        // 进度条拖拽全周期使用 handledEventsToo + 内部 Thumb DragStarted/DragCompleted 双重挂钩，
+        // 避免 Slider 轨道与 Thumb 之间移交捕获或吞事件导致松手后无法恢复拖动前的播放状态。
+        PositionSlider.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPositionSliderPointerPressed), true);
+        PositionSlider.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnPositionSliderPointerEnded), true);
+        PositionSlider.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(OnPositionSliderPointerEnded), true);
+        PositionSlider.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(OnPositionSliderPointerCaptureLost), true);
+        PositionSlider.Loaded += OnPositionSliderLoaded;
+
         ChromaDeltaTrack.SizeChanged += (_, _) => RefreshDeltaBarWidths();
         LumaDeltaTrack.SizeChanged += (_, _) => RefreshDeltaBarWidths();
 
@@ -112,6 +120,30 @@ public sealed partial class LutSplitPage
         };
     }
 
+    private bool _positionThumbWired;
+
+    private void OnPositionSliderLoaded(object sender, RoutedEventArgs args)
+    {
+        if (_positionThumbWired) return;
+        Thumb? thumb = FindDescendant<Thumb>(PositionSlider);
+        if (thumb is null) return;
+        _positionThumbWired = true;
+        thumb.DragStarted += OnPositionThumbDragStarted;
+        thumb.DragCompleted += OnPositionThumbDragCompleted;
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) return match;
+            if (FindDescendant<T>(child) is T nested) return nested;
+        }
+        return null;
+    }
+
     private void OnStudioUnloaded(object sender, RoutedEventArgs args) => LeaveStudioPage();
 
     private void LeaveStudioPage()
@@ -123,6 +155,9 @@ public sealed partial class LutSplitPage
             SetPreviewFullscreen(false);
             _active = false; _compare.Leave(); _wipeDragging = false; _valueDragging = null;
             _flyoutOpen = false;
+            _backendFlyoutOpen = false;
+            _scrubbingPosition = false;
+            _resumePlaybackAfterScrub = false;
             CancelAndClear(ref _flyoutAuditionDebounce);
             CancelAndClear(ref _previewDebounce);
             _navigationVersion++;
@@ -190,6 +225,7 @@ public sealed partial class LutSplitPage
     private void OnStudioKeyDown(object sender, KeyRoutedEventArgs args)
     {
         if (!_active || args.Handled || _flyoutOpen || InputFocused()) return;
+        if (_backendFlyoutOpen) return;
         if (args.Key == BackslashKey) { _compare.Hold(true); UpdatePreviewVisibility(); args.Handled = true; }
         else if (args.Key == VirtualKey.Space) { OnPlayPause(sender, args); args.Handled = true; }
         else if (args.Key is VirtualKey.Left or VirtualKey.Right) { StepVideo((args.Key == VirtualKey.Left ? -1 : 1) * (ShiftHeld ? 10 : 1)); args.Handled = true; }

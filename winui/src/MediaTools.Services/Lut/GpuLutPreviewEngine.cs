@@ -85,7 +85,7 @@ public sealed class GpuLutPreviewEngine : IDisposable
         }
     }
 
-    /// <summary>结果自检：GPU 回读必须「有像素、与输入不同（非恒等 LUT 时）、不透明」，否则视为 GPU 路径失效。</summary>
+    /// <summary>结果自检：GPU 回读必须「有像素、与输入不同（当 CPU 期望当前帧也非原图时）、不透明」，否则视为 GPU 路径失效。</summary>
     private static string? Validate(byte[] rendered, ReadOnlyMemory<byte> source, int width, int height,
         CubeLut lut, float strength, bool bgraPremultiplied, CancellationToken cancellationToken)
     {
@@ -119,25 +119,36 @@ public sealed class GpuLutPreviewEngine : IDisposable
         }
         // alpha 由引擎原样透传：只有源帧本来就不透明、回读却全透明，才是读回纹理没写。
         if (allTransparent && sourceOpaque) return "GPU 回读整帧 alpha 全为 0（读回未初始化纹理），拒绝显示假结果。";
+        byte[]? cpuExpected = null;
         if (allZero && pixels > 0 && strength > 0.001f)
         {
-            // 全 0 输出本身可能是合法调色结果（例如把整段压成黑的 LUT），
-            // 所以只在「CPU 同参数算出的画面并非全黑」时才判定 Dispatch 没写输出。
-            byte[] expected = RenderCpu(source, width, height, lut, strength, destination: null, bgraPremultiplied: false, cancellationToken);
-            for (int index = 0; index < expected.Length; index += 4)
+            // 全 0 输出本身可能是合法调色结果（例如纯黑帧、全透明帧预乘或压黑 LUT），
+            // 只在「CPU 按相同输出格式算出的画面并非全黑」时才判定 Dispatch 没写输出。
+            cpuExpected = RenderCpu(source, width, height, lut, strength, destination: null, bgraPremultiplied, cancellationToken);
+            for (int index = 0; index < cpuExpected.Length; index += 4)
             {
                 if ((index & 0x3fff) == 0) cancellationToken.ThrowIfCancellationRequested();
-                if (expected[index] != 0 || expected[index + 1] != 0 || expected[index + 2] != 0)
+                if (cpuExpected[index + rOffset] != 0 || cpuExpected[index + 1] != 0 || cpuExpected[index + bOffset] != 0)
                     return "GPU 回读整帧为全 0（Dispatch 未写输出）。";
             }
         }
         if (!identical) return null;
-        // 输出与输入逐字节相同：只有「恒等 LUT」或「强度 0」才是正确的。
+        // 输出与输入逐字节相同：先排除强度 0 与恒等 LUT；若 LUT 非恒等但当前帧恰好全部落在恒等点
+        // （如黑场淡入帧、灰场或纯黑底字幕帧），须以 CPU 同参数核算当前帧：只有 CPU 期望结果与 GPU
+        // 输出明显偏离时才说明着色器未参与计算，避免合法黑帧误杀 GPU。
         if (strength <= 0.001f) return null;
         float deviation = lut.MaxDeviationFromIdentity();
-        return deviation <= 1f / 255f
-            ? null
-            : $"GPU 输出与原图逐字节相同，但该 LUT 最大偏离 {deviation * 255:0.0}/255 —— 说明着色器没真正参与计算。";
+        if (deviation <= 1f / 255f) return null;
+        cpuExpected ??= RenderCpu(source, width, height, lut, strength, destination: null, bgraPremultiplied, cancellationToken);
+        for (int index = 0; index < cpuExpected.Length; index += 4)
+        {
+            if ((index & 0x3fff) == 0) cancellationToken.ThrowIfCancellationRequested();
+            if (Math.Abs(cpuExpected[index + rOffset] - rendered[index + rOffset]) > 2
+                || Math.Abs(cpuExpected[index + 1] - rendered[index + 1]) > 2
+                || Math.Abs(cpuExpected[index + bOffset] - rendered[index + bOffset]) > 2)
+                return $"GPU 输出与原图逐字节相同，但该 LUT 最大偏离 {deviation * 255:0.0}/255 —— 说明着色器没真正参与计算。";
+        }
+        return null;
     }
 
     private static byte[] RenderCpu(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut,

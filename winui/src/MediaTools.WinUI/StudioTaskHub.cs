@@ -51,7 +51,7 @@ internal sealed class StudioTaskHub
         return _drained.Task;
     }
 
-    internal StudioTaskHandle Begin(string page, string title)
+    internal StudioTaskHandle Begin(string page, string title, bool showInTitleBar = true)
     {
         if (!StudioPages.IsKnown(page)) throw new ArgumentException("未知页面。", nameof(page));
         lock (_gate)
@@ -59,7 +59,7 @@ internal sealed class StudioTaskHub
             if (_stopping) throw new OperationCanceledException("程序正在安全退出。", Shutdown);
             if (_installReserved) throw new InvalidOperationException("正在准备安装更新，请稍后再开始任务。");
             long id = ++_sequence;
-            _tasks.Add(id, new(id, page, title, null, string.Empty));
+            _tasks.Add(id, new(id, page, title, null, string.Empty, showInTitleBar));
             return new StudioTaskHandle(this, id);
         }
     }
@@ -100,7 +100,7 @@ internal sealed class StudioTaskHub
     }
 }
 
-internal sealed record StudioTaskSnapshot(long Id, string Page, string Title, double? Percent, string Detail);
+internal sealed record StudioTaskSnapshot(long Id, string Page, string Title, double? Percent, string Detail, bool ShowInTitleBar = true);
 
 internal sealed class StudioTaskHandle : IDisposable
 {
