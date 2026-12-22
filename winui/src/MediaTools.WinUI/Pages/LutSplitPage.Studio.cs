@@ -398,6 +398,7 @@ public sealed partial class LutSplitPage
         double bottomPad = narrow ? 20 : stacked ? 24 : 20;
         HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 12);
         WorkspaceGrid.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
+        PageFeedback.Margin = new Thickness(sidePad, 8, sidePad, 0);
 
         // 顶栏断点：窄屏时把 LUT 快切槽自然折到第二行，绝不裁切。
         HeaderGrid.WrapMiddle = narrow;

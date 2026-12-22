@@ -84,6 +84,7 @@
   <Grid x:Name="PageRoot" Padding="0" RowSpacing="0" Background="Transparent" AllowDrop="True" DragOver="OnPageDragOver" DragLeave="OnPageDragLeave" Drop="OnPageDrop" SizeChanged="OnStageSizeChanged">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
@@ -254,7 +255,7 @@
     </controls:StudioPageHeader>
 
     <!-- 主工作区：宽屏单屏撑满（零外层滚动），窄屏自动上下堆叠滚动 -->
-    <ScrollViewer x:Name="WorkspaceScroll" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="WorkspaceScroll" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
       <Grid x:Name="WorkspaceGrid" Padding="28,0,28,20" ColumnSpacing="14" RowSpacing="12">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
