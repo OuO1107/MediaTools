@@ -19,7 +19,7 @@
 在 Windows x64、PowerShell 7、.NET 10 SDK 环境中构建轻量版，发布目录与 ZIP 均在 `dist` 下，校验清单在 `evidence` 下。
 
 ```powershell
-dotnet build winui/MediaTools.WinUI.sln -c Release -p:Platform=x64 -m:1 --nologo -v minimal
+dotnet build winui/MediaTools.WinUI.sln -c Release -p:Platform=x64 --nologo -v minimal
 ./tools/package_studio_lite.ps1
 ```
 

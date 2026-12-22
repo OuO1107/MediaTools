@@ -24,5 +24,7 @@
     <!-- 既有业务源码保持原 nullable 口径；新宿主通过文件级 #nullable enable 检查。 -->
     <!-- 本树的改前备份不参与 SDK 默认输入，避免同名 .cs 被重复编译。 -->
     <DefaultItemExcludes>$(DefaultItemExcludes);**/backups/**</DefaultItemExcludes>
+      <UseSharedCompilation>true</UseSharedCompilation>
+    <BuildInParallel>true</BuildInParallel>
   </PropertyGroup>
 </Project>
