@@ -161,8 +161,10 @@ public sealed partial class LutSplitPage
         ChromaDeltaTrack.SizeChanged += (_, _) => RefreshDeltaBarWidths();
         LumaDeltaTrack.SizeChanged += (_, _) => RefreshDeltaBarWidths();
 
+        PreviewKeyDown += OnStudioPreviewKeyDown;
         KeyDown += OnStudioKeyDown;
         KeyUp += OnStudioKeyUp;
+        AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnStudioPointerReleased), true);
         Unloaded += OnStudioUnloaded;
         LostFocus += (_, _) =>
         {
@@ -276,12 +278,47 @@ public sealed partial class LutSplitPage
 
     private bool InputFocused() => StudioInputFocus.IsEditing(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject);
 
+    private void OnStudioPreviewKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != VirtualKey.Space || !_active || args.Handled || _flyoutOpen || InputFocused()) return;
+        if (_backendFlyoutOpen) return;
+        args.Handled = true;
+        OnPlayPause(sender, args);
+    }
+
+    private void OnStudioPointerReleased(object sender, PointerRoutedEventArgs args)
+    {
+        if (!_active || args.OriginalSource is not DependencyObject source) return;
+        ButtonBase? button = FindAncestorButton(source);
+        if (button is null) return;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!_active || _flyoutOpen || _backendFlyoutOpen || InputFocused()) return;
+            DependencyObject? focused = FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+            if (focused is null || (!ReferenceEquals(focused, button) && !IsDescendantOf(focused, button))) return;
+            Focus(FocusState.Programmatic);
+        });
+    }
+
+    private static ButtonBase? FindAncestorButton(DependencyObject source)
+    {
+        for (DependencyObject? current = source; current is not null; current = VisualTreeHelper.GetParent(current))
+            if (current is ButtonBase button) return button;
+        return null;
+    }
+
+    private static bool IsDescendantOf(DependencyObject candidate, DependencyObject ancestor)
+    {
+        for (DependencyObject? current = candidate; current is not null; current = VisualTreeHelper.GetParent(current))
+            if (ReferenceEquals(current, ancestor)) return true;
+        return false;
+    }
+
     private void OnStudioKeyDown(object sender, KeyRoutedEventArgs args)
     {
         if (!_active || args.Handled || _flyoutOpen || InputFocused()) return;
         if (_backendFlyoutOpen) return;
         if (args.Key == BackslashKey) { _compare.Hold(true); UpdatePreviewVisibility(); args.Handled = true; }
-        else if (args.Key == VirtualKey.Space) { OnPlayPause(sender, args); args.Handled = true; }
         else if (args.Key is VirtualKey.Left or VirtualKey.Right) { StepVideo((args.Key == VirtualKey.Left ? -1 : 1) * (ShiftHeld ? 10 : 1)); args.Handled = true; }
         else if (args.Key == VirtualKey.F) { SetPreviewFullscreen(!_previewFullscreen); args.Handled = true; }
         else if (args.Key == VirtualKey.Escape && _previewFullscreen) { SetPreviewFullscreen(false); args.Handled = true; }

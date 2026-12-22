@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -12,6 +13,15 @@ using Microsoft.Win32;
 
 namespace MediaTools.Installer
 {
+    internal sealed class AppProcessInfo
+    {
+        public int Id { get; set; }
+        public string ProcessName { get; set; }
+        public string FilePath { get; set; }
+        public bool IsMain { get; set; }
+        public bool IsBossKeyAgent { get; set; }
+    }
+
     internal sealed class InstallManifest
     {
         public string ProductName { get; set; }
@@ -406,21 +416,91 @@ namespace MediaTools.Installer
 
         internal static bool IsAppRunningInDirectory(string installDir)
         {
-            string normalizedDir = Path.GetFullPath(installDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            string targetExe = Path.Combine(normalizedDir, MainExeName);
-            foreach (Process proc in Process.GetProcessesByName("MediaTools.WinUI"))
+            return FindRunningAppProcesses(installDir).Count > 0;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, int processId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool QueryFullProcessImageNameW(IntPtr processHandle, int flags, StringBuilder exeName, ref int size);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        private static string TryGetProcessPath(Process process)
+        {
+            try
             {
-                try
-                {
-                    string file = proc.MainModule != null ? proc.MainModule.FileName : null;
-                    if (!string.IsNullOrEmpty(file)
-                        && string.Equals(Path.GetFullPath(file), targetExe, StringComparison.OrdinalIgnoreCase))
-                        return true;
-                }
-                catch { }
-                finally { proc.Dispose(); }
+                if (process.MainModule != null && !string.IsNullOrEmpty(process.MainModule.FileName))
+                    return process.MainModule.FileName;
             }
-            return false;
+            catch (Exception error)
+            {
+                if (!(error is Win32Exception || error is InvalidOperationException || error is NotSupportedException))
+                    throw;
+            }
+            IntPtr handle = IntPtr.Zero;
+            try
+            {
+                handle = OpenProcess(0x1000, false, process.Id);
+                if (handle == IntPtr.Zero) return null;
+                var buffer = new StringBuilder(1024);
+                int size = buffer.Capacity;
+                return QueryFullProcessImageNameW(handle, 0, buffer, ref size) ? buffer.ToString() : null;
+            }
+            catch (Exception error)
+            {
+                if (!(error is Win32Exception || error is InvalidOperationException || error is NotSupportedException))
+                    throw;
+                return null;
+            }
+            finally
+            {
+                if (handle != IntPtr.Zero) CloseHandle(handle);
+            }
+        }
+
+        internal static List<AppProcessInfo> FindRunningAppProcesses(string installDir)
+        {
+            if (string.IsNullOrWhiteSpace(installDir)) return new List<AppProcessInfo>();
+            string normalizedDir = Path.GetFullPath(installDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string prefix = normalizedDir + Path.DirectorySeparatorChar;
+            var found = new List<AppProcessInfo>();
+            var unidentifiedAgents = new List<AppProcessInfo>();
+            foreach (string name in new[] { "MediaTools.WinUI", "MediaTools.BossKeyAgent" })
+            {
+                foreach (Process proc in Process.GetProcessesByName(name))
+                {
+                    try
+                    {
+                        bool isMain = string.Equals(name, "MediaTools.WinUI", StringComparison.OrdinalIgnoreCase);
+                        bool isAgent = string.Equals(name, "MediaTools.BossKeyAgent", StringComparison.OrdinalIgnoreCase);
+                        string file = TryGetProcessPath(proc);
+                        if (string.IsNullOrEmpty(file))
+                        {
+                            if (isAgent)
+                                unidentifiedAgents.Add(new AppProcessInfo { Id = proc.Id, ProcessName = name, FilePath = string.Empty, IsBossKeyAgent = true });
+                            continue;
+                        }
+                        string full = Path.GetFullPath(file);
+                        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                        found.Add(new AppProcessInfo { Id = proc.Id, ProcessName = name, FilePath = full, IsMain = isMain, IsBossKeyAgent = isAgent });
+                    }
+                    catch (Exception error)
+                    {
+                        if (!(error is Win32Exception || error is InvalidOperationException || error is NotSupportedException || error is IOException || error is UnauthorizedAccessException))
+                            throw;
+                    }
+                    finally
+                    {
+                        proc.Dispose();
+                    }
+                }
+            }
+            if (found.Any(item => item.IsMain) && !found.Any(item => item.IsBossKeyAgent) && unidentifiedAgents.Count == 1)
+                found.Add(unidentifiedAgents[0]);
+            return found;
         }
 
         internal static InstallManifest ReadManifest(string path)

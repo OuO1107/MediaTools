@@ -4,6 +4,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,6 +24,8 @@ namespace MediaTools.WinUI
         private TrayApplicationIcon? _tray;
         private AccentResources? _accent;
         private int _activationPending;
+        private EventWaitHandle? _installExitEvent;
+        private int _installExitRequested;
         private readonly UISettings _uiSettings = StartupTrace.Create("App.UISettings", () => new UISettings());
         private bool _systemColorsSubscribed, _systemColorsWanted, _appearanceReady, _startupLogged;
         internal SettingsService Settings { get; }
@@ -239,6 +242,48 @@ namespace MediaTools.WinUI
             return true;
         }
 
+        internal static string BuildInstallExitEventName(string directory)
+        {
+            string normalized = Path.GetFullPath(directory)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .ToUpperInvariant();
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
+            return @"Local\MediaTools.ExitForInstall." + Convert.ToHexString(hash.AsSpan(0, 16)).ToLowerInvariant();
+        }
+
+        private void RegisterInstallExitListener()
+        {
+            try
+            {
+                string name = BuildInstallExitEventName(AppContext.BaseDirectory);
+                var signal = new EventWaitHandle(false, EventResetMode.ManualReset, name);
+                _installExitEvent = signal;
+                var thread = new Thread(() =>
+                {
+                    try
+                    {
+                        if (!signal.WaitOne()) return;
+                        if (Interlocked.Exchange(ref _installExitRequested, 1) != 0) return;
+                        StartupTrace.Mark("App.InstallExit.requested");
+                        MainWindow? window = _window;
+                        if (window is not null)
+                            window.DispatcherQueue.TryEnqueue(() => window.CloseForExit());
+                    }
+                    catch (ObjectDisposedException) { }
+                })
+                {
+                    IsBackground = true,
+                    Name = "MediaTools.InstallExit"
+                };
+                thread.Start();
+                StartupTrace.Mark("App.InstallExit.listening name=" + name);
+            }
+            catch (Exception error)
+            {
+                StartupTrace.Failure("App.InstallExit.listen", error);
+            }
+        }
+
         private void ActivatePrimaryWindow()
         {
             if (_window is not MainWindow window)
@@ -277,6 +322,7 @@ namespace MediaTools.WinUI
                     Exit();
                     return;
                 }
+                RegisterInstallExitListener();
                 // 在任何页面创建前发布原生强调色画刷与已保存界面字体；稍后重启期间不会二次改写。
                 StartupTrace.Run("App.UiFont.apply", () => UiFontRuntime.ApplyStartupFont(Resources, Settings.Snapshot.UiFontFamily));
                 if (UiFontRuntime.ActiveFallbackNotice is string fontNotice)
@@ -294,6 +340,12 @@ namespace MediaTools.WinUI
                 _window = StartupTrace.Create("App.MainWindow", () => new MainWindow());
                 StartupTrace.Run("App.SetIcon", () => _window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MediaTools.ico")));
                 _window.Closed += OnWindowClosed;
+                if (Volatile.Read(ref _installExitRequested) != 0)
+                {
+                    StartupTrace.Mark("App.InstallExit.before-show");
+                    _window.CloseForExit();
+                    return;
+                }
                 // 高对比度监听不再订阅 WinRT AccessibilitySettings（无宿主窗口时必抛 0x80070490）；
                 // 改由主窗 UI 线程按 Win32 SPI 轮询，见 MainWindow.OnAppearanceTick。
                 StartupTrace.Run("App.ApplyTheme.before-activate", ApplyTheme);
@@ -437,6 +489,8 @@ namespace MediaTools.WinUI
         {
             StartupTrace.Mark("App.WindowClosed.begin");
             UpdateSystemColorSubscription(false);
+            try { _installExitEvent?.Dispose(); } catch (ObjectDisposedException) { }
+            _installExitEvent = null;
             _tray?.Dispose();
             _tray = null;
             _window = null;

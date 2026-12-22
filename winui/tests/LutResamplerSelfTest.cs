@@ -75,7 +75,7 @@ internal static class LutResamplerSelfTest
         string props = Read(Path.Combine(root, "winui/Directory.Build.props"));
 
         // 版本号检查
-        Check(props.Contains("<VersionPrefix>1.0.93</VersionPrefix>"), "版本号已递增至 1.0.93");
+        Check(props.Contains("<VersionPrefix>1.0.94</VersionPrefix>"), "版本号已递增至 1.0.94");
 
         // 独立模块 & 不替换预览采样
         Check(resampler.Contains("public static class LutResampler") && !engine.Contains("LutResampler"),
@@ -585,7 +585,7 @@ internal static class LutResamplerSelfTest
     private static void WriteErrorReport(string path)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("# MediaTools v1.0.93 LUT 高精度重采样验证与误差报告");
+        sb.AppendLine("# MediaTools v1.0.94 LUT 高精度重采样验证与误差报告");
         sb.AppendLine();
         sb.AppendLine($"- 生成时间：{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
         sb.AppendLine($"- 验证模块：`MediaTools.Services.Lut.LutResampler` + `MediaTools.Modules.Lut.LutSplitService`");

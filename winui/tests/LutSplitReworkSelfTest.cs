@@ -81,6 +81,10 @@ internal static class LutSplitReworkSelfTest
         string page = Read(Path.Combine(pages, "LutSplitPage.xaml.cs"));
         string studio = Read(Path.Combine(pages, "LutSplitPage.Studio.cs"));
         Check(studio.Contains("StudioInputFocus.IsEditing(FocusManager.GetFocusedElement") && studio.Contains("args.Handled || _flyoutOpen || InputFocused()"), "下拉框、复合输入、弹窗和已处理键不触发局部播放");
+        Check(studio.Contains("PreviewKeyDown += OnStudioPreviewKeyDown") && studio.Contains("args.Key != VirtualKey.Space || !_active || args.Handled || _flyoutOpen || InputFocused()") && !studio.Contains("args.Key == VirtualKey.Space"),
+            "空格在页级预览阶段统一接管播放暂停，按钮收不到空格激活");
+        Check(xaml.Contains("IsTabStop=\"True\"") && studio.Contains("PointerReleasedEvent") && studio.Contains("Focus(FocusState.Programmatic)"),
+            "页根可接收焦点，鼠标点完按钮后焦点归还页面");
         Check(studio.Contains("Task.Run(() => ReadCubeDirectory") && !studio.Contains(".Take(500)"), "后台读完整 LUT 目录，支持超过五百项");
         Check(studio.Contains("2 => items.OrderByDescending(item => item.IsFavorite).ThenBy(item => item.RecentRank).ThenBy(item => item.DefaultOrder)"),
             "最近使用排序先将收藏置顶，组内再比较最近使用名次和原顺序");

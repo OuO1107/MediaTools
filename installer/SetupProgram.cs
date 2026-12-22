@@ -8,6 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Web.Script.Serialization;
@@ -110,6 +111,201 @@ namespace MediaTools.Installer
             }
             catch { }
             return 1F;
+        }
+
+        private static readonly TimeSpan RunningAppExitTimeout = TimeSpan.FromSeconds(8);
+        private static readonly TimeSpan AgentExitAfterMainTimeout = TimeSpan.FromSeconds(8);
+
+        private static bool ConfirmExitRunningApplications(IWin32Window owner)
+        {
+            float scale = GetDpiScale();
+            Func<int, int> s = delegate(int px) { return (int)Math.Round(px * scale); };
+            using (var dialog = new Form())
+            {
+                dialog.Text = "MediaTools 正在运行";
+                dialog.ClientSize = new Size(s(520), s(222));
+                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.MinimizeBox = false;
+                dialog.MaximizeBox = false;
+                dialog.ShowInTaskbar = false;
+                dialog.Font = new Font("Microsoft YaHei UI", 9.5F);
+                dialog.BackColor = Color.FromArgb(248, 249, 251);
+                var title = new Label
+                {
+                    Text = "检测到 MediaTools 正在运行",
+                    Font = new Font("Microsoft YaHei UI", 12F, FontStyle.Bold),
+                    Location = new Point(s(24), s(20)),
+                    AutoSize = true
+                };
+                var body = new Label
+                {
+                    Text = "继续安装会自动退出正在运行的主程序和老板键守护，再更新程序文件。\n\n等待超时后会先结束主程序并等待老板键守护退出；若仍无法退出，安装会中止，现有版本不会被改动。",
+                    Location = new Point(s(24), s(58)),
+                    Size = new Size(s(472), s(96))
+                };
+                var btnConfirm = new Button
+                {
+                    Text = "退出并继续安装",
+                    DialogResult = DialogResult.OK,
+                    Location = new Point(s(288), s(168)),
+                    Size = new Size(s(130), s(34)),
+                    BackColor = Color.FromArgb(20, 20, 26),
+                    ForeColor = Color.White,
+                    FlatStyle = FlatStyle.Flat
+                };
+                btnConfirm.FlatAppearance.BorderSize = 0;
+                var btnCancel = new Button
+                {
+                    Text = "取消安装",
+                    DialogResult = DialogResult.Cancel,
+                    Location = new Point(s(426), s(168)),
+                    Size = new Size(s(74), s(34))
+                };
+                dialog.Controls.AddRange(new Control[] { title, body, btnConfirm, btnCancel });
+                dialog.AcceptButton = btnConfirm;
+                dialog.CancelButton = btnCancel;
+                return dialog.ShowDialog(owner) == DialogResult.OK;
+            }
+        }
+
+        private static string BuildInstallExitEventName(string installDir)
+        {
+            string normalized = InstallHelpers.NormalizeDirectoryPath(installDir).ToUpperInvariant();
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(normalized));
+                return @"Local\MediaTools.ExitForInstall." + BitConverter.ToString(hash, 0, 16).Replace("-", "").ToLowerInvariant();
+            }
+        }
+
+        private static bool TrySignalInstallExit(string installDir, string logPath)
+        {
+            string name = BuildInstallExitEventName(installDir);
+            try
+            {
+                using (EventWaitHandle handle = EventWaitHandle.OpenExisting(name))
+                    handle.Set();
+                InstallHelpers.WriteLog(logPath, "APP_EXIT_SIGNAL name=" + name + " sent=true");
+                return true;
+            }
+            catch (WaitHandleCannotBeOpenedException)
+            {
+                InstallHelpers.WriteLog(logPath, "APP_EXIT_SIGNAL name=" + name + " sent=false reason=not-listening");
+                return false;
+            }
+            catch (Exception error)
+            {
+                if (!(error is UnauthorizedAccessException || error is IOException))
+                    throw;
+                InstallHelpers.WriteLog(logPath, "APP_EXIT_SIGNAL name=" + name + " sent=false error=" + error.Message);
+                return false;
+            }
+        }
+
+        private static List<AppProcessInfo> FilterLiveProcesses(List<AppProcessInfo> snapshot)
+        {
+            var live = new List<AppProcessInfo>();
+            foreach (AppProcessInfo item in snapshot)
+            {
+                bool found = false;
+                foreach (Process process in Process.GetProcessesByName(item.ProcessName))
+                {
+                    try
+                    {
+                        if (process.Id == item.Id) { found = true; break; }
+                    }
+                    finally { process.Dispose(); }
+                }
+                if (found) live.Add(item);
+            }
+            return live;
+        }
+
+        private static string DescribeProcesses(List<AppProcessInfo> processes)
+        {
+            return string.Join(" ", processes.Select(p => (p.IsMain ? "main" : p.IsBossKeyAgent ? "agent" : "app") + ":" + p.Id).ToArray());
+        }
+
+        private static void AssertNoTransactionResidue(string installDir, string logPath)
+        {
+            if (!Directory.Exists(installDir)) return;
+            foreach (string probe in Directory.GetFileSystemEntries(installDir, ".mt-*"))
+            {
+                string name = Path.GetFileName(probe);
+                if (name.StartsWith(".mt-stage-", StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith(".mt-backup-", StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith(".mt-txn-", StringComparison.OrdinalIgnoreCase))
+                {
+                    InstallHelpers.WriteLog(logPath, "APP_EXIT_RESIDUE path=" + probe);
+                    throw new InvalidOperationException("检测到既存安装事务残留，已中止安装且未改动现有版本：" + probe);
+                }
+            }
+        }
+
+        private static void StopRunningApplicationsForInstall(Options opts, Action<int, string> report)
+        {
+            string installDir = InstallHelpers.NormalizeDirectoryPath(opts.InstallDir);
+            List<AppProcessInfo> running = InstallHelpers.FindRunningAppProcesses(installDir);
+            if (running.Count == 0) return;
+
+            InstallHelpers.WriteLog(opts.LogPath, "APP_EXIT_BEGIN " + DescribeProcesses(running));
+            bool signaled = TrySignalInstallExit(installDir, opts.LogPath);
+            if (report != null)
+                report(2, signaled ? "正在等待主程序和老板键守护自动退出…" : "正在等待 MediaTools 主程序退出…");
+
+            DateTime deadline = DateTime.UtcNow + RunningAppExitTimeout;
+            while (DateTime.UtcNow < deadline)
+            {
+                running = FilterLiveProcesses(running);
+                if (running.Count == 0) break;
+                Thread.Sleep(150);
+            }
+            running = FilterLiveProcesses(running);
+
+            if (running.Count > 0)
+            {
+                InstallHelpers.WriteLog(opts.LogPath, "APP_EXIT_TIMEOUT " + DescribeProcesses(running));
+                List<AppProcessInfo> main = running.Where(item => item.IsMain).ToList();
+                if (main.Count > 0)
+                {
+                    if (report != null) report(3, "主程序未在时限内响应，正在结束主程序并等待老板键恢复…");
+                    foreach (AppProcessInfo item in main)
+                    {
+                        try
+                        {
+                            using (Process process = Process.GetProcessById(item.Id))
+                            {
+                                process.Kill();
+                                process.WaitForExit(5000);
+                            }
+                            InstallHelpers.WriteLog(opts.LogPath, "APP_EXIT_KILL_MAIN pid=" + item.Id);
+                        }
+                        catch (Exception error)
+                        {
+                            if (!(error is ArgumentException || error is InvalidOperationException || error is System.ComponentModel.Win32Exception || error is NotSupportedException))
+                                throw;
+                            InstallHelpers.WriteLog(opts.LogPath, "APP_EXIT_KILL_MAIN_FAILED pid=" + item.Id + " error=" + error.Message);
+                        }
+                    }
+                    DateTime agentDeadline = DateTime.UtcNow + AgentExitAfterMainTimeout;
+                    while (DateTime.UtcNow < agentDeadline)
+                    {
+                        running = FilterLiveProcesses(running);
+                        if (!running.Any(item => item.IsBossKeyAgent)) break;
+                        Thread.Sleep(150);
+                    }
+                }
+            }
+
+            running = FilterLiveProcesses(running);
+            if (running.Count > 0)
+            {
+                InstallHelpers.WriteLog(opts.LogPath, "APP_EXIT_UNCONFIRMED " + DescribeProcesses(running));
+                throw new InvalidOperationException("等待 MediaTools 退出超时，主程序或老板键守护仍在运行。已中止安装，现有版本未改动；请检查后重试。");
+            }
+            AssertNoTransactionResidue(installDir, opts.LogPath);
+            InstallHelpers.WriteLog(opts.LogPath, "APP_EXIT_CONFIRMED");
         }
 
         private static int RunSetupGui(Options opts, string version)
@@ -276,6 +472,22 @@ namespace MediaTools.Installer
                     opts.CreateStartMenuShortcut = chkStartMenu.Checked;
                     opts.NoLaunch = !chkLaunch.Checked;
 
+                    bool hasRunning = false;
+                    try
+                    {
+                        hasRunning = InstallHelpers.FindRunningAppProcesses(InstallHelpers.NormalizeDirectoryPath(opts.InstallDir)).Count > 0;
+                    }
+                    catch (Exception error)
+                    {
+                        if (!(error is ArgumentException || error is IOException || error is NotSupportedException || error is System.ComponentModel.Win32Exception))
+                            throw;
+                    }
+                    if (hasRunning && !ConfirmExitRunningApplications(form))
+                    {
+                        status.Text = "已取消安装，现有版本未被改动。";
+                        return;
+                    }
+
                     btnInstall.Enabled = false;
                     btnBrowse.Enabled = false;
                     txtDir.Enabled = false;
@@ -288,6 +500,14 @@ namespace MediaTools.Installer
                     {
                         InstallManifest manifest = await Task.Run(delegate
                         {
+                            StopRunningApplicationsForInstall(opts, delegate(int pct, string msg)
+                            {
+                                form.BeginInvoke((Action)delegate
+                                {
+                                    progress.Value = Math.Max(0, Math.Min(100, pct));
+                                    status.Text = msg;
+                                });
+                            });
                             return ExecuteInstall(opts, version, delegate(int pct, string msg)
                             {
                                 form.BeginInvoke((Action)delegate
