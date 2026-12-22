@@ -221,6 +221,8 @@ namespace MediaTools.WinUI
                 {
                     AppActivationArguments activation = current.GetActivatedEventArgs()
                         ?? throw new InvalidOperationException("系统未提供本次应用启动参数。");
+                    // 把本次由用户点击带来的前台权限转交主实例，托盘隐藏时才能真正置前。
+                    AllowSetForegroundWindow(primary.ProcessId);
                     await primary.RedirectActivationToAsync(activation);
                     StartupTrace.Mark("App.SingleInstance.redirected");
                 }
@@ -245,12 +247,17 @@ namespace MediaTools.WinUI
                 return;
             }
 
-            window.DispatcherQueue.TryEnqueue(() =>
+            bool queued = window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () =>
             {
-                window.AppWindow.Show(true);
-                window.Activate();
+                StartupTrace.Mark("App.SingleInstance.activated");
+                window.ShowFromTray();
             });
+            if (!queued)
+                StartupTrace.Failure("App.SingleInstance.activate", new InvalidOperationException("主窗口调度队列已关闭。"));
         }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(uint processId);
 
         protected override async void OnLaunched(LaunchActivatedEventArgs args)
         {
@@ -291,7 +298,6 @@ namespace MediaTools.WinUI
                 // 改由主窗 UI 线程按 Win32 SPI 轮询，见 MainWindow.OnAppearanceTick。
                 StartupTrace.Run("App.ApplyTheme.before-activate", ApplyTheme);
                 StartupTrace.Run("App.Activate", () => _window.ShowAtStartup());
-                if (Interlocked.Exchange(ref _activationPending, 0) != 0) ActivatePrimaryWindow();
                 // 托盘在主窗 Show/Activate 之后创建：此前消息窗/通知区宿主都没就绪；失败按退避重试。
                 if (SafeMode.Has("no-tray"))
                 {
@@ -302,6 +308,7 @@ namespace MediaTools.WinUI
                 bool noStartHidden = Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--no-start-hidden", StringComparison.OrdinalIgnoreCase));
                 if (!noStartHidden && ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs()))
                     StartupTrace.Run("App.StartHidden", () => _window.AppWindow.Hide());
+                if (Interlocked.Exchange(ref _activationPending, 0) != 0) ActivatePrimaryWindow();
                 LogStartup();
                 StartupTrace.Mark("App.OnLaunched.end");
             }

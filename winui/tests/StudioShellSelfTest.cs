@@ -311,6 +311,11 @@ internal static class StudioShellSelfTest
         int activateAt = app.IndexOf("App.Activate", StringComparison.Ordinal);
         int trayAt = app.IndexOf("App.TrayApplicationIcon", StringComparison.Ordinal);
         Check(activateAt > 0 && trayAt > activateAt, "日志 托盘创建移到主窗 Activate 之后");
+        Check(app.Contains("primary.Activated += (_, _) => ActivatePrimaryWindow();", StringComparison.Ordinal)
+            && app.Contains("AllowSetForegroundWindow(primary.ProcessId);", StringComparison.Ordinal)
+            && app.Contains("window.ShowFromTray();", StringComparison.Ordinal)
+            && shell.Contains("SetForegroundWindow(handle);", StringComparison.Ordinal),
+            "再次启动经单实例转发复用托盘恢复并置前主窗口");
         Check(tray.Contains("ExtractAssociatedIcon", StringComparison.Ordinal)
             && tray.Contains("if (!File.Exists(path)) continue;", StringComparison.Ordinal),
             "日志 托盘图标多重兜底，不再依赖固定 .ico");
@@ -339,6 +344,11 @@ internal static class StudioShellSelfTest
             "日志 打开目录改用 explorer.exe 且路径不存在时给准确提示");
         XDocument bossKeyPage = XDocument.Load(Path.Combine(root, @"winui\src\MediaTools.WinUI\Pages\BossKeyPage.xaml"));
         XNamespace xamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
+        string bossKeyCode = Source(root, @"winui\src\MediaTools.WinUI\Pages\BossKeyPage.xaml.cs");
+        Check(bossKeyCode.Contains("OnWindowPickerItemClick", StringComparison.Ordinal)
+            && !bossKeyCode.Contains("WindowPickerList.SelectedItems", StringComparison.Ordinal)
+            && !bossKeyCode.Contains("OnWindowPickerSelectionChanged", StringComparison.Ordinal),
+            "老板键选择器点击原地更新勾选，不再回写 SelectedItems");
         foreach (string name in new[] { "PresetNameBox", "SavePresetButton", "RenamePresetButton", "DeletePresetButton" })
         {
             XElement? control = bossKeyPage.Root!.DescendantsAndSelf()
@@ -461,7 +471,9 @@ internal static class StudioShellSelfTest
             "启动时在创建 MainWindow 前应用字体");
         Check(mainCode.Contains("Task<bool> RequestRestartAsync()", StringComparison.Ordinal)
             && mainCode.Contains("--wait-relaunch", StringComparison.Ordinal), "主窗支持安全等待父进程退出的重启交接");
-        Check(launcher.Contains("--wait-relaunch", StringComparison.Ordinal), "启动器支持 --wait-relaunch 防止双实例");
+        Check(launcher.Contains("--wait-relaunch", StringComparison.Ordinal)
+            && !launcher.Contains("Process.GetProcessesByName(\"MediaTools.WinUI\")", StringComparison.Ordinal),
+            "启动器支持 --wait-relaunch 并交由 WinUI 单实例转发唤醒");
         Check(tokens.Contains("StudioMonoFontFamily", StringComparison.Ordinal)
             && !tokens.Contains("x:Key=\"SymbolThemeFontFamily\"", StringComparison.Ordinal), "未覆盖图标字体且保留等宽字体");
     }

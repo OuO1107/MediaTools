@@ -14,6 +14,24 @@
     </Style>
     <DataTemplate x:Key="BossKeyPresetTemplate"><ToggleButton Content="{Binding Name}" Tag="{Binding Id}" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnSelectPreset" Style="{StaticResource BossKeyPresetStyle}" AutomationProperties.AutomationId="{Binding AutomationId}" AutomationProperties.Name="{Binding Name}" /></DataTemplate>
     <Style x:Key="BossKeyTargetContainerStyle" TargetType="ListViewItem"><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0,0,0,7" /><Setter Property="MinHeight" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style>
+    <ControlTemplate x:Key="BossKeyPickerCheckTemplate" TargetType="ToggleButton">
+      <Grid Width="16" Height="16" Background="Transparent">
+        <VisualStateManager.VisualStateGroups>
+          <VisualStateGroup x:Name="CheckStates">
+            <VisualState x:Name="Checked">
+              <VisualState.Setters>
+                <Setter Target="SelectionBox.Background" Value="{ThemeResource StudioAccentBrush}" />
+                <Setter Target="SelectionTick.Visibility" Value="Visible" />
+              </VisualState.Setters>
+            </VisualState>
+            <VisualState x:Name="Unchecked" />
+            <VisualState x:Name="Indeterminate" />
+          </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Border x:Name="SelectionBox" CornerRadius="4" BorderBrush="{ThemeResource StudioBorderStrongBrush}" BorderThickness="1" />
+        <FontIcon x:Name="SelectionTick" Glyph="&#xE73E;" FontSize="10" Foreground="{ThemeResource StudioTextOnAccentBrush}" Visibility="Collapsed" />
+      </Grid>
+    </ControlTemplate>
     <DataTemplate x:Key="BossKeyWindowTemplate">
       <Border Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="11,9">
         <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="30" /><ColumnDefinition Width="*" /><ColumnDefinition Width="24" /></Grid.ColumnDefinitions>
@@ -113,9 +131,19 @@
       <ContentDialog.Resources><Thickness x:Key="ContentDialogPadding">0</Thickness><x:Double x:Key="ContentDialogMinWidth">560</x:Double><x:Double x:Key="ContentDialogMaxWidth">560</x:Double></ContentDialog.Resources>
       <Grid x:Name="PickerContent" MinWidth="280" MaxWidth="560"><Grid.RowDefinitions><RowDefinition Height="50" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <Border BorderThickness="0,0,0,1" BorderBrush="{ThemeResource StudioBorderBrush}" Padding="16,0"><Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><FontIcon Glyph="&#xE737;" FontSize="16" Foreground="{ThemeResource StudioTextTertiaryBrush}" /><TextBox x:Name="WindowSearchBox" Grid.Column="1" PlaceholderText="搜索窗口或进程名，点击勾选可多选…" TextChanged="OnWindowSearchChanged" FontSize="14" BorderThickness="0" Background="Transparent" VerticalAlignment="Center" AutomationProperties.AutomationId="BossKeyWindowSearchBox" /><controls:StudioSegmentBar Grid.Column="2"><ToggleButton x:Name="PickerSortSelectedButton" Content="已选置顶" Tag="selected" IsChecked="True" Click="OnPickerSortModeClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="BossKeyPickerSortSelected" /><ToggleButton x:Name="PickerSortProcessButton" Content="按进程分组" Tag="process" Click="OnPickerSortModeClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="BossKeyPickerSortProcess" /></controls:StudioSegmentBar></Grid></Border>
-        <ListView x:Name="WindowPickerList" Grid.Row="1" SelectionMode="Multiple" IsMultiSelectCheckBoxEnabled="False" ContainerContentChanging="OnPickerContainerChanging" Padding="6" MaxHeight="340" SelectionChanged="OnWindowPickerSelectionChanged" HorizontalContentAlignment="Stretch" AutomationProperties.Name="多选目标窗口" AutomationProperties.AutomationId="BossKeyWindowPickerList">
-          <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListViewItem"><Grid Padding="10,0" ColumnSpacing="11" Background="Transparent"><Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="SelectionStates"><VisualState x:Name="Unselected"/><VisualState x:Name="Selected"><VisualState.Setters><Setter Target="SelectionBox.Background" Value="{ThemeResource StudioAccentBrush}"/><Setter Target="SelectionTick.Visibility" Value="Visible"/></VisualState.Setters></VisualState><VisualState x:Name="SelectedUnfocused"><VisualState.Setters><Setter Target="SelectionBox.Background" Value="{ThemeResource StudioAccentBrush}"/><Setter Target="SelectionTick.Visibility" Value="Visible"/></VisualState.Setters></VisualState></VisualStateGroup></VisualStateManager.VisualStateGroups><Border x:Name="SelectionBox" Width="16" Height="16" CornerRadius="4" BorderBrush="{ThemeResource StudioBorderStrongBrush}" BorderThickness="1" VerticalAlignment="Center"><FontIcon x:Name="SelectionTick" Glyph="&#xE73E;" FontSize="10" Foreground="{ThemeResource StudioTextOnAccentBrush}" Visibility="Collapsed"/></Border><ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="Stretch"/></Grid></ControlTemplate></Setter.Value></Setter></Style></ListView.ItemContainerStyle>
-          <ListView.ItemTemplate><DataTemplate><Grid ColumnSpacing="11" Padding="0,9"><Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><Border Width="24" Height="24" CornerRadius="6" Background="{ThemeResource StudioAccentBrush}"><Grid><FontIcon x:Name="WindowIconPlaceholder" Glyph="&#xE737;" FontSize="11" Foreground="{ThemeResource StudioTextOnAccentBrush}" /><Image Width="24" Height="24" Stretch="UniformToFill" DataContextChanged="OnWindowIconChanged" Loaded="OnWindowIconLoaded" /></Grid></Border><TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" /><Border Grid.Column="2" Padding="6,2" CornerRadius="4" Background="{ThemeResource StudioSurfaceInsetBrush}" VerticalAlignment="Center"><TextBlock Text="{Binding ProcessName}" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" /></Border></Grid></DataTemplate></ListView.ItemTemplate>
+        <ListView x:Name="WindowPickerList" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnWindowPickerItemClick" Padding="6" MaxHeight="340" HorizontalContentAlignment="Stretch" AutomationProperties.Name="多选目标窗口" AutomationProperties.AutomationId="BossKeyWindowPickerList">
+          <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0,0,0,2" /><Setter Property="MinHeight" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListView.ItemContainerStyle>
+          <ListView.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnSpacing="10" Padding="10,8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="16" /><ColumnDefinition Width="24" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <ToggleButton Grid.Column="0" Width="16" Height="16" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" IsHitTestVisible="False" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" IsChecked="{Binding IsSelected, Mode=OneWay}" Template="{StaticResource BossKeyPickerCheckTemplate}" />
+                <Border Grid.Column="1" Width="24" Height="24" VerticalAlignment="Center"><Grid><FontIcon x:Name="WindowIconPlaceholder" Glyph="&#xE737;" FontSize="13" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" /><Image Width="24" Height="24" Stretch="Uniform" DataContext="{Binding Binding}" DataContextChanged="OnWindowIconChanged" Loaded="OnWindowIconLoaded" /></Grid></Border>
+                <TextBlock Grid.Column="2" Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Border Grid.Column="3" Padding="6,2" CornerRadius="4" Background="{ThemeResource StudioSurfaceInsetBrush}" VerticalAlignment="Center"><TextBlock Text="{Binding ProcessName}" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" /></Border>
+              </Grid>
+            </DataTemplate>
+          </ListView.ItemTemplate>
         </ListView>
         <Border Grid.Row="2" Padding="14,10" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource StudioBorderBrush}" Background="{ThemeResource StudioSurfaceCardBrush}">
           <Grid ColumnSpacing="8">

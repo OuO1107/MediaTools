@@ -3,6 +3,7 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.ComponentModel;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage;
@@ -50,7 +51,7 @@ namespace MediaTools.WinUI.Pages
         private BossKeyBinding[] _displayedBindings = Array.Empty<BossKeyBinding>();
         private readonly HashSet<string> _pickerSelection = new(StringComparer.Ordinal);
         private readonly HashSet<string> _pickerPinnedIds = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _pickerVisibleIds = new(StringComparer.Ordinal);
+        private WindowPickerItem[] _pickerItems = Array.Empty<WindowPickerItem>();
         private string _pickerSortMode = "selected";
         private BossKeyBinding[] _pickerCandidates = Array.Empty<BossKeyBinding>();
         private BossKeyBinding[] _pickerOffline = Array.Empty<BossKeyBinding>();
@@ -433,7 +434,7 @@ namespace MediaTools.WinUI.Pages
                 _pickerRoots.Clear();
                 _existingPopups.Clear();
                 _pickerSelection.Clear();
-                _pickerVisibleIds.Clear();
+                _pickerItems = Array.Empty<WindowPickerItem>();
                 _pickerCandidates = _pickerOffline = Array.Empty<BossKeyBinding>();
                 WindowPickerList.ItemsSource = null;
             }
@@ -744,19 +745,16 @@ namespace MediaTools.WinUI.Pages
                         .ThenBy(b => b.ProcessName, StringComparer.OrdinalIgnoreCase)
                         .ThenBy(b => b.Title, StringComparer.OrdinalIgnoreCase)
                         .ToArray();
-                if (WindowPickerList.ItemsSource is BossKeyBinding[] previous && previous.SequenceEqual(visible))
+                if (_pickerItems.Select(item => item.Binding).SequenceEqual(visible))
                 {
                     UpdatePickerCount();
                     return;
                 }
-                _pickerVisibleIds.Clear();
-                foreach (BossKeyBinding binding in visible) _pickerVisibleIds.Add(binding.Id);
-                WindowPickerList.ItemsSource = visible;
+                _pickerItems = visible.Select(binding => new WindowPickerItem(binding, _pickerSelection.Contains(binding.Id))).ToArray();
+                WindowPickerList.ItemsSource = _pickerItems;
                 StudioAutomationIds.Hook(WindowPickerList, "BossCandidate",
-                    item => item is BossKeyBinding binding ? StudioAutomationIds.ForWindow("Window", binding) : null,
-                    item => item is BossKeyBinding binding ? binding.Title : null);
-                foreach (BossKeyBinding binding in (BossKeyBinding[])WindowPickerList.ItemsSource)
-                    if (_pickerSelection.Contains(binding.Id)) WindowPickerList.SelectedItems.Add(binding);
+                    item => item is WindowPickerItem candidate ? StudioAutomationIds.ForWindow("Window", candidate.Binding) : null,
+                    item => item is WindowPickerItem candidate ? candidate.Title : null);
                 UpdatePickerCount();
             }
             finally { _updatingPicker = false; }
@@ -820,31 +818,20 @@ namespace MediaTools.WinUI.Pages
             await Task.Delay(90);
             if (_pickerDialogOpen && version == _filterVersion) RefreshPicker();
         }
-        private void OnPickerContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+        private void OnWindowPickerItemClick(object sender, ItemClickEventArgs args)
         {
-            if (!args.InRecycleQueue && args.Item is BossKeyBinding binding && args.ItemContainer is ListViewItem row)
-                row.IsSelected = _pickerSelection.Contains(binding.Id);
-        }
-        private void OnWindowPickerSelectionChanged(object sender, SelectionChangedEventArgs args)
-        {
-            if (_updatingPicker || !_pickerDialogOpen) return;
-            _updatingPicker = true;
-            try
+            if (!_pickerDialogOpen || args.ClickedItem is not WindowPickerItem item) return;
+            bool selected = !_pickerSelection.Contains(item.Id);
+            if (selected && _pickerSelection.Count >= BossKeyPacket.MaximumBindings)
             {
-                // 迟到的移除事件不能覆盖当前筛选下已重新选中的行。
-                foreach (BossKeyBinding binding in args.RemovedItems)
-                    if (_pickerVisibleIds.Contains(binding.Id) && !WindowPickerList.SelectedItems.Contains(binding))
-                        _pickerSelection.Remove(binding.Id);
-                foreach (var binding in args.AddedItems.OfType<BossKeyBinding>().ToArray())
-                {
-                    if (!_pickerVisibleIds.Contains(binding.Id) || !WindowPickerList.SelectedItems.Contains(binding)) continue;
-                    if (_pickerSelection.Count >= BossKeyPacket.MaximumBindings && !_pickerSelection.Contains(binding.Id))
-                        WindowPickerList.SelectedItems.Remove(binding);
-                    else _pickerSelection.Add(binding.Id);
-                }
+                item.IsSelected = false;
                 UpdatePickerCount();
+                return;
             }
-            finally { _updatingPicker = false; }
+            if (selected) _pickerSelection.Add(item.Id);
+            else _pickerSelection.Remove(item.Id);
+            item.IsSelected = selected;
+            UpdatePickerCount();
         }
         private void UpdatePickerCount()
         {
@@ -859,12 +846,14 @@ namespace MediaTools.WinUI.Pages
         private void OnClearOffline(object sender, RoutedEventArgs args)
         {
             foreach (var item in _pickerOffline) _pickerSelection.Remove(item.Id);
+            foreach (WindowPickerItem item in _pickerItems)
+                item.IsSelected = _pickerSelection.Contains(item.Id);
             UpdatePickerCount();
         }
         private void OnClearWindowSelection(object sender, RoutedEventArgs args)
         {
             _pickerSelection.Clear();
-            WindowPickerList.SelectedItems.Clear();
+            foreach (WindowPickerItem item in _pickerItems) item.IsSelected = false;
             UpdatePickerCount();
         }
         private void OnWindowPickerCompleted(object sender, RoutedEventArgs args)
@@ -1018,6 +1007,35 @@ namespace MediaTools.WinUI.Pages
                     + $" 写入错误：0x{error.HResult:X8}。", InfoBarSeverity.Error);
             }
             });
+        }
+
+        private sealed class WindowPickerItem : INotifyPropertyChanged
+        {
+            private bool _isSelected;
+
+            public WindowPickerItem(BossKeyBinding binding, bool isSelected)
+            {
+                Binding = binding;
+                _isSelected = isSelected;
+            }
+
+            public BossKeyBinding Binding { get; }
+            public string Id => Binding.Id;
+            public string Title => Binding.Title;
+            public string ProcessName => Binding.ProcessName;
+
+            public bool IsSelected
+            {
+                get => _isSelected;
+                set
+                {
+                    if (_isSelected == value) return;
+                    _isSelected = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+                }
+            }
+
+            public event PropertyChangedEventHandler? PropertyChanged;
         }
     }
 }

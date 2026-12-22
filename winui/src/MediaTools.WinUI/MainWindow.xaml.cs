@@ -766,6 +766,8 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         AppWindow.Show();
         if (AppWindow.Presenter is OverlappedPresenter presenter && presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
         Activate();
+        nint handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (handle != 0) SetForegroundWindow(handle);
     }
     private void OnClosed(object sender, WindowEventArgs args)
     {
@@ -782,4 +784,5 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         _renderDiagnostics?.Dispose(); _renderDiagnostics = null;
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
 }

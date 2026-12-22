@@ -69,7 +69,23 @@ def inspect():
                           "PickerDoneButton": "OnWindowPickerCompleted", "PickerCancelButton": "OnWindowPickerCancelled"}.items():
         require(nodes[name].get("Click") == handler and ("void " + handler + "(") in code, "选择器接线错误 " + name)
         actions[name] = handler
-    require(nodes["WindowPickerList"].get("SelectionMode") == "Multiple", "选择器应支持多选")
+    picker = nodes["WindowPickerList"]
+    require(picker.get("SelectionMode") == "None" and picker.get("IsItemClickEnabled") == "True"
+            and picker.get("ItemClick") == "OnWindowPickerItemClick",
+            "选择器应走轻量 ItemClick 多选，避免 SelectedItems 回写卡顿")
+    require("SelectionChanged" not in picker.attrib and "ContainerContentChanging" not in picker.attrib,
+            "选择器不再依赖 SelectionChanged 或容器回收时回写选择状态")
+    item_template = picker.find(P + "ListView.ItemTemplate")
+    require(item_template is not None and item_template.find(P + "DataTemplate") is not None, "选择器缺少行模板")
+    icon_borders = [node for node in item_template.iter(P + "Border") if node.get("Width") == "24" and node.get("Height") == "24"]
+    require(icon_borders, "选择器缺少窗口图标容器")
+    require(all("AccentBrush" not in (node.get("Background") or "") for node in icon_borders),
+            "选择器窗口图标不得使用强调色背景")
+    require("WindowPickerItem" in code and "OnWindowPickerItemClick" in code and "item.IsSelected = selected" in code,
+            "选择器应使用独立勾选状态模型原地更新")
+    require("WindowPickerList.SelectedItems" not in code and "OnWindowPickerSelectionChanged" not in code
+            and "OnPickerContainerChanging" not in code,
+            "选择器不得回写 SelectedItems 或在容器回收时触发选择事件")
     home = (PAGE_CS.parent / "HomePage.xaml.cs").read_text(encoding="utf-8-sig")
     require("HeaderStatus.Text = state.Summary" in code and "BossState.Text = boss.Summary" in home, "首页和页头应共用状态映射")
     for condition in ("BossKeyTargets.ResolveAll", "BossKeyPacket.MaximumBindings", "BossKeyPacket.ValidateBindings(selected)",

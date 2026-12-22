@@ -139,31 +139,14 @@ internal static class StudioLauncher
         catch (ArgumentException) { }
         catch (InvalidOperationException) { }
 
-        bool testIsolation = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"));
         var forward = new System.Collections.Generic.List<string>();
         for (int i = 3; i < args.Length; i++)
         {
-            if (args[i].StartsWith("--studio-test-root=", StringComparison.OrdinalIgnoreCase)) testIsolation = true;
             forward.Add(args[i]);
         }
 
-        // 确保单实例键释放完毕，且非隔离模式下绝不启动第二个重复进程。
+        // 留出单实例键释放窗口；即使已有进程也交给 WinUI 的单实例转发负责唤醒主窗口。
         System.Threading.Thread.Sleep(150);
-        if (!testIsolation)
-        {
-            string expectedPath = Path.GetFullPath(appExe);
-            foreach (var proc in Process.GetProcessesByName("MediaTools.WinUI"))
-            {
-                try
-                {
-                    string file = proc.MainModule != null ? proc.MainModule.FileName : null;
-                    if (!string.IsNullOrEmpty(file) && string.Equals(Path.GetFullPath(file), expectedPath, StringComparison.OrdinalIgnoreCase))
-                        return 0;
-                }
-                catch { }
-                finally { proc.Dispose(); }
-            }
-        }
 
         var argBuilder = new System.Text.StringBuilder();
         for (int i = 0; i < forward.Count; i++)
