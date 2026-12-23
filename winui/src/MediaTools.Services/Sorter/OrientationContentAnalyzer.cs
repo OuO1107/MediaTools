@@ -21,6 +21,7 @@ namespace MediaTools.Modules.Sorter
 
     internal sealed class OrientationContentAnalyzer : IDisposable
     {
+        private const int FrameBytes = 3 * 384 * 384;
         private const int MaxInferenceBatch = 8;
         private const int BatchCoalesceMilliseconds = 3;
         private static readonly object SharedSessionGate = new();
@@ -66,7 +67,8 @@ namespace MediaTools.Modules.Sorter
                 new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        internal OrientationContentResult Detect(string path, double durationSeconds, Func<bool>? isCancelled, bool? expectedRawSideways = null)
+        internal OrientationContentResult Detect(string path, double durationSeconds, Func<bool>? isCancelled,
+            bool? expectedRawSideways = null, int? widthHint = null, int? heightHint = null)
         {
             int framesUsed = 0;
             try
@@ -83,17 +85,23 @@ namespace MediaTools.Modules.Sorter
                     durationSeconds = ProbeDuration(path, isCancelled);
                 if (!double.IsFinite(durationSeconds) || durationSeconds <= 0)
                     return Unavailable("视频时长不可用，无法定位抽帧；请检查媒资容器和解码工具配置。");
-                OrientationPrediction first = PredictFrame(path, durationSeconds, 0.5, isCancelled, ref framesUsed);
+                int decoderThreads = SelectDecoderThreads(widthHint, heightHint);
+                OrientationPrediction first = PredictFrame(path, durationSeconds, 0.5, decoderThreads, isCancelled, ref framesUsed);
                 bool firstSideways = first.Decision == OrientationDecision.Vertical;
                 bool conflictsMetadata = expectedRawSideways.HasValue
                     && first.Decision is OrientationDecision.Horizontal or OrientationDecision.Vertical
                     && firstSideways != expectedRawSideways.Value;
                 bool needsDeepCheck = first.Confidence < 0.92 || conflictsMetadata;
-                OrientationPrediction prediction = !needsDeepCheck ? first
-                    : OnnxOrientationClassifier.Vote(first,
-                        PredictFrame(path, durationSeconds, 0.2, isCancelled, ref framesUsed),
-                        PredictFrame(path, durationSeconds, 0.8, isCancelled, ref framesUsed),
-                        forceVote: conflictsMetadata);
+                OrientationPrediction prediction;
+                if (!needsDeepCheck)
+                {
+                    prediction = first;
+                }
+                else
+                {
+                    var (second, third) = PredictDeepFrames(path, durationSeconds, decoderThreads, isCancelled, ref framesUsed);
+                    prediction = OnnxOrientationClassifier.Vote(first, second, third, forceVote: conflictsMetadata);
+                }
                 int rotation = Array.IndexOf(prediction.Probabilities, prediction.Probabilities.Max()) * 90;
                 bool? sideways = prediction.Decision == OrientationDecision.Review ? null
                     : prediction.Decision == OrientationDecision.Vertical;
@@ -217,18 +225,56 @@ namespace MediaTools.Modules.Sorter
                 && double.IsFinite(duration) && duration > 0;
         }
 
-        private OrientationPrediction PredictFrame(string path, double duration, double fraction, Func<bool>? isCancelled, ref int framesUsed)
+        internal static int SelectDecoderThreads(int? widthHint, int? heightHint)
         {
-            byte[] rgb = ExtractFrame(path, duration, fraction, isCancelled);
+            bool isLarge = (widthHint ?? 0) >= 2560 || (heightHint ?? 0) >= 2560;
+            return Math.Clamp(isLarge ? 4 : 2, 1, Environment.ProcessorCount);
+        }
+
+        private OrientationPrediction PredictFrame(string path, double duration, double fraction, int decoderThreads,
+            Func<bool>? isCancelled, ref int framesUsed)
+        {
+            byte[] rgb = ExtractFrame(path, duration, fraction, decoderThreads, isCancelled);
             framesUsed++; // 只统计实际取到的完整帧；后续投票失败也保留已完成的抽帧数。
+            float[] normalized = NormalizeRgb(rgb);
+            if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+            return PredictNormalized(normalized, isCancelled);
+        }
+
+        private (OrientationPrediction Second, OrientationPrediction Third) PredictDeepFrames(
+            string path, double duration, int decoderThreads, Func<bool>? isCancelled, ref int framesUsed)
+        {
+#if MEDIATOOLS_BUNDLED_MEDIA
+            if (_inProcessExtractor is not null)
+            {
+                return (PredictFrame(path, duration, 0.2, decoderThreads, isCancelled, ref framesUsed),
+                    PredictFrame(path, duration, 0.8, decoderThreads, isCancelled, ref framesUsed));
+            }
+#endif
+            if (TryReadTwoFrames(path, duration * 0.2, duration * 0.8, decoderThreads, isCancelled, out byte[] pairRgb))
+            {
+                framesUsed += 2;
+                float[] normA = NormalizeRgb(pairRgb.AsSpan(0, FrameBytes));
+                if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+                OrientationPrediction second = PredictNormalized(normA, isCancelled);
+                float[] normB = NormalizeRgb(pairRgb.AsSpan(FrameBytes, FrameBytes));
+                if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+                OrientationPrediction third = PredictNormalized(normB, isCancelled);
+                return (second, third);
+            }
+            return (PredictFrame(path, duration, 0.2, decoderThreads, isCancelled, ref framesUsed),
+                PredictFrame(path, duration, 0.8, decoderThreads, isCancelled, ref framesUsed));
+        }
+
+        private static float[] NormalizeRgb(ReadOnlySpan<byte> rgb)
+        {
             var normalized = new float[rgb.Length];
             float[] means = { 0.485f, 0.456f, 0.406f };
             float[] deviations = { 0.229f, 0.224f, 0.225f };
             for (int pixel = 0; pixel < 384 * 384; pixel++)
                 for (int channel = 0; channel < 3; channel++)
                     normalized[channel * 384 * 384 + pixel] = (rgb[pixel * 3 + channel] / 255f - means[channel]) / deviations[channel];
-            if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
-            return PredictNormalized(normalized, isCancelled);
+            return normalized;
         }
 
         private OrientationPrediction PredictNormalized(float[] normalized, Func<bool>? isCancelled)
@@ -325,7 +371,7 @@ namespace MediaTools.Modules.Sorter
             }
         }
 
-        private byte[] ExtractFrame(string path, double duration, double fraction, Func<bool>? isCancelled)
+        private byte[] ExtractFrame(string path, double duration, double fraction, int decoderThreads, Func<bool>? isCancelled)
         {
 #if MEDIATOOLS_BUNDLED_MEDIA
             FastKeyframeExtractor? extractor = _inProcessExtractor;
@@ -339,7 +385,7 @@ namespace MediaTools.Modules.Sorter
                 }
             }
 #endif
-            return ReadFrame(path, duration * fraction, isCancelled);
+            return ReadFrame(path, duration * fraction, decoderThreads, isCancelled);
         }
 
         private static (OnnxOrientationClassifier Classifier, bool Reused) AcquireClassifier(
@@ -380,18 +426,20 @@ namespace MediaTools.Modules.Sorter
             }
         }
 
-        private byte[] ReadFrame(string path, double seconds, Func<bool>? isCancelled)
+        private byte[] ReadFrame(string path, double seconds, int decoderThreads, Func<bool>? isCancelled)
         {
             if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
             while (!_extractThrottle.Wait(50))
                 if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
             try
             {
-                // 快路：缩减探测并只解关键帧，配合 -threads 1 避免多进程线程争抢（17 条真片实测 252→161ms，准确率 17/17 一致）。
-                if (TryReadFrameCore(path, seconds, fastFlags: true, isCancelled, out byte[] rgb, out _))
+                // 快路：-noaccurate_seek + -thread_type slice + 输入端 -threads + -fps_mode passthrough，
+                // 避免默认 CFR dup 触发多解下一关键帧及帧级线程排队。12.32GB 10bit 4:2:2 真片实测 4K 1025->346ms、1080p 241->122ms。
+                // 不启用 -discard nokey（实测反慢 +56..+339ms），也不盲开硬解（RTX 3060 无 10bit 4:2:2 硬解，d3d11va 静默回退反慢 3–4x）。
+                if (TryReadFrameCore(path, seconds, fastFlags: true, decoderThreads, isCancelled, out byte[] rgb, out _))
                     return rgb;
-                // 若极端编码/短片在快路下未取到帧，自动回退原有安全参数，不降低兼容性。
-                if (TryReadFrameCore(path, seconds, fastFlags: false, isCancelled, out rgb, out string error))
+                // 若极端编码/旧版 FFmpeg（<5.1 无 -fps_mode）未取到帧，自动回退原有安全参数，不降低兼容性。
+                if (TryReadFrameCore(path, seconds, fastFlags: false, decoderThreads, isCancelled, out rgb, out string error))
                     return rgb;
                 throw new IOException("FFmpeg 抽帧失败：" + error);
             }
@@ -401,10 +449,88 @@ namespace MediaTools.Modules.Sorter
             }
         }
 
-        private bool TryReadFrameCore(string path, double seconds, bool fastFlags, Func<bool>? isCancelled,
+        private bool TryReadTwoFrames(string path, double firstSeconds, double secondSeconds, int decoderThreads,
+            Func<bool>? isCancelled, out byte[] pairRgb)
+        {
+            pairRgb = new byte[FrameBytes * 2];
+            if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+            while (!_extractThrottle.Wait(50))
+                if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+            try
+            {
+                var start = new ProcessStartInfo(_options.FfmpegPath)
+                {
+                    UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                OrientationFileSafety.RestrictIsolatedProcess(start);
+                start.ArgumentList.Add("-hide_banner");
+                start.ArgumentList.Add("-v");
+                start.ArgumentList.Add("error");
+                start.ArgumentList.Add("-nostdin");
+                foreach (double seconds in new[] { firstSeconds, secondSeconds })
+                {
+                    AppendFastInputArgs(start.ArgumentList, decoderThreads);
+                    start.ArgumentList.Add("-ss");
+                    start.ArgumentList.Add(seconds.ToString("0.######", CultureInfo.InvariantCulture));
+                    start.ArgumentList.Add("-noautorotate");
+                    start.ArgumentList.Add("-i");
+                    start.ArgumentList.Add(path);
+                }
+                start.ArgumentList.Add("-filter_complex");
+                start.ArgumentList.Add("[0:v:0]trim=end_frame=1,scale=416:416:flags=fast_bilinear,crop=384:384[a];"
+                    + "[1:v:0]trim=end_frame=1,scale=416:416:flags=fast_bilinear,crop=384:384[b];[a][b]concat=n=2:v=1:a=0");
+                start.ArgumentList.Add("-an"); start.ArgumentList.Add("-sn"); start.ArgumentList.Add("-dn");
+                start.ArgumentList.Add("-fps_mode"); start.ArgumentList.Add("passthrough");
+                start.ArgumentList.Add("-frames:v"); start.ArgumentList.Add("2");
+                start.ArgumentList.Add("-pix_fmt"); start.ArgumentList.Add("rgb24");
+                start.ArgumentList.Add("-f"); start.ArgumentList.Add("rawvideo");
+                start.ArgumentList.Add("pipe:1");
+                using var process = Process.Start(start) ?? throw new IOException("无法启动 FFmpeg。");
+                var output = process.StandardOutput.BaseStream.ReadExactlyAsync(pairRgb).AsTask();
+                var errorTask = process.StandardError.ReadToEndAsync();
+                var timer = Stopwatch.StartNew();
+                while (!process.WaitForExit(50))
+                {
+                    bool cancelled = isCancelled?.Invoke() == true;
+                    if (!cancelled && timer.ElapsedMilliseconds < 20000) continue;
+                    try { process.Kill(true); } catch (InvalidOperationException) { }
+                    if (!process.WaitForExit(3000)) throw new IOException("FFmpeg 停止后未能确认退出。");
+                    if (cancelled) throw new OperationCanceledException();
+                    return false;
+                }
+                _ = errorTask.GetAwaiter().GetResult();
+                if (process.ExitCode != 0) return false;
+                try { output.GetAwaiter().GetResult(); return true; }
+                catch (EndOfStreamException) { return false; }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) when (!MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                return false;
+            }
+            finally
+            {
+                _extractThrottle.Release();
+            }
+        }
+
+        internal static void AppendFastInputArgs(IList<string> args, int decoderThreads)
+        {
+            args.Add("-probesize"); args.Add("32768");
+            args.Add("-analyzeduration"); args.Add("0");
+            args.Add("-noaccurate_seek");
+            args.Add("-threads"); args.Add(Math.Max(1, decoderThreads).ToString(CultureInfo.InvariantCulture));
+            args.Add("-thread_type"); args.Add("slice");
+            args.Add("-flags2"); args.Add("fast");
+            args.Add("-skip_loop_filter"); args.Add("all");
+            args.Add("-skip_frame"); args.Add("nokey");
+        }
+
+        private bool TryReadFrameCore(string path, double seconds, bool fastFlags, int decoderThreads, Func<bool>? isCancelled,
             out byte[] rgb, out string stderr)
         {
-            rgb = new byte[3 * 384 * 384];
+            rgb = new byte[FrameBytes];
             stderr = string.Empty;
             if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
             var start = new ProcessStartInfo(_options.FfmpegPath)
@@ -417,14 +543,7 @@ namespace MediaTools.Modules.Sorter
             start.ArgumentList.Add("-v");
             start.ArgumentList.Add("error");
             start.ArgumentList.Add("-nostdin");
-            if (fastFlags)
-            {
-                start.ArgumentList.Add("-probesize"); start.ArgumentList.Add("32768");
-                start.ArgumentList.Add("-analyzeduration"); start.ArgumentList.Add("0");
-                start.ArgumentList.Add("-flags2"); start.ArgumentList.Add("fast");
-                start.ArgumentList.Add("-skip_loop_filter"); start.ArgumentList.Add("all");
-                start.ArgumentList.Add("-skip_frame"); start.ArgumentList.Add("nokey");
-            }
+            if (fastFlags) AppendFastInputArgs(start.ArgumentList, decoderThreads);
             start.ArgumentList.Add("-ss");
             start.ArgumentList.Add(seconds.ToString("0.######", CultureInfo.InvariantCulture));
             start.ArgumentList.Add("-noautorotate");
@@ -432,6 +551,7 @@ namespace MediaTools.Modules.Sorter
             start.ArgumentList.Add(path);
             start.ArgumentList.Add("-map"); start.ArgumentList.Add("0:v:0");
             start.ArgumentList.Add("-an"); start.ArgumentList.Add("-sn"); start.ArgumentList.Add("-dn");
+            if (fastFlags) { start.ArgumentList.Add("-fps_mode"); start.ArgumentList.Add("passthrough"); }
             start.ArgumentList.Add("-frames:v"); start.ArgumentList.Add("1");
             start.ArgumentList.Add("-vf");
             start.ArgumentList.Add(fastFlags

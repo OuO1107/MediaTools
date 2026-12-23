@@ -41,7 +41,7 @@ public sealed class OrientationResultCache
 {
     public const string FileName = "orientation-results-cache.json";
     public const int CurrentSchemaVersion = 1;
-    public const string PolicyVersion = "accurate_v2";
+    public const string PolicyVersion = "accurate_v3";
     private const int MaxEntries = 20000;
 
     private readonly object _gate = new();

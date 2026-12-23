@@ -395,7 +395,8 @@ namespace MediaTools.Modules.Sorter
                         bool? expectedRawSideways = plan.Category is "horizontal" or "vertical" && plan.Rotation is 0 or 90 or 180 or 270
                             ? plan.Rotation is 90 or 270
                             : null;
-                        OrientationContentResult content = analyzer.Detect(source, metadata.DurationSeconds, isCancelled, expectedRawSideways);
+                        OrientationContentResult content = analyzer.Detect(source, metadata.DurationSeconds, isCancelled,
+                            expectedRawSideways, plan.Width, plan.Height);
                         plan.VisualMilliseconds = visualTimer.Elapsed.TotalMilliseconds;
                         plan.FramesUsed = content.FramesUsed;
                         plan.VisualRotation = content.Rotation; plan.VisualScore = Math.Round(content.Score, 2);
