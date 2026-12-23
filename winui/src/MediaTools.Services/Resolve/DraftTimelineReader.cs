@@ -385,7 +385,7 @@ public sealed class Stage4Timeline
         try
         {
             if (!File.Exists(file)) return false;
-            using var document = JsonDocument.Parse(Stage4DraftReader.Read(file).Text);
+            using var document = JsonDocument.Parse(Stage4DraftReader.Read(file).Text, new JsonDocumentOptions { MaxDepth = 1024 });
             return TryCanvas(document.RootElement, key, out text);
         }
         catch (Stage4DraftReadException) { return false; }
@@ -494,7 +494,7 @@ public sealed class Stage4Timeline
             minSpeed = min;
             maxSpeed = max;
         }
-        return true;
+        return pointCount > 0 || name.Length > 0;
     }
 
     private static void TryAddTransitionDetail(Stage4Timeline result, string lane, double start, double duration, string clipName, JsonElement transition)

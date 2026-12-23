@@ -728,7 +728,10 @@ public static class AssetParserSelfTest
     private static void ToolCatalog()
     {
         IReadOnlyList<MediaToolDefinition> tools = MediaDependencies.Catalog;
-        Check(tools.Count == 4, "工具卡清单包含独立视频工具、方向模型和推理库");
+        Check(tools.Count == 5
+            && new[] { "ffmpeg", "ffprobe", "orientation-model", "mpv", "onnx-runtime" }
+                .All(id => tools.Any(tool => string.Equals(tool.Id, id, StringComparison.OrdinalIgnoreCase))),
+            "工具卡清单包含独立视频工具、MPV、方向模型和推理库（共 5 项）");
         Check(tools.All(tool => !string.IsNullOrWhiteSpace(tool.Version) && Uri.IsWellFormedUriString(tool.DownloadUrl, UriKind.Absolute)
             && Uri.IsWellFormedUriString(tool.OfficialUrl, UriKind.Absolute) && tool.FileSha256.Length == 64), "每项工具均有版本、地址、官网和 SHA-256");
         Check(tools.Single(tool => tool.Id == "ffmpeg").ByteRangeLength > 0

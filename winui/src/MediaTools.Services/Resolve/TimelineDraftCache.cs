@@ -65,8 +65,9 @@ public sealed class TimelineDraftCache
     {
         if (string.IsNullOrWhiteSpace(rootPath)) return string.Empty;
         string trimmed = rootPath.Trim();
-        // 复合多根键（以 '|' 分隔）已逐段归一化，不再交给 Path.GetFullPath。
-        if (trimmed.Contains('|')) return trimmed;
+        // 复合多根键（以 '|' 分隔）逐段归一化并去重，不直接交给 Path.GetFullPath。
+        if (trimmed.Contains('|'))
+            return NormalizeRootsKey(trimmed.Split('|', StringSplitOptions.RemoveEmptyEntries));
         try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(trimmed)); }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
         { return trimmed; }
@@ -159,12 +160,12 @@ public sealed class TimelineDraftCache
             DurationMicroseconds: timeline.DurationMicroseconds,
             Fps: timeline.Fps,
             Resolution: timeline.Resolution,
-            ClipCount: timeline.Clips.Count,
-            FlagCount: timeline.Flags.Count,
-            SpeedCount: timeline.Speeds.Count,
-            TransitionCount: timeline.Transitions.Count,
-            EffectCount: timeline.Effects.Count,
-            KeyframeCount: timeline.Keyframes.Count,
+            ClipCount: timeline.DisplayClipCount,
+            FlagCount: timeline.DisplayFlagCount,
+            SpeedCount: timeline.IsSummaryOnly ? timeline.CachedSpeedCount : timeline.Speeds.Count,
+            TransitionCount: timeline.IsSummaryOnly ? timeline.CachedTransitionCount : timeline.Transitions.Count,
+            EffectCount: timeline.IsSummaryOnly ? timeline.CachedEffectCount : timeline.Effects.Count,
+            KeyframeCount: timeline.IsSummaryOnly ? timeline.CachedKeyframeCount : timeline.Keyframes.Count,
             HasExportableSegment: timeline.HasExportableSegment,
             ThumbnailPath: thumbnailPath);
     }

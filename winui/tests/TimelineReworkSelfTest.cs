@@ -386,9 +386,9 @@ internal static class TimelineReworkSelfTest
             "时间线页包含不挡操作的后台刷新小字提示");
         string timelineCs = File.ReadAllText(Path.Combine(pages, "TimelinePage.xaml.cs"));
         Check(timelineCs.Contains("_draftCache.LoadForRoot", StringComparison.Ordinal)
-            && timelineCs.Contains("private bool IsLocked => IsBusy || _scanning || _selecting || _opening || Shutdown.IsCancellationRequested;", StringComparison.Ordinal)
+            && timelineCs.Contains("private bool IsLocked => IsBusy || _scanning || _selecting || _opening || _verifyingBeforeConvert || Shutdown.IsCancellationRequested;", StringComparison.Ordinal)
             && timelineCs.Contains("!selectedDisplay.MatchesDisk(diskLen, diskTicks)", StringComparison.Ordinal),
-            "时间线页缓存优先渲染、后台刷新不锁操作且转换前单稿校验最新");
+            "时间线页缓存优先渲染、后台刷新不锁操作且转换前单稿校验加锁");
         Check(timelineStudio.Contains("ObservableCollection<DraftEntry>", StringComparison.Ordinal)
             && timelineStudio.Contains("SyncVisibleDrafts", StringComparison.Ordinal)
             && timelineStudio.Contains("ReconcileDraftsInPlace", StringComparison.Ordinal),
@@ -467,6 +467,15 @@ internal static class TimelineReworkSelfTest
             && cachedDisplay.StatusBadgeText == display.StatusBadgeText,
             "缓存恢复完整列表摘要且可筛选/可转换");
 
+        // 4b. 摘要态再次回写缓存不得清零 ClipCount / FlagCount / SpeedCount 等计数
+        TimelineDraftCacheEntry resaved = cachedDisplay.ToCacheEntry();
+        Check(resaved.ClipCount == 1 && resaved.FlagCount == display.Timeline.Flags.Count
+            && resaved.SpeedCount == 1 && resaved.HasExportableSegment,
+            "摘要态 ToCacheEntry 保留原计数不归零");
+        var fallbackDisp = Stage4DraftDisplay.CreateFallback(draft, "磁盘读取失败");
+        Check(fallbackDisp.HasError && fallbackDisp.ErrorMessage == "磁盘读取失败",
+            "CreateFallback 错误摘要通过 ErrorMessage 暴露不为空");
+
         // 5. mtime + size 失效判定（不做全量哈希）
         Check(TimelineDraftCache.TryStat(draftFile, out long len1, out long ticks1), "读取草稿文件状态");
         Check(TimelineDraftCache.MatchesFile(loadedEntries[0], len1, ticks1), "未变动时 mtime+size 命中缓存");
@@ -525,6 +534,8 @@ internal static class TimelineReworkSelfTest
             "两路径均不存在时返回空列表触发手动引导");
         string multiKey = TimelineDraftCache.NormalizeRootsKey(new[] { customRootA, customRootB, customRootA + Path.DirectorySeparatorChar });
         Check(multiKey.Split('|').Length == 2, "多根缓存键去重且保留优先级");
+        Check(TimelineDraftCache.NormalizeRoot(customRootA + Path.DirectorySeparatorChar + "|" + customRootB + Path.DirectorySeparatorChar) == multiKey,
+            "NormalizeRoot 对多根复合键逐段归一化");
         Check(cache.SaveForRoot(multiKey, new[] { cachedDisplay.ToCacheEntry() })
             && cache.LoadForRoot(multiKey).Count == 1, "多根复合缓存键存取一致");
     }
@@ -683,6 +694,25 @@ internal static class TimelineReworkSelfTest
         Check(items.Count == parsed.DetailCount && items.Count == 10, $"明细列表项总数应为 10（实际 {items.Count}）");
         Check(items.Select(i => i.Kind).Distinct().Order().SequenceEqual(new[] { "effect", "keyframe", "speed", "transition" }),
             "明细列表包含全部 4 类拆解维度");
+
+        // 空 curve_speed 占位对象（name 为空且无控制点）不得误报为曲线变速
+        string emptyCurveJson = """
+        {
+          "fps": 30,
+          "duration": 2000000,
+          "materials": {
+            "videos": [ { "id": "v1", "name": "常速镜头", "path": "a.mp4" } ],
+            "speeds": [ { "id": "sp_empty", "type": "speed", "speed": 1.0, "curve_speed": { "name": "", "speed_points": [] } } ]
+          },
+          "tracks": [
+            { "type": "video", "segments": [ { "material_id": "v1", "target_timerange": { "start": 0, "duration": 2000000 }, "extra_material_refs": [ "sp_empty" ] } ] }
+          ]
+        }
+        """;
+        using var emptyCurveDoc = JsonDocument.Parse(emptyCurveJson);
+        Stage4Timeline emptyCurveParsed = Stage4Timeline.Parse(emptyCurveDoc.RootElement);
+        Check(emptyCurveParsed.Speeds.Count == 0 && emptyCurveParsed.Flags.Count == 0,
+            "空 curve_speed 占位不误判为曲线变速");
     }
 
     private static string? FindServicesResolveFile(string name)

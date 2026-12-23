@@ -35,6 +35,7 @@ namespace MediaTools.WinUI.Pages
         private readonly TimelineDraftCache _draftCache = new();
         private bool _scanning;
         private bool _converting;
+        private bool _verifyingBeforeConvert;
         private bool _selecting;
         private bool _opening;
         private bool _isActive;
@@ -42,6 +43,7 @@ namespace MediaTools.WinUI.Pages
         private string _resultOutput = string.Empty;
         private string? _pendingDraft;
         private List<string>? _pendingRoots;
+        private List<string> _activeRoots = new();
         private string _activeCacheRoot = string.Empty;
         private long _scanVersion;
         private bool _canvasResourcesSubscribed;
@@ -49,8 +51,8 @@ namespace MediaTools.WinUI.Pages
         private long _operationVersion;
         private CancellationToken Shutdown => Shell?.Tasks.Shutdown ?? CancellationToken.None;
         private bool IsBusy => _cancellation is not null;
-        // 后台缓存刷新不挡搜索/选择/筛选/排序/转换，只有无缓存首次扫描（_scanning）才锁操作。
-        private bool IsLocked => IsBusy || _scanning || _selecting || _opening || Shutdown.IsCancellationRequested;
+        // 后台缓存刷新不挡搜索/选择/筛选/排序/转换，只有无缓存首次扫描（_scanning）或转换前单稿校验才锁操作。
+        private bool IsLocked => IsBusy || _scanning || _selecting || _opening || _verifyingBeforeConvert || Shutdown.IsCancellationRequested;
 
         public TimelinePage()
         {
@@ -274,8 +276,16 @@ namespace MediaTools.WinUI.Pages
 
         private async void OnScan(object sender, RoutedEventArgs args)
         {
-            // 显式点「扫描」= 用户要求重新发现，绕过结果缓存。
-            if (!IsLocked) await DiscoverAsync(RootPathBox.Text, true);
+            // 显式点「扫描」= 用户要求重新发现，绕过结果缓存；若根目录未手动改动，保留多根组合原地刷新。
+            if (IsLocked) return;
+            string currentInput = TimelineDraftCache.NormalizeRoot(RootPathBox.Text);
+            if (_activeRoots.Count > 1
+                && string.Equals(currentInput, TimelineDraftCache.NormalizeRoot(_activeRoots[0]), StringComparison.OrdinalIgnoreCase))
+            {
+                await DiscoverRootsAsync(_activeRoots.ToArray(), refresh: true, persistRoot: false);
+                return;
+            }
+            await DiscoverAsync(RootPathBox.Text, true);
         }
 
         /// <summary>
@@ -316,6 +326,7 @@ namespace MediaTools.WinUI.Pages
 
             string primaryRoot = fullRoots[0];
             string normalizedRoot = TimelineDraftCache.NormalizeRootsKey(fullRoots);
+            _activeRoots = new List<string>(fullRoots);
             bool sameRootDisplayed = _drafts.Count > 0
                 && string.Equals(_activeCacheRoot, normalizedRoot, StringComparison.OrdinalIgnoreCase);
 
@@ -366,9 +377,9 @@ namespace MediaTools.WinUI.Pages
                 foreach (var entry in cachedEntries)
                     if (!string.IsNullOrWhiteSpace(entry.JsonPath))
                         cacheSnapshot[entry.JsonPath] = entry;
-                // 也合并内存里已存在的条目元数据，避免连续刷新时重复解析未变动草稿。
+                // 内存已有更新/完整解析的条目优先覆盖磁盘旧快照，避免回退旧错或丢明细统计。
                 foreach (var mem in _drafts.OfType<Stage4DraftDisplay>())
-                    if (mem.FileLength >= 0 && !cacheSnapshot.ContainsKey(mem.JsonPath))
+                    if (mem.FileLength >= 0 && (!cacheSnapshot.ContainsKey(mem.JsonPath) || !mem.IsFromCache))
                         cacheSnapshot[mem.JsonPath] = mem.ToCacheEntry();
 
                 var result = await Task.Run(() =>
@@ -404,6 +415,11 @@ namespace MediaTools.WinUI.Pages
                                     && !(refresh && cached.HasError))
                                 {
                                     // mtime + size 未变：直接复用缓存摘要，不重读草稿、不重调解密 DLL。
+                                    string? thumb = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                                        ? null
+                                        : (!string.IsNullOrEmpty(cached.ThumbnailPath) && File.Exists(cached.ThumbnailPath)
+                                            ? cached.ThumbnailPath
+                                            : Stage4DraftDisplay.FindCover(draft));
                                     display = Stage4DraftDisplay.CreateFromCache(cached with
                                     {
                                         Title = draft.Title,
@@ -412,7 +428,8 @@ namespace MediaTools.WinUI.Pages
                                         OutputDirectory = draft.OutputDirectory,
                                         Subtitle = draft.Subtitle,
                                         IsSubTimeline = draft.IsSubTimeline,
-                                        Modified = draft.Modified
+                                        Modified = draft.Modified,
+                                        ThumbnailPath = thumb
                                     });
                                     reused++;
                                 }
@@ -449,6 +466,8 @@ namespace MediaTools.WinUI.Pages
                 var selectedBefore = DraftList.SelectedItem as Stage4DraftDisplay;
                 long prevLen = selectedBefore?.FileLength ?? -1;
                 long prevTicks = selectedBefore?.LastWriteTimeUtcTicks ?? 0;
+                bool prevHasError = selectedBefore?.HasError ?? false;
+                string prevError = selectedBefore?.ErrorMessage ?? string.Empty;
 
                 // 原地合并：新增出现、改动刷新、删除消失，不整页闪烁重排。
                 ReconcileDraftsInPlace(result.freshList);
@@ -463,11 +482,13 @@ namespace MediaTools.WinUI.Pages
                 else if (hasCacheView && !IsBusy)
                     StatusText.Text = $"已更新：{_drafts.Count} 条（复用缓存 {result.reused}，重扫 {result.reparsed}）。";
 
-                // 仅当当前选中草稿的文件元数据变化时，才刷新右侧时间线预览，避免打断用户。
+                // 当前选中草稿的文件元数据或可读状态变化时刷新右侧时间线预览，未变不打断用户。
                 if (hasCacheView && DraftList.SelectedItem is Stage4DraftDisplay selectedAfter
                     && !string.IsNullOrEmpty(selectedPath)
                     && string.Equals(selectedAfter.JsonPath, selectedPath, StringComparison.OrdinalIgnoreCase)
-                    && (selectedAfter.FileLength != prevLen || selectedAfter.LastWriteTimeUtcTicks != prevTicks))
+                    && (selectedAfter.FileLength != prevLen || selectedAfter.LastWriteTimeUtcTicks != prevTicks
+                        || selectedAfter.HasError != prevHasError
+                        || !string.Equals(selectedAfter.ErrorMessage, prevError, StringComparison.Ordinal)))
                 {
                     _ = LoadSelectedTimelineAsync();
                 }
@@ -598,41 +619,54 @@ namespace MediaTools.WinUI.Pages
         {
             if (IsLocked || DraftList.SelectedItem is not DraftEntry draft) return;
             bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
-            if (!testIsolation && !await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "ffprobe")) return;
-            // 选中草稿准备转换前单独校验该草稿磁盘文件是否为最新（只查 mtime + size）。
-            if (draft is Stage4DraftDisplay selectedDisplay)
+            _verifyingBeforeConvert = true;
+            UpdateControls();
+            try
             {
-                if (!TimelineDraftCache.TryStat(selectedDisplay.JsonPath, out long diskLen, out long diskTicks))
+                if (!testIsolation && !await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "ffprobe")) return;
+                if (Shutdown.IsCancellationRequested || !ReferenceEquals(DraftList.SelectedItem, draft)) return;
+                // 选中草稿准备转换前单独校验该草稿磁盘文件是否为最新（只查 mtime + size）。
+                if (draft is Stage4DraftDisplay selectedDisplay)
                 {
-                    ShowPageError("草稿已不在磁盘上", "找不到所选草稿文件：" + selectedDisplay.JsonPath);
-                    return;
-                }
-                if (selectedDisplay.IsFromCache || !selectedDisplay.MatchesDisk(diskLen, diskTicks))
-                {
-                    try
+                    if (!TimelineDraftCache.TryStat(selectedDisplay.JsonPath, out long diskLen, out long diskTicks))
                     {
-                        var refreshed = await Task.Run(() => Stage4DraftDisplay.Create(selectedDisplay));
-                        selectedDisplay.ApplyFresh(refreshed);
-                        if (_activeCacheRoot.Length > 0)
+                        ShowPageError("草稿已不在磁盘上", "找不到所选草稿文件：" + selectedDisplay.JsonPath);
+                        return;
+                    }
+                    if (selectedDisplay.IsFromCache || !selectedDisplay.MatchesDisk(diskLen, diskTicks))
+                    {
+                        try
                         {
-                            var snapshot = _drafts.OfType<Stage4DraftDisplay>().Select(d => d.ToCacheEntry()).ToList();
-                            _ = Task.Run(() => _draftCache.SaveForRoot(_activeCacheRoot, snapshot));
+                            var refreshed = await Task.Run(() => Stage4DraftDisplay.Create(selectedDisplay));
+                            if (Shutdown.IsCancellationRequested) return;
+                            selectedDisplay.ApplyFresh(refreshed);
+                            if (_activeCacheRoot.Length > 0)
+                            {
+                                var snapshot = _drafts.OfType<Stage4DraftDisplay>().Select(d => d.ToCacheEntry()).ToList();
+                                _ = Task.Run(() => _draftCache.SaveForRoot(_activeCacheRoot, snapshot));
+                            }
+                            if (ReferenceEquals(DraftList.SelectedItem, selectedDisplay)) _ = LoadSelectedTimelineAsync();
+                            if (selectedDisplay.HasError
+                                && !selectedDisplay.ErrorMessage.Contains("仍可使用原转换服务", StringComparison.Ordinal))
+                            {
+                                ShowPageError("草稿已更新且无法读取", selectedDisplay.ErrorMessage);
+                                return;
+                            }
                         }
-                        if (DraftList.SelectedItem == selectedDisplay) _ = LoadSelectedTimelineAsync();
-                        UpdateControls();
-                        if (selectedDisplay.HasError)
+                        catch (Exception error)
                         {
-                            ShowPageError("草稿已更新且无法读取", selectedDisplay.Timeline.Error);
+                            ShowPageError("校验草稿失败", error.Message);
                             return;
                         }
                     }
-                    catch (Exception error)
-                    {
-                        ShowPageError("校验草稿失败", error.Message);
-                        return;
-                    }
                 }
             }
+            finally
+            {
+                _verifyingBeforeConvert = false;
+                UpdateControls();
+            }
+            if (IsLocked || Shutdown.IsCancellationRequested || !ReferenceEquals(DraftList.SelectedItem, draft)) return;
             if (testIsolation && !CanConvertTestDraft(draft))
             {
                 ShowPageError("隔离草稿不可转换", "请重新发现 TestRoot 内的明文草稿，并检查隔离输出目录。");

@@ -253,7 +253,7 @@ namespace MediaTools.Modules.Resolve
             {
                 string[] files;
                 try { files = Directory.GetFiles(directory, candidate); }
-                catch { continue; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or PathTooLongException) { continue; }
                 bool addedHere = false;
                 foreach (string file in files)
                 {
@@ -274,7 +274,7 @@ namespace MediaTools.Modules.Resolve
 
             string[] children;
             try { children = Directory.GetDirectories(directory); }
-            catch { children = new string[0]; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or PathTooLongException) { children = new string[0]; }
 
             foreach (string child in children)
             {
@@ -308,7 +308,7 @@ namespace MediaTools.Modules.Resolve
             {
                 entry.Modified = File.GetLastWriteTime(jsonPath);
             }
-            catch
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or PathTooLongException or ArgumentException)
             {
                 entry.Modified = DateTime.MinValue;
             }

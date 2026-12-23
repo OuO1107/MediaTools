@@ -25,11 +25,26 @@ namespace MediaTools.Modules.Sorter
         private const int MaxInferenceBatch = 8;
         private const int BatchCoalesceMilliseconds = 3;
         private static readonly object SharedSessionGate = new();
-        private static OnnxOrientationClassifier? _sharedClassifier;
-        private static string _sharedModelPath = string.Empty;
-        private static long _sharedModelLength = -1;
-        private static long _sharedModelMtimeTicks;
-        private static bool _sharedDirectMl;
+        private static SharedSessionHolder? _sharedSession;
+
+        private sealed class SharedSessionHolder
+        {
+            internal SharedSessionHolder(OnnxOrientationClassifier classifier, string modelPath, long modelLength, long modelMtimeTicks, bool directMl)
+            {
+                Classifier = classifier;
+                ModelPath = modelPath;
+                ModelLength = modelLength;
+                ModelMtimeTicks = modelMtimeTicks;
+                DirectMl = directMl;
+            }
+            internal OnnxOrientationClassifier Classifier { get; }
+            internal string ModelPath { get; }
+            internal long ModelLength { get; }
+            internal long ModelMtimeTicks { get; }
+            internal bool DirectMl { get; }
+            internal int ActiveBorrowers;
+            internal bool Retired;
+        }
 
         private readonly OrientationSortOptions _options;
         private int _inferenceBatchSize;
@@ -38,6 +53,7 @@ namespace MediaTools.Modules.Sorter
         private readonly object _pendingGate = new();
         private readonly Queue<PendingInference> _pending = new();
         private OnnxOrientationClassifier? _classifier;
+        private SharedSessionHolder? _sharedLease;
         private bool _ownsClassifier;
         private Thread? _inferenceThread;
         private bool _preflightDone;
@@ -132,8 +148,9 @@ namespace MediaTools.Modules.Sorter
                 try
                 {
                     string modelPath = ModelPath();
-                    var (classifier, reused) = AcquireClassifier(modelPath, _options.EnableDirectMl, _options.Log, out bool owns);
+                    var (classifier, sharedLease, reused) = AcquireClassifier(modelPath, _options.EnableDirectMl, _options.Log, out bool owns);
                     _classifier = classifier;
+                    _sharedLease = sharedLease;
                     _ownsClassifier = owns;
                     // 实测 DirectML 动态批处理（EnableMemoryPattern=false）batch=2..8 反而比 batch=1 慢 1.6x–4.4x，
                     // 因此 DirectML 下固定单帧 batch=1（12.75ms/帧）；仅 CPU 回退启用小批合并。
@@ -193,7 +210,10 @@ namespace MediaTools.Modules.Sorter
                     bool cancelled = isCancelled?.Invoke() == true;
                     if (!cancelled && timer.ElapsedMilliseconds < 15000) continue;
                     try { process.Kill(true); } catch (InvalidOperationException) { }
-                    if (!process.WaitForExit(3000)) throw new IOException("ffprobe 停止后未能确认退出。");
+                    bool exited = process.WaitForExit(3000);
+                    ObserveQuietly(output);
+                    ObserveQuietly(error);
+                    if (!exited) throw new IOException("ffprobe 停止后未能确认退出。");
                     if (cancelled) throw new OperationCanceledException();
                     throw new IOException("ffprobe 查询准确模式抽帧时长超过 15 秒。");
                 }
@@ -388,42 +408,78 @@ namespace MediaTools.Modules.Sorter
             return ReadFrame(path, duration * fraction, decoderThreads, isCancelled);
         }
 
-        private static (OnnxOrientationClassifier Classifier, bool Reused) AcquireClassifier(
+        private static (OnnxOrientationClassifier Classifier, SharedSessionHolder? Lease, bool Reused) AcquireClassifier(
             string modelPath, bool enableDirectMl, Action<string>? log, out bool owns)
         {
             if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
             {
                 owns = true;
-                return (new OnnxOrientationClassifier(modelPath, enableDirectMl, log), false);
+                return (new OnnxOrientationClassifier(modelPath, enableDirectMl, log), null, false);
             }
             bool stamped = MediaTools.Services.Sorter.OrientationResultCache.TryGetModelStamp(
                 modelPath, out string fullPath, out long modelLen, out long modelTicks);
             if (!stamped)
             {
                 owns = true;
-                return (new OnnxOrientationClassifier(modelPath, enableDirectMl, log), false);
+                return (new OnnxOrientationClassifier(modelPath, enableDirectMl, log), null, false);
             }
+            SharedSessionHolder? disposeNow = null;
+            try
+            {
+                lock (SharedSessionGate)
+                {
+                    if (_sharedSession is not null
+                        && string.Equals(_sharedSession.ModelPath, fullPath, StringComparison.OrdinalIgnoreCase)
+                        && _sharedSession.ModelLength == modelLen
+                        && _sharedSession.ModelMtimeTicks == modelTicks
+                        && _sharedSession.DirectMl == enableDirectMl)
+                    {
+                        _sharedSession.ActiveBorrowers++;
+                        owns = false;
+                        return (_sharedSession.Classifier, _sharedSession, true);
+                    }
+                    var created = new OnnxOrientationClassifier(fullPath, enableDirectMl, log);
+                    if (_sharedSession is not null)
+                    {
+                        _sharedSession.Retired = true;
+                        if (_sharedSession.ActiveBorrowers == 0) disposeNow = _sharedSession;
+                    }
+                    var next = new SharedSessionHolder(created, fullPath, modelLen, modelTicks, enableDirectMl)
+                    {
+                        ActiveBorrowers = 1
+                    };
+                    _sharedSession = next;
+                    owns = false;
+                    return (created, next, false);
+                }
+            }
+            finally
+            {
+                disposeNow?.Classifier.Dispose();
+            }
+        }
+
+        private static void ReleaseSharedLease(SharedSessionHolder? lease)
+        {
+            if (lease is null) return;
+            OnnxOrientationClassifier? disposeNow = null;
             lock (SharedSessionGate)
             {
-                if (_sharedClassifier is not null
-                    && string.Equals(_sharedModelPath, fullPath, StringComparison.OrdinalIgnoreCase)
-                    && _sharedModelLength == modelLen
-                    && _sharedModelMtimeTicks == modelTicks
-                    && _sharedDirectMl == enableDirectMl)
-                {
-                    owns = false;
-                    return (_sharedClassifier, true);
-                }
-                var created = new OnnxOrientationClassifier(fullPath, enableDirectMl, log);
-                _sharedClassifier?.Dispose();
-                _sharedClassifier = created;
-                _sharedModelPath = fullPath;
-                _sharedModelLength = modelLen;
-                _sharedModelMtimeTicks = modelTicks;
-                _sharedDirectMl = enableDirectMl;
-                owns = false;
-                return (created, false);
+                if (lease.ActiveBorrowers > 0) lease.ActiveBorrowers--;
+                if (lease.Retired && lease.ActiveBorrowers == 0) disposeNow = lease.Classifier;
             }
+            disposeNow?.Dispose();
+        }
+
+        private static void ObserveQuietly(Task task)
+        {
+            if (task.IsCompleted)
+            {
+                _ = task.Exception;
+                return;
+            }
+            _ = task.ContinueWith(static t => { _ = t.Exception; },
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
 
         private byte[] ReadFrame(string path, double seconds, int decoderThreads, Func<bool>? isCancelled)
@@ -478,8 +534,8 @@ namespace MediaTools.Modules.Sorter
                     start.ArgumentList.Add(path);
                 }
                 start.ArgumentList.Add("-filter_complex");
-                start.ArgumentList.Add("[0:v:0]trim=end_frame=1,scale=416:416:flags=fast_bilinear,crop=384:384[a];"
-                    + "[1:v:0]trim=end_frame=1,scale=416:416:flags=fast_bilinear,crop=384:384[b];[a][b]concat=n=2:v=1:a=0");
+                start.ArgumentList.Add("[0:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,scale=416:416:flags=fast_bilinear,crop=384:384[a];"
+                    + "[1:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,scale=416:416:flags=fast_bilinear,crop=384:384[b];[a][b]concat=n=2:v=1:a=0");
                 start.ArgumentList.Add("-an"); start.ArgumentList.Add("-sn"); start.ArgumentList.Add("-dn");
                 start.ArgumentList.Add("-fps_mode"); start.ArgumentList.Add("passthrough");
                 start.ArgumentList.Add("-frames:v"); start.ArgumentList.Add("2");
@@ -495,12 +551,19 @@ namespace MediaTools.Modules.Sorter
                     bool cancelled = isCancelled?.Invoke() == true;
                     if (!cancelled && timer.ElapsedMilliseconds < 20000) continue;
                     try { process.Kill(true); } catch (InvalidOperationException) { }
-                    if (!process.WaitForExit(3000)) throw new IOException("FFmpeg 停止后未能确认退出。");
+                    bool exited = process.WaitForExit(3000);
+                    ObserveQuietly(output);
+                    ObserveQuietly(errorTask);
+                    if (!exited) throw new IOException("FFmpeg 停止后未能确认退出。");
                     if (cancelled) throw new OperationCanceledException();
                     return false;
                 }
                 _ = errorTask.GetAwaiter().GetResult();
-                if (process.ExitCode != 0) return false;
+                if (process.ExitCode != 0)
+                {
+                    ObserveQuietly(output);
+                    return false;
+                }
                 try { output.GetAwaiter().GetResult(); return true; }
                 catch (EndOfStreamException) { return false; }
             }
@@ -570,13 +633,20 @@ namespace MediaTools.Modules.Sorter
                 bool cancelled = isCancelled?.Invoke() == true;
                 if (!cancelled && timer.ElapsedMilliseconds < 15000) continue;
                 try { process.Kill(true); } catch (InvalidOperationException) { }
-                if (!process.WaitForExit(3000)) throw new IOException("FFmpeg 停止后未能确认退出。");
+                bool exited = process.WaitForExit(3000);
+                ObserveQuietly(output);
+                ObserveQuietly(errorTask);
+                if (!exited) throw new IOException("FFmpeg 停止后未能确认退出。");
                 if (cancelled) throw new OperationCanceledException();
                 stderr = "FFmpeg 抽帧超过 15 秒。";
                 return false;
             }
             stderr = errorTask.GetAwaiter().GetResult().Trim();
-            if (process.ExitCode != 0) return false;
+            if (process.ExitCode != 0)
+            {
+                ObserveQuietly(output);
+                return false;
+            }
             try { output.GetAwaiter().GetResult(); return true; }
             catch (EndOfStreamException) { if (stderr.Length == 0) stderr = "未解出完整帧"; return false; }
         }
@@ -596,16 +666,20 @@ namespace MediaTools.Modules.Sorter
             lock (_pendingGate)
                 while (_pending.Count > 0) _pending.Dequeue().Completion.TrySetCanceled();
             OnnxOrientationClassifier? classifier;
+            SharedSessionHolder? sharedLease;
             bool ownsClassifier;
             lock (_gate)
             {
                 _options.Log?.Invoke($"方向识别会话统计：mode={(_inferenceBatchSize == 1 ? "single-session-b1" : "single-session-batch")}; batches={_batchesRun}; max_batch={_maxBatchSeen}");
                 classifier = _classifier;
+                sharedLease = _sharedLease;
                 ownsClassifier = _ownsClassifier;
                 _classifier = null;
+                _sharedLease = null;
                 _inferenceThread = null;
             }
             if (ownsClassifier) classifier?.Dispose();
+            else ReleaseSharedLease(sharedLease);
             _extractThrottle.Dispose();
         }
     }

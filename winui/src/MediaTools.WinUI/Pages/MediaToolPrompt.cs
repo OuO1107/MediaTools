@@ -34,12 +34,17 @@ internal static class MediaToolPrompt
                 or System.ComponentModel.Win32Exception or BadImageFormatException or NotSupportedException) { }
         }
 
+        ElementTheme theme = (root.Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default;
         var body = new StackPanel { Spacing = 8 };
-        body.Children.Add(new TextBlock
+        var headline = new TextBlock
         {
             Text = $"此操作需要 {tool.DisplayName}，当前尚未下载或路径已失效。",
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             TextWrapping = TextWrapping.Wrap
-        });
+        };
+        if (root.Content is FrameworkElement hostElement)
+            headline.Foreground = StudioMotion.Brush(hostElement, "StudioErrorBrush");
+        body.Children.Add(headline);
         body.Children.Add(new TextBlock
         {
             Text = MediaToolStatus.GetImpactDescription(id),
@@ -57,6 +62,7 @@ internal static class MediaToolPrompt
         {
             Title = "缺少 " + tool.DisplayName,
             XamlRoot = root,
+            RequestedTheme = theme,
             PrimaryButtonText = "前往设置下载",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary,

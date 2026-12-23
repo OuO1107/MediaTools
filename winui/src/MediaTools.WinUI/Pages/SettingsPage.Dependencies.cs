@@ -174,7 +174,9 @@ public sealed partial class SettingsPage
         {
             ToolInstallationRecord? installation = settings.ToolInstallations.TryGetValue(card.Tool.Id, out ToolInstallationRecord? saved)
                 ? saved : null;
-            string? path = installation?.Path;
+            string? path = !string.IsNullOrWhiteSpace(installation?.Path)
+                ? installation.Path
+                : ReadConfiguredPath(settings, card.Tool.Id);
             bool ready = !string.IsNullOrWhiteSpace(path) && File.Exists(path);
             bool invalidRecorded = !string.IsNullOrWhiteSpace(path) && !ready;
             card.Status.Text = ready ? "就绪" : "缺失";

@@ -204,6 +204,7 @@ namespace MediaTools.Modules.Resolve
                     throw new IOException("草稿文件是重解析点，拒绝跟随。" + full);
                 return full;
             }
+            if (!Directory.Exists(full)) throw new DirectoryNotFoundException("草稿目录不存在：" + full);
             if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("草稿目录是重解析点，拒绝跟随。" + full);
             foreach (string candidate in DraftDiscoveryService.DraftFileNames)
@@ -211,7 +212,6 @@ namespace MediaTools.Modules.Resolve
                 string direct = Path.Combine(full, candidate);
                 if (File.Exists(direct)) return direct;
             }
-            if (!Directory.Exists(full)) throw new DirectoryNotFoundException("草稿目录不存在：" + full);
             string match = FindDraftInTree(full)
                 .OrderBy(path => path.Length).FirstOrDefault();
             return match ?? throw new FileNotFoundException("没有找到 draft_content.json 或 draft_info.json", input);

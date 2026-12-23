@@ -132,7 +132,10 @@ public sealed partial class TimelinePage
                     || existing.Title != fresh.Title
                     || existing.Subtitle != fresh.Subtitle
                     || existing.IsSubTimeline != fresh.IsSubTimeline
-                    || existing.ParentTimelinePath != fresh.ParentTimelinePath;
+                    || existing.ParentTimelinePath != fresh.ParentTimelinePath
+                    || existing.HasError != fresh.HasError
+                    || !string.Equals(existing.ErrorMessage, fresh.ErrorMessage, StringComparison.Ordinal)
+                    || !string.Equals(existing.Thumbnail, fresh.Thumbnail, StringComparison.OrdinalIgnoreCase);
                 // 若磁盘未变且内存已有完整明细（非摘要态），保留完整明细避免丢掉右侧轨道预览。
                 if (metaChanged)
                 {
@@ -394,10 +397,24 @@ public sealed partial class TimelinePage
                 else
                 {
                     // 缓存摘要项或文件已变动：仅对当前选中草稿按需异步加载完整轨道/明细。
-                    var loaded = await Task.Run(() => Stage4DraftDisplay.Create(display), shutdown);
+                    Stage4DraftDisplay loaded;
+                    try
+                    {
+                        loaded = await Task.Run(() => Stage4DraftDisplay.Create(display), shutdown);
+                    }
+                    catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { return; }
+                    catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                    {
+                        loaded = Stage4DraftDisplay.CreateFallback(display, error.Message);
+                    }
                     if (version != _timelineVersion || shutdown.IsCancellationRequested) return;
                     display.ApplyFresh(loaded);
                     timeline = loaded.Timeline;
+                    if (stale && _activeCacheRoot.Length > 0)
+                    {
+                        var snapshot = _drafts.OfType<Stage4DraftDisplay>().Select(d => d.ToCacheEntry()).ToList();
+                        _ = Task.Run(() => _draftCache.SaveForRoot(_activeCacheRoot, snapshot));
+                    }
                 }
             }
             else
@@ -421,6 +438,7 @@ public sealed partial class TimelinePage
             : draft.Subtitle.StartsWith("预览失败", StringComparison.Ordinal) ? draft.Subtitle
             : _hiddenLanes + TimelineNoticeText(timeline);
         DrawTimeline();
+        UpdateControls();
         if (_isActive && timeline.Clips.Any(clip=>clip.Lane.StartsWith('A') && clip.Waveform.Count==0)) _=LoadWaveformsAsync(timeline,version);
     }
     private async Task LoadWaveformsAsync(Stage4Timeline timeline,long version)
@@ -429,6 +447,14 @@ public sealed partial class TimelinePage
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || shutdown.IsCancellationRequested) return;
         using var source=CancellationTokenSource.CreateLinkedTokenSource(shutdown); _waveformOperation=source;
         var ffmpeg=ToolLocator.LocateFfmpeg(_settings.Snapshot.Tools,probeVersion:false);
+        if (!ffmpeg.Found)
+        {
+            if (timeline.Error.Length == 0 && version == _timelineVersion && _isActive)
+                TimelineNotice.Text = _hiddenLanes + (timeline.Note.Length > 0 ? timeline.Note + "（原件未改动）；" : "")
+                    + "未下载 ffmpeg，暂不生成音频波形（不影响转换）。";
+            if (_waveformOperation == source) _waveformOperation = null;
+            return;
+        }
         try
         {
             for (int index=0;index<timeline.Clips.Count;index++)

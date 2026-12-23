@@ -367,7 +367,10 @@ namespace MediaTools.Modules.Sorter
                     && cache.Store.TryGet(source, plan.SourceLength, plan.SourceMtimeNanoseconds,
                         cache.ModelPath, cache.ModelLength, cache.ModelMtimeTicks, out OrientationCacheEntry? cached)
                     && cached != null
-                    && (cached.Category == "review" || (IsAxis(cached.Category) && OrientationRecognitionPolicy.Accepts(cached.OrientationSource, options.OrientationMode))))
+                    && (cached.Category == "review"
+                        || (IsAxis(cached.Category)
+                            && OrientationRecognitionPolicy.Accepts(cached.OrientationSource, options.OrientationMode)
+                            && cached.FramesUsed >= 1)))
                 {
                     plan.Width = cached.Width; plan.Height = cached.Height; plan.Rotation = cached.Rotation;
                     plan.DisplayWidth = cached.DisplayWidth; plan.DisplayHeight = cached.DisplayHeight;

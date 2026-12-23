@@ -195,10 +195,14 @@ public static class Stage4DraftReader
         string root = Path.GetFullPath(appsDirectory);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException("没有找到剪映安装目录：" + root);
         var found = new List<string>();
-        if (JianyingDecryptNative.HasComponent(root)) found.Add(root);
-        found.AddRange(Directory.EnumerateDirectories(root)
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (JianyingDecryptNative.HasComponent(root) && seen.Add(root)) found.Add(root);
+        foreach (string child in Directory.EnumerateDirectories(root)
             .Where(JianyingDecryptNative.HasComponent)
-            .OrderByDescending(Directory.GetLastWriteTimeUtc));
+            .OrderByDescending(Directory.GetLastWriteTimeUtc))
+        {
+            if (seen.Add(child)) found.Add(child);
+        }
         return found.ToArray();
     }
 
@@ -240,7 +244,7 @@ public static class Stage4DraftReader
                     byte[] plain = attempt.Plaintext;
                     if (plain.Length > 0 && LooksLikeJson(plain))
                     {
-                        _preferred = directory;
+                        System.Threading.Volatile.Write(ref _preferred, directory);
                         component = name;
                         return Decode(plain);
                     }
@@ -275,11 +279,14 @@ public static class Stage4DraftReader
         // 只对传进来的候选排序，绝不额外塞入 _preferred：
         // 否则 MEDIATOOLS_JIANYING_COMPONENTS 指定的「只装 11.8」场景会被缓存里的
         // 11.6 偷偷绕过，测出来的结论就是假的。
+        string preferred = System.Threading.Volatile.Read(ref _preferred);
         var ordered = new List<string>(candidates);
         ordered.Sort((left, right) =>
         {
-            if (left == _preferred) return -1;
-            if (right == _preferred) return 1;
+            if (string.Equals(left, right, StringComparison.OrdinalIgnoreCase)) return 0;
+            bool leftPreferred = preferred.Length > 0 && string.Equals(left, preferred, StringComparison.OrdinalIgnoreCase);
+            bool rightPreferred = preferred.Length > 0 && string.Equals(right, preferred, StringComparison.OrdinalIgnoreCase);
+            if (leftPreferred != rightPreferred) return leftPreferred ? -1 : 1;
             bool leftOld = IsLegacyComponent(left), rightOld = IsLegacyComponent(right);
             if (leftOld != rightOld) return leftOld ? -1 : 1;
             return CompareVersion(right, left);

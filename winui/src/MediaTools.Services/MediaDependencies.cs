@@ -119,12 +119,7 @@ public static class MediaDependencies
 
         if (tool.Id.Equals("mpv", StringComparison.OrdinalIgnoreCase))
         {
-            // MPV is deliberately never resolved from PATH: only the verified dependency cache is trusted.
-            foreach (string directory in FixedDirectories())
-            {
-                string? found = FindInDirectory(tool, directory, 2);
-                if (found is not null) return found;
-            }
+            // MPV is deliberately never resolved from PATH: only the verified dependency cache (searched above) is trusted.
             return null;
         }
 
@@ -316,6 +311,15 @@ public static class MediaDependencies
         MediaToolDefinition tool = GetTool(id);
         using HttpResponseMessage response = await Client.GetAsync(tool.LatestVersionUrl, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
+        if (tool.LatestVersionUrl.EndsWith(".atom", StringComparison.OrdinalIgnoreCase))
+        {
+            string xmlText = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var feed = System.Xml.Linq.XDocument.Parse(xmlText);
+            System.Xml.Linq.XNamespace atom = "http://www.w3.org/2005/Atom";
+            string? title = feed.Root?.Element(atom + "entry")?.Element(atom + "title")?.Value?.Trim();
+            if (!string.IsNullOrWhiteSpace(title)) return title;
+            throw new InvalidDataException("Atom 订阅未返回可读的最新版本条目。");
+        }
         using JsonDocument document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false), cancellationToken: cancellationToken).ConfigureAwait(false);
         if (tool.LatestVersionUrl.Contains("api.nuget.org", StringComparison.OrdinalIgnoreCase))
         {

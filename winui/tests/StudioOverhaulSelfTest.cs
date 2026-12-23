@@ -504,6 +504,8 @@ internal static class StudioOverhaulSelfTest
         Check(reloaded.TryGet("c:\\clip.mp4", 100, 200, "C:\\MODEL.ONNX", 300, 400, out var hit)
             && hit is { Category: "horizontal", FramesUsed: 1, OrientationSource: "onnx_agrees_metadata_v1" },
             "方向缓存重载命中且路径大小写不敏感");
+        Check(reloaded.TryGet("C:\\sub\\..\\clip.mp4", 100, 200, "C:\\dir\\..\\model.onnx", 300, 400, out _),
+            "方向缓存自动归一化相对路径段");
         Check(!reloaded.TryGet("C:\\unavail.mp4", 100, 200, "C:\\model.onnx", 300, 400, out _), "方向缓存不持久化 accurate_unavailable_review 瞬态失败");
         Check(!reloaded.TryGet("C:\\clip.mp4", 101, 200, "C:\\model.onnx", 300, 400, out _), "视频大小变化导致方向缓存失效");
         Check(!reloaded.TryGet("C:\\clip.mp4", 100, 201, "C:\\model.onnx", 300, 400, out _), "视频修改时间变化导致方向缓存失效");

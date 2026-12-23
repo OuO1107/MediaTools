@@ -117,7 +117,9 @@ public sealed class OnnxOrientationClassifier : IDisposable
     {
         int bestId = 0;
         string bestName = "CPU";
-        nuint largestMemory = 0;
+        bool foundHardware = false;
+        nuint largestDedicated = 0;
+        nuint largestShared = 0;
         try
         {
             using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
@@ -126,16 +128,25 @@ public sealed class OnnxOrientationClassifier : IDisposable
                 using (adapter)
                 {
                     AdapterDescription1 description = adapter.Description1;
-                    if ((description.Flags & AdapterFlags.Software) == 0 && description.DedicatedVideoMemory > largestMemory)
+                    if ((description.Flags & AdapterFlags.Software) != 0) continue;
+                    bool better = !foundHardware
+                        || description.DedicatedVideoMemory > largestDedicated
+                        || (description.DedicatedVideoMemory == largestDedicated && description.SharedSystemMemory > largestShared);
+                    if (better)
                     {
-                        largestMemory = description.DedicatedVideoMemory;
+                        foundHardware = true;
+                        largestDedicated = description.DedicatedVideoMemory;
+                        largestShared = description.SharedSystemMemory;
                         bestId = (int)index;
                         bestName = description.Description;
                     }
                 }
             }
         }
-        catch { }
+        catch (Exception error) when (error is COMException or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or InvalidOperationException)
+        {
+            System.Diagnostics.Debug.WriteLine("[OnnxOrientationClassifier] DXGI adapter enumeration failed: " + error.Message);
+        }
         return (bestId, bestName);
     }
 
@@ -266,5 +277,12 @@ public sealed class OnnxOrientationClassifier : IDisposable
             probabilities, first.UsedDirectMl && second.UsedDirectMl && third.UsedDirectMl, confidence);
     }
 
-    public void Dispose() => _session?.Dispose();
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _session?.Dispose();
+            _session = null;
+        }
+    }
 }

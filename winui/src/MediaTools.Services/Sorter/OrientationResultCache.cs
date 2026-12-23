@@ -77,6 +77,14 @@ public sealed class OrientationResultCache
         }
     }
 
+    private static string NormalizePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+        try { return Path.GetFullPath(path.Trim()); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        { return path.Trim(); }
+    }
+
     private Dictionary<string, OrientationCacheEntry> EnsureLoaded()
     {
         if (_map is not null) return _map;
@@ -86,7 +94,7 @@ public sealed class OrientationResultCache
         {
             foreach (OrientationCacheEntry entry in entries)
                 if (!string.IsNullOrWhiteSpace(entry.SourcePath))
-                    map[entry.SourcePath] = entry;
+                    map[NormalizePath(entry.SourcePath)] = entry;
         }
         _map = map;
         return map;
@@ -103,13 +111,16 @@ public sealed class OrientationResultCache
     {
         entry = null;
         if (sourceLength < 0 || modelLength < 0) return false;
+        string normalizedSource = NormalizePath(sourcePath);
+        string normalizedModel = NormalizePath(modelPath);
+        if (normalizedSource.Length == 0 || normalizedModel.Length == 0) return false;
         lock (_gate)
         {
             var map = EnsureLoaded();
-            if (!map.TryGetValue(sourcePath, out var candidate)) return false;
+            if (!map.TryGetValue(normalizedSource, out var candidate)) return false;
             if (candidate.SourceLength != sourceLength
                 || candidate.SourceMtimeNanoseconds != sourceMtimeNs
-                || !string.Equals(candidate.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(NormalizePath(candidate.ModelPath), normalizedModel, StringComparison.OrdinalIgnoreCase)
                 || candidate.ModelLength != modelLength
                 || candidate.ModelMtimeTicks != modelMtimeTicks
                 || !string.Equals(candidate.PolicyVersion, PolicyVersion, StringComparison.Ordinal))
@@ -124,12 +135,15 @@ public sealed class OrientationResultCache
         if (entry is null || string.IsNullOrWhiteSpace(entry.SourcePath)) return;
         // 不缓存“不可用”瞬态失败，确保模型或运行库补齐后立即可重算。
         if (string.Equals(entry.OrientationSource, "accurate_unavailable_review", StringComparison.Ordinal)) return;
+        string normalizedSource = NormalizePath(entry.SourcePath);
+        string normalizedModel = NormalizePath(entry.ModelPath);
+        OrientationCacheEntry stored = entry with { SourcePath = normalizedSource, ModelPath = normalizedModel };
         lock (_gate)
         {
             var map = EnsureLoaded();
-            if (map.Count >= MaxEntries && !map.ContainsKey(entry.SourcePath))
+            if (map.Count >= MaxEntries && !map.ContainsKey(normalizedSource))
                 map.Clear();
-            map[entry.SourcePath] = entry;
+            map[normalizedSource] = stored;
             _dirty = true;
         }
     }
@@ -143,7 +157,12 @@ public sealed class OrientationResultCache
             snapshot = new List<OrientationCacheEntry>(_map.Values);
             _dirty = false;
         }
-        return _store.Save(new OrientationCacheData(snapshot));
+        bool saved = _store.Save(new OrientationCacheData(snapshot));
+        if (!saved)
+        {
+            lock (_gate) _dirty = true;
+        }
+        return saved;
     }
 
     public void Clear()

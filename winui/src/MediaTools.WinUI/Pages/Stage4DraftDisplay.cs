@@ -26,6 +26,7 @@ internal sealed partial class Stage4DraftDisplay : DraftEntry, INotifyPropertyCh
     public string HierarchyBadge => IsSubTimeline ? "子" : "主";
     public string ParentSubtitle => ParentName.Length > 0 ? "所属：" + ParentName : "";
     public bool HasError => Timeline.Error.Length > 0 || _fallbackError.Length > 0;
+    internal string ErrorMessage => Timeline.Error.Length > 0 ? Timeline.Error : _fallbackError;
     public bool HasFlags => Timeline.DisplayFlagCount > 0;
     public bool IsConvertible => !HasError && Timeline.HasExportableSegment;
     public double DurationSeconds => Timeline.Duration;

@@ -101,11 +101,20 @@ public static class JianyingDecryptNative
 
         if (flagEntry != IntPtr.Zero)
         {
-            byte[] plain = CallDecryptFlag(flagEntry, payload, out bool okFlag);
-            if (okFlag && plain.Length > 0)
-                return new JianyingDecryptAttempt(true, plain, $"decrypt(flag) ok=True len={plain.Length}");
-            if (plain.Length > 0) lastNonEmpty = plain;
-            details.Add($"decrypt(flag) ok={okFlag} len={plain.Length}");
+            try
+            {
+                byte[] plain = CallDecryptFlag(flagEntry, payload, out bool okFlag);
+                if (okFlag && plain.Length > 0 && Stage4DraftReader.LooksLikeJson(plain))
+                    return new JianyingDecryptAttempt(true, plain, $"decrypt(flag) ok=True len={plain.Length}");
+                if (plain.Length > 0) lastNonEmpty = plain;
+                details.Add(plain.Length > 0
+                    ? $"decrypt(flag) ok={okFlag} len={plain.Length} non-json"
+                    : $"decrypt(flag) ok={okFlag} len={plain.Length}");
+            }
+            catch (InvalidDataException error)
+            {
+                details.Add($"decrypt(flag) 异常：{error.Message}");
+            }
         }
         else
         {
@@ -114,10 +123,20 @@ public static class JianyingDecryptNative
 
         if (plainEntry != IntPtr.Zero)
         {
-            byte[] plain = CallDecryptPlain(plainEntry, payload);
-            if (plain.Length > 0)
-                return new JianyingDecryptAttempt(true, plain, $"decrypt(plain) len={plain.Length}");
-            details.Add($"decrypt(plain) len={plain.Length}");
+            try
+            {
+                byte[] plain = CallDecryptPlain(plainEntry, payload);
+                if (plain.Length > 0 && Stage4DraftReader.LooksLikeJson(plain))
+                    return new JianyingDecryptAttempt(true, plain, $"decrypt(plain) len={plain.Length}");
+                if (plain.Length > 0) lastNonEmpty = plain;
+                details.Add(plain.Length > 0
+                    ? $"decrypt(plain) len={plain.Length} non-json"
+                    : $"decrypt(plain) len={plain.Length}");
+            }
+            catch (InvalidDataException error)
+            {
+                details.Add($"decrypt(plain) 异常：{error.Message}");
+            }
         }
         else
         {
