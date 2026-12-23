@@ -46,7 +46,7 @@ namespace MediaTools.Modules.Resolve
                 HashSet<string> outputTypes = ParseOutputTypes(request.OutputTypes);
                 string draftJson = ResolveJson.FindDraft(request.InputPath);
                 string draftDirectory = Path.GetDirectoryName(draftJson);
-                string draftName = Path.GetFileName(draftJson) == "draft_content.json"
+                string draftName = DraftDiscoveryService.IsDraftFileName(draftJson)
                     ? new DirectoryInfo(draftDirectory).Name : Path.GetFileNameWithoutExtension(draftJson);
                 bool isolated = AppPaths.IsTestIsolationEnabled;
                 string outputDirectory = string.IsNullOrEmpty(request.OutputDirectory)

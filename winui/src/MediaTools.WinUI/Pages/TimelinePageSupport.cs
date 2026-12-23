@@ -11,9 +11,64 @@ using MediaTools.Modules.Resolve;
 
 namespace MediaTools.WinUI.Pages
 {
+    /// <summary>时间线拆解明细列表项（变速 / 转场 / 特效 / 关键帧），零 UI 依赖便于自测。</summary>
+    internal sealed record Stage4DetailItem(
+        string Kind,
+        string Badge,
+        string TimeText,
+        string Lane,
+        string Title,
+        string Detail,
+        double JumpSeconds);
+
     /// <summary>只整理显示数据与启动快照；不扫描文件、不运行转换。</summary>
     internal static class TimelinePageSupport
     {
+        public static List<Stage4DetailItem> BuildDetails(Stage4Timeline timeline)
+        {
+            var items = new List<Stage4DetailItem>(timeline.DetailCount);
+            static string FormatTime(double seconds)
+            {
+                if (!double.IsFinite(seconds) || seconds < 0) return "00:00.00";
+                var span = TimeSpan.FromSeconds(seconds);
+                return span.TotalHours >= 1
+                    ? span.ToString(@"hh\:mm\:ss\.ff", CultureInfo.InvariantCulture)
+                    : span.ToString(@"mm\:ss\.ff", CultureInfo.InvariantCulture);
+            }
+
+            foreach (var s in timeline.Speeds)
+            {
+                string title = s.IsCurve
+                    ? (s.CurveName.Length > 0 ? $"曲线变速 · {s.CurveName}" : "曲线变速")
+                    : s.IsReverse && Math.Abs(s.Speed - 1) <= 0.0001 ? "倒放" : $"变速 {s.Speed:0.##}x";
+                items.Add(new Stage4DetailItem("speed", "变速", FormatTime(s.Start), s.Lane, title,
+                    $"{s.ClipName} · {s.Summary}", s.Start));
+            }
+            foreach (var t in timeline.Transitions)
+            {
+                items.Add(new Stage4DetailItem("transition", "转场", FormatTime(t.Start), t.Lane, t.Name,
+                    $"{t.ClipName} · {t.Summary}", t.Start));
+            }
+            foreach (var e in timeline.Effects)
+            {
+                items.Add(new Stage4DetailItem("effect", "特效", FormatTime(e.Start), e.Lane, e.Name,
+                    $"{e.ClipName} · {e.Summary}", e.Start));
+            }
+            foreach (var k in timeline.Keyframes)
+            {
+                double jump = k.Points.Count > 0 && k.Points[0].TimelineTime is double firstTime ? firstTime : k.Start;
+                items.Add(new Stage4DetailItem("keyframe", "关键帧", FormatTime(jump), k.Lane,
+                    $"{k.PropertyLabel}（{k.Points.Count} 帧）", $"{k.ClipName} · {k.Summary}", jump));
+            }
+            items.Sort((a, b) =>
+            {
+                int cmp = a.JumpSeconds.CompareTo(b.JumpSeconds);
+                if (cmp != 0) return cmp;
+                return string.Compare(a.Lane, b.Lane, StringComparison.Ordinal);
+            });
+            return items;
+        }
+
         // 旧服务把目录拼进双引号参数；用同目录的“.”避免尾反斜杠转义结束引号。
         public static string NormalizeOutputForService(string output) =>
             output.EndsWith('\\') ? output + "." : output;

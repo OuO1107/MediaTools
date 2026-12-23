@@ -154,17 +154,23 @@ namespace MediaTools.Modules.Resolve
 
         private static IEnumerable<string> FindDraftInTree(string directory)
         {
-            IEnumerable<string> files;
-            try { files = Directory.EnumerateFiles(directory, "draft_content.json", SearchOption.TopDirectoryOnly); }
-            catch (IOException) { yield break; }
-            catch (UnauthorizedAccessException) { yield break; }
-            foreach (string file in files)
+            foreach (string candidate in DraftDiscoveryService.DraftFileNames)
             {
-                bool safe;
-                try { safe = (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0; }
+                IEnumerable<string> files;
+                try { files = Directory.EnumerateFiles(directory, candidate, SearchOption.TopDirectoryOnly); }
                 catch (IOException) { continue; }
                 catch (UnauthorizedAccessException) { continue; }
-                if (safe) yield return file;
+                bool foundInCurrent = false;
+                foreach (string file in files)
+                {
+                    bool safe;
+                    try { safe = (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0; }
+                    catch (IOException) { continue; }
+                    catch (UnauthorizedAccessException) { continue; }
+                    if (safe) { foundInCurrent = true; yield return file; }
+                }
+                // 同目录同时存在两种文件时优先 draft_content.json，不重复返回。
+                if (foundInCurrent) break;
             }
             foreach (string child in Directory.EnumerateDirectories(directory, "*", SearchOption.TopDirectoryOnly))
             {
@@ -184,9 +190,9 @@ namespace MediaTools.Modules.Resolve
             {
                 // 隔离转换只读选中的草稿文件，不递归查找，也不接受任意 JSON 作为输入。
                 string draft = TestPath(input, "草稿");
-                if (!Path.GetFileName(draft).Equals("draft_content.json", StringComparison.OrdinalIgnoreCase)
+                if (!DraftDiscoveryService.IsDraftFileName(draft)
                     || !File.Exists(draft))
-                    throw new InvalidDataException("隔离转换只接受 TestRoot 内已有的 draft_content.json。");
+                    throw new InvalidDataException("隔离转换只接受 TestRoot 内已有的 draft_content.json 或 draft_info.json。");
                 if (new FileInfo(draft).Length > MediaTools.Services.Resolve.Stage4DraftReader.DraftReadLimit)
                     throw new InvalidDataException("草稿超过隔离读取上限。");
                 return draft;
@@ -200,12 +206,15 @@ namespace MediaTools.Modules.Resolve
             }
             if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("草稿目录是重解析点，拒绝跟随。" + full);
-            string direct = Path.Combine(full, "draft_content.json");
-            if (File.Exists(direct)) return direct;
+            foreach (string candidate in DraftDiscoveryService.DraftFileNames)
+            {
+                string direct = Path.Combine(full, candidate);
+                if (File.Exists(direct)) return direct;
+            }
             if (!Directory.Exists(full)) throw new DirectoryNotFoundException("草稿目录不存在：" + full);
             string match = FindDraftInTree(full)
                 .OrderBy(path => path.Length).FirstOrDefault();
-            return match ?? throw new FileNotFoundException("没有找到 draft_content.json", input);
+            return match ?? throw new FileNotFoundException("没有找到 draft_content.json 或 draft_info.json", input);
         }
 
         private static string TestPath(string path, string kind)

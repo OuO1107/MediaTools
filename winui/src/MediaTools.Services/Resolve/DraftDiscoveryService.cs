@@ -21,7 +21,21 @@ namespace MediaTools.Modules.Resolve
         private const string ModuleName = "Resolve";
         private const int MaxDepth = 5;
         private const string DraftFileName = "draft_content.json";
+        private const string DraftInfoFileName = "draft_info.json";
         private const string SubDraftConfigName = "sub_draft_config.json";
+
+        /// <summary>剪映草稿主文件候选名（Windows 常用 draft_content.json，CapCut/旧版/模板常用 draft_info.json）。</summary>
+        public static readonly string[] DraftFileNames = { DraftFileName, DraftInfoFileName };
+
+        /// <summary>判断文件名或完整路径是否为受支持的剪映草稿主文件。</summary>
+        public static bool IsDraftFileName(string nameOrPath)
+        {
+            if (string.IsNullOrWhiteSpace(nameOrPath)) return false;
+            string name = Path.GetFileName(nameOrPath);
+            foreach (string candidate in DraftFileNames)
+                if (name.Equals(candidate, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
 
         private static readonly string[] SkipFolders = { "Resources", "video", "common_attachment" };
 
@@ -75,7 +89,7 @@ namespace MediaTools.Modules.Resolve
             if (string.IsNullOrEmpty(root)) return new List<ProjectEntry>();
             if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("草稿根必须是完整路径。", nameof(root));
             if (!Directory.Exists(root)
-                && !(File.Exists(root) && Path.GetFileName(root).Equals(DraftFileName, StringComparison.OrdinalIgnoreCase)))
+                && !(File.Exists(root) && IsDraftFileName(root)))
                 throw new DirectoryNotFoundException("草稿根不存在。" + root);
             string key;
             try { key = Path.GetFullPath(root); }
@@ -179,7 +193,7 @@ namespace MediaTools.Modules.Resolve
             List<ProjectEntry> projects = new List<ProjectEntry>();
 
             List<string> draftFiles = new List<string>();
-            if (File.Exists(root) && Path.GetFileName(root).Equals(DraftFileName, StringComparison.OrdinalIgnoreCase))
+            if (File.Exists(root) && IsDraftFileName(root))
             {
                 draftFiles.Add(root);
             }
@@ -226,17 +240,27 @@ namespace MediaTools.Modules.Resolve
         {
             if (depth > MaxDepth) return;
 
-            string[] files;
-            try { files = Directory.GetFiles(directory, DraftFileName); }
-            catch { files = new string[0]; }
-            foreach (string file in files)
+            foreach (string candidate in DraftFileNames)
             {
-                try
+                string[] files;
+                try { files = Directory.GetFiles(directory, candidate); }
+                catch { continue; }
+                bool addedHere = false;
+                foreach (string file in files)
                 {
-                    if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0) found.Add(file);
+                    try
+                    {
+                        if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0)
+                        {
+                            found.Add(file);
+                            addedHere = true;
+                        }
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
                 }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                // 同目录同时有 draft_content.json 与 draft_info.json 时优先前者，不重复列出同一草稿。
+                if (addedHere) break;
             }
 
             string[] children;

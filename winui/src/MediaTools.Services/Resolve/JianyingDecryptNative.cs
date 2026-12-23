@@ -17,10 +17,19 @@ namespace MediaTools.Services.Resolve;
 ///
 /// <para>不改写用户草稿：这里只加载 DLL、调用解密函数、读返回的明文到内存，不落任何文件。</para>
 /// </summary>
+/// <summary>单次原生解密尝试的结果（保留双导出入口与输出长度诊断）。</summary>
+internal sealed record JianyingDecryptAttempt(
+    bool Succeeded,
+    byte[] Plaintext,
+    string Detail);
+
 public static class JianyingDecryptNative
 {
     private const string DecryptSymbol =
         "?decrypt@EncryptUtils@lvve@@QEAA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AEBV34@0AEA_N@Z";
+    // 对齐 aoguai/pyJianYingDraft：部分剪映构建导出无 bool& 标志的 4 参重载，主入口缺失或返回空时回退尝试。
+    private const string DecryptPlainSymbol =
+        "?decrypt@EncryptUtils@lvve@@QEAA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AEBV34@0@Z";
     private const uint LoadLibrarySearchDllLoadDir = 0x00000100;
     private const uint LoadLibrarySearchUserDirs = 0x00000400;
     private const uint LoadLibrarySearchDefaultDirs = 0x00001000;
@@ -34,6 +43,9 @@ public static class JianyingDecryptNative
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void DecryptDelegate(IntPtr self, IntPtr result, IntPtr encrypted, IntPtr parameters, IntPtr ok);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void DecryptPlainDelegate(IntPtr self, IntPtr result, IntPtr encrypted, IntPtr parameters);
 
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr LoadLibraryExW(string path, IntPtr file, uint flags);
@@ -66,10 +78,57 @@ public static class JianyingDecryptNative
     /// </summary>
     internal static byte[] InvokeDecrypt(string directory, byte[] payload)
     {
-        IntPtr module = LoadModule(directory);
-        IntPtr entry = GetProcAddress(module, DecryptSymbol);
-        if (entry == IntPtr.Zero) throw new InvalidOperationException("该版本没有 decrypt 导出符号，解密接口与工具不匹配");
+        JianyingDecryptAttempt attempt = InvokeDecryptDetailed(directory, payload);
+        if (attempt.Succeeded) return attempt.Plaintext;
+        if (attempt.Plaintext.Length > 0) return attempt.Plaintext;
+        return Array.Empty<byte>();
+    }
 
+    /// <summary>
+    /// 双入口调用 videoeditor.dll 解密：优先带 bool& 标志的 5 参入口，缺失或返回空时自动回退 4 参入口，
+    /// 并保留每个入口的真实结果明细（便于诊断 11.7/11.8/12.0 白名单拦截）。
+    /// </summary>
+    internal static JianyingDecryptAttempt InvokeDecryptDetailed(string directory, byte[] payload)
+    {
+        IntPtr module = LoadModule(directory);
+        IntPtr flagEntry = GetProcAddress(module, DecryptSymbol);
+        IntPtr plainEntry = GetProcAddress(module, DecryptPlainSymbol);
+        if (flagEntry == IntPtr.Zero && plainEntry == IntPtr.Zero)
+            throw new InvalidOperationException("该版本没有受支持的 decrypt 导出符号，解密接口与工具不匹配");
+
+        var details = new List<string>(2);
+        byte[] lastNonEmpty = Array.Empty<byte>();
+
+        if (flagEntry != IntPtr.Zero)
+        {
+            byte[] plain = CallDecryptFlag(flagEntry, payload, out bool okFlag);
+            if (okFlag && plain.Length > 0)
+                return new JianyingDecryptAttempt(true, plain, $"decrypt(flag) ok=True len={plain.Length}");
+            if (plain.Length > 0) lastNonEmpty = plain;
+            details.Add($"decrypt(flag) ok={okFlag} len={plain.Length}");
+        }
+        else
+        {
+            details.Add("decrypt(flag) 未导出");
+        }
+
+        if (plainEntry != IntPtr.Zero)
+        {
+            byte[] plain = CallDecryptPlain(plainEntry, payload);
+            if (plain.Length > 0)
+                return new JianyingDecryptAttempt(true, plain, $"decrypt(plain) len={plain.Length}");
+            details.Add($"decrypt(plain) len={plain.Length}");
+        }
+        else
+        {
+            details.Add("decrypt(plain) 未导出");
+        }
+
+        return new JianyingDecryptAttempt(false, lastNonEmpty, string.Join("，", details));
+    }
+
+    private static byte[] CallDecryptFlag(IntPtr entry, byte[] payload, out bool okFlag)
+    {
         IntPtr result = Marshal.AllocHGlobal(32);
         IntPtr encrypted = Marshal.AllocHGlobal(32);
         IntPtr parameters = Marshal.AllocHGlobal(32);
@@ -83,8 +142,8 @@ public static class JianyingDecryptNative
             Marshal.WriteByte(ok, 0);
             var decrypt = Marshal.GetDelegateForFunctionPointer<DecryptDelegate>(entry);
             decrypt(IntPtr.Zero, result, encrypted, parameters, ok);
-            if (Marshal.ReadByte(ok) == 0) return Array.Empty<byte>();
-            return ReadMsvcString(result);
+            okFlag = Marshal.ReadByte(ok) != 0;
+            return okFlag ? ReadMsvcString(result) : Array.Empty<byte>();
         }
         finally
         {
@@ -92,6 +151,31 @@ public static class JianyingDecryptNative
             Marshal.FreeHGlobal(encrypted);
             Marshal.FreeHGlobal(parameters);
             Marshal.FreeHGlobal(ok);
+            if (encryptedBuffer != IntPtr.Zero) Marshal.FreeHGlobal(encryptedBuffer);
+            if (parametersBuffer != IntPtr.Zero) Marshal.FreeHGlobal(parametersBuffer);
+        }
+    }
+
+    private static byte[] CallDecryptPlain(IntPtr entry, byte[] payload)
+    {
+        IntPtr result = Marshal.AllocHGlobal(32);
+        IntPtr encrypted = Marshal.AllocHGlobal(32);
+        IntPtr parameters = Marshal.AllocHGlobal(32);
+        IntPtr encryptedBuffer = IntPtr.Zero, parametersBuffer = IntPtr.Zero;
+        try
+        {
+            Marshal.Copy(new byte[32], 0, result, 32);
+            encryptedBuffer = WriteMsvcString(encrypted, payload);
+            parametersBuffer = WriteMsvcString(parameters, Encoding.UTF8.GetBytes("{}"));
+            var decrypt = Marshal.GetDelegateForFunctionPointer<DecryptPlainDelegate>(entry);
+            decrypt(IntPtr.Zero, result, encrypted, parameters);
+            return ReadMsvcString(result);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(result);
+            Marshal.FreeHGlobal(encrypted);
+            Marshal.FreeHGlobal(parameters);
             if (encryptedBuffer != IntPtr.Zero) Marshal.FreeHGlobal(encryptedBuffer);
             if (parametersBuffer != IntPtr.Zero) Marshal.FreeHGlobal(parametersBuffer);
         }

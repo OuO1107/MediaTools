@@ -212,7 +212,7 @@ namespace MediaTools.WinUI.Pages
             }
             if (!args.DataView.Contains(StandardDataFormats.StorageItems))
             {
-                ShowPageError("未发现草稿", "请拖入一个目录或 draft_content.json 文件，不接受文本。");
+                ShowPageError("未发现草稿", "请拖入一个目录或 draft_content.json / draft_info.json 文件，不接受文本。");
                 return;
             }
             var deferral = args.GetDeferral();
@@ -223,9 +223,9 @@ namespace MediaTools.WinUI.Pages
             {
                 var items = await args.DataView.GetStorageItemsAsync();
                 if (items.Count != 1 || !(items[0] is StorageFolder
-                    || items[0] is StorageFile file && file.Name.Equals("draft_content.json", StringComparison.OrdinalIgnoreCase))
+                    || items[0] is StorageFile file && DraftDiscoveryService.IsDraftFileName(file.Name))
                     || string.IsNullOrWhiteSpace(items[0].Path))
-                    ShowPageError("未发现草稿", "请一次拖入一个本地目录或 draft_content.json 文件。");
+                    ShowPageError("未发现草稿", "请一次拖入一个本地目录或 draft_content.json / draft_info.json 文件。");
                 else path = items[0].Path;
             }
             catch (Exception error)
@@ -284,8 +284,8 @@ namespace MediaTools.WinUI.Pages
                     if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("请先选择或输入草稿目录。");
                     string full = Path.GetFullPath(path.Trim());
                     if (!Directory.Exists(full) && !(File.Exists(full)
-                        && Path.GetFileName(full).Equals("draft_content.json", StringComparison.OrdinalIgnoreCase)))
-                        throw new ArgumentException("路径不存在，或不是目录／draft_content.json 文件。");
+                        && DraftDiscoveryService.IsDraftFileName(full)))
+                        throw new ArgumentException("路径不存在，或不是目录／draft_content.json／draft_info.json 文件。");
                     var discovered = new DraftDiscoveryService().Scan(full, refresh);
                     foreach (var project in discovered)
                     {

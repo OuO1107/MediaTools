@@ -33,6 +33,9 @@ public sealed partial class TimelinePage
     private int _draftSortMode;
     private bool _expandAllTracks;
     private int _hiddenLaneCount;
+    private List<Stage4DetailItem> _detailItems = new();
+    private string _detailFilterMode = "all";
+    private bool _detailExpanded = true;
     private Stage4Timeline _timeline = new();
     private long _timelineVersion;
     private string[] _previewRows = [];
@@ -181,6 +184,68 @@ public sealed partial class TimelinePage
             DraftsEmptyText.Text = "当前筛选条件下没有匹配的草稿";
     }
 
+    private void OnToggleDetailPanel(object sender, RoutedEventArgs args)
+    {
+        _detailExpanded = !_detailExpanded;
+        if (DetailBodyPanel is not null) DetailBodyPanel.Visibility = _detailExpanded ? Visibility.Visible : Visibility.Collapsed;
+        if (DetailToggleButton is not null) DetailToggleButton.Content = _detailExpanded ? "收起明细" : "展开明细";
+    }
+
+    private void OnDetailFilterClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Tag: string mode }) return;
+        _detailFilterMode = mode;
+        ApplyDetailFilter();
+    }
+
+    private void RefreshDetailPanel()
+    {
+        _detailItems = TimelinePageSupport.BuildDetails(_timeline);
+        if (TimelineDetailSection is null) return;
+        bool hasAny = _detailItems.Count > 0;
+        TimelineDetailSection.Visibility = hasAny ? Visibility.Visible : Visibility.Collapsed;
+        if (!hasAny)
+        {
+            DetailList.ItemsSource = null;
+            DetailSummaryText.Text = string.Empty;
+            return;
+        }
+        DetailSummaryText.Text = $"变速 {_timeline.Speeds.Count} · 转场 {_timeline.Transitions.Count} · 特效 {_timeline.Effects.Count} · 关键帧 {_timeline.Keyframes.Count}";
+        DetailFilterAllButton.Content = $"全部 {_detailItems.Count}";
+        DetailFilterSpeedButton.Content = $"变速 {_timeline.Speeds.Count}";
+        DetailFilterTransitionButton.Content = $"转场 {_timeline.Transitions.Count}";
+        DetailFilterEffectButton.Content = $"特效 {_timeline.Effects.Count}";
+        DetailFilterKeyframeButton.Content = $"关键帧 {_timeline.Keyframes.Count}";
+        DetailBodyPanel.Visibility = _detailExpanded ? Visibility.Visible : Visibility.Collapsed;
+        DetailToggleButton.Content = _detailExpanded ? "收起明细" : "展开明细";
+        ApplyDetailFilter();
+    }
+
+    private void ApplyDetailFilter()
+    {
+        if (DetailList is null) return;
+        DetailFilterAllButton.IsChecked = _detailFilterMode == "all";
+        DetailFilterSpeedButton.IsChecked = _detailFilterMode == "speed";
+        DetailFilterTransitionButton.IsChecked = _detailFilterMode == "transition";
+        DetailFilterEffectButton.IsChecked = _detailFilterMode == "effect";
+        DetailFilterKeyframeButton.IsChecked = _detailFilterMode == "keyframe";
+        var filtered = _detailFilterMode == "all"
+            ? _detailItems
+            : _detailItems.Where(item => item.Kind == _detailFilterMode).ToList();
+        DetailList.ItemsSource = filtered;
+        DetailList.Visibility = filtered.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DetailEmptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnDetailSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_converting || _timeline.Duration <= 0 || DetailList?.SelectedItem is not Stage4DetailItem item) return;
+        _scrubPercent = Math.Clamp(item.JumpSeconds / _timeline.Duration * 100.0, 0, 100);
+        ShowSelectedDraft();
+        OutputPreviewText.Text = $"已定位 {item.TimeText} · {item.Title} · " + OutputPreviewText.Text;
+        DrawTimeline();
+    }
+
     private void OnToggleExpandTracks(object sender, RoutedEventArgs args)
     {
         string detail = TimelineNotice.Text.StartsWith(_hiddenLanes, StringComparison.Ordinal)
@@ -265,6 +330,7 @@ public sealed partial class TimelinePage
         ClipsText.Text = timeline.Clips.Count.ToString(CultureInfo.InvariantCulture);
         FlagsText.Text = timeline.Flags.Count == 0 ? "无" : timeline.Flags.Count.ToString(CultureInfo.InvariantCulture);
         FlagsText.Foreground = ResourceBrush(timeline.Flags.Count > 0 ? "StudioWarningBrush" : "StudioTextPrimaryBrush");
+        RefreshDetailPanel();
         TimelineNotice.Text = draft is null ? "请选择草稿。"
             : draft.Subtitle.StartsWith("预览失败", StringComparison.Ordinal) ? draft.Subtitle
             : _hiddenLanes + TimelineNoticeText(timeline);

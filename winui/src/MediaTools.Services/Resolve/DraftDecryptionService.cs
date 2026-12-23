@@ -236,14 +236,17 @@ public static class Stage4DraftReader
                 try
                 {
                     if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
-                    byte[] plain = JianyingDecryptNative.InvokeDecrypt(directory, payload);
+                    JianyingDecryptAttempt attempt = JianyingDecryptNative.InvokeDecryptDetailed(directory, payload);
+                    byte[] plain = attempt.Plaintext;
                     if (plain.Length > 0 && LooksLikeJson(plain))
                     {
                         _preferred = directory;
                         component = name;
                         return Decode(plain);
                     }
-                    reasons.Add(name + "：" + (plain.Length == 0 ? "返回空结果（解密接口拒绝了外部进程）" : "返回内容不是 JSON（" + plain.Length + " 字节）"));
+                    reasons.Add(name + "：" + (plain.Length == 0
+                        ? $"返回空结果（双解密入口均拒绝外部进程：{attempt.Detail}）"
+                        : $"返回内容不是 JSON（{plain.Length} 字节，{attempt.Detail}）"));
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception error)
@@ -256,12 +259,12 @@ public static class Stage4DraftReader
 
         throw new Stage4DraftReadException(
             "草稿是加密的，本机找到了剪映解密组件，但它拒绝把明文交给别的程序。"
-            + "原因是大白话——剪映从 11.7 起给解密接口加了「宿主进程白名单」"
+            + "原因是大白话——剪映从 11.7 起（含 11.8、12.0）给解密接口加了「宿主进程白名单」"
             + "（IsCryptoKeyStoreHostProcessAuthorized / isDecryptAuthorized，只放行 "
             + "JianyingPro.exe、CapCut.exe、vebun.exe 这些剪映自家的已签名进程），"
-            + "外部程序调用只会拿到空结果，所以这不是草稿坏了、也不是本工具没装好。"
-            + "解决办法：装一份 11.6 或更早版本的剪映（它对任何程序都照常解密，"
-            + "而且能解 11.7/11.8 写出的密文），或者用剪映打开该草稿另存成不加密草稿。"
+            + "外部程序调用带标志与 4 参双解密入口均只会拿到空结果，所以这不是草稿坏了、也不是本工具没装好。"
+            + "解决办法：保留或安装一份 11.6 或更早版本的剪映（如 11.1/10.9，对外部程序照常解密，"
+            + "而且能解 11.8/12.0 写出的密文），或者用剪映打开该草稿另存成不加密草稿。"
             + "逐个组件的结果：" + string.Join("；", reasons),
             "加密草稿 · 剪映拒绝外部解密");
     }

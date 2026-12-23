@@ -56,6 +56,7 @@ internal static class TimelineReworkSelfTest
         ResolutionChecks(evidence);
         EncryptedDraftChecks(evidence);
         DiscoveryChecks(evidence);
+        DraftInfoAndDetailParsingChecks(evidence);
         foreach (string marker in new[] { "subdraft", "Timelines" })
         {
             string library = Path.Combine(evidence, "三层-" + marker);
@@ -362,6 +363,179 @@ internal static class TimelineReworkSelfTest
         string timeline = File.ReadAllText(services);
         Check(timeline.Contains("Stage4DraftReader.Read("), "时间线页 Stage4Timeline.Read 走统一解密读取入口");
         Check(!timeline.Contains("JsonDocument.Parse(stream)"), "时间线页不再直接解析草稿原文流");
+        string? native = FindServicesResolveFile("JianyingDecryptNative.cs");
+        if (native is not null)
+        {
+            string nativeSrc = File.ReadAllText(native);
+            Check(nativeSrc.Contains("DecryptSymbol", StringComparison.Ordinal)
+                && nativeSrc.Contains("DecryptPlainSymbol", StringComparison.Ordinal)
+                && nativeSrc.Contains("InvokeDecryptDetailed", StringComparison.Ordinal),
+                "原生解密层支持带 bool& 标志与 4 参双解密入口");
+        }
+        string timelineXaml = File.ReadAllText(Path.Combine(pages, "TimelinePage.xaml"));
+        Check(timelineXaml.Contains("TimelineDetailSection", StringComparison.Ordinal)
+            && timelineXaml.Contains("TimelineDetailFilterSpeed", StringComparison.Ordinal)
+            && timelineXaml.Contains("TimelineDetailFilterTransition", StringComparison.Ordinal)
+            && timelineXaml.Contains("TimelineDetailFilterEffect", StringComparison.Ordinal)
+            && timelineXaml.Contains("TimelineDetailFilterKeyframe", StringComparison.Ordinal)
+            && timelineXaml.Contains("TimelineDetailList", StringComparison.Ordinal),
+            "时间线页包含变速/转场/特效/关键帧拆解明细面板与筛选 AX ID");
+    }
+
+    /// <summary>校验 draft_info.json 发现兼容 + 变速/转场/特效/关键帧深度解析与明细构建。</summary>
+    private static void DraftInfoAndDetailParsingChecks(string evidence)
+    {
+        string infoRoot = Path.Combine(evidence, "draft_info兼容");
+        string onlyInfo = Path.Combine(infoRoot, "仅有info");
+        string bothDir = Path.Combine(infoRoot, "两者兼有");
+        Directory.CreateDirectory(onlyInfo);
+        Directory.CreateDirectory(bothDir);
+        string richJson = """
+        {
+          "fps": 30,
+          "duration": 6000000,
+          "canvas_config": { "width": 1080, "height": 1920 },
+          "materials": {
+            "videos": [
+              { "id": "v1", "name": "主镜头A", "path": "a.mp4", "width": 1080, "height": 1920 },
+              { "id": "v2", "name": "慢镜B", "path": "b.mp4", "width": 1080, "height": 1920 }
+            ],
+            "speeds": [
+              { "id": "sp1", "type": "speed", "speed": 2.0 },
+              {
+                "id": "sp2",
+                "type": "speed",
+                "speed": 0.62,
+                "curve_speed": {
+                  "name": "英雄时刻",
+                  "speed_points": [
+                    { "x": 0.0, "y": 1.0 },
+                    { "x": 0.5, "y": 0.25 },
+                    { "x": 1.0, "y": 2.0 }
+                  ]
+                }
+              }
+            ],
+            "transitions": [
+              { "id": "tr1", "name": "未来光谱", "category_name": "热门", "duration": 366666, "is_overlap": true, "resource_id": "717689" }
+            ],
+            "effects": [
+              { "id": "ef1", "type": "brightness", "value": 0.48, "resource_id": "r1" }
+            ],
+            "video_effects": [
+              { "id": "ve1", "name": "胶片颗粒", "category_name": "复古", "type": "video_effect", "resource_id": "r2" }
+            ],
+            "filters": [
+              { "id": "fl1", "name": "青橙", "type": "filter", "value": 0.8 }
+            ],
+            "material_animations": [
+              { "id": "ma_empty", "type": "sticker_animation" },
+              { "id": "ma_real", "type": "sticker_animation", "animations": [ { "id": "a1", "name": "渐显", "type": "in", "duration": 500000 } ] }
+            ]
+          },
+          "keyframes": {
+            "videos": [
+              { "id": "legacy_kf1", "property_type": "KFTypeVolume", "keyframe_list": [ { "time_offset": 0, "values": [ 1.0 ] }, { "time_offset": 1000000, "values": [ 0.2 ] } ] }
+            ]
+          },
+          "tracks": [
+            {
+              "type": "video",
+              "segments": [
+                {
+                  "material_id": "v1",
+                  "target_timerange": { "start": 0, "duration": 2000000 },
+                  "source_timerange": { "start": 1000000, "duration": 4000000 },
+                  "speed": 2.0,
+                  "reverse": true,
+                  "extra_material_refs": [ "sp1", "tr1", "ef1", "ma_empty", "ma_real" ],
+                  "common_keyframes": [
+                    {
+                      "property_type": "KFTypeScaleX",
+                      "keyframe_list": [
+                        { "values": [ 1.0 ], "left_control": { "x": 0.2, "y": 0.0 }, "right_control": { "x": 0.0, "y": 0.0 } },
+                        { "time_offset": 2000000, "values": [ 1.5 ] }
+                      ]
+                    },
+                    {
+                      "property_type": "KFTypeAlpha",
+                      "keyframe_list": [
+                        { "time_offset": 1000000, "values": [ 1.0 ] },
+                        { "time_offset": 5000000, "values": [ 0.0 ] }
+                      ]
+                    }
+                  ],
+                  "keyframe_refs": [ "legacy_kf1" ]
+                },
+                {
+                  "material_id": "v2",
+                  "target_timerange": { "start": 2000000, "duration": 3000000 },
+                  "source_timerange": { "start": 0, "duration": 1860000 },
+                  "extra_material_refs": [ "sp2", "ve1" ]
+                }
+              ]
+            },
+            {
+              "type": "adjust",
+              "segments": [
+                {
+                  "material_id": "fl1",
+                  "target_timerange": { "start": 0, "duration": 3000000 }
+                }
+              ]
+            }
+          ]
+        }
+        """;
+        File.WriteAllText(Path.Combine(onlyInfo, "draft_info.json"), richJson, new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(bothDir, "draft_content.json"), richJson, new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(bothDir, "draft_info.json"), """{"tracks":[]}""", new UTF8Encoding(false));
+
+        var discovery = new DraftDiscoveryService();
+        var projects = discovery.Scan(infoRoot, true);
+        Check(projects.Count == 2, "扫描识别 draft_info.json 与 draft_content.json 两个工程");
+        Check(projects.SelectMany(p => p.Drafts).Count() == 2, "同目录两者兼有时只保留一份不重复");
+        Check(projects.Single(p => p.Name == "仅有info").Drafts.Single().JsonPath.EndsWith("draft_info.json", StringComparison.OrdinalIgnoreCase),
+            "仅含 draft_info.json 的工程正常被发现");
+        Check(projects.Single(p => p.Name == "两者兼有").Drafts.Single().JsonPath.EndsWith("draft_content.json", StringComparison.OrdinalIgnoreCase),
+            "同时存在时优先选择 draft_content.json");
+
+        Stage4Timeline parsed = Stage4Timeline.Read(Path.Combine(onlyInfo, "draft_info.json"));
+        Check(parsed.Error.Length == 0, "draft_info.json 解析无错误");
+        Check(parsed.Speeds.Count == 2, $"变速明细去重后应为 2 条（实际 {parsed.Speeds.Count}）");
+        Check(parsed.Speeds.Any(s => !s.IsCurve && Math.Abs(s.Speed - 2.0) < 0.001 && s.IsReverse && s.Summary.Contains("倒放")),
+            "恒定变速与倒放合并成一条明细");
+        Check(parsed.Speeds.Any(s => s.IsCurve && s.CurveName == "英雄时刻" && s.CurvePointCount == 3 && s.Summary.Contains("0.25x–2x")),
+            "曲线变速提取预设名、控制点数与速度范围");
+
+        Check(parsed.Transitions.Count == 1 && parsed.Transitions[0].Name == "未来光谱"
+            && parsed.Transitions[0].Category == "热门" && parsed.Transitions[0].IsOverlap
+            && Math.Abs(parsed.Transitions[0].TransitionDuration - 0.366666) < 0.001,
+            "转场提取名称、分类、重叠标记与时长");
+
+        Check(parsed.Effects.Count == 4, $"特效明细应为 4 条（亮度+胶片颗粒+渐显动画+调节层青橙，跳过空动画占位，实际 {parsed.Effects.Count}）");
+        Check(parsed.Effects.Any(e => e.Name == "亮度" && e.Value is > 0.47 and < 0.49), "内置 effects 映射中文类型与数值");
+        Check(parsed.Effects.Any(e => e.Name == "胶片颗粒" && e.Category == "画面特效"), "video_effects 提取名称与分类");
+        Check(parsed.Effects.Any(e => e.Name == "渐显" && e.Category == "动画"), "material_animations 提取非空入场动画");
+        Check(parsed.Effects.Any(e => e.Name == "青橙" && e.Category == "滤镜"), "独立 adjust 轨主引用滤镜提取");
+
+        Check(parsed.Keyframes.Count == 3, $"关键帧属性组应为 3 组（ScaleX+Alpha+legacy Volume，实际 {parsed.Keyframes.Count}）");
+        var scaleKf = parsed.Keyframes.Single(k => k.PropertyType == "KFTypeScaleX");
+        Check(scaleKf.PropertyLabel == "缩放 X" && scaleKf.Points.Count == 2 && scaleKf.Points[0].CurveType == "贝塞尔"
+            && scaleKf.Points[0].TimeOffset == 0,
+            "关键帧缺省 time_offset 归零并识别贝塞尔控制点");
+        var alphaKf = parsed.Keyframes.Single(k => k.PropertyType == "KFTypeAlpha");
+        Check(alphaKf.Points.Count == 2 && alphaKf.Points[0].TimelineTime is double t0 && Math.Abs(t0 - 0) < 0.01
+            && alphaKf.Points[1].TimelineTime is double t1 && Math.Abs(t1 - 2.0) < 0.01,
+            "source_timerange 相对偏移正确映射到时间线绝对秒数");
+        Check(parsed.Keyframes.Any(k => k.PropertyType == "KFTypeVolume" && k.PropertyLabel == "音量"),
+            "旧版 keyframe_refs 顶层关键帧兼容提取");
+        Check(parsed.Flags.Any(f => f.Label == "关键帧"), "Win2D 标记带同步加入关键帧标签");
+
+        var items = TimelinePageSupport.BuildDetails(parsed);
+        Check(items.Count == parsed.DetailCount && items.Count == 10, $"明细列表项总数应为 10（实际 {items.Count}）");
+        Check(items.Select(i => i.Kind).Distinct().Order().SequenceEqual(new[] { "effect", "keyframe", "speed", "transition" }),
+            "明细列表包含全部 4 类拆解维度");
     }
 
     private static string? FindServicesResolveFile(string name)
@@ -578,7 +752,7 @@ internal static class TimelineReworkSelfTest
         Check(timeline.Resolution != "0×0" && timeline.Resolution != "未知", "真实加密草稿分辨率可读");
         Check(timeline.Duration > 0, "真实加密草稿时长可读");
         Console.WriteLine($"真实样本 {sample}");
-        Console.WriteLine($"  组件 {draft.Component} / 分辨率 {timeline.Resolution} / 片段 {timeline.Clips.Count} / 时长 {timeline.DurationText}");
+        Console.WriteLine($"  组件 {draft.Component} / 分辨率 {timeline.Resolution} / 片段 {timeline.Clips.Count} / 时长 {timeline.DurationText} / 变速 {timeline.Speeds.Count} / 转场 {timeline.Transitions.Count} / 特效 {timeline.Effects.Count} / 关键帧 {timeline.Keyframes.Count}");
         Check(File.ReadAllBytes(sample).SequenceEqual(original) && original[0] != (byte)'{', "加密原件字节未变，绝未改写用户草稿");
 
         // 首页 03 时间线卡片：走的是 HomePageSupport.ReadDraft 这条真实入口。

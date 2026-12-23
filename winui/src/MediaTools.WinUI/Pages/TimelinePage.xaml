@@ -63,6 +63,54 @@
             <canvas:CanvasControl x:Name="TimelineBoard" Height="210" ClearColor="Transparent" Draw="OnTimelineDraw" SizeChanged="OnBoardSizeChanged" PointerPressed="OnTimelinePressed" PointerMoved="OnTimelineMoved" PointerReleased="OnTimelineReleased" PointerCanceled="OnTimelineReleased" PointerCaptureLost="OnTimelineReleased" AutomationProperties.Name="Win2D 时间线轨道，拖动预览位置" AutomationProperties.AutomationId="TimelineBoard"/>
           </ScrollViewer>
           <TextBlock x:Name="TimelineNotice" Margin="16,6,16,8" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap"/>
+          <Border x:Name="TimelineDetailSection" Visibility="Collapsed" Margin="16,0,16,10" Padding="12,10" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
+            <StackPanel Spacing="8">
+              <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="拆解明细" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="DetailSummaryText" Grid.Column="1" Text="" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="TimelineDetailSummaryText"/>
+                <Button x:Name="DetailToggleButton" Grid.Column="2" Content="收起明细" Style="{StaticResource StudioCompactButtonStyle}" Height="24" MinHeight="24" Padding="9,0" FontSize="11.5" Click="OnToggleDetailPanel" AutomationProperties.AutomationId="TimelineDetailToggleButton"/>
+              </Grid>
+              <StackPanel x:Name="DetailBodyPanel" Spacing="8">
+                <controls:StudioSegmentBar HorizontalAlignment="Left">
+                  <ToggleButton x:Name="DetailFilterAllButton" Content="全部 0" Tag="all" IsChecked="True" Click="OnDetailFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="TimelineDetailFilterAll"/>
+                  <ToggleButton x:Name="DetailFilterSpeedButton" Content="变速 0" Tag="speed" Click="OnDetailFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="TimelineDetailFilterSpeed"/>
+                  <ToggleButton x:Name="DetailFilterTransitionButton" Content="转场 0" Tag="transition" Click="OnDetailFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="TimelineDetailFilterTransition"/>
+                  <ToggleButton x:Name="DetailFilterEffectButton" Content="特效 0" Tag="effect" Click="OnDetailFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="TimelineDetailFilterEffect"/>
+                  <ToggleButton x:Name="DetailFilterKeyframeButton" Content="关键帧 0" Tag="keyframe" Click="OnDetailFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="TimelineDetailFilterKeyframe"/>
+                </controls:StudioSegmentBar>
+                <ListView x:Name="DetailList" MaxHeight="196" SelectionMode="Single" SelectionChanged="OnDetailSelectionChanged" HorizontalContentAlignment="Stretch" AutomationProperties.Name="时间线变速转场特效关键帧明细" AutomationProperties.AutomationId="TimelineDetailList">
+                  <ListView.ItemTemplate>
+                    <DataTemplate>
+                      <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Border Padding="5,1" CornerRadius="4" Background="{ThemeResource StudioSurfaceControlBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Badge}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextLineBounds="Tight"/>
+                        </Border>
+                        <TextBlock Grid.Column="1" Text="{Binding TimeText}" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11" Foreground="{ThemeResource StudioAccentBrush}" VerticalAlignment="Center"/>
+                        <Border Grid.Column="2" Padding="4,1" CornerRadius="4" Background="{ThemeResource StudioAccentSubtleBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Lane}" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11" Foreground="{ThemeResource StudioAccentBrush}" TextLineBounds="Tight"/>
+                        </Border>
+                        <StackPanel Grid.Column="3" Spacing="1" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ListView.ItemTemplate>
+                  <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                      <Setter Property="Padding" Value="6,4"/>
+                      <Setter Property="MinHeight" Value="36"/>
+                      <Setter Property="CornerRadius" Value="6"/>
+                    </Style>
+                  </ListView.ItemContainerStyle>
+                </ListView>
+                <TextBlock x:Name="DetailEmptyText" Text="该分类暂无内容" Visibility="Collapsed" Style="{StaticResource StudioCaptionTextStyle}" Margin="4,4"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
           <Grid x:Name="FooterGrid" RowSpacing="6" ColumnSpacing="12" Margin="16,0,16,0" Padding="0,10,0,0" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel VerticalAlignment="Center">
               <TextBlock x:Name="OutputPreviewText" Text="选中时间线后显示实际输出目录" Style="{StaticResource StudioCaptionTextStyle}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.AutomationId="TimelineOutputPreviewText" />
@@ -76,7 +124,7 @@
             <InfoBar x:Name="PageFeedback" IsOpen="False" IsClosable="False" Severity="Error"/>
             <Border BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0"><Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{StaticResource StudioGhostButtonStyle}" Padding="4,4" Click="OnToggleAdvanced" AutomationProperties.AutomationId="TimelineAdvancedToggle"><Grid><TextBlock Text="输出目录与日志设置" FontSize="13" FontWeight="Medium" VerticalAlignment="Center"/><FontIcon x:Name="AdvancedArrow" Glyph="&#xE76C;" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}"/></Grid></Button></Border>
             <StackPanel x:Name="AdvancedPanel" Visibility="Collapsed" Spacing="10">
-              <TextBox x:Name="RootPathBox" Header="草稿来源" PlaceholderText="草稿目录或 draft_content.json" AutomationProperties.AutomationId="TimelineRootPathBox" ToolTipService.ToolTip="输入已有目录或 draft_content.json；不会改变或删除草稿" />
+              <TextBox x:Name="RootPathBox" Header="草稿来源" PlaceholderText="草稿目录、draft_content.json 或 draft_info.json" AutomationProperties.AutomationId="TimelineRootPathBox" ToolTipService.ToolTip="输入已有目录或 draft_content.json / draft_info.json；不会改变或删除草稿" />
               <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="自定义输出目录" FontSize="13" VerticalAlignment="Center"/><Grid Grid.Column="1" MaxWidth="420" HorizontalAlignment="Stretch" ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox x:Name="OutputPathBox" PlaceholderText="留空使用草稿 resolve_output 目录" FontSize="13" TextChanged="OnOutputPathChanged" AutomationProperties.AutomationId="TimelineOutputPathBox" ToolTipService.ToolTip="留空使用选中剪映草稿内的 resolve_output" /><Button x:Name="PickOutputButton" Grid.Column="1" Content="浏览" Style="{StaticResource StudioCompactButtonStyle}" VerticalAlignment="Center" Click="OnPickOutput" AutomationProperties.AutomationId="TimelinePickOutputButton" /></Grid></Grid>
               <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="完成后打开输出目录" FontSize="13" VerticalAlignment="Center"/><ToggleSwitch x:Name="OpenAfterBox" Grid.Column="1" IsOn="True" Style="{StaticResource StudioToggleSwitch}" AutomationProperties.Name="完成后打开输出目录" AutomationProperties.AutomationId="TimelineOpenAfterBox" /></Grid>
               <TextBlock Text="不支持项（保留为达芬奇标记）：变速 · 转场 · 蒙版 · 滤镜 · 贴纸 · 文字样式 · 模板" TextWrapping="Wrap" Style="{StaticResource StudioCaptionTextStyle}"/>
