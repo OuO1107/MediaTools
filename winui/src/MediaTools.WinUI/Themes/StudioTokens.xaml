@@ -97,6 +97,8 @@
       <SolidColorBrush x:Key="StudioWarningSubtleBrush" Color="#D97706" Opacity="0.09" />
       <SolidColorBrush x:Key="StudioWarningBorderBrush" Color="#D97706" Opacity="0.28" />
       <SolidColorBrush x:Key="StudioErrorBrush" Color="#DC2626" />
+      <SolidColorBrush x:Key="StudioErrorSubtleBrush" Color="#DC2626" Opacity="0.09" />
+      <SolidColorBrush x:Key="StudioErrorBorderBrush" Color="#DC2626" Opacity="0.28" />
       <SolidColorBrush x:Key="StudioKeycapTopBrush" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="StudioKeycapBottomBrush" Color="#FFF4F4F6" />
       <SolidColorBrush x:Key="StudioKeycapSideBrush" Color="#FFD4D4D8" />
@@ -259,6 +261,8 @@
       <SolidColorBrush x:Key="StudioWarningSubtleBrush" Color="#FBBF24" Opacity="0.10" />
       <SolidColorBrush x:Key="StudioWarningBorderBrush" Color="#FBBF24" Opacity="0.28" />
       <SolidColorBrush x:Key="StudioErrorBrush" Color="#F87171" />
+      <SolidColorBrush x:Key="StudioErrorSubtleBrush" Color="#F87171" Opacity="0.10" />
+      <SolidColorBrush x:Key="StudioErrorBorderBrush" Color="#F87171" Opacity="0.28" />
       <SolidColorBrush x:Key="StudioKeycapTopBrush" Color="#FF222228" />
       <SolidColorBrush x:Key="StudioKeycapBottomBrush" Color="#FF18181C" />
       <SolidColorBrush x:Key="StudioKeycapSideBrush" Color="#FF09090B" />
@@ -374,6 +378,8 @@
       <SolidColorBrush x:Key="StudioWarningSubtleBrush" Color="{ThemeResource SystemColorWindowTextColor}" Opacity="0.08" />
       <SolidColorBrush x:Key="StudioWarningBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" Opacity="0.25" />
       <SolidColorBrush x:Key="StudioErrorBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioErrorSubtleBrush" Color="{ThemeResource SystemColorWindowTextColor}" Opacity="0.08" />
+      <SolidColorBrush x:Key="StudioErrorBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" Opacity="0.25" />
       <SolidColorBrush x:Key="StudioKeycapTopBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
       <SolidColorBrush x:Key="StudioKeycapBottomBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
       <SolidColorBrush x:Key="StudioKeycapSideBrush" Color="{ThemeResource SystemColorWindowTextColor}" />

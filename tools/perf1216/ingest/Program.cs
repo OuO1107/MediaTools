@@ -259,7 +259,7 @@ internal static class Program
         if (cold.Files != 1000 || warm.Files != 1000) throw new Exception("扫描数量不一致");
         await MeasureCopy(small, "small", 3, 100L * smallPayload.Length);
         await MeasureCopy(large, "large", 3, 64L * 1024 * 1024);
-        string font = @"C:\Windows\Fonts\msyh.ttc";
+        string font = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc");
         string target = Path.Combine(Samples, "font.tmp");
         var copy = typeof(SorterService).Assembly.GetType("MediaTools.Modules.Sorter.OrientationFileSafety", true)!.GetMethod("CopyTemporary", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.CreateDelegate<Func<string,string,string>>();
         var cross = Stopwatch.StartNew();

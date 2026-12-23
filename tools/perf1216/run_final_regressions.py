@@ -3,14 +3,18 @@ import hashlib
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-REPO = pathlib.Path(r"[LOCAL_PATH]")
+REPO = pathlib.Path(__file__).resolve().parents[2]
 EVIDENCE = REPO / "evidence/mediatools-perf-1216/repair-final"
 PYTHON = sys.executable
-DOTNET = pathlib.Path(r"C:\Program Files\dotnet\dotnet.exe")
+_dotnet_bin = shutil.which("dotnet")
+if not _dotnet_bin:
+    raise FileNotFoundError("未在 PATH 中找到 dotnet，请先安装 .NET SDK 或配置环境变量。")
+DOTNET = pathlib.Path(_dotnet_bin)
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 sys.path.insert(0, str(REPO / "tools/perf1216"))
 from build_version import build as build_with_version

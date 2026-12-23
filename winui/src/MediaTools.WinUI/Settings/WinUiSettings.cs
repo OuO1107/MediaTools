@@ -142,6 +142,7 @@ namespace MediaTools.WinUI.Settings
             Workspace.ReferencePath = Workspace.ReferencePath?.Trim() ?? string.Empty;
             Workspace.IngestDestinationRoot = Workspace.IngestDestinationRoot?.Trim() ?? string.Empty;
             Workspace.FavoriteLuts = NormalizePathList(Workspace.FavoriteLuts);
+            Workspace.RecentLuts = NormalizePathList(Workspace.RecentLuts, 10);
             Updates ??= new UpdateOptions();
             Watermark ??= new();
             Watermark.Normalize();
@@ -194,7 +195,7 @@ namespace MediaTools.WinUI.Settings
             };
         }
 
-        private static List<string> NormalizePathList(List<string>? paths)
+        private static List<string> NormalizePathList(List<string>? paths, int maxCount = 200)
         {
             var result = new List<string>();
             if (paths is null) return result;
@@ -221,7 +222,7 @@ namespace MediaTools.WinUI.Settings
                 if (seen.Add(trimmed))
                 {
                     result.Add(trimmed);
-                    if (result.Count >= 200) break;
+                    if (result.Count >= maxCount) break;
                 }
             }
             return result;
@@ -269,10 +270,12 @@ namespace MediaTools.WinUI.Settings
         public string LutFolder { get; set; } = string.Empty;
         public string ReferencePath { get; set; } = string.Empty;
         public List<string> FavoriteLuts { get; set; } = new();
+        public List<string> RecentLuts { get; set; } = new();
         public WorkspaceOptions Copy()
         {
             var copy = (WorkspaceOptions)MemberwiseClone();
             copy.FavoriteLuts = FavoriteLuts is null ? new List<string>() : new List<string>(FavoriteLuts);
+            copy.RecentLuts = RecentLuts is null ? new List<string>() : new List<string>(RecentLuts);
             return copy;
         }
     }

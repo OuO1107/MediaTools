@@ -134,26 +134,45 @@
           <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged" BorderThickness="0">
             <Grid ColumnSpacing="16"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <StackPanel Spacing="3"><TextBlock Text="收卡默认根目录" Style="{StaticResource SettingsRowTitleStyle}" /><TextBlock x:Name="WorkspaceIngestPathText" Text="使用默认位置" Style="{StaticResource StudioMonoPathStyle}" /></StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Button x:Name="OpenWorkspaceIngestButton" Content="打开" Tag="ingest" Click="OnOpenWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="ClearWorkspaceIngestButton" Content="清除记忆" Tag="ingest" Click="OnClearWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /></StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Button x:Name="ReselectWorkspaceIngestButton" Content="重选" Tag="ingest" Click="OnReselectWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="OpenWorkspaceIngestButton" Content="打开" Tag="ingest" Click="OnOpenWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="ClearWorkspaceIngestButton" Content="清除记忆" Tag="ingest" Click="OnClearWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /></StackPanel>
             </Grid>
           </Border>
           <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
             <Grid ColumnSpacing="16"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <StackPanel Spacing="3"><TextBlock Text="剪映草稿目录" Style="{StaticResource SettingsRowTitleStyle}" /><TextBlock x:Name="WorkspaceDraftPathText" Text="尚未记忆" Style="{StaticResource StudioMonoPathStyle}" /></StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Button x:Name="OpenWorkspaceDraftButton" Content="打开" Tag="draft" Click="OnOpenWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="ClearWorkspaceDraftButton" Content="清除记忆" Tag="draft" Click="OnClearWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /></StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Button x:Name="ReselectWorkspaceDraftButton" Content="重选" Tag="draft" Click="OnReselectWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="OpenWorkspaceDraftButton" Content="打开" Tag="draft" Click="OnOpenWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="ClearWorkspaceDraftButton" Content="清除记忆" Tag="draft" Click="OnClearWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /></StackPanel>
             </Grid>
           </Border>
           <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
             <Grid ColumnSpacing="16"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <StackPanel Spacing="3"><TextBlock Text="LUT 文件夹库" Style="{StaticResource SettingsRowTitleStyle}" /><TextBlock x:Name="WorkspaceLutPathText" Text="尚未导入目录" Style="{StaticResource StudioMonoPathStyle}" /></StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Button x:Name="OpenWorkspaceLutButton" Content="打开" Tag="lut" Click="OnOpenWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="ClearWorkspaceLutButton" Content="清除记忆" Tag="lut" Click="OnClearWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /></StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Button x:Name="ReselectWorkspaceLutButton" Content="重选" Tag="lut" Click="OnReselectWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="OpenWorkspaceLutButton" Content="打开" Tag="lut" Click="OnOpenWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="ClearWorkspaceLutButton" Content="清除记忆" Tag="lut" Click="OnClearWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /></StackPanel>
             </Grid>
           </Border>
           <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
             <Grid ColumnSpacing="16"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <StackPanel Spacing="3"><TextBlock Text="素材整理上次目录" Style="{StaticResource SettingsRowTitleStyle}" /><TextBlock x:Name="WorkspaceSorterPathText" Text="尚未记忆" Style="{StaticResource StudioMonoPathStyle}" /></StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Button x:Name="OpenWorkspaceSorterButton" Content="打开" Tag="sorter" Click="OnOpenWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="ClearWorkspaceSorterButton" Content="清除记忆" Tag="sorter" Click="OnClearWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /></StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Button x:Name="ReselectWorkspaceSorterButton" Content="重选" Tag="sorter" Click="OnReselectWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="OpenWorkspaceSorterButton" Content="打开" Tag="sorter" Click="OnOpenWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /><Button x:Name="ClearWorkspaceSorterButton" Content="清除记忆" Tag="sorter" Click="OnClearWorkspacePath" Style="{StaticResource StudioCompactButtonStyle}" /></StackPanel>
             </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
+      <TextBlock Text="配置备份与恢复" Style="{StaticResource StudioSectionLabelStyle}" Margin="0,18,0,6" AutomationProperties.HeadingLevel="Level2" />
+      <Border Style="{StaticResource StudioCardBorderStyle}" Padding="16,4">
+        <StackPanel>
+          <Border Style="{StaticResource SettingsCardStyle}" BorderThickness="0">
+            <StackPanel Spacing="8">
+              <TextBlock Text="单 JSON 配置备份" Style="{StaticResource SettingsRowTitleStyle}" />
+              <TextBlock Text="含设置、老板键、预设、记住的文件夹、收藏与最近 LUT、工具路径、登录态；不含日志、缓存、整理批次与大工具本体。" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap" />
+              <local:StudioWrapPanel Spacing="6">
+                <Button x:Name="ExportBackupButton" Content="导出配置 (JSON)" Click="OnExportConfigBackup" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="SettingsExportBackupButton" />
+                <Button x:Name="ImportBackupButton" Content="导入配置 (JSON)" Click="OnImportConfigBackup" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="SettingsImportBackupButton" />
+                <Button x:Name="RollbackBackupButton" Content="回滚上次导入" Click="OnRollbackConfigBackup" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="SettingsRollbackBackupButton" />
+                <Button x:Name="OpenBackupsFolderButton" Content="打开备份目录" Click="OnOpenBackupsFolder" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="SettingsOpenBackupsFolderButton" />
+              </local:StudioWrapPanel>
+              <TextBlock x:Name="BackupStatusText" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+              <TextBlock x:Name="BackupInvalidPathsText" FontSize="12" Foreground="{ThemeResource StudioErrorBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" AutomationProperties.AutomationId="SettingsBackupInvalidPathsText" />
+            </StackPanel>
           </Border>
         </StackPanel>
       </Border>

@@ -94,13 +94,19 @@ namespace MediaTools.WinUI
                 }
                 else
                 {
-                    var data = Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged("MediaTools", "MediaTools.WinUI");
-                    string preferredPath = data.LocalPath;
-                    string legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MediaTools", "settings.json");
+                    string preferredPath = MediaTools.Core.AppPaths.AppFolder;
+                    string? legacyWinUiPath = null;
+                    try
+                    {
+                        var data = Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged("MediaTools", "MediaTools.WinUI");
+                        legacyWinUiPath = data.LocalPath;
+                    }
+                    catch (Exception) { }
+
                     if (MediaTools.Core.AppPaths.ProbeDirectoryWritable(preferredPath, out Exception? preferredError))
                     {
-                        if (LegacySettingsMigration.Import(legacy, preferredPath, guardLegacyInstance: true))
-                            RuntimeWarning = "已导入旧设置，原文件未改。请在老板键页核对窗口及热键。";
+                        string? notice = ConfigHomeMigration.Consolidate(preferredPath, legacyWinUiPath, guardLegacyInstance: true);
+                        if (!string.IsNullOrWhiteSpace(notice)) RuntimeWarning = notice;
                         settingsPath = preferredPath;
                     }
                     else
@@ -108,29 +114,22 @@ namespace MediaTools.WinUI
                         string? resolvedFallback = null;
                         foreach (string root in MediaTools.Core.AppPaths.GetDataFolderCandidates())
                         {
-                            string candidate = Path.Combine(root, "MediaTools.WinUI");
-                            if (string.Equals(candidate, preferredPath, StringComparison.OrdinalIgnoreCase)) continue;
-                            if (MediaTools.Core.AppPaths.ProbeDirectoryWritable(candidate, out _))
+                            if (string.Equals(root, preferredPath, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (MediaTools.Core.AppPaths.ProbeDirectoryWritable(root, out _))
                             {
-                                resolvedFallback = candidate;
+                                resolvedFallback = root;
                                 break;
                             }
                         }
                         settingsPath = resolvedFallback ?? preferredPath;
                         if (resolvedFallback is not null)
                         {
-                            // 只读兼容迁移原 settings.json，不改动或删除原文件。
                             try
                             {
-                                string oldFile = Path.Combine(preferredPath, "settings.json");
-                                string newFile = Path.Combine(resolvedFallback, "settings.json");
-                                if (!File.Exists(newFile) && File.Exists(oldFile))
-                                    File.Copy(oldFile, newFile, overwrite: false);
-                                else if (!File.Exists(newFile))
-                                    LegacySettingsMigration.Import(legacy, resolvedFallback, guardLegacyInstance: true);
+                                ConfigHomeMigration.Consolidate(resolvedFallback, legacyWinUiPath, guardLegacyInstance: true);
                             }
                             catch (Exception) { }
-                            RuntimeWarning = MediaTools.Core.AppPaths.FormatStorageError("写入默认设置目录", preferredPath, preferredError)
+                            RuntimeWarning = MediaTools.Core.AppPaths.FormatStorageError("写入默认配置目录", preferredPath, preferredError)
                                 + $" 已自动切换至备用目录：{resolvedFallback}";
                             MediaTools.Core.Logging.AppLog.Warn("WinUI", RuntimeWarning);
                         }

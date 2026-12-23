@@ -32,7 +32,7 @@ namespace IconPreview
         {
             string iconsPath = args.Length > 0
                 ? args[0]
-                : @"D:\HRSoftstore\Install\MediaTools\src\MediaTools.App\Themes\Icons.xaml";
+                : FindDefaultIconsPath();
 
             Dictionary<string, string> figures = LoadFigures(iconsPath);
             if (args.Length > 1 && args[1] == "cand") return RenderCandidates(figures);
@@ -163,6 +163,23 @@ namespace IconPreview
             using (FileStream fs = File.Create(outPath)) enc.Save(fs);
             Console.WriteLine(outPath);
             return 0;
+        }
+
+        private static string FindDefaultIconsPath()
+        {
+            string envPath = Environment.GetEnvironmentVariable("MEDIATOOLS_ICONS_XAML");
+            if (!string.IsNullOrWhiteSpace(envPath)) return envPath;
+            foreach (string start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+            {
+                var dir = new DirectoryInfo(start);
+                while (dir is not null)
+                {
+                    string candidate = Path.Combine(dir.FullName, "src", "MediaTools.App", "Themes", "Icons.xaml");
+                    if (File.Exists(candidate)) return candidate;
+                    dir = dir.Parent;
+                }
+            }
+            throw new FileNotFoundException("请通过命令行参数或 MEDIATOOLS_ICONS_XAML 指定 Icons.xaml 路径。");
         }
 
         private static Dictionary<string, string> LoadFigures(string path)

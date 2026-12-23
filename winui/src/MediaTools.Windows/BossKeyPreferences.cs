@@ -180,6 +180,26 @@ namespace MediaTools.Windows.BossKey
             { LoadError = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? "隔离模式老板键已关闭。" : $"老板键文件读取失败（0x{error.HResult:X8}）；原文件未改，修复后重启。"; }
         }
 
+        public static void ValidateJson(JsonElement config)
+        {
+            if (config.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("老板键配置必须是 JSON 对象。");
+            var document = config.Deserialize<Document>(new JsonSerializerOptions
+            {
+                UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+            });
+            if (document is null || document.Version is not (1 or 2 or 4) || document.Options is null)
+                throw new InvalidDataException("老板键文件版本或选项无效。");
+            var chord = new BossKeyChord(document.Modifiers, document.Key);
+            if (!chord.IsValid)
+                throw new InvalidDataException("老板键热键组合无效。");
+            BossKeyBinding[] bindings = document.TargetWindows ?? document.Bindings ?? Array.Empty<BossKeyBinding>();
+            if (bindings.Length == 0 && document.Binding is not null)
+                bindings = new[] { document.Binding };
+            BossKeyPreset[] presets = document.Presets ?? Array.Empty<BossKeyPreset>();
+            BossKeyWire.ValidateConfiguration(bindings, document.Options, presets, document.SelectedPresetId ?? "", chord);
+        }
+
         public void Save(BossKeyChord chord) => Save(chord, _bindings, Options, _presets, SelectedPresetId);
         public void SaveConfiguration(BossKeyBinding[] bindings, BossKeyOptions options) => Save(Saved, bindings, options, _presets, SelectedPresetId);
         public void SaveSceneConfiguration(BossKeyBinding[] bindings, BossKeyOptions options, BossKeyPreset[] presets, string selectedPresetId) =>

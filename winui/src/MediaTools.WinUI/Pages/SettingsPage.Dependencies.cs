@@ -176,11 +176,13 @@ public sealed partial class SettingsPage
                 ? saved : null;
             string? path = installation?.Path;
             bool ready = !string.IsNullOrWhiteSpace(path) && File.Exists(path);
+            bool invalidRecorded = !string.IsNullOrWhiteSpace(path) && !ready;
             card.Status.Text = ready ? "就绪" : "缺失";
-            card.Status.Foreground = StudioMotion.Brush(card.Status, ready ? "StudioSuccessBrush" : "StudioWarningBrush");
-            card.StatusTag.Background = StudioMotion.Brush(card.StatusTag, ready ? "StudioSuccessSubtleBrush" : "StudioWarningSubtleBrush");
-            card.StatusTag.BorderBrush = StudioMotion.Brush(card.StatusTag, ready ? "StudioSuccessBorderBrush" : "StudioWarningBorderBrush");
-            card.Path.Text = ready ? path! : string.IsNullOrWhiteSpace(path) ? "当前路径：未找到" : "记录路径不可用：" + path;
+            card.Status.Foreground = StudioMotion.Brush(card.Status, ready ? "StudioSuccessBrush" : "StudioErrorBrush");
+            card.StatusTag.Background = StudioMotion.Brush(card.StatusTag, ready ? "StudioSuccessSubtleBrush" : "StudioErrorSubtleBrush");
+            card.StatusTag.BorderBrush = StudioMotion.Brush(card.StatusTag, ready ? "StudioSuccessBorderBrush" : "StudioErrorBorderBrush");
+            card.Path.Text = ready ? path! : invalidRecorded ? "路径已失效，请重选或重新下载：" + path : "当前路径：未下载（点击下载或选文件夹）";
+            card.Path.Foreground = StudioMotion.Brush(card.Path, invalidRecorded ? "StudioErrorBrush" : "StudioTextSecondaryBrush");
             card.Version.Text = installation is null || string.IsNullOrWhiteSpace(installation.Version)
                 ? "版本：未验证 · 清单 " + card.Tool.Version
                 : "版本：" + installation.Version;

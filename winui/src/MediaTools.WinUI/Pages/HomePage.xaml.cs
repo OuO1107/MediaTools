@@ -32,6 +32,8 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     private readonly DispatcherTimer _status = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool _active, _refreshing;
     private DateTime _lastDraftRead = DateTime.MinValue;
+    private DateTime _lastToolCheck = DateTime.MinValue;
+    private IReadOnlyList<MissingToolInfo> _missingTools = [];
     private HomeDraft[] _drafts = [];
     private string _chord = string.Empty;
     private double _capacity;
@@ -121,6 +123,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         string portrait = preset != null && WatermarkPresetStore.IsReady(preset, true) ? "已就绪" : "未设置";
         WatermarkStatus.Text = $"横版{landscape} · 竖版{portrait}";
         AutomationProperties.SetName(WatermarkTile, $"批量水印，{WatermarkName.Text}，{WatermarkStatus.Text}，拖入图片或文件夹");
+        _lastToolCheck = DateTime.MinValue;
         _status.Start(); _ = RefreshAsync();
     }
     protected override void OnNavigatedFrom(NavigationEventArgs args)
@@ -159,6 +162,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         {
             var settings = ((App)Application.Current).Settings.Snapshot;
             bool draftsDue = DateTime.Now - _lastDraftRead > TimeSpan.FromSeconds(30);
+            bool toolsDue = DateTime.Now - _lastToolCheck > TimeSpan.FromSeconds(15);
             var data = await Task.Run(() =>
             {
                 var cards = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
@@ -172,11 +176,20 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
                 }
                 var drafts = draftsDue ? HomePageSupport.ReadDrafts(global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                     ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Drafts") : settings.Workspace.DraftRoot) : null;
-                return (cards.Count, name, detail, capacity, used, drafts);
+                var missingTools = toolsDue
+                    ? MediaToolStatus.GetMissingTools(settings, allowHostProbe: !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                    : null;
+                return (cards.Count, name, detail, capacity, used, drafts, missingTools);
             });
             if (!_active) return;
             CardCount.Text = data.Count + " 张卡"; CardName.Text = data.name; CardDetail.Text = data.detail; CapacityText.Text = data.capacity;
             _capacity = data.used; UpdateCapacity();
+            if (data.missingTools is not null)
+            {
+                _lastToolCheck = DateTime.Now;
+                _missingTools = data.missingTools;
+                UpdateMissingToolsBanner();
+            }
             if (data.drafts is not null)
             {
                 _drafts = data.drafts; _lastDraftRead = DateTime.Now;
@@ -335,6 +348,82 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         }
     }
     private void OnDraftCanvasSizeChanged(object sender, SizeChangedEventArgs args) => DrawDraft();
+    private void UpdateMissingToolsBanner()
+    {
+        if (MissingToolsBanner is null || MissingToolsText is null) return;
+        if (_missingTools.Count == 0)
+        {
+            MissingToolsBanner.Visibility = Visibility.Collapsed;
+            MissingToolsText.Text = string.Empty;
+            return;
+        }
+        string summary = MediaToolStatus.FormatHomeSummary(_missingTools);
+        MissingToolsText.Text = summary;
+        AutomationProperties.SetName(MissingToolsBanner, summary);
+        MissingToolsBanner.Visibility = Visibility.Visible;
+    }
+
+    private async void OnMissingToolsClick(object sender, RoutedEventArgs args)
+    {
+        if (_missingTools.Count == 0 || XamlRoot is null) return;
+        var panel = new StackPanel { Spacing = 10 };
+        foreach (MissingToolInfo item in _missingTools)
+        {
+            var entry = new StackPanel { Spacing = 2 };
+            entry.Children.Add(new TextBlock
+            {
+                Text = item.DisplayName,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = ResourceBrush("StudioErrorBrush"),
+                TextWrapping = TextWrapping.Wrap
+            });
+            entry.Children.Add(new TextBlock
+            {
+                Text = item.Impact,
+                FontSize = 12.5,
+                Foreground = ResourceBrush("StudioTextSecondaryBrush"),
+                TextWrapping = TextWrapping.Wrap
+            });
+            if (item.HasInvalidRecordedPath)
+            {
+                entry.Children.Add(new TextBlock
+                {
+                    Text = "记录路径已失效，请重选：" + item.RecordedPath,
+                    FontSize = 12,
+                    Foreground = ResourceBrush("StudioErrorBrush"),
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+            panel.Children.Add(entry);
+        }
+        panel.Children.Add(new TextBlock
+        {
+            Text = "工具未下载不会报错，也不会自动联网下载。请在“设置 → 外部工具”中按需下载，或扫描/选择本地已有文件。",
+            FontSize = 12,
+            Foreground = ResourceBrush("StudioTextMutedBrush"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0)
+        });
+
+        var dialog = new ContentDialog
+        {
+            Title = "以下工具尚未下载",
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonText = "前往设置下载",
+            CloseButtonText = "知道了",
+            DefaultButton = ContentDialogButton.Primary,
+            Content = new ScrollViewer
+            {
+                MaxHeight = 360,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = panel
+            }
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            Shell?.NavigateTo("settings", "tools");
+    }
+
     private void OnNavigate(object sender, RoutedEventArgs args) { if (sender is Button { Tag: string page }) Shell?.NavigateTo(page); }
     private void OnRecentDraft(object sender, RoutedEventArgs args) => Shell?.NavigateTo("timeline", _drafts.FirstOrDefault()?.Entry.JsonPath);
     private void OnFolderDragOver(object sender, DragEventArgs args)

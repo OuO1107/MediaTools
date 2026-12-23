@@ -192,7 +192,7 @@ public static class JianyingDecryptNative
     }
 
     /// <summary>
-    /// 从注册表卸载表读剪映的安装位置。装到 D 盘/便携版（本机就是 D:\HRSoftstore）只靠
+    /// 从注册表卸载表读剪映的安装位置。装到其他盘或便携版目录时只靠
     /// %LOCALAPPDATA%\JianyingPro\Apps 是找不到的，这一条是必需的回退。
     /// </summary>
     internal static IEnumerable<string> RegistryInstallRoots()

@@ -762,7 +762,7 @@ public sealed partial class LutSplitPage
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
             return Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "BuiltInLuts");
         string? settingsDir = _settings.FilePath is not null ? Path.GetDirectoryName(_settings.FilePath) : null;
-        string root = settingsDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools", "MediaTools.WinUI");
+        string root = settingsDir ?? global::MediaTools.Core.AppPaths.AppFolder;
         return Path.Combine(root, "BuiltInLuts");
     }
 
@@ -1170,6 +1170,8 @@ public sealed partial class LutSplitPage
         long navigation = _navigationVersion;
         string folder = _lutLibraryFolder;
         string builtInDir = BuiltInLutDirectory();
+        if (_recentCubes.Count == 0 && _settings.Snapshot.Workspace.RecentLuts.Count > 0)
+            _recentCubes.AddRange(_settings.Snapshot.Workspace.RecentLuts);
         var extras = new List<string>(_recentCubes.Count + _settings.Snapshot.Workspace.FavoriteLuts.Count + 1);
         if (!string.IsNullOrWhiteSpace(activePath)) extras.Add(activePath);
         extras.AddRange(_settings.Snapshot.Workspace.FavoriteLuts);
@@ -1181,9 +1183,23 @@ public sealed partial class LutSplitPage
         _cubeGridSizes = library.GridSizes;
         if (!string.IsNullOrWhiteSpace(activePath))
         {
+            bool changed = _recentCubes.Count == 0 || !string.Equals(_recentCubes[0], activePath, StringComparison.OrdinalIgnoreCase);
             _recentCubes.RemoveAll(p => string.Equals(p, activePath, StringComparison.OrdinalIgnoreCase));
             _recentCubes.Insert(0, activePath);
             if (_recentCubes.Count > 10) _recentCubes.RemoveRange(10, _recentCubes.Count - 10);
+            if (changed && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && _settings.CanSave)
+            {
+                try
+                {
+                    var saved = _settings.Snapshot;
+                    saved.Workspace.RecentLuts = new List<string>(_recentCubes);
+                    _settings.SaveDeferred(saved);
+                }
+                catch (Exception error)
+                {
+                    global::MediaTools.Core.Logging.AppLog.Warn("LUT", "保存最近使用 LUT 失败：" + error.Message);
+                }
+            }
         }
 
         RebuildSwitchItems(activePath, library.HasLibrary);

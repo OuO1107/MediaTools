@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
+    <Compile Include="Batch1RestSelfTest.cs" />
+    <Compile Include="../src/MediaTools.Windows/BossKeyProtocol.cs;../src/MediaTools.Windows/BossKeyPreferences.cs" Link="BossKey/%(Filename)%(Extension)" />
+    <Compile Include="../src/MediaTools.WinUI/Settings/WinUiSettings.cs;../src/MediaTools.WinUI/Settings/AccentColorSettings.cs;../src/MediaTools.WinUI/Settings/ToolPathSettings.cs;../src/MediaTools.WinUI/Settings/UiFontCatalog.cs;../src/MediaTools.WinUI/Settings/JsonSettingsStore.cs;../src/MediaTools.WinUI/Settings/SettingsService.cs;../src/MediaTools.WinUI/Settings/LegacySettingsMigration.cs;../src/MediaTools.WinUI/Settings/ConfigHomeMigration.cs;../src/MediaTools.WinUI/Settings/ConfigBackupService.cs" Link="Settings/%(Filename)%(Extension)" />
+    <Compile Include="../src/MediaTools.WinUI/Pages/MediaToolStatus.cs" Link="Pages/MediaToolStatus.cs" />
+  </ItemGroup>
+</Project>

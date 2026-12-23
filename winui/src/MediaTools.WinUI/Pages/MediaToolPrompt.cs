@@ -34,51 +34,38 @@ internal static class MediaToolPrompt
                 or System.ComponentModel.Win32Exception or BadImageFormatException or NotSupportedException) { }
         }
 
+        var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(new TextBlock
+        {
+            Text = $"此操作需要 {tool.DisplayName}，当前尚未下载或路径已失效。",
+            TextWrapping = TextWrapping.Wrap
+        });
+        body.Children.Add(new TextBlock
+        {
+            Text = MediaToolStatus.GetImpactDescription(id),
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.85
+        });
+        body.Children.Add(new TextBlock
+        {
+            Text = "程序不会自动联网下载。请在“设置 → 外部工具”中单独下载，或扫描/选择本地已有文件。",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.72
+        });
+
         var dialog = new ContentDialog
         {
-            Title = "需要 " + tool.DisplayName,
+            Title = "缺少 " + tool.DisplayName,
             XamlRoot = root,
-            PrimaryButtonText = "只下载此项",
-            SecondaryButtonText = "打开工具设置",
+            PrimaryButtonText = "前往设置下载",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary,
-            Content = new TextBlock
-            {
-                Text = $"此操作需要 {tool.DisplayName}。可单独下载该项，或到设置选择本地路径。",
-                TextWrapping = TextWrapping.Wrap
-            }
+            Content = body
         };
         ContentDialogResult choice = await dialog.ShowAsync();
-        if (choice == ContentDialogResult.Secondary)
-        {
+        if (choice == ContentDialogResult.Primary)
             StudioShell.Current?.NavigateTo("settings", "tools");
-            return false;
-        }
-        if (choice != ContentDialogResult.Primary) return false;
-
-        try
-        {
-            string cache = global::MediaTools.Core.AppPaths.ResolveWritableDependenciesDirectory(out _);
-            string downloaded = await MediaDependencies.DownloadToolAsync(id, cache, null, default);
-            string verified = await Task.Run(() => MediaDependencies.ValidateTool(id, downloaded));
-            Save(settings, settings.Snapshot, tool, downloaded, verified);
-            return true;
-        }
-        catch (Exception error)
-        {
-            string friendly = error is IOException or UnauthorizedAccessException
-                ? global::MediaTools.Core.AppPaths.FormatStorageError($"下载 {tool.DisplayName}", null, error)
-                : error.Message;
-            var failure = new ContentDialog
-            {
-                Title = tool.DisplayName + " 下载失败",
-                XamlRoot = root,
-                CloseButtonText = "关闭",
-                Content = new TextBlock { Text = friendly, TextWrapping = TextWrapping.Wrap }
-            };
-            await failure.ShowAsync();
-            return false;
-        }
+        return false;
     }
 
     private static string? ReadPath(WinUiSettings settings, string id)

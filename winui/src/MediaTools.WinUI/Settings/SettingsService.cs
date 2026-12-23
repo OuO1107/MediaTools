@@ -39,6 +39,18 @@ namespace MediaTools.WinUI.Settings
 
         public static SettingsService ReadOnly(string error) => new SettingsService(error);
 
+        public void ReloadFromStore()
+        {
+            if (_store is null) return;
+            lock (_writer)
+            lock (_gate)
+            {
+                var reloaded = _store.Read();
+                _current = _saved = reloaded;
+                _deferredError = null;
+            }
+        }
+
         private WinUiSettings Prepare(WinUiSettings settings, out WinUiSettings edited)
         {
             if (!CanSave) throw new InvalidOperationException("设置尚未成功读取，不能覆盖原文件。");

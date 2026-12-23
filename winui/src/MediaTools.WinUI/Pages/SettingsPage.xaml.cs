@@ -86,6 +86,14 @@ namespace MediaTools.WinUI.Pages
             _settings.DeferredSaveFailed += OnDeferredSaveFailed;
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
             _bringToolsIntoView = args.Parameter is string section && section == "tools";
+            if (_bringToolsIntoView && IsLoaded)
+            {
+                _bringToolsIntoView = false;
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (IsLoaded) ToolsHeader.StartBringIntoView();
+                });
+            }
             if (Shell is { } shell)
             {
                 shell.ThemeModeChanged += SyncThemeSelection;
@@ -241,6 +249,7 @@ namespace MediaTools.WinUI.Pages
                 ShowAccentSettings(saved);
                 SyncUiFontSelection(saved.UiFontFamily);
                 ShowWorkspaceOverview(saved);
+                RefreshBackupSection();
             }
             finally { _updating = false; }
         }
@@ -249,22 +258,56 @@ namespace MediaTools.WinUI.Pages
         {
             if (WorkspaceIngestPathText is null) return;
             bool isolated = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
-            void BindRow(TextBlock text, Button openBtn, Button clearBtn, string path, string fallback)
+            void BindRow(TextBlock text, Button reselectBtn, Button openBtn, Button clearBtn, string path, string fallback)
             {
                 bool has = !string.IsNullOrWhiteSpace(path);
-                text.Text = has ? path : fallback;
-                ToolTipService.SetToolTip(text, has ? path : fallback);
-                openBtn.IsEnabled = !isolated && has && (Directory.Exists(path) || File.Exists(path));
+                bool exists = has && Directory.Exists(path);
+                bool invalid = has && !exists;
+                text.Text = !has ? fallback : invalid ? path + "（路径已失效，请重选）" : path;
+                text.Foreground = StudioMotion.Brush(text, invalid ? "StudioErrorBrush" : "StudioTextSecondaryBrush");
+                ToolTipService.SetToolTip(text, text.Text);
+                reselectBtn.IsEnabled = !isolated && _settings.CanSave;
+                openBtn.IsEnabled = !isolated && exists;
                 clearBtn.IsEnabled = !isolated && _settings.CanSave && has;
             }
-            BindRow(WorkspaceIngestPathText, OpenWorkspaceIngestButton, ClearWorkspaceIngestButton,
+            BindRow(WorkspaceIngestPathText, ReselectWorkspaceIngestButton, OpenWorkspaceIngestButton, ClearWorkspaceIngestButton,
                 saved.Workspace.IngestDestinationRoot, "未自定义（按默认收卡根目录）");
-            BindRow(WorkspaceDraftPathText, OpenWorkspaceDraftButton, ClearWorkspaceDraftButton,
+            BindRow(WorkspaceDraftPathText, ReselectWorkspaceDraftButton, OpenWorkspaceDraftButton, ClearWorkspaceDraftButton,
                 saved.Workspace.DraftRoot, "尚未记忆剪映草稿目录");
-            BindRow(WorkspaceLutPathText, OpenWorkspaceLutButton, ClearWorkspaceLutButton,
+            BindRow(WorkspaceLutPathText, ReselectWorkspaceLutButton, OpenWorkspaceLutButton, ClearWorkspaceLutButton,
                 saved.Workspace.LutFolder, "尚未导入 LUT 文件夹库");
-            BindRow(WorkspaceSorterPathText, OpenWorkspaceSorterButton, ClearWorkspaceSorterButton,
+            BindRow(WorkspaceSorterPathText, ReselectWorkspaceSorterButton, OpenWorkspaceSorterButton, ClearWorkspaceSorterButton,
                 saved.Sorter.LastRoot, "尚未记忆素材整理目录");
+        }
+
+        private async void OnReselectWorkspacePath(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || !_settings.CanSave || sender is not Button { Tag: string key }) return;
+            try
+            {
+                var picker = new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
+                var folder = await picker.PickSingleFolderAsync();
+                if (folder is null) return;
+                bool ok = SaveSettings(candidate =>
+                {
+                    switch (key)
+                    {
+                        case "ingest": candidate.Workspace.IngestDestinationRoot = folder.Path; break;
+                        case "draft": candidate.Workspace.DraftRoot = folder.Path; break;
+                        case "lut": candidate.Workspace.LutFolder = folder.Path; break;
+                        case "sorter": candidate.Sorter.LastRoot = folder.Path; break;
+                    }
+                });
+                if (ok)
+                {
+                    RefreshBackupSection();
+                    Shell?.ShowToast("已更新该工作区路径", ToastSeverity.Success);
+                }
+            }
+            catch (Exception error)
+            {
+                ShowError("选择文件夹失败：" + error.Message, "未能更新路径");
+            }
         }
 
         private void OnOpenWorkspacePath(object sender, RoutedEventArgs args)

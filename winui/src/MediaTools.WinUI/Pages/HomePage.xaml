@@ -64,6 +64,7 @@
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
       </Grid.RowDefinitions>
 
@@ -88,7 +89,14 @@
         <Button x:Name="FlowWatermark" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowWatermark" Content="批量水印" Tag="watermark" Click="OnNavigate" Style="{StaticResource StudioCompactButtonStyle}" />
       </local:StudioWrapPanel>
 
-      <Grid x:Name="Bento" Grid.Row="2" ColumnSpacing="12" RowSpacing="12" VerticalAlignment="Stretch">
+      <Button x:Name="MissingToolsBanner" Grid.Row="2" Visibility="Collapsed" Margin="0,0,0,10" Padding="8,4" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" CornerRadius="6" Click="OnMissingToolsClick" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeMissingToolsBanner" AutomationProperties.Name="查看未下载工具及影响">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource StudioErrorBrush}" VerticalAlignment="Center" />
+          <TextBlock x:Name="MissingToolsText" FontSize="12.5" FontWeight="Medium" Foreground="{ThemeResource StudioErrorBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+
+      <Grid x:Name="Bento" Grid.Row="3" ColumnSpacing="12" RowSpacing="12" VerticalAlignment="Stretch">
         <!-- 素材整理主卡 -->
         <Button x:Name="SorterTile" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeSorterTile" AutomationProperties.Name="素材整理，拖入目录以设置目标" Style="{StaticResource HomeTile}" Tag="sorter" Click="OnNavigate" AllowDrop="True" DragOver="OnFolderDragOver" Drop="OnFolderDrop">
           <Grid RowSpacing="6">
