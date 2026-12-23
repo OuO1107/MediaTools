@@ -32,6 +32,7 @@ namespace MediaTools.WinUI.Pages
         private CancellationTokenSource? _cancellation;
         private TimelineFeedback? _feedback;
         private StudioTaskHandle? _shellTask;
+        private readonly TimelineDraftCache _draftCache = new();
         private bool _scanning;
         private bool _converting;
         private bool _selecting;
@@ -40,11 +41,15 @@ namespace MediaTools.WinUI.Pages
         private bool _loadingSettings = true;
         private string _resultOutput = string.Empty;
         private string? _pendingDraft;
+        private List<string>? _pendingRoots;
+        private string _activeCacheRoot = string.Empty;
+        private long _scanVersion;
         private bool _canvasResourcesSubscribed;
 
         private long _operationVersion;
         private CancellationToken Shutdown => Shell?.Tasks.Shutdown ?? CancellationToken.None;
         private bool IsBusy => _cancellation is not null;
+        // 后台缓存刷新不挡搜索/选择/筛选/排序/转换，只有无缓存首次扫描（_scanning）才锁操作。
         private bool IsLocked => IsBusy || _scanning || _selecting || _opening || Shutdown.IsCancellationRequested;
 
         public TimelinePage()
@@ -65,6 +70,7 @@ namespace MediaTools.WinUI.Pages
             OpenAfterBox.Toggled += OnOpenAfterToggled;
             TimelineBoard.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
             NavigationCacheMode = NavigationCacheMode.Required;
+            DraftList.ItemsSource = _visibleDrafts;
             _progressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             _progressTimer.Tick += OnProgressTick;
             UpdateControls();
@@ -89,9 +95,23 @@ namespace MediaTools.WinUI.Pages
                 else if (args.Parameter is string path && !string.IsNullOrWhiteSpace(path)) _pendingDraft = path;
                 else if (string.IsNullOrWhiteSpace(RootPathBox.Text))
                 {
-                    RootPathBox.Text = _settings.Snapshot.Workspace.DraftRoot;
-                    if (Directory.Exists(RootPathBox.Text) || File.Exists(RootPathBox.Text)) _pendingDraft = RootPathBox.Text;
-                    else if (RootPathBox.Text.Length > 0) ShowPageError("上次草稿目录不可用", "请重新选择目录；其他路径设置已保留。");
+                    string savedRoot = _settings.Snapshot.Workspace.DraftRoot;
+                    string defaultRoot = DraftDiscoveryService.DefaultJianyingDraftRoot();
+                    var roots = TimelinePageSupport.ResolveInitialDraftRoots(savedRoot, defaultRoot);
+                    if (roots.Count > 0)
+                    {
+                        RootPathBox.Text = roots[0];
+                        _pendingRoots = roots;
+                        if (!string.IsNullOrWhiteSpace(savedRoot)
+                            && !string.Equals(TimelineDraftCache.NormalizeRoot(savedRoot), TimelineDraftCache.NormalizeRoot(roots[0]), StringComparison.OrdinalIgnoreCase))
+                            ShowPageError("上次草稿目录不可用", "已自动扫描默认剪映草稿目录；其他路径设置已保留。");
+                    }
+                    else
+                    {
+                        RootPathBox.Text = defaultRoot;
+                        DraftsEmptyText.Text = "未找到剪映默认草稿目录，请点击右上角「选择目录」手动选择草稿文件夹。";
+                        DraftsEmptyText.Visibility = Visibility.Visible;
+                    }
                 }
             }
             if (IsBusy) _progressTimer.Start();
@@ -141,7 +161,13 @@ namespace MediaTools.WinUI.Pages
             OpenOutputButton.IsEnabled = !testIsolation && !IsLocked && hasOutput;
             OpenOutputButton.Visibility = hasOutput ? Visibility.Visible : Visibility.Collapsed;
             DoneOpenOutputButton.IsEnabled = OpenOutputButton.IsEnabled;
-            if (_isActive && _pendingDraft is string path && !IsLocked)
+            if (_isActive && _pendingRoots is { Count: > 0 } initialRoots && !IsLocked)
+            {
+                _pendingRoots = null;
+                RootPathBox.Text = initialRoots[0];
+                _ = DiscoverRootsAsync(initialRoots, refresh: false, persistRoot: false);
+            }
+            else if (_isActive && _pendingDraft is string path && !IsLocked)
             {
                 _pendingDraft = null; RootPathBox.Text = path; _ = DiscoverAsync(path);
             }
@@ -256,80 +282,216 @@ namespace MediaTools.WinUI.Pages
         /// 发现草稿。refresh=false 时走发现服务的结果缓存：切页/切草稿/重复拖入同一目录
         /// 不再整盘重走 757 个草稿（日志里曾连续 9 次打印同一份扫描统计）。
         /// </summary>
-        private async Task DiscoverAsync(string path, bool refresh = false)
+        private Task DiscoverAsync(string path, bool refresh = false) =>
+            DiscoverRootsAsync(string.IsNullOrWhiteSpace(path) ? Array.Empty<string>() : new[] { path }, refresh, persistRoot: true);
+
+        private async Task DiscoverRootsAsync(IReadOnlyList<string> rawRoots, bool refresh, bool persistRoot)
         {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path))
+            if (IsLocked) return;
+            var fullRoots = new List<string>();
+            var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in rawRoots)
             {
-                ShowPageError("草稿目录不在测试隔离区", "隔离模式只允许读取本项目 TestRoot 内的测试草稿。");
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string candidate;
+                try { candidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(raw.Trim())); }
+                catch (Exception error)
+                {
+                    ShowPageError("草稿发现失败", error.Message);
+                    return;
+                }
+                if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                    && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(candidate))
+                {
+                    ShowPageError("草稿目录不在测试隔离区", "隔离模式只允许读取本项目 TestRoot 内的测试草稿。");
+                    return;
+                }
+                if (seenRoots.Add(candidate)) fullRoots.Add(candidate);
+            }
+            if (fullRoots.Count == 0)
+            {
+                ShowPageError("草稿发现失败", "请先选择或输入草稿目录。");
                 return;
             }
-            if (IsLocked || _scanning) return;
-            _scanning = true;
+
+            string primaryRoot = fullRoots[0];
+            string normalizedRoot = TimelineDraftCache.NormalizeRootsKey(fullRoots);
+            bool sameRootDisplayed = _drafts.Count > 0
+                && string.Equals(_activeCacheRoot, normalizedRoot, StringComparison.OrdinalIgnoreCase);
+
+            // 若当前内存尚未加载该目录组合，先尝试直接读本地持久化缓存（毫秒级渲染，不显示等待态）。
+            // 缓存摘要项可能尚未读磁盘：若缓存键是复合键或单根，也用 NormalizedRootsKey 一致匹配。
+            IReadOnlyList<TimelineDraftCacheEntry> cachedEntries = _draftCache.LoadForRoot(normalizedRoot);
+            if (!sameRootDisplayed && cachedEntries.Count > 0)
+            {
+                _activeCacheRoot = normalizedRoot;
+                _drafts = cachedEntries.Select(entry => (DraftEntry)Stage4DraftDisplay.CreateFromCache(entry)).ToList();
+                DraftSearch.PlaceholderText = $"搜索 {_drafts.Count} 个草稿";
+                string remembered = _settings.Snapshot.Workspace.LastSelectedDraft;
+                ApplyDraftFilterAndSort(preferSelectedPath: _drafts.Count == 1 ? _drafts[0].JsonPath : remembered);
+                sameRootDisplayed = true;
+            }
+
+            bool hasCacheView = sameRootDisplayed && _drafts.Count > 0;
+            long scanVersion = ++_scanVersion;
             var shutdown = Shutdown;
-            ResetDraftResult();
-            _drafts = new();
-            DraftList.ItemsSource = null;
-            DraftList.Visibility = Visibility.Collapsed;
-            DraftsEmptyText.Text = "正在发现草稿…";
-            DraftsEmptyText.Visibility = Visibility.Visible;
-            StatusText.Text = "正在发现草稿…";
-            OperationProgress.IsIndeterminate = true;
-            OperationProgress.Visibility = Visibility.Visible;
-            UpdateControls();
+
+            if (hasCacheView)
+            {
+                // 有缓存：列表保持完全可搜/可选/可转换，仅在列表头显示小字「正在更新…」。
+                if (DraftRefreshText is not null) DraftRefreshText.Visibility = Visibility.Visible;
+                UpdateControls();
+            }
+            else
+            {
+                // 无缓存（首装/缓存被清/新目录）：显示「正在发现草稿…」等待态。
+                _scanning = true;
+                ResetDraftResult();
+                _activeCacheRoot = normalizedRoot;
+                _drafts = new();
+                _visibleDrafts.Clear();
+                DraftList.Visibility = Visibility.Collapsed;
+                DraftsEmptyText.Text = "正在发现草稿…";
+                DraftsEmptyText.Visibility = Visibility.Visible;
+                StatusText.Text = "正在发现草稿…";
+                OperationProgress.IsIndeterminate = true;
+                OperationProgress.Visibility = Visibility.Visible;
+                if (DraftRefreshText is not null) DraftRefreshText.Visibility = Visibility.Collapsed;
+                UpdateControls();
+            }
+
             try
             {
-                var projects = await Task.Run(() =>
+                var cacheSnapshot = new Dictionary<string, TimelineDraftCacheEntry>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in cachedEntries)
+                    if (!string.IsNullOrWhiteSpace(entry.JsonPath))
+                        cacheSnapshot[entry.JsonPath] = entry;
+                // 也合并内存里已存在的条目元数据，避免连续刷新时重复解析未变动草稿。
+                foreach (var mem in _drafts.OfType<Stage4DraftDisplay>())
+                    if (mem.FileLength >= 0 && !cacheSnapshot.ContainsKey(mem.JsonPath))
+                        cacheSnapshot[mem.JsonPath] = mem.ToCacheEntry();
+
+                var result = await Task.Run(() =>
                 {
-                    if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("请先选择或输入草稿目录。");
-                    string full = Path.GetFullPath(path.Trim());
-                    if (!Directory.Exists(full) && !(File.Exists(full)
-                        && DraftDiscoveryService.IsDraftFileName(full)))
-                        throw new ArgumentException("路径不存在，或不是目录／draft_content.json／draft_info.json 文件。");
-                    var discovered = new DraftDiscoveryService().Scan(full, refresh);
-                    foreach (var project in discovered)
+                    var discovery = new DraftDiscoveryService();
+                    var seenDrafts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var seenProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var freshList = new List<Stage4DraftDisplay>();
+                    var cacheList = new List<TimelineDraftCacheEntry>();
+                    int reused = 0, reparsed = 0;
+
+                    foreach (string rootDir in fullRoots)
                     {
-                        for (int index = 0; index < project.Drafts.Count; index++)
+                        if (!Directory.Exists(rootDir) && !(File.Exists(rootDir)
+                            && DraftDiscoveryService.IsDraftFileName(rootDir)))
                         {
-                            shutdown.ThrowIfCancellationRequested();
-                            var draft = project.Drafts[index];
-                            try { project.Drafts[index] = Stage4DraftDisplay.Create(draft); }
-                            catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                            if (fullRoots.Count == 1)
+                                throw new ArgumentException("路径不存在，或不是目录／draft_content.json／draft_info.json 文件。");
+                            continue;
+                        }
+                        var discovered = discovery.Scan(rootDir, refresh);
+                        foreach (var project in discovered)
+                        {
+                            if (!string.IsNullOrWhiteSpace(project.Path)) seenProjects.Add(project.Path);
+                            foreach (var draft in project.Drafts)
                             {
-                                // 单项失败保留列表位置，选中时可以看到原因。
-                                project.Drafts[index] = Stage4DraftDisplay.CreateFallback(draft, error.Message);
+                                shutdown.ThrowIfCancellationRequested();
+                                if (!seenDrafts.Add(draft.JsonPath)) continue;
+                                bool statOk = TimelineDraftCache.TryStat(draft.JsonPath, out long fileLen, out long lastWriteTicks);
+                                Stage4DraftDisplay display;
+                                if (statOk && cacheSnapshot.TryGetValue(draft.JsonPath, out var cached)
+                                    && TimelineDraftCache.MatchesFile(cached, fileLen, lastWriteTicks)
+                                    && !(refresh && cached.HasError))
+                                {
+                                    // mtime + size 未变：直接复用缓存摘要，不重读草稿、不重调解密 DLL。
+                                    display = Stage4DraftDisplay.CreateFromCache(cached with
+                                    {
+                                        Title = draft.Title,
+                                        ProjectPath = draft.ProjectPath,
+                                        ParentTimelinePath = draft.ParentTimelinePath,
+                                        OutputDirectory = draft.OutputDirectory,
+                                        Subtitle = draft.Subtitle,
+                                        IsSubTimeline = draft.IsSubTimeline,
+                                        Modified = draft.Modified
+                                    });
+                                    reused++;
+                                }
+                                else
+                                {
+                                    try { display = Stage4DraftDisplay.Create(draft); }
+                                    catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                                    {
+                                        display = Stage4DraftDisplay.CreateFallback(draft, error.Message);
+                                    }
+                                    reparsed++;
+                                }
+                                freshList.Add(display);
+                                cacheList.Add(display.ToCacheEntry());
                             }
                         }
                     }
-                    return (full, projects: discovered);
+
+                    _draftCache.SaveForRoot(normalizedRoot, cacheList);
+                    return (primaryRoot, projectCount: seenProjects.Count, freshList, reused, reparsed);
                 }, shutdown);
-                if (shutdown.IsCancellationRequested) return;
-                HomePageSupport.SetActiveDraftRoot(projects.full);
+
+                if (shutdown.IsCancellationRequested || scanVersion != _scanVersion) return;
+
+                HomePageSupport.SetActiveDraftRoot(result.primaryRoot);
                 var saved = _settings.Snapshot;
-                saved.Workspace.DraftRoot = projects.full;
-                if (_settings.CanSave) _settings.SaveDeferred(saved);
-                var drafts = TimelinePageSupport.Flatten(projects.projects);
-                _drafts = drafts;
-                DraftSearch.PlaceholderText = $"搜索 {drafts.Count} 个草稿";
+                if (persistRoot)
+                {
+                    saved.Workspace.DraftRoot = result.primaryRoot;
+                    if (_settings.CanSave) _settings.SaveDeferred(saved);
+                }
+
+                string? selectedPath = (DraftList.SelectedItem as DraftEntry)?.JsonPath;
+                var selectedBefore = DraftList.SelectedItem as Stage4DraftDisplay;
+                long prevLen = selectedBefore?.FileLength ?? -1;
+                long prevTicks = selectedBefore?.LastWriteTimeUtcTicks ?? 0;
+
+                // 原地合并：新增出现、改动刷新、删除消失，不整页闪烁重排。
+                ReconcileDraftsInPlace(result.freshList);
+                DraftSearch.PlaceholderText = $"搜索 {_drafts.Count} 个草稿";
                 string rememberedPath = saved.Workspace.LastSelectedDraft;
-                ApplyDraftFilterAndSort(preferSelectedPath: drafts.Count == 1 ? drafts[0].JsonPath : rememberedPath);
-                if (drafts.Count == 0)
-                    DraftsEmptyText.Text = "没有发现可选草稿。请检查路径、读取权限与 4 层深度限制。";
-                StatusText.Text = $"发现 {projects.projects.Count} 个工程、{drafts.Count} 条时间线。";
+                ApplyDraftFilterAndSort(preferSelectedPath: selectedPath ?? (_drafts.Count == 1 ? _drafts[0].JsonPath : rememberedPath));
+                if (_drafts.Count == 0)
+                    DraftsEmptyText.Text = "未找到剪映草稿，请点击右上角「选择目录」手动选择草稿文件夹。";
+
+                if (!hasCacheView || (!IsBusy && !string.IsNullOrEmpty(StatusText.Text) && StatusText.Text.StartsWith("发现 ", StringComparison.Ordinal)))
+                    StatusText.Text = $"发现 {result.projectCount} 个工程、{_drafts.Count} 条时间线。";
+                else if (hasCacheView && !IsBusy)
+                    StatusText.Text = $"已更新：{_drafts.Count} 条（复用缓存 {result.reused}，重扫 {result.reparsed}）。";
+
+                // 仅当当前选中草稿的文件元数据变化时，才刷新右侧时间线预览，避免打断用户。
+                if (hasCacheView && DraftList.SelectedItem is Stage4DraftDisplay selectedAfter
+                    && !string.IsNullOrEmpty(selectedPath)
+                    && string.Equals(selectedAfter.JsonPath, selectedPath, StringComparison.OrdinalIgnoreCase)
+                    && (selectedAfter.FileLength != prevLen || selectedAfter.LastWriteTimeUtcTicks != prevTicks))
+                {
+                    _ = LoadSelectedTimelineAsync();
+                }
             }
             catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }
             catch (Exception error)
             {
-                DraftsEmptyText.Text = "发现失败，请检查路径后重试。";
+                if (!hasCacheView)
+                {
+                    DraftsEmptyText.Text = "发现失败，请检查路径后重试。";
+                    StatusText.Text = "发现失败，未启动转换。";
+                }
                 ShowPageError("草稿发现失败", error.Message);
-                StatusText.Text = "发现失败，未启动转换。";
             }
             finally
             {
-                _scanning = false;
-                OperationProgress.Visibility = Visibility.Collapsed;
-                ShowSelectedDraft();
-                UpdateControls();
+                if (scanVersion == _scanVersion)
+                {
+                    _scanning = false;
+                    OperationProgress.Visibility = Visibility.Collapsed;
+                    if (DraftRefreshText is not null) DraftRefreshText.Visibility = Visibility.Collapsed;
+                    ShowSelectedDraft();
+                    UpdateControls();
+                }
             }
         }
 
@@ -437,6 +599,40 @@ namespace MediaTools.WinUI.Pages
             if (IsLocked || DraftList.SelectedItem is not DraftEntry draft) return;
             bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
             if (!testIsolation && !await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "ffprobe")) return;
+            // 选中草稿准备转换前单独校验该草稿磁盘文件是否为最新（只查 mtime + size）。
+            if (draft is Stage4DraftDisplay selectedDisplay)
+            {
+                if (!TimelineDraftCache.TryStat(selectedDisplay.JsonPath, out long diskLen, out long diskTicks))
+                {
+                    ShowPageError("草稿已不在磁盘上", "找不到所选草稿文件：" + selectedDisplay.JsonPath);
+                    return;
+                }
+                if (selectedDisplay.IsFromCache || !selectedDisplay.MatchesDisk(diskLen, diskTicks))
+                {
+                    try
+                    {
+                        var refreshed = await Task.Run(() => Stage4DraftDisplay.Create(selectedDisplay));
+                        selectedDisplay.ApplyFresh(refreshed);
+                        if (_activeCacheRoot.Length > 0)
+                        {
+                            var snapshot = _drafts.OfType<Stage4DraftDisplay>().Select(d => d.ToCacheEntry()).ToList();
+                            _ = Task.Run(() => _draftCache.SaveForRoot(_activeCacheRoot, snapshot));
+                        }
+                        if (DraftList.SelectedItem == selectedDisplay) _ = LoadSelectedTimelineAsync();
+                        UpdateControls();
+                        if (selectedDisplay.HasError)
+                        {
+                            ShowPageError("草稿已更新且无法读取", selectedDisplay.Timeline.Error);
+                            return;
+                        }
+                    }
+                    catch (Exception error)
+                    {
+                        ShowPageError("校验草稿失败", error.Message);
+                        return;
+                    }
+                }
+            }
             if (testIsolation && !CanConvertTestDraft(draft))
             {
                 ShowPageError("隔离草稿不可转换", "请重新发现 TestRoot 内的明文草稿，并检查隔离输出目录。");

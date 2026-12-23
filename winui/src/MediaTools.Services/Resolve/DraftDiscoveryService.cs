@@ -27,6 +27,15 @@ namespace MediaTools.Modules.Resolve
         /// <summary>剪映草稿主文件候选名（Windows 常用 draft_content.json，CapCut/旧版/模板常用 draft_info.json）。</summary>
         public static readonly string[] DraftFileNames = { DraftFileName, DraftInfoFileName };
 
+        /// <summary>预设剪映默认草稿目录（严格由环境变量 LocalApplicationData 拼接，不写死用户名）。</summary>
+        public static string DefaultJianyingDraftRoot()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return string.IsNullOrWhiteSpace(local)
+                ? string.Empty
+                : Path.Combine(local, "JianyingPro", "User Data", "Projects", "com.lveditor.draft");
+        }
+
         /// <summary>判断文件名或完整路径是否为受支持的剪映草稿主文件。</summary>
         public static bool IsDraftFileName(string nameOrPath)
         {

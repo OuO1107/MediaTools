@@ -57,6 +57,7 @@ internal static class TimelineReworkSelfTest
         EncryptedDraftChecks(evidence);
         DiscoveryChecks(evidence);
         DraftInfoAndDetailParsingChecks(evidence);
+        TimelineLocalCacheChecks(evidence);
         foreach (string marker in new[] { "subdraft", "Timelines" })
         {
             string library = Path.Combine(evidence, "三层-" + marker);
@@ -380,6 +381,152 @@ internal static class TimelineReworkSelfTest
             && timelineXaml.Contains("TimelineDetailFilterKeyframe", StringComparison.Ordinal)
             && timelineXaml.Contains("TimelineDetailList", StringComparison.Ordinal),
             "时间线页包含变速/转场/特效/关键帧拆解明细面板与筛选 AX ID");
+        Check(timelineXaml.Contains("TimelineDraftRefreshText", StringComparison.Ordinal)
+            && timelineXaml.Contains("正在更新…", StringComparison.Ordinal),
+            "时间线页包含不挡操作的后台刷新小字提示");
+        string timelineCs = File.ReadAllText(Path.Combine(pages, "TimelinePage.xaml.cs"));
+        Check(timelineCs.Contains("_draftCache.LoadForRoot", StringComparison.Ordinal)
+            && timelineCs.Contains("private bool IsLocked => IsBusy || _scanning || _selecting || _opening || Shutdown.IsCancellationRequested;", StringComparison.Ordinal)
+            && timelineCs.Contains("!selectedDisplay.MatchesDisk(diskLen, diskTicks)", StringComparison.Ordinal),
+            "时间线页缓存优先渲染、后台刷新不锁操作且转换前单稿校验最新");
+        Check(timelineStudio.Contains("ObservableCollection<DraftEntry>", StringComparison.Ordinal)
+            && timelineStudio.Contains("SyncVisibleDrafts", StringComparison.Ordinal)
+            && timelineStudio.Contains("ReconcileDraftsInPlace", StringComparison.Ordinal),
+            "时间线列表使用差量原地更新而非整表重建");
+        string? backupServicePath = FindWinUiFile(Path.Combine("Settings", "ConfigBackupService.cs"));
+        if (backupServicePath is not null)
+        {
+            string backupSrc = File.ReadAllText(backupServicePath);
+            Check(!backupSrc.Contains("timeline-drafts-cache", StringComparison.OrdinalIgnoreCase)
+                && !backupSrc.Contains("LocalJsonCache", StringComparison.OrdinalIgnoreCase)
+                && !backupSrc.Contains("\"cache\"", StringComparison.OrdinalIgnoreCase),
+                "配置导出包不包含本地时间线缓存");
+        }
+    }
+
+    private static string? FindWinUiFile(string relativePath)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            string candidate = Path.Combine(directory.FullName, "winui", "src", "MediaTools.WinUI", relativePath);
+            if (File.Exists(candidate)) return candidate;
+            directory = directory.Parent;
+        }
+        return null;
+    }
+
+    /// <summary>校验可复用本地缓存：schema 版本、损坏丢弃、mtime+size 失效、原地刷新与清理。</summary>
+    private static void TimelineLocalCacheChecks(string evidence)
+    {
+        string root = Path.Combine(evidence, "本地缓存测试");
+        string projectDir = Path.Combine(root, "草稿甲");
+        Directory.CreateDirectory(projectDir);
+        string draftFile = Path.Combine(projectDir, "draft_content.json");
+        File.WriteAllText(draftFile, """{"fps":25,"duration":2000000,"canvas_config":{"width":1920,"height":1080},"materials":{"videos":[{"id":"v1","path":"clip.mp4"}]},"tracks":[{"type":"video","segments":[{"material_id":"v1","target_timerange":{"start":0,"duration":2000000},"speed":2}]}]}""", new UTF8Encoding(false));
+
+        string cacheFile = Path.Combine(evidence, "cache", "timeline-drafts-cache.json");
+        var cache = new TimelineDraftCache(cacheFile);
+
+        // 1. 首次无缓存
+        Check(cache.LoadForRoot(root).Count == 0, "首次无缓存返回空列表");
+
+        // 2. 损坏 JSON 静默丢弃不报错
+        Directory.CreateDirectory(Path.GetDirectoryName(cacheFile)!);
+        File.WriteAllText(cacheFile, "{broken json", new UTF8Encoding(false));
+        Check(cache.LoadForRoot(root).Count == 0, "损坏缓存静默丢弃不抛异常");
+
+        // 3. schema 版本不符静默丢弃不报错
+        File.WriteAllText(cacheFile, """{"SchemaVersion":999,"SavedAt":"2026-12-24T00:00:00+08:00","Payload":{"RootPath":"x","ScannedAt":"2026-12-24T00:00:00+08:00","Entries":[]}}""", new UTF8Encoding(false));
+        Check(cache.LoadForRoot(root).Count == 0, "schema 版本不符静默丢弃不抛异常");
+
+        // 4. 正常写入与回读（保留列表摘要字段与解密组件信息）
+        var draft = new DraftEntry
+        {
+            Title = "草稿甲",
+            JsonPath = draftFile,
+            ProjectPath = projectDir,
+            OutputDirectory = Path.Combine(projectDir, "resolve_output"),
+            Subtitle = "主草稿",
+            Modified = File.GetLastWriteTime(draftFile)
+        };
+        var display = Stage4DraftDisplay.Create(draft);
+        Check(!display.IsFromCache && display.ClipCount == 1 && display.HasFlags, "首次解析获得完整列表字段");
+        Check(cache.SaveForRoot(root, new[] { display.ToCacheEntry() }), "缓存原子写入成功");
+        Check(cache.LoadForRoot(Path.Combine(evidence, "其他根目录")).Count == 0, "不同根目录不串用缓存");
+
+        var loadedEntries = cache.LoadForRoot(root);
+        Check(loadedEntries.Count == 1, "同根目录命中缓存");
+        var cachedDisplay = Stage4DraftDisplay.CreateFromCache(loadedEntries[0]);
+        Check(cachedDisplay.IsFromCache
+            && cachedDisplay.DurationSeconds == display.DurationSeconds
+            && cachedDisplay.ClipCount == 1
+            && cachedDisplay.HasFlags
+            && cachedDisplay.IsConvertible
+            && cachedDisplay.Timeline.Resolution == "1920×1080"
+            && cachedDisplay.StatusBadgeText == display.StatusBadgeText,
+            "缓存恢复完整列表摘要且可筛选/可转换");
+
+        // 5. mtime + size 失效判定（不做全量哈希）
+        Check(TimelineDraftCache.TryStat(draftFile, out long len1, out long ticks1), "读取草稿文件状态");
+        Check(TimelineDraftCache.MatchesFile(loadedEntries[0], len1, ticks1), "未变动时 mtime+size 命中缓存");
+        Check(!TimelineDraftCache.MatchesFile(loadedEntries[0], len1 + 1, ticks1), "文件大小变化时缓存失效");
+        Check(!TimelineDraftCache.MatchesFile(loadedEntries[0], len1, ticks1 + 10_000), "修改时间变化时缓存失效");
+
+        // 6. 原地更新触发 PropertyChanged，不换实例
+        File.WriteAllText(draftFile, """{"fps":30,"duration":5000000,"canvas_config":{"width":3840,"height":2160},"materials":{"videos":[{"id":"v1","path":"clip.mp4"}]},"tracks":[{"type":"video","segments":[{"material_id":"v1","target_timerange":{"start":0,"duration":5000000}}]}]}""", new UTF8Encoding(false));
+        bool notified = false;
+        cachedDisplay.PropertyChanged += (_, _) => notified = true;
+        var refreshed = Stage4DraftDisplay.Create(draft);
+        cachedDisplay.ApplyFresh(refreshed);
+        Check(notified && !cachedDisplay.IsFromCache && cachedDisplay.DurationSeconds == 5 && cachedDisplay.Timeline.Resolution == "3840×2160",
+            "原地 ApplyFresh 通知属性变更并刷新最新元数据");
+
+        // 7. 清理后重新返回空
+        cache.Clear();
+        Check(cache.LoadForRoot(root).Count == 0, "清理缓存后返回空触发重扫");
+
+        // 8. 通用 LocalJsonCache<T> 可直接被其他模块复用
+        var customCache = new MediaTools.Shared.Cache.LocalJsonCache<List<string>>(
+            "reusable-test.json", 2, Path.Combine(evidence, "cache", "reusable-test.json"));
+        Check(customCache.Save(new List<string> { "alpha", "beta" })
+            && customCache.Load()?.Payload.SequenceEqual(new[] { "alpha", "beta" }) == true,
+            "通用 LocalJsonCache<T> 可复用存取");
+        var wrongVer = new MediaTools.Shared.Cache.LocalJsonCache<List<string>>(
+            "reusable-test.json", 3, Path.Combine(evidence, "cache", "reusable-test.json"));
+        Check(wrongVer.Load() is null, "通用 LocalJsonCache<T> 版本不符返回 null");
+
+        // 9. 默认剪映路径由环境变量拼接，禁写死用户名，多根去重且记住路径优先
+        string defaultRoot = DraftDiscoveryService.DefaultJianyingDraftRoot();
+        Check(!string.IsNullOrWhiteSpace(defaultRoot)
+            && defaultRoot.EndsWith(Path.Combine("JianyingPro", "User Data", "Projects", "com.lveditor.draft"), StringComparison.OrdinalIgnoreCase),
+            "默认剪映路径由 LocalApplicationData 拼接");
+        string srcDiscovery = File.ReadAllText(FindServicesResolveFile("DraftDiscoveryService.cs")!);
+        Check(!srcDiscovery.Contains("Administrator", StringComparison.OrdinalIgnoreCase)
+            && !srcDiscovery.Contains("11829", StringComparison.OrdinalIgnoreCase),
+            "默认剪映路径禁止写死用户名");
+        string customRootA = Path.Combine(evidence, "默认根A");
+        string customRootB = Path.Combine(evidence, "默认根B");
+        Directory.CreateDirectory(customRootA);
+        Directory.CreateDirectory(customRootB);
+        var onlyDefault = TimelinePageSupport.ResolveInitialDraftRoots("", customRootB);
+        Check(onlyDefault.Count == 1 && onlyDefault[0].Equals(customRootB, StringComparison.OrdinalIgnoreCase),
+            "首次打开无记住路径时自动使用默认路径");
+        var deduped = TimelinePageSupport.ResolveInitialDraftRoots(customRootB + Path.DirectorySeparatorChar, customRootB);
+        Check(deduped.Count == 1, "记住路径与默认路径相同时去重只扫一次");
+        var orderedBoth = TimelinePageSupport.ResolveInitialDraftRoots(customRootA, customRootB);
+        Check(orderedBoth.Count == 2 && orderedBoth[0].Equals(customRootA, StringComparison.OrdinalIgnoreCase)
+            && orderedBoth[1].Equals(customRootB, StringComparison.OrdinalIgnoreCase),
+            "记住路径与默认路径并存时记住路径优先且均保留");
+        var fallbackDefault = TimelinePageSupport.ResolveInitialDraftRoots(Path.Combine(evidence, "不存在目录"), customRootB);
+        Check(fallbackDefault.Count == 1 && fallbackDefault[0].Equals(customRootB, StringComparison.OrdinalIgnoreCase),
+            "记住路径失效时回退自动扫描默认路径");
+        Check(TimelinePageSupport.ResolveInitialDraftRoots(Path.Combine(evidence, "不存在1"), Path.Combine(evidence, "不存在2")).Count == 0,
+            "两路径均不存在时返回空列表触发手动引导");
+        string multiKey = TimelineDraftCache.NormalizeRootsKey(new[] { customRootA, customRootB, customRootA + Path.DirectorySeparatorChar });
+        Check(multiKey.Split('|').Length == 2, "多根缓存键去重且保留优先级");
+        Check(cache.SaveForRoot(multiKey, new[] { cachedDisplay.ToCacheEntry() })
+            && cache.LoadForRoot(multiKey).Count == 1, "多根复合缓存键存取一致");
     }
 
     /// <summary>校验 draft_info.json 发现兼容 + 变速/转场/特效/关键帧深度解析与明细构建。</summary>

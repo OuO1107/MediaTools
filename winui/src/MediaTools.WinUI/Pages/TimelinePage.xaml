@@ -17,7 +17,10 @@
                 <ToggleButton x:Name="FilterReadyButton" Content="可转换" Tag="ready" Click="OnDraftFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="TimelineFilterReady" />
                 <ToggleButton x:Name="FilterFlagsButton" Content="含标记" Tag="flags" Click="OnDraftFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="TimelineFilterFlags" />
               </controls:StudioSegmentBar>
-              <TextBlock x:Name="DraftCountText" Grid.Column="1" Text="0 条" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock x:Name="DraftRefreshText" Text="正在更新…" Visibility="Collapsed" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" AutomationProperties.AutomationId="TimelineDraftRefreshText" />
+                <TextBlock x:Name="DraftCountText" Text="0 条" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
+              </StackPanel>
             </Grid>
             <Grid ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"><FontIcon Glyph="&#xE8CB;" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" /><TextBlock Text="排序" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" /></StackPanel>

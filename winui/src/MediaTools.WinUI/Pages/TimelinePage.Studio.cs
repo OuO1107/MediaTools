@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -29,6 +30,7 @@ namespace MediaTools.WinUI.Pages;
 public sealed partial class TimelinePage
 {
     private List<DraftEntry> _drafts = new();
+    private readonly ObservableCollection<DraftEntry> _visibleDrafts = new();
     private string _draftFilterMode = "all";
     private int _draftSortMode;
     private bool _expandAllTracks;
@@ -114,6 +116,42 @@ public sealed partial class TimelinePage
         if (!IsLocked) ApplyDraftFilterAndSort();
     }
 
+    /// <summary>按 JsonPath 原地合并新扫描结果：未变复用实例，改动原地更新，新增补充，删除移除。</summary>
+    private void ReconcileDraftsInPlace(IReadOnlyList<Stage4DraftDisplay> freshList)
+    {
+        var existingByPath = _drafts
+            .OfType<Stage4DraftDisplay>()
+            .ToDictionary(d => d.JsonPath, StringComparer.OrdinalIgnoreCase);
+        var next = new List<DraftEntry>(freshList.Count);
+        foreach (var fresh in freshList)
+        {
+            if (existingByPath.TryGetValue(fresh.JsonPath, out var existing))
+            {
+                bool metaChanged = existing.FileLength != fresh.FileLength
+                    || existing.LastWriteTimeUtcTicks != fresh.LastWriteTimeUtcTicks
+                    || existing.Title != fresh.Title
+                    || existing.Subtitle != fresh.Subtitle
+                    || existing.IsSubTimeline != fresh.IsSubTimeline
+                    || existing.ParentTimelinePath != fresh.ParentTimelinePath;
+                // 若磁盘未变且内存已有完整明细（非摘要态），保留完整明细避免丢掉右侧轨道预览。
+                if (metaChanged)
+                {
+                    existing.ApplyFresh(fresh);
+                }
+                else if (existing.IsFromCache && !fresh.IsFromCache)
+                {
+                    existing.ApplyFresh(fresh);
+                }
+                next.Add(existing);
+            }
+            else
+            {
+                next.Add(fresh);
+            }
+        }
+        _drafts = next;
+    }
+
     private void ApplyDraftFilterAndSort(string? preferSelectedPath = null)
     {
         if (DraftList is null) return;
@@ -171,17 +209,42 @@ public sealed partial class TimelinePage
         };
 
         var filtered = sortedGroups.SelectMany(g => g.Items).ToList();
-        DraftList.ItemsSource = filtered;
+        SyncVisibleDrafts(filtered);
         StudioAutomationIds.Hook(DraftList, "TimelineDraft", item => (item as DraftEntry)?.JsonPath,
             item => (item as DraftEntry)?.DisplayTitle);
         if (DraftCountText is not null)
             DraftCountText.Text = filtered.Count == _drafts.Count ? $"{_drafts.Count} 条" : $"{filtered.Count}/{_drafts.Count}";
-        DraftList.SelectedItem = currentPath is null ? null
+        var targetSelection = currentPath is null ? null
             : filtered.FirstOrDefault(draft => string.Equals(draft.JsonPath, currentPath, StringComparison.OrdinalIgnoreCase));
+        if (!ReferenceEquals(DraftList.SelectedItem, targetSelection))
+            DraftList.SelectedItem = targetSelection;
         DraftList.Visibility = filtered.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         DraftsEmptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (filtered.Count == 0 && _drafts.Count > 0)
             DraftsEmptyText.Text = "当前筛选条件下没有匹配的草稿";
+    }
+
+    /// <summary>差量同步 ObservableCollection，避免重建 ItemsSource 造成整页闪烁与滚动丢失。</summary>
+    private void SyncVisibleDrafts(List<DraftEntry> target)
+    {
+        var desiredSet = new HashSet<DraftEntry>(target);
+        for (int i = _visibleDrafts.Count - 1; i >= 0; i--)
+        {
+            if (!desiredSet.Contains(_visibleDrafts[i]))
+                _visibleDrafts.RemoveAt(i);
+        }
+        for (int i = 0; i < target.Count; i++)
+        {
+            var item = target[i];
+            if (i < _visibleDrafts.Count && ReferenceEquals(_visibleDrafts[i], item)) continue;
+            int existingIndex = -1;
+            for (int j = i + 1; j < _visibleDrafts.Count; j++)
+            {
+                if (ReferenceEquals(_visibleDrafts[j], item)) { existingIndex = j; break; }
+            }
+            if (existingIndex >= 0) _visibleDrafts.Move(existingIndex, i);
+            else _visibleDrafts.Insert(i, item);
+        }
     }
 
     private void OnToggleDetailPanel(object sender, RoutedEventArgs args)
@@ -316,8 +379,31 @@ public sealed partial class TimelinePage
         Stage4Timeline timeline;
         try
         {
-            timeline = draft is Stage4DraftDisplay display ? display.Timeline : draft is null ? _timeline
-                : await Task.Run(() => Stage4Timeline.Read(draft.JsonPath), shutdown);
+            if (draft is null)
+            {
+                timeline = _timeline;
+            }
+            else if (draft is Stage4DraftDisplay display)
+            {
+                bool stale = !TimelineDraftCache.TryStat(display.JsonPath, out long diskLen, out long diskTicks)
+                    || !display.MatchesDisk(diskLen, diskTicks);
+                if (!display.IsFromCache && !stale)
+                {
+                    timeline = display.Timeline;
+                }
+                else
+                {
+                    // 缓存摘要项或文件已变动：仅对当前选中草稿按需异步加载完整轨道/明细。
+                    var loaded = await Task.Run(() => Stage4DraftDisplay.Create(display), shutdown);
+                    if (version != _timelineVersion || shutdown.IsCancellationRequested) return;
+                    display.ApplyFresh(loaded);
+                    timeline = loaded.Timeline;
+                }
+            }
+            else
+            {
+                timeline = await Task.Run(() => Stage4Timeline.Read(draft.JsonPath), shutdown);
+            }
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { return; }
         if (version != _timelineVersion || shutdown.IsCancellationRequested) return;

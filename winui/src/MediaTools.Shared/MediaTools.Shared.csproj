@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Settings\AppSettings.cs" />
+    <Compile Include="Cache\LocalJsonCache.cs" />
     <Compile Include="AppPaths.cs" />
     <Compile Include="Logging\AppLog.cs" />
     <Compile Include="FaultBoundary.cs" />

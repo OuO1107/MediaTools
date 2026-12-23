@@ -26,8 +26,7 @@ internal static class HomePageSupport
 
     internal static string DefaultDraftRoot => global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
         ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Drafts")
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "JianyingPro", "User Data", "Projects", "com.lveditor.draft");
+        : DraftDiscoveryService.DefaultJianyingDraftRoot();
     internal static HomeDraft[] ReadDrafts(string root)
     {
         string selectedRoot = _activeDraftRoot ?? (string.IsNullOrWhiteSpace(root) ? DefaultDraftRoot : root);

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using MediaTools.Services.Resolve;
@@ -24,6 +25,30 @@ namespace MediaTools.WinUI.Pages
     /// <summary>只整理显示数据与启动快照；不扫描文件、不运行转换。</summary>
     internal static class TimelinePageSupport
     {
+        /// <summary>
+        /// 生成首次打开时间线页要扫描的草稿根目录列表：记住的目录优先，再拼默认剪映目录，按路径去重并排除同一目录或其重复写法。
+        /// </summary>
+        public static List<string> ResolveInitialDraftRoots(string? savedRoot, string? defaultRoot)
+        {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void AddIfExists(string? raw)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) return;
+                string full;
+                try { full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(raw.Trim())); }
+                catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+                { return; }
+                bool exists = Directory.Exists(full)
+                    || (File.Exists(full) && DraftDiscoveryService.IsDraftFileName(full));
+                if (!exists) return;
+                if (seen.Add(full)) result.Add(full);
+            }
+            AddIfExists(savedRoot);
+            AddIfExists(defaultRoot);
+            return result;
+        }
+
         public static List<Stage4DetailItem> BuildDetails(Stage4Timeline timeline)
         {
             var items = new List<Stage4DetailItem>(timeline.DetailCount);

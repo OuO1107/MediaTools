@@ -91,6 +91,16 @@ public sealed class Stage4Timeline
     public string Error { get; private set; } = "";
     /// <summary>加密草稿自动解密成功后的说明（展示用，不含路径）。</summary>
     public string Note { get; private set; } = "";
+    /// <summary>解密使用的组件版本号（明文草稿为空）。</summary>
+    public string DecryptComponent { get; private set; } = "";
+    /// <summary>是否仅从本地缓存恢复摘要（选中或转换时按需校验/加载完整轨道明细）。</summary>
+    public bool IsSummaryOnly { get; private set; }
+    public int CachedClipCount { get; private set; }
+    public int CachedFlagCount { get; private set; }
+    public int CachedSpeedCount { get; private set; }
+    public int CachedTransitionCount { get; private set; }
+    public int CachedEffectCount { get; private set; }
+    public int CachedKeyframeCount { get; private set; }
     public List<Stage4Clip> Clips { get; } = new();
     public bool HasExportableSegment { get; private set; }
     public List<Stage4Flag> Flags { get; } = new();
@@ -98,8 +108,31 @@ public sealed class Stage4Timeline
     public List<Stage4TransitionDetail> Transitions { get; } = new();
     public List<Stage4EffectDetail> Effects { get; } = new();
     public List<Stage4KeyframeDetail> Keyframes { get; } = new();
-    public int DetailCount => Speeds.Count + Transitions.Count + Effects.Count + Keyframes.Count;
+    public int DetailCount => IsSummaryOnly
+        ? CachedSpeedCount + CachedTransitionCount + CachedEffectCount + CachedKeyframeCount
+        : Speeds.Count + Transitions.Count + Effects.Count + Keyframes.Count;
+    public int DisplayClipCount => IsSummaryOnly ? CachedClipCount : Clips.Count;
+    public int DisplayFlagCount => IsSummaryOnly ? CachedFlagCount : Flags.Count;
     public string DurationText => TimeSpan.FromTicks(DurationMicroseconds * 10).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
+
+    /// <summary>从本地缓存摘要还原列表态时间线（不读草稿文件、不调用剪映 DLL）。</summary>
+    public static Stage4Timeline FromSummary(TimelineDraftCacheEntry entry) => new()
+    {
+        IsSummaryOnly = true,
+        DurationMicroseconds = Math.Max(0, entry.DurationMicroseconds),
+        Fps = entry.Fps,
+        Resolution = string.IsNullOrWhiteSpace(entry.Resolution) ? "未知" : entry.Resolution,
+        Error = entry.ErrorMessage ?? string.Empty,
+        Note = entry.Note ?? string.Empty,
+        DecryptComponent = entry.DecryptComponent ?? string.Empty,
+        HasExportableSegment = entry.HasExportableSegment,
+        CachedClipCount = Math.Max(0, entry.ClipCount),
+        CachedFlagCount = Math.Max(0, entry.FlagCount),
+        CachedSpeedCount = Math.Max(0, entry.SpeedCount),
+        CachedTransitionCount = Math.Max(0, entry.TransitionCount),
+        CachedEffectCount = Math.Max(0, entry.EffectCount),
+        CachedKeyframeCount = Math.Max(0, entry.KeyframeCount)
+    };
 
     /// <summary>
     /// 读取一条时间线。剪映 11.x 的 draft_content.json 可能是加密的（base64 密文，
@@ -114,7 +147,11 @@ public sealed class Stage4Timeline
             Stage4DraftText draft = Stage4DraftReader.Read(path);
             using var document = JsonDocument.Parse(draft.Text, new JsonDocumentOptions { MaxDepth = 1024 });
             Stage4Timeline timeline = Parse(document.RootElement, path);
-            if (draft.Decrypted) timeline.Note = "加密草稿已用剪映 " + draft.Component + " 自动解密预览";
+            if (draft.Decrypted)
+            {
+                timeline.DecryptComponent = draft.Component;
+                timeline.Note = "加密草稿已用剪映 " + draft.Component + " 自动解密预览";
+            }
             return timeline;
         }
         catch (Stage4DraftReadException error) { return new() { Error = error.Message }; }
