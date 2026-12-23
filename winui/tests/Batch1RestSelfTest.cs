@@ -75,7 +75,7 @@ internal static class Batch1RestSelfTest
             Check(!text.Contains("[LOCAL_PATH]", StringComparison.Ordinal), $"无旧占位符路径：{rel}");
         }
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.95</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.95");
+        Check(props.Contains("<VersionPrefix>1.0.96</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.96");
     }
 
     private static void TestMissingToolsLogic(string repoRoot, string tempRoot)
@@ -223,7 +223,7 @@ internal static class Batch1RestSelfTest
 
         var exporter = new ConfigBackupService(sourceDir, srcAuth);
         string backupFile = Path.Combine(tempRoot, "single-backup.json");
-        ConfigExportResult exported = exporter.ExportToFile(backupFile, settings, "1.0.95");
+        ConfigExportResult exported = exporter.ExportToFile(backupFile, settings, "1.0.96");
         Check(exported.ContainsCredentials && exported.HasBossKey && exported.HasPhotoLayout && exported.HasParserOptions, "导出完整包含全部目标分段");
 
         string rawBackup = File.ReadAllText(backupFile);

@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
+    <Compile Include="../src/MediaTools.WinUI/Pages/AssetParserCardLayout.cs" Link="AssetParserCardLayout.cs" />
     <Compile Include="../src/MediaTools.WinUI/Pages/AssetParserQueueCoordinator.cs" Link="AssetParserQueueCoordinator.cs" />
     <Compile Include="CoverPersistenceSelfTest.cs" />
   </ItemGroup>

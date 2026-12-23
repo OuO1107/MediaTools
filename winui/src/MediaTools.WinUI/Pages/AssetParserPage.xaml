@@ -4,17 +4,12 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:MediaTools.WinUI.Controls"
     xmlns:local="using:MediaTools.WinUI"
+    xmlns:pages="using:MediaTools.WinUI.Pages"
     Language="zh-CN"
     Background="Transparent"
     KeyDown="OnPageKeyDown"
     AutomationProperties.AutomationId="AssetParserPage">
   <Page.Resources>
-    <Style x:Key="ParserResultItemContainer" TargetType="GridViewItem">
-      <Setter Property="Margin" Value="0,0,10,10" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="VerticalContentAlignment" Value="Stretch" />
-    </Style>
     <Style x:Key="ParserHistoryItemContainer" TargetType="ListViewItem">
       <Setter Property="Margin" Value="0,0,0,8" />
       <Setter Property="Padding" Value="0" />
@@ -63,20 +58,21 @@
     </DataTemplate>
 
     <DataTemplate x:Key="ParserResultCardTemplate">
-      <Border HorizontalAlignment="Stretch"
+      <Border Width="{Binding CardWidth}"
+              VerticalAlignment="Top"
               Background="{ThemeResource StudioSurfaceInsetBrush}"
               BorderBrush="{ThemeResource StudioBorderBrush}"
               BorderThickness="1"
               CornerRadius="10"
               Padding="8">
         <StackPanel Spacing="6">
-          <Border Height="116"
+          <Border Height="{Binding CoverHeight}"
                   CornerRadius="7"
                   Background="{ThemeResource StudioSurfaceRecessedBrush}"
                   BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
                   BorderThickness="1">
             <Grid>
-              <Image Stretch="UniformToFill"
+              <Image Stretch="Uniform"
                      Visibility="Collapsed"
                      Loaded="OnThumbnailLoaded"
                      DataContextChanged="OnThumbnailDataContextChanged"
@@ -571,7 +567,7 @@
                      AutomationProperties.AutomationId="AssetParserAccountBar" />
           </StackPanel>
 
-          <!-- 结果区：空态紧凑置顶（MaxHeight=220），有结果时撑满并内部滚动 -->
+          <!-- 结果区：始终置顶并贴合内容高度；超出剩余可视高度时内部纵向滚动 -->
           <Border x:Name="CurrentResultPanel"
                   Grid.Row="3"
                   Style="{StaticResource StudioCardBorderStyle}"
@@ -727,25 +723,24 @@
                              HorizontalAlignment="Center"
                              TextAlignment="Center" />
                 </StackPanel>
-                <GridView x:Name="ResultsList"
-                          SelectionMode="None"
-                          IsItemClickEnabled="False"
-                          Padding="0,2,4,4"
-                          ItemTemplate="{StaticResource ParserResultCardTemplate}"
-                          ItemContainerStyle="{StaticResource ParserResultItemContainer}"
-                          Visibility="Collapsed"
-                          SizeChanged="OnResultsListSizeChanged"
-                          ScrollViewer.VerticalScrollBarVisibility="Auto"
-                          ScrollViewer.VerticalScrollMode="Enabled"
-                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                          ScrollViewer.HorizontalScrollMode="Disabled"
-                          AutomationProperties.AutomationId="AssetParserResults">
-                  <GridView.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <ItemsWrapGrid Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                  </GridView.ItemsPanel>
-                </GridView>
+                <ScrollViewer x:Name="ResultsScrollViewer"
+                              Visibility="Collapsed"
+                              VerticalScrollBarVisibility="Auto"
+                              VerticalScrollMode="Enabled"
+                              HorizontalScrollBarVisibility="Disabled"
+                              HorizontalScrollMode="Disabled">
+                  <ItemsControl x:Name="ResultsList"
+                                HorizontalAlignment="Stretch"
+                                Padding="0,2,14,4"
+                                ItemTemplate="{StaticResource ParserResultCardTemplate}"
+                                AutomationProperties.AutomationId="AssetParserResults">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <pages:ParserResultWrapPanel Spacing="10" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </ScrollViewer>
               </Grid>
             </Grid>
           </Border>

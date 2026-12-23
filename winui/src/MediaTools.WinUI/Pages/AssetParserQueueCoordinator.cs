@@ -317,6 +317,8 @@ public sealed class ParserResultGroup : INotifyPropertyChanged
     private bool _isSelected;
     private string _thumbnailStatus;
     private bool _thumbnailFailureLogged;
+    private string _measuredThumbnailUrl = string.Empty;
+    private ParserCardMetrics _cardMetrics = AssetParserCardLayout.Compute(null);
 
     public string EntryId { get; }
     public ObservableCollection<ParserMediaItem> Variants { get; }
@@ -369,11 +371,54 @@ public sealed class ParserResultGroup : INotifyPropertyChanged
             _selectedVariant.IsSelected = false;
             _selectedVariant = value;
             _selectedVariant.IsSelected = _isSelected;
+            ResetThumbnailDimensionsIfUrlChanged(ThumbnailUrl);
             OnPropertyChanged(nameof(SelectedVariant));
             OnPropertyChanged(nameof(Name));
             OnPropertyChanged(nameof(Type));
             OnPropertyChanged(nameof(ThumbnailUrl));
         }
+    }
+
+    public double CardWidth => _cardMetrics.CardWidth;
+    public double CoverHeight => _cardMetrics.CoverHeight;
+    public double CoverAspectRatio => _cardMetrics.AspectRatio;
+    public bool HasMeasuredCoverAspect => !_cardMetrics.UsedDefaultAspect;
+
+    public void UpdateThumbnailDimensions(string? thumbnailUrl, int pixelWidth, int pixelHeight)
+    {
+        if (pixelWidth <= 0 || pixelHeight <= 0 || string.IsNullOrWhiteSpace(thumbnailUrl))
+        {
+            ClearThumbnailDimensions();
+            return;
+        }
+        ApplyCardMetrics(thumbnailUrl.Trim(), AssetParserCardLayout.ComputeForDimensions(pixelWidth, pixelHeight));
+    }
+
+    public void ClearThumbnailDimensions()
+        => ApplyCardMetrics(string.Empty, AssetParserCardLayout.Compute(null));
+
+    public void ResetThumbnailDimensionsIfUrlChanged(string? currentUrl)
+    {
+        string normalized = currentUrl?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(normalized)
+            || (!string.IsNullOrEmpty(_measuredThumbnailUrl) && !string.Equals(_measuredThumbnailUrl, normalized, StringComparison.Ordinal)))
+        {
+            ClearThumbnailDimensions();
+        }
+    }
+
+    private void ApplyCardMetrics(string measuredUrl, ParserCardMetrics next)
+    {
+        _measuredThumbnailUrl = measuredUrl;
+        bool widthChanged = Math.Abs(_cardMetrics.CardWidth - next.CardWidth) > 0.01d;
+        bool heightChanged = Math.Abs(_cardMetrics.CoverHeight - next.CoverHeight) > 0.01d;
+        bool ratioChanged = Math.Abs(_cardMetrics.AspectRatio - next.AspectRatio) > 0.0001d;
+        bool flagChanged = _cardMetrics.UsedDefaultAspect != next.UsedDefaultAspect;
+        _cardMetrics = next;
+        if (widthChanged) OnPropertyChanged(nameof(CardWidth));
+        if (heightChanged) OnPropertyChanged(nameof(CoverHeight));
+        if (ratioChanged) OnPropertyChanged(nameof(CoverAspectRatio));
+        if (flagChanged) OnPropertyChanged(nameof(HasMeasuredCoverAspect));
     }
 
     public bool IsSelected

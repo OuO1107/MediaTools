@@ -86,24 +86,6 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         if (Application.Current.Resources.TryGetValue(paddingKey, out object? pad) && pad is Thickness thickness)
             RootGrid.Padding = thickness;
         HistoryDrawer.OpenPaneLength = Math.Min(320d, Math.Max(260d, width - 32d));
-        UpdateResultGridLayout();
-    }
-
-    private void OnResultsListSizeChanged(object sender, SizeChangedEventArgs args) => UpdateResultGridLayout();
-
-    private void UpdateResultGridLayout()
-    {
-        if (ResultsList.ItemsPanelRoot is not ItemsWrapGrid wrapGrid) return;
-        double width = ResultsList.ActualWidth;
-        if (width <= 0) return;
-        // 留出滚动条与右侧内边距余量，避免最后一列贴边或出现横向滚动条。
-        double usable = Math.Max(220d, width - 10d);
-        int columns = usable >= 1320d ? 5
-            : usable >= 1020d ? 4
-            : usable >= 700d ? 3
-            : usable >= 460d ? 2
-            : 1;
-        wrapGrid.ItemWidth = Math.Floor(usable / columns);
     }
 
     private void OnPageKeyDown(object sender, KeyRoutedEventArgs args)
@@ -129,7 +111,6 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     {
         SetFilter(_activeFilter);
         UpdateDownloadModeUi(notify: false);
-        UpdateResultGridLayout();
         if (!_initialized)
         {
             _initialized = true;
@@ -478,6 +459,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         CaptionPanel.Visibility = Visibility.Collapsed;
         ExtraInfoPanel.Visibility = Visibility.Collapsed;
         ResultsList.Visibility = Visibility.Collapsed;
+        ResultsScrollViewer.Visibility = Visibility.Collapsed;
         CurrentResultPanel.VerticalAlignment = VerticalAlignment.Top;
         CurrentResultPanel.MaxHeight = 220;
         UpdatePrimaryActionEmphasis(hasResults: false);
@@ -489,10 +471,11 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         ResultHeaderBar.Visibility = Visibility.Visible;
         ResultFilterBar.Visibility = Visibility.Visible;
         ResultsList.Visibility = Visibility.Visible;
-        CurrentResultPanel.VerticalAlignment = VerticalAlignment.Stretch;
+        ResultsScrollViewer.Visibility = Visibility.Visible;
+        CurrentResultPanel.VerticalAlignment = VerticalAlignment.Top;
         CurrentResultPanel.MaxHeight = double.PositiveInfinity;
         UpdatePrimaryActionEmphasis(hasResults: true);
-        DispatcherQueue.TryEnqueue(UpdateResultGridLayout);
+        ResultsScrollViewer.ChangeView(null, 0, null, disableAnimation: true);
     }
 
     // 单视图主强调规则：空态主按钮为「解析链接」，出结果后主强调切给「下载已选」。
@@ -872,9 +855,11 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         image.Source = null;
         string thumbnail = group.ThumbnailUrl;
         image.Tag = thumbnail;
+        group.ResetThumbnailDimensionsIfUrlChanged(thumbnail);
 
         if (string.IsNullOrWhiteSpace(thumbnail))
         {
+            group.ClearThumbnailDimensions();
             group.ThumbnailStatus = "暂无封面";
             ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
             if (group.TryMarkThumbnailFailureLogged())
@@ -883,6 +868,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         }
         if (!Uri.TryCreate(thumbnail, UriKind.Absolute, out Uri? uri))
         {
+            group.ClearThumbnailDimensions();
             group.ThumbnailStatus = "封面地址无效";
             ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
             if (group.TryMarkThumbnailFailureLogged())
@@ -894,6 +880,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             && global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(uri.LocalPath) && File.Exists(uri.LocalPath);
         if (!remote && !isolatedFile)
         {
+            group.ClearThumbnailDimensions();
             group.ThumbnailStatus = "封面协议不支持";
             ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
             if (group.TryMarkThumbnailFailureLogged())
@@ -909,6 +896,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         }
         catch (Exception error)
         {
+            group.ClearThumbnailDimensions();
             group.ThumbnailStatus = "封面加载失败：地址不可用";
             if (group.TryMarkThumbnailFailureLogged())
                 global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"缩略图加载失败，资源ID={group.SelectedVariant.Id}，HRESULT=0x{error.HResult:X8}。");
@@ -920,6 +908,10 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     {
         if (sender is not Image image || image.DataContext is not ParserResultGroup group) return;
         if (!string.Equals(image.Tag as string, group.ThumbnailUrl, StringComparison.Ordinal)) return;
+        if (image.Source is BitmapImage bitmap && bitmap.PixelWidth > 0 && bitmap.PixelHeight > 0)
+            group.UpdateThumbnailDimensions(group.ThumbnailUrl, bitmap.PixelWidth, bitmap.PixelHeight);
+        else
+            group.ClearThumbnailDimensions();
         image.Visibility = Visibility.Visible;
         group.ThumbnailStatus = string.Empty;
         ShowThumbnailPlaceholder(image, group.TypeGlyph, string.Empty, collapsed: true);
@@ -930,6 +922,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         if (sender is not Image image || image.DataContext is not ParserResultGroup group) return;
         if (!string.Equals(image.Tag as string, group.ThumbnailUrl, StringComparison.Ordinal)) return;
         image.Visibility = Visibility.Collapsed;
+        group.ClearThumbnailDimensions();
         string reason = string.IsNullOrWhiteSpace(args.ErrorMessage) ? "网络或地址不可用" : "网络或防盗链限制";
         group.ThumbnailStatus = "封面加载失败：" + reason;
         if (group.TryMarkThumbnailFailureLogged())
@@ -1113,6 +1106,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         _visibleResultGroups.Clear();
         foreach (ParserResultGroup group in AssetParserQueueCoordinator.FilterGroups(_allResultGroups, _activeFilter))
             _visibleResultGroups.Add(group);
+        ResultsScrollViewer?.ChangeView(null, 0, null, disableAnimation: true);
     }
 
     private void SelectGroups(Func<ParserResultGroup, bool> predicate)
@@ -1330,4 +1324,58 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private sealed record ProgressBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
     private sealed record CancelBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
     private sealed record ErrorBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
+}
+
+/// <summary>解析结果卡片顶对齐多列流式面板：保留每张卡片各自宽高比尺寸，不强制等宽或等高裁切。</summary>
+public sealed class ParserResultWrapPanel : Panel
+{
+    public static readonly DependencyProperty SpacingProperty = DependencyProperty.Register(
+        nameof(Spacing),
+        typeof(double),
+        typeof(ParserResultWrapPanel),
+        new PropertyMetadata(AssetParserCardLayout.DefaultSpacing, OnSpacingChanged));
+
+    public double Spacing
+    {
+        get => (double)GetValue(SpacingProperty);
+        set => SetValue(SpacingProperty, value);
+    }
+
+    private static void OnSpacingChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+        => ((ParserResultWrapPanel)sender).InvalidateMeasure();
+
+    protected override global::Windows.Foundation.Size MeasureOverride(global::Windows.Foundation.Size availableSize)
+    {
+        if (Children.Count == 0) return new global::Windows.Foundation.Size(0, 0);
+        var sizes = new (double Width, double Height)[Children.Count];
+        double childMaxWidth = double.IsFinite(availableSize.Width) && availableSize.Width > 0
+            ? availableSize.Width
+            : double.PositiveInfinity;
+        for (int index = 0; index < Children.Count; index++)
+        {
+            UIElement child = Children[index];
+            child.Measure(new global::Windows.Foundation.Size(childMaxWidth, double.PositiveInfinity));
+            sizes[index] = (child.DesiredSize.Width, child.DesiredSize.Height);
+        }
+        ParserWrapLayout layout = AssetParserCardLayout.LayoutWrap(sizes, availableSize.Width, Spacing);
+        return new global::Windows.Foundation.Size(layout.TotalWidth, layout.TotalHeight);
+    }
+
+    protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
+    {
+        if (Children.Count == 0) return finalSize;
+        var sizes = new (double Width, double Height)[Children.Count];
+        for (int index = 0; index < Children.Count; index++)
+        {
+            global::Windows.Foundation.Size desired = Children[index].DesiredSize;
+            sizes[index] = (desired.Width, desired.Height);
+        }
+        ParserWrapLayout layout = AssetParserCardLayout.LayoutWrap(sizes, finalSize.Width, Spacing);
+        for (int index = 0; index < Children.Count; index++)
+        {
+            ParserWrapRect slot = layout.Slots[index];
+            Children[index].Arrange(new global::Windows.Foundation.Rect(slot.X, slot.Y, slot.Width, slot.Height));
+        }
+        return new global::Windows.Foundation.Size(Math.Max(finalSize.Width, layout.TotalWidth), layout.TotalHeight);
+    }
 }
