@@ -1,18 +1,21 @@
-# MediaTools 模块边界与耦合审计（基线 `feat/main-1216@4d128a0`）
+# MediaTools 模块边界与耦合审计（基线 `main@e714650` · `v1.0.96` · 2026-12-23）
 
-> 审计范围：`winui/src/` 下 5 个生产工程 + `tools/` 下 6 个核验/打包脚本（不含 `winui/tests/` 业务源码审计）。全程只读不动代码，方案延续 WinUI 3 code-behind 与既有协调器风格（`StudioTaskHub.cs`、`IngestTaskCoordinator.cs`），不引入 MVVM/DI 重写。
+> 审计范围：`winui/src/` 下 5 个生产工程 + `installer/` 独立安装卸载源码 + `tools/` 下 6 个核验/打包脚本（另附 `package_studio_installer.ps1` 与 `scripts/selftest.ps1`；不含 `winui/tests/` 下 18 个测试 `.csproj` 的业务源码审计）。全程只读不动代码，延续 WinUI 3 code-behind 与既有协调器风格（`StudioTaskHub.cs`、`IngestTaskCoordinator.cs`、`AssetParserQueueCoordinator.cs`），不引入 MVVM/DI 重写。
 
 ---
 
-## 1. 五工程模块现状表
+## 1. 模块现状表（5 生产工程 + 安装器）
 
-| 工程 (`winui/src/`) | TFM / 类型 | 源码文件数 | 代码规模（行） | 核心职责与入口 |
+| 工程 / 目录 | TFM / 类型 | 源码文件数 | 代码规模（行） | 核心职责与入口 |
 |---|---|---:|---:|---|
-| `MediaTools.WinUI` | `net10.0-windows10.0.26100.0` / `WinExe` | 84 | 27,205 | 外壳 `App.xaml.cs`、`MainWindow*.cs`（6 文件 2,301L）、10 个业务页 `Pages/*`、主题 `Themes/*`、Win2D 自绘 `Win2D/*`、设置存储 `Settings/*`；**越界滞留** `Ingest/*` 6 个纯服务文件（2,061L） |
-| `MediaTools.Services` | `net10.0` / `Library` | 65 | 15,531 | 跨平台/纯 .NET 业务引擎：`AssetParser`、`Lut`（含 D3D11/GPU）、`Resolve`、`Sorter`、`Watermark`、`PhotoLayout`、`Orientation`、`Gpu`、`Updates`、`Ingest`（仅 3 辅助文件 224L）、`MediaDependencies.cs` |
-| `MediaTools.Windows` | `net10.0-windows10.0.26100.0` / `Library` | 10 | 3,635 | Windows 专属能力：老板键原生封装与协议（`BossKey*.cs` 6 文件 3,061L）、WIC 图像处理（`WicPhotoLayoutExporter.cs`、`WicWatermarkProcessor.cs`、`WicImageProbe.cs`、`WicPhotoMetadata.cs`） |
-| `MediaTools.Shared` | `net10.0` / `Library` | 5 | 1,524 | 底层基础设施：`AppPaths.cs`（含测试隔离开关）、`Logging/AppLog.cs`、`Platform/ExternalProcessRunner.cs`、`Platform/ToolLocator.cs`、`Settings/AppSettings.cs` |
-| `MediaTools.BossKeyAgent` | `net10.0-windows10.0.26100.0` / `WinExe` | 2 | 245 | 独立提权老板键守护小进程：`Program.cs`、`BossKeyAgentLoop.cs`；由 `WinUI.csproj:70–110` 编后拷入 `bosskey-agent\` 或 Lite 根目录 |
+| `winui/src/MediaTools.WinUI` | `net10.0-windows10.0.26100.0` / `WinExe` | 99（84 `.cs` + 15 `.xaml`） | 32,117 | 外壳 `App.xaml.cs`、`MainWindow*.cs/xaml`（6 文件 2,554L）、10 个业务页 `Pages/*`、复用控件 `Controls/*`（4 文件 246L）、主题 `Themes/StudioTokens.xaml`（938L）、壳层契约 `StudioShellContracts.cs`（81L）、设置/迁移/备份/字体 `Settings/*`（14 文件，含 `ConfigBackupService.cs` 722L、`ConfigHomeMigration.cs` 173L、`UiFontCatalog.cs` 351L、`UiFontRuntime.cs` 135L）、`Pages/MediaToolStatus.cs`（124L）；**越界滞留** `Ingest/*` 6 个纯服务文件（2,185L） |
+| `winui/src/MediaTools.Services` | `net10.0` / `Library` | 76（76 `.cs`） | 20,384 | 跨平台/纯 .NET 业务引擎：`Sorter`（16 文件 5,557L）、`Lut`（16 文件 5,244L，含 D3D11/GPU 与高精度重采样）、`Resolve`（9 文件 2,949L）、`AssetParser`（7 文件 2,647L）、`PhotoLayout`（11 文件 1,416L）、`Updates`（5 `.cs` 662L + `Install-Update.ps1` 105L，其中 `GitHubReleaseSource.cs` 281L 走 Atom + `expanded_assets` + 系统代理）、`Watermark`（4 文件 423L）、`Orientation`（2 文件 312L）、`Gpu`（2 文件 304L）、`Ingest`（3 辅助文件 224L）、`MediaDependencies.cs`（646L） |
+| `winui/src/MediaTools.Windows` | `net10.0-windows10.0.26100.0` / `Library` | 11（11 `.cs`） | 3,672 | Windows 专属能力：老板键原生封装与协议（`BossKey*.cs` 6 文件 3,081L）、`PhotoLayout`（2 文件 332L：`WicPhotoLayoutExporter.cs`、`ExplorerFileLauncher.cs`）、`Watermark`（3 文件 259L） |
+| `winui/src/MediaTools.Shared` | `net10.0` / `Library` | 6（6 `.cs`） | 1,610 | 底层基础设施：`AppPaths.cs`（默认 `%APPDATA%\MediaTools`、回退与测试隔离）、`FaultBoundary.cs`（两文件合计 637L）、`Logging/AppLog.cs`（306L）、`Platform/*`（2 文件 454L）、`Settings/AppSettings.cs`（213L） |
+| `winui/src/MediaTools.BossKeyAgent` | `net10.0-windows10.0.26100.0` / `WinExe` | 2（2 `.cs`） | 245 | 独立提权老板键守护小进程：`Program.cs`、`BossKeyAgentLoop.cs`；由 `MediaTools.WinUI.csproj:85–109` 编后拷入 `bosskey-agent\` 或 Lite 根目录 |
+| `installer/`（独立工具） | 单文件安装/卸载器 | 3（3 `.cs`） | 3,399 | `SetupProgram.cs`（1,902L，含运行中确认退出与 `Local\MediaTools.ExitForInstall.<hash>` 事件通信）、`InstallManifest.cs`（960L）、`UninstallProgram.cs`（537L） |
+
+> 五个 `winui/src/` 生产工程合计 **194 文件，58,028 行**（不含 `bin/`、`obj/`、`installer/` 与测试工程）。
 
 ---
 
@@ -22,78 +25,77 @@
 | 调用方 \ 被依赖方 | `Shared` | `Services` | `Windows` | `BossKeyAgent` | `WinUI` | 结论 |
 |---|---|---|---|---|---|---|
 | `MediaTools.Shared` | — | 无 | 无 | 无 | 无 | 干净底层 |
-| `MediaTools.Services` | `ProjectRef` | — | 无 | 无 | **隐式字符串反向依赖** | `Updates/UpdateInstaller.cs:44,65` 硬编码 `"MediaTools.WinUI.exe"` |
+| `MediaTools.Services` | `ProjectRef` | — | 无 | 无 | **隐式字符串与资源反向依赖** | `Updates/UpdateInstaller.cs:44,65` 与 `Install-Update.ps1:29,99` 硬编码 `"MediaTools.WinUI.exe"`；`MediaTools.Services.csproj:20–21` 链接 `..\MediaTools.WinUI\Assets\Models\orientation.onnx` |
 | `MediaTools.Windows` | `ProjectRef` | `ProjectRef` | — | 无 | 无 | 合法单向 |
 | `MediaTools.BossKeyAgent` | 传递 | 传递 | `ProjectRef` | — | **隐式路径反向依赖** | `Program.cs:50` 硬编码 `"MediaTools.WinUI"` 诊断目录名 |
-| `MediaTools.WinUI` | 传递 | `ProjectRef` | `ProjectRef` | `ProjectRef(RefOut=false)` | — | 编译无循环，但内部存在**壳层↔页面双向耦合**与 **Ingest 错层** |
+| `MediaTools.WinUI` | 传递 | `ProjectRef` | `ProjectRef` | `ProjectRef(RefOut=false)` | — | 编译无循环；壳层↔页面硬耦合已清，仅存 **Ingest 错层** |
 
-### 2.2 三类重点违规与轻量收口方案
-1. **`MainWindow.Commands.cs` 硬转具体业务页**：
-   - **证据**：`MainWindow.Commands.cs:49,96,115,154` 四处硬转 `Pages.BossKeyPage { IsRecordingHotkey: true }`；`L225` 硬转 `Pages.LutSplitPage` 调 `ToggleSlog3BaseFromShell()`；`L229` 硬转 `Pages.BossKeyPage` 调 `RecordFromShell()`；同类 `MainWindow.Visuals.cs:58–59` 硬转 `HomePage`/`SettingsPage` 调 `Reveal()`。
-   - **收口方案**：引入 3 个极简内部接口（零框架开销）：`IStudioShortcutGuard { bool BlocksShellShortcuts { get; } }`（由 `BossKeyPage` 实现）、`IStudioRevealable { void Reveal(); }`（由 `HomePage`/`SettingsPage` 实现）、`IStudioShellAction { bool TryInvokeShellAction(string actionId); }` 或由页加载时通过既有 `MainWindow.ReplaceCommands` 注册自身动作，壳层命令面板只按 `actionId` 分发，不再 `using MediaTools.WinUI.Pages` 做具体页强转。
-2. **全仓反调静态 `MainWindow.ActiveShell`（实测 101 处）**：
-   - **证据**：覆盖全部 10 页 + `FirstFramePresenter.cs:87`、`MediaToolPrompt.cs:54`、`TestScreenshotCapture.cs:16`。其中 **8 处使用空宽容 `!` 强解引用**（`PhotoLayoutPage.xaml.cs:379,426,632,641,1120,1758`、`WatermarkPage.Export.cs:73`、`WatermarkPage.Input.cs:212`），窗口关闭或隔离测试脱离壳层时存在 `NullReferenceException` 风险。
-   - **收口方案**：定义薄接口 `IStudioShellHost`（成员：`ShowToast`、`NavigateTo`、`Tasks`、`Updates`、`BossKey`、`WindowHandle`、`ReplaceCommands`、`OpenShortcuts`），由 `MainWindow` 实现并在 `App` 或 `StudioShell.Current` 暴露；页面调用统一走安全空判断，文件选择器句柄封装为 `TryGetWindowHandle(out nint hwnd)`，消除页面对 `MainWindow` 实体与 `WinRT.Interop.WindowNative` 的散落直连。
-3. **绕过壳层直调 `Frame.Navigate`（2 处）与路由表失步**：
-   - **证据**：`IngestPage.xaml.cs:1287` 直调 `Frame.Navigate(typeof(SorterPage), directory)`；`LutSplitPage.xaml.cs:1039` 直调 `Frame.Navigate(typeof(SettingsPage), "tools")` 并手清 `Frame.BackStack.Clear()`；且 `StudioTaskHub.cs:117` 的 `StudioPages.Order` 漏掉 `"photolayout"`（导致 `MainWindow.Commands.cs:219` Ctrl+K 搜不到照片拼版），`MainWindow.xaml:498` `CacheSize="8"` 小于 10 页数。
-   - **收口方案**：两处全部改走 `IStudioShellHost.NavigateTo("sorter", directory)` / `NavigateTo("settings", "tools")`；`StudioPages.Order` 补齐 10 页并将 `ContentFrame.CacheSize` 扩至 `12`。
+### 2.2 违规核查状态（已修 / 未修）
+- **已修（无须继续处置）**：
+  1. `MainWindow.Commands.cs` 硬转具体业务页：原 6 处强转已全部改为 `IStudioShortcutGuard`（L48,90,109,148）与 `IStudioShellAction`（L219,223）；`MainWindow.Visuals.cs:58` 已改为 `IStudioRevealable`。
+  2. 静态 `MainWindow.ActiveShell` 与 `!` 强解引用：全仓已清零（**0 处**），全部 10 页与 `MediaToolPrompt.cs:67`、`TestScreenshotCapture.cs:16` 统一走 `IStudioShellHost` / `StudioShell.Current`（`StudioShellContracts.cs:15–52`）。
+  3. 页面绕过壳层直调 `Frame.Navigate` 与路由失步：全仓页面直调为 **0 处**（已改 `Shell?.NavigateTo(...)`，见 `IngestPage.xaml.cs:1286`、`LutSplitPage.xaml.cs:1596`；仅 `MainWindow.xaml.cs:229,370` 调用 `ContentFrame.Navigate`）。`StudioPages.Order` 已齐 10 页（`StudioTaskHub.cs:117`），`ContentFrame.CacheSize="12"`（`MainWindow.xaml:495`）。
+  4. `IngestPage.xaml.cs` 违规 `new AccessibilitySettings()`：已清零（**0 处**）。
+- **未修（保留现状与行号证据）**：
+  1. **`WinUI/Ingest/` 跨层错放**：6 文件 **2,185L**（含 `CardIngestService.cs` 1,412L、`CardIngestService.Batch.cs` 89L、`IngestBatchProcessor.cs` 138L、`IngestFinalLocations.cs` 200L、`IngestTaskCoordinator.cs` 215L、`ProjectSuffixPath.cs` 131L）仍滞留 UI 工程，与 `Services/Ingest/`（3 文件 224L）割裂。
+  2. **下层工程对 `WinUI` 隐式命名/资源反向依赖**：`Services/Updates/UpdateInstaller.cs:44,65`、`Services/Updates/Install-Update.ps1:29,99`、`BossKeyAgent/Program.cs:50` 硬编码主程序名/目录名；`MediaTools.Services.csproj:20–21` 跨工程链接 `orientation.onnx`。
+  3. **壳层数字快捷键未齐 10 页**：`MainWindow.Commands.cs:99` 仅拦截 `VirtualKey.Number1..Number8`，第 9/10 页（`assetparser`/`photolayout`）无 `Alt+9/0` 映射（`MainWindow.xaml:544` 文案同步写为 `Alt + 1 ~ 8`）。
 
 ---
 
-## 3. 耦合热点 Top 12、巨无霸页切分与 XAML 复用门槛
+## 3. 耦合热点 Top 12、巨无霸页切分与 XAML 复用现状
 
 ### 3.1 耦合热点 Top 12
-| # | 路径:行号 | 规模 | 症状 | 违规依赖 | 风险 |
-|---:|---|---:|---|---|---|
-| 1 | `WinUI/Pages/LutSplitPage.{xaml,xaml.cs,Studio.cs,Gpu.cs}` | 2,927L | 单页揉合 LUT 管线/目录库/预览缩放/GPU 渲染/快捷键/导出 | 反向被 `MainWindow.Commands.cs:225` 硬转；`L1039` 直调 `Frame.Navigate` | **高** |
-| 2 | `WinUI/Pages/AssetParserPage.{xaml,xaml.cs}` | 2,252L | 单页直控 API 队列/下载调度/缩略图缓存/历史读写/双栏 UI | 10 处 `ActiveShell`；与 `SettingsPage.Parser.cs` 共享凭据弹框状态 | **高** |
-| 3 | `WinUI/Pages/PhotoLayoutPage.{xaml,xaml.cs}` | 2,103L | 1,907L 单文件混写画布手势、磁吸排布、水印预览与导出 | 6 处 `MainWindow.ActiveShell!` 强解引用 + 直调 `WindowNative` | **高** |
-| 4 | `WinUI/Ingest/CardIngestService.cs`（含同目录 6 文件） | 2,061L | 零 UI 引用纯领域拷贝/批处理/协调逻辑滞留 UI 工程 | 跨层错放：与 `Services/Ingest/*`(224L) 割裂在两个工程 | **高** |
-| 5 | `WinUI/Pages/SorterPage.{xaml,xaml.cs,Support.cs}` | 1,963L | 扫描/分类/撤销/Win2D 筛选/报告日志全部压在单页后置 | 依赖旧 `Stage3Controls.xaml`；5 分类色与 2 个 Win2D 控件重复定义 | **中高** |
-| 6 | `WinUI/Pages/IngestPage.{xaml,xaml.cs}` | 1,661L | 盘符监听、速率采样、拷贝进度、补拷与 UI 渲染强耦合 | `L1287` 直调 `Frame.Navigate`；`L1296` 违规 `new AccessibilitySettings()` | **高** |
-| 7 | `WinUI/Pages/TimelinePage.{xaml,xaml.cs,Studio.cs,Support.cs}` | 1,539L | 草稿发现、时间线 Win2D 绘制、转码状态与响应布局混杂 | 3 处硬编码色值；私有 `Stage4*` 样式重复定义 | **中** |
-| 8 | `WinUI/MainWindow.Commands.cs:49,96,115,154,225,229` | 311L | 壳层命令面板与全局快捷键强依赖具体页面内部方法与属性 | 壳层反向硬转 `LutSplitPage`/`BossKeyPage` | **中高** |
-| 9 | `WinUI/MainWindow.xaml.cs:44` + 全仓 101 处调用 | 527L | 静态单例 `ActiveShell` 充当全局服务定位器 | 10 页 + 3 辅助类直连 `MainWindow` 具体类，8 处 `!` 强解引用 | **高** |
-| 10 | `WinUI/StudioTaskHub.cs:117` + `MainWindow.xaml:498` | 122L | `StudioPages.Order` 缺 `photolayout`；`Frame.CacheSize="8"` | 新增页漏入路由单源与缓存容量，Ctrl+K 缺失且切页触发淘汰重建 | **高** |
-| 11 | `WinUI/Pages/BossKeyPage.{xaml,xaml.cs,Desktop.cs}` | 1,291L | 热键录制、微缩桌面自绘、多选弹窗与守护 IPC 状态耦合 | `L84,362,392` 直取 `ActiveShell.BossKey` 与 HWND；4 处主强调按钮冲突 | **中** |
-| 12 | `Services/Updates/UpdateInstaller.cs:44,65` + `BossKeyAgent/Program.cs:50` | 130L | 下层工程硬编码主程序名与诊断路径字符串 | 下层对 `MediaTools.WinUI` 隐式命名依赖 | **低中** |
+| # | 路径 | 规模 | 现状与主要职责 / 耦合点 | 风险 |
+|---:|---|---:|---|---|
+| 1 | `WinUI/Pages/LutSplitPage.{xaml,xaml.cs,Studio.cs,Gpu.cs}` | 4,007L | 全站最大单页：揉合 LUT 管线、目录库、MPV/FFmpeg 后端、GPU 渲染、空格快捷键与高精度重采样导出；`Studio.cs:433–438` 响应边距未走令牌 | **高** |
+| 2 | `installer/{SetupProgram,InstallManifest,UninstallProgram}.cs` | 3,399L | 单文件安装/卸载事务、运行中确认退出与进程清理集中于 `SetupProgram.cs`（1,902L） | **中高** |
+| 3 | `WinUI/Pages/AssetParserPage.{xaml,xaml.cs}` + `CardLayout` + `QueueCoordinator` | 2,734L | 协调器（503L）与宽高比布局（99L）已拆出；`.xaml.cs`（1,381L）仍承载下载、缩略图与历史抽屉交互 | **中高** |
+| 4 | `WinUI/Pages/PhotoLayoutPage.{xaml,xaml.cs,Verify.cs}` + `SettingsSource` | 2,363L | `.xaml.cs`（1,712L）混写画布手势、磁吸排布、水印预览与导出 | **高** |
+| 5 | `WinUI/Ingest/*`（6 文件） | 2,185L | 零 UI 引用纯领域拷贝/批处理/协调逻辑仍滞留 UI 工程，与 `Services/Ingest/*`（224L）割裂 | **高** |
+| 6 | `WinUI/Pages/SettingsPage.{xaml,xaml.cs,Backup,Dependencies,Layout,Parser,Studio}` | 2,056L | 7 文件聚合 9 组设置（含外部工具下载、应用更新、单 JSON 配置备份 `Backup.cs` 242L、界面字体切换） | **中** |
+| 7 | `WinUI/Pages/SorterPage.{xaml,xaml.cs,Support.cs}` | 1,985L | `.xaml.cs`（1,505L）聚合扫描、分类、撤销、Win2D 筛选与报告逻辑；`L162–170` 响应边距未走令牌 | **中高** |
+| 8 | `WinUI/Pages/TimelinePage.*` + `Stage4*.cs`（8 文件） | 1,752L | 草稿发现、Win2D 绘制、波形读取与转码逻辑分布于 8 文件；`Studio.cs:301–305` 响应边距未走令牌 | **中** |
+| 9 | `WinUI/Pages/IngestPage.{xaml,xaml.cs}` | 1,627L | `.xaml.cs`（1,326L）揉合盘符监听、速率采样与拷贝进度 UI；`L171–176` 响应边距未走令牌 | **中高** |
+| 10 | `WinUI/Pages/BossKeyPage.{xaml,xaml.cs,Desktop.cs}` | 1,330L | 热键录制、微缩桌面自绘、多选弹窗与守护 IPC；页内 2 处主强调按钮冲突未修 | **中** |
+| 11 | `WinUI/Pages/WatermarkPage.*`（5 文件 1,118L） / `HomePage.*`（2 文件 1,116L） | 2,234L | 水印页模块较清晰；首页聚合问候、缺失工具检测、Bento 插画与封面柔光铺底 | **低中** |
+| 12 | `Services/Updates/UpdateInstaller.cs:44,65` + `Install-Update.ps1:29,99` + `BossKeyAgent/Program.cs:50` + `MediaTools.Services.csproj:20–21` | — | 下层工程硬编码主程序名/诊断目录名并跨工程链接 `orientation.onnx` | **低中** |
 
-### 3.2 巨无霸页职责切分原则（对齐 `StudioTaskHub` / `IngestTaskCoordinator` 模式）
+### 3.2 巨无霸页职责切分原则（延续 `StudioTaskHub` / `IngestTaskCoordinator` / `AssetParserQueueCoordinator` 模式）
 - **UI 壳（`.xaml` + `.xaml.cs` 目标 ≤ 600L）**：只负责控件事件绑定、视图状态映射、`StudioMotion` 调用与 `IStudioShellHost` 交互。
-- **页级状态/任务协调器（`*Coordinator.cs` / `*Controller.cs`，不依赖 XAML 控件）**：
-  - `LutSplitPage` (2,927L) → 拆出 `LutLibraryStore`（目录库/收藏/盲刷回滚）与 `LutPreviewScheduler`（防抖抽帧/GPU 调度），`LutSplitPage.xaml.cs` 仅保留视口手势与 UI 刷新。
-  - `SorterPage` (1,963L) → 复用并扩展 `IngestTaskCoordinator`，拆出 `SorterSessionController`（扫描/整理/撤销状态机与计数投影）。
-  - `IngestPage` (1,661L) → `WinUI/Ingest/*` 下沉 `MediaTools.Services/Ingest/`，页内抽 `IngestTelemetrySampler`（速率曲线采样与峰值统计）。
-  - `TimelinePage` (1,539L) → 抽 `TimelineBoardRenderer`（独立 Win2D 绘制器，接 `StudioTokens` 画刷），`.xaml.cs` 仅保留草稿列表与转换触发。
-  - `AssetParserPage` (2,252L) & `PhotoLayoutPage` (2,103L) → 分别抽 `AssetParserQueueCoordinator`（队列/并发下载/筛选计数）与 `PhotoLayoutCanvasInteraction`（指针拖拽/磁吸/缩放状态机）。
+- **已拆出范例**：`AssetParserQueueCoordinator.cs`（503L）与 `AssetParserCardLayout.cs`（99L）已从 `AssetParserPage` 独立；`ConfigBackupService.cs`（722L）与 `ConfigHomeMigration.cs`（173L）已独立于 `Settings/`。
+- **待切分重点**：
+  - `LutSplitPage`（4,007L）→ `LutLibraryStore` 与 `LutPreviewScheduler`。
+  - `PhotoLayoutPage`（2,363L）→ `PhotoLayoutCanvasInteraction`。
+  - `SorterPage`（1,985L）→ `SorterSessionController`。
+  - `IngestPage`（1,627L）→ `WinUI/Ingest/*` 下沉 `MediaTools.Services/Ingest/`，页内抽 `IngestTelemetrySampler`。
+  - `TimelinePage`（1,752L）→ `TimelineBoardRenderer`。
 
-### 3.3 重复 XAML 抽离门槛（仅抽出现 ≥ 2 次且结构稳定者，不造空壳）
-- **收口为 `StudioTokens.xaml` 公共 Style（6 项）**：`StudioCardBorderStyle`（8 页重复）、`StudioSectionLabelStyle`（7 页）、`StudioCaptionTextStyle`（8 页）、`StudioBadgeBorderStyle`（5 页）、`StudioIconButtonStyle`（3 页）、`StudioInsetFieldBorderStyle`（2 页）。
-- **抽为轻量 UserControl（仅 2 项）**：
-  1. `Controls/StudioPageHeader.xaml`（左 24px 标题 + 可选状态胶囊 + 右侧操作槽 + 统一 8pt 响应边距，复用 8 页）；
-  2. `Controls/StudioSegmentBar.xaml`（凹槽底框 `StudioSurfaceRecessedBrush` + `Padding="2"` + 分段按钮容器，复用 5 页：Ingest/Sorter/Timeline/Lut/Settings）。
+### 3.3 重复 XAML 复用现状
+- **已收口 `StudioTokens.xaml` 公共 Style**：`StudioCardBorderStyle`、`StudioInsetFieldBorderStyle`、`StudioSectionLabelStyle`、`StudioCaptionTextStyle`、`StudioMonoPathStyle`、`StudioMetricCounterStyle`、`StudioBadgeBorderStyle`、`StudioIconButtonStyle`。
+- **已抽轻量 UserControl（2 项）**：`Controls/StudioPageHeader.xaml`（9 页复用）、`Controls/StudioSegmentBar.xaml`（8 页复用）。
 - **明确不抽空壳**：单页专属视觉（Home Bento 磁贴插画、BossKey 机械键帽、Lut 暗房卷帘、PhotoLayout 拼版画布）保持页内独立。
 
 ---
 
-## 4. 脚本与打包兼容审计（6 份 `tools/` 脚本）
+## 4. 脚本与打包兼容审计（6 份核心 `tools/` 脚本 + 2 份配套脚本）
 
-| 脚本路径 | 路径 / 命名空间 / UIA 依赖点 | 迁移必改处与风险 |
+| 脚本路径 | 路径 / 命名空间 / UIA 依赖点 | 现状与迁移注意事项 |
 |---|---|---|
-| `tools/check_studio.ps1` (34L) | `L22` 编 `winui/MediaTools.WinUI.sln`；`L27` 调 `winui/tools/verify_bosskey_ui_v2.py`；`L29` 跑 5 个自测 `.csproj` | Phase 4 将 `WinUI/Ingest/*` 下沉 `Services` 时，须核对 5 个测试工程是否直接 `<Compile Include>` 或引用 `MediaTools.WinUI.Ingest` 命名空间 |
-| `tools/verify_studio_ui.ps1` (470L) | `L71` 检 `MediaTools.WinUI.exe`；`L266` 断言标题 `'素材工作台'`；`L288` 断言 `HomeFlowIngest='01 插卡收卡'`；`L287–295` 仅校验旧 7 页与 100+ 静态 AX ID | **已存在 3 处脚本过时**：① `L266` 主窗标题已改为 `'MediaTools'`；② `L288` 流按钮前缀 `'01 '` 已移除；③ 缺 `Watermark`/`PhotoLayout`/`AssetParser` 三页及顶栏折叠态探针。Phase 3 必须同步更新；未改脚本前禁止改 `BossKeyPage` 裸 AX ID |
-| `tools/verify_watermark_ui.py` (382L) | `L19` 硬路径 `bin/x64/Release/net10.0-windows10.0.26100.0/win-x64/MediaTools.WinUI.exe`；`L179,213` 依赖 `Watermark*` AX ID 与中文状态词 | 重构 `WatermarkPage` 控件/文案时，必须保持 `Watermark*` 前缀与 `待处理/已完成/跳过/缺横版水印/缺竖版水印/失败` 精确匹配 |
-| `tools/package_studio_clean.ps1` (339L) | `L53–55` 依赖 `winui/src/MediaTools.WinUI`、`Assets\MediaTools.ico`；`L208,265–268` 硬检 `MediaTools.WinUI.pri` 与 `App.xbf`/`MainWindow.xbf`/`Pages\HomePage.xbf`/`Themes\StudioTokens.xbf`；`L251` 检 `bosskey-agent\MediaTools.BossKeyAgent.exe` | **严禁改名或移动** `StudioTokens.xaml`、`HomePage.xaml` 与 `BossKeyAgent` 输出路径；删除 `Stage3Controls.xaml` 不影响其校验清单 |
-| `tools/package_studio_lite.ps1` (85L) | `L16–17,38` 依赖 `WinUI.csproj`、`Directory.Build.props`、`Services/Updates/Install-Update.ps1`；`L42` 硬检 `MediaTools.WinUI.{exe,pri,dll}`、`BossKeyAgent.*`、`Pages/SettingsPage.xbf` | 不得移动 `SettingsPage.xaml` 与 `Install-Update.ps1`；若新增 `Controls/*.xaml`，确认 `.xbf` 自动随 `package_studio_clean/lite` 复制 |
-| `tools/studio_publish_directory.ps1` (81L) | 纯 Win32 完整性级别（Medium Integrity）创建与校验函数，无项目路径/命名空间耦合 | 零必改项，各打包脚本继续复用 |
+| `tools/check_studio.ps1` (34L) | `L22` 并行编译 `winui/MediaTools.WinUI.sln`（已去 `-m:1`）；`L27` 调 `winui/tools/verify_bosskey_ui_v2.py`；`L29` 跑 5 个自测 `.csproj` | 将 `WinUI/Ingest/*` 下沉 `Services` 时，须同步核对 5 个测试工程与 `scripts/selftest.ps1` 的引用 |
+| `tools/verify_studio_ui.ps1` (571L) | `L71` 检 `MediaTools.WinUI.exe`；`L266` 断言标题 `'MediaTools'`；`L286` 校验顶栏折叠态 10 图标；`L323–332` 覆盖全部 10 页；`L509–531` 命令面板校验 10 页 | 标题、流按钮前缀与 10 页探针均已同步；**注意点**：`L218–219,320` 仍写读旧路径 `Local\MediaTools.WinUI\settings.json`，依赖启动时 `ConfigHomeMigration.Consolidate` 自动迁入测试根 `Roaming\MediaTools` |
+| `tools/verify_watermark_ui.py` (382L) | `L19` 硬路径 `bin/x64/Release/net10.0-windows10.0.26100.0/win-x64/MediaTools.WinUI.exe`；`L179,213` 依赖 `Watermark*` AX ID 与中文状态词 | 重构 `WatermarkPage` 时必须保持 `Watermark*` 前缀与 `待处理/已完成/跳过/缺横版水印/缺竖版水印/失败` 精确匹配 |
+| `tools/package_studio_clean.ps1` (339L) | `L53–55` 依赖 `winui/src/MediaTools.WinUI`；`L208,265–268` 硬检 `MediaTools.WinUI.pri` 与 `App.xbf`/`MainWindow.xbf`/`Pages\HomePage.xbf`/`Themes\StudioTokens.xbf`；`L251` 检 `bosskey-agent\MediaTools.BossKeyAgent.exe` | **严禁改名或移动** `StudioTokens.xaml`、`HomePage.xaml` 与 `BossKeyAgent` 输出路径 |
+| `tools/package_studio_lite.ps1` (91L) | `L16–19,38–39` 依赖 `WinUI.csproj`、`Directory.Build.props`、`Services/Updates/Install-Update.ps1`；`L42` 硬检主程序、`BossKeyAgent.*`、`Pages/SettingsPage.xbf`；`L56` 校验文件版本 | 不得移动 `SettingsPage.xaml` 与 `Install-Update.ps1`；新增 `Controls/*.xaml` 须确保 `.xbf` 随包复制 |
+| `tools/studio_publish_directory.ps1` (81L) | 纯 Win32 完整性级别创建与校验函数，无项目路径/命名空间耦合 | 零必改项，各打包脚本继续复用 |
+| `tools/package_studio_installer.ps1` (190L) | `L65–125` 编译 Lite 载荷、拷入 `Install-Update.ps1`、补丁 `app.manifest` 版本并构建 `MediaTools.Uninstall.exe` | 涉及安装确认退出与版本一致性校验，改动 `installer/` 时必跑 |
+| `scripts/selftest.ps1` (25L) | 分 `fast` / `full` 两档，汇集 `lut`/`layout`/`misc`/`shell` 共 16 个自测工程并按需传入夹具目录 | 改单个模块时先跑 `-Module`，交卷前按 `-Tier full` 全量回归（另有 `Batch1RestSelfTest` / `ParseLayoutSelfTest` 独立工程） |
 
 ---
 
-## 5. 低到高风险拆分 Phase 顺序
+## 5. 拆分阶段状态与后续顺序
 
-| Phase | 核心目标与改动文件 | 不动范围 | 回滚命令 | 必跑回归命令与最小验证 |
-|---|---|---|---|---|
-| **Phase 1**<br>令牌与红线清理（最低风险） | 1) `StudioTokens.xaml` 补 8pt 令牌、暗房/分类刷、6 个公共 Style；<br>2) 迁移并删除 `Stage3Controls.xaml` 与 `Stage3Motion.cs`；<br>3) 清 19 处暗房/业务硬编码色；<br>4) 修 `IngestPage.xaml.cs:1296` 违规 `AccessibilitySettings` | 不改页面骨架、不改导航与路由、不改 AX ID、不动 `Services/` | `git revert <phase1_sha>`（或单分支丢弃） | `dotnet build winui/MediaTools.WinUI.sln -c Release -p:Platform=x64 -m:1 --nologo -v minimal`<br>最小验证：浅/深/高对比三主题切换无拼花、Lut/Watermark 暗房角标可读、Ingest 完成页动效正常 |
-| **Phase 2**<br>高频样式与 2 个控件抽离（低中风险） | 1) 抽 `Controls/StudioPageHeader.xaml` 与 `Controls/StudioSegmentBar.xaml`；<br>2) 清理 10 页 14 项纯别名私有 Style；<br>3) 落地 `docs/design.md` 4.2 全仓文案纠错与 4.3 副标题删留 | 不改 `MainWindow` 导航状态机、不动业务服务逻辑与 AX ID | `git revert <phase2_sha>` | `pwsh -File tools/check_studio.ps1 -Step all` + `python tools/verify_watermark_ui.py`<br>最小验证：确认新 `.xbf` 随 `package_studio_lite.ps1` 出包且 Watermark/Lut/AssetParser 文案零截断 |
-| **Phase 3**<br>壳层解耦与路由收口（中高风险） | 1) 引入 `IStudioShellHost`/`IStudioShortcutGuard`/`IStudioRevealable`；<br>2) 消除 `MainWindow.Commands.cs:49,96,115,154,225,229` 硬转与 2 处 `Frame.Navigate`；<br>3) 清 8 处 `ActiveShell!` 强解引用；<br>4) 修 `StudioPages.Order` 补 `photolayout` + `CacheSize=12`；<br>5) 同步修复 `tools/verify_studio_ui.ps1` | 不做巨页内部算法重构、不动 `WinUI/Ingest` 物理移动 | `git revert <phase3_sha>` | `pwsh -File tools/check_studio.ps1 -Step all` + `pwsh -File tools/verify_studio_ui.ps1`<br>最小验证：Ctrl+K 搜到全部 10 页、Ingest→Sorter 与 Lut→Settings 跳转顶栏/侧栏高亮同步、BossKey 录键拦截 Ctrl+K |
-| **Phase 4**<br>按页瘦身与首迁试点（高风险） | 1) **首迁试点：`AssetParserPage`**（单列骨架改造 + 历史改抽屉 + 抽 `AssetParserQueueCoordinator`）；<br>2) 按风险递增依次瘦身 `TimelinePage` → `SorterPage` → `IngestPage`（同步将 `WinUI/Ingest/*` 下沉 `Services/Ingest/`）→ `PhotoLayoutPage` → `LutSplitPage` | 每张子单严守「单页 + 其协调器」，禁止多页混改；`UpdateInstaller.cs` 与 `BossKeyAgent` 仅按需参数化 | 按子单独立分支逐单 `git revert <sub_sha>` | 每子单必跑 `check_studio.ps1` + 对应页面真机 3 视口（`1000×700`/`1280×800`/`1920×1080`）浅/深主题截图验收 + `package_studio_clean.ps1` 出包核验 |
+| Phase | 现状 | 核心范围与遗留项 | 最小回归命令 |
+|---|---|---|---|
+| **Phase 1–3** | **已完成** | `StudioTokens.xaml` 8pt 双档令牌与暗房/分类色刷、`Controls/StudioPageHeader` 与 `StudioSegmentBar`、`IStudioShellHost`/`IStudioShortcutGuard`/`IStudioRevealable`/`IStudioShellAction` 解耦、`StudioPages.Order` 补齐 10 页与 `CacheSize="12"`、消除 `ActiveShell` 与页面直调 `Frame.Navigate`、清违规 `AccessibilitySettings`、同步 `tools/verify_studio_ui.ps1` | —（已合入 `main`） |
+| **Phase 4（推进中）** | **部分落地** | **已落地**：`AssetParserPage` 单列布局、`SplitView` 历史抽屉、`AssetParserQueueCoordinator`、`AssetParserCardLayout`。<br>**待按单推进**：① 小修收口：`BossKeyPage` 双主按钮、`MainWindow.Commands.cs:99` `Alt+9/0`、`LutSplitPage.xaml:662` `10.5px`、`SettingsPage` `MaxWidth=880` 与 5 页 `sidePad` 改读令牌；② `WinUI/Ingest/*`（2,185L）下沉 `Services/Ingest/`；③ 依次瘦身 `TimelinePage` → `SorterPage` → `IngestPage` → `PhotoLayoutPage` → `LutSplitPage`（每单严守单页 + 协调器）；④ 下层工程硬编码主程序名/资源路径参数化 | `pwsh -File scripts/selftest.ps1 -Tier full` + `pwsh -File tools/check_studio.ps1 -Step all` + 对应页面 3 视口浅/深主题截图验收 |
