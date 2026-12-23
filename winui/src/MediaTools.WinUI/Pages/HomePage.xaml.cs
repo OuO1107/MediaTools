@@ -446,6 +446,26 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         catch (Exception) { Shell?.ShowToast("无法读取拖入的图片或文件夹"); }
         finally { deferral.Complete(); }
     }
+    private async void OnSceneSplitDrop(object sender, DragEventArgs args)
+    {
+        args.Handled = true;
+        if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var deferral = args.GetDeferral();
+        try
+        {
+            var items = await args.DataView.GetStorageItemsAsync();
+            string? firstVideo = items.Select(item => item.Path)
+                .FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path)
+                    && MediaTools.Services.SceneSplit.SceneSplitService.IsSupportedVideoPath(path));
+            if (!_active) return;
+            if (string.IsNullOrWhiteSpace(firstVideo)) Shell?.ShowToast("请拖入本地视频文件");
+            else if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(firstVideo))
+                Shell?.ShowToast("隔离模式未接收外部视频文件。");
+            else Shell?.NavigateTo("scenesplit", firstVideo);
+        }
+        catch (Exception) { Shell?.ShowToast("无法读取拖入的视频文件"); }
+        finally { deferral.Complete(); }
+    }
     private async void OnFolderDrop(object sender, DragEventArgs args)
     {
         args.Handled = true;
@@ -491,7 +511,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
             Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         }
-        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, ParserTile, BossTile };
+        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, SceneSplitTile, ParserTile, BossTile };
         int columns = Bento.ColumnDefinitions.Count;
         int rowCount = (tiles.Length + columns - 1) / columns;
         for (int i = 0; i < rowCount; i++)
@@ -521,7 +541,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
             if (Workflow.Children[index] is FrameworkElement element)
                 StudioMotion.Reveal(element, 14 + index * 16, 170, 4, fadeIn: false);
         }
-        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, BossTile };
+        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, SceneSplitTile, ParserTile, BossTile };
         for (int index = 0; index < tiles.Length; index++)
             StudioMotion.Reveal(tiles[index], 18 + index * 20, 190, 5, fadeIn: false);
     }
@@ -541,6 +561,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         Bind(LutTile, AnimateLutSplit);
         Bind(DraftTile, AnimateDraftTimeline);
         Bind(WatermarkTile, AnimateWatermarkStamp);
+        Bind(SceneSplitTile, AnimateSceneSplitTile);
         Bind(ParserTile, AnimateParserTile);
         Bind(BossTile, AnimateBossKey);
 
@@ -589,6 +610,11 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     {
         StudioMotion.ScaleTo(ParserTileIcon, over ? 1.06f : 1f, 150);
         StudioMotion.DoubleTo(ParserTileArrow, "Opacity", over ? 1 : 0.72, 150);
+    }
+    private void AnimateSceneSplitTile(bool over)
+    {
+        StudioMotion.ScaleTo(SceneSplitIcon, over ? 1.05f : 1f, 150);
+        StudioMotion.DoubleTo(SceneSplitArrow, "Opacity", over ? 1 : 0.72, 150);
     }
     private bool _framesHovered;
     private void ComputeFrameSizes(bool over, out double lw, out double lh, out double pw, out double ph)

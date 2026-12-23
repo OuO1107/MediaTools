@@ -1,9 +1,9 @@
-# 自测分级：fast 只跑与改动相关的，full 交卷前全跑
+﻿# 自测分级：fast 只跑与改动相关的，full 交卷前全跑
 param([string]$Tier = "fast", [string]$Module = "")
 $tests = @{
   lut = @("LutResamplerSelfTest","LutSplitReworkSelfTest")
   layout = @("PhotoLayoutEngineSelfTest","PhotoLayoutExportSelfTest","PhotoLayoutModuleSelfTest")
-  misc = @("AssetParserSelfTest","CoverPersistenceSelfTest","TimelineReworkSelfTest","UpdateServiceSelfTest","WatermarkLogicSelfTest","WatermarkWicSelfTest","BugBatchABackendSelfTest")
+  misc = @("AssetParserSelfTest","CoverPersistenceSelfTest","ParseLayoutSelfTest","SceneSplitSelfTest","TimelineReworkSelfTest","UpdateServiceSelfTest","WatermarkLogicSelfTest","WatermarkWicSelfTest","BugBatchABackendSelfTest")
   shell = @("StudioOverhaulSelfTest","Stage5BossKeySelfTestRunner/Logic","Stage5BossKeySelfTestRunner/Controller","StudioShellSelfTestRunner/StudioShellSelfTest")
 }
 # 这几个要专用夹具目录参数，口径与 tools/check_studio.ps1 一致

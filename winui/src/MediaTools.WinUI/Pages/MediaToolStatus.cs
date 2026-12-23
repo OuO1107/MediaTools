@@ -32,8 +32,8 @@ internal static class MediaToolStatus
 
     public static string GetImpactDescription(string id) => id.ToLowerInvariant() switch
     {
-        "ffmpeg" => "无法使用：准确模式方向识别抽帧、LUT 视频帧提取、FFmpeg 视频回退预览与音频预览。",
-        "ffprobe" => "无法使用：素材整理的视频元数据与旋转角度探测、剪映转达芬奇的时间码与帧率读取。",
+        "ffmpeg" => "无法使用：拆段学节奏自动拆段与导出、准确模式方向识别抽帧、LUT 视频帧提取、FFmpeg 视频回退预览与音频预览。",
+        "ffprobe" => "无法使用：拆段学节奏视频探测、素材整理的视频元数据与旋转角度探测、剪映转达芬奇的时间码与帧率读取。",
         "orientation-model" => "无法使用：图片与视频的自动横竖方向智能识别。",
         "mpv" => "无法使用：LUT 拆分页面的 MPV 实时视频预览（将尝试回退 FFmpeg）。",
         "onnx-runtime" => "无法使用：方向识别模型的 ONNX / DirectML 推理加速。",

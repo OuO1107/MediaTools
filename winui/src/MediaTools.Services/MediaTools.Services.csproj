@@ -44,6 +44,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LutSplitReworkSelfTest" />
+    <InternalsVisibleTo Include="SceneSplitSelfTest" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Lut\D3D11LutRenderer.cs" />
@@ -117,5 +118,10 @@
     <Compile Include="AssetParser\ParserLocalStore.cs" />
     <Compile Include="AssetParser\ParserDownloadManager.cs" />
     <Compile Include="AssetParser\ParserLinkExtractor.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="SceneSplit\SceneSplitModels.cs" />
+    <Compile Include="SceneSplit\SceneCutDetector.cs" />
+    <Compile Include="SceneSplit\SceneSplitService.cs" />
   </ItemGroup>
 </Project>

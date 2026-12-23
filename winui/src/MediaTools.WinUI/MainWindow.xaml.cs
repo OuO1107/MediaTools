@@ -41,8 +41,8 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private FirstFramePresenter? _firstFrame;
     private RenderPipelineDiagnostics? _renderDiagnostics;
     private long _navigationStarted;
-    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, AssetParserNav, BossKeyNav, SettingsNav };
-    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopAssetParserNav, TopBossKeyNav };
+    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, SceneSplitNav, AssetParserNav, BossKeyNav, SettingsNav };
+    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopSceneSplitNav, TopAssetParserNav, TopBossKeyNav };
     private event Action<string>? _themeModeChanged;
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
@@ -117,6 +117,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
                 "settings-tools" => "settings",
                 "photolayout" => "photolayout",
+                "scenesplit" => "scenesplit",
                 _ => saved.LastPage
             }
             : saved.LastPage;
@@ -248,6 +249,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         "lut" => typeof(LutSplitPage),
         "watermark" => typeof(WatermarkPage),
         "photolayout" => typeof(PhotoLayoutPage),
+        "scenesplit" => typeof(SceneSplitPage),
         "assetparser" => typeof(AssetParserPage),
         "bosskey" => typeof(BossKeyPage),
         "settings" => typeof(SettingsPage),

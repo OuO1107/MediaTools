@@ -84,6 +84,7 @@ namespace MediaTools.WinUI.Settings
         public WorkspaceOptions Workspace { get; set; } = new WorkspaceOptions();
         public UpdateOptions Updates { get; set; } = new UpdateOptions();
         public WatermarkOptions Watermark { get; set; } = new();
+        public SceneSplitOptions SceneSplit { get; set; } = new();
 
         // 仅可编辑的快照引用初始版本，内部版本不可变，不写入 JSON。
         internal WinUiSettings? Baseline { get; set; }
@@ -131,7 +132,7 @@ namespace MediaTools.WinUI.Settings
             Sorter.LastRoot ??= string.Empty;
             Sorter.LastManifestPath ??= string.Empty;
             Shell ??= new StudioShellOptions();
-            if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "watermark" or "photolayout" or "bosskey" or "assetparser" or "settings")) Shell.LastPage = "home";
+            if (Shell.LastPage is not ("home" or "ingest" or "sorter" or "timeline" or "lut" or "watermark" or "photolayout" or "scenesplit" or "bosskey" or "assetparser" or "settings")) Shell.LastPage = "home";
             Shell.Width = double.IsFinite(Shell.Width) ? Math.Clamp(Shell.Width, 480, 3840) : 1180;
             Shell.Height = double.IsFinite(Shell.Height) ? Math.Clamp(Shell.Height, 360, 2160) : 800;
             Workspace ??= new WorkspaceOptions();
@@ -146,6 +147,8 @@ namespace MediaTools.WinUI.Settings
             Updates ??= new UpdateOptions();
             Watermark ??= new();
             Watermark.Normalize();
+            SceneSplit ??= new();
+            SceneSplit.Normalize();
             if (Updates.Channel is not ("Stable" or "Prerelease")) Updates.Channel = "Stable";
             Updates.SkippedVersion ??= string.Empty;
         }
@@ -156,6 +159,7 @@ namespace MediaTools.WinUI.Settings
             {
                 Version = Version,
                 Watermark = Watermark?.Copy() ?? new(),
+                SceneSplit = SceneSplit?.Copy() ?? new(),
                 LegacyMigration = LegacyMigration?.Copy(),
                 Resolve = new ResolveOptions { DraftRoot = Resolve.DraftRoot, TimecodeMode = Resolve.TimecodeMode,
                     OutputDirectory = Resolve.OutputDirectory, OpenOutputAfterConvert = Resolve.OpenOutputAfterConvert },
@@ -286,5 +290,21 @@ namespace MediaTools.WinUI.Settings
         public string Channel { get; set; } = "Stable";
         public string SkippedVersion { get; set; } = string.Empty;
         public UpdateOptions Copy() => (UpdateOptions)MemberwiseClone();
+    }
+
+    public sealed class SceneSplitOptions
+    {
+        public string Sensitivity { get; set; } = "medium";
+        public string ExportDirectory { get; set; } = string.Empty;
+        public bool OpenOutputFolder { get; set; } = true;
+
+        public void Normalize()
+        {
+            if (Sensitivity is not ("dull" or "medium" or "sharp"))
+                Sensitivity = "medium";
+            ExportDirectory = ExportDirectory?.Trim() ?? string.Empty;
+        }
+
+        public SceneSplitOptions Copy() => (SceneSplitOptions)MemberwiseClone();
     }
 }
