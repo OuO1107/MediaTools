@@ -232,6 +232,7 @@ internal static class StudioOverhaulSelfTest
         CheckDirection(fixture);
         CheckExports(fixture);
         CheckLegacy(fixture);
+        CheckOrientationCacheAndVote(fixture);
         Console.WriteLine($"全部通过：{_checks} 项；夹具与输出：{fixture}");
     }
 
@@ -473,5 +474,57 @@ internal static class StudioOverhaulSelfTest
         Check(preferences.RequiresHotkeyRebind && preferences.LoadError != null && preferences.CanSave, "旧 F12 不会自动注册");
         preferences.Save(BossKeyChord.Default);
         Check(!preferences.RequiresHotkeyRebind && new BossKeyPreferences(destination).LoadError is null, "重新录键后允许启动");
+    }
+
+    private static void CheckOrientationCacheAndVote(string fixture)
+    {
+        string cacheFile = Path.Combine(fixture, "orientation-cache-selftest.json");
+        var cache = new MediaTools.Services.Sorter.OrientationResultCache(cacheFile);
+        Check(!cache.TryGet("C:\\clip.mp4", 100, 200, "C:\\model.onnx", 300, 400, out _), "方向缓存缺失时返回未命中");
+
+        File.WriteAllText(cacheFile, "{broken-json");
+        var corruptCache = new MediaTools.Services.Sorter.OrientationResultCache(cacheFile);
+        Check(!corruptCache.TryGet("C:\\clip.mp4", 100, 200, "C:\\model.onnx", 300, 400, out _), "方向缓存损坏时静默丢弃");
+
+        File.WriteAllText(cacheFile, "{\"SchemaVersion\":999,\"SavedAt\":\"2026-12-24T00:00:00+08:00\",\"Payload\":{\"Entries\":[]}}");
+        var wrongSchemaCache = new MediaTools.Services.Sorter.OrientationResultCache(cacheFile);
+        Check(!wrongSchemaCache.TryGet("C:\\clip.mp4", 100, 200, "C:\\model.onnx", 300, 400, out _), "方向缓存 schema 不符时静默丢弃");
+
+        var validEntry = new MediaTools.Services.Sorter.OrientationCacheEntry(
+            "C:\\clip.mp4", 100, 200, "C:\\model.onnx", 300, 400,
+            MediaTools.Services.Sorter.OrientationResultCache.PolicyVersion,
+            1920, 1080, 0, 1920, 1080, 5.0, false, 0, 0.96, 1,
+            "horizontal", "onnx_agrees_metadata_v1", string.Empty);
+        var unavailableEntry = validEntry with { SourcePath = "C:\\unavail.mp4", Category = "review", OrientationSource = "accurate_unavailable_review" };
+        wrongSchemaCache.Put(validEntry);
+        wrongSchemaCache.Put(unavailableEntry);
+        Check(wrongSchemaCache.Flush(), "方向缓存写入成功");
+
+        var reloaded = new MediaTools.Services.Sorter.OrientationResultCache(cacheFile);
+        Check(reloaded.TryGet("c:\\clip.mp4", 100, 200, "C:\\MODEL.ONNX", 300, 400, out var hit)
+            && hit is { Category: "horizontal", FramesUsed: 1, OrientationSource: "onnx_agrees_metadata_v1" },
+            "方向缓存重载命中且路径大小写不敏感");
+        Check(!reloaded.TryGet("C:\\unavail.mp4", 100, 200, "C:\\model.onnx", 300, 400, out _), "方向缓存不持久化 accurate_unavailable_review 瞬态失败");
+        Check(!reloaded.TryGet("C:\\clip.mp4", 101, 200, "C:\\model.onnx", 300, 400, out _), "视频大小变化导致方向缓存失效");
+        Check(!reloaded.TryGet("C:\\clip.mp4", 100, 201, "C:\\model.onnx", 300, 400, out _), "视频修改时间变化导致方向缓存失效");
+        Check(!reloaded.TryGet("C:\\clip.mp4", 100, 200, "C:\\model.onnx", 301, 400, out _), "模型大小变化导致方向缓存失效");
+        Check(!reloaded.TryGet("C:\\clip.mp4", 100, 200, "C:\\model.onnx", 300, 401, out _), "模型修改时间变化导致方向缓存失效");
+        Check(!reloaded.TryGet("C:\\clip.mp4", 100, 200, "C:\\other.onnx", 300, 400, out _), "模型路径变化导致方向缓存失效");
+
+        // 策略版本变更也必须失效
+        string oldPolicyJson = File.ReadAllText(cacheFile).Replace(
+            MediaTools.Services.Sorter.OrientationResultCache.PolicyVersion, "old_policy_v0", StringComparison.Ordinal);
+        File.WriteAllText(cacheFile, oldPolicyJson);
+        var oldPolicyCache = new MediaTools.Services.Sorter.OrientationResultCache(cacheFile);
+        Check(!oldPolicyCache.TryGet("C:\\clip.mp4", 100, 200, "C:\\model.onnx", 300, 400, out _), "策略版本变化导致方向缓存失效");
+
+        // 冲突加深核验：即使首帧置信度 >= 0.92，forceVote=true 仍须走三帧加权投票。
+        var first = new OrientationPrediction(OrientationDecision.Horizontal, 0.94f, 0.06f, new[] { 0.94f, 0.06f, 0f, 0f }, true, 0.94);
+        var second = new OrientationPrediction(OrientationDecision.Vertical, 0.02f, 0.98f, new[] { 0.02f, 0.98f, 0f, 0f }, true, 0.98);
+        var third = new OrientationPrediction(OrientationDecision.Vertical, 0.02f, 0.98f, new[] { 0.02f, 0.98f, 0f, 0f }, true, 0.98);
+        OrientationPrediction skipped = OnnxOrientationClassifier.Vote(first, second, third, forceVote: false);
+        OrientationPrediction forced = OnnxOrientationClassifier.Vote(first, second, third, forceVote: true);
+        Check(skipped.Decision == OrientationDecision.Horizontal && skipped.Confidence == 0.94, "无冲突且首帧高置信度保留单帧结论");
+        Check(forced.Decision == OrientationDecision.Review && forced.Confidence < 0.70, "forceVote=true 强制三帧加权投票并检出冲突");
     }
 }

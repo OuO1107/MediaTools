@@ -75,7 +75,7 @@ internal static class Batch1RestSelfTest
             Check(!text.Contains("[LOCAL_PATH]", StringComparison.Ordinal), $"无旧占位符路径：{rel}");
         }
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.99</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.99");
+        Check(props.Contains("<VersionPrefix>1.0.100</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.100");
     }
 
     private static void TestMissingToolsLogic(string repoRoot, string tempRoot)
@@ -188,6 +188,8 @@ internal static class Batch1RestSelfTest
         File.WriteAllText(Path.Combine(sourceDir, "sorter-state", "batch.json"), "{\"batch\":1}");
         Directory.CreateDirectory(Path.Combine(sourceDir, "asset-parser", "partials"));
         File.WriteAllText(Path.Combine(sourceDir, "asset-parser", "partials", "x.part"), "cache-bytes");
+        Directory.CreateDirectory(Path.Combine(sourceDir, "cache"));
+        File.WriteAllText(Path.Combine(sourceDir, "cache", "orientation-results-cache.json"), "{\"sentinel\":\"orientation-cache-sentinel\"}");
 
         var settings = new WinUiSettings
         {
@@ -230,9 +232,10 @@ internal static class Batch1RestSelfTest
         Check(!rawBackup.Contains("secret-log-line", StringComparison.Ordinal)
             && !rawBackup.Contains("big-binary", StringComparison.Ordinal)
             && !rawBackup.Contains("cache-bytes", StringComparison.Ordinal)
+            && !rawBackup.Contains("orientation-cache-sentinel", StringComparison.Ordinal)
             && !rawBackup.Contains("should-not-export", StringComparison.Ordinal)
             && !rawBackup.Contains("batch.json", StringComparison.Ordinal),
-            "导出 JSON 排除了日志、缓存、整理批次、历史列表与大工具本体");
+            "导出 JSON 排除了日志、缓存、方向识别缓存、整理批次、历史列表与大工具本体");
 
         // 目标目录先写入既有配置与解析历史，验证导入后既有解析历史保留、可回滚
         var originalDestSettings = new WinUiSettings { ThemeMode = "Light", CustomAccentColor = "#ABCDEF" };

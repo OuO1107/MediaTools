@@ -102,6 +102,43 @@ public sealed class OnnxOrientationClassifier : IDisposable
     public int DirectMlDeviceId { get; private set; }
     public string AdapterName { get; private set; } = "CPU";
 
+    public static bool TryEnsureFrameworkRuntime(out string? path)
+    {
+        path = null;
+#if !MEDIATOOLS_BUNDLED_MEDIA
+        try { path = EnsureFrameworkRuntime(); return true; }
+        catch { return false; }
+#else
+        return true;
+#endif
+    }
+
+    public static (int DeviceId, string AdapterName) SelectBestDirectMlAdapter()
+    {
+        int bestId = 0;
+        string bestName = "CPU";
+        nuint largestMemory = 0;
+        try
+        {
+            using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+            for (uint index = 0; factory.EnumAdapters1(index, out var adapter).Success; index++)
+            {
+                using (adapter)
+                {
+                    AdapterDescription1 description = adapter.Description1;
+                    if ((description.Flags & AdapterFlags.Software) == 0 && description.DedicatedVideoMemory > largestMemory)
+                    {
+                        largestMemory = description.DedicatedVideoMemory;
+                        bestId = (int)index;
+                        bestName = description.Description;
+                    }
+                }
+            }
+        }
+        catch { }
+        return (bestId, bestName);
+    }
+
     public static bool ConfigureRuntimePath(string? path)
     {
 #if !MEDIATOOLS_BUNDLED_MEDIA
@@ -128,21 +165,9 @@ public sealed class OnnxOrientationClassifier : IDisposable
             try
             {
                 using var options = new SessionOptions { EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL };
-                using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
-                nuint largestMemory = 0;
-                for (uint index = 0; factory.EnumAdapters1(index, out var adapter).Success; index++)
-                {
-                    using (adapter)
-                    {
-                        AdapterDescription1 description = adapter.Description1;
-                        if ((description.Flags & AdapterFlags.Software) == 0 && description.DedicatedVideoMemory > largestMemory)
-                        {
-                            largestMemory = description.DedicatedVideoMemory;
-                            DirectMlDeviceId = (int)index;
-                            AdapterName = description.Description;
-                        }
-                    }
-                }
+                var (deviceId, adapterName) = SelectBestDirectMlAdapter();
+                DirectMlDeviceId = deviceId;
+                AdapterName = adapterName;
                 options.AppendExecutionProvider_DML(DirectMlDeviceId);
                 _session = new InferenceSession(ModelPath, options);
                 UsedDirectMl = true;
@@ -226,9 +251,9 @@ public sealed class OnnxOrientationClassifier : IDisposable
     }
 
     public static OrientationPrediction Vote(OrientationPrediction first, OrientationPrediction? second = null,
-        OrientationPrediction? third = null)
+        OrientationPrediction? third = null, bool forceVote = false)
     {
-        if (first.Confidence >= 0.92) return first;
+        if (!forceVote && first.Confidence >= 0.92) return first;
         if (second is null || third is null) return first with { Decision = OrientationDecision.Review };
         double horizontal = first.HorizontalScore * 0.5 + second.HorizontalScore * 0.25 + third.HorizontalScore * 0.25;
         double vertical = first.VerticalScore * 0.5 + second.VerticalScore * 0.25 + third.VerticalScore * 0.25;

@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using MediaTools.Core;
+using MediaTools.Services.Sorter;
 
 namespace MediaTools.Modules.Sorter
 {
@@ -110,7 +111,8 @@ namespace MediaTools.Modules.Sorter
                 }
                 else
                 {
-                    Parallel(plans, options.Workers, isCancelled, plan =>
+                    int copyWorkers = Math.Min(Math.Clamp(options.Workers, 1, 32), 4);
+                    Parallel(plans, copyWorkers, isCancelled, plan =>
                     {
                         int previous = Slot(plan);
                         CopyPlan(plan, options, manifest, isCancelled);
@@ -247,13 +249,29 @@ namespace MediaTools.Modules.Sorter
             reporter.SetTotal((long)selected.Length * (execute ? options.DeleteOriginalsAfterVerify ? 4 : 3 : 1) + 1);
             reporter.Emit("scan", $"扫描完成：找到 {selected.Length} 个待处理素材", 0, selected.Length);
             var plans = new OrientationSortPlan[selected.Length];
-            using var analyzer = new OrientationContentAnalyzer(options);
-            Parallel(Enumerable.Range(0, selected.Length), options.Workers, isCancelled, index =>
+            CacheContext? cache = null;
+            if (!AppPaths.IsTestIsolationEnabled && options.OrientationMode == OrientationDetectionMode.Accurate)
             {
-                string source = selected[index];
-                plans[index] = MakePlan(root, source, options, pattern, inherited.GetValueOrDefault(source), analyzer, isCancelled);
-                reporter.Advance("identify", "识别方向：" + Path.GetFileName(source), 0, selected.Length, Slot(plans[index]));
-            });
+                string configuredModel = string.IsNullOrWhiteSpace(options.OnnxModelPath)
+                    ? Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx")
+                    : options.OnnxModelPath;
+                if (OrientationResultCache.TryGetModelStamp(configuredModel, out string modelFull, out long modelLen, out long modelTicks))
+                    cache = new CacheContext(new OrientationResultCache(), modelFull, modelLen, modelTicks);
+            }
+            using var analyzer = new OrientationContentAnalyzer(options);
+            try
+            {
+                Parallel(Enumerable.Range(0, selected.Length), options.Workers, isCancelled, index =>
+                {
+                    string source = selected[index];
+                    plans[index] = MakePlan(root, source, options, pattern, inherited.GetValueOrDefault(source), analyzer, cache, isCancelled);
+                    reporter.Advance("identify", "识别方向：" + Path.GetFileName(source), 0, selected.Length, Slot(plans[index]));
+                });
+            }
+            finally
+            {
+                cache?.Store.Flush();
+            }
             return plans;
         }
 
@@ -312,8 +330,10 @@ namespace MediaTools.Modules.Sorter
             return mode == OrientationGroupMode.Date ? null : (rootName, root, relative);
         }
 
+        private sealed record CacheContext(OrientationResultCache Store, string ModelPath, long ModelLength, long ModelMtimeTicks);
+
         private static OrientationSortPlan MakePlan(string root, string source, OrientationSortOptions options, Regex pattern,
-            OrientationSortPlan? inherited, OrientationContentAnalyzer analyzer, Func<bool>? isCancelled)
+            OrientationSortPlan? inherited, OrientationContentAnalyzer analyzer, CacheContext? cache, Func<bool>? isCancelled)
         {
             CheckCancelled(isCancelled);
             var group = Group(root, source, pattern, options.GroupMode)!.Value;
@@ -342,44 +362,81 @@ namespace MediaTools.Modules.Sorter
             else if (image) { plan.Category = "image"; plan.OrientationSource = "extension"; }
             else
             {
-                OrientationMetadata metadata = OrientationMetadataProbe.Probe(source, options.FfprobePath, isCancelled);
-                plan.FfprobeProcesses = metadata.InProcess ? 0 : 1; plan.Width = metadata.Width; plan.Height = metadata.Height;
-                plan.Rotation = metadata.Rotation; plan.Error = metadata.Error;
-                plan.DisplayWidth = metadata.DisplayWidth; plan.DisplayHeight = metadata.DisplayHeight;
-                if (metadata.Rotation is 90 or 270) (plan.DisplayWidth, plan.DisplayHeight) = (plan.DisplayHeight, plan.DisplayWidth);
-                plan.Category = Classify(plan.DisplayWidth, plan.DisplayHeight);
-                if (options.OrientationMode == OrientationDetectionMode.Accurate)
+                bool cacheHit = false;
+                if (options.OrientationMode == OrientationDetectionMode.Accurate && cache != null
+                    && cache.Store.TryGet(source, plan.SourceLength, plan.SourceMtimeNanoseconds,
+                        cache.ModelPath, cache.ModelLength, cache.ModelMtimeTicks, out OrientationCacheEntry? cached)
+                    && cached != null
+                    && (cached.Category == "review" || (IsAxis(cached.Category) && OrientationRecognitionPolicy.Accepts(cached.OrientationSource, options.OrientationMode))))
                 {
-                    var visualTimer = Stopwatch.StartNew();
-                    OrientationContentResult content = analyzer.Detect(source, metadata.DurationSeconds, isCancelled);
-                    plan.VisualMilliseconds = visualTimer.Elapsed.TotalMilliseconds;
-                    plan.FramesUsed = content.FramesUsed;
-                    plan.VisualRotation = content.Rotation; plan.VisualScore = Math.Round(content.Score, 2);
-                    string visualError = string.Empty;
-                    if (!content.Sideways.HasValue)
+                    plan.Width = cached.Width; plan.Height = cached.Height; plan.Rotation = cached.Rotation;
+                    plan.DisplayWidth = cached.DisplayWidth; plan.DisplayHeight = cached.DisplayHeight;
+                    plan.VisualRotation = cached.VisualRotation; plan.VisualScore = cached.VisualScore;
+                    plan.FramesUsed = cached.FramesUsed;
+                    plan.Category = cached.Category;
+                    plan.OrientationSource = cached.OrientationSource;
+                    plan.Error = cached.Error ?? string.Empty;
+                    plan.FfprobeProcesses = 0;
+                    plan.VisualMilliseconds = 0;
+                    cacheHit = true;
+                }
+                if (!cacheHit)
+                {
+                    OrientationMetadata metadata = OrientationMetadataProbe.Probe(source, options.FfprobePath, isCancelled);
+                    plan.FfprobeProcesses = metadata.InProcess ? 0 : 1; plan.Width = metadata.Width; plan.Height = metadata.Height;
+                    plan.Rotation = metadata.Rotation; plan.Error = metadata.Error;
+                    plan.DisplayWidth = metadata.DisplayWidth; plan.DisplayHeight = metadata.DisplayHeight;
+                    if (metadata.Rotation is 90 or 270) (plan.DisplayWidth, plan.DisplayHeight) = (plan.DisplayHeight, plan.DisplayWidth);
+                    plan.Category = Classify(plan.DisplayWidth, plan.DisplayHeight);
+                    if (options.OrientationMode == OrientationDetectionMode.Accurate)
                     {
-                        bool unavailable = content.Error.StartsWith("accurate mode unavailable:", StringComparison.Ordinal);
-                        plan.Category = "review";
-                        plan.OrientationSource = unavailable ? "accurate_unavailable_review" : "visual_low_confidence_review";
-                        visualError = (unavailable ? "准确模式内容核查不可用，回退人工确认，原位保留；" : "内容核查拿不准，原位保留待人工确认；") + content.Error;
-                    }
-                    else if (content.Error.Length > 0 || plan.Category == "unknown" || plan.Rotation is not (0 or 90 or 180 or 270))
-                    {
-                        plan.Category = "review"; plan.OrientationSource = "metadata_unknown_review";
-                        visualError = content.Error.Length > 0 ? content.Error : "invalid metadata dimensions or rotation; manual review required";
-                    }
-                    else
-                    {
-                        bool sideways = content.Sideways.Value != (plan.Rotation is 90 or 270);
-                        string visualCategory = sideways ? plan.Category == "horizontal" ? "vertical" : plan.Category == "vertical" ? "horizontal" : "square" : plan.Category;
-                        if (visualCategory != plan.Category)
+                        var visualTimer = Stopwatch.StartNew();
+                        // 与下方冲突公式等价：未旋转帧上视觉判为竖向应等于容器旋转标记是否为 90/270。
+                        bool? expectedRawSideways = plan.Category is "horizontal" or "vertical" && plan.Rotation is 0 or 90 or 180 or 270
+                            ? plan.Rotation is 90 or 270
+                            : null;
+                        OrientationContentResult content = analyzer.Detect(source, metadata.DurationSeconds, isCancelled, expectedRawSideways);
+                        plan.VisualMilliseconds = visualTimer.Elapsed.TotalMilliseconds;
+                        plan.FramesUsed = content.FramesUsed;
+                        plan.VisualRotation = content.Rotation; plan.VisualScore = Math.Round(content.Score, 2);
+                        string visualError = string.Empty;
+                        if (!content.Sideways.HasValue)
                         {
-                            visualError = $"accurate mode conflict: metadata {plan.Category}, visual {visualCategory}; 原位保留待人工确认";
-                            plan.Category = "review"; plan.OrientationSource = "visual_conflict_review";
+                            bool unavailable = content.Error.StartsWith("accurate mode unavailable:", StringComparison.Ordinal);
+                            plan.Category = "review";
+                            plan.OrientationSource = unavailable ? "accurate_unavailable_review" : "visual_low_confidence_review";
+                            visualError = (unavailable ? "准确模式内容核查不可用，回退人工确认，原位保留；" : "内容核查拿不准，原位保留待人工确认；") + content.Error;
                         }
-                        else plan.OrientationSource = OrientationRecognitionPolicy.OnnxAgreesMetadata;
+                        else if (content.Error.Length > 0 || plan.Category == "unknown" || plan.Rotation is not (0 or 90 or 180 or 270))
+                        {
+                            plan.Category = "review"; plan.OrientationSource = "metadata_unknown_review";
+                            visualError = content.Error.Length > 0 ? content.Error : "invalid metadata dimensions or rotation; manual review required";
+                        }
+                        else
+                        {
+                            bool sideways = content.Sideways.Value != (plan.Rotation is 90 or 270);
+                            string visualCategory = sideways ? plan.Category == "horizontal" ? "vertical" : plan.Category == "vertical" ? "horizontal" : "square" : plan.Category;
+                            if (visualCategory != plan.Category)
+                            {
+                                visualError = $"accurate mode conflict: metadata {plan.Category}, visual {visualCategory}; 原位保留待人工确认";
+                                plan.Category = "review"; plan.OrientationSource = "visual_conflict_review";
+                            }
+                            else plan.OrientationSource = OrientationRecognitionPolicy.OnnxAgreesMetadata;
+                        }
+                        if (visualError.Length > 0) plan.Error = (plan.Error + "; " + visualError).Trim(';', ' ');
+                        if (cache != null && Matches(plan)
+                            && string.IsNullOrEmpty(metadata.Error)
+                            && !string.Equals(plan.OrientationSource, "accurate_unavailable_review", StringComparison.Ordinal))
+                        {
+                            cache.Store.Put(new OrientationCacheEntry(
+                                source, plan.SourceLength, plan.SourceMtimeNanoseconds,
+                                cache.ModelPath, cache.ModelLength, cache.ModelMtimeTicks,
+                                OrientationResultCache.PolicyVersion,
+                                plan.Width, plan.Height, plan.Rotation, plan.DisplayWidth, plan.DisplayHeight,
+                                metadata.DurationSeconds, content.Sideways, plan.VisualRotation, plan.VisualScore,
+                                plan.FramesUsed, plan.Category, plan.OrientationSource, plan.Error));
+                        }
                     }
-                    if (visualError.Length > 0) plan.Error = (plan.Error + "; " + visualError).Trim(';', ' ');
                 }
             }
             if (image)
@@ -489,8 +546,8 @@ namespace MediaTools.Modules.Sorter
             }
             using (target)
             {
-                using var source = new FileStream(plan.Source, FileMode.Open, FileAccess.Read, FileShare.Read);
-                source.CopyTo(target);
+                using var source = new FileStream(plan.Source, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024);
+                source.CopyTo(target, 1024 * 1024);
                 target.Flush(true);
             }
             File.SetLastWriteTimeUtc(plan.Destination, File.GetLastWriteTimeUtc(plan.Source));
@@ -504,7 +561,7 @@ namespace MediaTools.Modules.Sorter
             manifest.Mark(entry, "Applied");
             plan.Status = "copied"; plan.WasCopied = true;
             if (!Matches(plan)) { KeepForReview(plan); return; }
-            if (!options.DeleteOriginalsAfterVerify) Archive(plan, manifest, isCancelled);
+            if (!options.DeleteOriginalsAfterVerify) Archive(plan, manifest, isCancelled, expected);
         }
 
         private static bool Exists(string path)
@@ -526,7 +583,8 @@ namespace MediaTools.Modules.Sorter
             else plan.Status = "exists_different_size_not_copied";
         }
 
-        private static bool Archive(OrientationSortPlan plan, SortManifestSession manifest, Func<bool>? isCancelled)
+        private static bool Archive(OrientationSortPlan plan, SortManifestSession manifest, Func<bool>? isCancelled,
+            SortFileIdentity? verifiedExpected = null)
         {
             if (IsReview(plan) || plan.ArchiveDestination == null) return false;
             CheckCancelled(isCancelled);
@@ -535,9 +593,17 @@ namespace MediaTools.Modules.Sorter
             manifest.CheckPaths(plan.Source, plan.ArchiveDestination);
             if (!Matches(plan) || !File.Exists(plan.Destination))
             { plan.Status = "archive_source_or_copy_unverified"; plan.Error = "分类副本或原件状态无法确认，原件保留原位"; return false; }
-            SortFileIdentity expected = SortManifestStore.ReadIdentity(plan.Source);
-            if (SortManifestStore.ReadIdentity(plan.Destination) != expected)
-            { plan.Status = "archive_existing_copy_content_mismatch"; plan.Error = "分类副本 SHA256 不匹配，原件保留原位"; return false; }
+            SortFileIdentity expected;
+            if (verifiedExpected != null)
+            {
+                expected = verifiedExpected;
+            }
+            else
+            {
+                expected = SortManifestStore.ReadIdentity(plan.Source);
+                if (SortManifestStore.ReadIdentity(plan.Destination) != expected)
+                { plan.Status = "archive_existing_copy_content_mismatch"; plan.Error = "分类副本 SHA256 不匹配，原件保留原位"; return false; }
+            }
             if (!Matches(plan)) { KeepForReview(plan); return false; }
             Directory.CreateDirectory(Path.GetDirectoryName(plan.ArchiveDestination)!);
             int entry = manifest.Begin("Archive", plan.Source, plan.ArchiveDestination, expected.Sha256, expected.Length);

@@ -30,8 +30,12 @@ public sealed class GpuAccelerationService
         {
             try
             {
+                // 轻量版先尝试绑定 Windows 应用框架内的 onnxruntime.dll，避免探针误报 DML=False；
+                // 并按最大显存选择硬件 DXGI 适配器（避免命中虚拟显示器 0 号槽）。
+                OnnxOrientationClassifier.TryEnsureFrameworkRuntime(out _);
+                var (deviceId, _) = OnnxOrientationClassifier.SelectBestDirectMlAdapter();
                 using var options = new SessionOptions();
-                options.AppendExecutionProvider_DML(0);
+                options.AppendExecutionProvider_DML(deviceId);
                 dml = true;
             }
             catch (Exception error) { Log?.Invoke("DirectML 不可用，继续使用 CPU：" + error.Message); }
