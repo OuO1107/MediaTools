@@ -23,6 +23,7 @@ public sealed class ParserAuthenticationException : ParserApiException
 public sealed class MediaParserApiClient : IDisposable
 {
     public static readonly Uri DefaultBaseAddress = new("https://parse.flyinglife.cn/api/");
+    public static readonly Uri DefaultHomePageUri = new("https://parse.flyinglife.cn/");
     private const int MaxTransientAttempts = 3;
     private static readonly TimeSpan ParseAttemptTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan LoginAttemptTimeout = TimeSpan.FromSeconds(25);
@@ -32,6 +33,9 @@ public sealed class MediaParserApiClient : IDisposable
     private readonly Uri _baseAddress;
     private readonly Uri? _imageFallbackAddress;
     private readonly SemaphoreSlim _parseGate = new(1, 1);
+
+    /// <summary>当前解析服务对应的网站主页地址（用于登录弹框一键跳转系统浏览器）。</summary>
+    public Uri HomePageUri => new(_baseAddress, "/");
 
     public MediaParserApiClient(IParserAuthStore authStore, HttpClient? httpClient = null, Uri? baseAddress = null, Uri? imageFallbackAddress = null)
     {

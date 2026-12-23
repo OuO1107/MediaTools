@@ -151,25 +151,50 @@ public sealed partial class SettingsPage
         GpuAccelerationStatus status = await Task.Run(service.Probe);
         global::MediaTools.Core.Logging.AppLog.Info("Settings", $"GPU Probe 完成：{status.AdapterName} DML={status.DirectMlAvailable}");
         string model = ResolveModel(settings);
-        string modelStatus = await Task.Run(() =>
-        {
-            if (!File.Exists(model)) return "准确方向识别需要模型，可在下方一键配置。";
-            try
-            {
-                global::MediaTools.Core.Logging.AppLog.Info("Settings", $"ONNX 模型校验开始：{model}");
-                using var classifier = new OnnxOrientationClassifier(model, settings.GpuAccelerationEnabled);
-                return $"模型校验通过 · {(classifier.UsedDirectMl ? "DirectML" : "CPU")} · {new FileInfo(model).Length / 1048576.0:0.0} MB";
-            }
-            catch (Exception error) { return "模型不可用：" + error.Message; }
-        });
+        string? runtimePath = MediaToolStatus.ReadConfiguredPath(settings, "onnx-runtime");
+        string modelStatus = await Task.Run(() => ValidateModelLightweight(model, runtimePath, status));
         if (!IsLoaded || version != _gpuProbeVersion) return;
         GpuAccelerationStatus.Text = status.Enabled ? "GPU 总控已启用" : "GPU 总控已关闭";
         GpuAdapterStatus.Text = $"{status.AdapterName} · DirectML {(status.DirectMlAvailable ? "可用" : "不可用")} · D3D11 {(status.D3D11Available ? "可用" : "不可用")} · Win2D {(status.Win2DAvailable ? "可用" : "不可用")}";
         GpuBackendDetails.Text = modelStatus;
-        ToolTipService.SetToolTip(OnnxModelPathBox, model);
         GpuAccelerationStatus.Foreground = StudioMotion.Brush(GpuAccelerationStatus,
             status.Enabled && status.DirectMlAvailable ? "StudioSuccessBrush" : "StudioWarningBrush");
         ShowStatusTag(GpuAccelerationStatus, status.Enabled && status.DirectMlAvailable);
+    }
+
+    /// <summary>
+    /// 设置页轻量模型校验：只校验文件存在、体积与 ONNX Protobuf 头部及推理库路径，
+    /// 不拉起 onnxruntime.dll / DirectML 会话，避免仅打开设置页就常驻 150–250 MB 原生推理内存。
+    /// </summary>
+    private static string ValidateModelLightweight(string modelPath, string? configuredRuntimePath, GpuAccelerationStatus gpu)
+    {
+        if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
+            return "准确方向识别需要模型，可在下方「外部工具」一键下载或指定。";
+        try
+        {
+            var info = new FileInfo(modelPath);
+            if (info.Length < 1024)
+                return "模型文件体积异常，请重新下载方向识别模型。";
+            using (var stream = new FileStream(modelPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                int firstByte = stream.ReadByte();
+                // ONNX ModelProto 首字段通常为 ir_version (varint field 1 => 0x08) 或 producer/graph 等合法 Protobuf wire tag。
+                int wireType = firstByte >= 0 ? (firstByte & 0x07) : -1;
+                if (firstByte <= 0 || wireType is not (0 or 2))
+                    return "模型文件头不符合 ONNX 格式，请重新下载。";
+            }
+            bool runtimeReady = (!string.IsNullOrWhiteSpace(configuredRuntimePath) && File.Exists(configuredRuntimePath))
+                || MediaTools.Services.MediaDependencies.FindTool("onnx-runtime", configuredRuntimePath) is string found && File.Exists(found);
+            double sizeMb = info.Length / 1048576.0;
+            if (!runtimeReady)
+                return $"模型文件已就绪（{sizeMb:0.0} MB）· 尚未下载 ONNX 推理库，请在下方补齐";
+            string backend = gpu.Enabled && gpu.DirectMlAvailable ? "DirectML 就绪" : "CPU 模式";
+            return $"模型轻量校验通过 · {backend} · {sizeMb:0.0} MB（推理时按需加载）";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return "模型不可读：" + error.Message;
+        }
     }
     private void ApplyPageLayout()
     {

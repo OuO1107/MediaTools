@@ -38,4 +38,20 @@
   <ItemGroup>
     <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
   </ItemGroup>
+  <Target Name="StageDecryptWorkerForSelfTest" AfterTargets="Build">
+    <MSBuild Projects="../src/MediaTools.DecryptWorker/MediaTools.DecryptWorker.csproj" Targets="Build" Properties="Configuration=$(Configuration);Platform=x64;RuntimeIdentifier=win-x64;MediaToolsLite=true" />
+    <MSBuild Projects="../src/MediaTools.DecryptWorker/MediaTools.DecryptWorker.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=x64;RuntimeIdentifier=win-x64;MediaToolsLite=true">
+      <Output TaskParameter="TargetOutputs" ItemName="_TestDecryptWorker" />
+    </MSBuild>
+    <PropertyGroup>
+      <_TestDecryptWorkerDir>@(_TestDecryptWorker->'%(RootDir)%(Directory)')</_TestDecryptWorkerDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_TestDecryptWorkerFiles Include="$(_TestDecryptWorkerDir)MediaTools.DecryptWorker.exe" />
+      <_TestDecryptWorkerFiles Include="$(_TestDecryptWorkerDir)MediaTools.DecryptWorker.dll" />
+      <_TestDecryptWorkerFiles Include="$(_TestDecryptWorkerDir)MediaTools.DecryptWorker.deps.json" />
+      <_TestDecryptWorkerFiles Include="$(_TestDecryptWorkerDir)MediaTools.DecryptWorker.runtimeconfig.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_TestDecryptWorkerFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

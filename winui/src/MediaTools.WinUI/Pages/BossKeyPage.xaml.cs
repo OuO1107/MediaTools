@@ -808,7 +808,11 @@ namespace MediaTools.WinUI.Pages
                 await bitmap.SetSourceAsync(thumbnail);
                 return bitmap;
             }
-            catch { return null; }
+            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException)
+            {
+                MediaTools.Core.Logging.AppLog.Warn("BossKey", $"读取窗口图标失败：{path}（{error.GetType().Name}）");
+                return null;
+            }
         }
 
         private async void OnWindowSearchChanged(object sender, TextChangedEventArgs args)

@@ -521,7 +521,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
             if (Workflow.Children[index] is FrameworkElement element)
                 StudioMotion.Reveal(element, 14 + index * 16, 170, 4, fadeIn: false);
         }
-        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, BossTile };
+        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, ParserTile, BossTile };
         for (int index = 0; index < tiles.Length; index++)
             StudioMotion.Reveal(tiles[index], 18 + index * 20, 190, 5, fadeIn: false);
     }
@@ -530,77 +530,77 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     {
         if (_cardMotionInstalled) return;
         _cardMotionInstalled = true;
-        void Bind(Button tile, Action<bool> animate)
-        {
-            tile.PointerEntered += (_, _) => animate(true);
-            tile.PointerExited += (_, _) => animate(false);
-        }
-        Bind(SorterTile, AnimateFrames);
-        Bind(IngestTile, AnimateIngest);
-        Bind(PhotoLayoutTile, AnimatePhotoLayout);
-        Bind(LutTile, AnimateLutSplit);
-        Bind(DraftTile, AnimateDraftTimeline);
-        Bind(WatermarkTile, AnimateWatermarkStamp);
-        Bind(ParserTile, AnimateParserTile);
-        Bind(BossTile, AnimateBossKey);
+        StudioMotion.AttachHomeTileMotion(SorterTile, SorterArrow, AnimateFrames);
+        StudioMotion.AttachHomeTileMotion(IngestTile, IngestArrow, AnimateIngest);
+        StudioMotion.AttachHomeTileMotion(PhotoLayoutTile, PhotoLayoutArrow, AnimatePhotoLayout);
+        StudioMotion.AttachHomeTileMotion(LutTile, LutArrow, AnimateLutSplit);
+        StudioMotion.AttachHomeTileMotion(DraftTile, DraftArrow, AnimateDraftTimeline);
+        StudioMotion.AttachHomeTileMotion(WatermarkTile, WatermarkArrow, AnimateWatermarkStamp);
+        StudioMotion.AttachHomeTileMotion(ParserTile, ParserTileArrow, AnimateParserTile);
+        StudioMotion.AttachHomeTileMotion(BossTile, BossArrow, AnimateBossKey);
 
-        FlowIngest.PointerEntered += (_, _) => StudioMotion.SpringTranslate(FlowIngest, new(0, -1.5f, 0));
-        FlowIngest.PointerExited += (_, _) => StudioMotion.SpringTranslate(FlowIngest, Vector3.Zero);
-        FlowSorter.PointerEntered += (_, _) => StudioMotion.SpringScale(FlowSorter, 1.025f);
-        FlowSorter.PointerExited += (_, _) => StudioMotion.SpringScale(FlowSorter, 1f);
-        FlowTimeline.PointerEntered += (_, _) => StudioMotion.SpringTranslate(FlowTimeline, new(2, 0, 0));
-        FlowTimeline.PointerExited += (_, _) => StudioMotion.SpringTranslate(FlowTimeline, Vector3.Zero);
-        FlowLut.PointerEntered += (_, _) => StudioMotion.SpringScale(FlowLut, 1.025f);
-        FlowLut.PointerExited += (_, _) => StudioMotion.SpringScale(FlowLut, 1f);
-        FlowWatermark.PointerEntered += (_, _) => StudioMotion.SpringTranslate(FlowWatermark, new(0, -1.5f, 0));
-        FlowWatermark.PointerExited += (_, _) => StudioMotion.SpringTranslate(FlowWatermark, Vector3.Zero);
+        foreach (Button pill in new[] { FlowIngest, FlowSorter, FlowTimeline, FlowLut, FlowWatermark })
+            StudioMotion.AttachFlowPillMotion(pill);
     }
     private void AnimateIngest(bool over)
     {
-        StudioMotion.SpringTranslate(IngestCardVisual, over ? new(2, 0, 0) : Vector3.Zero, periodMs: 48);
-        StudioMotion.SpringTranslate(IngestBulkPacket, over ? new(4, 0, 0) : Vector3.Zero, periodMs: 38);
-        StudioMotion.SpringTranslate(IngestSmallPacket, over ? new(3, 0, 0) : Vector3.Zero, periodMs: 42);
+        StudioMotion.SpringTranslate(IngestCardVisual, over ? new(5, 0, 0) : Vector3.Zero, dampingRatio: StudioMotion.HoverDamping, periodMs: 42f);
+        StudioMotion.SpringTranslate(IngestBulkPacket, over ? new(14, 0, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 36f);
+        StudioMotion.SpringTranslate(IngestSmallPacket, over ? new(10, 0, 0) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
     }
     private void AnimatePhotoLayout(bool over)
     {
-        StudioMotion.SpringTranslate(PhotoLayoutBackFrame, over ? new(-5, 3, 0) : Vector3.Zero, periodMs: 48);
-        StudioMotion.SpringTranslate(PhotoLayoutMiddleFrame, over ? new(0, -3, 0) : Vector3.Zero, periodMs: 46);
-        StudioMotion.SpringTranslate(PhotoLayoutFrontFrame, over ? new(5, 3, 0) : Vector3.Zero, periodMs: 48);
+        StudioMotion.SpringTranslate(PhotoLayoutBackFrame, over ? new(-9, 4, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 42f);
+        StudioMotion.SpringTranslate(PhotoLayoutMiddleFrame, over ? new(0, -5, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 40f);
+        StudioMotion.SpringTranslate(PhotoLayoutFrontFrame, over ? new(9, 4, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 42f);
     }
     private void AnimateLutSplit(bool over)
     {
-        StudioMotion.SpringTranslate(LutColorSignal, over ? new(2, -1, 0) : Vector3.Zero, periodMs: 44);
-        StudioMotion.SpringTranslate(LutLightSignal, over ? new(1, 2, 0) : Vector3.Zero, periodMs: 52);
+        StudioMotion.SpringTranslate(LutColorSignal, over ? new(5, -3, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 38f);
+        StudioMotion.SpringScale(LutColorSignal, over ? 1.28f : 1f, dampingRatio: 0.72f, periodMs: 38f);
+        StudioMotion.SpringTranslate(LutLightSignal, over ? new(4, 4, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 42f);
+        StudioMotion.SpringScale(LutLightSignal, over ? 1.28f : 1f, dampingRatio: 0.72f, periodMs: 42f);
     }
     private void AnimateDraftTimeline(bool over)
     {
+        if (_draftCoverFrame.Visibility == Visibility.Visible)
+            StudioMotion.SpringScale(_draftCover, over ? 1.035f : 1f, dampingRatio: StudioMotion.HoverDamping, periodMs: 44f);
         if (DraftPlayhead.Visibility != Visibility.Visible) return;
-        StudioMotion.SpringTranslate(DraftPlayhead, over ? new(6, 0, 0) : Vector3.Zero, periodMs: 54);
-        StudioMotion.DoubleTo(DraftPlayhead, "Opacity", over ? 0.9 : 0, over ? 160 : 120);
+        StudioMotion.SpringTranslate(DraftPlayhead, over ? new(28, 0, 0) : Vector3.Zero, dampingRatio: 0.76f, periodMs: 46f);
+        StudioMotion.DoubleTo(DraftPlayhead, "Opacity", over ? 0.95 : 0, over ? 180 : 140);
     }
     private void AnimateWatermarkStamp(bool over)
-        => StudioMotion.ScaleTo(WatermarkStamp, over ? 1.18f : 1f, 150);
+    {
+        StudioMotion.SpringScale(WatermarkStamp, over ? 1.26f : 1f, dampingRatio: 0.68f, periodMs: 36f);
+        StudioMotion.SpringTranslate(WatermarkStamp, over ? new(-2, -2, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 38f);
+    }
     private void AnimateBossKey(bool over)
     {
-        StudioMotion.DoubleTo(BossHiddenWindow, "Opacity", over ? 0.48 : 1, 180);
-        StudioMotion.ScaleTo(BossHideIcon, over ? 1.08f : 1f, 150);
+        StudioMotion.DoubleTo(BossHiddenWindow, "Opacity", over ? 0.36 : 1, 180);
+        StudioMotion.SpringTranslate(BossHiddenWindow, over ? new(4, -3, 0) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 42f);
+        StudioMotion.SpringScale(BossHideIcon, over ? 1.14f : 1f, dampingRatio: 0.68f, periodMs: 36f);
+        for (int i = 0; i < MiniKeys.Children.Count; i++)
+        {
+            if (MiniKeys.Children[i] is FrameworkElement cap)
+                StudioMotion.SpringTranslate(cap, over ? new(0, 1.8f, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 34f + i * 6f);
+        }
     }
     private void AnimateParserTile(bool over)
     {
-        StudioMotion.ScaleTo(ParserTileIcon, over ? 1.06f : 1f, 150);
-        StudioMotion.DoubleTo(ParserTileArrow, "Opacity", over ? 1 : 0.72, 150);
+        StudioMotion.SpringScale(ParserTileIcon, over ? 1.10f : 1f, dampingRatio: 0.72f, periodMs: 38f);
+        StudioMotion.SpringTranslate(ParserTileIcon, over ? new(4, -2, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 38f);
     }
     private bool _framesHovered;
     private void ComputeFrameSizes(bool over, out double lw, out double lh, out double pw, out double ph)
     {
         double fw = Math.Max(80, Frames.ActualWidth);
         double fh = Math.Max(80, Frames.ActualHeight);
-        double maxLw = fw * (over ? .72 : .68);
-        double maxLh = fh * (over ? .74 : .68);
+        double maxLw = fw * (over ? .75 : .68);
+        double maxLh = fh * (over ? .77 : .68);
         lw = Math.Min(maxLw, maxLh * 16.0 / 9.0);
         lh = lw * 9.0 / 16.0;
-        double maxPh = fh * (over ? .84 : .78);
-        double maxPw = fw * (over ? .46 : .42);
+        double maxPh = fh * (over ? .88 : .78);
+        double maxPw = fw * (over ? .48 : .42);
         ph = Math.Min(maxPh, maxPw * 16.0 / 9.0);
         pw = ph * 9.0 / 16.0;
     }
@@ -614,6 +614,8 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     {
         _framesHovered = over;
         ComputeFrameSizes(over, out double landscapeWidth, out double landscapeHeight, out double portraitWidth, out double portraitHeight);
+        StudioMotion.SpringTranslate(LandscapeFrame, over ? new(-4, -2, 0) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 42f);
+        StudioMotion.SpringTranslate(PortraitFrame, over ? new(4, 2, 0) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 42f);
         if (!StudioMotion.Enabled)
         {
             LandscapeFrame.Width = landscapeWidth; LandscapeFrame.Height = landscapeHeight;
@@ -623,7 +625,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         var story = new Storyboard();
         void Animate(FrameworkElement target, string property, double value)
         {
-            var animation = StudioMotion.DoubleTrack(value, 360, cssEase: false);
+            var animation = StudioMotion.DoubleTrack(value, 240, cssEase: false);
             Storyboard.SetTarget(animation, target); Storyboard.SetTargetProperty(animation, property); story.Children.Add(animation);
         }
         Animate(LandscapeFrame, "Width", landscapeWidth); Animate(LandscapeFrame, "Height", landscapeHeight);

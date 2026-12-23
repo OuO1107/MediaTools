@@ -381,7 +381,9 @@ internal static class StudioShellSelfTest
             && sorterCode.Contains("args.DragUIOverride.Caption = \"整理页正忙，请稍后再拖入素材\";", StringComparison.Ordinal),
             "忙时拖动预览提示原因且仍拒绝载入");
         Check(sorterCode.Contains("FileCountSortOption.IsEnabled = _viewMode == 1") && sorterCode.Contains("GroupSortBox.SelectedIndex == 1) GroupSortBox.SelectedIndex = 0"), "按文件数仅用于分组视图，平铺时重置");
-        Check(sorterCode.Contains("candidate.Sorter.GroupMode != GroupSelector.SelectedIndex") && sorterCode.Contains("if (modeChanged) ShowState(SorterViewState.Waiting)"), "切换分组时重置统计与预览");
+        Check(sorterCode.Contains("candidate.Sorter.GroupMode = GroupSelector.SelectedIndex")
+            && sorterCode.Contains("SavePageOptions(candidate, modeChanged: true)")
+            && sorterCode.Contains("if (modeChanged) ShowState(SorterViewState.Waiting)"), "切换分组时重置统计与预览");
         Check(sorterPage.Contains("SizeChanged=\"OnFilterHeaderSizeChanged\"") && sorterCode.Contains("Grid.SetRow(FilterActions, stack ? 1 : 0)")
             && sorterCode.Contains("Grid.SetColumnSpan(FilterButtons, stack ? 2 : 1)"), "窄面板筛选占整行，排序视图移到下一行");
         foreach (string name in new[] { "SamplesSelector", "FixRotationPanel", "DeleteOriginalsToggle" })

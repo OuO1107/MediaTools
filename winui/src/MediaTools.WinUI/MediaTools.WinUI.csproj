@@ -30,6 +30,8 @@
     <ProjectReference Include="..\MediaTools.Windows\MediaTools.Windows.csproj" />
     <!-- 段 5：仅构建与分发helper，不把高权限入口程序集引入UI代码。 -->
     <ProjectReference Include="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" ReferenceOutputAssembly="false" />
+    <!-- 短生命周期剪映解密独立子进程：仅构建与分发，不把 videoeditor.dll 拉进主进程。 -->
+    <ProjectReference Include="..\MediaTools.DecryptWorker\MediaTools.DecryptWorker.csproj" ReferenceOutputAssembly="false" />
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
   <ItemGroup>
@@ -100,13 +102,49 @@
   <Target Name="StageBossKeyAgentPublish" AfterTargets="Publish" Condition="'$(MediaToolsLite)' != 'true'">
     <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="Publish" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64;PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)bosskey-agent\'))" />
   </Target>
+  <Target Name="StageDecryptWorkerBuild" AfterTargets="Build" Condition="'$(MediaToolsLite)' != 'true'">
+    <MSBuild Projects="..\MediaTools.DecryptWorker\MediaTools.DecryptWorker.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64">
+      <Output TaskParameter="TargetOutputs" ItemName="_DecryptWorkerTarget" />
+    </MSBuild>
+    <PropertyGroup>
+      <_DecryptWorkerDirectory>@(_DecryptWorkerTarget->'%(RootDir)%(Directory)')</_DecryptWorkerDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <_DecryptWorkerFiles Include="$(_DecryptWorkerDirectory)**\*" />
+    </ItemGroup>
+    <Error Condition="'@(_DecryptWorkerFiles)' == ''" Text="剪映解密子进程输出缺失，拒绝生成不完整分发。" />
+    <Copy SourceFiles="@(_DecryptWorkerFiles)" DestinationFiles="@(_DecryptWorkerFiles->'$(OutDir)decrypt-worker\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="StageDecryptWorkerLiteBuild" AfterTargets="Build" Condition="'$(MediaToolsLite)' == 'true'">
+    <MSBuild Projects="..\MediaTools.DecryptWorker\MediaTools.DecryptWorker.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64;MediaToolsLite=true">
+      <Output TaskParameter="TargetOutputs" ItemName="_LiteBuildDecryptWorker" />
+    </MSBuild>
+    <PropertyGroup>
+      <_LiteBuildDecryptWorkerDir>@(_LiteBuildDecryptWorker->'%(RootDir)%(Directory)')</_LiteBuildDecryptWorkerDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_LiteBuildDecryptWorkerFiles Include="$(_LiteBuildDecryptWorkerDir)MediaTools.DecryptWorker.dll" />
+      <_LiteBuildDecryptWorkerFiles Include="$(_LiteBuildDecryptWorkerDir)MediaTools.DecryptWorker.exe" />
+      <_LiteBuildDecryptWorkerFiles Include="$(_LiteBuildDecryptWorkerDir)MediaTools.DecryptWorker.deps.json" />
+      <_LiteBuildDecryptWorkerFiles Include="$(_LiteBuildDecryptWorkerDir)MediaTools.DecryptWorker.runtimeconfig.json" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(_LiteBuildDecryptWorkerDir)MediaTools.DecryptWorker.dll')" Text="Lite 构建缺少 MediaTools.DecryptWorker.dll：$(_LiteBuildDecryptWorkerDir)" />
+    <Copy SourceFiles="@(_LiteBuildDecryptWorkerFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="StageDecryptWorkerPublish" AfterTargets="Publish" Condition="'$(MediaToolsLite)' != 'true'">
+    <MSBuild Projects="..\MediaTools.DecryptWorker\MediaTools.DecryptWorker.csproj" Targets="Publish" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64;PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)decrypt-worker\'))" />
+  </Target>
   <Target Name="StageLiteRuntime" AfterTargets="ComputeFilesToPublish" Condition="'$(MediaToolsLite)' == 'true'">
     <MSBuild Projects="..\MediaTools.BossKeyAgent\MediaTools.BossKeyAgent.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64">
       <Output TaskParameter="TargetOutputs" ItemName="_LiteAgent" />
     </MSBuild>
+    <MSBuild Projects="..\MediaTools.DecryptWorker\MediaTools.DecryptWorker.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=win-x64;MediaToolsLite=true">
+      <Output TaskParameter="TargetOutputs" ItemName="_LiteDecryptWorker" />
+    </MSBuild>
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'onnxruntime' or '%(Filename)' == 'onnxruntime_providers_shared' or '%(Filename)' == 'DirectML' or '%(Filename)' == 'DirectML.Debug' or '%(Filename)' == 'Microsoft.Windows.AI.MachineLearning' or '%(Extension)' == '.pdb' or '%(Extension)' == '.lib'" />
       <ResolvedFileToPublish Include="@(_LiteAgent)" RelativePath="MediaTools.BossKeyAgent.dll" CopyToPublishDirectory="PreserveNewest" />
+      <ResolvedFileToPublish Include="@(_LiteDecryptWorker)" RelativePath="MediaTools.DecryptWorker.dll" CopyToPublishDirectory="PreserveNewest" />
       <_LiteResources Include="$(TargetDir)MediaTools.WinUI.pri;$(TargetDir)**\*.xbf" />
       <ResolvedFileToPublish Include="@(_LiteResources)" CopyToPublishDirectory="PreserveNewest">
         <RelativePath>%(_LiteResources.RecursiveDir)%(_LiteResources.Filename)%(_LiteResources.Extension)</RelativePath>

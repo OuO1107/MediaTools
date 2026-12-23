@@ -223,8 +223,9 @@ namespace MediaTools.WinUI.Settings
                     }
                 }
             }
-            catch
+            catch (Exception error)
             {
+                MediaTools.Core.Logging.AppLog.Warn("WinUI", "枚举系统字体失败，已回退默认字体列表。", error);
                 return Array.Empty<UiFontOption>();
             }
             finally

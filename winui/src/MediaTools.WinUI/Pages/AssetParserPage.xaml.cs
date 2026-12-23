@@ -262,7 +262,10 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             string[] links = AssetParserQueueCoordinator.ExtractLinks(text);
             if (links.Length > 0) LinksBox.Text = string.Join(Environment.NewLine, links);
         }
-        catch (Exception) { }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "自动读取剪贴板链接失败：" + error.Message);
+        }
     }
 
     private void OnParseClick(object sender, RoutedEventArgs args)

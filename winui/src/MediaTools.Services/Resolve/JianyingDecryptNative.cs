@@ -73,18 +73,6 @@ public static class JianyingDecryptNative
     internal static object SyncRoot => NativeGate;
 
     /// <summary>
-    /// 调用某个组件目录里的解密函数；返回明文（可能为空，代表剪映拒绝外部进程）。
-    /// 抛出的异常由调用方收集成「逐组件结果」。
-    /// </summary>
-    internal static byte[] InvokeDecrypt(string directory, byte[] payload)
-    {
-        JianyingDecryptAttempt attempt = InvokeDecryptDetailed(directory, payload);
-        if (attempt.Succeeded) return attempt.Plaintext;
-        if (attempt.Plaintext.Length > 0) return attempt.Plaintext;
-        return Array.Empty<byte>();
-    }
-
-    /// <summary>
     /// 双入口调用 videoeditor.dll 解密：优先带 bool& 标志的 5 参入口，缺失或返回空时自动回退 4 参入口，
     /// 并保留每个入口的真实结果明细（便于诊断 11.7/11.8/12.0 白名单拦截）。
     /// </summary>
@@ -104,7 +92,7 @@ public static class JianyingDecryptNative
             try
             {
                 byte[] plain = CallDecryptFlag(flagEntry, payload, out bool okFlag);
-                if (okFlag && plain.Length > 0 && Stage4DraftReader.LooksLikeJson(plain))
+                if (okFlag && plain.Length > 0 && JianyingDecryptProtocol.LooksLikeJson(plain))
                     return new JianyingDecryptAttempt(true, plain, $"decrypt(flag) ok=True len={plain.Length}");
                 if (plain.Length > 0) lastNonEmpty = plain;
                 details.Add(plain.Length > 0
@@ -126,7 +114,7 @@ public static class JianyingDecryptNative
             try
             {
                 byte[] plain = CallDecryptPlain(plainEntry, payload);
-                if (plain.Length > 0 && Stage4DraftReader.LooksLikeJson(plain))
+                if (plain.Length > 0 && JianyingDecryptProtocol.LooksLikeJson(plain))
                     return new JianyingDecryptAttempt(true, plain, $"decrypt(plain) len={plain.Length}");
                 if (plain.Length > 0) lastNonEmpty = plain;
                 details.Add(plain.Length > 0

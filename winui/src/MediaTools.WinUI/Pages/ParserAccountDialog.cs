@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Threading;
@@ -17,6 +18,7 @@ internal static class ParserAccountDialog
         MediaParserApiClient client, CancellationToken cancellationToken = default)
     {
         ParserAuthData saved = store.Load();
+        string homeUrl = client.HomePageUri.AbsoluteUri;
         var email = new TextBox
         {
             Header = "邮箱",
@@ -34,6 +36,59 @@ internal static class ParserAccountDialog
             Text = string.IsNullOrWhiteSpace(saved.Email) ? "账号信息仅加密保存在本机。" : "已保存本机加密账号。",
             TextWrapping = TextWrapping.Wrap
         };
+        var openHomePageButton = new Button
+        {
+            Content = "打开网站主页",
+            Style = Application.Current.Resources["StudioCompactButtonStyle"] as Style,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        ToolTipService.SetToolTip(openHomePageButton, $"用系统浏览器打开 {homeUrl}");
+        openHomePageButton.Click += (_, _) =>
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+            {
+                status.Text = "隔离测试期间未拉起系统浏览器：" + homeUrl;
+                return;
+            }
+            try
+            {
+                var start = new ProcessStartInfo(homeUrl) { UseShellExecute = true };
+                if (Process.Start(start) is { } process) process.Dispose();
+                else throw new InvalidOperationException("系统未能启动默认浏览器。");
+            }
+            catch (Exception error)
+            {
+                MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"打开解析网站主页失败：{homeUrl}", error);
+                status.Text = "无法打开网站主页：" + error.Message;
+            }
+        };
+        var headerRow = new Grid { ColumnSpacing = 12 };
+        headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var intro = new TextBlock
+        {
+            Text = "邮箱和密码仅在本机加密保存。",
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        headerRow.Children.Add(intro);
+        Grid.SetColumn(openHomePageButton, 1);
+        headerRow.Children.Add(openHomePageButton);
+
+        var contentPanel = new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                headerRow,
+                email,
+                password,
+                status
+            }
+        };
+        StudioMotion.Wire(contentPanel);
+
         var dialog = new ContentDialog
         {
             Title = "账号管理",
@@ -43,21 +98,13 @@ internal static class ParserAccountDialog
             SecondaryButtonText = "仅保存",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary,
-            Content = new StackPanel
-            {
-                Spacing = 12,
-                Children =
-                {
-                    new TextBlock { Text = "邮箱和密码仅在本机加密保存。", TextWrapping = TextWrapping.Wrap },
-                    email,
-                    password,
-                    status
-                }
-            }
+            Content = contentPanel
         };
         AutomationProperties.SetAutomationId(dialog, "ParserAccountDialog");
+        AutomationProperties.SetAutomationId(openHomePageButton, "ParserAccountOpenHomePageButton");
         AutomationProperties.SetAutomationId(email, "ParserAccountEmail");
         AutomationProperties.SetAutomationId(password, "ParserAccountPassword");
+        AutomationProperties.SetName(openHomePageButton, "打开解析网站主页");
         AutomationProperties.SetName(email, "解析账号邮箱");
         AutomationProperties.SetName(password, "解析账号密码");
 

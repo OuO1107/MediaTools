@@ -64,7 +64,11 @@ internal static class MediaToolStatus
         var missing = new List<MissingToolInfo>();
         IReadOnlyList<MediaToolDefinition> catalog;
         try { catalog = MediaDependencies.Catalog; }
-        catch { return missing; }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("WinUI", "读取外部工具清单失败，首页缺失工具提示可能不准确。", error);
+            return missing;
+        }
 
         bool canProbeHost = allowHostProbe && !AppPaths.IsTestIsolationEnabled;
         foreach (MediaToolDefinition tool in catalog)

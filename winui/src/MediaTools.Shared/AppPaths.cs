@@ -43,7 +43,11 @@ namespace MediaTools.Core
                 }
                 return cursor is not null && (File.GetAttributes(root) & FileAttributes.ReparsePoint) == 0;
             }
-            catch { return false; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+            {
+                System.Diagnostics.Debug.WriteLine("[AppPaths.IsPathWithinTestRoot] " + error.Message);
+                return false;
+            }
         }
 
         private static string ResolveTestRoot()
@@ -189,7 +193,10 @@ namespace MediaTools.Core
                 if (probeFile is not null)
                 {
                     try { if (File.Exists(probeFile)) File.Delete(probeFile); }
-                    catch { }
+                    catch (Exception cleanError) when (cleanError is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                    {
+                        System.Diagnostics.Debug.WriteLine("[AppPaths.ProbeCleanup] " + cleanError.Message);
+                    }
                 }
             }
         }
@@ -347,7 +354,10 @@ namespace MediaTools.Core
                     string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
                     if (seen.Add(full)) list.Add(full);
                 }
-                catch { }
+                catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+                {
+                    System.Diagnostics.Debug.WriteLine("[AppPaths.DedupePaths] " + error.Message);
+                }
             }
             return list;
         }
@@ -366,7 +376,10 @@ namespace MediaTools.Core
                         && candidates.Any(c => string.Equals(c, Path.TrimEndingDirectorySeparator(Path.GetFullPath(value)), StringComparison.OrdinalIgnoreCase)))
                         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(value));
                 }
-                catch { }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+                {
+                    System.Diagnostics.Debug.WriteLine("[AppPaths.TryReadRememberedRoot] " + error.Message);
+                }
             }
             return null;
         }
@@ -379,7 +392,10 @@ namespace MediaTools.Core
                 string pointer = Path.Combine(chosen, FallbackPointerFile);
                 File.WriteAllText(pointer, chosen, Encoding.UTF8);
             }
-            catch { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                System.Diagnostics.Debug.WriteLine("[AppPaths.TryRememberRoot.primary] " + error.Message);
+            }
             foreach (string candidate in candidates)
             {
                 if (string.Equals(candidate, chosen, StringComparison.OrdinalIgnoreCase)) continue;
@@ -389,7 +405,10 @@ namespace MediaTools.Core
                     if (Directory.Exists(candidate))
                         File.WriteAllText(pointer, chosen, Encoding.UTF8);
                 }
-                catch { }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                    System.Diagnostics.Debug.WriteLine("[AppPaths.TryRememberRoot.mirror] " + error.Message);
+                }
             }
         }
 

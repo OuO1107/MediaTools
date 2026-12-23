@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>MediaTools.DecryptWorker</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Nullable>enable</Nullable>
+    <!-- 轻量版与主程序共用系统 .NET 10；完整版自带运行时，独立可执行不依赖 WinUI。 -->
+    <SelfContained Condition="'$(MediaToolsLite)' != 'true'">true</SelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="..\MediaTools.Services\Resolve\JianyingDecryptNative.cs" Link="JianyingDecryptNative.cs" />
+    <Compile Include="..\MediaTools.Services\Resolve\JianyingDecryptProtocol.cs" Link="JianyingDecryptProtocol.cs" />
+  </ItemGroup>
+</Project>

@@ -211,10 +211,20 @@ internal static class StudioMotion
 {
     private static readonly ConditionalWeakTable<DependencyObject, object> Wired = new();
     private static readonly ConditionalWeakTable<FrameworkElement, object> LoadObserved = new();
-    private static readonly ConditionalWeakTable<Button, PressState> PressStates = new();
+    private static readonly ConditionalWeakTable<ButtonBase, PressState> PressStates = new();
     private static readonly ConditionalWeakTable<Shape, Microsoft.UI.Composition.SpriteVisual> Glows = new();
-    private sealed class PressState { public bool PointerPressed; public bool KeyboardPressed; }
+    private sealed class PressState { public bool PointerOver; public bool PointerPressed; public bool KeyboardPressed; public bool Dragging; }
     internal static bool Enabled => !SafeMode.Has("no-motion") && StudioAccessibility.AnimationsEnabled;
+
+    // 统一全站物理动效节拍：悬停轻盈响应、按下干脆确认、抬手克制微回弹（拒绝生硬跳变与拖泥带水）。
+    internal const float HoverDamping = 0.78f;
+    internal const float HoverPeriodMs = 36f;
+    internal const float PressDamping = 0.86f;
+    internal const float PressPeriodMs = 24f;
+    internal const float ReleaseDamping = 0.64f;
+    internal const float ReleasePeriodMs = 36f;
+    internal const float ToggleDamping = 0.66f;
+    internal const float TogglePeriodMs = 34f;
 
     internal static KeySpline Spline(bool cssEase = true) => new()
     {
@@ -337,10 +347,13 @@ internal static class StudioMotion
     }
 
     internal static void SpringScale(FrameworkElement element, float target, bool animate = true, float dampingRatio = 0.72f, float periodMs = 38f)
+        => SpringScale2D(element, target, target, animate, dampingRatio, periodMs);
+
+    internal static void SpringScale2D(FrameworkElement element, float scaleX, float scaleY, bool animate = true, float dampingRatio = 0.72f, float periodMs = 38f)
     {
         var visual = ElementCompositionPreview.GetElementVisual(element);
         visual.CenterPoint = new((float)element.ActualWidth / 2, (float)element.ActualHeight / 2, 0);
-        var finalValue = new Vector3(target, target, 1f);
+        var finalValue = new Vector3(scaleX, scaleY, 1f);
         if (!Enabled || !animate)
         {
             visual.StopAnimation("Scale");
@@ -354,8 +367,143 @@ internal static class StudioMotion
         spring.Period = TimeSpan.FromMilliseconds(periodMs);
         visual.StartAnimation("Scale", spring);
         batch.End();
-        if (Math.Abs(target - 1f) < 0.001f)
+        if (Math.Abs(scaleX - 1f) < 0.001f && Math.Abs(scaleY - 1f) < 0.001f)
             batch.Completed += (_, _) => visual.Scale = Vector3.One;
+    }
+
+    /// <summary>主页 Bento 卡片统一交互动效：悬停微抬 + 箭头斜向滑出 + 按压缩放回弹。</summary>
+    internal static void AttachHomeTileMotion(Button tile, FrameworkElement? arrow, Action<bool>? onInnerHover = null)
+    {
+        if (Wired.TryGetValue(tile, out _)) return;
+        Wired.Add(tile, new object());
+        var state = new PressState();
+        if (arrow is not null) arrow.Opacity = 0.62;
+
+        void ApplyState(bool releasing)
+        {
+            bool pressed = state.PointerPressed || state.KeyboardPressed;
+            if (pressed)
+            {
+                SpringTranslate(tile, new Vector3(0, 1.2f, 0), animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+                SpringScale(tile, 0.986f, animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+            }
+            else if (state.PointerOver)
+            {
+                float damping = releasing ? ReleaseDamping : HoverDamping;
+                float period = releasing ? ReleasePeriodMs : HoverPeriodMs;
+                SpringTranslate(tile, new Vector3(0, -3.5f, 0), animate: true, dampingRatio: damping, periodMs: period);
+                SpringScale(tile, 1f, animate: true, dampingRatio: damping, periodMs: period);
+            }
+            else
+            {
+                float damping = releasing ? ReleaseDamping : HoverDamping;
+                float period = releasing ? ReleasePeriodMs : HoverPeriodMs;
+                SpringTranslate(tile, Vector3.Zero, animate: true, dampingRatio: damping, periodMs: period);
+                SpringScale(tile, 1f, animate: true, dampingRatio: damping, periodMs: period);
+            }
+        }
+
+        void ApplyHoverDecor(bool over)
+        {
+            if (arrow is not null)
+            {
+                SpringTranslate(arrow, over ? new Vector3(3.5f, -3.5f, 0) : Vector3.Zero, animate: true, dampingRatio: HoverDamping, periodMs: HoverPeriodMs);
+                DoubleTo(arrow, "Opacity", over ? 1.0 : 0.62, over ? 160 : 140);
+            }
+            onInnerHover?.Invoke(over);
+        }
+
+        tile.PointerEntered += (_, _) =>
+        {
+            state.PointerOver = true;
+            ApplyState(releasing: false);
+            ApplyHoverDecor(true);
+        };
+        tile.PointerExited += (_, _) =>
+        {
+            state.PointerOver = false;
+            if (state.PointerPressed && !tile.IsPressed) state.PointerPressed = false;
+            ApplyState(releasing: false);
+            ApplyHoverDecor(false);
+        };
+        tile.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
+        {
+            state.PointerPressed = true;
+            ApplyState(releasing: false);
+        }), true);
+        tile.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
+        {
+            if (!state.PointerPressed) return;
+            state.PointerPressed = false;
+            ApplyState(releasing: true);
+        }), true);
+        tile.PointerCanceled += (_, _) =>
+        {
+            if (!state.PointerPressed) return;
+            state.PointerPressed = false;
+            ApplyState(releasing: true);
+        };
+        tile.PointerCaptureLost += (_, _) =>
+        {
+            if (!state.PointerPressed) return;
+            state.PointerPressed = false;
+            ApplyState(releasing: true);
+        };
+        tile.KeyDown += (_, args) =>
+        {
+            if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed)
+            {
+                state.KeyboardPressed = true;
+                ApplyState(releasing: false);
+            }
+        };
+        tile.KeyUp += (_, _) =>
+        {
+            if (!state.KeyboardPressed) return;
+            state.KeyboardPressed = false;
+            ApplyState(releasing: true);
+        };
+    }
+
+    /// <summary>主页顶部流程胶囊入口：统一悬停轻抬与按压回弹手感。</summary>
+    internal static void AttachFlowPillMotion(Button pill)
+    {
+        if (Wired.TryGetValue(pill, out _)) return;
+        Wired.Add(pill, new object());
+        var state = new PressState();
+
+        void ApplyState(bool releasing)
+        {
+            bool pressed = state.PointerPressed || state.KeyboardPressed;
+            if (pressed)
+            {
+                SpringTranslate(pill, new Vector3(0, 1f, 0), animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+                SpringScale(pill, 0.965f, animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+            }
+            else if (state.PointerOver)
+            {
+                float damping = releasing ? ReleaseDamping : HoverDamping;
+                float period = releasing ? ReleasePeriodMs : HoverPeriodMs;
+                SpringTranslate(pill, new Vector3(0, -2f, 0), animate: true, dampingRatio: damping, periodMs: period);
+                SpringScale(pill, 1.02f, animate: true, dampingRatio: damping, periodMs: period);
+            }
+            else
+            {
+                float damping = releasing ? ReleaseDamping : HoverDamping;
+                float period = releasing ? ReleasePeriodMs : HoverPeriodMs;
+                SpringTranslate(pill, Vector3.Zero, animate: true, dampingRatio: damping, periodMs: period);
+                SpringScale(pill, 1f, animate: true, dampingRatio: damping, periodMs: period);
+            }
+        }
+
+        pill.PointerEntered += (_, _) => { state.PointerOver = true; ApplyState(false); };
+        pill.PointerExited += (_, _) => { state.PointerOver = false; if (state.PointerPressed && !pill.IsPressed) state.PointerPressed = false; ApplyState(false); };
+        pill.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { state.PointerPressed = true; ApplyState(false); }), true);
+        pill.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; ApplyState(true); }), true);
+        pill.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; ApplyState(true); };
+        pill.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; ApplyState(true); };
+        pill.KeyDown += (_, args) => { if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed) { state.KeyboardPressed = true; ApplyState(false); } };
+        pill.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; ApplyState(true); };
     }
 
     internal static void Reveal(FrameworkElement element, int delay, int duration = 220, float y = 6, bool cssEase = false, bool fadeIn = true)
@@ -431,27 +579,164 @@ internal static class StudioMotion
             if (element is Button flyoutButton && flyoutButton.Flyout is Flyout flyout)
                 flyout.Opened += (_, _) => { if (flyout.Content is DependencyObject content) Wire(content); };
         }
-        if (root is ToggleSwitch toggle && !ReferenceEquals(toggle.Style, Application.Current.Resources["StudioToggleSwitch"]))
-            toggle.Style = (Style)Application.Current.Resources["StudioToggleSwitch"];
-        if (root is Button button && !Wired.TryGetValue(root, out _))
+        if (root is ToggleSwitch toggle)
+        {
+            if (!ReferenceEquals(toggle.Style, Application.Current.Resources["StudioToggleSwitch"]))
+                toggle.Style = (Style)Application.Current.Resources["StudioToggleSwitch"];
+            WireToggleSwitch(toggle);
+        }
+        else if (root is Slider slider)
+        {
+            WireSlider(slider);
+        }
+        else if (root is ButtonBase button && !Wired.TryGetValue(root, out _))
         {
             Wired.Add(root, new object());
             if (ShouldAnimatePress(button))
             {
                 PressState state = PressStates.GetValue(button, _ => new PressState());
                 button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
-                { state.PointerPressed = true; AnimateButtonScale(button, .992f, 140); }), true);
+                { state.PointerPressed = true; AnimateButtonPress(button, pressed: true); }), true);
                 button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
-                { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); }), true);
-                button.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); };
-                button.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); };
-                button.PointerExited += (_, _) => { if (state.PointerPressed && !button.IsPressed) { state.PointerPressed = false; AnimateButtonScale(button, 1f, 140); } };
+                { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonPress(button, pressed: false); }), true);
+                button.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonPress(button, pressed: false); };
+                button.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonPress(button, pressed: false); };
+                button.PointerExited += (_, _) => { if (state.PointerPressed && !button.IsPressed) { state.PointerPressed = false; AnimateButtonPress(button, pressed: false); } };
                 button.KeyDown += (_, args) =>
-                { if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed) { state.KeyboardPressed = true; AnimateButtonScale(button, .992f, 140); } };
-                button.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; AnimateButtonScale(button, 1f, 140); };
+                { if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed) { state.KeyboardPressed = true; AnimateButtonPress(button, pressed: true); } };
+                button.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; AnimateButtonPress(button, pressed: false); };
             }
         }
         WireChildren(root);
+    }
+
+    private static void WireToggleSwitch(ToggleSwitch toggle)
+    {
+        if (Wired.TryGetValue(toggle, out _)) return;
+        Wired.Add(toggle, new object());
+        var state = new PressState();
+
+        FrameworkElement? FindKnob() => FindNamedChild<FrameworkElement>(toggle, "SwitchKnob");
+
+        void UpdateKnob(bool pressed, bool releasing, bool toggled = false)
+        {
+            FrameworkElement? knob = FindKnob();
+            if (knob is null) return;
+            if (pressed)
+            {
+                SpringScale2D(knob, 1.24f, 0.90f, animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+            }
+            else if (toggled)
+            {
+                float rest = state.PointerOver ? 1.08f : 1f;
+                // 切换落位时先轻度横向延展再按阻尼微回弹，复现真实机械拨钮阻尼手感。
+                var visual = ElementCompositionPreview.GetElementVisual(knob);
+                visual.CenterPoint = new((float)knob.ActualWidth / 2, (float)knob.ActualHeight / 2, 0);
+                if (Enabled) visual.Scale = new Vector3(1.18f, 0.92f, 1f);
+                SpringScale2D(knob, rest, rest, animate: true, dampingRatio: ToggleDamping, periodMs: TogglePeriodMs);
+            }
+            else if (state.PointerOver)
+            {
+                float damping = releasing ? ReleaseDamping : HoverDamping;
+                float period = releasing ? ReleasePeriodMs : HoverPeriodMs;
+                SpringScale2D(knob, 1.08f, 1.08f, animate: true, dampingRatio: damping, periodMs: period);
+            }
+            else
+            {
+                float damping = releasing ? ReleaseDamping : HoverDamping;
+                float period = releasing ? ReleasePeriodMs : HoverPeriodMs;
+                SpringScale2D(knob, 1f, 1f, animate: true, dampingRatio: damping, periodMs: period);
+            }
+        }
+
+        toggle.PointerEntered += (_, _) => { state.PointerOver = true; UpdateKnob(pressed: false, releasing: false); };
+        toggle.PointerExited += (_, _) => { state.PointerOver = false; state.PointerPressed = false; UpdateKnob(pressed: false, releasing: false); };
+        toggle.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { state.PointerPressed = true; UpdateKnob(pressed: true, releasing: false); }), true);
+        toggle.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; UpdateKnob(pressed: false, releasing: true); }), true);
+        toggle.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; UpdateKnob(pressed: false, releasing: true); };
+        toggle.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; UpdateKnob(pressed: false, releasing: true); };
+        toggle.Toggled += (_, _) => { state.PointerPressed = false; UpdateKnob(pressed: false, releasing: true, toggled: true); };
+    }
+
+    private static void WireSlider(Slider slider)
+    {
+        if (Wired.TryGetValue(slider, out _)) return;
+        Wired.Add(slider, new object());
+        var state = new PressState();
+        bool thumbEventsBound = false;
+
+        Thumb? FindThumb() => FindNamedChild<Thumb>(slider, "HorizontalThumb")
+            ?? FindNamedChild<Thumb>(slider, "VerticalThumb")
+            ?? FindFirstChild<Thumb>(slider);
+
+        void UpdateThumb(bool releasing)
+        {
+            Thumb? thumb = FindThumb();
+            if (thumb is null) return;
+            if (state.PointerPressed || state.Dragging)
+            {
+                SpringScale(thumb, 1.04f, animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+            }
+            else if (state.PointerOver)
+            {
+                float damping = releasing ? ReleaseDamping : HoverDamping;
+                float period = releasing ? ReleasePeriodMs : HoverPeriodMs;
+                SpringScale(thumb, 1.16f, animate: true, dampingRatio: damping, periodMs: period);
+            }
+            else
+            {
+                float damping = releasing ? ReleaseDamping : HoverDamping;
+                float period = releasing ? ReleasePeriodMs : HoverPeriodMs;
+                SpringScale(thumb, 1f, animate: true, dampingRatio: damping, periodMs: period);
+            }
+        }
+
+        void BindThumbIfReady()
+        {
+            if (thumbEventsBound) return;
+            Thumb? thumb = FindThumb();
+            if (thumb is null) return;
+            thumbEventsBound = true;
+            thumb.DragStarted += (_, _) => { state.Dragging = true; UpdateThumb(releasing: false); };
+            thumb.DragCompleted += (_, _) => { state.Dragging = false; state.PointerPressed = false; UpdateThumb(releasing: true); };
+        }
+
+        if (slider.IsLoaded) BindThumbIfReady();
+        else slider.Loaded += (_, _) => BindThumbIfReady();
+
+        slider.PointerEntered += (_, _) => { BindThumbIfReady(); state.PointerOver = true; UpdateThumb(releasing: false); };
+        slider.PointerExited += (_, _) => { state.PointerOver = false; if (!state.Dragging) state.PointerPressed = false; UpdateThumb(releasing: false); };
+        slider.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { BindThumbIfReady(); state.PointerPressed = true; UpdateThumb(releasing: false); }), true);
+        slider.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => { state.PointerPressed = false; if (!state.Dragging) UpdateThumb(releasing: true); }), true);
+        slider.PointerCanceled += (_, _) => { state.PointerPressed = false; state.Dragging = false; UpdateThumb(releasing: true); };
+        slider.PointerCaptureLost += (_, _) => { state.PointerPressed = false; if (!state.Dragging) UpdateThumb(releasing: true); };
+    }
+
+    private static T? FindNamedChild<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match && string.Equals(match.Name, name, StringComparison.Ordinal))
+                return match;
+            T? nested = FindNamedChild<T>(child, name);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
+    private static T? FindFirstChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) return match;
+            T? nested = FindFirstChild<T>(child);
+            if (nested is not null) return nested;
+        }
+        return null;
     }
 
     private static void WireChildren(DependencyObject root)
@@ -460,9 +745,11 @@ internal static class StudioMotion
         for (int index = 0; index < count; index++) Wire(VisualTreeHelper.GetChild(root, index));
     }
 
-    private static bool ShouldAnimatePress(Button button) =>
-        !button.Name.EndsWith("Tile", StringComparison.Ordinal)
+    private static bool ShouldAnimatePress(ButtonBase button) =>
+        button is not CheckBox
+        && !button.Name.EndsWith("Tile", StringComparison.Ordinal)
         && !button.Name.StartsWith("Flow", StringComparison.Ordinal)
+        && !button.Name.EndsWith("Nav", StringComparison.Ordinal)
         && button.Name is not ("SearchTrigger" or "MinimizeButton" or "MaximizeButton" or "CloseButton")
         && !button.Name.StartsWith("Accent", StringComparison.Ordinal)
         && !button.Name.StartsWith("Theme", StringComparison.Ordinal)
@@ -475,11 +762,22 @@ internal static class StudioMotion
         WireChildren(element);
     }
 
-    private static void AnimateButtonScale(Button button, float target, int duration)
-        => SpringScale(button, target, animate: true, dampingRatio: 0.72f, periodMs: 36f);
+    private static void AnimateButtonPress(ButtonBase button, bool pressed)
+    {
+        if (pressed)
+        {
+            SpringScale(button, 0.965f, animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+            SpringTranslate(button, new Vector3(0, 0.8f, 0), animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+        }
+        else
+        {
+            SpringScale(button, 1f, animate: true, dampingRatio: ReleaseDamping, periodMs: ReleasePeriodMs);
+            SpringTranslate(button, Vector3.Zero, animate: true, dampingRatio: ReleaseDamping, periodMs: ReleasePeriodMs);
+        }
+    }
 
     internal static void ScaleTo(FrameworkElement element, float target, int duration, bool cssEase = false)
-        => SpringScale(element, target, animate: true, dampingRatio: 0.75f, periodMs: 38f);
+        => SpringScale(element, target, animate: true, dampingRatio: HoverDamping, periodMs: HoverPeriodMs);
 }
 
 /// <summary>外壳底色亮度验收口径：浅色必须够亮、深色必须够暗，取错字典会立刻暴露。</summary>

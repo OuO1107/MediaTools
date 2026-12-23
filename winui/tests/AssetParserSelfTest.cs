@@ -757,6 +757,9 @@ public static class AssetParserSelfTest
         });
         using var http = new HttpClient(handler);
         using var client = new MediaParserApiClient(auth, http, new Uri("https://parser.test.invalid/api/"));
+        Check(MediaParserApiClient.DefaultHomePageUri == new Uri("https://parse.flyinglife.cn/")
+            && client.HomePageUri == new Uri("https://parser.test.invalid/"),
+            "解析客户端正确派生网站主页地址供登录弹框打开");
         await client.ParseAsync("https://source.example.invalid/one");
         await client.ParseAsync("https://source.example.invalid/two");
         Check(loginCount == 0 && parseCount == 2, "缓存有效时不重复登录");

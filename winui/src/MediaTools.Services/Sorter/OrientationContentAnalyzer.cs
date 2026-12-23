@@ -26,6 +26,16 @@ namespace MediaTools.Modules.Sorter
         private const int BatchCoalesceMilliseconds = 3;
         private static readonly object SharedSessionGate = new();
         private static SharedSessionHolder? _sharedSession;
+        private static Timer? _sharedSessionIdleTimer;
+
+        /// <summary>共享 ONNX 会话闲置自动释放时长（默认 3 分钟，处于 2–5 分钟治理区间，自测可改小验证）。</summary>
+        internal static TimeSpan SharedSessionIdleTimeout { get; set; } = TimeSpan.FromMinutes(3);
+
+        /// <summary>诊断/自测：当前进程是否仍驻留共享 ONNX 会话。</summary>
+        internal static bool HasActiveSharedSession
+        {
+            get { lock (SharedSessionGate) return _sharedSession is not null; }
+        }
 
         private sealed class SharedSessionHolder
         {
@@ -44,6 +54,7 @@ namespace MediaTools.Modules.Sorter
             internal bool DirectMl { get; }
             internal int ActiveBorrowers;
             internal bool Retired;
+            internal long LastReleasedTick;
         }
 
         private readonly OrientationSortOptions _options;
@@ -435,6 +446,7 @@ namespace MediaTools.Modules.Sorter
                         && _sharedSession.DirectMl == enableDirectMl)
                     {
                         _sharedSession.ActiveBorrowers++;
+                        _sharedSessionIdleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
                         owns = false;
                         return (_sharedSession.Classifier, _sharedSession, true);
                     }
@@ -449,6 +461,7 @@ namespace MediaTools.Modules.Sorter
                         ActiveBorrowers = 1
                     };
                     _sharedSession = next;
+                    _sharedSessionIdleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
                     owns = false;
                     return (created, next, false);
                 }
@@ -466,7 +479,66 @@ namespace MediaTools.Modules.Sorter
             lock (SharedSessionGate)
             {
                 if (lease.ActiveBorrowers > 0) lease.ActiveBorrowers--;
-                if (lease.Retired && lease.ActiveBorrowers == 0) disposeNow = lease.Classifier;
+                if (lease.Retired && lease.ActiveBorrowers == 0)
+                {
+                    disposeNow = lease.Classifier;
+                }
+                else if (ReferenceEquals(lease, _sharedSession) && lease.ActiveBorrowers == 0)
+                {
+                    lease.LastReleasedTick = Stopwatch.GetTimestamp();
+                    TimeSpan timeout = SharedSessionIdleTimeout;
+                    if (timeout <= TimeSpan.Zero)
+                    {
+                        disposeNow = _sharedSession.Classifier;
+                        _sharedSession = null;
+                        _sharedSessionIdleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+                    }
+                    else
+                    {
+                        _sharedSessionIdleTimer ??= new Timer(OnSharedSessionIdleTick, null, Timeout.Infinite, Timeout.Infinite);
+                        _sharedSessionIdleTimer.Change(timeout, Timeout.InfiniteTimeSpan);
+                    }
+                }
+            }
+            disposeNow?.Dispose();
+        }
+
+        private static void OnSharedSessionIdleTick(object? state)
+        {
+            OnnxOrientationClassifier? disposeNow = null;
+            lock (SharedSessionGate)
+            {
+                if (_sharedSession is null || _sharedSession.ActiveBorrowers > 0) return;
+                TimeSpan timeout = SharedSessionIdleTimeout;
+                TimeSpan elapsed = Stopwatch.GetElapsedTime(_sharedSession.LastReleasedTick);
+                if (elapsed < timeout)
+                {
+                    TimeSpan remaining = timeout - elapsed;
+                    _sharedSessionIdleTimer?.Change(remaining < TimeSpan.FromMilliseconds(20) ? TimeSpan.FromMilliseconds(20) : remaining, Timeout.InfiniteTimeSpan);
+                    return;
+                }
+                disposeNow = _sharedSession.Classifier;
+                _sharedSession = null;
+            }
+            if (disposeNow is not null)
+            {
+                disposeNow.Dispose();
+                MediaTools.Core.Logging.AppLog.Info("Sorter", "方向识别共享 ONNX 会话闲置超时，已自动释放以回收内存。");
+            }
+        }
+
+        /// <summary>立即释放当前无借用方的共享 ONNX 会话（供应用退出、最小化托盘修剪与自测使用）。</summary>
+        internal static void ReleaseIdleSharedSessionNow()
+        {
+            OnnxOrientationClassifier? disposeNow = null;
+            lock (SharedSessionGate)
+            {
+                _sharedSessionIdleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+                if (_sharedSession is not null && _sharedSession.ActiveBorrowers == 0)
+                {
+                    disposeNow = _sharedSession.Classifier;
+                    _sharedSession = null;
+                }
             }
             disposeNow?.Dispose();
         }

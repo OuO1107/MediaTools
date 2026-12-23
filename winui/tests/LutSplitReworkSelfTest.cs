@@ -86,6 +86,38 @@ internal static class LutSplitReworkSelfTest
         Check(xaml.Contains("IsTabStop=\"True\"") && studio.Contains("PointerReleasedEvent") && studio.Contains("Focus(FocusState.Programmatic)"),
             "页根可接收焦点，鼠标点完按钮后焦点归还页面");
         Check(studio.Contains("Task.Run(() => ReadCubeDirectory") && !studio.Contains(".Take(500)"), "后台读完整 LUT 目录，支持超过五百项");
+        Check(studio.Contains("_lutDirectoryCache.LoadForRoot") && studio.Contains("cacheStore!.SaveForRoot"),
+            "分离 LUT 页已接入 cube 目录持久化缓存（缓存优先+后台刷新）");
+        string backupCs = Read(Path.Combine(root, "winui/src/MediaTools.WinUI/Settings/ConfigBackupService.cs"));
+        Check(!backupCs.Contains("lut-directory-cache", StringComparison.OrdinalIgnoreCase), "配置导出不包含 LUT 目录缓存");
+
+        // LUT 目录持久化缓存运行时验证（缺失、损坏、schema 不符、命中与 mtime+size 失效）。
+        string lutCachePath = Path.Combine(Path.GetTempPath(), "mediatools-lut-dir-cache-" + Guid.NewGuid().ToString("N") + ".json");
+        string lutTempDir = Path.Combine(Path.GetTempPath(), "mediatools-lut-dir-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(lutTempDir);
+            string sampleCube = Path.Combine(lutTempDir, "sample.cube");
+            File.WriteAllText(sampleCube, "LUT_3D_SIZE 33\n0 0 0\n");
+            var dirCache = new LutDirectoryCache(lutCachePath);
+            Check(dirCache.LoadForRoot(lutTempDir).Count == 0, "LUT 目录缓存缺失时返回空列表");
+            File.WriteAllText(lutCachePath, "{broken");
+            Check(dirCache.LoadForRoot(lutTempDir).Count == 0, "LUT 目录缓存损坏时静默丢弃");
+            File.WriteAllText(lutCachePath, "{\"SchemaVersion\":99,\"SavedAt\":\"2026-12-24T00:00:00+08:00\",\"Payload\":{\"RootPath\":\"C:\\\\x\",\"Entries\":[]}}");
+            Check(dirCache.LoadForRoot(lutTempDir).Count == 0, "LUT 目录缓存 schema 不符时静默丢弃");
+            Check(LutDirectoryCache.TryStat(sampleCube, out long len, out long ticks), "LUT 目录缓存 TryStat 成功");
+            Check(dirCache.SaveForRoot(lutTempDir, new[] { new LutDirectoryCacheEntry(sampleCube, len, ticks, 33) }), "LUT 目录缓存保存成功");
+            var loaded = dirCache.LoadForRoot(lutTempDir + Path.DirectorySeparatorChar);
+            Check(loaded.Count == 1 && loaded[0].GridSize == 33 && LutDirectoryCache.MatchesFile(loaded[0], len, ticks),
+                "LUT 目录缓存重载命中且保留网格尺寸");
+            Check(!LutDirectoryCache.MatchesFile(loaded[0], len + 1, ticks) && !LutDirectoryCache.MatchesFile(loaded[0], len, ticks + 1),
+                "LUT 目录缓存按 mtime+size 准确判定失效");
+        }
+        finally
+        {
+            try { if (File.Exists(lutCachePath)) File.Delete(lutCachePath); } catch (IOException) { }
+            try { if (Directory.Exists(lutTempDir)) Directory.Delete(lutTempDir, true); } catch (IOException) { }
+        }
         Check(studio.Contains("2 => items.OrderByDescending(item => item.IsFavorite).ThenBy(item => item.RecentRank).ThenBy(item => item.DefaultOrder)"),
             "最近使用排序先将收藏置顶，组内再比较最近使用名次和原顺序");
         int restore = page.IndexOf("_slog3BaseEnabled = previous.Slog3 && !isBuiltIn", StringComparison.Ordinal);

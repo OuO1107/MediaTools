@@ -103,8 +103,9 @@ namespace MediaTools.Core.Platform
                     if (File.Exists(candidate)) return candidate;
                 }
             }
-            catch
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
             {
+                AppLog.Warn(ModuleName, "在 PATH 中查找 " + exeName + " 失败。", ex);
             }
             return null;
         }

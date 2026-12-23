@@ -41,9 +41,12 @@
     <Compile Include="Lut\LutAudioPreview.cs" />
     <Compile Include="Lut\LutFrameRenderer.cs" />
     <Compile Include="Lut\LutFrameOwnership.cs" />
+    <Compile Include="Lut\LutDirectoryCache.cs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LutSplitReworkSelfTest" />
+    <InternalsVisibleTo Include="TimelineReworkSelfTest" />
+    <InternalsVisibleTo Include="StudioOverhaulSelfTest" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Lut\D3D11LutRenderer.cs" />
@@ -74,7 +77,6 @@
     <Compile Include="Sorter\OrientationSortModels.cs" />
     <Compile Include="Sorter\OrientationSortService.cs" />
     <Compile Include="Sorter\Probing\ContainerHeaderProbe.cs" />
-    <Compile Include="Sorter\Probing\MediaProbeChain.cs" />
     <Compile Include="Sorter\Probing\MediaProbeResult.cs" />
   </ItemGroup>
   <!-- 段 4：转换与发现沿用原服务；纯模型只编译一处，不引入 UI 依赖。 -->
@@ -88,6 +90,8 @@
     <Compile Include="Resolve\DraftTimelineReader.cs" />
     <Compile Include="Resolve\DraftDecryptionService.cs" />
     <Compile Include="Resolve\JianyingDecryptNative.cs" />
+    <Compile Include="Resolve\JianyingDecryptProtocol.cs" />
+    <Compile Include="Resolve\JianyingDecryptClient.cs" />
     <Compile Include="Resolve\TimelineDraftCache.cs" />
   </ItemGroup>
   <ItemGroup>

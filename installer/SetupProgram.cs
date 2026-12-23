@@ -1138,7 +1138,7 @@ namespace MediaTools.Installer
                         }
 
                         entries = BuildPayloadEntries(archive, installDir);
-                        var required = new[] { InstallHelpers.MainExeName, InstallHelpers.LauncherExeName, @"updates\Install-Update.ps1", "MediaTools.WinUI.pri", InstallHelpers.IconRelativePath };
+                        var required = new[] { InstallHelpers.MainExeName, InstallHelpers.LauncherExeName, "MediaTools.DecryptWorker.exe", "MediaTools.DecryptWorker.dll", @"updates\Install-Update.ps1", "MediaTools.WinUI.pri", InstallHelpers.IconRelativePath };
                         foreach (string req in required)
                         {
                             string normReq = InstallHelpers.NormalizeRelativePathStrict(req);

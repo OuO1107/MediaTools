@@ -506,21 +506,6 @@ namespace MediaTools.WinUI.Pages
             RenderVisualizationFiles();
         }
 
-        private void SaveOptions()
-        {
-            if (_updatingSettings || IsLocked || !_settings.CanSave) return;
-            if (ModeSelector.SelectedIndex < 0 || GroupSelector.SelectedIndex < 0) return;
-            var candidate = _settings.Snapshot;
-            bool modeChanged = candidate.Sorter.SortByOrientation != (ModeSelector.SelectedIndex > 0)
-                || candidate.Sorter.OrientationMode != (ModeSelector.SelectedIndex == 2 ? 1 : 0)
-                || candidate.Sorter.GroupMode != GroupSelector.SelectedIndex;
-            candidate.Sorter.SortByOrientation = ModeSelector.SelectedIndex > 0;
-            candidate.Sorter.OrientationMode = ModeSelector.SelectedIndex == 2 ? 1 : 0;
-            candidate.Sorter.GroupMode = GroupSelector.SelectedIndex;
-            candidate.SorterOpenOutputFolder = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? false : OpenOutputCheck.IsOn;
-            SavePageOptions(candidate, modeChanged);
-        }
-
         private void SavePageOptions(WinUiSettings candidate, bool modeChanged = false)
         {
             try

@@ -21,22 +21,22 @@
               <VisualStateGroup x:Name="CommonStates">
                 <VisualState x:Name="Normal" />
                 <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="OuterBorder.BorderBrush" Value="{ThemeResource StudioTextSecondaryBrush}" /></VisualState.Setters></VisualState>
-                <VisualState x:Name="Pressed" />
+                <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="OuterBorder.BorderBrush" Value="{ThemeResource StudioAccentBorderBrush}" /></VisualState.Setters></VisualState>
                 <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="SwitchAreaGrid.Opacity" Value="0.4" /></VisualState.Setters></VisualState>
               </VisualStateGroup>
               <VisualStateGroup x:Name="ToggleStates">
                 <VisualState x:Name="Dragging" />
                 <VisualState x:Name="Off"><Storyboard>
-                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="KnobTranslateTransform" Storyboard.TargetProperty="X"><SplineDoubleKeyFrame KeyTime="0:0:0.22" KeySpline="0.16,1,0.3,1" Value="0" /></DoubleAnimationUsingKeyFrames>
-                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobBounds" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.18" KeySpline="0.25,0.1,0.25,1" Value="0" /></DoubleAnimationUsingKeyFrames>
-                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobOn" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.18" KeySpline="0.25,0.1,0.25,1" Value="0" /></DoubleAnimationUsingKeyFrames>
-                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobOff" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.18" KeySpline="0.25,0.1,0.25,1" Value="1" /></DoubleAnimationUsingKeyFrames>
+                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="KnobTranslateTransform" Storyboard.TargetProperty="X"><SplineDoubleKeyFrame KeyTime="0:0:0.20" KeySpline="0.22,1,0.36,1" Value="0" /></DoubleAnimationUsingKeyFrames>
+                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobBounds" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.16" KeySpline="0.22,1,0.36,1" Value="0" /></DoubleAnimationUsingKeyFrames>
+                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobOn" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.16" KeySpline="0.22,1,0.36,1" Value="0" /></DoubleAnimationUsingKeyFrames>
+                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobOff" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.16" KeySpline="0.22,1,0.36,1" Value="1" /></DoubleAnimationUsingKeyFrames>
                 </Storyboard></VisualState>
                 <VisualState x:Name="On"><Storyboard>
-                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="KnobTranslateTransform" Storyboard.TargetProperty="X"><SplineDoubleKeyFrame KeyTime="0:0:0.22" KeySpline="0.16,1,0.3,1" Value="16" /></DoubleAnimationUsingKeyFrames>
-                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobBounds" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.18" KeySpline="0.25,0.1,0.25,1" Value="1" /></DoubleAnimationUsingKeyFrames>
-                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobOn" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.18" KeySpline="0.25,0.1,0.25,1" Value="1" /></DoubleAnimationUsingKeyFrames>
-                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobOff" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.18" KeySpline="0.25,0.1,0.25,1" Value="0" /></DoubleAnimationUsingKeyFrames>
+                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="KnobTranslateTransform" Storyboard.TargetProperty="X"><SplineDoubleKeyFrame KeyTime="0:0:0.20" KeySpline="0.22,1,0.36,1" Value="16" /></DoubleAnimationUsingKeyFrames>
+                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobBounds" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.16" KeySpline="0.22,1,0.36,1" Value="1" /></DoubleAnimationUsingKeyFrames>
+                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobOn" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.16" KeySpline="0.22,1,0.36,1" Value="1" /></DoubleAnimationUsingKeyFrames>
+                  <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SwitchKnobOff" Storyboard.TargetProperty="Opacity"><SplineDoubleKeyFrame KeyTime="0:0:0.16" KeySpline="0.22,1,0.36,1" Value="0" /></DoubleAnimationUsingKeyFrames>
                 </Storyboard></VisualState>
               </VisualStateGroup>
             </VisualStateManager.VisualStateGroups>

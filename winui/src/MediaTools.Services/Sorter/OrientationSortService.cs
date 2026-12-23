@@ -158,37 +158,8 @@ namespace MediaTools.Modules.Sorter
             return result;
         }
 
-        public static IReadOnlyList<string> ReadSourcesJson(string root, string json)
-        {
-            root = SortManifestStore.CanonicalRoot(root);
-            using JsonDocument document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind != JsonValueKind.Array) throw new ArgumentException("来源清单必须是 JSON 数组。");
-            return document.RootElement.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String
-                ? SortManifestStore.CheckPath(root, item.GetString()!) : throw new ArgumentException("来源清单必须包含字符串。")).Distinct(Paths).ToArray();
-        }
-
-        public static IReadOnlyList<OrientationSortPlan> ReadIdentifiedJson(string root, string json)
-        {
-            root = SortManifestStore.CanonicalRoot(root);
-            List<OrientationSortPlan> plans = JsonSerializer.Deserialize<List<OrientationSortPlan>>(json)
-                ?? throw new ArgumentException("识别清单必须是 JSON 数组。");
-            var seen = new HashSet<string>(Paths);
-            var result = new List<OrientationSortPlan>();
-            foreach (OrientationSortPlan plan in plans)
-            {
-                if (plan == null) throw new ArgumentException("识别清单条目必须是对象。");
-                plan.Source = SortManifestStore.CheckPath(root, plan.Source);
-                if (seen.Add(plan.Source)) result.Add(plan);
-            }
-            return result;
-        }
-
-        public static void WriteIdentifyJson(TextWriter output, IEnumerable<OrientationSortPlan> plans)
-        {
-            ArgumentNullException.ThrowIfNull(output);
-            foreach (OrientationSortPlan plan in plans) output.WriteLine(JsonSerializer.Serialize(plan));
-            output.Flush();
-        }
+        /// <summary>立即释放处于闲置状态的共享 ONNX 方向识别会话（无进行中任务时生效，下次使用自动重建）。</summary>
+        public static void ReleaseIdleSharedSession() => OrientationContentAnalyzer.ReleaseIdleSharedSessionNow();
 
         private static string Validate(string root, OrientationSortOptions options, bool execute, bool identify)
         {

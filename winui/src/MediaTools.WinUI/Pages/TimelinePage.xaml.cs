@@ -384,6 +384,7 @@ namespace MediaTools.WinUI.Pages
 
                 var result = await Task.Run(() =>
                 {
+                    using IDisposable decryptBatch = Stage4DraftReader.BeginDecryptBatch();
                     var discovery = new DraftDiscoveryService();
                     var seenDrafts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     var seenProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

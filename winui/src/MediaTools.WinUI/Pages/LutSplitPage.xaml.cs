@@ -81,6 +81,7 @@ namespace MediaTools.WinUI.Pages
         private string _videoPath = string.Empty;
         private string _previewBackend = "mpv";
         private bool _mpvPrewarmed;
+        private bool _previewBackendStatusError;
         private int _exportDecimalPlaces = 9;
         private bool _syncingExportOptions;
 
@@ -103,7 +104,11 @@ namespace MediaTools.WinUI.Pages
             _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
             _previewTimer.Tick += OnPreviewTick;
             _ready = true;
-            ActualThemeChanged += (_, _) => UpdateSlog3BaseVisual();
+            ActualThemeChanged += (_, _) =>
+            {
+                UpdateSlog3BaseVisual();
+                ApplyPreviewBackendStatusBrush();
+            };
             StartupTrace.Run("Lut.ConfigureStudioInteractions", ConfigureStudioInteractions);
             StartupTrace.Run("Lut.UpdateParameterText", UpdateParameterText);
             StartupTrace.Run("Lut.UpdateControls", UpdateControls);
@@ -190,13 +195,31 @@ namespace MediaTools.WinUI.Pages
             base.OnNavigatedFrom(args);
         }
 
+        private void SetPreviewBackendStatus(string text, bool isError)
+        {
+            _previewBackendStatusError = isError;
+            if (PreviewBackendStatusText is null) return;
+            PreviewBackendStatusText.Text = text;
+            ApplyPreviewBackendStatusBrush();
+        }
+
+        private void ApplyPreviewBackendStatusBrush()
+        {
+            if (PreviewBackendStatusText is null) return;
+            PreviewBackendStatusText.Foreground = StudioMotion.Brush(
+                PreviewBackendStatusText,
+                _previewBackendStatusError ? "StudioErrorBrush" : "StudioTextTertiaryBrush");
+        }
+
         private void PrewarmMpvRuntime()
         {
             if (_mpvPrewarmed) return;
             _mpvPrewarmed = true;
             string? path = ToolPathSettings.ResolveMpvPath(_settings.Snapshot);
             bool ready = MpvRuntimeProbe.TryLoad(path, out string reason);
-            PreviewBackendStatusText.Text = ready ? "MPV 已预热 · 同进程" : "MPV 不可用 · 将自动回退 FFmpeg";
+            SetPreviewBackendStatus(
+                ready ? "MPV 已预热 · 同进程" : "MPV 不可用 · 将自动回退 FFmpeg",
+                isError: !ready);
             SyncPreviewBackendUi();
             MediaTools.Core.Logging.AppLog.Info("LUT.MPV", $"预热：ready={ready} path={path ?? "<none>"} reason={reason}");
         }
@@ -230,13 +253,19 @@ namespace MediaTools.WinUI.Pages
                 if (!await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "mpv"))
                     _previewBackend = "ffmpeg";
                 bool ready = MpvRuntimeProbe.TryLoad(ToolPathSettings.ResolveMpvPath(_settings.Snapshot), out string reason);
-                PreviewBackendStatusText.Text = ready && _previewBackend == "mpv" ? "MPV 已加载 · 同进程" : "MPV 不可用 · 已回退 FFmpeg";
+                bool mpvActive = ready && _previewBackend == "mpv";
+                SetPreviewBackendStatus(
+                    mpvActive ? "MPV 已加载 · 同进程" : "MPV 不可用 · 已回退 FFmpeg",
+                    isError: !mpvActive);
                 if (!ready) _previewBackend = "ffmpeg";
             }
             else
             {
                 DisposeMpvPlayer();
-                PreviewBackendStatusText.Text = "FFmpeg · 外部解码进程";
+                bool ffmpegReady = await MediaToolPrompt.EnsureAsync(XamlRoot, _settings, "ffmpeg");
+                SetPreviewBackendStatus(
+                    ffmpegReady ? "FFmpeg · 外部解码进程" : "未下载 ffmpeg · 请前往设置下载",
+                    isError: !ffmpegReady);
             }
             SyncPreviewBackendUi();
             if (_active && HasReference)

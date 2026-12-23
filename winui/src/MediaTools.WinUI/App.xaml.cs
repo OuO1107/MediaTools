@@ -101,7 +101,10 @@ namespace MediaTools.WinUI
                         var data = Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged("MediaTools", "MediaTools.WinUI");
                         legacyWinUiPath = data.LocalPath;
                     }
-                    catch (Exception) { }
+                    catch (Exception error)
+                    {
+                        MediaTools.Core.Logging.AppLog.Warn("WinUI", "读取旧版 WinUI 数据目录失败，已跳过旧位置探测。", error);
+                    }
 
                     if (MediaTools.Core.AppPaths.ProbeDirectoryWritable(preferredPath, out Exception? preferredError))
                     {
@@ -128,7 +131,10 @@ namespace MediaTools.WinUI
                             {
                                 ConfigHomeMigration.Consolidate(resolvedFallback, legacyWinUiPath, guardLegacyInstance: true);
                             }
-                            catch (Exception) { }
+                            catch (Exception error)
+                            {
+                                MediaTools.Core.Logging.AppLog.Warn("WinUI", $"向备用配置目录迁移旧设置失败：{resolvedFallback}", error);
+                            }
                             RuntimeWarning = MediaTools.Core.AppPaths.FormatStorageError("写入默认配置目录", preferredPath, preferredError)
                                 + $" 已自动切换至备用目录：{resolvedFallback}";
                             MediaTools.Core.Logging.AppLog.Warn("WinUI", RuntimeWarning);
@@ -358,7 +364,10 @@ namespace MediaTools.WinUI
                 else StartupTrace.Run("App.TrayApplicationIcon", () => CreateTray());
                 bool noStartHidden = Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--no-start-hidden", StringComparison.OrdinalIgnoreCase));
                 if (!noStartHidden && ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs()))
+                {
                     StartupTrace.Run("App.StartHidden", () => _window.AppWindow.Hide());
+                    _window.ScheduleTrayMemoryTrim("start-hidden");
+                }
                 if (Interlocked.Exchange(ref _activationPending, 0) != 0) ActivatePrimaryWindow();
                 LogStartup();
                 StartupTrace.Mark("App.OnLaunched.end");
@@ -488,6 +497,10 @@ namespace MediaTools.WinUI
         {
             StartupTrace.Mark("App.WindowClosed.begin");
             UpdateSystemColorSubscription(false);
+            try { MediaTools.Services.Resolve.Stage4DraftReader.ShutdownDecryptWorker(); }
+            catch (Exception error) { MediaTools.Core.Logging.AppLog.Warn("WinUI", "退出时关闭解密子进程失败。", error); }
+            try { MediaTools.Modules.Sorter.OrientationSortService.ReleaseIdleSharedSession(); }
+            catch (Exception error) { MediaTools.Core.Logging.AppLog.Warn("WinUI", "退出时释放共享方向会话失败。", error); }
             try { _installExitEvent?.Dispose(); } catch (ObjectDisposedException) { }
             _installExitEvent = null;
             _tray?.Dispose();
@@ -512,12 +525,19 @@ namespace MediaTools.WinUI
         private void WriteLog(string message) => MediaTools.Core.Logging.AppLog.Info("WinUI", message);
     }
 
-    // 临时启动探针：定位完成后按此前缀清理；不依赖设置、WinUI 资源或 AppLog。
+    // 收敛版启动诊断探针：日常启动不再每次新落一份 startup-*.log；
+    // 仅在显式开启（MEDIATOOLS_STARTUP_TRACE=1 / MEDIATOOLS_DIAGNOSTICS_DIRECTORY / 测试隔离）或发生故障时落盘。
     internal static class StartupTrace
     {
-        private const string Prefix = "[DEBUG-tid-xc-winui-startcrash-1129]";
+        private const string Prefix = "[StartupTrace]";
         private static readonly object Gate = new();
         private static string? _fileName;
+
+        private static bool ShouldWriteFile(bool isFailure)
+            => isFailure
+                || MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEDIATOOLS_DIAGNOSTICS_DIRECTORY"))
+                || string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_STARTUP_TRACE"), "1", StringComparison.Ordinal);
 
         internal static void Install()
         {
@@ -544,7 +564,10 @@ namespace MediaTools.WinUI
             Mark("App.static.handlers-ready");
         }
 
-        internal static void Mark(string stage) => Write(stage, null, null);
+        internal static void Mark(string stage)
+        {
+            if (ShouldWriteFile(isFailure: false)) Write(stage, null, null);
+        }
 
         internal static void Failure(string stage, Exception? error, string? detail = null) => Write(stage, error, detail);
 

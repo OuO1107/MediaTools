@@ -86,14 +86,14 @@ New-Item -ItemType Directory -Path (Split-Path -Parent $updateDst) -Force | Out-
 Copy-Item -LiteralPath (Join-Path $repoRoot 'winui/src/MediaTools.Services/Updates/Install-Update.ps1') -Destination $updateDst -Force
 
 # 4. Lite 完整性与纯净度门禁
-foreach ($name in 'MediaTools.WinUI.exe','MediaTools.WinUI.pri','MediaTools.WinUI.dll','MediaTools.BossKeyAgent.exe','MediaTools.BossKeyAgent.dll','MediaTools.BossKeyAgent.deps.json','MediaTools.BossKeyAgent.runtimeconfig.json','Microsoft.WindowsAppRuntime.Bootstrap.dll','Assets/MediaTools.ico','Pages/SettingsPage.xbf','Pages/LutSplitPage.xbf','素材工作台.exe','updates/Install-Update.ps1') {
+foreach ($name in 'MediaTools.WinUI.exe','MediaTools.WinUI.pri','MediaTools.WinUI.dll','MediaTools.BossKeyAgent.exe','MediaTools.BossKeyAgent.dll','MediaTools.BossKeyAgent.deps.json','MediaTools.BossKeyAgent.runtimeconfig.json','MediaTools.DecryptWorker.exe','MediaTools.DecryptWorker.dll','MediaTools.DecryptWorker.deps.json','MediaTools.DecryptWorker.runtimeconfig.json','Microsoft.WindowsAppRuntime.Bootstrap.dll','Assets/MediaTools.ico','Pages/SettingsPage.xbf','Pages/LutSplitPage.xbf','素材工作台.exe','updates/Install-Update.ps1') {
     if (-not (Test-Path -LiteralPath (Join-Path $stageDir $name) -PathType Leaf)) { throw "Lite 载荷缺少 $name" }
 }
 Assert-StudioPublishIntegrity -Path $stageDir
 $stageFiles = @(Get-ChildItem -LiteralPath $stageDir -Recurse -File)
 $bad = $stageFiles | Where-Object {
     $rel = Get-RelativePathCompat $stageDir $_.FullName
-    $rel -match '^(bosskey-agent|ffmpeg-shared|Assets/Models)/' -or
+    $rel -match '^(bosskey-agent|decrypt-worker|ffmpeg-shared|Assets/Models)/' -or
         $_.Name -match '^(coreclr|hostfxr|hostpolicy|System\.Private\.CoreLib|DirectML|DirectML\.Debug|onnxruntime|onnxruntime_providers_shared|avcodec-\d+|avformat-\d+|avutil-\d+|swscale-\d+|swresample-\d+)\.dll$|^(ffmpeg|ffprobe)\.exe$|^FFmpeg\.AutoGen|\.(onnx|pdb|lib|py)$|^safe-mode\.ini$'
 }
 if ($bad) { throw "Lite 载荷混入不应打包的文件：$(($bad | ForEach-Object { Get-RelativePathCompat $stageDir $_.FullName }) -join '、')" }

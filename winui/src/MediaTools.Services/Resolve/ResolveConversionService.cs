@@ -81,8 +81,11 @@ namespace MediaTools.Modules.Resolve
                     ReportProgress(progress, isCancelled, 20, "解密草稿（需要剪映 videoeditor.dll）...");
                     Directory.CreateDirectory(staging);
                     workingJson = Stage("_draft_content.decrypted.json");
-                    Stage4DraftReader.DecryptToFile(draftJson, workingJson,
-                        request.JianyingAppsDirectory, log, isCancelled);
+                    using (Stage4DraftReader.BeginDecryptBatch())
+                    {
+                        Stage4DraftReader.DecryptToFile(draftJson, workingJson,
+                            request.JianyingAppsDirectory, log, isCancelled);
+                    }
                 }
                 var summary = new ResolveConversionSummary {
                     Draft = draftJson, Decrypted = workingJson == draftJson ? draftJson : Published(workingJson)

@@ -49,6 +49,9 @@ public static class Stage4DraftReader
     /// <summary>单个草稿的明文缓存条数上限（每条通常一两百 KB）。</summary>
     private const int CacheLimit = 32;
 
+    /// <summary>明文内存缓存总字节预算上限（16 MiB UTF-16），防止超大草稿把内存撑到上百 MB。</summary>
+    public const long CacheMaxTotalBytes = 16L * 1024 * 1024;
+
     /// <summary>
     /// 草稿读取体积上限——<b>全应用唯一常量</b>。首页卡片、时间线预览、解密读取都走这一条，
     /// 原来 32MB / 64MB 两套上限让同一份草稿在两个页面得到不同结论。
@@ -64,6 +67,7 @@ public static class Stage4DraftReader
 
     private static readonly object CacheGate = new();
     private static readonly List<CacheEntry> Cache = new();
+    private static long _cacheTotalBytes;
     private static long _cacheGeneration;
 
     // 手动重扫只清该根下的预览，正在读的旧快照不得再写回。
@@ -74,15 +78,49 @@ public static class Stage4DraftReader
         lock (CacheGate)
         {
             _cacheGeneration++;
-            Cache.RemoveAll(item => item.Key.Equals(key, StringComparison.OrdinalIgnoreCase)
-                || item.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+            for (int i = Cache.Count - 1; i >= 0; i--)
+            {
+                if (Cache[i].Key.Equals(key, StringComparison.OrdinalIgnoreCase)
+                    || Cache[i].Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    _cacheTotalBytes = Math.Max(0, _cacheTotalBytes - Cache[i].ByteSize);
+                    Cache.RemoveAt(i);
+                }
+            }
         }
     }
+
+    /// <summary>清空草稿明文内存缓存（最小化到托盘内存修剪或自测隔离使用）。</summary>
+    public static void ClearCache()
+    {
+        lock (CacheGate)
+        {
+            _cacheGeneration++;
+            Cache.Clear();
+            _cacheTotalBytes = 0;
+        }
+    }
+
+    /// <summary>进入批量解密作用域：同一批共享短生命周期解密子进程，离开即刻退出回收原生内存。</summary>
+    public static IDisposable BeginDecryptBatch() => JianyingDecryptClient.BeginBatch();
+
+    /// <summary>立即关闭当前剪映解密子进程（应用退出或托盘内存修剪调用）。</summary>
+    public static void ShutdownDecryptWorker() => JianyingDecryptClient.ShutdownWorker();
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    internal static (int Count, long TotalBytes) CacheStats
+    {
+        get
+        {
+            lock (CacheGate) return (Cache.Count, _cacheTotalBytes);
+        }
+    }
+
     private static readonly object LocateGate = new();
     private static string[]? _components;
     private static string _preferred = "";
 
-    private sealed record CacheEntry(string Key, long Length, DateTime Modified, Stage4DraftText Value);
+    private sealed record CacheEntry(string Key, long Length, DateTime Modified, long ByteSize, Stage4DraftText Value);
 
     /// <summary>本机可用的剪映解密组件数量（0 表示没装剪映或组件不可用）。</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]   // 测试接缝：自测用它构造「本机没有解密组件」场景
@@ -117,9 +155,19 @@ public static class Stage4DraftReader
         lock (CacheGate)
         {
             generation = _cacheGeneration;
-            foreach (var entry in Cache)
+            for (int i = 0; i < Cache.Count; i++)
+            {
+                CacheEntry entry = Cache[i];
                 if (entry.Key == key && entry.Length == info.Length && entry.Modified == info.LastWriteTimeUtc)
+                {
+                    if (i > 0)
+                    {
+                        Cache.RemoveAt(i);
+                        Cache.Insert(0, entry);
+                    }
                     return entry.Value;
+                }
+            }
         }
 
         byte[] payload = File.ReadAllBytes(path);
@@ -135,12 +183,29 @@ public static class Stage4DraftReader
             value = new Stage4DraftText(text, true, component);
         }
 
-        lock (CacheGate)
+        long entryBytes = (long)value.Text.Length * sizeof(char);
+        if (entryBytes <= CacheMaxTotalBytes)
         {
-            if (generation != _cacheGeneration) return value;
-            Cache.RemoveAll(entry => entry.Key == key);
-            Cache.Insert(0, new CacheEntry(key, info.Length, info.LastWriteTimeUtc, value));
-            while (Cache.Count > CacheLimit) Cache.RemoveAt(Cache.Count - 1);
+            lock (CacheGate)
+            {
+                if (generation != _cacheGeneration) return value;
+                for (int i = Cache.Count - 1; i >= 0; i--)
+                {
+                    if (Cache[i].Key == key)
+                    {
+                        _cacheTotalBytes = Math.Max(0, _cacheTotalBytes - Cache[i].ByteSize);
+                        Cache.RemoveAt(i);
+                    }
+                }
+                Cache.Insert(0, new CacheEntry(key, info.Length, info.LastWriteTimeUtc, entryBytes, value));
+                _cacheTotalBytes += entryBytes;
+                while (Cache.Count > CacheLimit || (_cacheTotalBytes > CacheMaxTotalBytes && Cache.Count > 1))
+                {
+                    CacheEntry evicted = Cache[Cache.Count - 1];
+                    _cacheTotalBytes = Math.Max(0, _cacheTotalBytes - evicted.ByteSize);
+                    Cache.RemoveAt(Cache.Count - 1);
+                }
+            }
         }
         return value;
     }
@@ -161,14 +226,7 @@ public static class Stage4DraftReader
     }
 
     /// <summary>草稿是否加密（首字节不是 '{' / '['，也不是带 BOM 的这两种）。</summary>
-    public static bool LooksLikeJson(ReadOnlySpan<byte> payload)
-    {
-        int index = 0;
-        if (payload.Length >= 3 && payload[0] == 0xEF && payload[1] == 0xBB && payload[2] == 0xBF) index = 3;
-        while (index < payload.Length && (payload[index] == (byte)' ' || payload[index] == (byte)'\t'
-            || payload[index] == (byte)'\r' || payload[index] == (byte)'\n')) index++;
-        return index < payload.Length && (payload[index] == (byte)'{' || payload[index] == (byte)'[');
-    }
+    public static bool LooksLikeJson(ReadOnlySpan<byte> payload) => JianyingDecryptProtocol.LooksLikeJson(payload);
 
     internal static void DecryptToFile(string encryptedPath, string outputPath, string appsDirectory,
         Action<string>? log, Func<bool>? isCancelled)
@@ -229,36 +287,28 @@ public static class Stage4DraftReader
         foreach (string directory in OrderCandidates(candidates))
         {
             string name = new DirectoryInfo(directory).Name;
-            while (!System.Threading.Monitor.TryEnter(JianyingDecryptNative.SyncRoot, 100))
-                if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+            // 始终经短生命周期独立子进程（MediaTools.DecryptWorker.exe）调用 videoeditor.dll，
+            // 主进程永不加载剪映原生 DLL，彻底避免 400MB 模块常驻与 C++ std::string 堆泄漏。
             try
             {
-                // 注意：这里刻意不做「失败即永久拉黑」的负缓存。
-                // 某个组件在本次输入上解不出来，不代表它在另一份草稿上也解不出来
-                // （例如先把一段无效密文喂进来、后面才是真正的草稿）。加速靠
-                // OrderCandidates 的「已确认可用优先 + 旧版优先」，不靠拉黑。
-                try
+                if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+                JianyingDecryptAttempt attempt = JianyingDecryptClient.InvokeDecryptDetailed(directory, payload, isCancelled);
+                byte[] plain = attempt.Plaintext;
+                if (plain.Length > 0 && LooksLikeJson(plain))
                 {
-                    if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
-                    JianyingDecryptAttempt attempt = JianyingDecryptNative.InvokeDecryptDetailed(directory, payload);
-                    byte[] plain = attempt.Plaintext;
-                    if (plain.Length > 0 && LooksLikeJson(plain))
-                    {
-                        System.Threading.Volatile.Write(ref _preferred, directory);
-                        component = name;
-                        return Decode(plain);
-                    }
-                    reasons.Add(name + "：" + (plain.Length == 0
-                        ? $"返回空结果（双解密入口均拒绝外部进程：{attempt.Detail}）"
-                        : $"返回内容不是 JSON（{plain.Length} 字节，{attempt.Detail}）"));
+                    System.Threading.Volatile.Write(ref _preferred, directory);
+                    component = name;
+                    return Decode(plain);
                 }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception error)
-                {
-                    reasons.Add(name + "：" + error.Message);
-                }
+                reasons.Add(name + "：" + (plain.Length == 0
+                    ? $"返回空结果（双解密入口均拒绝外部进程：{attempt.Detail}）"
+                    : $"返回内容不是 JSON（{plain.Length} 字节，{attempt.Detail}）"));
             }
-            finally { System.Threading.Monitor.Exit(JianyingDecryptNative.SyncRoot); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception error)
+            {
+                reasons.Add(name + "：" + error.Message);
+            }
         }
 
         throw new Stage4DraftReadException(

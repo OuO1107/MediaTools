@@ -894,16 +894,39 @@ internal static class TimelineReworkSelfTest
         File.Copy(sample, copy, true);
 
         Stage4DraftText draft;
-        try { draft = Stage4DraftReader.Read(copy); }
-        catch (Stage4DraftReadException error)
+        Stage4DraftReader.ShutdownDecryptWorker();
+        Check(JianyingDecryptClient.ActiveWorkerProcessId == 0, "测试前解密子进程已处于关闭状态");
+        int spawnsBefore = JianyingDecryptClient.TotalSpawns;
+        using (Stage4DraftReader.BeginDecryptBatch())
         {
-            Console.WriteLine("真实加密样本解密失败：" + error.Message);
-            Check(false, "真实加密草稿自动解密成功");
-            return;
+            try { draft = Stage4DraftReader.Read(copy); }
+            catch (Stage4DraftReadException error)
+            {
+                Console.WriteLine("真实加密样本解密失败：" + error.Message);
+                Check(false, "真实加密草稿自动解密成功");
+                return;
+            }
         }
         Check(draft.Decrypted, "真实加密草稿走了解密通道");
         Check(draft.Text.TrimStart().StartsWith('{'), "真实加密草稿解出明文 JSON");
         Check(draft.Component.Length > 0, "解密组件版本已记录：" + draft.Component);
+        Check(JianyingDecryptClient.TotalSpawns == spawnsBefore + 1, "真实加密草稿经短生命周期独立子进程解密（TotalSpawns 精确 +1）");
+        Check(JianyingDecryptClient.ActiveWorkerProcessId == 0, "批量解密作用域退出后子进程已立即退出");
+        using (var currentProc = System.Diagnostics.Process.GetCurrentProcess())
+        {
+            bool loadedJianying = false;
+            foreach (System.Diagnostics.ProcessModule mod in currentProc.Modules)
+            {
+                string modName = mod.ModuleName ?? string.Empty;
+                if (modName.Equals("videoeditor.dll", StringComparison.OrdinalIgnoreCase)
+                    || modName.Equals("cccreator.dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    loadedJianying = true;
+                    break;
+                }
+            }
+            Check(!loadedJianying, "主进程未加载 videoeditor.dll / cccreator.dll（解密已彻底隔离）");
+        }
 
         Stage4Timeline timeline = Stage4Timeline.Read(copy);
         if (timeline.Error.Length > 0)
@@ -940,6 +963,47 @@ internal static class TimelineReworkSelfTest
         Check(card.Segments.Length > 0, "首页卡片画出真实片段条");
         Check(!card.Detail.Contains("暂不可读"), "首页卡片不再是「草稿预览暂不可读」");
         Console.WriteLine($"  首页卡片：{card.Detail} / 片段条 {card.Segments.Length}");
+
+        // P0-1 回归：HomePageSupport.ReadDrafts 命中本地 TimelineDraftCache 时不拉起解密子进程。
+        string homeRoot = Path.Combine(evidence, "首页缓存复用");
+        string draftDir = Path.Combine(homeRoot, "EncryptedDraft");
+        Directory.CreateDirectory(draftDir);
+        string homeCopy = Path.Combine(draftDir, "draft_content.json");
+        File.Copy(sample, homeCopy, true);
+        Check(TimelineDraftCache.TryStat(homeCopy, out long hLen, out long hTicks), "首页缓存回归样本 stat 成功");
+        var homeCache = new TimelineDraftCache(Path.Combine(evidence, "home-cache-reuse.json"));
+        var homeEntry = new DraftEntry
+        {
+            Title = "缓存命中样本",
+            JsonPath = homeCopy,
+            ProjectPath = draftDir,
+            OutputDirectory = draftDir,
+            Modified = File.GetLastWriteTime(homeCopy)
+        };
+        homeCache.SaveForRoot(homeRoot, new[] { TimelineDraftCache.BuildEntry(homeEntry, timeline, hLen, hTicks, null) });
+        int spawnsBeforeHome = JianyingDecryptClient.TotalSpawns;
+        HomeDraft[] homeDrafts = HomePageSupport.ReadDrafts(homeRoot, homeCache);
+        Check(homeDrafts.Length == 1 && homeDrafts[0].Entry.Title == "缓存命中样本" && homeDrafts[0].Detail.Contains("已解密"),
+            "首页 ReadDrafts 优先复用 TimelineDraftCache 返回解密摘要");
+        Check(JianyingDecryptClient.TotalSpawns == spawnsBeforeHome,
+            "首页 ReadDrafts 命中缓存时零解密子进程启动");
+
+        // P1-4 回归：Stage4DraftReader.Cache 受 CacheMaxTotalBytes 字节上限约束且可清空。
+        Stage4DraftReader.ClearCache();
+        Check(Stage4DraftReader.CacheStats == (0, 0), "Stage4DraftReader.ClearCache 清零缓存统计");
+        string budgetDir = Path.Combine(evidence, "缓存字节上限");
+        Directory.CreateDirectory(budgetDir);
+        string bigPayload = "{\"tracks\":[],\"pad\":\"" + new string('A', 3 * 1024 * 1024) + "\"}"; // ~3M chars = ~6 MiB UTF-16
+        for (int i = 0; i < 4; i++)
+        {
+            string p = Path.Combine(budgetDir, $"big_{i}.json");
+            File.WriteAllText(p, bigPayload);
+            _ = Stage4DraftReader.Read(p);
+        }
+        var (cachedCount, cachedBytes) = Stage4DraftReader.CacheStats;
+        Check(cachedBytes <= Stage4DraftReader.CacheMaxTotalBytes && cachedCount <= 2,
+            $"Stage4DraftReader.Cache 严格遵守 {Stage4DraftReader.CacheMaxTotalBytes / (1024 * 1024)} MiB 字节上限（当前 {cachedCount} 条 / {cachedBytes / (1024.0 * 1024.0):0.0} MiB）");
+        Stage4DraftReader.ClearCache();
     }
 
     /// <summary>先看草稿库根目录的 root_meta_info.json（记录了所有工程真实路径），再退回整目录搜索。</summary>

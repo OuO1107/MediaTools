@@ -34,6 +34,7 @@ namespace MediaTools.Modules.Sorter.Probing
 
         /// <summary>单个容器内最多遍历的元素个数，防畸形文件死循环。</summary>
         private const int MaxElementCount = 100000;
+        private static int _loggedProbeFailures;
 
         /// <summary>
         /// 尝试从容器头解析宽高与旋转。
@@ -68,9 +69,11 @@ namespace MediaTools.Modules.Sorter.Probing
                     return TryProbeAvi(stream, out result);
                 }
             }
-            catch (Exception)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidDataException or EndOfStreamException or OverflowException or IndexOutOfRangeException)
             {
-                // 文件被占用 / 权限不足 / 畸形内容 —— 一律回落 ffprobe，不抛给调用方
+                // 文件被占用 / 权限不足 / 畸形内容 —— 一律回落 ffprobe，抽样记日志便于排障不刷盘。
+                if (System.Threading.Interlocked.Increment(ref _loggedProbeFailures) <= 5)
+                    MediaTools.Core.Logging.AppLog.Warn("Sorter.Probe", $"容器头解析回落 ffprobe：{Path.GetFileName(path)}（{error.GetType().Name}: {error.Message}）");
                 result = new MediaProbeResult();
                 return false;
             }

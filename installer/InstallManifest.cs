@@ -468,7 +468,7 @@ namespace MediaTools.Installer
             string prefix = normalizedDir + Path.DirectorySeparatorChar;
             var found = new List<AppProcessInfo>();
             var unidentifiedAgents = new List<AppProcessInfo>();
-            foreach (string name in new[] { "MediaTools.WinUI", "MediaTools.BossKeyAgent" })
+            foreach (string name in new[] { "MediaTools.WinUI", "MediaTools.BossKeyAgent", "MediaTools.DecryptWorker" })
             {
                 foreach (Process proc in Process.GetProcessesByName(name))
                 {

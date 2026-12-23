@@ -10,7 +10,11 @@ namespace MediaTools.Services.Orientation;
 public sealed record KeyframeResult(int Width, int Height, byte[] Rgb, double TimestampSeconds,
     string Decoder, string RuntimeDirectory);
 
-/// <summary>定位 FFmpeg shared runtime；拒绝运行库缺失时自动启动 ffmpeg.exe。</summary>
+/// <summary>
+/// 定位 FFmpeg shared runtime；拒绝运行库缺失时自动启动 ffmpeg.exe。
+/// 条件编译说明：标准三件套安装包以 <c>MediaToolsLite=true</c> 构建，默认不编译本文件
+/// （对应 <c>#if MEDIATOOLS_BUNDLED_MEDIA</c> 分支），保留供完整版构建与全量自测验证使用。
+/// </summary>
 public sealed unsafe class FastKeyframeExtractor
 {
     private readonly string? _runtimeDirectory;

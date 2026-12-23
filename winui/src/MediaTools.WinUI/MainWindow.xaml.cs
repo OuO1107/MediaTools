@@ -41,6 +41,8 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private FirstFramePresenter? _firstFrame;
     private RenderPipelineDiagnostics? _renderDiagnostics;
     private long _navigationStarted;
+    private long _lastTrayTrimTick;
+    private bool _wasMinimized;
     private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, AssetParserNav, BossKeyNav, SettingsNav };
     private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopAssetParserNav, TopBossKeyNav };
     private event Action<string>? _themeModeChanged;
@@ -408,7 +410,13 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private void OnShellSizeChanged(object sender, SizeChangedEventArgs args) { UpdateLayout(); RequestSave(); }
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
-        if (_loaded) { SyncWindowCaptionState(); UpdateLayout(); RequestSave(); }
+        if (!_loaded) return;
+        SyncWindowCaptionState();
+        UpdateLayout();
+        RequestSave();
+        bool minimized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        if (minimized && !_wasMinimized) ScheduleTrayMemoryTrim("minimized");
+        _wasMinimized = minimized;
     }
 
     private void UpdateNavigationMode()
@@ -625,6 +633,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         {
             SaveShellPreferences();
             AppWindow.Hide();
+            ScheduleTrayMemoryTrim("close-to-tray");
             return;
         }
         CloseForExit();
@@ -783,6 +792,39 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         _firstFrame?.Dispose(); _firstFrame = null;
         _renderDiagnostics?.Dispose(); _renderDiagnostics = null;
     }
+    internal void ScheduleTrayMemoryTrim(string reason)
+    {
+        if (_isClosed || _draining) return;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        long previous = System.Threading.Interlocked.Read(ref _lastTrayTrimTick);
+        if (previous != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(previous, now) < TimeSpan.FromSeconds(15))
+            return;
+        if (System.Threading.Interlocked.CompareExchange(ref _lastTrayTrimTick, now, previous) != previous)
+            return;
+
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                using var process = System.Diagnostics.Process.GetCurrentProcess();
+                double beforeMb = process.WorkingSet64 / 1048576.0;
+                MediaTools.Services.Resolve.Stage4DraftReader.ClearCache();
+                MediaTools.Services.Resolve.Stage4DraftReader.ShutdownDecryptWorker();
+                MediaTools.Modules.Sorter.OrientationSortService.ReleaseIdleSharedSession();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+                SetProcessWorkingSetSize(process.Handle, (nint)(-1), (nint)(-1));
+                process.Refresh();
+                double afterMb = process.WorkingSet64 / 1048576.0;
+                MediaTools.Core.Logging.AppLog.Info("WinUI", $"托盘/最小化内存修剪（{reason}）：WS {beforeMb:0.0} MB → {afterMb:0.0} MB");
+            }
+            catch (Exception error)
+            {
+                MediaTools.Core.Logging.AppLog.Warn("WinUI", $"托盘/最小化内存修剪跳过（{reason}）：{error.Message}");
+            }
+        });
+    }
+
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetProcessWorkingSetSize(nint process, nint minimumWorkingSetSize, nint maximumWorkingSetSize);
 }

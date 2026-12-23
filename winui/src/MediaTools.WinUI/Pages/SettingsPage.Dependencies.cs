@@ -85,6 +85,7 @@ public sealed partial class SettingsPage
             catch (Exception error) { ShowError("工具路径迁移未保存：" + error.Message, "设置未保存"); }
         }
         RenderToolCards();
+        StudioMotion.Wire(ToolCardsHost);
     }
 
     private ToolCardView CreateToolCard(MediaToolDefinition tool)

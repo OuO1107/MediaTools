@@ -122,6 +122,71 @@ public sealed class TimelineDraftCache
         return envelope.Payload.Entries ?? (IReadOnlyList<TimelineDraftCacheEntry>)Array.Empty<TimelineDraftCacheEntry>();
     }
 
+    /// <summary>
+    /// 供首页等轻量入口复用时间线缓存：支持命中单根或包含该根的多根组合缓存（如 A|B），
+    /// 并返回缓存扫描时间与位于目标根目录下的条目子集，避免首页打开时绕过缓存重复扫描与解密。
+    /// </summary>
+    public IReadOnlyList<TimelineDraftCacheEntry> LoadMatchingEntries(
+        IEnumerable<string> rootPaths,
+        out DateTimeOffset? scannedAt,
+        out bool coversAllRequestedRoots)
+    {
+        scannedAt = null;
+        coversAllRequestedRoots = false;
+        string requestedKey = NormalizeRootsKey(rootPaths);
+        if (requestedKey.Length == 0) return Array.Empty<TimelineDraftCacheEntry>();
+
+        LocalCacheEnvelope<TimelineDraftCacheData>? envelope = _store.Load();
+        if (envelope?.Payload is null) return Array.Empty<TimelineDraftCacheEntry>();
+        List<TimelineDraftCacheEntry>? allEntries = envelope.Payload.Entries;
+        if (allEntries is null || allEntries.Count == 0) return Array.Empty<TimelineDraftCacheEntry>();
+
+        string cachedKey = NormalizeRoot(envelope.Payload.RootPath);
+        if (cachedKey.Length == 0) return Array.Empty<TimelineDraftCacheEntry>();
+
+        string[] requestedParts = requestedKey.Split('|', StringSplitOptions.RemoveEmptyEntries);
+        var cachedSet = new HashSet<string>(cachedKey.Split('|', StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
+
+        if (string.Equals(cachedKey, requestedKey, StringComparison.OrdinalIgnoreCase))
+        {
+            scannedAt = envelope.Payload.ScannedAt;
+            coversAllRequestedRoots = true;
+            return allEntries;
+        }
+
+        bool allCovered = true;
+        bool anyCovered = false;
+        foreach (string part in requestedParts)
+        {
+            if (cachedSet.Contains(part)) anyCovered = true;
+            else allCovered = false;
+        }
+        if (!anyCovered) return Array.Empty<TimelineDraftCacheEntry>();
+
+        var prefixes = new string[requestedParts.Length];
+        for (int i = 0; i < requestedParts.Length; i++)
+            prefixes[i] = requestedParts[i] + Path.DirectorySeparatorChar;
+
+        var matched = new List<TimelineDraftCacheEntry>();
+        foreach (TimelineDraftCacheEntry entry in allEntries)
+        {
+            if (string.IsNullOrWhiteSpace(entry.JsonPath)) continue;
+            string fullJson = NormalizeRoot(entry.JsonPath);
+            for (int i = 0; i < requestedParts.Length; i++)
+            {
+                if (fullJson.Equals(requestedParts[i], StringComparison.OrdinalIgnoreCase)
+                    || fullJson.StartsWith(prefixes[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    matched.Add(entry);
+                    break;
+                }
+            }
+        }
+        scannedAt = envelope.Payload.ScannedAt;
+        coversAllRequestedRoots = allCovered;
+        return matched;
+    }
+
     public bool SaveForRoot(string rootPath, IEnumerable<TimelineDraftCacheEntry> entries)
     {
         string normalized = NormalizeRoot(rootPath);

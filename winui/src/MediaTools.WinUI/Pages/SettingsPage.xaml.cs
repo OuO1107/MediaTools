@@ -28,7 +28,6 @@ namespace MediaTools.WinUI.Pages
         void IStudioRevealable.Reveal() => Reveal();
         private bool _updating = true;
         private bool _changingStartup;
-        private bool _choosingTool;
         private bool _bringToolsIntoView;
         private bool _updatingAccentControls;
         private bool _hasAccentPreview;
@@ -64,8 +63,6 @@ namespace MediaTools.WinUI.Pages
                 AutoUpdateToggle.IsEnabled = false;
                 StableChannel.IsEnabled = PrereleaseChannel.IsEnabled = false;
                 CheckUpdateButton.IsEnabled = OpenReleasesButton.IsEnabled = false;
-                OnnxModelPathBox.IsEnabled = false;
-                ManualTools.IsEnabled = false;
             }
             SettingsLocation.Text = _settings.FilePath ?? "本地设置目录不可用。";
             VersionText.Text = StudioVersionLabel.Compact(StudioUpdateCoordinator.CurrentVersion);
@@ -243,7 +240,6 @@ namespace MediaTools.WinUI.Pages
                 if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
                 {
                     DependencyStatus.Text = "隔离测试期间已停用工具探测";
-                    FfmpegPathText.Text = FfprobePathText.Text = OnnxModelPathBox.Text = string.Empty;
                 }
                 else if (refreshTools) RenderToolCards();
                 ShowAccentSettings(saved);
@@ -530,57 +526,6 @@ namespace MediaTools.WinUI.Pages
                 _ = ProbeGpuAccelerationAsync();
         }
 
-        private void OnOnnxModelPathLostFocus(object sender, RoutedEventArgs args) => SaveOnnxModelPath();
-
-        private void OnOnnxModelPathKeyDown(object sender, KeyRoutedEventArgs args)
-        {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { args.Handled = true; OnnxModelPathBox.Text = string.Empty; return; }
-            if (args.Key != VirtualKey.Enter) return;
-            args.Handled = true;
-            SaveOnnxModelPath();
-        }
-
-        private void SaveOnnxModelPath()
-        {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-            {
-                OnnxModelPathBox.Text = string.Empty;
-                return;
-            }
-            if (_updating || !_settings.CanSave) return;
-            string path = OnnxModelPathBox.Text.Trim();
-            if (path == _settings.Snapshot.OnnxModelPath) return;
-            if (path.Length > 0 && (!Path.IsPathFullyQualified(path) || !File.Exists(path)
-                || !Path.GetExtension(path).Equals(".onnx", StringComparison.OrdinalIgnoreCase)))
-            {
-                OnnxModelPathBox.Text = _settings.Snapshot.OnnxModelPath;
-                ShowError("模型路径无效，请选择现有的 .onnx 文件。", "方向识别模型未保存");
-                return;
-            }
-            if (SaveSettings(candidate => candidate.OnnxModelPath = path))
-                _ = ProbeGpuAccelerationAsync();
-        }
-
-        private async void OnChooseOnnxModel(object sender, RoutedEventArgs args)
-        {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-            if (_choosingTool) return;
-            _choosingTool = true;
-            try
-            {
-                var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
-                picker.FileTypeFilter.Add(".onnx");
-                var file = await picker.PickSingleFileAsync();
-                if (file is not null && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
-                {
-                    OnnxModelPathBox.Text = file.Path;
-                    SaveOnnxModelPath();
-                }
-            }
-            catch (Exception error) { ShowError(error.Message, "选择模型失败"); }
-            finally { _choosingTool = false; }
-        }
-
         private void OnStartMinimizedToggled(object sender, RoutedEventArgs args)
         {
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowSavedSettings(); return; }
@@ -688,58 +633,6 @@ namespace MediaTools.WinUI.Pages
             else if (refreshTools) RenderToolCards();
             return true;
         }
-
-        private void ShowTools(ToolOptions tools)
-        {
-            // 只查路径，不启动用户选择的程序。定位沿用转换页/旧版的共用实现。
-            ShowTool(tools.FfprobePath, ToolLocator.LocateFfprobe(tools, probeVersion: false), FfprobeStatus, FfprobePathText);
-            ShowTool(tools.FfmpegPath, ToolLocator.LocateFfmpeg(tools, probeVersion: false), FfmpegStatus, FfmpegPathText);
-        }
-
-        private static void ShowTool(string configured, ToolStatus found, TextBlock status, TextBlock path)
-        {
-            status.Text = found.Found ? "● OK" : "● 缺依赖";
-            status.Foreground = StudioMotion.Brush(status, found.Found ? "StudioSuccessBrush" : "StudioWarningBrush");
-            ToolTipService.SetToolTip(status, found.Found ? "已定位可执行文件" : found.Impact);
-            path.Text = found.Found ? found.Path : string.IsNullOrWhiteSpace(configured) ? "自动探测：未找到可执行文件" : configured;
-            if (found.Found && !string.IsNullOrWhiteSpace(configured)
-                && !string.Equals(configured, found.Path, StringComparison.OrdinalIgnoreCase))
-                path.Text = "指定路径不可用：" + configured + Environment.NewLine + "当前自动检测：" + found.Path;
-            ToolTipService.SetToolTip(path, path.Text);
-        }
-
-        private async void OnChooseTool(object sender, RoutedEventArgs args)
-        {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-            if (_choosingTool || !_settings.CanSave || sender is not Button button || button.Tag is not string tool) return;
-            _choosingTool = true;
-            button.IsEnabled = false;
-            try
-            {
-                var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
-                picker.FileTypeFilter.Add(".exe");
-                var file = await picker.PickSingleFileAsync();
-                if (file is not null) SaveToolPath(tool, file.Path);
-            }
-            catch (Exception error)
-            {
-                _app.ReportRuntimeFailure("选择工具文件失败。", error);
-                ShowError("选择工具文件失败，请重试。" + $"（0x{error.HResult:X8}）", "无法选择文件");
-            }
-            finally { _choosingTool = false; button.IsEnabled = true; }
-        }
-
-        private void OnResetTool(object sender, RoutedEventArgs args)
-        {
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-            if (sender is Button button && button.Tag is string tool) SaveToolPath(tool, string.Empty);
-        }
-
-        private void SaveToolPath(string tool, string path) => SaveSettings(candidate =>
-        {
-            if (tool == "ffprobe") candidate.Tools.FfprobePath = path;
-            else if (tool == "ffmpeg") candidate.Tools.FfmpegPath = path;
-        }, refreshTools: true);
 
         private void OnOpenLogsFolder(object sender, RoutedEventArgs args)
         {

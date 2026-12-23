@@ -570,7 +570,10 @@ public sealed class ParserDownloadManager : IDisposable
     private void Raise(ParserDownloadRequest request, ParserDownloadStatus status, double progress = -1, string? path = null, string? error = null)
     {
         try { Changed?.Invoke(this, new ParserDownloadUpdateEventArgs(request.EntryId, request.ItemId, status, progress, path, error)); }
-        catch { }
+        catch (Exception callbackError)
+        {
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"下载状态通知回调异常：{request.EntryId}/{request.ItemId}", callbackError);
+        }
     }
 
     private static void TryDelete(string path)

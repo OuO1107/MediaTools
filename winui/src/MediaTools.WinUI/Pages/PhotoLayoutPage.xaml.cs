@@ -80,6 +80,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     private BitmapImage? _watermarkBitmap;
     private int _watermarkPixelWidth;
     private int _watermarkPixelHeight;
+    private long _previewLoadGeneration;
 
     private enum DragKind { MovePhoto, PanImage, PanCanvas }
     private sealed record ExportFormatEntry(string Label, PhotoLayoutExportFormat Format);
@@ -187,6 +188,28 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             if (IsLoaded) _ = GuardAsync(LoadPageAsync);
         });
 
+    protected override void OnNavigatedFrom(NavigationEventArgs args)
+        => _faultBoundary.Run("离开照片拼版页释放缓存", () =>
+        {
+            CancelDrag();
+            if (_watermarkSaveTimer.IsRunning) SaveWatermarkState();
+            ReleaseDecodedBitmaps();
+            base.OnNavigatedFrom(args);
+        });
+
+    private void ReleaseDecodedBitmaps()
+    {
+        _previewLoadGeneration++;
+        foreach (PhotoVisual visual in _visuals.Values)
+            visual.Image.Source = null;
+        _watermarkBitmap = null;
+        if (WatermarkPreviewImage is not null) WatermarkPreviewImage.Source = null;
+        if (CanvasWatermarkTopImage is not null) CanvasWatermarkTopImage.Source = null;
+        if (CanvasWatermarkBottomImage is not null) CanvasWatermarkBottomImage.Source = null;
+        if (LandscapeStrip is not null) LandscapeStrip.Children.Clear();
+        if (PortraitStrip is not null) PortraitStrip.Children.Clear();
+    }
+
     private async Task LoadPageAsync()
     {
         string[]? paths = _pendingImport;
@@ -199,7 +222,11 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         if (paths is { Length: > 0 }) await ImportPathsAsync(paths);
         else if (AppPaths.IsTestIsolationEnabled && Photos.Count == 0 && TestPhotoFixture() is string fixture)
             await ImportPathsAsync([fixture]);
+        if (HasBoth && LandscapeStrip.Children.Count == 0 && PortraitStrip.Children.Count == 0)
+            UpdateDirections();
         await LoadPreviewsAsync();
+        if (_watermarkBitmap is null && !string.IsNullOrWhiteSpace(Watermark.SourcePath) && File.Exists(Watermark.SourcePath))
+            await RefreshWatermarkImageAsync();
         int missing = AllPhotos.Count(photo => !File.Exists(photo.SourcePath));
         if (missing > 0) Feedback.Text = $"有 {missing} 张原图找不到了，点击照片可重新定位。";
     }
@@ -715,8 +742,10 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private async Task LoadPreviewsAsync()
     {
+        long generation = _previewLoadGeneration;
         foreach (IPhotoLayoutTile photo in Photos.ToArray())
         {
+            if (generation != _previewLoadGeneration) return;
             if (!_visuals.TryGetValue(photo.Id, out PhotoVisual? visual) || visual.Image.Source is not null) continue;
             try
             {
@@ -727,13 +756,14 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
                 if (photo.PixelHeight > photo.PixelWidth) bitmap.DecodePixelHeight = Math.Min(limit, photo.PixelHeight);
                 else bitmap.DecodePixelWidth = Math.Min(limit, photo.PixelWidth);
                 await bitmap.SetSourceAsync(stream);
-                if (_visuals.GetValueOrDefault(photo.Id) != visual) continue;
+                if (generation != _previewLoadGeneration || _visuals.GetValueOrDefault(photo.Id) != visual) continue;
                 visual.Image.Source = bitmap;
                 visual.Missing.Visibility = Visibility.Collapsed;
                 RenderPhoto(photo);
             }
             catch (Exception error)
             {
+                if (generation != _previewLoadGeneration) return;
                 visual.Missing.Visibility = Visibility.Visible;
                 MediaTools.Core.Logging.AppLog.Warn("照片拼版", $"预览读取失败：{photo.SourcePath} 原因={error.Message}");
             }
@@ -1085,6 +1115,7 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
 
     private async Task RefreshWatermarkImageAsync()
     {
+        long generation = _previewLoadGeneration;
         string path = Watermark.SourcePath;
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
@@ -1101,7 +1132,8 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             using var stream = await file.OpenReadAsync();
             var bitmap = new BitmapImage();
             await bitmap.SetSourceAsync(stream);
-            if (!string.Equals(path, Watermark.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
+            if (generation != _previewLoadGeneration
+                || !string.Equals(path, Watermark.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
             _watermarkBitmap = bitmap;
             _watermarkPixelWidth = width;
             _watermarkPixelHeight = height;
@@ -1109,7 +1141,8 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
         }
         catch (Exception error)
         {
-            if (!string.Equals(path, Watermark.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
+            if (generation != _previewLoadGeneration
+                || !string.Equals(path, Watermark.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
             _watermarkBitmap = null;
             _watermarkPixelWidth = _watermarkPixelHeight = 0;
             UpdateWatermarkPreview();

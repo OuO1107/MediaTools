@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using MediaTools.Services.Lut;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -1162,6 +1163,8 @@ public sealed partial class LutSplitPage
     }
 
     private int _libraryVersion;
+    private readonly LutDirectoryCache _lutDirectoryCache = new();
+    private string _activeLutCacheFolder = string.Empty;
     private Dictionary<string, int> _cubeGridSizes = new(StringComparer.OrdinalIgnoreCase);
 
     private async Task<bool> RefreshSiblingCubesAsync(string activePath)
@@ -1176,8 +1179,41 @@ public sealed partial class LutSplitPage
         if (!string.IsNullOrWhiteSpace(activePath)) extras.Add(activePath);
         extras.AddRange(_settings.Snapshot.Workspace.FavoriteLuts);
         extras.AddRange(_recentCubes);
-        var library = await Task.Run(() => ReadCubeDirectory(folder, activePath, builtInDir, extras));
+
+        // 缓存优先：命中同一 LUT 文件夹库缓存时先毫秒级渲染切换清单，后台再差量校验刷新。
+        string normalizedFolder = LutDirectoryCache.NormalizeRoot(folder);
+        IReadOnlyList<LutDirectoryCacheEntry> cachedEntries = Array.Empty<LutDirectoryCacheEntry>();
+        bool folderAllowed = !string.IsNullOrWhiteSpace(normalizedFolder)
+            && (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(normalizedFolder));
+        if (folderAllowed)
+        {
+            cachedEntries = _lutDirectoryCache.LoadForRoot(normalizedFolder);
+            if (cachedEntries.Count > 0 && (_siblingCubes.Count == 0
+                || !string.Equals(_activeLutCacheFolder, normalizedFolder, StringComparison.OrdinalIgnoreCase)))
+            {
+                _activeLutCacheFolder = normalizedFolder;
+                _siblingCubes.Clear();
+                var cachedSizes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (LutDirectoryCacheEntry item in cachedEntries)
+                {
+                    if (string.IsNullOrWhiteSpace(item.Path)) continue;
+                    _siblingCubes.Add(item.Path);
+                    if (item.GridSize > 0) cachedSizes[item.Path] = item.GridSize;
+                }
+                _cubeGridSizes = cachedSizes;
+                RebuildSwitchItems(activePath, hasLibrary: true);
+                UpdateControls();
+            }
+        }
+
+        var cacheSnapshot = new Dictionary<string, LutDirectoryCacheEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (LutDirectoryCacheEntry item in cachedEntries)
+            if (!string.IsNullOrWhiteSpace(item.Path))
+                cacheSnapshot[item.Path] = item;
+
+        var library = await Task.Run(() => ReadCubeDirectory(folder, activePath, builtInDir, extras, cacheSnapshot, _lutDirectoryCache));
         if (!_active || Shutdown.IsCancellationRequested || version != _libraryVersion || navigation != _navigationVersion) return false;
+        _activeLutCacheFolder = library.HasLibrary ? normalizedFolder : string.Empty;
         _siblingCubes.Clear();
         _siblingCubes.AddRange(library.Files);
         _cubeGridSizes = library.GridSizes;
@@ -1207,7 +1243,12 @@ public sealed partial class LutSplitPage
     }
 
     private static (List<string> Files, bool HasLibrary, Dictionary<string, int> GridSizes) ReadCubeDirectory(
-        string folder, string activePath, string builtInDir, IReadOnlyList<string> extraPaths)
+        string folder,
+        string activePath,
+        string builtInDir,
+        IReadOnlyList<string> extraPaths,
+        IReadOnlyDictionary<string, LutDirectoryCacheEntry>? cacheSnapshot = null,
+        LutDirectoryCache? cacheStore = null)
     {
         var files = new List<string>();
         var sizes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -1241,9 +1282,32 @@ public sealed partial class LutSplitPage
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
 
+        List<LutDirectoryCacheEntry>? nextCache = hasLibrary && cacheStore is not null
+            ? new List<LutDirectoryCacheEntry>(files.Count)
+            : null;
         foreach (string file in files)
-            if (!sizes.ContainsKey(file))
-                sizes[file] = ResolveCubeGridSize(file, builtInDir);
+        {
+            int gridSize = 0;
+            bool statOk = LutDirectoryCache.TryStat(file, out long fileLen, out long mtimeTicks);
+            if (statOk && cacheSnapshot is not null
+                && cacheSnapshot.TryGetValue(file, out LutDirectoryCacheEntry? cached)
+                && LutDirectoryCache.MatchesFile(cached, fileLen, mtimeTicks)
+                && cached.GridSize > 0)
+            {
+                gridSize = cached.GridSize;
+            }
+            else
+            {
+                gridSize = ResolveCubeGridSize(file, builtInDir);
+            }
+            if (!sizes.ContainsKey(file)) sizes[file] = gridSize;
+            if (nextCache is not null && statOk)
+                nextCache.Add(new LutDirectoryCacheEntry(file, fileLen, mtimeTicks, gridSize));
+        }
+
+        if (nextCache is not null)
+            cacheStore!.SaveForRoot(folder, nextCache);
+
         foreach (string extra in extraPaths)
             if (!string.IsNullOrWhiteSpace(extra) && !sizes.ContainsKey(extra))
                 sizes[extra] = ResolveCubeGridSize(extra, builtInDir);

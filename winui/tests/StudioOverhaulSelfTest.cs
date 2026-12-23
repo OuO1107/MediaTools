@@ -528,5 +528,57 @@ internal static class StudioOverhaulSelfTest
         OrientationPrediction forced = OnnxOrientationClassifier.Vote(first, second, third, forceVote: true);
         Check(skipped.Decision == OrientationDecision.Horizontal && skipped.Confidence == 0.94, "无冲突且首帧高置信度保留单帧结论");
         Check(forced.Decision == OrientationDecision.Review && forced.Confidence < 0.70, "forceVote=true 强制三帧加权投票并检出冲突");
+
+        // P1-3 回归：共享 ONNX 会话闲置超时配置与立即释放入口。
+        Check(MediaTools.Modules.Sorter.OrientationContentAnalyzer.SharedSessionIdleTimeout >= TimeSpan.FromMinutes(2)
+            && MediaTools.Modules.Sorter.OrientationContentAnalyzer.SharedSessionIdleTimeout <= TimeSpan.FromMinutes(5),
+            "共享 ONNX 会话默认闲置释放时长位于 2–5 分钟区间");
+        MediaTools.Modules.Sorter.OrientationSortService.ReleaseIdleSharedSession();
+        Check(!MediaTools.Modules.Sorter.OrientationContentAnalyzer.HasActiveSharedSession,
+            "ReleaseIdleSharedSession 后共享 ONNX 会话状态为未驻留");
+
+        // v1.0.103 关键改动接线核验（P1-4 / P2 / 动效手感 / 登录主页按钮 / 死代码清理 / 红字补齐）。
+        DirectoryInfo? repoDir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (repoDir is not null && !File.Exists(Path.Combine(repoDir.FullName, "winui", "MediaTools.WinUI.sln")))
+            repoDir = repoDir.Parent;
+        if (repoDir is not null)
+        {
+            string winui = Path.Combine(repoDir.FullName, "winui", "src", "MediaTools.WinUI");
+            string photoSrc = File.ReadAllText(Path.Combine(winui, "Pages", "PhotoLayoutPage.xaml.cs"));
+            Check(photoSrc.Contains("override void OnNavigatedFrom", StringComparison.Ordinal)
+                && photoSrc.Contains("ReleaseDecodedBitmaps", StringComparison.Ordinal),
+                "PhotoLayoutPage 离页释放解码图已接线");
+            string settingsStudioSrc = File.ReadAllText(Path.Combine(winui, "Pages", "SettingsPage.Studio.cs"));
+            Check(settingsStudioSrc.Contains("ValidateModelLightweight", StringComparison.Ordinal)
+                && !settingsStudioSrc.Contains("new OnnxOrientationClassifier(", StringComparison.Ordinal),
+                "设置页模型校验已轻量化，不再拉起 DirectML");
+            string settingsXamlSrc = File.ReadAllText(Path.Combine(winui, "Pages", "SettingsPage.xaml"));
+            Check(!settingsXamlSrc.Contains("x:Name=\"ManualTools\"", StringComparison.Ordinal),
+                "永久隐藏死代码 ManualTools XAML 已清理");
+            string mainWindowSrc = File.ReadAllText(Path.Combine(winui, "MainWindow.xaml.cs"));
+            Check(mainWindowSrc.Contains("ScheduleTrayMemoryTrim", StringComparison.Ordinal)
+                && mainWindowSrc.Contains("SetProcessWorkingSetSize", StringComparison.Ordinal),
+                "最小化/托盘内存修剪已接线");
+            string visualsSrc = File.ReadAllText(Path.Combine(winui, "MainWindow.Visuals.cs"));
+            Check(visualsSrc.Contains("AttachHomeTileMotion", StringComparison.Ordinal)
+                && visualsSrc.Contains("AttachFlowPillMotion", StringComparison.Ordinal)
+                && visualsSrc.Contains("WireSlider", StringComparison.Ordinal)
+                && visualsSrc.Contains("WireToggleSwitch", StringComparison.Ordinal),
+                "主页卡片、按钮、滑块、开关统一动效手感已接线");
+            string homeSrc = File.ReadAllText(Path.Combine(winui, "Pages", "HomePage.xaml.cs"));
+            Check(homeSrc.Contains("WatermarkTile, ParserTile, BossTile", StringComparison.Ordinal)
+                && homeSrc.Contains("AttachHomeTileMotion(ParserTile", StringComparison.Ordinal),
+                "主页 Reveal 与 8 卡悬浮/按压动效全覆盖");
+            string parserDialogSrc = File.ReadAllText(Path.Combine(winui, "Pages", "ParserAccountDialog.cs"));
+            Check(parserDialogSrc.Contains("打开网站主页", StringComparison.Ordinal)
+                && parserDialogSrc.Contains("ParserAccountOpenHomePageButton", StringComparison.Ordinal)
+                && parserDialogSrc.Contains("client.HomePageUri", StringComparison.Ordinal),
+                "解析页登录弹框包含打开网站主页按钮");
+            string lutPageSrc = File.ReadAllText(Path.Combine(winui, "Pages", "LutSplitPage.xaml.cs"));
+            Check(lutPageSrc.Contains("SetPreviewBackendStatus", StringComparison.Ordinal)
+                && lutPageSrc.Contains("StudioErrorBrush", StringComparison.Ordinal)
+                && lutPageSrc.Contains("MediaToolPrompt.EnsureAsync(XamlRoot, _settings, \"ffmpeg\")", StringComparison.Ordinal),
+                "分离 LUT 页 MPV 不可用标红与切 FFmpeg 即时 Ensure 检查已补齐");
+        }
     }
 }

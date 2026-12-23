@@ -27,24 +27,22 @@
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="TileRoot" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
-              <Border.RenderTransform><TranslateTransform x:Name="TileShift" Y="0" /></Border.RenderTransform>
               <VisualStateManager.VisualStateGroups>
                 <VisualStateGroup x:Name="CommonStates">
                   <VisualStateGroup.Transitions>
-                    <VisualTransition GeneratedDuration="0:0:0.12" />
+                    <VisualTransition GeneratedDuration="0:0:0.18" />
                   </VisualStateGroup.Transitions>
                   <VisualState x:Name="Normal" />
                   <VisualState x:Name="PointerOver">
                     <VisualState.Setters>
-                      <Setter Target="TileRoot.Background" Value="{ThemeResource StudioButtonSurfaceBrush}" />
-                      <Setter Target="TileRoot.BorderBrush" Value="{ThemeResource StudioButtonHoverBevelBorderBrush}" />
+                      <Setter Target="TileRoot.Background" Value="{ThemeResource StudioButtonHoverSurfaceBrush}" />
+                      <Setter Target="TileRoot.BorderBrush" Value="{ThemeResource StudioAccentBorderBrush}" />
                     </VisualState.Setters>
                   </VisualState>
                   <VisualState x:Name="Pressed">
                     <VisualState.Setters>
                       <Setter Target="TileRoot.Background" Value="{ThemeResource StudioButtonPressedSurfaceBrush}" />
-                      <Setter Target="TileRoot.BorderBrush" Value="{ThemeResource StudioButtonPressedBevelBorderBrush}" />
-                      <Setter Target="TileShift.Y" Value="1" />
+                      <Setter Target="TileRoot.BorderBrush" Value="{ThemeResource StudioAccentBrush}" />
                     </VisualState.Setters>
                   </VisualState>
                   <VisualState x:Name="Disabled">

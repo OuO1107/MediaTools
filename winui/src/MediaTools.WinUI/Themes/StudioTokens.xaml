@@ -125,11 +125,11 @@
       <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#FFD4D4D8" />
       <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#FFD4D4D8" />
       <SolidColorBrush x:Key="SliderTrackValueFill" Color="#FF09090B" />
-      <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#FF27272A" />
-      <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#FF09090B" />
+      <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="{ThemeResource SystemAccentColor}" />
+      <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="{ThemeResource SystemAccentColor}" />
       <SolidColorBrush x:Key="SliderThumbBackground" Color="#FF09090B" />
-      <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FF27272A" />
-      <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FF09090B" />
+      <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="{ThemeResource SystemAccentColor}" />
+      <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="{ThemeResource SystemAccentColor}" />
       <!-- 显式覆盖 InfoBar 各级别底色与文字色，防止运行时深浅切主题残留深色棕底导致浅色模式不可读 -->
       <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="#FFF4F6FA" />
       <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="#FFFFF8E6" />
@@ -289,11 +289,11 @@
       <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#FF32323B" />
       <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#FF32323B" />
       <SolidColorBrush x:Key="SliderTrackValueFill" Color="#FFFAFAFA" />
-      <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#FFE4E4E7" />
-      <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#FFFAFAFA" />
+      <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="{ThemeResource SystemAccentColor}" />
+      <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="{ThemeResource SystemAccentColor}" />
       <SolidColorBrush x:Key="SliderThumbBackground" Color="#FFFAFAFA" />
-      <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFE4E4E7" />
-      <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FFFAFAFA" />
+      <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="{ThemeResource SystemAccentColor}" />
+      <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="{ThemeResource SystemAccentColor}" />
       <!-- 深色模式 InfoBar 令牌：保持柔和深色底 + 高可读浅字 -->
       <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="#FF181A22" />
       <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="#FF292112" />
@@ -521,9 +521,11 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Border x:Name="RootBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
-            <Border.RenderTransform><TranslateTransform x:Name="PressShift" Y="0" /></Border.RenderTransform>
             <VisualStateManager.VisualStateGroups>
               <VisualStateGroup x:Name="CommonStates">
+                <VisualStateGroup.Transitions>
+                  <VisualTransition GeneratedDuration="0:0:0.14" />
+                </VisualStateGroup.Transitions>
                 <VisualState x:Name="Normal" />
                 <VisualState x:Name="PointerOver">
                   <VisualState.Setters>
@@ -533,7 +535,6 @@
                 <VisualState x:Name="Pressed">
                   <VisualState.Setters>
                     <Setter Target="RootBorder.Background" Value="{ThemeResource StudioPrimaryPressedSurfaceBrush}" />
-                    <Setter Target="PressShift.Y" Value="1" />
                   </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="Disabled">
@@ -575,9 +576,11 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Border x:Name="RootBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
-            <Border.RenderTransform><TranslateTransform x:Name="PressShift" Y="0" /></Border.RenderTransform>
             <VisualStateManager.VisualStateGroups>
               <VisualStateGroup x:Name="CommonStates">
+                <VisualStateGroup.Transitions>
+                  <VisualTransition GeneratedDuration="0:0:0.14" />
+                </VisualStateGroup.Transitions>
                 <VisualState x:Name="Normal" />
                 <VisualState x:Name="PointerOver">
                   <VisualState.Setters>
@@ -589,7 +592,6 @@
                   <VisualState.Setters>
                     <Setter Target="RootBorder.Background" Value="{ThemeResource StudioButtonPressedSurfaceBrush}" />
                     <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioButtonPressedBevelBorderBrush}" />
-                    <Setter Target="PressShift.Y" Value="1" />
                   </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="Disabled">
@@ -784,7 +786,12 @@
                     <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                   </VisualState.Setters>
                 </VisualState>
-                <VisualState x:Name="Pressed" />
+                <VisualState x:Name="Pressed">
+                  <VisualState.Setters>
+                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioPressedBrush}" />
+                    <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
                 <VisualState x:Name="Disabled">
                   <VisualState.Setters><Setter Target="SegBg.Opacity" Value="0.38" /></VisualState.Setters>
                 </VisualState>
