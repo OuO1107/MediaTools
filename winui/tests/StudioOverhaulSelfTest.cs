@@ -579,6 +579,46 @@ internal static class StudioOverhaulSelfTest
                 && lutPageSrc.Contains("StudioErrorBrush", StringComparison.Ordinal)
                 && lutPageSrc.Contains("MediaToolPrompt.EnsureAsync(XamlRoot, _settings, \"ffmpeg\")", StringComparison.Ordinal),
                 "分离 LUT 页 MPV 不可用标红与切 FFmpeg 即时 Ensure 检查已补齐");
+
+            // v1.0.104 界面沉浸化大单接线核验（全应用无黑框媒体舞台 / LUT 沉浸画幅 / 扫描重构与并发飞入 / 首页层次与全局切页过渡）。
+            string tokensXaml = File.ReadAllText(Path.Combine(winui, "Themes", "StudioTokens.xaml"));
+            Check(tokensXaml.Contains("x:Key=\"StudioMediaStageBrush\"", StringComparison.Ordinal)
+                && tokensXaml.Contains("x:Key=\"StudioMediaFrameRimBrush\"", StringComparison.Ordinal)
+                && tokensXaml.Contains("x:Key=\"StudioMediaEmptyBorderBrush\"", StringComparison.Ordinal)
+                && tokensXaml.Contains("x:Key=\"StudioHomeTileHoverSurfaceBrush\"", StringComparison.Ordinal)
+                && !tokensXaml.Contains("Color=\"#FF0E0E12\"", StringComparison.Ordinal),
+                "StudioTokens 定义沉浸媒体舞台与浅色明亮卡片悬停令牌，移除浅色黑框 #FF0E0E12");
+
+            string lutXaml = File.ReadAllText(Path.Combine(winui, "Pages", "LutSplitPage.xaml"));
+            string lutStudio = File.ReadAllText(Path.Combine(winui, "Pages", "LutSplitPage.Studio.cs"));
+            string watermarkXaml = File.ReadAllText(Path.Combine(winui, "Pages", "WatermarkPage.xaml"));
+            string photoXaml = File.ReadAllText(Path.Combine(winui, "Pages", "PhotoLayoutPage.xaml"));
+            Check(!lutXaml.Contains("StudioDarkroomBrush", StringComparison.Ordinal)
+                && !watermarkXaml.Contains("StudioDarkroomBrush", StringComparison.Ordinal)
+                && !photoXaml.Contains("StudioDarkroomBrush", StringComparison.Ordinal)
+                && lutXaml.Contains("StudioMediaStageBrush", StringComparison.Ordinal)
+                && lutXaml.Contains("x:Name=\"MediaFrameHost\"", StringComparison.Ordinal)
+                && lutXaml.Contains("x:Name=\"MediaFrameRim\"", StringComparison.Ordinal)
+                && lutStudio.Contains("MediaFrameRim.Visibility = Visibility.Visible", StringComparison.Ordinal),
+                "LUT / 水印 / 拼版三页预览框全部去除黑框，改用沉浸舞台与贴合画幅细边");
+
+            string blocksCanvasSrc = File.ReadAllText(Path.Combine(winui, "Win2D", "CategoryBlocksCanvas.cs"));
+            string sorterCodeSrc = File.ReadAllText(Path.Combine(winui, "Pages", "SorterPage.xaml.cs"));
+            Check(blocksCanvasSrc.Contains("SorterFlightEngine", StringComparison.Ordinal)
+                && blocksCanvasSrc.Contains("DrawTopScanFilament", StringComparison.Ordinal)
+                && !blocksCanvasSrc.Contains("new Rect(0, scanY, width, 80)", StringComparison.Ordinal)
+                && sorterCodeSrc.Contains("BeginLiveActivity(", StringComparison.Ordinal)
+                && sorterCodeSrc.Contains("FlushFeedbackFlights(", StringComparison.Ordinal),
+                "素材整理画布已移除旧全屏大光柱，接入温和扫描细丝与并发飞入分类区");
+
+            string homeXaml = File.ReadAllText(Path.Combine(winui, "Pages", "HomePage.xaml"));
+            string mainXaml = File.ReadAllText(Path.Combine(winui, "MainWindow.xaml"));
+            Check(homeXaml.Contains("StudioHomeTileHoverSurfaceBrush", StringComparison.Ordinal)
+                && homeXaml.Contains("解析并下载素材", StringComparison.Ordinal)
+                && mainXaml.Contains("Frame.ContentTransitions", StringComparison.Ordinal)
+                && visualsSrc.Contains("AnimatePageTransition(", StringComparison.Ordinal)
+                && !mainWindowSrc.Contains("new EntranceNavigationTransitionInfo()", StringComparison.Ordinal),
+                "首页卡片浅色明亮层次、解析卡标题与全局单源页面过渡已收口");
         }
     }
 }

@@ -2,10 +2,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using System.Threading.Tasks;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Sorter;
 using MediaTools.WinUI.Pages;
+using MediaTools.WinUI.Win2D;
 
 internal static class SorterPageSupportSelfTest
 {
@@ -177,7 +180,108 @@ internal static class SorterPageSupportSelfTest
         feedback.Log(new string('长', 100000));
         Require(feedback.DescribeLog().Length < 30000, "单条日志也要设上限");
 
+        RunFlightFeedbackAndEngineTests();
+
         Console.WriteLine("PASS_SORTER_PAGE_SUPPORT checks=" + _checks);
         Console.WriteLine("只验证真实展示/反馈代码；未执行整理或撤销文件操作，未运行 WinUI。");
+    }
+
+    private static void RunFlightFeedbackAndEngineTests()
+    {
+        // 1. SorterFeedback 增量排空：直接按方向识别走 identify，按后缀或复用扫描走 copy
+        var dirFb = new SorterFeedback();
+        dirFb.ReportProgress(new SortProgress { Stage = "identify", CompletedSlot = 0, TotalPlanned = 12, Percent = 8, IsBatchProgress = true });
+        dirFb.ReportProgress(new SortProgress { Stage = "identify", CompletedSlot = 1, TotalPlanned = 12, Percent = 16, IsBatchProgress = true });
+        dirFb.ReportProgress(new SortProgress { Stage = "identify", CompletedSlot = 0, TotalPlanned = 12, Percent = 25, IsBatchProgress = true });
+        dirFb.ReportProgress(new SortProgress { Stage = "identify", CompletedSlot = 4, TotalPlanned = 12, Percent = 33, IsBatchProgress = true });
+        // 原已在待确认的项在 copy 阶段复报 (PreviousSlot=4, CompletedSlot=4) 不得重复计数
+        dirFb.ReportProgress(new SortProgress { Stage = "copy", CompletedSlot = 4, PreviousSlot = 4, TotalPlanned = 12, Percent = 42, IsBatchProgress = true });
+        // 原为横版在 copy 阶段失败新转入待确认 (PreviousSlot=0, CompletedSlot=4) 应补发一次
+        dirFb.ReportProgress(new SortProgress { Stage = "copy", CompletedSlot = 4, PreviousSlot = 0, TotalPlanned = 12, Percent = 50, IsBatchProgress = true });
+        // report 阶段的 TotalPlanned=1 不得覆盖真实待处理总数 12
+        dirFb.ReportProgress(new SortProgress { Stage = "report", TotalPlanned = 1, Percent = 98, IsBatchProgress = true });
+        SorterFlightBatch dirBatch = dirFb.TakeFlightBatch(preferCopyStage: false);
+        Require(dirBatch.HasDeltas && dirBatch.Deltas[0] == 2 && dirBatch.Deltas[1] == 1 && dirBatch.Deltas[4] == 2 && dirBatch.TotalPlanned == 12,
+            "直接按方向模式不重复计入原待确认项、正确补发新转入待确认项且 report 阶段不覆盖总文件数");
+        Require(!dirFb.TakeFlightBatch(preferCopyStage: false).HasDeltas, "增量排空后不再重复发射");
+
+        // 复用预扫描时(preferCopyStage=true)，copy 阶段保留全部待确认项计数
+        var reuseFb = new SorterFeedback();
+        reuseFb.ReportProgress(new SortProgress { Stage = "copy", CompletedSlot = 0, PreviousSlot = 0, TotalPlanned = 5, Percent = 40, IsBatchProgress = true });
+        reuseFb.ReportProgress(new SortProgress { Stage = "copy", CompletedSlot = 4, PreviousSlot = 4, TotalPlanned = 5, Percent = 60, IsBatchProgress = true });
+        SorterFlightBatch reuseBatch = reuseFb.TakeFlightBatch(preferCopyStage: true);
+        Require(reuseBatch.HasDeltas && reuseBatch.Deltas[0] == 1 && reuseBatch.Deltas[4] == 1 && reuseBatch.TotalPlanned == 5,
+            "复用预扫描走 copy 阶段时完整保留全部待确认项");
+
+        var extFb = new SorterFeedback();
+        extFb.ReportProgress(new SortProgress { Stage = "copy", CompletedDeltas = new[] { 3, 0, 0, 2, 0 }, TotalPlanned = 50, Percent = 10, IsBatchProgress = true });
+        SorterFlightBatch extBatch = extFb.TakeFlightBatch(preferCopyStage: true);
+        Require(extBatch.HasDeltas && extBatch.Deltas[0] == 3 && extBatch.Deltas[3] == 2 && extBatch.TotalPlanned == 50,
+            "按后缀模式正确排空节流周期内的 CompletedDeltas");
+
+        // 2. SorterFlightEngine：单项飞入 + 并发多类同时飞入 + 轨迹起终点校验
+        var engine = new SorterFlightEngine();
+        static (Vector2 Start, Vector2 Control, Vector2 Target) FakePath(CategoryBlockKind kind, int cursor, int batch)
+        {
+            var start = new Vector2(200 + (cursor % 5) * 20, 40);
+            var target = new Vector2(80 + (int)kind * 110, 260);
+            var control = new Vector2((start.X + target.X) * 0.5f, 120);
+            return (start, control, target);
+        }
+
+        engine.EnqueueDeltas(new[] { 1, 0, 0, 0, 0 }, nowMs: 100, animationsEnabled: true, FakePath);
+        Require(engine.ActiveFlights.Count == 1 && engine.ActiveFlights[0].Kind == CategoryBlockKind.Horizontal && engine.ActiveFlights[0].Weight == 1,
+            "单个横版完成时发射 1 个横版块");
+        Require(engine.InFlightCount(0) == 1 && engine.SettledCount(0) == 0, "在途未着陆前计入 InFlight");
+
+        SorterFlightEngine.Evaluate(engine.ActiveFlights[0], 100, out Vector2 p0, out _, out float op0, out _);
+        SorterFlightEngine.Evaluate(engine.ActiveFlights[0], 280, out Vector2 pMid, out float scMid, out float opMid, out _);
+        SorterFlightEngine.Evaluate(engine.ActiveFlights[0], 100 + engine.ActiveFlights[0].DurationMs, out Vector2 pEnd, out float scEnd, out float opEnd, out float rotEnd);
+        Require(Vector2.Distance(p0, engine.ActiveFlights[0].Start) < 0.01f && op0 == 0f, "起飞初帧位于起点");
+        Require(opMid == 1f && scMid >= 0.84f && scMid <= 1.05f && pMid.Y > p0.Y && pMid.Y < pEnd.Y, "飞行中段沿拱形轨迹平滑移动");
+        Require(Vector2.Distance(pEnd, engine.ActiveFlights[0].Target) < 0.01f && Math.Abs(scEnd - 1f) < 0.01f && opEnd == 1f && Math.Abs(rotEnd) < 0.001f,
+            "着陆终帧精确命中目标槽位并回正");
+
+        // 并发多类型同时飞来
+        engine.EnqueueDeltas(new[] { 2, 2, 1, 2, 0 }, nowMs: 140, animationsEnabled: true, FakePath);
+        Require(engine.ActiveFlights.Count == 8 && !engine.IsAggregating, "并发 7 项完成时同时在空独立飞向各自目标区");
+        Require(engine.TotalAccounted == 8, "并发发射后总账严格守恒");
+
+        // 推进到全部着陆
+        bool stillFlying = engine.Advance(1000);
+        Require(!stillFlying && engine.ActiveFlights.Count == 0 && engine.TotalSettled == 8
+            && engine.SettledCount(0) == 3 && engine.SettledCount(1) == 2 && engine.SettledCount(2) == 1 && engine.SettledCount(3) == 2,
+            "全部着陆后分类区计数精确一致");
+        Require(engine.LandingPulse(0, 1020) > 0f && engine.LandingPulse(0, 1300) == 0f, "着陆微反馈在 160ms 内柔和回落");
+
+        // 3. 大批量自动降级聚合 + 5000 项压力并发不破上限且零丢数
+        var bulk = new SorterFlightEngine();
+        bulk.EnqueueDeltas(new[] { 1800, 1200, 300, 1650, 50 }, nowMs: 500, animationsEnabled: true, FakePath);
+        Require(bulk.IsAggregating, "大批量突增自动触发聚合降级");
+        Require(bulk.ActiveFlights.Count <= SorterFlightEngine.MaxActiveFlights && bulk.ActiveFlights.Count >= 5,
+            $"同屏飞行数严格受控且覆盖五类：{bulk.ActiveFlights.Count}");
+        Require(bulk.ActiveFlights.Any(t => t.Weight > 1), "聚合包携带 Weight>1 合并权重");
+        Require(bulk.TotalAccounted == 5000, $"5000 项突发后总计数零丢失：{bulk.TotalAccounted}");
+
+        // 连续多波超高频并发冲击，验证任何时刻 ActiveFlights 不突破硬上限
+        for (int wave = 1; wave <= 12; wave++)
+        {
+            bulk.EnqueueDeltas(new[] { 40, 35, 10, 25, 2 }, nowMs: 500 + wave * 30, animationsEnabled: true, FakePath);
+            Require(bulk.ActiveFlights.Count <= SorterFlightEngine.MaxActiveFlights,
+                $"第 {wave} 波连续突发仍不超过 MaxActiveFlights");
+        }
+        bulk.Advance(3000);
+        Require(!bulk.HasActiveFlights && bulk.TotalSettled == 5000 + 12 * 112
+            && bulk.SettledCount(0) == 1800 + 12 * 40
+            && bulk.SettledCount(1) == 1200 + 12 * 35
+            && bulk.SettledCount(2) == 300 + 12 * 10
+            && bulk.SettledCount(3) == 1650 + 12 * 25
+            && bulk.SettledCount(4) == 50 + 12 * 2,
+            "连续大批量冲击结束后五桶计数完全守恒");
+
+        // 4. 关闭动画时零飞行粒子直接落位
+        var reduced = new SorterFlightEngine();
+        reduced.EnqueueDeltas(new[] { 5, 3, 1, 2, 0 }, nowMs: 100, animationsEnabled: false, FakePath);
+        Require(!reduced.HasActiveFlights && reduced.TotalSettled == 11, "系统关闭动画时直接静默落位不生成飞行块");
     }
 }

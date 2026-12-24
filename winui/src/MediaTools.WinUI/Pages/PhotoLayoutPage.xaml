@@ -108,8 +108,8 @@
         <RowDefinition x:Name="CanvasRow" Height="*" />
         <RowDefinition x:Name="InspectorRow" Height="0" />
       </Grid.RowDefinitions>
-      <Border x:Name="CanvasCard" Grid.Row="0" Grid.Column="0" Background="{ThemeResource StudioDarkroomBrush}"
-              BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" CornerRadius="12">
+      <Border x:Name="CanvasCard" Grid.Row="0" Grid.Column="0" Background="{ThemeResource StudioMediaStageBrush}"
+              BorderBrush="{ThemeResource StudioMediaEmptyBorderBrush}" BorderThickness="1" CornerRadius="12">
         <Grid>
           <ScrollViewer x:Name="CanvasScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                         HorizontalScrollMode="Enabled" VerticalScrollMode="Enabled" HorizontalContentAlignment="Left"
@@ -124,9 +124,11 @@
               </Canvas>
             </Canvas>
           </ScrollViewer>
-          <StackPanel x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="8" IsHitTestVisible="False">
-            <FontIcon Glyph="&#xE91B;" FontSize="34" Foreground="{ThemeResource StudioDarkroomTextTertiaryBrush}" HorizontalAlignment="Center" />
-            <TextBlock Text="把照片或文件夹拖到这里" FontSize="16" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+          <StackPanel x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Margin="8" IsHitTestVisible="False">
+            <Border Width="48" Height="48" CornerRadius="12" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" HorizontalAlignment="Center">
+              <FontIcon Glyph="&#xE91B;" FontSize="22" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Text="把照片或文件夹拖到这里" FontSize="15" FontWeight="Medium" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
           <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,12,16,20" Padding="9,5" CornerRadius="7"
                   Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
@@ -230,14 +232,16 @@
                           SelectionChanged="OnWatermarkSourceChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkSource" />
                 <Button Content="从图片导入水印" HorizontalAlignment="Left" Click="OnImportWatermark"
                         Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="PhotoLayoutImportWatermark" />
-                <Canvas x:Name="WatermarkPreview" Height="124" Background="{ThemeResource StudioDarkroomBrush}"
-                        PointerPressed="OnWatermarkPreviewPressed" PointerMoved="OnWatermarkPreviewMoved"
-                        PointerReleased="OnWatermarkPreviewReleased" PointerCaptureLost="OnWatermarkPreviewReleased"
-                        AutomationProperties.Name="拖动分割线调整水印上下拆分位置">
-                  <Image x:Name="WatermarkPreviewImage" Stretch="Fill" IsHitTestVisible="False" />
-                  <Border x:Name="WatermarkSplitLine" Height="2" Background="{ThemeResource StudioAccentBrush}"
-                          IsHitTestVisible="True" AutomationProperties.Name="水印分割线" />
-                </Canvas>
+                <Border CornerRadius="8" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" Background="{ThemeResource StudioSurfaceRecessedBrush}">
+                  <Canvas x:Name="WatermarkPreview" Height="124" Background="Transparent"
+                          PointerPressed="OnWatermarkPreviewPressed" PointerMoved="OnWatermarkPreviewMoved"
+                          PointerReleased="OnWatermarkPreviewReleased" PointerCaptureLost="OnWatermarkPreviewReleased"
+                          AutomationProperties.Name="拖动分割线调整水印上下拆分位置">
+                    <Image x:Name="WatermarkPreviewImage" Stretch="Fill" IsHitTestVisible="False" />
+                    <Border x:Name="WatermarkSplitLine" Height="2" Background="{ThemeResource StudioAccentBrush}"
+                            IsHitTestVisible="True" AutomationProperties.Name="水印分割线" />
+                  </Canvas>
+                </Border>
                 <TextBlock Text="拖动分割线调整上下水印位置" Style="{StaticResource StudioCaptionTextStyle}" />
                 <CheckBox x:Name="WatermarkTopEnabled" Content="应用顶部水印" IsChecked="False"
                           Checked="OnWatermarkEnabledChanged" Unchecked="OnWatermarkEnabledChanged" AutomationProperties.AutomationId="PhotoLayoutWatermarkTop" />

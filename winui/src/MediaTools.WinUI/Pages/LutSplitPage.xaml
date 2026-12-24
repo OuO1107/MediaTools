@@ -267,8 +267,8 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 左栏：全高暗房监视器 -->
-        <Border x:Name="PreviewStage" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" CornerRadius="{StaticResource StudioCardRadius}">
+        <!-- 左栏：沉浸式无框预览舞台（融进界面背景，无整块黑框割裂） -->
+        <Border x:Name="PreviewStage" Background="{ThemeResource StudioMediaStageBrush}" BorderThickness="0" CornerRadius="0">
           <Grid>
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto" />
@@ -277,7 +277,7 @@
             </Grid.RowDefinitions>
 
             <!-- 监视器顶栏：参考素材 + 缩放 + 对比视图分段器 + 按住原图 -->
-            <Grid x:Name="PreviewToolbar" ColumnSpacing="8" RowSpacing="8" Padding="14,10" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,0,0,1">
+            <Grid x:Name="PreviewToolbar" ColumnSpacing="8" RowSpacing="8" Padding="2,0,2,10">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -315,53 +315,67 @@
               </Button>
             </Grid>
 
-            <!-- 暗房全高视口（支持拖放 + 实际画幅卷帘 + 左右并排 + 1:1 放大平移） -->
-            <Border Grid.Row="1" Background="{ThemeResource StudioDarkroomBrush}" AllowDrop="True" DragOver="OnViewportDragOver" DragLeave="OnPageDragLeave" Drop="OnPageDrop">
+            <!-- 沉浸式全高视口（背景与界面融为一体，仅实际画幅带圆角细边，支持拖放 / 卷帘 / 并排 / 1:1） -->
+            <Border Grid.Row="1" Background="{ThemeResource StudioMediaStageBrush}" CornerRadius="10" AllowDrop="True" DragOver="OnViewportDragOver" DragLeave="OnPageDragLeave" Drop="OnPageDrop">
               <Grid x:Name="Viewport" MinHeight="280" SizeChanged="OnViewportSizeChanged" PointerPressed="OnWipePressed" PointerMoved="OnWipeMoved" PointerReleased="OnWipeReleased" PointerCanceled="OnWipeReleased" PointerCaptureLost="OnWipeReleased" DoubleTapped="OnViewportDoubleTapped">
-                <MediaPlayerElement x:Name="VideoPlayer" AutoPlay="False" AreTransportControlsEnabled="False" Stretch="Uniform" Visibility="Collapsed" AutomationProperties.Name="原始参考视频" AutomationProperties.AutomationId="LutVideoPlayer" />
+                <MediaPlayerElement x:Name="VideoPlayer" Background="Transparent" AutoPlay="False" AreTransportControlsEnabled="False" Stretch="Uniform" Visibility="Collapsed" AutomationProperties.Name="原始参考视频" AutomationProperties.AutomationId="LutVideoPlayer" />
 
-                <!-- 模式 A/C/D：分屏 / 纯效果 / 原图（支持 1:1 缩放滚动） -->
+                <!-- 模式 A/C/D：分屏 / 纯效果 / 原图（画幅紧贴实际比例裁切圆角，零黑边割裂） -->
                 <ScrollViewer x:Name="ZoomScrollViewer" HorizontalScrollMode="Disabled" VerticalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                   <Grid x:Name="SingleImageStage" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                    <Image x:Name="OriginalImage" Stretch="Uniform" Visibility="Collapsed" AutomationProperties.Name="当前参考原图或视频当前帧" />
-                    <Grid x:Name="ResultClipLayer" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False">
-                      <Image x:Name="ResultImage" Stretch="Uniform" AutomationProperties.Name="当前模式处理后的参考帧" />
-                    </Grid>
+                    <Border x:Name="MediaFrameHost" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="10" Background="Transparent">
+                      <Grid x:Name="MediaFrameInner">
+                        <Image x:Name="OriginalImage" Stretch="Uniform" Visibility="Collapsed" AutomationProperties.Name="当前参考原图或视频当前帧" />
+                        <Grid x:Name="ResultClipLayer" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False">
+                          <Image x:Name="ResultImage" Stretch="Uniform" AutomationProperties.Name="当前模式处理后的参考帧" />
+                        </Grid>
+                        <Border x:Name="MediaFrameRim" CornerRadius="10" BorderBrush="{ThemeResource StudioMediaFrameRimBrush}" BorderThickness="1" IsHitTestVisible="False" Visibility="Collapsed" />
+                      </Grid>
+                    </Border>
                   </Grid>
                 </ScrollViewer>
 
-                <!-- 模式 B：左右并排对比（竖屏 9:16 视频神器，双画幅同屏极大视野） -->
-                <Grid x:Name="SideBySideGrid" Visibility="Collapsed" Padding="10" ColumnSpacing="10">
+                <!-- 模式 B：左右并排对比（双画幅各自紧贴圆角细边，直接浮于界面背景） -->
+                <Grid x:Name="SideBySideGrid" Visibility="Collapsed" Padding="6" ColumnSpacing="10">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="1" />
                     <ColumnDefinition Width="*" />
                   </Grid.ColumnDefinitions>
-                  <Grid>
-                    <Image x:Name="OriginalSideImage" Stretch="Uniform" />
-                    <Border Background="{ThemeResource StudioDarkroomOverlayBrush}" BorderBrush="{ThemeResource StudioDarkroomBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="8" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
-                      <TextBlock x:Name="SideOriginalPillText" Text="原图" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" />
-                    </Border>
-                  </Grid>
-                  <Border Grid.Column="1" Background="{ThemeResource StudioBorderBrush}" />
-                  <Grid Grid.Column="2">
-                    <Image x:Name="ResultSideImage" Stretch="Uniform" />
-                    <Border Background="{ThemeResource StudioDarkroomOverlayBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="8" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False">
-                      <TextBlock x:Name="SideEffectPillText" Text="保留色彩" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" />
-                    </Border>
-                  </Grid>
+                  <Border x:Name="OriginalSideFrame" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="8" Background="Transparent">
+                    <Grid>
+                      <Image x:Name="OriginalSideImage" Stretch="Uniform" />
+                      <Border CornerRadius="8" BorderBrush="{ThemeResource StudioMediaFrameRimBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                      <Border Background="{ThemeResource StudioDarkroomOverlayBrush}" BorderBrush="{ThemeResource StudioDarkroomBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="8" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
+                        <TextBlock x:Name="SideOriginalPillText" Text="原图" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" />
+                      </Border>
+                    </Grid>
+                  </Border>
+                  <Border Grid.Column="1" Background="{ThemeResource StudioBorderSubtleBrush}" Margin="0,12" />
+                  <Border x:Name="ResultSideFrame" Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="8" Background="Transparent">
+                    <Grid>
+                      <Image x:Name="ResultSideImage" Stretch="Uniform" />
+                      <Border CornerRadius="8" BorderBrush="{ThemeResource StudioMediaFrameRimBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                      <Border Background="{ThemeResource StudioDarkroomOverlayBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="8" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False">
+                        <TextBlock x:Name="SideEffectPillText" Text="保留色彩" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" />
+                      </Border>
+                    </Grid>
+                  </Border>
                 </Grid>
 
-                <!-- 空态引导 -->
-                <StackPanel x:Name="EmptyDropCue" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" IsHitTestVisible="False">
-                  <Border Width="44" Height="44" CornerRadius="11" Background="{ThemeResource StudioDarkroomSubtleSurfaceBrush}" BorderBrush="{ThemeResource StudioDarkroomBorderBrush}" BorderThickness="1" HorizontalAlignment="Center">
-                    <FontIcon Glyph="&#xE8B9;" FontSize="18" Foreground="{ThemeResource StudioDarkroomTextTertiaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  </Border>
-                  <TextBlock x:Name="ResultEmptyText" Text="拖入视频、图片或 .cube 到此区域，或点上方导入" FontSize="13" Foreground="{ThemeResource StudioDarkroomTextSecondaryBrush}" HorizontalAlignment="Center" />
-                </StackPanel>
+                <!-- 空态引导（融入界面底色，细线框轻柔承接，不再显示大块黑屏） -->
+                <Border x:Name="EmptyDropCue" CornerRadius="12" BorderBrush="{ThemeResource StudioMediaEmptyBorderBrush}" BorderThickness="1" Background="Transparent" IsHitTestVisible="False">
+                  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Padding="24">
+                    <Border Width="44" Height="44" CornerRadius="11" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" HorizontalAlignment="Center">
+                      <FontIcon Glyph="&#xE8B9;" FontSize="18" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock x:Name="ResultEmptyText" Text="拖入视频、图片或 .cube 到此区域，或点上方导入" FontSize="13" Foreground="{ThemeResource StudioTextSecondaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
 
-                <!-- 贴合实际画幅的卷帘分屏线与手柄 -->
+                <!-- 贴合实际画幅的卷帘分屏线与手柄（双对比度细线，亮暗画面均清晰） -->
                 <Canvas x:Name="WipeOverlay" IsHitTestVisible="False">
+                  <Rectangle x:Name="WipeLineShadow" Width="4" Fill="{ThemeResource StudioMediaWipeShadowBrush}" />
                   <Rectangle x:Name="WipeLine" Width="2" Fill="{ThemeResource StudioDarkroomWipeLineBrush}" />
                   <Border x:Name="WipeKnob" Width="28" Height="28" CornerRadius="14" Background="{ThemeResource StudioAccentBrush}" BorderBrush="{ThemeResource StudioDarkroomTextPrimaryBrush}" BorderThickness="2">
                     <FontIcon Glyph="&#xE8AB;" FontSize="11" Foreground="{ThemeResource StudioTextOnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -375,18 +389,18 @@
                   <TextBlock x:Name="EffectPillText" Text="保留色彩" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" />
                 </Border>
 
-                <Border x:Name="PreviewStatusBar" VerticalAlignment="Bottom" Background="{ThemeResource StudioDarkroomOverlayBrush}" Padding="12,5" IsHitTestVisible="False" Visibility="Collapsed">
-                  <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Border x:Name="PreviewStatusBar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,12" CornerRadius="7" Background="{ThemeResource StudioDarkroomOverlayBrush}" BorderBrush="{ThemeResource StudioDarkroomBorderBrush}" BorderThickness="1" Padding="12,5" IsHitTestVisible="False" Visibility="Collapsed">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
                     <TextBlock x:Name="PreviewModeText" Text="保留色彩" FontSize="11.5" Foreground="{ThemeResource StudioDarkroomTextSecondaryBrush}" />
-                    <TextBlock x:Name="PreviewStateText" Grid.Column="1" FontSize="11.5" Foreground="{ThemeResource StudioDarkroomTextSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
-                  </Grid>
+                    <TextBlock x:Name="PreviewStateText" FontSize="11.5" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                  </StackPanel>
                 </Border>
               </Grid>
             </Border>
 
-            <!-- 底部精简播控与遥测条（默认单行；极窄窗口自动把状态标签折到第二行以保住完整时间线） -->
-            <Grid x:Name="FooterBar" Grid.Row="2" MinHeight="42" Padding="12,6" ColumnSpacing="10" RowSpacing="4" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0">
+            <!-- 底部精简播控与遥测条（独立轻卡片条，与上方沉浸视频自然衔接） -->
+            <Border Grid.Row="2" Margin="0,10,0,0" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1" CornerRadius="10">
+              <Grid x:Name="FooterBar" MinHeight="42" Padding="12,6" ColumnSpacing="10" RowSpacing="4">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -445,7 +459,8 @@
                 <TextBlock x:Name="PreviewBackendStatusText" Grid.Column="1" Text="未初始化 · 进入 LUT 页后预热" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="280" VerticalAlignment="Center" />
                 <TextBlock x:Name="RenderMsText" Grid.Column="2" Text="等待参考素材" MinWidth="102" TextAlignment="Right" TextWrapping="NoWrap" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" AutomationProperties.AutomationId="LutRenderMsText" />
               </Grid>
-            </Grid>
+              </Grid>
+            </Border>
           </Grid>
         </Border>
 

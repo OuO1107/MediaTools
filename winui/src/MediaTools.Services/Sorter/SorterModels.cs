@@ -105,6 +105,16 @@ namespace MediaTools.Modules.Sorter
         public int[] Counts { get; set; }
         /// <summary>与分类计数同一时刻，已确认写入的文件数。扫描和预览恒为零。</summary>
         public int Copied { get; set; }
+        /// <summary>可选：阶段标识（scan / identify / copy / verify / report），仅供界面可视化。</summary>
+        public string Stage { get; set; }
+        /// <summary>可选：单项刚完成归类的分类槽位（0..4），-1 表示无单项增量。</summary>
+        public int CompletedSlot { get; set; } = -1;
+        /// <summary>可选：状态迁移前的原分类槽位（0..4），用于区分原已在待确认与拷贝失败新转入待确认。</summary>
+        public int PreviousSlot { get; set; } = -1;
+        /// <summary>可选：节流周期内各分类槽位（0..4）新增完成数，供大批量可视化聚合使用。</summary>
+        public int[] CompletedDeltas { get; set; }
+        /// <summary>可选：当前阶段已知待处理总文件数，供扫描与整理可视化显示剩余量。</summary>
+        public int TotalPlanned { get; set; }
     }
 
     public class SortResult

@@ -495,45 +495,88 @@ public sealed partial class LutSplitPage
         string visible = _compare.VisibleMode;
         bool side = visible == "side";
         bool wipe = visible == "wipe";
+        bool hasFrameBitmap = _cachedFrame is { Width: > 0, Height: > 0 } && (OriginalImage.Source is not null || ResultImage.Source is not null);
 
         ZoomScrollViewer.Visibility = side ? Visibility.Collapsed : Visibility.Visible;
         SideBySideGrid.Visibility = side && HasReference ? Visibility.Visible : Visibility.Collapsed;
 
         Rect img = ComputeRenderedImageRect();
-        double splitX = img.X + img.Width * _compare.Split / 100.0;
-        // 分屏裁剪必须施加在与 Viewport/WipeOverlay 同原点且撑满的 ResultClipLayer 上，
-        // 若直接裁剪 Stretch=Uniform 的 ResultImage，会导致局部坐标与 Viewport 相差左侧黑边宽度 img.X。
+        // 沉浸式画幅框：适应模式下紧贴实际视频/图像尺寸并应用圆角细边，消除四周黑框割裂感。
         ResultImage.Clip = null;
-        if (_zoomOneToOne)
+        double splitX;
+        if (_zoomOneToOne && _cachedFrame is { Width: > 0, Height: > 0 } zoomFrame)
         {
-            double stageW = SingleImageStage.ActualWidth > 0 ? SingleImageStage.ActualWidth : vw;
-            double stageH = SingleImageStage.ActualHeight > 0 ? SingleImageStage.ActualHeight : vh;
-            double zoomSplit = Math.Round(stageW * _compare.Split / 100.0);
-            ResultClipLayer.Clip = wipe ? new RectangleGeometry { Rect = new Rect(zoomSplit, 0, Math.Max(0, stageW - zoomSplit), stageH) } : null;
+            double stageW = SingleImageStage.ActualWidth > 0 ? SingleImageStage.ActualWidth : zoomFrame.Width;
+            double stageH = SingleImageStage.ActualHeight > 0 ? SingleImageStage.ActualHeight : zoomFrame.Height;
+            MediaFrameHost.Width = zoomFrame.Width;
+            MediaFrameHost.Height = zoomFrame.Height;
+            MediaFrameHost.CornerRadius = new CornerRadius(0);
+            MediaFrameRim.Visibility = Visibility.Collapsed;
+            double zoomSplit = Math.Round(zoomFrame.Width * _compare.Split / 100.0);
+            ResultClipLayer.Clip = wipe ? new RectangleGeometry { Rect = new Rect(zoomSplit, 0, Math.Max(0, zoomFrame.Width - zoomSplit), zoomFrame.Height) } : null;
+            splitX = Math.Round(stageW * _compare.Split / 100.0);
+        }
+        else if (hasFrameBitmap && img.Width > 1 && img.Height > 1)
+        {
+            double frameW = Math.Round(img.Width);
+            double frameH = Math.Round(img.Height);
+            double frameX = Math.Round((vw - frameW) / 2.0);
+            double frameY = Math.Round((vh - frameH) / 2.0);
+            img = new Rect(frameX, frameY, frameW, frameH);
+            MediaFrameHost.Width = frameW;
+            MediaFrameHost.Height = frameH;
+            MediaFrameHost.CornerRadius = new CornerRadius(10);
+            MediaFrameRim.CornerRadius = new CornerRadius(10);
+            MediaFrameRim.Visibility = Visibility.Visible;
+            double localSplit = Math.Round(frameW * _compare.Split / 100.0);
+            ResultClipLayer.Clip = wipe ? new RectangleGeometry { Rect = new Rect(localSplit, 0, Math.Max(0, frameW - localSplit), frameH) } : null;
+            splitX = frameX + localSplit;
         }
         else
         {
-            double alignedSplitX = Math.Round(splitX);
+            MediaFrameHost.Width = double.NaN;
+            MediaFrameHost.Height = double.NaN;
+            MediaFrameRim.Visibility = Visibility.Collapsed;
+            double alignedSplitX = Math.Round(img.X + img.Width * _compare.Split / 100.0);
             ResultClipLayer.Clip = wipe ? new RectangleGeometry { Rect = new Rect(alignedSplitX, 0, Math.Max(0, vw - alignedSplitX), vh) } : null;
             splitX = alignedSplitX;
         }
 
-        WipeOverlay.Visibility = wipe && HasReference && !_zoomOneToOne ? Visibility.Visible : Visibility.Collapsed;
-        WipeLine.Height = Math.Max(0, img.Height);
+        // 并排对比模式下左右两张画幅同样紧贴实际比例，不留黑边。
+        if (side && _cachedFrame is { Width: > 0, Height: > 0 } sideFrame && vw > 40 && vh > 24)
+        {
+            double halfW = Math.Max(1, (vw - 33) / 2.0);
+            double halfH = Math.Max(1, vh - 12);
+            double s = Math.Min(halfW / sideFrame.Width, halfH / sideFrame.Height);
+            double sw = Math.Max(1, Math.Round(sideFrame.Width * s));
+            double sh = Math.Max(1, Math.Round(sideFrame.Height * s));
+            OriginalSideFrame.Width = ResultSideFrame.Width = sw;
+            OriginalSideFrame.Height = ResultSideFrame.Height = sh;
+        }
+        else
+        {
+            OriginalSideFrame.Width = ResultSideFrame.Width = double.NaN;
+            OriginalSideFrame.Height = ResultSideFrame.Height = double.NaN;
+        }
+
+        WipeOverlay.Visibility = wipe && HasReference && hasFrameBitmap && !_zoomOneToOne ? Visibility.Visible : Visibility.Collapsed;
+        WipeLineShadow.Height = WipeLine.Height = Math.Max(0, img.Height);
+        Canvas.SetLeft(WipeLineShadow, splitX - WipeLineShadow.Width / 2.0);
+        Canvas.SetTop(WipeLineShadow, img.Y);
         Canvas.SetLeft(WipeLine, splitX - WipeLine.Width / 2.0);
         Canvas.SetTop(WipeLine, img.Y);
         Canvas.SetLeft(WipeKnob, splitX - 14);
         Canvas.SetTop(WipeKnob, img.Y + img.Height / 2.0 - 14);
 
-        // 原图/成片角标贴齐实际画幅边缘，避免在竖屏视频两侧黑区孤悬。
+        // 原图/成片角标贴齐实际画幅边缘，避免在竖屏视频两侧留白区孤悬。
         double leftInset = Math.Clamp(img.X + 10, 10, Math.Max(10, vw - 90));
         double rightInset = Math.Clamp(vw - (img.X + img.Width) + 10, 10, Math.Max(10, vw - 160));
         double topInset = Math.Clamp(img.Y + 10, 10, Math.Max(10, vh - 40));
         OriginalPill.Margin = new Thickness(leftInset, topInset, 10, 10);
         EffectPill.Margin = new Thickness(10, topInset, rightInset, 10);
 
-        OriginalPill.Visibility = HasReference && !side && visible != "result" ? Visibility.Visible : Visibility.Collapsed;
-        EffectPill.Visibility = HasReference && !side && visible != "original" ? Visibility.Visible : Visibility.Collapsed;
+        OriginalPill.Visibility = HasReference && hasFrameBitmap && !side && visible != "result" ? Visibility.Visible : Visibility.Collapsed;
+        EffectPill.Visibility = HasReference && hasFrameBitmap && !side && visible != "original" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnWipePressed(object sender, PointerRoutedEventArgs args)

@@ -240,13 +240,26 @@ namespace MediaTools.Modules.Sorter
                 counts[file.CategorySlot]++;
                 result.Outcomes.Add(new ExtensionSortOutcome(file.Path, file.TargetPath) { Error = file.Error });
             }
+            int[] pendingMoved = new int[5];
             void ReportProgress(int done)
             {
                 int[] snapshot = (int[])counts.Clone();
+                int[] deltas = null;
+                bool hasDelta = false;
+                for (int i = 0; i < 5; i++)
+                {
+                    if (pendingMoved[i] > 0) { hasDelta = true; break; }
+                }
+                if (hasDelta)
+                {
+                    deltas = (int[])pendingMoved.Clone();
+                    Array.Clear(pendingMoved, 0, 5);
+                }
                 lock (_countsGate) _lastLiveCounts = snapshot;
                 try { progress?.Invoke(new SortProgress { Percent = done * 100 / Math.Max(files.Count, 1),
                     Message = $"按后缀整理 {done} / {files.Count}", IsBatchProgress = true,
-                    Counts = (int[])snapshot.Clone(), Copied = result.Copied }); }
+                    Counts = (int[])snapshot.Clone(), Copied = result.Copied,
+                    Stage = "copy", CompletedDeltas = deltas, TotalPlanned = files.Count }); }
                 catch (Exception error) { SortManifestStore.SafeLog(log, "进度显示失败：" + error.Message); }
             }
             ReportProgress(0);
@@ -324,6 +337,8 @@ namespace MediaTools.Modules.Sorter
                 }
                 finally
                 {
+                    if (!outcome.Cancelled)
+                        pendingMoved[file.CategorySlot]++;
                     if (outcome.Error.Length > 0 && !outcome.Cancelled)
                         SortManifestStore.SafeLog(log, "整理失败：" + file.Path + "：" + outcome.Error);
                     if (!result.Cancelled && (index == 0 || index + 1 == files.Count || Stopwatch.GetElapsedTime(lastProgress).TotalMilliseconds >= 100))
@@ -532,7 +547,18 @@ namespace MediaTools.Modules.Sorter
         };
 
         private static void ReportDirection(OrientationSortProgress value, Action<SortProgress> progress) =>
-            progress?.Invoke(new SortProgress { Percent = (int)value.Percent, Message = value.Message, IsBatchProgress = true, Counts = value.Counts, Copied = value.Copied });
+            progress?.Invoke(new SortProgress
+            {
+                Percent = (int)value.Percent,
+                Message = value.Message,
+                IsBatchProgress = true,
+                Counts = value.Counts,
+                Copied = value.Copied,
+                Stage = value.Stage,
+                CompletedSlot = value.CompletedSlot,
+                PreviousSlot = value.PreviousSlot,
+                TotalPlanned = value.Total
+            });
 
         private SortResult RunDirection(string root, SorterOptions options, Action<SortProgress> progress,
             Action<string> log, Func<bool> cancelled, IReadOnlyCollection<string> files, bool preview,

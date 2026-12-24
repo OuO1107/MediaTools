@@ -174,12 +174,16 @@ namespace MediaTools.WinUI.Pages
 
     internal sealed record SorterProgressView(int Percent, string Message, bool IsIndeterminate, int[]? Counts, int Copied);
 
+    internal sealed record SorterFlightBatch(int[] Deltas, string Stage, int TotalPlanned, int Percent, bool HasDeltas);
+
     /// <summary>后台只投递数据；UI 定时取最新阶段进度，避免逐文件回调淹没调度队列。</summary>
     internal sealed class SorterFeedback
     {
         public const int LineLimit = 80;
         private readonly object _gate = new object();
         private readonly Queue<string> _lines = new Queue<string>();
+        private readonly int[] _identifyDeltas = new int[5];
+        private readonly int[] _copyDeltas = new int[5];
         private SorterProgressView? _pending;
         private int _percent;
         private int _totalLines;
@@ -187,6 +191,9 @@ namespace MediaTools.WinUI.Pages
 
         private int[]? _counts;
         private int _copied;
+        private string _stage = string.Empty;
+        private int _totalPlanned;
+        private int _copyReviewPromotions;
 
         /// <summary>最近一条携带五项计数的进度快照；UI 线程定时取用，避免跨线程刷界面。</summary>
         public int[]? LatestCounts { get { lock (_gate) return _counts; } }
@@ -204,6 +211,30 @@ namespace MediaTools.WinUI.Pages
                     _counts = (int[])counts.Clone();
                     _copied = value.Copied;
                 }
+                if (!string.IsNullOrWhiteSpace(value.Stage))
+                    _stage = value.Stage;
+                // report / verify / delete 阶段的 Total 为阶段步数（如 1），不覆盖真实待处理文件总数。
+                bool isAuxiliaryStage = string.Equals(value.Stage, "report", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(value.Stage, "verify", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(value.Stage, "delete", StringComparison.OrdinalIgnoreCase);
+                if (value.TotalPlanned > 0 && !isAuxiliaryStage)
+                    _totalPlanned = value.TotalPlanned;
+
+                bool isCopyStage = string.Equals(value.Stage, "copy", StringComparison.OrdinalIgnoreCase);
+                int[] targetBucket = isCopyStage ? _copyDeltas : _identifyDeltas;
+                if (value.CompletedDeltas is { Length: >= 5 } deltas)
+                {
+                    for (int i = 0; i < 5; i++)
+                        if (deltas[i] > 0) targetBucket[i] += deltas[i];
+                }
+                else if (value.CompletedSlot is >= 0 and < 5)
+                {
+                    targetBucket[value.CompletedSlot]++;
+                    // 仅记录在 copy 阶段由非待确认态异常转入待确认(slot 4)的新增项，避免与 identify 阶段已判定的待确认项重复计数。
+                    if (isCopyStage && value.CompletedSlot == 4 && value.PreviousSlot != 4)
+                        _copyReviewPromotions++;
+                }
+
                 string message = value.Message ?? string.Empty;
                 if (value.IsBatchProgress)
                 {
@@ -214,6 +245,55 @@ namespace MediaTools.WinUI.Pages
                     // 进度源未提供整批比例时显示不定条，不从消息文本推算百分比。
                     _pending = new SorterProgressView(_percent, message, true, _counts, _copied);
                 return _pending!;
+            }
+        }
+
+        /// <summary>
+        /// O(1) 取出本帧新增归类计数，供 Win2D 飞入动画使用。
+        /// 复用预扫描或按后缀模式取 copy 阶段增量；直接按方向识别时取 identify 阶段增量（并合并 copy 阶段新增的待确认项）。
+        /// </summary>
+        public SorterFlightBatch TakeFlightBatch(bool preferCopyStage)
+        {
+            lock (_gate)
+            {
+                int[] drained = new int[5];
+                bool any = false;
+                if (preferCopyStage)
+                {
+                    for (int i = 0; i < 5; i++)
+                    {
+                        if (_copyDeltas[i] > 0)
+                        {
+                            drained[i] = _copyDeltas[i];
+                            _copyDeltas[i] = 0;
+                            any = true;
+                        }
+                    }
+                    // 清空未使用的识别增量，避免残留。
+                    Array.Clear(_identifyDeltas, 0, 5);
+                    _copyReviewPromotions = 0;
+                }
+                else
+                {
+                    for (int i = 0; i < 5; i++)
+                    {
+                        if (_identifyDeltas[i] > 0)
+                        {
+                            drained[i] = _identifyDeltas[i];
+                            _identifyDeltas[i] = 0;
+                            any = true;
+                        }
+                    }
+                    // copy 阶段仅合并新转入需处理(slot 4)的异常项，不重复计入 identify 已计的需处理项。
+                    if (_copyReviewPromotions > 0)
+                    {
+                        drained[4] += _copyReviewPromotions;
+                        _copyReviewPromotions = 0;
+                        any = true;
+                    }
+                    Array.Clear(_copyDeltas, 0, 5);
+                }
+                return new SorterFlightBatch(drained, _stage, _totalPlanned, _percent, any);
             }
         }
 

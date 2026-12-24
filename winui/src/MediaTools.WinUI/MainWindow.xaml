@@ -492,7 +492,11 @@
           </Grid>
         </Border>
       </SplitView.Pane>
-      <Frame x:Name="ContentFrame" CacheSize="12" Navigated="OnContentNavigated" />
+      <Frame x:Name="ContentFrame" CacheSize="12" Navigated="OnContentNavigated">
+        <Frame.ContentTransitions>
+          <TransitionCollection />
+        </Frame.ContentTransitions>
+      </Frame>
     </SplitView>
 
     <Grid x:Name="CommandOverlay" Grid.RowSpan="2" Visibility="Collapsed" Tapped="OnCommandBackdropTapped">

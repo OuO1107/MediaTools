@@ -17,7 +17,16 @@
       <SolidColorBrush x:Key="StudioNavActivePillBorderBrush" Color="#FFD4D4DC" />
       <SolidColorBrush x:Key="StudioToastBackgroundBrush" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="StudioToastBorderBrush" Color="#FFD8D8E0" />
-      <SolidColorBrush x:Key="StudioDarkroomBrush" Color="#FF0E0E12" />
+      <!-- 媒体沉浸舞台与画幅细边（融进外壳背景，无黑框割裂、无发光呼吸） -->
+      <SolidColorBrush x:Key="StudioDarkroomBrush" Color="#FFF3F4F6" />
+      <SolidColorBrush x:Key="StudioMediaStageBrush" Color="#FFF3F4F6" />
+      <SolidColorBrush x:Key="StudioMediaFrameRimBrush" Color="#1C09090B" />
+      <SolidColorBrush x:Key="StudioMediaEmptyBorderBrush" Color="#FFD4D4DC" />
+      <SolidColorBrush x:Key="StudioMediaWipeShadowBrush" Color="#6609090B" />
+      <!-- 首页卡片悬停/按压层次（浅色保持明亮纯白，避免大面积发灰） -->
+      <SolidColorBrush x:Key="StudioHomeTileHoverSurfaceBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="StudioHomeTilePressedSurfaceBrush" Color="#FFF7F8FA" />
+      <SolidColorBrush x:Key="StudioHomeTileTopHighlightBrush" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="StudioBorderBrush" Color="#FFE2E2E8" />
       <SolidColorBrush x:Key="StudioBorderStrongBrush" Color="#FFC8C8D2" />
       <LinearGradientBrush x:Key="StudioCardBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
@@ -170,16 +179,25 @@
       <SolidColorBrush x:Key="StudioBorderSubtleBrush" Color="#FF1B1B20" />
       <!-- 深色外壳使用不透明底色，切页时不透出桌面。 -->
       <SolidColorBrush x:Key="StudioWindowBrush" Color="#FF0C0C0E" />
-      <SolidColorBrush x:Key="StudioSurfaceCardBrush" Color="#FF121216" />
-      <SolidColorBrush x:Key="StudioSurfaceRecessedBrush" Color="#FF0C0C10" />
-      <SolidColorBrush x:Key="StudioSurfaceInsetBrush" Color="#FF17171D" />
-      <SolidColorBrush x:Key="StudioSurfaceControlBrush" Color="#FF1E1E26" />
+      <SolidColorBrush x:Key="StudioSurfaceCardBrush" Color="#FF14141A" />
+      <SolidColorBrush x:Key="StudioSurfaceRecessedBrush" Color="#FF0E0E13" />
+      <SolidColorBrush x:Key="StudioSurfaceInsetBrush" Color="#FF191920" />
+      <SolidColorBrush x:Key="StudioSurfaceControlBrush" Color="#FF202029" />
       <SolidColorBrush x:Key="StudioNavActivePillBrush" Color="#FF22222B" />
       <SolidColorBrush x:Key="StudioNavActivePillBorderBrush" Color="#FF393946" />
       <SolidColorBrush x:Key="StudioToastBackgroundBrush" Color="#FF18181F" />
       <SolidColorBrush x:Key="StudioToastBorderBrush" Color="#FF343440" />
-      <SolidColorBrush x:Key="StudioDarkroomBrush" Color="#FF08080A" />
-      <SolidColorBrush x:Key="StudioBorderBrush" Color="#FF23232C" />
+      <!-- 媒体沉浸舞台与画幅细边（与深色外壳底色一致，无黑框割裂、无发光呼吸） -->
+      <SolidColorBrush x:Key="StudioDarkroomBrush" Color="#FF0C0C0E" />
+      <SolidColorBrush x:Key="StudioMediaStageBrush" Color="#FF0C0C0E" />
+      <SolidColorBrush x:Key="StudioMediaFrameRimBrush" Color="#24FFFFFF" />
+      <SolidColorBrush x:Key="StudioMediaEmptyBorderBrush" Color="#FF282833" />
+      <SolidColorBrush x:Key="StudioMediaWipeShadowBrush" Color="#8009090B" />
+      <!-- 首页卡片悬停/按压层次（深色微抬层次清晰） -->
+      <SolidColorBrush x:Key="StudioHomeTileHoverSurfaceBrush" Color="#FF1A1A23" />
+      <SolidColorBrush x:Key="StudioHomeTilePressedSurfaceBrush" Color="#FF101015" />
+      <SolidColorBrush x:Key="StudioHomeTileTopHighlightBrush" Color="#1AFFFFFF" />
+      <SolidColorBrush x:Key="StudioBorderBrush" Color="#FF24242E" />
       <SolidColorBrush x:Key="StudioBorderStrongBrush" Color="#FF363643" />
       <LinearGradientBrush x:Key="StudioCardBevelBorderBrush" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Color="#FF2D2D38" Offset="0" />
@@ -357,6 +375,13 @@
       <SolidColorBrush x:Key="StudioToastBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="StudioToastBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="StudioDarkroomBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StudioMediaStageBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StudioMediaFrameRimBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioMediaEmptyBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioMediaWipeShadowBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StudioHomeTileHoverSurfaceBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioHomeTilePressedSurfaceBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioHomeTileTopHighlightBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="StudioBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="StudioBorderStrongBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="StudioTextPrimaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />

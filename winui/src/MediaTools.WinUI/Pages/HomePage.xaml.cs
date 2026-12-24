@@ -353,14 +353,17 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         if (MissingToolsBanner is null || MissingToolsText is null) return;
         if (_missingTools.Count == 0)
         {
+            bool changed = MissingToolsBanner.Visibility != Visibility.Collapsed;
             MissingToolsBanner.Visibility = Visibility.Collapsed;
             MissingToolsText.Text = string.Empty;
+            if (changed && _active) ApplyLayout();
             return;
         }
         string summary = MediaToolStatus.FormatHomeSummary(_missingTools);
         MissingToolsText.Text = summary;
         AutomationProperties.SetName(MissingToolsBanner, summary);
         MissingToolsBanner.Visibility = Visibility.Visible;
+        if (_active) ApplyLayout();
     }
 
     private async void OnMissingToolsClick(object sender, RoutedEventArgs args)
@@ -469,7 +472,8 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     {
         double w = ActualWidth, h = ActualHeight;
         bool narrow = w < 760, wide = w >= 1080, spacious = w >= 1440;
-        bool stretchHeight = !narrow && h >= (wide ? 750 : 900);
+        bool hasBanner = MissingToolsBanner.Visibility == Visibility.Visible;
+        bool stretchHeight = !narrow && h >= (wide ? (hasBanner ? 960 : 910) : 960);
         PageContent.Padding = narrow ? new(14, 14, 14, 20) : spacious ? new(34, 20, 34, 28) : wide ? new(28, 16, 28, 24) : new(20, 16, 20, 22);
         // 卡片行数随列数和卡片数变化；仅在足够高的桌面视口内等比分配行高，避免内容被压扁。
         HomeScroll.VerticalScrollBarVisibility = stretchHeight ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
@@ -499,10 +503,10 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
             Bento.RowDefinitions.Add(new()
             {
                 Height = stretchHeight ? new GridLength(1, GridUnitType.Star) : GridLength.Auto,
-                MinHeight = narrow ? 0 : stretchHeight ? 164 : i == 0 ? 192 : 184
+                MinHeight = narrow ? 0 : stretchHeight ? 210 : i == 0 ? 236 : 228
             });
         }
-        SorterTile.MinHeight = narrow ? 248 : 184;
+        SorterTile.MinHeight = narrow ? 248 : 228;
         Thickness tilePad = spacious ? new(20) : new(16);
         for (int index = 0; index < tiles.Length; index++)
         {

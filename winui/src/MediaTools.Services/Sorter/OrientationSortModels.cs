@@ -93,6 +93,8 @@ namespace MediaTools.Modules.Sorter
         public double Percent { get; init; }
         public int[]? Counts { get; init; }
         public int Copied { get; init; }
+        public int CompletedSlot { get; init; } = -1;
+        public int PreviousSlot { get; init; } = -1;
     }
 
     public sealed class OrientationSortResult

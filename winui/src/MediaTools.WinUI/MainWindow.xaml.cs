@@ -25,7 +25,10 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private bool _draining, _readyToClose;
     private bool _recoveringNavigation;
     private int _navigationAttempt, _handledNavigationFailure;
+    private int _navigationDirection;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
+    private static readonly string[] VisualNavOrder =
+        { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "assetparser", "bosskey", "settings" };
     private string _currentPage = "home";
     internal string CurrentPageForDiagnostics => _currentPage;
     internal string FocusedControlForDiagnostics => GetFocusedControlName();
@@ -119,6 +122,9 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
                 "settings-tools" => "settings",
                 "photolayout" => "photolayout",
+                "lut" or "lut-empty" => "lut",
+                "sorter" or "sorter-scan" or "sorter-flight" => "sorter",
+                "watermark" => "watermark",
                 _ => saved.LastPage
             }
             : saved.LastPage;
@@ -185,6 +191,28 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         StartupTrace.Mark("Studio.ShellLoaded page=" + _currentPage);
         _renderWarmupTimer.Start();
         _renderDiagnostics ??= RenderPipelineDiagnostics.TryStart(this, ShellRoot, ContentFrame);
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH")))
+        {
+            string? capture = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE");
+            if (capture is "lut" or "lut-empty" or "sorter" or "sorter-scan" or "sorter-flight" or "watermark" or "photolayout")
+                _ = CaptureIsolatedShellPageAsync(capture);
+        }
+    }
+
+    private async System.Threading.Tasks.Task CaptureIsolatedShellPageAsync(string capturePage)
+    {
+        try
+        {
+            await System.Threading.Tasks.Task.Delay(capturePage == "lut" ? 1600 : 850);
+            await Pages.TestScreenshotCapture.CaptureAsync(capturePage);
+            if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_EXIT"), "1", StringComparison.Ordinal))
+            {
+                await System.Threading.Tasks.Task.Delay(120);
+                CloseForExit();
+            }
+        }
+        catch (Exception) { }
     }
 
     private async void OnRenderWarmupTick(object? sender, object args)
@@ -222,9 +250,13 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         if (ContentFrame.CurrentSourcePageType != type || parameter is not null)
         {
             _navigationStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-            NavigationTransitionInfo transition = _loaded
-                ? new EntranceNavigationTransitionInfo()
-                : new SuppressNavigationTransitionInfo();
+            int fromIdx = Array.IndexOf(VisualNavOrder, _currentPage);
+            int toIdx = Array.IndexOf(VisualNavOrder, page);
+            _navigationDirection = _loaded && fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx
+                ? (toIdx > fromIdx ? 1 : -1)
+                : 0;
+            // 统一关闭 Frame 旧式垂直跳变，改由 MainWindow.Visuals 单源 Composition 方向过渡承载。
+            NavigationTransitionInfo transition = new SuppressNavigationTransitionInfo();
             int attempt = ++_navigationAttempt;
             try
             {
@@ -363,9 +395,8 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             }
 
             _navigationStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-            NavigationTransitionInfo transition = _loaded
-                ? new EntranceNavigationTransitionInfo()
-                : new SuppressNavigationTransitionInfo();
+            _navigationDirection = 0;
+            NavigationTransitionInfo transition = new SuppressNavigationTransitionInfo();
             bool navigated = false;
             try
             {

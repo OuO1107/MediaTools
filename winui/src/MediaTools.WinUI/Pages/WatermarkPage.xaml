@@ -27,7 +27,7 @@
         </controls:StudioPageHeader.ActionsContent>
       </controls:StudioPageHeader>
       <Grid x:Name="MediaPane" Grid.Row="1" RowDefinitions="*,Auto,Auto,Auto" RowSpacing="8" SizeChanged="OnMediaSize">
-        <Border Background="{ThemeResource StudioDarkroomBrush}" CornerRadius="12">
+        <Border Background="{ThemeResource StudioMediaStageBrush}" CornerRadius="12">
           <Grid>
             <ScrollViewer x:Name="Viewport" SizeChanged="OnViewportSize" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                           HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ZoomMode="Disabled" AutomationProperties.AutomationId="WatermarkPreview">
@@ -39,13 +39,18 @@
                   <Image x:Name="Mark" Stretch="Fill" />
                   <Border x:Name="Outline" BorderBrush="{ThemeResource StudioAccentBrush}" BorderThickness="1" />
                 </Grid>
+                <Border x:Name="PhotoRim" BorderBrush="{ThemeResource StudioMediaFrameRimBrush}" BorderThickness="1" IsHitTestVisible="False" Visibility="Collapsed" />
               </Canvas>
             </ScrollViewer>
-            <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10" IsHitTestVisible="False">
-              <FontIcon Glyph="&#xEB9F;" FontSize="32" Foreground="{ThemeResource StudioDarkroomTextTertiaryBrush}" />
-              <TextBlock Text="拖入图片或文件夹" Foreground="{ThemeResource StudioDarkroomTextPrimaryBrush}" FontSize="16" HorizontalAlignment="Center" />
-              <TextBlock Text="自动匹配横版和竖版水印" Foreground="{ThemeResource StudioDarkroomTextSecondaryBrush}" FontSize="12" HorizontalAlignment="Center" />
-            </StackPanel>
+            <Border x:Name="Empty" CornerRadius="12" BorderBrush="{ThemeResource StudioMediaEmptyBorderBrush}" BorderThickness="1" Background="Transparent" IsHitTestVisible="False">
+              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10" Padding="24">
+                <Border Width="48" Height="48" CornerRadius="12" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" HorizontalAlignment="Center">
+                  <FontIcon Glyph="&#xEB9F;" FontSize="22" Foreground="{ThemeResource StudioTextTertiaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <TextBlock Text="拖入图片或文件夹" Foreground="{ThemeResource StudioTextPrimaryBrush}" FontSize="15" FontWeight="Medium" HorizontalAlignment="Center" />
+                <TextBlock Text="自动匹配横版和竖版水印" Foreground="{ThemeResource StudioTextSecondaryBrush}" FontSize="12" HorizontalAlignment="Center" />
+              </StackPanel>
+            </Border>
             <ProgressRing x:Name="PreviewBusy" Width="32" Height="32" IsActive="False" />
           </Grid>
         </Border>

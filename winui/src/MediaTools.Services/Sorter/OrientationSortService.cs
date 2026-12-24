@@ -826,12 +826,14 @@ namespace MediaTools.Modules.Sorter
             internal Reporter(Action<OrientationSortProgress>? progress) { _progress = progress; }
             internal void SetTotal(long total) { lock (_mutex) _total = total; }
             private readonly int[] _counts = new int[5];
-            internal void Emit(string stage, string message, int current, int total)
+            internal void Emit(string stage, string message, int current, int total, int completedSlot = -1, int previousSlot = -1)
             {
                 lock (_mutex) _progress?.Invoke(new OrientationSortProgress
                 {
                     Stage = stage, Message = message, Current = current, Total = total, Completed = _completed, TotalUnits = _total,
                     Counts = stage == "scan" ? null : (int[])_counts.Clone(), Copied = _copied,
+                    CompletedSlot = completedSlot,
+                    PreviousSlot = previousSlot,
                     Percent = _total == 0 ? 0 : Math.Min(100, Math.Round(_completed * 100.0 / _total, 1))
                 });
             }
@@ -845,7 +847,7 @@ namespace MediaTools.Modules.Sorter
                     _completed++;
                     int stageCount = _stageCounts.GetValueOrDefault(stage) + 1;
                     _stageCounts[stage] = stageCount;
-                    Emit(stage, message, current == 0 ? stageCount : current, total);
+                    Emit(stage, message, current == 0 ? stageCount : current, total, completedSlot: slot, previousSlot: previous);
                 }
             }
         }

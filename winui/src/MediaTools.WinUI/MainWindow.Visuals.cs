@@ -52,7 +52,7 @@ public sealed partial class MainWindow
     {
         if (sender is not Page page || !ReferenceEquals(ContentFrame.Content, page)) return;
         page.Loaded -= OnPageVisualsLoaded;
-        if (_loaded) StudioMotion.Reveal(page, 0, 150, 5, fadeIn: false);
+        if (_loaded) AnimatePageTransition(page, _navigationDirection);
         if (!_revealedPages.Add(page.GetType())) return;
         StudioMotion.Wire(page);
         if (page is IStudioRevealable revealable) revealable.Reveal();
@@ -60,9 +60,48 @@ public sealed partial class MainWindow
         {
             var header = page.FindName("HeaderGrid") ?? page.FindName("PageHeader");
             var workspace = page.FindName("ContentGrid") ?? page.FindName("WorkspaceGrid") ?? page.FindName("SorterWorkspace") ?? page.FindName("BossWorkspace");
-            if (header is FrameworkElement title) StudioMotion.Reveal(title, 0, 200, 4, fadeIn: false);
-            if (workspace is FrameworkElement area) StudioMotion.Reveal(area, 40, 200, 4, fadeIn: false);
+            if (header is FrameworkElement title) StudioMotion.Reveal(title, 0, 175, 4, fadeIn: false);
+            if (workspace is FrameworkElement area) StudioMotion.Reveal(area, 28, 185, 5, fadeIn: false);
         }
+    }
+
+    /// <summary>全站单源 GPU 页面切换过渡：顺滑方向微滑入 + 无黑屏/零透明度归零，彻底消除旧双跳变。</summary>
+    private static void AnimatePageTransition(Page page, int direction)
+    {
+        ElementCompositionPreview.SetIsTranslationEnabled(page, true);
+        var visual = ElementCompositionPreview.GetElementVisual(page);
+        visual.StopAnimation("Opacity");
+        visual.StopAnimation("Translation");
+        if (!StudioMotion.Enabled)
+        {
+            visual.Opacity = 1f;
+            visual.Properties.InsertVector3("Translation", Vector3.Zero);
+            return;
+        }
+        var ease = visual.Compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.30f, 1f));
+        Vector3 startOffset = direction != 0
+            ? new Vector3(direction * 12f, 0f, 0f)
+            : new Vector3(0f, 6f, 0f);
+        var slide = visual.Compositor.CreateVector3KeyFrameAnimation();
+        slide.InsertKeyFrame(0f, startOffset);
+        slide.InsertKeyFrame(1f, Vector3.Zero, ease);
+        slide.Duration = TimeSpan.FromMilliseconds(185);
+
+        // 绝不把 Opacity 打回 0（防缓存页闪屏），只做 0.92 -> 1.0 的轻柔落定。
+        var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0f, 0.92f);
+        fade.InsertKeyFrame(1f, 1f, ease);
+        fade.Duration = TimeSpan.FromMilliseconds(155);
+
+        var batch = visual.Compositor.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation);
+        visual.StartAnimation("Translation", slide);
+        visual.StartAnimation("Opacity", fade);
+        batch.End();
+        batch.Completed += (_, _) =>
+        {
+            visual.Opacity = 1f;
+            visual.Properties.InsertVector3("Translation", Vector3.Zero);
+        };
     }
 
     /// <summary>显式重设外壳自有底色：承载 RequestedTheme 的元素不会重解析解析期定值的 ThemeResource。</summary>

@@ -26,23 +26,25 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="TileRoot" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+            <Border x:Name="TileRoot" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
               <VisualStateManager.VisualStateGroups>
                 <VisualStateGroup x:Name="CommonStates">
                   <VisualStateGroup.Transitions>
-                    <VisualTransition GeneratedDuration="0:0:0.18" />
+                    <VisualTransition GeneratedDuration="0:0:0.16" />
                   </VisualStateGroup.Transitions>
                   <VisualState x:Name="Normal" />
                   <VisualState x:Name="PointerOver">
                     <VisualState.Setters>
-                      <Setter Target="TileRoot.Background" Value="{ThemeResource StudioButtonHoverSurfaceBrush}" />
+                      <Setter Target="TileRoot.Background" Value="{ThemeResource StudioHomeTileHoverSurfaceBrush}" />
                       <Setter Target="TileRoot.BorderBrush" Value="{ThemeResource StudioAccentBorderBrush}" />
+                      <Setter Target="TileTopHighlight.Opacity" Value="0.9" />
                     </VisualState.Setters>
                   </VisualState>
                   <VisualState x:Name="Pressed">
                     <VisualState.Setters>
-                      <Setter Target="TileRoot.Background" Value="{ThemeResource StudioButtonPressedSurfaceBrush}" />
+                      <Setter Target="TileRoot.Background" Value="{ThemeResource StudioHomeTilePressedSurfaceBrush}" />
                       <Setter Target="TileRoot.BorderBrush" Value="{ThemeResource StudioAccentBrush}" />
+                      <Setter Target="TileTopHighlight.Opacity" Value="0.35" />
                     </VisualState.Setters>
                   </VisualState>
                   <VisualState x:Name="Disabled">
@@ -50,7 +52,10 @@
                   </VisualState>
                 </VisualStateGroup>
               </VisualStateManager.VisualStateGroups>
-              <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+              <Grid>
+                <Border x:Name="TileTopHighlight" Height="1" VerticalAlignment="Top" Margin="10,0" Background="{ThemeResource StudioHomeTileTopHighlightBrush}" Opacity="0.55" IsHitTestVisible="False" />
+                <ContentPresenter Margin="{TemplateBinding Padding}" Content="{TemplateBinding Content}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+              </Grid>
             </Border>
           </ControlTemplate>
         </Setter.Value>
@@ -402,19 +407,27 @@
             <Grid ColumnSpacing="0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <TextBlock Text="媒体解析" Style="{StaticResource HomeLabel}" TextLineBounds="Tight" VerticalAlignment="Center" />
-              <Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="5" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderBrush}" Background="{ThemeResource StudioSurfaceInsetBrush}">
-                <TextBlock Text="链接下载" FontSize="12" Foreground="{ThemeResource StudioAccentBrush}" TextLineBounds="Tight" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Margin="6,0,0,0" Height="22" Padding="8,0" CornerRadius="5" BorderThickness="1" BorderBrush="{ThemeResource StudioAccentBorderBrush}" Background="{ThemeResource StudioAccentSubtleBrush}">
+                <TextBlock Text="链接下载" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioAccentBrush}" TextLineBounds="Tight" VerticalAlignment="Center" />
               </Border>
               <Grid x:Name="ParserTileArrow" Grid.Column="3"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M7 17 17 7M8 7h9v9" /></Canvas></Viewbox></Grid>
             </Grid>
-            <Grid x:Name="ParserTileIcon" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Center" Width="102" Height="72">
-              <Canvas Width="102" Height="72">
-                <Border Canvas.Left="4" Canvas.Top="4" Width="64" Height="50" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" />
-                <Rectangle Canvas.Left="14" Canvas.Top="16" Width="44" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioTextTertiaryBrush}" />
-                <Rectangle Canvas.Left="14" Canvas.Top="25" Width="36" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource StudioTextTertiaryBrush}" />
-                <Ellipse Canvas.Left="69" Canvas.Top="36" Width="24" Height="24" Fill="{ThemeResource StudioAccentBrush}" Opacity="0.15" />
-                <Path Canvas.Left="73" Canvas.Top="40" Style="{StaticResource StudioLinePath}" Data="M4 8h12M12 4l4 4-4 4" Stroke="{ThemeResource StudioAccentBrush}" />
-              </Canvas>
+            <Grid Grid.Row="1" ColumnSpacing="12" VerticalAlignment="Center">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <StackPanel Spacing="5" VerticalAlignment="Center">
+                <TextBlock Text="解析并下载素材" Style="{StaticResource HomeTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="多平台直链 · 画质自选" Style="{StaticResource StudioCaptionTextStyle}" />
+              </StackPanel>
+              <Grid x:Name="ParserTileIcon" Grid.Column="1" VerticalAlignment="Center" Width="96" Height="68">
+                <Canvas Width="96" Height="68">
+                  <Border Canvas.Left="2" Canvas.Top="6" Width="64" Height="48" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderStrongBrush}" BorderThickness="1.2" />
+                  <Rectangle Canvas.Left="11" Canvas.Top="17" Width="44" Height="3.5" RadiusX="1.75" RadiusY="1.75" Fill="{ThemeResource StudioTextTertiaryBrush}" />
+                  <Rectangle Canvas.Left="11" Canvas.Top="26" Width="34" Height="3.5" RadiusX="1.75" RadiusY="1.75" Fill="{ThemeResource StudioBorderStrongBrush}" />
+                  <Rectangle Canvas.Left="11" Canvas.Top="36" Width="22" Height="8" RadiusX="3" RadiusY="3" Fill="{ThemeResource StudioAccentSubtleBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1" />
+                  <Ellipse Canvas.Left="64" Canvas.Top="36" Width="26" Height="26" Fill="{ThemeResource StudioSurfaceCardBrush}" Stroke="{ThemeResource StudioAccentBorderBrush}" StrokeThickness="1.2" />
+                  <Path Canvas.Left="70" Canvas.Top="42" Style="{StaticResource StudioLinePath}" Data="M7 2v9M3.5 7.5 7 11l3.5-3.5" Stroke="{ThemeResource StudioAccentBrush}" />
+                </Canvas>
+              </Grid>
             </Grid>
             <TextBlock Grid.Row="2" Text="粘贴链接，预览后下载素材" Style="{StaticResource StudioCaptionTextStyle}" />
           </Grid>

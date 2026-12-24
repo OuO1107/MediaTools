@@ -69,12 +69,16 @@ public sealed partial class WatermarkPage
         if (item == null || Photo.Source == null || Viewport.ActualWidth <= 0 || Viewport.ActualHeight <= 0)
         {
             MarkFrame.Visibility = Visibility.Collapsed;
+            PhotoRim.Visibility = Visibility.Collapsed;
             return;
         }
         double factor = _zoom * Math.Min(Viewport.ActualWidth / item.DisplayWidth, Viewport.ActualHeight / item.DisplayHeight);
         CanvasView.Width = Photo.Width = item.DisplayWidth * factor;
         CanvasView.Height = Photo.Height = item.DisplayHeight * factor;
         CanvasView.Clip = new RectangleGeometry { Rect = new Rect(0, 0, Photo.Width, Photo.Height) };
+        PhotoRim.Width = Photo.Width;
+        PhotoRim.Height = Photo.Height;
+        PhotoRim.Visibility = Visibility.Visible;
         Mark.Source = item.Portrait ? PortraitThumb.Source : LandscapeThumb.Source;
         if (Original.IsChecked == true || item.Skipped || Mark.Source == null)
         {

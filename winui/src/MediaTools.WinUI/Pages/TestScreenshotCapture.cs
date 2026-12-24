@@ -42,6 +42,11 @@ internal static class TestScreenshotCapture
             global::Windows.Graphics.Imaging.BitmapEncoder encoder = await global::Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(global::Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, stream);
             encoder.SetPixelData(global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, global::Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied, width, height, 96, 96, bytes);
             await encoder.FlushAsync();
+            if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_EXIT"), "1", StringComparison.Ordinal))
+            {
+                await Task.Delay(100);
+                StudioShell.Current?.CloseForExit();
+            }
         }
         catch (Exception) { }
     }
