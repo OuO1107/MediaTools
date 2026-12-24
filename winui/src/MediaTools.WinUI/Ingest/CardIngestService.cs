@@ -184,17 +184,23 @@ namespace MediaTools.WinUI.Ingest
             return incursSeekPenalty == false ? 4 : 2;
         }
 
-        private int ResolveLargeFileParallelism(string directory)
-            => SelectLargeFileParallelism(LargeFileParallelism, ProbeSeekPenalty(directory));
+        // 机械盘大文件走写穿：避开 Windows 脏页上限，防止每几个文件在打开/预分配阶段等回写 ~600ms；
+        // 小文件与 SSD/未知盘继续走系统缓存，保留 4 路小文件并发与 SSD 4 路大文件吞吐。
+        internal static bool ShouldWriteThroughLargeFile(bool? incursSeekPenalty, long fileSize)
+            => incursSeekPenalty == true && fileSize >= SmallFileThresholdBytes;
 
-        private static bool? ProbeSeekPenalty(string directory)
+        private readonly record struct DestinationDriveVerdict(string Root, string Kind, bool? IncursSeekPenalty, string Detail);
+
+        private static DestinationDriveVerdict ProbeDestinationDrive(string directory)
         {
+            string root = string.Empty;
             try
             {
-                string? root = Path.GetPathRoot(Path.GetFullPath(directory));
-                if (string.IsNullOrEmpty(root) || root.Length < 3 || root[1] != ':') return null;
+                root = Path.GetPathRoot(Path.GetFullPath(directory)) ?? string.Empty;
+                if (root.Length < 3 || root[1] != ':') return new DestinationDriveVerdict(root, "未知", null, "无本地盘符");
                 IntPtr handle = CreateFileW(@"\\.\" + root.TrimEnd('\\'), 0, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
-                if (handle == new IntPtr(-1)) return null;
+                if (handle == new IntPtr(-1))
+                    return new DestinationDriveVerdict(root, "未知", null, "CreateFile失败 Win32=" + Marshal.GetLastWin32Error());
                 try
                 {
                     byte[] input = new byte[12];
@@ -202,36 +208,115 @@ namespace MediaTools.WinUI.Ingest
                     BitConverter.GetBytes((uint)0).CopyTo(input, 4);
                     byte[] output = new byte[16];
                     if (!DeviceIoControl(handle, 0x002D1400, input, input.Length, output, output.Length, out int returned, IntPtr.Zero)
-                        || returned < 9) return null;
-                    return output[8] != 0;
+                        || returned < 9)
+                        return new DestinationDriveVerdict(root, "未知", null, "性能查询失败 Win32=" + Marshal.GetLastWin32Error());
+                    bool seekPenalty = output[8] != 0;
+                    return new DestinationDriveVerdict(root, seekPenalty ? "HDD" : "SSD", seekPenalty,
+                        seekPenalty ? "seekPenalty=true" : "seekPenalty=false");
                 }
                 finally { CloseHandle(handle); }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException
-                or DllNotFoundException or EntryPointNotFoundException or ArgumentException)
+                or DllNotFoundException or EntryPointNotFoundException or ArgumentException or NotSupportedException)
             {
-                return null;
+                return new DestinationDriveVerdict(root, "未知", null, "探测异常=" + error.GetType().Name);
             }
         }
 
         private sealed class CopyBatchContext
         {
+            private static readonly long RateSampleIntervalTicks = Stopwatch.Frequency / 10;
+            private static readonly double MillisecondsPerTick = 1000.0 / Stopwatch.Frequency;
+            private static readonly double TicksPerSecond = Stopwatch.Frequency;
             private long _copiedBytes;
             private int _completedFiles;
+            private long _copyStartedTick;
+            private long _copyFinishedTick;
+            private int _activeCopies;
+            private int _maxActiveCopies;
+            private long _lastSampleTick;
+            private readonly object _rateGate = new();
+            private readonly List<(long Tick, long Bytes)> _rateSamples = new();
+            private double _peakWindow250BytesPerSecond;
+            private double _peakWindow1000BytesPerSecond;
             public long TotalBytes { get; }
             public int TotalFiles { get; }
             public string PreparedDirectory { get; }
+            public bool DestinationIsHdd { get; }
             public object SessionGate { get; } = new();
-            public CopyBatchContext(long totalBytes, int totalFiles, string preparedDirectory)
+            public CopyBatchContext(long totalBytes, int totalFiles, string preparedDirectory, bool destinationIsHdd = false)
             {
                 TotalBytes = totalBytes;
                 TotalFiles = totalFiles;
                 PreparedDirectory = preparedDirectory;
+                DestinationIsHdd = destinationIsHdd;
             }
+            public void MarkCopyStarted() => _copyStartedTick = Stopwatch.GetTimestamp();
+            public void MarkCopyFinished()
+            {
+                _copyFinishedTick = Stopwatch.GetTimestamp();
+                double elapsedSeconds = (_copyFinishedTick - _copyStartedTick) * MillisecondsPerTick / 1000.0;
+                long bytes = Volatile.Read(ref _copiedBytes);
+                if (TotalBytes > 0 && bytes > TotalBytes) bytes = TotalBytes;
+                if (elapsedSeconds <= 0.005 || bytes <= 0) return;
+                double fallbackRate = bytes / elapsedSeconds;
+                lock (_rateGate)
+                {
+                    if (fallbackRate > _peakWindow1000BytesPerSecond) _peakWindow1000BytesPerSecond = fallbackRate;
+                    if (fallbackRate > _peakWindow250BytesPerSecond) _peakWindow250BytesPerSecond = fallbackRate;
+                }
+            }
+            public long CopyStartTick => _copyStartedTick != 0 ? _copyStartedTick : Stopwatch.GetTimestamp();
+            public long CopyEndTick => _copyFinishedTick != 0 ? _copyFinishedTick : Stopwatch.GetTimestamp();
+            public double CopyElapsedMs => (CopyEndTick - CopyStartTick) * MillisecondsPerTick;
+            public double PeakMiB250ms => _peakWindow250BytesPerSecond / 1048576.0;
+            public double PeakMiB1000ms => _peakWindow1000BytesPerSecond / 1048576.0;
+            public int MaxActiveCopies => Volatile.Read(ref _maxActiveCopies);
+            public void BeginFileCopy()
+            {
+                int active = Interlocked.Increment(ref _activeCopies);
+                int current = Volatile.Read(ref _maxActiveCopies);
+                while (active > current)
+                {
+                    int observed = Interlocked.CompareExchange(ref _maxActiveCopies, active, current);
+                    if (observed == current) break;
+                    current = observed;
+                }
+            }
+            public void EndFileCopy() => Interlocked.Decrement(ref _activeCopies);
             public long AddCopiedBytes(long delta)
             {
                 long next = Interlocked.Add(ref _copiedBytes, delta);
+                if (Stopwatch.GetTimestamp() - Volatile.Read(ref _lastSampleTick) >= RateSampleIntervalTicks)
+                    SampleRate();
                 return TotalBytes > 0 ? Math.Min(next, TotalBytes) : next;
+            }
+            private void SampleRate()
+            {
+                long now = Stopwatch.GetTimestamp();
+                lock (_rateGate)
+                {
+                    if (now - _lastSampleTick < RateSampleIntervalTicks) return;
+                    _lastSampleTick = now;
+                    long bytes = Volatile.Read(ref _copiedBytes);
+                    if (TotalBytes > 0 && bytes > TotalBytes) bytes = TotalBytes;
+                    _rateSamples.Add((now, bytes));
+                    while (_rateSamples.Count > 2 && now - _rateSamples[1].Tick > 2 * RateSampleIntervalTicks * 10)
+                        _rateSamples.RemoveAt(0);
+                    UpdatePeakWindow(now, bytes, 0.25, ref _peakWindow250BytesPerSecond);
+                    UpdatePeakWindow(now, bytes, 1.0, ref _peakWindow1000BytesPerSecond);
+                }
+            }
+            private void UpdatePeakWindow(long now, long bytes, double minimumSeconds, ref double peak)
+            {
+                for (int index = 0; index < _rateSamples.Count - 1; index++)
+                {
+                    double span = (now - _rateSamples[index].Tick) / TicksPerSecond;
+                    if (span < minimumSeconds) continue;
+                    double rate = (bytes - _rateSamples[index].Bytes) / span;
+                    if (rate > peak) peak = rate;
+                    break;
+                }
             }
             public long CurrentCopiedBytes
             {
@@ -244,6 +329,7 @@ namespace MediaTools.WinUI.Ingest
             public int IncrementCompleted() => Interlocked.Increment(ref _completedFiles);
             public int CurrentCompleted => Volatile.Read(ref _completedFiles);
         }
+
         private readonly string _destinationRoot;
         private readonly Func<DateTimeOffset> _now;
         private readonly Func<string, string> _readSourceIdentity;
@@ -272,16 +358,18 @@ namespace MediaTools.WinUI.Ingest
         private static FileStream CreateReadStream(string path) => new(path, FileMode.Open, FileAccess.Read,
             FileShare.Read, 0, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
-        private FileStream OpenStagingStream(string path, long expectedSize)
+        private FileStream OpenStagingStream(string path, long expectedSize, bool writeThrough = false)
         {
             if (_customStagingStream is not null) return _customStagingStream(path);
+            FileOptions options = FileOptions.Asynchronous | FileOptions.SequentialScan;
+            if (writeThrough) options |= FileOptions.WriteThrough;
             return new FileStream(path, new FileStreamOptions
             {
                 Mode = FileMode.CreateNew,
                 Access = FileAccess.Write,
                 Share = FileShare.None,
                 BufferSize = 0,
-                Options = FileOptions.Asynchronous | FileOptions.SequentialScan,
+                Options = options,
                 PreallocationSize = expectedSize > 0 ? expectedSize : 0
             });
         }
@@ -376,6 +464,11 @@ namespace MediaTools.WinUI.Ingest
             Action<IngestProgress> progress, CancellationToken cancellation,
             string? explicitDestination = null, IngestOptions? options = null) => Task.Run(async () =>
         {
+            long startTick = Stopwatch.GetTimestamp();
+            long enumeratedTick = 0, planSavedTick = 0, finishTick = 0;
+            CopyBatchContext? batch = null;
+            DestinationDriveVerdict verdict = default;
+            int largeConcurrency = 0;
             var session = new IngestSession
             {
                 Options = options ?? new IngestOptions(),
@@ -394,13 +487,17 @@ namespace MediaTools.WinUI.Ingest
                 progress(new IngestProgress(0, 0, string.Empty, "正在枚举全部文件", initial));
                 session.EnumerationComplete = Scan(session, session.SourceRoot, cancellation);
                 EnsureSourceIdentity(session);
+                enumeratedTick = Stopwatch.GetTimestamp();
                 foreach (var item in session.Files)
                     item.Destination = item.CopyDestination = Path.Combine(initial, Path.GetFileName(item.Source));
                 // 首件发布前持久化枚举和计划。中途退出时，未发布项按可重试处理，不认领同名文件。
                 await SaveManifestsAsync(session).ConfigureAwait(false);
                 if (session.ManifestError.Length > 0) throw new IOException(session.ManifestError);
+                planSavedTick = Stopwatch.GetTimestamp();
                 long totalBytes = session.Files.Sum(item => item.SourceSize);
-                var batch = new CopyBatchContext(totalBytes, session.Files.Count, initial);
+                verdict = ProbeDestinationDrive(initial);
+                largeConcurrency = SelectLargeFileParallelism(LargeFileParallelism, verdict.IncursSeekPenalty);
+                batch = new CopyBatchContext(totalBytes, session.Files.Count, initial, verdict.IncursSeekPenalty == true);
                 object progressGate = new();
                 Action<IngestProgress> safeProgress = update =>
                 {
@@ -436,11 +533,12 @@ namespace MediaTools.WinUI.Ingest
                     smallParallel.Clear();
                 }
 
+                batch.MarkCopyStarted();
                 if (smallParallel.Count > 1)
                     await CopyEntriesAsync(session, smallParallel, SmallFileMaxConcurrency, safeProgress, cancellation, batch).ConfigureAwait(false);
 
                 if (largeParallel.Count > 0)
-                    await CopyEntriesAsync(session, largeParallel, ResolveLargeFileParallelism(initial), safeProgress, cancellation, batch).ConfigureAwait(false);
+                    await CopyEntriesAsync(session, largeParallel, largeConcurrency, safeProgress, cancellation, batch).ConfigureAwait(false);
 
                 foreach (var entry in sequential)
                 {
@@ -449,6 +547,7 @@ namespace MediaTools.WinUI.Ingest
                 }
                 cancellation.ThrowIfCancellationRequested();
                 session.CopyFinished = true;
+                batch.MarkCopyFinished();
             }
             catch (OperationCanceledException)
             {
@@ -462,9 +561,51 @@ namespace MediaTools.WinUI.Ingest
             {
                 MarkUnfinished(session);
                 await SaveManifestsAsync(session).ConfigureAwait(false);
+                finishTick = Stopwatch.GetTimestamp();
+                LogBatchSummary(session, batch, verdict, largeConcurrency, startTick, enumeratedTick, planSavedTick, finishTick);
             }
             return session;
         });
+
+        private void LogBatchSummary(IngestSession session, CopyBatchContext? batch, DestinationDriveVerdict verdict,
+            int largeConcurrency, long startTick, long enumeratedTick, long planSavedTick, long finishTick)
+        {
+            try
+            {
+                static double Milliseconds(long from, long to)
+                    => to > from ? (to - from) * 1000.0 / Stopwatch.Frequency : 0;
+                long plannedBytes = batch?.TotalBytes ?? session.Files.Sum(file => file.SourceSize);
+                long copiedBytes = batch?.CurrentCopiedBytes ?? session.Files.Where(file => file.IsCopied).Sum(file => file.SourceSize);
+                double copyMs = batch?.CopyElapsedMs ?? 0;
+                double totalMs = Milliseconds(startTick, finishTick);
+                double enumerationMs = enumeratedTick != 0 ? Milliseconds(startTick, enumeratedTick) : 0;
+                double planMs = enumeratedTick != 0 && planSavedTick != 0 ? Milliseconds(enumeratedTick, planSavedTick) : 0;
+                double copyMiBps = copyMs > 0 ? copiedBytes / 1048576.0 / (copyMs / 1000.0) : 0;
+                double totalMiBps = totalMs > 0 ? copiedBytes / 1048576.0 / (totalMs / 1000.0) : 0;
+                string mode = LargeFileParallelism > 0 ? "显式" : "自动";
+                string drive = batch is null
+                    ? "未探测"
+                    : $"{verdict.Root}({verdict.Kind},{verdict.Detail},大文件{mode}{largeConcurrency}路)";
+                string writeMode = batch is null ? "未探测"
+                    : batch.DestinationIsHdd ? "HDD大文件写穿/小文件缓存" : "缓存(SSD/未知盘)";
+                string result = session.Error.Length > 0 ? "错误=" + OneLine(session.Error)
+                    : session.Cancelled ? "已取消"
+                    : session.ManifestError.Length > 0 ? "清单错误=" + OneLine(session.ManifestError)
+                    : session.CopyFinished ? "拷贝完成" : "未完成";
+                string target = session.Directories.Count > 0 ? session.Directories[0] : batch?.PreparedDirectory ?? string.Empty;
+                MediaTools.Core.Logging.AppLog.Info("收卡", "汇总 "
+                    + $"文件数={session.Files.Count} 已发布={session.Files.Count(file => file.IsCopied)} 总字节={plannedBytes} 已拷字节={copiedBytes} "
+                    + $"拷贝耗时ms={copyMs:0.0} 全流程ms={totalMs:0.0} 枚举ms={enumerationMs:0.0} 首存清单ms={planMs:0.0} "
+                    + $"平均MB/s={copyMiBps:0.0} 全流程平均MB/s={totalMiBps:0.0} "
+                    + $"峰值1sMB/s={batch?.PeakMiB1000ms ?? 0:0.0} 峰值0.25sMB/s={batch?.PeakMiB250ms ?? 0:0.0} "
+                    + $"大文件并发={largeConcurrency}({mode}) 小文件并发={SmallFileMaxConcurrency} 实测最大并发={batch?.MaxActiveCopies ?? 0} "
+                    + $"目标盘判定={drive} 写入策略={writeMode} 源={session.SourceRoot} 目标={target} 结果={result}");
+            }
+            catch { /* 计时日志失败不得影响收卡主流程。 */ }
+        }
+
+        private static string OneLine(string text)
+            => text.Replace('\r', ' ').Replace('\n', ' ').Trim();
 
         private async Task CopyEntriesAsync(IngestSession session, IReadOnlyList<(IngestFile File, int Slot)> entries,
             int concurrency, Action<IngestProgress> safeProgress, CancellationToken cancellation, CopyBatchContext batch)
@@ -876,6 +1017,9 @@ namespace MediaTools.WinUI.Ingest
             Action<IngestProgress> progress, CancellationToken cancellation, long? previousBytes = null, long? totalBytes = null,
             CopyBatchContext? batch = null)
         {
+            long timingStart = Stopwatch.GetTimestamp();
+            long timingOpen = 0, timingFirstRead = 0, timingWrite = 0, timingPublish = 0;
+            batch?.BeginFileCopy();
             bool replacing = file.State == IngestState.Corrupt;
             bool differentTarget = false;
             string originalDigest = file.DestinationSha256;
@@ -930,9 +1074,13 @@ namespace MediaTools.WinUI.Ingest
                 await using var source = _openReadStream(file.Source);
                 EnsureSourceIdentity(session, sessionGate);
                 RequireSource(file, source);
-                await using (var output = OpenStagingStream(temporary, file.SourceSize))
+                bool writeThrough = batch is not null
+                    ? ShouldWriteThroughLargeFile(batch.DestinationIsHdd, file.SourceSize)
+                    : ShouldWriteThroughLargeFile(ProbeDestinationDrive(directory).IncursSeekPenalty, file.SourceSize);
+                await using (var output = OpenStagingStream(temporary, file.SourceSize, writeThrough))
                 {
                     stagedIdentity = IngestFileIdentity.Read(output.SafeFileHandle);
+                    timingOpen = Stopwatch.GetTimestamp();
                     // 双缓冲异步流水线：读源卡与写目标盘并行重叠（4MB 对齐缓冲 + 预分配簇，去掉逐文件 FlushFileBuffers 磁盘停顿）。
                     int configuredChunk = Math.Clamp(CopyChunkBytes, 65536, 64 * 1024 * 1024);
                     int chunkSize = file.SourceSize > 0
@@ -946,6 +1094,7 @@ namespace MediaTools.WinUI.Ingest
                         long lastReportTick = Stopwatch.GetTimestamp();
                         bool reportedFirstChunk = false;
                         int count = await source.ReadAsync(readBuffer.AsMemory(0, chunkSize), cancellation).ConfigureAwait(false);
+                        timingFirstRead = Stopwatch.GetTimestamp();
                         while (count > 0)
                         {
                             (readBuffer, writeBuffer) = (writeBuffer, readBuffer);
@@ -992,6 +1141,7 @@ namespace MediaTools.WinUI.Ingest
                 cancellation.ThrowIfCancellationRequested();
                 EnsureSourceIdentity(session, sessionGate);
                 RequireSource(file, source);
+                timingWrite = Stopwatch.GetTimestamp();
                 EnsureNoLinks(destination);
                 using (var staged = IngestFileIdentity.LockForMove(temporary, stagedIdentity))
                 {
@@ -1027,6 +1177,7 @@ namespace MediaTools.WinUI.Ingest
                 file.FinalPaths.Clear();
                 file.FinalPaths.Add(destination);
                 file.State = IngestState.Copied;
+                timingPublish = Stopwatch.GetTimestamp();
                 int doneIndex = batch is not null ? batch.IncrementCompleted() : index;
                 long doneBatchCopied = batch is not null ? batch.CurrentCopiedBytes : batchCopiedBase + file.SourceSize;
                 progress(new IngestProgress(doneIndex, session.Files.Count, file.RelativePath, "拷贝", directory,
@@ -1072,7 +1223,32 @@ namespace MediaTools.WinUI.Ingest
                     try { IngestFileIdentity.DeleteTemporary(temporary, stagedIdentity); }
                     catch (Exception error) { file.Error += " 临时文件清理失败：" + temporary + "；" + error.Message; }
                 }
+                long timingEnd = Stopwatch.GetTimestamp();
+                batch?.EndFileCopy();
+                LogFileTiming(file, index, session.Files.Count, timingStart, timingOpen, timingFirstRead,
+                    timingWrite, timingPublish, timingEnd, batch);
             }
+        }
+
+        private static void LogFileTiming(IngestFile file, int index, int totalFiles, long start, long openDone,
+            long firstReadDone, long writeDone, long publishDone, long end, CopyBatchContext? batch)
+        {
+            try
+            {
+                static double Milliseconds(long from, long to)
+                    => to > from ? (to - from) * 1000.0 / Stopwatch.Frequency : 0;
+                long origin = batch?.CopyStartTick ?? start;
+                double startOffsetMs = Milliseconds(origin, start);
+                double openMs = openDone > 0 ? Milliseconds(start, openDone) : 0;
+                double firstReadMs = openDone > 0 && firstReadDone > 0 ? Milliseconds(openDone, firstReadDone) : 0;
+                double writeMs = firstReadDone > 0 && writeDone > 0 ? Milliseconds(firstReadDone, writeDone) : 0;
+                double publishMs = writeDone > 0 && publishDone > 0 ? Milliseconds(writeDone, publishDone) : 0;
+                string error = file.Error.Length > 0 ? " 错误=" + OneLine(file.Error) : string.Empty;
+                MediaTools.Core.Logging.AppLog.Info("收卡", "逐文件 "
+                    + $"文件={OneLine(file.RelativePath)} 序号={index}/{totalFiles} 大小={file.SourceSize} 状态={file.State} "
+                    + $"起跑ms={startOffsetMs:0.0} 打开ms={openMs:0.0} 首读ms={firstReadMs:0.0} 写完ms={writeMs:0.0} 发布ms={publishMs:0.0} 合计ms={Milliseconds(start, end):0.0}{error}");
+            }
+            catch { /* 逐文件计时日志失败不得影响收卡主流程。 */ }
         }
 
         private static void MarkUnfinished(IngestSession session)

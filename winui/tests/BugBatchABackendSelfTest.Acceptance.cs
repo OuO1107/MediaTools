@@ -31,6 +31,27 @@ internal static partial class BugBatchABackendSelfTest
     private static string Sha256(string path)
         => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
+    private static long AppLogLength()
+    {
+        try
+        {
+            string path = MediaTools.Core.Logging.AppLog.ActiveLogPath;
+            return path.Length > 0 && File.Exists(path) ? new FileInfo(path).Length : 0;
+        }
+        catch { return 0; }
+    }
+
+    private static string ReadAppLogSince(long offset)
+    {
+        MediaTools.Core.Logging.AppLog.Flush();
+        string path = MediaTools.Core.Logging.AppLog.ActiveLogPath;
+        if (path.Length == 0 || !File.Exists(path)) return string.Empty;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (offset > 0 && offset <= stream.Length) stream.Seek(offset, SeekOrigin.Begin);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
     private static string FindOnPath(string fileName)
     {
         string? path = Environment.GetEnvironmentVariable("PATH");
@@ -229,6 +250,7 @@ internal static partial class BugBatchABackendSelfTest
             Console.WriteLine("SELFTEST_FFMPEG " + ffmpeg);
             Console.WriteLine("SELFTEST_MODEL " + (modelPath ?? "(未提供，准确模式子项跳过)"));
             await TestIngestParallelAsync(testRoot).ConfigureAwait(false);
+            await TestIngestDiagnosticsAsync(testRoot).ConfigureAwait(false);
             TestDateFolder(testRoot);
             await TestDateFolderServiceAsync(testRoot).ConfigureAwait(false);
             await TestScanReuseAsync(testRoot, ffmpeg).ConfigureAwait(false);
@@ -244,7 +266,24 @@ internal static partial class BugBatchABackendSelfTest
             Environment.SetEnvironmentVariable("MEDIATOOLS_TEST_ROOT", null);
             Environment.SetEnvironmentVariable("MEDIATOOLS_SORTER_STATE", null);
             try { if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true); }
-            catch (Exception error) { Console.WriteLine("WARN 清理自测目录失败：" + error.Message); }
+            catch (Exception error)
+            {
+                // AppLog 在隔离自测中仍持有 Logs/<日期>.log；保留该日志，清掉其余夹具，避免整目录清理失败掩盖结果。
+                try
+                {
+                    foreach (string file in Directory.EnumerateFiles(testRoot, "*", SearchOption.AllDirectories))
+                        if (!file.EndsWith(".log", StringComparison.OrdinalIgnoreCase)) File.Delete(file);
+                    foreach (string directory in Directory.EnumerateDirectories(testRoot, "*", SearchOption.AllDirectories)
+                        .OrderByDescending(path => path.Length))
+                        if (!string.Equals(Path.GetFileName(directory), "Logs", StringComparison.OrdinalIgnoreCase))
+                            Directory.Delete(directory, true);
+                    Console.WriteLine("NOTE 隔离自测日志仍由 AppLog 持有，已保留：" + Path.Combine(testRoot, "Logs"));
+                }
+                catch (Exception cleanupError)
+                {
+                    Console.WriteLine("WARN 清理自测目录失败：" + error.Message + "；二次清理：" + cleanupError.Message);
+                }
+            }
         }
     }
 
@@ -271,6 +310,7 @@ internal static partial class BugBatchABackendSelfTest
             ResetDirectory(destinationRoot);
             ResetDirectory(dataRoot);
             var probe = new ConcurrencyProbe();
+            long logOffset = AppLogLength();
             var service = new CardIngestService(destinationRoot, () => clock, _ => "card-A", path =>
                 new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024,
                     FileOptions.Asynchronous | FileOptions.SequentialScan), dataDirectory: dataRoot,
@@ -291,6 +331,11 @@ internal static partial class BugBatchABackendSelfTest
                 $"{parallelism} 路一路完成后自动补下一项");
             Check(!Directory.EnumerateFiles(destinationRoot, "*.tmp", SearchOption.AllDirectories).Any(),
                 $"{parallelism} 路完成后无临时文件残留");
+            string parallelLog = ReadAppLogSince(logOffset);
+            Check(parallelLog.Split('\n').Any(line => line.Contains("[收卡] 汇总") && line.Contains("目标=" + service.GetDestination(clock))
+                && line.Contains($"大文件并发={parallelism}") && line.Contains($"实测最大并发={parallelism}")
+                && line.Contains("平均MB/s=") && line.Contains("峰值1sMB/s=") && line.Contains("目标盘判定=") && line.Contains("写入策略=")),
+                $"{parallelism} 路补位在汇总日志中如实记录并发路数/实测最大并发/均速/峰值/盘型/写入策略");
         }
 
         string conflictSource = Path.Combine(fixtureRoot, "conflict-source");
@@ -366,6 +411,47 @@ internal static partial class BugBatchABackendSelfTest
             "换卡后未开始项不再发布");
         foreach (IngestFile file in swapped.Files.Where(file => file.State is not (IngestState.Copied or IngestState.Verified)))
             Check(!File.Exists(file.Destination), "换卡中止后未完成项没有正式文件");
+    }
+
+    private static async Task TestIngestDiagnosticsAsync(string testRoot)
+    {
+        Check(CardIngestService.ShouldWriteThroughLargeFile(true, 2 * 1024 * 1024)
+            && !CardIngestService.ShouldWriteThroughLargeFile(true, 2 * 1024 * 1024 - 1)
+            && !CardIngestService.ShouldWriteThroughLargeFile(false, 64 * 1024 * 1024)
+            && !CardIngestService.ShouldWriteThroughLargeFile(null, 64 * 1024 * 1024),
+            "HDD 大文件写穿；小文件与 SSD/未知盘继续缓存路径");
+
+        string fixtureRoot = Path.Combine(testRoot, "ingest-diagnostics");
+        string source = Path.Combine(fixtureRoot, "source");
+        string destinationRoot = Path.Combine(fixtureRoot, "dest");
+        string dataRoot = Path.Combine(fixtureRoot, "data");
+        Directory.CreateDirectory(Path.Combine(source, "DCIM"));
+        Directory.CreateDirectory(destinationRoot);
+        File.WriteAllBytes(Path.Combine(source, ".nomedia"), new byte[] { 1, 2, 3, 4 });
+        File.WriteAllBytes(Path.Combine(source, "DCIM", "diag-large.bin"), new byte[3 * 1024 * 1024]);
+        File.WriteAllBytes(Path.Combine(source, "diag-small.bin"), new byte[65536]);
+        var clock = new DateTimeOffset(2026, 12, 25, 1, 45, 0, TimeSpan.FromHours(8));
+        long logOffset = AppLogLength();
+        var service = new CardIngestService(destinationRoot, () => clock, _ => "diag-card", dataDirectory: dataRoot);
+        IngestSession session = await service.StartAsync(source, service.GetDestination(clock), _ => { }, CancellationToken.None,
+            options: new IngestOptions(CopyAndSort: false)).ConfigureAwait(false);
+        string destination = service.GetDestination(clock);
+        Check(session.AllCopied && session.Files.Count == 2 && session.SkippedSystem == 1
+            && !session.Files.Any(file => file.RelativePath.Equals(".nomedia", StringComparison.OrdinalIgnoreCase))
+            && !File.Exists(Path.Combine(destination, ".nomedia"))
+            && File.Exists(Path.Combine(destination, "diag-large.bin")) && File.Exists(Path.Combine(destination, "diag-small.bin")),
+            "卡根目录 .nomedia 不进入本批文件数、不拷贝，其他文件完整落盘");
+        string chineseLog = ReadAppLogSince(logOffset);
+        string[] lines = chineseLog.Split('\n');
+        bool HasFileTiming(string relative) => lines.Any(line => line.Contains("[收卡] 逐文件") && line.Contains("文件=" + relative)
+            && line.Contains("打开ms=") && line.Contains("首读ms=") && line.Contains("写完ms=") && line.Contains("发布ms=") && line.Contains("合计ms="));
+        bool hasSummary = lines.Any(line => line.Contains("[收卡] 汇总") && line.Contains("文件数=2")
+            && line.Contains("总字节=" + (3 * 1024 * 1024 + 65536))
+            && line.Contains("平均MB/s=") && line.Contains("峰值1sMB/s=")
+            && line.Contains("大文件并发=") && line.Contains("目标盘判定=") && line.Contains("写入策略=")
+            && line.Contains("目标=" + destination));
+        Check(HasFileTiming(Path.Combine("DCIM", "diag-large.bin")) && HasFileTiming("diag-small.bin") && hasSummary,
+            "逐文件四段计时与整批汇总完整写入通用 AppLog（含峰值/并发/目标盘判定/写入策略）");
     }
 
     private static void TestDateFolder(string testRoot)

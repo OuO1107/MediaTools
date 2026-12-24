@@ -175,13 +175,22 @@ internal static class CardIngestSelfTest
             "目录枚举异常必须报告全量计数不完整");
         Check(incomplete.Files.All(f => f.Destination.Length > 0), "未拷入项也记计划目的地且明确失败状态");
         string swappedSource = Path.Combine(fixture, "swap-source"); Directory.CreateDirectory(swappedSource);
-        File.WriteAllText(Path.Combine(swappedSource, "swap-one.bin"), "A one");
-        File.WriteAllText(Path.Combine(swappedSource, "swap-two.bin"), "A two");
+        byte[] swapPayload = new byte[3 * 1024 * 1024];
+        new Random(1225).NextBytes(swapPayload);
+        File.WriteAllBytes(Path.Combine(swappedSource, "swap-one.bin"), swapPayload);
+        File.WriteAllBytes(Path.Combine(swappedSource, "swap-two.bin"), swapPayload);
+        service.LargeFileParallelism = 1;
+        bool switched = false;
         IngestSession swapped = await service.StartAsync(swappedSource, day, p =>
         {
-            if (p.Phase == "拷贝" && p.Index == 2) identity = "fixture-card-B";
+            if (p.Phase == "拷贝" && p.FileCompleted && !switched)
+            {
+                switched = true;
+                identity = "fixture-card-B";
+            }
         }, CancellationToken.None);
-        Check(swapped.SourceChanged && !swapped.AllVerified && swapped.Error.Contains("源卡身份"), "同盘符换卡立即中止批次");
+        service.LargeFileParallelism = 0;
+        Check(switched && swapped.SourceChanged && !swapped.AllVerified && swapped.Error.Contains("源卡身份"), "同盘符换卡立即中止批次");
         Check(swapped.Files.Count(f => f.State == IngestState.Copied) == 1
             && swapped.Files[1].State == IngestState.Failed && !File.Exists(swapped.Files[1].Destination), "第二张卡内容不得正式发布");
         await service.RetryAsync(swapped, swapped.Files[1], Ignore, CancellationToken.None);
@@ -240,6 +249,54 @@ internal static class CardIngestSelfTest
         IngestSession targetLink = await service.StartAsync(linkDestSource, service.GetDestination(clock), Ignore, CancellationToken.None);
         Check(!targetLink.AllCopied && !targetLink.AllVerified && !Directory.EnumerateFileSystemEntries(outside).Any(), "目标重解析点拒绝写出日期夹");
         Check(original.All(pair => Hash(pair.Key) == pair.Value), "所有源夹具经全部路径后哈希不变");
+
+        string nomediaSource = Path.Combine(fixture, "nomedia-source");
+        Directory.CreateDirectory(Path.Combine(nomediaSource, "DCIM"));
+        Directory.CreateDirectory(Path.Combine(fixture, "nomedia-destination"));
+        File.WriteAllBytes(Path.Combine(nomediaSource, ".nomedia"), new byte[] { 1, 2, 3, 4 });
+        File.WriteAllBytes(Path.Combine(nomediaSource, "DCIM", "keep.bin"), new byte[] { 5, 6, 7 });
+        var nomediaService = new CardIngestService(Path.Combine(fixture, "nomedia-destination"), () => clock, _ => identity,
+            dataDirectory: Path.Combine(fixture, "nomedia-app-data"));
+        IngestSession nomedia = await nomediaService.StartAsync(nomediaSource, nomediaService.GetDestination(clock), Ignore, CancellationToken.None);
+        Check(nomedia.AllCopied && nomedia.Files.Count == 1 && nomedia.Files[0].RelativePath == Path.Combine("DCIM", "keep.bin")
+            && nomedia.SkippedSystem == 1 && !File.Exists(Path.Combine(nomedia.Directories[0], ".nomedia"))
+            && File.Exists(Path.Combine(nomedia.Directories[0], "keep.bin")),
+            "卡根目录 .nomedia 与系统文件同列跳过：不枚举进批次、不拷贝、不计入本批文件数");
+        Check(CardIngestService.ShouldWriteThroughLargeFile(true, 2 * 1024 * 1024)
+            && !CardIngestService.ShouldWriteThroughLargeFile(true, 2 * 1024 * 1024 - 1)
+            && !CardIngestService.ShouldWriteThroughLargeFile(false, 64 * 1024 * 1024)
+            && !CardIngestService.ShouldWriteThroughLargeFile(null, 64 * 1024 * 1024),
+            "目标盘为 HDD 时仅大文件走写穿，小文件与 SSD/未知盘保持缓存路径");
+
+        string timingSource = Path.Combine(fixture, "timing-source");
+        Directory.CreateDirectory(timingSource);
+        Directory.CreateDirectory(Path.Combine(fixture, "timing-destination"));
+        File.WriteAllBytes(Path.Combine(timingSource, "timing-small.bin"), new byte[65536]);
+        File.WriteAllBytes(Path.Combine(timingSource, "timing-large.bin"), new byte[3 * 1024 * 1024]);
+        var timingService = new CardIngestService(Path.Combine(fixture, "timing-destination"), () => clock, _ => identity,
+            dataDirectory: Path.Combine(fixture, "timing-app-data"));
+        IngestSession timed = await timingService.StartAsync(timingSource, timingService.GetDestination(clock), Ignore, CancellationToken.None);
+        MediaTools.Core.Logging.AppLog.Flush();
+        string logPath = MediaTools.Core.Logging.AppLog.ActiveLogPath;
+        string logText = string.Empty;
+        if (logPath.Length > 0 && File.Exists(logPath))
+        {
+            using var logStream = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var logReader = new StreamReader(logStream);
+            logText = logReader.ReadToEnd();
+        }
+        string[] logLines = logText.Split('\n');
+        bool HasTimingLine(string name) => logLines.Any(line => line.Contains("[收卡] 逐文件") && line.Contains("文件=" + name)
+            && line.Contains("打开ms=") && line.Contains("首读ms=") && line.Contains("写完ms=") && line.Contains("发布ms=") && line.Contains("合计ms="));
+        string timingTarget = timed.Directories.Count > 0 ? timed.Directories[0] : string.Empty;
+        bool hasSummary = logLines.Any(line => line.Contains("[收卡] 汇总") && line.Contains("文件数=2")
+            && line.Contains("总字节=" + (3 * 1024 * 1024 + 65536))
+            && line.Contains("平均MB/s=") && line.Contains("峰值1sMB/s=")
+            && line.Contains("大文件并发=") && line.Contains("目标盘判定=") && line.Contains("写入策略=")
+            && line.Contains("目标=" + timingTarget));
+        Check(timed.AllCopied && HasTimingLine("timing-large.bin") && HasTimingLine("timing-small.bin") && hasSummary,
+            "逐文件四段计时（打开/首读/写完/发布）与整批汇总（文件数/总字节/均速/峰值/并发/盘型/写入策略）落 AppLog");
+
         Console.WriteLine($"PASS {_assertions} assertions：隔离临时文件服务自测；不是真卡或 Windows 验收。");
         return 0;
     }
