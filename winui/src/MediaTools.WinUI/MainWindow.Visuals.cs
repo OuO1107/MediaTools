@@ -432,7 +432,7 @@ internal static class StudioMotion
             batch.Completed += (_, _) => visual.Scale = Vector3.One;
     }
 
-    /// <summary>主页 Bento 卡片统一交互动效：悬停微抬 + 箭头斜向滑出 + 按压缩放回弹。</summary>
+    /// <summary>主页 Bento 卡片统一交互动效：顺滑阻尼上浮 + 柔和 GPU 悬浮阴影 + 箭头斜向滑出 + 装饰图微动 + 按压微沉回弹。</summary>
     internal static void AttachHomeTileMotion(Button tile, FrameworkElement? arrow, Action<bool>? onInnerHover = null)
     {
         if (Wired.TryGetValue(tile, out _)) return;
@@ -440,27 +440,117 @@ internal static class StudioMotion
         var state = new PressState();
         if (arrow is not null) arrow.Opacity = 0.62;
 
+        Shape? shadowMask = null;
+        Microsoft.UI.Composition.SpriteVisual? shadowVisual = null;
+        Microsoft.UI.Composition.DropShadow? dropShadow = null;
+        bool shadowSizeHooked = false;
+
+        void EnsureShadowVisual()
+        {
+            if (SafeMode.Has("no-motion") || StudioAccessibility.HighContrast) return;
+            shadowMask ??= FindNamedChild<Shape>(tile, "TileShadowMask");
+            if (shadowMask is null) return;
+            if (shadowVisual is null)
+            {
+                var hostVisual = ElementCompositionPreview.GetElementVisual(shadowMask);
+                var compositor = hostVisual.Compositor;
+                dropShadow = compositor.CreateDropShadow();
+                dropShadow.Opacity = 0f;
+                dropShadow.BlurRadius = 18f;
+                dropShadow.Offset = new Vector3(0f, 4f, 0f);
+                shadowVisual = compositor.CreateSpriteVisual();
+                shadowVisual.Shadow = dropShadow;
+                ElementCompositionPreview.SetElementChildVisual(shadowMask, shadowVisual);
+            }
+            if (!shadowSizeHooked)
+            {
+                shadowSizeHooked = true;
+                shadowMask.SizeChanged += (_, _) =>
+                {
+                    if (shadowVisual is not null && shadowMask is not null)
+                        shadowVisual.Size = new Vector2((float)shadowMask.ActualWidth, (float)shadowMask.ActualHeight);
+                };
+            }
+            if (shadowMask.ActualWidth > 0 && shadowMask.ActualHeight > 0)
+                shadowVisual.Size = new Vector2((float)shadowMask.ActualWidth, (float)shadowMask.ActualHeight);
+            if (dropShadow is not null)
+                dropShadow.Mask = shadowMask.GetAlphaMask();
+        }
+
+        void AnimateShadow(bool over, bool pressed)
+        {
+            if (SafeMode.Has("no-motion") || StudioAccessibility.HighContrast)
+            {
+                if (dropShadow is not null) dropShadow.Opacity = 0f;
+                return;
+            }
+            EnsureShadowVisual();
+            if (dropShadow is null) return;
+
+            bool isLight = tile.ActualTheme == ElementTheme.Light;
+            dropShadow.Color = isLight
+                ? global::Windows.UI.Color.FromArgb(255, 15, 23, 42)
+                : global::Windows.UI.Color.FromArgb(255, 0, 0, 0);
+
+            float targetOpacity = pressed ? (isLight ? 0.05f : 0.22f) : over ? (isLight ? 0.11f : 0.42f) : 0f;
+            float targetBlur = pressed ? 10f : over ? (isLight ? 22f : 26f) : 14f;
+            var targetOffset = pressed ? new Vector3(0f, 3f, 0f) : over ? new Vector3(0f, isLight ? 8f : 10f, 0f) : new Vector3(0f, 2f, 0f);
+
+            if (!Enabled)
+            {
+                dropShadow.StopAnimation("Opacity");
+                dropShadow.StopAnimation("BlurRadius");
+                dropShadow.StopAnimation("Offset");
+                dropShadow.Opacity = targetOpacity;
+                dropShadow.BlurRadius = targetBlur;
+                dropShadow.Offset = targetOffset;
+                return;
+            }
+
+            var compositor = dropShadow.Compositor;
+            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.30f, 1f));
+            var duration = TimeSpan.FromMilliseconds(pressed ? 110 : over ? 210 : 190);
+
+            var opAnim = compositor.CreateScalarKeyFrameAnimation();
+            opAnim.InsertKeyFrame(1f, targetOpacity, ease);
+            opAnim.Duration = duration;
+            dropShadow.StartAnimation("Opacity", opAnim);
+
+            var blurAnim = compositor.CreateScalarKeyFrameAnimation();
+            blurAnim.InsertKeyFrame(1f, targetBlur, ease);
+            blurAnim.Duration = duration;
+            dropShadow.StartAnimation("BlurRadius", blurAnim);
+
+            var offsetAnim = compositor.CreateVector3KeyFrameAnimation();
+            offsetAnim.InsertKeyFrame(1f, targetOffset, ease);
+            offsetAnim.Duration = duration;
+            dropShadow.StartAnimation("Offset", offsetAnim);
+        }
+
         void ApplyState(bool releasing)
         {
             bool pressed = state.PointerPressed || state.KeyboardPressed;
             if (pressed)
             {
-                SpringTranslate(tile, new Vector3(0, 1.2f, 0), animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
-                SpringScale(tile, 0.986f, animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+                SpringTranslate(tile, new Vector3(0, 1.0f, 0), animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+                SpringScale(tile, 0.988f, animate: true, dampingRatio: PressDamping, periodMs: PressPeriodMs);
+                AnimateShadow(over: state.PointerOver, pressed: true);
             }
             else if (state.PointerOver)
             {
-                float damping = releasing ? ReleaseDamping : HoverDamping;
-                float period = releasing ? ReleasePeriodMs : HoverPeriodMs;
-                SpringTranslate(tile, new Vector3(0, -3.5f, 0), animate: true, dampingRatio: damping, periodMs: period);
+                float damping = releasing ? 0.76f : 0.82f;
+                float period = releasing ? 38f : 40f;
+                SpringTranslate(tile, new Vector3(0, -4.0f, 0), animate: true, dampingRatio: damping, periodMs: period);
                 SpringScale(tile, 1f, animate: true, dampingRatio: damping, periodMs: period);
+                AnimateShadow(over: true, pressed: false);
             }
             else
             {
-                float damping = releasing ? ReleaseDamping : HoverDamping;
-                float period = releasing ? ReleasePeriodMs : HoverPeriodMs;
+                float damping = releasing ? 0.78f : 0.82f;
+                float period = releasing ? 38f : 40f;
                 SpringTranslate(tile, Vector3.Zero, animate: true, dampingRatio: damping, periodMs: period);
                 SpringScale(tile, 1f, animate: true, dampingRatio: damping, periodMs: period);
+                AnimateShadow(over: false, pressed: false);
             }
         }
 
@@ -468,12 +558,14 @@ internal static class StudioMotion
         {
             if (arrow is not null)
             {
-                SpringTranslate(arrow, over ? new Vector3(3.5f, -3.5f, 0) : Vector3.Zero, animate: true, dampingRatio: HoverDamping, periodMs: HoverPeriodMs);
-                DoubleTo(arrow, "Opacity", over ? 1.0 : 0.62, over ? 160 : 140);
+                SpringTranslate(arrow, over ? new Vector3(3.5f, -3.5f, 0) : Vector3.Zero, animate: true, dampingRatio: 0.80f, periodMs: 38f);
+                DoubleTo(arrow, "Opacity", over ? 1.0 : 0.62, over ? 170 : 150);
             }
             onInnerHover?.Invoke(over);
         }
 
+        tile.Loaded += (_, _) => EnsureShadowVisual();
+        tile.ActualThemeChanged += (_, _) => AnimateShadow(state.PointerOver, state.PointerPressed || state.KeyboardPressed);
         tile.PointerEntered += (_, _) =>
         {
             state.PointerOver = true;

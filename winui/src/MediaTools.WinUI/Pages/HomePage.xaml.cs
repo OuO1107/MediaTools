@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Threading.Tasks;
 using MediaTools.Services.Watermark;
 using MediaTools.WinUI.Ingest;
@@ -159,7 +160,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
             {
                 var cards = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                     ? (IReadOnlyList<RemovableCard>)Array.Empty<RemovableCard>() : CardIngestService.GetRemovableDrives();
-                string name = "尚未插入存储卡", detail = "只读拷入 · 按后缀自动归类", capacity = "等待插入存储卡";
+                string name = "尚未插入存储卡", detail = "只读拷入 · 按后缀自动归类", capacity = "等待插卡";
                 double used = 0;
                 if (cards.Count > 0)
                 {
@@ -171,10 +172,10 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
                         long total = drive.TotalSize;
                         used = total > 0 ? 100.0 * (total - drive.AvailableFreeSpace) / total : 0;
                         detail = $"{total / 1073741824.0:0.#} GB · 拷入后可选整理";
-                        capacity = $"卷容量已用 {used:0}%";
+                        capacity = "已用";
                     }
-                    catch (IOException) { capacity = "存储卡已移除"; }
-                    catch (UnauthorizedAccessException) { capacity = "卷容量暂不可读"; }
+                    catch (IOException) { capacity = "已移除"; }
+                    catch (UnauthorizedAccessException) { capacity = "暂不可读"; }
                 }
                 var drafts = draftsDue ? HomePageSupport.ReadDrafts(global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                     ? Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "Drafts") : settings.Workspace.DraftRoot) : null;
@@ -203,9 +204,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
                 HomeDraft? latest = _drafts.FirstOrDefault();
                 DraftName.Text = latest?.Entry.Title ?? "尚未发现剪映草稿";
                 DraftDetail.Text = latest?.Detail ?? "剪映草稿转达芬奇 XML";
-                DraftStatusText.Text = latest is null
-                    ? "自动扫描本地剪映草稿"
-                    : $"共 {_drafts.Length} 个草稿 · 点击直达转换";
+                DraftStatusText.Text = latest is null ? "XML" : $"{_drafts.Length} 份草稿";
                 Shell?.ReplaceCommands("home-drafts", _drafts.Select(d => new StudioCommand("剪映草稿", d.Entry.Title, () => Shell?.NavigateTo("timeline", d.Entry.JsonPath), d.Entry.ProjectPath, "draft:" + d.Entry.JsonPath)));
             }
             ShowStatus();
@@ -255,17 +254,17 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
                 bool modifier = key is "Ctrl" or "Alt" or "Shift" or "Win";
                 var keycap = new Border
                 {
-                    Height = 20,
+                    Height = 22,
                     MinWidth = 22,
                     CornerRadius = new CornerRadius(5),
                     Padding = new Thickness(6, 0, 6, 0),
                     BorderThickness = new Thickness(1),
                     BorderBrush = ResourceBrush(modifier ? "StudioBorderStrongBrush" : "StudioAccentBrush"),
-                    Background = ResourceBrush(modifier ? "StudioSurfaceCardBrush" : "StudioAccentBrush"),
+                    Background = ResourceBrush(modifier ? "StudioSurfaceInsetBrush" : "StudioAccentBrush"),
                     Child = new TextBlock
                     {
                         Text = key,
-                        FontSize = 10.5,
+                        FontSize = 10,
                         FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                         FontFamily = (FontFamily)Application.Current.Resources["StudioMonoFontFamily"],
                         VerticalAlignment = VerticalAlignment.Center,
@@ -453,8 +452,8 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         Grid.SetRow(ClockPanel, narrow ? 1 : 0);
         Grid.SetColumn(ClockPanel, narrow ? 0 : 1);
         ClockPanel.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-        Greeting.FontSize = narrow ? 24 : spacious ? 32 : 28;
-        Greeting.LineHeight = narrow ? 28 : spacious ? 36 : 32;
+        Greeting.FontSize = narrow ? 22 : spacious ? 30 : 26;
+        Greeting.LineHeight = narrow ? 26 : spacious ? 34 : 30;
 
         Bento.ColumnSpacing = Bento.RowSpacing = metrics.Gap;
         Bento.ColumnDefinitions.Clear();
@@ -466,7 +465,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         for (int row = 0; row < metrics.Rows; row++)
             Bento.RowDefinitions.Add(new RowDefinition { Height = new GridLength(metrics.RowHeight, GridUnitType.Pixel) });
 
-        Thickness tilePad = spacious ? new Thickness(20, 18, 20, 18) : new Thickness(18, 16, 18, 16);
+        Thickness tilePad = spacious ? new Thickness(18, 15, 18, 15) : new Thickness(16, 13, 16, 13);
         for (int index = 0; index < tiles.Length; index++)
         {
             Grid.SetRow(tiles[index], index / metrics.Columns);
@@ -495,18 +494,75 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     {
         if (_cardMotionInstalled) return;
         _cardMotionInstalled = true;
-        StudioMotion.AttachHomeTileMotion(SorterTile, SorterArrow);
-        StudioMotion.AttachHomeTileMotion(IngestTile, IngestArrow);
-        StudioMotion.AttachHomeTileMotion(PhotoLayoutTile, PhotoLayoutArrow);
-        StudioMotion.AttachHomeTileMotion(LutTile, LutArrow);
-        StudioMotion.AttachHomeTileMotion(DraftTile, DraftArrow);
-        StudioMotion.AttachHomeTileMotion(WatermarkTile, WatermarkArrow);
-        StudioMotion.AttachHomeTileMotion(ConvertTile, ConvertArrow);
-        StudioMotion.AttachHomeTileMotion(ParserTile, ParserTileArrow);
-        StudioMotion.AttachHomeTileMotion(BossTile, BossArrow);
+        StudioMotion.AttachHomeTileMotion(SorterTile, SorterArrow, AnimateSorterDecor);
+        StudioMotion.AttachHomeTileMotion(IngestTile, IngestArrow, AnimateIngestDecor);
+        StudioMotion.AttachHomeTileMotion(PhotoLayoutTile, PhotoLayoutArrow, AnimatePhotoLayoutDecor);
+        StudioMotion.AttachHomeTileMotion(LutTile, LutArrow, AnimateLutDecor);
+        StudioMotion.AttachHomeTileMotion(DraftTile, DraftArrow, AnimateDraftDecor);
+        StudioMotion.AttachHomeTileMotion(WatermarkTile, WatermarkArrow, AnimateWatermarkDecor);
+        StudioMotion.AttachHomeTileMotion(ConvertTile, ConvertArrow, AnimateConvertDecor);
+        StudioMotion.AttachHomeTileMotion(ParserTile, ParserTileArrow, AnimateParserDecor);
+        StudioMotion.AttachHomeTileMotion(BossTile, BossArrow, AnimateBossDecor);
 
         foreach (Button pill in new[] { FlowIngest, FlowSorter, FlowTimeline, FlowLut, FlowWatermark })
             StudioMotion.AttachFlowPillMotion(pill);
+    }
+
+    private void AnimateSorterDecor(bool over)
+    {
+        StudioMotion.SpringScale(SorterReticle, over ? 1.08f : 1f, dampingRatio: 0.74f, periodMs: 38f);
+        StudioMotion.SpringTranslate(SorterLandscapeCard, over ? new Vector3(3f, -2f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
+        StudioMotion.SpringTranslate(SorterPortraitCard, over ? new Vector3(4f, 2f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
+    }
+
+    private void AnimateIngestDecor(bool over)
+    {
+        StudioMotion.SpringTranslate(IngestCardVisual, over ? new Vector3(3f, 0f, 0f) : Vector3.Zero, dampingRatio: 0.76f, periodMs: 42f);
+        StudioMotion.SpringTranslate(IngestBulkPacket, over ? new Vector3(10f, 0f, 0f) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 36f);
+        StudioMotion.SpringTranslate(IngestSmallPacket, over ? new Vector3(7f, 0f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
+    }
+
+    private void AnimatePhotoLayoutDecor(bool over)
+    {
+        StudioMotion.SpringTranslate(PhotoLayoutStack, over ? new Vector3(4f, 0f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
+        StudioMotion.SpringScale(PhotoLayoutHeroCell, over ? 1.05f : 1f, dampingRatio: 0.72f, periodMs: 38f);
+    }
+
+    private void AnimateLutDecor(bool over)
+    {
+        StudioMotion.SpringTranslate(LutColorSignal, over ? new Vector3(4f, -2f, 0f) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 38f);
+        StudioMotion.SpringScale(LutColorSignal, over ? 1.24f : 1f, dampingRatio: 0.72f, periodMs: 38f);
+        StudioMotion.SpringTranslate(LutLightSignal, over ? new Vector3(3f, -3f, 0f) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 40f);
+        StudioMotion.SpringScale(LutLightSignal, over ? 1.24f : 1f, dampingRatio: 0.72f, periodMs: 40f);
+    }
+
+    private void AnimateDraftDecor(bool over)
+    {
+        StudioMotion.SpringTranslate(DraftPlayheadVisual, over ? new Vector3(18f, 0f, 0f) : Vector3.Zero, dampingRatio: 0.76f, periodMs: 44f);
+    }
+
+    private void AnimateWatermarkDecor(bool over)
+    {
+        StudioMotion.SpringScale(WatermarkStamp, over ? 1.18f : 1f, dampingRatio: 0.70f, periodMs: 36f);
+        StudioMotion.SpringTranslate(WatermarkStamp, over ? new Vector3(-2f, -1.5f, 0f) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 38f);
+    }
+
+    private void AnimateConvertDecor(bool over)
+    {
+        StudioMotion.SpringScale(ConvertHubVisual, over ? 1.07f : 1f, dampingRatio: 0.72f, periodMs: 38f);
+        StudioMotion.SpringTranslate(ConvertOutputCard, over ? new Vector3(3f, -1.5f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
+    }
+
+    private void AnimateParserDecor(bool over)
+    {
+        StudioMotion.SpringTranslate(ParserDownloadBadge, over ? new Vector3(0f, 2.5f, 0f) : Vector3.Zero, dampingRatio: 0.70f, periodMs: 36f);
+        StudioMotion.SpringScale(ParserDownloadBadge, over ? 1.08f : 1f, dampingRatio: 0.72f, periodMs: 38f);
+    }
+
+    private void AnimateBossDecor(bool over)
+    {
+        StudioMotion.DoubleTo(BossStealthVisual, "Opacity", over ? 0.42 : 1, 180);
+        StudioMotion.SpringTranslate(BossStealthVisual, over ? new Vector3(3f, -2f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
     }
 
     private void OnCapacitySizeChanged(object sender, SizeChangedEventArgs args) => UpdateCapacity();

@@ -15,15 +15,15 @@ internal readonly record struct HomeGridMetrics(
     double PaddingBottom,
     bool FitWithoutVerticalScroll);
 
-/// <summary>首页 9 卡统一网格几何：全列等宽（1*）、全行等高，宽屏默认 3x3 对齐。</summary>
+/// <summary>首页 9 卡统一网格几何：全列等宽（1*）、全行等高，宽屏默认 3x3 对齐，保证统一装饰图舞台不撑乱网格。</summary>
 internal static class HomeGridLayout
 {
     internal const double WideBreakpoint = 1000;
     internal const double NarrowBreakpoint = 680;
     internal const double SpaciousBreakpoint = 1440;
-    internal const double DesktopMinRowHeight = 166;
-    internal const double DesktopMaxRowHeight = 208;
-    internal const double NarrowRowHeight = 154;
+    internal const double DesktopMinRowHeight = 186;
+    internal const double DesktopMaxRowHeight = 224;
+    internal const double NarrowRowHeight = 182;
 
     internal static HomeGridMetrics Compute(double viewportWidth, double viewportHeight, bool hasMissingToolsBanner, int tileCount = 9)
     {
@@ -40,10 +40,10 @@ internal static class HomeGridLayout
         double gap = spacious ? 14 : 12;
 
         double padX = narrow ? 14 : spacious ? 32 : wide ? 24 : 18;
-        double padTop = narrow ? 14 : spacious ? 20 : 16;
-        double padBottom = narrow ? 20 : spacious ? 24 : 20;
+        double padTop = narrow ? 12 : spacious ? 18 : 14;
+        double padBottom = narrow ? 18 : spacious ? 22 : 18;
 
-        double headerReserve = (narrow ? 148 : 118) + (hasMissingToolsBanner ? 34 : 0) + padTop + padBottom;
+        double headerReserve = (narrow ? 136 : 102) + (hasMissingToolsBanner ? 32 : 0) + padTop + padBottom;
         double availableForGrid = h - headerReserve;
 
         double minRow = narrow ? NarrowRowHeight : DesktopMinRowHeight;

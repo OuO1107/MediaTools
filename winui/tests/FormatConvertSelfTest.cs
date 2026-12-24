@@ -303,7 +303,7 @@ internal static class FormatConvertSelfTest
         string visualsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.Visuals.cs"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.108</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.108");
+        Check(props.Contains("<VersionPrefix>1.0.109</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.109");
         Check(xaml.Contains("FfmpegMissingBanner", StringComparison.Ordinal)
             && xaml.Contains("StudioErrorBrush", StringComparison.Ordinal)
             && cs.Contains("NavigateTo(\"settings\", \"tools\")", StringComparison.Ordinal)
@@ -335,16 +335,23 @@ internal static class FormatConvertSelfTest
         Check(!xaml.Contains("破解", StringComparison.Ordinal) && !cs.Contains("破解", StringComparison.Ordinal),
             "界面文案低调只叫「加密音乐」，不出现破解字样");
 
-        // 首页 9 卡统一结构与等宽等高源码契约
+        // 首页 9 卡统一细线装饰图、等宽等高网格与悬浮上浮阴影微动契约
         int homeTileCount = homeXaml.Split("Style=\"{StaticResource HomeTile}\"").Length - 1;
-        int homeStripCount = homeXaml.Split("Style=\"{StaticResource HomeStatusStrip}\"").Length - 1;
-        Check(homeTileCount == 9 && homeStripCount == 9
+        int homeStageCount = homeXaml.Split("Style=\"{StaticResource HomeIllustrationStage}\"").Length - 1;
+        int homeCanvasCount = homeXaml.Split("<Canvas Width=\"240\" Height=\"80\">").Length - 1;
+        Check(homeTileCount == 9 && homeStageCount == 9 && homeCanvasCount == 9
+            && homeXaml.Contains("x:Name=\"TileShadowMask\"", StringComparison.Ordinal)
             && !homeXaml.Contains("MaxHeight=\"192\"", StringComparison.Ordinal)
             && !homeXaml.Contains("MaxHeight=\"164\"", StringComparison.Ordinal)
             && !homeCs.Contains("1.22", StringComparison.Ordinal)
             && homeCs.Contains("HomeGridLayout.Compute(", StringComparison.Ordinal)
-            && homeCs.Contains("GridUnitType.Pixel", StringComparison.Ordinal),
-            "首页 9 卡全部采用统一三段结构与等宽等高网格，已清除塞不下的大插图");
+            && homeCs.Contains("GridUnitType.Pixel", StringComparison.Ordinal)
+            && homeCs.Contains("AnimateSorterDecor", StringComparison.Ordinal)
+            && homeCs.Contains("AnimateConvertDecor", StringComparison.Ordinal)
+            && homeCs.Contains("AnimateBossDecor", StringComparison.Ordinal)
+            && visualsCs.Contains("TileShadowMask", StringComparison.Ordinal)
+            && visualsCs.Contains("CreateDropShadow()", StringComparison.Ordinal),
+            "首页 9 卡全部配备统一 240x80 细线装饰图舞台、等宽等高网格及悬浮上浮/阴影/微动效");
 
         // 顶部悬浮导航栏层级、裁切与透传刷新源码契约
         int splitEnd = mainXaml.IndexOf("</SplitView>", StringComparison.Ordinal);
