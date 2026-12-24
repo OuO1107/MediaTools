@@ -28,7 +28,7 @@ using MediaTools.WinUI.Settings;
 
 namespace MediaTools.WinUI.Mcp;
 
-/// <summary>MediaTools MCP 8 项业务工具执行器，共用配置家（预设/路径/外部工具），全部返回结构化 JSON。</summary>
+/// <summary>MediaTools MCP 9 项业务工具执行器，共用配置家（预设/路径/外部工具），全部返回结构化 JSON。</summary>
 internal sealed class McpToolExecutor
 {
     private readonly string _configDirectory;
@@ -52,6 +52,8 @@ internal sealed class McpToolExecutor
         CancellationToken cancellationToken)
     {
         args ??= new JsonObject();
+        if (McpToolCatalog.ValidateArguments(toolName, args) is McpToolCallResult invalid)
+            return invalid;
         AppLog.Info("MCP", $"执行工具：{toolName}");
         try
         {
@@ -60,22 +62,23 @@ internal sealed class McpToolExecutor
                 McpToolCatalog.ToolGetIngestStatus => ExecuteGetIngestStatus(args, settings),
                 McpToolCatalog.ToolConvertFormat => await ExecuteConvertFormatAsync(args, settings, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolSortMedia => await Task.Run(() => ExecuteSortMedia(args, settings, cancellationToken), cancellationToken).ConfigureAwait(false),
+                McpToolCatalog.ToolUndoSort => await Task.Run(() => ExecuteUndoSort(args, settings, cancellationToken), cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolParseMedia => await ExecuteParseMediaAsync(args, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolApplyWatermark => await ExecuteApplyWatermarkAsync(args, settings, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolCreatePhotoLayout => await ExecuteCreatePhotoLayoutAsync(args, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolSplitLut => await Task.Run(() => ExecuteSplitLut(args, cancellationToken), cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolConvertTimeline => await Task.Run(() => ExecuteConvertTimeline(args, settings, cancellationToken), cancellationToken).ConfigureAwait(false),
-                _ => Error("UNKNOWN_TOOL", $"未知工具：{toolName}")
+                _ => Error(McpErrorCodes.UnknownTool, $"未知工具：{toolName}")
             };
         }
         catch (OperationCanceledException)
         {
-            return Error("CANCELLED", $"工具 {toolName} 已取消执行。");
+            return Error(McpErrorCodes.Cancelled, $"工具 {toolName} 已取消执行。");
         }
         catch (Exception ex)
         {
             AppLog.Warn("MCP", $"工具 {toolName} 执行异常：{ex.Message}", ex);
-            return Error("TOOL_EXCEPTION", $"{toolName} 执行失败：{ex.Message}");
+            return Error(McpErrorCodes.ToolException, $"{toolName} 执行失败：{ex.Message}");
         }
     }
 
@@ -179,7 +182,7 @@ internal sealed class McpToolExecutor
     {
         List<string> rawInputs = GetStringList(args, "inputs");
         if (rawInputs.Count == 0)
-            return Error("INVALID_ARGUMENT", "请提供至少一个待转换的文件或文件夹路径（inputs）。");
+            return ArgumentError("inputs", "请提供至少一个待转换的文件或文件夹路径。");
 
         string requestedTarget = GetString(args, "target");
         string explicitOutputDir = GetString(args, "outputDirectory");
@@ -211,7 +214,7 @@ internal sealed class McpToolExecutor
             var payload = new JsonObject
             {
                 ["ok"] = false,
-                ["errorCode"] = "NO_SUPPORTED_FILES",
+                ["errorCode"] = McpErrorCodes.NoSupportedFiles,
                 ["message"] = missingInputs.Count > 0
                     ? $"未找到可转换的支持文件（有 {missingInputs.Count} 个输入路径不存在）。"
                     : "输入中未发现受支持的音频/视频/图片/加密音乐文件。",
@@ -259,20 +262,12 @@ internal sealed class McpToolExecutor
 
         if (anyRequiresFfmpeg && string.IsNullOrWhiteSpace(ffmpegPath))
         {
-            var missingTools = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["id"] = "ffmpeg",
-                    ["shortName"] = "ffmpeg",
-                    ["displayName"] = "FFmpeg 视频处理引擎",
-                    ["impact"] = MediaToolStatus.GetImpactDescription("ffmpeg")
-                }
-            };
+            var missingTools = new JsonArray();
+            missingTools.Add(SerializeMissingTool(ResolveMissingTool(settings, "ffmpeg")));
             var payload = new JsonObject
             {
                 ["ok"] = false,
-                ["errorCode"] = "MISSING_TOOLS",
+                ["errorCode"] = McpErrorCodes.MissingTools,
                 ["message"] = "当前转换任务需要 FFmpeg，但本机尚未下载或配置有效路径。请在 MediaTools「设置 → 外部工具」下载 FFmpeg 后重试。",
                 ["missingTools"] = missingTools
             };
@@ -375,11 +370,11 @@ internal sealed class McpToolExecutor
             directory = settings.Sorter.LastRoot;
 
         if (string.IsNullOrWhiteSpace(directory))
-            return Error("INVALID_ARGUMENT", "未提供 directory，且界面尚未记忆上次素材整理目录。");
+            return ArgumentError("directory", "未提供 directory，且界面尚未记忆上次素材整理目录。");
 
         directory = Path.GetFullPath(directory);
         if (!Directory.Exists(directory))
-            return Error("DIRECTORY_NOT_FOUND", $"目标素材目录不存在：{directory}");
+            return Error(McpErrorCodes.DirectoryNotFound, $"目标素材目录不存在：{directory}");
 
         bool dryRun = GetBool(args, "dryRun") ?? true;
         string modeArg = GetString(args, "mode").ToLowerInvariant();
@@ -405,16 +400,14 @@ internal sealed class McpToolExecutor
                     options.OrientationMode = 1;
                     break;
                 default:
-                    return Error("INVALID_ARGUMENT", $"无效的 mode：{modeArg}（可用：extension / orientation_fast / orientation_accurate）。");
+                    return ArgumentError("mode", $"无效的 mode：{modeArg}（可用：extension / orientation_fast / orientation_accurate）。");
             }
         }
 
         if (groupModeArg.HasValue)
-            options.GroupMode = Math.Clamp(groupModeArg.Value, 0, 2);
+            options.GroupMode = groupModeArg.Value;
         if (fixRotationArg.HasValue)
             options.FixWrongRotation = fixRotationArg.Value;
-
-        OnnxOrientationClassifier.ConfigureRuntimePath(settings.OnnxRuntimePath);
 
         string effectiveMode = !options.SortByOrientation
             ? "extension"
@@ -430,11 +423,51 @@ internal sealed class McpToolExecutor
             }
         }
 
+        if (missingRelevant.Count > 0)
+        {
+            var blockedPayload = new JsonObject
+            {
+                ["ok"] = false,
+                ["errorCode"] = McpErrorCodes.MissingTools,
+                ["tool"] = McpToolCatalog.ToolSortMedia,
+                ["directory"] = directory,
+                ["mode"] = effectiveMode,
+                ["dryRun"] = dryRun,
+                ["deleteOriginalsAfterVerify"] = false,
+                ["message"] = "准确模式需要 FFmpeg、FFprobe、方向识别模型与 ONNX 推理库；当前有缺失项，已提前停止，未扫描、未预览、未移动任何文件。",
+                ["missingTools"] = SerializeMissingTools(missingRelevant)
+            };
+            return new McpToolCallResult(false, blockedPayload);
+        }
+
+        OnnxOrientationClassifier.ConfigureRuntimePath(settings.OnnxRuntimePath);
+
         var logs = new List<string>();
         var sorter = new SorterService();
         SortResult result = dryRun
             ? sorter.Preview(directory, options, _ => { }, logs.Add, () => cancellationToken.IsCancellationRequested)
             : sorter.Run(directory, options, _ => { }, logs.Add, () => cancellationToken.IsCancellationRequested);
+
+        string undoRecordPath = !string.IsNullOrWhiteSpace(result.ManifestPath)
+            ? result.ManifestPath
+            : !string.IsNullOrWhiteSpace(sorter.LastManifestPath)
+                ? sorter.LastManifestPath
+                : sorter.LastUndoRecordPath;
+        string recordIndexWarning = string.Empty;
+        if (!dryRun)
+        {
+            try
+            {
+                settings.Sorter.LastRoot = directory;
+                settings.Sorter.LastManifestPath = undoRecordPath;
+                new JsonSettingsStore(_configDirectory).Save(settings);
+            }
+            catch (Exception error)
+            {
+                recordIndexWarning = "整理已完成，但“最近一批撤销记录”未能写入设置：" + error.Message
+                    + "。请保留本次返回的 manifestPath，并显式传给 undo_sort。";
+            }
+        }
 
         var itemsArray = new JsonArray();
         const int maxItems = 100;
@@ -460,7 +493,9 @@ internal sealed class McpToolExecutor
             ["directory"] = directory,
             ["mode"] = effectiveMode,
             ["dryRun"] = dryRun,
+            ["requiresConfirmation"] = dryRun,
             ["cancelled"] = result.Cancelled,
+            ["deleteOriginalsAfterVerify"] = false,
             ["message"] = result.Message,
             ["totalFiles"] = result.Files.Count,
             ["copied"] = result.Copied,
@@ -477,13 +512,86 @@ internal sealed class McpToolExecutor
             },
             ["reportPath"] = result.ReportPath,
             ["markdownReportPath"] = result.MarkdownReportPath,
-            ["manifestPath"] = result.ManifestPath,
+            ["manifestPath"] = undoRecordPath,
+            ["undoRecordPath"] = undoRecordPath,
             ["itemsTruncated"] = result.Files.Count > maxItems,
             ["items"] = itemsArray,
-            ["missingTools"] = SerializeMissingTools(missingRelevant)
+            ["missingTools"] = SerializeMissingTools(missingRelevant),
+            ["nextStep"] = dryRun
+                ? "请把规划、计数与 items 报告给用户；只有用户明确确认后，才可用相同参数并传 dryRun=false 重新调用。"
+                : "请报告实际移动数量、报告路径与 manifestPath；如需恢复可调用 undo_sort。"
         };
+        if (recordIndexWarning.Length > 0) payload["recordIndexWarning"] = recordIndexWarning;
 
         return new McpToolCallResult(result.Success && !result.Cancelled, payload);
+    }
+
+    private McpToolCallResult ExecuteUndoSort(JsonObject args, WinUiSettings settings, CancellationToken cancellationToken)
+    {
+        string manifestPath = GetString(args, "manifestPath");
+        if (string.IsNullOrWhiteSpace(manifestPath))
+            manifestPath = settings.Sorter.LastManifestPath;
+
+        if (string.IsNullOrWhiteSpace(manifestPath) || !File.Exists(manifestPath))
+        {
+            var missing = new JsonObject
+            {
+                ["ok"] = false,
+                ["errorCode"] = McpErrorCodes.NoSortRecord,
+                ["tool"] = McpToolCatalog.ToolUndoSort,
+                ["manifestPath"] = manifestPath,
+                ["message"] = "未找到可撤销的上一批整理记录。请先执行 sort_media（dryRun=false），或显式传入 sort_media 返回的 manifestPath。"
+            };
+            return new McpToolCallResult(false, missing);
+        }
+
+        var undoService = new SortUndoService();
+        if (!undoService.CanUndo(manifestPath, out string reason))
+        {
+            var unavailable = new JsonObject
+            {
+                ["ok"] = false,
+                ["errorCode"] = McpErrorCodes.UndoNotAvailable,
+                ["tool"] = McpToolCatalog.ToolUndoSort,
+                ["manifestPath"] = manifestPath,
+                ["message"] = "该整理记录当前不可撤销：" + reason
+            };
+            return new McpToolCallResult(false, unavailable);
+        }
+
+        var logs = new List<string>();
+        SortUndoResult result = undoService.Undo(manifestPath, logs.Add, () => cancellationToken.IsCancellationRequested);
+        bool complete = result.Success && result.SkippedCount == 0;
+        string indexWarning = string.Empty;
+        if (complete && PathsEqual(settings.Sorter.LastManifestPath, manifestPath))
+        {
+            try
+            {
+                settings.Sorter.LastManifestPath = string.Empty;
+                new JsonSettingsStore(_configDirectory).Save(settings);
+            }
+            catch (Exception error)
+            {
+                indexWarning = "撤销已完成，但清空“上一批整理”索引失败：" + error.Message + "。";
+            }
+        }
+
+        var payload = new JsonObject
+        {
+            ["ok"] = complete,
+            ["tool"] = McpToolCatalog.ToolUndoSort,
+            ["manifestPath"] = string.IsNullOrWhiteSpace(result.ManifestPath) ? manifestPath : result.ManifestPath,
+            ["operationSucceeded"] = result.Success,
+            ["restoredCount"] = result.RestoredCount,
+            ["skippedCount"] = result.SkippedCount,
+            ["rotationRestoredCount"] = result.RotationRestoredCount,
+            ["skippedItems"] = ToJsonArray(result.SkippedItems),
+            ["canUndoAgain"] = !complete && undoService.CanUndo(manifestPath, out _),
+            ["message"] = result.Message
+        };
+        if (!result.Success) payload["errorCode"] = McpErrorCodes.UndoFailed;
+        if (indexWarning.Length > 0) payload["indexWarning"] = indexWarning;
+        return new McpToolCallResult(complete, payload);
     }
 
     private SorterOptions CloneSorterOptions(WinUiSettings settings)
@@ -502,7 +610,7 @@ internal sealed class McpToolExecutor
             OrientationMode = src.OrientationMode,
             GroupMode = src.GroupMode,
             Workers = src.Workers,
-            DeleteOriginalsAfterVerify = src.DeleteOriginalsAfterVerify,
+            DeleteOriginalsAfterVerify = false,
             FixWrongRotation = src.FixWrongRotation,
             EnableDirectMl = settings.GpuAccelerationEnabled,
             FfmpegPath = ffmpeg ?? src.FfmpegPath,
@@ -517,15 +625,15 @@ internal sealed class McpToolExecutor
     {
         string rawInput = GetString(args, "url");
         if (string.IsNullOrWhiteSpace(rawInput))
-            return Error("INVALID_ARGUMENT", "请提供待解析的链接或分享文本（url）。");
+            return ArgumentError("url", "请提供待解析的链接或分享文本。");
 
         string[] extracted = ParserLinkExtractor.ExtractWebLinks(rawInput);
         string link = extracted.Length > 0 ? extracted[0] : rawInput.Trim();
         if (!ParserLinkExtractor.IsWebLink(link))
-            return Error("INVALID_URL", "未能提取有效的 http/https 链接，请检查输入文本。");
+            return Error(McpErrorCodes.InvalidUrl, "未能提取有效的 http/https 链接，请检查输入文本。");
 
         bool shouldDownload = GetBool(args, "download") ?? false;
-        int qualityIndex = Math.Max(0, GetInt(args, "qualityIndex") ?? 0);
+        int qualityIndex = GetInt(args, "qualityIndex") ?? 0;
         string explicitDownloadDir = GetString(args, "downloadDirectory");
 
         string parserDir = Path.Combine(_configDirectory, "asset-parser");
@@ -539,11 +647,11 @@ internal sealed class McpToolExecutor
         }
         catch (ParserAuthenticationException authEx)
         {
-            return Error("AUTH_REQUIRED", "媒体解析账号未登录或会话已过期：" + authEx.Message + "。请在 MediaTools「设置 → 媒体解析账号」登录后重试。");
+            return Error(McpErrorCodes.AuthRequired, "媒体解析账号未登录或会话已过期：" + authEx.Message + "。请在 MediaTools「设置 → 媒体解析账号」登录后重试。");
         }
         catch (ParserApiException apiEx)
         {
-            return Error("PARSE_FAILED", "媒体解析失败：" + apiEx.Message);
+            return Error(McpErrorCodes.ParseFailed, "媒体解析失败：" + apiEx.Message);
         }
 
         var mediaArr = new JsonArray();
@@ -579,7 +687,9 @@ internal sealed class McpToolExecutor
             }
             else
             {
-                int selectedIdx = Math.Clamp(qualityIndex, 0, parsed.MediaItems.Count - 1);
+                if (qualityIndex < 0 || qualityIndex >= parsed.MediaItems.Count)
+                    return ArgumentError("qualityIndex", $"qualityIndex 超出可用范围：{qualityIndex}（解析结果共有 {parsed.MediaItems.Count} 项，允许 0 到 {parsed.MediaItems.Count - 1}）。");
+                int selectedIdx = qualityIndex;
                 ParserMediaItem targetItem = parsed.MediaItems[selectedIdx];
                 string downloadDir = ResolveParserDownloadDirectory(explicitDownloadDir, parserDir);
                 Directory.CreateDirectory(downloadDir);
@@ -674,7 +784,7 @@ internal sealed class McpToolExecutor
     {
         List<string> rawInputs = GetStringList(args, "inputs");
         if (rawInputs.Count == 0)
-            return Error("INVALID_ARGUMENT", "请提供至少一个图片或文件夹路径（inputs）。");
+            return ArgumentError("inputs", "请提供至少一个图片或文件夹路径。");
 
         WatermarkOptions wmOptions = settings.Watermark.Copy();
         wmOptions.Normalize();
@@ -689,12 +799,12 @@ internal sealed class McpToolExecutor
             string hint = wmOptions.Presets.Count == 0
                 ? "当前配置家尚未创建任何水印预设，请先在 MediaTools「批量水印」页面导入透明 PNG 并保存预设。"
                 : $"未找到名为「{presetName}」的水印预设（可用：{string.Join("、", wmOptions.Presets.Select(p => p.Name))}）。";
-            return Error("PRESET_NOT_FOUND", hint);
+            return Error(McpErrorCodes.PresetNotFound, hint);
         }
 
         double? opacityArg = GetDouble(args, "opacity");
         if (opacityArg.HasValue)
-            preset.Opacity = Math.Clamp(opacityArg.Value, 0.05, 1.0);
+            preset.Opacity = opacityArg.Value;
         wmOptions.ActivePresetId = preset.Id;
 
         string explicitOutputDir = GetString(args, "outputDirectory");
@@ -709,74 +819,154 @@ internal sealed class McpToolExecutor
         {
             wmOptions.OutputFormat = formatArg switch
             {
-                "jpg" or "jpeg" => OutputFormat.Jpeg,
+                "jpg" => OutputFormat.Jpeg,
                 "png" => OutputFormat.Png,
-                "original" or "auto" => OutputFormat.Auto,
-                _ => wmOptions.OutputFormat
+                "original" => OutputFormat.Auto,
+                _ => throw new InvalidOperationException("无效的 outputFormat：" + formatArg)
             };
         }
 
         List<(string Path, string? Root)> expanded = WatermarkOutputPlanner.Expand(rawInputs, cancellationToken).ToList();
         if (expanded.Count == 0)
-            return Error("NO_SUPPORTED_FILES", "输入中未发现受支持的图片文件（JPG/PNG/BMP/TIFF/WebP/HEIC）。");
+            return Error(McpErrorCodes.NoSupportedFiles, "输入中未发现受支持的图片文件（JPG/PNG/BMP/TIFF/WebP/HEIC）。");
 
         var queue = new List<WatermarkQueueItem>(expanded.Count);
+        var failed = new List<(string SourcePath, string Error)>();
         foreach ((string path, string? root) in expanded)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            (int width, int height) = await WicImageProbe.ReadAsync(path, cancellationToken).ConfigureAwait(false);
-            queue.Add(new WatermarkQueueItem(path, root, width, height));
-        }
-
-        bool needsLandscape = queue.Any(item => !item.Portrait);
-        bool needsPortrait = queue.Any(item => item.Portrait);
-        if ((needsLandscape && !WatermarkPresetStore.IsReady(preset, false))
-            || (needsPortrait && !WatermarkPresetStore.IsReady(preset, true)))
-        {
-            return Error(
-                "PRESET_SLOT_MISSING",
-                $"水印预设「{preset.Name}」缺少对应方向的透明 PNG 文件（需要横版={needsLandscape}、竖版={needsPortrait}），请在「批量水印」页面补齐。");
-        }
-
-        var processor = new WicWatermarkProcessor();
-        Dictionary<string, string> outputs = await WatermarkOutputPlanner.ExportAsync(
-            queue,
-            wmOptions,
-            (item, temp, ext, ct) =>
+            try
             {
-                string png = WatermarkPresetStore.FilePath(preset, item.Portrait);
-                var rect = WatermarkLayoutCalculator.Calculate(item, preset);
-                return processor.RenderAsync(item.SourcePath, png, temp, ext, wmOptions.JpegQuality, wmOptions.KeepMetadata, preset.Opacity, rect, ct);
-            },
-            (_, _) => { },
-            () => Task.CompletedTask,
-            cancellationToken,
-            maxDegreeOfParallelism: 2).ConfigureAwait(false);
+                (int width, int height) = await WicImageProbe.ReadAsync(path, cancellationToken).ConfigureAwait(false);
+                queue.Add(new WatermarkQueueItem(path, root, width, height));
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                failed.Add((path, DescribeException(error)));
+            }
+        }
+
+        var readyQueue = new List<WatermarkQueueItem>(queue.Count);
+        bool missingSlot = false;
+        foreach (WatermarkQueueItem item in queue)
+        {
+            if (WatermarkPresetStore.IsReady(preset, item.Portrait))
+            {
+                readyQueue.Add(item);
+            }
+            else
+            {
+                missingSlot = true;
+                failed.Add((item.SourcePath,
+                    $"水印预设「{preset.Name}」缺少{(item.Portrait ? "竖版" : "横版")}透明 PNG，请在「批量水印」页面补齐。"));
+            }
+        }
+
+        if (readyQueue.Count == 0)
+        {
+            var blocked = new JsonObject
+            {
+                ["ok"] = false,
+                ["errorCode"] = missingSlot ? McpErrorCodes.PresetSlotMissing : McpErrorCodes.ExportFailed,
+                ["tool"] = McpToolCatalog.ToolApplyWatermark,
+                ["presetName"] = preset.Name,
+                ["totalCount"] = expanded.Count,
+                ["succeededCount"] = 0,
+                ["failedCount"] = failed.Count,
+                ["outputDirectories"] = new JsonArray(),
+                ["outputs"] = new JsonArray(),
+                ["failed"] = SerializeWatermarkFailures(failed),
+                ["message"] = $"未生成任何水印成品：共 {expanded.Count} 张，失败 {failed.Count} 张。"
+            };
+            return new McpToolCallResult(false, blocked);
+        }
+
+        var exportedPaths = new string?[readyQueue.Count];
+        var exportErrors = new string?[readyQueue.Count];
+        using var gate = new SemaphoreSlim(2, 2);
+        async Task ExportOneAsync(int index)
+        {
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                WatermarkQueueItem item = readyQueue[index];
+                var processor = new WicWatermarkProcessor();
+                Dictionary<string, string> outputs = await WatermarkOutputPlanner.ExportAsync(
+                    new[] { item },
+                    wmOptions,
+                    (queued, temp, ext, ct) =>
+                    {
+                        string png = WatermarkPresetStore.FilePath(preset, queued.Portrait);
+                        var rect = WatermarkLayoutCalculator.Calculate(queued, preset);
+                        return processor.RenderAsync(queued.SourcePath, png, temp, ext, wmOptions.JpegQuality,
+                            wmOptions.KeepMetadata, preset.Opacity, rect, ct);
+                    },
+                    (_, _) => { },
+                    () => Task.CompletedTask,
+                    cancellationToken,
+                    maxDegreeOfParallelism: 1).ConfigureAwait(false);
+                exportedPaths[index] = outputs.TryGetValue(item.SourcePath, out string? path)
+                    ? path
+                    : outputs.Values.FirstOrDefault();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception error)
+            {
+                exportErrors[index] = DescribeException(error);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        await Task.WhenAll(Enumerable.Range(0, readyQueue.Count).Select(ExportOneAsync)).ConfigureAwait(false);
 
         var outArray = new JsonArray();
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var pair in outputs)
+        int succeeded = 0;
+        for (int index = 0; index < readyQueue.Count; index++)
         {
+            WatermarkQueueItem item = readyQueue[index];
+            string? outputPath = exportedPaths[index];
+            if (string.IsNullOrWhiteSpace(outputPath))
+            {
+                failed.Add((item.SourcePath, exportErrors[index] ?? "未生成输出文件。"));
+                continue;
+            }
+            succeeded++;
             outArray.Add(new JsonObject
             {
-                ["sourcePath"] = pair.Key,
-                ["outputPath"] = pair.Value
+                ["sourcePath"] = item.SourcePath,
+                ["outputPath"] = outputPath
             });
-            string? d = Path.GetDirectoryName(pair.Value);
+            string? d = Path.GetDirectoryName(outputPath);
             if (!string.IsNullOrWhiteSpace(d)) dirs.Add(d);
         }
 
+        bool ok = succeeded > 0 && failed.Count == 0;
         var payload = new JsonObject
         {
-            ["ok"] = outputs.Count > 0,
+            ["ok"] = ok,
             ["tool"] = McpToolCatalog.ToolApplyWatermark,
             ["presetName"] = preset.Name,
-            ["processedCount"] = outputs.Count,
+            ["totalCount"] = expanded.Count,
+            ["succeededCount"] = succeeded,
+            ["failedCount"] = failed.Count,
+            ["processedCount"] = succeeded,
             ["outputDirectories"] = ToJsonArray(dirs.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)),
             ["outputs"] = outArray,
-            ["message"] = $"已完成 {outputs.Count} 张图片批量水印导出。"
+            ["failed"] = SerializeWatermarkFailures(failed),
+            ["message"] = ok
+                ? $"已完成 {succeeded} 张图片批量水印导出。"
+                : $"水印导出结束：成功 {succeeded} 张，失败 {failed.Count} 张。"
         };
-        return new McpToolCallResult(outputs.Count > 0, payload);
+        if (succeeded == 0 && !payload.ContainsKey("errorCode"))
+            payload["errorCode"] = McpErrorCodes.ExportFailed;
+        return new McpToolCallResult(ok, payload);
     }
 
     // ─────────────────────────── 6. create_photo_layout ───────────────────────────
@@ -785,7 +975,7 @@ internal sealed class McpToolExecutor
     {
         List<string> rawInputs = GetStringList(args, "inputs");
         if (rawInputs.Count == 0)
-            return Error("INVALID_ARGUMENT", "请提供至少一个照片文件或文件夹路径（inputs）。");
+            return ArgumentError("inputs", "请提供至少一个照片文件或文件夹路径。");
 
         var workspace = new PhotoLayoutWorkspace(new WicPhotoLayoutExporter(), WicImageProbe.ReadAsync, _configDirectory);
         workspace.RestorePreferences();
@@ -803,20 +993,20 @@ internal sealed class McpToolExecutor
                 _ => null
             };
             if (parsedMode is null)
-                return Error("INVALID_ARGUMENT", $"无效的拼版模式：{modeArg}（可用：horizontal / vertical / grid / justified）。");
+                return ArgumentError("mode", $"无效的拼版模式：{modeArg}（可用：horizontal / vertical / grid / justified）。");
             layout = layout with { Mode = parsedMode.Value };
         }
 
-        if (GetInt(args, "gap") is int gap) layout = layout with { Gap = Math.Clamp(gap, 0, 1000) };
-        if (GetInt(args, "rows") is int rows) layout = layout with { Rows = Math.Clamp(rows, 0, 2000) };
-        if (GetInt(args, "columns") is int cols) layout = layout with { Columns = Math.Clamp(cols, 0, 2000) };
+        if (GetInt(args, "gap") is int gap) layout = layout with { Gap = gap };
+        if (GetInt(args, "rows") is int rows) layout = layout with { Rows = rows };
+        if (GetInt(args, "columns") is int cols) layout = layout with { Columns = cols };
 
         PhotoLayoutImportResult imported = await workspace.ImportAsync(
             rawInputs,
             (_, _) => Task.FromResult(PhotoLayoutImportChoice.Both)).ConfigureAwait(false);
 
         if (!imported.Applied || !workspace.AllPhotos.Any())
-            return Error("NO_SUPPORTED_FILES", imported.Warning ?? "输入中未找到可用于拼版的照片。");
+            return Error(McpErrorCodes.NoSupportedFiles, imported.Warning ?? "输入中未找到可用于拼版的照片。");
 
         workspace.ChangeLayout(layout);
 
@@ -829,7 +1019,7 @@ internal sealed class McpToolExecutor
         workspace.EditExportSettings(s =>
         {
             if (formatArg == "png") s.Format = PhotoLayoutExportFormat.Png;
-            else if (formatArg is "jpg" or "jpeg") s.Format = PhotoLayoutExportFormat.Jpeg;
+            else if (formatArg == "jpg") s.Format = PhotoLayoutExportFormat.Jpeg;
             if (widthArg.HasValue) s.OutputWidth = widthArg.Value;
             if (maxSizeMbArg.HasValue) s.MaximumFileSizeMegabytes = maxSizeMbArg.Value;
             if (transparentBgArg.HasValue) s.TransparentBackground = transparentBgArg.Value;
@@ -844,7 +1034,7 @@ internal sealed class McpToolExecutor
             : workspace.GetOutputDirectory();
 
         if (string.IsNullOrWhiteSpace(outputDir))
-            return Error("INVALID_ARGUMENT", "无法确定拼版输出目录，请指定 outputDirectory。");
+            return ArgumentError("outputDirectory", "无法确定拼版输出目录，请指定 outputDirectory。");
 
         PhotoLayoutExportBatch batch = workspace.PrepareExport();
         IReadOnlyList<string> committed = Array.Empty<string>();
@@ -870,7 +1060,7 @@ internal sealed class McpToolExecutor
         if (committed.Count == 0)
         {
             return Error(
-                pngLimitExceeded ? "PNG_SIZE_LIMIT_EXCEEDED" : "EXPORT_FAILED",
+                pngLimitExceeded ? McpErrorCodes.PngSizeLimitExceeded : McpErrorCodes.ExportFailed,
                 string.IsNullOrWhiteSpace(lastFeedback) ? "照片拼版未生成成品文件。" : lastFeedback);
         }
 
@@ -894,25 +1084,25 @@ internal sealed class McpToolExecutor
     {
         string rawInput = GetString(args, "inputPath");
         if (string.IsNullOrWhiteSpace(rawInput))
-            return Error("INVALID_ARGUMENT", "请提供 inputPath（.cube 文件路径，或 builtin:sony-slog3-rec709 / builtin:sony-slog3-lc709）。");
+            return ArgumentError("inputPath", "请提供 inputPath（.cube 文件路径，或 builtin:sony-slog3-rec709 / builtin:sony-slog3-lc709）。");
 
         string resolvedInput = ResolveLutInputPath(rawInput);
         if (!File.Exists(resolvedInput))
-            return Error("FILE_NOT_FOUND", $"LUT 文件不存在：{resolvedInput}");
+            return Error(McpErrorCodes.FileNotFound, $"LUT 文件不存在：{resolvedInput}");
 
         string action = GetString(args, "action").ToLowerInvariant();
         if (string.IsNullOrEmpty(action)) action = "export";
         if (action is not ("inspect" or "export"))
-            return Error("INVALID_ARGUMENT", $"无效的 action：{action}（可用：inspect / export）。");
+            return ArgumentError("action", $"无效的 action：{action}（可用：inspect / export）。");
 
         string mode = GetString(args, "mode").ToLowerInvariant();
         if (string.IsNullOrEmpty(mode)) mode = "all";
         if (mode is not ("all" or "color" or "light" or "original" or "rebuild"))
-            return Error("INVALID_ARGUMENT", $"无效的 mode：{mode}（可用：all / color / light / original / rebuild）。");
+            return ArgumentError("mode", $"无效的 mode：{mode}（可用：all / color / light / original / rebuild）。");
 
-        int colorStrength = Math.Clamp(GetInt(args, "colorStrength") ?? 100, 0, 200);
-        int lightStrength = Math.Clamp(GetInt(args, "lightStrength") ?? 100, 0, 200);
-        int protect = Math.Clamp(GetInt(args, "protect") ?? 0, 0, 100);
+        int colorStrength = GetInt(args, "colorStrength") ?? 100;
+        int lightStrength = GetInt(args, "lightStrength") ?? 100;
+        int protect = GetInt(args, "protect") ?? 0;
         bool slogConservative = GetBool(args, "slogConservative") ?? false;
         bool overwrite = GetBool(args, "overwrite") ?? false;
 
@@ -926,7 +1116,6 @@ internal sealed class McpToolExecutor
             LutInterpolationMethod interp = interpArg == "trilinear"
                 ? LutInterpolationMethod.Trilinear
                 : LutInterpolationMethod.Tetrahedral;
-            if (precision is not (6 or 9 or 15)) precision = 9;
             exportOptions = new LutExportOptions(targetSize, interp, precision);
         }
 
@@ -1049,7 +1238,7 @@ internal sealed class McpToolExecutor
                         : DraftDiscoveryService.DefaultJianyingDraftRoot();
 
             if (string.IsNullOrWhiteSpace(draftRoot) || (!Directory.Exists(draftRoot) && !File.Exists(draftRoot)))
-                return Error("DRAFT_ROOT_NOT_FOUND", $"剪映草稿目录不存在：{draftRoot}。请先在时间线转换页指定草稿目录，或在 inputPath 中传入目录。");
+                return Error(McpErrorCodes.DraftRootNotFound, $"剪映草稿目录不存在：{draftRoot}。请先在时间线转换页指定草稿目录，或在 inputPath 中传入目录。");
 
             List<ProjectEntry> projects = new DraftDiscoveryService().Scan(draftRoot, refresh: true);
             var projArr = new JsonArray();
@@ -1095,14 +1284,14 @@ internal sealed class McpToolExecutor
         }
 
         if (action != "convert")
-            return Error("INVALID_ARGUMENT", $"无效的 action：{action}（可用：list_drafts / convert）。");
+            return ArgumentError("action", $"无效的 action：{action}（可用：list_drafts / convert）。");
 
         if (string.IsNullOrWhiteSpace(inputPath))
-            return Error("INVALID_ARGUMENT", "convert 模式必须提供 inputPath（草稿目录或 draft_content.json 路径）。");
+            return ArgumentError("inputPath", "convert 模式必须提供 inputPath（草稿目录或 draft_content.json 路径）。");
 
         string fullInput = Path.GetFullPath(inputPath);
         if (!File.Exists(fullInput) && !Directory.Exists(fullInput))
-            return Error("FILE_NOT_FOUND", $"指定的草稿路径不存在：{fullInput}");
+            return Error(McpErrorCodes.FileNotFound, $"指定的草稿路径不存在：{fullInput}");
 
         string outputDir = GetString(args, "outputDirectory");
         if (string.IsNullOrWhiteSpace(outputDir))
@@ -1115,14 +1304,7 @@ internal sealed class McpToolExecutor
         string? ffprobePath = _resolveToolPath(settings, "ffprobe");
         var missingTools = new List<MissingToolInfo>();
         if (string.IsNullOrWhiteSpace(ffprobePath))
-        {
-            missingTools.Add(new MissingToolInfo(
-                "ffprobe",
-                "FFprobe 媒体探测工具",
-                "ffprobe",
-                MediaToolStatus.GetImpactDescription("ffprobe"),
-                MediaToolStatus.ReadConfiguredPath(settings, "ffprobe")));
-        }
+            missingTools.Add(ResolveMissingTool(settings, "ffprobe"));
 
         var logs = new List<string>();
         var request = new ResolveConversionRequest
@@ -1162,6 +1344,27 @@ internal sealed class McpToolExecutor
     private IReadOnlyList<MissingToolInfo> GetMissingToolsSafe(WinUiSettings settings)
         => MediaToolStatus.GetMissingTools(settings, allowHostProbe: !AppPaths.IsTestIsolationEnabled);
 
+    private MissingToolInfo ResolveMissingTool(WinUiSettings settings, string id)
+    {
+        MissingToolInfo? existing = GetMissingToolsSafe(settings)
+            .FirstOrDefault(item => string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) return existing;
+        string displayName = id.ToLowerInvariant() switch
+        {
+            "ffmpeg" => "FFmpeg 视频处理引擎",
+            "ffprobe" => "FFprobe 媒体探测工具",
+            "orientation-model" => "方向识别模型",
+            "onnx-runtime" => "ONNX 推理库（DirectML）",
+            _ => id
+        };
+        return new MissingToolInfo(
+            id,
+            displayName,
+            MediaToolStatus.GetShortName(id, displayName),
+            MediaToolStatus.GetImpactDescription(id),
+            MediaToolStatus.ReadConfiguredPath(settings, id));
+    }
+
     private static string? DefaultResolveToolPath(WinUiSettings settings, string id)
     {
         string? configured = MediaToolStatus.ReadConfiguredPath(settings, id);
@@ -1188,14 +1391,28 @@ internal sealed class McpToolExecutor
     {
         var arr = new JsonArray();
         foreach (MissingToolInfo item in missing)
+            arr.Add(SerializeMissingTool(item));
+        return arr;
+    }
+
+    private static JsonObject SerializeMissingTool(MissingToolInfo item) => new()
+    {
+        ["id"] = item.Id,
+        ["shortName"] = item.ShortName,
+        ["displayName"] = item.DisplayName,
+        ["impact"] = item.Impact,
+        ["recordedPath"] = item.RecordedPath
+    };
+
+    private static JsonArray SerializeWatermarkFailures(IEnumerable<(string SourcePath, string Error)> failures)
+    {
+        var arr = new JsonArray();
+        foreach ((string sourcePath, string error) in failures)
         {
             arr.Add(new JsonObject
             {
-                ["id"] = item.Id,
-                ["shortName"] = item.ShortName,
-                ["displayName"] = item.DisplayName,
-                ["impact"] = item.Impact,
-                ["recordedPath"] = item.RecordedPath
+                ["sourcePath"] = sourcePath,
+                ["error"] = error
             });
         }
         return arr;
@@ -1207,6 +1424,40 @@ internal sealed class McpToolExecutor
         ["errorCode"] = code,
         ["message"] = message
     });
+
+    private static McpToolCallResult ArgumentError(string parameter, string message) => new(false, new JsonObject
+    {
+        ["ok"] = false,
+        ["errorCode"] = McpErrorCodes.InvalidArgument,
+        ["parameter"] = parameter,
+        ["message"] = message
+    });
+
+    private static string DescribeException(Exception error)
+    {
+        if (error is AggregateException aggregate)
+        {
+            string[] messages = aggregate.Flatten().InnerExceptions
+                .Select(item => string.IsNullOrWhiteSpace(item.Message) ? item.GetType().Name : item.Message)
+                .Where(item => item.Length > 0)
+                .ToArray();
+            if (messages.Length > 0) return string.Join("；", messages);
+        }
+        return string.IsNullOrWhiteSpace(error.Message) ? error.GetType().Name : error.Message;
+    }
+
+    private static bool PathsEqual(string left, string right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) return false;
+        try
+        {
+            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 
     private static string GetString(JsonObject args, string key)
     {
@@ -1227,17 +1478,28 @@ internal sealed class McpToolExecutor
     private static int? GetInt(JsonObject args, string key)
     {
         JsonNode? node = args[key];
-        if (node is null) return null;
-        try { return node.GetValue<int>(); }
-        catch { return null; }
+        if (node is not JsonValue value) return null;
+        if (value.TryGetValue(out int intValue)) return intValue;
+        if (value.TryGetValue(out long longValue) && longValue >= int.MinValue && longValue <= int.MaxValue)
+            return (int)longValue;
+        if (value.TryGetValue(out double doubleValue) && double.IsFinite(doubleValue)
+            && doubleValue == Math.Truncate(doubleValue) && doubleValue >= int.MinValue && doubleValue <= int.MaxValue)
+            return (int)doubleValue;
+        if (value.TryGetValue(out decimal decimalValue) && decimalValue == decimal.Truncate(decimalValue)
+            && decimalValue >= int.MinValue && decimalValue <= int.MaxValue)
+            return (int)decimalValue;
+        return null;
     }
 
     private static double? GetDouble(JsonObject args, string key)
     {
         JsonNode? node = args[key];
-        if (node is null) return null;
-        try { return node.GetValue<double>(); }
-        catch { return null; }
+        if (node is not JsonValue value) return null;
+        if (value.TryGetValue(out double doubleValue) && double.IsFinite(doubleValue)) return doubleValue;
+        if (value.TryGetValue(out int intValue)) return intValue;
+        if (value.TryGetValue(out long longValue)) return longValue;
+        if (value.TryGetValue(out decimal decimalValue)) return (double)decimalValue;
+        return null;
     }
 
     private static List<string> GetStringList(JsonObject args, string key)

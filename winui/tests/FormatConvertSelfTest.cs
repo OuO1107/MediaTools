@@ -303,7 +303,7 @@ internal static class FormatConvertSelfTest
         string visualsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.Visuals.cs"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.110</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.110");
+        Check(props.Contains("<VersionPrefix>1.0.111</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.111");
         Check(xaml.Contains("FfmpegMissingBanner", StringComparison.Ordinal)
             && xaml.Contains("StudioErrorBrush", StringComparison.Ordinal)
             && cs.Contains("NavigateTo(\"settings\", \"tools\")", StringComparison.Ordinal)

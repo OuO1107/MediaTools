@@ -104,8 +104,8 @@ internal static class McpPresenceTracker
 /// <summary>MediaTools MCP 服务器（stdio JSON-RPC 2.0，严格不写 stdout 杂音，实时读取配置家开关与预设）。</summary>
 internal sealed class McpServerSession
 {
-    private const string DefaultProtocolVersion = "2024-11-05";
-    private static readonly string[] SupportedProtocols = { "2025-03-26", "2024-11-05" };
+    private const string DefaultProtocolVersion = "2025-06-18";
+    private static readonly string[] SupportedProtocols = { "2025-06-18", "2025-03-26", "2024-11-05" };
 
     private static readonly JsonSerializerOptions WireJson = new()
     {
@@ -216,7 +216,7 @@ internal sealed class McpServerSession
                             ["title"] = "MediaTools",
                             ["version"] = _appVersion
                         },
-                        ["instructions"] = "MediaTools MCP 提供素材整理、格式转换（无损优先）、媒体解析、批量水印、照片拼版、分离 LUT、时间线转换与收卡台状态查询 8 项工具。共用本机配置家，素材整理默认 dryRun=true，原文件永不覆盖。外部工具未下载时返回 missingTools 说明而不崩溃。"
+                        ["instructions"] = "MediaTools MCP 提供素材整理与撤销、格式转换（无损优先）、媒体解析、批量水印、照片拼版、分离 LUT、时间线转换与收卡台状态查询 9 项工具。共用本机配置家；素材整理必须先 dryRun=true 向用户报告规划，用户确认后才能 dryRun=false，AI 调用绝不删除原件。外部工具未下载时返回 missingTools 而不崩溃。"
                     };
                     return isNotification ? null : BuildResultResponse(id, result);
                 }
@@ -238,8 +238,18 @@ internal sealed class McpServerSession
                         toolsArr.Add(new JsonObject
                         {
                             ["name"] = def.Name,
+                            ["title"] = def.Title,
                             ["description"] = def.Description,
-                            ["inputSchema"] = def.InputSchema.DeepClone()
+                            ["inputSchema"] = def.InputSchema.DeepClone(),
+                            ["outputSchema"] = def.OutputSchema.DeepClone(),
+                            ["annotations"] = new JsonObject
+                            {
+                                ["title"] = def.Title,
+                                ["readOnlyHint"] = def.ReadOnlyHint,
+                                ["destructiveHint"] = def.DestructiveHint,
+                                ["idempotentHint"] = def.IdempotentHint,
+                                ["openWorldHint"] = def.OpenWorldHint
+                            }
                         });
                     }
                     return isNotification ? null : BuildResultResponse(id, new JsonObject { ["tools"] = toolsArr });
@@ -249,7 +259,6 @@ internal sealed class McpServerSession
                 {
                     McpPresenceTracker.WriteHeartbeat(_configDirectory, _clientName);
                     string toolName = @params?["name"]?.GetValue<string>() ?? string.Empty;
-                    JsonObject? args = @params?["arguments"] as JsonObject;
                     if (string.IsNullOrWhiteSpace(toolName))
                         return isNotification ? null : BuildErrorResponse(id, -32602, "tools/call 缺少工具名称 name。");
 
@@ -262,7 +271,7 @@ internal sealed class McpServerSession
                         var failPayload = new JsonObject
                         {
                             ["ok"] = false,
-                            ["errorCode"] = "SETTINGS_UNREADABLE",
+                            ["errorCode"] = McpErrorCodes.SettingsUnreadable,
                             ["message"] = "读取 MediaTools 设置失败，已拒绝执行：" + loadError
                         };
                         return isNotification ? null : BuildResultResponse(id, WrapToolResult(new McpToolCallResult(false, failPayload)));
@@ -274,12 +283,29 @@ internal sealed class McpServerSession
                         var denied = new JsonObject
                         {
                             ["ok"] = false,
-                            ["errorCode"] = "AI_ACCESS_DISABLED",
+                            ["errorCode"] = McpErrorCodes.AiAccessDisabled,
                             ["tool"] = toolName,
                             ["message"] = "AI 客户端访问当前已关闭。请在 MediaTools「设置 → AI 访问」中开启“允许 AI 客户端访问”后重试。"
                         };
                         return isNotification ? null : BuildResultResponse(id, WrapToolResult(new McpToolCallResult(false, denied)));
                     }
+
+                    JsonNode? rawArguments = @params?["arguments"];
+                    if (rawArguments is not null && rawArguments is not JsonObject)
+                    {
+                        var invalidArguments = new JsonObject
+                        {
+                            ["ok"] = false,
+                            ["errorCode"] = McpErrorCodes.InvalidArgument,
+                            ["parameter"] = "arguments",
+                            ["message"] = "参数 arguments 类型错误：需要 JSON 对象。"
+                        };
+                        return isNotification ? null : BuildResultResponse(id, WrapToolResult(new McpToolCallResult(false, invalidArguments)));
+                    }
+
+                    JsonObject args = rawArguments as JsonObject ?? new JsonObject();
+                    if (McpToolCatalog.ValidateArguments(toolName, args) is McpToolCallResult invalid)
+                        return isNotification ? null : BuildResultResponse(id, WrapToolResult(invalid));
 
                     McpToolCallResult callResult = await _toolHandler(toolName, args, settings, cancellationToken).ConfigureAwait(false);
                     return isNotification ? null : BuildResultResponse(id, WrapToolResult(callResult));

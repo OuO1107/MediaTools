@@ -116,13 +116,13 @@ public sealed partial class SettingsPage
     private void OnCopyMcpJsonConfig(object sender, RoutedEventArgs args)
     {
         string text = McpSkillGuide.BuildMcpJsonConfig(McpSkillGuide.ResolveExecutablePath());
-        CopyTextToClipboard(text, "已复制 MCP 客户端 JSON 配置");
+        CopyTextToClipboard(text, "已复制 MCP 客户端 JSON 配置（含本机路径，分享前先脱敏）");
     }
 
     private void OnCopyMcpCliCommand(object sender, RoutedEventArgs args)
     {
-        string text = McpSkillGuide.BuildCliRegisterCommand(McpSkillGuide.ResolveExecutablePath());
-        CopyTextToClipboard(text, "已复制 MCP CLI 注册命令");
+        string text = McpSkillGuide.BuildCliRegisterCommands(McpSkillGuide.ResolveExecutablePath());
+        CopyTextToClipboard(text, "已复制 Claude Code 与 Codex 两条 MCP 注册命令");
     }
 
     private void OnCopySkillManual(object sender, RoutedEventArgs args)
@@ -130,7 +130,7 @@ public sealed partial class SettingsPage
         string markdown = McpSkillGuide.BuildSkillMarkdown(
             McpSkillGuide.ResolveExecutablePath(),
             StudioUpdateCoordinator.CurrentVersion);
-        CopyTextToClipboard(markdown, "已复制内置 AI 技能说明书全文（SKILL.md）");
+        CopyTextToClipboard(markdown, "已复制 SKILL.md 全文（内含本机路径，分享前先脱敏）");
     }
 
     private async void OnExportSkillManual(object sender, RoutedEventArgs args)
@@ -151,7 +151,7 @@ public sealed partial class SettingsPage
                 McpSkillGuide.ResolveExecutablePath(),
                 StudioUpdateCoordinator.CurrentVersion);
             await File.WriteAllTextAsync(picked.Path, markdown, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            Shell?.ShowToast("已导出 AI 技能说明书：" + Path.GetFileName(picked.Path), ToastSeverity.Success);
+            Shell?.ShowToast("已导出 SKILL.md（含本机路径，分享前请先脱敏）：" + Path.GetFileName(picked.Path), ToastSeverity.Success);
         }
         catch (Exception error)
         {
