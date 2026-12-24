@@ -161,6 +161,8 @@ namespace MediaTools.Core.Settings
         [DataMember] public string FfmpegPath { get; set; } = string.Empty;
         [DataMember] public bool EnableDirectMl { get; set; } = true;
         [DataMember] public bool DeleteOriginalsAfterVerify { get; set; }
+        [DataMember] public string HorizontalFolderName { get; set; } = "横版素材";
+        [DataMember] public string VerticalFolderName { get; set; } = "竖版素材";
 
         public SorterOptions()
         {
@@ -171,6 +173,8 @@ namespace MediaTools.Core.Settings
             Workers = 32;
             AccurateSamples = 5;
             DeleteOriginalsAfterVerify = false;
+            HorizontalFolderName = "横版素材";
+            VerticalFolderName = "竖版素材";
         }
     }
 

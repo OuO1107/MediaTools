@@ -130,6 +130,8 @@ namespace MediaTools.WinUI.Settings
             Sorter.Workers = Math.Clamp(Sorter.Workers, 1, 32);
             Sorter.AccurateSamples = Sorter.AccurateSamples is 3 or 5 or 8 or 10
                 ? Sorter.AccurateSamples : 5;
+            Sorter.HorizontalFolderName = NormalizeFolderName(Sorter.HorizontalFolderName, "横版素材");
+            Sorter.VerticalFolderName = NormalizeFolderName(Sorter.VerticalFolderName, "竖版素材");
             Sorter.LastRoot ??= string.Empty;
             Sorter.LastManifestPath ??= string.Empty;
             Shell ??= new StudioShellOptions();
@@ -143,6 +145,8 @@ namespace MediaTools.WinUI.Settings
             Workspace.LutFolder = Workspace.LutFolder?.Trim() ?? string.Empty;
             Workspace.ReferencePath = Workspace.ReferencePath?.Trim() ?? string.Empty;
             Workspace.IngestDestinationRoot = Workspace.IngestDestinationRoot?.Trim() ?? string.Empty;
+            Workspace.IngestPathTemplate = string.IsNullOrWhiteSpace(Workspace.IngestPathTemplate)
+                ? WorkspaceOptions.DefaultIngestPathTemplate : Workspace.IngestPathTemplate.Trim();
             Workspace.FavoriteLuts = NormalizePathList(Workspace.FavoriteLuts);
             Workspace.RecentLuts = NormalizePathList(Workspace.RecentLuts, 10);
             Updates ??= new UpdateOptions();
@@ -154,6 +158,7 @@ namespace MediaTools.WinUI.Settings
             AiAccess.Normalize();
             if (Updates.Channel is not ("Stable" or "Prerelease")) Updates.Channel = "Stable";
             Updates.SkippedVersion ??= string.Empty;
+            Updates.CheckIntervalHours = Updates.CheckIntervalHours is >= 1 and <= 168 ? Updates.CheckIntervalHours : 6;
         }
 
         public WinUiSettings Copy()
@@ -254,8 +259,21 @@ namespace MediaTools.WinUI.Settings
                 FixWrongRotation = source.FixWrongRotation,
                 OnnxModelPath = source.OnnxModelPath,
                 FfmpegPath = source.FfmpegPath,
-                EnableDirectMl = source.EnableDirectMl
+                EnableDirectMl = source.EnableDirectMl,
+                HorizontalFolderName = source.HorizontalFolderName,
+                VerticalFolderName = source.VerticalFolderName
             };
+        }
+
+        private static string NormalizeFolderName(string? value, string fallback)
+        {
+            string name = (value ?? string.Empty).Trim();
+            if (name.Length == 0 || name.Length > 255 || name is "." or ".."
+                || name.EndsWith(" ", StringComparison.Ordinal) || name.EndsWith(".", StringComparison.Ordinal))
+                return fallback;
+            foreach (char character in name)
+                if (char.IsControl(character) || "<>:\"/\\|?*".Contains(character)) return fallback;
+            return name;
         }
     }
 
@@ -271,8 +289,10 @@ namespace MediaTools.WinUI.Settings
 
     public sealed class WorkspaceOptions
     {
+        public const string DefaultIngestPathTemplate = @"{年份}{月份}\{年份}{月份}{日期}";
         public string DraftRoot { get; set; } = string.Empty;
         public string IngestDestinationRoot { get; set; } = string.Empty;
+        public string IngestPathTemplate { get; set; } = DefaultIngestPathTemplate;
         public string LastSelectedDraft { get; set; } = string.Empty;
         public string LutPath { get; set; } = string.Empty;
         public string LutFolder { get; set; } = string.Empty;
@@ -291,6 +311,8 @@ namespace MediaTools.WinUI.Settings
     public sealed class UpdateOptions
     {
         public bool AutoCheckUpdates { get; set; } = true;
+        public bool AutoInstallUpdates { get; set; }
+        public int CheckIntervalHours { get; set; } = 6;
         public string Channel { get; set; } = "Stable";
         public string SkippedVersion { get; set; } = string.Empty;
         public UpdateOptions Copy() => (UpdateOptions)MemberwiseClone();

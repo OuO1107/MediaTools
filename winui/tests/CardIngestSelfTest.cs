@@ -262,11 +262,11 @@ internal static class CardIngestSelfTest
             && nomedia.SkippedSystem == 1 && !File.Exists(Path.Combine(nomedia.Directories[0], ".nomedia"))
             && File.Exists(Path.Combine(nomedia.Directories[0], "keep.bin")),
             "卡根目录 .nomedia 与系统文件同列跳过：不枚举进批次、不拷贝、不计入本批文件数");
-        Check(CardIngestService.ShouldWriteThroughLargeFile(true, 2 * 1024 * 1024)
-            && !CardIngestService.ShouldWriteThroughLargeFile(true, 2 * 1024 * 1024 - 1)
-            && !CardIngestService.ShouldWriteThroughLargeFile(false, 64 * 1024 * 1024)
-            && !CardIngestService.ShouldWriteThroughLargeFile(null, 64 * 1024 * 1024),
-            "目标盘为 HDD 时仅大文件走写穿，小文件与 SSD/未知盘保持缓存路径");
+        Check((CardIngestService.StagingStreamOptions & FileOptions.WriteThrough) == 0
+            && CardIngestService.SelectLargeFileParallelism(0, true) == 1
+            && CardIngestService.SelectLargeFileParallelism(0, false) == 4
+            && CardIngestService.SelectLargeFileParallelism(0, null) == 2,
+            "收卡写回系统缓存冲刺（无 WriteThrough），并发路数保持 HDD 1 / SSD 4 / 未知 2");
 
         string timingSource = Path.Combine(fixture, "timing-source");
         Directory.CreateDirectory(timingSource);
@@ -293,6 +293,7 @@ internal static class CardIngestSelfTest
             && line.Contains("总字节=" + (3 * 1024 * 1024 + 65536))
             && line.Contains("平均MB/s=") && line.Contains("峰值1sMB/s=")
             && line.Contains("大文件并发=") && line.Contains("目标盘判定=") && line.Contains("写入策略=")
+            && line.Contains("写入策略=缓存(全部文件)") && !line.Contains("写穿")
             && line.Contains("目标=" + timingTarget));
         Check(timed.AllCopied && HasTimingLine("timing-large.bin") && HasTimingLine("timing-small.bin") && hasSummary,
             "逐文件四段计时（打开/首读/写完/发布）与整批汇总（文件数/总字节/均速/峰值/并发/盘型/写入策略）落 AppLog");

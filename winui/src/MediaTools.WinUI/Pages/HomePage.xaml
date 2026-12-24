@@ -112,6 +112,7 @@
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
 
       <Grid x:Name="GreetingGrid" Grid.Row="0" ColumnSpacing="16" RowSpacing="4" Margin="0,0,0,8">
@@ -135,7 +136,16 @@
         <Button x:Name="FlowWatermark" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowWatermark" Content="批量水印" Tag="watermark" Click="OnNavigate" Style="{StaticResource StudioCompactButtonStyle}" />
       </local:StudioWrapPanel>
 
-      <Button x:Name="MissingToolsBanner" Grid.Row="2" Visibility="Collapsed" Margin="0,0,0,8" Padding="8,4" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" CornerRadius="6" Click="OnMissingToolsClick" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeMissingToolsBanner" AutomationProperties.Name="查看未下载工具及影响">
+      <Button x:Name="UpdateBanner" Grid.Row="2" Visibility="Collapsed" Margin="0,0,0,8" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="{ThemeResource StudioAccentSubtleBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" CornerRadius="8" Click="OnUpdateBannerClick" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeUpdateBanner" AutomationProperties.Name="查看可用应用更新">
+        <Grid ColumnSpacing="8">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+          <Ellipse Width="8" Height="8" Fill="{ThemeResource StudioAccentBrush}" VerticalAlignment="Center" />
+          <TextBlock x:Name="UpdateBannerText" Grid.Column="1" FontSize="12.5" FontWeight="Medium" Foreground="{ThemeResource StudioTextPrimaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="2" Text="查看更新 →" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource StudioAccentBrush}" VerticalAlignment="Center" />
+        </Grid>
+      </Button>
+
+      <Button x:Name="MissingToolsBanner" Grid.Row="3" Visibility="Collapsed" Margin="0,0,0,8" Padding="8,4" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" CornerRadius="6" Click="OnMissingToolsClick" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeMissingToolsBanner" AutomationProperties.Name="查看未下载工具及影响">
         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource StudioErrorBrush}" VerticalAlignment="Center" />
           <TextBlock x:Name="MissingToolsText" FontSize="12.5" FontWeight="Medium" Foreground="{ThemeResource StudioErrorBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
@@ -143,7 +153,7 @@
       </Button>
 
       <!-- 9 卡等宽等高统一网格：每卡同构（顶行模块名与状态 + 中行 240x80 统一细线装饰图舞台 + 底行标题/一句话/状态） -->
-      <Grid x:Name="Bento" Grid.Row="3" ColumnSpacing="12" RowSpacing="12" VerticalAlignment="Top">
+      <Grid x:Name="Bento" Grid.Row="4" ColumnSpacing="12" RowSpacing="12" VerticalAlignment="Top">
 
         <!-- 1. 素材整理：混排素材 → 光学取景分拣 → 16:9 横屏 / 9:16 竖屏成组 -->
         <Button x:Name="SorterTile" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeSorterTile" AutomationProperties.Name="素材整理，拖入目录以设置目标" Style="{StaticResource HomeTile}" Tag="sorter" Click="OnNavigate" AllowDrop="True" DragOver="OnFolderDragOver" Drop="OnFolderDrop">

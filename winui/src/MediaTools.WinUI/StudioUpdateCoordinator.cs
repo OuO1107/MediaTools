@@ -18,9 +18,12 @@ internal sealed class StudioUpdateCoordinator : IDisposable, IUpdateInstallHost
     private readonly UpdateService _service;
     private readonly GitHubReleaseSource _source;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly SemaphoreSlim _scheduleWake = new(0, 1);
     private CancellationTokenSource? _download;
     private StudioTaskHandle? _task;
     private bool _installing;
+    private int _rescheduleMode;
+    private string _autoAttemptedVersion = string.Empty;
     internal static string CurrentVersion => typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
     internal UpdateSnapshot Snapshot => _service.Snapshot;
@@ -41,8 +44,36 @@ internal sealed class StudioUpdateCoordinator : IDisposable, IUpdateInstallHost
         {
             await Task.Delay(3000, _lifetime.Token);
             if (_app.Settings.Snapshot.Updates.AutoCheckUpdates) await CheckAsync();
+            while (!_lifetime.IsCancellationRequested)
+            {
+                int mode = Interlocked.Exchange(ref _rescheduleMode, 0);
+                if (mode == 2)
+                {
+                    if (_app.Settings.Snapshot.Updates.AutoCheckUpdates) await CheckAsync();
+                    continue;
+                }
+                bool interrupted = await WaitForScheduledCheckAsync();
+                if (interrupted) continue;
+                if (_lifetime.IsCancellationRequested) break;
+                if (_app.Settings.Snapshot.Updates.AutoCheckUpdates) await CheckAsync();
+            }
         }
         catch (OperationCanceledException) { }
+    }
+    private async Task<bool> WaitForScheduledCheckAsync()
+    {
+        int hours = _app.Settings.Snapshot.Updates.CheckIntervalHours;
+        try
+        {
+            return await _scheduleWake.WaitAsync(UpdateSchedulePolicy.Delay(hours), _lifetime.Token);
+        }
+        catch (OperationCanceledException) { return true; }
+    }
+    internal void NotifySettingsChanged(bool triggerCheck)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        Volatile.Write(ref _rescheduleMode, triggerCheck ? 2 : 1);
+        try { _scheduleWake.Release(); } catch (SemaphoreFullException) { }
     }
     internal Task CheckAsync()
     {
@@ -75,13 +106,43 @@ internal sealed class StudioUpdateCoordinator : IDisposable, IUpdateInstallHost
     {
         _task?.Report(snapshot.Percent, snapshot.Message);
         _shell.SetUpdateAvailable(snapshot.State is UpdateState.Available or UpdateState.Downloading or UpdateState.ReadyToInstall);
+        TryStartAutomaticUpdate(snapshot);
         _shell.DispatcherQueue.TryEnqueue(() =>
         {
             if (_lifetime.IsCancellationRequested) return;
             Changed?.Invoke(snapshot);
-            if (snapshot.State == UpdateState.Available && snapshot.Message.StartsWith("新版本", StringComparison.Ordinal))
-                _shell.ShowToast("发现新版本 v" + snapshot.Release!.Version + "，可在设置中下载");
+            if (snapshot.State == UpdateState.Available && snapshot.Release is { } release)
+            {
+                if (_app.Settings.Snapshot.Updates.AutoInstallUpdates)
+                    _shell.ShowToast("发现新版本 v" + release.Version + "，正在自动下载并安装");
+                else
+                    _shell.ShowToast("发现新版本 v" + release.Version + "，可在设置中下载");
+            }
+            else if (snapshot.State == UpdateState.Error && snapshot.Release is { } failed
+                && string.Equals(_autoAttemptedVersion, failed.Version.Value, StringComparison.Ordinal))
+                _shell.ShowToast("自动更新失败：" + snapshot.Message + "，可在设置中手动重试", ToastSeverity.Error);
         });
+    }
+    internal void ApplyAutomaticUpdateForCurrentSnapshot() => TryStartAutomaticUpdate(Snapshot);
+    private void TryStartAutomaticUpdate(UpdateSnapshot snapshot)
+    {
+        if (!_app.Settings.Snapshot.Updates.AutoInstallUpdates || snapshot.Release is not UpdateRelease release) return;
+        if (snapshot.State is not (UpdateState.Available or UpdateState.ReadyToInstall)) return;
+        if (string.Equals(_autoAttemptedVersion, release.Version.Value, StringComparison.Ordinal)) return;
+        _autoAttemptedVersion = release.Version.Value;
+        _ = RunAutomaticUpdateAsync();
+    }
+    private async Task RunAutomaticUpdateAsync()
+    {
+        try
+        {
+            if (Snapshot.State == UpdateState.Available) await DownloadAsync();
+            if (Snapshot.State == UpdateState.ReadyToInstall) await InstallAsync();
+        }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("Update", "自动更新流程异常：" + error.Message, error);
+        }
     }
     public bool HasRunningTasks => _shell.Tasks.Snapshot.Length > 0;
     public IDisposable? TryAcquireInstallLease()

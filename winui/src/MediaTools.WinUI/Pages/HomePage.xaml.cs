@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
+using MediaTools.Services.Updates;
 using MediaTools.Services.Watermark;
 using MediaTools.WinUI.Ingest;
 using Microsoft.UI.Windowing;
@@ -110,6 +111,11 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         AutomationProperties.SetName(WatermarkTile, $"批量水印，{WatermarkName.Text}，{WatermarkStatus.Text}，拖入图片或文件夹");
         _lastToolCheck = DateTime.MinValue;
         _status.Start();
+        if (Shell is { } shell)
+        {
+            shell.Updates.Changed += OnUpdateChanged;
+            ApplyUpdateBanner(shell.Updates.Snapshot);
+        }
         _ = RefreshAsync();
     }
 
@@ -118,6 +124,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         _active = false;
         _clock.Stop();
         _status.Stop();
+        if (Shell is { } shell) shell.Updates.Changed -= OnUpdateChanged;
         base.OnNavigatedFrom(args);
     }
 
@@ -361,6 +368,34 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         if (sender is Button { Tag: string page }) Shell?.NavigateTo(page);
     }
 
+    private void OnUpdateBannerClick(object sender, RoutedEventArgs args)
+        => Shell?.NavigateTo("settings", SettingsSectionNavSupport.KeyUpdate);
+
+    private void OnUpdateChanged(UpdateSnapshot snapshot)
+        => DispatcherQueue.TryEnqueue(() => ApplyUpdateBanner(snapshot));
+
+    private void ApplyUpdateBanner(UpdateSnapshot snapshot)
+    {
+        if (UpdateBanner is null || UpdateBannerText is null) return;
+        bool show = UpdateSchedulePolicy.ShouldShowHomeHint(snapshot.State) && snapshot.Release is not null;
+        if (!show)
+        {
+            UpdateBanner.Visibility = Visibility.Collapsed;
+            UpdateBannerText.Text = string.Empty;
+            if (_active) ApplyLayout();
+            return;
+        }
+        string version = "v" + snapshot.Release!.Version;
+        UpdateBannerText.Text = snapshot.State switch
+        {
+            UpdateState.Downloading => "正在下载新版本 " + version,
+            UpdateState.ReadyToInstall => "新版本 " + version + " 已就绪",
+            _ => "发现新版本 " + version
+        };
+        UpdateBanner.Visibility = Visibility.Visible;
+        if (_active) ApplyLayout();
+    }
+
     private void OnRecentDraft(object sender, RoutedEventArgs args)
         => Shell?.NavigateTo("timeline", _drafts.FirstOrDefault()?.Entry.JsonPath);
 
@@ -437,7 +472,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
 
     private void ApplyLayout()
     {
-        bool hasBanner = MissingToolsBanner.Visibility == Visibility.Visible;
+        bool hasBanner = MissingToolsBanner.Visibility == Visibility.Visible || UpdateBanner.Visibility == Visibility.Visible;
         var tiles = AllTiles;
         HomeGridMetrics metrics = HomeGridLayout.Compute(ActualWidth, ActualHeight, hasBanner, tiles.Length);
         bool narrow = metrics.Columns == 1;

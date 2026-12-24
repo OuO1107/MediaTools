@@ -654,15 +654,17 @@ internal static class McpSelfTest
     private static void TestQuickJumpNavResolver()
     {
         double[] tops = { 100, 520, 940, 1380, 1800, 2180, 2600 };
-        Check(SettingsSectionNavSupport.ResolveActiveSectionIndex(0, 2400, tops) == 0, "顶部滚动高亮第 0 分区");
-        Check(SettingsSectionNavSupport.ResolveActiveSectionIndex(900, 2400, tops) == 2, "滚至应用更新区高亮应用更新");
+        Check(SettingsSectionNavSupport.OrderedKeys[0] == SettingsSectionNavSupport.KeyUpdate,
+            "应用更新是设置页第一个快捷跳转分区");
+        Check(SettingsSectionNavSupport.ResolveActiveSectionIndex(0, 2400, tops) == 0, "顶部滚动高亮应用更新");
+        Check(SettingsSectionNavSupport.ResolveActiveSectionIndex(900, 2400, tops) == 2, "滚至外部工具区高亮外部工具");
         Check(SettingsSectionNavSupport.ResolveActiveSectionIndex(2390, 2400, tops) == 6, "滚至页底自动高亮关于分区");
     }
 
     private static void TestStaticContracts(string repoRoot)
     {
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.112</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.112");
+        Check(props.Contains("<VersionPrefix>1.0.113</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.113");
 
         string csproj = File.ReadAllText(Path.Combine(repoRoot, @"winui\src\MediaTools.WinUI\MediaTools.WinUI.csproj"));
         Check(csproj.Contains("DISABLE_XAML_GENERATED_MAIN", StringComparison.Ordinal),

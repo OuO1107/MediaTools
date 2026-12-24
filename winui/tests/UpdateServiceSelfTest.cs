@@ -44,6 +44,19 @@ public static class UpdateServiceSelfTest
         var ordered = new[] { "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "1.0.1", "1.2.0", "1.10.0" }.Select(V).ToArray();
         for (int i = 1; i < ordered.Length; i++) Check(ordered[i - 1].CompareTo(ordered[i]) < 0, "SemVer 优先级");
         Check(V("1.2.3+aaa").CompareTo(V("1.2.3+bbb")) == 0, "构建标识不参与比较");
+        Check(UpdateSchedulePolicy.DefaultIntervalHours == 6
+            && UpdateSchedulePolicy.NormalizeIntervalHours(12) == 12
+            && UpdateSchedulePolicy.NormalizeIntervalHours(0) == 6
+            && UpdateSchedulePolicy.NormalizeIntervalHours(169) == 6
+            && UpdateSchedulePolicy.Delay(1) == TimeSpan.FromHours(1),
+            "更新间隔默认 6 小时、允许 1–168 小时并回退默认");
+        Check(UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.Available)
+            && UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.Downloading)
+            && UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.ReadyToInstall)
+            && !UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.UpToDate)
+            && !UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.Checking)
+            && !UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.Error),
+            "首页更新提示仅随可用/下载/待安装态显示");
     }
     private static void TaskReservation()
     {

@@ -251,6 +251,7 @@ internal static partial class BugBatchABackendSelfTest
             Console.WriteLine("SELFTEST_MODEL " + (modelPath ?? "(未提供，准确模式子项跳过)"));
             await TestIngestParallelAsync(testRoot).ConfigureAwait(false);
             await TestIngestDiagnosticsAsync(testRoot).ConfigureAwait(false);
+            TestIngestPathTemplate(testRoot);
             TestDateFolder(testRoot);
             await TestDateFolderServiceAsync(testRoot).ConfigureAwait(false);
             await TestScanReuseAsync(testRoot, ffmpeg).ConfigureAwait(false);
@@ -415,11 +416,11 @@ internal static partial class BugBatchABackendSelfTest
 
     private static async Task TestIngestDiagnosticsAsync(string testRoot)
     {
-        Check(CardIngestService.ShouldWriteThroughLargeFile(true, 2 * 1024 * 1024)
-            && !CardIngestService.ShouldWriteThroughLargeFile(true, 2 * 1024 * 1024 - 1)
-            && !CardIngestService.ShouldWriteThroughLargeFile(false, 64 * 1024 * 1024)
-            && !CardIngestService.ShouldWriteThroughLargeFile(null, 64 * 1024 * 1024),
-            "HDD 大文件写穿；小文件与 SSD/未知盘继续缓存路径");
+        Check((CardIngestService.StagingStreamOptions & FileOptions.WriteThrough) == 0
+            && CardIngestService.SelectLargeFileParallelism(0, true) == 1
+            && CardIngestService.SelectLargeFileParallelism(0, false) == 4
+            && CardIngestService.SelectLargeFileParallelism(0, null) == 2,
+            "收卡恢复系统缓存冲刺（无 WriteThrough），HDD 1 / SSD 4 / 未知 2 路数不变");
 
         string fixtureRoot = Path.Combine(testRoot, "ingest-diagnostics");
         string source = Path.Combine(fixtureRoot, "source");
@@ -449,6 +450,7 @@ internal static partial class BugBatchABackendSelfTest
             && line.Contains("总字节=" + (3 * 1024 * 1024 + 65536))
             && line.Contains("平均MB/s=") && line.Contains("峰值1sMB/s=")
             && line.Contains("大文件并发=") && line.Contains("目标盘判定=") && line.Contains("写入策略=")
+            && line.Contains("写入策略=缓存(全部文件)") && !line.Contains("写穿")
             && line.Contains("目标=" + destination));
         Check(HasFileTiming(Path.Combine("DCIM", "diag-large.bin")) && HasFileTiming("diag-small.bin") && hasSummary,
             "逐文件四段计时与整批汇总完整写入通用 AppLog（含峰值/并发/目标盘判定/写入策略）");
@@ -473,6 +475,43 @@ internal static partial class BugBatchABackendSelfTest
         var auto = ProjectSuffixPath.Resolve(automatic, null, null);
         Check(auto.FinalPath == automatic && auto.ExplicitDestination is null, "自动目的地保持原日期口径");
         Check(ProjectSuffixPath.Resolve(automatic, null, "项目").FinalPath == automatic + "_项目", "自动目的地后缀行为保持兼容");
+    }
+
+    private static void TestIngestPathTemplate(string testRoot)
+    {
+        string root = Path.Combine(testRoot, "ingest-template-root");
+        Directory.CreateDirectory(root);
+        var now = new DateTimeOffset(2026, 12, 25, 9, 0, 0, TimeSpan.FromHours(8));
+        Check(IngestPathTemplate.Resolve(root, null, now) == Path.Combine(root, "2612", "261225"),
+            "默认收卡模板保持现有 YYMM\\YYMMDD 目的地结构");
+        Check(IngestPathTemplate.Resolve(root, @"{年份}\{月份}\{日期}\{项目}", now, " 商业:TVC ")
+            == Path.Combine(root, "26", "12", "25", "商业_TVC"),
+            "自定义模板支持年份/月份/日期/项目变量并安全填入项目后缀");
+        Check(IngestPathTemplate.Resolve(root, @"{年份}{月份}\{日期}_{项目}", now)
+            == Path.Combine(root, "2612", "25"),
+            "模板含项目变量但项目为空时不留下尾随连接符");
+        Check(IngestPathTemplate.Resolve(root, @"素材\{日期}", now, "婚礼")
+            == Path.Combine(root, "素材", "25_婚礼"),
+            "模板不含项目变量时兼容旧版尾缀追加行为");
+        foreach (string invalid in new[] { @"{未知}", @"..\越界", @"\绝对路径", @"C:\盘符" })
+        {
+            bool rejected = false;
+            try { IngestPathTemplate.Resolve(root, invalid, now, "项目"); }
+            catch (ArgumentException) { rejected = true; }
+            Check(rejected, "收卡模板拒绝非法变量或越界路径：" + invalid);
+        }
+        var service = new CardIngestService(root, () => now, _ => "template-card",
+            dataDirectory: Path.Combine(testRoot, "ingest-template-data"), destinationTemplate: @"{年份}\{项目}");
+        Check(service.GetDestination(now, "项目") == Path.Combine(root, "26", "项目"),
+            "CardIngestService 按注入模板生成目的地并按项目后缀落位");
+        var sortOptions = new SorterOptions { HorizontalFolderName = "横屏", VerticalFolderName = "竖屏" };
+        OrientationSortOptions direction = OrientationSortOptions.FromSettings(sortOptions);
+        Check(direction.HorizontalFolderName == "横屏" && direction.VerticalFolderName == "竖屏"
+            && SortBatchNaming.CategoryFolderName("261225", MediaOrientation.Horizontal, "横屏", "竖屏") == "261225横屏",
+            "横版/竖版子文件夹名从统一设置接入方向整理");
+        Check(!SortBatchNaming.TryNormalizeFolderName(@"..\越界", out _, out _)
+            && !SortBatchNaming.TryNormalizeFolderName(" ", out _, out _),
+            "横版/竖版子文件夹名拒绝空值与路径越界");
     }
 
     private static async Task TestDateFolderServiceAsync(string testRoot)

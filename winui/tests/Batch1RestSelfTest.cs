@@ -75,7 +75,7 @@ internal static class Batch1RestSelfTest
             Check(!text.Contains("[LOCAL_PATH]", StringComparison.Ordinal), $"无旧占位符路径：{rel}");
         }
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.112</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.112");
+        Check(props.Contains("<VersionPrefix>1.0.113</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.113");
     }
 
     private static void TestMissingToolsLogic(string repoRoot, string tempRoot)
@@ -196,8 +196,10 @@ internal static class Batch1RestSelfTest
             ThemeMode = "Dark",
             CustomAccentColor = "#123456",
             OnnxModelPath = Path.Combine(tempRoot, "missing-model.onnx"),
-            Sorter = { LastRoot = Path.Combine(tempRoot, "missing-sorter"), LastManifestPath = Path.Combine(tempRoot, "batch.json") },
+            Sorter = { LastRoot = Path.Combine(tempRoot, "missing-sorter"), LastManifestPath = Path.Combine(tempRoot, "batch.json"),
+                HorizontalFolderName = "横屏成片", VerticalFolderName = "竖屏成片" },
             AiAccess = { Enabled = true },
+            Updates = { AutoInstallUpdates = true, CheckIntervalHours = 12 },
             FormatConvert =
             {
                 OutputDirectory = Path.Combine(tempRoot, "missing-format-convert-out"),
@@ -208,6 +210,8 @@ internal static class Batch1RestSelfTest
             Workspace =
             {
                 DraftRoot = validDir,
+                IngestDestinationRoot = validDir,
+                IngestPathTemplate = @"素材\{年份}\{月份}\{日期}_{项目}",
                 FavoriteLuts = new List<string> { validLut, "builtin:sony-slog3-rec709" },
                 RecentLuts = Enumerable.Range(1, 15).Select(i => Path.Combine(tempRoot, $"recent-{i}.cube")).ToList()
             }
@@ -276,6 +280,12 @@ internal static class Batch1RestSelfTest
             && loadedAfterImport.FormatConvert.PreferredVideoTarget == "extract:mp3",
             "格式转换配置（含导出完成后打开文件夹开关与偏好）完整随单 JSON 导出导入往返");
         Check(loadedAfterImport.Sorter.LastManifestPath == string.Empty, "整理批次指针保持清空");
+        Check(loadedAfterImport.Updates.AutoInstallUpdates && loadedAfterImport.Updates.CheckIntervalHours == 12,
+            "自动更新开关与检查间隔随单 JSON 导出导入往返");
+        Check(loadedAfterImport.Workspace.IngestPathTemplate == @"素材\{年份}\{月份}\{日期}_{项目}"
+            && loadedAfterImport.Sorter.HorizontalFolderName == "横屏成片"
+            && loadedAfterImport.Sorter.VerticalFolderName == "竖屏成片",
+            "收卡路径模板与横竖子文件夹名随单 JSON 导出导入往返");
         Check(dstAuth.Load().Email == "user@example.com" && dstAuth.Load().SessionId == "sess-123", "登录态按 DPAPI 重新加密恢复");
         string mergedHistory = File.ReadAllText(Path.Combine(destDir, "asset-parser", "history.json"));
         Check(mergedHistory.Contains("keep-existing-history", StringComparison.Ordinal) && mergedHistory.Contains("auto", StringComparison.Ordinal),
@@ -330,6 +340,16 @@ internal static class Batch1RestSelfTest
         Check(winUiImported.SourceFormat.Contains("WinUI", StringComparison.Ordinal)
             && new JsonSettingsStore(configDir).Load().ThemeMode == "Dark", "兼容直接导入旧版 WinUI settings.json");
 
+        string missingFieldsFile = Path.Combine(tempRoot, "old-missing-fields.json");
+        File.WriteAllText(missingFieldsFile, "{\"Version\":1,\"Updates\":{\"AutoCheckUpdates\":true},\"Workspace\":{},\"Sorter\":{}}");
+        _ = service.ImportFromFile(missingFieldsFile);
+        var migratedMissing = new JsonSettingsStore(configDir).Load();
+        Check(!migratedMissing.Updates.AutoInstallUpdates && migratedMissing.Updates.CheckIntervalHours == 6
+            && migratedMissing.Workspace.IngestPathTemplate == WorkspaceOptions.DefaultIngestPathTemplate
+            && migratedMissing.Sorter.HorizontalFolderName == "横版素材"
+            && migratedMissing.Sorter.VerticalFolderName == "竖版素材",
+            "旧配置缺少新字段时回默认：自动安装关、间隔 6 小时、现有路径与分类夹名不变");
+
         // 直接导入旧版 WPF settings.json
         string wpfFile = Path.Combine(tempRoot, "old-wpf.json");
         File.WriteAllText(wpfFile, "{\"SettingsVersion\":1,\"Appearance\":{\"ThemeMode\":\"Light\",\"FollowAccentColor\":false,\"CustomAccentColor\":\"#FF8800\"}}");
@@ -346,9 +366,21 @@ internal static class Batch1RestSelfTest
         store.Save(new WinUiSettings { ThemeMode = "Light" });
         var svc = new SettingsService(store);
         Check(svc.Snapshot.ThemeMode == "Light", "初始内存快照为 Light");
-        store.Save(new WinUiSettings { ThemeMode = "Dark" });
+        var saved = new WinUiSettings
+        {
+            ThemeMode = "Dark",
+            Updates = { AutoInstallUpdates = true, CheckIntervalHours = 12 },
+            Workspace = { IngestPathTemplate = @"素材\{年份}\{项目}" },
+            Sorter = { HorizontalFolderName = "横屏成片", VerticalFolderName = "竖屏成片" }
+        };
+        store.Save(saved);
         svc.ReloadFromStore();
-        Check(svc.Snapshot.ThemeMode == "Dark", "ReloadFromStore 后内存快照立即同步为 Dark");
+        Check(svc.Snapshot.ThemeMode == "Dark"
+            && svc.Snapshot.Updates.AutoInstallUpdates && svc.Snapshot.Updates.CheckIntervalHours == 12
+            && svc.Snapshot.Workspace.IngestPathTemplate == @"素材\{年份}\{项目}"
+            && svc.Snapshot.Sorter.HorizontalFolderName == "横屏成片"
+            && svc.Snapshot.Sorter.VerticalFolderName == "竖屏成片",
+            "ReloadFromStore 后自动更新与收卡路径模板设置完整保持");
     }
 
     private static string FindRepoRoot()

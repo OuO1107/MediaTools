@@ -17,9 +17,9 @@ internal static class SettingsSectionNavSupport
 
     public static readonly IReadOnlyList<string> OrderedKeys = new[]
     {
+        KeyUpdate,
         KeyAppearance,
         KeyTools,
-        KeyUpdate,
         KeyWorkspace,
         KeyBackup,
         KeyAiAccess,

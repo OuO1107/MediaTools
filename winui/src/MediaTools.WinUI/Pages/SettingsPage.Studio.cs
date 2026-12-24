@@ -226,12 +226,35 @@ public sealed partial class SettingsPage
             AutoUpdateToggle.IsOn = false;
             return;
         }
-        SaveSettings(c => c.Updates.AutoCheckUpdates = AutoUpdateToggle.IsOn);
+        if (SaveSettings(c => c.Updates.AutoCheckUpdates = AutoUpdateToggle.IsOn))
+            Shell?.Updates.NotifySettingsChanged(triggerCheck: AutoUpdateToggle.IsOn);
+    }
+    private void OnAutoInstallToggled(object sender, RoutedEventArgs args)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            AutoInstallToggle.IsOn = false;
+            return;
+        }
+        if (SaveSettings(c => c.Updates.AutoInstallUpdates = AutoInstallToggle.IsOn))
+            Shell?.Updates.ApplyAutomaticUpdateForCurrentSnapshot();
+    }
+    private void OnUpdateIntervalChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_updatingUpdateInterval || _updating || global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            || !_settings.CanSave || double.IsNaN(args.NewValue)) return;
+        int hours = UpdateSchedulePolicy.NormalizeIntervalHours((int)Math.Round(args.NewValue));
+        if (!SaveSettings(c => c.Updates.CheckIntervalHours = hours)) return;
+        _updatingUpdateInterval = true;
+        try { UpdateIntervalBox.Value = hours; }
+        finally { _updatingUpdateInterval = false; }
+        Shell?.Updates.NotifySettingsChanged(triggerCheck: false);
     }
     private void OnUpdateChannelClick(object sender, RoutedEventArgs args)
     {
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowSavedSettings(); return; }
-        if (sender is ToggleButton { Tag: string channel }) SaveSettings(c => c.Updates.Channel = channel);
+        if (sender is ToggleButton { Tag: string channel } && SaveSettings(c => c.Updates.Channel = channel))
+            Shell?.Updates.NotifySettingsChanged(triggerCheck: true);
     }
     private async void OnCheckUpdate(object sender, RoutedEventArgs args)
     {

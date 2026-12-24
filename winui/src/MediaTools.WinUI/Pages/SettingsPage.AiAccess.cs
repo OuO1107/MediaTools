@@ -21,12 +21,12 @@ public sealed partial class SettingsPage
     private readonly DispatcherTimer _aiStatusTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private string? _pendingJumpSection;
     private long _programmaticScrollUntilTick;
-    private string _activeSectionKey = SettingsSectionNavSupport.KeyAppearance;
+    private string _activeSectionKey = SettingsSectionNavSupport.KeyUpdate;
 
     private void InitializeAiAccessAndNav()
     {
         _aiStatusTimer.Tick += (_, _) => UpdateAiAccessStatusBadge();
-        SetActiveJumpButton(SettingsSectionNavSupport.KeyAppearance);
+        SetActiveJumpButton(SettingsSectionNavSupport.KeyUpdate);
     }
 
     private void StartAiAccessPolling()
@@ -179,9 +179,9 @@ public sealed partial class SettingsPage
 
     private (string Key, ToggleButton Button, FrameworkElement Anchor)[] GetSectionNavEntries() => new[]
     {
+        (SettingsSectionNavSupport.KeyUpdate, SettingsJumpUpdate, (FrameworkElement)UpdateHeader),
         (SettingsSectionNavSupport.KeyAppearance, SettingsJumpAppearance, (FrameworkElement)AppearanceHeader),
         (SettingsSectionNavSupport.KeyTools, SettingsJumpTools, (FrameworkElement)ToolsHeader),
-        (SettingsSectionNavSupport.KeyUpdate, SettingsJumpUpdate, (FrameworkElement)UpdateHeader),
         (SettingsSectionNavSupport.KeyWorkspace, SettingsJumpWorkspace, (FrameworkElement)WorkspaceHeader),
         (SettingsSectionNavSupport.KeyBackup, SettingsJumpBackup, (FrameworkElement)BackupHeader),
         (SettingsSectionNavSupport.KeyAiAccess, SettingsJumpAiAccess, (FrameworkElement)AiAccessHeader),

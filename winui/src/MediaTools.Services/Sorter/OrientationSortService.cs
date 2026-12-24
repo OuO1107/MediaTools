@@ -164,6 +164,10 @@ namespace MediaTools.Modules.Sorter
         private static string Validate(string root, OrientationSortOptions options, bool execute, bool identify)
         {
             ArgumentNullException.ThrowIfNull(options);
+            options.HorizontalFolderName = SortBatchNaming.NormalizeFolderName(options.HorizontalFolderName,
+                SortBatchNaming.DefaultHorizontalFolderName);
+            options.VerticalFolderName = SortBatchNaming.NormalizeFolderName(options.VerticalFolderName,
+                SortBatchNaming.DefaultVerticalFolderName);
             SorterService.RequireIsolatedInputRoot(root);
             if (AppPaths.IsTestIsolationEnabled && options.ReportDirectory != "_orientation_sort_reports")
                 throw new IOException("隔离模式禁止自定义方向报告目录。");
@@ -196,7 +200,7 @@ namespace MediaTools.Modules.Sorter
                     string source = SortManifestStore.CheckPath(root, plan.Source);
                     inherited.TryAdd(source, plan);
                 }
-            IEnumerable<string> input = identified != null ? inherited.Keys : sources ?? Enumerate(root, reporter, isCancelled);
+            IEnumerable<string> input = identified != null ? inherited.Keys : sources ?? Enumerate(root, options, reporter, isCancelled);
             var pattern = new Regex(options.DateFolderRegex, RegexOptions.None, TimeSpan.FromSeconds(2));
             string[] selected = input.Select(path => SortManifestStore.CheckPath(root, path)).Distinct(Paths)
                 .Where(path => SorterService.SupportsExtension(path) && Group(root, path, pattern, options.GroupMode) != null).ToArray();
@@ -246,7 +250,8 @@ namespace MediaTools.Modules.Sorter
             return plans;
         }
 
-        private static IReadOnlyCollection<string> Enumerate(string root, Reporter reporter, Func<bool>? isCancelled)
+        private static IReadOnlyCollection<string> Enumerate(string root, OrientationSortOptions options, Reporter reporter,
+            Func<bool>? isCancelled)
         {
             var result = new List<string>();
             var directories = new Stack<string>();
@@ -259,7 +264,8 @@ namespace MediaTools.Modules.Sorter
                 SortManifestStore.CheckPath(root, Path.Combine(directory, ".orientation-path-check"));
                 foreach (string child in Directory.EnumerateDirectories(directory))
                 {
-                    if (SorterService.IsCategoryFolder(Path.GetFileName(child), Path.GetFileName(directory))) continue;
+                    if (SorterService.IsCategoryFolder(Path.GetFileName(child), Path.GetFileName(directory),
+                        options.HorizontalFolderName, options.VerticalFolderName)) continue;
                     directories.Push(SortManifestStore.CheckPath(root, child));
                 }
                 foreach (string file in Directory.EnumerateFiles(directory))
@@ -279,7 +285,7 @@ namespace MediaTools.Modules.Sorter
         internal static IReadOnlyList<string> EnumeratePlannedSources(string root, OrientationSortOptions options, Func<bool>? isCancelled = null)
         {
             var reporter = new Reporter(null);
-            IReadOnlyCollection<string> enumerated = Enumerate(root, reporter, isCancelled);
+            IReadOnlyCollection<string> enumerated = Enumerate(root, options, reporter, isCancelled);
             var pattern = new Regex(options.DateFolderRegex, RegexOptions.None, TimeSpan.FromSeconds(2));
             return enumerated
                 .Where(path => SorterService.SupportsExtension(path) && Group(root, path, pattern, options.GroupMode) != null)
@@ -435,7 +441,9 @@ namespace MediaTools.Modules.Sorter
                 if (plan.Category != "review") plan.Category = "image";
             }
             if (plan.Error.Length > 0 || plan.Category == "unknown") plan.Category = "review";
-            plan.CategoryName = plan.Category == "image" ? Path.GetExtension(source).Substring(1).ToLowerInvariant() : Categories[plan.Category];
+            plan.CategoryName = plan.Category == "image"
+                ? Path.GetExtension(source).Substring(1).ToLowerInvariant()
+                : CategoryFolderName(plan.Category, options);
             string batchName = SortBatchNaming.BaseName(group.Folder);
             plan.Destination = Path.Combine(group.Folder, batchName + plan.CategoryName, group.Relative);
             plan.ArchiveDestination = Path.Combine(group.Folder, batchName + "原素材", group.Relative);
@@ -459,6 +467,10 @@ namespace MediaTools.Modules.Sorter
 
         private static bool IsAxis(string category) => category is "horizontal" or "vertical" or "square";
         private static bool IsReview(OrientationSortPlan plan) => plan.Category is "review" or "unknown";
+        private static string CategoryFolderName(string category, OrientationSortOptions options)
+            => category == "horizontal" ? options.HorizontalFolderName
+                : category == "vertical" ? options.VerticalFolderName
+                : Categories.TryGetValue(category, out string? name) ? name : "其他";
 
         private static (long Length, long Nanoseconds) SourceState(string path)
         {

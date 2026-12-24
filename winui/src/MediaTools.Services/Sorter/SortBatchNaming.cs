@@ -25,6 +25,9 @@ namespace MediaTools.Modules.Sorter
     /// </summary>
     public static class SortBatchNaming
     {
+        public const string DefaultHorizontalFolderName = "横版素材";
+        public const string DefaultVerticalFolderName = "竖版素材";
+
         /// <summary>前导批次号：日期型批次名（261207 / 2612 / 20261207 之类）取前 4–6 位数字。</summary>
         private static readonly Regex LeadingBatchNumber = new(@"^(\d{4,6})(?!\d)", RegexOptions.CultureInvariant);
 
@@ -56,8 +59,9 @@ namespace MediaTools.Modules.Sorter
         }
 
         /// <summary>视频归类夹名：基名 + 横/竖/方版素材（<c>261207横版素材</c>）。</summary>
-        public static string CategoryFolderName(string batchNameOrPath, MediaOrientation category)
-            => BaseName(batchNameOrPath) + MediaOrientationText.FolderName(category);
+        public static string CategoryFolderName(string batchNameOrPath, MediaOrientation category,
+            string? horizontalFolderName = null, string? verticalFolderName = null)
+            => BaseName(batchNameOrPath) + CategoryFolderSuffix(category, horizontalFolderName, verticalFolderName);
 
         /// <summary>图片归类夹名：基名 + 小写后缀（<c>261207arw</c>）；一个后缀一个夹，不分方向。</summary>
         public static string ExtensionFolderName(string batchNameOrPath, string filePath)
@@ -66,7 +70,8 @@ namespace MediaTools.Modules.Sorter
         /// <summary>
         /// 归类夹名（不含基名）是否等于某个视频桶名。用于二次扫描跳过已归类的目录。
         /// </summary>
-        public static bool IsVideoBucketSuffix(string folderName)
+        public static bool IsVideoBucketSuffix(string folderName, string? horizontalFolderName = null,
+            string? verticalFolderName = null)
         {
             if (string.IsNullOrEmpty(folderName)) return false;
             foreach (MediaOrientation value in new[]
@@ -74,10 +79,67 @@ namespace MediaTools.Modules.Sorter
                 MediaOrientation.Horizontal, MediaOrientation.Vertical, MediaOrientation.Square
             })
             {
-                if (folderName.EndsWith(MediaOrientationText.FolderName(value), StringComparison.OrdinalIgnoreCase))
+                if (folderName.EndsWith(CategoryFolderSuffix(value, horizontalFolderName, verticalFolderName),
+                    StringComparison.OrdinalIgnoreCase))
                     return true;
             }
             return false;
+        }
+
+        public static string CategoryFolderSuffix(MediaOrientation category, string? horizontalFolderName = null,
+            string? verticalFolderName = null)
+            => category switch
+            {
+                MediaOrientation.Horizontal => NormalizeFolderName(horizontalFolderName, DefaultHorizontalFolderName),
+                MediaOrientation.Vertical => NormalizeFolderName(verticalFolderName, DefaultVerticalFolderName),
+                _ => MediaOrientationText.FolderName(category)
+            };
+
+        public static string NormalizeFolderName(string? value, string fallback)
+            => TryNormalizeFolderName(value, out string normalized, out _) ? normalized : fallback;
+
+        public static bool TryNormalizeFolderName(string? value, out string normalized, out string error)
+        {
+            normalized = (value ?? string.Empty).Trim();
+            error = string.Empty;
+            if (normalized.Length == 0)
+            {
+                error = "子文件夹名不能为空。";
+                return false;
+            }
+            if (normalized.Length > 255)
+            {
+                error = "子文件夹名不能超过 255 个字符。";
+                return false;
+            }
+            if (normalized is "." or ".." || normalized.EndsWith(" ", StringComparison.Ordinal)
+                || normalized.EndsWith(".", StringComparison.Ordinal))
+            {
+                error = "子文件夹名不能使用 . / ..，也不能以空格或句点结尾。";
+                return false;
+            }
+            foreach (char character in normalized)
+            {
+                if (char.IsControl(character) || "<>:\"/\\|?*".Contains(character))
+                {
+                    error = "子文件夹名不能包含 \\ / : * ? \" < > | 或控制字符。";
+                    return false;
+                }
+            }
+            if (IsReservedName(normalized))
+            {
+                error = "子文件夹名不能使用 Windows 保留名称。";
+                return false;
+            }
+            return true;
+        }
+
+        private static bool IsReservedName(string name)
+        {
+            string stem = name.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
+            return stem is "CON" or "PRN" or "AUX" or "NUL"
+                || (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
+                    && "123456789¹²³".Contains(stem[3]));
         }
     }
 }

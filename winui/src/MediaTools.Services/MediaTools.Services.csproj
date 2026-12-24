@@ -58,6 +58,7 @@
     <Compile Include="Updates\UpdateModels.cs" />
     <Compile Include="Updates\GitHubReleaseSource.cs" />
     <Compile Include="Updates\UpdateService.cs" />
+    <Compile Include="Updates\UpdateSchedulePolicy.cs" />
     <Compile Include="Updates\UpdateInstaller.cs" />
     <Content Include="Updates\Install-Update.ps1" Link="updates\Install-Update.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

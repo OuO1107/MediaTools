@@ -15,6 +15,8 @@ using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Windows.Storage.Pickers;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
+using MediaTools.Modules.Sorter;
+using MediaTools.WinUI.Ingest;
 using MediaTools.WinUI.Settings;
 using global::Windows.System;
 
@@ -32,6 +34,8 @@ namespace MediaTools.WinUI.Pages
         private bool _updatingAccentControls;
         private bool _hasAccentPreview;
         private bool _updatingFontControls;
+        private bool _updatingIngestTemplate;
+        private bool _updatingUpdateInterval;
         private bool _fontDialogOpen;
         private bool _fontsLoaded;
         private IReadOnlyList<UiFontOption> _uiFonts = Array.Empty<UiFontOption>();
@@ -43,6 +47,7 @@ namespace MediaTools.WinUI.Pages
             _app = (App)Application.Current;
             _settings = _app.Settings;
             InitializeComponent();
+            MoveUpdateSectionToTop();
             InitializeParserAccountSettings();
             InitializeAiAccessAndNav();
             NavigationCacheMode = NavigationCacheMode.Required;
@@ -231,7 +236,7 @@ namespace MediaTools.WinUI.Pages
                     saved.FollowAccentColor = false;
                     saved.Startup = new StartupOptions { StartWithWindows = false, StartMinimized = false, MinimizeToTrayOnClose = false };
                     saved.Tools = new ToolOptions { FfmpegPath = string.Empty, FfprobePath = string.Empty };
-                    saved.Updates = new UpdateOptions { AutoCheckUpdates = false, Channel = "Stable", SkippedVersion = string.Empty };
+                    saved.Updates = new UpdateOptions { AutoCheckUpdates = false, AutoInstallUpdates = false, CheckIntervalHours = 6, Channel = "Stable", SkippedVersion = string.Empty };
                     saved.OnnxModelPath = string.Empty;
                     saved.Workspace = new WorkspaceOptions
                     {
@@ -257,6 +262,12 @@ namespace MediaTools.WinUI.Pages
                 StartMinimizedToggle.IsEnabled = CloseToTrayToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
                 AutoUpdateToggle.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.Updates.AutoCheckUpdates;
                 AutoUpdateToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+                AutoInstallToggle.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.Updates.AutoInstallUpdates;
+                AutoInstallToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+                _updatingUpdateInterval = true;
+                try { UpdateIntervalBox.Value = saved.Updates.CheckIntervalHours; }
+                finally { _updatingUpdateInterval = false; }
+                UpdateIntervalBox.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && _settings.CanSave;
                 StableChannel.IsChecked = saved.Updates.Channel != "Prerelease";
                 PrereleaseChannel.IsChecked = !StableChannel.IsChecked;
                 StableChannel.IsEnabled = PrereleaseChannel.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
@@ -298,6 +309,7 @@ namespace MediaTools.WinUI.Pages
                 saved.Workspace.LutFolder, "尚未导入 LUT 文件夹库");
             BindRow(WorkspaceSorterPathText, ReselectWorkspaceSorterButton, OpenWorkspaceSorterButton, ClearWorkspaceSorterButton,
                 saved.Sorter.LastRoot, "尚未记忆素材整理目录");
+            ShowIngestPathSettings(saved);
         }
 
         private async void OnReselectWorkspacePath(object sender, RoutedEventArgs args)

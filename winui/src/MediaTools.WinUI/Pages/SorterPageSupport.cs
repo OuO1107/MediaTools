@@ -35,7 +35,9 @@ namespace MediaTools.WinUI.Pages
                 options.OrientationMode, options.GroupMode, options.Workers,
                 options.SortByOrientation, options.DeleteOriginalsAfterVerify,
                 options.EnableDirectMl, options.OnnxModelPath,
-                openOutput, tools?.FfprobePath, tools?.FfmpegPath);
+                openOutput, tools?.FfprobePath, tools?.FfmpegPath,
+                SortBatchNaming.NormalizeFolderName(options.HorizontalFolderName, SortBatchNaming.DefaultHorizontalFolderName),
+                SortBatchNaming.NormalizeFolderName(options.VerticalFolderName, SortBatchNaming.DefaultVerticalFolderName));
 
         public static IReadOnlyList<SorterScanGroup> BuildScanGroups(ScanSummary summary)
         {

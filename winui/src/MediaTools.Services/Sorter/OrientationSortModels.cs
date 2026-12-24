@@ -76,6 +76,8 @@ namespace MediaTools.Modules.Sorter
         public string FfmpegPath { get; set; } = "ffmpeg";
         public string OnnxModelPath { get; set; } = string.Empty;
         public bool EnableDirectMl { get; set; } = true;
+        public string HorizontalFolderName { get; set; } = SortBatchNaming.DefaultHorizontalFolderName;
+        public string VerticalFolderName { get; set; } = SortBatchNaming.DefaultVerticalFolderName;
         public Action<string>? Log { get; set; }
 
         public static OrientationSortOptions FromSettings(SorterOptions settings, ToolOptions? tools = null) => new()
@@ -88,7 +90,11 @@ namespace MediaTools.Modules.Sorter
             EnableDirectMl = settings.EnableDirectMl,
             FfprobePath = string.IsNullOrWhiteSpace(tools?.FfprobePath) ? "ffprobe" : tools.FfprobePath,
             FfmpegPath = !string.IsNullOrWhiteSpace(settings.FfmpegPath) ? settings.FfmpegPath
-                : string.IsNullOrWhiteSpace(tools?.FfmpegPath) ? "ffmpeg" : tools.FfmpegPath
+                : string.IsNullOrWhiteSpace(tools?.FfmpegPath) ? "ffmpeg" : tools.FfmpegPath,
+            HorizontalFolderName = SortBatchNaming.NormalizeFolderName(settings.HorizontalFolderName,
+                SortBatchNaming.DefaultHorizontalFolderName),
+            VerticalFolderName = SortBatchNaming.NormalizeFolderName(settings.VerticalFolderName,
+                SortBatchNaming.DefaultVerticalFolderName)
         };
     }
 

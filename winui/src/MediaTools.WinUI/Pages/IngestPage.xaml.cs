@@ -30,6 +30,7 @@ namespace MediaTools.WinUI.Pages
         private CardIngestService _service;
         private CardIngestService? _nextService;
         private string _destinationRoot = string.Empty;
+        private string _destinationTemplate = IngestPathTemplate.DefaultTemplate;
         private readonly IngestTaskCoordinator _tasks = IngestTaskCoordinator.Shared;
         private readonly SettingsService _settings;
         private readonly DispatcherTimer _timer;
@@ -109,6 +110,7 @@ namespace MediaTools.WinUI.Pages
             };
             _settings = ((App)Application.Current).Settings;
             string configuredDestination = _settings.Snapshot.Workspace.IngestDestinationRoot;
+            _destinationTemplate = IngestPathTemplate.NormalizeTemplate(_settings.Snapshot.Workspace.IngestPathTemplate);
             _destinationRoot = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                 ? global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(configuredDestination)
                     ? configuredDestination
@@ -132,9 +134,13 @@ namespace MediaTools.WinUI.Pages
                 && _deviceWatcher is null && Shell is { } shell && shell.TryGetWindowHandle(out nint hwnd))
                 _deviceWatcher = new RemovableDeviceWatcher(hwnd,
                     () => DispatcherQueue.TryEnqueue(() => { if (_active && !IsBusy) _ = RefreshDrivesAsync(); }));
-            if (!IsBusy && !_opening && !_tasks.IsMutating && _destinationRoot != _settings.Snapshot.Workspace.IngestDestinationRoot)
+            string configuredTemplate = IngestPathTemplate.NormalizeTemplate(_settings.Snapshot.Workspace.IngestPathTemplate);
+            if (!IsBusy && !_opening && !_tasks.IsMutating
+                && (_destinationRoot != _settings.Snapshot.Workspace.IngestDestinationRoot
+                    || _destinationTemplate != configuredTemplate))
             {
                 _destinationRoot = _settings.Snapshot.Workspace.IngestDestinationRoot;
+                _destinationTemplate = configuredTemplate;
                 // 新默认只影响下一批；旧批次的续拷/校验继续使用原服务快照。
                 _nextService = CreateIngestService();
             }
@@ -203,8 +209,7 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 DateTimeOffset now = DateTimeOffset.Now;
-                _preview = ProjectSuffixPath.Resolve((service ?? _nextService ?? _service).GetDestination(now),
-                    _customDestination, ProjectSuffixBox.Text).FinalPath;
+                _preview = ResolveDestination(service ?? _nextService ?? _service, now).FinalPath;
                 _previewDate = now.Date;
                 DestinationText.Text = _preview;
                 _previewValid = true;
@@ -314,7 +319,18 @@ namespace MediaTools.WinUI.Pages
                 : string.IsNullOrWhiteSpace(_destinationRoot) ? null : _destinationRoot,
             now: null,
             readSourceIdentity: global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? _ => "ISOLATED-TEST-CARD" : null,
-            dataDirectory: _settings.FilePath is null ? null : Path.GetDirectoryName(_settings.FilePath));
+            dataDirectory: _settings.FilePath is null ? null : Path.GetDirectoryName(_settings.FilePath),
+            destinationTemplate: _destinationTemplate);
+
+        private IngestDestination ResolveDestination(CardIngestService service, DateTimeOffset now)
+        {
+            string suffix = ProjectSuffixBox.Text;
+            if (_customDestination is not null)
+                return ProjectSuffixPath.Resolve(service.GetDestination(now), _customDestination, suffix);
+            string finalPath = service.GetDestination(now, suffix);
+            string safe = ProjectSuffixPath.Sanitize(suffix);
+            return new IngestDestination(finalPath, safe.Length > 0 ? finalPath : null);
+        }
 
         private async void OnPickDestination(object sender, RoutedEventArgs args)
         {
@@ -578,16 +594,18 @@ namespace MediaTools.WinUI.Pages
             }
             if (IsBusy || _refreshing || _opening || _selectingDestination || !_settings.CanSave || !_previewValid
                 || _tasks.IsMutating || DriveSelector.SelectedItem is not RemovableCard card) return;
-            if (_destinationRoot != _settings.Snapshot.Workspace.IngestDestinationRoot)
+            string configuredTemplate = IngestPathTemplate.NormalizeTemplate(_settings.Snapshot.Workspace.IngestPathTemplate);
+            if (_destinationRoot != _settings.Snapshot.Workspace.IngestDestinationRoot
+                || _destinationTemplate != configuredTemplate)
             {
                 _destinationRoot = _settings.Snapshot.Workspace.IngestDestinationRoot;
+                _destinationTemplate = configuredTemplate;
                 _nextService = CreateIngestService();
             }
             IngestDestination target;
             try
             {
-                target = ProjectSuffixPath.Resolve((_nextService ?? _service).GetDestination(DateTimeOffset.Now),
-                    _customDestination, ProjectSuffixBox.Text);
+                target = ResolveDestination(_nextService ?? _service, DateTimeOffset.Now);
             }
             catch (ArgumentException error)
             {

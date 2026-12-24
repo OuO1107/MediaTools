@@ -283,12 +283,28 @@ internal static class StudioOverhaulSelfTest
         var restarted = new SettingsService(new JsonSettingsStore(settingsDirectory)).Snapshot;
         Check(restarted.Workspace.LastSelectedDraft == candidate.Workspace.LastSelectedDraft && restarted.Workspace.LutPath == candidate.Workspace.LutPath && restarted.Workspace.ReferencePath == candidate.Workspace.ReferencePath, "新设置服务实例恢复草稿和LUT路径");
         Check(!restarted.Sorter.SortByOrientation, "旧配置和新用户默认按后缀");
+        Check(!restarted.Updates.AutoInstallUpdates && restarted.Updates.CheckIntervalHours == 6
+            && restarted.Workspace.IngestPathTemplate == WorkspaceOptions.DefaultIngestPathTemplate
+            && restarted.Sorter.HorizontalFolderName == "横版素材"
+            && restarted.Sorter.VerticalFolderName == "竖版素材",
+            "收卡模板、横竖分类夹名与自动更新新字段具备兼容默认值");
         candidate.Sorter.SortByOrientation = true;
         candidate.Sorter.OrientationMode = 1;
         candidate.Sorter.DeleteOriginalsAfterVerify = true;
+        candidate.Sorter.HorizontalFolderName = "横屏成片";
+        candidate.Sorter.VerticalFolderName = "竖屏成片";
+        candidate.Workspace.IngestPathTemplate = @"素材\{年份}\{月份}\{日期}_{项目}";
+        candidate.Updates.AutoInstallUpdates = true;
+        candidate.Updates.CheckIntervalHours = 12;
         settings.Save(candidate);
         var retained = new SettingsService(new JsonSettingsStore(settingsDirectory)).CreateSorterOptions();
-        Check(retained.SortByOrientation && retained.OrientationMode == 1 && retained.DeleteOriginalsAfterVerify, "方向模式和核验后删原开关均可记忆");
+        Check(retained.SortByOrientation && retained.OrientationMode == 1 && retained.DeleteOriginalsAfterVerify
+            && retained.HorizontalFolderName == "横屏成片" && retained.VerticalFolderName == "竖屏成片",
+            "方向模式、核验后删原开关与横竖分类夹名均可记忆");
+        var retainedSettings = new SettingsService(new JsonSettingsStore(settingsDirectory)).Snapshot;
+        Check(retainedSettings.Workspace.IngestPathTemplate == @"素材\{年份}\{月份}\{日期}_{项目}"
+            && retainedSettings.Updates.AutoInstallUpdates && retainedSettings.Updates.CheckIntervalHours == 12,
+            "收卡路径模板、自动安装和检查间隔均可记忆");
         await CheckTaskCoordination();
         CheckDirection(fixture);
         CheckExports(fixture);

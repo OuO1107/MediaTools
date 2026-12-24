@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using MediaTools.Services;
 using MediaTools.Services.FormatConvert;
 using MediaTools.Services.FormatConvert.EncryptedMusic;
+using MediaTools.Services.Updates;
 using MediaTools.WinUI;
 using MediaTools.WinUI.Pages;
 using MediaTools.WinUI.Settings;
@@ -303,7 +304,7 @@ internal static class FormatConvertSelfTest
         string visualsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.Visuals.cs"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.112</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.112");
+        Check(props.Contains("<VersionPrefix>1.0.113</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.113");
         Check(xaml.Contains("FfmpegMissingBanner", StringComparison.Ordinal)
             && xaml.Contains("StudioErrorBrush", StringComparison.Ordinal)
             && cs.Contains("NavigateTo(\"settings\", \"tools\")", StringComparison.Ordinal)
@@ -352,6 +353,42 @@ internal static class FormatConvertSelfTest
             && visualsCs.Contains("TileShadowMask", StringComparison.Ordinal)
             && visualsCs.Contains("CreateDropShadow()", StringComparison.Ordinal),
             "首页 9 卡全部配备统一 240x80 细线装饰图舞台、等宽等高网格及悬浮上浮/阴影/微动效");
+
+        string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
+        string settingsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml.cs"));
+        string settingsPathCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.IngestPath.cs"));
+        string ingestCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml.cs"));
+        int updateHostAt = settingsXaml.IndexOf("x:Name=\"UpdateTopHost\"", StringComparison.Ordinal);
+        int appearanceAt = settingsXaml.IndexOf("x:Name=\"AppearanceHeader\"", StringComparison.Ordinal);
+        Check(updateHostAt > 0 && appearanceAt > updateHostAt && settingsCs.Contains("MoveUpdateSectionToTop();", StringComparison.Ordinal)
+            && settingsPathCs.Contains("UpdateTopHost.Children.Add(UpdateSection)", StringComparison.Ordinal)
+            && settingsXaml.Contains("x:Name=\"AutoInstallToggle\"", StringComparison.Ordinal)
+            && settingsXaml.Contains("x:Name=\"UpdateIntervalBox\"", StringComparison.Ordinal),
+            "应用更新分区运行前置顶并补齐自动安装开关与检查间隔控件");
+        Check(settingsXaml.Contains("x:Name=\"IngestTemplateBox\"", StringComparison.Ordinal)
+            && settingsXaml.Contains("x:Name=\"IngestTemplatePreview\"", StringComparison.Ordinal)
+            && settingsXaml.Contains("x:Name=\"IngestTemplateError\"", StringComparison.Ordinal)
+            && settingsXaml.Contains("x:Name=\"HorizontalFolderBox\"", StringComparison.Ordinal)
+            && settingsXaml.Contains("x:Name=\"VerticalFolderBox\"", StringComparison.Ordinal)
+            && settingsPathCs.Contains("IngestPathTemplate.Resolve(", StringComparison.Ordinal)
+            && ingestCs.Contains("ResolveDestination(", StringComparison.Ordinal)
+            && ingestCs.Contains("destinationTemplate: _destinationTemplate", StringComparison.Ordinal)
+            && ingestCs.Contains("service.GetDestination(now, suffix)", StringComparison.Ordinal),
+            "设置页提供收卡路径模板实时预览、非法提示与横竖子文件夹名，收卡页共用同一配置");
+        Check(homeXaml.Contains("x:Name=\"UpdateBanner\"", StringComparison.Ordinal)
+            && homeXaml.Contains("Click=\"OnUpdateBannerClick\"", StringComparison.Ordinal)
+            && homeCs.Contains("OnUpdateBannerClick", StringComparison.Ordinal)
+            && homeCs.Contains("NavigateTo(\"settings\", SettingsSectionNavSupport.KeyUpdate)", StringComparison.Ordinal)
+            && homeCs.Contains("UpdateSchedulePolicy.ShouldShowHomeHint(snapshot.State)", StringComparison.Ordinal)
+            && homeCs.Contains("UpdateBanner.Visibility = Visibility.Collapsed", StringComparison.Ordinal),
+            "首页可用更新横幅只在有更新时显示，点击跳转到设置页应用更新分区");
+        Check(UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.Available)
+            && UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.Downloading)
+            && UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.ReadyToInstall)
+            && !UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.UpToDate)
+            && !UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.Checking)
+            && !UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.Error),
+            "首页更新提示随可用/下载/待安装状态显隐，无更新不显示");
 
         // 顶部悬浮导航栏层级、裁切与透传刷新源码契约
         int splitEnd = mainXaml.IndexOf("</SplitView>", StringComparison.Ordinal);

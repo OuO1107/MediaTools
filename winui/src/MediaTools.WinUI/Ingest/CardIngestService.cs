@@ -174,6 +174,7 @@ namespace MediaTools.WinUI.Ingest
         private const long SmallFileThresholdBytes = 2 * 1024 * 1024;
         private const int SmallFileMaxConcurrency = 4;
         internal int CopyChunkBytes { get; set; } = DefaultCopyChunkBytes;
+        internal const FileOptions StagingStreamOptions = FileOptions.Asynchronous | FileOptions.SequentialScan;
         // 0=按目标盘自动选择：机械盘 1 路、固态盘 4 路、未知盘保守 2 路；非 0 为显式路数（1..8，自测与基准使用）。
         internal int LargeFileParallelism { get; set; }
 
@@ -183,11 +184,6 @@ namespace MediaTools.WinUI.Ingest
             if (incursSeekPenalty == true) return 1;
             return incursSeekPenalty == false ? 4 : 2;
         }
-
-        // 机械盘大文件走写穿：避开 Windows 脏页上限，防止每几个文件在打开/预分配阶段等回写 ~600ms；
-        // 小文件与 SSD/未知盘继续走系统缓存，保留 4 路小文件并发与 SSD 4 路大文件吞吐。
-        internal static bool ShouldWriteThroughLargeFile(bool? incursSeekPenalty, long fileSize)
-            => incursSeekPenalty == true && fileSize >= SmallFileThresholdBytes;
 
         private readonly record struct DestinationDriveVerdict(string Root, string Kind, bool? IncursSeekPenalty, string Detail);
 
@@ -242,14 +238,12 @@ namespace MediaTools.WinUI.Ingest
             public long TotalBytes { get; }
             public int TotalFiles { get; }
             public string PreparedDirectory { get; }
-            public bool DestinationIsHdd { get; }
             public object SessionGate { get; } = new();
-            public CopyBatchContext(long totalBytes, int totalFiles, string preparedDirectory, bool destinationIsHdd = false)
+            public CopyBatchContext(long totalBytes, int totalFiles, string preparedDirectory)
             {
                 TotalBytes = totalBytes;
                 TotalFiles = totalFiles;
                 PreparedDirectory = preparedDirectory;
-                DestinationIsHdd = destinationIsHdd;
             }
             public void MarkCopyStarted() => _copyStartedTick = Stopwatch.GetTimestamp();
             public void MarkCopyFinished()
@@ -331,6 +325,7 @@ namespace MediaTools.WinUI.Ingest
         }
 
         private readonly string _destinationRoot;
+        private readonly string _destinationTemplate;
         private readonly Func<DateTimeOffset> _now;
         private readonly Func<string, string> _readSourceIdentity;
         private readonly Func<string, FileStream> _openReadStream;
@@ -344,11 +339,13 @@ namespace MediaTools.WinUI.Ingest
 
         public CardIngestService(string? destinationRoot = null, Func<DateTimeOffset>? now = null,
             Func<string, string>? readSourceIdentity = null, Func<string, FileStream>? openReadStream = null,
-            string? dataDirectory = null, Func<string, FileStream>? createStagingStream = null)
+            string? dataDirectory = null, Func<string, FileStream>? createStagingStream = null,
+            string? destinationTemplate = null)
         {
             _dataDirectory = Path.Combine(Path.GetFullPath(dataDirectory ?? Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaTools", "MediaTools.WinUI")), "Ingest");
             _destinationRoot = Path.GetFullPath(destinationRoot ?? DefaultDestinationRoot);
+            _destinationTemplate = IngestPathTemplate.NormalizeTemplate(destinationTemplate);
             _now = now ?? (() => DateTimeOffset.Now);
             _readSourceIdentity = readSourceIdentity ?? ReadWindowsVolumeIdentity;
             _openReadStream = openReadStream ?? CreateReadStream;
@@ -358,18 +355,16 @@ namespace MediaTools.WinUI.Ingest
         private static FileStream CreateReadStream(string path) => new(path, FileMode.Open, FileAccess.Read,
             FileShare.Read, 0, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
-        private FileStream OpenStagingStream(string path, long expectedSize, bool writeThrough = false)
+        private FileStream OpenStagingStream(string path, long expectedSize)
         {
             if (_customStagingStream is not null) return _customStagingStream(path);
-            FileOptions options = FileOptions.Asynchronous | FileOptions.SequentialScan;
-            if (writeThrough) options |= FileOptions.WriteThrough;
             return new FileStream(path, new FileStreamOptions
             {
                 Mode = FileMode.CreateNew,
                 Access = FileAccess.Write,
                 Share = FileShare.None,
                 BufferSize = 0,
-                Options = options,
+                Options = StagingStreamOptions,
                 PreallocationSize = expectedSize > 0 ? expectedSize : 0
             });
         }
@@ -457,8 +452,8 @@ namespace MediaTools.WinUI.Ingest
             return cards;
         }
 
-        public string GetDestination(DateTimeOffset now) => Path.Combine(_destinationRoot,
-            now.ToString("yyMM", CultureInfo.InvariantCulture), now.ToString("yyMMdd", CultureInfo.InvariantCulture));
+        public string GetDestination(DateTimeOffset now, string? project = null)
+            => IngestPathTemplate.Resolve(_destinationRoot, _destinationTemplate, now, project);
 
         public Task<IngestSession> StartAsync(string sourceRoot, string expectedDestination,
             Action<IngestProgress> progress, CancellationToken cancellation,
@@ -497,7 +492,7 @@ namespace MediaTools.WinUI.Ingest
                 long totalBytes = session.Files.Sum(item => item.SourceSize);
                 verdict = ProbeDestinationDrive(initial);
                 largeConcurrency = SelectLargeFileParallelism(LargeFileParallelism, verdict.IncursSeekPenalty);
-                batch = new CopyBatchContext(totalBytes, session.Files.Count, initial, verdict.IncursSeekPenalty == true);
+                batch = new CopyBatchContext(totalBytes, session.Files.Count, initial);
                 object progressGate = new();
                 Action<IngestProgress> safeProgress = update =>
                 {
@@ -586,8 +581,7 @@ namespace MediaTools.WinUI.Ingest
                 string drive = batch is null
                     ? "未探测"
                     : $"{verdict.Root}({verdict.Kind},{verdict.Detail},大文件{mode}{largeConcurrency}路)";
-                string writeMode = batch is null ? "未探测"
-                    : batch.DestinationIsHdd ? "HDD大文件写穿/小文件缓存" : "缓存(SSD/未知盘)";
+                string writeMode = batch is null ? "未探测" : "缓存(全部文件)";
                 string result = session.Error.Length > 0 ? "错误=" + OneLine(session.Error)
                     : session.Cancelled ? "已取消"
                     : session.ManifestError.Length > 0 ? "清单错误=" + OneLine(session.ManifestError)
@@ -1074,10 +1068,7 @@ namespace MediaTools.WinUI.Ingest
                 await using var source = _openReadStream(file.Source);
                 EnsureSourceIdentity(session, sessionGate);
                 RequireSource(file, source);
-                bool writeThrough = batch is not null
-                    ? ShouldWriteThroughLargeFile(batch.DestinationIsHdd, file.SourceSize)
-                    : ShouldWriteThroughLargeFile(ProbeDestinationDrive(directory).IncursSeekPenalty, file.SourceSize);
-                await using (var output = OpenStagingStream(temporary, file.SourceSize, writeThrough))
+                await using (var output = OpenStagingStream(temporary, file.SourceSize))
                 {
                     stagedIdentity = IngestFileIdentity.Read(output.SafeFileHandle);
                     timingOpen = Stopwatch.GetTimestamp();

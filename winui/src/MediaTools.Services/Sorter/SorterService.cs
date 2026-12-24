@@ -87,7 +87,7 @@ namespace MediaTools.Modules.Sorter
             List<MediaFile> files = options.SortByOrientation
                 ? (directionPlans = new OrientationSortService().Identify(root, DirectionOptions(options, log), allowed,
                     value => ReportDirection(value, progress), isCancelled).ToList()).Select(ProjectPlan).ToList()
-                : Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, errors);
+                : Enumerate(root, options, allowed, log, progress, isCancelled, errors);
             summary.Files.AddRange(files);
             summary.TotalFiles = files.Count;
             summary.ReviewCount = files.Count(file => file.Review || file.Error.Length > 0) + errors.Count;
@@ -143,7 +143,7 @@ namespace MediaTools.Modules.Sorter
             RequireIsolatedInputRoot(root);
             if (options.SortByOrientation) return RunDirection(root, options, progress, log, isCancelled, null, true);
             var result = new ExtensionSortResult { DryRun = true };
-            var files = Enumerate(root, options.GroupMode, null, log, progress, isCancelled, result.EnumerationErrors);
+            var files = Enumerate(root, options, null, log, progress, isCancelled, result.EnumerationErrors);
             result.Files.AddRange(files);
             foreach (MediaFile file in files)
             {
@@ -223,7 +223,7 @@ namespace MediaTools.Modules.Sorter
                     files = cache.ExtensionFiles.Select(CloneMediaFile).ToList();
                     progress?.Invoke(new SortProgress { Message = $"复用事前扫描计划：{files.Count} 个素材" });
                 }
-                else files = Enumerate(root, options.GroupMode, allowed, log, progress, isCancelled, result.EnumerationErrors);
+                else files = Enumerate(root, options, allowed, log, progress, isCancelled, result.EnumerationErrors);
             }
             catch (OperationCanceledException)
             {
@@ -401,7 +401,8 @@ namespace MediaTools.Modules.Sorter
         }
 
         private sealed record ScanOptionsKey(bool Orientation, int OrientationMode, int GroupMode, int Workers,
-            string OnnxModelPath, string FfmpegPath, string FfprobePath, bool EnableDirectMl);
+            string OnnxModelPath, string FfmpegPath, string FfprobePath, bool EnableDirectMl,
+            string HorizontalFolderName, string VerticalFolderName);
 
         private readonly record struct ScanStamp(long Length, long WriteTicks, string Identity);
 
@@ -427,7 +428,9 @@ namespace MediaTools.Modules.Sorter
         private static ScanOptionsKey BuildScanOptionsKey(SorterOptions options) => new(
             options.SortByOrientation, options.OrientationMode, options.GroupMode, Math.Clamp(options.Workers, 1, 32),
             options.OnnxModelPath ?? string.Empty, options.FfmpegPath ?? string.Empty, options.FfprobePath ?? string.Empty,
-            options.EnableDirectMl);
+            options.EnableDirectMl,
+            SortBatchNaming.NormalizeFolderName(options.HorizontalFolderName, SortBatchNaming.DefaultHorizontalFolderName),
+            SortBatchNaming.NormalizeFolderName(options.VerticalFolderName, SortBatchNaming.DefaultVerticalFolderName));
 
         private static string[] NormalizeSelection(IEnumerable<string> selectedFiles)
         {
@@ -500,7 +503,7 @@ namespace MediaTools.Modules.Sorter
                 else
                 {
                     var errors = new List<string>();
-                    current = Enumerate(cache.Root, options.GroupMode, null, null, null, null, errors).Select(file => file.Path).ToList();
+                    current = Enumerate(cache.Root, options, null, null, null, null, errors).Select(file => file.Path).ToList();
                     if (errors.Count > 0)
                         return "扫描后目录无法完整枚举：" + string.Join("；", errors) + "；请重新扫描后再整理。";
                 }
@@ -605,10 +608,11 @@ namespace MediaTools.Modules.Sorter
             return result;
         }
 
-        private static List<MediaFile> Enumerate(string root, int groupMode, HashSet<string> allowed,
+        private static List<MediaFile> Enumerate(string root, SorterOptions options, HashSet<string> allowed,
             Action<string> log, Action<SortProgress> progress, Func<bool> isCancelled, List<string> errors)
         {
             root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+            int groupMode = options.GroupMode;
             var files = new List<MediaFile>();
             string rootName = new DirectoryInfo(root).Name;
             var dateRegex = new Regex("^\\d{4,6}$");
@@ -673,7 +677,8 @@ namespace MediaTools.Modules.Sorter
                         if ((entry.Attributes & FileAttributes.Directory) != 0)
                         {
                             if (link) errors.Add(entry.FullName + "：重解析目录未读取。");
-                            else if (!IsCategoryFolder(entry.Name, new DirectoryInfo(directory).Name)) pending.Push(entry.FullName);
+                            else if (!IsCategoryFolder(entry.Name, new DirectoryInfo(directory).Name,
+                                options.HorizontalFolderName, options.VerticalFolderName)) pending.Push(entry.FullName);
                         }
                         else AddFile(entry.FullName, link);
                     }
@@ -690,7 +695,8 @@ namespace MediaTools.Modules.Sorter
         /// 二次扫描时跳过“已经整理过”的目录，避免把自己刚建好的归类夹再当素材切一层。
         /// 现在同时认三种形态：旧内部夹、旧“裸后缀”夹、定版“批次名+归类名”夹。
         /// </summary>
-        internal static bool IsCategoryFolder(string name, string batchName)
+        internal static bool IsCategoryFolder(string name, string batchName, string horizontalFolderName = null,
+            string verticalFolderName = null)
         {
             if (SorterStatePaths.LegacyFolders.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
             if (SkipFolderNames.Any(skip => name.EndsWith(skip, StringComparison.OrdinalIgnoreCase))) return true;
@@ -706,7 +712,7 @@ namespace MediaTools.Modules.Sorter
             }
             // 定版视频桶：基名 + 横版素材 / 竖版素材 / 方版素材。
             if (baseName.Length > 0 && name.StartsWith(baseName, StringComparison.OrdinalIgnoreCase)
-                && SortBatchNaming.IsVideoBucketSuffix(name.Substring(baseName.Length))) return true;
+                && SortBatchNaming.IsVideoBucketSuffix(name.Substring(baseName.Length), horizontalFolderName, verticalFolderName)) return true;
             return false;
         }
 
