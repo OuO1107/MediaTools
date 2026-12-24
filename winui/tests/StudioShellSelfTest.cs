@@ -257,19 +257,19 @@ internal static class StudioShellSelfTest
             "#4/#11 壳层当前仅为概览页接管目录投放");
         Check(shell.Contains("NavigateTo(\"sorter\", folder.Path)", StringComparison.Ordinal),
             "#4 概览页拖入文件夹仍正常载入素材整理");
-        Check(StudioPages.Order.SequenceEqual(new[] { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings", "assetparser", "photolayout" })
+        Check(StudioPages.Order.SequenceEqual(new[] { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings", "assetparser", "photolayout", "convert" })
             && StudioPages.Order[7] == "settings"
-            && StudioPages.IsKnown("photolayout") && StudioPages.IsKnown("assetparser")
+            && StudioPages.IsKnown("photolayout") && StudioPages.IsKnown("assetparser") && StudioPages.IsKnown("convert")
             && StudioPages.Title("watermark") == "批量水印" && StudioPages.Title("bosskey") == "老板键"
-            && StudioPages.Title("photolayout") == "照片拼版",
-            "命令面板保留 Alt+8 设置，覆盖全部 10 页（含媒体解析与照片拼版）");
+            && StudioPages.Title("photolayout") == "照片拼版" && StudioPages.Title("convert") == "格式转换",
+            "命令面板保留 Alt+8 设置，覆盖全部 11 页（含格式转换、媒体解析与照片拼版）");
         var navButtons = XDocument.Parse(xaml).Descendants().Where(node => node.Name.LocalName == "ToggleButton");
         string[] NavTags(string click) => navButtons.Where(node => (string?)node.Attribute("Click") == click)
             .Select(node => (string?)node.Attribute("Tag") ?? "").ToArray();
-        string[] expectedRail = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "assetparser", "bosskey", "settings" };
-        string[] expectedTop = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "assetparser", "bosskey" };
+        string[] expectedRail = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "convert", "assetparser", "bosskey", "settings" };
+        string[] expectedTop = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "convert", "assetparser", "bosskey" };
         Check(NavTags("OnRailClick").SequenceEqual(expectedRail)
-            && NavTags("OnTopNavClick").SequenceEqual(expectedTop), "侧栏和顶栏各自保留既有入口并加入媒体解析");
+            && NavTags("OnTopNavClick").SequenceEqual(expectedTop), "侧栏和顶栏各自保留既有入口并加入格式转换与媒体解析");
         Check(commands.Contains("args.Key <= VirtualKey.Number8", StringComparison.Ordinal)
             && shell.Contains("ContentFrame.Content is Pages.HomePage;", StringComparison.Ordinal),
             "Alt+8 保留设置快捷入口，壳层拖放范围对准当前首页判定");

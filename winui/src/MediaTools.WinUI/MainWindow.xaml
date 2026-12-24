@@ -362,6 +362,9 @@
               <ToggleButton x:Name="TopPhotoLayoutNav" Tag="photolayout" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="照片拼版" AutomationProperties.Name="照片拼版" AutomationProperties.AutomationId="TopNavPhotoLayout">
                 <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="4" Width="8" Height="16" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="13" Canvas.Top="4" Width="8" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="13" Canvas.Top="13" Width="8" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /></Canvas></Viewbox>
               </ToggleButton>
+              <ToggleButton x:Name="TopConvertNav" Tag="convert" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="格式转换" AutomationProperties.Name="格式转换" AutomationProperties.AutomationId="TopNavConvert">
+                <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 9h14M14 5l4 4-4 4" /><Path Style="{StaticResource StudioLinePath}" Data="M20 15H6M10 11l-4 4 4 4" /></Canvas></Viewbox>
+              </ToggleButton>
               <ToggleButton x:Name="TopAssetParserNav" Tag="assetparser" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="媒体解析" AutomationProperties.Name="媒体解析" AutomationProperties.AutomationId="TopNavAssetParser">
                 <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M5 4h14v16H5z" /><Path Style="{StaticResource StudioLinePath}" Data="M9 8h6M9 12h3M9 16h2" /><Path Style="{StaticResource StudioLinePath}" Data="M15 13l4 3-4 3z" /></Canvas></Viewbox>
               </ToggleButton>
@@ -460,6 +463,12 @@
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                   <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="4" Width="8" Height="16" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="13" Canvas.Top="4" Width="8" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="13" Canvas.Top="13" Width="8" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /></Canvas></Viewbox>
                   <TextBlock Text="照片拼版" FontSize="13" FontWeight="Medium" TextLineBounds="Tight" VerticalAlignment="Center" />
+                </StackPanel>
+              </ToggleButton>
+              <ToggleButton x:Name="ConvertNav" Tag="convert" Click="OnRailClick" Style="{StaticResource StudioSidebarItemStyle}" ToolTipService.ToolTip="格式转换" AutomationProperties.Name="格式转换" AutomationProperties.AutomationId="NavConvert">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                  <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 9h14M14 5l4 4-4 4" /><Path Style="{StaticResource StudioLinePath}" Data="M20 15H6M10 11l-4 4 4 4" /></Canvas></Viewbox>
+                  <TextBlock Text="格式转换" FontSize="13" FontWeight="Medium" TextLineBounds="Tight" VerticalAlignment="Center" />
                 </StackPanel>
               </ToggleButton>
 

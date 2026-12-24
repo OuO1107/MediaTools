@@ -47,6 +47,7 @@
     <InternalsVisibleTo Include="LutSplitReworkSelfTest" />
     <InternalsVisibleTo Include="TimelineReworkSelfTest" />
     <InternalsVisibleTo Include="StudioOverhaulSelfTest" />
+    <InternalsVisibleTo Include="FormatConvertSelfTest" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Lut\D3D11LutRenderer.cs" />
@@ -125,5 +126,18 @@
     <Compile Include="AssetParser\ParserLocalStore.cs" />
     <Compile Include="AssetParser\ParserDownloadManager.cs" />
     <Compile Include="AssetParser\ParserLinkExtractor.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="FormatConvert\FormatConvertModels.cs" />
+    <Compile Include="FormatConvert\FormatConvertCatalog.cs" />
+    <Compile Include="FormatConvert\FormatOutputPathResolver.cs" />
+    <Compile Include="FormatConvert\FormatConversionService.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\AudioFormatSniffer.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\NcmDecryptor.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\KwmDecryptor.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\QmcDecryptor.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\KugouDbReader.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\KgmDecryptor.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\EncryptedMusicDecryptor.cs" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,547 @@
+<Page
+    x:Class="MediaTools.WinUI.Pages.FormatConvertPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MediaTools.WinUI.Controls"
+    xmlns:local="using:MediaTools.WinUI"
+    Language="zh-CN"
+    Background="Transparent"
+    AllowDrop="True"
+    DragOver="OnPageDragOver"
+    DragLeave="OnPageDragLeave"
+    Drop="OnPageDrop"
+    AutomationProperties.AutomationId="FormatConvertPage">
+  <Page.Resources>
+    <Style x:Key="FormatQueueItemContainer" TargetType="ListViewItem">
+      <Setter Property="Margin" Value="0,0,0,6" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="54" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+
+    <DataTemplate x:Key="FormatQueueItemTemplate">
+      <Border Padding="12,9"
+              Background="{ThemeResource StudioSurfaceInsetBrush}"
+              BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="10">
+        <Grid ColumnSpacing="10">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="34" />
+            <ColumnDefinition Width="*" MinWidth="160" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="176" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+
+          <!-- 分类图标 -->
+          <Border Grid.Column="0"
+                  Width="34"
+                  Height="34"
+                  CornerRadius="8"
+                  Background="{Binding CategoryBadgeBackground}"
+                  BorderBrush="{Binding CategoryBadgeBorder}"
+                  BorderThickness="1"
+                  VerticalAlignment="Center">
+            <FontIcon Glyph="{Binding CategoryGlyph}"
+                      FontSize="15"
+                      Foreground="{Binding CategoryBadgeForeground}"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+          </Border>
+
+          <!-- 文件名 + 进度条 + 元数据 -->
+          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding FileTooltip}">
+            <Grid ColumnSpacing="8">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Text="{Binding FileName}"
+                         FontSize="13"
+                         FontWeight="Medium"
+                         Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         MaxLines="1"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding MetaLine}"
+                         FontSize="11"
+                         FontFamily="{StaticResource StudioMonoFontFamily}"
+                         Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         MaxLines="1"
+                         VerticalAlignment="Center" />
+            </Grid>
+            <ProgressBar Height="3"
+                         Minimum="0"
+                         Maximum="100"
+                         Value="{Binding Progress}"
+                         Foreground="{Binding ProgressBrush}"
+                         Background="{ThemeResource StudioSurfaceControlBrush}" />
+          </StackPanel>
+
+          <!-- 源格式 → 目标格式下拉 + 转码标记 -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Border Padding="6,2"
+                    MinWidth="46"
+                    CornerRadius="5"
+                    Background="{ThemeResource StudioSurfaceCardBrush}"
+                    BorderBrush="{ThemeResource StudioBorderBrush}"
+                    BorderThickness="1"
+                    VerticalAlignment="Center">
+              <TextBlock Text="{Binding SourceFormatBadge}"
+                         FontSize="11"
+                         FontWeight="SemiBold"
+                         FontFamily="{StaticResource StudioMonoFontFamily}"
+                         Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Text="→"
+                       FontSize="12"
+                       Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                       VerticalAlignment="Center" />
+            <ComboBox Width="156"
+                      MinHeight="30"
+                      Height="30"
+                      FontSize="12"
+                      Padding="9,3"
+                      ItemsSource="{Binding AvailableTargets}"
+                      SelectedItem="{Binding SelectedTarget, Mode=TwoWay}"
+                      IsEnabled="{Binding CanEditTarget}"
+                      VerticalAlignment="Center"
+                      AutomationProperties.Name="目标格式">
+              <ComboBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding DisplayLabel}"
+                             FontSize="12"
+                             TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Border Visibility="{Binding TranscodeBadgeVisibility}"
+                    Padding="6,2"
+                    CornerRadius="5"
+                    Background="{ThemeResource StudioWarningSubtleBrush}"
+                    BorderBrush="{ThemeResource StudioWarningBorderBrush}"
+                    BorderThickness="1"
+                    VerticalAlignment="Center"
+                    ToolTipService.ToolTip="目标封装不兼容源文件编码，将自动重编码（非流复制）">
+              <TextBlock Text="转码"
+                         FontSize="11"
+                         FontWeight="SemiBold"
+                         Foreground="{ThemeResource StudioWarningBrush}" />
+            </Border>
+          </StackPanel>
+
+          <!-- 状态（完成绿 / 进行蓝 / 失败红字写原因） -->
+          <TextBlock Grid.Column="3"
+                     Text="{Binding StatusText}"
+                     Foreground="{Binding StatusBrush}"
+                     FontSize="12"
+                     FontWeight="{Binding StatusFontWeight}"
+                     TextWrapping="NoWrap"
+                     TextTrimming="CharacterEllipsis"
+                     MaxLines="1"
+                     VerticalAlignment="Center"
+                     HorizontalAlignment="Right"
+                     ToolTipService.ToolTip="{Binding StatusTooltip}" />
+
+          <!-- 单项操作：取消 / 打开文件夹 / 移出 -->
+          <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <Button Visibility="{Binding CanCancelItemVisibility}"
+                    Style="{StaticResource StudioIconButtonStyle}"
+                    Click="OnCancelSingleItemClick"
+                    Tag="{Binding}"
+                    ToolTipService.ToolTip="取消此项"
+                    AutomationProperties.Name="取消此项">
+              <FontIcon Glyph="&#xE711;" FontSize="11" Foreground="{ThemeResource StudioErrorBrush}" />
+            </Button>
+            <Button Visibility="{Binding CanOpenItemVisibility}"
+                    Style="{StaticResource StudioIconButtonStyle}"
+                    Click="OnOpenSingleItemFolderClick"
+                    Tag="{Binding}"
+                    ToolTipService.ToolTip="打开输出位置"
+                    AutomationProperties.Name="打开输出位置">
+              <FontIcon Glyph="&#xE838;" FontSize="12" />
+            </Button>
+            <Button Visibility="{Binding CanRemoveItemVisibility}"
+                    Style="{StaticResource StudioIconButtonStyle}"
+                    Click="OnRemoveSingleItemClick"
+                    Tag="{Binding}"
+                    ToolTipService.ToolTip="移出队列"
+                    AutomationProperties.Name="移出队列">
+              <FontIcon Glyph="&#xE74D;" FontSize="11" />
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </Page.Resources>
+
+  <Grid x:Name="RootGrid"
+        Padding="{StaticResource StudioPagePaddingWide}"
+        HorizontalAlignment="Stretch">
+    <Grid x:Name="ContentGrid"
+          MaxWidth="1360"
+          HorizontalAlignment="Stretch"
+          RowSpacing="12">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+
+      <!-- 0. 页头 + 缺失 ffmpeg 红字提醒 -->
+      <controls:StudioPageHeader x:Name="HeaderGrid"
+                                 Grid.Row="0"
+                                 Title="格式转换">
+        <controls:StudioPageHeader.TitleBadgeContent>
+          <Border Style="{StaticResource StudioBadgeBorderStyle}">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <ProgressRing x:Name="BatchSpinner" Width="12" Height="12" IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
+              <TextBlock x:Name="HeaderStatusBadge"
+                         Text="无损优先"
+                         FontSize="11.5"
+                         Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+        </controls:StudioPageHeader.TitleBadgeContent>
+        <controls:StudioPageHeader.SubtitleContent>
+          <TextBlock x:Name="HeaderSubtitle"
+                     Text="音视频 · 图片 · 加密音乐 · 原文件不动，同名自动加后缀"
+                     Style="{StaticResource StudioCaptionTextStyle}"
+                     TextTrimming="CharacterEllipsis"
+                     MaxLines="1" />
+        </controls:StudioPageHeader.SubtitleContent>
+        <controls:StudioPageHeader.ActionsContent>
+          <Button x:Name="FfmpegMissingBanner"
+                  Visibility="Collapsed"
+                  Padding="10,5"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  CornerRadius="6"
+                  Click="OnFfmpegMissingClick"
+                  UseSystemFocusVisuals="False"
+                  AutomationProperties.AutomationId="FormatConvertFfmpegMissing"
+                  AutomationProperties.Name="未下载 ffmpeg，点击查看影响">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource StudioErrorBrush}" VerticalAlignment="Center" />
+              <TextBlock x:Name="FfmpegMissingText"
+                         Text="未下载工具：ffmpeg · 点击查看影响"
+                         FontSize="12.5"
+                         FontWeight="Medium"
+                         Foreground="{ThemeResource StudioErrorBrush}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </controls:StudioPageHeader.ActionsContent>
+      </controls:StudioPageHeader>
+
+      <!-- 1. 顶部拖放区（拖文件或整文件夹批量进队列、点击选择） -->
+      <Border x:Name="DropZoneBorder"
+              Grid.Row="1"
+              Padding="16,12"
+              CornerRadius="{StaticResource StudioCardRadius}"
+              Background="{ThemeResource StudioSurfaceInsetBrush}"
+              BorderBrush="{ThemeResource StudioBorderStrongBrush}"
+              BorderThickness="1"
+              Tapped="OnDropZoneTapped"
+              AutomationProperties.AutomationId="FormatConvertDropZone">
+        <Grid ColumnSpacing="14">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <Border Width="40"
+                  Height="40"
+                  CornerRadius="10"
+                  Background="{ThemeResource StudioSurfaceCardBrush}"
+                  BorderBrush="{ThemeResource StudioBorderBrush}"
+                  BorderThickness="1"
+                  VerticalAlignment="Center">
+            <FontIcon Glyph="&#xE896;"
+                      FontSize="18"
+                      Foreground="{ThemeResource StudioAccentBrush}"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+            <TextBlock x:Name="DropZoneHeadline"
+                       Text="拖入文件或整个文件夹到这里，点击可直接选择"
+                       FontSize="13.5"
+                       FontWeight="SemiBold"
+                       Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="音频 (MP3/WAV/FLAC/AAC/OGG) · 视频 (MP4/MOV/MKV/WebM) · 图片 (JPG/PNG/WebP) · 加密音乐 (网易云/QQ/酷狗/酷我)"
+                       FontSize="11.5"
+                       Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button x:Name="PickFilesButton"
+                    Content="选择文件"
+                    Style="{StaticResource StudioCompactButtonStyle}"
+                    Click="OnPickFilesClick"
+                    AutomationProperties.AutomationId="FormatConvertPickFiles" />
+            <Button x:Name="PickFolderButton"
+                    Content="选择文件夹"
+                    Style="{StaticResource StudioCompactButtonStyle}"
+                    Click="OnPickFolderClick"
+                    AutomationProperties.AutomationId="FormatConvertPickFolder" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- 2. 筛选 chips + 快捷预设栏（宽屏单行齐平，窄屏自动分两行绝不重叠遮挡） -->
+      <Grid x:Name="ToolbarGrid" Grid.Row="2" ColumnSpacing="12" RowSpacing="8">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <controls:StudioSegmentBar x:Name="FilterBar" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
+          <ToggleButton x:Name="FilterAllChip"
+                        Tag="all"
+                        Content="全部 0"
+                        IsChecked="True"
+                        Click="OnFilterChipClick"
+                        Style="{StaticResource StudioSegmentToggleStyle}"
+                        Padding="10,4"
+                        FontSize="12"
+                        AutomationProperties.AutomationId="FormatFilterAll" />
+          <ToggleButton x:Name="FilterAudioChip"
+                        Tag="audio"
+                        Content="音频 0"
+                        Click="OnFilterChipClick"
+                        Style="{StaticResource StudioSegmentToggleStyle}"
+                        Padding="10,4"
+                        FontSize="12"
+                        AutomationProperties.AutomationId="FormatFilterAudio" />
+          <ToggleButton x:Name="FilterVideoChip"
+                        Tag="video"
+                        Content="视频 0"
+                        Click="OnFilterChipClick"
+                        Style="{StaticResource StudioSegmentToggleStyle}"
+                        Padding="10,4"
+                        FontSize="12"
+                        AutomationProperties.AutomationId="FormatFilterVideo" />
+          <ToggleButton x:Name="FilterImageChip"
+                        Tag="image"
+                        Content="图片 0"
+                        Click="OnFilterChipClick"
+                        Style="{StaticResource StudioSegmentToggleStyle}"
+                        Padding="10,4"
+                        FontSize="12"
+                        AutomationProperties.AutomationId="FormatFilterImage" />
+          <ToggleButton x:Name="FilterEncryptedChip"
+                        Tag="encrypted"
+                        Content="加密音乐 0"
+                        Click="OnFilterChipClick"
+                        Style="{StaticResource StudioSegmentToggleStyle}"
+                        Padding="10,4"
+                        FontSize="12"
+                        AutomationProperties.AutomationId="FormatFilterEncrypted" />
+        </controls:StudioSegmentBar>
+
+        <StackPanel x:Name="PresetBar"
+                    Grid.Row="0"
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Center">
+          <TextBlock Text="预设"
+                     FontSize="11.5"
+                     Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                     VerticalAlignment="Center"
+                     Margin="0,0,2,0" />
+          <Button Content="全部无损"
+                  Tag="all-lossless"
+                  Click="OnPresetClick"
+                  Style="{StaticResource StudioCompactButtonStyle}"
+                  FontSize="12"
+                  Padding="8,3"
+                  ToolTipService.ToolTip="恢复全队列最佳无损目标（加密音乐原样还原、视频优先流复制、图片默认 PNG）"
+                  AutomationProperties.AutomationId="FormatPresetAllLossless" />
+          <Button Content="提取 MP3"
+                  Tag="extract-mp3"
+                  Click="OnPresetClick"
+                  Style="{StaticResource StudioCompactButtonStyle}"
+                  FontSize="12"
+                  Padding="8,3"
+                  ToolTipService.ToolTip="一键把队列中所有视频设为提取 MP3"
+                  AutomationProperties.AutomationId="FormatPresetExtractMp3" />
+          <Button Content="提取 FLAC"
+                  Tag="extract-flac"
+                  Click="OnPresetClick"
+                  Style="{StaticResource StudioCompactButtonStyle}"
+                  FontSize="12"
+                  Padding="8,3"
+                  ToolTipService.ToolTip="一键把队列中所有视频设为提取无损 FLAC"
+                  AutomationProperties.AutomationId="FormatPresetExtractFlac" />
+          <Button Content="视频转 MP4"
+                  Tag="video-mp4"
+                  Click="OnPresetClick"
+                  Style="{StaticResource StudioCompactButtonStyle}"
+                  FontSize="12"
+                  Padding="8,3"
+                  ToolTipService.ToolTip="一键把队列中所有视频设为 MP4（兼容流复制优先）"
+                  AutomationProperties.AutomationId="FormatPresetVideoMp4" />
+          <Button Content="图片转 PNG"
+                  Tag="image-png"
+                  Click="OnPresetClick"
+                  Style="{StaticResource StudioCompactButtonStyle}"
+                  FontSize="12"
+                  Padding="8,3"
+                  ToolTipService.ToolTip="一键把队列中所有图片设为无损 PNG"
+                  AutomationProperties.AutomationId="FormatPresetImagePng" />
+        </StackPanel>
+      </Grid>
+
+      <!-- 3. 中部队列区 -->
+      <Border x:Name="QueueCard"
+              Grid.Row="3"
+              Style="{StaticResource StudioCardBorderStyle}"
+              Padding="12,10">
+        <Grid>
+          <StackPanel x:Name="EmptyQueueState"
+                      Spacing="8"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+            <Border Width="48"
+                    Height="48"
+                    CornerRadius="12"
+                    Background="{ThemeResource StudioSurfaceInsetBrush}"
+                    BorderBrush="{ThemeResource StudioBorderBrush}"
+                    BorderThickness="1"
+                    HorizontalAlignment="Center">
+              <FontIcon Glyph="&#xE8AB;"
+                        FontSize="20"
+                        Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+            </Border>
+            <TextBlock x:Name="EmptyQueueTitle"
+                       Text="还没有待转换文件"
+                       FontSize="14"
+                       FontWeight="Medium"
+                       Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                       HorizontalAlignment="Center" />
+            <TextBlock x:Name="EmptyQueueHint"
+                       Text="拖入音视频、图片或加密音乐后会自动配好无损目标格式，直接点「开始转换」即可"
+                       FontSize="12"
+                       Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <ListView x:Name="QueueList"
+                    SelectionMode="None"
+                    ItemTemplate="{StaticResource FormatQueueItemTemplate}"
+                    ItemContainerStyle="{StaticResource FormatQueueItemContainer}"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    AutomationProperties.AutomationId="FormatConvertQueueList" />
+        </Grid>
+      </Border>
+
+      <!-- 4. 底部控制栏：输出目录选择 + 打开文件夹 + 清空队列 + 开始/取消 -->
+      <Border Grid.Row="4"
+              Style="{StaticResource StudioCardBorderStyle}"
+              Padding="14,10">
+        <Grid ColumnSpacing="12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+
+          <!-- 左侧：输出目录 -->
+          <Grid Grid.Column="0" ColumnSpacing="8" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" MaxWidth="420" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="输出目录"
+                       FontSize="12.5"
+                       FontWeight="Medium"
+                       Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                       VerticalAlignment="Center" />
+            <Border Grid.Column="1"
+                    Padding="10,5"
+                    CornerRadius="{StaticResource StudioInputRadius}"
+                    Background="{ThemeResource StudioSurfaceRecessedBrush}"
+                    BorderBrush="{ThemeResource StudioBorderBrush}"
+                    BorderThickness="1"
+                    VerticalAlignment="Center">
+              <TextBlock x:Name="OutputDirectoryText"
+                         Text="与原文件同目录"
+                         FontSize="12"
+                         Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         MaxLines="1"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AutomationId="FormatConvertOutputDir" />
+            </Border>
+            <Button x:Name="ChooseOutputDirButton"
+                    Grid.Column="2"
+                    Content="选择目录"
+                    Style="{StaticResource StudioCompactButtonStyle}"
+                    Click="OnChooseOutputDirectoryClick"
+                    AutomationProperties.AutomationId="FormatConvertChooseOutputDir" />
+            <Button x:Name="ResetOutputDirButton"
+                    Grid.Column="3"
+                    Content="原目录"
+                    Visibility="Collapsed"
+                    Style="{StaticResource StudioGhostButtonStyle}"
+                    ToolTipService.ToolTip="切回输出到原文件所在目录"
+                    Click="OnResetOutputDirectoryClick"
+                    AutomationProperties.AutomationId="FormatConvertResetOutputDir" />
+            <Button x:Name="OpenOutputFolderButton"
+                    Grid.Column="4"
+                    Content="打开文件夹"
+                    IsEnabled="False"
+                    Style="{StaticResource StudioCompactButtonStyle}"
+                    Click="OnOpenOutputFolderClick"
+                    AutomationProperties.AutomationId="FormatConvertOpenOutputDir" />
+          </Grid>
+
+          <!-- 右侧：清空 + 取消全部 + 开始转换 -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button x:Name="ClearQueueButton"
+                    Content="清空队列"
+                    Style="{StaticResource StudioGhostButtonStyle}"
+                    Click="OnClearQueueClick"
+                    AutomationProperties.AutomationId="FormatConvertClearQueue" />
+            <Button x:Name="CancelAllButton"
+                    Content="全部取消"
+                    Visibility="Collapsed"
+                    Style="{StaticResource StudioSecondaryButtonStyle}"
+                    Click="OnCancelAllClick"
+                    AutomationProperties.AutomationId="FormatConvertCancelAll" />
+            <Button x:Name="StartConvertButton"
+                    Content="开始转换"
+                    MinWidth="112"
+                    Style="{StaticResource StudioPrimaryButtonStyle}"
+                    Click="OnStartConvertClick"
+                    AutomationProperties.AutomationId="FormatConvertStart" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</Page>

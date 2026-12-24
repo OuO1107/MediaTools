@@ -431,6 +431,24 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     private void OnRecentDraft(object sender, RoutedEventArgs args) => Shell?.NavigateTo("timeline", _drafts.FirstOrDefault()?.Entry.JsonPath);
     private void OnFolderDragOver(object sender, DragEventArgs args)
     { args.Handled = true; args.AcceptedOperation = args.DataView.Contains(StandardDataFormats.StorageItems) ? DataPackageOperation.Copy : DataPackageOperation.None; }
+    private async void OnConvertDrop(object sender, DragEventArgs args)
+    {
+        args.Handled = true;
+        if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var deferral = args.GetDeferral();
+        try
+        {
+            var items = await args.DataView.GetStorageItemsAsync();
+            string[] paths = items.Select(item => item.Path).Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
+            if (!_active) return;
+            if (paths.Length == 0) Shell?.ShowToast("请拖入本地文件或文件夹");
+            else if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && paths.Any(path => !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(path)))
+                Shell?.ShowToast("隔离模式未接收外部文件或文件夹。");
+            else Shell?.NavigateTo("convert", paths);
+        }
+        catch (Exception) { Shell?.ShowToast("无法读取拖入的文件或文件夹"); }
+        finally { deferral.Complete(); }
+    }
     private async void OnWatermarkDrop(object sender, DragEventArgs args)
     {
         args.Handled = true;
@@ -495,7 +513,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
             Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             if (wide) Bento.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         }
-        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, ParserTile, BossTile };
+        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, ConvertTile, ParserTile, BossTile };
         int columns = Bento.ColumnDefinitions.Count;
         int rowCount = (tiles.Length + columns - 1) / columns;
         for (int i = 0; i < rowCount; i++)
@@ -525,7 +543,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
             if (Workflow.Children[index] is FrameworkElement element)
                 StudioMotion.Reveal(element, 14 + index * 16, 170, 4, fadeIn: false);
         }
-        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, ParserTile, BossTile };
+        var tiles = new[] { SorterTile, IngestTile, PhotoLayoutTile, LutTile, DraftTile, WatermarkTile, ConvertTile, ParserTile, BossTile };
         for (int index = 0; index < tiles.Length; index++)
             StudioMotion.Reveal(tiles[index], 18 + index * 20, 190, 5, fadeIn: false);
     }
@@ -540,6 +558,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         StudioMotion.AttachHomeTileMotion(LutTile, LutArrow, AnimateLutSplit);
         StudioMotion.AttachHomeTileMotion(DraftTile, DraftArrow, AnimateDraftTimeline);
         StudioMotion.AttachHomeTileMotion(WatermarkTile, WatermarkArrow, AnimateWatermarkStamp);
+        StudioMotion.AttachHomeTileMotion(ConvertTile, ConvertArrow, AnimateConvertTile);
         StudioMotion.AttachHomeTileMotion(ParserTile, ParserTileArrow, AnimateParserTile);
         StudioMotion.AttachHomeTileMotion(BossTile, BossArrow, AnimateBossKey);
 
@@ -593,6 +612,11 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     {
         StudioMotion.SpringScale(ParserTileIcon, over ? 1.10f : 1f, dampingRatio: 0.72f, periodMs: 38f);
         StudioMotion.SpringTranslate(ParserTileIcon, over ? new(4, -2, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 38f);
+    }
+    private void AnimateConvertTile(bool over)
+    {
+        StudioMotion.SpringScale(ConvertTileIcon, over ? 1.08f : 1f, dampingRatio: 0.72f, periodMs: 38f);
+        StudioMotion.SpringTranslate(ConvertTileIcon, over ? new(4, -2, 0) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 38f);
     }
     private bool _framesHovered;
     private void ComputeFrameSizes(bool over, out double lw, out double lh, out double pw, out double ph)

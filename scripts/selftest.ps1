@@ -1,4 +1,4 @@
-# 自测分级：fast 只跑与改动相关的，full 交卷前全跑
+﻿# 自测分级：fast 只跑与改动相关的，full 交卷前全跑
 param([string]$Tier = "fast", [string]$Module = "")
 
 $ErrorActionPreference = "Stop"
@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Path $runRoot | Out-Null
 $tests = [ordered]@{
   lut = @("LutResamplerSelfTest", "LutSplitReworkSelfTest")
   layout = @("PhotoLayoutEngineSelfTest", "PhotoLayoutExportSelfTest", "PhotoLayoutModuleSelfTest")
-  misc = @("AssetParserSelfTest", "CoverPersistenceSelfTest", "TimelineReworkSelfTest", "UpdateServiceSelfTest", "WatermarkLogicSelfTest", "WatermarkWicSelfTest", "BugBatchABackendSelfTest")
+  misc = @("AssetParserSelfTest", "CoverPersistenceSelfTest", "FormatConvertSelfTest", "TimelineReworkSelfTest", "UpdateServiceSelfTest", "WatermarkLogicSelfTest", "WatermarkWicSelfTest", "BugBatchABackendSelfTest")
   shell = @("StudioOverhaulSelfTest", "Stage5BossKeySelfTestRunner/Logic", "Stage5BossKeySelfTestRunner/Controller", "StudioShellSelfTestRunner/StudioShellSelfTest")
 }
 
@@ -68,6 +68,14 @@ try {
       "PhotoLayoutExportSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "le")) }
       "PhotoLayoutModuleSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "lm")) }
       "AssetParserSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "ap")) }
+      "FormatConvertSelfTest" {
+        $ffmpeg = Get-FfmpegPath
+        $ffprobe = (Get-Command ffprobe.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
+        $fcArgs = @($root, (New-CasePath "fc"))
+        if ($ffmpeg) { $fcArgs += $ffmpeg }
+        if ($ffprobe) { $fcArgs += $ffprobe }
+        Invoke-Dotnet $test $test $fcArgs
+      }
       "CoverPersistenceSelfTest" { Invoke-CoverPersistence }
       "TimelineReworkSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "tr")) }
       "UpdateServiceSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "us")) }

@@ -705,9 +705,10 @@ internal static class StudioOverhaulSelfTest
                 && visualsSrc.Contains("WireToggleSwitch", StringComparison.Ordinal),
                 "主页卡片、按钮、滑块、开关统一动效手感已接线");
             string homeSrc = File.ReadAllText(Path.Combine(winui, "Pages", "HomePage.xaml.cs"));
-            Check(homeSrc.Contains("WatermarkTile, ParserTile, BossTile", StringComparison.Ordinal)
+            Check(homeSrc.Contains("WatermarkTile, ConvertTile, ParserTile, BossTile", StringComparison.Ordinal)
+                && homeSrc.Contains("AttachHomeTileMotion(ConvertTile", StringComparison.Ordinal)
                 && homeSrc.Contains("AttachHomeTileMotion(ParserTile", StringComparison.Ordinal),
-                "主页 Reveal 与 8 卡悬浮/按压动效全覆盖");
+                "主页 Reveal 与 9 卡悬浮/按压动效全覆盖");
             string parserDialogSrc = File.ReadAllText(Path.Combine(winui, "Pages", "ParserAccountDialog.cs"));
             Check(parserDialogSrc.Contains("打开网站主页", StringComparison.Ordinal)
                 && parserDialogSrc.Contains("ParserAccountOpenHomePageButton", StringComparison.Ordinal)

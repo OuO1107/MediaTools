@@ -28,7 +28,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private int _navigationDirection;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
     private static readonly string[] VisualNavOrder =
-        { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "assetparser", "bosskey", "settings" };
+        { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "convert", "assetparser", "bosskey", "settings" };
     private string _currentPage = "home";
     internal string CurrentPageForDiagnostics => _currentPage;
     internal string FocusedControlForDiagnostics => GetFocusedControlName();
@@ -46,8 +46,8 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private long _navigationStarted;
     private long _lastTrayTrimTick;
     private bool _wasMinimized;
-    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, AssetParserNav, BossKeyNav, SettingsNav };
-    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopAssetParserNav, TopBossKeyNav };
+    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, ConvertNav, AssetParserNav, BossKeyNav, SettingsNav };
+    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopConvertNav, TopAssetParserNav, TopBossKeyNav };
     private event Action<string>? _themeModeChanged;
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
@@ -122,6 +122,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
                 "settings-tools" => "settings",
                 "photolayout" => "photolayout",
+                "convert" => "convert",
                 "lut" or "lut-empty" => "lut",
                 "sorter" or "sorter-scan" or "sorter-flight" => "sorter",
                 "watermark" => "watermark",
@@ -195,7 +196,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH")))
         {
             string? capture = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE");
-            if (capture is "lut" or "lut-empty" or "sorter" or "sorter-scan" or "sorter-flight" or "watermark" or "photolayout")
+            if (capture is "lut" or "lut-empty" or "sorter" or "sorter-scan" or "sorter-flight" or "watermark" or "photolayout" or "convert")
                 _ = CaptureIsolatedShellPageAsync(capture);
         }
     }
@@ -282,6 +283,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         "lut" => typeof(LutSplitPage),
         "watermark" => typeof(WatermarkPage),
         "photolayout" => typeof(PhotoLayoutPage),
+        "convert" => typeof(FormatConvertPage),
         "assetparser" => typeof(AssetParserPage),
         "bosskey" => typeof(BossKeyPage),
         "settings" => typeof(SettingsPage),
