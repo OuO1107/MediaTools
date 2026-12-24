@@ -171,6 +171,9 @@ public sealed partial class MainWindow
         OnShellAccentResourcesChanged(null, EventArgs.Empty);
         TaskActivityDot.Loaded += (_, _) => StudioMotion.Glow(TaskActivityDot, ((SolidColorBrush)StudioMotion.Brush(TaskActivityDot, "StudioAccentBrush")).Color, 8);
         NavRailGrid.SizeChanged += (_, _) => MoveNavIndicator(_currentPage, animate: false);
+        Navigation.SizeChanged += (_, _) => UpdateContentViewportClip();
+        ContentFrame.SizeChanged += (_, _) => UpdateContentViewportClip();
+        UpdateContentViewportClip();
 
         foreach (var button in RailButtons)
         {
@@ -203,6 +206,25 @@ public sealed partial class MainWindow
 
         MoveNavIndicator(_currentPage, animate: false);
         UpdateSettingsButtonVisual();
+    }
+
+    /// <summary>强制裁切内容区（XAML + Composition 双重裁切），防止页面滚动或卡片悬停微抬溢出遮住顶部悬浮导航栏。</summary>
+    private void UpdateContentViewportClip()
+    {
+        if (_isClosed) return;
+        ApplyStrictClip(Navigation);
+        ApplyStrictClip(ContentFrame);
+    }
+
+    private static void ApplyStrictClip(FrameworkElement? element)
+    {
+        if (element is null) return;
+        double w = element.ActualWidth;
+        double h = element.ActualHeight;
+        if (w > 0 && h > 0)
+            element.Clip = new RectangleGeometry { Rect = new Rect(0, 0, w, h) };
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        visual.Clip ??= visual.Compositor.CreateInsetClip(0f, 0f, 0f, 0f);
     }
 
     private void OnShellAccentResourcesChanged(object? sender, EventArgs args)

@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using MediaTools.Services;
 using MediaTools.Services.FormatConvert;
 using MediaTools.Services.FormatConvert.EncryptedMusic;
+using MediaTools.WinUI;
 using MediaTools.WinUI.Pages;
 using MediaTools.WinUI.Settings;
 
@@ -40,6 +41,8 @@ internal static class FormatConvertSelfTest
 
         TestCatalogAndPresets(workRoot);
         TestSettingsPersistence(workRoot);
+        TestOutputLocationPlannerAndLogging(workRoot);
+        TestHomeGridAndTitleBarLayout();
         TestUiAndSourceContracts(repoRoot);
 
         if (string.IsNullOrWhiteSpace(ffmpeg) || !File.Exists(ffmpeg))
@@ -144,30 +147,163 @@ internal static class FormatConvertSelfTest
         string cfgDir = Directory.CreateDirectory(Path.Combine(workRoot, "settings")).FullName;
         var store = new JsonSettingsStore(cfgDir);
         WinUiSettings s = store.Load();
-        s.Shell.LastPage = "convert";
-        s.FormatConvert.OutputDirectory = Path.Combine(workRoot, "custom-out");
-        s.FormatConvert.PreferredAudioTarget = "wav";
-        s.FormatConvert.PreferredVideoTarget = "extract:mp3";
-        s.FormatConvert.PreferredImageTarget = "png";
-        s.FormatConvert.PreferredEncryptedTarget = "restore";
-        store.Save(s);
+        Check(s.FormatConvert.OpenOutputFolderAfterConvert, "首次加载「导出完成后打开文件夹」默认开启");
+
+        // 兼容旧 v1.0.107 settings.json（缺少 OpenOutputFolderAfterConvert 字段时仍默认开启）
+        File.WriteAllText(store.FilePath, "{\"Version\":1,\"FormatConvert\":{\"OutputDirectory\":\"D:\\\\out\",\"PreferredAudioTarget\":\"flac\"}}");
+        WinUiSettings legacy = store.Load();
+        Check(legacy.FormatConvert.OpenOutputFolderAfterConvert && legacy.FormatConvert.OutputDirectory == "D:\\out",
+            "旧版缺少开关字段时自动默认开启导出后打开文件夹");
+
+        legacy.Shell.LastPage = "convert";
+        legacy.FormatConvert.OutputDirectory = Path.Combine(workRoot, "custom-out");
+        legacy.FormatConvert.OpenOutputFolderAfterConvert = false;
+        legacy.FormatConvert.PreferredAudioTarget = "wav";
+        legacy.FormatConvert.PreferredVideoTarget = "extract:mp3";
+        legacy.FormatConvert.PreferredImageTarget = "png";
+        legacy.FormatConvert.PreferredEncryptedTarget = "restore";
+        WinUiSettings copied = legacy.Copy();
+        Check(!copied.FormatConvert.OpenOutputFolderAfterConvert, "WinUiSettings.Copy() 保留导出后打开文件夹开关值");
+        store.Save(legacy);
 
         WinUiSettings reloaded = store.Load();
         Check(reloaded.Shell.LastPage == "convert"
-            && reloaded.FormatConvert.OutputDirectory == s.FormatConvert.OutputDirectory
+            && reloaded.FormatConvert.OutputDirectory == legacy.FormatConvert.OutputDirectory
+            && !reloaded.FormatConvert.OpenOutputFolderAfterConvert
             && reloaded.FormatConvert.PreferredAudioTarget == "wav"
             && reloaded.FormatConvert.PreferredVideoTarget == "extract:mp3"
             && reloaded.FormatConvert.PreferredEncryptedTarget == "restore",
-            "输出目录与格式偏好保存后重读完全一致");
+            "输出目录、导出后打开开关与格式偏好保存后重读完全一致");
+    }
+
+    private static void TestOutputLocationPlannerAndLogging(string workRoot)
+    {
+        string customDir = Path.Combine(workRoot, "custom-target");
+        // 无已完成项时回退到自定义输出目录
+        FormatOutputOpenPlan emptyPlan = FormatConvertPageSupport.BuildOpenOutputsPlan(Array.Empty<string>(), customDir);
+        Check(emptyPlan.Groups.Count == 0 && emptyPlan.FallbackDirectory == Path.GetFullPath(customDir) && !emptyPlan.RequiresDistributionDialog,
+            "无完成项时回退到自定义输出目录");
+
+        // 单目录多文件：只开 1 个窗口并定位选中第一个完成文件
+        string dirA = Path.Combine(workRoot, "srcA");
+        string fileA1 = Path.Combine(dirA, "a1.flac");
+        string fileA2 = Path.Combine(dirA, "a2.flac");
+        FormatOutputOpenPlan singlePlan = FormatConvertPageSupport.BuildOpenOutputsPlan(new[] { fileA1, fileA2, fileA1 }, null);
+        Check(singlePlan.Groups.Count == 1
+            && singlePlan.Groups[0].OutputFiles.Count == 2
+            && singlePlan.Groups[0].PrimaryFileToSelect == Path.GetFullPath(fileA1)
+            && !singlePlan.RequiresDistributionDialog,
+            "单目录多完成文件去重聚合，打开并选中实际完成文件");
+
+        // 多源目录（3 个目录 <= 4）：逐个保留，绝不只开最后一个
+        string dirB = Path.Combine(workRoot, "srcB");
+        string dirC = Path.Combine(workRoot, "srcC");
+        FormatOutputOpenPlan multiPlan = FormatConvertPageSupport.BuildOpenOutputsPlan(
+            new[] { fileA1, Path.Combine(dirB, "b1.mp4"), Path.Combine(dirC, "c1.png"), fileA2 }, null);
+        Check(multiPlan.Groups.Count == 3
+            && !multiPlan.RequiresDistributionDialog
+            && multiPlan.Groups[0].DirectoryPath == Path.GetFullPath(dirA)
+            && multiPlan.Groups[1].DirectoryPath == Path.GetFullPath(dirB)
+            && multiPlan.Groups[2].DirectoryPath == Path.GetFullPath(dirC)
+            && multiPlan.SummaryText.Contains("srcA(2)", StringComparison.Ordinal)
+            && multiPlan.SummaryText.Contains("srcB(1)", StringComparison.Ordinal)
+            && multiPlan.SummaryText.Contains("srcC(1)", StringComparison.Ordinal),
+            "多源目录（3 个）完整保留全部目录与分布提示，绝不只开最后一个");
+
+        // 超过 4 个目录：走分布清单弹框避免瞬间弹出过多窗口
+        var fiveDirs = Enumerable.Range(1, 5).Select(i => Path.Combine(workRoot, $"dir{i}", $"f{i}.flac")).ToArray();
+        FormatOutputOpenPlan overflowPlan = FormatConvertPageSupport.BuildOpenOutputsPlan(fiveDirs, null);
+        Check(overflowPlan.Groups.Count == 5 && overflowPlan.RequiresDistributionDialog && overflowPlan.SummaryText.Contains("5 个目录", StringComparison.Ordinal),
+            "超过 4 个输出目录时自动切分布清单弹框并汇总目录数量");
+
+        // Explorer /select 参数格式（不转义引号，含空格中文安全）
+        string selectArg = FormatConvertPageSupport.BuildExplorerArguments(@"C:\测试 目录\夜曲 01.flac", selectFile: true);
+        string folderArg = FormatConvertPageSupport.BuildExplorerArguments(@"C:\测试 目录", selectFile: false);
+        Check(selectArg == "/select,\"C:\\测试 目录\\夜曲 01.flac\"" && folderArg == "\"C:\\测试 目录\"",
+            "Explorer 定位选中与打开目录参数格式精确无额外转义");
+
+        // 结构化日志包含源路径、输出落点、模式与说明
+        string logLine = FormatConvertPageSupport.FormatConversionLogEntry(
+            "转换完成", @"D:\in\a.ncm", @"D:\out\a.flac", FormatMediaCategory.EncryptedMusic, "restore", usedTranscode: false, detail: "原样还原");
+        Check(logLine.Contains(@"源=D:\in\a.ncm", StringComparison.Ordinal)
+            && logLine.Contains(@"输出=D:\out\a.flac", StringComparison.Ordinal)
+            && logLine.Contains("无损/流复制", StringComparison.Ordinal)
+            && logLine.Contains("原样还原", StringComparison.Ordinal),
+            "转换记录日志包含完整源路径、输出落点与转换模式");
+    }
+
+    private static void TestHomeGridAndTitleBarLayout()
+    {
+        // 首页 9 卡等宽等高计算
+        HomeGridMetrics desktop = HomeGridLayout.Compute(1180, 744, hasMissingToolsBanner: false, tileCount: 9);
+        Check(desktop.Columns == 3 && desktop.Rows == 3 && Math.Abs(desktop.ColumnStarWeight - 1.0) < 0.001
+            && desktop.RowHeight >= HomeGridLayout.DesktopMinRowHeight && desktop.RowHeight <= HomeGridLayout.DesktopMaxRowHeight
+            && desktop.FitWithoutVerticalScroll,
+            $"桌面 1180x744 首页为 3x3 等宽（1*）等高（{desktop.RowHeight:0}px）且整屏可见");
+
+        HomeGridMetrics maximized = HomeGridLayout.Compute(1920, 990, hasMissingToolsBanner: false, tileCount: 9);
+        Check(maximized.Columns == 3 && maximized.Rows == 3 && maximized.RowHeight == HomeGridLayout.DesktopMaxRowHeight,
+            "1080p 最大化下首页 9 卡等高且上限收敛，无拉长空洞");
+
+        HomeGridMetrics shortWin = HomeGridLayout.Compute(1180, 500, hasMissingToolsBanner: false, tileCount: 9);
+        Check(shortWin.Columns == 3 && shortWin.Rows == 3 && shortWin.RowHeight == HomeGridLayout.DesktopMinRowHeight && !shortWin.FitWithoutVerticalScroll,
+            "矮窗口下首页保持等高并开启滚动，卡片不被压扁");
+
+        HomeGridMetrics medium = HomeGridLayout.Compute(860, 700, hasMissingToolsBanner: false, tileCount: 9);
+        HomeGridMetrics narrow = HomeGridLayout.Compute(580, 700, hasMissingToolsBanner: false, tileCount: 9);
+        Check(medium.Columns == 2 && medium.Rows == 5 && Math.Abs(medium.ColumnStarWeight - 1.0) < 0.001
+            && narrow.Columns == 1 && narrow.Rows == 9 && narrow.RowHeight == HomeGridLayout.NarrowRowHeight,
+            "中屏 2 列与窄屏 1 列均保持等宽等高对齐");
+
+        // 顶部悬浮导航栏防遮挡与非客户区透传区域计算
+        TitleBarCenterNavLayout wideNav = TitleBarLayoutCalculator.ComputeCenterNavLayout(1148, 144, 440, 264, sidebarOpen: false);
+        Check(wideNav.ShowTopNav && wideNav.TargetColumn == 0 && wideNav.TargetColumnSpan == 3,
+            "宽屏下顶部悬浮导航栏显示并真正全栏居中");
+
+        TitleBarCenterNavLayout tightNav = TitleBarLayoutCalculator.ComputeCenterNavLayout(820, 144, 440, 264, sidebarOpen: false);
+        Check(!tightNav.ShowTopNav, "宽度不足容纳 10 钮悬浮导航岛与左右胶囊时主动收起，绝不被右侧操作钮遮挡");
+
+        TitleBarCenterNavLayout sidebarNav = TitleBarLayoutCalculator.ComputeCenterNavLayout(1148, 144, 440, 264, sidebarOpen: true);
+        Check(!sidebarNav.ShowTopNav, "侧栏展开时隐藏顶部悬浮导航岛");
+
+        TitleBarRegionPlan regions = TitleBarLayoutCalculator.ComputeRegions(1180,
+            new[]
+            {
+                new TitleBarHorizontalSpan(16, 140),
+                new TitleBarHorizontalSpan(370, 440),
+                new TitleBarHorizontalSpan(808, 250) // 与前一个略有重叠，应自动合并
+            },
+            modalOpen: false);
+        Check(regions.PassthroughSpans.Count == 2
+            && regions.PassthroughSpans[0] == new TitleBarHorizontalSpan(16, 140)
+            && regions.PassthroughSpans[1] == new TitleBarHorizontalSpan(370, 688)
+            && regions.DragSpans.SequenceEqual(new[]
+            {
+                new TitleBarHorizontalSpan(0, 16),
+                new TitleBarHorizontalSpan(156, 214),
+                new TitleBarHorizontalSpan(1058, 122)
+            }),
+            "标题栏透传区自动合并重叠项并与拖拽区严格互补无死区");
+
+        TitleBarRegionPlan modalRegions = TitleBarLayoutCalculator.ComputeRegions(1180,
+            new[] { new TitleBarHorizontalSpan(16, 140) }, modalOpen: true);
+        Check(modalRegions.DragSpans.Count == 0 && modalRegions.PassthroughSpans.Count == 1
+            && modalRegions.PassthroughSpans[0] == new TitleBarHorizontalSpan(0, 1180),
+            "弹窗打开时全标题栏切为透传区不误拖拽");
     }
 
     private static void TestUiAndSourceContracts(string repoRoot)
     {
         string xaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/FormatConvertPage.xaml"));
         string cs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/FormatConvertPage.xaml.cs"));
+        string homeXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/HomePage.xaml"));
+        string homeCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/HomePage.xaml.cs"));
+        string mainXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.xaml"));
+        string titleBarCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.TitleBar.cs"));
+        string visualsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.Visuals.cs"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.107</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.107");
+        Check(props.Contains("<VersionPrefix>1.0.108</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.108");
         Check(xaml.Contains("FfmpegMissingBanner", StringComparison.Ordinal)
             && xaml.Contains("StudioErrorBrush", StringComparison.Ordinal)
             && cs.Contains("NavigateTo(\"settings\", \"tools\")", StringComparison.Ordinal)
@@ -184,8 +320,44 @@ internal static class FormatConvertSelfTest
             && xaml.Contains("FormatConvertCancelAll", StringComparison.Ordinal)
             && xaml.Contains("FormatConvertOpenOutputDir", StringComparison.Ordinal),
             "包含预设、转码标记、单/全取消和打开文件夹控件");
+        Check(xaml.Contains("OpenFolderAfterConvertCheckBox", StringComparison.Ordinal)
+            && xaml.Contains("导出完成后打开文件夹", StringComparison.Ordinal)
+            && xaml.Contains("FormatConvertOpenAfter", StringComparison.Ordinal)
+            && xaml.Contains("CompletedPathVisibility", StringComparison.Ordinal)
+            && xaml.Contains("OutputPathDisplay", StringComparison.Ordinal)
+            && xaml.Contains("TextWrapping=\"Wrap\"", StringComparison.Ordinal)
+            && cs.Contains("_loadingPreferences = true;", StringComparison.Ordinal)
+            && cs.Contains("OpenOutputsAsync", StringComparison.Ordinal)
+            && cs.Contains("ShowOutputDistributionDialogAsync", StringComparison.Ordinal)
+            && cs.Contains("AppLog.Info(\"格式转换\"", StringComparison.Ordinal)
+            && cs.Contains("AppLog.Flush()", StringComparison.Ordinal),
+            "格式转换页已接入自动打开开关、完成行可点击全路径、多目录打开与日志落点记录");
         Check(!xaml.Contains("破解", StringComparison.Ordinal) && !cs.Contains("破解", StringComparison.Ordinal),
             "界面文案低调只叫「加密音乐」，不出现破解字样");
+
+        // 首页 9 卡统一结构与等宽等高源码契约
+        int homeTileCount = homeXaml.Split("Style=\"{StaticResource HomeTile}\"").Length - 1;
+        int homeStripCount = homeXaml.Split("Style=\"{StaticResource HomeStatusStrip}\"").Length - 1;
+        Check(homeTileCount == 9 && homeStripCount == 9
+            && !homeXaml.Contains("MaxHeight=\"192\"", StringComparison.Ordinal)
+            && !homeXaml.Contains("MaxHeight=\"164\"", StringComparison.Ordinal)
+            && !homeCs.Contains("1.22", StringComparison.Ordinal)
+            && homeCs.Contains("HomeGridLayout.Compute(", StringComparison.Ordinal)
+            && homeCs.Contains("GridUnitType.Pixel", StringComparison.Ordinal),
+            "首页 9 卡全部采用统一三段结构与等宽等高网格，已清除塞不下的大插图");
+
+        // 顶部悬浮导航栏层级、裁切与透传刷新源码契约
+        int splitEnd = mainXaml.IndexOf("</SplitView>", StringComparison.Ordinal);
+        int titleBarAt = mainXaml.IndexOf("x:Name=\"TitleBarSurface\"", StringComparison.Ordinal);
+        Check(splitEnd > 0 && titleBarAt > splitEnd
+            && mainXaml.Contains("x:Name=\"Navigation\" Grid.Row=\"1\" Canvas.ZIndex=\"0\"", StringComparison.Ordinal)
+            && mainXaml.Contains("x:Name=\"TitleBarSurface\" Grid.Row=\"0\" Canvas.ZIndex=\"50\"", StringComparison.Ordinal)
+            && mainXaml.Contains("x:Name=\"CommandOverlay\" Grid.RowSpan=\"2\" Canvas.ZIndex=\"100\"", StringComparison.Ordinal)
+            && visualsCs.Contains("UpdateContentViewportClip()", StringComparison.Ordinal)
+            && visualsCs.Contains("CreateInsetClip", StringComparison.Ordinal)
+            && titleBarCs.Contains("TitleBarLayoutCalculator.ComputeRegions", StringComparison.Ordinal)
+            && titleBarCs.Contains("QueueTitleBarRegionsRefresh(force: true)", StringComparison.Ordinal),
+            "顶部悬浮导航栏位于内容层之上（视觉树顺序+Canvas.ZIndex=50+双重裁切+强制刷新透传区）");
     }
 
     private static async Task<(string FlacPath, string Mp3Path, string WavPath)> TestRealAudioConversionsAsync(

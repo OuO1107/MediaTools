@@ -75,7 +75,7 @@ internal static class Batch1RestSelfTest
             Check(!text.Contains("[LOCAL_PATH]", StringComparison.Ordinal), $"无旧占位符路径：{rel}");
         }
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.107</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.107");
+        Check(props.Contains("<VersionPrefix>1.0.108</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.108");
     }
 
     private static void TestMissingToolsLogic(string repoRoot, string tempRoot)
@@ -197,6 +197,13 @@ internal static class Batch1RestSelfTest
             CustomAccentColor = "#123456",
             OnnxModelPath = Path.Combine(tempRoot, "missing-model.onnx"),
             Sorter = { LastRoot = Path.Combine(tempRoot, "missing-sorter"), LastManifestPath = Path.Combine(tempRoot, "batch.json") },
+            FormatConvert =
+            {
+                OutputDirectory = Path.Combine(tempRoot, "missing-format-convert-out"),
+                OpenOutputFolderAfterConvert = false,
+                PreferredAudioTarget = "wav",
+                PreferredVideoTarget = "extract:mp3"
+            },
             Workspace =
             {
                 DraftRoot = validDir,
@@ -253,13 +260,19 @@ internal static class Batch1RestSelfTest
         ConfigImportResult imported = importer.ImportFromFile(backupFile);
         Check(imported.RestoredBossKey && imported.RestoredPhotoLayout && imported.RestoredParserOptions && imported.RestoredLoginState, "导入还原了所有配置段");
         Check(Directory.Exists(imported.BackupDirectory) && importer.CanRollback(), "导入前自动创建了可回滚备份");
-        Check(imported.InvalidPaths.Any(p => p.Key == "sorter") && imported.InvalidPaths.Any(p => p.Key == "tool-orientation-model"),
-            "导入后准确检出失效目录和工具路径");
+        Check(imported.InvalidPaths.Any(p => p.Key == "sorter")
+            && imported.InvalidPaths.Any(p => p.Key == "tool-orientation-model")
+            && imported.InvalidPaths.Any(p => p.Key == "format-convert-out"),
+            "导入后准确检出失效目录（含格式转换输出目录）和工具路径");
         Check(imported.InvalidPaths.All(p => !p.Path.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase)),
             "builtin LUT 不误判为失效路径");
 
         var loadedAfterImport = new JsonSettingsStore(destDir).Load();
         Check(loadedAfterImport.ThemeMode == "Dark" && loadedAfterImport.Workspace.RecentLuts.Count == 10, "设置与最近 LUT 正确恢复");
+        Check(!loadedAfterImport.FormatConvert.OpenOutputFolderAfterConvert
+            && loadedAfterImport.FormatConvert.PreferredAudioTarget == "wav"
+            && loadedAfterImport.FormatConvert.PreferredVideoTarget == "extract:mp3",
+            "格式转换配置（含导出完成后打开文件夹开关与偏好）完整随单 JSON 导出导入往返");
         Check(loadedAfterImport.Sorter.LastManifestPath == string.Empty, "整理批次指针保持清空");
         Check(dstAuth.Load().Email == "user@example.com" && dstAuth.Load().SessionId == "sess-123", "登录态按 DPAPI 重新加密恢复");
         string mergedHistory = File.ReadAllText(Path.Combine(destDir, "asset-parser", "history.json"));

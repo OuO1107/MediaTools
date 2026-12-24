@@ -176,6 +176,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         ApplyShellSurfaces();
         UpdateLayout();
         UpdateTitleBarColors();
+        QueueTitleBarRegionsRefresh(force: true);
         _shellTimer.Start();
         // 高对比度与动画开关改为 UI 线程 2s 轮询（Win32 SPI），不再订阅 WinRT 事件。
         _appearanceTimer.Start();
@@ -347,6 +348,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         }
         double milliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(_navigationStarted).TotalMilliseconds;
         StartupTrace.Mark("duration=" + milliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "ms Studio.Navigated " + page);
+        QueueTitleBarRegionsRefresh(force: true);
     }
 
     private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args)
@@ -456,8 +458,6 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     {
         Navigation.DisplayMode = _narrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
         Navigation.IsPaneOpen = _sidebarOpen;
-        bool showTopNav = !_sidebarOpen && ShellRoot.ActualWidth >= (BackgroundTaskButton.Visibility == Visibility.Visible ? 960 : 780);
-        CenterNavCapsule.Visibility = showTopNav ? Visibility.Visible : Visibility.Collapsed;
         BreadcrumbGroup.Visibility = _sidebarOpen && ShellRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
         UpdateTitleBarCentering();
         MoveNavIndicator(_currentPage, animate: false);
@@ -468,16 +468,36 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     {
         if (CenterNavCapsule is null || AppTitleBar is null || TitleLeftGroup is null || TitleActions is null) return;
         double barWidth = AppTitleBar.ActualWidth > 0 ? AppTitleBar.ActualWidth : Math.Max(0, ShellRoot.ActualWidth - 32);
-        double navWidth = CenterNavCapsule.ActualWidth > 0 ? CenterNavCapsule.ActualWidth : 394;
-        double leftWidth = TitleLeftGroup.ActualWidth > 0 ? TitleLeftGroup.ActualWidth : 140;
-        double rightWidth = TitleActions.ActualWidth > 0 ? TitleActions.ActualWidth : 260;
-        double centeredLeft = (barWidth - navWidth) / 2.0;
-        double centeredRight = (barWidth + navWidth) / 2.0;
-        bool canCenterFull = barWidth > 0 && centeredLeft >= leftWidth + 12 && centeredRight <= barWidth - rightWidth - 12;
-        int targetCol = canCenterFull ? 0 : 1;
-        int targetSpan = canCenterFull ? 3 : 1;
-        if (Grid.GetColumn(CenterNavCapsule) != targetCol) Grid.SetColumn(CenterNavCapsule, targetCol);
-        if (Grid.GetColumnSpan(CenterNavCapsule) != targetSpan) Grid.SetColumnSpan(CenterNavCapsule, targetSpan);
+        double navWidth = CenterNavCapsule.ActualWidth > 0
+            ? CenterNavCapsule.ActualWidth
+            : (CenterNavCapsule.DesiredSize.Width > 0 ? CenterNavCapsule.DesiredSize.Width : TitleBarLayoutCalculator.DefaultCenterNavWidth);
+        double leftWidth = TitleLeftGroup.ActualWidth > 0 ? TitleLeftGroup.ActualWidth : TitleBarLayoutCalculator.DefaultLeftGroupWidth;
+        double rightWidth = TitleActions.ActualWidth > 0
+            ? TitleActions.ActualWidth
+            : (BackgroundTaskButton.Visibility == Visibility.Visible ? 380 : TitleBarLayoutCalculator.DefaultRightActionsWidth);
+
+        TitleBarCenterNavLayout layout = TitleBarLayoutCalculator.ComputeCenterNavLayout(
+            barWidth, leftWidth, navWidth, rightWidth, _sidebarOpen);
+
+        Visibility targetVisibility = layout.ShowTopNav ? Visibility.Visible : Visibility.Collapsed;
+        bool layoutChanged = false;
+        if (CenterNavCapsule.Visibility != targetVisibility)
+        {
+            CenterNavCapsule.Visibility = targetVisibility;
+            layoutChanged = true;
+        }
+        if (Grid.GetColumn(CenterNavCapsule) != layout.TargetColumn)
+        {
+            Grid.SetColumn(CenterNavCapsule, layout.TargetColumn);
+            layoutChanged = true;
+        }
+        if (Grid.GetColumnSpan(CenterNavCapsule) != layout.TargetColumnSpan)
+        {
+            Grid.SetColumnSpan(CenterNavCapsule, layout.TargetColumnSpan);
+            layoutChanged = true;
+        }
+        if (layoutChanged)
+            QueueTitleBarRegionsRefresh(force: true);
     }
 
     private void UpdateLayout()
@@ -492,10 +512,11 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         _narrow = narrow;
         AppNameText.Visibility = Visibility.Visible;
         UpdateNavigationMode();
+        UpdateContentViewportClip();
         CommandPanel.MaxHeight = Math.Max(180, ShellRoot.ActualHeight - 104);
         CommandResults.MaxHeight = Math.Max(100, Math.Min(440, ShellRoot.ActualHeight - 190));
         ToastText.MaxWidth = Math.Max(160, Math.Min(460, ShellRoot.ActualWidth - 140));
-        UpdateTitleBarRegions();
+        QueueTitleBarRegionsRefresh(force: true);
     }
 
     private void RequestSave() { if (_loaded && !_isClosed && !_draining) { _saveTimer.Stop(); _saveTimer.Start(); } }

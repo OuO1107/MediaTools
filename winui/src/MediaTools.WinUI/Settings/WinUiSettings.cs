@@ -295,6 +295,7 @@ namespace MediaTools.WinUI.Settings
     public sealed class FormatConvertOptions
     {
         public string OutputDirectory { get; set; } = string.Empty;
+        public bool OpenOutputFolderAfterConvert { get; set; } = true;
         public string PreferredAudioTarget { get; set; } = string.Empty;
         public string PreferredVideoTarget { get; set; } = string.Empty;
         public string PreferredImageTarget { get; set; } = string.Empty;

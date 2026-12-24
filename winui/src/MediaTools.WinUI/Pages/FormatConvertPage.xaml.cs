@@ -39,7 +39,9 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
 
     private string _activeFilter = FormatConvertPageSupport.FilterAll;
     private string _outputDirectory = string.Empty;
-    private string _lastCompletedFolder = string.Empty;
+    private bool _openOutputFolderAfterConvert = true;
+    private bool _loadingPreferences;
+    private readonly List<string> _lastBatchOutputPaths = new();
     private bool _isRunning;
     private bool _ffmpegReady = true;
     private string? _resolvedFfmpegPath;
@@ -49,10 +51,11 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
 
     public FormatConvertPage()
     {
+        _loadingPreferences = true;
+        _settings = ((App)Application.Current).Settings;
         InitializeComponent();
         UiErrorBlackBox.Attach(this, "格式转换");
         NavigationCacheMode = NavigationCacheMode.Required;
-        _settings = ((App)Application.Current).Settings;
         QueueList.ItemsSource = _visibleItems;
 
         LoadPreferencesFromSettings();
@@ -110,6 +113,15 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
             if (!File.Exists(s)) File.WriteAllBytes(s, new byte[4096]);
         }
         EnqueuePaths(samples);
+        if (_allItems.Count > 0)
+        {
+            string demoOut = Path.Combine(demoDir, "夜曲_无损母带.flac");
+            if (!File.Exists(demoOut)) File.WriteAllBytes(demoOut, new byte[4096]);
+            _allItems[0].MarkCompleted(demoOut, "已完成 · 无损还原", usedTranscode: false);
+            _lastBatchOutputPaths.Clear();
+            _lastBatchOutputPaths.Add(demoOut);
+            RefreshSummaryAndControls();
+        }
     }
 
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs args)
@@ -129,9 +141,27 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
 
     private void LoadPreferencesFromSettings()
     {
-        WinUiSettings snap = _settings.Snapshot;
-        _outputDirectory = snap.FormatConvert.OutputDirectory;
-        UpdateOutputDirectoryDisplay();
+        _loadingPreferences = true;
+        try
+        {
+            WinUiSettings snap = _settings.Snapshot;
+            _outputDirectory = snap.FormatConvert.OutputDirectory;
+            _openOutputFolderAfterConvert = snap.FormatConvert.OpenOutputFolderAfterConvert;
+            if (OpenFolderAfterConvertCheckBox is not null)
+                OpenFolderAfterConvertCheckBox.IsChecked = _openOutputFolderAfterConvert;
+            UpdateOutputDirectoryDisplay();
+        }
+        finally
+        {
+            _loadingPreferences = false;
+        }
+    }
+
+    private void OnOpenFolderAfterConvertChanged(object sender, RoutedEventArgs args)
+    {
+        if (_loadingPreferences) return;
+        _openOutputFolderAfterConvert = OpenFolderAfterConvertCheckBox.IsChecked == true;
+        SavePreferences(opt => opt.OpenOutputFolderAfterConvert = _openOutputFolderAfterConvert);
     }
 
     private FormatConvertPreferences ReadFormatPreferences()
@@ -146,7 +176,7 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
 
     private void SavePreferences(Action<FormatConvertOptions> mutate)
     {
-        if (!_settings.CanSave) return;
+        if (_settings is null || !_settings.CanSave) return;
         WinUiSettings snap = _settings.Snapshot;
         mutate(snap.FormatConvert);
         try { _settings.SaveDeferred(snap); }
@@ -500,22 +530,181 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         Shell?.ShowToast("已切换为输出到原文件目录。");
     }
 
-    private void OnOpenOutputFolderClick(object sender, RoutedEventArgs args)
+    private async void OnOpenOutputFolderClick(object sender, RoutedEventArgs args)
     {
-        string targetDir = !string.IsNullOrWhiteSpace(_outputDirectory) ? _outputDirectory : _lastCompletedFolder;
-        if (string.IsNullOrWhiteSpace(targetDir) && _allItems.FirstOrDefault(i => !string.IsNullOrWhiteSpace(i.OutputPath)) is { } done)
-            targetDir = Path.GetDirectoryName(done.OutputPath) ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(targetDir) || !Directory.Exists(targetDir))
+        IReadOnlyList<string> completed = CollectCompletedOutputPaths();
+        await OpenOutputsAsync(completed, isAutoAfterBatch: false);
+    }
+
+    private IReadOnlyList<string> CollectCompletedOutputPaths()
+    {
+        var currentCompleted = _allItems
+            .Where(i => i.Status == FormatJobStatus.Completed && !string.IsNullOrWhiteSpace(i.OutputPath))
+            .Select(i => i.OutputPath)
+            .ToList();
+        if (currentCompleted.Count > 0) return currentCompleted;
+        return _lastBatchOutputPaths.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+    }
+
+    private async Task OpenOutputsAsync(IReadOnlyList<string> completedOutputPaths, bool isAutoAfterBatch)
+    {
+        FormatOutputOpenPlan plan = FormatConvertPageSupport.BuildOpenOutputsPlan(completedOutputPaths, _outputDirectory);
+        if (!plan.HasTargets)
         {
-            Shell?.ShowToast("输出目录尚未生成或不存在。", ToastSeverity.Warning);
+            if (!isAutoAfterBatch)
+                Shell?.ShowToast("输出目录尚未生成或不存在。", ToastSeverity.Warning);
             return;
         }
-        OpenInExplorer(targetDir, selectFile: false);
+
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            MediaTools.Core.Logging.AppLog.Info("格式转换", $"隔离模式跳过拉起资源管理器：{plan.SummaryText}");
+            if (!isAutoAfterBatch)
+                Shell?.ShowToast(plan.SummaryText, ToastSeverity.Info);
+            return;
+        }
+
+        if (plan.Groups.Count == 0)
+        {
+            if (!string.IsNullOrWhiteSpace(plan.FallbackDirectory) && Directory.Exists(plan.FallbackDirectory))
+                OpenInExplorer(plan.FallbackDirectory, selectFile: false);
+            else if (!isAutoAfterBatch)
+                Shell?.ShowToast("输出目录尚未生成或不存在。", ToastSeverity.Warning);
+            return;
+        }
+
+        if (plan.Groups.Count == 1)
+        {
+            if (!OpenGroupInExplorer(plan.Groups[0]) && !isAutoAfterBatch)
+                Shell?.ShowToast("输出文件或目录已被移动或删除。", ToastSeverity.Warning);
+            return;
+        }
+
+        if (!plan.RequiresDistributionDialog)
+        {
+            int opened = 0;
+            foreach (FormatOutputFolderGroup group in plan.Groups)
+            {
+                if (OpenGroupInExplorer(group)) opened++;
+            }
+            if (opened > 0)
+                Shell?.ShowToast($"已打开 {opened} 个输出目录 · {plan.SummaryText}", ToastSeverity.Info);
+            else if (!isAutoAfterBatch)
+                Shell?.ShowToast("输出目录已不存在或已被移动。", ToastSeverity.Warning);
+            return;
+        }
+
+        if (XamlRoot is null)
+        {
+            Shell?.ShowToast(plan.SummaryText, ToastSeverity.Info);
+            return;
+        }
+
+        await ShowOutputDistributionDialogAsync(plan);
+    }
+
+    private bool OpenGroupInExplorer(FormatOutputFolderGroup group)
+    {
+        string? existingFile = group.OutputFiles.FirstOrDefault(File.Exists);
+        if (!string.IsNullOrWhiteSpace(existingFile))
+            return OpenInExplorer(existingFile, selectFile: true);
+        if (Directory.Exists(group.DirectoryPath))
+            return OpenInExplorer(group.DirectoryPath, selectFile: false);
+        return false;
+    }
+
+    private async Task ShowOutputDistributionDialogAsync(FormatOutputOpenPlan plan)
+    {
+        if (XamlRoot is null) return;
+        var listPanel = new StackPanel { Spacing = 8 };
+        listPanel.Children.Add(new TextBlock
+        {
+            Text = plan.SummaryText,
+            FontSize = 12.5,
+            Foreground = ResolveThemeBrush("StudioTextSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        foreach (FormatOutputFolderGroup group in plan.Groups)
+        {
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(new TextBlock
+            {
+                Text = $"{group.FolderDisplayName}（{group.OutputFiles.Count} 个文件）",
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = ResolveThemeBrush("StudioTextPrimaryBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            info.Children.Add(new TextBlock
+            {
+                Text = group.DirectoryPath,
+                FontSize = 11.5,
+                FontFamily = (FontFamily)Application.Current.Resources["StudioMonoFontFamily"],
+                Foreground = ResolveThemeBrush("StudioTextTertiaryBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            ToolTipService.SetToolTip(info, group.DirectoryPath);
+            Grid.SetColumn(info, 0);
+            row.Children.Add(info);
+
+            FormatOutputFolderGroup captured = group;
+            var openBtn = new Button
+            {
+                Content = "打开并定位",
+                Style = (Style)Application.Current.Resources["StudioCompactButtonStyle"],
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            openBtn.Click += (_, _) => OpenGroupInExplorer(captured);
+            Grid.SetColumn(openBtn, 1);
+            row.Children.Add(openBtn);
+
+            listPanel.Children.Add(new Border
+            {
+                Padding = new Thickness(10, 8, 10, 8),
+                CornerRadius = new CornerRadius(8),
+                Background = ResolveThemeBrush("StudioSurfaceInsetBrush"),
+                BorderBrush = ResolveThemeBrush("StudioBorderSubtleBrush"),
+                BorderThickness = new Thickness(1),
+                Child = row
+            });
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = $"输出文件分布在 {plan.Groups.Count} 个目录",
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            PrimaryButtonText = $"全部打开（{plan.Groups.Count} 个）",
+            CloseButtonText = "关闭",
+            DefaultButton = ContentDialogButton.Close,
+            Content = new ScrollViewer
+            {
+                MaxHeight = 360,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = listPanel
+            }
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            foreach (FormatOutputFolderGroup group in plan.Groups)
+                OpenGroupInExplorer(group);
+        }
     }
 
     private void OnOpenSingleItemFolderClick(object sender, RoutedEventArgs args)
     {
         if (sender is not Button { Tag: FormatQueueItem item } || string.IsNullOrWhiteSpace(item.OutputPath)) return;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            Shell?.ShowToast($"输出路径：{item.OutputPath}", ToastSeverity.Info);
+            return;
+        }
         if (File.Exists(item.OutputPath))
             OpenInExplorer(item.OutputPath, selectFile: true);
         else if (Path.GetDirectoryName(item.OutputPath) is string dir && Directory.Exists(dir))
@@ -618,6 +807,10 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         int succeeded = 0;
         int failed = 0;
         int cancelled = 0;
+        var batchOutputPaths = new List<string>(total);
+
+        MediaTools.Core.Logging.AppLog.Info("格式转换",
+            $"开始批量转换：共 {total} 项，输出目录={(string.IsNullOrWhiteSpace(_outputDirectory) ? "与原文件同目录" : _outputDirectory)}，导出后打开={_openOutputFolderAfterConvert}");
 
         try
         {
@@ -628,6 +821,8 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
                 {
                     item.MarkCancelled();
                     cancelled++;
+                    MediaTools.Core.Logging.AppLog.Info("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
+                        "已取消", item.SourcePath, null, item.Category, item.SelectedTarget.Id, usedTranscode: false, detail: "批次开始前已取消"));
                     continue;
                 }
 
@@ -667,28 +862,44 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
                 {
                     item.MarkCancelled();
                     cancelled++;
+                    MediaTools.Core.Logging.AppLog.Info("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
+                        "已取消", item.SourcePath, null, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: "用户取消"));
                 }
                 else if (result.Success)
                 {
                     item.MarkCompleted(result.OutputPath, result.SummaryText, result.UsedTranscode);
-                    if (Path.GetDirectoryName(result.OutputPath) is string outDir && Directory.Exists(outDir))
-                        _lastCompletedFolder = outDir;
+                    if (!string.IsNullOrWhiteSpace(result.OutputPath))
+                        batchOutputPaths.Add(result.OutputPath);
                     succeeded++;
+                    MediaTools.Core.Logging.AppLog.Info("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
+                        "转换完成", item.SourcePath, result.OutputPath, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: result.SummaryText));
                 }
                 else
                 {
                     item.MarkFailed(result.ErrorMessage);
                     failed++;
+                    MediaTools.Core.Logging.AppLog.Warn("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
+                        "转换失败", item.SourcePath, null, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: result.ErrorMessage));
                 }
                 RefreshSummaryAndControls();
             }
         }
         finally
         {
+            if (batchOutputPaths.Count > 0)
+            {
+                _lastBatchOutputPaths.Clear();
+                _lastBatchOutputPaths.AddRange(batchOutputPaths);
+            }
             shellTask?.Dispose();
             _isRunning = false;
             RefreshSummaryAndControls();
         }
+
+        FormatOutputOpenPlan batchPlan = FormatConvertPageSupport.BuildOpenOutputsPlan(batchOutputPaths, _outputDirectory);
+        MediaTools.Core.Logging.AppLog.Info("格式转换",
+            $"批次结束：成功 {succeeded}，失败 {failed}，取消 {cancelled}；落点：{batchPlan.SummaryText}");
+        MediaTools.Core.Logging.AppLog.Flush();
 
         if (cancelled > 0 && succeeded == 0 && failed == 0)
             Shell?.ShowToast($"已取消 {cancelled} 项任务。", ToastSeverity.Warning);
@@ -697,6 +908,9 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         else
             Shell?.ShowToast($"转换结束：成功 {succeeded} 项，失败 {failed} 项" + (cancelled > 0 ? $"，取消 {cancelled} 项" : ""),
                 failed > 0 ? ToastSeverity.Warning : ToastSeverity.Info);
+
+        if (succeeded > 0 && _openOutputFolderAfterConvert)
+            await OpenOutputsAsync(batchOutputPaths, isAutoAfterBatch: true);
     }
 
     private void SyncFilterChips()
@@ -755,8 +969,8 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
     private void UpdateOpenFolderEnabled()
     {
         bool canOpen = (!string.IsNullOrWhiteSpace(_outputDirectory) && Directory.Exists(_outputDirectory))
-            || (!string.IsNullOrWhiteSpace(_lastCompletedFolder) && Directory.Exists(_lastCompletedFolder))
-            || _allItems.Any(i => i.Status == FormatJobStatus.Completed && !string.IsNullOrWhiteSpace(i.OutputPath));
+            || _allItems.Any(i => i.Status == FormatJobStatus.Completed && !string.IsNullOrWhiteSpace(i.OutputPath))
+            || _lastBatchOutputPaths.Any(p => !string.IsNullOrWhiteSpace(p) && (File.Exists(p) || (Path.GetDirectoryName(p) is string d && Directory.Exists(d))));
         OpenOutputFolderButton.IsEnabled = canOpen;
     }
 
@@ -822,24 +1036,24 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
             : Color.FromArgb(255, 96, 165, 250)); // #60A5FA 深色高对比亮蓝
     }
 
-    private void OpenInExplorer(string path, bool selectFile)
+    private bool OpenInExplorer(string path, bool selectFile)
     {
         try
         {
             var start = new ProcessStartInfo(
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
             {
-                UseShellExecute = false
+                UseShellExecute = false,
+                Arguments = FormatConvertPageSupport.BuildExplorerArguments(path, selectFile)
             };
-            if (selectFile)
-                start.ArgumentList.Add($"/select,\"{path}\"");
-            else
-                start.ArgumentList.Add(path);
             Process.Start(start)?.Dispose();
+            return true;
         }
         catch (Exception ex)
         {
+            MediaTools.Core.Logging.AppLog.Warn("格式转换", $"打开输出文件夹失败：{path}，原因={ex.Message}", ex);
             Shell?.ShowToast("无法打开文件夹：" + ex.Message, ToastSeverity.Error);
+            return false;
         }
     }
 
@@ -905,6 +1119,23 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
             ? SourcePath
             : $"源文件：{SourcePath}\n输出文件：{_outputPath}";
 
+        public string OutputPathDisplay => string.IsNullOrWhiteSpace(_outputPath)
+            ? string.Empty
+            : $"输出：{_outputPath}";
+
+        public string OutputPathTooltip => string.IsNullOrWhiteSpace(_outputPath)
+            ? string.Empty
+            : $"点击打开所在目录并选中：{_outputPath}";
+
+        public string OutputPathLinkAutomationName => string.IsNullOrWhiteSpace(_outputPath)
+            ? "打开输出位置"
+            : $"打开输出文件所在目录：{_outputPath}";
+
+        public Visibility CompletedPathVisibility =>
+            _status == FormatJobStatus.Completed && !string.IsNullOrWhiteSpace(_outputPath)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
         public FormatTargetOption SelectedTarget
         {
             get => _selectedTarget;
@@ -916,6 +1147,7 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
                 {
                     _status = FormatJobStatus.Pending;
                     _progress = 0;
+                    _outputPath = string.Empty;
                     _statusText = "等待中";
                     _statusTooltip = "已修改目标格式，等待重新转换";
                     _usedTranscode = false;
@@ -1006,6 +1238,7 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
             _cancelRequested = false;
             _status = FormatJobStatus.Pending;
             _progress = 0;
+            _outputPath = string.Empty;
             _usedTranscode = false;
             _statusText = "排队中";
             _statusTooltip = "等待开始转换";
@@ -1096,6 +1329,10 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
             Raise(nameof(StatusText));
             Raise(nameof(StatusTooltip));
             Raise(nameof(FileTooltip));
+            Raise(nameof(OutputPathDisplay));
+            Raise(nameof(OutputPathTooltip));
+            Raise(nameof(OutputPathLinkAutomationName));
+            Raise(nameof(CompletedPathVisibility));
             Raise(nameof(CanEditTarget));
             Raise(nameof(StatusFontWeight));
             Raise(nameof(StatusBrush));

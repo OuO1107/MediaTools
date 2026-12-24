@@ -36,16 +36,33 @@ public sealed partial class MainWindow
         SetTitleBar(AppTitleBar);
         try { _nonClient = InputNonClientPointerSource.GetForWindowId(AppWindow.Id); }
         catch (Exception error) { Host.ReportRuntimeFailure("标题栏透传接口不可用，使用排除交互区的原生拖拽矩形。", error); }
-        AppTitleBar.SizeChanged += (_, _) => { UpdateTitleBarCentering(); UpdateTitleBarRegions(); };
+        AppTitleBar.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
         AppTitleBar.LayoutUpdated += (_, _) => UpdateTitleBarRegions();
+        CenterNavCapsule.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
+        TitleLeftGroup.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
+        TitleActions.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
         SyncWindowCaptionState();
         StartupTrace.Mark("Studio.TitleBar.floating-capsules");
     }
 
     private string _regionSignature = string.Empty;
     private bool _titleBarRegionsFailed;
+    private bool _regionRefreshQueued;
 
-    private void UpdateTitleBarRegions()
+    private void QueueTitleBarRegionsRefresh(bool force = false)
+    {
+        if (_isClosed || _titleBarRegionsFailed) return;
+        if (force) _regionSignature = string.Empty;
+        if (_regionRefreshQueued) return;
+        _regionRefreshQueued = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _regionRefreshQueued = false;
+            UpdateTitleBarRegions(force: force);
+        });
+    }
+
+    private void UpdateTitleBarRegions(bool force = false)
     {
         if (_isClosed || _titleBarRegionsFailed || !ExtendsContentIntoTitleBar || ShellRoot.XamlRoot is null) return;
         double scale = ShellRoot.XamlRoot.RasterizationScale;
@@ -61,7 +78,7 @@ public sealed partial class MainWindow
 
         int right = Math.Max(0, (int)Math.Floor(ShellRoot.ActualWidth * scale));
         int height = (int)Math.Round(titleHeight * scale);
-        var inputs = new List<RectInt32>();
+        var spans = new List<TitleBarHorizontalSpan>();
         foreach (FrameworkElement element in new FrameworkElement[]
         {
             BrandCapsule, CenterNavCapsule, BackgroundTaskButton,
@@ -70,37 +87,30 @@ public sealed partial class MainWindow
         {
             if (element.Visibility != Visibility.Visible || element.ActualWidth <= 0) continue;
             Point point = element.TransformToVisual(ShellRoot).TransformPoint(new Point());
-            int x = Math.Max(0, (int)Math.Floor(point.X * scale));
-            int end = Math.Min(right, (int)Math.Ceiling((point.X + element.ActualWidth) * scale));
-            if (end > x) inputs.Add(new RectInt32(x, 0, end - x, height));
+            // 左右各扩展 1px 保护边，消除非整数缩放（125%/150%）边界 1px 误落入拖拽区的问题。
+            int x = Math.Max(0, (int)Math.Floor(point.X * scale) - 1);
+            int end = Math.Min(right, (int)Math.Ceiling((point.X + element.ActualWidth) * scale) + 1);
+            if (end > x) spans.Add(new TitleBarHorizontalSpan(x, end - x));
         }
-        inputs.Sort((a, b) => a.X.CompareTo(b.X));
 
         bool modalOpen = CommandOverlay.Visibility == Visibility.Visible || ShortcutOverlay.Visibility == Visibility.Visible;
-        string signature = $"{right},{height},{modalOpen}:" + string.Join(";", inputs.ConvertAll(r => $"{r.X},{r.Width}"));
-        if (_regionSignature == signature) return;
+        TitleBarRegionPlan plan = TitleBarLayoutCalculator.ComputeRegions(right, spans, modalOpen);
+        string signature = $"{right},{height},{modalOpen}:" + string.Join(";", System.Linq.Enumerable.Select(plan.PassthroughSpans, r => $"{r.X},{r.Width}"));
+        if (!force && _regionSignature == signature) return;
         _regionSignature = signature;
 
-        var drag = new List<RectInt32>();
-        int left = 0;
-        foreach (var input in inputs)
-        {
-            if (input.X > left) drag.Add(new RectInt32(left, 0, input.X - left, height));
-            left = Math.Max(left, input.X + input.Width);
-        }
-        if (right > left) drag.Add(new RectInt32(left, 0, right - left, height));
+        var drag = new RectInt32[plan.DragSpans.Count];
+        for (int i = 0; i < plan.DragSpans.Count; i++)
+            drag[i] = new RectInt32(plan.DragSpans[i].X, 0, plan.DragSpans[i].Width, height);
 
-        if (modalOpen)
-        {
-            drag.Clear();
-            inputs.Clear();
-            if (right > 0) inputs.Add(new RectInt32(0, 0, right, height));
-        }
+        var inputs = new RectInt32[plan.PassthroughSpans.Count];
+        for (int i = 0; i < plan.PassthroughSpans.Count; i++)
+            inputs[i] = new RectInt32(plan.PassthroughSpans[i].X, 0, plan.PassthroughSpans[i].Width, height);
 
         try
         {
-            bar.SetDragRectangles(drag.ToArray());
-            _nonClient?.SetRegionRects(NonClientRegionKind.Passthrough, inputs.ToArray());
+            bar.SetDragRectangles(drag);
+            _nonClient?.SetRegionRects(NonClientRegionKind.Passthrough, inputs);
         }
         catch (Exception error)
         {
@@ -167,12 +177,17 @@ public sealed partial class MainWindow
         }
         ApplyShellSurfaces();
         UpdateTitleBarColors();
+        QueueTitleBarRegionsRefresh(force: true);
     }
 
     private void OnShellActualThemeChanged(FrameworkElement sender, object args)
     {
         ApplyShellSurfaces();
-        if (!_isClosed) UpdateTitleBarColors();
+        if (!_isClosed)
+        {
+            UpdateTitleBarColors();
+            QueueTitleBarRegionsRefresh(force: true);
+        }
     }
 
     private void UpdateTitleBarColors()

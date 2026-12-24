@@ -51,7 +51,7 @@
                       VerticalAlignment="Center" />
           </Border>
 
-          <!-- 文件名 + 进度条 + 元数据 -->
+          <!-- 文件名 + 进度条 + 元数据 + 完成输出全路径（可点击打开所在目录） -->
           <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding FileTooltip}">
             <Grid ColumnSpacing="8">
               <Grid.ColumnDefinitions>
@@ -80,6 +80,40 @@
                          Value="{Binding Progress}"
                          Foreground="{Binding ProgressBrush}"
                          Background="{ThemeResource StudioSurfaceControlBrush}" />
+            <Button Visibility="{Binding CompletedPathVisibility}"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Padding="0,1"
+                    MinHeight="0"
+                    MinWidth="0"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    Click="OnOpenSingleItemFolderClick"
+                    Tag="{Binding}"
+                    UseSystemFocusVisuals="False"
+                    ToolTipService.ToolTip="{Binding OutputPathTooltip}"
+                    AutomationProperties.Name="{Binding OutputPathLinkAutomationName}">
+              <Grid ColumnSpacing="5">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE838;"
+                          FontSize="10.5"
+                          Margin="0,2,0,0"
+                          Foreground="{ThemeResource StudioAccentBrush}"
+                          VerticalAlignment="Top" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding OutputPathDisplay}"
+                           FontSize="11"
+                           FontFamily="{StaticResource StudioMonoFontFamily}"
+                           Foreground="{ThemeResource StudioAccentBrush}"
+                           TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis"
+                           MaxLines="2"
+                           VerticalAlignment="Center" />
+              </Grid>
+            </Button>
           </StackPanel>
 
           <!-- 源格式 → 目标格式下拉 + 转码标记 -->
@@ -457,21 +491,21 @@
         </Grid>
       </Border>
 
-      <!-- 4. 底部控制栏：输出目录选择 + 打开文件夹 + 清空队列 + 开始/取消 -->
+      <!-- 4. 底部控制栏：输出目录选择 + 打开文件夹 + 导出完成后打开文件夹 + 清空队列 + 开始/取消 -->
       <Border Grid.Row="4"
               Style="{StaticResource StudioCardBorderStyle}"
               Padding="14,10">
-        <Grid ColumnSpacing="12">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
+        <Grid RowSpacing="8">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
 
-          <!-- 左侧：输出目录 -->
-          <Grid Grid.Column="0" ColumnSpacing="8" VerticalAlignment="Center">
+          <!-- 第一行：输出目录 + 选择/原目录/打开文件夹 -->
+          <Grid Grid.Row="0" ColumnSpacing="8" VerticalAlignment="Center">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="*" MaxWidth="420" />
+              <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
@@ -520,26 +554,47 @@
                     AutomationProperties.AutomationId="FormatConvertOpenOutputDir" />
           </Grid>
 
-          <!-- 右侧：清空 + 取消全部 + 开始转换 -->
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Button x:Name="ClearQueueButton"
-                    Content="清空队列"
-                    Style="{StaticResource StudioGhostButtonStyle}"
-                    Click="OnClearQueueClick"
-                    AutomationProperties.AutomationId="FormatConvertClearQueue" />
-            <Button x:Name="CancelAllButton"
-                    Content="全部取消"
-                    Visibility="Collapsed"
-                    Style="{StaticResource StudioSecondaryButtonStyle}"
-                    Click="OnCancelAllClick"
-                    AutomationProperties.AutomationId="FormatConvertCancelAll" />
-            <Button x:Name="StartConvertButton"
-                    Content="开始转换"
-                    MinWidth="112"
-                    Style="{StaticResource StudioPrimaryButtonStyle}"
-                    Click="OnStartConvertClick"
-                    AutomationProperties.AutomationId="FormatConvertStart" />
-          </StackPanel>
+          <!-- 第二行：导出完成后自动打开选项 + 清空/取消/开始转换 -->
+          <Grid Grid.Row="1" ColumnSpacing="12" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <CheckBox x:Name="OpenFolderAfterConvertCheckBox"
+                      Grid.Column="0"
+                      Content="导出完成后打开文件夹"
+                      FontSize="12.5"
+                      MinWidth="0"
+                      MinHeight="28"
+                      Height="28"
+                      Padding="8,0,0,0"
+                      VerticalAlignment="Center"
+                      VerticalContentAlignment="Center"
+                      Checked="OnOpenFolderAfterConvertChanged"
+                      Unchecked="OnOpenFolderAfterConvertChanged"
+                      AutomationProperties.AutomationId="FormatConvertOpenAfter" />
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button x:Name="ClearQueueButton"
+                      Content="清空队列"
+                      Style="{StaticResource StudioGhostButtonStyle}"
+                      Click="OnClearQueueClick"
+                      AutomationProperties.AutomationId="FormatConvertClearQueue" />
+              <Button x:Name="CancelAllButton"
+                      Content="全部取消"
+                      Visibility="Collapsed"
+                      Style="{StaticResource StudioSecondaryButtonStyle}"
+                      Click="OnCancelAllClick"
+                      AutomationProperties.AutomationId="FormatConvertCancelAll" />
+              <Button x:Name="StartConvertButton"
+                      Content="开始转换"
+                      MinWidth="112"
+                      Style="{StaticResource StudioPrimaryButtonStyle}"
+                      Click="OnStartConvertClick"
+                      AutomationProperties.AutomationId="FormatConvertStart" />
+            </StackPanel>
+          </Grid>
         </Grid>
       </Border>
     </Grid>
