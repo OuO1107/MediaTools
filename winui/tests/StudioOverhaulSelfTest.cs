@@ -369,6 +369,24 @@ internal static class StudioOverhaulSelfTest
         var rotationProbe = RunMediaTool("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream_side_data=rotation",
             "-of", "default=noprint_wrappers=1", rotatedPath);
         Check(rotationProbe.ExitCode == 0 && rotationProbe.Output.Contains("rotation=90", StringComparison.Ordinal), "ffprobe 确认相机样本容器旋转矩阵为 90 度");
+        var contentDecision = MediaTools.Modules.Sorter.OrientationRecognitionPolicy.DecideVisual("vertical", 270,
+            new MediaTools.Modules.Sorter.OrientationContentResult(false, 0, 0.93, string.Empty, 3, true), true);
+        Check(contentDecision is { Category: "horizontal", RequiresRotationFix: true, TargetRotation: 0 }
+            && contentDecision.OrientationSource == MediaTools.Modules.Sorter.OrientationRecognitionPolicy.OnnxCorrectsMetadata,
+            "准确模式三帧一致高置信横版结论要求改旋转标记并按真实方向收纳");
+        var lowDecision = MediaTools.Modules.Sorter.OrientationRecognitionPolicy.DecideVisual("vertical", 270,
+            new MediaTools.Modules.Sorter.OrientationContentResult(false, 0, 0.88, string.Empty, 3, true), true);
+        var disagreeDecision = MediaTools.Modules.Sorter.OrientationRecognitionPolicy.DecideVisual("vertical", 270,
+            new MediaTools.Modules.Sorter.OrientationContentResult(false, 0, 0.95, string.Empty, 3, false), true);
+        Check(lowDecision.Category == "review" && disagreeDecision.Category == "review",
+            "低置信或帧间不一致继续原位待人工确认，不乱改方向");
+        Check(MediaTools.Modules.Sorter.OrientationRecognitionPolicy.InheritedRejectionReason(
+            MediaTools.Modules.Sorter.OrientationDetectionMode.Accurate, "horizontal",
+            MediaTools.Modules.Sorter.OrientationRecognitionPolicy.OnnxAgreesMetadata, 0, false).Length > 0
+            && MediaTools.Modules.Sorter.OrientationRecognitionPolicy.InheritedRejectionReason(
+                MediaTools.Modules.Sorter.OrientationDetectionMode.Accurate, "horizontal",
+                MediaTools.Modules.Sorter.OrientationRecognitionPolicy.OnnxCorrectsMetadata, 1, true).Length > 0,
+            "继承识别清单仍强制 FramesUsed>=1，旋转修正强制三帧");
 
         static string Digest(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         var original = Directory.GetFiles(root).ToDictionary(path => path, Digest);
@@ -404,6 +422,36 @@ internal static class StudioOverhaulSelfTest
         Check(undo.Success && undo.RestoredCount == 4 && original.All(pair => Digest(pair.Key) == pair.Value)
             && result.Files.All(file => !File.Exists(file.TargetPath)), "按同卷重命名清单撤销并复核全部源哈希 " + undo.Message);
 
+        string rotationRoot = Directory.CreateDirectory(Path.Combine(root, "rotation-undo")).FullName;
+        string rotationFile = Path.Combine(rotationRoot, "rotation-marker.mp4");
+        File.Copy(rotatedPath, rotationFile, true);
+        long markerLength = new FileInfo(rotationFile).Length;
+        MediaTools.Modules.Sorter.SortFileIdentity markerBefore = MediaTools.Modules.Sorter.SortManifestStore.ReadIdentity(rotationFile);
+        Check(MediaTools.Modules.Sorter.IsoBmffRotationWriter.TryPrepare(rotationFile, 270, out var rotationEdit)
+            && rotationEdit is not null, "定位 MP4 视频轨 tkhd 旋转矩阵用于原位修正");
+        var markerIdentities = MediaTools.Modules.Sorter.IsoBmffRotationWriter.ComputeIdentities(rotationFile, rotationEdit!);
+        string rotationManifestPath;
+        using (var rotationManifest = MediaTools.Modules.Sorter.SortManifestSession.Create(rotationRoot))
+        {
+            int rotationEntry = rotationManifest.BeginRotation(rotationFile, rotationEdit!.OriginalRotation,
+                rotationEdit.TargetRotation, rotationEdit.OriginalMatrix, markerIdentities.Before, markerIdentities.After);
+            MediaTools.Modules.Sorter.IsoBmffRotationWriter.Apply(rotationFile, rotationEdit);
+            rotationManifest.Mark(rotationEntry, "Applied");
+            rotationManifest.Finish(true);
+            rotationManifestPath = rotationManifest.ManifestPath;
+            Check(new FileInfo(rotationFile).Length == markerLength
+                && MediaTools.Modules.Sorter.IsoBmffRotationWriter.TryReadRotation(rotationFile, out int fixedRotation)
+                && fixedRotation == rotationEdit.TargetRotation,
+                "方向修正只改 36 字节矩阵，文件长度不变且复核角度正确");
+        }
+        MediaTools.Modules.Sorter.SortUndoResult markerUndo = new MediaTools.Modules.Sorter.SortUndoService()
+            .Undo(rotationManifestPath, null, null);
+        Check(markerUndo.Success && markerUndo.RotationRestoredCount == 1
+            && MediaTools.Modules.Sorter.SortManifestStore.ReadIdentity(rotationFile) == markerBefore
+            && MediaTools.Modules.Sorter.IsoBmffRotationWriter.TryReadRotation(rotationFile, out int restoredRotation)
+            && restoredRotation == rotationEdit.OriginalRotation,
+            "一键撤销还原文件位置与旋转矩阵，原始 SHA256 完全一致 " + markerUndo.Message);
+
         var selected = new[] { camera };
         options.OrientationMode = 1;
 #if MEDIATOOLS_LITE_SELFTEST
@@ -426,6 +474,36 @@ internal static class StudioOverhaulSelfTest
         Console.WriteLine($"ONNX {accurate.ProbeSource} score={accurate.AiConfidence} {accurate.Error}");
         Check(accurate.ProbeSource is "onnx_agrees_metadata_v1" or "visual_conflict_review" or "visual_low_confidence_review"
             && accurate.AiConfidence > 0, "准确模式对真实相机 10bit 4:2:2 MP4 实际推理");
+        string liveFixRoot = Directory.CreateDirectory(Path.Combine(root, "rotation-live")).FullName;
+        string liveFixFile = Path.Combine(liveFixRoot, "rotated-270.mp4");
+        string liveFrame = Path.Combine(liveFixRoot, "stable-frame.png");
+        string liveStatic = Path.Combine(liveFixRoot, "stable-3s.mp4");
+        var frameGeneration = RunMediaTool("ffmpeg", "-nostdin", "-v", "error", "-ss", "0.5", "-i", camera,
+            "-frames:v", "1", liveFrame);
+        var staticGeneration = RunMediaTool("ffmpeg", "-nostdin", "-v", "error", "-loop", "1", "-framerate", "5",
+            "-i", liveFrame, "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", liveStatic);
+        var latestGeneration = RunMediaTool("ffmpeg", "-nostdin", "-v", "error", "-display_rotation:v:0", "270",
+            "-i", liveStatic, "-map", "0:v:0", "-c", "copy", "-movflags", "+faststart", liveFixFile);
+        Check(frameGeneration.ExitCode == 0 && staticGeneration.ExitCode == 0 && latestGeneration.ExitCode == 0
+            && MediaTools.Modules.Sorter.IsoBmffRotationWriter.TryReadRotation(liveFixFile, out int liveFixBefore)
+            && liveFixBefore == 270, "生成元数据误判竖版、画面实际横版的三帧实证样本");
+        byte[] liveFixOriginalBytes = File.ReadAllBytes(liveFixFile);
+        var livePlan = sorter.Scan(liveFixRoot, options, Console.WriteLine, selectedFiles: new[] { liveFixFile }).Files.Single();
+        Console.WriteLine($"准确模式旋转修正：source={livePlan.ProbeSource} category={livePlan.Category} score={livePlan.AiConfidence:0.00} frames={livePlan.FramesUsed}");
+        Check(livePlan.ProbeSource == "onnx_corrects_metadata_v1"
+            && livePlan.Category == MediaTools.Modules.Sorter.MediaOrientation.Horizontal
+            && livePlan.FramesUsed >= 3 && livePlan.AiConfidence >= 0.90,
+            "准确模式三帧一致高置信 CONTENTS 横版改判并准备修正旋转标记");
+        var liveRun = sorter.Run(liveFixRoot, options, null, Console.WriteLine, () => false, new[] { liveFixFile });
+        string liveTarget = liveRun.Files.Single().TargetPath;
+        Check(liveRun.Success && liveRun.Copied == 1 && liveTarget.Contains("横版素材", StringComparison.Ordinal)
+            && MediaTools.Modules.Sorter.IsoBmffRotationWriter.TryReadRotation(liveTarget, out int liveFixAfter)
+            && liveFixAfter is 0 or 180,
+            "准确模式先把文件旋转标记改成真实横版，再按横版收纳");
+        var liveUndo = new SortUndoService().Undo(liveRun.ManifestPath, null, () => false);
+        Check(liveUndo.Success && liveUndo.RotationRestoredCount == 1 && File.Exists(liveFixFile)
+            && File.ReadAllBytes(liveFixFile).SequenceEqual(liveFixOriginalBytes),
+            "准确模式方向修正一键撤销后位置与原始旋转字节完整恢复");
         if (Isolated)
         {
             // 隔离模式对工具实施固定路径检查，直接验证随包库，不把缺失路径交给系统搜索。
@@ -693,6 +771,15 @@ internal static class StudioOverhaulSelfTest
                 && sorterXaml.Contains("Content=\"按方向 · 快速\"", StringComparison.Ordinal)
                 && sorterXaml.Contains("Content=\"按方向 · 准确（ONNX）\"", StringComparison.Ordinal),
                 "素材整理结果区常驻一键撤销按钮，三种整理模式共用入口");
+
+            string parserXaml = File.ReadAllText(Path.Combine(winui, "Pages", "AssetParserPage.xaml"));
+            string parserCode = File.ReadAllText(Path.Combine(winui, "Pages", "AssetParserPage.xaml.cs"));
+            Check(parserXaml.Contains("x:Name=\"ParseStopButton\"", StringComparison.Ordinal)
+                && parserXaml.Contains("Click=\"OnStopParse\"", StringComparison.Ordinal)
+                && parserCode.Contains("_apiClient.ParseAsync(queued.Link, cancellationToken)", StringComparison.Ordinal)
+                && parserCode.Contains("_coordinator.CancelPending();", StringComparison.Ordinal)
+                && parserCode.Contains("_parseGeneration++", StringComparison.Ordinal),
+                "解析页带停止按钮，取消当前请求并清空待解析队列后可立即换链接");
         }
     }
 }

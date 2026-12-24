@@ -148,6 +148,9 @@ public static class UpdateServiceSelfTest
 """;
         var requests = new List<string>();
         var calls = new List<string>();
+        string dirtyAtom = atom
+            .Replace("<entry>", "<entry><title>控制字符\u0001&#x1;</title>", StringComparison.Ordinal)
+            .Replace("&lt;li&gt;修复 A", "&lt;li&gt;修复 A\u0001&#x7F;", StringComparison.Ordinal);
         using var handler = new FixtureHandler(request =>
         {
             requests.Add(request.RequestUri!.ToString());
@@ -156,7 +159,7 @@ public static class UpdateServiceSelfTest
             Check(request.Headers.UserAgent.ToString().StartsWith("MediaTools/1.0.0"), "GitHub User-Agent");
             string path = request.RequestUri.AbsolutePath;
             calls.Add(path);
-            if (path == "/OuO1107/MediaTools/releases.atom") return Html(atom);
+            if (path == "/OuO1107/MediaTools/releases.atom") return Html(dirtyAtom);
             if (path == "/OuO1107/MediaTools/releases/tag/v1.3.0-rc.1")
                 return Html("<span class=\"Label Label--warning\">Pre-release</span>");
             if (path == "/OuO1107/MediaTools/releases/tag/v1.2.0") return Html("<h1>MediaTools v1.2.0</h1>");
@@ -170,6 +173,8 @@ public static class UpdateServiceSelfTest
         var stable = await source.GetLatestAsync(UpdateChannel.Stable, default);
         Check(stable is not null && stable.Version.Value == "1.2.0", "正式版通道跳过 Pre-release 并取最高 SemVer 正式版");
         Check(stable!.Notes == "正式版\n• 修复 A", "Atom 正文转成可读发行说明");
+        Check(!stable.Notes.Any(character => char.IsControl(character) && character is not '\n' and not '\r' and not '\t'),
+            "Atom 控制字符先清洗，单个发布说明错字符不阻断更新检查");
         Check(stable.Package.Name == "MediaTools-1.2.0-win-x64.zip"
             && stable.Package.DownloadUri.ToString() == "https://github.com/OuO1107/MediaTools/releases/download/v1.2.0/MediaTools-1.2.0-win-x64.zip"
             && stable.Checksums?.Name == "SHA256SUMS.txt", "正式版资产名与发布页直链符合发版合同");

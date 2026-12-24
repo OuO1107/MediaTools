@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.ComponentModel;
@@ -16,6 +17,8 @@ internal sealed partial class Stage4DraftDisplay : DraftEntry, INotifyPropertyCh
     internal void Select(bool selected) { _selected = selected; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectionOpacity))); }
     internal Stage4Timeline Timeline { get; private set; } = new();
     private string _fallbackError = "";
+    private bool _contentComplete = true;
+    private List<TimelineSegmentCacheEntry>? _cachedSegments;
     public long FileLength { get; private set; } = -1;
     public long LastWriteTimeUtcTicks { get; private set; }
     public bool IsFromCache => Timeline.IsSummaryOnly;
@@ -50,11 +53,14 @@ internal sealed partial class Stage4DraftDisplay : DraftEntry, INotifyPropertyCh
         LastWriteTimeUtcTicks = fresh.LastWriteTimeUtcTicks;
         Metadata = fresh.Metadata;
         Thumbnail = fresh.Thumbnail;
+        _contentComplete = true;
+        _cachedSegments = null;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
     }
 
     internal TimelineDraftCacheEntry ToCacheEntry() =>
-        TimelineDraftCache.BuildEntry(this, Timeline, FileLength, LastWriteTimeUtcTicks, Thumbnail, _fallbackError);
+        TimelineDraftCache.BuildEntry(this, Timeline, FileLength, LastWriteTimeUtcTicks, Thumbnail, _fallbackError,
+            _contentComplete, _cachedSegments);
 
     /// <summary>判断缓存条目与磁盘文件元数据是否一致（仅 size + mtime，不做哈希）。</summary>
     internal bool MatchesDisk(long fileLength, long lastWriteTimeUtcTicks) =>
@@ -78,7 +84,9 @@ internal sealed partial class Stage4DraftDisplay : DraftEntry, INotifyPropertyCh
             LastWriteTimeUtcTicks = entry.LastWriteTimeUtcTicks,
             Timeline = timeline,
             _fallbackError = entry.HasError && timeline.Error.Length == 0 ? entry.ErrorMessage : "",
-            Thumbnail = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? null : entry.ThumbnailPath
+            Thumbnail = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled ? null : entry.ThumbnailPath,
+            _contentComplete = entry.ContentComplete,
+            _cachedSegments = entry.Segments is null ? null : new List<TimelineSegmentCacheEntry>(entry.Segments)
         };
         display.Metadata = FormatMetadata(display.Timeline, entry.Modified, display.HasError && display.Timeline.Error.Length == 0);
         return display;
@@ -103,6 +111,8 @@ internal sealed partial class Stage4DraftDisplay : DraftEntry, INotifyPropertyCh
         display.Timeline = Stage4Timeline.Read(draft.JsonPath);
         display.Metadata = FormatMetadata(display.Timeline, draft.Modified, fallbackFailed: false);
         display.Thumbnail = testIsolation ? null : FindCover(draft);
+        display._contentComplete = true;
+        display._cachedSegments = null;
         return display;
     }
 

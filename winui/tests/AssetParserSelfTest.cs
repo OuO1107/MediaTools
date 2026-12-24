@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -36,6 +37,7 @@ public static class AssetParserSelfTest
             await ApiReauthenticationFailureAsync();
             await ApiFirstLoginAsync();
             await ApiVideoFailureFallbackAndMergeAsync();
+            await ApiParseTimeoutAndCancelAsync();
             AuthEncryption(root);
             AuthFallbackAndLegacyPriority(root);
             StorageErrorAndAppPathsTest(root);
@@ -884,6 +886,42 @@ public static class AssetParserSelfTest
         ParserParseResult merged = await client.ParseAsync("https://source.example.invalid/mixed");
         Check(!merged.UsedImageFallback && merged.MediaItems.Count(item => item.Type == "视频") == 1
             && merged.MediaItems.Count(item => item.Type == "图片") == 1, "视频与图片结果合并保留在同一列表");
+    }
+
+    private static async Task ApiParseTimeoutAndCancelAsync()
+    {
+        var auth = new MemoryAuthStore { Data = new ParserAuthData { Email = "test@example.invalid", Password = "fixture-only", SessionId = "cached-session" } };
+        using var handler = new FixtureHandler(async (request, token) =>
+        {
+            string body = await request.Content!.ReadAsStringAsync(token);
+            using JsonDocument payload = JsonDocument.Parse(body);
+            string url = payload.RootElement.GetProperty("url").GetString()!;
+            if (url.EndsWith("/slow", StringComparison.Ordinal) || url.EndsWith("/cancel", StringComparison.Ordinal))
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return JsonResponse("""{"code":200,"data":{"title":"超时后可重试","images":[]}}""");
+        });
+        using var http = new HttpClient(handler);
+        using var client = new MediaParserApiClient(auth, http, new Uri("https://parser.test.invalid/api/"),
+            parseTimeout: TimeSpan.FromMilliseconds(120));
+        using var defaultClient = new MediaParserApiClient(auth, http, new Uri("https://parser.test.invalid/api/"));
+        Check(defaultClient.ParseTimeout <= TimeSpan.FromSeconds(10), "解析默认超时上限不超过十秒");
+        var timer = Stopwatch.StartNew();
+        bool timedOut = false;
+        try { await client.ParseAsync("https://source.example.invalid/slow"); }
+        catch (ParserApiException error)
+        { timedOut = error.Message.Contains("超时", StringComparison.Ordinal) && error.Message.Contains("上限", StringComparison.Ordinal); }
+        Check(timedOut && timer.Elapsed < TimeSpan.FromSeconds(3), "解析拿结果阶段按短总上限判定超时并释放任务");
+        ParserParseResult afterTimeout = await client.ParseAsync("https://source.example.invalid/ok");
+        Check(afterTimeout.Title == "超时后可重试", "解析超时后同一客户端无需重启即可换链接重试");
+
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(80));
+        timer.Restart();
+        bool cancelled = false;
+        try { await client.ParseAsync("https://source.example.invalid/cancel", cancellation.Token); }
+        catch (OperationCanceledException) { cancelled = true; }
+        Check(cancelled && timer.Elapsed < TimeSpan.FromSeconds(3), "停止令牌立即取消解析请求");
+        ParserParseResult afterCancel = await client.ParseAsync("https://source.example.invalid/ok");
+        Check(afterCancel.Title == "超时后可重试", "停止解析后立即释放解析 gate 可换新链接");
     }
 
     private static void AuthEncryption(string root)

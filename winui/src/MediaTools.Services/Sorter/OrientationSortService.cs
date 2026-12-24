@@ -318,14 +318,18 @@ namespace MediaTools.Modules.Sorter
                 plan.DisplayWidth = inherited.DisplayWidth; plan.DisplayHeight = inherited.DisplayHeight;
                 plan.VisualRotation = inherited.VisualRotation; plan.VisualScore = inherited.VisualScore;
                 plan.FramesUsed = inherited.FramesUsed;
+                plan.RequiresRotationFix = inherited.RequiresRotationFix;
+                plan.TargetRotation = inherited.TargetRotation;
+                plan.RotationFixed = inherited.RotationFixed;
                 plan.Category = inherited.Category ?? "review";
                 plan.OrientationSource = string.IsNullOrEmpty(inherited.OrientationSource) ? "session_identify" : inherited.OrientationSource;
                 plan.Error = inherited.Error ?? string.Empty;
                 if (inherited.Review || !(Categories.ContainsKey(plan.Category) || plan.Category == "image")) plan.Category = "review";
                 if (!image && plan.Category != "review")
                 {
-                    if (!IsAxis(plan.Category) || !OrientationRecognitionPolicy.Accepts(plan.OrientationSource, options.OrientationMode))
-                    { plan.Category = "review"; plan.Error = "识别清单不含当前模式的有效结论，原位保留待人工确认"; }
+                    string rejection = OrientationRecognitionPolicy.InheritedRejectionReason(options.OrientationMode,
+                        plan.Category, plan.OrientationSource, plan.FramesUsed, plan.RequiresRotationFix);
+                    if (rejection.Length > 0) { plan.Category = "review"; plan.Error = rejection; }
                 }
                 if (plan.SourceLength < 0 || inherited.SourceLength != plan.SourceLength || inherited.SourceMtimeNanoseconds != plan.SourceMtimeNanoseconds)
                 { plan.Category = "review"; plan.Error = "source changed after session identify; manual review required"; }
@@ -341,12 +345,16 @@ namespace MediaTools.Modules.Sorter
                     && (cached.Category == "review"
                         || (IsAxis(cached.Category)
                             && OrientationRecognitionPolicy.Accepts(cached.OrientationSource, options.OrientationMode)
-                            && cached.FramesUsed >= 1)))
+                            && cached.FramesUsed >= (cached.RequiresRotationFix ? 3 : 1)
+                            && (!string.Equals(cached.OrientationSource, OrientationRecognitionPolicy.OnnxCorrectsMetadata, StringComparison.Ordinal)
+                                || cached.RequiresRotationFix))))
                 {
                     plan.Width = cached.Width; plan.Height = cached.Height; plan.Rotation = cached.Rotation;
                     plan.DisplayWidth = cached.DisplayWidth; plan.DisplayHeight = cached.DisplayHeight;
                     plan.VisualRotation = cached.VisualRotation; plan.VisualScore = cached.VisualScore;
                     plan.FramesUsed = cached.FramesUsed;
+                    plan.RequiresRotationFix = cached.RequiresRotationFix;
+                    plan.TargetRotation = cached.TargetRotation;
                     plan.Category = cached.Category;
                     plan.OrientationSource = cached.OrientationSource;
                     plan.Error = cached.Error ?? string.Empty;
@@ -389,14 +397,19 @@ namespace MediaTools.Modules.Sorter
                         }
                         else
                         {
-                            bool sideways = content.Sideways.Value != (plan.Rotation is 90 or 270);
-                            string visualCategory = sideways ? plan.Category == "horizontal" ? "vertical" : plan.Category == "vertical" ? "horizontal" : "square" : plan.Category;
-                            if (visualCategory != plan.Category)
+                            bool visualMismatch = plan.Category is "horizontal" or "vertical"
+                                && content.Sideways.Value != (plan.Rotation is 90 or 270);
+                            OrientationVisualDecision decision = OrientationRecognitionPolicy.DecideVisual(
+                                plan.Category, plan.Rotation, content,
+                                visualMismatch && IsoBmffRotationWriter.TryPrepare(source, content.Rotation, out _));
+                            plan.Category = decision.Category;
+                            plan.OrientationSource = decision.OrientationSource;
+                            if (decision.RequiresRotationFix)
                             {
-                                visualError = $"accurate mode conflict: metadata {plan.Category}, visual {visualCategory}; 原位保留待人工确认";
-                                plan.Category = "review"; plan.OrientationSource = "visual_conflict_review";
+                                plan.RequiresRotationFix = true;
+                                plan.TargetRotation = decision.TargetRotation;
                             }
-                            else plan.OrientationSource = OrientationRecognitionPolicy.OnnxAgreesMetadata;
+                            if (decision.Error.Length > 0) visualError = decision.Error;
                         }
                         if (visualError.Length > 0) plan.Error = (plan.Error + "; " + visualError).Trim(';', ' ');
                         if (cache != null && Matches(plan)
@@ -409,7 +422,8 @@ namespace MediaTools.Modules.Sorter
                                 OrientationResultCache.PolicyVersion,
                                 plan.Width, plan.Height, plan.Rotation, plan.DisplayWidth, plan.DisplayHeight,
                                 metadata.DurationSeconds, content.Sideways, plan.VisualRotation, plan.VisualScore,
-                                plan.FramesUsed, plan.Category, plan.OrientationSource, plan.Error));
+                                plan.FramesUsed, plan.Category, plan.OrientationSource, plan.Error,
+                                content.ThreeFramesAgree, plan.RequiresRotationFix, plan.TargetRotation));
                         }
                     }
                 }
@@ -504,7 +518,17 @@ namespace MediaTools.Modules.Sorter
                 manifest.Mark(move, "NotApplied");
                 if (error != 17) { KeepForReview(plan, "同盘移动失败，未覆盖目标，原件保留。" + new Win32Exception(error).Message); return; }
             }
-            if (Exists(plan.Destination)) { ExistingCopy(plan, options, manifest, isCancelled); return; }
+            if (Exists(plan.Destination))
+            {
+                if (plan.RequiresRotationFix && !plan.RotationFixed)
+                { KeepForReview(plan, "分类目标已存在，未覆盖；方向修正未执行，原件保留。"); return; }
+                ExistingCopy(plan, options, manifest, isCancelled); return;
+            }
+            if (plan.RequiresRotationFix && !plan.RotationFixed)
+            {
+                ApplyPlannedRotation(plan, manifest, isCancelled);
+                if (IsReview(plan)) return;
+            }
             SortFileIdentity expected = SortManifestStore.ReadIdentity(plan.Source);
             if (!Matches(plan)) { KeepForReview(plan); return; }
             Directory.CreateDirectory(Path.GetDirectoryName(plan.Destination)!);
@@ -537,6 +561,63 @@ namespace MediaTools.Modules.Sorter
             plan.Status = "copied"; plan.WasCopied = true;
             if (!Matches(plan)) { KeepForReview(plan); return; }
             if (!options.DeleteOriginalsAfterVerify) Archive(plan, manifest, isCancelled, expected);
+        }
+
+        private static void ApplyPlannedRotation(OrientationSortPlan plan, SortManifestSession manifest, Func<bool>? isCancelled)
+        {
+            CheckCancelled(isCancelled);
+            if (!Matches(plan)) { KeepForReview(plan); return; }
+            if (plan.TargetRotation is not (0 or 90 or 180 or 270)
+                || !IsoBmffRotationWriter.TryPrepare(plan.Source, plan.TargetRotation, out IsoBmffRotationEdit? edit)
+                || edit is null || edit.OriginalRotation != plan.Rotation)
+            {
+                KeepForReview(plan, "旋转标记已变化或格式不支持原位修正，原件保留待人工确认");
+                return;
+            }
+            (SortFileIdentity before, SortFileIdentity after) = IsoBmffRotationWriter.ComputeIdentities(plan.Source, edit);
+            if (!Matches(plan) || SortManifestStore.ReadIdentity(plan.Source) != before)
+            { KeepForReview(plan, "修正前文件内容发生变化，原件保留"); return; }
+            int entry = manifest.BeginRotation(plan.Source, edit.OriginalRotation, edit.TargetRotation,
+                edit.OriginalMatrix, before, after);
+            manifest.EnsureWritable();
+            try
+            {
+                CheckCancelled(isCancelled);
+                IsoBmffRotationWriter.Apply(plan.Source, edit);
+                if (SortManifestStore.ReadIdentity(plan.Source) != after
+                    || !IsoBmffRotationWriter.TryReadRotation(plan.Source, out int verified)
+                    || verified != plan.TargetRotation)
+                    throw new IOException("旋转修正后文件指纹或方向复核不一致。");
+                manifest.Mark(entry, "Applied");
+            }
+            catch (Exception error)
+            {
+                bool restored = false;
+                try
+                {
+                    restored = SortManifestStore.ReadIdentity(plan.Source) == before
+                        && IsoBmffRotationWriter.TryReadRotation(plan.Source, out int original)
+                        && original == edit.OriginalRotation;
+                }
+                catch (Exception) { }
+                if (restored)
+                {
+                    manifest.Mark(entry, "NotApplied");
+                    KeepForReview(plan, "旋转修正失败，已恢复原旋转标记：" + error.Message);
+                    return;
+                }
+                throw new IOException("旋转修正结果无法确认，保留 Pending 供人工核对：" + error.Message, error);
+            }
+            plan.Rotation = plan.TargetRotation;
+            if (plan.Rotation is 90 or 270 && plan.Width.HasValue && plan.Height.HasValue)
+                (plan.DisplayWidth, plan.DisplayHeight) = (plan.Height, plan.Width);
+            else
+                (plan.DisplayWidth, plan.DisplayHeight) = (plan.Width, plan.Height);
+            plan.RotationFixed = true;
+            (plan.SourceLength, plan.SourceMtimeNanoseconds) = SourceState(plan.Source);
+            if (!Matches(plan))
+            { KeepForReview(plan, "旋转修正后源文件状态无法确认"); return; }
+            CheckCancelled(isCancelled);
         }
 
         private static bool Exists(string path)
@@ -618,7 +699,10 @@ namespace MediaTools.Modules.Sorter
                         && File.Exists(plan.Destination) && new FileInfo(plan.ArchiveDestination).Length == new FileInfo(plan.Destination).Length
                     : File.Exists(plan.Destination) && File.Exists(plan.Source)
                         && new FileInfo(plan.Source).Length == new FileInfo(plan.Destination).Length;
-                if (sourceOk) ok++; else bad++;
+                bool rotationOk = !plan.RotationFixed || (File.Exists(plan.Destination)
+                    && IsoBmffRotationWriter.TryReadRotation(plan.Destination, out int rotation)
+                    && rotation == plan.TargetRotation);
+                if (sourceOk && rotationOk) ok++; else bad++;
                 reporter.Advance("verify", "校验分类：" + Path.GetFileName(plan.Source), index + 1, plans.Count);
             }
             return (ok, bad);
@@ -699,6 +783,7 @@ namespace MediaTools.Modules.Sorter
                     Deleted = result.Deleted,
                     DeleteSkipped = result.DeleteSkipped,
                     FramesUsed = plans.Sum(plan => plan.FramesUsed),
+                    RotationFixed = plans.Count(plan => plan.RotationFixed),
                     VisualMilliseconds = Math.Round(plans.Sum(plan => plan.VisualMilliseconds), 2)
                 },
                 Plans = plans.Select(plan => new
@@ -716,6 +801,9 @@ namespace MediaTools.Modules.Sorter
                     plan.OrientationSource,
                     plan.VisualRotation,
                     plan.VisualScore,
+                    plan.RequiresRotationFix,
+                    plan.TargetRotation,
+                    plan.RotationFixed,
                     plan.Source,
                     plan.Destination,
                     ArchiveDestination = plan.Status == "original_archived" ? plan.ArchiveDestination ?? string.Empty : string.Empty,

@@ -3,7 +3,6 @@ using System;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Management;
-using Microsoft.ML.OnnxRuntime;
 
 namespace MediaTools.Services.Gpu;
 
@@ -32,10 +31,11 @@ public sealed class GpuAccelerationService
             {
                 // 轻量版先尝试绑定 Windows 应用框架内的 onnxruntime.dll，避免探针误报 DML=False；
                 // 并按最大显存选择硬件 DXGI 适配器（避免命中虚拟显示器 0 号槽）。
-                OnnxOrientationClassifier.TryEnsureFrameworkRuntime(out _);
-                var (deviceId, _) = OnnxOrientationClassifier.SelectBestDirectMlAdapter();
-                using var options = new SessionOptions();
-                options.AppendExecutionProvider_DML(deviceId);
+                if (!OnnxOrientationClassifier.TryFindFrameworkRuntimeFile(out _))
+                    throw new InvalidOperationException("未找到 ONNX 推理运行库。");
+                var (_, adapterName) = OnnxOrientationClassifier.SelectBestDirectMlAdapter();
+                if (string.Equals(adapterName, "CPU", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("未检测到支持 DirectML 的硬件适配器。");
                 dml = true;
             }
             catch (Exception error) { Log?.Invoke("DirectML 不可用，继续使用 CPU：" + error.Message); }

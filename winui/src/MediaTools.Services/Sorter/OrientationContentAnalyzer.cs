@@ -17,7 +17,8 @@ using MediaTools.Services.Orientation;
 
 namespace MediaTools.Modules.Sorter
 {
-    internal sealed record OrientationContentResult(bool? Sideways, int Rotation, double Score, string Error, int FramesUsed = 0);
+    internal sealed record OrientationContentResult(bool? Sideways, int Rotation, double Score, string Error,
+        int FramesUsed = 0, bool ThreeFramesAgree = false);
 
     internal sealed class OrientationContentAnalyzer : IDisposable
     {
@@ -98,6 +99,7 @@ namespace MediaTools.Modules.Sorter
             bool? expectedRawSideways = null, int? widthHint = null, int? heightHint = null)
         {
             int framesUsed = 0;
+            bool threeFramesAgree = false;
             try
             {
                 if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
@@ -128,12 +130,17 @@ namespace MediaTools.Modules.Sorter
                 {
                     var (second, third) = PredictDeepFrames(path, durationSeconds, decoderThreads, isCancelled, ref framesUsed);
                     prediction = OnnxOrientationClassifier.Vote(first, second, third, forceVote: conflictsMetadata);
+                    threeFramesAgree = prediction.Decision is OrientationDecision.Horizontal or OrientationDecision.Vertical
+                        && first.Decision == prediction.Decision
+                        && second.Decision == prediction.Decision
+                        && third.Decision == prediction.Decision
+                        && framesUsed >= 3;
                 }
                 int rotation = Array.IndexOf(prediction.Probabilities, prediction.Probabilities.Max()) * 90;
                 bool? sideways = prediction.Decision == OrientationDecision.Review ? null
                     : prediction.Decision == OrientationDecision.Vertical;
                 return new OrientationContentResult(sideways, rotation, prediction.Confidence,
-                    sideways.HasValue ? string.Empty : "ONNX 方向识别置信度不足，需人工确认。", framesUsed);
+                    sideways.HasValue ? string.Empty : "ONNX 方向识别置信度不足，需人工确认。", framesUsed, threeFramesAgree);
             }
             catch (OperationCanceledException) { throw; }
             catch (System.ComponentModel.Win32Exception error) when (MediaTools.Core.AppPaths.IsTestIsolationEnabled)

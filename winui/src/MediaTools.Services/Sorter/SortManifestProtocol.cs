@@ -41,6 +41,34 @@ namespace MediaTools.Modules.Sorter
         internal int BeginRename(string source, string target, SortFileIdentity identity)
             => BeginCore("Archive", source, target, string.Empty, identity.Length, identity.Sha256);
 
+        internal int BeginRotation(string source, int originalRotation, int targetRotation, byte[] originalMatrix,
+            SortFileIdentity before, SortFileIdentity after)
+        {
+            lock (_mutex)
+            {
+                EnsureWritable();
+                if (originalRotation is not (0 or 90 or 180 or 270)
+                    || targetRotation is not (0 or 90 or 180 or 270)
+                    || originalMatrix is not { Length: 36 }
+                    || before.Length < 0 || after.Length != before.Length
+                    || before.Sha256.Length != 64 || after.Sha256.Length != 64)
+                    throw new ArgumentException("旋转修正记录参数无效。");
+                source = SortManifestStore.CheckPath(_manifest.Root, source);
+                var pending = new SortManifestEntry
+                {
+                    Id = _manifest.Entries.Count + 1, Kind = "Rotate", Source = source, Target = source,
+                    Sha256 = after.Sha256, Length = after.Length, SourceSha256 = before.Sha256,
+                    SourceLength = before.Length, OriginalRotation = originalRotation, TargetRotation = targetRotation,
+                    OriginalMatrixHex = Convert.ToHexString(originalMatrix).ToLowerInvariant(),
+                    State = "Pending", UndoState = "None"
+                };
+                CheckTopology(source, source);
+                _manifest.Entries.Add(pending);
+                Record(pending, "Begin");
+                return pending.Id;
+            }
+        }
+
         private int BeginCore(string kind, string source, string target, string sha256, long length, string? renameId)
         {
             lock (_mutex)

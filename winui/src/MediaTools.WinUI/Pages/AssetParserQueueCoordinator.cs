@@ -74,6 +74,12 @@ internal sealed class AssetParserQueueCoordinator
 
     internal void ReleaseLink(string key) => _processingLinks.Remove(key);
 
+    internal void CancelPending()
+    {
+        _pendingLinks.Clear();
+        _processingLinks.Clear();
+    }
+
     internal string FormatQueueStatus(string? currentLink)
     {
         if (IsRunning)

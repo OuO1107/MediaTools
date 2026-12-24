@@ -327,12 +327,24 @@ namespace MediaTools.WinUI.Pages
             string primaryRoot = fullRoots[0];
             string normalizedRoot = TimelineDraftCache.NormalizeRootsKey(fullRoots);
             _activeRoots = new List<string>(fullRoots);
+            long scanVersion = ++_scanVersion;
+            var shutdown = Shutdown;
+            IReadOnlyList<TimelineDraftCacheEntry> cachedEntries;
+            try
+            {
+                // 持久化缓存的磁盘读取和 JSON 反序列化放到后台；进页先完成首帧，不堵 UI。
+                cachedEntries = await Task.Run(() => _draftCache.LoadForRoot(normalizedRoot), shutdown);
+            }
+            catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+            {
+                return;
+            }
+            if (shutdown.IsCancellationRequested || scanVersion != _scanVersion) return;
             bool sameRootDisplayed = _drafts.Count > 0
                 && string.Equals(_activeCacheRoot, normalizedRoot, StringComparison.OrdinalIgnoreCase);
 
             // 若当前内存尚未加载该目录组合，先尝试直接读本地持久化缓存（毫秒级渲染，不显示等待态）。
             // 缓存摘要项可能尚未读磁盘：若缓存键是复合键或单根，也用 NormalizedRootsKey 一致匹配。
-            IReadOnlyList<TimelineDraftCacheEntry> cachedEntries = _draftCache.LoadForRoot(normalizedRoot);
             if (!sameRootDisplayed && cachedEntries.Count > 0)
             {
                 _activeCacheRoot = normalizedRoot;
@@ -344,8 +356,6 @@ namespace MediaTools.WinUI.Pages
             }
 
             bool hasCacheView = sameRootDisplayed && _drafts.Count > 0;
-            long scanVersion = ++_scanVersion;
-            var shutdown = Shutdown;
 
             if (hasCacheView)
             {
@@ -413,6 +423,7 @@ namespace MediaTools.WinUI.Pages
                                 Stage4DraftDisplay display;
                                 if (statOk && cacheSnapshot.TryGetValue(draft.JsonPath, out var cached)
                                     && TimelineDraftCache.MatchesFile(cached, fileLen, lastWriteTicks)
+                                    && (cached.ContentComplete || cached.HasError)
                                     && !(refresh && cached.HasError))
                                 {
                                     // mtime + size 未变：直接复用缓存摘要，不重读草稿、不重调解密 DLL。

@@ -31,6 +31,9 @@ internal static class JianyingDecryptClient
     /// <summary>非批次单次解密的空闲自动退出时间（默认 2 秒，自测可改小加速验证）。</summary>
     internal static TimeSpan IdleTimeout { get; set; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>单次 Worker 请求从写入到完整响应的硬超时；超时即杀进程、清管道并允许下一次重建。</summary>
+    internal static TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(15);
+
     /// <summary>测试/诊断：累计拉起解密子进程次数。</summary>
     internal static int TotalSpawns => Volatile.Read(ref _totalSpawns);
 
@@ -86,10 +89,31 @@ internal static class JianyingDecryptClient
             NamedPipeServerStream pipe = _pipe ?? throw new IOException("剪映解密子进程通信管道未就绪。");
 
             using var cancelWatch = StartCancelWatcher(pipe, isCancelled, out Func<bool> wasCancelled);
+            bool timedOut = false;
             try
             {
-                JianyingDecryptProtocol.WriteDecryptRequest(pipe, directory, payload);
-                var (status, detail, plaintext) = JianyingDecryptProtocol.ReadResponse(pipe);
+                Task<(byte Status, string Detail, byte[] Plaintext)> responseTask = Task.Run(() =>
+                {
+                    JianyingDecryptProtocol.WriteDecryptRequest(pipe, directory, payload);
+                    return JianyingDecryptProtocol.ReadResponse(pipe);
+                });
+                var deadline = Stopwatch.StartNew();
+                while (!responseTask.IsCompleted)
+                {
+                    if (wasCancelled() || isCancelled?.Invoke() == true)
+                    {
+                        ObserveQuietly(responseTask);
+                        throw new OperationCanceledException();
+                    }
+                    if (deadline.Elapsed >= RequestTimeout)
+                    {
+                        timedOut = true;
+                        ObserveQuietly(responseTask);
+                        throw new IOException($"剪映解密子进程请求超时（{RequestTimeout.TotalSeconds:0.#} 秒），已终止并释放通信。");
+                    }
+                    ((IAsyncResult)responseTask).AsyncWaitHandle.WaitOne(50);
+                }
+                var (status, detail, plaintext) = responseTask.GetAwaiter().GetResult();
                 _workerRequests++;
                 _lastActivityTick = Stopwatch.GetTimestamp();
                 if (wasCancelled()) throw new OperationCanceledException();
@@ -98,6 +122,11 @@ internal static class JianyingDecryptClient
                 return new JianyingDecryptAttempt(status == JianyingDecryptProtocol.StatusOk, plaintext, detail);
             }
             catch (OperationCanceledException)
+            {
+                CloseWorkerLocked(graceful: false);
+                throw;
+            }
+            catch (IOException) when (timedOut)
             {
                 CloseWorkerLocked(graceful: false);
                 throw;
@@ -118,6 +147,17 @@ internal static class JianyingDecryptClient
         {
             Monitor.Exit(Gate);
         }
+    }
+
+    private static void ObserveQuietly(Task task)
+    {
+        if (task.IsCompleted)
+        {
+            _ = task.Exception;
+            return;
+        }
+        _ = task.ContinueWith(static completed => { _ = completed.Exception; }, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     private static IDisposable? StartCancelWatcher(NamedPipeServerStream pipe, Func<bool>? isCancelled, out Func<bool> wasCancelled)

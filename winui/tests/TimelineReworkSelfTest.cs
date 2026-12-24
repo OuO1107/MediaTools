@@ -1,11 +1,13 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
 using MediaTools.Modules.Resolve;
+using MediaTools.Services.Gpu;
 using MediaTools.Services.Resolve;
 using MediaTools.WinUI.Pages;
 
@@ -53,8 +55,10 @@ internal static class TimelineReworkSelfTest
         Console.WriteLine("证据目录：" + evidence);
 
         ConversionFeedbackChecks();
+        GpuProbeDoesNotLoadRuntimeCheck();
         ResolutionChecks(evidence);
         EncryptedDraftChecks(evidence);
+        DecryptWorkerTimeoutCheck(evidence);
         DiscoveryChecks(evidence);
         DraftInfoAndDetailParsingChecks(evidence);
         TimelineLocalCacheChecks(evidence);
@@ -457,6 +461,8 @@ internal static class TimelineReworkSelfTest
 
         var loadedEntries = cache.LoadForRoot(root);
         Check(loadedEntries.Count == 1, "同根目录命中缓存");
+        Check(loadedEntries[0].ContentComplete && loadedEntries[0].Segments is { Count: > 0 },
+            "缓存保存完整度标记与首页缩略条片段摘要");
         var cachedDisplay = Stage4DraftDisplay.CreateFromCache(loadedEntries[0]);
         Check(cachedDisplay.IsFromCache
             && cachedDisplay.DurationSeconds == display.DurationSeconds
@@ -466,6 +472,9 @@ internal static class TimelineReworkSelfTest
             && cachedDisplay.Timeline.Resolution == "1920×1080"
             && cachedDisplay.StatusBadgeText == display.StatusBadgeText,
             "缓存恢复完整列表摘要且可筛选/可转换");
+        HomeDraft[] cachedHome = HomePageSupport.ReadDrafts(root, cache);
+        Check(cachedHome.Length == 1 && cachedHome[0].Segments.Length > 0,
+            "首页命中时间线缓存后仍绘制缩略条");
 
         // 4b. 摘要态再次回写缓存不得清零 ClipCount / FlagCount / SpeedCount 等计数
         TimelineDraftCacheEntry resaved = cachedDisplay.ToCacheEntry();
@@ -538,6 +547,27 @@ internal static class TimelineReworkSelfTest
             "NormalizeRoot 对多根复合键逐段归一化");
         Check(cache.SaveForRoot(multiKey, new[] { cachedDisplay.ToCacheEntry() })
             && cache.LoadForRoot(multiKey).Count == 1, "多根复合缓存键存取一致");
+
+        // 首页冷扫描回写缓存；深层目录新增草稿能击穿旧缓存，不依赖根目录 mtime。
+        string coldRoot = Path.Combine(evidence, "首页冷扫描深层检测");
+        string deepDirectory = Path.Combine(coldRoot, "深层");
+        string firstDirectory = Path.Combine(deepDirectory, "旧草稿");
+        Directory.CreateDirectory(firstDirectory);
+        string firstDraft = Path.Combine(firstDirectory, "draft_content.json");
+        File.WriteAllText(firstDraft, """{"fps":25,"duration":1000000,"canvas_config":{"width":1920,"height":1080},"tracks":[{"type":"video","segments":[{"target_timerange":{"start":0,"duration":1000000}}]}]}""", new UTF8Encoding(false));
+        var coldCache = new TimelineDraftCache(Path.Combine(evidence, "cache", "home-cold-cache.json"));
+        HomeDraft[] coldFirst = HomePageSupport.ReadDrafts(coldRoot, coldCache);
+        Check(coldFirst.Length == 1 && coldFirst[0].Segments.Length > 0,
+            "首页冷扫描返回缩略条并回写缓存");
+        Check(coldCache.LoadForRoot(coldRoot).Any(entry => entry.ContentComplete),
+            "首页冷扫描把首条完整摘要写入持久化缓存");
+        string secondDirectory = Path.Combine(deepDirectory, "新草稿");
+        Directory.CreateDirectory(secondDirectory);
+        string secondDraft = Path.Combine(secondDirectory, "draft_content.json");
+        File.WriteAllText(secondDraft, """{"fps":30,"duration":2000000,"canvas_config":{"width":1080,"height":1920},"tracks":[{"type":"video","segments":[{"target_timerange":{"start":0,"duration":2000000}}]}]}""", new UTF8Encoding(false));
+        HomeDraft[] coldSecond = HomePageSupport.ReadDrafts(coldRoot, coldCache);
+        Check(coldSecond.Length == 2,
+            "深层子目录新增草稿后首页缓存失效并重新发现");
     }
 
     /// <summary>校验 draft_info.json 发现兼容 + 变速/转场/特效/关键帧深度解析与明细构建。</summary>
@@ -837,6 +867,52 @@ internal static class TimelineReworkSelfTest
         Check(Stage4DraftReader.LooksLikeJson(File.ReadAllBytes(encrypted)) == false, "加密判定：base64 密文不算 JSON");
         Check(Stage4DraftReader.LooksLikeJson(new byte[] { 0xEF, 0xBB, 0xBF, (byte)'{', (byte)'}' }) == true, "加密判定：带 BOM 的明文算 JSON");
         Check(Stage4DraftReader.LooksLikeJson(new byte[] { (byte)' ', (byte)'[', (byte)']' }) == true, "加密判定：数组明文算 JSON");
+    }
+
+    private static void DecryptWorkerTimeoutCheck(string evidence)
+    {
+        string? previousHang = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_DECRYPT_WORKER_HANG");
+        TimeSpan previousTimeout = JianyingDecryptClient.RequestTimeout;
+        try
+        {
+            JianyingDecryptClient.ShutdownWorker();
+            int spawnsBefore = JianyingDecryptClient.TotalSpawns;
+            Environment.SetEnvironmentVariable("MEDIATOOLS_TEST_DECRYPT_WORKER_HANG", "1");
+            JianyingDecryptClient.RequestTimeout = TimeSpan.FromMilliseconds(200);
+            bool timedOut = false;
+            try
+            {
+                JianyingDecryptClient.InvokeDecryptDetailed(evidence, new byte[] { 1, 2, 3 }, null);
+            }
+            catch (IOException error)
+            {
+                timedOut = error.Message.Contains("超时", StringComparison.Ordinal);
+            }
+            Check(timedOut, "Worker 不响应时单请求按硬超时失败，不再永久占住 gate");
+            Check(JianyingDecryptClient.TotalSpawns == spawnsBefore + 1 && JianyingDecryptClient.ActiveWorkerProcessId == 0,
+                "Worker 请求超时后已终止子进程并清空管道，可重建下一次请求");
+        }
+        finally
+        {
+            JianyingDecryptClient.RequestTimeout = previousTimeout;
+            Environment.SetEnvironmentVariable("MEDIATOOLS_TEST_DECRYPT_WORKER_HANG", previousHang);
+            JianyingDecryptClient.ShutdownWorker();
+        }
+    }
+
+    private static void GpuProbeDoesNotLoadRuntimeCheck()
+    {
+        static bool RuntimeLoaded()
+        {
+            using Process current = Process.GetCurrentProcess();
+            return current.Modules.Cast<ProcessModule>().Any(module =>
+                module.ModuleName.Contains("onnxruntime", StringComparison.OrdinalIgnoreCase));
+        }
+
+        bool loadedBefore = RuntimeLoaded();
+        _ = new GpuAccelerationService { EnableGpuAcceleration = true }.Probe();
+        bool loadedAfter = RuntimeLoaded();
+        Check(loadedBefore || !loadedAfter, "设置页 GPU 探测不加载也不常驻 onnxruntime.dll");
     }
 
     /// <summary>#4：subdraft 归父工程、标题取 sub_draft_config.json、结果缓存不污染下一轮。</summary>

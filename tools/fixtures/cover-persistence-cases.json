@@ -1,0 +1,69 @@
+{
+  "cases": [
+    {
+      "id": "id_prefix_collision",
+      "parseData": {
+        "title": "业务前缀碰撞回归",
+        "videos": [
+          { "id": "a", "name": "视频A", "url": "https://media.example.invalid/col-a.mp4", "quality": "1080p" },
+          { "id": "id:a", "name": "视频ID冒号A", "url": "https://media.example.invalid/col-ida-1080.mp4", "quality": "1080p" },
+          { "id": "id:a", "name": "视频ID冒号A", "url": "https://media.example.invalid/col-ida-720.mp4", "quality": "720p" }
+        ],
+        "images": [
+          { "id": "a", "url": "https://media.example.invalid/col-img-a.jpg", "quality": "原图" }
+        ]
+      }
+    },
+    {
+      "id": "disjoint_explicit_ab",
+      "parseData": {
+        "title": "显式不同组无交集",
+        "videos": [
+          { "id": "A", "url": "https://media.example.invalid/disjoint-a.mp4" }
+        ],
+        "images": [
+          { "id": "B", "url": "https://media.example.invalid/disjoint-b.jpg", "quality": "原图" }
+        ]
+      }
+    },
+    {
+      "id": "own_group_invalid_adj_valid",
+      "parseData": {
+        "title": "本组图无效且旁组有图",
+        "videos": [
+          { "id": "A", "url": "https://media.example.invalid/inv-a.mp4" }
+        ],
+        "images": [
+          { "id": "A", "url": "https://media.example.invalid/inv-a.mp4", "quality": "4K" },
+          { "id": "B", "url": "https://media.example.invalid/adj-b.jpg", "quality": "原图" }
+        ]
+      }
+    },
+    {
+      "id": "no_id_root_same_group",
+      "parseData": {
+        "title": "无ID根集合同组",
+        "videos": [
+          { "url": "https://media.example.invalid/cover-v.mp4", "quality": "1080p" }
+        ],
+        "images": [
+          { "url": "https://media.example.invalid/cover-hd.jpg", "quality": "原图" }
+        ]
+      }
+    },
+    {
+      "id": "same_name_multi_quality",
+      "parseData": {
+        "title": "同名不同档无封面",
+        "videos": [
+          { "id": "same-name", "name": "主视频", "url": "https://media.example.invalid/sn-1080.mp4", "quality": "1080p" },
+          { "id": "same-name", "name": "主视频", "url": "https://media.example.invalid/sn-720.mp4", "quality": "720p" }
+        ],
+        "images": [
+          { "id": "same-name", "url": "https://media.example.invalid/sn-low.jpg", "quality": "480p" },
+          { "id": "same-name", "url": "https://media.example.invalid/sn-hd.jpg", "quality": "原图" }
+        ]
+      }
+    }
+  ]
+}

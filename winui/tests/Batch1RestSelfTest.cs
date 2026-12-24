@@ -75,7 +75,7 @@ internal static class Batch1RestSelfTest
             Check(!text.Contains("[LOCAL_PATH]", StringComparison.Ordinal), $"无旧占位符路径：{rel}");
         }
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.105</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.105");
+        Check(props.Contains("<VersionPrefix>1.0.106</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.106");
     }
 
     private static void TestMissingToolsLogic(string repoRoot, string tempRoot)

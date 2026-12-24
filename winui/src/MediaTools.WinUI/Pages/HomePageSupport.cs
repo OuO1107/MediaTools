@@ -37,10 +37,10 @@ internal static class HomePageSupport
 
         TimelineDraftCache cache = cacheOverride ?? new TimelineDraftCache();
         IReadOnlyList<TimelineDraftCacheEntry> cachedEntries = cache.LoadMatchingEntries(
-            roots, out DateTimeOffset? scannedAt, out bool coversAllRequestedRoots);
+            roots, out DateTimeOffset? scannedAt, out bool coversAllRequestedRoots, out IReadOnlyList<TimelineDirectoryStamp>? directoryStamps);
 
-        if (cachedEntries.Count > 0 && coversAllRequestedRoots && scannedAt.HasValue
-            && AreRootDirectoriesUnchanged(roots, scannedAt.Value))
+        if (coversAllRequestedRoots && scannedAt.HasValue
+            && AreRootDirectoriesUnchanged(roots, scannedAt.Value, directoryStamps))
         {
             List<TimelineDraftCacheEntry> topCached = cachedEntries
                 .OrderByDescending(e => e.Modified)
@@ -60,15 +60,21 @@ internal static class HomePageSupport
         var discovered = new List<DraftEntry>();
         foreach (string candidateRoot in roots)
         {
-            foreach (DraftEntry item in TimelinePageSupport.Flatten(discovery.Scan(candidateRoot)))
+            // 目录戳已判定缓存失效，必须绕过发现服务静态缓存，否则深层新增草稿仍会读到旧列表。
+            foreach (DraftEntry item in TimelinePageSupport.Flatten(discovery.Scan(candidateRoot, refresh: true)))
                 if (seen.Add(item.JsonPath))
                     discovered.Add(item);
         }
 
         List<DraftEntry> top = discovered.OrderByDescending(d => d.Modified).Take(12).ToList();
-        if (top.Count == 0) return Array.Empty<HomeDraft>();
+        if (top.Count == 0)
+        {
+            cache.SaveForRoot(TimelineDraftCache.NormalizeRootsKey(roots), Array.Empty<TimelineDraftCacheEntry>());
+            return Array.Empty<HomeDraft>();
+        }
 
         var result = new List<HomeDraft>(top.Count);
+        var cacheEntries = new List<TimelineDraftCacheEntry>(top.Count);
         using (Stage4DraftReader.BeginDecryptBatch())
         {
             for (int index = 0; index < top.Count; index++)
@@ -78,7 +84,7 @@ internal static class HomePageSupport
                     && cacheByPath.TryGetValue(draft.JsonPath, out TimelineDraftCacheEntry? cached)
                     && TimelineDraftCache.MatchesFile(cached, len, ticks))
                 {
-                    result.Add(CreateFromCacheEntry(cached with
+                    TimelineDraftCacheEntry refreshed = cached with
                     {
                         Title = draft.Title,
                         ProjectPath = draft.ProjectPath,
@@ -87,16 +93,40 @@ internal static class HomePageSupport
                         Subtitle = draft.Subtitle,
                         IsSubTimeline = draft.IsSubTimeline,
                         Modified = draft.Modified
-                    }));
+                    };
+                    result.Add(CreateFromCacheEntry(refreshed));
+                    cacheEntries.Add(refreshed);
                     continue;
                 }
 
-                // 首页卡片只展示第 1 条草稿的时长/帧率/轨道摘要；其余 11 条仅用于命令面板快速跳转，
-                // 缓存未命中时不再对未展示条目触发解密，避免首页拉起不必要的工作负载。
-                if (index == 0) result.Add(ReadDraft(draft));
-                else result.Add(new HomeDraft(draft, "剪映草稿转达芬奇 XML", 0, []));
+                // 首页卡片只解析第 1 条草稿；其余条目保存轻量占位，时间线页后台再补全。
+                if (index == 0)
+                {
+                    try
+                    {
+                        Stage4DraftDisplay display = Stage4DraftDisplay.Create(draft);
+                        cacheEntries.Add(display.ToCacheEntry());
+                        result.Add(CreateFromDisplay(display));
+                    }
+                    catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException
+                        or JsonException or ArgumentException or InvalidOperationException)
+                    {
+                        result.Add(ReadDraft(draft));
+                        cacheEntries.Add(TimelineDraftCache.BuildPlaceholder(draft,
+                            TimelineDraftCache.TryStat(draft.JsonPath, out long failedLength, out long failedTicks) ? failedLength : -1,
+                            failedTicks, Stage4DraftDisplay.FindCover(draft), error.Message));
+                    }
+                }
+                else
+                {
+                    result.Add(new HomeDraft(draft, "剪映草稿转达芬奇 XML", 0, []));
+                    cacheEntries.Add(TimelineDraftCache.BuildPlaceholder(draft,
+                        TimelineDraftCache.TryStat(draft.JsonPath, out long placeholderLength, out long placeholderTicks) ? placeholderLength : -1,
+                        placeholderTicks, Stage4DraftDisplay.FindCover(draft)));
+                }
             }
         }
+        cache.SaveForRoot(TimelineDraftCache.NormalizeRootsKey(roots), cacheEntries);
         return result.ToArray();
     }
 
@@ -117,22 +147,12 @@ internal static class HomePageSupport
         return string.IsNullOrWhiteSpace(fallback) ? Array.Empty<string>() : new[] { fallback };
     }
 
-    private static bool AreRootDirectoriesUnchanged(IReadOnlyList<string> roots, DateTimeOffset scannedAt)
+    private static bool AreRootDirectoriesUnchanged(IReadOnlyList<string> roots, DateTimeOffset scannedAt,
+        IReadOnlyList<TimelineDirectoryStamp>? directoryStamps)
     {
-        DateTime thresholdUtc = scannedAt.UtcDateTime;
-        foreach (string root in roots)
-        {
-            try
-            {
-                if (!Directory.Exists(root)) return false;
-                if (Directory.GetLastWriteTimeUtc(root) > thresholdUtc) return false;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                return false;
-            }
-        }
-        return true;
+        try { return TimelineDraftCache.AreDirectoriesUnchanged(roots, scannedAt, directoryStamps); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { return false; }
     }
 
     private static bool AreCachedEntriesStillCurrent(IReadOnlyList<TimelineDraftCacheEntry> entries)
@@ -172,7 +192,32 @@ internal static class HomePageSupport
         string detail = duration > 0 ? TimeSpan.FromSeconds(duration).ToString(@"hh\:mm\:ss") : "时长未知";
         detail += entry.Fps > 0 ? $" · {entry.Fps:0.##} FPS" : " · 帧率未知";
         if (entry.Decrypted) detail += " · 已解密";
-        return new HomeDraft(draft, detail, duration, [], entry.ThumbnailPath);
+        HomeSegment[] segments = entry.Segments is { Count: > 0 }
+            ? entry.Segments.Where(segment => segment.Row is >= 0 and < 3 && segment.DurationMicroseconds > 0)
+                .Take(192)
+                .Select(segment => new HomeSegment(segment.Row,
+                    segment.StartMicroseconds / 1_000_000.0,
+                    segment.DurationMicroseconds / 1_000_000.0))
+                .ToArray()
+            : [];
+        return new HomeDraft(draft, detail, duration, segments, entry.ThumbnailPath);
+    }
+
+    private static HomeDraft CreateFromDisplay(Stage4DraftDisplay display)
+    {
+        if (display.HasError)
+            return new HomeDraft(display, display.ErrorMessage + " · 点击打开", 0, [], display.Thumbnail);
+        double duration = display.DurationSeconds;
+        string detail = duration > 0 ? TimeSpan.FromSeconds(duration).ToString(@"hh\:mm\:ss") : "时长未知";
+        double fps = display.Timeline.Fps;
+        detail += fps > 0 ? $" · {fps:0.##} FPS" : " · 帧率未知";
+        if (display.Timeline.Note.Length > 0) detail += " · 已解密";
+        HomeSegment[] segments = TimelineDraftCache.BuildSegments(display.Timeline)
+            .Select(segment => new HomeSegment(segment.Row,
+                segment.StartMicroseconds / 1_000_000.0,
+                segment.DurationMicroseconds / 1_000_000.0))
+            .ToArray();
+        return new HomeDraft(display, detail, duration, segments, display.Thumbnail);
     }
     /// <summary>首页卡片读取单条草稿。internal 是为了让自测工程能对它做真实运行时验证。</summary>
     internal static HomeDraft ReadDraft(DraftEntry draft)

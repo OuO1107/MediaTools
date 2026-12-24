@@ -376,6 +376,12 @@ namespace MediaTools.Modules.Sorter
         public string? SourceSha256 { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public long? SourceLength { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? OriginalRotation { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? TargetRotation { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? OriginalMatrixHex { get; set; }
     }
 
     internal sealed record SortFileIdentity(long Length, string Sha256);
@@ -651,27 +657,39 @@ namespace MediaTools.Modules.Sorter
                     JsonElement item = index < snapshotCount ? snapshot[index] : JsonSerializer.SerializeToElement(manifest.Entries[index]);
                     bool transformed = schema >= 2 && item.TryGetProperty("SourceSha256", out _);
                     bool renamed = schema >= 3 && item.TryGetProperty("RenameId", out _);
-                    if (renamed)
+                    bool rotated = item.TryGetProperty("OriginalRotation", out _);
+                    if (rotated)
+                        RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState",
+                            "SourceSha256", "SourceLength", "OriginalRotation", "TargetRotation", "OriginalMatrixHex");
+                    else if (renamed)
                         RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState", "RenameId");
-                    else if (transformed)
+                    else if (transformed && item.GetProperty("Kind").GetString() == "Copy")
                         RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState", "SourceSha256", "SourceLength");
                     else RequireProperties(item, "Id", "Kind", "Source", "Target", "Sha256", "Length", "State", "UndoState");
                     SortManifestEntry entry = manifest.Entries[index++];
-                    if (entry == null || entry.Id != index || !IsOneOf(entry.Kind, "Copy", "Archive", "Delete")
+                    if (entry == null || entry.Id != index || !IsOneOf(entry.Kind, "Copy", "Archive", "Delete", "Rotate")
                         || entry.Length < 0 || (renamed
                             ? entry.Kind != "Archive" || entry.Sha256 != "" || entry.RenameId?.Length != 56 || !IsLowerHex(entry.RenameId)
                             : entry.Sha256 == null || entry.Sha256.Length != 64 || !IsLowerHex(entry.Sha256))
                         || !IsOneOf(entry.State, "Pending", "Applied", "NotApplied")
                         || !IsOneOf(entry.UndoState, "None", "Pending", "Applied"))
                         throw new IOException("操作记录损坏，第 " + index + " 项。");
-                    if (transformed && (entry.Kind != "Copy" || entry.SourceLength is null or < 0
+                    if (rotated && (entry.Kind != "Rotate" || entry.SourceLength is null or < 0
+                        || entry.SourceSha256 == null || entry.SourceSha256.Length != 64 || !IsLowerHex(entry.SourceSha256)))
+                        throw new IOException("旋转修正的原件指纹损坏。");
+                    if (entry.Kind == "Rotate" && (!rotated || entry.OriginalRotation is not (0 or 90 or 180 or 270)
+                        || entry.TargetRotation is not (0 or 90 or 180 or 270)
+                        || entry.OriginalMatrixHex is not { Length: 72 } || !IsLowerHex(entry.OriginalMatrixHex)))
+                        throw new IOException("旋转修正角度损坏。");
+                    if (transformed && !rotated && (entry.Kind != "Copy" || entry.SourceLength is null or < 0
                         || entry.SourceSha256 == null || entry.SourceSha256.Length != 64 || !IsLowerHex(entry.SourceSha256)))
                         throw new IOException("修正副本的原件指纹损坏。");
                     entry.Source = CheckPath(manifest.Root, entry.Source);
                     entry.Target = CheckPath(manifest.Root, entry.Target);
                     filePaths.Add(entry.Source);
                     filePaths.Add(entry.Target);
-                    if (SamePath(entry.Source, entry.Target)) throw new IOException("记录的源与目标相同。");
+                    if (SamePath(entry.Source, entry.Target) && entry.Kind != "Rotate") throw new IOException("记录的源与目标相同。");
+                    if (entry.Kind == "Rotate" && !SamePath(entry.Source, entry.Target)) throw new IOException("旋转修正的源与目标必须相同。");
                     if (entry.State != "Applied" && entry.UndoState != "None") throw new IOException("未执行动作不能已撤销。");
                     if (entry.UndoState != "None" && !IsOneOf(manifest.State, "Undoing", "Undone", "UndoStopped"))
                         throw new IOException("批次与撤销状态矛盾。");

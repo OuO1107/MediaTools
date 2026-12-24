@@ -113,6 +113,48 @@ public sealed class OnnxOrientationClassifier : IDisposable
 #endif
     }
 
+    /// <summary>只查运行库文件位置，不 NativeLibrary.Load；供设置页 GPU 探测避免常驻推理内存。</summary>
+    public static bool TryFindFrameworkRuntimeFile(out string? path)
+    {
+        path = null;
+        if (OperatingSystem.IsWindows())
+        {
+            string basePath = Path.Combine(AppContext.BaseDirectory, "onnxruntime.dll");
+            if (File.Exists(basePath)) { path = basePath; return true; }
+            string nativePath = Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", "onnxruntime.dll");
+            if (File.Exists(nativePath)) { path = nativePath; return true; }
+        }
+#if !MEDIATOOLS_BUNDLED_MEDIA
+        try
+        {
+            string? configured;
+            lock (RuntimePathSync) configured = _configuredRuntimePath;
+            if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
+            {
+                path = Path.GetFullPath(configured);
+                return true;
+            }
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            var runtime = process.Modules.Cast<System.Diagnostics.ProcessModule>().FirstOrDefault(module =>
+                module.ModuleName.Equals("onnxruntime.dll", StringComparison.OrdinalIgnoreCase));
+            if (runtime is not null && File.Exists(runtime.FileName))
+            {
+                path = runtime.FileName;
+                return true;
+            }
+            var xaml = process.Modules.Cast<System.Diagnostics.ProcessModule>().FirstOrDefault(module =>
+                module.ModuleName.Equals("Microsoft.UI.Xaml.dll", StringComparison.OrdinalIgnoreCase));
+            if (xaml is not null)
+            {
+                string frameworkPath = Path.Combine(Path.GetDirectoryName(xaml.FileName)!, "onnxruntime.dll");
+                if (File.Exists(frameworkPath)) { path = frameworkPath; return true; }
+            }
+        }
+        catch (Exception) { }
+#endif
+        return false;
+    }
+
     public static (int DeviceId, string AdapterName) SelectBestDirectMlAdapter()
     {
         int bestId = 0;

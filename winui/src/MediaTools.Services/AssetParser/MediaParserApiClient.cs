@@ -27,23 +27,29 @@ public sealed class MediaParserApiClient : IDisposable
     private const int MaxTransientAttempts = 3;
     private static readonly TimeSpan ParseAttemptTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan LoginAttemptTimeout = TimeSpan.FromSeconds(25);
+    private static readonly TimeSpan DefaultParseTimeout = TimeSpan.FromSeconds(10);
     private readonly IParserAuthStore _authStore;
     private readonly HttpClient _httpClient;
     private readonly bool _ownsClient;
     private readonly Uri _baseAddress;
     private readonly Uri? _imageFallbackAddress;
+    private readonly TimeSpan _parseTimeout;
     private readonly SemaphoreSlim _parseGate = new(1, 1);
 
     /// <summary>当前解析服务对应的网站主页地址（用于登录弹框一键跳转系统浏览器）。</summary>
     public Uri HomePageUri => new(_baseAddress, "/");
+    public TimeSpan ParseTimeout => _parseTimeout;
 
-    public MediaParserApiClient(IParserAuthStore authStore, HttpClient? httpClient = null, Uri? baseAddress = null, Uri? imageFallbackAddress = null)
+    public MediaParserApiClient(IParserAuthStore authStore, HttpClient? httpClient = null, Uri? baseAddress = null,
+        Uri? imageFallbackAddress = null, TimeSpan? parseTimeout = null)
     {
         _authStore = authStore ?? throw new ArgumentNullException(nameof(authStore));
         _httpClient = httpClient ?? CreatePooledHttpClient();
         _ownsClient = httpClient is null;
         _baseAddress = baseAddress ?? DefaultBaseAddress;
         _imageFallbackAddress = imageFallbackAddress;
+        _parseTimeout = parseTimeout ?? DefaultParseTimeout;
+        if (_parseTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(parseTimeout));
         if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
     }
@@ -68,6 +74,20 @@ public sealed class MediaParserApiClient : IDisposable
             || (sourceUri.Scheme != Uri.UriSchemeHttp && sourceUri.Scheme != Uri.UriSchemeHttps))
             throw new ParserApiException("请输入以 http:// 或 https:// 开头的有效链接。");
 
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(_parseTimeout);
+        try
+        {
+            return await ParseWithinDeadlineAsync(normalized, deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new ParserApiException($"解析超时（上限 {_parseTimeout.TotalSeconds:0.#} 秒），请更换链接后重试。");
+        }
+    }
+
+    private async Task<ParserParseResult> ParseWithinDeadlineAsync(string normalized, CancellationToken cancellationToken)
+    {
         await _parseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

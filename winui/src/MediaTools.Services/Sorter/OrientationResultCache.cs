@@ -28,7 +28,10 @@ public sealed record OrientationCacheEntry(
     int FramesUsed,
     string Category,
     string OrientationSource,
-    string Error);
+    string Error,
+    bool ThreeFramesAgree = false,
+    bool RequiresRotationFix = false,
+    int TargetRotation = 0);
 
 public sealed record OrientationCacheData(List<OrientationCacheEntry> Entries);
 
@@ -40,8 +43,8 @@ public sealed record OrientationCacheData(List<OrientationCacheEntry> Entries);
 public sealed class OrientationResultCache
 {
     public const string FileName = "orientation-results-cache.json";
-    public const int CurrentSchemaVersion = 1;
-    public const string PolicyVersion = "accurate_v3";
+    public const int CurrentSchemaVersion = 2;
+    public const string PolicyVersion = "accurate_v4";
     private const int MaxEntries = 20000;
 
     private readonly object _gate = new();

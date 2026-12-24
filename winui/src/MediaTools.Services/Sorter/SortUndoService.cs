@@ -18,6 +18,8 @@ namespace MediaTools.Modules.Sorter
         public int RestoredCount { get; set; }
         /// <summary>因原位置冲突、目标缺失等逐项跳过的数量（不覆盖、不删除）。</summary>
         public int SkippedCount { get; set; }
+        /// <summary>本次撤销同步还原的容器旋转标记数。</summary>
+        public int RotationRestoredCount { get; set; }
         public List<string> SkippedItems { get; set; } = new List<string>();
         public string ManifestPath { get; set; } = string.Empty;
     }
@@ -98,7 +100,15 @@ namespace MediaTools.Modules.Sorter
                     }
                     // 写 Pending 也有时间窗口，文件动作前再核对一次。
                     CheckStep(manifest, entry);
-                    if (entry.Kind == "Archive")
+                    if (entry.Kind == "Rotate")
+                    {
+                        IsoBmffRotationEdit edit = RequireRotationUndo(entry);
+                        IsoBmffRotationWriter.Apply(entry.Source, edit);
+                        retryCandidate = 0;
+                        result.RotationRestoredCount++;
+                        SortManifestStore.RequireSourceIdentity(entry.Source, entry);
+                    }
+                    else if (entry.Kind == "Archive")
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(entry.Source)
                             ?? throw new IOException("原件路径缺少父目录：" + entry.Source));
@@ -142,6 +152,8 @@ namespace MediaTools.Modules.Sorter
                 SortActionJournal.Finish(manifestPath, manifest);
                 result.Success = true;
                 result.Message = "撤销完成：本次恢复 " + result.RestoredCount + " 个原件，确认 " + confirmed + " 项逆操作。";
+                if (result.RotationRestoredCount > 0)
+                    result.Message += "已还原 " + result.RotationRestoredCount + " 个文件的原始旋转标记。";
                 if (manifest.Entries.Exists(e => e.RenameId != null && e.State == "Applied"))
                     result.Message += "快速同卷移动只恢复位置，不校验文件内容。";
             }
@@ -243,6 +255,12 @@ namespace MediaTools.Modules.Sorter
         {
             SortManifestStore.CheckPath(manifest.Root, entry.Source);
             SortManifestStore.CheckPath(manifest.Root, entry.Target);
+            if (entry.Kind == "Rotate")
+            {
+                SortManifestStore.RequireIdentity(entry.Source, entry);
+                _ = RequireRotationUndo(entry);
+                return;
+            }
             SortManifestStore.RequireIdentity(entry.Target, entry);
             if (entry.Kind == "Copy") SortManifestStore.RequireSourceIdentity(entry.Source, entry);
             else SortManifestStore.RequireAbsent(entry.Source);
@@ -261,6 +279,17 @@ namespace MediaTools.Modules.Sorter
                 string target = SortManifestStore.CheckPath(manifest.Root, entry.Target);
                 if (MediaTools.Core.AppPaths.IsTestIsolationEnabled && File.Exists(target))
                     OrientationFileSafety.RequireIndependentFile(target);
+                if (entry.Kind == "Rotate")
+                {
+                    RequireVirtualIdentity(ReadVirtual(state, source), source, entry);
+                    if (entry.SourceLength is null || entry.SourceSha256 is null
+                        || entry.OriginalRotation is not (0 or 90 or 180 or 270)
+                        || entry.TargetRotation is not (0 or 90 or 180 or 270)
+                        || entry.OriginalMatrixHex is not { Length: 72 })
+                        throw new IOException("旋转修正记录不完整：" + source);
+                    state[source] = new SortFileIdentity(entry.SourceLength!.Value, entry.SourceSha256!);
+                    continue;
+                }
                 if (entry.Kind != "Delete" && (!state.ContainsKey(target) || File.Exists(target)))
                     OrientationFileSafety.CheckRemovalAccess(target, deleting: entry.Kind == "Copy");
                 if (entry.RenameId != null)
@@ -300,6 +329,30 @@ namespace MediaTools.Modules.Sorter
 
         private static void RequireVirtualIdentity(SortFileIdentity? actual, string path, SortManifestEntry entry)
             => RequireVirtualIdentity(actual, path, entry.Length, entry.Sha256);
+
+        private static IsoBmffRotationEdit RequireRotationUndo(SortManifestEntry entry)
+        {
+            if (entry.SourceLength is null || entry.SourceSha256 is null
+                || entry.OriginalRotation is not (0 or 90 or 180 or 270)
+                || entry.TargetRotation is not (0 or 90 or 180 or 270)
+                || entry.OriginalMatrixHex is not { Length: 72 })
+                throw new IOException("旋转修正记录不完整：" + entry.Source);
+            byte[] originalMatrix;
+            try { originalMatrix = Convert.FromHexString(entry.OriginalMatrixHex); }
+            catch (FormatException) { throw new IOException("旋转矩阵记录损坏：" + entry.Source); }
+            if (originalMatrix.Length != 36
+                || !IsoBmffRotationWriter.TryPrepareExact(entry.Source, originalMatrix, out IsoBmffRotationEdit? edit)
+                || edit is null || edit.OriginalRotation != entry.TargetRotation.Value
+                || edit.TargetRotation != entry.OriginalRotation.Value)
+                throw new IOException("当前旋转标记与待还原记录不一致：" + entry.Source);
+            var (before, after) = IsoBmffRotationWriter.ComputeIdentities(entry.Source, edit);
+            if (before.Length != entry.Length
+                || !string.Equals(before.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase)
+                || after.Length != entry.SourceLength.Value
+                || !string.Equals(after.Sha256, entry.SourceSha256, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("旋转还原前后文件指纹与记录不一致：" + entry.Source);
+            return edit;
+        }
 
         private static void RequireVirtualIdentity(SortFileIdentity? actual, string path, long length, string sha256)
         {

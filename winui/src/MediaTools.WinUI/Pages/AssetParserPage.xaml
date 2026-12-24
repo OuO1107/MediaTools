@@ -409,6 +409,7 @@
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBox x:Name="LinksBox"
                          AcceptsReturn="True"
@@ -434,7 +435,17 @@
                         Style="{StaticResource StudioPrimaryButtonStyle}"
                         Click="OnParseClick"
                         AutomationProperties.AutomationId="AssetParserParse" />
-                <Button Grid.Column="3"
+                <Button x:Name="ParseStopButton"
+                        Grid.Column="3"
+                        Content="停止"
+                        MinHeight="40"
+                        Height="40"
+                        Visibility="Collapsed"
+                        Style="{StaticResource StudioCompactButtonStyle}"
+                        Click="OnStopParse"
+                        AutomationProperties.Name="停止解析"
+                        AutomationProperties.AutomationId="AssetParserStopParse" />
+                <Button Grid.Column="4"
                         Content="清空"
                         MinHeight="40"
                         Style="{StaticResource StudioGhostButtonStyle}"

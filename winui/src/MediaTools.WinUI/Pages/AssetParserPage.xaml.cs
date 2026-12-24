@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -46,6 +47,8 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private bool _initialized;
     private string _activeFilter = "全部";
     private string _downloadMode = ModeManual;
+    private CancellationTokenSource? _parseCancellation;
+    private long _parseGeneration;
 
     public AssetParserPage()
     {
@@ -308,14 +311,32 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         _ = ProcessParseQueueAsync();
     }
 
+    private void OnStopParse(object sender, RoutedEventArgs args)
+    {
+        _parseGeneration++;
+        CancellationTokenSource? stopping = _parseCancellation;
+        _parseCancellation = null;
+        try { stopping?.Cancel(); } catch (ObjectDisposedException) { }
+        _coordinator.CancelPending();
+        _coordinator.EndQueue();
+        UpdateParseQueueUi();
+        ShowFeedback("已停止解析，可以直接输入新链接。", InfoBarSeverity.Informational);
+    }
+
     private async Task ProcessParseQueueAsync()
     {
         if (!_coordinator.BeginQueue()) return;
-        QueueProgress.IsActive = true;
+        long generation = ++_parseGeneration;
+        _parseCancellation?.Dispose();
+        var parseCancellation = new CancellationTokenSource();
+        _parseCancellation = parseCancellation;
+        CancellationToken cancellationToken = parseCancellation.Token;
+        UpdateParseQueueUi();
         try
         {
             while (_coordinator.TryDequeue() is { } queued)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 UpdateQueueStatus(queued.Link);
                 var entry = new ParserHistoryEntry
                 {
@@ -327,7 +348,8 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
                 };
                 try
                 {
-                    ParserParseResult result = await _apiClient.ParseAsync(queued.Link);
+                    ParserParseResult result = await _apiClient.ParseAsync(queued.Link, cancellationToken);
+                    if (generation != _parseGeneration || cancellationToken.IsCancellationRequested) return;
                     global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"解析完成，素材数={result.MediaItems.Count}，模式={_downloadMode}。");
                     entry.Title = string.IsNullOrWhiteSpace(result.Title) ? AssetParserQueueCoordinator.GetLinkDisplayName(queued.Link) : result.Title;
                     entry.Text = result.Text;
@@ -345,44 +367,57 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
                 }
                 catch (ParserAuthenticationException error)
                 {
+                    if (generation != _parseGeneration) return;
                     LogParseFailure("登录", error);
                     AddFailedHistory(entry, "登录失败", error.Message);
                 }
                 catch (ParserApiException error)
                 {
+                    if (generation != _parseGeneration) return;
                     LogParseFailure("解析服务", error);
                     AddFailedHistory(entry, "解析失败", error.Message);
                 }
                 catch (HttpRequestException error)
                 {
+                    if (generation != _parseGeneration) return;
                     LogParseFailure("网络", error);
                     AddFailedHistory(entry, "网络异常", "网络异常，请检查连接后点击重新解析。");
                 }
                 catch (OperationCanceledException error)
                 {
+                    if (generation != _parseGeneration || cancellationToken.IsCancellationRequested) return;
                     LogParseFailure("超时或取消", error);
                     AddFailedHistory(entry, "解析失败", "请求超时或已取消，请稍后重试。");
                 }
                 catch (Exception error)
                 {
+                    if (generation != _parseGeneration) return;
                     LogParseFailure("未知", error);
                     AddFailedHistory(entry, "解析失败", "解析暂时失败，请稍后重试。");
                 }
                 finally
                 {
-                    _coordinator.ReleaseLink(queued.Key);
-                    UpdateQueueStatus(null);
+                    if (generation == _parseGeneration)
+                    {
+                        _coordinator.ReleaseLink(queued.Key);
+                        UpdateQueueStatus(null);
+                    }
                 }
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         finally
         {
-            _coordinator.EndQueue();
-            QueueProgress.IsActive = false;
-            UpdateQueueStatus(null);
+            if (generation == _parseGeneration)
+            {
+                _coordinator.EndQueue();
+                if (ReferenceEquals(_parseCancellation, parseCancellation)) _parseCancellation = null;
+                UpdateParseQueueUi();
+            }
+            parseCancellation.Dispose();
         }
 
-        if (_coordinator.PendingCount > 0) _ = ProcessParseQueueAsync();
+        if (generation == _parseGeneration && _coordinator.PendingCount > 0) _ = ProcessParseQueueAsync();
     }
 
     private void AddFailedHistory(ParserHistoryEntry entry, string status, string message)
@@ -1067,6 +1102,18 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         QueueProgress.IsActive = active;
         QueueProgress.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         QueueStatus.Text = _coordinator.FormatQueueStatus(current);
+        if (ParseStopButton is not null)
+            ParseStopButton.Visibility = _coordinator.IsRunning ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateParseQueueUi()
+    {
+        bool active = _coordinator.IsRunning;
+        QueueProgress.IsActive = active;
+        QueueProgress.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        QueueStatus.Text = _coordinator.FormatQueueStatus(null);
+        if (ParseStopButton is not null)
+            ParseStopButton.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateHistorySummary()

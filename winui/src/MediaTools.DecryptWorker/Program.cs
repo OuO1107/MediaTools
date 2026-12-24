@@ -39,6 +39,8 @@ internal static class Program
             {
                 if (command == JianyingDecryptProtocol.CmdQuit) break;
                 if (command != JianyingDecryptProtocol.CmdDecrypt) break;
+                if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_DECRYPT_WORKER_HANG"), "1", StringComparison.Ordinal))
+                    Thread.Sleep(Timeout.Infinite);
                 try
                 {
                     JianyingDecryptAttempt attempt = JianyingDecryptNative.InvokeDecryptDetailed(directory, payload);

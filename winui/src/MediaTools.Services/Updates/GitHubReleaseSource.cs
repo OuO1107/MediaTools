@@ -110,6 +110,7 @@ public sealed class GitHubReleaseSource : IReleaseSource, IDisposable
 
     private static IReadOnlyList<Candidate> ParseAtom(string xml)
     {
+        xml = SanitizeXmlCharacters(xml);
         XDocument document;
         using (var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings
         {
@@ -146,8 +147,47 @@ public sealed class GitHubReleaseSource : IReleaseSource, IDisposable
         text = Regex.Replace(text, @"</(p|div|li|h[1-6]|ul|ol)>", "\n", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         text = Regex.Replace(text, @"<li[^>]*>", "• ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         text = Regex.Replace(text, @"<[^>]+>", string.Empty, RegexOptions.CultureInvariant);
-        text = WebUtility.HtmlDecode(text).Replace("\r\n", "\n").Replace('\r', '\n');
+        text = StripInvalidXmlCharacters(WebUtility.HtmlDecode(text)).Replace("\r\n", "\n").Replace('\r', '\n');
         return string.Join("\n", text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+    }
+
+    private static string SanitizeXmlCharacters(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        string cleaned = StripInvalidXmlCharacters(text);
+        // GitHub 说明偶尔带 &#1; 等 XML 1.0 非法字符引用；单条坏字符不能让整次更新检查失败。
+        return Regex.Replace(cleaned, @"&#(?:[xX][0-9a-fA-F]+|[0-9]+);", match =>
+        {
+            string value = match.Value[2..^1];
+            bool hex = value.StartsWith('x') || value.StartsWith('X');
+            if (!int.TryParse(hex ? value[1..] : value, hex ? NumberStyles.HexNumber : NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int codePoint)) return match.Value;
+            return IsValidXmlCodePoint(codePoint) ? match.Value : string.Empty;
+        });
+    }
+
+    private static string StripInvalidXmlCharacters(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        var builder = new StringBuilder(text.Length);
+        for (int index = 0; index < text.Length; index++)
+        {
+            char current = text[index];
+            if (char.IsHighSurrogate(current) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+            {
+                builder.Append(current).Append(text[++index]);
+                continue;
+            }
+            if (!char.IsSurrogate(current) && IsValidXmlCodePoint(current)) builder.Append(current);
+        }
+        return builder.ToString();
+    }
+
+    private static bool IsValidXmlCodePoint(int value)
+    {
+        if (value is 0x9 or 0xA or 0xD) return true;
+        if (value is < 0x20 or >= 0x7F and <= 0x9F) return false;
+        return value is >= 0x20 and <= 0xD7FF or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF;
     }
 
     private async Task<string> GetTextAsync(Uri uri, string accept, long limit, CancellationToken token)
