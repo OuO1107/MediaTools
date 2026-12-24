@@ -16,6 +16,9 @@ namespace MediaTools.Modules.Sorter
         public string Message { get; set; } = string.Empty;
         /// <summary>本次实际恢复的原件数；不把清理分类副本计为恢复原件。</summary>
         public int RestoredCount { get; set; }
+        /// <summary>因原位置冲突、目标缺失等逐项跳过的数量（不覆盖、不删除）。</summary>
+        public int SkippedCount { get; set; }
+        public List<string> SkippedItems { get; set; } = new List<string>();
         public string ManifestPath { get; set; } = string.Empty;
     }
 
@@ -24,6 +27,8 @@ namespace MediaTools.Modules.Sorter
     {
         public bool CanUndo(string manifestPath, out string reason)
         {
+            if (IsExtensionRecordPath(manifestPath))
+                return ExtensionSortUndo.CanUndo(manifestPath, out reason);
             try
             {
                 SortManifest manifest = SortManifestStore.Load(SortManifestStore.AbsolutePath(manifestPath));
@@ -46,6 +51,8 @@ namespace MediaTools.Modules.Sorter
 
         public SortUndoResult Undo(string? manifestPath, Action<string>? log, Func<bool>? isCancelled)
         {
+            if (IsExtensionRecordPath(manifestPath))
+                return ExtensionSortUndo.Undo(manifestPath, log, isCancelled);
             SortUndoResult result = new SortUndoResult { ManifestPath = manifestPath ?? string.Empty };
             SortManifest? manifest = null;
             FileStream? batchLock = null;
@@ -327,6 +334,14 @@ namespace MediaTools.Modules.Sorter
             }
             if (newest.Length == 0) return string.Empty;
             return Path.Combine(newest, "manifest.json");
+        }
+
+        private static bool IsExtensionRecordPath(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string name = Path.GetFileName(path.Trim());
+            return name.StartsWith("results-", StringComparison.OrdinalIgnoreCase)
+                && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

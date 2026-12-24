@@ -22,6 +22,8 @@ namespace MediaTools.Modules.Sorter
         /// <summary>由委托方在每次后缀移动前核对本批文件归属，抛错则保留该项。</summary>
         public Action<string> BeforeExtensionMove { get; set; }
         public string LastManifestPath { get; private set; } = string.Empty;
+        /// <summary>按后缀整理最近一批可撤销记录的路径（locations/results-*.json）。</summary>
+        public string LastUndoRecordPath { get; private set; } = string.Empty;
         public string LastReportPath { get; private set; } = string.Empty;
         public string LastMarkdownReportPath { get; private set; } = string.Empty;
         /// <summary>最近一次执行是否直接复用事前扫描计划（没有重新枚举或识别）。</summary>
@@ -179,7 +181,7 @@ namespace MediaTools.Modules.Sorter
                 if (onlyFiles != null)
                     foreach (string path in onlyFiles) SortManifestStore.CheckPath(root, path);
             }
-            LastManifestPath = LastReportPath = LastMarkdownReportPath = options.LastManifestPath = string.Empty;
+            LastManifestPath = LastUndoRecordPath = LastReportPath = LastMarkdownReportPath = options.LastManifestPath = string.Empty;
             LastRunReusedPreScan = false;
             lock (_countsGate) _lastLiveCounts = new int[5];
             // 预览只读，不消费事前扫描计划，避免“扫描→预览→开始”被迫重扫。
@@ -353,7 +355,7 @@ namespace MediaTools.Modules.Sorter
             result.Review = result.Outcomes.Count(item => !item.Cancelled && item.Error.Length > 0) + result.EnumerationErrors.Count;
             result.Success = result.Review == 0 && !result.Cancelled;
             string state = result.Cancelled ? "已取消" : result.Success ? "完成" : "未全部完成";
-            result.Message = $"按后缀整理{state}：移动 {result.Copied}，跳过 {result.Skipped}，失败 {result.Review} 项。本批不提供撤销。";
+            result.Message = $"按后缀整理{state}：移动 {result.Copied}，跳过 {result.Skipped}，失败 {result.Review} 项。";
             try { result.LocationRecordPath = ExtensionSortRecord.Save(root, result); }
             catch (Exception error)
             {
@@ -361,6 +363,11 @@ namespace MediaTools.Modules.Sorter
                 result.LocationRecordFailed = true;
                 result.EnumerationErrors.Add("结果记录保存失败：" + error.Message);
                 result.Message += " 结果记录保存失败：" + error.Message;
+            }
+            if (!result.LocationRecordFailed && result.LocationRecordPath.Length > 0)
+            {
+                LastUndoRecordPath = result.LocationRecordPath;
+                if (result.Copied > 0) result.Message += "可在整理结果页一键撤销本批。";
             }
             try { LastReportPath = result.ReportPath = WriteReport(root, result); }
             catch (Exception error)
@@ -804,7 +811,7 @@ namespace MediaTools.Modules.Sorter
                 Cancelled = result.Cancelled,
                 Success = result.Success,
                 Message = result.Message,
-                UndoSupported = false,
+                UndoSupported = !result.LocationRecordFailed && result.Copied > 0 && result.LocationRecordPath.Length > 0,
                 LocationRecordPath = result.LocationRecordPath,
                 UndoManifestPath = string.Empty,
                 Summary = new

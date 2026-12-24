@@ -65,6 +65,7 @@
     <Compile Include="Sorter\SorterService.cs" />
     <Compile Include="Sorter\SortManifestSession.cs" />
     <Compile Include="Sorter\SortUndoService.cs" />
+    <Compile Include="Sorter\ExtensionSortUndo.cs" />
     <Compile Include="Sorter\SorterModels.cs" />
     <Compile Include="Sorter\SortBatchNaming.cs" />
     <Compile Include="Sorter\SorterStatePaths.cs" />

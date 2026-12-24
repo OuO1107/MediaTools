@@ -137,7 +137,68 @@ internal static class StudioOverhaulSelfTest
         Check(moved.Success && moved.Copied == 1 && File.Exists(Path.Combine(sorterRoot, "photo.JPG")), "白名单真实整理不动未选文件");
         Check(moved.MarkdownReportPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
             && File.ReadAllText(moved.MarkdownReportPath).StartsWith("# 素材整理报告", StringComparison.Ordinal), "按后缀整理也生成可读 MD 报告");
+        string extensionRecord = ((ExtensionSortResult)moved).LocationRecordPath;
+        Check(extensionRecord.Length > 0 && File.Exists(extensionRecord), "按后缀整理生成本批位置结果记录");
+        using (JsonDocument record = JsonDocument.Parse(File.ReadAllText(extensionRecord)))
+        {
+            Check(record.RootElement.GetProperty("RecordType").GetString() == "ExtensionSortResult"
+                && record.RootElement.GetProperty("UndoSupported").GetBoolean()
+                && record.RootElement.GetProperty("Entries").GetArrayLength() == 1
+                && record.RootElement.GetProperty("Files").GetArrayLength() >= 1
+                && record.RootElement.GetProperty("Entries")[0].GetProperty("Kind").GetString() == "Archive",
+                "按后缀位置记录复用 locations JSON 结构并声明可撤销");
+        }
+        Check(new SortUndoService().CanUndo(extensionRecord, out string suffixUndoReason) && suffixUndoReason.Length == 0,
+            "按后缀整理完成后即刻可撤销");
+        string movedClipTarget = moved.Files.Single(file => Path.GetFileName(file.Path) == "clip.MOV").TargetPath;
+        SortUndoResult suffixUndone = new SortUndoService().Undo(extensionRecord, _ => { }, () => false);
+        Check(suffixUndone.Success && suffixUndone.RestoredCount == 1 && suffixUndone.SkippedCount == 0
+            && File.Exists(Path.Combine(sorterRoot, "clip.MOV")) && !File.Exists(movedClipTarget)
+            && File.Exists(Path.Combine(sorterRoot, "photo.JPG")), "按后缀撤销把本批移动文件移回原位 " + suffixUndone.Message);
+        Check(!new SortUndoService().CanUndo(extensionRecord, out string suffixDoneReason) && suffixDoneReason.Contains("已经撤销"),
+            "按后缀撤销后重读同一记录识别为已撤销，不重复移动");
+        using (JsonDocument record = JsonDocument.Parse(File.ReadAllText(extensionRecord)))
+        {
+            Check(record.RootElement.GetProperty("State").GetString() == "Undone"
+                && record.RootElement.GetProperty("Entries")[0].GetProperty("UndoState").GetString() == "Applied",
+                "按后缀撤销结果写回同一位置记录，重启后仍可读取");
+        }
         PreserveSortInput(fixture, "suffix");
+        string undoRoot = SortInput(fixture, "suffix-undo");
+        Directory.CreateDirectory(undoRoot);
+        File.WriteAllBytes(Path.Combine(undoRoot, "keep.jpg"), new byte[] { 1, 2, 3 });
+        File.WriteAllBytes(Path.Combine(undoRoot, "clash.jpg"), new byte[] { 4, 5, 6 });
+        File.WriteAllBytes(Path.Combine(undoRoot, "gone.jpg"), new byte[] { 7, 8, 9 });
+        SortResult undoBatch = new SorterService().Run(undoRoot, new SorterOptions { GroupMode = 1 }, null, _ => { }, () => false);
+        string undoRecord = ((ExtensionSortResult)undoBatch).LocationRecordPath;
+        string keepTarget = undoBatch.Files.Single(file => Path.GetFileName(file.Path) == "keep.jpg").TargetPath;
+        string clashTarget = undoBatch.Files.Single(file => Path.GetFileName(file.Path) == "clash.jpg").TargetPath;
+        string goneTarget = undoBatch.Files.Single(file => Path.GetFileName(file.Path) == "gone.jpg").TargetPath;
+        byte[] goneBytes = File.ReadAllBytes(goneTarget);
+        File.Delete(goneTarget);
+        byte[] conflictBytes = { 99, 88, 77, 66 };
+        File.WriteAllBytes(Path.Combine(undoRoot, "clash.jpg"), conflictBytes);
+        SortUndoResult partial = new SortUndoService().Undo(undoRecord, _ => { }, () => false);
+        Check(undoBatch.Success && undoBatch.Copied == 3 && partial.Success && partial.RestoredCount == 1 && partial.SkippedCount == 2
+            && partial.SkippedItems.Count == 2
+            && File.Exists(Path.Combine(undoRoot, "keep.jpg")) && !File.Exists(keepTarget)
+            && File.ReadAllBytes(Path.Combine(undoRoot, "clash.jpg")).SequenceEqual(conflictBytes)
+            && File.Exists(clashTarget) && !File.Exists(goneTarget) && !File.Exists(Path.Combine(undoRoot, "gone.jpg")),
+            "按后缀撤销逐项跳过原位冲突与目标缺失，不覆盖不删除 " + partial.Message);
+        Check(partial.Message.Contains("原位置已有文件") && partial.Message.Contains("已不存在")
+            && partial.Message.Contains("clash.jpg") && partial.Message.Contains("gone.jpg"),
+            "撤销结果逐项报告每条跳过原因");
+        Check(new SortUndoService().CanUndo(undoRecord, out _), "部分跳过保留记录，处理后仍可再次撤销");
+        File.Delete(Path.Combine(undoRoot, "clash.jpg"));
+        File.WriteAllBytes(goneTarget, goneBytes);
+        SortUndoResult retried = new SortUndoService().Undo(undoRecord, _ => { }, () => false);
+        Check(retried.Success && retried.RestoredCount == 2 && retried.SkippedCount == 0
+            && File.ReadAllBytes(Path.Combine(undoRoot, "clash.jpg")).SequenceEqual(new byte[] { 4, 5, 6 })
+            && File.ReadAllBytes(Path.Combine(undoRoot, "gone.jpg")).SequenceEqual(goneBytes)
+            && !File.Exists(clashTarget) && !File.Exists(goneTarget)
+            && !new SortUndoService().CanUndo(undoRecord, out _),
+            "冲突解除后重试撤销补齐剩余文件并标记已撤销");
+        PreserveSortInput(fixture, "suffix-undo");
         string conflictRoot = SortInput(fixture, "261211 - 副本");
         Check(SortBatchNaming.BaseName("261211 - 副本") == "261211", "目标目录复用批次名清理规则");
         string conflictFolder = Isolated ? "SorterInputmp4" : "261211mp4";
@@ -619,6 +680,19 @@ internal static class StudioOverhaulSelfTest
                 && visualsSrc.Contains("AnimatePageTransition(", StringComparison.Ordinal)
                 && !mainWindowSrc.Contains("new EntranceNavigationTransitionInfo()", StringComparison.Ordinal),
                 "首页卡片浅色明亮层次、解析卡标题与全局单源页面过渡已收口");
+
+            // v1.0.105 所有整理模式一键撤销：结果区常驻入口 + 按后缀位置记录可撤销。
+            string sorterXaml = File.ReadAllText(Path.Combine(winui, "Pages", "SorterPage.xaml"));
+            Check(sorterXaml.Contains("x:Name=\"UndoBar\"", StringComparison.Ordinal)
+                && sorterXaml.Contains("x:Name=\"UndoHintText\"", StringComparison.Ordinal)
+                && sorterXaml.Contains("x:Name=\"UndoButton\" Content=\"一键撤销\"", StringComparison.Ordinal)
+                && !sorterXaml.Contains("Visibility=\"Collapsed\" Click=\"OnUndo\"", StringComparison.Ordinal)
+                && sorterCodeSrc.Contains("UndoButton.Visibility = Visibility.Visible", StringComparison.Ordinal)
+                && !sorterCodeSrc.Contains("UndoButton.Visibility = UndoButton.IsEnabled", StringComparison.Ordinal)
+                && sorterXaml.Contains("Content=\"按后缀\"", StringComparison.Ordinal)
+                && sorterXaml.Contains("Content=\"按方向 · 快速\"", StringComparison.Ordinal)
+                && sorterXaml.Contains("Content=\"按方向 · 准确（ONNX）\"", StringComparison.Ordinal),
+                "素材整理结果区常驻一键撤销按钮，三种整理模式共用入口");
         }
     }
 }

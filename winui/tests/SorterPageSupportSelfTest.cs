@@ -123,6 +123,9 @@ internal static class SorterPageSupportSelfTest
         string stopped = SorterPageSupport.DescribeUndo(false, 2, "同名冲突，拒绝覆盖");
         Require(stopped.Contains("恢复原件 2") && stopped.Contains("失败/停止批次 1")
             && stopped.Contains("逐文件失败数未提供") && stopped.Contains("同名冲突"), "不能伪造逐文件失败数或吞掉原因");
+        string partialUndo = SorterPageSupport.DescribeUndo(true, 3, "跳过 2 项", 2);
+        Require(partialUndo.Contains("恢复原件 3") && partialUndo.Contains("跳过 2")
+            && partialUndo.Contains("失败批次 0") && partialUndo.Contains("跳过 2 项"), "逐项跳过撤销数量与原因展示");
 
         var identifyOnly = new SorterFeedback();
         identifyOnly.ReportProgress(new SortProgress { Percent = 100, Message = "识别 62 / 62；会话复用 0" });

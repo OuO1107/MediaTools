@@ -12,7 +12,7 @@ using MediaTools.Services.Ingest;
 
 namespace MediaTools.Modules.Sorter
 {
-    /// <summary>新批次只记录文件调用结果，不是可撤销清单。</summary>
+    /// <summary>按后缀整理的位置结果记录；同时作为可撤销记录（locations/results-*.json）。</summary>
     public sealed class ExtensionSortResult : SortResult
     {
         public string LocationRecordPath { get; internal set; } = string.Empty;
@@ -55,7 +55,7 @@ namespace MediaTools.Modules.Sorter
         {
             string pending = SortManifestStore.CheckStatePath(result.LocationRecordPath);
             string path = Path.Combine(SorterStatePaths.Locations(root), "results-" + Path.GetFileName(pending)["pending-".Length..]);
-            // 保持既有位置投影协议；该记录不能用于撤销。
+            // 复用既有位置结果结构：Entries 里已记录每次移动的源/目标，UndoSupported 声明可撤销。
             var entries = result.Outcomes.SelectMany(item =>
             {
                 var actions = new List<object>();
@@ -65,7 +65,7 @@ namespace MediaTools.Modules.Sorter
             }).ToArray();
             Publish(path, new
             {
-                SchemaVersion = 1, RecordType = "ExtensionSortResult", UndoSupported = false,
+                SchemaVersion = 1, RecordType = "ExtensionSortResult", UndoSupported = true,
                 Root = root, CreatedAt = DateTimeOffset.Now, State = result.Success ? "Completed" : "Interrupted",
                 result.Message, result.Cancelled, Entries = entries, Files = result.Outcomes, Errors = result.EnumerationErrors
             });

@@ -18,7 +18,7 @@ public sealed record SortRecord(string FilePath, string Root, string Message, IR
     /// <summary>记录类型，正常必须是 <c>ExtensionSortResult</c>。</summary>
     public string RecordType { get; init; } = string.Empty;
 
-    /// <summary>是否支持撤销；位置记录恒为 false（它不是可撤销清单）。</summary>
+    /// <summary>是否支持撤销；新版本后缀整理位置记录为 true，并复用同一 JSON 结构撤销。</summary>
     public bool UndoSupported { get; init; }
 }
 
@@ -27,7 +27,8 @@ public sealed record SortRecord(string FilePath, string Root, string Message, IR
 /// 但读目录、校验 RecordType/UndoSupported/Root、逐文件回填，一行 UI 逻辑都没有。
 /// 现在收进服务层，收卡台只做状态赋值。
 ///
-/// <para><b>只读</b>：不写、不改、不注册撤销入口；两个目录都要读（旧素材根内部夹 + 新 sorter-state\locations）。</para>
+/// <para><b>只读</b>：不写、不改；两个目录都要读（旧素材根内部夹 + 新 sorter-state\locations）。
+/// 撤销由 <see cref="MediaTools.Modules.Sorter.SortUndoService"/> 统一处理。</para>
 /// </summary>
 public static class SortRecordReader
 {
@@ -73,8 +74,8 @@ public static class SortRecordReader
         return new SortRecord(path, root, message, files) { RecordType = recordType, UndoSupported = undoSupported };
     }
 
-    /// <summary>记录是否属于这个素材根（同时校验类型与“不可撤销”这两个硬约束）。</summary>
+    /// <summary>记录是否属于这个素材根（校验类型与根目录；新旧撤销标记都接受）。</summary>
     public static bool BelongsTo(SortRecord record, string root)
         => string.Equals(record.RecordType, "ExtensionSortResult", StringComparison.Ordinal)
-            && !record.UndoSupported && Comparer.Equals(record.Root, root);
+            && Comparer.Equals(record.Root, root);
 }

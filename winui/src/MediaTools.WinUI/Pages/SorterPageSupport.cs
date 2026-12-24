@@ -134,8 +134,9 @@ namespace MediaTools.WinUI.Pages
                 + (count > examples.Count ? "\n其余提示请核对服务报告/清单；不是所有文件均已成功处理。" : string.Empty);
         }
 
-        public static string DescribeUndo(bool success, int restored, string message) =>
-            $"恢复原件 {restored}　·　" + (success ? "失败批次 0" : "失败/停止批次 1；逐文件失败数未提供")
+        public static string DescribeUndo(bool success, int restored, string message, int skipped = 0) =>
+            $"恢复原件 {restored}" + (skipped > 0 ? $"　·　跳过 {skipped}" : string.Empty)
+            + "　·　" + (success ? "失败批次 0" : "失败/停止批次 1；逐文件失败数未提供")
             + "\n" + message;
 
         /// <summary>取第一行（失败原因要贴在最显眼处，不能埋进长汇总串里）。</summary>

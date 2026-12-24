@@ -183,7 +183,7 @@ public static class ParseLayoutSelfTest
         string cs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/AssetParserPage.xaml.cs"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.104</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.104");
+        Check(props.Contains("<VersionPrefix>1.0.105</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.105");
         Check(!xaml.Contains("Height=\"116\"", StringComparison.Ordinal), "已移除写死横版封面高度 116");
         Check(!xaml.Contains("UniformToFill", StringComparison.Ordinal), "已移除裁切封面的 UniformToFill");
         Check(xaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal), "封面图片使用 Stretch=Uniform 完整显示不裁切");

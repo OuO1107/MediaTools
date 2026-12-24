@@ -208,6 +208,10 @@ namespace MediaTools.WinUI.Ingest
                 {
                     Remember(root, sorter.LastManifestPath);
                 }
+                else if (!string.IsNullOrWhiteSpace(sorter.LastUndoRecordPath))
+                {
+                    Remember(root, sorter.LastUndoRecordPath);
+                }
                 else if (!options.SortByOrientation && !options.DryRun) Remember(root, string.Empty);
             }
         }, cancellation, "素材整理");

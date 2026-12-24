@@ -59,6 +59,7 @@ namespace MediaTools.WinUI.Pages
         private string _manifestPath;
         private bool _manifestUndone;
         private bool _canUndo;
+        private string _undoReason = string.Empty;
         private int _manifestCheck;
         private bool _selecting;
         private bool _confirming;
@@ -543,7 +544,7 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
-        private void ShowPaths()
+        private void ShowPaths(bool scheduleCheck = true)
         {
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
             {
@@ -562,8 +563,10 @@ namespace MediaTools.WinUI.Pages
             if (!AppPaths.IsTestIsolationEnabled) RootInfoText.Visibility = Visibility.Collapsed;
             ManifestPathText.Text = string.IsNullOrWhiteSpace(_manifestPath) ? "暂无清单" : _manifestPath;
             _canUndo = false;
+            _undoReason = string.IsNullOrWhiteSpace(_manifestPath) ? string.Empty : "正在核对可撤销状态…";
             int check = ++_manifestCheck;
-            if (!_manifestUndone && !string.IsNullOrWhiteSpace(_manifestPath)) _ = CheckUndoAsync(_manifestPath, check);
+            if (scheduleCheck && !_manifestUndone && !string.IsNullOrWhiteSpace(_manifestPath)) _ = CheckUndoAsync(_manifestPath, check);
+            UpdateControls();
         }
 
         private async Task CheckUndoAsync(string path, int check)
@@ -572,6 +575,7 @@ namespace MediaTools.WinUI.Pages
             bool available = await Task.Run(() => new SortUndoService().CanUndo(path, out reason));
             if (check != _manifestCheck || path != _manifestPath || _manifestUndone) return;
             _canUndo = available;
+            _undoReason = reason;
             ManifestLabel.Text = available ? "最近一批整理清单（可撤销）" : reason;
             UpdateControls();
         }
@@ -794,8 +798,22 @@ namespace MediaTools.WinUI.Pages
                     : StatusText.Text;
             }
             if (testIsolation) OpenOutputCheck.IsOn = false;
-            UndoButton.Visibility = UndoButton.IsEnabled
-                ? Visibility.Visible : Visibility.Collapsed;
+            UndoButton.Visibility = Visibility.Visible;
+            if (UndoHintText is not null)
+            {
+                bool busySorting = IsBusy && _viewState is SorterViewState.Running or SorterViewState.Scanning;
+                bool undoing = IsBusy && _viewState == SorterViewState.Undoing;
+                string hint = undoing ? "正在按记录撤销本批整理…"
+                    : busySorting ? "整理完成后可在这里一键撤销本批移动。"
+                    : _manifestUndone ? "最近一批已撤销，无需重复操作。"
+                    : string.IsNullOrWhiteSpace(_manifestPath)
+                        ? (_viewState is SorterViewState.Completed or SorterViewState.Failed or SorterViewState.Stopped or SorterViewState.Undone
+                            ? "本批没有可撤销的整理记录。" : "整理完成后可在这里一键撤销本批移动。")
+                    : _canUndo ? "可撤销最近一批整理：把本批移动的文件移回原位，冲突项跳过并报告，不覆盖、不删除。"
+                    : (_undoReason.Length > 0 ? _undoReason : "当前没有可撤销的整理批次。");
+                UndoHintText.Text = hint;
+                ToolTipService.SetToolTip(UndoButton, hint);
+            }
         }
 
         private async void OnPickFolder(object sender, RoutedEventArgs args)
@@ -1209,7 +1227,9 @@ namespace MediaTools.WinUI.Pages
                         else ManifestLabel.Text = _manifestUndone
                             ? "本次未创建清单；下方旧清单已撤销"
                             : "本次未创建清单；下方若有路径，是上次清单";
-                        ShowPaths();
+                        ShowPaths(scheduleCheck: false);
+                        if (!_manifestUndone && !string.IsNullOrWhiteSpace(_manifestPath))
+                            await CheckUndoAsync(_manifestPath, _manifestCheck);
                         ShowDetails(feedback, reportPath, showDetails, resultDetails);
                         PersistRecentPaths(extensionResult);
                     }
@@ -1251,9 +1271,10 @@ namespace MediaTools.WinUI.Pages
                     Title = "撤销这一批整理？",
                     Content = new TextBlock
                     {
-                        Text = "仅撤销下面清单对应的一批，不是当前所选目录的全部历史。\n"
+                        Text = "仅撤销下面记录对应的一批，不是当前所选目录的全部历史。\n"
+                            + "撤销会把本批移动的文件移回原位。原位置已有文件、目标已不存在等冲突项会逐项跳过并报告，不覆盖、不删除冲突文件。\n"
                             + "快速同卷移动只恢复位置，不校验文件内容。编辑过的文件可能按现有内容移回。\n"
-                            + "准确模式先核验 SHA-256，再恢复原件并清理本批创建的分类副本。遇到冲突或未确认动作会停止。\n\n" + manifest,
+                            + "准确模式先核验 SHA-256，再恢复原件并清理本批创建的分类副本；遇到冲突或未确认动作会停止。\n\n" + manifest,
                         TextWrapping = TextWrapping.Wrap,
                         IsTextSelectionEnabled = true
                     },
@@ -1292,19 +1313,30 @@ namespace MediaTools.WinUI.Pages
                     // 写租约先取消并等待收卡校验释放读流，再调用原撤销算法。
                     SortUndoResult undone = await Task.Run(() => new SortUndoService().Undo(
                         manifest, feedback.Log, () => cancellation.IsCancellationRequested));
-                    _tasks.Remember(_root, manifest, undone.Success);
+                    _tasks.Remember(_root, manifest, undone.Success && undone.SkippedCount == 0);
                     return undone;
                 }, cancellation.Token, "素材整理撤销");
                 SyncSharedManifest();
                 ShowState(result.Success ? SorterViewState.Undone : SorterViewState.Failed);
-                ResultText.Text = SorterPageSupport.DescribeUndo(result.Success, result.RestoredCount, result.Message);
-                if (result.Success)
+                ResultText.Text = SorterPageSupport.DescribeUndo(result.Success, result.RestoredCount, result.Message, result.SkippedCount);
+                if (result.Success && result.SkippedCount == 0)
                 {
                     _manifestUndone = true;
                     ManifestLabel.Text = "此清单已撤销（保留路径供核对，不再作为可撤销索引）";
+                    StatusText.Text = "撤销完成。";
                 }
-                StatusText.Text = result.Success ? "撤销完成。" : "撤销失败或已停止，原因见下方。";
-                ShowDetails(feedback, string.Empty, !result.Success);
+                else if (result.Success)
+                {
+                    _manifestUndone = false;
+                    ManifestLabel.Text = "本批有 " + result.SkippedCount + " 项已跳过，处理后仍可再次撤销";
+                    StatusText.Text = "撤销完成，已跳过冲突项；详见下方。";
+                }
+                else
+                {
+                    _manifestUndone = false;
+                    StatusText.Text = "撤销失败或已停止，原因见下方。";
+                }
+                ShowDetails(feedback, string.Empty, !result.Success || result.SkippedCount > 0);
             }
             catch (Exception error)
             {

@@ -61,7 +61,6 @@
           <Button x:Name="OpenMarkdownReportButton" Content="MD 报告" Style="{StaticResource StudioCompactButtonStyle}" IsEnabled="False" Click="OnOpenMarkdownReport" AutomationProperties.AutomationId="SorterOpenMarkdownReportButton" />
           <Button x:Name="OpenJsonReportButton" Content="JSON 报告" Style="{StaticResource StudioCompactButtonStyle}" IsEnabled="False" Click="OnOpenJsonReport" AutomationProperties.AutomationId="SorterOpenJsonReportButton" />
           <Button x:Name="CopyReportsButton" Content="复制报告" Style="{StaticResource StudioCompactButtonStyle}" IsEnabled="False" Click="OnCopyReports" AutomationProperties.AutomationId="SorterCopyReportsButton" />
-          <Button x:Name="UndoButton" Content="一键撤销" Style="{StaticResource StudioCompactButtonStyle}" Visibility="Collapsed" Click="OnUndo" AutomationProperties.AutomationId="SorterUndoButton" />
         </StackPanel>
       </controls:StudioPageHeader.ActionsContent>
     </controls:StudioPageHeader>
@@ -204,6 +203,13 @@
                 <TextBlock x:Name="RunningStateText" Visibility="Collapsed" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
                 <TextBlock x:Name="ResultText" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                 <TextBlock x:Name="CategoriesText" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
+                <Border x:Name="UndoBar" Margin="0,10,0,0" Padding="10,7" CornerRadius="8" Background="{ThemeResource StudioSurfaceRecessedBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" AutomationProperties.AutomationId="SorterUndoBar">
+                  <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Button x:Name="UndoButton" Content="一键撤销" Style="{StaticResource StudioSecondaryButtonStyle}" Height="32" MinHeight="32" Click="OnUndo" AutomationProperties.AutomationId="SorterUndoButton" />
+                    <TextBlock x:Name="UndoHintText" Grid.Column="1" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" Text="整理完成后可在这里一键撤销本批移动。" AutomationProperties.AutomationId="SorterUndoHint" />
+                  </Grid>
+                </Border>
               </StackPanel>
             </Grid></Border>
             <Border x:Name="ReportsPanel" Grid.Row="1" Visibility="Collapsed" Style="{StaticResource StudioCardBorderStyle}" Padding="16" Margin="0,12,0,0"><StackPanel Spacing="8"><Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="最近一次整理报告" Style="{StaticResource StudioSectionLabelStyle}" /></Grid><TextBlock x:Name="MarkdownReportNameText" Text="尚无 Markdown 整理报告" TextWrapping="Wrap" /><TextBlock x:Name="JsonReportNameText" Text="尚无 JSON 整理报告" TextWrapping="Wrap" /><Expander x:Name="DetailsExpander" Header="服务日志与最近清单" AutomationProperties.AutomationId="SorterDetailsExpander"><StackPanel Spacing="8"><TextBlock x:Name="ManifestLabel" Text="最近清单" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" /><TextBlock x:Name="ManifestPathText" Text="暂无清单" IsTextSelectionEnabled="True" TextWrapping="Wrap" /><ScrollViewer MaxHeight="200"><TextBlock x:Name="DetailsText" IsTextSelectionEnabled="True" TextWrapping="Wrap" /></ScrollViewer></StackPanel></Expander></StackPanel></Border>
