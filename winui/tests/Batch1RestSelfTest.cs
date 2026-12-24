@@ -75,7 +75,7 @@ internal static class Batch1RestSelfTest
             Check(!text.Contains("[LOCAL_PATH]", StringComparison.Ordinal), $"无旧占位符路径：{rel}");
         }
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.109</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.109");
+        Check(props.Contains("<VersionPrefix>1.0.110</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.110");
     }
 
     private static void TestMissingToolsLogic(string repoRoot, string tempRoot)
@@ -197,6 +197,7 @@ internal static class Batch1RestSelfTest
             CustomAccentColor = "#123456",
             OnnxModelPath = Path.Combine(tempRoot, "missing-model.onnx"),
             Sorter = { LastRoot = Path.Combine(tempRoot, "missing-sorter"), LastManifestPath = Path.Combine(tempRoot, "batch.json") },
+            AiAccess = { Enabled = true },
             FormatConvert =
             {
                 OutputDirectory = Path.Combine(tempRoot, "missing-format-convert-out"),
@@ -269,6 +270,7 @@ internal static class Batch1RestSelfTest
 
         var loadedAfterImport = new JsonSettingsStore(destDir).Load();
         Check(loadedAfterImport.ThemeMode == "Dark" && loadedAfterImport.Workspace.RecentLuts.Count == 10, "设置与最近 LUT 正确恢复");
+        Check(loadedAfterImport.AiAccess.Enabled, "AI 访问开关完整随单 JSON 导出导入往返");
         Check(!loadedAfterImport.FormatConvert.OpenOutputFolderAfterConvert
             && loadedAfterImport.FormatConvert.PreferredAudioTarget == "wav"
             && loadedAfterImport.FormatConvert.PreferredVideoTarget == "extract:mp3",

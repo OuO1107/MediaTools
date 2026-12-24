@@ -198,12 +198,17 @@ public sealed partial class SettingsPage
     }
     private void ApplyPageLayout()
     {
-        bool narrow = ActualWidth < 760, wide = ActualWidth >= 1080;
+        UpdateSettingsNavRailLayout();
+        double railWidth = SettingsNavRail is not null && SettingsNavRail.Visibility == Visibility.Visible
+            ? SettingsNavRail.Width
+            : 0;
+        double contentAreaWidth = Math.Max(0, ActualWidth - railWidth);
+        bool narrow = contentAreaWidth < 760, wide = contentAreaWidth >= 1040;
         PageContent.Padding = narrow ? new(14,14,14,24) : wide ? new(28,16,28,32) : new(20,16,20,28);
-        HeaderTimeText.Visibility = ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
+        HeaderTimeText.Visibility = contentAreaWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
         double maxWidth = 800 + PageContent.Padding.Left + PageContent.Padding.Right;
         PageContent.MaxWidth = maxWidth;
-        PageContent.Width = Math.Min(maxWidth, Math.Max(0, ActualWidth - 16));
+        PageContent.Width = Math.Min(maxWidth, Math.Max(0, contentAreaWidth - 16));
     }
     private static void ShowStatusTag(TextBlock status, bool ready)
     {

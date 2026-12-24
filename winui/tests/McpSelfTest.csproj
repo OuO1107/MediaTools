@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
+    <ProjectReference Include="../src/MediaTools.Windows/MediaTools.Windows.csproj" />
+    <Compile Include="../src/MediaTools.WinUI/Mcp/*.cs" Link="Mcp/%(Filename)%(Extension)" />
+    <Compile Include="../src/MediaTools.WinUI/Ingest/*.cs" Link="Ingest/%(Filename)%(Extension)" />
+    <Compile Include="../src/MediaTools.WinUI/Pages/MediaToolStatus.cs" Link="Pages/MediaToolStatus.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Pages/SettingsSectionNavSupport.cs" Link="Pages/SettingsSectionNavSupport.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Settings/WinUiSettings.cs" Link="Settings/WinUiSettings.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Settings/AccentColorSettings.cs" Link="Settings/AccentColorSettings.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Settings/UiFontCatalog.cs" Link="Settings/UiFontCatalog.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Settings/ToolPathSettings.cs" Link="Settings/ToolPathSettings.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Settings/JsonSettingsStore.cs" Link="Settings/JsonSettingsStore.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Settings/SettingsService.cs" Link="Settings/SettingsService.cs" />
+    <Compile Include="McpSelfTest.cs" />
+  </ItemGroup>
+</Project>

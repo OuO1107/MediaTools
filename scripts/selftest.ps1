@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Path $runRoot | Out-Null
 $tests = [ordered]@{
   lut = @("LutResamplerSelfTest", "LutSplitReworkSelfTest")
   layout = @("PhotoLayoutEngineSelfTest", "PhotoLayoutExportSelfTest", "PhotoLayoutModuleSelfTest")
-  misc = @("AssetParserSelfTest", "CoverPersistenceSelfTest", "FormatConvertSelfTest", "TimelineReworkSelfTest", "UpdateServiceSelfTest", "WatermarkLogicSelfTest", "WatermarkWicSelfTest", "BugBatchABackendSelfTest")
+  misc = @("AssetParserSelfTest", "CoverPersistenceSelfTest", "FormatConvertSelfTest", "McpSelfTest", "TimelineReworkSelfTest", "UpdateServiceSelfTest", "WatermarkLogicSelfTest", "WatermarkWicSelfTest", "BugBatchABackendSelfTest")
   shell = @("StudioOverhaulSelfTest", "Stage5BossKeySelfTestRunner/Logic", "Stage5BossKeySelfTestRunner/Controller", "StudioShellSelfTestRunner/StudioShellSelfTest")
 }
 
@@ -75,6 +75,14 @@ try {
         if ($ffmpeg) { $fcArgs += $ffmpeg }
         if ($ffprobe) { $fcArgs += $ffprobe }
         Invoke-Dotnet $test $test $fcArgs
+      }
+      "McpSelfTest" {
+        $ffmpeg = Get-FfmpegPath
+        $ffprobe = (Get-Command ffprobe.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)
+        $mcpArgs = @($root, (New-CasePath "mcp"))
+        if ($ffmpeg) { $mcpArgs += $ffmpeg }
+        if ($ffprobe) { $mcpArgs += $ffprobe }
+        Invoke-Dotnet $test $test $mcpArgs
       }
       "CoverPersistenceSelfTest" { Invoke-CoverPersistence }
       "TimelineReworkSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "tr")) }

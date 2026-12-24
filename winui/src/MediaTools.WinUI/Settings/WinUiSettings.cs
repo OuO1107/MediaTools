@@ -85,6 +85,7 @@ namespace MediaTools.WinUI.Settings
         public UpdateOptions Updates { get; set; } = new UpdateOptions();
         public WatermarkOptions Watermark { get; set; } = new();
         public FormatConvertOptions FormatConvert { get; set; } = new();
+        public AiAccessOptions AiAccess { get; set; } = new();
 
         // 仅可编辑的快照引用初始版本，内部版本不可变，不写入 JSON。
         internal WinUiSettings? Baseline { get; set; }
@@ -149,6 +150,8 @@ namespace MediaTools.WinUI.Settings
             Watermark.Normalize();
             FormatConvert ??= new();
             FormatConvert.Normalize();
+            AiAccess ??= new();
+            AiAccess.Normalize();
             if (Updates.Channel is not ("Stable" or "Prerelease")) Updates.Channel = "Stable";
             Updates.SkippedVersion ??= string.Empty;
         }
@@ -160,6 +163,7 @@ namespace MediaTools.WinUI.Settings
                 Version = Version,
                 Watermark = Watermark?.Copy() ?? new(),
                 FormatConvert = FormatConvert?.Copy() ?? new(),
+                AiAccess = AiAccess?.Copy() ?? new(),
                 LegacyMigration = LegacyMigration?.Copy(),
                 Resolve = new ResolveOptions { DraftRoot = Resolve.DraftRoot, TimecodeMode = Resolve.TimecodeMode,
                     OutputDirectory = Resolve.OutputDirectory, OpenOutputAfterConvert = Resolve.OpenOutputAfterConvert },
@@ -312,5 +316,16 @@ namespace MediaTools.WinUI.Settings
         }
 
         public FormatConvertOptions Copy() => (FormatConvertOptions)MemberwiseClone();
+    }
+
+    public sealed class AiAccessOptions
+    {
+        public bool Enabled { get; set; } = false;
+
+        public void Normalize()
+        {
+        }
+
+        public AiAccessOptions Copy() => (AiAccessOptions)MemberwiseClone();
     }
 }

@@ -120,7 +120,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             {
                 "home" or "home-top" or "home-sidebar" => "home",
                 "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
-                "settings-tools" => "settings",
+                "settings-tools" or "settings-ai" => "settings",
                 "photolayout" => "photolayout",
                 "convert" => "convert",
                 "lut" or "lut-empty" => "lut",
@@ -129,7 +129,13 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 _ => saved.LastPage
             }
             : saved.LastPage;
-        NavigateTo(startupPage, capturePage == "settings-tools" ? "tools" : null);
+        string? navParam = capturePage switch
+        {
+            "settings-tools" => "tools",
+            "settings-ai" => "ai-access",
+            _ => null
+        };
+        NavigateTo(startupPage, navParam);
     }
 
     private void ConfigureBackdrop()
