@@ -119,8 +119,11 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             ? capturePage switch
             {
                 "home" or "home-top" or "home-sidebar" => "home",
+                "ingest" => "ingest",
+                "timeline" => "timeline",
+                "bosskey" => "bosskey",
+                "settings" or "settings-scroll" or "settings-tools" or "settings-ai" => "settings",
                 "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
-                "settings-tools" or "settings-ai" => "settings",
                 "photolayout" => "photolayout",
                 "convert" => "convert",
                 "lut" or "lut-empty" => "lut",
@@ -200,12 +203,207 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         _renderWarmupTimer.Start();
         _renderDiagnostics ??= RenderPipelineDiagnostics.TryStart(this, ShellRoot, ContentFrame);
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_SWEEP_ALL_PAGES"), "1", StringComparison.Ordinal))
+        {
+            _ = RunIsolatedAllPagesSweepAsync();
+        }
+        else if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
             && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH")))
         {
             string? capture = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE");
-            if (capture is "lut" or "lut-empty" or "sorter" or "sorter-scan" or "sorter-flight" or "watermark" or "photolayout" or "convert")
+            if (capture is "ingest" or "timeline" or "bosskey" or "settings" or "settings-scroll" or "lut" or "lut-empty" or "sorter" or "sorter-scan" or "sorter-flight" or "watermark" or "photolayout" or "convert")
                 _ = CaptureIsolatedShellPageAsync(capture);
         }
+    }
+
+    private async System.Threading.Tasks.Task RunIsolatedAllPagesSweepAsync()
+    {
+        var report = new System.Text.StringBuilder();
+        var failures = new List<string>();
+        void Log(string line) => report.AppendLine(line);
+        void Require(bool ok, string desc)
+        {
+            Log((ok ? "PASS: " : "FAIL: ") + desc);
+            if (!ok) failures.Add(desc);
+        }
+
+        try
+        {
+            await System.Threading.Tasks.Task.Delay(350);
+            Require(TitleBarSurface.Background is SolidColorBrush tb && tb.Color.A == 0,
+                "顶栏外框 TitleBarSurface.Background 为透明");
+            Require(BrandCapsule.Background is AcrylicBrush
+                && CenterNavCapsule.Background is AcrylicBrush
+                && WindowCaptionCapsule.Background is AcrylicBrush,
+                "顶栏左中右三段胶囊均为半透明毛玻璃 AcrylicBrush");
+
+            int totalExpanders = 0;
+            foreach (string pageKey in StudioPages.Order)
+            {
+                int prevHandled = _handledNavigationFailure;
+                bool ok = NavigateTo(pageKey);
+                await System.Threading.Tasks.Task.Delay(220);
+                UpdateLayout();
+                Type? expected = PageType(pageKey);
+                bool loaded = ok && ContentFrame.Content?.GetType() == expected && _handledNavigationFailure == prevHandled;
+                Require(loaded, $"打开页面 {pageKey} ({expected?.Name}) 无导航异常");
+
+                if (ContentFrame.Content is FrameworkElement root)
+                {
+                    var expanders = new List<Expander>();
+                    CollectExpanders(root, expanders);
+                    foreach (Expander exp in expanders)
+                    {
+                        totalExpanders++;
+                        bool orig = exp.IsExpanded;
+                        exp.IsExpanded = !orig;
+                        UpdateLayout();
+                        exp.IsExpanded = orig;
+                        UpdateLayout();
+                    }
+                    if (expanders.Count > 0)
+                        Log($"INFO: 页面 {pageKey} 实测 Expander x{expanders.Count} 展开/收起正常");
+
+                    if (root is Pages.HomePage home)
+                    {
+                        var (attached, started, stopped) = home.VerifyAllCardLoopsForTest();
+                        bool motionEnabled = StudioMotion.Enabled;
+                        Require(attached == 9 && stopped == 9 && (!motionEnabled || started == 9),
+                            $"首页九卡动效挂载={attached}/9 循环启动={started}/9(motion={motionEnabled}) 停止归位={stopped}/9");
+                    }
+                }
+            }
+
+            Require(totalExpanders >= 8, $"全应用共实测 {totalExpanders} 处标准 Expander（应 >= 8）");
+
+            // 深浅色切换实测 + 深色下重验含 Expander 页面与毛玻璃顶栏 + 关键视觉截图留证（全程最小化无打扰）
+            string shotsDir = System.IO.Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "shots");
+            System.IO.Directory.CreateDirectory(shotsDir);
+
+            async System.Threading.Tasks.Task SaveShotAsync(string fileName)
+            {
+                await System.Threading.Tasks.Task.Delay(260);
+                UpdateLayout();
+                var bmp = new RenderTargetBitmap();
+                await bmp.RenderAsync(ShellRoot);
+                if (bmp.PixelWidth == 0 || bmp.PixelHeight == 0) return;
+                global::Windows.Storage.Streams.IBuffer pixels = await bmp.GetPixelsAsync();
+                byte[] bytes = new byte[(int)pixels.Length];
+                using (var reader = global::Windows.Storage.Streams.DataReader.FromBuffer(pixels)) reader.ReadBytes(bytes);
+                var folder = await global::Windows.Storage.StorageFolder.GetFolderFromPathAsync(shotsDir);
+                var file = await folder.CreateFileAsync(fileName, global::Windows.Storage.CreationCollisionOption.ReplaceExisting);
+                using var stream = await file.OpenAsync(global::Windows.Storage.FileAccessMode.ReadWrite);
+                var encoder = await global::Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(global::Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, stream);
+                encoder.SetPixelData(global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, global::Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied, (uint)bmp.PixelWidth, (uint)bmp.PixelHeight, 96, 96, bytes);
+                await encoder.FlushAsync();
+                Log($"SHOT: {fileName} ({bmp.PixelWidth}x{bmp.PixelHeight})");
+            }
+
+            // 1) 浅色：首页 + 收卡台（展开 Expander）+ 设置页滚动透顶栏
+            NavigateTo("home");
+            await SaveShotAsync("01-home-light.png");
+
+            NavigateTo("ingest");
+            await System.Threading.Tasks.Task.Delay(180);
+            if (ContentFrame.Content is FrameworkElement ingestRoot && ingestRoot.FindName("MoreOptions") is Expander moreExp)
+                moreExp.IsExpanded = true;
+            await SaveShotAsync("02-ingest-expander-light.png");
+
+            NavigateTo("settings");
+            await System.Threading.Tasks.Task.Delay(220);
+            if (ContentFrame.Content is FrameworkElement setRoot && setRoot.FindName("SettingsScroll") is ScrollViewer setScroll)
+                setScroll.ChangeView(null, 240, null, true);
+            await SaveShotAsync("03-settings-scroll-light.png");
+
+            // 2) 深浅色切换实测 + 深色：首页 + 时间线（展开 Expander）+ 设置页滚动透顶栏
+            foreach (string mode in new[] { "Dark", "Light" })
+            {
+                var snap = Host.Settings.Snapshot;
+                snap.ThemeMode = mode;
+                Host.Settings.Save(snap);
+                Host.ApplyTheme();
+                await System.Threading.Tasks.Task.Delay(220);
+                UpdateLayout();
+                Require(TitleBarSurface.Background is SolidColorBrush tbMode && tbMode.Color.A == 0,
+                    $"切换 {mode} 主题后顶栏外框保持透明");
+                Require(BrandCapsule.Background is AcrylicBrush && CenterNavCapsule.Background is AcrylicBrush && WindowCaptionCapsule.Background is AcrylicBrush,
+                    $"切换 {mode} 主题后三段胶囊保持 AcrylicBrush");
+                int prevFail = _handledNavigationFailure;
+                bool navIngest = NavigateTo("ingest");
+                await System.Threading.Tasks.Task.Delay(180);
+                bool navTimeline = NavigateTo("timeline");
+                await System.Threading.Tasks.Task.Delay(180);
+                Require(navIngest && navTimeline && _handledNavigationFailure == prevFail,
+                    $"{mode} 主题下收卡台与时间线转换均正常打开");
+                if (mode == "Dark")
+                {
+                    if (ContentFrame.Content is FrameworkElement tlRoot && tlRoot.FindName("AdvancedExpander") is Expander tlExp)
+                        tlExp.IsExpanded = true;
+                    await SaveShotAsync("04-timeline-expander-dark.png");
+
+                    NavigateTo("home");
+                    await SaveShotAsync("05-home-dark.png");
+
+                    NavigateTo("settings");
+                    await System.Threading.Tasks.Task.Delay(220);
+                    if (ContentFrame.Content is FrameworkElement setRootDark && setRootDark.FindName("SettingsScroll") is ScrollViewer setScrollDark)
+                        setScrollDark.ChangeView(null, 240, null, true);
+                    await SaveShotAsync("06-settings-scroll-dark.png");
+                }
+            }
+
+            // 3) 窄窗不遮挡验证（640x760 浅色首页顶沿 + 滚动后透顶栏 + 窄窗收起中导航防重叠）
+            ShellRoot.HorizontalAlignment = HorizontalAlignment.Left;
+            ShellRoot.VerticalAlignment = VerticalAlignment.Top;
+            ShellRoot.Width = 640;
+            ShellRoot.Height = 760;
+            NavigateTo("home");
+            await System.Threading.Tasks.Task.Delay(320);
+            UpdateLayout();
+            Require(CenterNavCapsule.Visibility == Visibility.Collapsed,
+                "窄窗 640px 自动收起中间导航胶囊，避免与左右胶囊重叠");
+            if (ContentFrame.Content is FrameworkElement narrowHome && narrowHome.FindName("HomeScroll") is ScrollViewer narrowScroll)
+            {
+                narrowScroll.ChangeView(null, 0, null, true);
+                await SaveShotAsync("07-home-narrow-top-light.png");
+                narrowScroll.ChangeView(null, 240, null, true);
+                await SaveShotAsync("08-home-narrow-scrolled-light.png");
+            }
+            ShellRoot.Width = double.NaN;
+            ShellRoot.Height = double.NaN;
+            ShellRoot.HorizontalAlignment = HorizontalAlignment.Stretch;
+            ShellRoot.VerticalAlignment = VerticalAlignment.Stretch;
+
+            Require(string.IsNullOrEmpty(Host.RuntimeWarning),
+                "全程零 RuntimeWarning" + (string.IsNullOrEmpty(Host.RuntimeWarning) ? string.Empty : "：" + Host.RuntimeWarning));
+            Log(failures.Count == 0 ? "PASS_ALL_11_PAGES" : $"FAIL_ALL_11_PAGES count={failures.Count}");
+            Environment.ExitCode = failures.Count == 0 ? 0 : 1;
+        }
+        catch (Exception error)
+        {
+            Log("EXCEPTION: " + error);
+            Environment.ExitCode = 1;
+        }
+        finally
+        {
+            try
+            {
+                string logPath = System.IO.Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "all-pages-verify.log");
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(logPath)!);
+                System.IO.File.WriteAllText(logPath, report.ToString(), System.Text.Encoding.UTF8);
+            }
+            catch (Exception) { }
+            MediaTools.Core.Logging.AppLog.Flush();
+            CloseForExit();
+        }
+    }
+
+    private static void CollectExpanders(DependencyObject root, List<Expander> target)
+    {
+        if (root is Expander expander) target.Add(expander);
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+            CollectExpanders(VisualTreeHelper.GetChild(root, i), target);
     }
 
     private async System.Threading.Tasks.Task CaptureIsolatedShellPageAsync(string capturePage)
@@ -213,6 +411,12 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         try
         {
             await System.Threading.Tasks.Task.Delay(capturePage == "lut" ? 1600 : 850);
+            if (capturePage == "settings-scroll" && ContentFrame.Content is Pages.SettingsPage settingsPage
+                && settingsPage.FindName("SettingsScroll") is ScrollViewer settingsScroll)
+            {
+                settingsScroll.ChangeView(null, 220, null, true);
+                await System.Threading.Tasks.Task.Delay(350);
+            }
             await Pages.TestScreenshotCapture.CaptureAsync(capturePage);
             if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_EXIT"), "1", StringComparison.Ordinal))
             {

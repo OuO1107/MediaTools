@@ -67,7 +67,7 @@
       </Setter>
     </Style>
   </Page.Resources>
-  <Grid x:Name="Root" Padding="18,12,18,14" RowSpacing="8" RowDefinitions="Auto,Auto,*,Auto" Background="Transparent">
+  <Grid x:Name="Root" Padding="18,68,18,14" RowSpacing="8" RowDefinitions="Auto,Auto,*,Auto" Background="Transparent">
     <controls:StudioPageHeader x:Name="HeaderGrid" Grid.Row="0" Title="照片拼版">
       <controls:StudioPageHeader.SubtitleContent>
         <TextBlock x:Name="CanvasSummary" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap" AutomationProperties.AutomationId="PhotoLayoutSummary" />

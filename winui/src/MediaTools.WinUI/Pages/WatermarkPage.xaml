@@ -13,7 +13,7 @@
     </Style>
   </Page.Resources>
   <ScrollViewer x:Name="PageScroll" SizeChanged="OnPageSize" VerticalScrollBarVisibility="Auto">
-    <Grid x:Name="Workspace" Margin="16,12,16,16" RowSpacing="12" ColumnSpacing="12"
+    <Grid x:Name="Workspace" Margin="16,68,16,16" RowSpacing="12" ColumnSpacing="12"
           ColumnDefinitions="*,324" RowDefinitions="Auto,*,Auto">
       <controls:StudioPageHeader x:Name="HeaderGrid" Grid.ColumnSpan="2" Title="批量水印">
         <controls:StudioPageHeader.SubtitleContent>

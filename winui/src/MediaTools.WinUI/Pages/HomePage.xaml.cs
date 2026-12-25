@@ -125,6 +125,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         _active = false;
         _clock.Stop();
         _status.Stop();
+        StopAllCardLoops(animate: false);
         if (Shell is { } shell) shell.Updates.Changed -= OnUpdateChanged;
         base.OnNavigatedFrom(args);
     }
@@ -530,6 +531,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     {
         if (_cardMotionInstalled) return;
         _cardMotionInstalled = true;
+        Unloaded += (_, _) => StopAllCardLoops(animate: false);
         StudioMotion.AttachHomeTileMotion(SorterTile, SorterArrow, AnimateSorterDecor);
         StudioMotion.AttachHomeTileMotion(IngestTile, IngestArrow, AnimateIngestDecor);
         StudioMotion.AttachHomeTileMotion(PhotoLayoutTile, PhotoLayoutArrow, AnimatePhotoLayoutDecor);
@@ -542,63 +544,6 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
 
         foreach (Button pill in new[] { FlowIngest, FlowSorter, FlowTimeline, FlowLut, FlowWatermark })
             StudioMotion.AttachFlowPillMotion(pill);
-    }
-
-    private void AnimateSorterDecor(bool over)
-    {
-        StudioMotion.SpringScale(SorterReticle, over ? 1.08f : 1f, dampingRatio: 0.74f, periodMs: 38f);
-        StudioMotion.SpringTranslate(SorterLandscapeCard, over ? new Vector3(3f, -2f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
-        StudioMotion.SpringTranslate(SorterPortraitCard, over ? new Vector3(4f, 2f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
-    }
-
-    private void AnimateIngestDecor(bool over)
-    {
-        StudioMotion.SpringTranslate(IngestCardVisual, over ? new Vector3(3f, 0f, 0f) : Vector3.Zero, dampingRatio: 0.76f, periodMs: 42f);
-        StudioMotion.SpringTranslate(IngestBulkPacket, over ? new Vector3(10f, 0f, 0f) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 36f);
-        StudioMotion.SpringTranslate(IngestSmallPacket, over ? new Vector3(7f, 0f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
-    }
-
-    private void AnimatePhotoLayoutDecor(bool over)
-    {
-        StudioMotion.SpringTranslate(PhotoLayoutStack, over ? new Vector3(4f, 0f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
-        StudioMotion.SpringScale(PhotoLayoutHeroCell, over ? 1.05f : 1f, dampingRatio: 0.72f, periodMs: 38f);
-    }
-
-    private void AnimateLutDecor(bool over)
-    {
-        StudioMotion.SpringTranslate(LutColorSignal, over ? new Vector3(4f, -2f, 0f) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 38f);
-        StudioMotion.SpringScale(LutColorSignal, over ? 1.24f : 1f, dampingRatio: 0.72f, periodMs: 38f);
-        StudioMotion.SpringTranslate(LutLightSignal, over ? new Vector3(3f, -3f, 0f) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 40f);
-        StudioMotion.SpringScale(LutLightSignal, over ? 1.24f : 1f, dampingRatio: 0.72f, periodMs: 40f);
-    }
-
-    private void AnimateDraftDecor(bool over)
-    {
-        StudioMotion.SpringTranslate(DraftPlayheadVisual, over ? new Vector3(18f, 0f, 0f) : Vector3.Zero, dampingRatio: 0.76f, periodMs: 44f);
-    }
-
-    private void AnimateWatermarkDecor(bool over)
-    {
-        StudioMotion.SpringScale(WatermarkStamp, over ? 1.18f : 1f, dampingRatio: 0.70f, periodMs: 36f);
-        StudioMotion.SpringTranslate(WatermarkStamp, over ? new Vector3(-2f, -1.5f, 0f) : Vector3.Zero, dampingRatio: 0.72f, periodMs: 38f);
-    }
-
-    private void AnimateConvertDecor(bool over)
-    {
-        StudioMotion.SpringScale(ConvertHubVisual, over ? 1.07f : 1f, dampingRatio: 0.72f, periodMs: 38f);
-        StudioMotion.SpringTranslate(ConvertOutputCard, over ? new Vector3(3f, -1.5f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
-    }
-
-    private void AnimateParserDecor(bool over)
-    {
-        StudioMotion.SpringTranslate(ParserDownloadBadge, over ? new Vector3(0f, 2.5f, 0f) : Vector3.Zero, dampingRatio: 0.70f, periodMs: 36f);
-        StudioMotion.SpringScale(ParserDownloadBadge, over ? 1.08f : 1f, dampingRatio: 0.72f, periodMs: 38f);
-    }
-
-    private void AnimateBossDecor(bool over)
-    {
-        StudioMotion.DoubleTo(BossStealthVisual, "Opacity", over ? 0.42 : 1, 180);
-        StudioMotion.SpringTranslate(BossStealthVisual, over ? new Vector3(3f, -2f, 0f) : Vector3.Zero, dampingRatio: 0.74f, periodMs: 40f);
     }
 
     private void OnCapacitySizeChanged(object sender, SizeChangedEventArgs args) => UpdateCapacity();

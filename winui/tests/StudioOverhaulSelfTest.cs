@@ -815,6 +815,8 @@ internal static class StudioOverhaulSelfTest
                 "首页九卡悬浮动效独立挂载表与构造即挂载防被 Wire 拦截");
             string timelineXamlSrc = File.ReadAllText(Path.Combine(winui, "Pages", "TimelinePage.xaml"));
             Check(tokensXaml.Contains("x:Key=\"StudioExpanderStyle\"", StringComparison.Ordinal)
+                && !tokensXaml.Contains("DefaultExpanderStyle", StringComparison.Ordinal)
+                && !tokensXaml.Contains("<StaticResource x:Key=\"ExpanderHeaderBackground\"", StringComparison.Ordinal)
                 && sorterXaml.Contains("<Expander x:Name=\"AdvancedExpander\" Grid.Row=\"4\" Header=\"高级设置\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"SorterAdvancedExpander\">", StringComparison.Ordinal)
                 && sorterXaml.Contains("x:Name=\"DetailsExpander\" Header=\"服务日志与最近清单\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"SorterDetailsExpander\"", StringComparison.Ordinal)
                 && watermarkXaml.Contains("<Expander x:Name=\"Advanced\" Header=\"输出设置\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"WatermarkOutputSettings\">", StringComparison.Ordinal)

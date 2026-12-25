@@ -84,7 +84,7 @@
       <ColumnDefinition x:Name="NavRailColumn" Width="Auto" />
       <ColumnDefinition Width="*" />
     </Grid.ColumnDefinitions>
-    <Border x:Name="SettingsNavRail" Width="172" Padding="14,18,10,20" BorderThickness="0,0,1,0" BorderBrush="{ThemeResource StudioBorderSubtleBrush}" VerticalAlignment="Stretch" AutomationProperties.AutomationId="SettingsQuickJumpNav">
+    <Border x:Name="SettingsNavRail" Width="172" Padding="14,72,10,20" BorderThickness="0,0,1,0" BorderBrush="{ThemeResource StudioBorderSubtleBrush}" VerticalAlignment="Stretch" AutomationProperties.AutomationId="SettingsQuickJumpNav">
       <StackPanel Spacing="3">
         <TextBlock Text="快捷跳转" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextTertiaryBrush}" Margin="12,0,0,8" />
         <ToggleButton x:Name="SettingsJumpUpdate" Content="应用更新" Tag="update" Click="OnSectionJumpClick" Style="{StaticResource SettingsJumpNavButtonStyle}" AutomationProperties.AutomationId="SettingsJumpUpdate" />
@@ -97,7 +97,7 @@
       </StackPanel>
     </Border>
     <ScrollViewer x:Name="SettingsScroll" Grid.Column="1" ViewChanged="OnSettingsScrollViewChanged" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-      <StackPanel x:Name="PageContent" Padding="24,12,24,24" MaxWidth="900" HorizontalAlignment="Center" Spacing="4">
+      <StackPanel x:Name="PageContent" Padding="24,68,24,24" MaxWidth="900" HorizontalAlignment="Center" Spacing="4">
         <controls:StudioPageHeader x:Name="HeaderGrid" Title="设置" Margin="0,0,0,8">
           <controls:StudioPageHeader.TitleBadgeContent>
             <Border Style="{StaticResource StudioBadgeBorderStyle}" MaxWidth="280" Background="{ThemeResource StudioAccentSubtleBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}">

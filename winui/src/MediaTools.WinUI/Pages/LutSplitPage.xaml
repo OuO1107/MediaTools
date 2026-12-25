@@ -90,7 +90,7 @@
     </Grid.RowDefinitions>
 
     <!-- 顶栏：页标题 + 嵌入式 LUT 快切器（支持拖放、同目录上下切 [ ] 与最近列表）+ 辅助工具 -->
-    <controls:StudioPageHeader x:Name="HeaderGrid" Title="分离 LUT" Margin="28,14,28,12">
+    <controls:StudioPageHeader x:Name="HeaderGrid" Title="分离 LUT" Margin="28,68,28,12">
       <controls:StudioPageHeader.TitleBadgeContent>
         <Border CornerRadius="5" Padding="6,2" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
           <TextBlock x:Name="LutVersionBadgeText" FontSize="11" TextLineBounds="Tight" Foreground="{ThemeResource StudioTextTertiaryBrush}" FontFamily="{StaticResource StudioMonoFontFamily}" AutomationProperties.AutomationId="LutVersionBadge" />

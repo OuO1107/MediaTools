@@ -175,7 +175,7 @@ namespace MediaTools.WinUI.Pages
             double width = args.NewSize.Width;
             bool narrow = width < 760;
             double sidePad = width >= 1080 ? 28 : narrow ? 14 : 20;
-            double topPad = narrow ? 14 : 16;
+            double topPad = 56 + (narrow ? 12 : 14);
             double bottomPad = width >= 1080 ? 22 : narrow ? 20 : 22;
             HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 14);
             PageFeedback.Margin = new Thickness(sidePad, 0, sidePad, 12);

@@ -235,26 +235,29 @@ internal static class FormatConvertSelfTest
 
     private static void TestHomeGridAndTitleBarLayout()
     {
-        // 首页 9 卡等宽等高计算
-        HomeGridMetrics desktop = HomeGridLayout.Compute(1180, 744, hasMissingToolsBanner: false, tileCount: 9);
+        // 首页 9 卡等宽等高计算（主内容铺满窗口顶部 y=0，顶部预留 56px 悬浮顶栏安全区）
+        HomeGridMetrics desktop = HomeGridLayout.Compute(1180, 800, hasMissingToolsBanner: false, tileCount: 9);
         Check(desktop.Columns == 3 && desktop.Rows == 3 && Math.Abs(desktop.ColumnStarWeight - 1.0) < 0.001
+            && desktop.PaddingTop >= HomeGridLayout.TopBarInset + 10
             && desktop.RowHeight >= HomeGridLayout.DesktopMinRowHeight && desktop.RowHeight <= HomeGridLayout.DesktopMaxRowHeight
             && desktop.FitWithoutVerticalScroll,
-            $"桌面 1180x744 首页为 3x3 等宽（1*）等高（{desktop.RowHeight:0}px）且整屏可见");
+            $"桌面 1180x800 首页为 3x3 等宽（1*）等高（{desktop.RowHeight:0}px）、顶留白 {desktop.PaddingTop:0}px 且整屏可见");
 
-        HomeGridMetrics maximized = HomeGridLayout.Compute(1920, 990, hasMissingToolsBanner: false, tileCount: 9);
+        HomeGridMetrics maximized = HomeGridLayout.Compute(1920, 1040, hasMissingToolsBanner: false, tileCount: 9);
         Check(maximized.Columns == 3 && maximized.Rows == 3 && maximized.RowHeight == HomeGridLayout.DesktopMaxRowHeight,
             "1080p 最大化下首页 9 卡等高且上限收敛，无拉长空洞");
 
-        HomeGridMetrics shortWin = HomeGridLayout.Compute(1180, 500, hasMissingToolsBanner: false, tileCount: 9);
+        HomeGridMetrics shortWin = HomeGridLayout.Compute(1180, 560, hasMissingToolsBanner: false, tileCount: 9);
         Check(shortWin.Columns == 3 && shortWin.Rows == 3 && shortWin.RowHeight == HomeGridLayout.DesktopMinRowHeight && !shortWin.FitWithoutVerticalScroll,
             "矮窗口下首页保持等高并开启滚动，卡片不被压扁");
 
         HomeGridMetrics medium = HomeGridLayout.Compute(860, 700, hasMissingToolsBanner: false, tileCount: 9);
         HomeGridMetrics narrow = HomeGridLayout.Compute(580, 700, hasMissingToolsBanner: false, tileCount: 9);
         Check(medium.Columns == 2 && medium.Rows == 5 && Math.Abs(medium.ColumnStarWeight - 1.0) < 0.001
-            && narrow.Columns == 1 && narrow.Rows == 9 && narrow.RowHeight == HomeGridLayout.NarrowRowHeight,
-            "中屏 2 列与窄屏 1 列均保持等宽等高对齐");
+            && medium.PaddingTop >= HomeGridLayout.TopBarInset + 10
+            && narrow.Columns == 1 && narrow.Rows == 9 && narrow.RowHeight == HomeGridLayout.NarrowRowHeight
+            && narrow.PaddingTop >= HomeGridLayout.TopBarInset + 10,
+            "中屏 2 列与窄屏 1 列均保持等宽等高对齐且顶部避开 56px 悬浮顶栏不遮挡上沿");
 
         // 顶部悬浮导航栏防遮挡与非客户区透传区域计算
         TitleBarCenterNavLayout wideNav = TitleBarLayoutCalculator.ComputeCenterNavLayout(1148, 144, 440, 264, sidebarOpen: false);
@@ -299,12 +302,13 @@ internal static class FormatConvertSelfTest
         string cs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/FormatConvertPage.xaml.cs"));
         string homeXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/HomePage.xaml"));
         string homeCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/HomePage.xaml.cs"));
+        string homeMotionCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/HomePage.Motion.cs"));
         string mainXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.xaml"));
         string titleBarCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.TitleBar.cs"));
         string visualsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.Visuals.cs"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.115</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.115");
+        Check(props.Contains("<VersionPrefix>1.0.116</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.116");
         Check(xaml.Contains("FfmpegMissingBanner", StringComparison.Ordinal)
             && xaml.Contains("StudioErrorBrush", StringComparison.Ordinal)
             && cs.Contains("NavigateTo(\"settings\", \"tools\")", StringComparison.Ordinal)
@@ -350,9 +354,20 @@ internal static class FormatConvertSelfTest
             && homeCs.Contains("AnimateSorterDecor", StringComparison.Ordinal)
             && homeCs.Contains("AnimateConvertDecor", StringComparison.Ordinal)
             && homeCs.Contains("AnimateBossDecor", StringComparison.Ordinal)
+            && homeCs.Contains("StopAllCardLoops(", StringComparison.Ordinal)
+            && homeMotionCs.Contains("AnimationIterationBehavior.Forever", StringComparison.Ordinal)
+            && homeMotionCs.Contains("SorterReticle", StringComparison.Ordinal)
+            && homeMotionCs.Contains("IngestMiniLane", StringComparison.Ordinal)
+            && homeMotionCs.Contains("PhotoLayoutBottomRightCell", StringComparison.Ordinal)
+            && homeMotionCs.Contains("LutColorBar", StringComparison.Ordinal)
+            && homeMotionCs.Contains("DraftXmlBadge", StringComparison.Ordinal)
+            && homeMotionCs.Contains("WatermarkGuideLines", StringComparison.Ordinal)
+            && homeMotionCs.Contains("ConvertEqBar6", StringComparison.Ordinal)
+            && homeMotionCs.Contains("ParserDownloadArrow", StringComparison.Ordinal)
+            && homeMotionCs.Contains("BossSignalPulse", StringComparison.Ordinal)
             && visualsCs.Contains("TileShadowMask", StringComparison.Ordinal)
             && visualsCs.Contains("CreateDropShadow()", StringComparison.Ordinal),
-            "首页 9 卡全部配备统一 240x80 细线装饰图舞台、等宽等高网格及悬浮上浮/阴影/微动效");
+            "首页 9 卡全部配备统一 240x80 细线装饰图舞台、等宽等高网格、阻尼上浮阴影及九套各异持续循环悬浮动效");
 
         string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
         string settingsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml.cs"));
@@ -401,9 +416,13 @@ internal static class FormatConvertSelfTest
                || homeCs.Contains("InitializeComponent();\n        InstallCardMotion();", StringComparison.Ordinal)),
             "首页 9 卡悬浮动效使用独立 HomeTileWired 表防 Wire 拦截，并在构造即挂载（保留 v1.0.109 全套阻尼/阴影/箭头/微动效）");
 
-        // 4. 收卡台折叠区统一标准 Expander：更多收卡选项 / 收卡详情，AutomationId 保留且手写显隐移除
+        // 4. 收卡台折叠区统一标准 Expander + 无 DefaultExpanderStyle 缺失键
         _ = System.Xml.Linq.XDocument.Parse(ingestXaml);
+        _ = System.Xml.Linq.XDocument.Parse(tokensXaml);
         Check(tokensXaml.Contains("x:Key=\"StudioExpanderStyle\"", StringComparison.Ordinal)
+            && !tokensXaml.Contains("DefaultExpanderStyle", StringComparison.Ordinal)
+            && tokensXaml.Contains("x:Key=\"StudioTopBarCapsuleBrush\"", StringComparison.Ordinal)
+            && tokensXaml.Contains("<AcrylicBrush x:Key=\"StudioTopBarCapsuleBrush\"", StringComparison.Ordinal)
             && ingestXaml.Contains("<Expander x:Name=\"MoreOptions\" Header=\"更多收卡选项\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"IngestMoreOptions\">", StringComparison.Ordinal)
             && ingestXaml.Contains("<Expander x:Name=\"CompletionDetailsExpander\" Header=\"收卡详情\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"IngestDetailsToggleButton\">", StringComparison.Ordinal)
             && ingestXaml.Contains("x:Name=\"MoreOptionsBody\"", StringComparison.Ordinal)
@@ -448,18 +467,22 @@ internal static class FormatConvertSelfTest
             && !UpdateSchedulePolicy.ShouldShowHomeHint(UpdateState.Error),
             "首页更新提示随可用/下载/待安装状态显隐，无更新不显示");
 
-        // 顶部悬浮导航栏层级、裁切与透传刷新源码契约
+        // 顶部悬浮半透明毛玻璃胶囊导航栏层级、铺满窗口顶部与透传刷新源码契约
         int splitEnd = mainXaml.IndexOf("</SplitView>", StringComparison.Ordinal);
         int titleBarAt = mainXaml.IndexOf("x:Name=\"TitleBarSurface\"", StringComparison.Ordinal);
         Check(splitEnd > 0 && titleBarAt > splitEnd
-            && mainXaml.Contains("x:Name=\"Navigation\" Grid.Row=\"1\" Canvas.ZIndex=\"0\"", StringComparison.Ordinal)
-            && mainXaml.Contains("x:Name=\"TitleBarSurface\" Grid.Row=\"0\" Canvas.ZIndex=\"50\"", StringComparison.Ordinal)
+            && mainXaml.Contains("x:Name=\"Navigation\" Grid.Row=\"0\" Grid.RowSpan=\"2\" Canvas.ZIndex=\"0\"", StringComparison.Ordinal)
+            && mainXaml.Contains("x:Name=\"TitleBarSurface\" Grid.Row=\"0\" Canvas.ZIndex=\"50\" Background=\"Transparent\"", StringComparison.Ordinal)
+            && mainXaml.Contains("x:Name=\"BrandCapsule\" UseLayoutRounding=\"True\" Height=\"40\" Padding=\"6,0,16,0\" CornerRadius=\"20\" Background=\"{ThemeResource StudioTopBarCapsuleBrush}\"", StringComparison.Ordinal)
+            && mainXaml.Contains("x:Name=\"CenterNavCapsule\" UseLayoutRounding=\"True\" Grid.Column=\"1\" Canvas.ZIndex=\"20\" Height=\"40\" Padding=\"4,0\" CornerRadius=\"20\" Background=\"{ThemeResource StudioTopBarCapsuleBrush}\"", StringComparison.Ordinal)
+            && mainXaml.Contains("x:Name=\"WindowCaptionCapsule\" UseLayoutRounding=\"True\" Height=\"40\" Padding=\"4,0\" CornerRadius=\"20\" Background=\"{ThemeResource StudioTopBarCapsuleBrush}\"", StringComparison.Ordinal)
             && mainXaml.Contains("x:Name=\"CommandOverlay\" Grid.RowSpan=\"2\" Canvas.ZIndex=\"100\"", StringComparison.Ordinal)
+            && visualsCs.Contains("TitleBarSurface.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);", StringComparison.Ordinal)
             && visualsCs.Contains("UpdateContentViewportClip()", StringComparison.Ordinal)
             && visualsCs.Contains("CreateInsetClip", StringComparison.Ordinal)
             && titleBarCs.Contains("TitleBarLayoutCalculator.ComputeRegions", StringComparison.Ordinal)
             && titleBarCs.Contains("QueueTitleBarRegionsRefresh(force: true)", StringComparison.Ordinal),
-            "顶部悬浮导航栏位于内容层之上（视觉树顺序+Canvas.ZIndex=50+双重裁切+强制刷新透传区）");
+            "顶部悬浮毛玻璃胶囊导航栏位于全高内容层之上（Grid.RowSpan=2 + Transparent 顶栏底 + AcrylicBrush 胶囊 + Canvas.ZIndex=50 + 强制刷新透传区）");
     }
 
     private static async Task<(string FlacPath, string Mp3Path, string WavPath)> TestRealAudioConversionsAsync(

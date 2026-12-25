@@ -43,7 +43,7 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <controls:StudioPageHeader x:Name="HeaderGrid" Title="收卡台" Margin="28,16,28,14">
+    <controls:StudioPageHeader x:Name="HeaderGrid" Title="收卡台" Margin="28,70,28,14">
       <controls:StudioPageHeader.ActionsContent>
         <StackPanel x:Name="HeaderActions" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button x:Name="LoadManifestButton" Content="读取上次结果" Style="{StaticResource StudioCompactButtonStyle}" Click="OnLoadManifest" AutomationProperties.Name="从应用数据目录读取上次收卡结果" AutomationProperties.AutomationId="IngestLoadManifestButton" />

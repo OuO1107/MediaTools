@@ -55,7 +55,7 @@
 
   <Grid x:Name="SorterRoot" Background="Transparent" AllowDrop="True">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-    <controls:StudioPageHeader x:Name="HeaderGrid" Title="素材整理" Margin="28,16,28,16">
+    <controls:StudioPageHeader x:Name="HeaderGrid" Title="素材整理" Margin="28,70,28,16">
       <controls:StudioPageHeader.ActionsContent>
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button x:Name="OpenMarkdownReportButton" Content="MD 报告" Style="{StaticResource StudioCompactButtonStyle}" IsEnabled="False" Click="OnOpenMarkdownReport" AutomationProperties.AutomationId="SorterOpenMarkdownReportButton" />

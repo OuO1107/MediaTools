@@ -121,29 +121,45 @@
       <SolidColorBrush x:Key="StudioAccentKeycapSideBrush" Color="{ThemeResource SystemAccentColor}" Opacity="1" />
       <SolidColorBrush x:Key="StudioTextOnAccentBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <Color x:Key="StudioAccentGlowColor">Transparent</Color>
-      <!-- 覆盖原生 Expander / Slider 默认 Fluent 灰底 -->
-      <StaticResource x:Key="ExpanderHeaderBackground" ResourceKey="StudioSurfaceInsetBrush" />
-      <StaticResource x:Key="ExpanderHeaderBackgroundPointerOver" ResourceKey="StudioSurfaceControlBrush" />
-      <StaticResource x:Key="ExpanderHeaderBackgroundPressed" ResourceKey="StudioSurfaceRecessedBrush" />
-      <StaticResource x:Key="ExpanderHeaderForeground" ResourceKey="StudioTextPrimaryBrush" />
-      <StaticResource x:Key="ExpanderHeaderForegroundPointerOver" ResourceKey="StudioTextPrimaryBrush" />
-      <StaticResource x:Key="ExpanderHeaderForegroundPressed" ResourceKey="StudioTextPrimaryBrush" />
-      <StaticResource x:Key="ExpanderHeaderDisabledForeground" ResourceKey="StudioTextTertiaryBrush" />
-      <StaticResource x:Key="ExpanderHeaderBorderBrush" ResourceKey="StudioBorderBrush" />
-      <StaticResource x:Key="ExpanderHeaderBorderPointerOverBrush" ResourceKey="StudioBorderStrongBrush" />
-      <StaticResource x:Key="ExpanderHeaderBorderPressedBrush" ResourceKey="StudioBorderStrongBrush" />
-      <StaticResource x:Key="ExpanderHeaderDisabledBorderBrush" ResourceKey="StudioBorderSubtleBrush" />
-      <StaticResource x:Key="ExpanderContentBackground" ResourceKey="StudioSurfaceCardBrush" />
-      <StaticResource x:Key="ExpanderContentBorderBrush" ResourceKey="StudioBorderBrush" />
-      <StaticResource x:Key="ExpanderChevronForeground" ResourceKey="StudioTextSecondaryBrush" />
-      <StaticResource x:Key="ExpanderChevronPointerOverForeground" ResourceKey="StudioTextPrimaryBrush" />
-      <StaticResource x:Key="ExpanderChevronPressedForeground" ResourceKey="StudioTextPrimaryBrush" />
-      <StaticResource x:Key="ExpanderChevronBackground" ResourceKey="StudioSurfaceInsetBrush" />
-      <StaticResource x:Key="ExpanderChevronPointerOverBackground" ResourceKey="StudioSurfaceControlBrush" />
-      <StaticResource x:Key="ExpanderChevronPressedBackground" ResourceKey="StudioSurfaceRecessedBrush" />
-      <StaticResource x:Key="ExpanderChevronBorderBrush" ResourceKey="StudioBorderBrush" />
-      <StaticResource x:Key="ExpanderChevronBorderPointerOverBrush" ResourceKey="StudioBorderStrongBrush" />
-      <StaticResource x:Key="ExpanderChevronBorderPressedBrush" ResourceKey="StudioBorderStrongBrush" />
+      <!-- 悬浮顶栏毛玻璃胶囊（透出下方滚动内容；浅色保持清透白雾不发灰） -->
+      <AcrylicBrush x:Key="StudioTopBarCapsuleBrush" TintColor="#FFFFFFFF" TintOpacity="0.62" TintLuminosityOpacity="0.56" FallbackColor="#D9FFFFFF" />
+      <AcrylicBrush x:Key="StudioTopBarCapsuleHoverBrush" TintColor="#FFFFFFFF" TintOpacity="0.78" TintLuminosityOpacity="0.72" FallbackColor="#EBFFFFFF" />
+      <AcrylicBrush x:Key="StudioTopBarCapsulePressedBrush" TintColor="#FFF1F2F6" TintOpacity="0.84" TintLuminosityOpacity="0.78" FallbackColor="#F0EAEAF0" />
+      <LinearGradientBrush x:Key="StudioTopBarCapsuleBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#2209090B" Offset="0" />
+        <GradientStop Color="#3009090B" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioTopBarCapsuleHoverBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#3009090B" Offset="0" />
+        <GradientStop Color="#4209090B" Offset="1" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="StudioTopBarActivePillBrush" Color="#F2FFFFFF" />
+      <SolidColorBrush x:Key="StudioTopBarActivePillBorderBrush" Color="#2409090B" />
+      <SolidColorBrush x:Key="StudioTopBarCapsuleHoverOverlayBrush" Color="#1209090B" />
+      <SolidColorBrush x:Key="StudioTopBarCapsulePressedOverlayBrush" Color="#1F09090B" />
+      <!-- 覆盖原生 Expander / Slider 默认 Fluent 灰底（使用直接 SolidColorBrush 避免 ThemeDictionary 内 StaticResource 解析隐患） -->
+      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#FFF7F7FA" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#FFEEEFF3" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#FFE9EBEF" />
+      <SolidColorBrush x:Key="ExpanderHeaderForeground" Color="#FF09090B" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundPointerOver" Color="#FF09090B" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundPressed" Color="#FF09090B" />
+      <SolidColorBrush x:Key="ExpanderHeaderDisabledForeground" Color="#FF63636E" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#FFE2E2E8" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderPointerOverBrush" Color="#FFC8C8D2" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderPressedBrush" Color="#FFC8C8D2" />
+      <SolidColorBrush x:Key="ExpanderHeaderDisabledBorderBrush" Color="#FFECECF0" />
+      <SolidColorBrush x:Key="ExpanderContentBackground" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#FFE2E2E8" />
+      <SolidColorBrush x:Key="ExpanderChevronForeground" Color="#FF3F3F46" />
+      <SolidColorBrush x:Key="ExpanderChevronPointerOverForeground" Color="#FF09090B" />
+      <SolidColorBrush x:Key="ExpanderChevronPressedForeground" Color="#FF09090B" />
+      <SolidColorBrush x:Key="ExpanderChevronBackground" Color="#FFF7F7FA" />
+      <SolidColorBrush x:Key="ExpanderChevronPointerOverBackground" Color="#FFEEEFF3" />
+      <SolidColorBrush x:Key="ExpanderChevronPressedBackground" Color="#FFE9EBEF" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrush" Color="#FFE2E2E8" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderPointerOverBrush" Color="#FFC8C8D2" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderPressedBrush" Color="#FFC8C8D2" />
       <SolidColorBrush x:Key="SliderTrackFill" Color="#FFE4E4E7" />
       <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#FFD4D4D8" />
       <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#FFD4D4D8" />
@@ -308,29 +324,45 @@
       <SolidColorBrush x:Key="StudioAccentKeycapSideBrush" Color="{ThemeResource SystemAccentColor}" Opacity="1" />
       <SolidColorBrush x:Key="StudioTextOnAccentBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <Color x:Key="StudioAccentGlowColor">Transparent</Color>
-      <!-- 覆盖原生 Expander / Slider 默认 Fluent 灰底 -->
-      <StaticResource x:Key="ExpanderHeaderBackground" ResourceKey="StudioSurfaceInsetBrush" />
-      <StaticResource x:Key="ExpanderHeaderBackgroundPointerOver" ResourceKey="StudioSurfaceControlBrush" />
-      <StaticResource x:Key="ExpanderHeaderBackgroundPressed" ResourceKey="StudioSurfaceRecessedBrush" />
-      <StaticResource x:Key="ExpanderHeaderForeground" ResourceKey="StudioTextPrimaryBrush" />
-      <StaticResource x:Key="ExpanderHeaderForegroundPointerOver" ResourceKey="StudioTextPrimaryBrush" />
-      <StaticResource x:Key="ExpanderHeaderForegroundPressed" ResourceKey="StudioTextPrimaryBrush" />
-      <StaticResource x:Key="ExpanderHeaderDisabledForeground" ResourceKey="StudioTextTertiaryBrush" />
-      <StaticResource x:Key="ExpanderHeaderBorderBrush" ResourceKey="StudioBorderBrush" />
-      <StaticResource x:Key="ExpanderHeaderBorderPointerOverBrush" ResourceKey="StudioBorderStrongBrush" />
-      <StaticResource x:Key="ExpanderHeaderBorderPressedBrush" ResourceKey="StudioBorderStrongBrush" />
-      <StaticResource x:Key="ExpanderHeaderDisabledBorderBrush" ResourceKey="StudioBorderSubtleBrush" />
-      <StaticResource x:Key="ExpanderContentBackground" ResourceKey="StudioSurfaceCardBrush" />
-      <StaticResource x:Key="ExpanderContentBorderBrush" ResourceKey="StudioBorderBrush" />
-      <StaticResource x:Key="ExpanderChevronForeground" ResourceKey="StudioTextSecondaryBrush" />
-      <StaticResource x:Key="ExpanderChevronPointerOverForeground" ResourceKey="StudioTextPrimaryBrush" />
-      <StaticResource x:Key="ExpanderChevronPressedForeground" ResourceKey="StudioTextPrimaryBrush" />
-      <StaticResource x:Key="ExpanderChevronBackground" ResourceKey="StudioSurfaceInsetBrush" />
-      <StaticResource x:Key="ExpanderChevronPointerOverBackground" ResourceKey="StudioSurfaceControlBrush" />
-      <StaticResource x:Key="ExpanderChevronPressedBackground" ResourceKey="StudioSurfaceRecessedBrush" />
-      <StaticResource x:Key="ExpanderChevronBorderBrush" ResourceKey="StudioBorderBrush" />
-      <StaticResource x:Key="ExpanderChevronBorderPointerOverBrush" ResourceKey="StudioBorderStrongBrush" />
-      <StaticResource x:Key="ExpanderChevronBorderPressedBrush" ResourceKey="StudioBorderStrongBrush" />
+      <!-- 悬浮顶栏毛玻璃胶囊（照参考图深烟熏毛玻璃 + 细亮描边，透出下方滚动内容） -->
+      <AcrylicBrush x:Key="StudioTopBarCapsuleBrush" TintColor="#FF141418" TintOpacity="0.56" TintLuminosityOpacity="0.46" FallbackColor="#CC141418" />
+      <AcrylicBrush x:Key="StudioTopBarCapsuleHoverBrush" TintColor="#FF22222A" TintOpacity="0.68" TintLuminosityOpacity="0.56" FallbackColor="#DE22222A" />
+      <AcrylicBrush x:Key="StudioTopBarCapsulePressedBrush" TintColor="#FF0E0E13" TintOpacity="0.76" TintLuminosityOpacity="0.66" FallbackColor="#E80E0E13" />
+      <LinearGradientBrush x:Key="StudioTopBarCapsuleBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#34FFFFFF" Offset="0" />
+        <GradientStop Color="#1AFFFFFF" Offset="1" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="StudioTopBarCapsuleHoverBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#48FFFFFF" Offset="0" />
+        <GradientStop Color="#24FFFFFF" Offset="1" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="StudioTopBarActivePillBrush" Color="#28FFFFFF" />
+      <SolidColorBrush x:Key="StudioTopBarActivePillBorderBrush" Color="#3CFFFFFF" />
+      <SolidColorBrush x:Key="StudioTopBarCapsuleHoverOverlayBrush" Color="#1CFFFFFF" />
+      <SolidColorBrush x:Key="StudioTopBarCapsulePressedOverlayBrush" Color="#2AFFFFFF" />
+      <!-- 覆盖原生 Expander / Slider 默认 Fluent 灰底（深色实底令牌） -->
+      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#FF191920" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#FF202029" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#FF0E0E13" />
+      <SolidColorBrush x:Key="ExpanderHeaderForeground" Color="#FFFAFAFA" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundPointerOver" Color="#FFFAFAFA" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundPressed" Color="#FFFAFAFA" />
+      <SolidColorBrush x:Key="ExpanderHeaderDisabledForeground" Color="#FF9E9EA9" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#FF24242E" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderPointerOverBrush" Color="#FF363643" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderPressedBrush" Color="#FF363643" />
+      <SolidColorBrush x:Key="ExpanderHeaderDisabledBorderBrush" Color="#FF1B1B20" />
+      <SolidColorBrush x:Key="ExpanderContentBackground" Color="#FF14141A" />
+      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#FF24242E" />
+      <SolidColorBrush x:Key="ExpanderChevronForeground" Color="#FFD4D4D8" />
+      <SolidColorBrush x:Key="ExpanderChevronPointerOverForeground" Color="#FFFAFAFA" />
+      <SolidColorBrush x:Key="ExpanderChevronPressedForeground" Color="#FFFAFAFA" />
+      <SolidColorBrush x:Key="ExpanderChevronBackground" Color="#FF191920" />
+      <SolidColorBrush x:Key="ExpanderChevronPointerOverBackground" Color="#FF202029" />
+      <SolidColorBrush x:Key="ExpanderChevronPressedBackground" Color="#FF0E0E13" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrush" Color="#FF24242E" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderPointerOverBrush" Color="#FF363643" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderPressedBrush" Color="#FF363643" />
       <SolidColorBrush x:Key="SliderTrackFill" Color="#FF27272E" />
       <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#FF32323B" />
       <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#FF32323B" />
@@ -446,6 +478,37 @@
       <SolidColorBrush x:Key="StudioAccentKeycapSideBrush" Color="{ThemeResource SystemColorHighlightColor}" Opacity="1" />
       <SolidColorBrush x:Key="StudioTextOnAccentBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
       <StaticResource x:Key="StudioAccentGlowColor" ResourceKey="SystemColorHighlightColor" />
+      <SolidColorBrush x:Key="StudioTopBarCapsuleBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+      <SolidColorBrush x:Key="StudioTopBarCapsuleHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioTopBarCapsulePressedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioTopBarCapsuleBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StudioTopBarCapsuleHoverBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioTopBarActivePillBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioTopBarActivePillBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioTopBarCapsuleHoverOverlayBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StudioTopBarCapsulePressedOverlayBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="{ThemeResource SystemColorButtonFaceColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderForeground" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundPointerOver" Color="{ThemeResource SystemColorHighlightTextColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderForegroundPressed" Color="{ThemeResource SystemColorHighlightTextColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderDisabledForeground" Color="{ThemeResource SystemColorGrayTextColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderPointerOverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderBorderPressedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="ExpanderHeaderDisabledBorderBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+      <SolidColorBrush x:Key="ExpanderContentBackground" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="ExpanderChevronForeground" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="ExpanderChevronPointerOverForeground" Color="{ThemeResource SystemColorHighlightTextColor}" />
+      <SolidColorBrush x:Key="ExpanderChevronPressedForeground" Color="{ThemeResource SystemColorHighlightTextColor}" />
+      <SolidColorBrush x:Key="ExpanderChevronBackground" Color="{ThemeResource SystemColorButtonFaceColor}" />
+      <SolidColorBrush x:Key="ExpanderChevronPointerOverBackground" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="ExpanderChevronPressedBackground" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderPointerOverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="ExpanderChevronBorderPressedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
       <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
@@ -528,9 +591,10 @@
   <x:Double x:Key="StudioSearchBreakpoint">860</x:Double>
   <x:Double x:Key="StudioPageMediumBreakpoint">1080</x:Double>
   <x:Double x:Key="StudioPageNarrowBreakpoint">760</x:Double>
-  <Thickness x:Key="StudioPagePaddingWide">24,24,24,32</Thickness>
-  <Thickness x:Key="StudioPagePaddingMedium">24,24,24,32</Thickness>
-  <Thickness x:Key="StudioPagePaddingNarrow">16,16,16,24</Thickness>
+  <x:Double x:Key="StudioTopBarClearance">56</x:Double>
+  <Thickness x:Key="StudioPagePaddingWide">24,68,24,32</Thickness>
+  <Thickness x:Key="StudioPagePaddingMedium">24,68,24,32</Thickness>
+  <Thickness x:Key="StudioPagePaddingNarrow">16,66,16,24</Thickness>
   <Thickness x:Key="StudioCardPadding">16</Thickness>
   <Thickness x:Key="StudioSegmentPadding">10,4</Thickness>
   <Thickness x:Key="StudioOptionPadding">10,8</Thickness>
@@ -871,8 +935,9 @@
     </Setter>
   </Style>
 
-  <!-- 统一标准 Expander：入口箭头、边框与悬停反馈统一走 StudioTokens，深浅色自适应 -->
-  <Style x:Key="StudioExpanderStyle" TargetType="Expander" BasedOn="{StaticResource DefaultExpanderStyle}">
+  <!-- 统一标准 Expander：WinUI 3 仅有隐式默认样式，省略 BasedOn 沿用控件原生模板与 StudioTokens 深浅色画刷 -->
+  <Style x:Key="StudioExpanderStyle" TargetType="Expander">
+    <Setter Property="IsTabStop" Value="False" />
     <Setter Property="MinWidth" Value="0" />
     <Setter Property="MinHeight" Value="36" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />

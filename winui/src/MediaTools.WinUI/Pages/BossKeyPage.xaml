@@ -43,24 +43,23 @@
     </DataTemplate>
   </Page.Resources>
   <Grid Padding="0" SizeChanged="OnPageSizeChanged">
-    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-    <controls:StudioPageHeader x:Name="PageHeader" Title="老板键" Margin="28,16,28,16">
-      <controls:StudioPageHeader.ActionsContent>
-        <StackPanel x:Name="HeaderActions" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <ProgressRing x:Name="StartingRing" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
-          <Button x:Name="StopButton" Content="停止并恢复" Click="OnStop" Style="{StaticResource StudioCompactButtonStyle}" Visibility="Collapsed" AutomationProperties.AutomationId="BossKeyStopButton" />
-          <Button x:Name="RestoreButton" Content="恢复本次隐藏" Click="OnRestore" Style="{StaticResource StudioCompactButtonStyle}" Visibility="Collapsed" AutomationProperties.AutomationId="BossKeyRestoreButton" />
-          <Button x:Name="StartButton" Content="启动守护（需授权）" Click="OnStart" Style="{StaticResource StudioPrimaryButtonStyle}" Height="28" MinHeight="28" MinWidth="0" Padding="12,0" FontSize="12.5" CornerRadius="7" AutomationProperties.AutomationId="BossKeyStartButton" />
-          <Button x:Name="HeaderStatusPill" Style="{StaticResource StudioCompactButtonStyle}" Height="28" MinHeight="28" Padding="10,0" Click="OnStatusDetailsTapped" AutomationProperties.Name="守护状态与热键详情" AutomationProperties.AutomationId="BossKeyHeaderStatusPill"><StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Ellipse x:Name="HeaderStatusDot" Width="6" Height="6" Fill="{ThemeResource StudioTextSecondaryBrush}" /><TextBlock x:Name="HeaderStatus" Text="未启动" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="12" /></StackPanel><FlyoutBase.AttachedFlyout><Flyout x:Name="DetailsFlyout"><StackPanel Width="320" Spacing="8">
-            <InfoBar x:Name="ConnectionInfo" IsOpen="True" IsClosable="False"><TextBlock x:Name="StateDetailText" TextWrapping="Wrap" IsTextSelectionEnabled="True" /></InfoBar>
-            <TextBlock x:Name="ActualKeyText" TextWrapping="Wrap" /><TextBlock x:Name="SavedKeyText" TextWrapping="Wrap" /><TextBlock x:Name="CandidateKeyText" TextWrapping="Wrap" />
-            <Button x:Name="RecordButton" Content="录制新热键" Click="OnRecord" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="BossKeyRecordButton" /><Button x:Name="ApplyButton" Content="应用热键" Click="OnApply" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="BossKeyApplyButton" />
-          </StackPanel></Flyout></FlyoutBase.AttachedFlyout></Button>
-        </StackPanel>
-      </controls:StudioPageHeader.ActionsContent>
-    </controls:StudioPageHeader>
-    <ScrollViewer x:Name="BossWorkspace" Grid.Row="1" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-      <StackPanel x:Name="BossWorkspaceContent" Padding="28,0,28,32" Spacing="12">
+    <ScrollViewer x:Name="BossWorkspace" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel x:Name="BossWorkspaceContent" Padding="28,70,28,32" Spacing="12">
+        <controls:StudioPageHeader x:Name="PageHeader" Title="老板键" Margin="0,0,0,4">
+          <controls:StudioPageHeader.ActionsContent>
+            <StackPanel x:Name="HeaderActions" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <ProgressRing x:Name="StartingRing" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
+              <Button x:Name="StopButton" Content="停止并恢复" Click="OnStop" Style="{StaticResource StudioCompactButtonStyle}" Visibility="Collapsed" AutomationProperties.AutomationId="BossKeyStopButton" />
+              <Button x:Name="RestoreButton" Content="恢复本次隐藏" Click="OnRestore" Style="{StaticResource StudioCompactButtonStyle}" Visibility="Collapsed" AutomationProperties.AutomationId="BossKeyRestoreButton" />
+              <Button x:Name="StartButton" Content="启动守护（需授权）" Click="OnStart" Style="{StaticResource StudioPrimaryButtonStyle}" Height="28" MinHeight="28" MinWidth="0" Padding="12,0" FontSize="12.5" CornerRadius="7" AutomationProperties.AutomationId="BossKeyStartButton" />
+              <Button x:Name="HeaderStatusPill" Style="{StaticResource StudioCompactButtonStyle}" Height="28" MinHeight="28" Padding="10,0" Click="OnStatusDetailsTapped" AutomationProperties.Name="守护状态与热键详情" AutomationProperties.AutomationId="BossKeyHeaderStatusPill"><StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Ellipse x:Name="HeaderStatusDot" Width="6" Height="6" Fill="{ThemeResource StudioTextSecondaryBrush}" /><TextBlock x:Name="HeaderStatus" Text="未启动" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="12" /></StackPanel><FlyoutBase.AttachedFlyout><Flyout x:Name="DetailsFlyout"><StackPanel Width="320" Spacing="8">
+                <InfoBar x:Name="ConnectionInfo" IsOpen="True" IsClosable="False"><TextBlock x:Name="StateDetailText" TextWrapping="Wrap" IsTextSelectionEnabled="True" /></InfoBar>
+                <TextBlock x:Name="ActualKeyText" TextWrapping="Wrap" /><TextBlock x:Name="SavedKeyText" TextWrapping="Wrap" /><TextBlock x:Name="CandidateKeyText" TextWrapping="Wrap" />
+                <Button x:Name="RecordButton" Content="录制新热键" Click="OnRecord" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="BossKeyRecordButton" /><Button x:Name="ApplyButton" Content="应用热键" Click="OnApply" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="BossKeyApplyButton" />
+              </StackPanel></Flyout></FlyoutBase.AttachedFlyout></Button>
+            </StackPanel>
+          </controls:StudioPageHeader.ActionsContent>
+        </controls:StudioPageHeader>
         <InfoBar x:Name="ActionInfo" IsOpen="False" IsClosable="True" Title="操作反馈" />
         <InfoBar x:Name="CompatibilityInfo" IsOpen="False" IsClosable="False" Severity="Warning" Message="托盘隐藏依赖资源管理器，Windows 11 24H2 及以上版本可能失效。" />
         <StackPanel x:Name="LegacyPanel" Spacing="8" Visibility="Collapsed">

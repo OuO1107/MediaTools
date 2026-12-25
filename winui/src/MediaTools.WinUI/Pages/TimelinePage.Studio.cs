@@ -461,7 +461,7 @@ public sealed partial class TimelinePage
         double width = args.NewSize.Width;
         bool narrow = width <= 760;
         double sidePad = narrow ? 14 : width <= 1080 ? 20 : 28;
-        double topPad = narrow ? 14 : 16;
+        double topPad = 56 + (narrow ? 12 : 14);
         double bottomPad = narrow ? 28 : width <= 1080 ? 28 : 32;
         HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 16);
         WorkspaceGrid.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
@@ -470,7 +470,7 @@ public sealed partial class TimelinePage
         WorkspaceScroll.VerticalContentAlignment = narrow ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         WorkspacePrimaryRow.Height = narrow ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         Grid.SetRow(SettingsCard, narrow ? 1 : 0); Grid.SetColumn(SettingsCard, narrow ? 0 : 1);
-        DraftList.MaxHeight = narrow ? 200 : Math.Max(300, args.NewSize.Height - 265);
+        DraftList.MaxHeight = narrow ? 200 : Math.Max(300, args.NewSize.Height - 321);
         HeaderGrid.WrapActions = narrow;
         Grid.SetColumn(FooterActions, narrow ? 0 : 1); Grid.SetRow(FooterActions, narrow ? 1 : 0);
     }

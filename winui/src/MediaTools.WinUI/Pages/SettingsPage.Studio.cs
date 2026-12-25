@@ -204,7 +204,7 @@ public sealed partial class SettingsPage
             : 0;
         double contentAreaWidth = Math.Max(0, ActualWidth - railWidth);
         bool narrow = contentAreaWidth < 760, wide = contentAreaWidth >= 1040;
-        PageContent.Padding = narrow ? new(14,14,14,24) : wide ? new(28,16,28,32) : new(20,16,20,28);
+        PageContent.Padding = narrow ? new(14, 68, 14, 24) : wide ? new(28, 70, 28, 32) : new(20, 70, 20, 28);
         HeaderTimeText.Visibility = contentAreaWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
         double maxWidth = 800 + PageContent.Padding.Left + PageContent.Padding.Right;
         PageContent.MaxWidth = maxWidth;

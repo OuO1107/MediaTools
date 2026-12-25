@@ -1,7 +1,7 @@
 <Page AutomationProperties.AutomationId="TimelinePage" x:Class="MediaTools.WinUI.Pages.TimelinePage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml" xmlns:local="using:MediaTools.WinUI" xmlns:controls="using:MediaTools.WinUI.Controls" Language="zh-CN">
   <Grid x:Name="PageRoot" Padding="0" RowSpacing="0" SizeChanged="OnStageSizeChanged" AllowDrop="True" DragOver="OnPageDragOver" Drop="OnPageDrop">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <controls:StudioPageHeader x:Name="HeaderGrid" Title="时间线转换" Margin="28,16,28,16">
+    <controls:StudioPageHeader x:Name="HeaderGrid" Title="时间线转换" Margin="28,70,28,16">
       <controls:StudioPageHeader.ActionsContent>
         <StackPanel x:Name="HeaderActions" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Button x:Name="ScanButton" Content="发现草稿" Style="{StaticResource StudioCompactButtonStyle}" Click="OnScan" AutomationProperties.AutomationId="TimelineScanButton" /><Button x:Name="PickRootButton" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickRoot" AutomationProperties.AutomationId="TimelinePickRootButton" AutomationProperties.Name="选择草稿目录"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8B7;" FontSize="12"/><TextBlock Text="选择目录"/></StackPanel></Button></StackPanel>
       </controls:StudioPageHeader.ActionsContent>

@@ -162,7 +162,7 @@ namespace MediaTools.WinUI.Pages
             VisualizationHost.Height = narrow ? 360 : double.NaN;
             VisualizationHost.MinHeight = narrow ? 310 : 320;
             double sidePad = narrow ? 14 : args.NewSize.Width < 1080 ? 20 : 28;
-            double topPad = narrow ? 14 : 16;
+            double topPad = 56 + (narrow ? 12 : 14);
             double bottomPad = narrow ? 24 : args.NewSize.Width < 1080 ? 28 : 22;
             HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 16);
             HeaderGrid.WrapActions = narrow;

@@ -114,8 +114,9 @@ public sealed partial class MainWindow
         var border = StudioMotion.Brush(ShellRoot, "StudioBorderBrush", theme);
         if (TitleBarSurface is not null)
         {
-            TitleBarSurface.Background = window;
-            TitleBarSurface.BorderBrush = border;
+            // 悬浮毛玻璃胶囊顶栏外框保持完全透明，下方页面内容才能从胶囊间隙与毛玻璃后透出。
+            TitleBarSurface.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            TitleBarSurface.BorderBrush = null;
         }
         if (NavPaneSurface is not null) NavPaneSurface.BorderBrush = border;
         UpdateSettingsButtonVisual();

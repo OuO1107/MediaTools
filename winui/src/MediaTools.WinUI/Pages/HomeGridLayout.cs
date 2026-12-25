@@ -18,6 +18,7 @@ internal readonly record struct HomeGridMetrics(
 /// <summary>首页 9 卡统一网格几何：全列等宽（1*）、全行等高，宽屏默认 3x3 对齐，保证统一装饰图舞台不撑乱网格。</summary>
 internal static class HomeGridLayout
 {
+    internal const double TopBarInset = 56;
     internal const double WideBreakpoint = 1000;
     internal const double NarrowBreakpoint = 680;
     internal const double SpaciousBreakpoint = 1440;
@@ -28,7 +29,7 @@ internal static class HomeGridLayout
     internal static HomeGridMetrics Compute(double viewportWidth, double viewportHeight, bool hasMissingToolsBanner, int tileCount = 9)
     {
         double w = double.IsFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1180;
-        double h = double.IsFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 744;
+        double h = double.IsFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 800;
         int count = Math.Max(1, tileCount);
 
         bool narrow = w < NarrowBreakpoint;
@@ -40,7 +41,8 @@ internal static class HomeGridLayout
         double gap = spacious ? 14 : 12;
 
         double padX = narrow ? 14 : spacious ? 32 : wide ? 24 : 18;
-        double padTop = narrow ? 12 : spacious ? 18 : 14;
+        // 顶栏已悬浮铺盖在窗口顶部 56px 之上，首屏顶部必须留足 56px 安全区，窄窗与宽屏均不遮挡上沿。
+        double padTop = TopBarInset + (narrow ? 12 : spacious ? 16 : 12);
         double padBottom = narrow ? 18 : spacious ? 22 : 18;
 
         double headerReserve = (narrow ? 136 : 102) + (hasMissingToolsBanner ? 32 : 0) + padTop + padBottom;

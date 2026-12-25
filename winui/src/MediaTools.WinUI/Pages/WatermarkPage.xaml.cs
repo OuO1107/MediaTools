@@ -97,7 +97,7 @@ public sealed partial class WatermarkPage : Page, IStudioShellAware
     private void OnPageSize(object sender, SizeChangedEventArgs args)
     {
         bool narrow = args.NewSize.Width < 800;
-        Workspace.Height = narrow ? 1100 : Math.Max(420, args.NewSize.Height - 28);
+        Workspace.Height = narrow ? 1100 : Math.Max(420, args.NewSize.Height - 84);
         Workspace.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(324);
         Grid.SetRow(Inspector, narrow ? 2 : 1);
         Grid.SetColumn(Inspector, narrow ? 0 : 1);
