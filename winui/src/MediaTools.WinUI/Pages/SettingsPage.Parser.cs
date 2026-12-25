@@ -17,13 +17,13 @@ public sealed partial class SettingsPage
             ParserAuthData auth = _parserAuthStore.Load();
             if (string.IsNullOrWhiteSpace(auth.Email))
             {
-                ParserCredentialsStatus.Text = _parserAuthStore.LastWarning ?? "尚未保存账号";
+                ParserCredentialsStatus.Text = _parserAuthStore.LastWarning ?? "尚未保存 flyparse 账号 · parse-video 无需账号";
             }
             else
             {
                 ParserCredentialsStatus.Text = _parserAuthStore.FallbackUsed
-                    ? $"账号已加密保存在备用位置（{_parserAuthStore.ActivePath}），将在解析时自动登录。"
-                    : $"账号已加密保存在本机（{_parserAuthStore.ActivePath}），将在解析时自动登录。";
+                    ? $"flyparse 账号已加密保存在备用位置（{_parserAuthStore.ActivePath}），选择 flyparse 时自动登录。"
+                    : $"flyparse 账号已加密保存在本机（{_parserAuthStore.ActivePath}），选择 flyparse 时自动登录。";
             }
         }
         catch (Exception error)

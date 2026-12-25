@@ -19,6 +19,7 @@ public sealed class ParserAppOptions
 {
     public string DownloadDirectory { get; set; } = string.Empty;
     public string DownloadMode { get; set; } = "manual";
+    public string ParseSource { get; set; } = ParserSource.Default;
     public bool OpenFolderAfterDownload { get; set; }
 }
 
@@ -304,6 +305,7 @@ public sealed class ParserDownloadRequest
     public string Type { get; init; } = string.Empty;
     public string Format { get; init; } = string.Empty;
     public string DownloadDirectory { get; init; } = string.Empty;
+    public bool AllowFlyparseProxy { get; init; } = true;
 }
 
 public sealed class ParserDownloadUpdateEventArgs : EventArgs

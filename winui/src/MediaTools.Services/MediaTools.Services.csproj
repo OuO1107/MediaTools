@@ -121,8 +121,11 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AssetParser\ParserModels.cs" />
+    <Compile Include="AssetParser\ParserSource.cs" />
     <Compile Include="AssetParser\ParserAuthStore.cs" />
     <Compile Include="AssetParser\MediaParserApiClient.cs" />
+    <Compile Include="AssetParser\ParseVideoJsonAdapter.cs" />
+    <Compile Include="AssetParser\ParseVideoCliClient.cs" />
     <Compile Include="AssetParser\ParserResponseAdapter.cs" />
     <Compile Include="AssetParser\ParserLocalStore.cs" />
     <Compile Include="AssetParser\ParserDownloadManager.cs" />

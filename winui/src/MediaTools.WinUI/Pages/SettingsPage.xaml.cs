@@ -188,8 +188,9 @@ namespace MediaTools.WinUI.Pages
                     : null;
                 bool captureTools = string.Equals(capturePage, "settings-tools", StringComparison.Ordinal);
                 bool captureAi = string.Equals(capturePage, "settings-ai", StringComparison.Ordinal);
+                bool captureAbout = string.Equals(capturePage, "settings-about", StringComparison.Ordinal);
                 bool jumped = false;
-                if (_bringToolsIntoView || captureTools || captureAi || _pendingJumpSection is not null)
+                if (_bringToolsIntoView || captureTools || captureAi || captureAbout || _pendingJumpSection is not null)
                 {
                     await Task.Delay(120);
                     if (!IsLoaded) return;
@@ -199,13 +200,15 @@ namespace MediaTools.WinUI.Pages
                     jumped = true;
                     if (captureTools) { ToolCardsHost.StartBringIntoView(); SetActiveJumpButton(SettingsSectionNavSupport.KeyTools); }
                     else if (captureAi) { JumpToSection(SettingsSectionNavSupport.KeyAiAccess, disableAnimation: true); }
+                    else if (captureAbout) { JumpToSection(SettingsSectionNavSupport.KeyAbout, disableAnimation: true); }
                     else if (target == "tools") { ToolsHeader.StartBringIntoView(); SetActiveJumpButton(SettingsSectionNavSupport.KeyTools); }
                     else if (!string.IsNullOrWhiteSpace(target)) { JumpToSection(target, disableAnimation: false); }
-                    if (captureAi || captureTools) await Task.Delay(120);
+                    if (captureAi || captureTools || captureAbout) await Task.Delay(120);
                 }
                 if (!jumped) UpdateActiveSectionHighlight();
                 await TestScreenshotCapture.CaptureAsync("settings-tools");
                 await TestScreenshotCapture.CaptureAsync("settings-ai");
+                await TestScreenshotCapture.CaptureAsync("settings-about");
                 global::MediaTools.Core.Logging.AppLog.Info("Settings", "设置页 Loaded 完成。");
             }
             catch (Exception error)
@@ -375,6 +378,20 @@ namespace MediaTools.WinUI.Pages
         }
 
         private void OnOpenShortcutsFromSettings(object sender, RoutedEventArgs args) => Shell?.OpenShortcuts();
+
+        private async void OnOpenCreditLink(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+            if (sender is not Button { Tag: string rawUrl } || !Uri.TryCreate(rawUrl, UriKind.Absolute, out Uri? uri)) return;
+            try
+            {
+                await Launcher.LaunchUriAsync(uri);
+            }
+            catch (Exception error)
+            {
+                ShowLaunchError(error);
+            }
+        }
 
         private async Task InitializeUiFontPickerAsync()
         {

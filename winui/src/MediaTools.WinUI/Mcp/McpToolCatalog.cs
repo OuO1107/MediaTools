@@ -165,11 +165,12 @@ internal static class McpToolCatalog
             new(
                 ToolParseMedia,
                 "媒体链接解析",
-                "媒体解析：解析平台分享链接获取标题、清晰度与直链，可选直接下载到本地。复用界面中已登录的媒体解析账号与下载目录。",
+                "媒体解析：按指定解析源（parse-video 本地引擎或 flyparse 账号通道）解析平台分享链接获取标题、清晰度与直链，可选直接下载到本地。",
                 Schema(
                     props: new()
                     {
                         ["url"] = Prop("string", "待解析的 http/https 链接或含链接的分享文本。"),
+                        ["source"] = EnumProp("解析源（可选；留空沿用解析页当前已选源，不做跨源自动切换）。", "parse-video", "flyparse"),
                         ["download"] = Prop("boolean", "是否自动下载选定清晰度条目（默认 false，仅解析直链）。"),
                         ["downloadDirectory"] = Prop("string", "下载目录（可选；留空沿用解析页保存的目录）。"),
                         ["qualityIndex"] = IntProp("多清晰度条目下标，0 为最高清晰度（默认 0）。", minimum: 0)

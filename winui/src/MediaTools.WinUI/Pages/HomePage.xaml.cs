@@ -102,6 +102,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     {
         base.OnNavigatedTo(args);
         _active = true;
+        UpdateGreetingText();
         ApplyLayout();
         ShowStatus();
         var preset = ((App)Application.Current).Settings.Snapshot.Watermark.ActivePreset;
@@ -146,14 +147,18 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         }
         catch (Exception) { _clock.Stop(); return; }
         var now = DateTime.Now;
-        if (_clockHour != (now.Date, now.Hour))
-        {
-            _clockHour = (now.Date, now.Hour);
-            DateText.Text = now.ToString("yyyy.MM.dd · ddd", CultureInfo.InvariantCulture).ToUpperInvariant();
-            GreetingWord.Text = now.Hour < 6 ? "夜深了" : now.Hour < 12 ? "早上好" : now.Hour < 18 ? "下午好" : "晚上好";
-        }
+        UpdateGreetingText(now);
         ClockText.Text = now.ToString("HH:mm:ss:") + (now.Millisecond / 40).ToString("00");
         if (!_clock.IsEnabled) _clock.Start();
+    }
+
+    private void UpdateGreetingText(DateTime? reference = null)
+    {
+        DateTime now = reference ?? DateTime.Now;
+        if (_clockHour == (now.Date, now.Hour) && !string.IsNullOrEmpty(GreetingWord.Text)) return;
+        _clockHour = (now.Date, now.Hour);
+        DateText.Text = now.ToString("yyyy.MM.dd · ddd", CultureInfo.InvariantCulture).ToUpperInvariant();
+        GreetingWord.Text = now.Hour < 6 ? "夜深了" : now.Hour < 12 ? "早上好" : now.Hour < 18 ? "下午好" : "晚上好";
     }
 
     private async Task RefreshAsync()

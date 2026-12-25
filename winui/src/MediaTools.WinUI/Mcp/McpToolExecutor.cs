@@ -63,7 +63,7 @@ internal sealed class McpToolExecutor
                 McpToolCatalog.ToolConvertFormat => await ExecuteConvertFormatAsync(args, settings, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolSortMedia => await Task.Run(() => ExecuteSortMedia(args, settings, cancellationToken), cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolUndoSort => await Task.Run(() => ExecuteUndoSort(args, settings, cancellationToken), cancellationToken).ConfigureAwait(false),
-                McpToolCatalog.ToolParseMedia => await ExecuteParseMediaAsync(args, cancellationToken).ConfigureAwait(false),
+                McpToolCatalog.ToolParseMedia => await ExecuteParseMediaAsync(args, settings, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolApplyWatermark => await ExecuteApplyWatermarkAsync(args, settings, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolCreatePhotoLayout => await ExecuteCreatePhotoLayoutAsync(args, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.ToolSplitLut => await Task.Run(() => ExecuteSplitLut(args, cancellationToken), cancellationToken).ConfigureAwait(false),
@@ -621,7 +621,7 @@ internal sealed class McpToolExecutor
 
     // ─────────────────────────── 4. parse_media ───────────────────────────
 
-    private async Task<McpToolCallResult> ExecuteParseMediaAsync(JsonObject args, CancellationToken cancellationToken)
+    private async Task<McpToolCallResult> ExecuteParseMediaAsync(JsonObject args, WinUiSettings settings, CancellationToken cancellationToken)
     {
         string rawInput = GetString(args, "url");
         if (string.IsNullOrWhiteSpace(rawInput))
@@ -635,19 +635,41 @@ internal sealed class McpToolExecutor
         bool shouldDownload = GetBool(args, "download") ?? false;
         int qualityIndex = GetInt(args, "qualityIndex") ?? 0;
         string explicitDownloadDir = GetString(args, "downloadDirectory");
+        string explicitSource = GetString(args, "source");
 
         string parserDir = Path.Combine(_configDirectory, "asset-parser");
-        var authStore = new DpapiParserAuthStore(parserDir);
-        using var client = new MediaParserApiClient(authStore);
+        string selectedSource = ResolveParserSource(explicitSource, parserDir);
 
         ParserParseResult parsed;
         try
         {
-            parsed = await client.ParseAsync(link, cancellationToken).ConfigureAwait(false);
+            if (string.Equals(selectedSource, ParserSource.ParseVideo, StringComparison.Ordinal))
+            {
+                var cli = new ParseVideoCliClient(() => _resolveToolPath(settings, "parse-video"));
+                parsed = await cli.ParseAsync(link, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var authStore = new DpapiParserAuthStore(parserDir);
+                using var client = new MediaParserApiClient(authStore);
+                parsed = await client.ParseAsync(link, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (ParserToolMissingException missingEx)
+        {
+            var missingTools = new JsonArray();
+            missingTools.Add(SerializeMissingTool(ResolveMissingTool(settings, missingEx.ToolId)));
+            return new McpToolCallResult(false, new JsonObject
+            {
+                ["ok"] = false,
+                ["errorCode"] = McpErrorCodes.MissingTools,
+                ["message"] = missingEx.Message,
+                ["missingTools"] = missingTools
+            });
         }
         catch (ParserAuthenticationException authEx)
         {
-            return Error(McpErrorCodes.AuthRequired, "媒体解析账号未登录或会话已过期：" + authEx.Message + "。请在 MediaTools「设置 → 媒体解析账号」登录后重试。");
+            return Error(McpErrorCodes.AuthRequired, "flyparse 媒体解析账号未登录或会话已过期：" + authEx.Message + "。请在 MediaTools「设置 → 媒体解析账号」登录后重试。");
         }
         catch (ParserApiException apiEx)
         {
@@ -719,7 +741,8 @@ internal sealed class McpToolExecutor
                     ItemName = targetItem.Name,
                     Type = targetItem.Type,
                     Format = targetItem.Format,
-                    DownloadDirectory = downloadDir
+                    DownloadDirectory = downloadDir,
+                    AllowFlyparseProxy = !string.Equals(selectedSource, ParserSource.ParseVideo, StringComparison.Ordinal)
                 });
 
                 ParserDownloadUpdateEventArgs finished = await tcs.Task.ConfigureAwait(false);
@@ -742,6 +765,7 @@ internal sealed class McpToolExecutor
         {
             ["ok"] = ok,
             ["tool"] = McpToolCatalog.ToolParseMedia,
+            ["parseSource"] = selectedSource,
             ["sourceUrl"] = link,
             ["title"] = parsed.Title,
             ["text"] = parsed.Text,
@@ -755,6 +779,22 @@ internal sealed class McpToolExecutor
             ["error"] = !downloadOk ? downloadError : (parsed.IsEmpty ? "解析结果为空。" : string.Empty)
         };
         return new McpToolCallResult(ok, payload);
+    }
+
+    private static string ResolveParserSource(string explicitSource, string parserDir)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitSource))
+            return ParserSource.Normalize(explicitSource);
+        try
+        {
+            var store = new ParserLocalStore(parserDir);
+            ParserLocalData data = store.LoadAsync().GetAwaiter().GetResult();
+            return ParserSource.Normalize(data.Options.ParseSource);
+        }
+        catch
+        {
+            return ParserSource.Default;
+        }
     }
 
     private static string ResolveParserDownloadDirectory(string explicitDir, string parserDir)

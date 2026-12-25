@@ -17,6 +17,12 @@ internal sealed class AssetParserQueueCoordinator
     internal const string SupportedPlatformsShort = "抖音 · 视频号 · 小红书 · B站 · 快手等";
     internal const string SupportedPlatformsTooltip =
         "支持：抖音、快手、小红书、微信视频号、B站、微博、微视、皮皮虾、西瓜视频、好看视频、火山小视频、YouTube、TikTok、Instagram、Twitter（未解析到视频时自动展示图片结果）";
+    internal const string ParseVideoPlatformsShort = "parse-video（本地免账号）：抖音 · 小红书 · B站 · 快手 · 微博 · 西瓜等 20+ 平台（不支持微信视频号，请切换 flyparse）";
+    internal const string ParseVideoPlatformsTooltip =
+        "parse-video 本地引擎（wujunwei928/parse-video，MIT，免账号）：支持抖音、快手、小红书、B站、微博、皮皮虾、火山、微视、西瓜、好看、皮皮搞笑、最右、梨视频、虎牙、AcFun、腾讯视频、搜狐、央视网、X/Twitter 等；不支持微信视频号，如需解析视频号请手动切换为 flyparse。";
+    internal const string FlyparsePlatformsShort = "flyparse（需自备账号）：抖音 · 微信视频号 · 小红书 · B站 · 快手等";
+    internal const string FlyparsePlatformsTooltip =
+        "flyparse 解析通道（parse.flyinglife.cn）：需在「账号管理」或「设置」填写自己的账号；支持抖音、微信视频号、小红书、B站、快手、微博、YouTube、TikTok、Instagram 等。";
 
     private static readonly HashSet<string> GenericItemNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -177,7 +183,8 @@ internal sealed class AssetParserQueueCoordinator
             ItemName = BuildDescriptiveItemName(entry, item),
             Type = item.Type,
             Format = ResolveFallbackFormat(item),
-            DownloadDirectory = downloadDirectory
+            DownloadDirectory = downloadDirectory,
+            AllowFlyparseProxy = !string.Equals(entry.Source, ParserSource.ParseVideo, StringComparison.OrdinalIgnoreCase)
         };
 
     internal static string BuildDescriptiveItemName(ParserHistoryEntry entry, ParserMediaItem item)
@@ -227,7 +234,7 @@ internal sealed class AssetParserQueueCoordinator
         return "未下载";
     }
 
-    internal static ParserLocalData CreateSnapshot(ParserLocalData source, string downloadMode)
+    internal static ParserLocalData CreateSnapshot(ParserLocalData source, string downloadMode, string? parseSource = null)
     {
         var snapshot = new ParserLocalData
         {
@@ -235,6 +242,7 @@ internal sealed class AssetParserQueueCoordinator
             {
                 DownloadDirectory = source.Options.DownloadDirectory,
                 DownloadMode = downloadMode,
+                ParseSource = ParserSource.Normalize(parseSource ?? source.Options.ParseSource),
                 OpenFolderAfterDownload = source.Options.OpenFolderAfterDownload
             }
         };

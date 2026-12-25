@@ -27,6 +27,7 @@ internal static class MediaToolStatus
         "orientation-model" => "方向识别模型",
         "mpv" => "MPV",
         "onnx-runtime" => "ONNX 推理库",
+        "parse-video" => "parse-video",
         _ => fallbackDisplayName
     };
 
@@ -37,6 +38,7 @@ internal static class MediaToolStatus
         "orientation-model" => "无法使用：图片与视频的自动横竖方向智能识别。",
         "mpv" => "无法使用：LUT 拆分页面的 MPV 实时视频预览（将尝试回退 FFmpeg）。",
         "onnx-runtime" => "无法使用：方向识别模型的 ONNX / DirectML 推理加速。",
+        "parse-video" => "无法使用：媒体解析页的 parse-video 本地解析源（仍可手动切换 flyparse）。",
         _ => "无法使用依赖此工具的相关功能。"
     };
 
@@ -54,6 +56,7 @@ internal static class MediaToolStatus
             "mpv" => settings.Tools.MpvPath,
             "orientation-model" => settings.OnnxModelPath,
             "onnx-runtime" => settings.OnnxRuntimePath,
+            "parse-video" => settings.Tools.ParseVideoPath,
             _ => null
         };
     }
@@ -89,6 +92,16 @@ internal static class MediaToolStatus
                 try
                 {
                     string bundled = Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx");
+                    if (File.Exists(bundled)) ready = true;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+            }
+
+            if (!ready && string.Equals(tool.Id, "parse-video", StringComparison.OrdinalIgnoreCase) && canProbeHost)
+            {
+                try
+                {
+                    string bundled = Path.Combine(AppContext.BaseDirectory, "tools", "parse-video.exe");
                     if (File.Exists(bundled)) ready = true;
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }

@@ -40,6 +40,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private readonly DpapiParserAuthStore _authStore = new();
     private readonly ParserLocalStore _localStore = new();
     private readonly MediaParserApiClient _apiClient;
+    private readonly ParseVideoCliClient _parseVideoClient;
     private readonly ParserDownloadManager _downloadManager;
     private readonly DispatcherTimer _persistTimer;
     private ParserLocalData _localData = new();
@@ -47,6 +48,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private bool _initialized;
     private string _activeFilter = "全部";
     private string _downloadMode = ModeManual;
+    private string _parseSource = ParserSource.Default;
     private CancellationTokenSource? _parseCancellation;
     private long _parseGeneration;
 
@@ -56,16 +58,16 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
         ResultsList.ItemsSource = _visibleResultGroups;
         HistoryList.ItemsSource = _history;
-        SupportedPlatformsLine.Text = $"支持：{AssetParserQueueCoordinator.SupportedPlatformsShort}";
-        ToolTipService.SetToolTip(SupportedPlatformsLine, AssetParserQueueCoordinator.SupportedPlatformsTooltip);
 
         _apiClient = new MediaParserApiClient(_authStore);
+        _parseVideoClient = new ParseVideoCliClient(ResolveParseVideoExecutable);
         _downloadManager = new ParserDownloadManager();
         _downloadManager.Changed += OnDownloadChanged;
         _persistTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _persistTimer.Tick += async (_, _) => { _persistTimer.Stop(); await SaveStateAsync(); };
 
         SetFilter("全部");
+        UpdateParseSourceUi(notify: false);
         UpdateDownloadModeUi(notify: false);
         UpdateSelectionSummary();
         UpdateHistorySummary();
@@ -75,10 +77,18 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         ActualThemeChanged += (_, _) =>
         {
             SetFilter(_activeFilter);
+            UpdateParseSourceUi(notify: false);
             UpdateDownloadModeUi(notify: false);
         };
         SizeChanged += OnPageSizeChanged;
         Loaded += OnPageLoaded;
+    }
+
+    private static string? ResolveParseVideoExecutable()
+    {
+        var settings = (Application.Current as App)?.Settings.Snapshot;
+        string? configured = settings is not null ? MediaToolStatus.ReadConfiguredPath(settings, "parse-video") : null;
+        return global::MediaTools.Services.MediaDependencies.FindTool("parse-video", configured);
     }
 
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs args)
@@ -113,6 +123,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private async void OnPageLoaded(object sender, RoutedEventArgs args)
     {
         SetFilter(_activeFilter);
+        UpdateParseSourceUi(notify: false);
         UpdateDownloadModeUi(notify: false);
         if (!_initialized)
         {
@@ -139,6 +150,9 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
 
             _downloadMode = NormalizeDownloadMode(_localData.Options.DownloadMode);
             _localData.Options.DownloadMode = _downloadMode;
+            _parseSource = ParserSource.Normalize(_localData.Options.ParseSource);
+            _localData.Options.ParseSource = _parseSource;
+            UpdateParseSourceUi(notify: false);
             UpdateDownloadModeUi(notify: false);
 
             foreach (ParserHistoryEntry entry in _localData.History.OrderByDescending(item => item.CreatedAt))
@@ -185,6 +199,43 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
 
     private static string NormalizeDownloadMode(string? raw)
         => string.Equals(raw, ModeAutomatic, StringComparison.OrdinalIgnoreCase) ? ModeAutomatic : ModeManual;
+
+    private void OnParseSourceButtonClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is not ToggleButton { Tag: string source }) return;
+        string normalized = ParserSource.Normalize(source);
+        if (string.Equals(_parseSource, normalized, StringComparison.Ordinal))
+        {
+            UpdateParseSourceUi(notify: false);
+            return;
+        }
+        _parseSource = normalized;
+        _localData.Options.ParseSource = normalized;
+        UpdateParseSourceUi(notify: true);
+        ScheduleSave();
+    }
+
+    private void UpdateParseSourceUi(bool notify)
+    {
+        bool useParseVideo = string.Equals(_parseSource, ParserSource.ParseVideo, StringComparison.Ordinal);
+        if (SourceParseVideoButton is not null) SourceParseVideoButton.IsChecked = useParseVideo;
+        if (SourceFlyparseButton is not null) SourceFlyparseButton.IsChecked = !useParseVideo;
+        if (SupportedPlatformsLine is not null)
+        {
+            SupportedPlatformsLine.Text = useParseVideo
+                ? AssetParserQueueCoordinator.ParseVideoPlatformsShort
+                : AssetParserQueueCoordinator.FlyparsePlatformsShort;
+            ToolTipService.SetToolTip(SupportedPlatformsLine, useParseVideo
+                ? AssetParserQueueCoordinator.ParseVideoPlatformsTooltip
+                : AssetParserQueueCoordinator.FlyparsePlatformsTooltip);
+        }
+        if (notify)
+        {
+            Shell?.ShowToast(useParseVideo
+                ? "已切换解析源：parse-video（本地免账号，不支持微信视频号）"
+                : "已切换解析源：flyparse（需使用自己的账号）");
+        }
+    }
 
     private void OnDownloadModeButtonClick(object sender, RoutedEventArgs args)
     {
@@ -337,25 +388,30 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             while (_coordinator.TryDequeue() is { } queued)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                string selectedSource = _parseSource;
                 UpdateQueueStatus(queued.Link);
                 var entry = new ParserHistoryEntry
                 {
                     OriginalLink = queued.Link,
+                    Source = selectedSource,
                     CreatedAt = DateTimeOffset.Now,
                     Status = "解析中",
-                    Summary = "正在请求解析服务",
+                    Summary = $"正在使用 {selectedSource} 解析",
                     DownloadStatus = "待下载"
                 };
                 try
                 {
-                    ParserParseResult result = await _apiClient.ParseAsync(queued.Link, cancellationToken);
+                    // 严格按用户所选解析源执行，不做跨源自动切换。
+                    ParserParseResult result = string.Equals(selectedSource, ParserSource.ParseVideo, StringComparison.Ordinal)
+                        ? await _parseVideoClient.ParseAsync(queued.Link, cancellationToken)
+                        : await _apiClient.ParseAsync(queued.Link, cancellationToken);
                     if (generation != _parseGeneration || cancellationToken.IsCancellationRequested) return;
-                    global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"解析完成，素材数={result.MediaItems.Count}，模式={_downloadMode}。");
+                    global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"解析完成，解析源={selectedSource}，素材数={result.MediaItems.Count}，模式={_downloadMode}。");
                     entry.Title = string.IsNullOrWhiteSpace(result.Title) ? AssetParserQueueCoordinator.GetLinkDisplayName(queued.Link) : result.Title;
                     entry.Text = result.Text;
                     entry.MediaItems = result.MediaItems;
                     entry.Status = result.IsEmpty ? "结果为空" : "解析完成";
-                    entry.Summary = result.IsEmpty ? "结果为空，网站没有返回可用素材或文案。" : result.Summary;
+                    entry.Summary = result.IsEmpty ? $"结果为空，{selectedSource} 没有返回可用素材或文案。" : result.Summary;
                     _localData.History.Insert(0, entry);
                     _history.Insert(0, entry);
                     _currentEntry = entry;
@@ -364,6 +420,14 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
                     DisplayResult(entry, result.AdditionalInfo, result.UsedImageFallback, result.FallbackReason);
                     ApplyDownloadMode(entry);
                     await SaveStateAsync();
+                }
+                catch (ParserToolMissingException error)
+                {
+                    if (generation != _parseGeneration) return;
+                    LogParseFailure("工具缺失", error);
+                    AddFailedHistory(entry, "缺少工具", error.Message);
+                    if (XamlRoot is not null && Application.Current is App app)
+                        _ = MediaToolPrompt.EnsureAsync(XamlRoot, app.Settings, error.ToolId);
                 }
                 catch (ParserAuthenticationException error)
                 {
@@ -1253,7 +1317,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     {
         try
         {
-            await _localStore.SaveAsync(AssetParserQueueCoordinator.CreateSnapshot(_localData, _downloadMode));
+            await _localStore.SaveAsync(AssetParserQueueCoordinator.CreateSnapshot(_localData, _downloadMode, _parseSource));
             if (_localStore.FallbackError is Exception fallbackError)
             {
                 global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "默认历史目录不可写，已切换备用目录：" + _localStore.HistoryPath, fallbackError);

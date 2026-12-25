@@ -456,6 +456,36 @@
               <!-- 换行自适应配置行：避免 1000px 宽度下目录输入框被压扁截断 -->
               <local:StudioWrapPanel Spacing="8">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <TextBlock Text="解析源"
+                             FontSize="12"
+                             Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                             VerticalAlignment="Center" />
+                  <controls:StudioSegmentBar>
+                    <ToggleButton x:Name="SourceParseVideoButton"
+                                  Content="parse-video"
+                                  Tag="parse-video"
+                                  IsChecked="True"
+                                  Style="{StaticResource StudioSegmentToggleStyle}"
+                                  Padding="10,3"
+                                  FontSize="12"
+                                  Click="OnParseSourceButtonClick"
+                                  ToolTipService.ToolTip="使用内置 parse-video 本地解析（免账号；不支持微信视频号）"
+                                  AutomationProperties.Name="parse-video 解析源"
+                                  AutomationProperties.AutomationId="ParserSourceParseVideo" />
+                    <ToggleButton x:Name="SourceFlyparseButton"
+                                  Content="flyparse"
+                                  Tag="flyparse"
+                                  Style="{StaticResource StudioSegmentToggleStyle}"
+                                  Padding="10,3"
+                                  FontSize="12"
+                                  Click="OnParseSourceButtonClick"
+                                  ToolTipService.ToolTip="使用 flyparse 解析服务（需填自己账号，支持微信视频号）"
+                                  AutomationProperties.Name="flyparse 解析源"
+                                  AutomationProperties.AutomationId="ParserSourceFlyparse" />
+                  </controls:StudioSegmentBar>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                   <controls:StudioSegmentBar>
                     <ToggleButton x:Name="ModeManualButton"
                                   Content="先预览"

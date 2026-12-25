@@ -122,6 +122,7 @@ namespace MediaTools.WinUI.Settings
             Tools.FfprobePath = Tools.FfprobePath?.Trim() ?? string.Empty;
             Tools.FfmpegPath = Tools.FfmpegPath?.Trim() ?? string.Empty;
             Tools.MpvPath = Tools.MpvPath?.Trim() ?? string.Empty;
+            Tools.ParseVideoPath = Tools.ParseVideoPath?.Trim() ?? string.Empty;
             ToolPathSettings.NormalizeMpvPath(this);
             Sorter ??= new SorterOptions();
             Resolve ??= new ResolveOptions();
@@ -193,7 +194,8 @@ namespace MediaTools.WinUI.Settings
                     PythonPath = Tools?.PythonPath ?? string.Empty,
                     FfprobePath = Tools?.FfprobePath ?? string.Empty,
                     FfmpegPath = Tools?.FfmpegPath ?? string.Empty,
-                    MpvPath = Tools?.MpvPath ?? string.Empty
+                    MpvPath = Tools?.MpvPath ?? string.Empty,
+                    ParseVideoPath = Tools?.ParseVideoPath ?? string.Empty
                 },
                 AdditionalSettings = AdditionalSettings is null ? null
                     : new Dictionary<string, JsonElement>(AdditionalSettings),

@@ -132,6 +132,7 @@ namespace MediaTools.Core.Settings
         [DataMember] public string FfprobePath { get; set; }
         [DataMember] public string FfmpegPath { get; set; }
         [DataMember] public string MpvPath { get; set; }
+        [DataMember] public string ParseVideoPath { get; set; }
 
         public ToolOptions()
         {
@@ -139,6 +140,7 @@ namespace MediaTools.Core.Settings
             FfprobePath = string.Empty;
             FfmpegPath = string.Empty;
             MpvPath = string.Empty;
+            ParseVideoPath = string.Empty;
         }
     }
 

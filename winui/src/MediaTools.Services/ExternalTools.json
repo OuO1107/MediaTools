@@ -75,6 +75,21 @@
       ],
       "officialUrl": "https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.DirectML",
       "latestVersionUrl": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/index.json"
+    },
+    {
+      "id": "parse-video",
+      "displayName": "parse-video（本地解析引擎）",
+      "kind": "executable",
+      "version": "0.0.2-00e8e11",
+      "fileName": "parse-video.exe",
+      "downloadUrl": "https://github.com/OuO1107/MediaTools/releases/download/parse-video-20261226/parse-video-0.0.2-00e8e11-win-x64.zip",
+      "packageSha256": "EB8272F3A8923EC7AB7FD7519EA2F7E52631FF5FDC43BF18DF30539914D4036C",
+      "entryPath": "parse-video.exe",
+      "fileSha256": "F204D2769BD1E1B66614C15DE849117592D211D53580ED06CBADACB262963A2F",
+      "officialUrl": "https://github.com/wujunwei928/parse-video",
+      "latestVersionUrl": "https://github.com/wujunwei928/parse-video/releases.atom",
+      "versionArguments": "--version",
+      "versionPrefix": "parse-video "
     }
   ]
 }

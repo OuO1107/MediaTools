@@ -38,6 +38,8 @@
   <ItemGroup>
     <Content Include="Assets\noise.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\MediaTools.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 内置 wujunwei928/parse-video（MIT）本地解析引擎；支持全量与轻量包随包分发，也可在设置中独立更新。 -->
+    <Content Include="Assets\Tools\parse-video.exe" Link="tools\parse-video.exe" Condition="Exists('Assets\Tools\parse-video.exe')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(MediaToolsLite)' != 'true'">
     <Content Include="Assets\Models\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

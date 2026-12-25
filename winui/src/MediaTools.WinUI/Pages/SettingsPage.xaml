@@ -113,8 +113,8 @@
           <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <StackPanel Spacing="2" VerticalAlignment="Center">
-              <TextBlock Text="媒体解析账号" FontSize="13.5" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
-              <TextBlock x:Name="ParserCredentialsStatus" Text="尚未保存账号 · 仅在本机加密保存" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" />
+              <TextBlock Text="媒体解析账号（flyparse）" FontSize="13.5" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
+              <TextBlock x:Name="ParserCredentialsStatus" Text="尚未保存账号 · 仅使用 flyparse 解析源时需要，parse-video 无需账号" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
             <Button Grid.Column="1" Content="账号管理" Style="{StaticResource StudioCompactButtonStyle}" VerticalAlignment="Center" Click="OnManageParserAccount" AutomationProperties.AutomationId="ParserAccountManage" />
           </Grid>
@@ -324,7 +324,32 @@
           </StackPanel>
         </Border>
         <TextBlock x:Name="AboutHeader" Text="关于与数据" Style="{StaticResource StudioSectionLabelStyle}" Margin="0,18,0,6" AutomationProperties.HeadingLevel="Level2" />
-        <Border Style="{StaticResource StudioCardBorderStyle}" Padding="16,4"><StackPanel><Border Style="{StaticResource SettingsCardStyle}" BorderThickness="0"><StackPanel Spacing="8"><TextBlock Text="MediaTools" FontWeight="SemiBold" /><TextBlock x:Name="VersionText" Style="{StaticResource StudioCaptionTextStyle}" Visibility="Collapsed"/><TextBlock x:Name="SettingsLocation" Style="{StaticResource StudioMonoPathStyle}" AutomationProperties.Name="本地设置文件位置" /><StackPanel Orientation="Horizontal" Spacing="6"><Button Content="打开设置文件" Click="OnOpenSettingsFile" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="SettingsOpenSettingsFileButton" /><Button Content="打开日志文件夹" Click="OnOpenLogsFolder" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="SettingsOpenLogsButton" /><Button Content="快捷键速查 (Ctrl+/)" Click="OnOpenShortcutsFromSettings" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="SettingsOpenShortcutsButton" /></StackPanel></StackPanel></Border>
+        <Border Style="{StaticResource StudioCardBorderStyle}" Padding="16,4"><StackPanel>
+          <Border Style="{StaticResource SettingsCardStyle}" BorderThickness="0"><StackPanel Spacing="8"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="MediaTools" FontWeight="SemiBold" VerticalAlignment="Center" /><Border CornerRadius="5" Padding="7,1" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderSubtleBrush}" BorderThickness="1" VerticalAlignment="Center"><TextBlock Text="MIT License · © 2026 OuO1107" FontSize="11.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" /></Border></StackPanel><TextBlock x:Name="VersionText" Style="{StaticResource StudioCaptionTextStyle}" Visibility="Collapsed"/><TextBlock x:Name="SettingsLocation" Style="{StaticResource StudioMonoPathStyle}" AutomationProperties.Name="本地设置文件位置" /><StackPanel Orientation="Horizontal" Spacing="6"><Button Content="打开设置文件" Click="OnOpenSettingsFile" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="SettingsOpenSettingsFileButton" /><Button Content="打开日志文件夹" Click="OnOpenLogsFolder" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="SettingsOpenLogsButton" /><Button Content="快捷键速查 (Ctrl+/)" Click="OnOpenShortcutsFromSettings" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="SettingsOpenShortcutsButton" /></StackPanel></StackPanel></Border>
+          <Border x:Name="OpenSourceCreditsCard" Style="{StaticResource SettingsCardStyle}" AutomationProperties.AutomationId="SettingsOpenSourceCredits">
+            <StackPanel Spacing="8">
+              <StackPanel Spacing="2">
+                <TextBlock Text="开源协议与第三方致谢" Style="{StaticResource SettingsRowTitleStyle}" />
+                <TextBlock Text="MediaTools 遵循 MIT 协议开源，部分能力依赖或参考了以下开源项目（各组件遵循其原许可证）：" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap" />
+              </StackPanel>
+              <local:StudioWrapPanel Spacing="6">
+                <Button Content="parse-video · MIT" Tag="https://github.com/wujunwei928/parse-video" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="wujunwei928/parse-video — 本地多平台媒体解析引擎" AutomationProperties.AutomationId="SettingsCreditParseVideo" />
+                <Button Content="mpv / zhongfly LGPL" Tag="https://github.com/zhongfly/mpv-winbuild" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="mpv / zhongfly mpv-winbuild — LUT 实时预览 libmpv (LGPL-2.1+)" />
+                <Button Content="FFmpeg / Gyan" Tag="https://github.com/GyanD/codexffmpeg" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="FFmpeg &amp; Gyan codexffmpeg — 音视频转码与抽帧探测" />
+                <Button Content="FFmpeg.AutoGen · MIT" Tag="https://github.com/Ruslan-B/FFmpeg.AutoGen" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="Ruslan-B/FFmpeg.AutoGen — FFmpeg .NET 绑定" />
+                <Button Content="方向识别模型 v2 · MIT" Tag="https://github.com/duartebarbosadev/deep-image-orientation-detection" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="duartebarbosadev/deep-image-orientation-detection — 准确模式 ONNX 方向识别模型" />
+                <Button Content="ONNX Runtime · MIT" Tag="https://github.com/microsoft/onnxruntime" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="Microsoft ONNX Runtime / DirectML 推理引擎" />
+                <Button Content="jianying-tool · Apache-2.0" Tag="https://pypi.org/project/jianying-tool/" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="jianying-tool / pyJianYingDraft — 剪映草稿结构与兼容读取参考" />
+                <Button Content="pyJianYingDraft · Apache-2.0" Tag="https://github.com/GuanYixuan/pyJianYingDraft" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="GuanYixuan / aoguai pyJianYingDraft — 剪映草稿格式参考" />
+                <Button Content="Unlock Music · MIT" Tag="https://git.unlock-music.dev/um/cli" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="Unlock Music — 本地常见音频格式还原原理参考" />
+                <Button Content="Windows App SDK · MIT" Tag="https://github.com/microsoft/WindowsAppSDK" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="Microsoft Windows App SDK / WinUI 3" />
+                <Button Content="Win2D · MIT" Tag="https://github.com/microsoft/Win2D" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="Microsoft Win2D 硬件加速 2D 渲染" />
+                <Button Content="Vortice.Windows · MIT" Tag="https://github.com/amerkoleci/Vortice.Windows" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="Vortice Direct3D 11 实时 LUT 渲染绑定" />
+                <Button Content="SharpCompress · MIT" Tag="https://github.com/adamhathcock/sharpcompress" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="SharpCompress 压缩包解压校验" />
+                <Button Content="H.NotifyIcon · MIT" Tag="https://github.com/HavenDV/H.NotifyIcon" Click="OnOpenCreditLink" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" ToolTipService.ToolTip="H.NotifyIcon WinUI 系统托盘图标" />
+              </local:StudioWrapPanel>
+            </StackPanel>
+          </Border>
       </StackPanel></Border></StackPanel>
     </ScrollViewer>
   </Grid>

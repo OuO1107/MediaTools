@@ -200,6 +200,10 @@ public static class ParseLayoutSelfTest
             && xaml.Contains("AutomationId=\"ParserMediaCopyLink\"", StringComparison.Ordinal)
             && xaml.Contains("AutomationId=\"ParserMediaDownload\"", StringComparison.Ordinal),
             "选择框、清晰度下拉、复制链接、下载此项按钮完整保留");
+        Check(xaml.Contains("AutomationId=\"ParserSourceParseVideo\"", StringComparison.Ordinal)
+            && xaml.Contains("AutomationId=\"ParserSourceFlyparse\"", StringComparison.Ordinal)
+            && cs.Contains("ParseVideoCliClient", StringComparison.Ordinal),
+            "解析页保留 parse-video / flyparse 显式解析源选择与本地引擎调用");
     }
 
     private static string FindRepoRoot()

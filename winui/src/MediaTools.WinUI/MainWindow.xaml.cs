@@ -122,7 +122,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 "ingest" => "ingest",
                 "timeline" => "timeline",
                 "bosskey" => "bosskey",
-                "settings" or "settings-scroll" or "settings-tools" or "settings-ai" => "settings",
+                "settings" or "settings-scroll" or "settings-tools" or "settings-ai" or "settings-about" => "settings",
                 "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
                 "photolayout" => "photolayout",
                 "convert" => "convert",
@@ -136,6 +136,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         {
             "settings-tools" => "tools",
             "settings-ai" => "ai-access",
+            "settings-about" => "about",
             _ => null
         };
         NavigateTo(startupPage, navParam);
