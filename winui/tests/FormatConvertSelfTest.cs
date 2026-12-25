@@ -304,7 +304,7 @@ internal static class FormatConvertSelfTest
         string visualsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.Visuals.cs"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.113</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.113");
+        Check(props.Contains("<VersionPrefix>1.0.114</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.114");
         Check(xaml.Contains("FfmpegMissingBanner", StringComparison.Ordinal)
             && xaml.Contains("StudioErrorBrush", StringComparison.Ordinal)
             && cs.Contains("NavigateTo(\"settings\", \"tools\")", StringComparison.Ordinal)
@@ -357,14 +357,68 @@ internal static class FormatConvertSelfTest
         string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
         string settingsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml.cs"));
         string settingsPathCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.IngestPath.cs"));
+        string ingestXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml"));
         string ingestCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/IngestPage.xaml.cs"));
-        int updateHostAt = settingsXaml.IndexOf("x:Name=\"UpdateTopHost\"", StringComparison.Ordinal);
+        string mainWindowCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.xaml.cs"));
+        string tokensXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Themes/StudioTokens.xaml"));
+
+        // 1. 设置页应用更新分区 XAML 静态置顶（构造期零运行时搬移）+ 导航故障恢复不修改导航中 BackStack
+        _ = System.Xml.Linq.XDocument.Parse(settingsXaml);
+        int updateSectionAt = settingsXaml.IndexOf("x:Name=\"UpdateSection\"", StringComparison.Ordinal);
+        int updateHeaderAt = settingsXaml.IndexOf("x:Name=\"UpdateHeader\"", StringComparison.Ordinal);
         int appearanceAt = settingsXaml.IndexOf("x:Name=\"AppearanceHeader\"", StringComparison.Ordinal);
-        Check(updateHostAt > 0 && appearanceAt > updateHostAt && settingsCs.Contains("MoveUpdateSectionToTop();", StringComparison.Ordinal)
-            && settingsPathCs.Contains("UpdateTopHost.Children.Add(UpdateSection)", StringComparison.Ordinal)
+        Check(updateSectionAt > 0 && updateHeaderAt > updateSectionAt && appearanceAt > updateHeaderAt
+            && !settingsXaml.Contains("UpdateTopHost", StringComparison.Ordinal)
+            && !settingsCs.Contains("MoveUpdateSectionToTop", StringComparison.Ordinal)
+            && !settingsPathCs.Contains("MoveUpdateSectionToTop", StringComparison.Ordinal)
+            && !settingsPathCs.Contains("Children.Add(UpdateSection)", StringComparison.Ordinal)
             && settingsXaml.Contains("x:Name=\"AutoInstallToggle\"", StringComparison.Ordinal)
             && settingsXaml.Contains("x:Name=\"UpdateIntervalBox\"", StringComparison.Ordinal),
-            "应用更新分区运行前置顶并补齐自动安装开关与检查间隔控件");
+            "设置页应用更新分区已在 XAML 直接置顶，构造期不再运行时搬移元素防 COMException 0x800F1000");
+        Check(mainWindowCs.Contains("private bool _navigating,", StringComparison.Ordinal)
+            && mainWindowCs.Contains("ScheduleRecoverNavigation();", StringComparison.Ordinal)
+            && mainWindowCs.Contains("ClearBackStackSafely(", StringComparison.Ordinal)
+            && mainWindowCs.Contains("SyncNavigation(fallback, clearBackStack: false);", StringComparison.Ordinal)
+            && mainWindowCs.Contains("catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)", StringComparison.Ordinal),
+            "MainWindow 导航故障隔离延迟恢复与安全清栈，导航中绝不同步改 BackStack");
+
+        // 2. 收卡目的地更改/拖放持久化写入 settings.json（重启与更新后不回默认）
+        Check(ingestCs.Contains("ApplyPickedDestination(folder.Path);", StringComparison.Ordinal)
+            && ingestCs.Contains("ProjectSuffixPath.ExtractPersistentRoot(", StringComparison.Ordinal)
+            && ingestCs.Contains("candidate.Workspace.IngestDestinationRoot = persistentRoot;", StringComparison.Ordinal)
+            && ingestCs.Contains("_settings.Save(candidate);", StringComparison.Ordinal)
+            && settingsCs.Contains("candidate.Workspace.IngestDestinationRoot = folder.Path;", StringComparison.Ordinal),
+            "收卡台选目录与拖放目录均持久化写入 Workspace.IngestDestinationRoot");
+
+        // 3. 首页 9 卡悬浮动效挂载隔离：Wire 不再污染 HomeTileWired/FlowPillWired，构造即挂载
+        Check(visualsCs.Contains("HomeTileWired", StringComparison.Ordinal)
+            && visualsCs.Contains("FlowPillWired", StringComparison.Ordinal)
+            && visualsCs.Contains("else if (root is ButtonBase button && ShouldAnimatePress(button) && !Wired.TryGetValue(root, out _))", StringComparison.Ordinal)
+            && visualsCs.Contains("new Vector3(0, -4.0f, 0)", StringComparison.Ordinal)
+            && visualsCs.Contains("new Vector3(3.5f, -3.5f, 0)", StringComparison.Ordinal)
+            && visualsCs.Contains("0.988f", StringComparison.Ordinal)
+            && (homeCs.Contains("InitializeComponent();\r\n        InstallCardMotion();", StringComparison.Ordinal)
+               || homeCs.Contains("InitializeComponent();\n        InstallCardMotion();", StringComparison.Ordinal)),
+            "首页 9 卡悬浮动效使用独立 HomeTileWired 表防 Wire 拦截，并在构造即挂载（保留 v1.0.109 全套阻尼/阴影/箭头/微动效）");
+
+        // 4. 收卡台完成区「收卡详情」按钮风格与同排紧凑按钮一致并引用 StudioCompactButtonStyle
+        _ = System.Xml.Linq.XDocument.Parse(ingestXaml);
+        int resultActionsStart = ingestXaml.IndexOf("x:Name=\"ResultActions\"", StringComparison.Ordinal);
+        int detailsPanelAt = ingestXaml.IndexOf("x:Name=\"CompletionDetailsPanel\"", StringComparison.Ordinal);
+        Check(resultActionsStart > 0 && detailsPanelAt > resultActionsStart,
+            "收卡台完成区存在 ResultActions 同排按钮容器与独立 CompletionDetailsPanel 展开区");
+        string resultActionsBlock = ingestXaml.Substring(resultActionsStart, detailsPanelAt - resultActionsStart);
+        Check(!ingestXaml.Contains("<Expander Header=\"收卡详情\"", StringComparison.Ordinal)
+            && tokensXaml.Contains("x:Key=\"StudioCompactButtonStyle\"", StringComparison.Ordinal)
+            && resultActionsBlock.Contains("x:Name=\"DetailsToggleButton\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
+            && resultActionsBlock.Contains("x:Name=\"VerifyButton\" Content=\"校验 SHA-256\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
+            && resultActionsBlock.Contains("x:Name=\"CopyPathButton\" Content=\"复制路径\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
+            && resultActionsBlock.Contains("x:Name=\"OpenFolderButton\" Content=\"打开文件夹\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
+            && resultActionsBlock.Contains("x:Name=\"GoSorterButton\" Content=\"去素材整理 →\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
+            && ingestCs.Contains("OnToggleCompletionDetails", StringComparison.Ordinal)
+            && ingestCs.Contains("SetCompletionDetailsExpanded", StringComparison.Ordinal),
+            "收卡台完成区「收卡详情」移除旧灰底 Expander，改为与同排按钮一致的 StudioCompactButtonStyle 并保留展开详情功能");
+
         Check(settingsXaml.Contains("x:Name=\"IngestTemplateBox\"", StringComparison.Ordinal)
             && settingsXaml.Contains("x:Name=\"IngestTemplatePreview\"", StringComparison.Ordinal)
             && settingsXaml.Contains("x:Name=\"IngestTemplateError\"", StringComparison.Ordinal)

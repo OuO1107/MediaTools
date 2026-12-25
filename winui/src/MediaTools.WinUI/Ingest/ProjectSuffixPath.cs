@@ -74,6 +74,30 @@ namespace MediaTools.WinUI.Ingest
             return new(finalPath, finalPath);
         }
 
+        /// <summary>
+        /// 从用户在收卡台选择的路径提取应持久化的收卡默认根目录：
+        /// 选常规根目录（如 F:\小梁素材\视频素材）时直接作为默认根目录持久化且不再挂临时覆盖；
+        /// 选已展开的日期目录（如 ...\2612\261225 或 ...\261225_项目）时，保留本次一次性覆盖，并提取上两级作为默认根目录。
+        /// </summary>
+        public static string ExtractPersistentRoot(string pickedPath, out string? oneOffDestination)
+        {
+            if (string.IsNullOrWhiteSpace(pickedPath) || !Path.IsPathFullyQualified(pickedPath))
+                throw new ArgumentException("目的地必须是完整路径。", nameof(pickedPath));
+            string full = Path.GetFullPath(pickedPath);
+            string normalized = Path.GetPathRoot(full) is string root && string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
+                ? full
+                : Path.TrimEndingDirectorySeparator(full);
+            if (IsResolvedDateDestination(normalized))
+            {
+                oneOffDestination = normalized;
+                string? monthDir = Path.GetDirectoryName(normalized);
+                string? baseRoot = monthDir is null ? null : Path.GetDirectoryName(monthDir);
+                return string.IsNullOrWhiteSpace(baseRoot) ? normalized : baseRoot;
+            }
+            oneOffDestination = null;
+            return normalized;
+        }
+
         private static bool IsDigits(string value, int length)
         {
             if (value.Length != length) return false;

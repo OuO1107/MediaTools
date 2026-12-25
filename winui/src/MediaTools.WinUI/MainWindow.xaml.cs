@@ -23,7 +23,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private const string ShellTitle = "MediaTools";
     private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing, _sidebarOpen;
     private bool _draining, _readyToClose;
-    private bool _recoveringNavigation;
+    private bool _navigating, _recoveringNavigation, _recoveryQueued, _backStackClearQueued;
     private int _navigationAttempt, _handledNavigationFailure;
     private int _navigationDirection;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
@@ -266,6 +266,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             // 统一关闭 Frame 旧式垂直跳变，改由 MainWindow.Visuals 单源 Composition 方向过渡承载。
             NavigationTransitionInfo transition = new SuppressNavigationTransitionInfo();
             int attempt = ++_navigationAttempt;
+            _navigating = true;
             try
             {
                 if (!ContentFrame.Navigate(type, parameter, transition)) return false;
@@ -274,6 +275,10 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             {
                 ReportNavigationFailure(page, attempt, error);
                 return false;
+            }
+            finally
+            {
+                _navigating = false;
             }
         }
         else SyncNavigation(page);
@@ -311,7 +316,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         if (DispatcherQueue.HasThreadAccess) Apply(); else DispatcherQueue.TryEnqueue(Apply);
     }
 
-    private void SyncNavigation(string page)
+    private void SyncNavigation(string page, bool clearBackStack = true)
     {
         _currentPage = page;
         BreadcrumbText.Text = StudioPages.Title(page);
@@ -319,8 +324,35 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         foreach (var button in TopNavButtons) button.IsChecked = (string)button.Tag == page;
         MoveNavIndicator(page, animate: _loaded);
         UpdateSettingsButtonVisual();
-        ContentFrame.BackStack.Clear();
+        ClearBackStackSafely(defer: !clearBackStack || _navigating || _recoveringNavigation);
         RequestSave();
+    }
+
+    private void ClearBackStackSafely(bool defer)
+    {
+        if (_isClosed) return;
+        if (defer || _navigating || _recoveringNavigation)
+        {
+            if (_backStackClearQueued) return;
+            _backStackClearQueued = true;
+            if (!DispatcherQueue.TryEnqueue(() =>
+            {
+                _backStackClearQueued = false;
+                ClearBackStackSafely(defer: false);
+            }))
+                _backStackClearQueued = false;
+            return;
+        }
+        try
+        {
+            if (ContentFrame.BackStack.Count > 0)
+                ContentFrame.BackStack.Clear();
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            // WinUI Frame 在异常导航尚未完全退栈前修改 BackStack 会抛 COMException；降级延后清理，绝不打崩整应用。
+            StartupTrace.Failure("Frame.BackStackClear.deferred", error);
+        }
     }
 
     private void OnRailClick(object sender, RoutedEventArgs args)
@@ -375,14 +407,30 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         ShowToast($"无法打开 {pageTitle}", ToastSeverity.Warning, error.Message);
         StartupTrace.Failure("Frame.NavigationFailed " + pageKey, error);
         Host.ReportRuntimeFailure("页面打开失败：" + pageTitle, error);
-        RecoverNavigation();
+        ScheduleRecoverNavigation();
+    }
+
+    private void ScheduleRecoverNavigation()
+    {
+        if (_isClosed || _recoveryQueued) return;
+        _recoveryQueued = true;
+        // 绝不在 Frame.Navigate 尚未退栈的同步回调/异常现场直接改 BackStack 或二次导航。
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            _recoveryQueued = false;
+            if (!_isClosed) RecoverNavigation();
+        }))
+        {
+            _recoveryQueued = false;
+            if (!_navigating) RecoverNavigation();
+        }
     }
 
     private void RecoverNavigation()
     {
-        if (_recoveringNavigation)
+        if (_recoveringNavigation || _isClosed)
         {
-            SyncNavigation(StudioPages.IsKnown(_currentPage) ? _currentPage : "home");
+            SyncNavigation(StudioPages.IsKnown(_currentPage) ? _currentPage : "home", clearBackStack: false);
             return;
         }
 
@@ -393,14 +441,14 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             Type? fallbackType = PageType(fallback);
             if (ContentFrame.Content is not null && ContentFrame.CurrentSourcePageType == fallbackType)
             {
-                SyncNavigation(fallback);
+                SyncNavigation(fallback, clearBackStack: false);
                 return;
             }
 
             fallback = "home";
             if (ContentFrame.Content is not null && ContentFrame.CurrentSourcePageType == typeof(HomePage))
             {
-                SyncNavigation(fallback);
+                SyncNavigation(fallback, clearBackStack: false);
                 return;
             }
 
@@ -408,6 +456,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             _navigationDirection = 0;
             NavigationTransitionInfo transition = new SuppressNavigationTransitionInfo();
             bool navigated = false;
+            _navigating = true;
             try
             {
                 navigated = ContentFrame.Navigate(typeof(HomePage), null, transition);
@@ -416,14 +465,18 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             {
                 MediaTools.Core.Logging.AppLog.Warn("页面故障隔离", "无法恢复概览页。", error);
                 StartupTrace.Failure("Frame.NavigationFailed.home-unavailable", error);
-                SyncNavigation(fallback);
+                SyncNavigation(fallback, clearBackStack: false);
                 return;
+            }
+            finally
+            {
+                _navigating = false;
             }
             if (!navigated)
             {
                 StartupTrace.Failure("Frame.NavigationFailed.home-unavailable",
                     new InvalidOperationException("无法恢复概览页。"));
-                SyncNavigation(fallback);
+                SyncNavigation(fallback, clearBackStack: false);
             }
         }
         finally

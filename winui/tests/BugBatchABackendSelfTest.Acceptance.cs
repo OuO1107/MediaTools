@@ -475,6 +475,20 @@ internal static partial class BugBatchABackendSelfTest
         var auto = ProjectSuffixPath.Resolve(automatic, null, null);
         Check(auto.FinalPath == automatic && auto.ExplicitDestination is null, "自动目的地保持原日期口径");
         Check(ProjectSuffixPath.Resolve(automatic, null, "项目").FinalPath == automatic + "_项目", "自动目的地后缀行为保持兼容");
+
+        string rootPicked = ProjectSuffixPath.ExtractPersistentRoot(picked, out string? oneOffPlain);
+        Check(rootPicked == Path.TrimEndingDirectorySeparator(Path.GetFullPath(picked)) && oneOffPlain is null,
+            "选常规收卡根目录时直接作为持久化默认根目录，不留一次性覆盖");
+        string resolvedDayPath = Path.Combine(picked, "2612", "261225");
+        string rootFromDay = ProjectSuffixPath.ExtractPersistentRoot(resolvedDayPath, out string? oneOffDay);
+        Check(rootFromDay == Path.TrimEndingDirectorySeparator(Path.GetFullPath(picked))
+            && oneOffDay == Path.TrimEndingDirectorySeparator(Path.GetFullPath(resolvedDayPath)),
+            "选已展开的 YYMM\\YYMMDD 目录时保留本次一次性目的地并提取上两级作为持久化根目录");
+        string resolvedSuffixed = Path.Combine(picked, "2612", "261225_圣诞");
+        string rootFromSuffixed = ProjectSuffixPath.ExtractPersistentRoot(resolvedSuffixed, out string? oneOffSuffixed);
+        Check(rootFromSuffixed == Path.TrimEndingDirectorySeparator(Path.GetFullPath(picked))
+            && oneOffSuffixed == Path.TrimEndingDirectorySeparator(Path.GetFullPath(resolvedSuffixed)),
+            "选带后缀的日期目录时同样提取上两级作为持久化根目录");
     }
 
     private static void TestIngestPathTemplate(string testRoot)

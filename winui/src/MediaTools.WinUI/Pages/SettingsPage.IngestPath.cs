@@ -13,13 +13,6 @@ namespace MediaTools.WinUI.Pages;
 
 public sealed partial class SettingsPage
 {
-    private void MoveUpdateSectionToTop()
-    {
-        if (UpdateSection is null || UpdateTopHost is null) return;
-        if (UpdateSection.Parent is StackPanel oldParent) oldParent.Children.Remove(UpdateSection);
-        UpdateTopHost.Children.Add(UpdateSection);
-    }
-
     private void ShowIngestPathSettings(WinUiSettings saved)
     {
         if (IngestTemplateBox is null) return;
@@ -54,7 +47,7 @@ public sealed partial class SettingsPage
     private void OnIngestTemplateLostFocus(object sender, RoutedEventArgs args)
     {
         if (_updating || _updatingIngestTemplate) return;
-        if (ValidateIngestPathInputs(ReadIngestPreviewRoot(), persist: true))
+        if (ValidateIngestPathInputs(ReadIngestPreviewRoot(), persist: true, immediate: true))
         {
             _updatingIngestTemplate = true;
             try { IngestTemplateBox.Text = IngestPathTemplate.NormalizeTemplate(IngestTemplateBox.Text); }
@@ -71,7 +64,7 @@ public sealed partial class SettingsPage
     private void OnFolderNameLostFocus(object sender, RoutedEventArgs args)
     {
         if (_updating || _updatingIngestTemplate) return;
-        if (!ValidateIngestPathInputs(ReadIngestPreviewRoot(), persist: true)) return;
+        if (!ValidateIngestPathInputs(ReadIngestPreviewRoot(), persist: true, immediate: true)) return;
         _updatingIngestTemplate = true;
         try
         {
@@ -83,7 +76,7 @@ public sealed partial class SettingsPage
         finally { _updatingIngestTemplate = false; }
     }
 
-    private bool ValidateIngestPathInputs(string root, bool persist)
+    private bool ValidateIngestPathInputs(string root, bool persist, bool immediate = false)
     {
         bool valid = true;
         string template = IngestPathTemplate.NormalizeTemplate(IngestTemplateBox.Text);
@@ -126,7 +119,8 @@ public sealed partial class SettingsPage
         candidate.Sorter.VerticalFolderName = vertical;
         try
         {
-            _settings.SaveDeferred(candidate);
+            if (immediate) _settings.Save(candidate);
+            else _settings.SaveDeferred(candidate);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {

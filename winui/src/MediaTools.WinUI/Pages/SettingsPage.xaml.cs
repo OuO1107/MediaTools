@@ -47,7 +47,6 @@ namespace MediaTools.WinUI.Pages
             _app = (App)Application.Current;
             _settings = _app.Settings;
             InitializeComponent();
-            MoveUpdateSectionToTop();
             InitializeParserAccountSettings();
             InitializeAiAccessAndNav();
             NavigationCacheMode = NavigationCacheMode.Required;
@@ -329,7 +328,7 @@ namespace MediaTools.WinUI.Pages
                         case "lut": candidate.Workspace.LutFolder = folder.Path; break;
                         case "sorter": candidate.Sorter.LastRoot = folder.Path; break;
                     }
-                });
+                }, immediate: true);
                 if (ok)
                 {
                     RefreshBackupSection();
@@ -371,7 +370,7 @@ namespace MediaTools.WinUI.Pages
                     case "lut": candidate.Workspace.LutFolder = string.Empty; break;
                     case "sorter": candidate.Sorter.LastRoot = string.Empty; break;
                 }
-            });
+            }, immediate: true);
             if (ok) Shell?.ShowToast("已清除该工作区路径记忆");
         }
 

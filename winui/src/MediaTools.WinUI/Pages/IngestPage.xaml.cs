@@ -75,6 +75,7 @@ namespace MediaTools.WinUI.Pages
         private bool _backgroundSorting, _verifying;
         private bool _updatingSuffix;
         private bool _previewValid = true;
+        private bool _completionDetailsExpanded;
         private RemovableCard? _testCard;
         private RemovableDeviceWatcher? _deviceWatcher;
         private readonly Stopwatch _copyClock = new();
@@ -332,6 +333,38 @@ namespace MediaTools.WinUI.Pages
             return new IngestDestination(finalPath, safe.Length > 0 ? finalPath : null);
         }
 
+        private void ApplyPickedDestination(string folderPath)
+        {
+            string persistentRoot = ProjectSuffixPath.ExtractPersistentRoot(folderPath, out string? oneOffDestination);
+            bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+            bool canPersist = _settings.CanSave
+                && !string.IsNullOrWhiteSpace(persistentRoot)
+                && (!testIsolation || global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(persistentRoot));
+            if (canPersist)
+            {
+                try
+                {
+                    var candidate = _settings.Snapshot;
+                    candidate.Workspace.IngestDestinationRoot = persistentRoot;
+                    _settings.Save(candidate);
+                    _destinationRoot = persistentRoot;
+                    _customDestination = oneOffDestination;
+                    _nextService = CreateIngestService();
+                    ShowPreview();
+                    Shell?.ShowToast(oneOffDestination is null
+                        ? "已记住默认收卡根目录：" + persistentRoot
+                        : "已设为本次目的地并记住默认根目录：" + persistentRoot, ToastSeverity.Success);
+                    return;
+                }
+                catch (Exception error)
+                {
+                    ShowError("记住收卡根目录失败", error.Message + " 本次仍使用所选目的地。");
+                }
+            }
+            _customDestination = Path.GetFullPath(folderPath);
+            ShowPreview();
+        }
+
         private async void OnPickDestination(object sender, RoutedEventArgs args)
         {
             if (IsBusy || _opening || _selectingDestination) return;
@@ -342,10 +375,7 @@ namespace MediaTools.WinUI.Pages
                 var picker = new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
                 var folder = await picker.PickSingleFolderAsync();
                 if (folder is not null)
-                {
-                    _customDestination = Path.GetFullPath(folder.Path);
-                    ShowPreview();
-                }
+                    ApplyPickedDestination(folder.Path);
             }
             catch (Exception error) { ShowError("选择目的地失败", error.Message); }
             finally { _selectingDestination = false; UpdateControls(); }
@@ -393,9 +423,8 @@ namespace MediaTools.WinUI.Pages
                     ShowError("未选择拷入目的地", "请一次拖入一个有本地路径的文件夹，不接受单个文件或多个目录。");
                     return;
                 }
-                // 只与“选择文件夹”同步目的地；不枚举来源卡、不自动开始收卡。
-                _customDestination = Path.GetFullPath(folder.Path);
-                ShowPreview();
+                // 与“更改”入口共用同一持久化口径；不枚举来源卡、不自动开始收卡。
+                ApplyPickedDestination(folder.Path);
                 HideFeedback();
                 args.AcceptedOperation = DataPackageOperation.Copy;
             }
@@ -438,6 +467,20 @@ namespace MediaTools.WinUI.Pages
         private void OnMoreOptionsChanged(object sender, RoutedEventArgs args)
         {
             MoreOptionsBody.Visibility = MoreOptions.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnToggleCompletionDetails(object sender, RoutedEventArgs args)
+            => SetCompletionDetailsExpanded(!_completionDetailsExpanded);
+
+        private void SetCompletionDetailsExpanded(bool expanded)
+        {
+            _completionDetailsExpanded = expanded;
+            if (CompletionDetailsPanel is not null)
+                CompletionDetailsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            if (DetailsToggleChevron is not null)
+                DetailsToggleChevron.Glyph = expanded ? "\uE70E" : "\uE70D";
+            if (DetailsToggleButton is not null)
+                AutomationProperties.SetName(DetailsToggleButton, expanded ? "收起收卡详情" : "展开收卡详情");
         }
 
         private void RefreshOptions()
@@ -826,6 +869,7 @@ namespace MediaTools.WinUI.Pages
             _progress.Clear();
             _liveFeed.Clear();
             _liveCompletedCount = 0;
+            SetCompletionDetailsExpanded(false);
             if (copying) _lastBatchElapsedSeconds = _lastCopyPeakMbps = 0;
             LiveRows.ItemsSource = _liveFeed;
             ResultsPanel.Visibility = Visibility.Collapsed;

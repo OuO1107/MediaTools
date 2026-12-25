@@ -797,6 +797,26 @@ internal static class StudioOverhaulSelfTest
                 && parserCode.Contains("_coordinator.CancelPending();", StringComparison.Ordinal)
                 && parserCode.Contains("_parseGeneration++", StringComparison.Ordinal),
                 "解析页带停止按钮，取消当前请求并清空待解析队列后可立即换链接");
+
+            // v1.0.114 真机四修回归断言：设置页零运行时搬移 + 导航安全恢复 + 首页悬浮挂载隔离 + 收卡详情按钮样式统一
+            string settingsCode = File.ReadAllText(Path.Combine(winui, "Pages", "SettingsPage.xaml.cs"));
+            string ingestXamlSrc = File.ReadAllText(Path.Combine(winui, "Pages", "IngestPage.xaml"));
+            Check(!settingsCode.Contains("MoveUpdateSectionToTop", StringComparison.Ordinal)
+                && settingsXamlSrc.IndexOf("x:Name=\"UpdateSection\"", StringComparison.Ordinal) > 0
+                && settingsXamlSrc.IndexOf("x:Name=\"UpdateSection\"", StringComparison.Ordinal)
+                   < settingsXamlSrc.IndexOf("x:Name=\"AppearanceHeader\"", StringComparison.Ordinal),
+                "设置页应用更新分区 XAML 静态置顶，构造期无元素搬移");
+            Check(mainWindowSrc.Contains("ClearBackStackSafely", StringComparison.Ordinal)
+                && mainWindowSrc.Contains("ScheduleRecoverNavigation", StringComparison.Ordinal),
+                "MainWindow 导航恢复与清栈已避开导航中修改 BackStack");
+            Check(visualsSrc.Contains("HomeTileWired", StringComparison.Ordinal)
+                && visualsSrc.Contains("IsHomeTileMotionAttached", StringComparison.Ordinal)
+                && homeSrc.Contains("InstallCardMotion();", StringComparison.Ordinal),
+                "首页九卡悬浮动效独立挂载表与构造即挂载防被 Wire 拦截");
+            Check(!ingestXamlSrc.Contains("<Expander Header=\"收卡详情\"", StringComparison.Ordinal)
+                && ingestXamlSrc.Contains("x:Name=\"DetailsToggleButton\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
+                && ingestXamlSrc.Contains("x:Name=\"CompletionDetailsPanel\"", StringComparison.Ordinal),
+                "收卡台完成区收卡详情按钮已统一为 StudioCompactButtonStyle");
         }
     }
 }

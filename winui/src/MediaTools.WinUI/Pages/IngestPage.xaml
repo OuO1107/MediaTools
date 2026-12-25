@@ -89,7 +89,7 @@
                   <Border Style="{StaticResource StudioInsetFieldBorderStyle}"><Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="30" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <Border Width="30" Height="30" CornerRadius="7" Background="{ThemeResource StudioSurfaceControlBrush}"><Path Data="M1,5 L1,3 Q1,1 3,1 L7,1 L10,4 L19,4 Q21,4 21,6 L21,17 Q21,19 19,19 L3,19 Q1,19 1,17 Z" Stroke="{ThemeResource StudioTextSecondaryBrush}" StrokeThickness="1.3" Width="18" Height="16" Stretch="Uniform" /></Border>
                     <TextBlock x:Name="DestinationText" Grid.Column="1" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.HelpText="本次目的地完整路径" />
-                    <Button x:Name="PickDestinationButton" Grid.Column="2" Content="更改" VerticalAlignment="Center" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickDestination" AutomationProperties.Name="为本次收卡选择自定义目的地文件夹" AutomationProperties.AutomationId="IngestPickDestinationButton" ToolTipService.ToolTip="选择或拖入一个空的目的文件夹" />
+                    <Button x:Name="PickDestinationButton" Grid.Column="2" Content="更改" VerticalAlignment="Center" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickDestination" AutomationProperties.Name="更改默认收卡根目录" AutomationProperties.AutomationId="IngestPickDestinationButton" ToolTipService.ToolTip="选择或拖入目的地文件夹，将自动记住为默认收卡根目录" />
                   </Grid></Border>
                   <TextBox x:Name="ProjectSuffixBox" PlaceholderText="项目后缀（可选，如：婚礼跟拍）" MaxLength="180" TextChanged="OnProjectSuffixChanged" LostFocus="OnProjectSuffixLostFocus" AutomationProperties.Name="项目后缀，实时更新最终目的地" Height="34" MinHeight="34" FontSize="13" Padding="10,0" AutomationProperties.AutomationId="IngestProjectSuffixBox" />
                   <TextBlock x:Name="SuffixHintText" Visibility="Collapsed" Style="{StaticResource StudioCaptionTextStyle}" AutomationProperties.LiveSetting="Polite" />
@@ -214,10 +214,35 @@
               </StackPanel>
 
               <Border x:Name="CompletionPanel" Grid.Row="2" Visibility="Collapsed" Padding="14,12" BorderThickness="1" CornerRadius="10" BorderBrush="{ThemeResource StudioBorderBrush}" Background="{ThemeResource StudioSurfaceCardBrush}">
-                <local:StudioWrapPanel Spacing="12"><Border Width="26" Height="26" CornerRadius="13" Background="{ThemeResource StudioSurfaceControlBrush}" VerticalAlignment="Center"><FontIcon x:Name="CompletionIcon" Glyph="&#xE73E;" FontSize="14" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Border>
-                  <StackPanel MaxWidth="360" Spacing="4"><TextBlock x:Name="CompletionTitleText" Style="{StaticResource IngestTitle}" AutomationProperties.LiveSetting="Polite"/><TextBlock x:Name="CopySummaryText" Style="{StaticResource StudioCaptionTextStyle}" IsTextSelectionEnabled="True"/><Expander Header="收卡详情"><StackPanel Spacing="6"><TextBlock x:Name="SortSummaryText" Style="{StaticResource StudioCaptionTextStyle}"/><TextBlock x:Name="VerificationSummaryText" Style="{StaticResource StudioCaptionTextStyle}"/><TextBlock x:Name="ManifestText" Style="{StaticResource StudioCaptionTextStyle}"/><ComboBox x:Name="ResultDirectorySelector" Header="实际目的地" HorizontalAlignment="Stretch" FontSize="12.5" SelectionChanged="OnResultDirectoryChanged" AutomationProperties.AutomationId="IngestResultDirectorySelector" /></StackPanel></Expander></StackPanel>
-                  <StackPanel x:Name="ResultActions" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Button x:Name="VerifyButton" Content="校验 SHA-256" Style="{StaticResource StudioCompactButtonStyle}" Click="OnVerify" AutomationProperties.AutomationId="IngestVerifyButton" ToolTipService.ToolTip="逐个读取原卡和最终副本，比较长度与 SHA-256" /><Button x:Name="CopyPathButton" Content="复制路径" Style="{StaticResource StudioCompactButtonStyle}" Click="OnCopyDestinationPath" AutomationProperties.AutomationId="IngestCopyPathButton" /><Button x:Name="OpenFolderButton" Content="打开文件夹" Style="{StaticResource StudioCompactButtonStyle}" Click="OnOpenFolder" AutomationProperties.AutomationId="IngestOpenFolderButton" /><Button x:Name="GoSorterButton" Content="去素材整理 →" Style="{StaticResource StudioCompactButtonStyle}" Click="OnGoSorter" AutomationProperties.AutomationId="IngestGoSorterButton" /></StackPanel>
-                </local:StudioWrapPanel>
+                <StackPanel Spacing="10">
+                  <local:StudioWrapPanel Spacing="12">
+                    <Border Width="26" Height="26" CornerRadius="13" Background="{ThemeResource StudioSurfaceControlBrush}" VerticalAlignment="Center"><FontIcon x:Name="CompletionIcon" Glyph="&#xE73E;" FontSize="14" Foreground="{ThemeResource StudioTextPrimaryBrush}"/></Border>
+                    <StackPanel MaxWidth="360" Spacing="4">
+                      <TextBlock x:Name="CompletionTitleText" Style="{StaticResource IngestTitle}" AutomationProperties.LiveSetting="Polite"/>
+                      <TextBlock x:Name="CopySummaryText" Style="{StaticResource StudioCaptionTextStyle}" IsTextSelectionEnabled="True"/>
+                    </StackPanel>
+                    <local:StudioWrapPanel x:Name="ResultActions" Spacing="8" VerticalAlignment="Center">
+                      <Button x:Name="DetailsToggleButton" Style="{StaticResource StudioCompactButtonStyle}" Click="OnToggleCompletionDetails" AutomationProperties.Name="展开收卡详情" AutomationProperties.AutomationId="IngestDetailsToggleButton">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <TextBlock Text="收卡详情" VerticalAlignment="Center" />
+                          <FontIcon x:Name="DetailsToggleChevron" Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="VerifyButton" Content="校验 SHA-256" Style="{StaticResource StudioCompactButtonStyle}" Click="OnVerify" AutomationProperties.AutomationId="IngestVerifyButton" ToolTipService.ToolTip="逐个读取原卡和最终副本，比较长度与 SHA-256" />
+                      <Button x:Name="CopyPathButton" Content="复制路径" Style="{StaticResource StudioCompactButtonStyle}" Click="OnCopyDestinationPath" AutomationProperties.AutomationId="IngestCopyPathButton" />
+                      <Button x:Name="OpenFolderButton" Content="打开文件夹" Style="{StaticResource StudioCompactButtonStyle}" Click="OnOpenFolder" AutomationProperties.AutomationId="IngestOpenFolderButton" />
+                      <Button x:Name="GoSorterButton" Content="去素材整理 →" Style="{StaticResource StudioCompactButtonStyle}" Click="OnGoSorter" AutomationProperties.AutomationId="IngestGoSorterButton" />
+                    </local:StudioWrapPanel>
+                  </local:StudioWrapPanel>
+                  <Border x:Name="CompletionDetailsPanel" Visibility="Collapsed" Padding="12,10" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderSubtleBrush}" BorderThickness="1" AutomationProperties.AutomationId="IngestCompletionDetailsPanel">
+                    <StackPanel Spacing="6">
+                      <TextBlock x:Name="SortSummaryText" Style="{StaticResource StudioCaptionTextStyle}"/>
+                      <TextBlock x:Name="VerificationSummaryText" Style="{StaticResource StudioCaptionTextStyle}"/>
+                      <TextBlock x:Name="ManifestText" Style="{StaticResource StudioCaptionTextStyle}"/>
+                      <ComboBox x:Name="ResultDirectorySelector" Header="实际目的地" HorizontalAlignment="Stretch" FontSize="12.5" SelectionChanged="OnResultDirectoryChanged" AutomationProperties.AutomationId="IngestResultDirectorySelector" />
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
               </Border>
 
               <!-- 实时文件流 / 空闲就绪看板（撑满剩余全部高度） -->

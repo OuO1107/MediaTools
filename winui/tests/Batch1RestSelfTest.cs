@@ -75,7 +75,7 @@ internal static class Batch1RestSelfTest
             Check(!text.Contains("[LOCAL_PATH]", StringComparison.Ordinal), $"无旧占位符路径：{rel}");
         }
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.113</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.113");
+        Check(props.Contains("<VersionPrefix>1.0.114</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.114");
     }
 
     private static void TestMissingToolsLogic(string repoRoot, string tempRoot)
@@ -370,17 +370,50 @@ internal static class Batch1RestSelfTest
         {
             ThemeMode = "Dark",
             Updates = { AutoInstallUpdates = true, CheckIntervalHours = 12 },
-            Workspace = { IngestPathTemplate = @"素材\{年份}\{项目}" },
+            Workspace =
+            {
+                IngestDestinationRoot = @"F:\MediaBench\VideoRoot",
+                IngestPathTemplate = @"素材\{年份}\{项目}"
+            },
             Sorter = { HorizontalFolderName = "横屏成片", VerticalFolderName = "竖屏成片" }
         };
         store.Save(saved);
         svc.ReloadFromStore();
         Check(svc.Snapshot.ThemeMode == "Dark"
             && svc.Snapshot.Updates.AutoInstallUpdates && svc.Snapshot.Updates.CheckIntervalHours == 12
+            && svc.Snapshot.Workspace.IngestDestinationRoot == @"F:\MediaBench\VideoRoot"
             && svc.Snapshot.Workspace.IngestPathTemplate == @"素材\{年份}\{项目}"
             && svc.Snapshot.Sorter.HorizontalFolderName == "横屏成片"
             && svc.Snapshot.Sorter.VerticalFolderName == "竖屏成片",
-            "ReloadFromStore 后自动更新与收卡路径模板设置完整保持");
+            "ReloadFromStore 后自动更新与收卡目的地/路径模板设置完整保持");
+
+        // 模拟重启与更新后的新进程读取：通过 SettingsService.Save 写入目的地根目录与模板，再开新 Store/Service 读回绝不回默认
+        string restartDir = Path.Combine(tempRoot, "restart-ingest-persist");
+        Directory.CreateDirectory(restartDir);
+        File.WriteAllText(Path.Combine(restartDir, "settings.json"), "{\"Version\":1,\"Workspace\":{}}");
+        var firstRun = new SettingsService(new JsonSettingsStore(restartDir));
+        Check(firstRun.Snapshot.Workspace.IngestDestinationRoot == string.Empty
+            && firstRun.Snapshot.Workspace.IngestPathTemplate == WorkspaceOptions.DefaultIngestPathTemplate,
+            "旧配置缺字段时回默认且不破坏读取");
+        var updated = firstRun.Snapshot;
+        updated.Workspace.IngestDestinationRoot = @"F:\ShootRoot\Videos";
+        updated.Workspace.IngestPathTemplate = @"{年份}{月份}\{年份}{月份}{日期}_{项目}";
+        firstRun.Save(updated);
+
+        var secondRun = new SettingsService(new JsonSettingsStore(restartDir));
+        Check(secondRun.Snapshot.Workspace.IngestDestinationRoot == @"F:\ShootRoot\Videos"
+            && secondRun.Snapshot.Workspace.IngestPathTemplate == @"{年份}{月份}\{年份}{月份}{日期}_{项目}",
+            "收卡目的地根目录与路径模板重启往返保持，不再回退 C 盘默认");
+
+        // 再次写其他字段（如主题）不得冲掉已保存的收卡目的地与模板
+        var themeChange = secondRun.Snapshot;
+        themeChange.ThemeMode = "Dark";
+        secondRun.Save(themeChange);
+        var thirdRun = new SettingsService(new JsonSettingsStore(restartDir));
+        Check(thirdRun.Snapshot.ThemeMode == "Dark"
+            && thirdRun.Snapshot.Workspace.IngestDestinationRoot == @"F:\ShootRoot\Videos"
+            && thirdRun.Snapshot.Workspace.IngestPathTemplate == @"{年份}{月份}\{年份}{月份}{日期}_{项目}",
+            "修改其他设置后收卡目的地与路径模板不丢失");
     }
 
     private static string FindRepoRoot()

@@ -42,6 +42,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     public HomePage()
     {
         InitializeComponent();
+        InstallCardMotion();
         UiErrorBlackBox.Attach(this, "概览");
         NavigationCacheMode = NavigationCacheMode.Required;
         SizeChanged += (_, _) => ApplyLayout();

@@ -271,11 +271,17 @@ public sealed partial class MainWindow
 internal static class StudioMotion
 {
     private static readonly ConditionalWeakTable<DependencyObject, object> Wired = new();
+    private static readonly ConditionalWeakTable<Button, object> HomeTileWired = new();
+    private static readonly ConditionalWeakTable<Button, object> FlowPillWired = new();
     private static readonly ConditionalWeakTable<FrameworkElement, object> LoadObserved = new();
     private static readonly ConditionalWeakTable<ButtonBase, PressState> PressStates = new();
     private static readonly ConditionalWeakTable<Shape, Microsoft.UI.Composition.SpriteVisual> Glows = new();
+    private static readonly ConditionalWeakTable<FrameworkElement, MotionToken> TranslateTokens = new();
+    private static readonly ConditionalWeakTable<FrameworkElement, MotionToken> ScaleTokens = new();
     private sealed class PressState { public bool PointerOver; public bool PointerPressed; public bool KeyboardPressed; public bool Dragging; }
+    private sealed class MotionToken { public int Generation; }
     internal static bool Enabled => !SafeMode.Has("no-motion") && StudioAccessibility.AnimationsEnabled;
+    internal static bool IsHomeTileMotionAttached(Button tile) => HomeTileWired.TryGetValue(tile, out _);
 
     // 统一全站物理动效节拍：悬停轻盈响应、按下干脆确认、抬手克制微回弹（拒绝生硬跳变与拖泥带水）。
     internal const float HoverDamping = 0.78f;
@@ -390,6 +396,8 @@ internal static class StudioMotion
     {
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
         var visual = ElementCompositionPreview.GetElementVisual(element);
+        MotionToken token = TranslateTokens.GetValue(element, _ => new MotionToken());
+        int generation = ++token.Generation;
         if (!Enabled || !animate)
         {
             visual.StopAnimation("Translation");
@@ -404,7 +412,7 @@ internal static class StudioMotion
         visual.StartAnimation("Translation", spring);
         batch.End();
         if (target == Vector3.Zero)
-            batch.Completed += (_, _) => visual.Properties.InsertVector3("Translation", Vector3.Zero);
+            batch.Completed += (_, _) => { if (token.Generation == generation) visual.Properties.InsertVector3("Translation", Vector3.Zero); };
     }
 
     internal static void SpringScale(FrameworkElement element, float target, bool animate = true, float dampingRatio = 0.72f, float periodMs = 38f)
@@ -414,6 +422,8 @@ internal static class StudioMotion
     {
         var visual = ElementCompositionPreview.GetElementVisual(element);
         visual.CenterPoint = new((float)element.ActualWidth / 2, (float)element.ActualHeight / 2, 0);
+        MotionToken token = ScaleTokens.GetValue(element, _ => new MotionToken());
+        int generation = ++token.Generation;
         var finalValue = new Vector3(scaleX, scaleY, 1f);
         if (!Enabled || !animate)
         {
@@ -429,14 +439,14 @@ internal static class StudioMotion
         visual.StartAnimation("Scale", spring);
         batch.End();
         if (Math.Abs(scaleX - 1f) < 0.001f && Math.Abs(scaleY - 1f) < 0.001f)
-            batch.Completed += (_, _) => visual.Scale = Vector3.One;
+            batch.Completed += (_, _) => { if (token.Generation == generation) visual.Scale = Vector3.One; };
     }
 
     /// <summary>主页 Bento 卡片统一交互动效：顺滑阻尼上浮 + 柔和 GPU 悬浮阴影 + 箭头斜向滑出 + 装饰图微动 + 按压微沉回弹。</summary>
     internal static void AttachHomeTileMotion(Button tile, FrameworkElement? arrow, Action<bool>? onInnerHover = null)
     {
-        if (Wired.TryGetValue(tile, out _)) return;
-        Wired.Add(tile, new object());
+        if (HomeTileWired.TryGetValue(tile, out _)) return;
+        HomeTileWired.Add(tile, new object());
         var state = new PressState();
         if (arrow is not null) arrow.Opacity = 0.62;
 
@@ -565,6 +575,7 @@ internal static class StudioMotion
         }
 
         tile.Loaded += (_, _) => EnsureShadowVisual();
+        if (tile.IsLoaded) EnsureShadowVisual();
         tile.ActualThemeChanged += (_, _) => AnimateShadow(state.PointerOver, state.PointerPressed || state.KeyboardPressed);
         tile.PointerEntered += (_, _) =>
         {
@@ -621,8 +632,8 @@ internal static class StudioMotion
     /// <summary>主页顶部流程胶囊入口：统一悬停轻抬与按压回弹手感。</summary>
     internal static void AttachFlowPillMotion(Button pill)
     {
-        if (Wired.TryGetValue(pill, out _)) return;
-        Wired.Add(pill, new object());
+        if (FlowPillWired.TryGetValue(pill, out _)) return;
+        FlowPillWired.Add(pill, new object());
         var state = new PressState();
 
         void ApplyState(bool releasing)
@@ -663,6 +674,8 @@ internal static class StudioMotion
     {
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
         var visual = ElementCompositionPreview.GetElementVisual(element);
+        MotionToken token = TranslateTokens.GetValue(element, _ => new MotionToken());
+        int generation = ++token.Generation;
         visual.StopAnimation("Opacity"); visual.StopAnimation("Translation");
         visual.Opacity = 1;
         if (!Enabled) { visual.Opacity = 1; visual.Properties.InsertVector3("Translation", Vector3.Zero); return; }
@@ -680,7 +693,11 @@ internal static class StudioMotion
         if (fadeIn) visual.StartAnimation("Opacity", fade);
         visual.StartAnimation("Translation", slide);
         batch.End();
-        batch.Completed += (_, _) => { visual.Opacity = 1f; visual.Properties.InsertVector3("Translation", Vector3.Zero); };
+        batch.Completed += (_, _) =>
+        {
+            visual.Opacity = 1f;
+            if (token.Generation == generation) visual.Properties.InsertVector3("Translation", Vector3.Zero);
+        };
     }
 
     internal static void Scale(FrameworkElement element, Vector3 from, Vector3 to, int duration)
@@ -742,23 +759,20 @@ internal static class StudioMotion
         {
             WireSlider(slider);
         }
-        else if (root is ButtonBase button && !Wired.TryGetValue(root, out _))
+        else if (root is ButtonBase button && ShouldAnimatePress(button) && !Wired.TryGetValue(root, out _))
         {
             Wired.Add(root, new object());
-            if (ShouldAnimatePress(button))
-            {
-                PressState state = PressStates.GetValue(button, _ => new PressState());
-                button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
-                { state.PointerPressed = true; AnimateButtonPress(button, pressed: true); }), true);
-                button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
-                { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonPress(button, pressed: false); }), true);
-                button.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonPress(button, pressed: false); };
-                button.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonPress(button, pressed: false); };
-                button.PointerExited += (_, _) => { if (state.PointerPressed && !button.IsPressed) { state.PointerPressed = false; AnimateButtonPress(button, pressed: false); } };
-                button.KeyDown += (_, args) =>
-                { if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed) { state.KeyboardPressed = true; AnimateButtonPress(button, pressed: true); } };
-                button.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; AnimateButtonPress(button, pressed: false); };
-            }
+            PressState state = PressStates.GetValue(button, _ => new PressState());
+            button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
+            { state.PointerPressed = true; AnimateButtonPress(button, pressed: true); }), true);
+            button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
+            { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonPress(button, pressed: false); }), true);
+            button.PointerCanceled += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonPress(button, pressed: false); };
+            button.PointerCaptureLost += (_, _) => { if (!state.PointerPressed) return; state.PointerPressed = false; AnimateButtonPress(button, pressed: false); };
+            button.PointerExited += (_, _) => { if (state.PointerPressed && !button.IsPressed) { state.PointerPressed = false; AnimateButtonPress(button, pressed: false); } };
+            button.KeyDown += (_, args) =>
+            { if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !state.KeyboardPressed) { state.KeyboardPressed = true; AnimateButtonPress(button, pressed: true); } };
+            button.KeyUp += (_, _) => { if (!state.KeyboardPressed) return; state.KeyboardPressed = false; AnimateButtonPress(button, pressed: false); };
         }
         WireChildren(root);
     }
