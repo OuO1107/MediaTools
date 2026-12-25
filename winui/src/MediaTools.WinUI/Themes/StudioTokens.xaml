@@ -122,14 +122,28 @@
       <SolidColorBrush x:Key="StudioTextOnAccentBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <Color x:Key="StudioAccentGlowColor">Transparent</Color>
       <!-- 覆盖原生 Expander / Slider 默认 Fluent 灰底 -->
-      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#FFF8F8FA" />
-      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#FFECECF0" />
-      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#FFE4E4E7" />
-      <SolidColorBrush x:Key="ExpanderContentBackground" Color="#FFFFFFFF" />
-      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#FFE4E4E7" />
-      <SolidColorBrush x:Key="ExpanderHeaderBorderPointerOverBrush" Color="#FFD4D4D8" />
-      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#FFE4E4E7" />
-      <SolidColorBrush x:Key="ExpanderChevronForeground" Color="#FF3F3F46" />
+      <StaticResource x:Key="ExpanderHeaderBackground" ResourceKey="StudioSurfaceInsetBrush" />
+      <StaticResource x:Key="ExpanderHeaderBackgroundPointerOver" ResourceKey="StudioSurfaceControlBrush" />
+      <StaticResource x:Key="ExpanderHeaderBackgroundPressed" ResourceKey="StudioSurfaceRecessedBrush" />
+      <StaticResource x:Key="ExpanderHeaderForeground" ResourceKey="StudioTextPrimaryBrush" />
+      <StaticResource x:Key="ExpanderHeaderForegroundPointerOver" ResourceKey="StudioTextPrimaryBrush" />
+      <StaticResource x:Key="ExpanderHeaderForegroundPressed" ResourceKey="StudioTextPrimaryBrush" />
+      <StaticResource x:Key="ExpanderHeaderDisabledForeground" ResourceKey="StudioTextTertiaryBrush" />
+      <StaticResource x:Key="ExpanderHeaderBorderBrush" ResourceKey="StudioBorderBrush" />
+      <StaticResource x:Key="ExpanderHeaderBorderPointerOverBrush" ResourceKey="StudioBorderStrongBrush" />
+      <StaticResource x:Key="ExpanderHeaderBorderPressedBrush" ResourceKey="StudioBorderStrongBrush" />
+      <StaticResource x:Key="ExpanderHeaderDisabledBorderBrush" ResourceKey="StudioBorderSubtleBrush" />
+      <StaticResource x:Key="ExpanderContentBackground" ResourceKey="StudioSurfaceCardBrush" />
+      <StaticResource x:Key="ExpanderContentBorderBrush" ResourceKey="StudioBorderBrush" />
+      <StaticResource x:Key="ExpanderChevronForeground" ResourceKey="StudioTextSecondaryBrush" />
+      <StaticResource x:Key="ExpanderChevronPointerOverForeground" ResourceKey="StudioTextPrimaryBrush" />
+      <StaticResource x:Key="ExpanderChevronPressedForeground" ResourceKey="StudioTextPrimaryBrush" />
+      <StaticResource x:Key="ExpanderChevronBackground" ResourceKey="StudioSurfaceInsetBrush" />
+      <StaticResource x:Key="ExpanderChevronPointerOverBackground" ResourceKey="StudioSurfaceControlBrush" />
+      <StaticResource x:Key="ExpanderChevronPressedBackground" ResourceKey="StudioSurfaceRecessedBrush" />
+      <StaticResource x:Key="ExpanderChevronBorderBrush" ResourceKey="StudioBorderBrush" />
+      <StaticResource x:Key="ExpanderChevronBorderPointerOverBrush" ResourceKey="StudioBorderStrongBrush" />
+      <StaticResource x:Key="ExpanderChevronBorderPressedBrush" ResourceKey="StudioBorderStrongBrush" />
       <SolidColorBrush x:Key="SliderTrackFill" Color="#FFE4E4E7" />
       <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#FFD4D4D8" />
       <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#FFD4D4D8" />
@@ -295,14 +309,28 @@
       <SolidColorBrush x:Key="StudioTextOnAccentBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <Color x:Key="StudioAccentGlowColor">Transparent</Color>
       <!-- 覆盖原生 Expander / Slider 默认 Fluent 灰底 -->
-      <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#FF18181C" />
-      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#FF1F1F24" />
-      <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#FF27272E" />
-      <SolidColorBrush x:Key="ExpanderContentBackground" Color="#FF121215" />
-      <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#FF232329" />
-      <SolidColorBrush x:Key="ExpanderHeaderBorderPointerOverBrush" Color="#FF32323B" />
-      <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#FF232329" />
-      <SolidColorBrush x:Key="ExpanderChevronForeground" Color="#FFD4D4D8" />
+      <StaticResource x:Key="ExpanderHeaderBackground" ResourceKey="StudioSurfaceInsetBrush" />
+      <StaticResource x:Key="ExpanderHeaderBackgroundPointerOver" ResourceKey="StudioSurfaceControlBrush" />
+      <StaticResource x:Key="ExpanderHeaderBackgroundPressed" ResourceKey="StudioSurfaceRecessedBrush" />
+      <StaticResource x:Key="ExpanderHeaderForeground" ResourceKey="StudioTextPrimaryBrush" />
+      <StaticResource x:Key="ExpanderHeaderForegroundPointerOver" ResourceKey="StudioTextPrimaryBrush" />
+      <StaticResource x:Key="ExpanderHeaderForegroundPressed" ResourceKey="StudioTextPrimaryBrush" />
+      <StaticResource x:Key="ExpanderHeaderDisabledForeground" ResourceKey="StudioTextTertiaryBrush" />
+      <StaticResource x:Key="ExpanderHeaderBorderBrush" ResourceKey="StudioBorderBrush" />
+      <StaticResource x:Key="ExpanderHeaderBorderPointerOverBrush" ResourceKey="StudioBorderStrongBrush" />
+      <StaticResource x:Key="ExpanderHeaderBorderPressedBrush" ResourceKey="StudioBorderStrongBrush" />
+      <StaticResource x:Key="ExpanderHeaderDisabledBorderBrush" ResourceKey="StudioBorderSubtleBrush" />
+      <StaticResource x:Key="ExpanderContentBackground" ResourceKey="StudioSurfaceCardBrush" />
+      <StaticResource x:Key="ExpanderContentBorderBrush" ResourceKey="StudioBorderBrush" />
+      <StaticResource x:Key="ExpanderChevronForeground" ResourceKey="StudioTextSecondaryBrush" />
+      <StaticResource x:Key="ExpanderChevronPointerOverForeground" ResourceKey="StudioTextPrimaryBrush" />
+      <StaticResource x:Key="ExpanderChevronPressedForeground" ResourceKey="StudioTextPrimaryBrush" />
+      <StaticResource x:Key="ExpanderChevronBackground" ResourceKey="StudioSurfaceInsetBrush" />
+      <StaticResource x:Key="ExpanderChevronPointerOverBackground" ResourceKey="StudioSurfaceControlBrush" />
+      <StaticResource x:Key="ExpanderChevronPressedBackground" ResourceKey="StudioSurfaceRecessedBrush" />
+      <StaticResource x:Key="ExpanderChevronBorderBrush" ResourceKey="StudioBorderBrush" />
+      <StaticResource x:Key="ExpanderChevronBorderPointerOverBrush" ResourceKey="StudioBorderStrongBrush" />
+      <StaticResource x:Key="ExpanderChevronBorderPressedBrush" ResourceKey="StudioBorderStrongBrush" />
       <SolidColorBrush x:Key="SliderTrackFill" Color="#FF27272E" />
       <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#FF32323B" />
       <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#FF32323B" />
@@ -507,6 +535,10 @@
   <Thickness x:Key="StudioSegmentPadding">10,4</Thickness>
   <Thickness x:Key="StudioOptionPadding">10,8</Thickness>
   <Thickness x:Key="StudioRowPadding">0,8</Thickness>
+  <Thickness x:Key="ExpanderHeaderPadding">12,0,4,0</Thickness>
+  <Thickness x:Key="ExpanderChevronMargin">6,0,6,0</Thickness>
+  <x:Double x:Key="ExpanderChevronButtonSize">28</x:Double>
+  <x:Double x:Key="ExpanderChevronGlyphSize">11</x:Double>
   <Thickness x:Key="StudioPageHeaderMargin">0,0,0,8</Thickness>
   <CornerRadius x:Key="StudioCardRadius">12</CornerRadius>
   <CornerRadius x:Key="StudioBentoRadius">12</CornerRadius>
@@ -837,6 +869,23 @@
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+  </Style>
+
+  <!-- 统一标准 Expander：入口箭头、边框与悬停反馈统一走 StudioTokens，深浅色自适应 -->
+  <Style x:Key="StudioExpanderStyle" TargetType="Expander" BasedOn="{StaticResource DefaultExpanderStyle}">
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="CornerRadius" Value="{StaticResource StudioButtonRadius}" />
+    <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
+    <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="10" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
   </Style>
 
   <Style TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">

@@ -66,15 +66,15 @@
             <canvas:CanvasControl x:Name="TimelineBoard" Height="210" ClearColor="Transparent" Draw="OnTimelineDraw" SizeChanged="OnBoardSizeChanged" PointerPressed="OnTimelinePressed" PointerMoved="OnTimelineMoved" PointerReleased="OnTimelineReleased" PointerCanceled="OnTimelineReleased" PointerCaptureLost="OnTimelineReleased" AutomationProperties.Name="Win2D 时间线轨道，拖动预览位置" AutomationProperties.AutomationId="TimelineBoard"/>
           </ScrollViewer>
           <TextBlock x:Name="TimelineNotice" Margin="16,6,16,8" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap"/>
-          <Border x:Name="TimelineDetailSection" Visibility="Collapsed" Margin="16,0,16,10" Padding="12,10" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1">
-            <StackPanel Spacing="8">
+          <Expander x:Name="TimelineDetailSection" Visibility="Collapsed" Margin="16,0,16,10" IsExpanded="True" Style="{StaticResource StudioExpanderStyle}" AutomationProperties.AutomationId="TimelineDetailToggleButton">
+            <Expander.Header>
               <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <TextBlock Text="拆解明细" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center"/>
                 <TextBlock x:Name="DetailSummaryText" Grid.Column="1" Text="" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="TimelineDetailSummaryText"/>
-                <Button x:Name="DetailToggleButton" Grid.Column="2" Content="收起明细" Style="{StaticResource StudioCompactButtonStyle}" Height="24" MinHeight="24" Padding="9,0" FontSize="11.5" Click="OnToggleDetailPanel" AutomationProperties.AutomationId="TimelineDetailToggleButton"/>
               </Grid>
-              <StackPanel x:Name="DetailBodyPanel" Spacing="8">
+            </Expander.Header>
+            <StackPanel x:Name="DetailBodyPanel" Spacing="8">
                 <controls:StudioSegmentBar HorizontalAlignment="Left">
                   <ToggleButton x:Name="DetailFilterAllButton" Content="全部 0" Tag="all" IsChecked="True" Click="OnDetailFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="TimelineDetailFilterAll"/>
                   <ToggleButton x:Name="DetailFilterSpeedButton" Content="变速 0" Tag="speed" Click="OnDetailFilterClick" Style="{StaticResource StudioSegmentToggleStyle}" Padding="8,2" FontSize="11.5" AutomationProperties.AutomationId="TimelineDetailFilterSpeed"/>
@@ -111,9 +111,8 @@
                   </ListView.ItemContainerStyle>
                 </ListView>
                 <TextBlock x:Name="DetailEmptyText" Text="该分类暂无内容" Visibility="Collapsed" Style="{StaticResource StudioCaptionTextStyle}" Margin="4,4"/>
-              </StackPanel>
             </StackPanel>
-          </Border>
+          </Expander>
           <Grid x:Name="FooterGrid" RowSpacing="6" ColumnSpacing="12" Margin="16,0,16,0" Padding="0,10,0,0" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel VerticalAlignment="Center">
               <TextBlock x:Name="OutputPreviewText" Text="选中时间线后显示实际输出目录" Style="{StaticResource StudioCaptionTextStyle}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.AutomationId="TimelineOutputPreviewText" />
@@ -125,19 +124,21 @@
           <Border x:Name="DoneCard" Visibility="Collapsed" Margin="16,8,16,3" Padding="14,12" CornerRadius="10" BorderThickness="1" BorderBrush="{ThemeResource StudioSuccessBorderBrush}" Background="{ThemeResource StudioSuccessSubtleBrush}"><local:StudioWrapPanel Spacing="12"><Border Width="26" Height="26" CornerRadius="13" Background="{ThemeResource StudioSuccessBrush}" VerticalAlignment="Center"><FontIcon Glyph="&#xE73E;" FontSize="14" Foreground="{ThemeResource StudioWindowBrush}"/></Border><StackPanel MaxWidth="300" Spacing="2"><TextBlock Text="已生成达芬奇 XML" FontWeight="SemiBold" Foreground="{ThemeResource StudioSuccessBrush}"/><TextBlock x:Name="DonePath" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Style="{StaticResource StudioCaptionTextStyle}"/></StackPanel><Button x:Name="DoneOpenOutputButton" Content="打开输出目录" Style="{StaticResource StudioCompactButtonStyle}" Click="OnOpenOutput" AutomationProperties.AutomationId="TimelineDoneOpenOutputButton" AutomationProperties.Name="打开 XML 输出目录"/><Button Content="复制路径" Style="{StaticResource StudioCompactButtonStyle}" Click="OnCopyOutput" AutomationProperties.AutomationId="TimelineCopyOutputButton" AutomationProperties.Name="复制 XML 路径"/></local:StudioWrapPanel></Border>
           <StackPanel Padding="16,10" Spacing="8">
             <InfoBar x:Name="PageFeedback" IsOpen="False" IsClosable="False" Severity="Error"/>
-            <Border BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0"><Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{StaticResource StudioGhostButtonStyle}" Padding="4,4" Click="OnToggleAdvanced" AutomationProperties.AutomationId="TimelineAdvancedToggle"><Grid><TextBlock Text="输出目录与日志设置" FontSize="13" FontWeight="Medium" VerticalAlignment="Center"/><FontIcon x:Name="AdvancedArrow" Glyph="&#xE76C;" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}"/></Grid></Button></Border>
-            <StackPanel x:Name="AdvancedPanel" Visibility="Collapsed" Spacing="10">
+            <Expander x:Name="AdvancedExpander" Header="输出目录与日志设置" Style="{StaticResource StudioExpanderStyle}" AutomationProperties.AutomationId="TimelineAdvancedToggle">
+              <StackPanel x:Name="AdvancedPanel" Spacing="10">
               <TextBox x:Name="RootPathBox" Header="草稿来源" PlaceholderText="草稿目录、draft_content.json 或 draft_info.json" AutomationProperties.AutomationId="TimelineRootPathBox" ToolTipService.ToolTip="输入已有目录或 draft_content.json / draft_info.json；不会改变或删除草稿" />
               <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="自定义输出目录" FontSize="13" VerticalAlignment="Center"/><Grid Grid.Column="1" MaxWidth="420" HorizontalAlignment="Stretch" ColumnSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox x:Name="OutputPathBox" PlaceholderText="留空使用草稿 resolve_output 目录" FontSize="13" TextChanged="OnOutputPathChanged" AutomationProperties.AutomationId="TimelineOutputPathBox" ToolTipService.ToolTip="留空使用选中剪映草稿内的 resolve_output" /><Button x:Name="PickOutputButton" Grid.Column="1" Content="浏览" Style="{StaticResource StudioCompactButtonStyle}" VerticalAlignment="Center" Click="OnPickOutput" AutomationProperties.AutomationId="TimelinePickOutputButton" /></Grid></Grid>
               <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="完成后打开输出目录" FontSize="13" VerticalAlignment="Center"/><ToggleSwitch x:Name="OpenAfterBox" Grid.Column="1" IsOn="True" Style="{StaticResource StudioToggleSwitch}" AutomationProperties.Name="完成后打开输出目录" AutomationProperties.AutomationId="TimelineOpenAfterBox" /></Grid>
               <TextBlock Text="不支持项（保留为达芬奇标记）：变速 · 转场 · 蒙版 · 滤镜 · 贴纸 · 文字样式 · 模板" TextWrapping="Wrap" Style="{StaticResource StudioCaptionTextStyle}"/>
               <TextBlock x:Name="SelectedDraftText" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" IsTextSelectionEnabled="True" Style="{StaticResource StudioCaptionTextStyle}"/>
-            </StackPanel>
+              </StackPanel>
+            </Expander>
             <InfoBar x:Name="ResultFeedback" IsOpen="False" IsClosable="False"/><TextBlock x:Name="ResultText" Text="" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
             <TextBlock x:Name="ResultOutputText" Visibility="Collapsed" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" IsTextSelectionEnabled="True"/>
             <TextBlock x:Name="CurrentItemText" Visibility="Collapsed" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-            <Button Content="查看诊断日志" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Style="{StaticResource StudioGhostButtonStyle}" Padding="4,4" Click="OnToggleDetails" AutomationProperties.AutomationId="TimelineDetailsToggle"/>
-            <StackPanel x:Name="DetailsPanel" Visibility="Collapsed" Spacing="8"><ScrollViewer MaxHeight="180"><TextBlock x:Name="DetailsText" Text="暂无转换日志。" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="12"/></ScrollViewer></StackPanel>
+            <Expander x:Name="DetailsExpander" Header="查看诊断日志" Style="{StaticResource StudioExpanderStyle}" AutomationProperties.AutomationId="TimelineDetailsToggle">
+              <StackPanel x:Name="DetailsPanel" Spacing="8"><ScrollViewer MaxHeight="180"><TextBlock x:Name="DetailsText" Text="暂无转换日志。" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="{StaticResource StudioMonoFontFamily}" FontSize="12"/></ScrollViewer></StackPanel>
+            </Expander>
             <Button x:Name="OpenOutputButton" Content="打开输出目录" Style="{StaticResource StudioCompactButtonStyle}" HorizontalAlignment="Left" IsEnabled="False" Visibility="Collapsed" Click="OnOpenOutput" AutomationProperties.AutomationId="TimelineOpenOutputButton" AutomationProperties.Name="打开输出目录" />
           </StackPanel>
         </StackPanel>

@@ -299,11 +299,6 @@ namespace MediaTools.WinUI.Pages
             SavePageOptions(candidate);
         }
 
-        private void OnAdvancedToggle(object sender, RoutedEventArgs args)
-        {
-            AdvancedBody.Visibility = AdvancedExpander.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        }
-
         private void OnWorkersChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
         {
             if (_updatingSettings || IsLocked || !_settings.CanSave) return;

@@ -378,7 +378,8 @@ internal static class TimelineReworkSelfTest
                 "原生解密层支持带 bool& 标志与 4 参双解密入口");
         }
         string timelineXaml = File.ReadAllText(Path.Combine(pages, "TimelinePage.xaml"));
-        Check(timelineXaml.Contains("TimelineDetailSection", StringComparison.Ordinal)
+        Check(timelineXaml.Contains("<Expander x:Name=\"TimelineDetailSection\"", StringComparison.Ordinal)
+            && timelineXaml.Contains("Style=\"{StaticResource StudioExpanderStyle}\"", StringComparison.Ordinal)
             && timelineXaml.Contains("TimelineDetailFilterSpeed", StringComparison.Ordinal)
             && timelineXaml.Contains("TimelineDetailFilterTransition", StringComparison.Ordinal)
             && timelineXaml.Contains("TimelineDetailFilterEffect", StringComparison.Ordinal)

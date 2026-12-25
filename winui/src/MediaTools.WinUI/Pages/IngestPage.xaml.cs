@@ -75,7 +75,6 @@ namespace MediaTools.WinUI.Pages
         private bool _backgroundSorting, _verifying;
         private bool _updatingSuffix;
         private bool _previewValid = true;
-        private bool _completionDetailsExpanded;
         private RemovableCard? _testCard;
         private RemovableDeviceWatcher? _deviceWatcher;
         private readonly Stopwatch _copyClock = new();
@@ -464,25 +463,6 @@ namespace MediaTools.WinUI.Pages
             }
         }
 
-        private void OnMoreOptionsChanged(object sender, RoutedEventArgs args)
-        {
-            MoreOptionsBody.Visibility = MoreOptions.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        private void OnToggleCompletionDetails(object sender, RoutedEventArgs args)
-            => SetCompletionDetailsExpanded(!_completionDetailsExpanded);
-
-        private void SetCompletionDetailsExpanded(bool expanded)
-        {
-            _completionDetailsExpanded = expanded;
-            if (CompletionDetailsPanel is not null)
-                CompletionDetailsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-            if (DetailsToggleChevron is not null)
-                DetailsToggleChevron.Glyph = expanded ? "\uE70E" : "\uE70D";
-            if (DetailsToggleButton is not null)
-                AutomationProperties.SetName(DetailsToggleButton, expanded ? "收起收卡详情" : "展开收卡详情");
-        }
-
         private void RefreshOptions()
         {
             _updatingOptions = true;
@@ -869,7 +849,7 @@ namespace MediaTools.WinUI.Pages
             _progress.Clear();
             _liveFeed.Clear();
             _liveCompletedCount = 0;
-            SetCompletionDetailsExpanded(false);
+            if (CompletionDetailsExpander is not null) CompletionDetailsExpander.IsExpanded = false;
             if (copying) _lastBatchElapsedSeconds = _lastCopyPeakMbps = 0;
             LiveRows.ItemsSource = _liveFeed;
             ResultsPanel.Visibility = Visibility.Collapsed;

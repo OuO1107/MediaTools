@@ -798,7 +798,7 @@ internal static class StudioOverhaulSelfTest
                 && parserCode.Contains("_parseGeneration++", StringComparison.Ordinal),
                 "解析页带停止按钮，取消当前请求并清空待解析队列后可立即换链接");
 
-            // v1.0.114 真机四修回归断言：设置页零运行时搬移 + 导航安全恢复 + 首页悬浮挂载隔离 + 收卡详情按钮样式统一
+            // v1.0.114 真机四修回归断言 + v1.0.115 全应用折叠入口统一 Expander
             string settingsCode = File.ReadAllText(Path.Combine(winui, "Pages", "SettingsPage.xaml.cs"));
             string ingestXamlSrc = File.ReadAllText(Path.Combine(winui, "Pages", "IngestPage.xaml"));
             Check(!settingsCode.Contains("MoveUpdateSectionToTop", StringComparison.Ordinal)
@@ -813,10 +813,24 @@ internal static class StudioOverhaulSelfTest
                 && visualsSrc.Contains("IsHomeTileMotionAttached", StringComparison.Ordinal)
                 && homeSrc.Contains("InstallCardMotion();", StringComparison.Ordinal),
                 "首页九卡悬浮动效独立挂载表与构造即挂载防被 Wire 拦截");
-            Check(!ingestXamlSrc.Contains("<Expander Header=\"收卡详情\"", StringComparison.Ordinal)
-                && ingestXamlSrc.Contains("x:Name=\"DetailsToggleButton\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
-                && ingestXamlSrc.Contains("x:Name=\"CompletionDetailsPanel\"", StringComparison.Ordinal),
-                "收卡台完成区收卡详情按钮已统一为 StudioCompactButtonStyle");
+            string timelineXamlSrc = File.ReadAllText(Path.Combine(winui, "Pages", "TimelinePage.xaml"));
+            Check(tokensXaml.Contains("x:Key=\"StudioExpanderStyle\"", StringComparison.Ordinal)
+                && sorterXaml.Contains("<Expander x:Name=\"AdvancedExpander\" Grid.Row=\"4\" Header=\"高级设置\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"SorterAdvancedExpander\">", StringComparison.Ordinal)
+                && sorterXaml.Contains("x:Name=\"DetailsExpander\" Header=\"服务日志与最近清单\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"SorterDetailsExpander\"", StringComparison.Ordinal)
+                && watermarkXaml.Contains("<Expander x:Name=\"Advanced\" Header=\"输出设置\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"WatermarkOutputSettings\">", StringComparison.Ordinal)
+                && ingestXamlSrc.Contains("<Expander x:Name=\"MoreOptions\" Header=\"更多收卡选项\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"IngestMoreOptions\">", StringComparison.Ordinal)
+                && ingestXamlSrc.Contains("<Expander x:Name=\"CompletionDetailsExpander\" Header=\"收卡详情\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"IngestDetailsToggleButton\">", StringComparison.Ordinal)
+                && ingestXamlSrc.Contains("x:Name=\"CompletionDetailsPanel\"", StringComparison.Ordinal)
+                && timelineXamlSrc.Contains("<Expander x:Name=\"TimelineDetailSection\"", StringComparison.Ordinal)
+                && timelineXamlSrc.Contains("<Expander x:Name=\"AdvancedExpander\" Header=\"输出目录与日志设置\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"TimelineAdvancedToggle\">", StringComparison.Ordinal)
+                && timelineXamlSrc.Contains("<Expander x:Name=\"DetailsExpander\" Header=\"查看诊断日志\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"TimelineDetailsToggle\">", StringComparison.Ordinal)
+                && !ingestXamlSrc.Contains("x:Name=\"DetailsToggleButton\"", StringComparison.Ordinal)
+                && !sorterCodeSrc.Contains("OnAdvancedToggle", StringComparison.Ordinal)
+                && !ingestXamlSrc.Contains("OnMoreOptionsChanged", StringComparison.Ordinal)
+                && !timelineXamlSrc.Contains("OnToggleAdvanced", StringComparison.Ordinal)
+                && !timelineXamlSrc.Contains("OnToggleDetails", StringComparison.Ordinal)
+                && !timelineXamlSrc.Contains("OnToggleDetailPanel", StringComparison.Ordinal),
+                "全应用可折叠区块统一标准 Expander 与 StudioExpanderStyle，旧手写折叠事件已清理");
         }
     }
 }

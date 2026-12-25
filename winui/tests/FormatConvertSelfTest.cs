@@ -304,7 +304,7 @@ internal static class FormatConvertSelfTest
         string visualsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.Visuals.cs"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.114</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.114");
+        Check(props.Contains("<VersionPrefix>1.0.115</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.115");
         Check(xaml.Contains("FfmpegMissingBanner", StringComparison.Ordinal)
             && xaml.Contains("StudioErrorBrush", StringComparison.Ordinal)
             && cs.Contains("NavigateTo(\"settings\", \"tools\")", StringComparison.Ordinal)
@@ -401,23 +401,27 @@ internal static class FormatConvertSelfTest
                || homeCs.Contains("InitializeComponent();\n        InstallCardMotion();", StringComparison.Ordinal)),
             "首页 9 卡悬浮动效使用独立 HomeTileWired 表防 Wire 拦截，并在构造即挂载（保留 v1.0.109 全套阻尼/阴影/箭头/微动效）");
 
-        // 4. 收卡台完成区「收卡详情」按钮风格与同排紧凑按钮一致并引用 StudioCompactButtonStyle
+        // 4. 收卡台折叠区统一标准 Expander：更多收卡选项 / 收卡详情，AutomationId 保留且手写显隐移除
         _ = System.Xml.Linq.XDocument.Parse(ingestXaml);
-        int resultActionsStart = ingestXaml.IndexOf("x:Name=\"ResultActions\"", StringComparison.Ordinal);
-        int detailsPanelAt = ingestXaml.IndexOf("x:Name=\"CompletionDetailsPanel\"", StringComparison.Ordinal);
-        Check(resultActionsStart > 0 && detailsPanelAt > resultActionsStart,
-            "收卡台完成区存在 ResultActions 同排按钮容器与独立 CompletionDetailsPanel 展开区");
-        string resultActionsBlock = ingestXaml.Substring(resultActionsStart, detailsPanelAt - resultActionsStart);
-        Check(!ingestXaml.Contains("<Expander Header=\"收卡详情\"", StringComparison.Ordinal)
-            && tokensXaml.Contains("x:Key=\"StudioCompactButtonStyle\"", StringComparison.Ordinal)
-            && resultActionsBlock.Contains("x:Name=\"DetailsToggleButton\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
-            && resultActionsBlock.Contains("x:Name=\"VerifyButton\" Content=\"校验 SHA-256\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
-            && resultActionsBlock.Contains("x:Name=\"CopyPathButton\" Content=\"复制路径\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
-            && resultActionsBlock.Contains("x:Name=\"OpenFolderButton\" Content=\"打开文件夹\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
-            && resultActionsBlock.Contains("x:Name=\"GoSorterButton\" Content=\"去素材整理 →\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
-            && ingestCs.Contains("OnToggleCompletionDetails", StringComparison.Ordinal)
-            && ingestCs.Contains("SetCompletionDetailsExpanded", StringComparison.Ordinal),
-            "收卡台完成区「收卡详情」移除旧灰底 Expander，改为与同排按钮一致的 StudioCompactButtonStyle 并保留展开详情功能");
+        Check(tokensXaml.Contains("x:Key=\"StudioExpanderStyle\"", StringComparison.Ordinal)
+            && ingestXaml.Contains("<Expander x:Name=\"MoreOptions\" Header=\"更多收卡选项\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"IngestMoreOptions\">", StringComparison.Ordinal)
+            && ingestXaml.Contains("<Expander x:Name=\"CompletionDetailsExpander\" Header=\"收卡详情\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"IngestDetailsToggleButton\">", StringComparison.Ordinal)
+            && ingestXaml.Contains("x:Name=\"MoreOptionsBody\"", StringComparison.Ordinal)
+            && ingestXaml.Contains("x:Name=\"CompletionDetailsPanel\"", StringComparison.Ordinal)
+            && !ingestXaml.Contains("x:Name=\"DetailsToggleButton\"", StringComparison.Ordinal)
+            && !ingestXaml.Contains("OnMoreOptionsChanged", StringComparison.Ordinal)
+            && !ingestXaml.Contains("OnToggleCompletionDetails", StringComparison.Ordinal)
+            && ingestCs.Contains("CompletionDetailsExpander.IsExpanded = false", StringComparison.Ordinal),
+            "收卡台更多收卡选项与完成区收卡详情统一为标准 Expander，原 AutomationId 保留且展开/收起等价");
+        Check(ingestXaml.Contains("x:Name=\"VerifyButton\" Content=\"校验 SHA-256\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
+            && ingestXaml.Contains("x:Name=\"CopyPathButton\" Content=\"复制路径\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
+            && ingestXaml.Contains("x:Name=\"OpenFolderButton\" Content=\"打开文件夹\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
+            && ingestXaml.Contains("x:Name=\"GoSorterButton\" Content=\"去素材整理 →\" Style=\"{StaticResource StudioCompactButtonStyle}\"", StringComparison.Ordinal)
+            && ingestXaml.Contains("x:Name=\"SortSummaryText\"", StringComparison.Ordinal)
+            && ingestXaml.Contains("x:Name=\"VerificationSummaryText\"", StringComparison.Ordinal)
+            && ingestXaml.Contains("x:Name=\"ManifestText\"", StringComparison.Ordinal)
+            && ingestXaml.Contains("x:Name=\"ResultDirectorySelector\"", StringComparison.Ordinal),
+            "收卡完成区保留同排紧凑操作与收卡详情内容（排序/校验/清单/实际目的地）");
 
         Check(settingsXaml.Contains("x:Name=\"IngestTemplateBox\"", StringComparison.Ordinal)
             && settingsXaml.Contains("x:Name=\"IngestTemplatePreview\"", StringComparison.Ordinal)

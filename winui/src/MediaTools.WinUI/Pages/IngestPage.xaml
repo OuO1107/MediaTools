@@ -105,12 +105,12 @@
                   <TextBlock Text="拷贝后按后缀整理" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
                   <ToggleSwitch x:Name="CopyAndSortToggle" Grid.Column="1" IsOn="True" Style="{StaticResource StudioToggleSwitch}" OnContent="" OffContent="" VerticalAlignment="Center" Toggled="OnIngestOptionChanged" AutomationProperties.Name="拷贝并整理，仅整理本轮拷入文件" AutomationProperties.AutomationId="IngestCopyAndSortToggle" />
                 </Grid>
-                <StackPanel Spacing="10"><ToggleButton x:Name="MoreOptions" Content="更多收卡选项" Style="{StaticResource StudioDisclosureStyle}" Checked="OnMoreOptionsChanged" Unchecked="OnMoreOptionsChanged" AutomationProperties.AutomationId="IngestMoreOptions" />
-                  <StackPanel x:Name="MoreOptionsBody" Visibility="Collapsed" Spacing="10">
+                <Expander x:Name="MoreOptions" Header="更多收卡选项" Style="{StaticResource StudioExpanderStyle}" AutomationProperties.AutomationId="IngestMoreOptions">
+                  <StackPanel x:Name="MoreOptionsBody" Spacing="10">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="拷贝 XML 元数据" FontSize="13" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" /><ToggleSwitch x:Name="CopyXmlBox" Grid.Column="1" Style="{StaticResource StudioToggleSwitch}" OnContent="" OffContent="" Toggled="OnIngestOptionChanged" AutomationProperties.Name="拷贝 XML 元数据" AutomationProperties.AutomationId="IngestCopyXmlBox" /></Grid>
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="拷贝完成后打开输出目录" FontSize="13" Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" /><ToggleSwitch x:Name="OpenAfterBox" Grid.Column="1" Style="{StaticResource StudioToggleSwitch}" OnContent="" OffContent="" Toggled="OnOpenAfterChanged" AutomationProperties.Name="拷贝完成后打开输出目录" AutomationProperties.AutomationId="IngestOpenAfterBox" /></Grid>
                   </StackPanel>
-                </StackPanel>
+                </Expander>
               </StackPanel>
             </ScrollViewer>
             <StackPanel Grid.Row="1" Spacing="8" VerticalAlignment="Bottom" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
@@ -222,26 +222,22 @@
                       <TextBlock x:Name="CopySummaryText" Style="{StaticResource StudioCaptionTextStyle}" IsTextSelectionEnabled="True"/>
                     </StackPanel>
                     <local:StudioWrapPanel x:Name="ResultActions" Spacing="8" VerticalAlignment="Center">
-                      <Button x:Name="DetailsToggleButton" Style="{StaticResource StudioCompactButtonStyle}" Click="OnToggleCompletionDetails" AutomationProperties.Name="展开收卡详情" AutomationProperties.AutomationId="IngestDetailsToggleButton">
-                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                          <TextBlock Text="收卡详情" VerticalAlignment="Center" />
-                          <FontIcon x:Name="DetailsToggleChevron" Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                        </StackPanel>
-                      </Button>
                       <Button x:Name="VerifyButton" Content="校验 SHA-256" Style="{StaticResource StudioCompactButtonStyle}" Click="OnVerify" AutomationProperties.AutomationId="IngestVerifyButton" ToolTipService.ToolTip="逐个读取原卡和最终副本，比较长度与 SHA-256" />
                       <Button x:Name="CopyPathButton" Content="复制路径" Style="{StaticResource StudioCompactButtonStyle}" Click="OnCopyDestinationPath" AutomationProperties.AutomationId="IngestCopyPathButton" />
                       <Button x:Name="OpenFolderButton" Content="打开文件夹" Style="{StaticResource StudioCompactButtonStyle}" Click="OnOpenFolder" AutomationProperties.AutomationId="IngestOpenFolderButton" />
                       <Button x:Name="GoSorterButton" Content="去素材整理 →" Style="{StaticResource StudioCompactButtonStyle}" Click="OnGoSorter" AutomationProperties.AutomationId="IngestGoSorterButton" />
                     </local:StudioWrapPanel>
                   </local:StudioWrapPanel>
-                  <Border x:Name="CompletionDetailsPanel" Visibility="Collapsed" Padding="12,10" CornerRadius="8" Background="{ThemeResource StudioSurfaceInsetBrush}" BorderBrush="{ThemeResource StudioBorderSubtleBrush}" BorderThickness="1" AutomationProperties.AutomationId="IngestCompletionDetailsPanel">
-                    <StackPanel Spacing="6">
-                      <TextBlock x:Name="SortSummaryText" Style="{StaticResource StudioCaptionTextStyle}"/>
-                      <TextBlock x:Name="VerificationSummaryText" Style="{StaticResource StudioCaptionTextStyle}"/>
-                      <TextBlock x:Name="ManifestText" Style="{StaticResource StudioCaptionTextStyle}"/>
-                      <ComboBox x:Name="ResultDirectorySelector" Header="实际目的地" HorizontalAlignment="Stretch" FontSize="12.5" SelectionChanged="OnResultDirectoryChanged" AutomationProperties.AutomationId="IngestResultDirectorySelector" />
-                    </StackPanel>
-                  </Border>
+                  <Expander x:Name="CompletionDetailsExpander" Header="收卡详情" Style="{StaticResource StudioExpanderStyle}" AutomationProperties.AutomationId="IngestDetailsToggleButton">
+                    <Border x:Name="CompletionDetailsPanel" AutomationProperties.AutomationId="IngestCompletionDetailsPanel">
+                      <StackPanel Spacing="6">
+                        <TextBlock x:Name="SortSummaryText" Style="{StaticResource StudioCaptionTextStyle}"/>
+                        <TextBlock x:Name="VerificationSummaryText" Style="{StaticResource StudioCaptionTextStyle}"/>
+                        <TextBlock x:Name="ManifestText" Style="{StaticResource StudioCaptionTextStyle}"/>
+                        <ComboBox x:Name="ResultDirectorySelector" Header="实际目的地" HorizontalAlignment="Stretch" FontSize="12.5" SelectionChanged="OnResultDirectoryChanged" AutomationProperties.AutomationId="IngestResultDirectorySelector" />
+                      </StackPanel>
+                    </Border>
+                  </Expander>
                 </StackPanel>
               </Border>
 

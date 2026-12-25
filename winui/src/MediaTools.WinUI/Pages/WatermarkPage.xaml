@@ -163,7 +163,7 @@
                   <Button Grid.Column="2" Content="重置" VerticalAlignment="Bottom" Click="OnResetOffsets" Style="{StaticResource StudioGhostButtonStyle}" AutomationProperties.AutomationId="WatermarkReset" />
                 </Grid>
               </StackPanel>
-              <Expander x:Name="Advanced" Header="输出设置" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10" AutomationProperties.AutomationId="WatermarkOutputSettings">
+              <Expander x:Name="Advanced" Header="输出设置" Style="{StaticResource StudioExpanderStyle}" AutomationProperties.AutomationId="WatermarkOutputSettings">
                 <StackPanel Spacing="6">
                   <ComboBox x:Name="Destination" SelectionChanged="OnOption" HorizontalAlignment="Stretch" AutomationProperties.Name="输出位置" AutomationProperties.AutomationId="WatermarkDestination"><x:String>原图目录\水印</x:String><x:String>自定义文件夹</x:String></ComboBox>
                   <Button x:Name="CustomFolder" HorizontalAlignment="Stretch" Click="OnOutputFolder" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="WatermarkOutputFolder"><TextBlock x:Name="FolderLabel" TextTrimming="CharacterEllipsis" /></Button>

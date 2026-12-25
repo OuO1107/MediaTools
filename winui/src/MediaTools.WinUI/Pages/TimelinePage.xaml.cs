@@ -538,7 +538,8 @@ namespace MediaTools.WinUI.Pages
             StatusText.Text = CurrentItemText.Text = ResultOutputText.Text = DetailsText.Text = DonePath.Text = string.Empty;
             ResultText.Text = string.Empty;
             ResultText.Visibility = CurrentItemText.Visibility = Visibility.Collapsed;
-            DetailsPanel.Visibility = DoneCard.Visibility = ResultOutputText.Visibility = Visibility.Collapsed;
+            DetailsExpander.IsExpanded = false;
+            DoneCard.Visibility = ResultOutputText.Visibility = Visibility.Collapsed;
             if (!_scanning)
             {
                 OperationProgress.Visibility = Visibility.Collapsed;
@@ -727,7 +728,7 @@ namespace MediaTools.WinUI.Pages
             CurrentItemText.Visibility = Visibility.Visible;
             StatusText.Text = "正在准备转换工具…";
             DetailsText.Text = "等待服务日志…";
-            DetailsPanel.Visibility = Visibility.Collapsed;
+            DetailsExpander.IsExpanded = false;
             DoneCard.Visibility = Visibility.Collapsed;
             DraftTag.Text = "CONVERTING";
             _scrubPercent = 0;
@@ -786,7 +787,7 @@ namespace MediaTools.WinUI.Pages
                     : TimelinePageSupport.DescribeFailure(result.Message);
                 ResultFeedback.IsOpen = true;
                 StatusText.Text = ResultFeedback.Title;
-                DetailsPanel.Visibility = Visibility.Collapsed;
+                DetailsExpander.IsExpanded = false;
                 DraftTag.Text = result.Success ? "RESOLVE READY" : cancelled ? "CANCELLED" : "FAILED";
                 if (result.Success)
                 {
@@ -839,7 +840,7 @@ namespace MediaTools.WinUI.Pages
             ResultText.Text = message;
             ResultText.Visibility = string.IsNullOrWhiteSpace(message) ? Visibility.Collapsed : Visibility.Visible;
             StatusText.Text = title;
-            DetailsPanel.Visibility = Visibility.Collapsed;
+            DetailsExpander.IsExpanded = false;
             DraftTag.Text = severity == InfoBarSeverity.Warning ? "CANCELLED" : "FAILED";
         }
 
