@@ -75,7 +75,7 @@ internal static class LutResamplerSelfTest
         string props = Read(Path.Combine(root, "winui/Directory.Build.props"));
 
         // 版本号检查
-        Check(props.Contains("<VersionPrefix>1.0.116</VersionPrefix>"), "版本号已递增至 1.0.116");
+        Check(props.Contains("<VersionPrefix>1.0.117</VersionPrefix>"), "版本号已递增至 1.0.117");
 
         // 独立模块 & 不替换预览采样
         Check(resampler.Contains("public static class LutResampler") && !engine.Contains("LutResampler"),

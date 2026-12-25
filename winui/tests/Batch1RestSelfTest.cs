@@ -75,7 +75,7 @@ internal static class Batch1RestSelfTest
             Check(!text.Contains("[LOCAL_PATH]", StringComparison.Ordinal), $"无旧占位符路径：{rel}");
         }
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.116</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.116");
+        Check(props.Contains("<VersionPrefix>1.0.117</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.117");
     }
 
     private static void TestMissingToolsLogic(string repoRoot, string tempRoot)
@@ -83,13 +83,14 @@ internal static class Batch1RestSelfTest
         var emptySettings = new WinUiSettings();
         emptySettings.Normalize();
         IReadOnlyList<MissingToolInfo> allMissing = MediaToolStatus.GetMissingTools(emptySettings, allowHostProbe: false);
-        Check(allMissing.Count == 5, "禁用宿主探测时 5 个外部工具全部识别为缺失");
+        Check(allMissing.Count == 6, "禁用宿主探测时 6 个外部工具全部识别为缺失");
         string summary = MediaToolStatus.FormatHomeSummary(allMissing);
         Check(summary.Contains("ffmpeg", StringComparison.Ordinal)
             && summary.Contains("ffprobe", StringComparison.Ordinal)
             && summary.Contains("方向识别模型", StringComparison.Ordinal)
             && summary.Contains("MPV", StringComparison.Ordinal)
-            && summary.Contains("ONNX 推理库", StringComparison.Ordinal),
+            && summary.Contains("ONNX 推理库", StringComparison.Ordinal)
+            && summary.Contains("parse-video", StringComparison.Ordinal),
             "首页红字摘要列出所有缺失工具名");
         Check(allMissing.All(t => !string.IsNullOrWhiteSpace(t.Impact)), "每个缺失工具均包含功能影响说明");
 
@@ -105,7 +106,7 @@ internal static class Batch1RestSelfTest
         File.WriteAllText(existingFfmpeg, "stub");
         emptySettings.Tools.FfmpegPath = existingFfmpeg;
         IReadOnlyList<MissingToolInfo> partial = MediaToolStatus.GetMissingTools(emptySettings, allowHostProbe: false);
-        Check(partial.Count == 4 && partial.All(t => t.Id != "ffmpeg"), "本地已存在工具不报缺失");
+        Check(partial.Count == 5 && partial.All(t => t.Id != "ffmpeg"), "本地已存在工具不报缺失");
 
         // 源码静态核对：首页红字弹窗 + 跳转设置页；MediaToolPrompt 无自动/直连下载
         string homeXaml = File.ReadAllText(Path.Combine(repoRoot, @"winui\src\MediaTools.WinUI\Pages\HomePage.xaml"));
