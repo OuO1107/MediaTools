@@ -740,12 +740,14 @@
                 </StackPanel>
                 <ScrollViewer x:Name="ResultsScrollViewer"
                               Visibility="Collapsed"
+                              VerticalContentAlignment="Top"
                               VerticalScrollBarVisibility="Auto"
                               VerticalScrollMode="Enabled"
                               HorizontalScrollBarVisibility="Disabled"
                               HorizontalScrollMode="Disabled">
                   <ItemsControl x:Name="ResultsList"
                                 HorizontalAlignment="Stretch"
+                                VerticalAlignment="Top"
                                 Padding="0,2,14,4"
                                 ItemTemplate="{StaticResource ParserResultCardTemplate}"
                                 AutomationProperties.AutomationId="AssetParserResults">
@@ -767,7 +769,7 @@
                   Padding="{StaticResource StudioCardPadding}"
                   VerticalAlignment="Stretch"
                   AutomationProperties.AutomationId="AssetParserInlineHistoryCard">
-            <Grid RowSpacing="10">
+            <Grid RowSpacing="8">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -815,6 +817,7 @@
                 </StackPanel>
                 <ScrollViewer x:Name="InlineHistoryScroll"
                               Visibility="Collapsed"
+                              VerticalContentAlignment="Top"
                               VerticalScrollBarVisibility="Auto"
                               VerticalScrollMode="Enabled"
                               HorizontalScrollBarVisibility="Disabled"
@@ -822,7 +825,8 @@
                               AutomationProperties.AutomationId="AssetParserInlineHistoryScroll">
                   <ItemsControl x:Name="InlineHistoryList"
                                 HorizontalAlignment="Stretch"
-                                Padding="0,2,12,4"
+                                VerticalAlignment="Top"
+                                Padding="0,0,12,4"
                                 ItemTemplate="{StaticResource ParserInlineHistoryItemTemplate}"
                                 AutomationProperties.AutomationId="AssetParserInlineHistoryList">
                     <ItemsControl.ItemsPanel>

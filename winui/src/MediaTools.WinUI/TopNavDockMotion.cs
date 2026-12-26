@@ -9,8 +9,8 @@ internal readonly record struct TopNavDockItemSpec(
     double LabelGap = 6d,
     double ExpandedExtraPadding = 4d)
 {
-    /// <summary>文字槽固定布局宽（含左侧间距与尾部防抗锯齿裁切余量，一次布局永不改写）。</summary>
-    public double LabelSlotWidth => LabelWidth > 0d ? LabelGap + LabelWidth + 4d : 0d;
+    /// <summary>文字槽固定布局宽（含左侧间距与尾部 8px 余量，一次布局永不改写，绝不裁切末字）。</summary>
+    public double LabelSlotWidth => LabelWidth > 0d ? LabelGap + LabelWidth + 8d : 0d;
 
     public double ExpandedDelta => LabelWidth > 0d ? LabelGap + LabelWidth + ExpandedExtraPadding : 0d;
 
@@ -26,8 +26,9 @@ internal sealed class TopNavDockTargetState
     public double MaxInnerWidth { get; init; }
     public double MaxCapsuleWidth { get; init; }
     public double ActiveInnerWidth { get; init; }
-    public double CapsuleClipLeft { get; init; }
-    public double CapsuleClipWidth { get; init; }
+    public double CapsuleLeft { get; init; }
+    public double CapsuleWidth { get; init; }
+    public double CapsuleScaleX { get; init; } = 1d;
     public required double[] ItemOffsets { get; init; }
     public required double[] ItemWidths { get; init; }
     public required double[] LabelOpacities { get; init; }
@@ -42,15 +43,17 @@ internal sealed class TopNavDockTargetState
 }
 
 /// <summary>
-/// 顶部悬浮图标坞纯目标态几何计算器（无 WinUI 依赖，驱动纯 GPU Composition 零重排动画）：
+/// 顶部悬浮图标坞纯目标态几何与命中计算器（无 WinUI 依赖，驱动纯 GPU Composition 零重排动画）：
 /// - 选中页常驻展开「图标 + 名称」，其余收起为图标；
-/// - 悬停其他图标时平滑预览展开该项，移开后恢复当前选中页展开态；
-/// - 容器固定按最大展开宽度预留布局，动画全程只动 GPU Translation / Opacity / Clip，零布局重排、绝不裁切两侧。
+/// - 悬停其他图标时立刻跟手预览展开，移开恢复选中态；
+/// - 背景毛玻璃胶囊与前景图标层分离：背景用纯 GPU Scale.X 伸缩、前景层无任何父级 Clip，彻底根除展开两端裁切。
 /// </summary>
 internal sealed class TopNavDockLayout
 {
     public const double DefaultSpacing = 2d;
     public const double CapsuleHorizontalPadding = 8d;
+    /// <summary>宿主层两侧安全余量，避免 ShapeVisual 1px 描边在非整数 DPI 或弹簧微超调时被边界削平。</summary>
+    public const double HostSafetyMargin = 8d;
 
     private readonly TopNavDockItemSpec[] _specs;
     private readonly double _spacing;
@@ -61,6 +64,7 @@ internal sealed class TopNavDockLayout
     public double MaxExpandedDelta { get; private set; }
     public double MaxInnerWidth { get; private set; }
     public double MaxCapsuleWidth { get; private set; }
+    public double HostWidth => MaxCapsuleWidth + HostSafetyMargin * 2d;
 
     public TopNavDockLayout(TopNavDockItemSpec[] specs, double spacing = DefaultSpacing)
     {
@@ -88,7 +92,6 @@ internal sealed class TopNavDockLayout
     {
         int active = (uint)activeIndex < (uint)_specs.Length ? activeIndex : -1;
         int hovered = (uint)hoveredIndex < (uint)_specs.Length ? hoveredIndex : -1;
-        // 悬停预览优先；移开后恢复当前选中页常驻展开；处于设置页等非坞页且无悬停时全收起。
         int expanded = hovered >= 0 ? hovered : active;
 
         double activeDelta = expanded >= 0 ? _specs[expanded].ExpandedDelta : 0d;
@@ -112,12 +115,15 @@ internal sealed class TopNavDockLayout
             itemOffsets[i] = x;
             itemWidths[i] = width;
             labelOpacities[i] = isExpanded ? 1d : 0d;
-            labelTranslateXs[i] = isExpanded ? 0d : -6d;
+            labelTranslateXs[i] = isExpanded ? 0d : -5d;
             labelClipRightInsets[i] = isExpanded ? 0d : spec.LabelSlotWidth;
 
             x += width;
             if (i < count - 1) x += _spacing;
         }
+
+        double capsuleWidth = activeInnerWidth + CapsuleHorizontalPadding;
+        double capsuleScaleX = MaxCapsuleWidth > 0d ? Math.Clamp(capsuleWidth / MaxCapsuleWidth, 0.2d, 1d) : 1d;
 
         double activePillX = active >= 0 ? itemOffsets[active] : 0d;
         double activePillW = active >= 0 ? itemWidths[active] : 0d;
@@ -137,8 +143,9 @@ internal sealed class TopNavDockLayout
             MaxInnerWidth = MaxInnerWidth,
             MaxCapsuleWidth = MaxCapsuleWidth,
             ActiveInnerWidth = activeInnerWidth,
-            CapsuleClipLeft = innerLeft,
-            CapsuleClipWidth = activeInnerWidth + CapsuleHorizontalPadding,
+            CapsuleLeft = innerLeft,
+            CapsuleWidth = capsuleWidth,
+            CapsuleScaleX = capsuleScaleX,
             ItemOffsets = itemOffsets,
             ItemWidths = itemWidths,
             LabelOpacities = labelOpacities,
@@ -151,6 +158,32 @@ internal sealed class TopNavDockLayout
             HoverPillWidth = hoverPillW,
             HoverPillOpacity = hoverPillOpacity
         };
+    }
+
+    /// <summary>
+    /// 基于静止宿主坐标系将指针 X 直接映射为当前目标导航项下标：
+    /// - 不依赖 XAML 延迟更新的按钮命中盒，消除鼠标快速划过时的错位与 2px 缝隙抖动；
+    /// - 指针位于当前已展开项范围内时保持稳定防乒乓，滑出可见胶囊范围时立即返回 -1。
+    /// </summary>
+    public int HitTestCanvasX(TopNavDockTargetState state, double canvasX)
+    {
+        if (state is null || !double.IsFinite(canvasX)) return -1;
+        int count = state.ItemOffsets.Length;
+        if (count == 0) return -1;
+
+        double firstLeft = state.ItemOffsets[0] - 4d;
+        double lastRight = state.ItemOffsets[count - 1] + state.ItemWidths[count - 1] + 4d;
+        if (canvasX < firstLeft || canvasX > lastRight) return -1;
+
+        double halfGap = _spacing * 0.5d;
+        for (int i = 0; i < count; i++)
+        {
+            double left = i == 0 ? firstLeft : state.ItemOffsets[i] - halfGap;
+            double right = i == count - 1 ? lastRight : state.ItemOffsets[i] + state.ItemWidths[i] + halfGap;
+            if (canvasX >= left && canvasX <= right)
+                return i;
+        }
+        return -1;
     }
 
     private void RecalculateMetrics()

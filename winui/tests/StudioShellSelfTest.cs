@@ -276,16 +276,30 @@ internal static class StudioShellSelfTest
             && !shell.Contains("BreadcrumbText", StringComparison.Ordinal)
             && xaml.Contains("x:Name=\"BrandCapsule\"", StringComparison.Ordinal),
             "顶栏已去掉页名药丸，全页面统一仅保留 MediaTools 品牌药丸");
+        int topNavCanvasStart = xaml.IndexOf("x:Name=\"TopNavCanvas\"", StringComparison.Ordinal);
+        int topNavCanvasEnd = topNavCanvasStart > 0 ? xaml.IndexOf("</Canvas>", topNavCanvasStart, StringComparison.Ordinal) : -1;
+        string topNavCanvasBlock = topNavCanvasStart > 0 && topNavCanvasEnd > topNavCanvasStart
+            ? xaml[topNavCanvasStart..topNavCanvasEnd]
+            : string.Empty;
         Check(xaml.Contains("x:Name=\"TopNavActivePill\"", StringComparison.Ordinal)
             && xaml.Contains("x:Name=\"TopNavCanvas\"", StringComparison.Ordinal)
             && xaml.Contains("x:Name=\"TopNavCapsuleOutline\"", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"CenterNavCapsule\"", StringComparison.Ordinal)
+            && xaml.Contains("IsHitTestVisible=\"False\" />", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"TopNavGrid\" Grid.Column=\"1\" Canvas.ZIndex=\"21\"", StringComparison.Ordinal)
+            && !string.IsNullOrEmpty(topNavCanvasBlock)
+            && !topNavCanvasBlock.Contains("TextLineBounds=\"Tight\"", StringComparison.Ordinal)
             && visuals.Contains("TopNavDockLayout", StringComparison.Ordinal)
-            && visuals.Contains("CreateGeometricClip", StringComparison.Ordinal)
+            && visuals.Contains("capsuleVisual.Clip = null;", StringComparison.Ordinal)
+            && !visuals.Contains("CreateGeometricClip", StringComparison.Ordinal)
+            && visuals.Contains("AnimateVisualScale(", StringComparison.Ordinal)
+            && visuals.Contains("HitTestCanvasX(", StringComparison.Ordinal)
+            && visuals.Contains("TimeSpan.FromMilliseconds(20)", StringComparison.Ordinal)
             && visuals.Contains("CreateSpringVector3Animation", StringComparison.Ordinal)
-            && visuals.Contains("SpringScale(slot.PressHost, 0.93f", StringComparison.Ordinal)
+            && visuals.Contains("SpringScale(pressHost, 0.93f", StringComparison.Ordinal)
             && visuals.Contains("SyncTopNavActivePill", StringComparison.Ordinal)
             && !visuals.Contains("CompositionTarget.Rendering", StringComparison.Ordinal),
-            "顶部图标坞改用纯 GPU Composition 零重排动画（无每帧 CompositionTarget.Rendering 重排），支持选中常驻展开、悬停预览、按下反馈与平滑切换胶囊");
+            "顶部图标坞分离无裁剪交互层与毛玻璃背景、改用高响应静止坐标跟踪与纯 GPU 动画，零父级裁切且紧跟鼠标");
         Check(commands.Contains("args.Key <= VirtualKey.Number8", StringComparison.Ordinal)
             && shell.Contains("ContentFrame.Content is Pages.HomePage;", StringComparison.Ordinal),
             "Alt+8 保留设置快捷入口，壳层拖放范围对准当前首页判定");
@@ -474,7 +488,9 @@ internal static class StudioShellSelfTest
             && settingsIdle.LabelOpacities.All(o => o == 0d),
             "非图标坞页面无悬停时全部图标收起且胶囊平滑居中收缩");
 
-        // 5) 穷举所有 (active, hovered) 组合：验证零重叠、严格等距、左右绝不越界被裁切
+        // 5) 穷举所有 (active, hovered) 组合：验证零重叠、严格等距、左右绝不越界被裁切，且静止坐标命中稳定
+        Check(Math.Abs(dock.HostWidth - (dock.MaxCapsuleWidth + TopNavDockLayout.HostSafetyMargin * 2d)) < 0.01,
+            "前景宿主层包含两侧 8px 安全边距，描边与圆角永不削边");
         for (int a = -1; a < specs.Length; a++)
         {
             for (int h = -1; h < specs.Length; h++)
@@ -482,14 +498,26 @@ internal static class StudioShellSelfTest
                 TopNavDockTargetState st = dock.ComputeTarget(a, h);
                 Check(st.ItemOffsets[0] >= -0.001
                     && st.ItemOffsets[^1] + st.ItemWidths[^1] <= st.MaxInnerWidth + 0.001
-                    && st.CapsuleClipLeft >= -0.001
-                    && st.CapsuleClipLeft + st.CapsuleClipWidth <= st.MaxCapsuleWidth + 0.001,
-                    $"状态({a},{h})左右边界均在容器内零裁切");
+                    && st.CapsuleLeft >= -0.001
+                    && st.CapsuleLeft + st.CapsuleWidth <= st.MaxCapsuleWidth + 0.001
+                    && st.CapsuleScaleX > 0.2 && st.CapsuleScaleX <= 1.001,
+                    $"状态({a},{h})左右边界与背景缩放均在容器内零裁切");
+                for (int i = 0; i < specs.Length; i++)
+                {
+                    double centerX = st.ItemOffsets[i] + st.ItemWidths[i] * 0.5d;
+                    Check(dock.HitTestCanvasX(st, centerX) == i, $"状态({a},{h})中心点精确命中第 {i} 项");
+                }
                 for (int i = 0; i < specs.Length - 1; i++)
                 {
                     double gap = st.ItemOffsets[i + 1] - (st.ItemOffsets[i] + st.ItemWidths[i]);
                     Check(Math.Abs(gap - 2d) < 0.001, $"状态({a},{h})第 {i} 与 {i + 1} 项间距精确 2px");
+                    double midGap = st.ItemOffsets[i] + st.ItemWidths[i] + 1d;
+                    int gapHit = dock.HitTestCanvasX(st, midGap);
+                    Check(gapHit == i || gapHit == i + 1, $"状态({a},{h})2px 缝隙无死区抖动（命中 {gapHit}）");
                 }
+                Check(dock.HitTestCanvasX(st, st.ItemOffsets[0] - 10d) == -1
+                    && dock.HitTestCanvasX(st, st.ItemOffsets[^1] + st.ItemWidths[^1] + 10d) == -1,
+                    $"状态({a},{h})越出胶囊两侧返回 -1");
             }
         }
     }

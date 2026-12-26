@@ -427,117 +427,118 @@
           </Border>
         </StackPanel>
 
-        <Border x:Name="CenterNavCapsule" UseLayoutRounding="True" Grid.Column="1" Canvas.ZIndex="20" Height="40" Padding="4,0" CornerRadius="20" Background="{ThemeResource StudioTopBarCapsuleBrush}" BorderBrush="{ThemeResource StudioTopBarCapsuleBorderBrush}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <Grid x:Name="TopNavGrid">
-            <Border x:Name="TopNavActivePill" Height="32" HorizontalAlignment="Stretch" VerticalAlignment="Center" IsHitTestVisible="False" />
-            <Canvas x:Name="TopNavCanvas" Height="32" HorizontalAlignment="Left" VerticalAlignment="Center">
-              <ToggleButton x:Name="TopHomeNav" Canvas.Left="0" Canvas.Top="0" Tag="home" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="概览" AutomationProperties.AutomationId="TopNavHome">
-                <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
-                    <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 10.5 12 4l8 6.5V20H4z" /><Path Style="{StaticResource StudioLinePath}" Data="M10 20v-5h4v5" /></Canvas></Viewbox>
-                    <Border Tag="nav-label-slot" VerticalAlignment="Center" HorizontalAlignment="Left">
-                      <TextBlock Text="概览" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </Border>
+        <!-- 中间悬浮导航岛：背景毛玻璃胶囊与前景无裁剪交互层分离，彻底消除父级 Clip/圆角裁切 -->
+        <Border x:Name="CenterNavCapsule" UseLayoutRounding="True" Grid.Column="1" Canvas.ZIndex="20" Height="40" Padding="4,0" CornerRadius="20" Background="{ThemeResource StudioTopBarCapsuleBrush}" BorderBrush="{ThemeResource StudioTopBarCapsuleBorderBrush}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+
+        <Grid x:Name="TopNavGrid" Grid.Column="1" Canvas.ZIndex="21" Height="40" Background="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Border x:Name="TopNavCapsuleOutline" Height="40" HorizontalAlignment="Stretch" VerticalAlignment="Center" IsHitTestVisible="False" />
+          <Border x:Name="TopNavActivePill" Height="36" HorizontalAlignment="Stretch" VerticalAlignment="Center" IsHitTestVisible="False" />
+          <Canvas x:Name="TopNavCanvas" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <ToggleButton x:Name="TopHomeNav" Canvas.Left="0" Canvas.Top="0" Tag="home" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="概览" AutomationProperties.AutomationId="TopNavHome">
+              <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
+                  <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 10.5 12 4l8 6.5V20H4z" /><Path Style="{StaticResource StudioLinePath}" Data="M10 20v-5h4v5" /></Canvas></Viewbox>
+                  <Border Tag="nav-label-slot" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="概览" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </ToggleButton>
+            <ToggleButton x:Name="TopIngestNav" Canvas.Left="0" Canvas.Top="0" Tag="ingest" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="收卡台" AutomationProperties.AutomationId="TopNavIngest">
+              <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
+                  <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M6 3h8l4 4v14H6z" /><Path Style="{StaticResource StudioLinePath}" Data="M9 7v3M12 7v3M15 7v3" /></Canvas></Viewbox>
+                  <Border Tag="nav-label-slot" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="收卡台" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </ToggleButton>
+            <ToggleButton x:Name="TopSorterNav" Canvas.Left="0" Canvas.Top="0" Tag="sorter" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="素材整理" AutomationProperties.AutomationId="TopNavSorter">
+              <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
+                  <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="6" Width="11" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="16.5" Canvas.Top="4" Width="4.5" Height="9" RadiusX="1.2" RadiusY="1.2" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Path Style="{StaticResource StudioLinePath}" Data="M3 16.5h18M3 20h12" /></Canvas></Viewbox>
+                  <Border Tag="nav-label-slot" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="素材整理" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </ToggleButton>
+            <ToggleButton x:Name="TopTimelineNav" Canvas.Left="0" Canvas.Top="0" Tag="timeline" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="时间线转换" AutomationProperties.AutomationId="TopNavTimeline">
+              <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
+                  <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M3 5h18M3 19h18" /><Rectangle Canvas.Left="4" Canvas.Top="8" Width="8" Height="3" RadiusX="1" RadiusY="1" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="10" Canvas.Top="13" Width="10" Height="3" RadiusX="1" RadiusY="1" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Path Style="{StaticResource StudioLinePath}" Data="M15 3v18" /></Canvas></Viewbox>
+                  <Border Tag="nav-label-slot" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="时间线转换" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </ToggleButton>
+            <ToggleButton x:Name="TopLutNav" Canvas.Left="0" Canvas.Top="0" Tag="lut" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="分离 LUT" AutomationProperties.AutomationId="TopNavLut">
+              <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
+                  <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Ellipse Canvas.Left="4" Canvas.Top="4" Width="11" Height="11" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Ellipse Canvas.Left="9" Canvas.Top="9" Width="11" Height="11" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /></Canvas></Viewbox>
+                  <Border Tag="nav-label-slot" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="分离 LUT" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </ToggleButton>
+            <ToggleButton x:Name="TopWatermarkNav" Canvas.Left="0" Canvas.Top="0" Tag="watermark" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="批量水印" AutomationProperties.AutomationId="TopNavWatermark">
+              <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
+                  <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 20h16M3 17v-2a3 3 0 0 1 3-3h3l-1-5a4 4 0 1 1 8 0l-1 5h3a3 3 0 0 1 3 3v2z" /></Canvas></Viewbox>
+                  <Border Tag="nav-label-slot" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="批量水印" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </ToggleButton>
+            <ToggleButton x:Name="TopPhotoLayoutNav" Canvas.Left="0" Canvas.Top="0" Tag="photolayout" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="照片拼版" AutomationProperties.AutomationId="TopNavPhotoLayout">
+              <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
+                  <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="4" Width="8" Height="16" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="13" Canvas.Top="4" Width="8" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="13" Canvas.Top="13" Width="8" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /></Canvas></Viewbox>
+                  <Border Tag="nav-label-slot" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="照片拼版" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </ToggleButton>
+            <ToggleButton x:Name="TopConvertNav" Canvas.Left="0" Canvas.Top="0" Tag="convert" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="格式转换" AutomationProperties.AutomationId="TopNavConvert">
+              <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
+                  <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 9h14M14 5l4 4-4 4" /><Path Style="{StaticResource StudioLinePath}" Data="M20 15H6M10 11l-4 4 4 4" /></Canvas></Viewbox>
+                  <Border Tag="nav-label-slot" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="格式转换" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </ToggleButton>
+            <ToggleButton x:Name="TopAssetParserNav" Canvas.Left="0" Canvas.Top="0" Tag="assetparser" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="媒体解析" AutomationProperties.AutomationId="TopNavAssetParser">
+              <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
+                  <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M5 4h14v16H5z" /><Path Style="{StaticResource StudioLinePath}" Data="M9 8h6M9 12h3M9 16h2" /><Path Style="{StaticResource StudioLinePath}" Data="M15 13l4 3-4 3z" /></Canvas></Viewbox>
+                  <Border Tag="nav-label-slot" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="媒体解析" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </ToggleButton>
+            <ToggleButton x:Name="TopBossKeyNav" Canvas.Left="0" Canvas.Top="0" Tag="bosskey" Click="OnTopNavClick" Width="50" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="老板键" AutomationProperties.Name="老板键" AutomationProperties.AutomationId="TopNavBossKey">
+              <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
+                  <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                    <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="6" Width="18" Height="12" RadiusX="2.5" RadiusY="2.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Path Style="{StaticResource StudioLinePath}" Data="M7 10h.01M11 10h.01M15 10h.01M8 14h8" /></Canvas></Viewbox>
+                    <Ellipse x:Name="TopBossKeyStatusDot" Width="6" Height="6" Fill="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
                   </StackPanel>
-                </Border>
-              </ToggleButton>
-              <ToggleButton x:Name="TopIngestNav" Canvas.Left="0" Canvas.Top="0" Tag="ingest" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="收卡台" AutomationProperties.AutomationId="TopNavIngest">
-                <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
-                    <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M6 3h8l4 4v14H6z" /><Path Style="{StaticResource StudioLinePath}" Data="M9 7v3M12 7v3M15 7v3" /></Canvas></Viewbox>
-                    <Border Tag="nav-label-slot" VerticalAlignment="Center" HorizontalAlignment="Left">
-                      <TextBlock Text="收卡台" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </ToggleButton>
-              <ToggleButton x:Name="TopSorterNav" Canvas.Left="0" Canvas.Top="0" Tag="sorter" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="素材整理" AutomationProperties.AutomationId="TopNavSorter">
-                <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
-                    <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="6" Width="11" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="16.5" Canvas.Top="4" Width="4.5" Height="9" RadiusX="1.2" RadiusY="1.2" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Path Style="{StaticResource StudioLinePath}" Data="M3 16.5h18M3 20h12" /></Canvas></Viewbox>
-                    <Border Tag="nav-label-slot" VerticalAlignment="Center" HorizontalAlignment="Left">
-                      <TextBlock Text="素材整理" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </ToggleButton>
-              <ToggleButton x:Name="TopTimelineNav" Canvas.Left="0" Canvas.Top="0" Tag="timeline" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="时间线转换" AutomationProperties.AutomationId="TopNavTimeline">
-                <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
-                    <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M3 5h18M3 19h18" /><Rectangle Canvas.Left="4" Canvas.Top="8" Width="8" Height="3" RadiusX="1" RadiusY="1" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="10" Canvas.Top="13" Width="10" Height="3" RadiusX="1" RadiusY="1" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Path Style="{StaticResource StudioLinePath}" Data="M15 3v18" /></Canvas></Viewbox>
-                    <Border Tag="nav-label-slot" VerticalAlignment="Center" HorizontalAlignment="Left">
-                      <TextBlock Text="时间线转换" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </ToggleButton>
-              <ToggleButton x:Name="TopLutNav" Canvas.Left="0" Canvas.Top="0" Tag="lut" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="分离 LUT" AutomationProperties.AutomationId="TopNavLut">
-                <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
-                    <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Ellipse Canvas.Left="4" Canvas.Top="4" Width="11" Height="11" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Ellipse Canvas.Left="9" Canvas.Top="9" Width="11" Height="11" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /></Canvas></Viewbox>
-                    <Border Tag="nav-label-slot" VerticalAlignment="Center" HorizontalAlignment="Left">
-                      <TextBlock Text="分离 LUT" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </ToggleButton>
-              <ToggleButton x:Name="TopWatermarkNav" Canvas.Left="0" Canvas.Top="0" Tag="watermark" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="批量水印" AutomationProperties.AutomationId="TopNavWatermark">
-                <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
-                    <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 20h16M3 17v-2a3 3 0 0 1 3-3h3l-1-5a4 4 0 1 1 8 0l-1 5h3a3 3 0 0 1 3 3v2z" /></Canvas></Viewbox>
-                    <Border Tag="nav-label-slot" VerticalAlignment="Center" HorizontalAlignment="Left">
-                      <TextBlock Text="批量水印" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </ToggleButton>
-              <ToggleButton x:Name="TopPhotoLayoutNav" Canvas.Left="0" Canvas.Top="0" Tag="photolayout" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="照片拼版" AutomationProperties.AutomationId="TopNavPhotoLayout">
-                <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
-                    <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="4" Width="8" Height="16" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="13" Canvas.Top="4" Width="8" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Rectangle Canvas.Left="13" Canvas.Top="13" Width="8" Height="7" RadiusX="1.5" RadiusY="1.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /></Canvas></Viewbox>
-                    <Border Tag="nav-label-slot" VerticalAlignment="Center" HorizontalAlignment="Left">
-                      <TextBlock Text="照片拼版" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </ToggleButton>
-              <ToggleButton x:Name="TopConvertNav" Canvas.Left="0" Canvas.Top="0" Tag="convert" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="格式转换" AutomationProperties.AutomationId="TopNavConvert">
-                <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
-                    <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M4 9h14M14 5l4 4-4 4" /><Path Style="{StaticResource StudioLinePath}" Data="M20 15H6M10 11l-4 4 4 4" /></Canvas></Viewbox>
-                    <Border Tag="nav-label-slot" VerticalAlignment="Center" HorizontalAlignment="Left">
-                      <TextBlock Text="格式转换" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </ToggleButton>
-              <ToggleButton x:Name="TopAssetParserNav" Canvas.Left="0" Canvas.Top="0" Tag="assetparser" Click="OnTopNavClick" Style="{StaticResource StudioTopNavButtonStyle}" AutomationProperties.Name="媒体解析" AutomationProperties.AutomationId="TopNavAssetParser">
-                <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
-                    <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Style="{StaticResource StudioLinePath}" Data="M5 4h14v16H5z" /><Path Style="{StaticResource StudioLinePath}" Data="M9 8h6M9 12h3M9 16h2" /><Path Style="{StaticResource StudioLinePath}" Data="M15 13l4 3-4 3z" /></Canvas></Viewbox>
-                    <Border Tag="nav-label-slot" VerticalAlignment="Center" HorizontalAlignment="Left">
-                      <TextBlock Text="媒体解析" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </ToggleButton>
-              <ToggleButton x:Name="TopBossKeyNav" Canvas.Left="0" Canvas.Top="0" Tag="bosskey" Click="OnTopNavClick" Width="50" Style="{StaticResource StudioTopNavButtonStyle}" ToolTipService.ToolTip="老板键" AutomationProperties.Name="老板键" AutomationProperties.AutomationId="TopNavBossKey">
-                <Border Tag="nav-press-host" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0">
-                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                      <Viewbox Width="16" Height="16" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Rectangle Canvas.Left="3" Canvas.Top="6" Width="18" Height="12" RadiusX="2.5" RadiusY="2.5" Stroke="{ThemeResource StudioTextTertiaryBrush}" StrokeThickness="1.55" /><Path Style="{StaticResource StudioLinePath}" Data="M7 10h.01M11 10h.01M15 10h.01M8 14h8" /></Canvas></Viewbox>
-                      <Ellipse x:Name="TopBossKeyStatusDot" Width="6" Height="6" Fill="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <Border Tag="nav-label-slot" VerticalAlignment="Center" HorizontalAlignment="Left">
-                      <TextBlock Text="老板键" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </ToggleButton>
-            </Canvas>
-            <Border x:Name="TopNavCapsuleOutline" Margin="-4,0" Height="40" HorizontalAlignment="Stretch" VerticalAlignment="Center" IsHitTestVisible="False" />
-          </Grid>
-        </Border>
+                  <Border Tag="nav-label-slot" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="老板键" Margin="6,0,0,0" FontSize="12.5" FontWeight="Medium" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </ToggleButton>
+          </Canvas>
+        </Grid>
 
         <!-- 右侧：后台任务 + 搜索/深浅色/设置三个独立圆钮 + 1px 边框一体化胶囊三键 -->
         <StackPanel x:Name="TitleActions" UseLayoutRounding="True" Grid.Column="2" Canvas.ZIndex="15" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">

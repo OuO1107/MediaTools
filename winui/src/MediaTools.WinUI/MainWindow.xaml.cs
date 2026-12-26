@@ -181,6 +181,8 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private void OnShellLoaded(object sender, RoutedEventArgs args)
     {
         _loaded = true;
+        // 先应用自定义界面字体再量测顶部图标坞文字宽度，确保首帧即按真实字体宽度预留展开空间不裁字。
+        if (Settings.UiFontRuntime.HasCustomFont) Settings.UiFontRuntime.ApplyWeightsToTree(ShellRoot);
         InstallShellVisuals();
         // 首次真正可见后立刻把外壳底色/标题栏打到当前主题，避免解析期定值残留。
         ApplyShellSurfaces();
@@ -191,7 +193,6 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         // 高对比度与动画开关改为 UI 线程 2s 轮询（Win32 SPI），不再订阅 WinRT 事件。
         _appearanceTimer.Start();
         Host.OnShellReady(this);
-        if (Settings.UiFontRuntime.HasCustomFont) Settings.UiFontRuntime.ApplyWeightsToTree(ShellRoot);
         _ = Updates.StartAutomaticCheckAsync();
         if (Host.Settings.LoadError is string error) ShowToast(error, ToastSeverity.Error);
         if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && MediaTools.Windows.BossKey.BossKeyNative.IsElevated())
@@ -305,12 +306,26 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 Log($"SHOT: {fileName} ({bmp.PixelWidth}x{bmp.PixelHeight})");
             }
 
-            // 1) 浅色：首页（含悬停展开态留证）+ 媒体解析（自动模式四项勾选与底部历史）+ 设置页顶部（缩略图缓存大小与一键清理）+ 滚动透顶栏
+            // 1) 浅色：首页（含左端选中展开、最宽项悬停、最右端老板键悬停、1024px 较窄桌面宽度悬停留证）+ 媒体解析 + 格式转换 + 设置页
             NavigateTo("home");
             await SaveShotAsync("01-home-light.png");
             SetTopNavHoveredForTest(3);
             await SaveShotAsync("01b-topnav-hover-light.png");
+            SetTopNavHoveredForTest(9);
+            await SaveShotAsync("01c-topnav-hover-right-light.png");
+            SizeInt32 savedWindowSize = AppWindow.Size;
+            double dpiScale = ShellRoot.XamlRoot?.RasterizationScale ?? 1.0;
+            AppWindow.Resize(new SizeInt32((int)Math.Round(1024 * dpiScale), (int)Math.Round(760 * dpiScale)));
+            await System.Threading.Tasks.Task.Delay(220);
+            UpdateLayout();
+            SetTopNavHoveredForTest(3);
+            await SaveShotAsync("01d-topnav-1024-hover-light.png");
+            Require(TopNavGrid.Visibility == Visibility.Visible && TopNavGrid.ActualWidth >= GetTopNavMaxCapsuleWidth() - 1d,
+                $"1024px 宽度下顶部图标坞保持完整显示不裁切（TopNavGrid.ActualWidth={TopNavGrid.ActualWidth:0.#}px / Host={GetTopNavMaxCapsuleWidth():0.#}px）");
             ResetTopNavHoverState();
+            AppWindow.Resize(savedWindowSize);
+            await System.Threading.Tasks.Task.Delay(180);
+            UpdateLayout();
 
             NavigateTo("assetparser");
             await System.Threading.Tasks.Task.Delay(260);
@@ -334,6 +349,15 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                     && apPage.FindName("AutoDownloadTextCheck") is CheckBox,
                     "媒体解析页包含音频/视频/图片/文案四项自动下载勾选框");
                 await apPage.SeedUniformHistoryDemoForTestAsync();
+                await System.Threading.Tasks.Task.Delay(160);
+                UpdateLayout();
+                if (apPage.FindName("InlineHistoryScroll") is ScrollViewer historyScroll
+                    && apPage.FindName("InlineHistoryList") is FrameworkElement historyList)
+                {
+                    double topGap = historyList.TransformToVisual(historyScroll).TransformPoint(new global::Windows.Foundation.Point(0, 0)).Y;
+                    Require(topGap >= -1d && topGap <= 4d,
+                        $"媒体解析历史标题下卡片网格紧贴顶对齐（无宽空带，实测顶部偏移={topGap:0.#}px）");
+                }
             }
             await SaveShotAsync("02a-assetparser-light.png");
 
@@ -345,6 +369,15 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                     && fcPage.FindName("ConvertHistoryScroll") is ScrollViewer,
                     "格式转换页底部存在可见的内滚动转换历史区 ConvertHistoryCard");
                 fcPage.SeedConvertHistoryDemoForTest();
+                await System.Threading.Tasks.Task.Delay(160);
+                UpdateLayout();
+                if (fcPage.FindName("ConvertHistoryScroll") is ScrollViewer convertScroll
+                    && fcPage.FindName("ConvertHistoryList") is FrameworkElement convertList)
+                {
+                    double topGap = convertList.TransformToVisual(convertScroll).TransformPoint(new global::Windows.Foundation.Point(0, 0)).Y;
+                    Require(topGap >= -1d && topGap <= 4d,
+                        $"格式转换历史标题下卡片网格紧贴顶对齐（无宽空带，实测顶部偏移={topGap:0.#}px）");
+                }
             }
             await SaveShotAsync("02b-convert-light.png");
 
@@ -802,14 +835,29 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             if (targetVisibility == Visibility.Collapsed) ResetTopNavHoverState();
             layoutChanged = true;
         }
+        if (TopNavGrid is not null && TopNavGrid.Visibility != targetVisibility)
+        {
+            TopNavGrid.Visibility = targetVisibility;
+            layoutChanged = true;
+        }
         if (Grid.GetColumn(CenterNavCapsule) != layout.TargetColumn)
         {
             Grid.SetColumn(CenterNavCapsule, layout.TargetColumn);
             layoutChanged = true;
         }
+        if (TopNavGrid is not null && Grid.GetColumn(TopNavGrid) != layout.TargetColumn)
+        {
+            Grid.SetColumn(TopNavGrid, layout.TargetColumn);
+            layoutChanged = true;
+        }
         if (Grid.GetColumnSpan(CenterNavCapsule) != layout.TargetColumnSpan)
         {
             Grid.SetColumnSpan(CenterNavCapsule, layout.TargetColumnSpan);
+            layoutChanged = true;
+        }
+        if (TopNavGrid is not null && Grid.GetColumnSpan(TopNavGrid) != layout.TargetColumnSpan)
+        {
+            Grid.SetColumnSpan(TopNavGrid, layout.TargetColumnSpan);
             layoutChanged = true;
         }
         if (layoutChanged)

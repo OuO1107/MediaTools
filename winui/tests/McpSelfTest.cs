@@ -664,7 +664,7 @@ internal static class McpSelfTest
     private static void TestStaticContracts(string repoRoot)
     {
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.120</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.120");
+        Check(props.Contains("<VersionPrefix>1.0.121</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.121");
 
         string csproj = File.ReadAllText(Path.Combine(repoRoot, @"winui\src\MediaTools.WinUI\MediaTools.WinUI.csproj"));
         Check(csproj.Contains("DISABLE_XAML_GENERATED_MAIN", StringComparison.Ordinal),

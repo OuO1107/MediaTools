@@ -238,7 +238,7 @@ public static class ParseLayoutSelfTest
         string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.120</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.120");
+        Check(props.Contains("<VersionPrefix>1.0.121</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.121");
         Check(!xaml.Contains("Height=\"116\"", StringComparison.Ordinal), "已移除写死横版封面高度 116");
         Check(!xaml.Contains("UniformToFill", StringComparison.Ordinal), "已移除裁切封面的 UniformToFill");
         Check(xaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal), "封面图片使用 Stretch=Uniform 完整显示不裁切");
@@ -269,13 +269,17 @@ public static class ParseLayoutSelfTest
             && !xaml.Contains("ParserHistoryItemTemplate", StringComparison.Ordinal)
             && !cs.Contains("HistoryDrawer", StringComparison.Ordinal),
             "已彻底移除重复的右上角历史记录抽屉与按钮，仅保留底部解析历史");
+        int inlineHistoryAt = xaml.IndexOf("x:Name=\"InlineHistoryScroll\"", StringComparison.Ordinal);
+        string inlineHistorySection = inlineHistoryAt > 0 ? xaml[inlineHistoryAt..] : string.Empty;
         Check(xaml.Contains("x:Name=\"InlineHistoryCard\"", StringComparison.Ordinal)
-            && xaml.Contains("x:Name=\"InlineHistoryScroll\"", StringComparison.Ordinal)
-            && xaml.Contains("x:Name=\"InlineHistoryList\"", StringComparison.Ordinal)
+            && inlineHistoryAt > 0
+            && inlineHistorySection.Contains("VerticalContentAlignment=\"Top\"", StringComparison.Ordinal)
+            && inlineHistorySection.Contains("x:Name=\"InlineHistoryList\"", StringComparison.Ordinal)
+            && inlineHistorySection.Contains("VerticalAlignment=\"Top\"", StringComparison.Ordinal)
             && xaml.Contains("ParserInlineHistoryItemTemplate", StringComparison.Ordinal)
             && xaml.Contains("UniformHistoryGridPanel", StringComparison.Ordinal)
             && xaml.Contains("Height=\"118\"", StringComparison.Ordinal),
-            "解析页底部空区嵌入等宽等高内滚动解析历史控件并带统一卡片模板");
+            "解析页底部空区嵌入顶对齐等宽等高内滚动解析历史控件并带统一卡片模板（标题下无宽空带）");
         int resultTemplateAt = xaml.IndexOf("ParserResultCardTemplate", StringComparison.Ordinal);
         string historyTemplates = resultTemplateAt > 0 ? xaml[..resultTemplateAt] : xaml;
         Check(!historyTemplates.Contains("StudioGhostButtonStyle", StringComparison.Ordinal)

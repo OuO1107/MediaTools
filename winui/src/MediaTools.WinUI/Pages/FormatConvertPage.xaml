@@ -692,7 +692,7 @@
               Padding="{StaticResource StudioCardPadding}"
               VerticalAlignment="Stretch"
               AutomationProperties.AutomationId="FormatConvertHistoryCard">
-        <Grid RowSpacing="10">
+        <Grid RowSpacing="8">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -742,6 +742,7 @@
             </StackPanel>
             <ScrollViewer x:Name="ConvertHistoryScroll"
                           Visibility="Collapsed"
+                          VerticalContentAlignment="Top"
                           VerticalScrollBarVisibility="Auto"
                           VerticalScrollMode="Enabled"
                           HorizontalScrollBarVisibility="Disabled"
@@ -749,7 +750,8 @@
                           AutomationProperties.AutomationId="FormatConvertHistoryScroll">
               <ItemsControl x:Name="ConvertHistoryList"
                             HorizontalAlignment="Stretch"
-                            Padding="0,2,12,4"
+                            VerticalAlignment="Top"
+                            Padding="0,0,12,4"
                             ItemTemplate="{StaticResource FormatHistoryItemTemplate}"
                             AutomationProperties.AutomationId="FormatConvertHistoryList">
                 <ItemsControl.ItemsPanel>

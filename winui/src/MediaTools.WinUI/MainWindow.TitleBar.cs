@@ -81,7 +81,7 @@ public sealed partial class MainWindow
         var spans = new List<TitleBarHorizontalSpan>();
         foreach (FrameworkElement element in new FrameworkElement[]
         {
-            BrandCapsule, CenterNavCapsule, BackgroundTaskButton,
+            BrandCapsule, TopNavGrid, BackgroundTaskButton,
             SearchTrigger, ThemeButton, SettingsButton, WindowCaptionCapsule
         })
         {
@@ -89,13 +89,6 @@ public sealed partial class MainWindow
             Point point = element.TransformToVisual(ShellRoot).TransformPoint(new Point());
             double leftDip = point.X;
             double widthDip = element.ActualWidth;
-            if (ReferenceEquals(element, CenterNavCapsule))
-            {
-                // 按当前可见毛玻璃裁切范围计算透传区，避免空白边距吞掉窗口拖拽同时确保展开边缘完整可交互。
-                var (clipLeft, clipWidth) = GetTopNavVisibleCapsuleBounds(widthDip);
-                leftDip += clipLeft;
-                widthDip = clipWidth;
-            }
             // 左右各扩展 1px 保护边，消除非整数缩放（125%/150%）边界 1px 误落入拖拽区的问题。
             int x = Math.Max(0, (int)Math.Floor(leftDip * scale) - 1);
             int end = Math.Min(right, (int)Math.Ceiling((leftDip + widthDip) * scale) + 1);
@@ -135,7 +128,7 @@ public sealed partial class MainWindow
             DependencyObject? current = source;
             while (current is not null && current != TitleBarSurface)
             {
-                if (current is ButtonBase or TextBox || ReferenceEquals(current, BrandCapsule) || ReferenceEquals(current, CenterNavCapsule) || ReferenceEquals(current, WindowCaptionCapsule))
+                if (current is ButtonBase or TextBox || ReferenceEquals(current, BrandCapsule) || ReferenceEquals(current, CenterNavCapsule) || ReferenceEquals(current, TopNavGrid) || ReferenceEquals(current, WindowCaptionCapsule))
                     return;
                 current = VisualTreeHelper.GetParent(current);
             }
