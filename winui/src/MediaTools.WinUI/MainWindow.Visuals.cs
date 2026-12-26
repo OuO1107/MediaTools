@@ -352,7 +352,7 @@ public sealed partial class MainWindow
 
             FrameworkElement? iconEl = FindFirstVisualChild<Viewbox>(button);
             double measuredLabelWidth = MeasureTopNavLabelWidth(labelText);
-            specs[i] = new TopNavDockItemSpec(collapsedWidth, measuredLabelWidth, LabelGap: 6d, ExpandedExtraPadding: 4d);
+            specs[i] = new TopNavDockItemSpec(collapsedWidth, measuredLabelWidth, LabelGap: 6d, ExpandedExtraPadding: 0d);
 
             TopNavSlotVisual? createdSlot = null;
             void Paint(bool over)
@@ -708,6 +708,50 @@ public sealed partial class MainWindow
         }
     }
 
+    internal (bool Ok, double MaxDeviation, string Detail) VerifyTopNavContentCenteringForTest()
+    {
+        if (_topNavDock is null || _topNavSlots.Length < 10)
+            return (false, double.PositiveInfinity, "FAIL: dock not installed");
+        int savedActive = _topNavActiveIndex;
+        int savedHovered = _topNavHoveredIndex;
+        var parts = new System.Collections.Generic.List<string>();
+        double maxDeviation = 0d;
+        try
+        {
+            for (int i = 0; i < _topNavSlots.Length; i++)
+            {
+                TopNavSlotVisual slot = _topNavSlots[i];
+                _topNavActiveIndex = i;
+                _topNavHoveredIndex = -1;
+                ApplyTopNavDockTarget(animate: false);
+                UpdateLayout();
+
+                bool isBoss = string.Equals(slot.PageTag, "bosskey", StringComparison.Ordinal);
+                double left = slot.IconElement is { ActualWidth: > 0 } icon
+                    ? icon.TransformToVisual(slot.Button).TransformPoint(new global::Windows.Foundation.Point(0, 0)).X
+                    : (isBoss ? 11.5d : 12d);
+                // 内容组宽度按模板实际排布计算：图标 +（老板键：间距5+状态点6）+ 标签左边距6 + 实测文字宽。
+                double iconWidth = slot.IconElement?.ActualWidth ?? 16d;
+                double bossExtra = isBoss ? 5d + (FindVisualChildByName<Ellipse>(slot.Button, "TopBossKeyStatusDot")?.ActualWidth ?? 6d) : 0d;
+                double textWidth = slot.LabelText.ActualWidth;
+                double groupWidth = iconWidth + bossExtra + slot.LabelText.Margin.Left + textWidth;
+                double rightPadding = slot.Button.ActualWidth - left - groupWidth;
+                double deviation = (left - rightPadding) / 2d;
+                maxDeviation = Math.Max(maxDeviation, Math.Abs(deviation));
+                parts.Add($"{slot.PageTag}:{deviation:+0.0;-0.0;0.0}px(left={left:0.#},right={rightPadding:0.#},groupW={groupWidth:0.#},pillW={slot.Button.ActualWidth:0.#})");
+            }
+            bool ok = maxDeviation <= 1.0d;
+            return (ok, maxDeviation, $"topnav content centering maxDev={maxDeviation:0.00}px | " + string.Join(" ", parts));
+        }
+        finally
+        {
+            _topNavActiveIndex = savedActive;
+            _topNavHoveredIndex = savedHovered;
+            ApplyTopNavDockTarget(animate: false);
+            UpdateLayout();
+        }
+    }
+
     private void SyncTopNavActivePill(string page, bool animate)
     {
         if (_topNavDock is null) return;
@@ -996,9 +1040,9 @@ public sealed partial class MainWindow
         label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double total = label.DesiredSize.Width;
         double textOnly = Math.Max(0, total - label.Margin.Left - label.Margin.Right);
+        // 按实际文字宽度预留，不额外加宽，保证展开态内容组左右留白相等；LabelSlot 自带 8px 尾部余量防截字。
         double floor = Math.Max(28d, label.Text.Length * 13d);
-        // 追加 6px 安全余量，兼容自定义字体、系统文字缩放与 125%/150%/175% DPI 子像素渲染，绝不截断末字。
-        return Math.Max(floor, textOnly > 1d ? Math.Ceiling(textOnly) : floor) + 6d;
+        return textOnly > 1d ? textOnly : floor;
     }
 
     private static T? FindVisualChildByName<T>(DependencyObject root, string name) where T : FrameworkElement

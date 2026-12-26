@@ -243,6 +243,9 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             var (dockActiveOk, dockHoverOk, dockRestoredOk, dockNoClipOk, dockActiveW, dockHoveredW) = VerifyTopNavDockForTest();
             Require(dockActiveOk && dockHoverOk && dockRestoredOk && dockNoClipOk,
                 $"顶部图标坞常驻选中展开与悬停预览无裁切验收：选中宽={dockActiveW:0.#}px 悬停宽={dockHoveredW:0.#}px 复原={dockRestoredOk} 无裁切={dockNoClipOk}");
+            var (centerOk, centerMaxDev, centerDetail) = VerifyTopNavContentCenteringForTest();
+            Require(centerOk, "顶部图标坞逐项内容组居中药丸量测 " + centerDetail);
+            Log("TOPDOCK_CENTER_JSON: " + centerDetail);
 
             int totalExpanders = 0;
             foreach (string pageKey in StudioPages.Order)
@@ -277,6 +280,9 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                         bool motionEnabled = StudioMotion.Enabled;
                         Require(attached == 9 && stopped == 9 && (!motionEnabled || started == 9),
                             $"首页九卡动效挂载={attached}/9 循环启动={started}/9(motion={motionEnabled}) 停止归位={stopped}/9");
+                        string bannerCheck = home.VerifyUpdateBannerCoalescingForTest();
+                        Require(bannerCheck.StartsWith("PASS: ", StringComparison.Ordinal), "首页更新横幅重复快照去重与状态序列 " + bannerCheck);
+                        Log("UPDATE_BANNER_JSON: " + bannerCheck);
                     }
                 }
             }
@@ -351,6 +357,9 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 await apPage.SeedUniformHistoryDemoForTestAsync();
                 await System.Threading.Tasks.Task.Delay(160);
                 UpdateLayout();
+                string parserCheck = apPage.VerifyParserPersistentInputAndAlignmentForTest();
+                Require(parserCheck.StartsWith("PASS: ", StringComparison.Ordinal), "媒体解析输入区常驻与历史卡对齐专项 " + parserCheck);
+                Log("PARSER_LAYOUT_JSON: " + parserCheck);
                 if (apPage.FindName("InlineHistoryScroll") is ScrollViewer historyScroll
                     && apPage.FindName("InlineHistoryList") is FrameworkElement historyList)
                 {
@@ -499,6 +508,26 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             ShellRoot.Height = double.NaN;
             ShellRoot.HorizontalAlignment = HorizontalAlignment.Stretch;
             ShellRoot.VerticalAlignment = VerticalAlignment.Stretch;
+
+            // 3) Toast 规范实测：无前置图标；错误红描边；正常纯文字默认边框
+            ShowToast("示例错误提示", ToastSeverity.Error);
+            await System.Threading.Tasks.Task.Delay(220);
+            bool toastNoIcon = FindFirstVisualChild<FontIcon>(ToastHost) is null;
+            bool errorBorder = ToastHost.BorderBrush is SolidColorBrush errBrush && StudioMotion.Brush(ShellRoot, "StudioErrorBrush") is SolidColorBrush expectedErr && errBrush.Color == expectedErr.Color;
+            bool errorCapsule = ToastHost.ActualHeight > 0 && ToastHost.CornerRadius.TopLeft >= ToastHost.ActualHeight / 2d - 0.6d && ToastHost.CornerRadius.BottomRight >= ToastHost.ActualHeight / 2d - 0.6d;
+            bool errorCentered = ToastText.TextAlignment == TextAlignment.Center && ToastText.HorizontalAlignment == HorizontalAlignment.Center;
+            Require(ToastHost.Visibility == Visibility.Visible && ToastText.Text == "示例错误提示" && toastNoIcon && errorBorder && errorCapsule && errorCentered,
+                $"Toast 错误态纯文字无图标、胶囊全圆角、文字水平居中且红色描边（visible={ToastHost.Visibility} noIcon={toastNoIcon} redBorder={errorBorder} capsule={errorCapsule} centered={errorCentered} h={ToastHost.ActualHeight:0.#} r={ToastHost.CornerRadius.TopLeft:0.#}）");
+            await System.Threading.Tasks.Task.Delay(3100);
+            ShowToast("示例正常提示", ToastSeverity.Info);
+            await System.Threading.Tasks.Task.Delay(220);
+            bool normalNoIcon = FindFirstVisualChild<FontIcon>(ToastHost) is null;
+            bool normalBorder = ToastHost.BorderBrush is SolidColorBrush infoBrush && StudioMotion.Brush(ShellRoot, "StudioToastBorderBrush") is SolidColorBrush expectedInfo && infoBrush.Color == expectedInfo.Color;
+            bool normalCapsule = ToastHost.ActualHeight > 0 && ToastHost.CornerRadius.TopLeft >= ToastHost.ActualHeight / 2d - 0.6d && ToastHost.CornerRadius.BottomRight >= ToastHost.ActualHeight / 2d - 0.6d;
+            bool normalCentered = ToastText.TextAlignment == TextAlignment.Center && ToastText.HorizontalAlignment == HorizontalAlignment.Center;
+            Require(ToastHost.Visibility == Visibility.Visible && ToastText.Text == "示例正常提示" && normalNoIcon && normalBorder && normalCapsule && normalCentered,
+                $"Toast 正常提示纯文字无图标、胶囊全圆角、文字水平居中且默认边框（visible={ToastHost.Visibility} noIcon={normalNoIcon} defaultBorder={normalBorder} capsule={normalCapsule} centered={normalCentered} h={ToastHost.ActualHeight:0.#} r={ToastHost.CornerRadius.TopLeft:0.#}）");
+            await System.Threading.Tasks.Task.Delay(3100);
 
             Require(string.IsNullOrEmpty(Host.RuntimeWarning),
                 "全程零 RuntimeWarning" + (string.IsNullOrEmpty(Host.RuntimeWarning) ? string.Empty : "：" + Host.RuntimeWarning));
@@ -1064,14 +1093,19 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         ToastText.Text = toast.Message;
         ToastSubText.Text = toast.Subtitle;
         ToastSubText.Visibility = toast.Subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ToastBadge.Background = StudioMotion.Brush(ShellRoot, toast.BrushKey);
-        ToastIcon.Glyph = toast.Glyph;
-        ToastIcon.Foreground = StudioMotion.Brush(ShellRoot, toast.Severity is ToastSeverity.Error or ToastSeverity.Warning ? "StudioWindowBrush" : "StudioTextOnAccentBrush");
+        // Toast 规范：全应用纯文字无前置图标；仅错误提示用红色描边，其余恢复默认细边框。
+        ToastHost.BorderBrush = StudioMotion.Brush(ShellRoot, toast.Severity == ToastSeverity.Error ? "StudioErrorBrush" : "StudioToastBorderBrush");
         AutomationProperties.SetName(ToastHost, ToastText.Text);
         ToastHost.Visibility = Visibility.Visible;
         AnimateToast(true);
         FrameworkElementAutomationPeer.FromElement(ToastHost)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         _toastTimer.Start();
+    }
+
+    private void OnToastHostSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        // Toast 统一胶囊形：圆角始终等于实际高度的一半，两端全圆；多行/副标题变高时同步跟随。
+        if (args.NewSize.Height > 0) ToastHost.CornerRadius = new CornerRadius(args.NewSize.Height / 2d);
     }
 
     private void OnPreferenceSaveFailed(Exception error) => DispatcherQueue.TryEnqueue(() =>

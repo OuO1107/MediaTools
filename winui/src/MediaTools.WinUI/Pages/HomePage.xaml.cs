@@ -38,6 +38,9 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     private double _capacity;
     private (DateTime Date, int Hour) _clockHour;
     private bool _cardMotionInstalled;
+    private bool? _appliedBannerVisible;
+    private string _appliedBannerText = string.Empty;
+    private int _bannerReceiveCount, _bannerVisibilityWriteCount, _bannerLayoutCount, _bannerSkippedCount;
 
     public HomePage()
     {
@@ -115,6 +118,8 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         _status.Start();
         if (Shell is { } shell)
         {
+            // 先解绑再订阅，避免缓存页重复进入时同一处理器挂多次。
+            shell.Updates.Changed -= OnUpdateChanged;
             shell.Updates.Changed += OnUpdateChanged;
             ApplyUpdateBanner(shell.Updates.Snapshot);
         }
@@ -381,26 +386,95 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     private void OnUpdateChanged(UpdateSnapshot snapshot)
         => DispatcherQueue.TryEnqueue(() => ApplyUpdateBanner(snapshot));
 
+    // 更新服务在下载进度每个回调都会 Publish 一次 Changed（状态/横幅文案不变，仅字节与速率变化）。
+    // 横幅只在“显隐或文案”真正变化时才改写视觉并触发整页 ApplyLayout，重复快照直接跳过，消除闪烁。
     private void ApplyUpdateBanner(UpdateSnapshot snapshot)
     {
         if (UpdateBanner is null || UpdateBannerText is null) return;
+        _bannerReceiveCount++;
         bool show = UpdateSchedulePolicy.ShouldShowHomeHint(snapshot.State) && snapshot.Release is not null;
-        if (!show)
+        string targetText = string.Empty;
+        if (show)
         {
-            UpdateBanner.Visibility = Visibility.Collapsed;
-            UpdateBannerText.Text = string.Empty;
-            if (_active) ApplyLayout();
+            string version = "v" + snapshot.Release!.Version;
+            targetText = snapshot.State switch
+            {
+                UpdateState.Downloading => "正在下载新版本 " + version,
+                UpdateState.ReadyToInstall => "新版本 " + version + " 已就绪",
+                _ => "发现新版本 " + version
+            };
+        }
+        Visibility targetVisibility = show ? Visibility.Visible : Visibility.Collapsed;
+        bool visibilityChanged = UpdateBanner.Visibility != targetVisibility;
+        bool textChanged = !string.Equals(UpdateBannerText.Text, targetText, StringComparison.Ordinal);
+        if (!visibilityChanged && !textChanged
+            && _appliedBannerVisible == show
+            && string.Equals(_appliedBannerText, targetText, StringComparison.Ordinal))
+        {
+            _bannerSkippedCount++;
             return;
         }
-        string version = "v" + snapshot.Release!.Version;
-        UpdateBannerText.Text = snapshot.State switch
+        _appliedBannerVisible = show;
+        _appliedBannerText = targetText;
+        if (visibilityChanged)
         {
-            UpdateState.Downloading => "正在下载新版本 " + version,
-            UpdateState.ReadyToInstall => "新版本 " + version + " 已就绪",
-            _ => "发现新版本 " + version
-        };
-        UpdateBanner.Visibility = Visibility.Visible;
-        if (_active) ApplyLayout();
+            _bannerVisibilityWriteCount++;
+            if (show) UpdateBanner.Visibility = Visibility.Visible;
+            else UpdateBanner.Visibility = Visibility.Collapsed;
+        }
+        if (textChanged) UpdateBannerText.Text = targetText;
+        if (visibilityChanged && _active)
+        {
+            _bannerLayoutCount++;
+            ApplyLayout();
+        }
+    }
+
+    internal string VerifyUpdateBannerCoalescingForTest()
+    {
+        if (UpdateBanner is null || UpdateBannerText is null) return "FAIL: banner missing";
+        Visibility savedVisibility = UpdateBanner.Visibility;
+        string savedText = UpdateBannerText.Text;
+        bool? savedAppliedVisible = _appliedBannerVisible;
+        string savedAppliedText = _appliedBannerText;
+        int savedReceive = _bannerReceiveCount, savedWrites = _bannerVisibilityWriteCount, savedLayouts = _bannerLayoutCount, savedSkipped = _bannerSkippedCount;
+        try
+        {
+            if (!SemVersion.TryParse("9.9.9", out SemVersion? version) || version is null) return "FAIL: semver";
+            var release = new UpdateRelease(version, DateTimeOffset.UtcNow, "test", new ReleaseAsset("x.zip", new Uri("https://example.invalid/x.zip"), 1), null);
+            UpdateBanner.Visibility = Visibility.Collapsed;
+            UpdateBannerText.Text = string.Empty;
+            _appliedBannerVisible = false;
+            _appliedBannerText = string.Empty;
+            _bannerReceiveCount = _bannerVisibilityWriteCount = _bannerLayoutCount = _bannerSkippedCount = 0;
+            var sequence = new List<string>
+            {
+                "Available", "Downloading", "Downloading", "Downloading", "Downloading", "ReadyToInstall", "UpToDate"
+            };
+            ApplyUpdateBanner(new UpdateSnapshot(UpdateState.Available, release, "发现新版本"));
+            ApplyUpdateBanner(new UpdateSnapshot(UpdateState.Downloading, release, "正在下载", Bytes: 100, Total: 1000, BytesPerSecond: 10));
+            ApplyUpdateBanner(new UpdateSnapshot(UpdateState.Downloading, release, "正在下载", Bytes: 250, Total: 1000, BytesPerSecond: 20));
+            ApplyUpdateBanner(new UpdateSnapshot(UpdateState.Downloading, release, "正在下载", Bytes: 600, Total: 1000, BytesPerSecond: 30));
+            ApplyUpdateBanner(new UpdateSnapshot(UpdateState.Downloading, release, "正在校验 SHA-256…", Bytes: 1000, Total: 1000, BytesPerSecond: 0));
+            ApplyUpdateBanner(new UpdateSnapshot(UpdateState.ReadyToInstall, release, "已就绪"));
+            ApplyUpdateBanner(new UpdateSnapshot(UpdateState.UpToDate, null, "已是最新"));
+            string detail = $"banner received={_bannerReceiveCount} visibilityWrites={_bannerVisibilityWriteCount} layoutCalls={_bannerLayoutCount} skipped={_bannerSkippedCount} lastVisibility={UpdateBanner.Visibility}";
+            bool ok = _bannerReceiveCount == 7 && _bannerVisibilityWriteCount == 2 && _bannerLayoutCount == 2 && _bannerSkippedCount == 3
+                && UpdateBanner.Visibility == Visibility.Collapsed && UpdateBannerText.Text.Length == 0;
+            return (ok ? "PASS: " : "FAIL: ") + detail;
+        }
+        finally
+        {
+            UpdateBanner.Visibility = savedVisibility;
+            UpdateBannerText.Text = savedText;
+            _appliedBannerVisible = savedAppliedVisible;
+            _appliedBannerText = savedAppliedText;
+            _bannerReceiveCount = savedReceive;
+            _bannerVisibilityWriteCount = savedWrites;
+            _bannerLayoutCount = savedLayouts;
+            _bannerSkippedCount = savedSkipped;
+            if (Shell is { } shell) ApplyUpdateBanner(shell.Updates.Snapshot);
+        }
     }
 
     private void OnRecentDraft(object sender, RoutedEventArgs args)

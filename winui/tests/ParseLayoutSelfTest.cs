@@ -238,7 +238,7 @@ public static class ParseLayoutSelfTest
         string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.122</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.122");
+        Check(props.Contains("<VersionPrefix>1.0.123</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.123");
         Check(!xaml.Contains("Height=\"116\"", StringComparison.Ordinal), "已移除写死横版封面高度 116");
         Check(!xaml.Contains("UniformToFill", StringComparison.Ordinal), "已移除裁切封面的 UniformToFill");
         Check(xaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal), "封面图片使用 Stretch=Uniform 完整显示不裁切");
@@ -288,6 +288,17 @@ public static class ParseLayoutSelfTest
             && historyTemplates.Contains("MaxLines=\"2\"", StringComparison.Ordinal)
             && historyTemplates.Contains("VerticalAlignment=\"Bottom\"", StringComparison.Ordinal),
             "历史条目采用统一标准按钮、两行标题截断与按钮底对齐");
+        Check(!cs.Contains("InputConfigCard.Visibility = Visibility.Collapsed", StringComparison.Ordinal)
+            && cs.Contains("InputConfigCard.Visibility = Visibility.Visible", StringComparison.Ordinal),
+            "解析输入区常驻：出结果后不收起 InputConfigCard，可在顶部继续粘贴解析下一条");
+        string historyTemplateSection = historyTemplates;
+        Check(historyTemplateSection.Contains("<ColumnDefinition Width=\"84\" />", StringComparison.Ordinal)
+            && historyTemplateSection.Contains("Width=\"84\"", StringComparison.Ordinal)
+            && historyTemplateSection.Contains("Height=\"96\"", StringComparison.Ordinal)
+            && !historyTemplateSection.Contains("{Binding InlineThumbWidth}", StringComparison.Ordinal)
+            && !historyTemplateSection.Contains("{Binding InlineThumbHeight}", StringComparison.Ordinal)
+            && historyTemplateSection.Contains("HorizontalAlignment=\"Center\"", StringComparison.Ordinal),
+            "解析历史卡封面列固定 84px、封面居中且 Uniform 不裁切，各卡文字与按钮左边缘对齐");
         Check(settingsXaml.Contains("SettingsParserThumbCacheStatus", StringComparison.Ordinal)
             && settingsXaml.Contains("SettingsClearParserThumbCache", StringComparison.Ordinal),
             "设置页提供解析历史缩略图缓存大小查看与一键清理按钮");

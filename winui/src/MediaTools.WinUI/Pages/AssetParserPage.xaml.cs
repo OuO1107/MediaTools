@@ -117,6 +117,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             ResultsScrollViewer.MaxHeight = double.PositiveInfinity;
             return;
         }
+        // 出结果后结果区与历史区并排，各有界内滚；结果区独占左侧整列高度，由页头+输入区之外的固定预算算出，不依赖子面板实际高度避免布局环。
         double totalHeight = pageHeight > 0 ? pageHeight : ActualHeight;
         if (totalHeight <= 0)
         {
@@ -129,14 +130,14 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             ? (InputConfigCard.ActualHeight > 0 ? InputConfigCard.ActualHeight + 12 : (_downloadMode == ModeAutomatic ? 196 : 156))
             : 0;
         double feedbackH = FeedbackHost.Visibility == Visibility.Visible && FeedbackHost.ActualHeight > 0 ? FeedbackHost.ActualHeight + 12 : 0;
-        const double historyMinH = 178;
-        double available = Math.Max(200, totalHeight - topBottomPadding - headerH - inputH - feedbackH - 12 - historyMinH - 8);
+        double bodyHeight = Math.Max(120, totalHeight - topBottomPadding - headerH - inputH - feedbackH);
         double panelChrome = CurrentResultPanel.Padding.Top + CurrentResultPanel.Padding.Bottom;
+        panelChrome += CurrentResultPanel.Margin.Top + CurrentResultPanel.Margin.Bottom;
         panelChrome += VisibleRowHeight(ResultHeaderBar, 42);
         panelChrome += VisibleRowHeight(ResultFilterBar, 32);
         panelChrome += VisibleRowHeight(CaptionPanel, 36);
         panelChrome += VisibleRowHeight(ExtraInfoPanel, 24);
-        ResultsScrollViewer.MaxHeight = Math.Max(120, available - panelChrome);
+        ResultsScrollViewer.MaxHeight = Math.Max(120, bodyHeight - panelChrome);
     }
 
     private static double VisibleRowHeight(FrameworkElement element, double fallback)
@@ -667,7 +668,8 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private void ShowResultsGrid()
     {
         _hasVisibleResults = true;
-        InputConfigCard.Visibility = Visibility.Collapsed;
+        // 输入配置区常驻顶部：出结果后不收起、不位移，可直接继续粘贴解析下一条。
+        InputConfigCard.Visibility = Visibility.Visible;
         EmptyResultsPanel.Visibility = Visibility.Collapsed;
         ResultHeaderBar.Visibility = Visibility.Visible;
         ResultFilterBar.Visibility = Visibility.Visible;
@@ -1758,9 +1760,120 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         UpdateResultPanelMaxHeight();
     }
 
+    private static void EnumerateVisual<T>(DependencyObject root, List<T> target) where T : DependencyObject
+    {
+        if (root is T match) target.Add(match);
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++) EnumerateVisual(VisualTreeHelper.GetChild(root, i), target);
+    }
+
+    internal string VerifyParserPersistentInputAndAlignmentForTest()
+    {
+        UpdateLayout();
+        var errors = new List<string>();
+        void Check(bool ok, string label) { if (!ok) errors.Add(label); }
+
+        bool inputVisible = InputConfigCard.Visibility == Visibility.Visible && InputConfigCard.ActualHeight > 40d;
+        Check(inputVisible, "InputConfigCard 出结果后仍 Visible 且有高度");
+        Check(_hasVisibleResults && ResultsScrollViewer.Visibility == Visibility.Visible, "结果区处于可见态");
+        Check(LinksBox.IsEnabled && LinksBox.Visibility == Visibility.Visible, "LinksBox 可交互");
+        bool focusOk = LinksBox.Focus(FocusState.Programmatic);
+        Check(focusOk && LinksBox.FocusState != FocusState.Unfocused, "LinksBox 出结果后可聚焦");
+        global::Windows.Foundation.Point inputOrigin = InputConfigCard.TransformToVisual(this).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+        global::Windows.Foundation.Point resultOrigin = CurrentResultPanel.TransformToVisual(this).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+        Check(inputOrigin.Y + InputConfigCard.ActualHeight <= resultOrigin.Y + 1d, "输入区仍在结果区上方未被位移/覆盖");
+
+        string resultDetail = "results=0";
+        if (ResultsList is ItemsControl resultItems && ResultsScrollViewer.Visibility == Visibility.Visible)
+        {
+            var rows = new List<(double Top, double Bottom)>();
+            if (resultItems.ItemsPanelRoot is Panel resultPanel)
+            {
+                for (int i = 0; i < resultPanel.Children.Count; i++)
+                {
+                    if (resultPanel.Children[i] is not FrameworkElement child || child.ActualHeight <= 0) continue;
+                    var b = child.TransformToVisual(ResultsScrollViewer).TransformBounds(new global::Windows.Foundation.Rect(0, 0, child.ActualWidth, child.ActualHeight));
+                    rows.Add((b.Top, b.Bottom));
+                }
+            }
+            if (rows.Count == 0) Check(false, "结果区存在可量测卡片");
+            else
+            {
+                double firstTop = rows.Min(r => r.Top);
+                var firstRow = rows.Where(r => r.Top <= firstTop + 2d).ToList();
+                double viewport = ResultsScrollViewer.ActualHeight;
+                double maxBottom = firstRow.Max(r => r.Bottom);
+                double minTop = firstRow.Min(r => r.Top);
+                Check(minTop >= -1d && maxBottom <= viewport + 1.5d, "结果首排卡完整落在 ResultsScrollViewer 可视区内不被裁切");
+                resultDetail = $"results total={rows.Count} firstRow={firstRow.Count} top={minTop:0.#} bottom={maxBottom:0.#} viewport={viewport:0.#}";
+            }
+        }
+        else Check(false, "结果列表/滚动区不可见");
+
+        string historyDetail = "history=0";
+        double titleXSpread = 0d, buttonXSpread = 0d;
+        int historyCount = 0;
+        if (InlineHistoryCard is FrameworkElement historyCard)
+        {
+            var texts = new List<TextBlock>();
+            EnumerateVisual(historyCard, texts);
+            TextBlock? historyTitle = texts.FirstOrDefault(t => string.Equals(t.Text, "解析历史", StringComparison.Ordinal));
+            Check(historyTitle is not null, "找到解析历史标题");
+            if (historyTitle is not null)
+            {
+                var tb = historyTitle.TransformToVisual(historyCard).TransformBounds(new global::Windows.Foundation.Rect(0, 0, historyTitle.ActualWidth, historyTitle.ActualHeight));
+                Check(historyTitle.Visibility == Visibility.Visible && historyTitle.ActualHeight >= 10d && tb.Top >= -1d && tb.Bottom <= historyCard.ActualHeight + 1d,
+                    "解析历史标题完整可见未被压缩/裁切");
+                historyDetail = $"titleY={tb.Top:0.#}..{tb.Bottom:0.#}";
+            }
+            var titleXs = new List<double>();
+            var buttonXs = new List<double>();
+            var metaXs = new List<double>();
+            if (InlineHistoryList is ItemsControl historyItems)
+            {
+                if (historyItems.ItemsPanelRoot is Panel historyPanel)
+                for (int i = 0; i < historyPanel.Children.Count; i++)
+                {
+                    if (historyPanel.Children[i] is not FrameworkElement itemRoot || itemRoot.ActualHeight <= 0) continue;
+                    historyCount++;
+                    var itemTexts = new List<TextBlock>();
+                    EnumerateVisual(itemRoot, itemTexts);
+                    TextBlock? title = itemTexts.FirstOrDefault(t => Math.Abs(t.FontSize - 12.5) < 0.01 && t.TextWrapping == TextWrapping.Wrap && t.MaxLines == 2);
+                    TextBlock? meta = itemTexts.FirstOrDefault(t => t.FontSize <= 11.5 && t.TextTrimming == TextTrimming.CharacterEllipsis && t.MaxLines == 1);
+                    var buttons = new List<Button>();
+                    EnumerateVisual(itemRoot, buttons);
+                    Button? firstButton = buttons.FirstOrDefault();
+                    if (title is not null) titleXs.Add(title.TransformToVisual(historyItems).TransformPoint(new global::Windows.Foundation.Point(0, 0)).X);
+                    if (meta is not null) metaXs.Add(meta.TransformToVisual(historyItems).TransformPoint(new global::Windows.Foundation.Point(0, 0)).X);
+                    if (firstButton is not null) buttonXs.Add(firstButton.TransformToVisual(historyItems).TransformPoint(new global::Windows.Foundation.Point(0, 0)).X);
+                }
+            }
+            Check(historyCount >= 4 && titleXs.Count == historyCount && metaXs.Count == historyCount && buttonXs.Count == historyCount, "历史卡四类条目均可量测标题/元信息/按钮行");
+            Check(titleXs.Count > 0 && titleXs.Max() - titleXs.Min() <= 0.6d && metaXs.Count > 0 && metaXs.Max() - metaXs.Min() <= 0.6d && buttonXs.Count > 0 && buttonXs.Max() - buttonXs.Min() <= 0.6d,
+                "历史卡标题/元信息/按钮行左边缘全卡对齐同 x");
+            if (titleXs.Count > 0 && buttonXs.Count > 0)
+            {
+                titleXSpread = titleXs.Max() - titleXs.Min();
+                buttonXSpread = buttonXs.Max() - buttonXs.Min();
+                historyDetail += $" cards={historyCount} titleX=[{string.Join(",", titleXs.Select(x => x.ToString("0.0")))}] metaX=[{string.Join(",", metaXs.Select(x => x.ToString("0.0")))}] buttonX=[{string.Join(",", buttonXs.Select(x => x.ToString("0.0")))}] titleSpread={titleXSpread:0.00} buttonSpread={buttonXSpread:0.00}";
+            }
+            if (InlineHistoryScroll is ScrollViewer historyScroll && historyScroll.Visibility == Visibility.Visible)
+            {
+                Check(historyScroll.ActualHeight > 20d && historyScroll.ActualHeight < ActualHeight, "解析历史区高度有界并内部滚动");
+                var hb = historyCard.TransformToVisual(this).TransformBounds(new global::Windows.Foundation.Rect(0, 0, historyCard.ActualWidth, historyCard.ActualHeight));
+                historyDetail += $" historyScrollH={historyScroll.ActualHeight:0.#} historyCardH={historyCard.ActualHeight:0.#} historyCardY={hb.Top:0.#}..{hb.Bottom:0.#}";
+            }
+            else Check(false, "InlineHistoryScroll 可见");
+        }
+        var resB = CurrentResultPanel.TransformToVisual(this).TransformBounds(new global::Windows.Foundation.Rect(0, 0, CurrentResultPanel.ActualWidth, CurrentResultPanel.ActualHeight));
+        string detail = $"inputVisible={inputVisible} inputTop={inputOrigin.Y:0.#} inputH={InputConfigCard.ActualHeight:0.#} resultTop={resultOrigin.Y:0.#} resultH={CurrentResultPanel.ActualHeight:0.#} resultBottom={resB.Bottom:0.#} linksFocused={focusOk} | {resultDetail} | {historyDetail}";
+        return (errors.Count == 0 ? "PASS: " : "FAIL: ") + detail + (errors.Count > 0 ? " | errors=" + string.Join("; ", errors) : "");
+    }
+
     internal async Task SeedUniformHistoryDemoForTestAsync()
     {
-        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || _history.Count > 0) return;
+        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            || _history.Any(e => e.OriginalLink.StartsWith("https://example.invalid/land", StringComparison.Ordinal))) return;
         string cacheDir = _thumbnailCache.CacheDirectory;
         Directory.CreateDirectory(cacheDir);
         string landFile = "demo-land.bmp";

@@ -18,12 +18,13 @@
               CornerRadius="10">
         <Grid ColumnSpacing="10">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="84" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
 
-          <Border Width="{Binding InlineThumbWidth}"
-                  Height="{Binding InlineThumbHeight}"
+          <Border Width="84"
+                  Height="96"
+                  HorizontalAlignment="Center"
                   CornerRadius="8"
                   Background="{ThemeResource StudioSurfaceRecessedBrush}"
                   BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
@@ -287,8 +288,7 @@
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="*" MinHeight="178" />
+        <RowDefinition Height="*" />
       </Grid.RowDefinitions>
 
       <!-- 页头区 -->
@@ -577,12 +577,20 @@
                      AutomationProperties.AutomationId="AssetParserAccountBar" />
           </StackPanel>
 
+          <!-- 出结果后：左侧结果区 + 右侧历史区并排各自内滚动，互不顶压；输入区常驻上方 -->
+          <Grid x:Name="ContentBodyGrid"
+                Grid.Row="3"
+                ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="344" />
+            </Grid.ColumnDefinitions>
+
           <!-- 结果区：始终置顶并贴合内容高度；超出剩余可视高度时内部纵向滚动，不挤压底部历史区 -->
           <Border x:Name="CurrentResultPanel"
-                  Grid.Row="3"
                   Style="{StaticResource StudioCardBorderStyle}"
                   Padding="16,6"
-                  Margin="0,0,0,12"
+                  Margin="0,0,0,8"
                   VerticalAlignment="Top">
             <Grid RowSpacing="0">
               <Grid.RowDefinitions>
@@ -764,7 +772,7 @@
 
           <!-- 底部内滚动解析历史区：利用底部剩余空间展示带缩略图的历史条目，内部滚动不撑页面 -->
           <Border x:Name="InlineHistoryCard"
-                  Grid.Row="4"
+                  Grid.Column="1"
                   Style="{StaticResource StudioCardBorderStyle}"
                   Padding="{StaticResource StudioCardPadding}"
                   VerticalAlignment="Stretch"
@@ -839,6 +847,7 @@
               </Grid>
             </Grid>
           </Border>
+          </Grid>
     </Grid>
   </Grid>
 </Page>

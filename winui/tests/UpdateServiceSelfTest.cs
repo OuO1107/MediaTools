@@ -87,6 +87,9 @@ public static class UpdateServiceSelfTest
         service.MarkSkipped(); Check(service.Snapshot.State == UpdateState.UpToDate, "手动跳过");
         source.FailQuery = true; await service.CheckAsync(UpdateChannel.Stable); Check(service.Snapshot.State == UpdateState.Error, "网络错误态");
         Check(Enum.GetValues<UpdateState>().All(seen.Contains), "六态全部覆盖");
+        int downloadPublishes = seen.Count(s => s == UpdateState.Downloading);
+        Check(downloadPublishes >= 3, "下载阶段 Changed 高频触发可记录（开始/进度/校验多次发布）");
+        Console.WriteLine($"UPDATE_CHANGED_SEQUENCE: total={seen.Count} downloading={downloadPublishes} sequence={string.Join(">", seen)}");
     }
     private static async Task Rejections(string root)
     {
