@@ -195,7 +195,7 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                   <Ellipse x:Name="HoverInspectorDot" Width="7" Height="7" Fill="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
                   <TextBlock x:Name="HoverInspectorText" Grid.Column="1" Text="悬停色块查看详情" FontSize="12" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                  <Button x:Name="ClearCategoryFilterButton" Grid.Column="2" Content="显示全部" Visibility="Collapsed" Style="{StaticResource StudioGhostButtonStyle}" Height="22" MinHeight="22" Padding="7,0" FontSize="11" Click="OnClearCategoryFilter" />
+                  <Button x:Name="ClearCategoryFilterButton" Grid.Column="2" Content="显示全部" Visibility="Collapsed" Style="{StaticResource StudioCompactButtonStyle}" Click="OnClearCategoryFilter" />
                 </Grid>
               </Border>
               <StackPanel Grid.Row="3" Padding="16,8,16,0">

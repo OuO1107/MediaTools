@@ -358,6 +358,21 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                     Require(topGap >= -1d && topGap <= 4d,
                         $"媒体解析历史标题下卡片网格紧贴顶对齐（无宽空带，实测顶部偏移={topGap:0.#}px）");
                 }
+                if (apPage.FindName("ResultsScrollViewer") is ScrollViewer resultScroll
+                    && resultScroll.Visibility == Visibility.Visible
+                    && apPage.FindName("ResultsList") is FrameworkElement resultList)
+                {
+                    Require(resultList.ActualHeight <= resultScroll.ActualHeight + 1.5d,
+                        $"媒体解析结果区一屏完整呈现首排卡片不被裁切（卡片高 {resultList.ActualHeight:0.#}px / 可视高 {resultScroll.ActualHeight:0.#}px）");
+                    double available = ShellRoot.ActualHeight;
+                    if (apPage.FindName("InlineHistoryCard") is FrameworkElement historyCard)
+                    {
+                        global::Windows.Foundation.Point origin = historyCard.TransformToVisual(ShellRoot).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+                        double bottom = origin.Y + historyCard.ActualHeight;
+                        Require(bottom <= available + 0.5d,
+                            $"媒体解析历史区完整落在页面可视范围内，标题与卡片不被窗口裁切（底边 {bottom:0.#}px / 可视 {available:0.#}px）");
+                    }
+                }
             }
             await SaveShotAsync("02a-assetparser-light.png");
 
@@ -386,6 +401,30 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             if (ContentFrame.Content is FrameworkElement ingestRoot && ingestRoot.FindName("MoreOptions") is Expander moreExp)
                 moreExp.IsExpanded = true;
             await SaveShotAsync("02-ingest-expander-light.png");
+
+            NavigateTo("sorter");
+            await System.Threading.Tasks.Task.Delay(260);
+            await SaveShotAsync("02c-sorter-light.png");
+
+            NavigateTo("timeline");
+            await System.Threading.Tasks.Task.Delay(260);
+            await SaveShotAsync("02d-timeline-light.png");
+
+            NavigateTo("lut");
+            await System.Threading.Tasks.Task.Delay(650);
+            await SaveShotAsync("02e-lut-light.png");
+
+            NavigateTo("watermark");
+            await System.Threading.Tasks.Task.Delay(320);
+            await SaveShotAsync("02f-watermark-light.png");
+
+            NavigateTo("photolayout");
+            await System.Threading.Tasks.Task.Delay(320);
+            await SaveShotAsync("02g-photolayout-light.png");
+
+            NavigateTo("bosskey");
+            await System.Threading.Tasks.Task.Delay(320);
+            await SaveShotAsync("02h-bosskey-light.png");
 
             NavigateTo("settings");
             await System.Threading.Tasks.Task.Delay(260);

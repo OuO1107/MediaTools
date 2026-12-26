@@ -86,6 +86,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             UpdateDownloadModeUi(notify: false);
         };
         SizeChanged += OnPageSizeChanged;
+        CurrentResultPanel.SizeChanged += (_, _) => UpdateResultPanelMaxHeight();
         Loaded += OnPageLoaded;
     }
 
@@ -108,26 +109,41 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
 
     private void UpdateResultPanelMaxHeight(double pageHeight = 0)
     {
-        if (CurrentResultPanel is null) return;
+        if (CurrentResultPanel is null || ResultsScrollViewer is null) return;
+        // 结果面板本身按内容自适应高度，只给内部滚动区设上限；空态不再强行限制高度。
+        CurrentResultPanel.MaxHeight = double.PositiveInfinity;
         if (!_hasVisibleResults)
         {
-            CurrentResultPanel.MaxHeight = 140;
+            ResultsScrollViewer.MaxHeight = double.PositiveInfinity;
             return;
         }
         double totalHeight = pageHeight > 0 ? pageHeight : ActualHeight;
         if (totalHeight <= 0)
         {
-            CurrentResultPanel.MaxHeight = 360;
+            ResultsScrollViewer.MaxHeight = 360;
             return;
         }
         double topBottomPadding = RootGrid.Padding.Top + RootGrid.Padding.Bottom;
         double headerH = HeaderGrid.ActualHeight > 0 ? HeaderGrid.ActualHeight + 8 : 48;
-        double inputH = InputConfigCard.ActualHeight > 0 ? InputConfigCard.ActualHeight + 12 : (_downloadMode == ModeAutomatic ? 196 : 156);
+        double inputH = InputConfigCard.Visibility == Visibility.Visible
+            ? (InputConfigCard.ActualHeight > 0 ? InputConfigCard.ActualHeight + 12 : (_downloadMode == ModeAutomatic ? 196 : 156))
+            : 0;
         double feedbackH = FeedbackHost.Visibility == Visibility.Visible && FeedbackHost.ActualHeight > 0 ? FeedbackHost.ActualHeight + 12 : 0;
-        double available = Math.Max(340, totalHeight - topBottomPadding - headerH - inputH - feedbackH - 16);
-        // 保留底部历史区至少 180px（约完整一排历史卡片），其余上限供结果区内部滚动，绝不撑开整页。
-        double budget = Math.Max(210, Math.Min(available - 180, Math.Floor(available * 0.58)));
-        CurrentResultPanel.MaxHeight = budget;
+        const double historyMinH = 178;
+        double available = Math.Max(200, totalHeight - topBottomPadding - headerH - inputH - feedbackH - 12 - historyMinH - 8);
+        double panelChrome = CurrentResultPanel.Padding.Top + CurrentResultPanel.Padding.Bottom;
+        panelChrome += VisibleRowHeight(ResultHeaderBar, 42);
+        panelChrome += VisibleRowHeight(ResultFilterBar, 32);
+        panelChrome += VisibleRowHeight(CaptionPanel, 36);
+        panelChrome += VisibleRowHeight(ExtraInfoPanel, 24);
+        ResultsScrollViewer.MaxHeight = Math.Max(120, available - panelChrome);
+    }
+
+    private static double VisibleRowHeight(FrameworkElement element, double fallback)
+    {
+        if (element.Visibility != Visibility.Visible) return 0;
+        double measured = element.ActualHeight > 0 ? element.ActualHeight : fallback;
+        return measured + element.Margin.Top + element.Margin.Bottom;
     }
 
     private async void OnPageLoaded(object sender, RoutedEventArgs args)
@@ -622,9 +638,19 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         UpdateHistorySummary();
     }
 
+    private void OnNewParseClick(object sender, RoutedEventArgs args)
+    {
+        _results.Clear();
+        _currentEntry = null;
+        InputConfigCard.Visibility = Visibility.Visible;
+        SetEmptyResults("粘贴链接或分享文本后解析");
+        LinksBox.Focus(FocusState.Programmatic);
+    }
+
     private void SetEmptyResults(string message)
     {
         _hasVisibleResults = false;
+        InputConfigCard.Visibility = Visibility.Visible;
         EmptyResults.Text = message;
         EmptyResultsPanel.Visibility = Visibility.Visible;
         ResultHeaderBar.Visibility = Visibility.Collapsed;
@@ -641,6 +667,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private void ShowResultsGrid()
     {
         _hasVisibleResults = true;
+        InputConfigCard.Visibility = Visibility.Collapsed;
         EmptyResultsPanel.Visibility = Visibility.Collapsed;
         ResultHeaderBar.Visibility = Visibility.Visible;
         ResultFilterBar.Visibility = Visibility.Visible;

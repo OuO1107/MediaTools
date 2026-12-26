@@ -21,7 +21,7 @@
         </controls:StudioPageHeader.SubtitleContent>
         <controls:StudioPageHeader.ActionsContent>
           <StackPanel Spacing="6" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button x:Name="Clear" Content="清空队列" Click="OnClear" Style="{StaticResource StudioGhostButtonStyle}" AutomationProperties.AutomationId="WatermarkClear" />
+            <Button x:Name="Clear" Content="清空队列" Click="OnClear" Style="{StaticResource StudioCompactDangerButtonStyle}" AutomationProperties.AutomationId="WatermarkClear" />
             <Button x:Name="Open" Content="打开输出目录" Click="OnOpen" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="WatermarkOpen" />
           </StackPanel>
         </controls:StudioPageHeader.ActionsContent>
@@ -60,7 +60,7 @@
             <Button Content="选择文件夹" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickFolder" AutomationProperties.AutomationId="WatermarkPickFolder" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-            <Button x:Name="Zoom" Content="100%" Click="OnResetZoom" ToolTipService.ToolTip="滚轮缩放，拖动照片平移，点击恢复适应窗口" Style="{StaticResource StudioGhostButtonStyle}" AutomationProperties.AutomationId="WatermarkZoom" />
+            <Button x:Name="Zoom" Content="100%" Click="OnResetZoom" ToolTipService.ToolTip="滚轮缩放，拖动照片平移，点击恢复适应窗口" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="WatermarkZoom" />
             <ToggleButton x:Name="Original" Content="原图" Click="OnOriginal" Style="{StaticResource StudioSegmentToggleStyle}" AutomationProperties.AutomationId="WatermarkOriginal" />
           </StackPanel>
         </Grid>
@@ -119,7 +119,7 @@
                 <ComboBox x:Name="Presets" HorizontalAlignment="Stretch" SelectionChanged="OnSwitchPreset" AutomationProperties.Name="水印预设" AutomationProperties.AutomationId="WatermarkPreset" />
                 <Button Grid.Column="1" x:Name="SavePreset" Click="OnPresetAction" Tag="save" Content="保存预设" Style="{StaticResource StudioCompactButtonStyle}" ToolTipService.ToolTip="配齐横竖水印后保存，同名更新，改名另存" AutomationProperties.AutomationId="WatermarkSavePreset" />
                 <Button Grid.Column="2" x:Name="RenamePreset" Click="OnPresetAction" Tag="rename" Style="{StaticResource StudioIconButtonStyle}" ToolTipService.ToolTip="重命名" AutomationProperties.Name="重命名" AutomationProperties.AutomationId="WatermarkRenamePreset"><FontIcon Glyph="&#xE70F;" FontSize="14" /></Button>
-                <Button Grid.Column="3" x:Name="DeletePreset" Click="OnPresetAction" Tag="delete" Style="{StaticResource StudioIconButtonStyle}" ToolTipService.ToolTip="删除预设" AutomationProperties.Name="删除预设" AutomationProperties.AutomationId="WatermarkDeletePreset"><FontIcon Glyph="&#xE74D;" FontSize="14" /></Button>
+                <Button Grid.Column="3" x:Name="DeletePreset" Click="OnPresetAction" Tag="delete" Style="{StaticResource StudioIconButtonStyle}" ToolTipService.ToolTip="删除预设" AutomationProperties.Name="删除预设" AutomationProperties.AutomationId="WatermarkDeletePreset"><FontIcon Glyph="&#xE74D;" FontSize="14" Foreground="{ThemeResource StudioErrorBrush}" /></Button>
               </Grid>
               <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="4">
                 <Button Style="{StaticResource SlotButton}" Tag="landscape" Click="OnPickMark" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop" AutomationProperties.Name="导入横版透明 PNG" AutomationProperties.AutomationId="WatermarkLandscape">
@@ -134,8 +134,8 @@
                     <StackPanel Grid.Column="1"><TextBlock Text="竖版水印" FontSize="13" /><TextBlock x:Name="PortraitLabel" Style="{StaticResource StudioCaptionTextStyle}" /></StackPanel>
                   </Grid>
                 </Button>
-                <Button Grid.Column="1" x:Name="ClearLandscape" Tag="landscape" Click="OnClearSlot" Style="{StaticResource StudioIconButtonStyle}" AutomationProperties.Name="清除横版水印" AutomationProperties.AutomationId="WatermarkClearLandscape"><FontIcon Glyph="&#xE711;" FontSize="12" /></Button>
-                <Button Grid.Column="1" Grid.Row="1" x:Name="ClearPortrait" Tag="portrait" Click="OnClearSlot" Style="{StaticResource StudioIconButtonStyle}" AutomationProperties.Name="清除竖版水印" AutomationProperties.AutomationId="WatermarkClearPortrait"><FontIcon Glyph="&#xE711;" FontSize="12" /></Button>
+                <Button Grid.Column="1" x:Name="ClearLandscape" Tag="landscape" Click="OnClearSlot" Style="{StaticResource StudioIconButtonStyle}" AutomationProperties.Name="清除横版水印" AutomationProperties.AutomationId="WatermarkClearLandscape"><FontIcon Glyph="&#xE711;" FontSize="12" Foreground="{ThemeResource StudioErrorBrush}" /></Button>
+                <Button Grid.Column="1" Grid.Row="1" x:Name="ClearPortrait" Tag="portrait" Click="OnClearSlot" Style="{StaticResource StudioIconButtonStyle}" AutomationProperties.Name="清除竖版水印" AutomationProperties.AutomationId="WatermarkClearPortrait"><FontIcon Glyph="&#xE711;" FontSize="12" Foreground="{ThemeResource StudioErrorBrush}" /></Button>
               </Grid>
               <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                 <ComboBox x:Name="Mode" SelectionChanged="OnOption" HorizontalAlignment="Stretch" AutomationProperties.Name="叠放模式" AutomationProperties.AutomationId="WatermarkMode"><x:String>全画幅贴合</x:String><x:String>局部小 Logo</x:String></ComboBox>
@@ -160,7 +160,7 @@
                 <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="6">
                   <NumberBox x:Name="OffsetX" Header="水平偏移 %" Minimum="-100" Maximum="100" SmallChange="0.1" ValueChanged="OnOffset" AutomationProperties.AutomationId="WatermarkOffsetX" />
                   <NumberBox x:Name="OffsetY" Grid.Column="1" Header="垂直偏移 %" Minimum="-100" Maximum="100" SmallChange="0.1" ValueChanged="OnOffset" AutomationProperties.AutomationId="WatermarkOffsetY" />
-                  <Button Grid.Column="2" Content="重置" VerticalAlignment="Bottom" Click="OnResetOffsets" Style="{StaticResource StudioGhostButtonStyle}" AutomationProperties.AutomationId="WatermarkReset" />
+                  <Button Grid.Column="2" Content="重置" VerticalAlignment="Bottom" Click="OnResetOffsets" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="WatermarkReset" />
                 </Grid>
               </StackPanel>
               <Expander x:Name="Advanced" Header="输出设置" Style="{StaticResource StudioExpanderStyle}" AutomationProperties.AutomationId="WatermarkOutputSettings">

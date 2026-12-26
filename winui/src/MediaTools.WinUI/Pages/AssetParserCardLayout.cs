@@ -23,11 +23,12 @@ internal static class AssetParserCardLayout
 {
     internal const double CardHorizontalChrome = 18d; // 左右 Padding 8*2 + BorderThickness 1*2
     internal const double DefaultAspectRatio = 1d;    // 未知/无封面/加载中/音频默认 1:1，避免偏向横版裁切
-    internal const double TargetCoverSide = 192d;
-    internal const double MinCardWidth = 200d;
+    // 结果区必须在默认 1180x800 视口内完整露出一排卡片并与底部历史区同屏，因此采用紧凑卡片尺寸。
+    internal const double TargetCoverSide = 168d;
+    internal const double MinCardWidth = 180d;
     internal const double MaxCardWidth = 296d;
     internal const double MinCoverHeight = 108d;
-    internal const double MaxCoverHeight = 324d;
+    internal const double MaxCoverHeight = 176d;
     internal const double DefaultSpacing = 10d;
 
     internal static ParserCardMetrics ComputeForDimensions(int pixelWidth, int pixelHeight)
@@ -48,8 +49,11 @@ internal static class AssetParserCardLayout
         // 常见比例（9:16 ~ 21:9）封面框严格贴合原始比例，极端长图/超宽图由 Stretch=Uniform 完整显示不裁切不压扁。
         double idealCoverWidth = TargetCoverSide * Math.Sqrt(rawRatio);
         double coverWidth = Math.Clamp(Math.Round(idealCoverWidth), minCoverWidth, maxCoverWidth);
-        double coverHeight = Math.Clamp(Math.Round(coverWidth / rawRatio), MinCoverHeight, MaxCoverHeight);
-        double cardWidth = coverWidth + CardHorizontalChrome;
+        double uncappedHeight = coverWidth / rawRatio;
+        double coverHeight = Math.Clamp(Math.Round(uncappedHeight), MinCoverHeight, MaxCoverHeight);
+        if (uncappedHeight > MaxCoverHeight)
+            coverWidth = Math.Clamp(Math.Round(MaxCoverHeight * rawRatio), 1d, maxCoverWidth);
+        double cardWidth = Math.Max(MinCardWidth, coverWidth + CardHorizontalChrome);
 
         return new ParserCardMetrics(cardWidth, coverWidth, coverHeight, rawRatio, !hasValid);
     }

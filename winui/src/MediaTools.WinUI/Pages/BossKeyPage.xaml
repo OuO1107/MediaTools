@@ -37,7 +37,7 @@
         <Grid ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="30" /><ColumnDefinition Width="*" /><ColumnDefinition Width="24" /></Grid.ColumnDefinitions>
           <Border Width="30" Height="30" CornerRadius="7" Background="{Binding AccentBrush}" VerticalAlignment="Center"><Grid><TextBlock Text="{Binding Initial}" FontSize="12" FontWeight="Bold" Foreground="{ThemeResource StudioTextOnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" /><Image DataContext="{Binding Binding}" DataContextChanged="OnWindowIconChanged" Loaded="OnWindowIconLoaded" /></Grid></Border>
           <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis" /><TextBlock Text="{Binding ProcessDetail}" FontFamily="{ThemeResource StudioMonoFontFamily}" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" /></StackPanel>
-          <Button Grid.Column="2" Tag="{Binding Id}" Click="OnRemoveTarget" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="6" VerticalAlignment="Center" AutomationProperties.Name="移除窗口" AutomationProperties.AutomationId="{Binding RemoveAutomationId}"><FontIcon Glyph="&#xE711;" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" /></Button>
+          <Button Grid.Column="2" Tag="{Binding Id}" Click="OnRemoveTarget" Style="{StaticResource StudioIconButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="移除窗口" AutomationProperties.AutomationId="{Binding RemoveAutomationId}"><FontIcon Glyph="&#xE711;" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" /></Button>
         </Grid>
       </Border>
     </DataTemplate>
@@ -109,8 +109,8 @@
                     <Button x:Name="SavePresetButton" Grid.Column="1" Content="保存为新场景" Height="32" MinHeight="32" Click="OnSavePreset" Style="{StaticResource StudioSecondaryButtonStyle}" AutomationProperties.AutomationId="BossKeySavePresetButton" />
                   </Grid>
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                    <Button x:Name="RenamePresetButton" Content="重命名所选场景" Height="30" MinHeight="30" FontSize="12" HorizontalAlignment="Stretch" Click="OnRenamePreset" Style="{StaticResource StudioSecondaryButtonStyle}" AutomationProperties.AutomationId="BossKeyRenamePresetButton" />
-                    <Button x:Name="DeletePresetButton" Grid.Column="1" Content="删除所选场景" Height="30" MinHeight="30" FontSize="12" HorizontalAlignment="Stretch" Click="OnDeletePreset" Style="{StaticResource StudioSecondaryButtonStyle}" AutomationProperties.AutomationId="BossKeyDeletePresetButton" />
+                    <Button x:Name="RenamePresetButton" Content="重命名所选场景" HorizontalAlignment="Stretch" Click="OnRenamePreset" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="BossKeyRenamePresetButton" />
+                    <Button x:Name="DeletePresetButton" Grid.Column="1" Content="删除所选场景" HorizontalAlignment="Stretch" Click="OnDeletePreset" Style="{StaticResource StudioCompactDangerButtonStyle}" AutomationProperties.AutomationId="BossKeyDeletePresetButton" />
                   </Grid>
                 </StackPanel>
               </Border>

@@ -13,10 +13,11 @@
     Drop="OnPageDrop"
     AutomationProperties.AutomationId="FormatConvertPage">
   <Page.Resources>
-    <!-- 与解析页历史完全统一的转换历史卡片模板（固定 118px 高度、48x48 类型徽章、两行标题截断、底部对齐标准按钮） -->
+    <!-- 转换历史条状行：单列全宽横向排版，左图标、中间标题与摘要、右侧统一标准按钮 -->
     <DataTemplate x:Key="FormatHistoryItemTemplate">
-      <Border Height="118"
-              Padding="10"
+      <Border Margin="0,0,0,8"
+              MinHeight="60"
+              Padding="12,8"
               Background="{ThemeResource StudioSurfaceInsetBrush}"
               BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
               BorderThickness="1"
@@ -25,71 +26,66 @@
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
 
-          <Border Width="48"
-                  Height="48"
+          <Border Width="40"
+                  Height="40"
                   CornerRadius="8"
                   Background="{ThemeResource StudioSurfaceRecessedBrush}"
                   BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
                   BorderThickness="1"
-                  VerticalAlignment="Top">
+                  VerticalAlignment="Center">
             <FontIcon Glyph="{Binding CategoryGlyph}"
-                      FontSize="20"
+                      FontSize="18"
                       Foreground="{ThemeResource StudioTextTertiaryBrush}"
                       HorizontalAlignment="Center"
                       VerticalAlignment="Center" />
           </Border>
 
-          <Grid Grid.Column="1" RowSpacing="6">
-            <Grid.RowDefinitions>
-              <RowDefinition Height="*" />
-              <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <StackPanel Spacing="3" VerticalAlignment="Top">
-              <TextBlock Text="{Binding DisplayTitle}"
-                         FontSize="12.5"
-                         FontWeight="SemiBold"
-                         LineHeight="17"
-                         LineStackingStrategy="MaxHeight"
-                         Foreground="{ThemeResource StudioTextPrimaryBrush}"
-                         TextWrapping="Wrap"
-                         TextTrimming="CharacterEllipsis"
-                         MaxLines="2"
-                         ToolTipService.ToolTip="{Binding TooltipSummary}" />
-              <TextBlock Text="{Binding MetaCompactDisplay}"
-                         FontSize="11"
-                         Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                         TextTrimming="CharacterEllipsis"
-                         MaxLines="1"
-                         ToolTipService.ToolTip="{Binding TooltipSummary}" />
-            </StackPanel>
-            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
-              <Button Content="打开位置"
-                      Tag="{Binding Id}"
-                      IsEnabled="{Binding CanOpenOutput}"
-                      Click="OnOpenHistoryOutputClick"
-                      Style="{StaticResource StudioCompactButtonStyle}"
-                      Padding="9,0"
-                      FontSize="11.5"
-                      AutomationProperties.AutomationId="FormatHistoryOpenOutput" />
-              <Button Content="重新加入"
-                      Tag="{Binding Id}"
-                      IsEnabled="{Binding CanRequeue}"
-                      Click="OnRequeueHistoryClick"
-                      Style="{StaticResource StudioCompactButtonStyle}"
-                      Padding="9,0"
-                      FontSize="11.5"
-                      AutomationProperties.AutomationId="FormatHistoryRequeue" />
-              <Button Content="删除"
-                      Tag="{Binding Id}"
-                      Click="OnDeleteHistoryClick"
-                      Style="{StaticResource StudioCompactDangerButtonStyle}"
-                      Padding="9,0"
-                      FontSize="11.5"
-                      AutomationProperties.AutomationId="FormatHistoryDelete" />
-            </StackPanel>
-          </Grid>
+          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+            <TextBlock Text="{Binding DisplayTitle}"
+                       FontSize="12.5"
+                       FontWeight="SemiBold"
+                       LineHeight="17"
+                       LineStackingStrategy="MaxHeight"
+                       Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       MaxLines="1"
+                       ToolTipService.ToolTip="{Binding TooltipSummary}" />
+            <TextBlock Text="{Binding MetaCompactDisplay}"
+                       FontSize="11"
+                       Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       MaxLines="1"
+                       ToolTipService.ToolTip="{Binding TooltipSummary}" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Content="打开位置"
+                    Tag="{Binding Id}"
+                    IsEnabled="{Binding CanOpenOutput}"
+                    Click="OnOpenHistoryOutputClick"
+                    Style="{StaticResource StudioCompactButtonStyle}"
+                    Padding="9,0"
+                    FontSize="11.5"
+                    AutomationProperties.AutomationId="FormatHistoryOpenOutput" />
+            <Button Content="重新加入"
+                    Tag="{Binding Id}"
+                    IsEnabled="{Binding CanRequeue}"
+                    Click="OnRequeueHistoryClick"
+                    Style="{StaticResource StudioCompactButtonStyle}"
+                    Padding="9,0"
+                    FontSize="11.5"
+                    AutomationProperties.AutomationId="FormatHistoryRequeue" />
+            <Button Content="删除"
+                    Tag="{Binding Id}"
+                    Click="OnDeleteHistoryClick"
+                    Style="{StaticResource StudioCompactDangerButtonStyle}"
+                    Padding="9,0"
+                    FontSize="11.5"
+                    AutomationProperties.AutomationId="FormatHistoryDelete" />
+          </StackPanel>
         </Grid>
       </Border>
     </DataTemplate>
@@ -163,11 +159,9 @@
                          Foreground="{Binding ProgressBrush}"
                          Background="{ThemeResource StudioSurfaceControlBrush}" />
             <Button Visibility="{Binding CompletedPathVisibility}"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Padding="0,1"
-                    MinHeight="0"
-                    MinWidth="0"
+                    Style="{StaticResource StudioCompactButtonStyle}"
+                    Padding="8,0"
+                    FontSize="11.5"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch"
                     Click="OnOpenSingleItemFolderClick"
@@ -339,10 +333,7 @@
         <controls:StudioPageHeader.ActionsContent>
           <Button x:Name="FfmpegMissingBanner"
                   Visibility="Collapsed"
-                  Padding="10,5"
-                  Background="Transparent"
-                  BorderThickness="0"
-                  CornerRadius="6"
+                  Style="{StaticResource StudioCompactButtonStyle}"
                   Click="OnFfmpegMissingClick"
                   UseSystemFocusVisuals="False"
                   AutomationProperties.AutomationId="FormatConvertFfmpegMissing"
@@ -628,7 +619,7 @@
                     Grid.Column="3"
                     Content="原目录"
                     Visibility="Collapsed"
-                    Style="{StaticResource StudioGhostButtonStyle}"
+                    Style="{StaticResource StudioCompactButtonStyle}"
                     ToolTipService.ToolTip="切回输出到原文件所在目录"
                     Click="OnResetOutputDirectoryClick"
                     AutomationProperties.AutomationId="FormatConvertResetOutputDir" />
@@ -665,7 +656,7 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <Button x:Name="ClearQueueButton"
                       Content="清空队列"
-                      Style="{StaticResource StudioGhostButtonStyle}"
+                      Style="{StaticResource StudioCompactDangerButtonStyle}"
                       Click="OnClearQueueClick"
                       AutomationProperties.AutomationId="FormatConvertClearQueue" />
               <Button x:Name="CancelAllButton"
@@ -685,7 +676,7 @@
         </Grid>
       </Border>
 
-      <!-- 5. 底部内滚动转换历史区（与解析页历史共用 UniformHistoryGridPanel 与统一卡片/按钮规范） -->
+      <!-- 5. 底部内滚动转换历史区（单列条状行，按钮规范与解析历史统一） -->
       <Border x:Name="ConvertHistoryCard"
               Grid.Row="5"
               Style="{StaticResource StudioCardBorderStyle}"
@@ -719,7 +710,7 @@
                     Grid.Column="2"
                     Content="清空历史"
                     IsEnabled="False"
-                    Style="{StaticResource StudioCompactButtonStyle}"
+                    Style="{StaticResource StudioCompactDangerButtonStyle}"
                     Padding="10,0"
                     FontSize="12"
                     Click="OnClearHistoryClick"
@@ -756,7 +747,7 @@
                             AutomationProperties.AutomationId="FormatConvertHistoryList">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
-                    <pages:UniformHistoryGridPanel CardHeight="118" Spacing="10" />
+                    <StackPanel Orientation="Vertical" />
                   </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
               </ItemsControl>

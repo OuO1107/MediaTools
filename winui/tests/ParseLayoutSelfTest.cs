@@ -150,33 +150,33 @@ public static class ParseLayoutSelfTest
         var changedProps = new List<string>();
         group.PropertyChanged += (_, args) => { if (args.PropertyName is not null) changedProps.Add(args.PropertyName); };
 
-        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 210d && group.CoverHeight == 192d, "初始未测量时使用 1:1 默认尺寸");
+        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 186d && group.CoverHeight == 168d, "初始未测量时使用 1:1 默认尺寸");
 
         group.UpdateThumbnailDimensions(v1080.ThumbnailUrl, 1080, 1920);
-        Check(group.HasMeasuredCoverAspect && group.CardWidth == 200d && group.CoverHeight == 324d, "测量 9:16 封面后切换为竖卡尺寸");
+        Check(group.HasMeasuredCoverAspect && group.CardWidth == 180d && group.CoverHeight == 176d, "测量 9:16 封面后切换为竖卡尺寸");
         Check(changedProps.Contains(nameof(ParserResultGroup.CardWidth)) && changedProps.Contains(nameof(ParserResultGroup.CoverHeight)),
             "测量后触发 CardWidth/CoverHeight 属性变更通知");
 
         // 同 URL 重入不丢失已测量比例
         group.ResetThumbnailDimensionsIfUrlChanged(v1080.ThumbnailUrl);
-        Check(group.HasMeasuredCoverAspect && group.CoverHeight == 324d, "同封面 URL 不重置比例");
+        Check(group.HasMeasuredCoverAspect && group.CoverHeight == 176d, "同封面 URL 不重置比例");
 
         // 切换清晰度时组级 ThumbnailUrl 仍解析为首个有效封面，因此保留已测量比例不跳动
         changedProps.Clear();
         group.SelectedVariant = v720;
-        Check(group.ThumbnailUrl == v1080.ThumbnailUrl && group.HasMeasuredCoverAspect && group.CoverHeight == 324d,
+        Check(group.ThumbnailUrl == v1080.ThumbnailUrl && group.HasMeasuredCoverAspect && group.CoverHeight == 176d,
             "切换清晰度但组级封面 URL 未变时保留已测量比例");
 
         // 解析后的封面 URL 发生变化时自动重置为默认
         group.ResetThumbnailDimensionsIfUrlChanged("https://media.example.invalid/cover-b.jpg");
-        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 210d && group.CoverHeight == 192d,
+        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 186d && group.CoverHeight == 168d,
             "封面 URL 变化后重置比例为 1:1 默认");
 
         // 失败/空尺寸清理回退默认
         group.UpdateThumbnailDimensions(v720.ThumbnailUrl, 1920, 1080);
-        Check(group.HasMeasuredCoverAspect && group.CardWidth == 274d && group.CoverHeight == 144d, "测量 16:9 封面后切换为横卡尺寸");
+        Check(group.HasMeasuredCoverAspect && group.CardWidth == 242d && group.CoverHeight == 126d, "测量 16:9 封面后切换为横卡尺寸");
         group.ClearThumbnailDimensions();
-        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 210d && group.CoverHeight == 192d, "ClearThumbnailDimensions 回退 1:1 默认");
+        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 186d && group.CoverHeight == 168d, "ClearThumbnailDimensions 回退 1:1 默认");
     }
 
     private static void TestAutoDownloadMultiSelectFiltering()
@@ -238,7 +238,7 @@ public static class ParseLayoutSelfTest
         string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.121</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.121");
+        Check(props.Contains("<VersionPrefix>1.0.122</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.122");
         Check(!xaml.Contains("Height=\"116\"", StringComparison.Ordinal), "已移除写死横版封面高度 116");
         Check(!xaml.Contains("UniformToFill", StringComparison.Ordinal), "已移除裁切封面的 UniformToFill");
         Check(xaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal), "封面图片使用 Stretch=Uniform 完整显示不裁切");

@@ -90,8 +90,8 @@
               BorderBrush="{ThemeResource StudioBorderBrush}"
               BorderThickness="1"
               CornerRadius="10"
-              Padding="8">
-        <StackPanel Spacing="6">
+              Padding="6">
+        <StackPanel Spacing="4">
           <Border Height="{Binding CoverHeight}"
                   CornerRadius="7"
                   Background="{ThemeResource StudioSurfaceRecessedBrush}"
@@ -237,7 +237,7 @@
                      DataContextChanged="OnItemErrorDataContextChanged"
                      Unloaded="OnItemErrorUnloaded" />
 
-          <Grid ColumnSpacing="6" Margin="0,2,0,0">
+          <Grid ColumnSpacing="6">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="*" />
@@ -247,7 +247,7 @@
                     HorizontalAlignment="Stretch"
                     Style="{StaticResource StudioCompactButtonStyle}"
                     FontSize="11.5"
-                    Padding="6,3"
+                    Padding="9,0"
                     Click="OnCopyMediaLink"
                     AutomationProperties.AutomationId="ParserMediaCopyLink" />
             <Button Grid.Column="1"
@@ -255,12 +255,12 @@
                     HorizontalAlignment="Stretch"
                     Style="{StaticResource StudioCompactButtonStyle}"
                     FontSize="11.5"
-                    Padding="6,3"
+                    Padding="9,0"
                     Click="OnDownloadOne"
                     AutomationProperties.AutomationId="ParserMediaDownload" />
             <Button Grid.Column="2"
                     Content="取消"
-                    Style="{StaticResource StudioGhostButtonStyle}" MinWidth="0" MinHeight="24" Padding="7,2" FontSize="11.5"
+                    Style="{StaticResource StudioCompactButtonStyle}" Padding="9,0" FontSize="11.5"
                     Tag="{Binding SelectedVariant}"
                     Click="OnCancelDownload"
                     IsEnabled="{Binding SelectedVariant.CanCancel}"
@@ -288,7 +288,7 @@
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="*" MinHeight="168" />
+        <RowDefinition Height="*" MinHeight="178" />
       </Grid.RowDefinitions>
 
       <!-- 页头区 -->
@@ -378,8 +378,9 @@
                         AutomationProperties.AutomationId="AssetParserStopParse" />
                 <Button Grid.Column="4"
                         Content="清空"
+                        Height="40"
                         MinHeight="40"
-                        Style="{StaticResource StudioGhostButtonStyle}"
+                        Style="{StaticResource StudioCompactButtonStyle}"
                         Click="OnClearInput"
                         AutomationProperties.AutomationId="AssetParserClear" />
               </Grid>
@@ -513,12 +514,7 @@
                            PlaceholderText="下载目录"
                            AutomationProperties.AutomationId="AssetParserDownloadDirectory" />
                   <Button Content="更改"
-                          Style="{StaticResource StudioGhostButtonStyle}"
-                          MinWidth="0"
-                          MinHeight="28"
-                          Height="28"
-                          Padding="10,0"
-                          FontSize="12"
+                          Style="{StaticResource StudioCompactButtonStyle}"
                           VerticalAlignment="Center"
                           VerticalContentAlignment="Center"
                           Click="OnChooseDownloadDirectory"
@@ -585,71 +581,75 @@
           <Border x:Name="CurrentResultPanel"
                   Grid.Row="3"
                   Style="{StaticResource StudioCardBorderStyle}"
-                  Padding="{StaticResource StudioCardPadding}"
+                  Padding="16,6"
                   Margin="0,0,0,12"
-                  VerticalAlignment="Top"
-                  MaxHeight="140">
+                  VerticalAlignment="Top">
             <Grid RowSpacing="0">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
 
               <!-- 结果顶栏（空态折叠） -->
-              <Grid x:Name="ResultHeaderBar" ColumnSpacing="12" Margin="0,0,0,8" Visibility="Collapsed">
+              <Grid x:Name="ResultHeaderBar" ColumnSpacing="10" Margin="0,0,0,4" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2" VerticalAlignment="Center">
-                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Text="解析结果"
-                               FontSize="{StaticResource StudioCardTitleFontSize}"
-                               FontWeight="SemiBold"
-                               Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                    <Border x:Name="FallbackBadge"
-                            Visibility="Collapsed"
-                            Padding="6,2"
-                            CornerRadius="{StaticResource StudioTagRadius}"
-                            Background="{ThemeResource StudioWarningSubtleBrush}"
-                            BorderBrush="{ThemeResource StudioWarningBorderBrush}"
-                            BorderThickness="1"
-                            VerticalAlignment="Center">
-                      <TextBlock x:Name="FallbackBadgeText"
-                                 Text="已改用图片结果"
-                                 FontSize="11"
-                                 FontWeight="Medium"
-                                 Foreground="{ThemeResource StudioWarningBrush}" />
-                    </Border>
-                    <TextBlock x:Name="CurrentSummary"
-                               FontSize="12"
-                               Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                               TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" />
-                  </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Text="解析结果"
+                             FontSize="{StaticResource StudioCardTitleFontSize}"
+                             FontWeight="SemiBold"
+                             Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                             VerticalAlignment="Center" />
+                  <Border x:Name="FallbackBadge"
+                          Visibility="Collapsed"
+                          Padding="6,2"
+                          CornerRadius="{StaticResource StudioTagRadius}"
+                          Background="{ThemeResource StudioWarningSubtleBrush}"
+                          BorderBrush="{ThemeResource StudioWarningBorderBrush}"
+                          BorderThickness="1"
+                          VerticalAlignment="Center">
+                    <TextBlock x:Name="FallbackBadgeText"
+                               Text="已改用图片结果"
+                               FontSize="11"
+                               FontWeight="Medium"
+                               Foreground="{ThemeResource StudioWarningBrush}" />
+                  </Border>
+                  <TextBlock x:Name="CurrentSummary"
+                             FontSize="12"
+                             Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
                   <TextBlock x:Name="CurrentTitle"
                              Text="尚无解析结果"
                              FontSize="12"
                              Foreground="{ThemeResource StudioTextSecondaryBrush}"
                              TextTrimming="CharacterEllipsis"
-                             MaxLines="1" />
+                             MaxLines="1"
+                             VerticalAlignment="Center" />
                 </StackPanel>
-                <Button x:Name="DownloadSelectedButton"
-                        Grid.Column="1"
-                        Content="下载已选 (0)"
-                        IsEnabled="False"
-                        VerticalAlignment="Center"
-                        Style="{StaticResource StudioSecondaryButtonStyle}"
-                        Padding="16,6"
-                        Click="OnDownloadSelected"
-                        AutomationProperties.AutomationId="AssetParserDownloadSelected" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Button x:Name="NewParseButton"
+                          Content="新解析"
+                          Style="{StaticResource StudioCompactButtonStyle}"
+                          Click="OnNewParseClick"
+                          AutomationProperties.AutomationId="AssetParserNewParse" />
+                  <Button x:Name="DownloadSelectedButton"
+                          Content="下载已选 (0)"
+                          IsEnabled="False"
+                          Style="{StaticResource StudioSecondaryButtonStyle}"
+                          Padding="16,4"
+                          Click="OnDownloadSelected"
+                          AutomationProperties.AutomationId="AssetParserDownloadSelected" />
+                </StackPanel>
               </Grid>
 
               <!-- 筛选分段器与快捷勾选（空态折叠，宽/窄自动折行） -->
-              <Grid x:Name="ResultFilterBar" Grid.Row="1" ColumnSpacing="8" Margin="0,0,0,8" Visibility="Collapsed">
+              <Grid x:Name="ResultFilterBar" Grid.Row="1" ColumnSpacing="8" Margin="0,0,0,2" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
@@ -668,22 +668,22 @@
                              VerticalAlignment="Center" />
                 </local:StudioWrapPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-                  <Button Content="全选" Style="{StaticResource StudioGhostButtonStyle}" MinWidth="0" MinHeight="26" Padding="8,2" FontSize="12" Click="OnSelectAllClick" AutomationProperties.AutomationId="ParserSelectAll" />
-                  <Button Content="清空选择" Style="{StaticResource StudioGhostButtonStyle}" MinWidth="0" MinHeight="26" Padding="8,2" FontSize="12" Click="OnClearSelectionClick" AutomationProperties.AutomationId="ParserClearSelection" />
-                  <Button Content="只选视频" Style="{StaticResource StudioGhostButtonStyle}" MinWidth="0" MinHeight="26" Padding="8,2" FontSize="12" Click="OnSelectVideosClick" AutomationProperties.AutomationId="ParserSelectVideos" />
-                  <Button Content="只选图片" Style="{StaticResource StudioGhostButtonStyle}" MinWidth="0" MinHeight="26" Padding="8,2" FontSize="12" Click="OnSelectImagesClick" AutomationProperties.AutomationId="ParserSelectImages" />
+                  <Button Content="全选" Style="{StaticResource StudioCompactButtonStyle}" Click="OnSelectAllClick" AutomationProperties.AutomationId="ParserSelectAll" />
+                  <Button Content="清空选择" Style="{StaticResource StudioCompactButtonStyle}" Click="OnClearSelectionClick" AutomationProperties.AutomationId="ParserClearSelection" />
+                  <Button Content="只选视频" Style="{StaticResource StudioCompactButtonStyle}" Click="OnSelectVideosClick" AutomationProperties.AutomationId="ParserSelectVideos" />
+                  <Button Content="只选图片" Style="{StaticResource StudioCompactButtonStyle}" Click="OnSelectImagesClick" AutomationProperties.AutomationId="ParserSelectImages" />
                 </StackPanel>
               </Grid>
 
               <!-- 文案栏 -->
               <Border x:Name="CaptionPanel"
                       Grid.Row="2"
-                      Margin="0,0,0,6"
+                      Margin="0,0,0,4"
                       Background="{ThemeResource StudioSurfaceInsetBrush}"
                       BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
                       BorderThickness="1"
                       CornerRadius="{StaticResource StudioButtonRadius}"
-                      Padding="10,4"
+                      Padding="10,2"
                       Visibility="Collapsed">
                 <Grid ColumnSpacing="8">
                   <Grid.ColumnDefinitions>
@@ -698,20 +698,20 @@
                              TextTrimming="CharacterEllipsis"
                              Foreground="{ThemeResource StudioTextSecondaryBrush}"
                              VerticalAlignment="Center" />
-                  <Button x:Name="CopyTextButton" Grid.Column="1" Content="复制文案" Style="{StaticResource StudioGhostButtonStyle}" MinWidth="0" MinHeight="24" Padding="8,2" FontSize="11.5" Click="OnCopyText" IsEnabled="False" />
-                  <Button x:Name="SaveTextButton" Grid.Column="2" Content="保存文案" Style="{StaticResource StudioGhostButtonStyle}" MinWidth="0" MinHeight="24" Padding="8,2" FontSize="11.5" Click="OnSaveText" IsEnabled="False" />
+                  <Button x:Name="CopyTextButton" Grid.Column="1" Content="复制文案" Style="{StaticResource StudioCompactButtonStyle}" Padding="9,0" FontSize="11.5" Click="OnCopyText" IsEnabled="False" />
+                  <Button x:Name="SaveTextButton" Grid.Column="2" Content="保存文案" Style="{StaticResource StudioCompactButtonStyle}" Padding="9,0" FontSize="11.5" Click="OnSaveText" IsEnabled="False" />
                 </Grid>
               </Border>
 
               <!-- 附加字段 -->
               <Border x:Name="ExtraInfoPanel"
                       Grid.Row="3"
-                      Margin="0,0,0,6"
+                      Margin="0,0,0,4"
                       Background="{ThemeResource StudioSurfaceInsetBrush}"
                       BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
                       BorderThickness="1"
                       CornerRadius="{StaticResource StudioButtonRadius}"
-                      Padding="10,4"
+                      Padding="10,2"
                       Visibility="Collapsed">
                 <TextBlock x:Name="ExtraInfoText"
                            FontSize="11"

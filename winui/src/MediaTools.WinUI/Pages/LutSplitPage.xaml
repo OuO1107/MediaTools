@@ -6,13 +6,12 @@
   xmlns:controls="using:MediaTools.WinUI.Controls" Language="zh-CN"
   IsTabStop="True" TabIndex="-1" UseSystemFocusVisuals="False">
   <Page.Resources>
-    <Style x:Key="LutMiniResetButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioGhostButtonStyle}">
-      <Setter Property="Width" Value="22" />
-      <Setter Property="Height" Value="22" />
-      <Setter Property="MinWidth" Value="22" />
-      <Setter Property="MinHeight" Value="22" />
+    <Style x:Key="LutMiniResetButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioCompactButtonStyle}">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="MinWidth" Value="28" />
+      <Setter Property="MinHeight" Value="28" />
       <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="5" />
     </Style>
     <!-- 2x2 分离模式触感卡片按钮：L3 微斜边实底 -> 选中态强调微染色 + 细描边 -->
     <Style x:Key="LutModeStyle" TargetType="ToggleButton">
@@ -110,7 +109,7 @@
           <Button x:Name="PrevCubeButton" Style="{StaticResource StudioIconButtonStyle}" Click="OnPreviousCube" IsEnabled="False" ToolTipService.ToolTip="上一个 LUT ([)" AutomationProperties.Name="上一个 LUT" AutomationProperties.AutomationId="LutPrevCubeButton">
             <FontIcon Glyph="&#xE76B;" FontSize="11" />
           </Button>
-          <Button x:Name="LutSwitcherButton" Grid.Column="1" Style="{StaticResource StudioGhostButtonStyle}" Height="28" MinHeight="28" Padding="8,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ToolTipService.ToolTip="展开 LUT 目录库、内置 S-Log3 还原与快速检索" AutomationProperties.Name="切换 LUT 列表" AutomationProperties.AutomationId="LutSwitcherButton">
+          <Button x:Name="LutSwitcherButton" Grid.Column="1" Style="{StaticResource StudioCompactButtonStyle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ToolTipService.ToolTip="展开 LUT 目录库、内置 S-Log3 还原与快速检索" AutomationProperties.Name="切换 LUT 列表" AutomationProperties.AutomationId="LutSwitcherButton">
             <Grid ColumnSpacing="6">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -174,7 +173,7 @@
                         <TextBlock x:Name="LutInfoText" Text="未加载 LUT" FontSize="11" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                       </StackPanel>
                       <TextBlock x:Name="SiblingCountText" Grid.Column="1" Text="0 个" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                      <Button x:Name="ClearLutFolderButton" Grid.Column="2" Content="清除目录" Style="{StaticResource StudioGhostButtonStyle}" Height="24" MinHeight="24" Padding="6,0" FontSize="11" Visibility="Collapsed" Click="OnClearLutFolder" />
+                      <Button x:Name="ClearLutFolderButton" Grid.Column="2" Content="清除目录" Style="{StaticResource StudioCompactButtonStyle}" FontSize="11.5" Visibility="Collapsed" Click="OnClearLutFolder" />
                     </Grid>
                     <TextBox x:Name="LutSearchBox" PlaceholderText="搜索 LUT，按 ↑ / ↓ 实时预览…" Height="30" MinHeight="30" FontSize="12.5" TextChanged="OnLutSearchChanged" AutomationProperties.AutomationId="LutSearchBox" />
                     <Grid ColumnSpacing="6">
@@ -208,7 +207,7 @@
                               <ColumnDefinition Width="Auto" />
                               <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Button Tag="{Binding Path}" Click="OnToggleFavoriteLut" Style="{StaticResource StudioGhostButtonStyle}" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" CornerRadius="5" VerticalAlignment="Center" ToolTipService.ToolTip="收藏 / 取消收藏此 LUT" AutomationProperties.Name="收藏 LUT">
+                            <Button Tag="{Binding Path}" Click="OnToggleFavoriteLut" Style="{StaticResource StudioIconButtonStyle}" VerticalAlignment="Center" ToolTipService.ToolTip="收藏 / 取消收藏此 LUT" AutomationProperties.Name="收藏 LUT">
                               <FontIcon Glyph="{Binding StarGlyph}" FontSize="12" Foreground="{ThemeResource StudioWarningBrush}" Opacity="{Binding StarOpacity}" />
                             </Button>
                             <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding FullTooltip}" />
@@ -518,7 +517,7 @@
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <TextBlock Text="通道混合" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
-                    <Button x:Name="ResetButton" Grid.Column="1" Content="重置参数" Style="{StaticResource StudioGhostButtonStyle}" MinHeight="24" Height="24" Padding="7,0" FontSize="11.5" Click="OnReset" ToolTipService.ToolTip="将滑杆恢复 100% / 100% / 0% 并关闭 S-Log（保留当前模式）" AutomationProperties.Name="重置通道参数为默认" AutomationProperties.AutomationId="LutResetButton" />
+                    <Button x:Name="ResetButton" Grid.Column="1" Content="重置参数" Style="{StaticResource StudioCompactButtonStyle}" Click="OnReset" ToolTipService.ToolTip="将滑杆恢复 100% / 100% / 0% 并关闭 S-Log（保留当前模式）" AutomationProperties.Name="重置通道参数为默认" AutomationProperties.AutomationId="LutResetButton" />
                   </Grid>
 
                   <!-- 颜色强度 -->

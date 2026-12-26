@@ -84,12 +84,16 @@ def run(executable, root, timeout):
                        MEDIA_TOOLS_TEST_NO_BOSSKEY='1',
                        TEMP=str(root / 'private-temp'),
                        TMP=str(root / 'private-temp'))
-    desktop_name = 'MediaToolsValidation_' + datetime.now().strftime('%m%d%H%M%S')
-    desktop = USER.CreateDesktopW(desktop_name, None, None, 0, 0x01ff, None)
-    if not desktop:
+    for passthrough in ('MEDIATOOLS_PARSER_DEMO', 'MEDIATOOLS_PARSER_DEMO_FALLBACK', 'MEDIATOOLS_PARSER_DEMO_THUMBNAIL'):
+        if passthrough in os.environ:
+            environment[passthrough] = os.environ[passthrough]
+    current_desktop = os.environ.get('MEDIATOOLS_UI_SWEEP_CURRENT_DESKTOP') == '1'
+    desktop_name = None if current_desktop else 'MediaToolsValidation_' + datetime.now().strftime('%m%d%H%M%S')
+    desktop = None if current_desktop else USER.CreateDesktopW(desktop_name, None, None, 0, 0x01ff, None)
+    if not current_desktop and not desktop:
         raise OSError('cannot create the isolated Windows desktop')
     process = None
-    result = {'started': datetime.now().astimezone().isoformat(), 'desktop': desktop_name,
+    result = {'started': datetime.now().astimezone().isoformat(), 'desktop': desktop_name or 'current',
               'executable': str(executable), 'exe_sha256': digest(executable),
               'test_root': str(root)}
     try:
@@ -118,7 +122,8 @@ def run(executable, root, timeout):
             KERNEL.WaitForSingleObject(process.process, 3000)
         raise
     finally:
-        USER.CloseDesktop(desktop)
+        if desktop:
+            USER.CloseDesktop(desktop)
     shots = []
     for path in sorted((root / 'shots').glob('*.png')):
         with Image.open(path) as image:

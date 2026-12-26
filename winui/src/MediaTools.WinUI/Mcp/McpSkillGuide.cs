@@ -45,7 +45,7 @@ internal static class McpSkillGuide
             int plus = info.IndexOf('+');
             return plus > 0 ? info[..plus] : info;
         }
-        return typeof(McpSkillGuide).Assembly.GetName().Version?.ToString(3) ?? "1.0.121";
+        return typeof(McpSkillGuide).Assembly.GetName().Version?.ToString(3) ?? "1.0.122";
     }
 
     public static string BuildMcpJsonConfig(string? executablePath = null)

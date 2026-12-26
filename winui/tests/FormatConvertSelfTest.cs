@@ -375,18 +375,19 @@ internal static class FormatConvertSelfTest
         string visualsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.Visuals.cs"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.121</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.121");
+        Check(props.Contains("<VersionPrefix>1.0.122</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.122");
         Check(xaml.Contains("x:Name=\"ConvertHistoryCard\"", StringComparison.Ordinal)
             && xaml.Contains("x:Name=\"ConvertHistoryScroll\"", StringComparison.Ordinal)
             && xaml.Contains("VerticalContentAlignment=\"Top\"", StringComparison.Ordinal)
             && xaml.Contains("x:Name=\"ConvertHistoryList\"", StringComparison.Ordinal)
             && xaml.Contains("FormatHistoryItemTemplate", StringComparison.Ordinal)
-            && xaml.Contains("UniformHistoryGridPanel", StringComparison.Ordinal)
-            && xaml.Contains("Height=\"118\"", StringComparison.Ordinal)
+            && !xaml.Contains("UniformHistoryGridPanel", StringComparison.Ordinal)
+            && xaml.Contains("StackPanel Orientation=\"Vertical\"", StringComparison.Ordinal)
+            && xaml.Contains("MinHeight=\"60\"", StringComparison.Ordinal)
             && xaml.Contains("StudioCompactDangerButtonStyle", StringComparison.Ordinal)
             && cs.Contains("FormatConvertHistoryStore", StringComparison.Ordinal)
             && cs.Contains("RecordHistoryEntry(", StringComparison.Ordinal),
-            "格式转换页底部配备顶对齐内滚动持久化转换历史，与解析历史共用统一网格/卡片/按钮规范");
+            "格式转换页底部配备顶对齐内滚动持久化转换历史，与解析历史共用统一条状行/按钮规范");
         Check(xaml.Contains("FfmpegMissingBanner", StringComparison.Ordinal)
             && xaml.Contains("StudioErrorBrush", StringComparison.Ordinal)
             && cs.Contains("NavigateTo(\"settings\", \"tools\")", StringComparison.Ordinal)

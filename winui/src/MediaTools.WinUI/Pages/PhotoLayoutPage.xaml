@@ -95,7 +95,7 @@
         <Button x:Name="FitButton" Content="适应窗口" Style="{StaticResource StudioCompactButtonStyle}" Click="OnFit" AutomationProperties.AutomationId="PhotoLayoutFit" />
         <Button x:Name="UndoButton" Content="撤销" Style="{StaticResource StudioCompactButtonStyle}" Click="OnUndo" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutUndo" />
         <Button x:Name="RedoButton" Content="重做" Style="{StaticResource StudioCompactButtonStyle}" Click="OnRedo" IsEnabled="False" AutomationProperties.AutomationId="PhotoLayoutRedo" />
-        <Button x:Name="ClearButton" Content="清空画布" Style="{StaticResource StudioCompactButtonStyle}" Click="OnClear" AutomationProperties.AutomationId="PhotoLayoutClear" />
+        <Button x:Name="ClearButton" Content="清空画布" Style="{StaticResource StudioCompactDangerButtonStyle}" Click="OnClear" AutomationProperties.AutomationId="PhotoLayoutClear" />
       </StackPanel>
     </Grid>
 
