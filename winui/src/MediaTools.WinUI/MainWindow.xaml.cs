@@ -239,9 +239,9 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 "顶栏左中右三段胶囊均为半透明毛玻璃 AcrylicBrush");
             Require(TitleLeftGroup.Children.Count == 1 && ReferenceEquals(TitleLeftGroup.Children[0], BrandCapsule),
                 "顶栏左侧仅保留 MediaTools 品牌药丸，无页名药丸");
-            var (dockCollapsedOk, dockExpandedOk, dockRestoredOk, dockCollapsedW, dockExpandedW) = VerifyTopNavHoverExpandForTest();
-            Require(dockCollapsedOk && dockExpandedOk && dockRestoredOk,
-                $"顶部图标坞悬停平滑展开验收：常态={dockCollapsedW:0.#}px 展开={dockExpandedW:0.#}px 收起复位={dockRestoredOk}");
+            var (dockActiveOk, dockHoverOk, dockRestoredOk, dockNoClipOk, dockActiveW, dockHoveredW) = VerifyTopNavDockForTest();
+            Require(dockActiveOk && dockHoverOk && dockRestoredOk && dockNoClipOk,
+                $"顶部图标坞常驻选中展开与悬停预览无裁切验收：选中宽={dockActiveW:0.#}px 悬停宽={dockHoveredW:0.#}px 复原={dockRestoredOk} 无裁切={dockNoClipOk}");
 
             int totalExpanders = 0;
             foreach (string pageKey in StudioPages.Order)
@@ -288,7 +288,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
 
             async System.Threading.Tasks.Task SaveShotAsync(string fileName)
             {
-                await System.Threading.Tasks.Task.Delay(260);
+                await System.Threading.Tasks.Task.Delay(420);
                 UpdateLayout();
                 var bmp = new RenderTargetBitmap();
                 await bmp.RenderAsync(ShellRoot);
@@ -314,24 +314,39 @@ public sealed partial class MainWindow : Window, IStudioShellHost
 
             NavigateTo("assetparser");
             await System.Threading.Tasks.Task.Delay(260);
-            if (ContentFrame.Content is FrameworkElement apRoot)
+            if (ContentFrame.Content is Pages.AssetParserPage apPage)
             {
-                Require(apRoot.FindName("InlineHistoryCard") is Border { Visibility: Visibility.Visible }
-                    && apRoot.FindName("InlineHistoryScroll") is ScrollViewer,
+                Require(apPage.FindName("HistoryDrawer") is null
+                    && apPage.FindName("HistoryToggleButton") is null,
+                    "媒体解析页已彻底移除重复的右上角历史记录抽屉与按钮");
+                Require(apPage.FindName("InlineHistoryCard") is Border { Visibility: Visibility.Visible }
+                    && apPage.FindName("InlineHistoryScroll") is ScrollViewer,
                     "媒体解析页底部存在可见的内滚动历史区 InlineHistoryCard");
-                if (apRoot.FindName("ModeAutoButton") is ToggleButton autoBtn && autoBtn.IsChecked != true)
+                if (apPage.FindName("ModeAutoButton") is ToggleButton autoBtn && autoBtn.IsChecked != true)
                 {
                     var peer = new ToggleButtonAutomationPeer(autoBtn);
                     peer.Toggle();
                     await System.Threading.Tasks.Task.Delay(120);
                 }
-                Require(apRoot.FindName("AutoDownloadAudioCheck") is CheckBox
-                    && apRoot.FindName("AutoDownloadVideoCheck") is CheckBox
-                    && apRoot.FindName("AutoDownloadImageCheck") is CheckBox
-                    && apRoot.FindName("AutoDownloadTextCheck") is CheckBox,
+                Require(apPage.FindName("AutoDownloadAudioCheck") is CheckBox
+                    && apPage.FindName("AutoDownloadVideoCheck") is CheckBox
+                    && apPage.FindName("AutoDownloadImageCheck") is CheckBox
+                    && apPage.FindName("AutoDownloadTextCheck") is CheckBox,
                     "媒体解析页包含音频/视频/图片/文案四项自动下载勾选框");
+                await apPage.SeedUniformHistoryDemoForTestAsync();
             }
             await SaveShotAsync("02a-assetparser-light.png");
+
+            NavigateTo("convert");
+            await System.Threading.Tasks.Task.Delay(260);
+            if (ContentFrame.Content is Pages.FormatConvertPage fcPage)
+            {
+                Require(fcPage.FindName("ConvertHistoryCard") is Border { Visibility: Visibility.Visible }
+                    && fcPage.FindName("ConvertHistoryScroll") is ScrollViewer,
+                    "格式转换页底部存在可见的内滚动转换历史区 ConvertHistoryCard");
+                fcPage.SeedConvertHistoryDemoForTest();
+            }
+            await SaveShotAsync("02b-convert-light.png");
 
             NavigateTo("ingest");
             await System.Threading.Tasks.Task.Delay(180);
@@ -378,6 +393,10 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                     NavigateTo("assetparser");
                     await System.Threading.Tasks.Task.Delay(220);
                     await SaveShotAsync("05b-assetparser-dark.png");
+
+                    NavigateTo("convert");
+                    await System.Threading.Tasks.Task.Delay(220);
+                    await SaveShotAsync("05c-convert-dark.png");
 
                     NavigateTo("settings");
                     await System.Threading.Tasks.Task.Delay(220);
@@ -765,17 +784,15 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     {
         if (CenterNavCapsule is null || AppTitleBar is null || TitleLeftGroup is null || TitleActions is null) return;
         double barWidth = AppTitleBar.ActualWidth > 0 ? AppTitleBar.ActualWidth : Math.Max(0, ShellRoot.ActualWidth - 32);
-        double collapsedNavWidth = GetTopNavCollapsedCapsuleWidth();
+        // 始终按最大展开宽度参与顶栏布局，确保任何项展开时父列不裁剪左右两侧。
+        double maxNavWidth = GetTopNavMaxCapsuleWidth();
         double leftWidth = TitleLeftGroup.ActualWidth > 0 ? TitleLeftGroup.ActualWidth : TitleBarLayoutCalculator.DefaultLeftGroupWidth;
         double rightWidth = TitleActions.ActualWidth > 0
             ? TitleActions.ActualWidth
             : (BackgroundTaskButton.Visibility == Visibility.Visible ? 380 : TitleBarLayoutCalculator.DefaultRightActionsWidth);
 
-        double availableDockBudget = Math.Max(0, barWidth - leftWidth - rightWidth - TitleBarLayoutCalculator.SideClearance * 2 - 10);
-        UpdateTopNavDockMaxWidth(availableDockBudget);
-
         TitleBarCenterNavLayout layout = TitleBarLayoutCalculator.ComputeCenterNavLayout(
-            barWidth, leftWidth, collapsedNavWidth, rightWidth, _sidebarOpen);
+            barWidth, leftWidth, maxNavWidth, rightWidth, _sidebarOpen);
 
         Visibility targetVisibility = layout.ShowTopNav ? Visibility.Visible : Visibility.Collapsed;
         bool layoutChanged = false;

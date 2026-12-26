@@ -7,44 +7,27 @@
     xmlns:pages="using:MediaTools.WinUI.Pages"
     Language="zh-CN"
     Background="Transparent"
-    KeyDown="OnPageKeyDown"
     AutomationProperties.AutomationId="AssetParserPage">
   <Page.Resources>
-    <Style x:Key="ParserHistoryItemContainer" TargetType="ListViewItem">
-      <Setter Property="Margin" Value="0,0,0,8" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="MinHeight" Value="0" />
-    </Style>
-
-    <DataTemplate x:Key="ParserHistoryItemTemplate">
-      <Border Tag="drawer-history-card"
+    <DataTemplate x:Key="ParserInlineHistoryItemTemplate">
+      <Border Height="118"
               Padding="10"
               Background="{ThemeResource StudioSurfaceInsetBrush}"
               BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
               BorderThickness="1"
-              CornerRadius="10"
-              Loaded="OnDrawerHistoryCardLoaded"
-              DataContextChanged="OnDrawerHistoryCardDataContextChanged"
-              Unloaded="OnDrawerHistoryCardUnloaded">
-        <Grid Tag="drawer-history-grid" ColumnSpacing="10" RowSpacing="8">
+              CornerRadius="10">
+        <Grid ColumnSpacing="10">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-          </Grid.RowDefinitions>
 
-          <Border Tag="drawer-thumb-frame"
-                  Width="{Binding DrawerThumbWidth}"
-                  Height="{Binding DrawerThumbHeight}"
-                  CornerRadius="7"
+          <Border Width="{Binding InlineThumbWidth}"
+                  Height="{Binding InlineThumbHeight}"
+                  CornerRadius="8"
                   Background="{ThemeResource StudioSurfaceRecessedBrush}"
                   BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
                   BorderThickness="1"
-                  HorizontalAlignment="Left"
                   VerticalAlignment="Top">
             <Grid>
               <Image Tag="history-thumb-image"
@@ -61,79 +44,7 @@
             </Grid>
           </Border>
 
-          <StackPanel Tag="drawer-info-panel" Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-            <TextBlock Tag="drawer-title-text"
-                       Text="{Binding Title}"
-                       FontSize="12.5"
-                       FontWeight="SemiBold"
-                       Foreground="{ThemeResource StudioTextPrimaryBrush}"
-                       TextWrapping="Wrap"
-                       TextTrimming="CharacterEllipsis"
-                       MaxLines="{Binding InlineTitleMaxLines}"
-                       ToolTipService.ToolTip="{Binding Title}" />
-            <TextBlock Text="{Binding HistoryStatusDisplay}"
-                       FontSize="11"
-                       Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                       TextTrimming="CharacterEllipsis"
-                       MaxLines="1" />
-            <TextBlock Text="{Binding HistoryDownloadSummaryDisplay}"
-                       FontSize="11"
-                       Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                       TextTrimming="CharacterEllipsis"
-                       MaxLines="1" />
-            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
-              <Button Content="重解析" Tag="{Binding Id}" Click="OnReparseHistory"
-                      Style="{StaticResource StudioCompactButtonStyle}" Padding="10,0" FontSize="12"
-                      AutomationProperties.AutomationId="ParserHistoryReparse" />
-              <Button Content="重下载" Tag="{Binding Id}" Click="OnRedownloadHistory"
-                      Style="{StaticResource StudioCompactButtonStyle}" Padding="10,0" FontSize="12"
-                      AutomationProperties.AutomationId="ParserHistoryRedownload" />
-              <Button Content="删除" Tag="{Binding Id}" Click="OnDeleteHistory"
-                      Style="{StaticResource StudioCompactDangerButtonStyle}" Padding="10,0" FontSize="12"
-                      AutomationProperties.AutomationId="ParserHistoryDelete" />
-            </StackPanel>
-          </StackPanel>
-        </Grid>
-      </Border>
-    </DataTemplate>
-
-    <DataTemplate x:Key="ParserInlineHistoryItemTemplate">
-      <Border Width="{Binding InlineCardWidth}"
-              VerticalAlignment="Top"
-              Padding="10"
-              Background="{ThemeResource StudioSurfaceInsetBrush}"
-              BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
-              BorderThickness="1"
-              CornerRadius="10">
-        <Grid ColumnSpacing="12">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-
-          <Border Width="{Binding InlineThumbWidth}"
-                  Height="{Binding InlineThumbHeight}"
-                  CornerRadius="7"
-                  Background="{ThemeResource StudioSurfaceRecessedBrush}"
-                  BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
-                  BorderThickness="1"
-                  VerticalAlignment="Center">
-            <Grid>
-              <Image Tag="history-thumb-image"
-                     Stretch="Uniform"
-                     Visibility="Collapsed"
-                     Loaded="OnHistoryThumbnailLoaded"
-                     DataContextChanged="OnHistoryThumbnailDataContextChanged" />
-              <FontIcon Tag="history-thumb-placeholder"
-                        Glyph="{Binding PrimaryTypeGlyph}"
-                        FontSize="20"
-                        Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center" />
-            </Grid>
-          </Border>
-
-          <Grid Grid.Column="1" RowSpacing="8">
+          <Grid Grid.Column="1" RowSpacing="6">
             <Grid.RowDefinitions>
               <RowDefinition Height="*" />
               <RowDefinition Height="Auto" />
@@ -147,28 +58,24 @@
                          Foreground="{ThemeResource StudioTextPrimaryBrush}"
                          TextWrapping="Wrap"
                          TextTrimming="CharacterEllipsis"
-                         MaxLines="{Binding InlineTitleMaxLines}"
+                         MaxLines="2"
                          ToolTipService.ToolTip="{Binding Title}" />
-              <TextBlock Text="{Binding HistoryStatusDisplay}"
-                         FontSize="11"
-                         Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                         TextTrimming="CharacterEllipsis"
-                         MaxLines="1" />
-              <TextBlock Text="{Binding HistoryDownloadSummaryDisplay}"
+              <TextBlock Text="{Binding HistoryCompactMetaDisplay}"
                          FontSize="11"
                          Foreground="{ThemeResource StudioTextTertiaryBrush}"
                          TextTrimming="CharacterEllipsis"
-                         MaxLines="1" />
+                         MaxLines="1"
+                         ToolTipService.ToolTip="{Binding HistorySummaryDisplay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
               <Button Content="重解析" Tag="{Binding Id}" Click="OnReparseHistory"
-                      Style="{StaticResource StudioCompactButtonStyle}" Padding="10,0" FontSize="12"
+                      Style="{StaticResource StudioCompactButtonStyle}" Padding="9,0" FontSize="11.5"
                       AutomationProperties.AutomationId="ParserInlineHistoryReparse" />
               <Button Content="重下载" Tag="{Binding Id}" Click="OnRedownloadHistory"
-                      Style="{StaticResource StudioCompactButtonStyle}" Padding="10,0" FontSize="12"
+                      Style="{StaticResource StudioCompactButtonStyle}" Padding="9,0" FontSize="11.5"
                       AutomationProperties.AutomationId="ParserInlineHistoryRedownload" />
               <Button Content="删除" Tag="{Binding Id}" Click="OnDeleteHistory"
-                      Style="{StaticResource StudioCompactDangerButtonStyle}" Padding="10,0" FontSize="12"
+                      Style="{StaticResource StudioCompactDangerButtonStyle}" Padding="9,0" FontSize="11.5"
                       AutomationProperties.AutomationId="ParserInlineHistoryDelete" />
             </StackPanel>
           </Grid>
@@ -368,152 +275,57 @@
     </DataTemplate>
   </Page.Resources>
 
-  <!-- 单列工作台 + 右侧覆盖式历史抽屉：主区始终全宽，避免空历史半屏占位 -->
-  <SplitView x:Name="HistoryDrawer"
-             DisplayMode="Overlay"
-             PanePlacement="Right"
-             OpenPaneLength="320"
-             IsPaneOpen="False"
-             LightDismissOverlayMode="On"
-             PaneBackground="{ThemeResource StudioSurfaceCardBrush}"
-             PaneClosed="OnHistoryDrawerClosed">
-    <SplitView.Pane>
-      <Border x:Name="ParserHistoryCard"
-              Background="{ThemeResource StudioSurfaceCardBrush}"
-              BorderBrush="{ThemeResource StudioBorderBrush}"
-              BorderThickness="1,0,0,0"
-              Padding="16,68,16,16">
-        <Grid RowSpacing="10">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-          </Grid.RowDefinitions>
+  <!-- 单列工作台 + 底部唯一内滚动解析历史区（已去除重复的右上角抽屉历史） -->
+  <Grid x:Name="RootGrid"
+        Padding="{StaticResource StudioPagePaddingWide}"
+        HorizontalAlignment="Stretch">
+    <!-- RowSpacing=0 配合条件 Margin，避免 FeedbackHost 折叠时留出双倍空距；底部空区承载内滚动解析历史不撑页面 -->
+    <Grid x:Name="MainContentGrid"
+          MaxWidth="1280"
+          HorizontalAlignment="Stretch">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" MinHeight="168" />
+      </Grid.RowDefinitions>
 
-          <Grid ColumnSpacing="6">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Text="解析历史"
-                       FontSize="{StaticResource StudioCardTitleFontSize}"
-                       FontWeight="SemiBold"
-                       Foreground="{ThemeResource StudioTextPrimaryBrush}"
-                       VerticalAlignment="Center" />
-            <TextBlock x:Name="HistoryCount"
-                       Grid.Column="1"
-                       Margin="6,0,0,0"
-                       VerticalAlignment="Center"
-                       FontSize="11"
-                       Foreground="{ThemeResource StudioTextTertiaryBrush}" />
-            <Button Grid.Column="2"
-                    Content="刷新历史"
-                    Style="{StaticResource StudioCompactButtonStyle}"
-                    Padding="10,0"
-                    FontSize="12"
-                    Click="OnRefreshHistory"
-                    AutomationProperties.AutomationId="AssetParserRefreshHistory" />
-            <Button Grid.Column="3"
-                    Style="{StaticResource StudioIconButtonStyle}"
-                    Click="OnCloseHistoryDrawer"
-                    ToolTipService.ToolTip="关闭历史记录 (Esc)"
-                    AutomationProperties.Name="关闭历史记录"
-                    AutomationProperties.AutomationId="AssetParserHistoryClose">
-              <FontIcon Glyph="&#xE711;" FontSize="11" />
-            </Button>
-          </Grid>
-
-          <Grid Grid.Row="1">
-            <StackPanel x:Name="EmptyHistory"
-                        Spacing="8"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center">
-              <FontIcon Glyph="&#xE81C;"
-                        FontSize="24"
-                        Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                        HorizontalAlignment="Center" />
-              <TextBlock Text="还没有解析记录"
-                         FontSize="12"
-                         Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                         HorizontalAlignment="Center" />
-            </StackPanel>
-            <ListView x:Name="HistoryList"
-                      SelectionMode="None"
-                      ItemTemplate="{StaticResource ParserHistoryItemTemplate}"
-                      ItemContainerStyle="{StaticResource ParserHistoryItemContainer}"
-                      ScrollViewer.VerticalScrollBarVisibility="Auto"
-                      ScrollViewer.VerticalScrollMode="Enabled"
-                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                      AutomationProperties.AutomationId="AssetParserHistory" />
-          </Grid>
-        </Grid>
-      </Border>
-    </SplitView.Pane>
-
-    <SplitView.Content>
-      <Grid x:Name="RootGrid"
-            Padding="{StaticResource StudioPagePaddingWide}"
-            HorizontalAlignment="Stretch">
-        <!-- RowSpacing=0 配合条件 Margin，避免 FeedbackHost 折叠时留出双倍空距；底部空区承载内滚动解析历史不撑页面 -->
-        <Grid x:Name="MainContentGrid"
-              MaxWidth="1280"
-              HorizontalAlignment="Stretch">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" MinHeight="160" />
-          </Grid.RowDefinitions>
-
-          <!-- 页头区 -->
-          <controls:StudioPageHeader x:Name="HeaderGrid"
-                                     Title="媒体解析"
-                                     Margin="{StaticResource StudioPageHeaderMargin}">
-            <controls:StudioPageHeader.TitleBadgeContent>
-              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Border x:Name="SimulationBadge"
-                        Visibility="Collapsed"
-                        Padding="6,2"
-                        CornerRadius="{StaticResource StudioTagRadius}"
-                        Background="{ThemeResource StudioWarningSubtleBrush}"
-                        BorderBrush="{ThemeResource StudioWarningBorderBrush}"
-                        BorderThickness="1"
-                        VerticalAlignment="Center">
-                  <TextBlock Text="本地模拟" FontSize="11" Foreground="{ThemeResource StudioWarningBrush}" />
-                </Border>
-                <Border Style="{StaticResource StudioBadgeBorderStyle}">
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <ProgressRing x:Name="QueueProgress" Width="12" Height="12" IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
-                    <TextBlock x:Name="QueueStatus"
-                               Text="准备就绪"
-                               FontSize="11.5"
-                               Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                               VerticalAlignment="Center" />
-                  </StackPanel>
-                </Border>
+      <!-- 页头区 -->
+      <controls:StudioPageHeader x:Name="HeaderGrid"
+                                 Title="媒体解析"
+                                 Margin="{StaticResource StudioPageHeaderMargin}">
+        <controls:StudioPageHeader.TitleBadgeContent>
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Border x:Name="SimulationBadge"
+                    Visibility="Collapsed"
+                    Padding="6,2"
+                    CornerRadius="{StaticResource StudioTagRadius}"
+                    Background="{ThemeResource StudioWarningSubtleBrush}"
+                    BorderBrush="{ThemeResource StudioWarningBorderBrush}"
+                    BorderThickness="1"
+                    VerticalAlignment="Center">
+              <TextBlock Text="本地模拟" FontSize="11" Foreground="{ThemeResource StudioWarningBrush}" />
+            </Border>
+            <Border Style="{StaticResource StudioBadgeBorderStyle}">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <ProgressRing x:Name="QueueProgress" Width="12" Height="12" IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
+                <TextBlock x:Name="QueueStatus"
+                           Text="准备就绪"
+                           FontSize="11.5"
+                           Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                           VerticalAlignment="Center" />
               </StackPanel>
-            </controls:StudioPageHeader.TitleBadgeContent>
-            <controls:StudioPageHeader.ActionsContent>
-              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button x:Name="HistoryToggleButton"
-                        Style="{StaticResource StudioCompactButtonStyle}"
-                        Click="OnToggleHistoryDrawer"
-                        AutomationProperties.Name="历史记录"
-                        AutomationProperties.AutomationId="AssetParserHistoryToggle">
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <FontIcon Glyph="&#xE81C;" FontSize="12" />
-                    <TextBlock x:Name="HistoryToggleLabel" Text="历史记录" FontSize="12.5" />
-                  </StackPanel>
-                </Button>
-                <Button Content="账号管理"
-                        Style="{StaticResource StudioCompactButtonStyle}"
-                        Click="OnManageParserAccount"
-                        AutomationProperties.AutomationId="AssetParserOpenSettings" />
-              </StackPanel>
-            </controls:StudioPageHeader.ActionsContent>
-          </controls:StudioPageHeader>
+            </Border>
+          </StackPanel>
+        </controls:StudioPageHeader.TitleBadgeContent>
+        <controls:StudioPageHeader.ActionsContent>
+          <Button Content="账号管理"
+                  Style="{StaticResource StudioCompactButtonStyle}"
+                  Click="OnManageParserAccount"
+                  AutomationProperties.AutomationId="AssetParserOpenSettings" />
+        </controls:StudioPageHeader.ActionsContent>
+      </controls:StudioPageHeader>
 
           <!-- 输入与配置卡 -->
           <Border x:Name="InputConfigCard"
@@ -1015,7 +827,7 @@
                                 AutomationProperties.AutomationId="AssetParserInlineHistoryList">
                     <ItemsControl.ItemsPanel>
                       <ItemsPanelTemplate>
-                        <pages:ParserResultWrapPanel Spacing="10" />
+                        <pages:UniformHistoryGridPanel CardHeight="118" Spacing="10" />
                       </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                   </ItemsControl>
@@ -1023,8 +835,6 @@
               </Grid>
             </Grid>
           </Border>
-        </Grid>
-      </Grid>
-    </SplitView.Content>
-  </SplitView>
+    </Grid>
+  </Grid>
 </Page>

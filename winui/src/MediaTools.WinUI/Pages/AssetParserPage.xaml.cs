@@ -61,7 +61,6 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         InitializeComponent();
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
         ResultsList.ItemsSource = _visibleResultGroups;
-        HistoryList.ItemsSource = _history;
         InlineHistoryList.ItemsSource = _history;
 
         _apiClient = new MediaParserApiClient(_authStore);
@@ -104,7 +103,6 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         string paddingKey = width < narrowBreakpoint ? "StudioPagePaddingNarrow" : "StudioPagePaddingWide";
         if (Application.Current.Resources.TryGetValue(paddingKey, out object? pad) && pad is Thickness thickness)
             RootGrid.Padding = thickness;
-        HistoryDrawer.OpenPaneLength = Math.Min(320d, Math.Max(260d, width - 32d));
         UpdateResultPanelMaxHeight(args.NewSize.Height);
     }
 
@@ -131,25 +129,6 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         double budget = Math.Max(210, Math.Min(available - 180, Math.Floor(available * 0.58)));
         CurrentResultPanel.MaxHeight = budget;
     }
-
-    private void OnPageKeyDown(object sender, KeyRoutedEventArgs args)
-    {
-        if (args.Key == VirtualKey.Escape && HistoryDrawer.IsPaneOpen)
-        {
-            HistoryDrawer.IsPaneOpen = false;
-            args.Handled = true;
-        }
-    }
-
-    private void OnToggleHistoryDrawer(object sender, RoutedEventArgs args)
-    {
-        HistoryDrawer.IsPaneOpen = !HistoryDrawer.IsPaneOpen;
-        UpdateHistorySummary();
-    }
-
-    private void OnCloseHistoryDrawer(object sender, RoutedEventArgs args) => HistoryDrawer.IsPaneOpen = false;
-
-    private void OnHistoryDrawerClosed(SplitView sender, object args) => HistoryToggleButton.Focus(FocusState.Programmatic);
 
     private async void OnPageLoaded(object sender, RoutedEventArgs args)
     {
@@ -209,8 +188,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             string? capturePage = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE");
             if (string.Equals(capturePage, "assetparser-history", StringComparison.Ordinal))
             {
-                HistoryDrawer.IsPaneOpen = true;
-                await Task.Delay(400);
+                await Task.Delay(350);
                 await TestScreenshotCapture.CaptureAsync("assetparser-history");
             }
             else if (string.Equals(capturePage, "assetparser-error", StringComparison.Ordinal))
@@ -951,7 +929,6 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         if (GetHistoryId(sender) is not string id) return;
         ParserHistoryEntry? entry = _localData.History.FirstOrDefault(record => record.Id == id);
         if (entry is null) return;
-        HistoryDrawer.IsPaneOpen = false;
         LinksBox.Text = entry.OriginalLink;
         OnParseClick(sender, args);
     }
@@ -965,7 +942,6 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             Shell?.ShowToast("这条历史记录没有可重新下载的素材");
             return;
         }
-        HistoryDrawer.IsPaneOpen = false;
         _currentEntry = entry;
         _results.Clear();
         foreach (ParserMediaItem media in entry.MediaItems)
@@ -1063,84 +1039,6 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private void OnHistoryThumbnailDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
     {
         if (sender is Image image) _ = LoadHistoryThumbnailAsync(image);
-    }
-
-    private void OnDrawerHistoryCardLoaded(object sender, RoutedEventArgs args)
-    {
-        if (sender is Border card) AttachDrawerCardLayout(card);
-    }
-
-    private void OnDrawerHistoryCardDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
-    {
-        if (sender is Border card) AttachDrawerCardLayout(card);
-    }
-
-    private void OnDrawerHistoryCardUnloaded(object sender, RoutedEventArgs args)
-    {
-        if (sender is Border card) DetachDrawerCardLayout(card);
-    }
-
-    private static void AttachDrawerCardLayout(Border card)
-    {
-        DetachDrawerCardLayout(card);
-        if (card.DataContext is not ParserHistoryEntry entry) return;
-        ApplyDrawerHistoryCardLayout(card, entry);
-        PropertyChangedEventHandler handler = (_, change) =>
-        {
-            if (change.PropertyName is nameof(ParserHistoryEntry.DrawerThumbOnTop)
-                or nameof(ParserHistoryEntry.DrawerThumbWidth)
-                or nameof(ParserHistoryEntry.DrawerThumbHeight)
-                or nameof(ParserHistoryEntry.HasDisplayThumbnail))
-                ApplyDrawerHistoryCardLayout(card, entry);
-        };
-        entry.PropertyChanged += handler;
-        card.Tag = new DrawerCardBinding(entry, handler);
-    }
-
-    private static void DetachDrawerCardLayout(Border card)
-    {
-        if (card.Tag is DrawerCardBinding binding)
-        {
-            binding.Entry.PropertyChanged -= binding.Handler;
-            card.Tag = "drawer-history-card";
-        }
-    }
-
-    private static void ApplyDrawerHistoryCardLayout(Border card, ParserHistoryEntry entry)
-    {
-        if (card.Child is not Grid grid) return;
-        Border? thumbFrame = FindVisualChildByTag<Border>(grid, "drawer-thumb-frame");
-        StackPanel? infoPanel = FindVisualChildByTag<StackPanel>(grid, "drawer-info-panel");
-        if (thumbFrame is null || infoPanel is null) return;
-
-        if (entry.DrawerThumbOnTop)
-        {
-            // 横版在窄抽屉里使用顶部宽幅横图 + 下方信息，不硬压成窄条也不裁切画面。
-            Grid.SetRow(thumbFrame, 0);
-            Grid.SetColumn(thumbFrame, 0);
-            Grid.SetColumnSpan(thumbFrame, 2);
-            thumbFrame.HorizontalAlignment = HorizontalAlignment.Stretch;
-            thumbFrame.Width = double.NaN;
-            thumbFrame.Height = entry.DrawerThumbHeight;
-
-            Grid.SetRow(infoPanel, 1);
-            Grid.SetColumn(infoPanel, 0);
-            Grid.SetColumnSpan(infoPanel, 2);
-        }
-        else
-        {
-            // 竖版/方版/无图在抽屉中采用左侧立式缩略图 + 右侧信息排版。
-            Grid.SetRow(thumbFrame, 0);
-            Grid.SetColumn(thumbFrame, 0);
-            Grid.SetColumnSpan(thumbFrame, 1);
-            thumbFrame.HorizontalAlignment = HorizontalAlignment.Left;
-            thumbFrame.Width = entry.DrawerThumbWidth;
-            thumbFrame.Height = entry.DrawerThumbHeight;
-
-            Grid.SetRow(infoPanel, 0);
-            Grid.SetColumn(infoPanel, 1);
-            Grid.SetColumnSpan(infoPanel, 1);
-        }
     }
 
     private async Task CacheEntryThumbnailAsync(ParserHistoryEntry entry)
@@ -1579,12 +1477,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
 
     private void UpdateHistorySummary()
     {
-        HistoryToggleLabel.Text = _history.Count == 0 ? "历史记录" : $"历史记录 ({_history.Count})";
-        ToolTipService.SetToolTip(HistoryToggleButton, _history.Count == 0 ? "打开解析历史抽屉" : $"查看 {_history.Count} 条解析历史");
         string countLabel = _history.Count == 0 ? string.Empty : $"{_history.Count} 条";
-        HistoryCount.Text = countLabel;
-        EmptyHistory.Visibility = _history.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        HistoryList.Visibility = _history.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (InlineHistoryCount is not null) InlineHistoryCount.Text = countLabel;
         if (EmptyInlineHistory is not null) EmptyInlineHistory.Visibility = _history.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (InlineHistoryScroll is not null) InlineHistoryScroll.Visibility = _history.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -1838,7 +1731,120 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         UpdateResultPanelMaxHeight();
     }
 
-    private sealed record DrawerCardBinding(ParserHistoryEntry Entry, PropertyChangedEventHandler Handler);
+    internal async Task SeedUniformHistoryDemoForTestAsync()
+    {
+        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || _history.Count > 0) return;
+        string cacheDir = _thumbnailCache.CacheDirectory;
+        Directory.CreateDirectory(cacheDir);
+        string landFile = "demo-land.bmp";
+        string portFile = "demo-port.bmp";
+        string sqFile = "demo-square.bmp";
+        WriteDemoBmp(Path.Combine(cacheDir, landFile), 256, 144, 48, 128, 210);
+        WriteDemoBmp(Path.Combine(cacheDir, portFile), 144, 256, 214, 108, 68);
+        WriteDemoBmp(Path.Combine(cacheDir, sqFile), 180, 180, 62, 168, 124);
+
+        var samples = new[]
+        {
+            new ParserHistoryEntry
+            {
+                OriginalLink = "https://example.invalid/land",
+                Source = "parse-video",
+                CreatedAt = DateTimeOffset.Now.AddMinutes(-3),
+                Title = "横版 16:9 航拍城市夜景延时摄影素材精选（超长标题两行自动截断测试文本）",
+                Status = "解析完成",
+                DownloadStatus = "已完成",
+                ThumbnailCacheFile = landFile,
+                ThumbnailPixelWidth = 1920,
+                ThumbnailPixelHeight = 1080,
+                HasDisplayThumbnail = true,
+                MediaItems = new List<ParserMediaItem> { new() { Type = "视频", Name = "city.mp4", Url = "https://example.invalid/city.mp4" } }
+            },
+            new ParserHistoryEntry
+            {
+                OriginalLink = "https://example.invalid/port",
+                Source = "parse-video",
+                CreatedAt = DateTimeOffset.Now.AddMinutes(-12),
+                Title = "竖版 9:16 街头人像光影短视频原片",
+                Status = "解析完成",
+                DownloadStatus = "待下载",
+                ThumbnailCacheFile = portFile,
+                ThumbnailPixelWidth = 1080,
+                ThumbnailPixelHeight = 1920,
+                HasDisplayThumbnail = true,
+                MediaItems = new List<ParserMediaItem> { new() { Type = "视频", Name = "portrait.mp4", Url = "https://example.invalid/portrait.mp4" } }
+            },
+            new ParserHistoryEntry
+            {
+                OriginalLink = "https://example.invalid/sq",
+                Source = "flyparse",
+                CreatedAt = DateTimeOffset.Now.AddMinutes(-25),
+                Title = "方版 1:1 胶片静物摄影九宫格图集",
+                Status = "解析完成",
+                DownloadStatus = "已完成",
+                ThumbnailCacheFile = sqFile,
+                ThumbnailPixelWidth = 1080,
+                ThumbnailPixelHeight = 1080,
+                HasDisplayThumbnail = true,
+                MediaItems = new List<ParserMediaItem>
+                {
+                    new() { Type = "图片", Name = "p1.jpg", Url = "https://example.invalid/p1.jpg" },
+                    new() { Type = "图片", Name = "p2.jpg", Url = "https://example.invalid/p2.jpg" }
+                }
+            },
+            new ParserHistoryEntry
+            {
+                OriginalLink = "https://example.invalid/audio",
+                Source = "parse-video",
+                CreatedAt = DateTimeOffset.Now.AddHours(-1),
+                Title = "纯音频环境声采样无封面条目（紧凑徽章不留大片空白）",
+                Status = "解析完成",
+                DownloadStatus = "已完成",
+                HasDisplayThumbnail = false,
+                MediaItems = new List<ParserMediaItem> { new() { Type = "音频", Name = "ambient.mp3", Url = "https://example.invalid/ambient.mp3" } }
+            }
+        };
+
+        foreach (ParserHistoryEntry entry in samples)
+        {
+            _localData.History.Add(entry);
+            _history.Add(entry);
+        }
+        UpdateHistorySummary();
+        await Task.Delay(120);
+    }
+
+    private static void WriteDemoBmp(string path, int width, int height, byte r, byte g, byte b)
+    {
+        int stride = ((width * 3 + 3) / 4) * 4;
+        int imageSize = stride * height;
+        int fileSize = 54 + imageSize;
+        var bytes = new byte[fileSize];
+        bytes[0] = (byte)'B'; bytes[1] = (byte)'M';
+        BitConverter.GetBytes(fileSize).CopyTo(bytes, 2);
+        BitConverter.GetBytes(54).CopyTo(bytes, 10);
+        BitConverter.GetBytes(40).CopyTo(bytes, 14);
+        BitConverter.GetBytes(width).CopyTo(bytes, 18);
+        BitConverter.GetBytes(height).CopyTo(bytes, 22);
+        BitConverter.GetBytes((short)1).CopyTo(bytes, 26);
+        BitConverter.GetBytes((short)24).CopyTo(bytes, 28);
+        BitConverter.GetBytes(imageSize).CopyTo(bytes, 34);
+        for (int y = 0; y < height; y++)
+        {
+            int row = 54 + y * stride;
+            double fy = (double)y / Math.Max(1, height - 1);
+            for (int x = 0; x < width; x++)
+            {
+                double fx = (double)x / Math.Max(1, width - 1);
+                bool frame = x < 6 || y < 6 || x >= width - 6 || y >= height - 6;
+                int offset = row + x * 3;
+                bytes[offset] = frame ? (byte)245 : (byte)Math.Clamp(b + (int)((fx - 0.5) * 44), 20, 240);
+                bytes[offset + 1] = frame ? (byte)245 : (byte)Math.Clamp(g + (int)((fy - 0.5) * 44), 20, 240);
+                bytes[offset + 2] = frame ? (byte)245 : (byte)Math.Clamp(r + (int)((0.5 - fx) * 44), 20, 240);
+            }
+        }
+        File.WriteAllBytes(path, bytes);
+    }
+
     private sealed record ProgressBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
     private sealed record CancelBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
     private sealed record ErrorBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);

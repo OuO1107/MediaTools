@@ -71,72 +71,68 @@ public static class ParserHistoryThumbnailLayout
 {
     public const double LandscapeThreshold = 1.15d;
     public const double PortraitThreshold = 0.85d;
+    public const double UniformCardHeight = 118d;
+    public const double ThumbnailStageHeight = 96d;
+    public const double LandscapeThumbWidth = 120d;
+    public const double PortraitThumbWidth = 64d;
+    public const double SquareThumbWidth = 96d;
+    public const double CompactPlaceholderSize = 48d;
 
     public static ParserHistoryLayoutMetrics Compute(int pixelWidth, int pixelHeight, bool hasThumbnail)
     {
         if (!hasThumbnail || pixelWidth <= 0 || pixelHeight <= 0)
         {
+            // 无缩略图：紧凑 48x48 图标徽章，不空出一大片空白占位块，同时保持整卡统一高度与底部按钮对齐
             return new ParserHistoryLayoutMetrics(
                 ParserHistoryOrientation.None,
-                InlineCardWidth: 312d,
-                InlineThumbWidth: 68d,
-                InlineThumbHeight: 68d,
-                InlineTitleMaxLines: 1,
+                InlineCardWidth: 340d,
+                InlineThumbWidth: CompactPlaceholderSize,
+                InlineThumbHeight: CompactPlaceholderSize,
+                InlineTitleMaxLines: 2,
                 DrawerThumbOnTop: false,
-                DrawerThumbWidth: 64d,
-                DrawerThumbHeight: 64d);
+                DrawerThumbWidth: CompactPlaceholderSize,
+                DrawerThumbHeight: CompactPlaceholderSize);
         }
 
         double ratio = (double)pixelWidth / pixelHeight;
         if (ratio >= LandscapeThreshold)
         {
-            // 横版：贴合 16:9 / 4:3 / 21:9 比例的宽幅缩略图，不裁切；抽屉窄栏改顶部横幅排版
-            double inlineHeight = 86d;
-            double inlineWidth = Math.Clamp(Math.Round(inlineHeight * ratio), 116d, 156d);
-            if (inlineWidth / ratio < 68d)
-                inlineHeight = Math.Max(68d, Math.Round(inlineWidth / ratio));
-            double inlineCardWidth = Math.Clamp(inlineWidth + 236d, 352d, 396d);
-            double drawerHeight = Math.Clamp(Math.Round(268d / ratio), 108d, 164d);
+            // 横版：固定 96px 高宽幅缩略图区（128x96），配合 Stretch=Uniform 完整展示横版主体不裁切
             return new ParserHistoryLayoutMetrics(
                 ParserHistoryOrientation.Landscape,
-                InlineCardWidth: inlineCardWidth,
-                InlineThumbWidth: inlineWidth,
-                InlineThumbHeight: inlineHeight,
-                InlineTitleMaxLines: 1,
-                DrawerThumbOnTop: true,
-                DrawerThumbWidth: 268d,
-                DrawerThumbHeight: drawerHeight);
+                InlineCardWidth: 340d,
+                InlineThumbWidth: LandscapeThumbWidth,
+                InlineThumbHeight: ThumbnailStageHeight,
+                InlineTitleMaxLines: 2,
+                DrawerThumbOnTop: false,
+                DrawerThumbWidth: LandscapeThumbWidth,
+                DrawerThumbHeight: ThumbnailStageHeight);
         }
 
         if (ratio <= PortraitThreshold)
         {
-            // 竖版：修长竖画幅缩略图，右侧保留两行标题与三钮空间，不硬塞进横框缩成细条
-            double inlineHeight = 118d;
-            double inlineWidth = Math.Clamp(Math.Round(inlineHeight * ratio), 64d, 90d);
-            double inlineCardWidth = Math.Clamp(inlineWidth + 244d, 312d, 340d);
-            double drawerHeight = 108d;
-            double drawerWidth = Math.Clamp(Math.Round(drawerHeight * ratio), 58d, 78d);
+            // 竖版：固定 96px 高立式缩略图区（64x96），完整展示竖版构图不压扁裁切，右侧留足标题与按钮空间
             return new ParserHistoryLayoutMetrics(
                 ParserHistoryOrientation.Portrait,
-                InlineCardWidth: inlineCardWidth,
-                InlineThumbWidth: inlineWidth,
-                InlineThumbHeight: inlineHeight,
+                InlineCardWidth: 340d,
+                InlineThumbWidth: PortraitThumbWidth,
+                InlineThumbHeight: ThumbnailStageHeight,
                 InlineTitleMaxLines: 2,
                 DrawerThumbOnTop: false,
-                DrawerThumbWidth: drawerWidth,
-                DrawerThumbHeight: drawerHeight);
+                DrawerThumbWidth: PortraitThumbWidth,
+                DrawerThumbHeight: ThumbnailStageHeight);
         }
 
-        // 方版（1:1 附近）
+        // 方版（1:1 附近）：96x96 固定区，完整展示不裁切
         return new ParserHistoryLayoutMetrics(
             ParserHistoryOrientation.Square,
-            InlineCardWidth: 332d,
-            InlineThumbWidth: 92d,
-            InlineThumbHeight: 92d,
-            InlineTitleMaxLines: 1,
+            InlineCardWidth: 340d,
+            InlineThumbWidth: SquareThumbWidth,
+            InlineThumbHeight: ThumbnailStageHeight,
+            InlineTitleMaxLines: 2,
             DrawerThumbOnTop: false,
-            DrawerThumbWidth: 72d,
-            DrawerThumbHeight: 72d);
+            DrawerThumbWidth: SquareThumbWidth,
+            DrawerThumbHeight: ThumbnailStageHeight);
     }
 }
 
@@ -172,6 +168,7 @@ public sealed class ParserHistoryEntry : INotifyPropertyChanged
             if (!Set(ref _createdAt, value)) return;
             OnPropertyChanged(nameof(CreatedAtDisplay));
             OnPropertyChanged(nameof(HistorySummaryDisplay));
+            OnPropertyChanged(nameof(HistoryCompactMetaDisplay));
         }
     }
     public string Source { get; set; } = "parse.flyinglife.cn";
@@ -234,6 +231,7 @@ public sealed class ParserHistoryEntry : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(MediaCountDisplay));
             OnPropertyChanged(nameof(HistorySummaryDisplay));
+            OnPropertyChanged(nameof(HistoryCompactMetaDisplay));
             OnPropertyChanged(nameof(PrimaryTypeGlyph));
         }
     }
@@ -350,6 +348,30 @@ public sealed class ParserHistoryEntry : INotifyPropertyChanged
     [JsonIgnore]
     public string HistoryDownloadSummaryDisplay => $"{MediaCountDisplay} · {DownloadStatus}";
 
+    [JsonIgnore]
+    public string HistoryCompactMetaDisplay
+    {
+        get
+        {
+            var parts = new List<string>(4) { CreatedAt.ToLocalTime().ToString("MM-dd HH:mm") };
+            int v = CountType("视频"), img = CountType("图片"), aud = CountType("音频"), oth = CountType("其他");
+            var counts = new List<string>(4);
+            if (v > 0) counts.Add($"视频 {v}");
+            if (img > 0) counts.Add($"图片 {img}");
+            if (aud > 0) counts.Add($"音频 {aud}");
+            if (oth > 0) counts.Add($"其他 {oth}");
+            if (counts.Count > 0) parts.Add(string.Join(" ", counts));
+            else if (!string.IsNullOrWhiteSpace(Text)) parts.Add("文案");
+            else if (!string.IsNullOrWhiteSpace(Source)) parts.Add(Source);
+
+            string state = !string.IsNullOrWhiteSpace(DownloadStatus) && !string.Equals(DownloadStatus, "待下载", StringComparison.Ordinal)
+                ? DownloadStatus
+                : (!string.IsNullOrWhiteSpace(Status) ? Status : DownloadStatus);
+            if (!string.IsNullOrWhiteSpace(state)) parts.Add(state);
+            return string.Join(" · ", parts);
+        }
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private int CountType(string type)
@@ -368,6 +390,7 @@ public sealed class ParserHistoryEntry : INotifyPropertyChanged
         OnPropertyChanged(nameof(HistorySummaryDisplay));
         OnPropertyChanged(nameof(HistoryStatusDisplay));
         OnPropertyChanged(nameof(HistoryDownloadSummaryDisplay));
+        OnPropertyChanged(nameof(HistoryCompactMetaDisplay));
         return true;
     }
 

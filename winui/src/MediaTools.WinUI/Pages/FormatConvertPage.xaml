@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:MediaTools.WinUI.Controls"
     xmlns:local="using:MediaTools.WinUI"
+    xmlns:pages="using:MediaTools.WinUI.Pages"
     Language="zh-CN"
     Background="Transparent"
     AllowDrop="True"
@@ -12,6 +13,87 @@
     Drop="OnPageDrop"
     AutomationProperties.AutomationId="FormatConvertPage">
   <Page.Resources>
+    <!-- 与解析页历史完全统一的转换历史卡片模板（固定 118px 高度、48x48 类型徽章、两行标题截断、底部对齐标准按钮） -->
+    <DataTemplate x:Key="FormatHistoryItemTemplate">
+      <Border Height="118"
+              Padding="10"
+              Background="{ThemeResource StudioSurfaceInsetBrush}"
+              BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="10">
+        <Grid ColumnSpacing="10">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+
+          <Border Width="48"
+                  Height="48"
+                  CornerRadius="8"
+                  Background="{ThemeResource StudioSurfaceRecessedBrush}"
+                  BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
+                  BorderThickness="1"
+                  VerticalAlignment="Top">
+            <FontIcon Glyph="{Binding CategoryGlyph}"
+                      FontSize="20"
+                      Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+          </Border>
+
+          <Grid Grid.Column="1" RowSpacing="6">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="*" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <StackPanel Spacing="3" VerticalAlignment="Top">
+              <TextBlock Text="{Binding DisplayTitle}"
+                         FontSize="12.5"
+                         FontWeight="SemiBold"
+                         LineHeight="17"
+                         LineStackingStrategy="MaxHeight"
+                         Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                         TextWrapping="Wrap"
+                         TextTrimming="CharacterEllipsis"
+                         MaxLines="2"
+                         ToolTipService.ToolTip="{Binding TooltipSummary}" />
+              <TextBlock Text="{Binding MetaCompactDisplay}"
+                         FontSize="11"
+                         Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         MaxLines="1"
+                         ToolTipService.ToolTip="{Binding TooltipSummary}" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
+              <Button Content="打开位置"
+                      Tag="{Binding Id}"
+                      IsEnabled="{Binding CanOpenOutput}"
+                      Click="OnOpenHistoryOutputClick"
+                      Style="{StaticResource StudioCompactButtonStyle}"
+                      Padding="9,0"
+                      FontSize="11.5"
+                      AutomationProperties.AutomationId="FormatHistoryOpenOutput" />
+              <Button Content="重新加入"
+                      Tag="{Binding Id}"
+                      IsEnabled="{Binding CanRequeue}"
+                      Click="OnRequeueHistoryClick"
+                      Style="{StaticResource StudioCompactButtonStyle}"
+                      Padding="9,0"
+                      FontSize="11.5"
+                      AutomationProperties.AutomationId="FormatHistoryRequeue" />
+              <Button Content="删除"
+                      Tag="{Binding Id}"
+                      Click="OnDeleteHistoryClick"
+                      Style="{StaticResource StudioCompactDangerButtonStyle}"
+                      Padding="9,0"
+                      FontSize="11.5"
+                      AutomationProperties.AutomationId="FormatHistoryDelete" />
+            </StackPanel>
+          </Grid>
+        </Grid>
+      </Border>
+    </DataTemplate>
+
     <Style x:Key="FormatQueueItemContainer" TargetType="ListViewItem">
       <Setter Property="Margin" Value="0,0,0,6" />
       <Setter Property="Padding" Value="0" />
@@ -226,8 +308,9 @@
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="*" />
         <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" MinHeight="168" />
       </Grid.RowDefinitions>
 
       <!-- 0. 页头 + 缺失 ffmpeg 红字提醒 -->
@@ -443,42 +526,45 @@
         </StackPanel>
       </Grid>
 
-      <!-- 3. 中部队列区 -->
+      <!-- 3. 中部队列区（空态紧凑收拢、有任务时按剩余可视高度自适应内部滚动，把底部空区留给转换历史） -->
       <Border x:Name="QueueCard"
               Grid.Row="3"
               Style="{StaticResource StudioCardBorderStyle}"
-              Padding="12,10">
+              Padding="12,10"
+              VerticalAlignment="Top"
+              MaxHeight="132">
         <Grid>
           <StackPanel x:Name="EmptyQueueState"
-                      Spacing="8"
+                      Orientation="Horizontal"
+                      Spacing="10"
+                      Padding="6,10"
                       HorizontalAlignment="Center"
                       VerticalAlignment="Center">
-            <Border Width="48"
-                    Height="48"
-                    CornerRadius="12"
+            <Border Width="34"
+                    Height="34"
+                    CornerRadius="8"
                     Background="{ThemeResource StudioSurfaceInsetBrush}"
                     BorderBrush="{ThemeResource StudioBorderBrush}"
                     BorderThickness="1"
-                    HorizontalAlignment="Center">
+                    VerticalAlignment="Center">
               <FontIcon Glyph="&#xE8AB;"
-                        FontSize="20"
+                        FontSize="16"
                         Foreground="{ThemeResource StudioTextTertiaryBrush}"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center" />
             </Border>
-            <TextBlock x:Name="EmptyQueueTitle"
-                       Text="还没有待转换文件"
-                       FontSize="14"
-                       FontWeight="Medium"
-                       Foreground="{ThemeResource StudioTextPrimaryBrush}"
-                       HorizontalAlignment="Center" />
-            <TextBlock x:Name="EmptyQueueHint"
-                       Text="拖入音视频、图片或加密音乐后会自动配好无损目标格式，直接点「开始转换」即可"
-                       FontSize="12"
-                       Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                       HorizontalAlignment="Center"
-                       TextAlignment="Center"
-                       TextWrapping="Wrap" />
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+              <TextBlock x:Name="EmptyQueueTitle"
+                         Text="还没有待转换文件"
+                         FontSize="13"
+                         FontWeight="Medium"
+                         Foreground="{ThemeResource StudioTextPrimaryBrush}" />
+              <TextBlock x:Name="EmptyQueueHint"
+                         Text="拖入音视频、图片或加密音乐后自动配好无损目标格式，点「开始转换」即可"
+                         FontSize="11.5"
+                         Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                         TextTrimming="CharacterEllipsis" />
+            </StackPanel>
           </StackPanel>
 
           <ListView x:Name="QueueList"
@@ -491,8 +577,9 @@
         </Grid>
       </Border>
 
-      <!-- 4. 底部控制栏：输出目录选择 + 打开文件夹 + 导出完成后打开文件夹 + 清空队列 + 开始/取消 -->
-      <Border Grid.Row="4"
+      <!-- 4. 控制栏：输出目录选择 + 打开文件夹 + 导出完成后打开文件夹 + 清空队列 + 开始/取消 -->
+      <Border x:Name="ActionBarCard"
+              Grid.Row="4"
               Style="{StaticResource StudioCardBorderStyle}"
               Padding="14,10">
         <Grid RowSpacing="8">
@@ -594,6 +681,84 @@
                       Click="OnStartConvertClick"
                       AutomationProperties.AutomationId="FormatConvertStart" />
             </StackPanel>
+          </Grid>
+        </Grid>
+      </Border>
+
+      <!-- 5. 底部内滚动转换历史区（与解析页历史共用 UniformHistoryGridPanel 与统一卡片/按钮规范） -->
+      <Border x:Name="ConvertHistoryCard"
+              Grid.Row="5"
+              Style="{StaticResource StudioCardBorderStyle}"
+              Padding="{StaticResource StudioCardPadding}"
+              VerticalAlignment="Stretch"
+              AutomationProperties.AutomationId="FormatConvertHistoryCard">
+        <Grid RowSpacing="10">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+
+          <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="转换历史"
+                       FontSize="{StaticResource StudioCardTitleFontSize}"
+                       FontWeight="SemiBold"
+                       Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                       VerticalAlignment="Center" />
+            <TextBlock x:Name="ConvertHistoryCount"
+                       Grid.Column="1"
+                       Margin="4,0,0,0"
+                       VerticalAlignment="Center"
+                       FontSize="12"
+                       Foreground="{ThemeResource StudioTextTertiaryBrush}" />
+            <Button x:Name="ClearHistoryButton"
+                    Grid.Column="2"
+                    Content="清空历史"
+                    IsEnabled="False"
+                    Style="{StaticResource StudioCompactButtonStyle}"
+                    Padding="10,0"
+                    FontSize="12"
+                    Click="OnClearHistoryClick"
+                    AutomationProperties.AutomationId="FormatConvertClearHistory" />
+          </Grid>
+
+          <Grid Grid.Row="1">
+            <StackPanel x:Name="EmptyConvertHistory"
+                        Spacing="8"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+              <FontIcon Glyph="&#xE81C;"
+                        FontSize="24"
+                        Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                        HorizontalAlignment="Center" />
+              <TextBlock Text="还没有转换记录"
+                         FontSize="12.5"
+                         Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                         HorizontalAlignment="Center" />
+            </StackPanel>
+            <ScrollViewer x:Name="ConvertHistoryScroll"
+                          Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto"
+                          VerticalScrollMode="Enabled"
+                          HorizontalScrollBarVisibility="Disabled"
+                          HorizontalScrollMode="Disabled"
+                          AutomationProperties.AutomationId="FormatConvertHistoryScroll">
+              <ItemsControl x:Name="ConvertHistoryList"
+                            HorizontalAlignment="Stretch"
+                            Padding="0,2,12,4"
+                            ItemTemplate="{StaticResource FormatHistoryItemTemplate}"
+                            AutomationProperties.AutomationId="FormatConvertHistoryList">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <pages:UniformHistoryGridPanel CardHeight="118" Spacing="10" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+              </ItemsControl>
+            </ScrollViewer>
           </Grid>
         </Grid>
       </Border>

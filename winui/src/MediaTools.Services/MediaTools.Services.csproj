@@ -134,6 +134,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="FormatConvert\FormatConvertModels.cs" />
+    <Compile Include="FormatConvert\FormatConvertHistoryStore.cs" />
     <Compile Include="FormatConvert\FormatConvertCatalog.cs" />
     <Compile Include="FormatConvert\FormatOutputPathResolver.cs" />
     <Compile Include="FormatConvert\FormatConversionService.cs" />

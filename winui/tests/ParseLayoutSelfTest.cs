@@ -19,6 +19,7 @@ public static class ParseLayoutSelfTest
             TestWrapLayout();
             TestResultGroupDimensionsState();
             TestAutoDownloadMultiSelectFiltering();
+            TestUniformHistoryGridLayout();
             TestXamlAndCodeBehindInvariants(repoRoot);
             Console.WriteLine($"PASS ParseLayoutSelfTest: {_checks} assertions; {DateTimeOffset.Now:o}");
             return 0;
@@ -211,6 +212,25 @@ public static class ParseLayoutSelfTest
             "四项全不勾时不触发任何自动下载");
     }
 
+    private static void TestUniformHistoryGridLayout()
+    {
+        var wide = UniformHistoryGridLayout.Compute(5, 1140d);
+        Check(wide.Columns == 3 && wide.CardHeight == 118d
+            && Math.Abs(wide.SlotWidth - Math.Floor((1140d - 20d) / 3d)) < 0.01
+            && Math.Abs(wide.TotalHeight - (118d * 2 + 10d)) < 0.01,
+            "宽屏历史网格等宽 3 列、统一 118px 卡高");
+
+        var medium = UniformHistoryGridLayout.Compute(3, 720d);
+        Check(medium.Columns == 2 && Math.Abs(medium.SlotWidth - 355d) < 0.01
+            && Math.Abs(medium.TotalHeight - (118d * 2 + 10d)) < 0.01,
+            "中屏历史网格等宽 2 列、统一 118px 卡高");
+
+        var narrow = UniformHistoryGridLayout.Compute(2, 460d);
+        Check(narrow.Columns == 1 && Math.Abs(narrow.SlotWidth - 460d) < 0.01
+            && Math.Abs(narrow.TotalHeight - (118d * 2 + 10d)) < 0.01,
+            "窄屏历史网格单列等宽铺满、统一 118px 卡高");
+    }
+
     private static void TestXamlAndCodeBehindInvariants(string repoRoot)
     {
         string xaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/AssetParserPage.xaml"));
@@ -218,7 +238,7 @@ public static class ParseLayoutSelfTest
         string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.119</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.119");
+        Check(props.Contains("<VersionPrefix>1.0.120</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.120");
         Check(!xaml.Contains("Height=\"116\"", StringComparison.Ordinal), "已移除写死横版封面高度 116");
         Check(!xaml.Contains("UniformToFill", StringComparison.Ordinal), "已移除裁切封面的 UniformToFill");
         Check(xaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal), "封面图片使用 Stretch=Uniform 完整显示不裁切");
@@ -244,17 +264,26 @@ public static class ParseLayoutSelfTest
             && xaml.Contains("AutomationId=\"ParserAutoImage\"", StringComparison.Ordinal)
             && xaml.Contains("AutomationId=\"ParserAutoText\"", StringComparison.Ordinal),
             "自动模式包含音频/视频/图片/文案四项多选");
+        Check(!xaml.Contains("HistoryDrawer", StringComparison.Ordinal)
+            && !xaml.Contains("HistoryToggleButton", StringComparison.Ordinal)
+            && !xaml.Contains("ParserHistoryItemTemplate", StringComparison.Ordinal)
+            && !cs.Contains("HistoryDrawer", StringComparison.Ordinal),
+            "已彻底移除重复的右上角历史记录抽屉与按钮，仅保留底部解析历史");
         Check(xaml.Contains("x:Name=\"InlineHistoryCard\"", StringComparison.Ordinal)
             && xaml.Contains("x:Name=\"InlineHistoryScroll\"", StringComparison.Ordinal)
             && xaml.Contains("x:Name=\"InlineHistoryList\"", StringComparison.Ordinal)
-            && xaml.Contains("ParserInlineHistoryItemTemplate", StringComparison.Ordinal),
-            "解析页底部空区嵌入内滚动解析历史控件并带缩略图模板");
-        int drawerTemplateEnd = xaml.IndexOf("ParserResultCardTemplate", StringComparison.Ordinal);
-        string historyTemplates = drawerTemplateEnd > 0 ? xaml[..drawerTemplateEnd] : xaml;
+            && xaml.Contains("ParserInlineHistoryItemTemplate", StringComparison.Ordinal)
+            && xaml.Contains("UniformHistoryGridPanel", StringComparison.Ordinal)
+            && xaml.Contains("Height=\"118\"", StringComparison.Ordinal),
+            "解析页底部空区嵌入等宽等高内滚动解析历史控件并带统一卡片模板");
+        int resultTemplateAt = xaml.IndexOf("ParserResultCardTemplate", StringComparison.Ordinal);
+        string historyTemplates = resultTemplateAt > 0 ? xaml[..resultTemplateAt] : xaml;
         Check(!historyTemplates.Contains("StudioGhostButtonStyle", StringComparison.Ordinal)
             && historyTemplates.Contains("StudioCompactButtonStyle", StringComparison.Ordinal)
-            && historyTemplates.Contains("StudioCompactDangerButtonStyle", StringComparison.Ordinal),
-            "历史条目「重解析/重下载/删除」全部改用统一正经按钮样式，不再使用无边框幽灵按钮");
+            && historyTemplates.Contains("StudioCompactDangerButtonStyle", StringComparison.Ordinal)
+            && historyTemplates.Contains("MaxLines=\"2\"", StringComparison.Ordinal)
+            && historyTemplates.Contains("VerticalAlignment=\"Bottom\"", StringComparison.Ordinal),
+            "历史条目采用统一标准按钮、两行标题截断与按钮底对齐");
         Check(settingsXaml.Contains("SettingsParserThumbCacheStatus", StringComparison.Ordinal)
             && settingsXaml.Contains("SettingsClearParserThumbCache", StringComparison.Ordinal),
             "设置页提供解析历史缩略图缓存大小查看与一键清理按钮");

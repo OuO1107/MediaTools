@@ -33,14 +33,17 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
 
     private readonly SettingsService _settings;
     private readonly FormatConversionService _conversionService = new();
+    private readonly FormatConvertHistoryStore _historyStore = new();
     private readonly List<FormatQueueItem> _allItems = new();
     private readonly ObservableCollection<FormatQueueItem> _visibleItems = new();
+    private readonly ObservableCollection<FormatConvertHistoryEntry> _history = new();
     private readonly HashSet<string> _queuedPaths = new(StringComparer.OrdinalIgnoreCase);
 
     private string _activeFilter = FormatConvertPageSupport.FilterAll;
     private string _outputDirectory = string.Empty;
     private bool _openOutputFolderAfterConvert = true;
     private bool _loadingPreferences;
+    private bool _historyLoaded;
     private readonly List<string> _lastBatchOutputPaths = new();
     private bool _isRunning;
     private bool _ffmpegReady = true;
@@ -57,9 +60,11 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         UiErrorBlackBox.Attach(this, "格式转换");
         NavigationCacheMode = NavigationCacheMode.Required;
         QueueList.ItemsSource = _visibleItems;
+        ConvertHistoryList.ItemsSource = _history;
 
         LoadPreferencesFromSettings();
         RefreshSummaryAndControls();
+        UpdateHistorySummary();
 
         SizeChanged += OnPageSizeChanged;
         ActualThemeChanged += (_, _) => RefreshItemThemeBrushes();
@@ -84,16 +89,106 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
     private async void OnPageLoaded(object sender, RoutedEventArgs args)
     {
         await RefreshToolAvailabilityAsync();
+        await EnsureHistoryLoadedAsync();
+        UpdateQueueCardMaxHeight();
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
         {
             string? capture = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE");
             if (string.Equals(capture, "convert", StringComparison.Ordinal))
             {
                 SeedIsolatedDemoIfEmpty();
+                SeedConvertHistoryDemoForTest();
                 await Task.Delay(300);
                 await TestScreenshotCapture.CaptureAsync("convert");
             }
         }
+    }
+
+    private async Task EnsureHistoryLoadedAsync()
+    {
+        if (_historyLoaded) return;
+        _historyLoaded = true;
+        try
+        {
+            List<FormatConvertHistoryEntry> loaded = await _historyStore.LoadAsync();
+            foreach (FormatConvertHistoryEntry entry in loaded)
+            {
+                if (_history.Any(existing => existing.Id == entry.Id)) continue;
+                _history.Add(entry);
+            }
+            UpdateHistorySummary();
+        }
+        catch (Exception ex)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("格式转换", "读取转换历史失败：" + ex.Message, ex);
+        }
+    }
+
+    internal void SeedConvertHistoryDemoForTest()
+    {
+        if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled || _history.Count > 0) return;
+        string demoDir = Directory.CreateDirectory(Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "convert-demo")).FullName;
+        var samples = new[]
+        {
+            new FormatConvertHistoryEntry
+            {
+                CreatedAt = DateTimeOffset.Now.AddMinutes(-4),
+                SourcePath = Path.Combine(demoDir, "夜曲_无损母带.ncm"),
+                OutputPath = Path.Combine(demoDir, "夜曲_无损母带.flac"),
+                FileName = "夜曲_无损母带.ncm",
+                Category = FormatMediaCategory.EncryptedMusic,
+                SourceFormatBadge = "NCM",
+                TargetId = "restore",
+                TargetLabel = "原样还原 · 无损",
+                Succeeded = true,
+                UsedTranscode = false,
+                Summary = "无损还原"
+            },
+            new FormatConvertHistoryEntry
+            {
+                CreatedAt = DateTimeOffset.Now.AddMinutes(-16),
+                SourcePath = Path.Combine(demoDir, "花海_拍摄实录_4K60_长文件名两行截断验证测试.mov"),
+                OutputPath = Path.Combine(demoDir, "花海_拍摄实录_4K60_长文件名两行截断验证测试.mp4"),
+                FileName = "花海_拍摄实录_4K60_长文件名两行截断验证测试.mov",
+                Category = FormatMediaCategory.Video,
+                SourceFormatBadge = "MOV",
+                TargetId = "mp4",
+                TargetLabel = "MP4（流复制优先）",
+                Succeeded = true,
+                UsedTranscode = false,
+                Summary = "无损换封装"
+            },
+            new FormatConvertHistoryEntry
+            {
+                CreatedAt = DateTimeOffset.Now.AddMinutes(-38),
+                SourcePath = Path.Combine(demoDir, "人像精修_01.jpg"),
+                OutputPath = Path.Combine(demoDir, "人像精修_01.png"),
+                FileName = "人像精修_01.jpg",
+                Category = FormatMediaCategory.Image,
+                SourceFormatBadge = "JPG",
+                TargetId = "png",
+                TargetLabel = "PNG（无损）",
+                Succeeded = true,
+                UsedTranscode = false,
+                Summary = "无损转换"
+            },
+            new FormatConvertHistoryEntry
+            {
+                CreatedAt = DateTimeOffset.Now.AddHours(-1),
+                SourcePath = Path.Combine(demoDir, "旁白录音.flac"),
+                OutputPath = Path.Combine(demoDir, "旁白录音.wav"),
+                FileName = "旁白录音.flac",
+                Category = FormatMediaCategory.Audio,
+                SourceFormatBadge = "FLAC",
+                TargetId = "wav",
+                TargetLabel = "WAV（无损）",
+                Succeeded = true,
+                UsedTranscode = false,
+                Summary = "无损转换"
+            }
+        };
+        foreach (FormatConvertHistoryEntry sample in samples) _history.Add(sample);
+        UpdateHistorySummary();
     }
 
     private void SeedIsolatedDemoIfEmpty()
@@ -137,6 +232,31 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         Grid.SetColumn(PresetBar, stackPresets ? 0 : 1);
         Grid.SetColumnSpan(PresetBar, stackPresets ? 2 : 1);
         PresetBar.HorizontalAlignment = stackPresets ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        UpdateQueueCardMaxHeight(args.NewSize.Height);
+    }
+
+    private void UpdateQueueCardMaxHeight(double pageHeight = 0)
+    {
+        if (QueueCard is null) return;
+        if (_visibleItems.Count == 0)
+        {
+            QueueCard.MaxHeight = 132;
+            return;
+        }
+        double totalHeight = pageHeight > 0 ? pageHeight : ActualHeight;
+        if (totalHeight <= 0)
+        {
+            QueueCard.MaxHeight = 280;
+            return;
+        }
+        double pad = RootGrid.Padding.Top + RootGrid.Padding.Bottom;
+        double headerH = HeaderGrid.ActualHeight > 0 ? HeaderGrid.ActualHeight + 12 : 52;
+        double dropH = DropZoneBorder.ActualHeight > 0 ? DropZoneBorder.ActualHeight + 12 : 76;
+        double toolbarH = ToolbarGrid.ActualHeight > 0 ? ToolbarGrid.ActualHeight + 12 : 44;
+        double actionH = ActionBarCard.ActualHeight > 0 ? ActionBarCard.ActualHeight + 12 : 98;
+        double remaining = Math.Max(300, totalHeight - pad - headerH - dropH - toolbarH - actionH - 12);
+        // 至少给底部转换历史留出 176px（完整一排卡片 + 标题栏），队列超出上限则内部滚动不撑页。
+        QueueCard.MaxHeight = Math.Max(148, Math.Min(remaining - 176, Math.Floor(remaining * 0.56)));
     }
 
     private void LoadPreferencesFromSettings()
@@ -876,6 +996,7 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
                     if (!string.IsNullOrWhiteSpace(result.OutputPath))
                         batchOutputPaths.Add(result.OutputPath);
                     succeeded++;
+                    RecordHistoryEntry(item, succeeded: true, result.OutputPath, result.UsedTranscode, result.SummaryText);
                     MediaTools.Core.Logging.AppLog.Info("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
                         "转换完成", item.SourcePath, result.OutputPath, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: result.SummaryText));
                 }
@@ -883,6 +1004,7 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
                 {
                     item.MarkFailed(result.ErrorMessage);
                     failed++;
+                    RecordHistoryEntry(item, succeeded: false, outputPath: string.Empty, result.UsedTranscode, result.ErrorMessage);
                     MediaTools.Core.Logging.AppLog.Warn("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
                         "转换失败", item.SourcePath, null, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: result.ErrorMessage));
                 }
@@ -960,6 +1082,122 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
             EmptyQueueTitle.Text = "当前筛选分类下暂无文件";
             EmptyQueueHint.Text = "切换上方筛选标签或拖入对应类型的文件";
         }
+        UpdateQueueCardMaxHeight();
+    }
+
+    private void RecordHistoryEntry(FormatQueueItem item, bool succeeded, string outputPath, bool usedTranscode, string summary)
+    {
+        long outputBytes = 0;
+        if (succeeded && !string.IsNullOrWhiteSpace(outputPath))
+        {
+            try { if (File.Exists(outputPath)) outputBytes = new FileInfo(outputPath).Length; } catch { }
+        }
+        var entry = new FormatConvertHistoryEntry
+        {
+            CreatedAt = DateTimeOffset.Now,
+            SourcePath = item.SourcePath,
+            OutputPath = outputPath ?? string.Empty,
+            FileName = item.FileName,
+            Category = item.Category,
+            SourceFormatBadge = item.SourceFormatBadge,
+            TargetId = item.SelectedTarget.Id,
+            TargetLabel = item.SelectedTarget.DisplayLabel,
+            Succeeded = succeeded,
+            UsedTranscode = usedTranscode,
+            Summary = summary ?? string.Empty,
+            OutputBytes = outputBytes
+        };
+        _history.Insert(0, entry);
+        while (_history.Count > FormatConvertHistoryStore.MaxEntries)
+            _history.RemoveAt(_history.Count - 1);
+        UpdateHistorySummary();
+        _ = SaveHistorySafeAsync();
+    }
+
+    private async Task SaveHistorySafeAsync()
+    {
+        try
+        {
+            await _historyStore.SaveAsync(_history.ToArray());
+        }
+        catch (Exception ex)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("格式转换", "保存转换历史失败：" + ex.Message, ex);
+        }
+    }
+
+    private void UpdateHistorySummary()
+    {
+        int count = _history.Count;
+        if (ConvertHistoryCount is not null)
+            ConvertHistoryCount.Text = count == 0 ? string.Empty : $"{count} 条";
+        if (EmptyConvertHistory is not null)
+            EmptyConvertHistory.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (ConvertHistoryScroll is not null)
+            ConvertHistoryScroll.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (ClearHistoryButton is not null)
+            ClearHistoryButton.IsEnabled = count > 0;
+    }
+
+    private FormatConvertHistoryEntry? FindHistoryEntry(object sender)
+    {
+        if (sender is FrameworkElement { Tag: string id })
+            return _history.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.Ordinal));
+        return null;
+    }
+
+    private void OnOpenHistoryOutputClick(object sender, RoutedEventArgs args)
+    {
+        FormatConvertHistoryEntry? entry = FindHistoryEntry(sender);
+        if (entry is null || string.IsNullOrWhiteSpace(entry.OutputPath)) return;
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            Shell?.ShowToast($"输出路径：{entry.OutputPath}", ToastSeverity.Info);
+            return;
+        }
+        if (File.Exists(entry.OutputPath))
+            OpenInExplorer(entry.OutputPath, selectFile: true);
+        else if (Path.GetDirectoryName(entry.OutputPath) is string dir && Directory.Exists(dir))
+            OpenInExplorer(dir, selectFile: false);
+        else
+            Shell?.ShowToast("输出文件已被移动或删除。", ToastSeverity.Warning);
+    }
+
+    private void OnRequeueHistoryClick(object sender, RoutedEventArgs args)
+    {
+        FormatConvertHistoryEntry? entry = FindHistoryEntry(sender);
+        if (entry is null || string.IsNullOrWhiteSpace(entry.SourcePath)) return;
+        if (!File.Exists(entry.SourcePath))
+        {
+            Shell?.ShowToast("原文件已不存在或被移动。", ToastSeverity.Warning);
+            return;
+        }
+        EnqueuePaths(new[] { entry.SourcePath });
+        FormatQueueItem? queued = _allItems.FirstOrDefault(i => string.Equals(i.SourcePath, entry.SourcePath, StringComparison.OrdinalIgnoreCase));
+        if (queued is not null && !string.IsNullOrWhiteSpace(entry.TargetId))
+        {
+            FormatTargetOption? target = FormatConvertCatalog.FindTarget(queued.Category, entry.TargetId);
+            if (target is not null && queued.CanEditTarget)
+                queued.SetTargetProgrammatically(target);
+        }
+    }
+
+    private void OnDeleteHistoryClick(object sender, RoutedEventArgs args)
+    {
+        FormatConvertHistoryEntry? entry = FindHistoryEntry(sender);
+        if (entry is null) return;
+        _history.Remove(entry);
+        UpdateHistorySummary();
+        _ = SaveHistorySafeAsync();
+    }
+
+    private void OnClearHistoryClick(object sender, RoutedEventArgs args)
+    {
+        if (_history.Count == 0) return;
+        _history.Clear();
+        UpdateHistorySummary();
+        _ = SaveHistorySafeAsync();
+        Shell?.ShowToast("已清空转换历史");
     }
 
     private void UpdateOutputDirectoryDisplay()

@@ -1270,19 +1270,19 @@ public static class AssetParserSelfTest
             && reloaded.History.Single().ThumbnailPixelHeight == 1080,
             "历史条目缩略图缓存文件名与原始尺寸持久化");
 
-        // 2) 横竖方无图排版分流计算
+        // 2) 横竖方无图统一卡高适配排版分流计算
         ParserHistoryLayoutMetrics land = ParserHistoryThumbnailLayout.Compute(1920, 1080, hasThumbnail: true);
         ParserHistoryLayoutMetrics port = ParserHistoryThumbnailLayout.Compute(1080, 1920, hasThumbnail: true);
         ParserHistoryLayoutMetrics sq = ParserHistoryThumbnailLayout.Compute(1080, 1080, hasThumbnail: true);
         ParserHistoryLayoutMetrics none = ParserHistoryThumbnailLayout.Compute(0, 0, hasThumbnail: false);
-        Check(land.Orientation == ParserHistoryOrientation.Landscape && land.InlineThumbWidth > land.InlineThumbHeight && land.DrawerThumbOnTop && land.OrientationLabel == "横版",
-            "横版历史缩略图使用宽幅比例且窄抽屉置顶横幅排版");
-        Check(port.Orientation == ParserHistoryOrientation.Portrait && port.InlineThumbHeight > port.InlineThumbWidth && port.InlineTitleMaxLines == 2 && !port.DrawerThumbOnTop && port.OrientationLabel == "竖版",
-            "竖版历史缩略图使用立式比例、两行标题与左侧排版，不一刀切压扁");
-        Check(sq.Orientation == ParserHistoryOrientation.Square && Math.Abs(sq.InlineThumbWidth - sq.InlineThumbHeight) < 0.01 && sq.OrientationLabel == "方版",
-            "方版历史缩略图使用 1:1 比例");
-        Check(none.Orientation == ParserHistoryOrientation.None && none.OrientationLabel == string.Empty,
-            "无图历史条目使用紧凑图标占位");
+        Check(land.Orientation == ParserHistoryOrientation.Landscape && land.InlineThumbWidth == 120d && land.InlineThumbHeight == 96d && land.InlineTitleMaxLines == 2 && land.OrientationLabel == "横版",
+            "横版历史缩略图采用 120x96 固定区不裁主体且标题两行截断");
+        Check(port.Orientation == ParserHistoryOrientation.Portrait && port.InlineThumbWidth == 64d && port.InlineThumbHeight == 96d && port.InlineTitleMaxLines == 2 && port.OrientationLabel == "竖版",
+            "竖版历史缩略图采用 64x96 立式区与统一卡高适配，不一刀切压扁");
+        Check(sq.Orientation == ParserHistoryOrientation.Square && sq.InlineThumbWidth == 96d && sq.InlineThumbHeight == 96d && sq.InlineTitleMaxLines == 2 && sq.OrientationLabel == "方版",
+            "方版历史缩略图采用 96x96 固定区");
+        Check(none.Orientation == ParserHistoryOrientation.None && none.InlineThumbWidth == 48d && none.InlineThumbHeight == 48d && none.InlineTitleMaxLines == 2 && none.OrientationLabel == string.Empty,
+            "无图历史条目采用紧凑 48x48 图标占位不留大片空白");
 
         // 3) 真实磁盘缩略图缓存：尺寸解析 + 去重复用 + 占用统计 + 一键清理
         byte[] landPng = BuildMinimalPngHeader(1920, 1080);

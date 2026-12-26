@@ -277,10 +277,15 @@ internal static class StudioShellSelfTest
             && xaml.Contains("x:Name=\"BrandCapsule\"", StringComparison.Ordinal),
             "顶栏已去掉页名药丸，全页面统一仅保留 MediaTools 品牌药丸");
         Check(xaml.Contains("x:Name=\"TopNavActivePill\"", StringComparison.Ordinal)
-            && visuals.Contains("TopNavDockAnimator", StringComparison.Ordinal)
-            && visuals.Contains("SpringScale(button, 0.93f", StringComparison.Ordinal)
-            && visuals.Contains("SyncTopNavActivePill", StringComparison.Ordinal),
-            "顶部图标坞具备悬停平滑展开引擎、按下缩放反馈与平滑切换选中胶囊");
+            && xaml.Contains("x:Name=\"TopNavCanvas\"", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"TopNavCapsuleOutline\"", StringComparison.Ordinal)
+            && visuals.Contains("TopNavDockLayout", StringComparison.Ordinal)
+            && visuals.Contains("CreateGeometricClip", StringComparison.Ordinal)
+            && visuals.Contains("CreateSpringVector3Animation", StringComparison.Ordinal)
+            && visuals.Contains("SpringScale(slot.PressHost, 0.93f", StringComparison.Ordinal)
+            && visuals.Contains("SyncTopNavActivePill", StringComparison.Ordinal)
+            && !visuals.Contains("CompositionTarget.Rendering", StringComparison.Ordinal),
+            "顶部图标坞改用纯 GPU Composition 零重排动画（无每帧 CompositionTarget.Rendering 重排），支持选中常驻展开、悬停预览、按下反馈与平滑切换胶囊");
         Check(commands.Contains("args.Key <= VirtualKey.Number8", StringComparison.Ordinal)
             && shell.Contains("ContentFrame.Content is Pages.HomePage;", StringComparison.Ordinal),
             "Alt+8 保留设置快捷入口，壳层拖放范围对准当前首页判定");
@@ -418,64 +423,75 @@ internal static class StudioShellSelfTest
             new TopNavDockItemSpec(40, 39),
             new TopNavDockItemSpec(40, 52),
             new TopNavDockItemSpec(40, 65),
-            new TopNavDockItemSpec(50, 39, LabelGap: 6, ExpandedExtraPadding: 1)
+            new TopNavDockItemSpec(50, 39, LabelGap: 6, ExpandedExtraPadding: 4)
         };
-        var dock = new TopNavDockAnimator(specs, spacing: 2);
+        var dock = new TopNavDockLayout(specs, spacing: 2);
         Check(Math.Abs(dock.CollapsedTotalWidth - (40 * 4 + 50 + 2 * 4)) < 0.01, "顶部图标坞常态总宽准确");
-        Check(dock.CurrentFrame.ItemWidths[0] == 40 && dock.CurrentFrame.ItemWidths[4] == 50
-            && dock.CurrentFrame.LabelOpacities.All(o => o == 0), "常态下全部图标仅显示图标、名称隐藏");
+        Check(Math.Abs(dock.MaxInnerWidth - Math.Ceiling(dock.CollapsedTotalWidth + specs[3].ExpandedDelta)) < 0.01,
+            "顶部图标坞容器按最大展开项预留固定宽度");
+        Check(Math.Abs(dock.MaxCapsuleWidth - Math.Ceiling(dock.MaxInnerWidth + TopNavDockLayout.CapsuleHorizontalPadding)) < 0.01,
+            "毛玻璃外框总宽包含左右对称留白，绝不裁切两侧");
 
-        dock.SetActiveIndex(0, animate: false, motionEnabled: true);
-        Check(dock.CurrentFrame.ActivePillX == 0 && dock.CurrentFrame.ActivePillWidth == 40 && dock.CurrentFrame.ActivePillOpacity == 1,
-            "初始激活胶囊贴合首个图标");
+        // 1) 选中第 0 项且无悬停：选中页常驻展开，其余收起，ActivePill 覆盖第 0 项
+        TopNavDockTargetState activeHome = dock.ComputeTarget(activeIndex: 0, hoveredIndex: -1);
+        Check(activeHome.ExpandedIndex == 0
+            && Math.Abs(activeHome.ItemWidths[0] - specs[0].ExpandedWidth) < 0.01
+            && activeHome.LabelOpacities[0] == 1d
+            && activeHome.LabelClipRightInsets[0] == 0d
+            && activeHome.ItemWidths[3] == 40d
+            && activeHome.LabelOpacities[3] == 0d
+            && activeHome.ActivePillOpacity == 1d
+            && Math.Abs(activeHome.ActivePillX - activeHome.ItemOffsets[0]) < 0.01
+            && Math.Abs(activeHome.ActivePillWidth - activeHome.ItemWidths[0]) < 0.01
+            && activeHome.HoverPillOpacity == 0d,
+            "选中页常驻展开图标+名称，其余图标收起，ActivePill 精确贴合选中项");
 
-        // 悬停第 3 项：必须渐进平滑展开，绝不 1 帧蹦出，且右侧邻居平滑让位
-        dock.SetHoveredIndex(3, motionEnabled: true);
-        var frame1 = dock.Step(0.016, motionEnabled: true);
-        double expand1 = frame1.ExpandFactors[3];
-        double offset4After1 = frame1.ItemOffsets[4];
-        Check(expand1 > 0.01 && expand1 < 0.45, $"首帧渐进展开而非瞬间跳变（factor={expand1:0.000}）");
-        Check(offset4After1 > (40 * 4 + 2 * 4), "相邻图标首帧即同步平滑让位");
-        Check(Math.Abs((frame1.ItemOffsets[3] + frame1.ItemWidths[3] + 2) - offset4After1) < 0.01, "展开中相邻图标无缝无重叠");
+        // 2) 选中第 0 项同时悬停第 3 项：第 3 项展开预览 + HoverPill 显形，第 0 项收起但仍保留 ActivePill 高亮
+        TopNavDockTargetState hoverTimeline = dock.ComputeTarget(activeIndex: 0, hoveredIndex: 3);
+        Check(hoverTimeline.ExpandedIndex == 3
+            && Math.Abs(hoverTimeline.ItemWidths[3] - specs[3].ExpandedWidth) < 0.01
+            && hoverTimeline.LabelOpacities[3] == 1d
+            && hoverTimeline.ItemWidths[0] == 40d
+            && hoverTimeline.LabelOpacities[0] == 0d
+            && hoverTimeline.ActivePillOpacity == 1d
+            && Math.Abs(hoverTimeline.ActivePillX - hoverTimeline.ItemOffsets[0]) < 0.01
+            && Math.Abs(hoverTimeline.ActivePillWidth - 40d) < 0.01
+            && hoverTimeline.HoverPillOpacity == 1d
+            && Math.Abs(hoverTimeline.HoverPillX - hoverTimeline.ItemOffsets[3]) < 0.01
+            && Math.Abs(hoverTimeline.HoverPillWidth - hoverTimeline.ItemWidths[3]) < 0.01,
+            "悬停其他图标时预览展开该项并显示 HoverPill，原选中页仍保留 ActivePill 指示");
 
-        var frame4 = frame1;
-        for (int s = 0; s < 3; s++) frame4 = dock.Step(0.016, motionEnabled: true);
-        Check(frame4.ExpandFactors[3] > expand1 && frame4.ExpandFactors[3] < 0.98, "连续帧展开单调推进");
+        // 3) 鼠标移开恢复选中态
+        TopNavDockTargetState restored = dock.ComputeTarget(activeIndex: 0, hoveredIndex: -1);
+        Check(restored.ExpandedIndex == 0 && Math.Abs(restored.ItemWidths[0] - specs[0].ExpandedWidth) < 0.01
+            && restored.HoverPillOpacity == 0d, "鼠标移开后准确恢复当前选中页常驻展开态");
 
-        for (int s = 0; s < 40; s++) dock.Step(0.016, motionEnabled: true);
-        var settled = dock.CurrentFrame;
-        Check(settled.IsSettled && Math.Abs(settled.ExpandFactors[3] - 1d) < 0.01
-            && Math.Abs(settled.ItemWidths[3] - specs[3].ExpandedWidth) < 0.5
-            && settled.LabelOpacities[3] >= 0.99, "悬停收敛后完全展开图标+名称");
+        // 4) 设置页等非坞页无悬停时全收起，无 ActivePill
+        TopNavDockTargetState settingsIdle = dock.ComputeTarget(activeIndex: -1, hoveredIndex: -1);
+        Check(settingsIdle.ExpandedIndex == -1
+            && settingsIdle.ActivePillOpacity == 0d
+            && settingsIdle.HoverPillOpacity == 0d
+            && settingsIdle.LabelOpacities.All(o => o == 0d),
+            "非图标坞页面无悬停时全部图标收起且胶囊平滑居中收缩");
 
-        // 直接滑向相邻项 2：3 平滑收缩、2 平滑展开
-        dock.SetHoveredIndex(2, motionEnabled: true);
-        var midSwitch = dock.Step(0.016, motionEnabled: true);
-        midSwitch = dock.Step(0.016, motionEnabled: true);
-        Check(midSwitch.ExpandFactors[3] < 0.98 && midSwitch.ExpandFactors[3] > 0.2
-            && midSwitch.ExpandFactors[2] > 0.05 && midSwitch.ExpandFactors[2] < 0.9,
-            "滑向相邻图标时旧项平滑收起、新项平滑展开");
-
-        // 点击切换到第 2 项：选中胶囊平滑滑移而非瞬间跳位
-        dock.SetActiveIndex(2, animate: true, motionEnabled: true);
-        var pillMid = dock.Step(0.016, motionEnabled: true);
-        Check(pillMid.ActivePillX > 0.5 && pillMid.ActivePillX < pillMid.ItemOffsets[2],
-            "点击切换页面时选中胶囊平滑滑移");
-        for (int s = 0; s < 50; s++) dock.Step(0.016, motionEnabled: true);
-        Check(dock.CurrentFrame.IsSettled
-            && Math.Abs(dock.CurrentFrame.ActivePillX - dock.CurrentFrame.ItemOffsets[2]) < 0.5
-            && Math.Abs(dock.CurrentFrame.ActivePillWidth - dock.CurrentFrame.ItemWidths[2]) < 0.5,
-            "切换结束后选中胶囊精确落位并贴合展开宽度");
-
-        // 窄预算钳制，确保不挤压左右胶囊
-        dock.SetMaxDockWidth(dock.CollapsedTotalWidth + 24);
-        Check(dock.CurrentFrame.TotalWidth <= dock.CollapsedTotalWidth + 24.5, "可用宽度紧凑时平滑钳制展开幅度不越界");
-
-        // 关闭动画无障碍模式下直接落终态
-        dock.SetMaxDockWidth(double.PositiveInfinity);
-        dock.SetHoveredIndex(-1, motionEnabled: false);
-        Check(dock.CurrentFrame.IsSettled && dock.CurrentFrame.ItemWidths[2] == 40 && dock.CurrentFrame.LabelOpacities[2] == 0,
-            "系统关闭动画时立即收起不卡死");
+        // 5) 穷举所有 (active, hovered) 组合：验证零重叠、严格等距、左右绝不越界被裁切
+        for (int a = -1; a < specs.Length; a++)
+        {
+            for (int h = -1; h < specs.Length; h++)
+            {
+                TopNavDockTargetState st = dock.ComputeTarget(a, h);
+                Check(st.ItemOffsets[0] >= -0.001
+                    && st.ItemOffsets[^1] + st.ItemWidths[^1] <= st.MaxInnerWidth + 0.001
+                    && st.CapsuleClipLeft >= -0.001
+                    && st.CapsuleClipLeft + st.CapsuleClipWidth <= st.MaxCapsuleWidth + 0.001,
+                    $"状态({a},{h})左右边界均在容器内零裁切");
+                for (int i = 0; i < specs.Length - 1; i++)
+                {
+                    double gap = st.ItemOffsets[i + 1] - (st.ItemOffsets[i] + st.ItemWidths[i]);
+                    Check(Math.Abs(gap - 2d) < 0.001, $"状态({a},{h})第 {i} 与 {i + 1} 项间距精确 2px");
+                }
+            }
+        }
     }
 
     private static void UiFontAndInstallerChecks(string directory, string? rootHint)

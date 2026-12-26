@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
     <Compile Include="../src/MediaTools.WinUI/Pages/FormatConvertPageSupport.cs" Link="FormatConvertPageSupport.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Pages/UniformHistoryGridLayout.cs" Link="UniformHistoryGridLayout.cs" />
     <Compile Include="../src/MediaTools.WinUI/Pages/HomeGridLayout.cs" Link="HomeGridLayout.cs" />
     <Compile Include="../src/MediaTools.WinUI/TitleBarLayoutCalculator.cs" Link="TitleBarLayoutCalculator.cs" />
     <Compile Include="../src/MediaTools.WinUI/Settings/WinUiSettings.cs" Link="Settings/WinUiSettings.cs" />

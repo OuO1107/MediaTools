@@ -42,6 +42,7 @@ internal static class FormatConvertSelfTest
 
         TestCatalogAndPresets(workRoot);
         TestSettingsPersistence(workRoot);
+        await TestConvertHistoryStoreAsync(workRoot);
         TestOutputLocationPlannerAndLogging(workRoot);
         TestHomeGridAndTitleBarLayout();
         TestUiAndSourceContracts(repoRoot);
@@ -177,6 +178,72 @@ internal static class FormatConvertSelfTest
             "输出目录、导出后打开开关与格式偏好保存后重读完全一致");
     }
 
+    private static async Task TestConvertHistoryStoreAsync(string workRoot)
+    {
+        string histDir = Path.Combine(workRoot, "convert-history");
+        var store = new FormatConvertHistoryStore(histDir);
+        Check((await store.LoadAsync()).Count == 0, "全新格式转换历史目录首次加载为空");
+
+        var entries = new List<FormatConvertHistoryEntry>
+        {
+            new()
+            {
+                CreatedAt = DateTimeOffset.Now.AddMinutes(-10),
+                SourcePath = @"D:\in\song.ncm",
+                OutputPath = @"D:\out\song.flac",
+                FileName = "song.ncm",
+                Category = FormatMediaCategory.EncryptedMusic,
+                SourceFormatBadge = "NCM",
+                TargetId = "restore",
+                TargetLabel = "原样还原 · 无损",
+                Succeeded = true,
+                Summary = "无损还原",
+                OutputBytes = 123456
+            },
+            new()
+            {
+                CreatedAt = DateTimeOffset.Now.AddMinutes(-1),
+                SourcePath = @"D:\in\clip.mov",
+                OutputPath = @"D:\out\clip.mp4",
+                FileName = "clip.mov",
+                Category = FormatMediaCategory.Video,
+                SourceFormatBadge = "MOV",
+                TargetId = "mp4",
+                TargetLabel = "MP4（流复制优先）",
+                Succeeded = true,
+                UsedTranscode = false,
+                Summary = "无损换封装"
+            }
+        };
+        await store.SaveAsync(entries);
+        List<FormatConvertHistoryEntry> reloaded = await new FormatConvertHistoryStore(histDir).LoadAsync();
+        Check(reloaded.Count == 2
+            && reloaded[0].FileName == "clip.mov"
+            && reloaded[0].FormatFlowDisplay == "MOV → MP4"
+            && reloaded[1].FileName == "song.ncm"
+            && reloaded[1].FormatFlowDisplay == "NCM → FLAC"
+            && reloaded[1].CanOpenOutput
+            && reloaded[1].CanRequeue,
+            "格式转换历史原子持久化、倒序恢复与展示字段准确");
+
+        // 超过 200 条上限时自动裁剪保留最新 200 条
+        var overflow = Enumerable.Range(0, 215).Select(i => new FormatConvertHistoryEntry
+        {
+            CreatedAt = DateTimeOffset.Now.AddMinutes(-i),
+            SourcePath = $@"D:\in\item_{i}.wav",
+            OutputPath = $@"D:\out\item_{i}.flac",
+            FileName = $"item_{i}.wav",
+            Category = FormatMediaCategory.Audio,
+            SourceFormatBadge = "WAV",
+            TargetId = "flac",
+            Succeeded = true
+        }).ToList();
+        await store.SaveAsync(overflow);
+        List<FormatConvertHistoryEntry> trimmed = await store.LoadAsync();
+        Check(trimmed.Count == FormatConvertHistoryStore.MaxEntries && trimmed[0].FileName == "item_0.wav",
+            "格式转换历史超过上限时自动裁剪保留最新 200 条");
+    }
+
     private static void TestOutputLocationPlannerAndLogging(string workRoot)
     {
         string customDir = Path.Combine(workRoot, "custom-target");
@@ -308,7 +375,17 @@ internal static class FormatConvertSelfTest
         string visualsCs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.Visuals.cs"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.119</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.119");
+        Check(props.Contains("<VersionPrefix>1.0.120</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.120");
+        Check(xaml.Contains("x:Name=\"ConvertHistoryCard\"", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"ConvertHistoryScroll\"", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"ConvertHistoryList\"", StringComparison.Ordinal)
+            && xaml.Contains("FormatHistoryItemTemplate", StringComparison.Ordinal)
+            && xaml.Contains("UniformHistoryGridPanel", StringComparison.Ordinal)
+            && xaml.Contains("Height=\"118\"", StringComparison.Ordinal)
+            && xaml.Contains("StudioCompactDangerButtonStyle", StringComparison.Ordinal)
+            && cs.Contains("FormatConvertHistoryStore", StringComparison.Ordinal)
+            && cs.Contains("RecordHistoryEntry(", StringComparison.Ordinal),
+            "格式转换页底部配备内滚动持久化转换历史，与解析历史共用统一网格/卡片/按钮规范");
         Check(xaml.Contains("FfmpegMissingBanner", StringComparison.Ordinal)
             && xaml.Contains("StudioErrorBrush", StringComparison.Ordinal)
             && cs.Contains("NavigateTo(\"settings\", \"tools\")", StringComparison.Ordinal)
