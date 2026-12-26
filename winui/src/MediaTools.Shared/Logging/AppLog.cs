@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 
@@ -18,6 +19,72 @@ namespace MediaTools.Core.Logging
 
         /// <summary>当前实际落盘的日志文件路径（发生兜底切换时会指向备用目录）。</summary>
         public static string ActiveLogPath => Writer.ActivePath;
+
+        /// <summary>当前应用版本（供崩溃日志与自测核对）。</summary>
+        public static string Version { get; } = ResolveVersion();
+
+        private static int _unhandledHooksInstalled;
+
+        private static string ResolveVersion()
+        {
+            try
+            {
+                var assembly = System.Reflection.Assembly.GetEntryAssembly() ?? typeof(AppLog).Assembly;
+                return assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                           .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion
+                       ?? assembly.GetName().Version?.ToString()
+                       ?? "unknown";
+            }
+            catch { return "unknown"; }
+        }
+
+        /// <summary>
+        /// 安装进程级未处理异常钩子（AppDomain.UnhandledException、TaskScheduler.UnobservedTaskException）。
+        /// WinUI 的 Application.UnhandledException 由 App 构造时挂接，两处都调用 FatalCrash 同步写盘。
+        /// </summary>
+        public static void InstallUnhandledHooks()
+        {
+            if (Interlocked.Exchange(ref _unhandledHooksInstalled, 1) != 0) return;
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            {
+                var error = args.ExceptionObject as Exception;
+                string extra = "IsTerminating=" + args.IsTerminating
+                    + (error is null && args.ExceptionObject is not null ? " ExceptionObject=" + args.ExceptionObject : string.Empty);
+                FatalCrash("AppDomain.Unhandled", "未处理异常（AppDomain.UnhandledException）", error, extra);
+            };
+            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, args) =>
+            {
+                FatalCrash("Task.Unobserved", "未观察的任务异常（TaskScheduler.UnobservedTaskException）", args.Exception,
+                    "IsTerminating=False");
+            };
+        }
+
+        /// <summary>
+        /// 崩溃前同步写盘：时间、版本、进程/线程、异常类型、消息、HRESULT 与完整异常（含内部异常链与堆栈）。
+        /// 不吞异常，不改变调用方处理；写盘失败也不抛，尽量走备用日志目录。
+        /// </summary>
+        public static void FatalCrash(string module, string stage, Exception error, string extra = null)
+        {
+            try
+            {
+                string header = $"崩溃钩子={stage} 时间={DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} 版本={Version}"
+                    + $" PID={Environment.ProcessId} 线程={Environment.CurrentManagedThreadId}"
+                    + (string.IsNullOrEmpty(extra) ? string.Empty : " " + extra);
+                string payload;
+                if (error is null)
+                {
+                    payload = header + Environment.NewLine + "（无托管 Exception 对象）";
+                }
+                else
+                {
+                    payload = header + Environment.NewLine
+                        + $"异常类型={error.GetType().FullName} 消息={error.Message} HRESULT=0x{error.HResult:X8}"
+                        + Environment.NewLine + FormatException(error);
+                }
+                Write("FATAL", module, payload, flushImmediately: true, flushToDisk: true);
+            }
+            catch { /* 崩溃钩子自身绝不能再抛。 */ }
+        }
 
         /// <summary>最近一次日志写入异常（仅诊断用，不影响主流程）。</summary>
         public static string LastWriteError => Writer.LastError;
@@ -54,7 +121,7 @@ namespace MediaTools.Core.Logging
         public static void Fatal(string module, string message, Exception ex = null)
         {
             string payload = ex == null ? message : message + Environment.NewLine + FormatException(ex);
-            Write("FATAL", module, payload, flushImmediately: true);
+            Write("FATAL", module, payload, flushImmediately: true, flushToDisk: true);
         }
 
         public static void Flush()
@@ -72,22 +139,20 @@ namespace MediaTools.Core.Logging
             if (ex == null) return string.Empty;
             StringBuilder sb = new StringBuilder();
             sb.Append(ex.GetType().FullName).Append(": ").AppendLine(ex.Message);
-            sb.AppendLine(ex.StackTrace);
-            if (ex.InnerException != null)
-            {
-                sb.Append("--> ").Append(FormatException(ex.InnerException));
-            }
+            sb.AppendLine("HRESULT=0x" + ex.HResult.ToString("X8"));
+            // ToString 保留完整堆栈、内部异常链与 AggregateException 的每个内层异常。
+            sb.AppendLine(ex.ToString());
             return sb.ToString();
         }
 
-        private static void Write(string level, string module, string message, bool flushImmediately = false)
+        private static void Write(string level, string module, string message, bool flushImmediately = false, bool flushToDisk = false)
         {
             try
             {
                 // 格式化与原实现逐字节一致：HH:mm:ss.fff [LEVEL] [module] message + 换行。
                 string line = DateTime.Now.ToString("HH:mm:ss.fff")
                     + " [" + level + "] [" + module + "] " + message;
-                Writer.WriteLine(line, flushImmediately);
+                Writer.WriteLine(line, flushImmediately, flushToDisk);
             }
             catch
             {
@@ -138,7 +203,7 @@ namespace MediaTools.Core.Logging
             }
 
             /// <summary>写入一行（不含换行）。线程安全：32 个 worker 并发调用不会丢行、不会交错。</summary>
-            public void WriteLine(string line, bool flushImmediately = false)
+            public void WriteLine(string line, bool flushImmediately = false, bool flushToDisk = false)
             {
                 lock (_lock)
                 {
@@ -150,7 +215,7 @@ namespace MediaTools.Core.Logging
                         _writer.WriteLine(line);
                         if (flushImmediately || ++_pending >= FlushThreshold)
                         {
-                            FlushLocked();
+                            FlushLocked(flushToDisk);
                         }
                     }
                     catch (Exception ex)
@@ -263,11 +328,13 @@ namespace MediaTools.Core.Logging
                 return false;
             }
 
-            private void FlushLocked()
+            private void FlushLocked(bool flushToDisk = false)
             {
                 if (_writer != null)
                 {
                     _writer.Flush();
+                    if (flushToDisk && _writer.BaseStream is FileStream fs)
+                        fs.Flush(flushToDisk: true);
                     _pending = 0;
                 }
             }

@@ -21,26 +21,66 @@ namespace MediaTools.WinUI.Pages;
 public sealed partial class WatermarkPage
 {
     private readonly SemaphoreSlim _thumbnails = new(2);
+    private CancellationTokenSource _thumbnailLifetime = new();
+    private long _thumbnailSequence;
 
-    private async void OnThumbnail(FrameworkElement sender, DataContextChangedEventArgs args)
+    private void OnThumbnail(FrameworkElement sender, DataContextChangedEventArgs args)
     {
-        var image = (Image)sender;
-        image.Source = null;
-        if (args.NewValue is not WatermarkRow row) return;
-        await _thumbnails.WaitAsync();
+        if (sender is not Image image) return;
         try
         {
-            if (image.DataContext != row) return;
-            var file = await StorageFile.GetFileFromPathAsync(row.Item.SourcePath);
-            using var stream = await file.GetThumbnailAsync(ThumbnailMode.SingleItem, 72, ThumbnailOptions.ResizeThumbnail);
-            if (stream == null || stream.Type != ThumbnailType.Image || image.DataContext != row) return;
-            var source = new BitmapImage { DecodePixelWidth = 72 };
-            await source.SetSourceAsync(stream);
-            if (image.DataContext == row) image.Source = source;
+            long request = Interlocked.Increment(ref _thumbnailSequence);
+            image.Tag = request;
+            image.Source = null;
+            if (args.NewValue is not WatermarkRow row || row.Item.Skipped) return;
+            _ = LoadThumbnailAsync(image, row, request);
         }
-        catch (Exception) { if (image.DataContext == row) image.Source = null; }
-        finally { _thumbnails.Release(); }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("水印", "缩略图事件处理失败", error);
+        }
     }
+
+    private async Task LoadThumbnailAsync(Image image, WatermarkRow row, long request)
+    {
+        CancellationToken token = _thumbnailLifetime.Token;
+        bool acquired = false;
+        try
+        {
+            await _thumbnails.WaitAsync(token).ConfigureAwait(true);
+            acquired = true;
+            if (token.IsCancellationRequested || !IsThumbnailCurrent(image, row, request)) return;
+            using var bitmap = await Task.Run(() => WicImageProbe.ReadThumbnailAsync(row.Item.SourcePath, 72, token), token).ConfigureAwait(true);
+            if (token.IsCancellationRequested || !IsThumbnailCurrent(image, row, request)) return;
+            var source = new SoftwareBitmapSource();
+            await source.SetBitmapAsync(bitmap).AsTask(token).ConfigureAwait(true);
+            if (token.IsCancellationRequested || !IsThumbnailCurrent(image, row, request)) return;
+            image.Source = source;
+        }
+        catch (OperationCanceledException) { /* 页面卸载或行被回收：静默丢弃，不当作故障。 */ }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("水印", "缩略图读取失败 文件=" + row.Item.SourcePath, error);
+            try
+            {
+                if (IsThumbnailCurrent(image, row, request)) image.Source = null;
+            }
+            catch (Exception uiError)
+            {
+                MediaTools.Core.Logging.AppLog.Warn("水印", "缩略图占位清理失败 文件=" + row.Item.SourcePath, uiError);
+            }
+        }
+        finally
+        {
+            if (acquired)
+            {
+                try { _thumbnails.Release(); } catch (SemaphoreFullException) { }
+            }
+        }
+    }
+
+    private static bool IsThumbnailCurrent(Image image, WatermarkRow row, long request)
+        => image.Tag is long tag && tag == request && ReferenceEquals(image.DataContext, row);
 
     private void OnSwitchPreset(object sender, SelectionChangedEventArgs args)
     {
@@ -94,6 +134,7 @@ public sealed partial class WatermarkPage
         }
         catch (Exception error)
         {
+            MediaTools.Core.Logging.AppLog.Error("水印", "预设操作失败 动作=" + action, error);
             var saved = _settings.Snapshot.Watermark;
             _options.Presets = saved.Presets;
             _options.ActivePresetId = saved.ActivePresetId;
@@ -107,7 +148,11 @@ public sealed partial class WatermarkPage
         if (retired != null)
         {
             try { WatermarkPresetStore.RemoveCache(retired); }
-            catch (Exception error) { Warn(error.Message); }
+            catch (Exception error)
+            {
+                MediaTools.Core.Logging.AppLog.Warn("水印", "清理旧预设缓存失败", error);
+                Warn(error.Message);
+            }
         }
     }
 
@@ -125,7 +170,11 @@ public sealed partial class WatermarkPage
             if (portrait) preset.PortraitSlot = slot;
             else preset.LandscapeSlot = slot;
         }
-        catch (Exception error) { Warn(error.Message); }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("水印", "设置水印标记失败 路径=" + (path ?? "(清除)"), error);
+            Warn(error.Message);
+        }
         finally { LoadOptions(); SetBusy(false); }
     }
 
@@ -139,7 +188,11 @@ public sealed partial class WatermarkPage
             picker.FileTypeFilter.Add(".png");
             if (await picker.PickSingleFileAsync() is { } file) await SetMarkAsync((string)((Button)sender).Tag == "portrait", file.Path);
         }
-        catch (Exception error) { Warn(error.Message); }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("水印", "选择水印 PNG 失败", error);
+            Warn(error.Message);
+        }
     }
 
     private async void OnPickPhotos(object sender, RoutedEventArgs args)
@@ -151,7 +204,11 @@ public sealed partial class WatermarkPage
             var files = await picker.PickMultipleFilesAsync();
             if (files?.Count > 0) await EnqueueAsync(files.Select(file => file.Path).ToArray());
         }
-        catch (Exception error) { Warn(error.Message); }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("水印", "选择图片失败", error);
+            Warn(error.Message);
+        }
     }
 
     private async void OnPickFolder(object sender, RoutedEventArgs args)
@@ -161,7 +218,11 @@ public sealed partial class WatermarkPage
             var folder = await new FolderPicker(XamlRoot.ContentIslandEnvironment.AppWindowId).PickSingleFolderAsync();
             if (folder != null) await EnqueueAsync([folder.Path]);
         }
-        catch (Exception error) { Warn(error.Message); }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("水印", "选择图片文件夹失败", error);
+            Warn(error.Message);
+        }
     }
 
     private async void OnOutputFolder(object sender, RoutedEventArgs args)
@@ -174,7 +235,11 @@ public sealed partial class WatermarkPage
             RefreshQueue();
             Changed(saveOptions: true);
         }
-        catch (Exception error) { Warn(error.Message); }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("水印", "选择输出文件夹失败", error);
+            Warn(error.Message);
+        }
     }
 
     private void OnDragOver(object sender, DragEventArgs args)
@@ -190,7 +255,12 @@ public sealed partial class WatermarkPage
         var deferral = args.GetDeferral();
         string[] paths;
         try { paths = (await args.DataView.GetStorageItemsAsync()).Select(item => item.Path).ToArray(); }
-        catch (Exception error) { Warn(error.Message); return; }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("水印", "拖放读取文件列表失败", error);
+            Warn(error.Message);
+            return;
+        }
         finally { deferral.Complete(); }
         if (sender is Button button)
         {
@@ -241,7 +311,10 @@ public sealed partial class WatermarkPage
                         batch.Add(new WatermarkQueueItem(file.Path, file.Root, size.Width, size.Height));
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
-                    { errors++; lastError = $"{Path.GetFileName(file.Path)} · {error.Message}"; }
+                    {
+                        errors++; lastError = $"{Path.GetFileName(file.Path)} · {error.Message}";
+                        MediaTools.Core.Logging.AppLog.Warn("水印", "读取图片失败 文件=" + file.Path, error);
+                    }
                     if (batch.Count > 0 && (added == 0 || batch.Count == batch.Capacity ||
                         System.Diagnostics.Stopwatch.GetElapsedTime(lastUpdate).TotalMilliseconds >= 32))
                         await AppendBatchAsync();
@@ -251,8 +324,15 @@ public sealed partial class WatermarkPage
             if (errors > 0) Warn($"{errors} 张读取失败，{lastError}");
             else if (added == 0) Warn($"未找到新的静态图片，已忽略重复项和「{WatermarkOutputPlanner.OutputFolder}」目录。");
         }
-        catch (OperationCanceledException) { }
-        catch (Exception error) { Warn(error.Message); }
+        catch (OperationCanceledException error)
+        {
+            MediaTools.Core.Logging.AppLog.Info("水印", "读取图片队列已取消（非故障） 已读取=" + added + "/" + errors + "错误 " + error.Message);
+        }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("水印", "读取图片队列内部故障 路径数=" + paths.Length + " 已读取=" + added, error);
+            Warn(error.Message);
+        }
         finally { _work = null; SetBusy(false); RefreshQueue(); }
     }
 

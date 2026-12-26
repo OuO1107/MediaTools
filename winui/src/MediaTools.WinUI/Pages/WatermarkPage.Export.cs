@@ -42,6 +42,7 @@ public sealed partial class WatermarkPage
         }
         catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException)
         {
+            MediaTools.Core.Logging.AppLog.Warn("水印", "计算导出路径失败 文件=" + row.Item.SourcePath, error);
             ExportPath.Text = error.Message;
         }
         ToolTipService.SetToolTip(SourcePath, SourcePath.Text);
@@ -93,6 +94,7 @@ public sealed partial class WatermarkPage
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
                     {
+                        MediaTools.Core.Logging.AppLog.Error("水印", "导出单张失败 文件=" + item.SourcePath, error);
                         Interlocked.CompareExchange(ref failing, item.SourcePath, null);
                         throw;
                     }
@@ -112,9 +114,14 @@ public sealed partial class WatermarkPage
             Shell?.ShowToast(Feedback.Text, ToastSeverity.Success);
             if (options.OpenOutputAfterExport) await OpenOutputAsync();
         }
-        catch (OperationCanceledException) { Feedback.Text = "已取消，未导出图片"; }
+        catch (OperationCanceledException error)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("水印", "导出被取消（非故障）", error);
+            Feedback.Text = "已取消，未导出图片";
+        }
         catch (Exception error)
         {
+            MediaTools.Core.Logging.AppLog.Error("水印", "批量导出内部故障 失败文件=" + (failing ?? "(未知)"), error);
             ready.FirstOrDefault(row => row.Item.SourcePath == failing)?.SetStatus(this, "失败", error.Message, true);
             Feedback.Text = "导出失败 · " + (failing == null ? error.Message : Path.GetFileName(failing));
             Warn(error.Message);
@@ -138,6 +145,10 @@ public sealed partial class WatermarkPage
             string folder = Queue.SelectedItem is WatermarkRow { Status: "已完成" } row ? Path.GetDirectoryName(row.Detail)! : _output;
             if (!Directory.Exists(folder) || !await Launcher.LaunchFolderPathAsync(folder)) Warn("无法打开输出目录。");
         }
-        catch (Exception error) { Warn(error.Message); }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("水印", "打开输出目录失败 folder=" + _output, error);
+            Warn(error.Message);
+        }
     }
 }

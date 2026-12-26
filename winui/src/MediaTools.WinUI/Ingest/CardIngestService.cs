@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.IO;
@@ -333,6 +334,7 @@ namespace MediaTools.WinUI.Ingest
         private sealed class SourceCardChangedException : IOException
         {
             public SourceCardChangedException(string message) : base(message) { }
+            public SourceCardChangedException(string message, Exception inner) : base(message, inner) { }
         }
         private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -418,12 +420,13 @@ namespace MediaTools.WinUI.Ingest
             catch (Exception error)
             {
                 string message = "源卡不在或源卡身份已经变化，请插回原卡继续，不能用另一张卡续本批。" + error.Message;
+                MediaTools.Core.Logging.AppLog.Error("收卡", "源卡身份校验失败 源=" + session.SourceRoot + " 类型=" + error.GetType().FullName, error);
                 if (sessionGate is not null)
                 {
                     lock (sessionGate) { session.SourceChanged = true; session.Error = message; }
                 }
                 else { session.SourceChanged = true; session.Error = message; }
-                throw new SourceCardChangedException(message);
+                throw new SourceCardChangedException(message, error);
             }
         }
 
@@ -544,14 +547,22 @@ namespace MediaTools.WinUI.Ingest
                 session.CopyFinished = true;
                 batch.MarkCopyFinished();
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException error)
             {
                 session.Cancelled = true;
                 session.CopyFinished = session.EnumerationComplete && session.Error.Length == 0
                     && session.Files.All(file => file.IsCopied);
                 if (session.CopyFinished) session.VerificationState = IngestVerificationState.Incomplete;
+                MediaTools.Core.Logging.AppLog.Warn("收卡", "批次被调用者主动取消（非内部故障） 源=" + session.SourceRoot, error);
             }
-            catch (Exception error) { session.Error = error.Message; }
+            catch (Exception error)
+            {
+                session.Error = error.Message;
+                if (error is SourceCardChangedException)
+                    MediaTools.Core.Logging.AppLog.Warn("收卡", "批次因源卡变化中止（非调用者取消） 源=" + session.SourceRoot + " 类型=" + error.GetType().FullName, error);
+                else
+                    MediaTools.Core.Logging.AppLog.Error("收卡", "批次内部故障（非调用者取消） 源=" + session.SourceRoot + " 类型=" + error.GetType().FullName, error);
+            }
             finally
             {
                 MarkUnfinished(session);
@@ -616,6 +627,7 @@ namespace MediaTools.WinUI.Ingest
             }
             using var parallelCts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             SourceCardChangedException? cardAbort = null;
+            Exception? workerFailure = null;
             var parallelOptions = new ParallelOptions
             {
                 MaxDegreeOfParallelism = concurrency,
@@ -634,12 +646,29 @@ namespace MediaTools.WinUI.Ingest
                         Interlocked.CompareExchange(ref cardAbort, error, null);
                         parallelCts.Cancel();
                     }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception error)
+                    {
+                        if (Interlocked.CompareExchange(ref workerFailure, error, null) is null)
+                        {
+                            MediaTools.Core.Logging.AppLog.Error("收卡", "并行 worker 内部故障（非调用者取消） 文件=" + entry.File.RelativePath, error);
+                            parallelCts.Cancel();
+                        }
+                    }
                 }).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (workerFailure is not null)
+            {
+                ExceptionDispatchInfo.Capture(workerFailure).Throw();
             }
             catch (OperationCanceledException) when (cardAbort is not null)
             {
                 throw cardAbort;
             }
+            if (workerFailure is not null) ExceptionDispatchInfo.Capture(workerFailure).Throw();
             if (cardAbort is not null) throw cardAbort;
         }
 
@@ -670,11 +699,16 @@ namespace MediaTools.WinUI.Ingest
                     await CopyOneAsync(session, file, session.Files.IndexOf(file) + 1, progress, cancellation).ConfigureAwait(false);
                     session.CopyFinished = session.EnumerationComplete && !session.Files.Any(item => item.State is IngestState.Pending or IngestState.Cancelled);
                 }
-                catch (OperationCanceledException) { session.Cancelled = true; }
+                catch (OperationCanceledException error)
+                {
+                    session.Cancelled = true;
+                    MediaTools.Core.Logging.AppLog.Warn("收卡", "补拷被调用者主动取消 文件=" + file.RelativePath, error);
+                }
                 catch (Exception error)
                 {
                     if (file.State != IngestState.Corrupt) file.State = IngestState.Failed;
                     file.Error = error.Message;
+                    MediaTools.Core.Logging.AppLog.Error("收卡", "补拷内部故障 文件=" + file.RelativePath + " 类型=" + error.GetType().FullName, error);
                 }
                 finally
                 {
@@ -824,22 +858,26 @@ namespace MediaTools.WinUI.Ingest
             {
                 session.VerificationState = IngestVerificationState.Incomplete;
                 session.VerificationError = "校验未完成：" + error.Message;
+                MediaTools.Core.Logging.AppLog.Warn("收卡", "校验因源卡变化中断", error);
             }
             catch (IOException error)
             {
                 session.VerificationState = IngestVerificationState.Incomplete;
                 session.VerificationError = "校验未完成：" + error.Message;
+                MediaTools.Core.Logging.AppLog.Error("收卡", "校验因 IO 故障中断 类型=" + error.GetType().FullName, error);
                 throw;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException error)
             {
                 session.VerificationState = IngestVerificationState.Incomplete;
                 session.VerificationError = "校验中断，下次会重新校验全批文件。";
+                MediaTools.Core.Logging.AppLog.Warn("收卡", "校验被调用者主动取消", error);
             }
             catch (Exception error)
             {
                 session.VerificationState = IngestVerificationState.Failed;
                 session.VerificationError = "校验未通过：" + error.Message;
+                MediaTools.Core.Logging.AppLog.Error("收卡", "校验内部故障 类型=" + error.GetType().FullName, error);
                 throw;
             }
             finally
@@ -1179,6 +1217,7 @@ namespace MediaTools.WinUI.Ingest
             {
                 file.State = IngestState.Cancelled;
                 file.Error = "用户取消，未发布正式文件。";
+                MediaTools.Core.Logging.AppLog.Info("收卡", "逐文件取消 文件=" + file.RelativePath + " 序号=" + index);
                 throw;
             }
             catch (SourceCardChangedException error)
@@ -1199,6 +1238,7 @@ namespace MediaTools.WinUI.Ingest
                 }
                 file.State = exists && (!replacing || differentTarget) ? IngestState.Conflict : IngestState.Failed;
                 file.Error = error.Message + file.Error;
+                MediaTools.Core.Logging.AppLog.Error("收卡", $"逐文件内部故障 文件={file.RelativePath} 序号={index} 状态={file.State} 目标={file.Destination} 类型={error.GetType().FullName}", error);
             }
             finally
             {
@@ -1512,7 +1552,11 @@ namespace MediaTools.WinUI.Ingest
                 RememberExtensionSortResults(session);
                 IngestFinalLocations.Refresh(session);
             }
-            catch (Exception error) { session.ManifestError = "整理结果关联失败：" + error.Message + "\n"; }
+            catch (Exception error)
+            {
+                session.ManifestError = "整理结果关联失败：" + error.Message + "\n";
+                MediaTools.Core.Logging.AppLog.Error("收卡", "清单整理结果关联失败", error);
+            }
             if (session.VerificationState is not (IngestVerificationState.Running or IngestVerificationState.Incomplete
                 or IngestVerificationState.Passed or IngestVerificationState.Failed or IngestVerificationState.Skipped))
                 session.VerificationState = IngestVerificationState.NotStarted;
@@ -1529,7 +1573,7 @@ namespace MediaTools.WinUI.Ingest
                     RequireIsolatedPath(directory);
                     CreateDestinationDirectory(directory);
                     bool update = session.OwnedManifestPaths.TryGetValue(directory, out string? existing);
-                    string path = existing ?? Path.Combine(directory, "收卡记录-" + session.Id + "-" + Guid.NewGuid().ToString("N") + ".json");
+                    string path = existing ?? Path.Combine(directory, "收卡记录-" + session.Id + ".json");
                     EnsureNoLinks(path);
                     var manifest = new
                     {
@@ -1564,7 +1608,11 @@ namespace MediaTools.WinUI.Ingest
                     session.OwnedManifestPaths[directory] = path;
                     session.ManifestPaths.Add(path);
                 }
-                catch (Exception error) { session.ManifestError += directory + "：清单保存失败：" + error.Message + "\n"; }
+                catch (Exception error)
+                {
+                    session.ManifestError += directory + "：清单保存失败：" + error.Message + "\n";
+                    MediaTools.Core.Logging.AppLog.Error("收卡", "清单保存失败 目录=" + directory + " 类型=" + error.GetType().FullName, error);
+                }
                 finally
                 {
                     if (stagedIdentity.Length > 0)

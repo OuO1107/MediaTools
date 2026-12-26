@@ -218,8 +218,9 @@ internal static partial class BugBatchABackendSelfTest
 
     private static async Task<int> SelfTestAsync(string[] args)
     {
-        string testRoot = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "bugbatch-a-selftest-" + Guid.NewGuid().ToString("N")));
+        string testParent = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT") ?? string.Empty;
+        if (testParent.Length == 0) testParent = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string testRoot = Path.GetFullPath(Path.Combine(testParent, "bugbatch-a-selftest-" + Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(testRoot);
         Environment.SetEnvironmentVariable("MEDIATOOLS_TEST_ROOT", testRoot);
         Environment.SetEnvironmentVariable("MEDIATOOLS_SORTER_STATE", Path.Combine(testRoot, "sorter-state"));
@@ -437,6 +438,16 @@ internal static partial class BugBatchABackendSelfTest
         IngestSession session = await service.StartAsync(source, service.GetDestination(clock), _ => { }, CancellationToken.None,
             options: new IngestOptions(CopyAndSort: false)).ConfigureAwait(false);
         string destination = service.GetDestination(clock);
+        if (!(session.AllCopied && session.Files.Count == 2 && session.SkippedSystem == 1
+            && !session.Files.Any(file => file.RelativePath.Equals(".nomedia", StringComparison.OrdinalIgnoreCase))
+            && !File.Exists(Path.Combine(destination, ".nomedia"))
+            && File.Exists(Path.Combine(destination, "diag-large.bin")) && File.Exists(Path.Combine(destination, "diag-small.bin"))))
+            Console.WriteLine("DIAG Diag " + JsonSerializer.Serialize(new
+            {
+                session.Error, session.ManifestError, session.SkippedSystem, session.Files.Count, session.AllCopied,
+                destination,
+                Files = session.Files.Select(file => new { file.RelativePath, file.State, file.Error, file.Destination, file.SourceSize, exists = File.Exists(file.Destination) })
+            }));
         Check(session.AllCopied && session.Files.Count == 2 && session.SkippedSystem == 1
             && !session.Files.Any(file => file.RelativePath.Equals(".nomedia", StringComparison.OrdinalIgnoreCase))
             && !File.Exists(Path.Combine(destination, ".nomedia"))

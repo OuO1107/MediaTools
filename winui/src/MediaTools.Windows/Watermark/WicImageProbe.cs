@@ -19,6 +19,27 @@ public static class WicImageProbe
         return ((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
     }
 
+    /// <summary>用 WIC 在本进程内生成限定边长的缩略图，不依赖 WinRT StorageFile/系统缩略图服务。</summary>
+    public static async Task<SoftwareBitmap> ReadThumbnailAsync(string path, int maxEdge, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (maxEdge <= 0) throw new ArgumentOutOfRangeException(nameof(maxEdge));
+        using var stream = Open(path);
+        var decoder = await DecodeAsync(stream, Path.GetExtension(path), token);
+        token.ThrowIfCancellationRequested();
+        double scale = Math.Min(1.0, maxEdge / (double)Math.Max(1, Math.Max(decoder.PixelWidth, decoder.PixelHeight)));
+        var transform = new BitmapTransform
+        {
+            ScaledWidth = (uint)Math.Max(1, Math.Round(decoder.PixelWidth * scale)),
+            ScaledHeight = (uint)Math.Max(1, Math.Round(decoder.PixelHeight * scale)),
+            InterpolationMode = BitmapInterpolationMode.Fant
+        };
+        var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
+        token.ThrowIfCancellationRequested();
+        return bitmap;
+    }
+
     public static async Task<(int Width, int Height)> ValidatePngAsync(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

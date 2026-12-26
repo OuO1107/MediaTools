@@ -294,6 +294,7 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         }
         catch (Exception ex)
         {
+            MediaTools.Core.Logging.AppLog.Error("格式转换", "读取拖入文件失败", ex);
             Shell?.ShowToast("读取拖入文件失败：" + ex.Message, ToastSeverity.Error);
         }
         finally
@@ -333,6 +334,7 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         }
         catch (Exception ex)
         {
+            MediaTools.Core.Logging.AppLog.Error("格式转换", "选择文件失败", ex);
             Shell?.ShowToast("选择文件失败：" + ex.Message, ToastSeverity.Error);
         }
     }
@@ -349,6 +351,7 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         }
         catch (Exception ex)
         {
+            MediaTools.Core.Logging.AppLog.Error("格式转换", "选择文件夹失败", ex);
             Shell?.ShowToast("选择文件夹失败：" + ex.Message, ToastSeverity.Error);
         }
     }
@@ -518,6 +521,7 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         }
         catch (Exception ex)
         {
+            MediaTools.Core.Logging.AppLog.Error("格式转换", "选择输出目录失败", ex);
             Shell?.ShowToast("选择输出目录失败：" + ex.Message, ToastSeverity.Error);
         }
     }
@@ -791,6 +795,7 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         catch (Exception ex)
         {
             _isRunning = false;
+            MediaTools.Core.Logging.AppLog.Error("格式转换", "启动转换任务失败", ex);
             Shell?.ShowToast(ex.Message, ToastSeverity.Warning);
             return;
         }

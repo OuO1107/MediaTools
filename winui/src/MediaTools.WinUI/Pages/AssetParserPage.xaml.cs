@@ -318,7 +318,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException)
         {
-            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "自动读取剪贴板链接失败：" + error.Message);
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "自动读取剪贴板链接失败：" + error.Message, error);
         }
     }
 
@@ -469,7 +469,10 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
                 }
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (OperationCanceledException error) when (cancellationToken.IsCancellationRequested)
+        {
+            global::MediaTools.Core.Logging.AppLog.Info("AssetParser", "解析任务被调用者主动取消（非故障）：" + error.Message);
+        }
         finally
         {
             if (generation == _parseGeneration)
@@ -837,8 +840,9 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             await File.WriteAllTextAsync(path, _currentEntry.Text, new System.Text.UTF8Encoding(false));
             Shell?.ShowToast("文案已保存：" + Path.GetFileName(path));
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            global::MediaTools.Core.Logging.AppLog.Error("AssetParser", "保存解析文案失败", error);
             ShowFeedback("文案保存失败，请检查下载目录权限。", InfoBarSeverity.Error);
         }
     }
@@ -935,7 +939,11 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             }
             UpdateHistorySummary();
         }
-        catch (Exception) { ShowFeedback("刷新解析历史失败。", InfoBarSeverity.Warning); }
+        catch (Exception error)
+        {
+            global::MediaTools.Core.Logging.AppLog.Error("AssetParser", "刷新解析历史失败", error);
+            ShowFeedback("刷新解析历史失败。", InfoBarSeverity.Warning);
+        }
     }
 
     private static string? GetHistoryId(object sender) => (sender as FrameworkElement)?.Tag as string;
@@ -1001,7 +1009,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             group.ClearThumbnailDimensions();
             group.ThumbnailStatus = "封面加载失败：地址不可用";
             if (group.TryMarkThumbnailFailureLogged())
-                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"缩略图加载失败，资源ID={group.SelectedVariant.Id}，HRESULT=0x{error.HResult:X8}。");
+                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"缩略图加载失败，资源ID={group.SelectedVariant.Id}，HRESULT=0x{error.HResult:X8}。", error);
             ShowThumbnailPlaceholder(image, group.TypeGlyph, group.ThumbnailStatus);
         }
     }
@@ -1239,7 +1247,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
 
     private static void LogParseFailure(string category, Exception error)
         => global::MediaTools.Core.Logging.AppLog.Warn("AssetParser",
-            $"解析失败，类别={category}，异常={error.GetType().Name}，HRESULT=0x{error.HResult:X8}。");
+            $"解析失败，类别={category}，异常={error.GetType().Name}，HRESULT=0x{error.HResult:X8}。", error);
 
     private static void ShowThumbnailPlaceholder(Image image, string glyph, string message, bool collapsed = false)
     {

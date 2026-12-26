@@ -46,6 +46,32 @@ internal static partial class BugBatchABackendSelfTest
         Console.OutputEncoding = Encoding.UTF8;
         if (args.Length > 0 && args[0] == "selftest")
             return SelfTestAsync(args).GetAwaiter().GetResult();
+        if (args.Length > 0 && args[0] == "crash-selftest")
+        {
+            MediaTools.Core.Logging.AppLog.InstallUnhandledHooks();
+            MediaTools.Core.Logging.AppLog.Info("自测", "崩溃钩子自测开始（随后触发主线程未处理异常）");
+            Console.WriteLine("CRASH_SELFTEST_BEGIN version=" + MediaTools.Core.Logging.AppLog.Version
+                + " log=" + MediaTools.Core.Logging.AppLog.ActiveLogPath);
+            Console.Out.Flush();
+            throw new InvalidOperationException("崩溃钩子自测：主线程未处理异常（预期进程崩溃）");
+        }
+        if (args.Length > 0 && args[0] == "ingest-failure-selftest")
+            return IngestFailureSelfTestAsync().GetAwaiter().GetResult();
+        if (args.Length > 0 && args[0] == "task-crash-selftest")
+        {
+            MediaTools.Core.Logging.AppLog.InstallUnhandledHooks();
+            MediaTools.Core.Logging.AppLog.Info("自测", "任务未观察异常钩子自测开始");
+            _ = Task.Run(() => throw new InvalidOperationException("崩溃钩子自测：TaskScheduler 未观察任务异常"));
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                Thread.Sleep(50);
+            }
+            MediaTools.Core.Logging.AppLog.Flush();
+            Console.WriteLine("TASK_CRASH_SELFTEST_DONE log=" + MediaTools.Core.Logging.AppLog.ActiveLogPath);
+            return 0;
+        }
         if (args.Length > 0 && args[0] == "report-path-probe")
         {
             Console.WriteLine(SorterReportPaths.Today);
@@ -86,6 +112,36 @@ internal static partial class BugBatchABackendSelfTest
         }
         Console.Error.WriteLine("用法：benchmark-scan <root> <model> <ffmpeg> <ffprobe> <workers> <runs> <output.json>");
         return 2;
+    }
+
+    private static async Task<int> IngestFailureSelfTestAsync()
+    {
+        string root = MediaTools.Core.AppPaths.TestRoot;
+        if (string.IsNullOrEmpty(root))
+        {
+            Console.Error.WriteLine("ingest-failure-selftest 需要 MEDIATOOLS_TEST_ROOT。");
+            return 2;
+        }
+        Directory.CreateDirectory(root);
+        string present = Path.Combine(root, "present-source");
+        Directory.CreateDirectory(present);
+        File.WriteAllBytes(Path.Combine(present, "sample.bin"), new byte[1024]);
+        string destinationRoot = Path.Combine(root, "dest");
+        string dataRoot = Path.Combine(root, "data");
+        Directory.CreateDirectory(destinationRoot);
+        Directory.CreateDirectory(dataRoot);
+        var clock = new DateTimeOffset(2026, 12, 26, 8, 0, 0, TimeSpan.FromHours(8));
+        var service = new CardIngestService(destinationRoot, () => clock, _ => "card-selftest", dataDirectory: dataRoot)
+        {
+            LargeFileParallelism = 2
+        };
+        string missingSource = Path.Combine(root, "源目录不存在-" + new string('长', 100));
+        IngestSession session = await service.StartAsync(missingSource, service.GetDestination(clock), _ => { },
+            CancellationToken.None, options: new IngestOptions(CopyAndSort: false)).ConfigureAwait(false);
+        MediaTools.Core.Logging.AppLog.Flush();
+        Console.WriteLine("INGEST_FAILURE_SELFTEST error=" + session.Error + " manifest=" + session.ManifestError
+            + " log=" + MediaTools.Core.Logging.AppLog.ActiveLogPath);
+        return session.Error.Length > 0 ? 0 : 1;
     }
 
     private static int MakeIngestFixture(string[] args)
