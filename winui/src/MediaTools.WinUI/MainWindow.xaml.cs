@@ -237,6 +237,11 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 && CenterNavCapsule.Background is AcrylicBrush
                 && WindowCaptionCapsule.Background is AcrylicBrush,
                 "顶栏左中右三段胶囊均为半透明毛玻璃 AcrylicBrush");
+            Require(TitleLeftGroup.Children.Count == 1 && ReferenceEquals(TitleLeftGroup.Children[0], BrandCapsule),
+                "顶栏左侧仅保留 MediaTools 品牌药丸，无页名药丸");
+            var (dockCollapsedOk, dockExpandedOk, dockRestoredOk, dockCollapsedW, dockExpandedW) = VerifyTopNavHoverExpandForTest();
+            Require(dockCollapsedOk && dockExpandedOk && dockRestoredOk,
+                $"顶部图标坞悬停平滑展开验收：常态={dockCollapsedW:0.#}px 展开={dockExpandedW:0.#}px 收起复位={dockRestoredOk}");
 
             int totalExpanders = 0;
             foreach (string pageKey in StudioPages.Order)
@@ -300,9 +305,33 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 Log($"SHOT: {fileName} ({bmp.PixelWidth}x{bmp.PixelHeight})");
             }
 
-            // 1) 浅色：首页 + 收卡台（展开 Expander）+ 设置页滚动透顶栏
+            // 1) 浅色：首页（含悬停展开态留证）+ 媒体解析（自动模式四项勾选与底部历史）+ 设置页顶部（缩略图缓存大小与一键清理）+ 滚动透顶栏
             NavigateTo("home");
             await SaveShotAsync("01-home-light.png");
+            SetTopNavHoveredForTest(3);
+            await SaveShotAsync("01b-topnav-hover-light.png");
+            ResetTopNavHoverState();
+
+            NavigateTo("assetparser");
+            await System.Threading.Tasks.Task.Delay(260);
+            if (ContentFrame.Content is FrameworkElement apRoot)
+            {
+                Require(apRoot.FindName("InlineHistoryCard") is Border { Visibility: Visibility.Visible }
+                    && apRoot.FindName("InlineHistoryScroll") is ScrollViewer,
+                    "媒体解析页底部存在可见的内滚动历史区 InlineHistoryCard");
+                if (apRoot.FindName("ModeAutoButton") is ToggleButton autoBtn && autoBtn.IsChecked != true)
+                {
+                    var peer = new ToggleButtonAutomationPeer(autoBtn);
+                    peer.Toggle();
+                    await System.Threading.Tasks.Task.Delay(120);
+                }
+                Require(apRoot.FindName("AutoDownloadAudioCheck") is CheckBox
+                    && apRoot.FindName("AutoDownloadVideoCheck") is CheckBox
+                    && apRoot.FindName("AutoDownloadImageCheck") is CheckBox
+                    && apRoot.FindName("AutoDownloadTextCheck") is CheckBox,
+                    "媒体解析页包含音频/视频/图片/文案四项自动下载勾选框");
+            }
+            await SaveShotAsync("02a-assetparser-light.png");
 
             NavigateTo("ingest");
             await System.Threading.Tasks.Task.Delay(180);
@@ -311,7 +340,8 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             await SaveShotAsync("02-ingest-expander-light.png");
 
             NavigateTo("settings");
-            await System.Threading.Tasks.Task.Delay(220);
+            await System.Threading.Tasks.Task.Delay(260);
+            await SaveShotAsync("03a-settings-top-light.png");
             if (ContentFrame.Content is FrameworkElement setRoot && setRoot.FindName("SettingsScroll") is ScrollViewer setScroll)
                 setScroll.ChangeView(null, 240, null, true);
             await SaveShotAsync("03-settings-scroll-light.png");
@@ -344,6 +374,10 @@ public sealed partial class MainWindow : Window, IStudioShellHost
 
                     NavigateTo("home");
                     await SaveShotAsync("05-home-dark.png");
+
+                    NavigateTo("assetparser");
+                    await System.Threading.Tasks.Task.Delay(220);
+                    await SaveShotAsync("05b-assetparser-dark.png");
 
                     NavigateTo("settings");
                     await System.Threading.Tasks.Task.Delay(220);
@@ -524,9 +558,9 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private void SyncNavigation(string page, bool clearBackStack = true)
     {
         _currentPage = page;
-        BreadcrumbText.Text = StudioPages.Title(page);
         foreach (var button in RailButtons) button.IsChecked = (string)button.Tag == page;
         foreach (var button in TopNavButtons) button.IsChecked = (string)button.Tag == page;
+        SyncTopNavActivePill(page, animate: _loaded);
         MoveNavIndicator(page, animate: _loaded);
         UpdateSettingsButtonVisual();
         ClearBackStackSafely(defer: !clearBackStack || _navigating || _recoveringNavigation);
@@ -722,7 +756,6 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     {
         Navigation.DisplayMode = _narrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
         Navigation.IsPaneOpen = _sidebarOpen;
-        BreadcrumbGroup.Visibility = _sidebarOpen && ShellRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
         UpdateTitleBarCentering();
         MoveNavIndicator(_currentPage, animate: false);
         UpdateTitleBarRegions();
@@ -732,22 +765,24 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     {
         if (CenterNavCapsule is null || AppTitleBar is null || TitleLeftGroup is null || TitleActions is null) return;
         double barWidth = AppTitleBar.ActualWidth > 0 ? AppTitleBar.ActualWidth : Math.Max(0, ShellRoot.ActualWidth - 32);
-        double navWidth = CenterNavCapsule.ActualWidth > 0
-            ? CenterNavCapsule.ActualWidth
-            : (CenterNavCapsule.DesiredSize.Width > 0 ? CenterNavCapsule.DesiredSize.Width : TitleBarLayoutCalculator.DefaultCenterNavWidth);
+        double collapsedNavWidth = GetTopNavCollapsedCapsuleWidth();
         double leftWidth = TitleLeftGroup.ActualWidth > 0 ? TitleLeftGroup.ActualWidth : TitleBarLayoutCalculator.DefaultLeftGroupWidth;
         double rightWidth = TitleActions.ActualWidth > 0
             ? TitleActions.ActualWidth
             : (BackgroundTaskButton.Visibility == Visibility.Visible ? 380 : TitleBarLayoutCalculator.DefaultRightActionsWidth);
 
+        double availableDockBudget = Math.Max(0, barWidth - leftWidth - rightWidth - TitleBarLayoutCalculator.SideClearance * 2 - 10);
+        UpdateTopNavDockMaxWidth(availableDockBudget);
+
         TitleBarCenterNavLayout layout = TitleBarLayoutCalculator.ComputeCenterNavLayout(
-            barWidth, leftWidth, navWidth, rightWidth, _sidebarOpen);
+            barWidth, leftWidth, collapsedNavWidth, rightWidth, _sidebarOpen);
 
         Visibility targetVisibility = layout.ShowTopNav ? Visibility.Visible : Visibility.Collapsed;
         bool layoutChanged = false;
         if (CenterNavCapsule.Visibility != targetVisibility)
         {
             CenterNavCapsule.Visibility = targetVisibility;
+            if (targetVisibility == Visibility.Collapsed) ResetTopNavHoverState();
             layoutChanged = true;
         }
         if (Grid.GetColumn(CenterNavCapsule) != layout.TargetColumn)
@@ -1099,6 +1134,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _isClosed = true;
+        DisposeTopNavDockVisuals();
         Host.Settings.DeferredSaveFailed -= OnPreferenceSaveFailed;
         AccentResources.ResourcesChanged -= OnShellAccentResourcesChanged;
         _shellTimer.Stop(); _appearanceTimer.Stop(); _saveTimer.Stop(); _toastTimer.Stop(); _renderWarmupTimer.Stop(); _toasts.Clear();

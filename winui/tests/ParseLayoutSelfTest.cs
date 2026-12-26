@@ -18,6 +18,7 @@ public static class ParseLayoutSelfTest
             TestDefaultAndExtremeAspectRatios();
             TestWrapLayout();
             TestResultGroupDimensionsState();
+            TestAutoDownloadMultiSelectFiltering();
             TestXamlAndCodeBehindInvariants(repoRoot);
             Console.WriteLine($"PASS ParseLayoutSelfTest: {_checks} assertions; {DateTimeOffset.Now:o}");
             return 0;
@@ -177,13 +178,47 @@ public static class ParseLayoutSelfTest
         Check(!group.HasMeasuredCoverAspect && group.CardWidth == 210d && group.CoverHeight == 192d, "ClearThumbnailDimensions 回退 1:1 默认");
     }
 
+    private static void TestAutoDownloadMultiSelectFiltering()
+    {
+        var entry = new ParserHistoryEntry
+        {
+            Id = "auto-multi-1",
+            Title = "全类型素材",
+            Text = "这是一段示例文案",
+            MediaItems = new List<ParserMediaItem>
+            {
+                new() { GroupKey = "videos:0", Type = "视频", Quality = "1080p", Url = "https://media.example.invalid/v1080.mp4" },
+                new() { GroupKey = "videos:0", Type = "视频", Quality = "720p", Url = "https://media.example.invalid/v720.mp4" },
+                new() { GroupKey = "images:0", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/p1.jpg" },
+                new() { GroupKey = "audios:0", Type = "音频", Quality = "320k", Url = "https://media.example.invalid/a1.mp3" }
+            }
+        };
+        List<ParserResultGroup> groups = AssetParserQueueCoordinator.BuildResultGroups(entry);
+
+        var onlyAudioAndText = new ParserAppOptions { AutoDownloadAudio = true, AutoDownloadVideo = false, AutoDownloadImage = false, AutoDownloadText = true };
+        ParserMediaItem[] selected1 = AssetParserQueueCoordinator.SelectAutoDownloadItems(groups, onlyAudioAndText);
+        Check(selected1.Length == 1 && selected1[0].Type == "音频" && AssetParserQueueCoordinator.ShouldAutoSaveText(entry, onlyAudioAndText),
+            "仅勾选音频+文案时只自动下载音频并保存文案");
+
+        var onlyVideoAndImage = new ParserAppOptions { AutoDownloadAudio = false, AutoDownloadVideo = true, AutoDownloadImage = true, AutoDownloadText = false };
+        ParserMediaItem[] selected2 = AssetParserQueueCoordinator.SelectAutoDownloadItems(groups, onlyVideoAndImage);
+        Check(selected2.Length == 2 && selected2[0].Quality == "1080p" && selected2[1].Type == "图片" && !AssetParserQueueCoordinator.ShouldAutoSaveText(entry, onlyVideoAndImage),
+            "勾选视频+图片时自动下最高画质视频与图片、不保存文案");
+
+        var noneChecked = new ParserAppOptions { AutoDownloadAudio = false, AutoDownloadVideo = false, AutoDownloadImage = false, AutoDownloadText = false };
+        ParserMediaItem[] selected3 = AssetParserQueueCoordinator.SelectAutoDownloadItems(groups, noneChecked);
+        Check(selected3.Length == 0 && !AssetParserQueueCoordinator.ShouldAutoSaveText(entry, noneChecked),
+            "四项全不勾时不触发任何自动下载");
+    }
+
     private static void TestXamlAndCodeBehindInvariants(string repoRoot)
     {
         string xaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/AssetParserPage.xaml"));
         string cs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/AssetParserPage.xaml.cs"));
+        string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.118</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.118");
+        Check(props.Contains("<VersionPrefix>1.0.119</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.119");
         Check(!xaml.Contains("Height=\"116\"", StringComparison.Ordinal), "已移除写死横版封面高度 116");
         Check(!xaml.Contains("UniformToFill", StringComparison.Ordinal), "已移除裁切封面的 UniformToFill");
         Check(xaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal), "封面图片使用 Stretch=Uniform 完整显示不裁切");
@@ -204,6 +239,25 @@ public static class ParseLayoutSelfTest
             && xaml.Contains("AutomationId=\"ParserSourceFlyparse\"", StringComparison.Ordinal)
             && cs.Contains("ParseVideoCliClient", StringComparison.Ordinal),
             "解析页保留 parse-video / flyparse 显式解析源选择与本地引擎调用");
+        Check(xaml.Contains("AutomationId=\"ParserAutoAudio\"", StringComparison.Ordinal)
+            && xaml.Contains("AutomationId=\"ParserAutoVideo\"", StringComparison.Ordinal)
+            && xaml.Contains("AutomationId=\"ParserAutoImage\"", StringComparison.Ordinal)
+            && xaml.Contains("AutomationId=\"ParserAutoText\"", StringComparison.Ordinal),
+            "自动模式包含音频/视频/图片/文案四项多选");
+        Check(xaml.Contains("x:Name=\"InlineHistoryCard\"", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"InlineHistoryScroll\"", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"InlineHistoryList\"", StringComparison.Ordinal)
+            && xaml.Contains("ParserInlineHistoryItemTemplate", StringComparison.Ordinal),
+            "解析页底部空区嵌入内滚动解析历史控件并带缩略图模板");
+        int drawerTemplateEnd = xaml.IndexOf("ParserResultCardTemplate", StringComparison.Ordinal);
+        string historyTemplates = drawerTemplateEnd > 0 ? xaml[..drawerTemplateEnd] : xaml;
+        Check(!historyTemplates.Contains("StudioGhostButtonStyle", StringComparison.Ordinal)
+            && historyTemplates.Contains("StudioCompactButtonStyle", StringComparison.Ordinal)
+            && historyTemplates.Contains("StudioCompactDangerButtonStyle", StringComparison.Ordinal),
+            "历史条目「重解析/重下载/删除」全部改用统一正经按钮样式，不再使用无边框幽灵按钮");
+        Check(settingsXaml.Contains("SettingsParserThumbCacheStatus", StringComparison.Ordinal)
+            && settingsXaml.Contains("SettingsClearParserThumbCache", StringComparison.Ordinal),
+            "设置页提供解析历史缩略图缓存大小查看与一键清理按钮");
     }
 
     private static string FindRepoRoot()

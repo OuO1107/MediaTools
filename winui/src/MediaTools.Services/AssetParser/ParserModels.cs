@@ -21,6 +21,123 @@ public sealed class ParserAppOptions
     public string DownloadMode { get; set; } = "manual";
     public string ParseSource { get; set; } = ParserSource.Default;
     public bool OpenFolderAfterDownload { get; set; }
+    public bool AutoDownloadAudio { get; set; } = true;
+    public bool AutoDownloadVideo { get; set; } = true;
+    public bool AutoDownloadImage { get; set; } = true;
+    public bool AutoDownloadText { get; set; }
+
+    [JsonIgnore]
+    public bool HasAnyAutoDownloadTarget => AutoDownloadAudio || AutoDownloadVideo || AutoDownloadImage || AutoDownloadText;
+
+    public string FormatAutoTargetsSummary()
+    {
+        var names = new List<string>(4);
+        if (AutoDownloadAudio) names.Add("音频");
+        if (AutoDownloadVideo) names.Add("视频");
+        if (AutoDownloadImage) names.Add("图片");
+        if (AutoDownloadText) names.Add("文案");
+        return names.Count == 0 ? "未勾选" : string.Join(" · ", names);
+    }
+}
+
+public enum ParserHistoryOrientation
+{
+    None,
+    Landscape,
+    Portrait,
+    Square
+}
+
+public readonly record struct ParserHistoryLayoutMetrics(
+    ParserHistoryOrientation Orientation,
+    double InlineCardWidth,
+    double InlineThumbWidth,
+    double InlineThumbHeight,
+    int InlineTitleMaxLines,
+    bool DrawerThumbOnTop,
+    double DrawerThumbWidth,
+    double DrawerThumbHeight)
+{
+    public string OrientationLabel => Orientation switch
+    {
+        ParserHistoryOrientation.Landscape => "横版",
+        ParserHistoryOrientation.Portrait => "竖版",
+        ParserHistoryOrientation.Square => "方版",
+        _ => string.Empty
+    };
+}
+
+public static class ParserHistoryThumbnailLayout
+{
+    public const double LandscapeThreshold = 1.15d;
+    public const double PortraitThreshold = 0.85d;
+
+    public static ParserHistoryLayoutMetrics Compute(int pixelWidth, int pixelHeight, bool hasThumbnail)
+    {
+        if (!hasThumbnail || pixelWidth <= 0 || pixelHeight <= 0)
+        {
+            return new ParserHistoryLayoutMetrics(
+                ParserHistoryOrientation.None,
+                InlineCardWidth: 312d,
+                InlineThumbWidth: 68d,
+                InlineThumbHeight: 68d,
+                InlineTitleMaxLines: 1,
+                DrawerThumbOnTop: false,
+                DrawerThumbWidth: 64d,
+                DrawerThumbHeight: 64d);
+        }
+
+        double ratio = (double)pixelWidth / pixelHeight;
+        if (ratio >= LandscapeThreshold)
+        {
+            // 横版：贴合 16:9 / 4:3 / 21:9 比例的宽幅缩略图，不裁切；抽屉窄栏改顶部横幅排版
+            double inlineHeight = 86d;
+            double inlineWidth = Math.Clamp(Math.Round(inlineHeight * ratio), 116d, 156d);
+            if (inlineWidth / ratio < 68d)
+                inlineHeight = Math.Max(68d, Math.Round(inlineWidth / ratio));
+            double inlineCardWidth = Math.Clamp(inlineWidth + 236d, 352d, 396d);
+            double drawerHeight = Math.Clamp(Math.Round(268d / ratio), 108d, 164d);
+            return new ParserHistoryLayoutMetrics(
+                ParserHistoryOrientation.Landscape,
+                InlineCardWidth: inlineCardWidth,
+                InlineThumbWidth: inlineWidth,
+                InlineThumbHeight: inlineHeight,
+                InlineTitleMaxLines: 1,
+                DrawerThumbOnTop: true,
+                DrawerThumbWidth: 268d,
+                DrawerThumbHeight: drawerHeight);
+        }
+
+        if (ratio <= PortraitThreshold)
+        {
+            // 竖版：修长竖画幅缩略图，右侧保留两行标题与三钮空间，不硬塞进横框缩成细条
+            double inlineHeight = 118d;
+            double inlineWidth = Math.Clamp(Math.Round(inlineHeight * ratio), 64d, 90d);
+            double inlineCardWidth = Math.Clamp(inlineWidth + 244d, 312d, 340d);
+            double drawerHeight = 108d;
+            double drawerWidth = Math.Clamp(Math.Round(drawerHeight * ratio), 58d, 78d);
+            return new ParserHistoryLayoutMetrics(
+                ParserHistoryOrientation.Portrait,
+                InlineCardWidth: inlineCardWidth,
+                InlineThumbWidth: inlineWidth,
+                InlineThumbHeight: inlineHeight,
+                InlineTitleMaxLines: 2,
+                DrawerThumbOnTop: false,
+                DrawerThumbWidth: drawerWidth,
+                DrawerThumbHeight: drawerHeight);
+        }
+
+        // 方版（1:1 附近）
+        return new ParserHistoryLayoutMetrics(
+            ParserHistoryOrientation.Square,
+            InlineCardWidth: 332d,
+            InlineThumbWidth: 92d,
+            InlineThumbHeight: 92d,
+            InlineTitleMaxLines: 1,
+            DrawerThumbOnTop: false,
+            DrawerThumbWidth: 72d,
+            DrawerThumbHeight: 72d);
+    }
 }
 
 public sealed class ParserLocalData
@@ -38,6 +155,11 @@ public sealed class ParserHistoryEntry : INotifyPropertyChanged
     private string _summary = string.Empty;
     private string _downloadStatus = string.Empty;
     private string _localPath = string.Empty;
+    private string _thumbnailUrl = string.Empty;
+    private string _thumbnailCacheFile = string.Empty;
+    private int _thumbnailPixelWidth;
+    private int _thumbnailPixelHeight;
+    private bool _hasDisplayThumbnail;
     private List<ParserMediaItem> _mediaItems = new();
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -83,6 +205,26 @@ public sealed class ParserHistoryEntry : INotifyPropertyChanged
         get => _localPath;
         set => Set(ref _localPath, value ?? string.Empty);
     }
+    public string ThumbnailUrl
+    {
+        get => _thumbnailUrl;
+        set => SetThumbnailProperty(ref _thumbnailUrl, value ?? string.Empty);
+    }
+    public string ThumbnailCacheFile
+    {
+        get => _thumbnailCacheFile;
+        set => SetThumbnailProperty(ref _thumbnailCacheFile, value ?? string.Empty);
+    }
+    public int ThumbnailPixelWidth
+    {
+        get => _thumbnailPixelWidth;
+        set => SetThumbnailDimension(ref _thumbnailPixelWidth, Math.Max(0, value));
+    }
+    public int ThumbnailPixelHeight
+    {
+        get => _thumbnailPixelHeight;
+        set => SetThumbnailDimension(ref _thumbnailPixelHeight, Math.Max(0, value));
+    }
     public List<ParserMediaItem> MediaItems
     {
         get => _mediaItems;
@@ -92,7 +234,105 @@ public sealed class ParserHistoryEntry : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(MediaCountDisplay));
             OnPropertyChanged(nameof(HistorySummaryDisplay));
+            OnPropertyChanged(nameof(PrimaryTypeGlyph));
         }
+    }
+
+    [JsonIgnore]
+    public bool HasDisplayThumbnail
+    {
+        get => _hasDisplayThumbnail;
+        set
+        {
+            if (_hasDisplayThumbnail == value) return;
+            _hasDisplayThumbnail = value;
+            NotifyThumbnailLayoutChanged();
+        }
+    }
+
+    [JsonIgnore]
+    public ParserHistoryLayoutMetrics ThumbnailLayout
+        => ParserHistoryThumbnailLayout.Compute(_thumbnailPixelWidth, _thumbnailPixelHeight, _hasDisplayThumbnail);
+
+    [JsonIgnore]
+    public double InlineCardWidth => ThumbnailLayout.InlineCardWidth;
+
+    [JsonIgnore]
+    public double InlineThumbWidth => ThumbnailLayout.InlineThumbWidth;
+
+    [JsonIgnore]
+    public double InlineThumbHeight => ThumbnailLayout.InlineThumbHeight;
+
+    [JsonIgnore]
+    public int InlineTitleMaxLines => ThumbnailLayout.InlineTitleMaxLines;
+
+    [JsonIgnore]
+    public bool DrawerThumbOnTop => ThumbnailLayout.DrawerThumbOnTop;
+
+    [JsonIgnore]
+    public double DrawerThumbWidth => ThumbnailLayout.DrawerThumbWidth;
+
+    [JsonIgnore]
+    public double DrawerThumbHeight => ThumbnailLayout.DrawerThumbHeight;
+
+    [JsonIgnore]
+    public string OrientationLabel => ThumbnailLayout.OrientationLabel;
+
+    [JsonIgnore]
+    public string PrimaryTypeGlyph
+    {
+        get
+        {
+            if (MediaItems.Any(item => string.Equals(item.Type, "视频", StringComparison.Ordinal))) return "\uE714";
+            if (MediaItems.Any(item => string.Equals(item.Type, "图片", StringComparison.Ordinal))) return "\uEB9F";
+            if (MediaItems.Any(item => string.Equals(item.Type, "音频", StringComparison.Ordinal))) return "\uE8D6";
+            return !string.IsNullOrWhiteSpace(Text) ? "\uE8A5" : "\uE81C";
+        }
+    }
+
+    public void UpdateThumbnailMetadata(string? coverUrl, string? cacheFile, int pixelWidth, int pixelHeight, bool hasDisplayThumbnail)
+    {
+        bool changed = false;
+        string normalizedUrl = coverUrl?.Trim() ?? string.Empty;
+        string normalizedFile = cacheFile?.Trim() ?? string.Empty;
+        int w = Math.Max(0, pixelWidth);
+        int h = Math.Max(0, pixelHeight);
+        if (!string.Equals(_thumbnailUrl, normalizedUrl, StringComparison.Ordinal)) { _thumbnailUrl = normalizedUrl; changed = true; OnPropertyChanged(nameof(ThumbnailUrl)); }
+        if (!string.Equals(_thumbnailCacheFile, normalizedFile, StringComparison.Ordinal)) { _thumbnailCacheFile = normalizedFile; changed = true; OnPropertyChanged(nameof(ThumbnailCacheFile)); }
+        if (_thumbnailPixelWidth != w) { _thumbnailPixelWidth = w; changed = true; OnPropertyChanged(nameof(ThumbnailPixelWidth)); }
+        if (_thumbnailPixelHeight != h) { _thumbnailPixelHeight = h; changed = true; OnPropertyChanged(nameof(ThumbnailPixelHeight)); }
+        if (_hasDisplayThumbnail != hasDisplayThumbnail) { _hasDisplayThumbnail = hasDisplayThumbnail; changed = true; }
+        if (changed) NotifyThumbnailLayoutChanged();
+    }
+
+    private void SetThumbnailProperty(ref string field, string value, [CallerMemberName] string? propertyName = null)
+    {
+        if (string.Equals(field, value, StringComparison.Ordinal)) return;
+        field = value;
+        OnPropertyChanged(propertyName);
+        NotifyThumbnailLayoutChanged();
+    }
+
+    private void SetThumbnailDimension(ref int field, int value, [CallerMemberName] string? propertyName = null)
+    {
+        if (field == value) return;
+        field = value;
+        OnPropertyChanged(propertyName);
+        NotifyThumbnailLayoutChanged();
+    }
+
+    private void NotifyThumbnailLayoutChanged()
+    {
+        OnPropertyChanged(nameof(HasDisplayThumbnail));
+        OnPropertyChanged(nameof(ThumbnailLayout));
+        OnPropertyChanged(nameof(InlineCardWidth));
+        OnPropertyChanged(nameof(InlineThumbWidth));
+        OnPropertyChanged(nameof(InlineThumbHeight));
+        OnPropertyChanged(nameof(InlineTitleMaxLines));
+        OnPropertyChanged(nameof(DrawerThumbOnTop));
+        OnPropertyChanged(nameof(DrawerThumbWidth));
+        OnPropertyChanged(nameof(DrawerThumbHeight));
+        OnPropertyChanged(nameof(OrientationLabel));
     }
 
     [JsonIgnore]

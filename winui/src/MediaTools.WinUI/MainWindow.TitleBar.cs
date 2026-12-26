@@ -37,8 +37,13 @@ public sealed partial class MainWindow
         try { _nonClient = InputNonClientPointerSource.GetForWindowId(AppWindow.Id); }
         catch (Exception error) { Host.ReportRuntimeFailure("标题栏透传接口不可用，使用排除交互区的原生拖拽矩形。", error); }
         AppTitleBar.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
-        AppTitleBar.LayoutUpdated += (_, _) => UpdateTitleBarRegions();
-        CenterNavCapsule.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
+        AppTitleBar.LayoutUpdated += (_, _) => { if (!IsTopNavDockAnimating) UpdateTitleBarRegions(); };
+        CenterNavCapsule.SizeChanged += (_, _) =>
+        {
+            if (IsTopNavDockAnimating) return;
+            UpdateNavigationMode();
+            QueueTitleBarRegionsRefresh(force: true);
+        };
         TitleLeftGroup.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
         TitleActions.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
         SyncWindowCaptionState();
@@ -87,9 +92,21 @@ public sealed partial class MainWindow
         {
             if (element.Visibility != Visibility.Visible || element.ActualWidth <= 0) continue;
             Point point = element.TransformToVisual(ShellRoot).TransformPoint(new Point());
+            double leftDip = point.X;
+            double widthDip = element.ActualWidth;
+            if (ReferenceEquals(element, CenterNavCapsule))
+            {
+                // 悬停展开目标宽可能大于当前动画瞬时宽，提前对称预留透传区，避免动画期间边缘误触窗口拖拽。
+                double reservedWidth = GetTopNavReservedCapsuleWidth(widthDip);
+                if (reservedWidth > widthDip)
+                {
+                    leftDip -= (reservedWidth - widthDip) / 2.0;
+                    widthDip = reservedWidth;
+                }
+            }
             // 左右各扩展 1px 保护边，消除非整数缩放（125%/150%）边界 1px 误落入拖拽区的问题。
-            int x = Math.Max(0, (int)Math.Floor(point.X * scale) - 1);
-            int end = Math.Min(right, (int)Math.Ceiling((point.X + element.ActualWidth) * scale) + 1);
+            int x = Math.Max(0, (int)Math.Floor(leftDip * scale) - 1);
+            int end = Math.Min(right, (int)Math.Ceiling((leftDip + widthDip) * scale) + 1);
             if (end > x) spans.Add(new TitleBarHorizontalSpan(x, end - x));
         }
 

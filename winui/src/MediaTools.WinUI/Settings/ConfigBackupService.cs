@@ -636,7 +636,12 @@ public sealed class ConfigBackupService
         {
             DownloadDirectory = importedOptions.DownloadDirectory?.Trim() ?? string.Empty,
             DownloadMode = string.IsNullOrWhiteSpace(importedOptions.DownloadMode) ? "manual" : importedOptions.DownloadMode.Trim(),
-            OpenFolderAfterDownload = importedOptions.OpenFolderAfterDownload
+            ParseSource = ParserSource.Normalize(importedOptions.ParseSource),
+            OpenFolderAfterDownload = importedOptions.OpenFolderAfterDownload,
+            AutoDownloadAudio = importedOptions.AutoDownloadAudio,
+            AutoDownloadVideo = importedOptions.AutoDownloadVideo,
+            AutoDownloadImage = importedOptions.AutoDownloadImage,
+            AutoDownloadText = importedOptions.AutoDownloadText
         };
         data.History ??= new List<ParserHistoryEntry>();
         WriteJsonAtomic(path, data);

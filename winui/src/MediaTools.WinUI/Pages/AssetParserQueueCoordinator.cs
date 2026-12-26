@@ -234,6 +234,35 @@ internal sealed class AssetParserQueueCoordinator
         return "未下载";
     }
 
+    internal static ParserMediaItem[] SelectAutoDownloadItems(
+        IReadOnlyList<ParserResultGroup> groups,
+        ParserAppOptions options)
+    {
+        if (groups is null || groups.Count == 0 || options is null)
+            return Array.Empty<ParserMediaItem>();
+
+        var selected = new List<ParserMediaItem>(groups.Count);
+        foreach (ParserResultGroup group in groups)
+        {
+            bool match = group.Type switch
+            {
+                "音频" => options.AutoDownloadAudio,
+                "视频" => options.AutoDownloadVideo,
+                "图片" => options.AutoDownloadImage,
+                _ => false
+            };
+            group.IsSelected = match;
+            if (match) selected.Add(group.SelectedVariant);
+        }
+        return selected.ToArray();
+    }
+
+    internal static bool ShouldAutoSaveText(ParserHistoryEntry entry, ParserAppOptions options)
+        => entry is not null
+            && options is not null
+            && options.AutoDownloadText
+            && !string.IsNullOrWhiteSpace(entry.Text);
+
     internal static ParserLocalData CreateSnapshot(ParserLocalData source, string downloadMode, string? parseSource = null)
     {
         var snapshot = new ParserLocalData
@@ -243,7 +272,11 @@ internal sealed class AssetParserQueueCoordinator
                 DownloadDirectory = source.Options.DownloadDirectory,
                 DownloadMode = downloadMode,
                 ParseSource = ParserSource.Normalize(parseSource ?? source.Options.ParseSource),
-                OpenFolderAfterDownload = source.Options.OpenFolderAfterDownload
+                OpenFolderAfterDownload = source.Options.OpenFolderAfterDownload,
+                AutoDownloadAudio = source.Options.AutoDownloadAudio,
+                AutoDownloadVideo = source.Options.AutoDownloadVideo,
+                AutoDownloadImage = source.Options.AutoDownloadImage,
+                AutoDownloadText = source.Options.AutoDownloadText
             }
         };
         foreach (ParserHistoryEntry entry in source.History)
@@ -259,7 +292,11 @@ internal sealed class AssetParserQueueCoordinator
                 Status = entry.Status,
                 Summary = entry.Summary,
                 DownloadStatus = entry.DownloadStatus,
-                LocalPath = entry.LocalPath
+                LocalPath = entry.LocalPath,
+                ThumbnailUrl = entry.ThumbnailUrl,
+                ThumbnailCacheFile = entry.ThumbnailCacheFile,
+                ThumbnailPixelWidth = entry.ThumbnailPixelWidth,
+                ThumbnailPixelHeight = entry.ThumbnailPixelHeight
             };
             foreach (ParserMediaItem item in entry.MediaItems)
             {

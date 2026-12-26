@@ -18,42 +18,161 @@
     </Style>
 
     <DataTemplate x:Key="ParserHistoryItemTemplate">
-      <Border Padding="10,8"
+      <Border Tag="drawer-history-card"
+              Padding="10"
               Background="{ThemeResource StudioSurfaceInsetBrush}"
               BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
               BorderThickness="1"
-              CornerRadius="{StaticResource StudioButtonRadius}">
-        <StackPanel Spacing="4">
-          <TextBlock Text="{Binding Title}"
-                     FontSize="12.5"
-                     FontWeight="SemiBold"
-                     Foreground="{ThemeResource StudioTextPrimaryBrush}"
-                     TextTrimming="CharacterEllipsis"
-                     MaxLines="1"
-                     ToolTipService.ToolTip="{Binding Title}" />
-          <TextBlock Text="{Binding HistoryStatusDisplay}"
-                     FontSize="11"
-                     Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                     TextTrimming="CharacterEllipsis"
-                     MaxLines="1" />
-          <TextBlock Text="{Binding HistoryDownloadSummaryDisplay}"
-                     FontSize="11"
-                     Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                     TextTrimming="CharacterEllipsis"
-                     MaxLines="1" />
-          <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,2,0,0">
-            <Button Content="重解析" Tag="{Binding Id}" Click="OnReparseHistory"
-                    Style="{StaticResource StudioGhostButtonStyle}" MinWidth="0" MinHeight="24" Padding="8,2" FontSize="11.5"
-                    AutomationProperties.AutomationId="ParserHistoryReparse" />
-            <Button Content="重下载" Tag="{Binding Id}" Click="OnRedownloadHistory"
-                    Style="{StaticResource StudioGhostButtonStyle}" MinWidth="0" MinHeight="24" Padding="8,2" FontSize="11.5"
-                    AutomationProperties.AutomationId="ParserHistoryRedownload" />
-            <Button Content="删除" Tag="{Binding Id}" Click="OnDeleteHistory"
-                    Style="{StaticResource StudioGhostButtonStyle}" MinWidth="0" MinHeight="24" Padding="8,2" FontSize="11.5"
-                    Foreground="{ThemeResource StudioErrorBrush}"
-                    AutomationProperties.AutomationId="ParserHistoryDelete" />
+              CornerRadius="10"
+              Loaded="OnDrawerHistoryCardLoaded"
+              DataContextChanged="OnDrawerHistoryCardDataContextChanged"
+              Unloaded="OnDrawerHistoryCardUnloaded">
+        <Grid Tag="drawer-history-grid" ColumnSpacing="10" RowSpacing="8">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+
+          <Border Tag="drawer-thumb-frame"
+                  Width="{Binding DrawerThumbWidth}"
+                  Height="{Binding DrawerThumbHeight}"
+                  CornerRadius="7"
+                  Background="{ThemeResource StudioSurfaceRecessedBrush}"
+                  BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
+                  BorderThickness="1"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Top">
+            <Grid>
+              <Image Tag="history-thumb-image"
+                     Stretch="Uniform"
+                     Visibility="Collapsed"
+                     Loaded="OnHistoryThumbnailLoaded"
+                     DataContextChanged="OnHistoryThumbnailDataContextChanged" />
+              <FontIcon Tag="history-thumb-placeholder"
+                        Glyph="{Binding PrimaryTypeGlyph}"
+                        FontSize="20"
+                        Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <StackPanel Tag="drawer-info-panel" Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+            <TextBlock Tag="drawer-title-text"
+                       Text="{Binding Title}"
+                       FontSize="12.5"
+                       FontWeight="SemiBold"
+                       Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                       TextWrapping="Wrap"
+                       TextTrimming="CharacterEllipsis"
+                       MaxLines="{Binding InlineTitleMaxLines}"
+                       ToolTipService.ToolTip="{Binding Title}" />
+            <TextBlock Text="{Binding HistoryStatusDisplay}"
+                       FontSize="11"
+                       Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       MaxLines="1" />
+            <TextBlock Text="{Binding HistoryDownloadSummaryDisplay}"
+                       FontSize="11"
+                       Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       MaxLines="1" />
+            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
+              <Button Content="重解析" Tag="{Binding Id}" Click="OnReparseHistory"
+                      Style="{StaticResource StudioCompactButtonStyle}" Padding="10,0" FontSize="12"
+                      AutomationProperties.AutomationId="ParserHistoryReparse" />
+              <Button Content="重下载" Tag="{Binding Id}" Click="OnRedownloadHistory"
+                      Style="{StaticResource StudioCompactButtonStyle}" Padding="10,0" FontSize="12"
+                      AutomationProperties.AutomationId="ParserHistoryRedownload" />
+              <Button Content="删除" Tag="{Binding Id}" Click="OnDeleteHistory"
+                      Style="{StaticResource StudioCompactDangerButtonStyle}" Padding="10,0" FontSize="12"
+                      AutomationProperties.AutomationId="ParserHistoryDelete" />
+            </StackPanel>
           </StackPanel>
-        </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="ParserInlineHistoryItemTemplate">
+      <Border Width="{Binding InlineCardWidth}"
+              VerticalAlignment="Top"
+              Padding="10"
+              Background="{ThemeResource StudioSurfaceInsetBrush}"
+              BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="10">
+        <Grid ColumnSpacing="12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+
+          <Border Width="{Binding InlineThumbWidth}"
+                  Height="{Binding InlineThumbHeight}"
+                  CornerRadius="7"
+                  Background="{ThemeResource StudioSurfaceRecessedBrush}"
+                  BorderBrush="{ThemeResource StudioBorderSubtleBrush}"
+                  BorderThickness="1"
+                  VerticalAlignment="Center">
+            <Grid>
+              <Image Tag="history-thumb-image"
+                     Stretch="Uniform"
+                     Visibility="Collapsed"
+                     Loaded="OnHistoryThumbnailLoaded"
+                     DataContextChanged="OnHistoryThumbnailDataContextChanged" />
+              <FontIcon Tag="history-thumb-placeholder"
+                        Glyph="{Binding PrimaryTypeGlyph}"
+                        FontSize="20"
+                        Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <Grid Grid.Column="1" RowSpacing="8">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="*" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <StackPanel Spacing="3" VerticalAlignment="Top">
+              <TextBlock Text="{Binding Title}"
+                         FontSize="12.5"
+                         FontWeight="SemiBold"
+                         LineHeight="17"
+                         LineStackingStrategy="MaxHeight"
+                         Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                         TextWrapping="Wrap"
+                         TextTrimming="CharacterEllipsis"
+                         MaxLines="{Binding InlineTitleMaxLines}"
+                         ToolTipService.ToolTip="{Binding Title}" />
+              <TextBlock Text="{Binding HistoryStatusDisplay}"
+                         FontSize="11"
+                         Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         MaxLines="1" />
+              <TextBlock Text="{Binding HistoryDownloadSummaryDisplay}"
+                         FontSize="11"
+                         Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         MaxLines="1" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
+              <Button Content="重解析" Tag="{Binding Id}" Click="OnReparseHistory"
+                      Style="{StaticResource StudioCompactButtonStyle}" Padding="10,0" FontSize="12"
+                      AutomationProperties.AutomationId="ParserInlineHistoryReparse" />
+              <Button Content="重下载" Tag="{Binding Id}" Click="OnRedownloadHistory"
+                      Style="{StaticResource StudioCompactButtonStyle}" Padding="10,0" FontSize="12"
+                      AutomationProperties.AutomationId="ParserInlineHistoryRedownload" />
+              <Button Content="删除" Tag="{Binding Id}" Click="OnDeleteHistory"
+                      Style="{StaticResource StudioCompactDangerButtonStyle}" Padding="10,0" FontSize="12"
+                      AutomationProperties.AutomationId="ParserInlineHistoryDelete" />
+            </StackPanel>
+          </Grid>
+        </Grid>
       </Border>
     </DataTemplate>
 
@@ -290,10 +409,8 @@
                        Foreground="{ThemeResource StudioTextTertiaryBrush}" />
             <Button Grid.Column="2"
                     Content="刷新历史"
-                    Style="{StaticResource StudioGhostButtonStyle}"
-                    MinWidth="0"
-                    MinHeight="28"
-                    Padding="8,2"
+                    Style="{StaticResource StudioCompactButtonStyle}"
+                    Padding="10,0"
                     FontSize="12"
                     Click="OnRefreshHistory"
                     AutomationProperties.AutomationId="AssetParserRefreshHistory" />
@@ -338,7 +455,7 @@
       <Grid x:Name="RootGrid"
             Padding="{StaticResource StudioPagePaddingWide}"
             HorizontalAlignment="Stretch">
-        <!-- RowSpacing=0 配合条件 Margin，避免 FeedbackHost 折叠时留出双倍空距 -->
+        <!-- RowSpacing=0 配合条件 Margin，避免 FeedbackHost 折叠时留出双倍空距；底部空区承载内滚动解析历史不撑页面 -->
         <Grid x:Name="MainContentGrid"
               MaxWidth="1280"
               HorizontalAlignment="Stretch">
@@ -346,7 +463,8 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="160" />
           </Grid.RowDefinitions>
 
           <!-- 页头区 -->
@@ -398,10 +516,11 @@
           </controls:StudioPageHeader>
 
           <!-- 输入与配置卡 -->
-          <Border Grid.Row="1"
+          <Border x:Name="InputConfigCard"
+                  Grid.Row="1"
                   Style="{StaticResource StudioCardBorderStyle}"
                   Padding="{StaticResource StudioCardPadding}"
-                  Margin="0,0,0,16">
+                  Margin="0,0,0,12">
             <StackPanel Spacing="10">
               <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
@@ -485,7 +604,7 @@
                   </controls:StudioSegmentBar>
                 </StackPanel>
 
-                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,6,0" VerticalAlignment="Center">
                   <controls:StudioSegmentBar>
                     <ToggleButton x:Name="ModeManualButton"
                                   Content="先预览"
@@ -504,22 +623,64 @@
                                   Padding="10,3"
                                   FontSize="12"
                                   Click="OnDownloadModeButtonClick"
-                                  ToolTipService.ToolTip="解析完成后自动按最高画质加入下载队列"
+                                  ToolTipService.ToolTip="解析完成后按勾选类型自动下载"
                                   AutomationProperties.AutomationId="ParserModeAuto" />
                   </controls:StudioSegmentBar>
-                  <Border x:Name="DownloadModeBadge"
-                          Visibility="Collapsed"
-                          Padding="6,2"
-                          CornerRadius="{StaticResource StudioTagRadius}"
-                          Background="{ThemeResource StudioWarningSubtleBrush}"
-                          BorderBrush="{ThemeResource StudioWarningBorderBrush}"
-                          BorderThickness="1"
-                          VerticalAlignment="Center">
-                    <TextBlock x:Name="DownloadModeBadgeText"
-                               Text="自动下载"
-                               FontSize="11"
-                               Foreground="{ThemeResource StudioWarningBrush}" />
-                  </Border>
+                  <StackPanel x:Name="AutoDownloadTargetsBar"
+                              Orientation="Horizontal"
+                              Spacing="10"
+                              Visibility="Collapsed"
+                              VerticalAlignment="Center"
+                              AutomationProperties.AutomationId="ParserAutoTargetsBar">
+                    <CheckBox x:Name="AutoDownloadAudioCheck"
+                              Content="音频"
+                              FontSize="12"
+                              MinWidth="0"
+                              MinHeight="28"
+                              Height="28"
+                              Padding="6,0,0,0"
+                              VerticalAlignment="Center"
+                              VerticalContentAlignment="Center"
+                              Click="OnAutoDownloadTargetChanged"
+                              AutomationProperties.Name="音频"
+                              AutomationProperties.AutomationId="ParserAutoAudio" />
+                    <CheckBox x:Name="AutoDownloadVideoCheck"
+                              Content="视频"
+                              FontSize="12"
+                              MinWidth="0"
+                              MinHeight="28"
+                              Height="28"
+                              Padding="6,0,0,0"
+                              VerticalAlignment="Center"
+                              VerticalContentAlignment="Center"
+                              Click="OnAutoDownloadTargetChanged"
+                              AutomationProperties.Name="视频"
+                              AutomationProperties.AutomationId="ParserAutoVideo" />
+                    <CheckBox x:Name="AutoDownloadImageCheck"
+                              Content="图片"
+                              FontSize="12"
+                              MinWidth="0"
+                              MinHeight="28"
+                              Height="28"
+                              Padding="6,0,0,0"
+                              VerticalAlignment="Center"
+                              VerticalContentAlignment="Center"
+                              Click="OnAutoDownloadTargetChanged"
+                              AutomationProperties.Name="图片"
+                              AutomationProperties.AutomationId="ParserAutoImage" />
+                    <CheckBox x:Name="AutoDownloadTextCheck"
+                              Content="文案"
+                              FontSize="12"
+                              MinWidth="0"
+                              MinHeight="28"
+                              Height="28"
+                              Padding="6,0,0,0"
+                              VerticalAlignment="Center"
+                              VerticalContentAlignment="Center"
+                              Click="OnAutoDownloadTargetChanged"
+                              AutomationProperties.Name="文案"
+                              AutomationProperties.AutomationId="ParserAutoText" />
+                  </StackPanel>
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -608,13 +769,14 @@
                      AutomationProperties.AutomationId="AssetParserAccountBar" />
           </StackPanel>
 
-          <!-- 结果区：始终置顶并贴合内容高度；超出剩余可视高度时内部纵向滚动 -->
+          <!-- 结果区：始终置顶并贴合内容高度；超出剩余可视高度时内部纵向滚动，不挤压底部历史区 -->
           <Border x:Name="CurrentResultPanel"
                   Grid.Row="3"
                   Style="{StaticResource StudioCardBorderStyle}"
                   Padding="{StaticResource StudioCardPadding}"
+                  Margin="0,0,0,12"
                   VerticalAlignment="Top"
-                  MaxHeight="220">
+                  MaxHeight="140">
             <Grid RowSpacing="0">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -749,20 +911,20 @@
               <!-- 空态提示 / 自适应多列素材网格 -->
               <Grid Grid.Row="4">
                 <StackPanel x:Name="EmptyResultsPanel"
+                            Orientation="Horizontal"
                             Spacing="8"
-                            Padding="16,24"
+                            Padding="4,6"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center">
                   <FontIcon Glyph="&#xE8B9;"
-                            FontSize="28"
+                            FontSize="18"
                             Foreground="{ThemeResource StudioTextTertiaryBrush}"
-                            HorizontalAlignment="Center" />
+                            VerticalAlignment="Center" />
                   <TextBlock x:Name="EmptyResults"
                              Text="粘贴链接或分享文本后解析"
-                             FontSize="13.5"
+                             FontSize="13"
                              Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                             HorizontalAlignment="Center"
-                             TextAlignment="Center" />
+                             VerticalAlignment="Center" />
                 </StackPanel>
                 <ScrollViewer x:Name="ResultsScrollViewer"
                               Visibility="Collapsed"
@@ -775,6 +937,82 @@
                                 Padding="0,2,14,4"
                                 ItemTemplate="{StaticResource ParserResultCardTemplate}"
                                 AutomationProperties.AutomationId="AssetParserResults">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <pages:ParserResultWrapPanel Spacing="10" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+            </Grid>
+          </Border>
+
+          <!-- 底部内滚动解析历史区：利用底部剩余空间展示带缩略图的历史条目，内部滚动不撑页面 -->
+          <Border x:Name="InlineHistoryCard"
+                  Grid.Row="4"
+                  Style="{StaticResource StudioCardBorderStyle}"
+                  Padding="{StaticResource StudioCardPadding}"
+                  VerticalAlignment="Stretch"
+                  AutomationProperties.AutomationId="AssetParserInlineHistoryCard">
+            <Grid RowSpacing="10">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+              </Grid.RowDefinitions>
+
+              <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="解析历史"
+                           FontSize="{StaticResource StudioCardTitleFontSize}"
+                           FontWeight="SemiBold"
+                           Foreground="{ThemeResource StudioTextPrimaryBrush}"
+                           VerticalAlignment="Center" />
+                <TextBlock x:Name="InlineHistoryCount"
+                           Grid.Column="1"
+                           Margin="4,0,0,0"
+                           VerticalAlignment="Center"
+                           FontSize="12"
+                           Foreground="{ThemeResource StudioTextTertiaryBrush}" />
+                <Button Grid.Column="2"
+                        Content="刷新历史"
+                        Style="{StaticResource StudioCompactButtonStyle}"
+                        Padding="10,0"
+                        FontSize="12"
+                        Click="OnRefreshHistory"
+                        AutomationProperties.AutomationId="AssetParserInlineRefreshHistory" />
+              </Grid>
+
+              <Grid Grid.Row="1">
+                <StackPanel x:Name="EmptyInlineHistory"
+                            Spacing="8"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                  <FontIcon Glyph="&#xE81C;"
+                            FontSize="24"
+                            Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                            HorizontalAlignment="Center" />
+                  <TextBlock Text="还没有解析记录"
+                             FontSize="12.5"
+                             Foreground="{ThemeResource StudioTextTertiaryBrush}"
+                             HorizontalAlignment="Center" />
+                </StackPanel>
+                <ScrollViewer x:Name="InlineHistoryScroll"
+                              Visibility="Collapsed"
+                              VerticalScrollBarVisibility="Auto"
+                              VerticalScrollMode="Enabled"
+                              HorizontalScrollBarVisibility="Disabled"
+                              HorizontalScrollMode="Disabled"
+                              AutomationProperties.AutomationId="AssetParserInlineHistoryScroll">
+                  <ItemsControl x:Name="InlineHistoryList"
+                                HorizontalAlignment="Stretch"
+                                Padding="0,2,12,4"
+                                ItemTemplate="{StaticResource ParserInlineHistoryItemTemplate}"
+                                AutomationProperties.AutomationId="AssetParserInlineHistoryList">
                     <ItemsControl.ItemsPanel>
                       <ItemsPanelTemplate>
                         <pages:ParserResultWrapPanel Spacing="10" />

@@ -109,15 +109,31 @@
           </controls:StudioPageHeader.TitleBadgeContent>
         </controls:StudioPageHeader>
         <InfoBar x:Name="SettingsFeedback" IsOpen="False" IsClosable="True" Severity="Error" Title="设置未保存" Margin="0,0,0,4" />
-        <Border Style="{StaticResource StudioCardBorderStyle}" Padding="16,12" Margin="0,0,0,4">
-          <Grid ColumnSpacing="12">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-            <StackPanel Spacing="2" VerticalAlignment="Center">
-              <TextBlock Text="媒体解析账号（flyparse）" FontSize="13.5" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
-              <TextBlock x:Name="ParserCredentialsStatus" Text="尚未保存账号 · 仅使用 flyparse 解析源时需要，parse-video 无需账号" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" />
-            </StackPanel>
-            <Button Grid.Column="1" Content="账号管理" Style="{StaticResource StudioCompactButtonStyle}" VerticalAlignment="Center" Click="OnManageParserAccount" AutomationProperties.AutomationId="ParserAccountManage" />
-          </Grid>
+        <Border Style="{StaticResource StudioCardBorderStyle}" Padding="16,4" Margin="0,0,0,4">
+          <StackPanel>
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged" BorderThickness="0">
+              <Grid ColumnSpacing="12">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="媒体解析账号（flyparse）" FontSize="13.5" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
+                  <TextBlock x:Name="ParserCredentialsStatus" Text="尚未保存账号 · 仅使用 flyparse 解析源时需要，parse-video 无需账号" FontSize="12" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="账号管理" Style="{StaticResource StudioCompactButtonStyle}" VerticalAlignment="Center" Click="OnManageParserAccount" AutomationProperties.AutomationId="ParserAccountManage" />
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged">
+              <Grid ColumnSpacing="12">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="解析历史缩略图缓存" Style="{StaticResource SettingsRowTitleStyle}" />
+                  <TextBlock x:Name="ParserThumbCacheStatus" Text="正在统计占用大小…" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap" AutomationProperties.AutomationId="SettingsParserThumbCacheStatus" />
+                </StackPanel>
+                <Button x:Name="ClearParserThumbCacheButton" Grid.Column="1" Content="一键清理" Style="{StaticResource StudioCompactButtonStyle}" VerticalAlignment="Center" Click="OnClearParserThumbCache" IsEnabled="False" AutomationProperties.Name="一键清理解析历史缩略图缓存" AutomationProperties.AutomationId="SettingsClearParserThumbCache" />
+              </Grid>
+            </Border>
+          </StackPanel>
         </Border>
         <ContentControl x:Name="SettingsEditor" HorizontalContentAlignment="Stretch">
           <StackPanel Spacing="4">

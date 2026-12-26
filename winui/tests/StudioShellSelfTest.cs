@@ -100,6 +100,7 @@ internal static class StudioShellSelfTest
         Check(!Directory.EnumerateFiles(args[0], ".settings-*").Any(), "失败临时文件清理");
 
         ShellContracts(args.Length > 1 ? args[1] : null);
+        TopNavDockMotionChecks();
         UiFontAndInstallerChecks(args[0], args.Length > 1 ? args[1] : null);
         await DeferredSettingsChecks(args[0]);
         SorterPageSupportSelfTest.Run();
@@ -270,6 +271,16 @@ internal static class StudioShellSelfTest
         string[] expectedTop = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "convert", "assetparser", "bosskey" };
         Check(NavTags("OnRailClick").SequenceEqual(expectedRail)
             && NavTags("OnTopNavClick").SequenceEqual(expectedTop), "侧栏和顶栏各自保留既有入口并加入格式转换与媒体解析");
+        Check(!xaml.Contains("BreadcrumbGroup", StringComparison.Ordinal)
+            && !xaml.Contains("BreadcrumbText", StringComparison.Ordinal)
+            && !shell.Contains("BreadcrumbText", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"BrandCapsule\"", StringComparison.Ordinal),
+            "顶栏已去掉页名药丸，全页面统一仅保留 MediaTools 品牌药丸");
+        Check(xaml.Contains("x:Name=\"TopNavActivePill\"", StringComparison.Ordinal)
+            && visuals.Contains("TopNavDockAnimator", StringComparison.Ordinal)
+            && visuals.Contains("SpringScale(button, 0.93f", StringComparison.Ordinal)
+            && visuals.Contains("SyncTopNavActivePill", StringComparison.Ordinal),
+            "顶部图标坞具备悬停平滑展开引擎、按下缩放反馈与平滑切换选中胶囊");
         Check(commands.Contains("args.Key <= VirtualKey.Number8", StringComparison.Ordinal)
             && shell.Contains("ContentFrame.Content is Pages.HomePage;", StringComparison.Ordinal),
             "Alt+8 保留设置快捷入口，壳层拖放范围对准当前首页判定");
@@ -397,6 +408,74 @@ internal static class StudioShellSelfTest
             && bossKeyUiCheck.Contains("RenamePresetButton", StringComparison.Ordinal)
             && bossKeyUiCheck.Contains("DeletePresetButton", StringComparison.Ordinal),
             "老板键接线检查覆盖场景管理控件");
+    }
+
+    private static void TopNavDockMotionChecks()
+    {
+        var specs = new[]
+        {
+            new TopNavDockItemSpec(40, 26),
+            new TopNavDockItemSpec(40, 39),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(40, 65),
+            new TopNavDockItemSpec(50, 39, LabelGap: 6, ExpandedExtraPadding: 1)
+        };
+        var dock = new TopNavDockAnimator(specs, spacing: 2);
+        Check(Math.Abs(dock.CollapsedTotalWidth - (40 * 4 + 50 + 2 * 4)) < 0.01, "顶部图标坞常态总宽准确");
+        Check(dock.CurrentFrame.ItemWidths[0] == 40 && dock.CurrentFrame.ItemWidths[4] == 50
+            && dock.CurrentFrame.LabelOpacities.All(o => o == 0), "常态下全部图标仅显示图标、名称隐藏");
+
+        dock.SetActiveIndex(0, animate: false, motionEnabled: true);
+        Check(dock.CurrentFrame.ActivePillX == 0 && dock.CurrentFrame.ActivePillWidth == 40 && dock.CurrentFrame.ActivePillOpacity == 1,
+            "初始激活胶囊贴合首个图标");
+
+        // 悬停第 3 项：必须渐进平滑展开，绝不 1 帧蹦出，且右侧邻居平滑让位
+        dock.SetHoveredIndex(3, motionEnabled: true);
+        var frame1 = dock.Step(0.016, motionEnabled: true);
+        double expand1 = frame1.ExpandFactors[3];
+        double offset4After1 = frame1.ItemOffsets[4];
+        Check(expand1 > 0.01 && expand1 < 0.45, $"首帧渐进展开而非瞬间跳变（factor={expand1:0.000}）");
+        Check(offset4After1 > (40 * 4 + 2 * 4), "相邻图标首帧即同步平滑让位");
+        Check(Math.Abs((frame1.ItemOffsets[3] + frame1.ItemWidths[3] + 2) - offset4After1) < 0.01, "展开中相邻图标无缝无重叠");
+
+        var frame4 = frame1;
+        for (int s = 0; s < 3; s++) frame4 = dock.Step(0.016, motionEnabled: true);
+        Check(frame4.ExpandFactors[3] > expand1 && frame4.ExpandFactors[3] < 0.98, "连续帧展开单调推进");
+
+        for (int s = 0; s < 40; s++) dock.Step(0.016, motionEnabled: true);
+        var settled = dock.CurrentFrame;
+        Check(settled.IsSettled && Math.Abs(settled.ExpandFactors[3] - 1d) < 0.01
+            && Math.Abs(settled.ItemWidths[3] - specs[3].ExpandedWidth) < 0.5
+            && settled.LabelOpacities[3] >= 0.99, "悬停收敛后完全展开图标+名称");
+
+        // 直接滑向相邻项 2：3 平滑收缩、2 平滑展开
+        dock.SetHoveredIndex(2, motionEnabled: true);
+        var midSwitch = dock.Step(0.016, motionEnabled: true);
+        midSwitch = dock.Step(0.016, motionEnabled: true);
+        Check(midSwitch.ExpandFactors[3] < 0.98 && midSwitch.ExpandFactors[3] > 0.2
+            && midSwitch.ExpandFactors[2] > 0.05 && midSwitch.ExpandFactors[2] < 0.9,
+            "滑向相邻图标时旧项平滑收起、新项平滑展开");
+
+        // 点击切换到第 2 项：选中胶囊平滑滑移而非瞬间跳位
+        dock.SetActiveIndex(2, animate: true, motionEnabled: true);
+        var pillMid = dock.Step(0.016, motionEnabled: true);
+        Check(pillMid.ActivePillX > 0.5 && pillMid.ActivePillX < pillMid.ItemOffsets[2],
+            "点击切换页面时选中胶囊平滑滑移");
+        for (int s = 0; s < 50; s++) dock.Step(0.016, motionEnabled: true);
+        Check(dock.CurrentFrame.IsSettled
+            && Math.Abs(dock.CurrentFrame.ActivePillX - dock.CurrentFrame.ItemOffsets[2]) < 0.5
+            && Math.Abs(dock.CurrentFrame.ActivePillWidth - dock.CurrentFrame.ItemWidths[2]) < 0.5,
+            "切换结束后选中胶囊精确落位并贴合展开宽度");
+
+        // 窄预算钳制，确保不挤压左右胶囊
+        dock.SetMaxDockWidth(dock.CollapsedTotalWidth + 24);
+        Check(dock.CurrentFrame.TotalWidth <= dock.CollapsedTotalWidth + 24.5, "可用宽度紧凑时平滑钳制展开幅度不越界");
+
+        // 关闭动画无障碍模式下直接落终态
+        dock.SetMaxDockWidth(double.PositiveInfinity);
+        dock.SetHoveredIndex(-1, motionEnabled: false);
+        Check(dock.CurrentFrame.IsSettled && dock.CurrentFrame.ItemWidths[2] == 40 && dock.CurrentFrame.LabelOpacities[2] == 0,
+            "系统关闭动画时立即收起不卡死");
     }
 
     private static void UiFontAndInstallerChecks(string directory, string? rootHint)

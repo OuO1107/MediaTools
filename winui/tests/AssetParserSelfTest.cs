@@ -47,6 +47,7 @@ public static class AssetParserSelfTest
             await LocalHistoryAsync(root);
             await LocalHistoryFallbackAsync(root);
             await LocalHistoryAllFailedMessageAsync(root);
+            await AutoDownloadOptionsAndThumbnailCacheAsync(root);
             await RangeDownloadAsync(root);
             await IndependentToolDownloadAsync(root);
             string? realTool = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_REAL_TOOL");
@@ -1229,6 +1230,133 @@ public static class AssetParserSelfTest
         Check(loaded.History.Count == 1 && loaded.History[0].OriginalLink == data.History[0].OriginalLink, "历史记录离线保存");
         Check(loaded.History[0].MediaItems.Single().DownloadStatus == ParserDownloadStatus.Completed, "下载状态恢复");
         Check(loaded.Options.DownloadMode == "manual" && loaded.Options.OpenFolderAfterDownload, "下载设置恢复");
+    }
+
+    private static async Task AutoDownloadOptionsAndThumbnailCacheAsync(string root)
+    {
+        // 1) 自动模式四项多选持久化 + 旧配置兼容默认值
+        string optionsDir = Path.Combine(root, "auto-options");
+        var store = new ParserLocalStore(optionsDir);
+        Directory.CreateDirectory(optionsDir);
+        File.WriteAllText(Path.Combine(optionsDir, "history.json"),
+            """{"Options":{"DownloadDirectory":"D:\\dl","DownloadMode":"automatic","OpenFolderAfterDownload":false},"History":[]}""");
+        ParserLocalData legacyLoaded = await store.LoadAsync();
+        Check(legacyLoaded.Options.AutoDownloadAudio && legacyLoaded.Options.AutoDownloadVideo
+            && legacyLoaded.Options.AutoDownloadImage && !legacyLoaded.Options.AutoDownloadText,
+            "旧配置缺少自动多选字段时默认勾选音/视/图、不默认下文案");
+
+        legacyLoaded.Options.AutoDownloadAudio = false;
+        legacyLoaded.Options.AutoDownloadVideo = true;
+        legacyLoaded.Options.AutoDownloadImage = false;
+        legacyLoaded.Options.AutoDownloadText = true;
+        legacyLoaded.History.Add(new ParserHistoryEntry
+        {
+            OriginalLink = "https://example.invalid/p1",
+            Title = "缩略图元数据持久化",
+            ThumbnailUrl = "https://media.example.invalid/thumb-land.png",
+            ThumbnailCacheFile = "abc123.png",
+            ThumbnailPixelWidth = 1920,
+            ThumbnailPixelHeight = 1080
+        });
+        await store.SaveAsync(legacyLoaded);
+        ParserLocalData reloaded = await store.LoadAsync();
+        Check(!reloaded.Options.AutoDownloadAudio && reloaded.Options.AutoDownloadVideo
+            && !reloaded.Options.AutoDownloadImage && reloaded.Options.AutoDownloadText,
+            "自动模式音频/视频/图片/文案四项勾选持久化并准确恢复");
+        Check(reloaded.Options.FormatAutoTargetsSummary() == "视频 · 文案",
+            "自动下载目标摘要准确：" + reloaded.Options.FormatAutoTargetsSummary());
+        Check(reloaded.History.Single().ThumbnailCacheFile == "abc123.png"
+            && reloaded.History.Single().ThumbnailPixelWidth == 1920
+            && reloaded.History.Single().ThumbnailPixelHeight == 1080,
+            "历史条目缩略图缓存文件名与原始尺寸持久化");
+
+        // 2) 横竖方无图排版分流计算
+        ParserHistoryLayoutMetrics land = ParserHistoryThumbnailLayout.Compute(1920, 1080, hasThumbnail: true);
+        ParserHistoryLayoutMetrics port = ParserHistoryThumbnailLayout.Compute(1080, 1920, hasThumbnail: true);
+        ParserHistoryLayoutMetrics sq = ParserHistoryThumbnailLayout.Compute(1080, 1080, hasThumbnail: true);
+        ParserHistoryLayoutMetrics none = ParserHistoryThumbnailLayout.Compute(0, 0, hasThumbnail: false);
+        Check(land.Orientation == ParserHistoryOrientation.Landscape && land.InlineThumbWidth > land.InlineThumbHeight && land.DrawerThumbOnTop && land.OrientationLabel == "横版",
+            "横版历史缩略图使用宽幅比例且窄抽屉置顶横幅排版");
+        Check(port.Orientation == ParserHistoryOrientation.Portrait && port.InlineThumbHeight > port.InlineThumbWidth && port.InlineTitleMaxLines == 2 && !port.DrawerThumbOnTop && port.OrientationLabel == "竖版",
+            "竖版历史缩略图使用立式比例、两行标题与左侧排版，不一刀切压扁");
+        Check(sq.Orientation == ParserHistoryOrientation.Square && Math.Abs(sq.InlineThumbWidth - sq.InlineThumbHeight) < 0.01 && sq.OrientationLabel == "方版",
+            "方版历史缩略图使用 1:1 比例");
+        Check(none.Orientation == ParserHistoryOrientation.None && none.OrientationLabel == string.Empty,
+            "无图历史条目使用紧凑图标占位");
+
+        // 3) 真实磁盘缩略图缓存：尺寸解析 + 去重复用 + 占用统计 + 一键清理
+        byte[] landPng = BuildMinimalPngHeader(1920, 1080);
+        byte[] portPng = BuildMinimalPngHeader(1080, 1920);
+        Check(ParserThumbnailCache.TryReadImageDimensions(landPng, out int lw, out int lh, out string lext) && lw == 1920 && lh == 1080 && lext == ".png",
+            "PNG 头部宽高解析准确（1920x1080）");
+        Check(ParserThumbnailCache.TryReadImageDimensions(portPng, out int pw, out int ph, out string pext) && pw == 1080 && ph == 1920 && pext == ".png",
+            "PNG 头部宽高解析准确（1080x1920）");
+
+        int httpHits = 0;
+        using var thumbHandler = new FixtureHandler((req, _) =>
+        {
+            Interlocked.Increment(ref httpHits);
+            byte[] body = req.RequestUri!.AbsolutePath.Contains("port", StringComparison.Ordinal) ? portPng : landPng;
+            var res = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
+            res.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            return Task.FromResult(res);
+        });
+        using var thumbHttp = new HttpClient(thumbHandler);
+        string cacheDir = Path.Combine(root, "thumb-cache");
+        using var cache = new ParserThumbnailCache(cacheDir, thumbHttp);
+        Check(cache.GetUsage().FileCount == 0 && cache.GetUsage().TotalBytes == 0, "空缓存目录占用为 0 B");
+
+        ParserCachedThumbnailInfo? cachedLand = await cache.EnsureCachedAsync("https://cdn.example.invalid/cover-land.png");
+        ParserCachedThumbnailInfo? cachedLandAgain = await cache.EnsureCachedAsync("https://cdn.example.invalid/cover-land.png");
+        ParserCachedThumbnailInfo? cachedPort = await cache.EnsureCachedAsync("https://cdn.example.invalid/cover-port.png");
+        Check(cachedLand is not null && cachedLandAgain is not null && cachedPort is not null, "横竖两张缩略图均成功写入磁盘缓存");
+        Check(httpHits == 2, "同 URL 缩略图直接复用本地缓存，不重复联网：" + httpHits);
+        Check(cachedLand!.Value.PixelWidth == 1920 && cachedLand.Value.PixelHeight == 1080
+            && cachedPort!.Value.PixelWidth == 1080 && cachedPort.Value.PixelHeight == 1920,
+            "缓存落盘同时得出准确横竖像素尺寸");
+
+        ParserThumbnailCacheUsage usage = cache.GetUsage();
+        Check(usage.FileCount == 2 && usage.TotalBytes == landPng.Length + portPng.Length,
+            $"缩略图缓存统计准确：{usage.FileCount} 张，{usage.TotalBytes} B");
+        Check(ParserThumbnailCache.FormatBytes(0) == "0 B"
+            && ParserThumbnailCache.FormatBytes(2048) == "2 KB"
+            && ParserThumbnailCache.FormatBytes(1572864) == "1.5 MB",
+            "缓存大小格式化准确");
+
+        bool clearedEventFired = false;
+        EventHandler onCleared = (_, _) => clearedEventFired = true;
+        ParserThumbnailCache.CacheCleared += onCleared;
+        try
+        {
+            ParserThumbnailCacheClearResult cleared = cache.Clear();
+            Check(cleared.DeletedFiles == 2 && cleared.FailedFiles == 0 && cleared.FreedBytes == usage.TotalBytes,
+                "一键清理彻底删除全部缓存文件并统计释放字节");
+            Check(clearedEventFired, "一键清理触发 CacheCleared 通知供解析页刷新");
+            Check(cache.GetUsage().FileCount == 0 && cache.GetUsage().TotalBytes == 0, "清理后缓存占用归零");
+        }
+        finally
+        {
+            ParserThumbnailCache.CacheCleared -= onCleared;
+        }
+    }
+
+    private static byte[] BuildMinimalPngHeader(int width, int height)
+    {
+        var bytes = new byte[33];
+        byte[] sig = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        Buffer.BlockCopy(sig, 0, bytes, 0, sig.Length);
+        bytes[11] = 13;
+        bytes[12] = (byte)'I'; bytes[13] = (byte)'H'; bytes[14] = (byte)'D'; bytes[15] = (byte)'R';
+        bytes[16] = (byte)((width >> 24) & 0xFF);
+        bytes[17] = (byte)((width >> 16) & 0xFF);
+        bytes[18] = (byte)((width >> 8) & 0xFF);
+        bytes[19] = (byte)(width & 0xFF);
+        bytes[20] = (byte)((height >> 24) & 0xFF);
+        bytes[21] = (byte)((height >> 16) & 0xFF);
+        bytes[22] = (byte)((height >> 8) & 0xFF);
+        bytes[23] = (byte)(height & 0xFF);
+        bytes[24] = 8; bytes[25] = 2;
+        return bytes;
     }
 
     private static async Task LocalHistoryFallbackAsync(string root)

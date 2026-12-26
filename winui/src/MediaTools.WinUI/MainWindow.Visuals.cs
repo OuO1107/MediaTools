@@ -24,6 +24,59 @@ public sealed partial class MainWindow
     // 首次入场才播淡入；缓存页回切一律直落终态，绝不把 Opacity 打回 0（全 7 页闪屏的根因）。
     private readonly HashSet<Type> _revealedPages = new();
     private bool _navIndicatorPositioned;
+    private TopNavDockAnimator? _topNavDock;
+    private TopNavSlotVisual[] _topNavSlots = Array.Empty<TopNavSlotVisual>();
+    private DispatcherTimer? _topNavCollapseTimer;
+    private bool _topNavRenderingHooked;
+    private long _topNavLastRenderTick;
+    private bool _topNavDockAnimating;
+
+    private sealed class TopNavSlotVisual
+    {
+        public required ToggleButton Button { get; init; }
+        public required string PageTag { get; init; }
+        public required Border LabelSlot { get; init; }
+        public required TextBlock LabelText { get; init; }
+        public required TranslateTransform LabelTransform { get; init; }
+        public required RectangleGeometry LabelClip { get; init; }
+        public required FrameworkElement? IconElement { get; init; }
+        public bool PointerPressed { get; set; }
+        public bool KeyboardPressed { get; set; }
+    }
+
+    internal bool IsTopNavDockAnimating => _topNavDockAnimating;
+
+    internal double GetTopNavCollapsedCapsuleWidth()
+        => _topNavDock is not null
+            ? _topNavDock.CollapsedTotalWidth + 10d
+            : TitleBarLayoutCalculator.DefaultCenterNavWidth;
+
+    internal double GetTopNavReservedCapsuleWidth(double currentCapsuleWidth)
+        => _topNavDock is not null
+            ? Math.Max(currentCapsuleWidth, _topNavDock.ComputeTargetTotalWidth() + 10d)
+            : currentCapsuleWidth;
+
+    internal void UpdateTopNavDockMaxWidth(double maxInnerWidth)
+    {
+        if (_topNavDock is null) return;
+        _topNavDock.SetMaxDockWidth(maxInnerWidth);
+        ApplyTopNavDockFrame(_topNavDock.CurrentFrame);
+    }
+
+    internal void ResetTopNavHoverState()
+    {
+        _topNavCollapseTimer?.Stop();
+        if (_topNavDock is null) return;
+        if (_topNavDock.SetHoveredIndex(-1, motionEnabled: false))
+            ApplyTopNavDockFrame(_topNavDock.CurrentFrame);
+        StopTopNavRenderingLoop();
+    }
+
+    internal void DisposeTopNavDockVisuals()
+    {
+        _topNavCollapseTimer?.Stop();
+        StopTopNavRenderingLoop();
+    }
 
     private void AnimateToast(bool entering)
     {
@@ -188,25 +241,421 @@ public sealed partial class MainWindow
             Paint(false);
         }
 
-        foreach (var button in TopNavButtons)
-        {
-            var tip = new ToolTip { Content = ToolTipService.GetToolTip(button), Placement = PlacementMode.Bottom,
-                VerticalOffset = 8, CornerRadius = new(6), Padding = new(8, 4, 8, 4),
-                Background = StudioMotion.Brush(button, "StudioTextPrimaryBrush"),
-                Foreground = StudioMotion.Brush(button, "StudioWindowBrush") };
-            ToolTipService.SetToolTip(button, tip);
-            void Paint(bool over) => StudioMotion.TintShapes(button.Content as DependencyObject,
-                StudioMotion.Brush(button, button.IsChecked == true ? "StudioAccentBrush" : over ? "StudioTextPrimaryBrush" : "StudioTextTertiaryBrush"), 180);
-            button.PointerEntered += (_, _) => Paint(true);
-            button.PointerExited += (_, _) => Paint(false);
-            button.Checked += (_, _) => Paint(false);
-            button.Unchecked += (_, _) => Paint(false);
-            button.ActualThemeChanged += (_, _) => { Paint(false); tip.Background = StudioMotion.Brush(button, "StudioTextPrimaryBrush"); tip.Foreground = StudioMotion.Brush(button, "StudioWindowBrush"); };
-            Paint(false);
-        }
+        InstallTopNavDockVisuals();
 
         MoveNavIndicator(_currentPage, animate: false);
         UpdateSettingsButtonVisual();
+    }
+
+    private void InstallTopNavDockVisuals()
+    {
+        ToggleButton[] buttons = TopNavButtons;
+        var specs = new TopNavDockItemSpec[buttons.Length];
+        var slots = new TopNavSlotVisual[buttons.Length];
+
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            ToggleButton button = buttons[i];
+            bool isBoss = ReferenceEquals(button, TopBossKeyNav);
+            double collapsedWidth = isBoss ? 50d : 40d;
+            double extraPad = isBoss ? 1d : 0d;
+
+            Border labelSlot = FindChildByTag<Border>(button, "nav-label-slot")
+                ?? throw new InvalidOperationException("顶部导航项缺少 nav-label-slot。");
+            TextBlock labelText = labelSlot.Child as TextBlock
+                ?? throw new InvalidOperationException("顶部导航项缺少名称文本。");
+            if (labelText.RenderTransform is not TranslateTransform labelTransform)
+            {
+                labelTransform = new TranslateTransform { X = -6d };
+                labelText.RenderTransform = labelTransform;
+            }
+            var labelClip = new RectangleGeometry { Rect = new Rect(0, 0, 0, 32) };
+            labelSlot.Clip = labelClip;
+            labelSlot.Width = 0;
+            labelText.Opacity = 0;
+
+            FrameworkElement? iconEl = FindFirstVisualChild<Viewbox>(button);
+            double measuredLabelWidth = MeasureTopNavLabelWidth(labelText);
+            specs[i] = new TopNavDockItemSpec(collapsedWidth, measuredLabelWidth, LabelGap: 6d, ExpandedExtraPadding: extraPad);
+            slots[i] = new TopNavSlotVisual
+            {
+                Button = button,
+                PageTag = (string)button.Tag,
+                LabelSlot = labelSlot,
+                LabelText = labelText,
+                LabelTransform = labelTransform,
+                LabelClip = labelClip,
+                IconElement = iconEl
+            };
+        }
+
+        _topNavSlots = slots;
+        _topNavDock = new TopNavDockAnimator(specs, spacing: 2d);
+
+        _topNavCollapseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        _topNavCollapseTimer.Tick += (_, _) =>
+        {
+            _topNavCollapseTimer.Stop();
+            SetTopNavHovered(-1);
+        };
+
+        // 仅保留老板键状态浮标提示；其余图标悬停已直接平滑展开名称，无需重复弹窗遮挡。
+        var bossTip = new ToolTip
+        {
+            Content = ToolTipService.GetToolTip(TopBossKeyNav) ?? "老板键",
+            Placement = PlacementMode.Bottom,
+            VerticalOffset = 8,
+            CornerRadius = new(6),
+            Padding = new(8, 4, 8, 4),
+            Background = StudioMotion.Brush(TopBossKeyNav, "StudioTextPrimaryBrush"),
+            Foreground = StudioMotion.Brush(TopBossKeyNav, "StudioWindowBrush")
+        };
+        ToolTipService.SetToolTip(TopBossKeyNav, bossTip);
+
+        CenterNavCapsule.PointerExited += (_, _) =>
+        {
+            _topNavCollapseTimer?.Stop();
+            SetTopNavHovered(-1);
+        };
+
+        for (int index = 0; index < slots.Length; index++)
+        {
+            int capturedIndex = index;
+            TopNavSlotVisual slot = slots[index];
+            ToggleButton button = slot.Button;
+
+            void Paint(bool over)
+            {
+                string brushKey = button.IsChecked == true ? "StudioAccentBrush"
+                    : over ? "StudioTextPrimaryBrush"
+                    : "StudioTextTertiaryBrush";
+                Brush stroke = StudioMotion.Brush(button, brushKey);
+                StudioMotion.TintShapes(button.Content as DependencyObject, stroke, 180);
+                slot.LabelText.Foreground = StudioMotion.Brush(button, button.IsChecked == true ? "StudioAccentBrush" : "StudioTextPrimaryBrush");
+            }
+
+            void ApplyPressVisual(bool releasing)
+            {
+                bool pressed = slot.PointerPressed || slot.KeyboardPressed;
+                if (pressed)
+                {
+                    StudioMotion.SpringScale(button, 0.93f, animate: true, dampingRatio: StudioMotion.PressDamping, periodMs: StudioMotion.PressPeriodMs);
+                    StudioMotion.SpringTranslate(button, new Vector3(0, 1.2f, 0), animate: true, dampingRatio: StudioMotion.PressDamping, periodMs: StudioMotion.PressPeriodMs);
+                }
+                else
+                {
+                    float damping = releasing ? StudioMotion.ReleaseDamping : StudioMotion.HoverDamping;
+                    float period = releasing ? StudioMotion.ReleasePeriodMs : StudioMotion.HoverPeriodMs;
+                    StudioMotion.SpringScale(button, 1f, animate: true, dampingRatio: damping, periodMs: period);
+                    StudioMotion.SpringTranslate(button, Vector3.Zero, animate: true, dampingRatio: damping, periodMs: period);
+                }
+            }
+
+            button.PointerEntered += (_, _) =>
+            {
+                _topNavCollapseTimer?.Stop();
+                SetTopNavHovered(capturedIndex);
+                Paint(true);
+            };
+            button.PointerExited += (_, _) =>
+            {
+                if (slot.PointerPressed && !button.IsPressed)
+                {
+                    slot.PointerPressed = false;
+                    ApplyPressVisual(releasing: false);
+                }
+                Paint(false);
+                if (_topNavDock?.HoveredIndex == capturedIndex)
+                {
+                    _topNavCollapseTimer?.Stop();
+                    _topNavCollapseTimer?.Start();
+                }
+            };
+            button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) =>
+            {
+                slot.PointerPressed = true;
+                ApplyPressVisual(releasing: false);
+            }), true);
+            button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) =>
+            {
+                if (!slot.PointerPressed) return;
+                slot.PointerPressed = false;
+                ApplyPressVisual(releasing: true);
+            }), true);
+            button.PointerCanceled += (_, _) =>
+            {
+                if (!slot.PointerPressed) return;
+                slot.PointerPressed = false;
+                ApplyPressVisual(releasing: true);
+            };
+            button.PointerCaptureLost += (_, _) =>
+            {
+                if (!slot.PointerPressed) return;
+                slot.PointerPressed = false;
+                ApplyPressVisual(releasing: true);
+            };
+            button.KeyDown += (_, args) =>
+            {
+                if ((args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter) && !slot.KeyboardPressed)
+                {
+                    slot.KeyboardPressed = true;
+                    ApplyPressVisual(releasing: false);
+                }
+            };
+            button.KeyUp += (_, _) =>
+            {
+                if (!slot.KeyboardPressed) return;
+                slot.KeyboardPressed = false;
+                ApplyPressVisual(releasing: true);
+            };
+            button.Checked += (_, _) => Paint(false);
+            button.Unchecked += (_, _) => Paint(false);
+            button.ActualThemeChanged += (_, _) =>
+            {
+                Paint(false);
+                if (ReferenceEquals(button, TopBossKeyNav))
+                {
+                    bossTip.Background = StudioMotion.Brush(button, "StudioTextPrimaryBrush");
+                    bossTip.Foreground = StudioMotion.Brush(button, "StudioWindowBrush");
+                }
+            };
+            button.Loaded += (_, _) =>
+            {
+                _topNavDock?.UpdateLabelWidth(capturedIndex, MeasureTopNavLabelWidth(slot.LabelText));
+                if (_topNavDock is not null) ApplyTopNavDockFrame(_topNavDock.CurrentFrame);
+            };
+            Paint(false);
+        }
+
+        SyncTopNavActivePill(_currentPage, animate: false);
+        ApplyTopNavDockFrame(_topNavDock.CurrentFrame);
+        DispatcherQueue.TryEnqueue(RefreshTopNavLabelMeasurements);
+    }
+
+    private void RefreshTopNavLabelMeasurements()
+    {
+        if (_isClosed || _topNavDock is null) return;
+        for (int i = 0; i < _topNavSlots.Length; i++)
+            _topNavDock.UpdateLabelWidth(i, MeasureTopNavLabelWidth(_topNavSlots[i].LabelText));
+        ApplyTopNavDockFrame(_topNavDock.CurrentFrame);
+    }
+
+    internal void SetTopNavHoveredForTest(int index)
+    {
+        if (_topNavDock is null) return;
+        _topNavDock.SetHoveredIndex(index, motionEnabled: true);
+        for (int step = 0; step < 30; step++)
+            _topNavDock.Step(0.016, motionEnabled: true);
+        ApplyTopNavDockFrame(_topNavDock.CurrentFrame);
+        StopTopNavRenderingLoop();
+    }
+
+    internal (bool CollapsedOk, bool ExpandedOk, bool RestoredOk, double CollapsedW, double ExpandedW) VerifyTopNavHoverExpandForTest()
+    {
+        if (_topNavDock is null || _topNavSlots.Length < 4)
+            return (false, false, false, 0, 0);
+        ResetTopNavHoverState();
+        double collapsedW = _topNavSlots[3].Button.Width;
+        bool collapsedOk = Math.Abs(collapsedW - 40d) < 0.5 && _topNavSlots[3].LabelText.Opacity <= 0.01;
+
+        _topNavDock.SetHoveredIndex(3, motionEnabled: true);
+        // 模拟多帧渐进弹簧推进（约 12 帧 * 16ms = 192ms），验证不是瞬间跳变且平滑展开
+        _topNavDock.Step(0.016, motionEnabled: true);
+        double firstFrameW = _topNavDock.CurrentFrame.ItemWidths[3];
+        for (int step = 0; step < 25; step++)
+            _topNavDock.Step(0.016, motionEnabled: true);
+        ApplyTopNavDockFrame(_topNavDock.CurrentFrame);
+        double expandedW = _topNavSlots[3].Button.Width;
+        bool expandedOk = firstFrameW > collapsedW + 0.5 && firstFrameW < expandedW - 5d
+            && expandedW > collapsedW + 30d && _topNavSlots[3].LabelText.Opacity > 0.9;
+
+        _topNavDock.SetHoveredIndex(-1, motionEnabled: true);
+        for (int step = 0; step < 30; step++)
+            _topNavDock.Step(0.016, motionEnabled: true);
+        ApplyTopNavDockFrame(_topNavDock.CurrentFrame);
+        double restoredW = _topNavSlots[3].Button.Width;
+        bool restoredOk = Math.Abs(restoredW - 40d) < 0.5 && _topNavSlots[3].LabelText.Opacity <= 0.01;
+        StopTopNavRenderingLoop();
+        return (collapsedOk, expandedOk, restoredOk, collapsedW, expandedW);
+    }
+
+    private void SyncTopNavActivePill(string page, bool animate)
+    {
+        if (_topNavDock is null) return;
+        int activeIndex = -1;
+        for (int i = 0; i < _topNavSlots.Length; i++)
+        {
+            if (string.Equals(_topNavSlots[i].PageTag, page, StringComparison.Ordinal))
+            {
+                activeIndex = i;
+                break;
+            }
+        }
+        bool changed = _topNavDock.SetActiveIndex(activeIndex, animate, StudioMotion.Enabled);
+        ApplyTopNavDockFrame(_topNavDock.CurrentFrame);
+        if (!_topNavDock.CurrentFrame.IsSettled)
+            EnsureTopNavRenderingLoop();
+        if (animate && changed && activeIndex >= 0 && StudioMotion.Enabled)
+        {
+            if (_topNavSlots[activeIndex].IconElement is FrameworkElement icon)
+            {
+                var visual = ElementCompositionPreview.GetElementVisual(icon);
+                visual.CenterPoint = new Vector3((float)Math.Max(8, icon.ActualWidth / 2), (float)Math.Max(8, icon.ActualHeight / 2), 0);
+                visual.Scale = new Vector3(1.16f, 1.16f, 1f);
+                StudioMotion.SpringScale(icon, 1f, animate: true, dampingRatio: StudioMotion.ToggleDamping, periodMs: StudioMotion.TogglePeriodMs);
+            }
+        }
+    }
+
+    private void SetTopNavHovered(int index)
+    {
+        if (_topNavDock is null || _isClosed) return;
+        bool changed = _topNavDock.SetHoveredIndex(index, StudioMotion.Enabled);
+        if (!changed) return;
+        if (!StudioMotion.Enabled)
+        {
+            ApplyTopNavDockFrame(_topNavDock.CurrentFrame);
+            QueueTitleBarRegionsRefresh(force: true);
+            return;
+        }
+        QueueTitleBarRegionsRefresh(force: true);
+        EnsureTopNavRenderingLoop();
+    }
+
+    private void EnsureTopNavRenderingLoop()
+    {
+        if (_topNavRenderingHooked || _isClosed) return;
+        _topNavRenderingHooked = true;
+        _topNavDockAnimating = true;
+        _topNavLastRenderTick = System.Diagnostics.Stopwatch.GetTimestamp();
+        CompositionTarget.Rendering += OnTopNavDockRendering;
+    }
+
+    private void StopTopNavRenderingLoop()
+    {
+        if (_topNavRenderingHooked)
+        {
+            CompositionTarget.Rendering -= OnTopNavDockRendering;
+            _topNavRenderingHooked = false;
+        }
+        if (_topNavDockAnimating)
+        {
+            _topNavDockAnimating = false;
+            QueueTitleBarRegionsRefresh(force: true);
+        }
+    }
+
+    private void OnTopNavDockRendering(object? sender, object args)
+    {
+        if (_isClosed || _topNavDock is null)
+        {
+            StopTopNavRenderingLoop();
+            return;
+        }
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        double dt = System.Diagnostics.Stopwatch.GetElapsedTime(_topNavLastRenderTick, now).TotalSeconds;
+        _topNavLastRenderTick = now;
+
+        TopNavDockFrame frame = _topNavDock.Step(dt, StudioMotion.Enabled);
+        ApplyTopNavDockFrame(frame);
+        if (frame.IsSettled)
+            StopTopNavRenderingLoop();
+    }
+
+    private void ApplyTopNavDockFrame(TopNavDockFrame frame)
+    {
+        for (int i = 0; i < _topNavSlots.Length; i++)
+        {
+            TopNavSlotVisual slot = _topNavSlots[i];
+            double itemWidth = frame.ItemWidths[i];
+            if (Math.Abs(slot.Button.Width - itemWidth) > 0.05)
+                slot.Button.Width = itemWidth;
+
+            double slotWidth = frame.LabelSlotWidths[i];
+            if (Math.Abs(slot.LabelSlot.Width - slotWidth) > 0.05)
+                slot.LabelSlot.Width = slotWidth;
+
+            slot.LabelClip.Rect = new Rect(0, 0, Math.Max(0, slotWidth), 32);
+            slot.LabelText.Opacity = frame.LabelOpacities[i];
+            slot.LabelTransform.X = frame.LabelTranslateXs[i];
+        }
+
+        if (TopNavActivePill is not null && TopNavActivePillTransform is not null)
+        {
+            TopNavActivePill.Width = Math.Max(0, frame.ActivePillWidth);
+            TopNavActivePill.Opacity = frame.ActivePillOpacity;
+            TopNavActivePillTransform.X = frame.ActivePillX;
+        }
+    }
+
+    private static double MeasureTopNavLabelWidth(TextBlock label)
+    {
+        label.Measure(new Size(double.PositiveInfinity, 32));
+        double total = label.DesiredSize.Width;
+        double textOnly = Math.Max(0, total - label.Margin.Left - label.Margin.Right);
+        return textOnly > 1d ? Math.Ceiling(textOnly) : Math.Max(26d, label.Text.Length * 13d);
+    }
+
+    private static T? FindChildByTag<T>(DependencyObject root, string tag) where T : FrameworkElement
+    {
+        if (root is ContentControl cc && cc.Content is DependencyObject content)
+        {
+            if (content is T direct && string.Equals(direct.Tag as string, tag, StringComparison.Ordinal))
+                return direct;
+            T? fromContent = FindChildByTag<T>(content, tag);
+            if (fromContent is not null) return fromContent;
+        }
+        if (root is Panel panel)
+        {
+            foreach (UIElement child in panel.Children)
+            {
+                if (child is T match && string.Equals(match.Tag as string, tag, StringComparison.Ordinal))
+                    return match;
+                T? nested = FindChildByTag<T>(child, tag);
+                if (nested is not null) return nested;
+            }
+        }
+        if (root is Border border && border.Child is DependencyObject borderChild)
+        {
+            if (borderChild is T match && string.Equals(match.Tag as string, tag, StringComparison.Ordinal))
+                return match;
+            return FindChildByTag<T>(borderChild, tag);
+        }
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match && string.Equals(match.Tag as string, tag, StringComparison.Ordinal))
+                return match;
+            T? nested = FindChildByTag<T>(child, tag);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
+    private static T? FindFirstVisualChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is ContentControl cc && cc.Content is DependencyObject content)
+        {
+            if (content is T direct) return direct;
+            T? fromContent = FindFirstVisualChild<T>(content);
+            if (fromContent is not null) return fromContent;
+        }
+        if (root is Panel panel)
+        {
+            foreach (UIElement child in panel.Children)
+            {
+                if (child is T match) return match;
+                T? nested = FindFirstVisualChild<T>(child);
+                if (nested is not null) return nested;
+            }
+        }
+        if (root is Border border && border.Child is DependencyObject borderChild)
+        {
+            if (borderChild is T match) return match;
+            return FindFirstVisualChild<T>(borderChild);
+        }
+        return null;
     }
 
     /// <summary>强制裁切内容区（XAML + Composition 双重裁切），防止页面滚动或卡片悬停微抬溢出遮住顶部悬浮导航栏。</summary>

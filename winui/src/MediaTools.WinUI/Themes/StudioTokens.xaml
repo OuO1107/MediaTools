@@ -737,6 +737,45 @@
     <Setter Property="CornerRadius" Value="7" />
   </Style>
 
+  <!-- 规范危险操作紧凑按钮：沿用全应用 StudioCompactButtonStyle 实体边框体块，悬停/按下显式警示语义 -->
+  <Style x:Key="StudioCompactDangerButtonStyle" TargetType="Button" BasedOn="{StaticResource StudioCompactButtonStyle}">
+    <Setter Property="Foreground" Value="{ThemeResource StudioErrorBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="RootBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+            <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+                <VisualStateGroup.Transitions>
+                  <VisualTransition GeneratedDuration="0:0:0.14" />
+                </VisualStateGroup.Transitions>
+                <VisualState x:Name="Normal" />
+                <VisualState x:Name="PointerOver">
+                  <VisualState.Setters>
+                    <Setter Target="RootBorder.Background" Value="{ThemeResource StudioErrorSubtleBrush}" />
+                    <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioErrorBorderBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Pressed">
+                  <VisualState.Setters>
+                    <Setter Target="RootBorder.Background" Value="{ThemeResource StudioErrorSubtleBrush}" />
+                    <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioErrorBrush}" />
+                  </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Disabled">
+                  <VisualState.Setters>
+                    <Setter Target="RootBorder.Opacity" Value="0.38" />
+                  </VisualState.Setters>
+                </VisualState>
+              </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+            <ContentPresenter x:Name="ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- 统一幽灵按钮 -->
   <Style x:Key="StudioGhostButtonStyle" TargetType="Button">
     <Setter Property="UseSystemFocusVisuals" Value="False" />

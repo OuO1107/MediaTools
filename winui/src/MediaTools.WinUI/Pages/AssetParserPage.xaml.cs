@@ -42,10 +42,14 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private readonly MediaParserApiClient _apiClient;
     private readonly ParseVideoCliClient _parseVideoClient;
     private readonly ParserDownloadManager _downloadManager;
+    private readonly ParserThumbnailCache _thumbnailCache = new();
+    private readonly List<WeakReference<Image>> _liveHistoryImages = new();
     private readonly DispatcherTimer _persistTimer;
     private ParserLocalData _localData = new();
     private ParserHistoryEntry? _currentEntry;
     private bool _initialized;
+    private bool _syncingAutoTargetChecks;
+    private bool _hasVisibleResults;
     private string _activeFilter = "全部";
     private string _downloadMode = ModeManual;
     private string _parseSource = ParserSource.Default;
@@ -58,11 +62,13 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
         ResultsList.ItemsSource = _visibleResultGroups;
         HistoryList.ItemsSource = _history;
+        InlineHistoryList.ItemsSource = _history;
 
         _apiClient = new MediaParserApiClient(_authStore);
         _parseVideoClient = new ParseVideoCliClient(ResolveParseVideoExecutable);
         _downloadManager = new ParserDownloadManager();
         _downloadManager.Changed += OnDownloadChanged;
+        ParserThumbnailCache.CacheCleared += OnThumbnailCacheCleared;
         _persistTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _persistTimer.Tick += async (_, _) => { _persistTimer.Stop(); await SaveStateAsync(); };
 
@@ -99,6 +105,31 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         if (Application.Current.Resources.TryGetValue(paddingKey, out object? pad) && pad is Thickness thickness)
             RootGrid.Padding = thickness;
         HistoryDrawer.OpenPaneLength = Math.Min(320d, Math.Max(260d, width - 32d));
+        UpdateResultPanelMaxHeight(args.NewSize.Height);
+    }
+
+    private void UpdateResultPanelMaxHeight(double pageHeight = 0)
+    {
+        if (CurrentResultPanel is null) return;
+        if (!_hasVisibleResults)
+        {
+            CurrentResultPanel.MaxHeight = 140;
+            return;
+        }
+        double totalHeight = pageHeight > 0 ? pageHeight : ActualHeight;
+        if (totalHeight <= 0)
+        {
+            CurrentResultPanel.MaxHeight = 360;
+            return;
+        }
+        double topBottomPadding = RootGrid.Padding.Top + RootGrid.Padding.Bottom;
+        double headerH = HeaderGrid.ActualHeight > 0 ? HeaderGrid.ActualHeight + 8 : 48;
+        double inputH = InputConfigCard.ActualHeight > 0 ? InputConfigCard.ActualHeight + 12 : (_downloadMode == ModeAutomatic ? 196 : 156);
+        double feedbackH = FeedbackHost.Visibility == Visibility.Visible && FeedbackHost.ActualHeight > 0 ? FeedbackHost.ActualHeight + 12 : 0;
+        double available = Math.Max(340, totalHeight - topBottomPadding - headerH - inputH - feedbackH - 16);
+        // 保留底部历史区至少 180px（约完整一排历史卡片），其余上限供结果区内部滚动，绝不撑开整页。
+        double budget = Math.Max(210, Math.Min(available - 180, Math.Floor(available * 0.58)));
+        CurrentResultPanel.MaxHeight = budget;
     }
 
     private void OnPageKeyDown(object sender, KeyRoutedEventArgs args)
@@ -158,10 +189,14 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             foreach (ParserHistoryEntry entry in _localData.History.OrderByDescending(item => item.CreatedAt))
             {
                 foreach (ParserMediaItem item in entry.MediaItems) item.IsSelected = false;
+                entry.HasDisplayThumbnail = !string.IsNullOrWhiteSpace(entry.ThumbnailCacheFile)
+                    && _thumbnailCache.ResolveCachedFilePath(entry.ThumbnailCacheFile) is not null;
                 _history.Add(entry);
             }
             SetDownloadPathText(_localData.Options.DownloadDirectory);
             OpenFolderCheckBox.IsChecked = _localData.Options.OpenFolderAfterDownload;
+            SyncAutoDownloadChecksFromOptions();
+            UpdateDownloadModeUi(notify: false);
             UpdateHistorySummary();
             RestorePendingDownloads();
             if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) await FillFromClipboardAsync();
@@ -252,18 +287,46 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         ScheduleSave();
     }
 
+    private void SyncAutoDownloadChecksFromOptions()
+    {
+        _syncingAutoTargetChecks = true;
+        try
+        {
+            if (AutoDownloadAudioCheck is not null) AutoDownloadAudioCheck.IsChecked = _localData.Options.AutoDownloadAudio;
+            if (AutoDownloadVideoCheck is not null) AutoDownloadVideoCheck.IsChecked = _localData.Options.AutoDownloadVideo;
+            if (AutoDownloadImageCheck is not null) AutoDownloadImageCheck.IsChecked = _localData.Options.AutoDownloadImage;
+            if (AutoDownloadTextCheck is not null) AutoDownloadTextCheck.IsChecked = _localData.Options.AutoDownloadText;
+        }
+        finally
+        {
+            _syncingAutoTargetChecks = false;
+        }
+    }
+
+    private void OnAutoDownloadTargetChanged(object sender, RoutedEventArgs args)
+    {
+        if (!_initialized || _syncingAutoTargetChecks) return;
+        _localData.Options.AutoDownloadAudio = AutoDownloadAudioCheck.IsChecked == true;
+        _localData.Options.AutoDownloadVideo = AutoDownloadVideoCheck.IsChecked == true;
+        _localData.Options.AutoDownloadImage = AutoDownloadImageCheck.IsChecked == true;
+        _localData.Options.AutoDownloadText = AutoDownloadTextCheck.IsChecked == true;
+        UpdateDownloadModeUi(notify: false);
+        _ = SaveStateAsync();
+    }
+
     private void UpdateDownloadModeUi(bool notify)
     {
         bool manual = _downloadMode == ModeManual;
         ModeManualButton.IsChecked = manual;
         ModeAutoButton.IsChecked = !manual;
-        DownloadModeBadge.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
-        DownloadModeBadgeText.Text = "自动下载";
+        if (AutoDownloadTargetsBar is not null)
+            AutoDownloadTargetsBar.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
+        UpdateResultPanelMaxHeight();
         if (notify)
         {
             Shell?.ShowToast(manual
                 ? "已切换为「先预览」：解析后需手动勾选确认"
-                : "已切换为「自动最高画质」：解析完成即开始下载");
+                : $"已切换为自动下载：{_localData.Options.FormatAutoTargetsSummary()}");
         }
     }
 
@@ -410,6 +473,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
                     entry.Title = string.IsNullOrWhiteSpace(result.Title) ? AssetParserQueueCoordinator.GetLinkDisplayName(queued.Link) : result.Title;
                     entry.Text = result.Text;
                     entry.MediaItems = result.MediaItems;
+                    entry.ThumbnailUrl = ParserThumbnailCache.ResolvePrimaryCoverUrl(entry, global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) ?? string.Empty;
                     entry.Status = result.IsEmpty ? "结果为空" : "解析完成";
                     entry.Summary = result.IsEmpty ? $"结果为空，{selectedSource} 没有返回可用素材或文案。" : result.Summary;
                     _localData.History.Insert(0, entry);
@@ -418,7 +482,8 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
                     _results.Clear();
                     foreach (ParserMediaItem item in result.MediaItems) _results.Add(item);
                     DisplayResult(entry, result.AdditionalInfo, result.UsedImageFallback, result.FallbackReason);
-                    ApplyDownloadMode(entry);
+                    await ApplyDownloadModeAsync(entry);
+                    _ = CacheEntryThumbnailAsync(entry);
                     await SaveStateAsync();
                 }
                 catch (ParserToolMissingException error)
@@ -510,7 +575,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         _ = SaveStateAsync();
     }
 
-    private void ApplyDownloadMode(ParserHistoryEntry entry)
+    private async Task ApplyDownloadModeAsync(ParserHistoryEntry entry)
     {
         foreach (ParserMediaItem item in entry.MediaItems) item.IsSelected = false;
         BuildResultGroups(entry);
@@ -519,13 +584,37 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         else
             ShowResultsGrid();
 
-        if (_downloadMode == ModeAutomatic && _allResultGroups.Count > 0)
+        if (_downloadMode == ModeAutomatic)
         {
-            foreach (ParserResultGroup group in _allResultGroups) group.IsSelected = true;
-            ParserMediaItem[] autoTargets = _allResultGroups.Select(group => group.SelectedVariant).ToArray();
-            global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"自动下载模式已触发，素材数={autoTargets.Length}。");
-            QueueDownloads(entry, autoTargets);
-            Shell?.ShowToast($"已自动加入下载队列（{autoTargets.Length} 项）");
+            ParserMediaItem[] autoTargets = AssetParserQueueCoordinator.SelectAutoDownloadItems(_allResultGroups, _localData.Options);
+            bool saveText = AssetParserQueueCoordinator.ShouldAutoSaveText(entry, _localData.Options);
+
+            if (autoTargets.Length > 0)
+            {
+                global::MediaTools.Core.Logging.AppLog.Info("AssetParser", $"自动下载模式已触发，素材数={autoTargets.Length}，文案={saveText}。");
+                QueueDownloads(entry, autoTargets);
+            }
+
+            string? savedTextPath = null;
+            if (saveText)
+                savedTextPath = await TrySaveEntryTextAsync(entry, showToast: false);
+
+            if (autoTargets.Length == 0 && !string.IsNullOrWhiteSpace(savedTextPath))
+            {
+                entry.DownloadStatus = "文案已保存";
+                entry.LocalPath = savedTextPath;
+                if (_localData.Options.OpenFolderAfterDownload)
+                    OpenContainingFolder(savedTextPath);
+            }
+
+            if (autoTargets.Length > 0 && !string.IsNullOrWhiteSpace(savedTextPath))
+                Shell?.ShowToast($"已自动加入下载队列（{autoTargets.Length} 项）并保存文案");
+            else if (autoTargets.Length > 0)
+                Shell?.ShowToast($"已自动加入下载队列（{autoTargets.Length} 项）");
+            else if (!string.IsNullOrWhiteSpace(savedTextPath))
+                Shell?.ShowToast("已自动保存文案：" + Path.GetFileName(savedTextPath));
+            else if (!_localData.Options.HasAnyAutoDownloadTarget)
+                Shell?.ShowToast("自动模式未勾选下载内容，仅展示解析结果");
         }
         UpdateSelectionSummary();
         UpdateHistorySummary();
@@ -557,6 +646,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
 
     private void SetEmptyResults(string message)
     {
+        _hasVisibleResults = false;
         EmptyResults.Text = message;
         EmptyResultsPanel.Visibility = Visibility.Visible;
         ResultHeaderBar.Visibility = Visibility.Collapsed;
@@ -566,19 +656,20 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         ResultsList.Visibility = Visibility.Collapsed;
         ResultsScrollViewer.Visibility = Visibility.Collapsed;
         CurrentResultPanel.VerticalAlignment = VerticalAlignment.Top;
-        CurrentResultPanel.MaxHeight = 220;
+        UpdateResultPanelMaxHeight();
         UpdatePrimaryActionEmphasis(hasResults: false);
     }
 
     private void ShowResultsGrid()
     {
+        _hasVisibleResults = true;
         EmptyResultsPanel.Visibility = Visibility.Collapsed;
         ResultHeaderBar.Visibility = Visibility.Visible;
         ResultFilterBar.Visibility = Visibility.Visible;
         ResultsList.Visibility = Visibility.Visible;
         ResultsScrollViewer.Visibility = Visibility.Visible;
         CurrentResultPanel.VerticalAlignment = VerticalAlignment.Top;
-        CurrentResultPanel.MaxHeight = double.PositiveInfinity;
+        UpdateResultPanelMaxHeight();
         UpdatePrimaryActionEmphasis(hasResults: true);
         ResultsScrollViewer.ChangeView(null, 0, null, disableAnimation: true);
     }
@@ -832,18 +923,26 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private async void OnSaveText(object sender, RoutedEventArgs args)
     {
         if (_currentEntry is null || string.IsNullOrWhiteSpace(_currentEntry.Text)) return;
+        await TrySaveEntryTextAsync(_currentEntry, showToast: true);
+    }
+
+    private async Task<string?> TrySaveEntryTextAsync(ParserHistoryEntry entry, bool showToast)
+    {
+        if (string.IsNullOrWhiteSpace(entry.Text)) return null;
         try
         {
             Directory.CreateDirectory(_localData.Options.DownloadDirectory);
-            string baseName = AssetParserQueueCoordinator.SanitizeTextFileName(_currentEntry.Title);
+            string baseName = AssetParserQueueCoordinator.SanitizeTextFileName(entry.Title);
             string path = AssetParserQueueCoordinator.FindUniqueTextPath(_localData.Options.DownloadDirectory, baseName);
-            await File.WriteAllTextAsync(path, _currentEntry.Text, new System.Text.UTF8Encoding(false));
-            Shell?.ShowToast("文案已保存：" + Path.GetFileName(path));
+            await File.WriteAllTextAsync(path, entry.Text, new System.Text.UTF8Encoding(false));
+            if (showToast) Shell?.ShowToast("文案已保存：" + Path.GetFileName(path));
+            return path;
         }
         catch (Exception error)
         {
             global::MediaTools.Core.Logging.AppLog.Error("AssetParser", "保存解析文案失败", error);
             ShowFeedback("文案保存失败，请检查下载目录权限。", InfoBarSeverity.Error);
+            return null;
         }
     }
 
@@ -892,8 +991,14 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         _downloadManager.CancelEntry(entry.Id);
         foreach (ParserMediaItem item in entry.MediaItems)
             _downloadManager.Cancel(AssetParserQueueCoordinator.CreateDownloadRequest(entry, item, _localData.Options.DownloadDirectory));
+        string deletedThumbFile = entry.ThumbnailCacheFile;
         _localData.History.Remove(entry);
         _history.Remove(entry);
+        if (!string.IsNullOrWhiteSpace(deletedThumbFile)
+            && !_localData.History.Any(other => string.Equals(other.ThumbnailCacheFile, deletedThumbFile, StringComparison.OrdinalIgnoreCase)))
+        {
+            _thumbnailCache.TryDeleteCachedFile(deletedThumbFile);
+        }
         foreach (ParserMediaItem item in entry.MediaItems) _results.Remove(item);
         if (ReferenceEquals(_currentEntry, entry))
         {
@@ -934,6 +1039,8 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             foreach (ParserHistoryEntry entry in latest.History)
             {
                 if (_localData.History.Any(current => current.Id == entry.Id)) continue;
+                entry.HasDisplayThumbnail = !string.IsNullOrWhiteSpace(entry.ThumbnailCacheFile)
+                    && _thumbnailCache.ResolveCachedFilePath(entry.ThumbnailCacheFile) is not null;
                 _localData.History.Add(entry);
                 _history.Add(entry);
             }
@@ -947,6 +1054,288 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     }
 
     private static string? GetHistoryId(object sender) => (sender as FrameworkElement)?.Tag as string;
+
+    private void OnHistoryThumbnailLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is Image image) _ = LoadHistoryThumbnailAsync(image);
+    }
+
+    private void OnHistoryThumbnailDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        if (sender is Image image) _ = LoadHistoryThumbnailAsync(image);
+    }
+
+    private void OnDrawerHistoryCardLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is Border card) AttachDrawerCardLayout(card);
+    }
+
+    private void OnDrawerHistoryCardDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        if (sender is Border card) AttachDrawerCardLayout(card);
+    }
+
+    private void OnDrawerHistoryCardUnloaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is Border card) DetachDrawerCardLayout(card);
+    }
+
+    private static void AttachDrawerCardLayout(Border card)
+    {
+        DetachDrawerCardLayout(card);
+        if (card.DataContext is not ParserHistoryEntry entry) return;
+        ApplyDrawerHistoryCardLayout(card, entry);
+        PropertyChangedEventHandler handler = (_, change) =>
+        {
+            if (change.PropertyName is nameof(ParserHistoryEntry.DrawerThumbOnTop)
+                or nameof(ParserHistoryEntry.DrawerThumbWidth)
+                or nameof(ParserHistoryEntry.DrawerThumbHeight)
+                or nameof(ParserHistoryEntry.HasDisplayThumbnail))
+                ApplyDrawerHistoryCardLayout(card, entry);
+        };
+        entry.PropertyChanged += handler;
+        card.Tag = new DrawerCardBinding(entry, handler);
+    }
+
+    private static void DetachDrawerCardLayout(Border card)
+    {
+        if (card.Tag is DrawerCardBinding binding)
+        {
+            binding.Entry.PropertyChanged -= binding.Handler;
+            card.Tag = "drawer-history-card";
+        }
+    }
+
+    private static void ApplyDrawerHistoryCardLayout(Border card, ParserHistoryEntry entry)
+    {
+        if (card.Child is not Grid grid) return;
+        Border? thumbFrame = FindVisualChildByTag<Border>(grid, "drawer-thumb-frame");
+        StackPanel? infoPanel = FindVisualChildByTag<StackPanel>(grid, "drawer-info-panel");
+        if (thumbFrame is null || infoPanel is null) return;
+
+        if (entry.DrawerThumbOnTop)
+        {
+            // 横版在窄抽屉里使用顶部宽幅横图 + 下方信息，不硬压成窄条也不裁切画面。
+            Grid.SetRow(thumbFrame, 0);
+            Grid.SetColumn(thumbFrame, 0);
+            Grid.SetColumnSpan(thumbFrame, 2);
+            thumbFrame.HorizontalAlignment = HorizontalAlignment.Stretch;
+            thumbFrame.Width = double.NaN;
+            thumbFrame.Height = entry.DrawerThumbHeight;
+
+            Grid.SetRow(infoPanel, 1);
+            Grid.SetColumn(infoPanel, 0);
+            Grid.SetColumnSpan(infoPanel, 2);
+        }
+        else
+        {
+            // 竖版/方版/无图在抽屉中采用左侧立式缩略图 + 右侧信息排版。
+            Grid.SetRow(thumbFrame, 0);
+            Grid.SetColumn(thumbFrame, 0);
+            Grid.SetColumnSpan(thumbFrame, 1);
+            thumbFrame.HorizontalAlignment = HorizontalAlignment.Left;
+            thumbFrame.Width = entry.DrawerThumbWidth;
+            thumbFrame.Height = entry.DrawerThumbHeight;
+
+            Grid.SetRow(infoPanel, 0);
+            Grid.SetColumn(infoPanel, 1);
+            Grid.SetColumnSpan(infoPanel, 1);
+        }
+    }
+
+    private async Task CacheEntryThumbnailAsync(ParserHistoryEntry entry)
+    {
+        bool allowIsolated = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+        string? coverUrl = ParserThumbnailCache.ResolvePrimaryCoverUrl(entry, allowIsolated);
+        if (string.IsNullOrWhiteSpace(coverUrl)) return;
+        try
+        {
+            ParserCachedThumbnailInfo? cached = await _thumbnailCache.EnsureCachedAsync(coverUrl, entry.OriginalLink);
+            if (cached is null) return;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                entry.UpdateThumbnailMetadata(coverUrl, cached.Value.FileName, cached.Value.PixelWidth, cached.Value.PixelHeight, hasDisplayThumbnail: true);
+                ScheduleSave();
+                RefreshLiveHistoryImagesForEntry(entry.Id);
+            });
+        }
+        catch (Exception error)
+        {
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "缓存历史缩略图失败：" + error.Message, error);
+        }
+    }
+
+    private async Task LoadHistoryThumbnailAsync(Image image)
+    {
+        if (image.DataContext is not ParserHistoryEntry entry)
+        {
+            image.Source = null;
+            image.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string token = entry.Id + "|" + entry.ThumbnailCacheFile;
+        image.Tag = token;
+        RegisterLiveHistoryImage(image);
+        SyncHistoryThumbOverlay(image, entry, hasImage: false);
+
+        string? cachedPath = _thumbnailCache.ResolveCachedFilePath(entry.ThumbnailCacheFile);
+        if (cachedPath is null)
+        {
+            // 仅当从未缓存过缩略图（新记录或旧版升级历史）时按需拉取一次；
+            // 若曾记录过文件名但磁盘文件已不存在（用户在设置中一键清理），则保持占位不静默重新塞满缓存。
+            bool neverCached = string.IsNullOrWhiteSpace(entry.ThumbnailCacheFile);
+            if (neverCached)
+            {
+                bool allowIsolated = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+                string? coverUrl = ParserThumbnailCache.ResolvePrimaryCoverUrl(entry, allowIsolated);
+                if (!string.IsNullOrWhiteSpace(coverUrl))
+                {
+                    ParserCachedThumbnailInfo? fetched = await _thumbnailCache.EnsureCachedAsync(coverUrl, entry.OriginalLink);
+                    if (fetched is not null)
+                    {
+                        entry.UpdateThumbnailMetadata(coverUrl, fetched.Value.FileName, fetched.Value.PixelWidth, fetched.Value.PixelHeight, hasDisplayThumbnail: true);
+                        cachedPath = fetched.Value.FullPath;
+                        token = entry.Id + "|" + entry.ThumbnailCacheFile;
+                        image.Tag = token;
+                        ScheduleSave();
+                    }
+                }
+            }
+            else
+            {
+                entry.HasDisplayThumbnail = false;
+            }
+        }
+
+        if (cachedPath is null)
+        {
+            image.Source = null;
+            image.Visibility = Visibility.Collapsed;
+            SyncHistoryThumbOverlay(image, entry, hasImage: false);
+            return;
+        }
+
+        try
+        {
+            // 从内存流解码避免 WinUI BitmapImage 长期占用磁盘句柄，确保设置页“一键清理”可彻底删除全部缓存文件。
+            byte[] bytes = await File.ReadAllBytesAsync(cachedPath);
+            if (!string.Equals(image.Tag as string, token, StringComparison.Ordinal)) return;
+
+            int probedW = entry.ThumbnailPixelWidth;
+            int probedH = entry.ThumbnailPixelHeight;
+            if ((probedW <= 0 || probedH <= 0)
+                && ParserThumbnailCache.TryReadImageDimensions(bytes, out int headerW, out int headerH, out _))
+            {
+                probedW = headerW;
+                probedH = headerH;
+            }
+
+            using var memStream = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
+            using (var writer = new global::Windows.Storage.Streams.DataWriter(memStream.GetOutputStreamAt(0)))
+            {
+                writer.WriteBytes(bytes);
+                await writer.StoreAsync();
+                await writer.FlushAsync();
+                writer.DetachStream();
+            }
+            memStream.Seek(0);
+
+            var bitmap = new BitmapImage { DecodePixelWidth = 360 };
+            await bitmap.SetSourceAsync(memStream);
+            if (!string.Equals(image.Tag as string, token, StringComparison.Ordinal)) return;
+
+            if (probedW <= 0 || probedH <= 0)
+            {
+                probedW = bitmap.PixelWidth;
+                probedH = bitmap.PixelHeight;
+            }
+            if (probedW > 0 && probedH > 0)
+            {
+                bool dimsChanged = entry.ThumbnailPixelWidth != probedW || entry.ThumbnailPixelHeight != probedH;
+                entry.UpdateThumbnailMetadata(entry.ThumbnailUrl, entry.ThumbnailCacheFile, probedW, probedH, hasDisplayThumbnail: true);
+                if (dimsChanged) ScheduleSave();
+            }
+            else
+            {
+                entry.HasDisplayThumbnail = true;
+            }
+
+            image.Source = bitmap;
+            image.Visibility = Visibility.Visible;
+            SyncHistoryThumbOverlay(image, entry, hasImage: true);
+        }
+        catch (Exception error)
+        {
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"历史缩略图解码失败：{error.Message}", error);
+            if (!string.Equals(image.Tag as string, token, StringComparison.Ordinal)) return;
+            image.Source = null;
+            image.Visibility = Visibility.Collapsed;
+            entry.HasDisplayThumbnail = false;
+            SyncHistoryThumbOverlay(image, entry, hasImage: false);
+        }
+    }
+
+    private static void SyncHistoryThumbOverlay(Image image, ParserHistoryEntry entry, bool hasImage)
+    {
+        if (VisualTreeHelper.GetParent(image) is not Grid host) return;
+        foreach (UIElement child in host.Children)
+        {
+            if (child is FontIcon icon && string.Equals(icon.Tag as string, "history-thumb-placeholder", StringComparison.Ordinal))
+                icon.Visibility = hasImage ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private void RegisterLiveHistoryImage(Image image)
+    {
+        for (int i = _liveHistoryImages.Count - 1; i >= 0; i--)
+        {
+            if (!_liveHistoryImages[i].TryGetTarget(out Image? existing))
+            {
+                _liveHistoryImages.RemoveAt(i);
+                continue;
+            }
+            if (ReferenceEquals(existing, image)) return;
+        }
+        _liveHistoryImages.Add(new WeakReference<Image>(image));
+    }
+
+    private void RefreshLiveHistoryImagesForEntry(string entryId)
+    {
+        for (int i = _liveHistoryImages.Count - 1; i >= 0; i--)
+        {
+            if (!_liveHistoryImages[i].TryGetTarget(out Image? img))
+            {
+                _liveHistoryImages.RemoveAt(i);
+                continue;
+            }
+            if (img.DataContext is ParserHistoryEntry entry && string.Equals(entry.Id, entryId, StringComparison.Ordinal))
+                _ = LoadHistoryThumbnailAsync(img);
+        }
+    }
+
+    private void OnThumbnailCacheCleared(object? sender, EventArgs args)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            foreach (ParserHistoryEntry entry in _history)
+                entry.HasDisplayThumbnail = false;
+            for (int i = _liveHistoryImages.Count - 1; i >= 0; i--)
+            {
+                if (!_liveHistoryImages[i].TryGetTarget(out Image? img))
+                {
+                    _liveHistoryImages.RemoveAt(i);
+                    continue;
+                }
+                if (img.DataContext is ParserHistoryEntry entry)
+                {
+                    img.Source = null;
+                    img.Visibility = Visibility.Collapsed;
+                    SyncHistoryThumbOverlay(img, entry, hasImage: false);
+                }
+            }
+        });
+    }
 
     private void OnThumbnailLoaded(object sender, RoutedEventArgs args)
     {
@@ -1192,9 +1581,13 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     {
         HistoryToggleLabel.Text = _history.Count == 0 ? "历史记录" : $"历史记录 ({_history.Count})";
         ToolTipService.SetToolTip(HistoryToggleButton, _history.Count == 0 ? "打开解析历史抽屉" : $"查看 {_history.Count} 条解析历史");
-        HistoryCount.Text = _history.Count == 0 ? string.Empty : $"{_history.Count} 条";
+        string countLabel = _history.Count == 0 ? string.Empty : $"{_history.Count} 条";
+        HistoryCount.Text = countLabel;
         EmptyHistory.Visibility = _history.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         HistoryList.Visibility = _history.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (InlineHistoryCount is not null) InlineHistoryCount.Text = countLabel;
+        if (EmptyInlineHistory is not null) EmptyInlineHistory.Visibility = _history.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (InlineHistoryScroll is not null) InlineHistoryScroll.Visibility = _history.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void BuildResultGroups(ParserHistoryEntry entry)
@@ -1404,7 +1797,8 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         _results.Clear();
         foreach (ParserMediaItem item in entry.MediaItems) _results.Add(item);
         DisplayResult(entry, "模拟扩展字段：网站新字段可容错展示，不影响已识别素材。", usedImageFallback: simulateFallback, fallbackReason: simulateFallback ? "未解析到视频，已自动展示图片结果" : string.Empty);
-        ApplyDownloadMode(entry);
+        await ApplyDownloadModeAsync(entry);
+        _ = CacheEntryThumbnailAsync(entry);
         SetFilter(_activeFilter);
         CurrentSummary.Text = "本地模拟数据 · 未连接真实账号";
         SimulationBadge.Visibility = Visibility.Visible;
@@ -1441,8 +1835,10 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         FeedbackHost.Visibility = (ParserFeedback.IsOpen || AccountFeedback.IsOpen)
             ? Visibility.Visible
             : Visibility.Collapsed;
+        UpdateResultPanelMaxHeight();
     }
 
+    private sealed record DrawerCardBinding(ParserHistoryEntry Entry, PropertyChangedEventHandler Handler);
     private sealed record ProgressBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
     private sealed record CancelBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);
     private sealed record ErrorBinding(ParserMediaItem Item, PropertyChangedEventHandler Handler);

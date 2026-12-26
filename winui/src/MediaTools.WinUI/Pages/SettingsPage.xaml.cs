@@ -85,6 +85,7 @@ namespace MediaTools.WinUI.Pages
         {
             base.OnNavigatedTo(args);
             ShowSavedSettings();
+            RefreshParserThumbCacheStatus();
             StartAiAccessPolling();
             _settings.DeferredSaveFailed += OnDeferredSaveFailed;
             if (args.Parameter is string targetSection && !string.IsNullOrWhiteSpace(targetSection))

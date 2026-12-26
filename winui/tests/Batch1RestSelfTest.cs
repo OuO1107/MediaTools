@@ -75,7 +75,7 @@ internal static class Batch1RestSelfTest
             Check(!text.Contains("[LOCAL_PATH]", StringComparison.Ordinal), $"无旧占位符路径：{rel}");
         }
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.118</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.118");
+        Check(props.Contains("<VersionPrefix>1.0.119</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.119");
     }
 
     private static void TestMissingToolsLogic(string repoRoot, string tempRoot)
@@ -230,7 +230,16 @@ internal static class Batch1RestSelfTest
         File.WriteAllText(Path.Combine(sourceDir, "asset-parser", "history.json"),
             JsonSerializer.Serialize(new ParserLocalData
             {
-                Options = new ParserAppOptions { DownloadDirectory = validDir, DownloadMode = "auto", OpenFolderAfterDownload = true },
+                Options = new ParserAppOptions
+                {
+                    DownloadDirectory = validDir,
+                    DownloadMode = "auto",
+                    OpenFolderAfterDownload = true,
+                    AutoDownloadAudio = false,
+                    AutoDownloadVideo = true,
+                    AutoDownloadImage = false,
+                    AutoDownloadText = true
+                },
                 History = new List<ParserHistoryEntry> { new() { Title = "should-not-export" } }
             }));
         var srcAuth = new DpapiParserAuthStore(Path.Combine(sourceDir, "asset-parser"));
@@ -289,8 +298,11 @@ internal static class Batch1RestSelfTest
             "收卡路径模板与横竖子文件夹名随单 JSON 导出导入往返");
         Check(dstAuth.Load().Email == "user@example.com" && dstAuth.Load().SessionId == "sess-123", "登录态按 DPAPI 重新加密恢复");
         string mergedHistory = File.ReadAllText(Path.Combine(destDir, "asset-parser", "history.json"));
-        Check(mergedHistory.Contains("keep-existing-history", StringComparison.Ordinal) && mergedHistory.Contains("auto", StringComparison.Ordinal),
-            "导入解析选项同时保留原有解析历史");
+        Check(mergedHistory.Contains("keep-existing-history", StringComparison.Ordinal)
+            && mergedHistory.Contains("auto", StringComparison.Ordinal)
+            && mergedHistory.Contains("\"AutoDownloadText\": true", StringComparison.Ordinal)
+            && mergedHistory.Contains("\"AutoDownloadAudio\": false", StringComparison.Ordinal),
+            "导入解析选项同时保留原有解析历史并完整往返自动模式四项勾选");
 
         // 回滚验证：原先存在的设置还原，原先不存在的 bosskey.json 和 auth.dpapi 被移除
         ConfigRollbackResult rolled = importer.RollbackLastImport();
