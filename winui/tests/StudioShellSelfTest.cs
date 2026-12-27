@@ -300,9 +300,12 @@ internal static class StudioShellSelfTest
             && visuals.Contains("SyncTopNavActivePill", StringComparison.Ordinal)
             && !visuals.Contains("CompositionTarget.Rendering", StringComparison.Ordinal),
             "顶部图标坞分离无裁剪交互层与毛玻璃背景、改用高响应静止坐标跟踪与纯 GPU 动画，零父级裁切且紧跟鼠标");
-        Check(commands.Contains("args.Key <= VirtualKey.Number8", StringComparison.Ordinal)
+        Check(commands.Contains("args.Key <= VirtualKey.Number9", StringComparison.Ordinal)
+            && commands.Contains("VirtualKey.Number0", StringComparison.Ordinal)
+            && commands.Contains("(VirtualKey)189", StringComparison.Ordinal)
+            && xaml.Contains("Alt + 1 ~ 9 / 0 / -", StringComparison.Ordinal)
             && shell.Contains("ContentFrame.Content is Pages.HomePage;", StringComparison.Ordinal),
-            "Alt+8 保留设置快捷入口，壳层拖放范围对准当前首页判定");
+            "Alt+1~9/0/- 覆盖十一页直达，壳层拖放范围对准当前首页判定");
         var home = XDocument.Load(Path.Combine(root, @"winui\src\MediaTools.WinUI\Pages\HomePage.xaml"));
         var entries = home.Descendants().Where(node => (string?)node.Attribute("Tag") == "watermark").ToList();
         Check(entries.Count == 2 && entries.All(node => (string?)node.Attribute("Click") == "OnNavigate")

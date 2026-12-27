@@ -127,7 +127,10 @@ namespace MediaTools.WinUI.Pages
 
         public static TimeSpan RulerTime(long microseconds, int tick, int intervals)
         {
-            decimal position = tick == intervals ? microseconds : (decimal)microseconds * tick / intervals;
+            // 末刻度必须等于精确时长：先四舍五入到毫秒再转 TimeSpan 会把不足半毫秒的尾巴截掉。
+            if (tick == intervals)
+                return TimeSpan.FromTicks(checked(microseconds * (TimeSpan.TicksPerMillisecond / 1000)));
+            decimal position = (decimal)microseconds * tick / intervals;
             return TimeSpan.FromTicks(checked((long)Math.Round(position / 1000, MidpointRounding.AwayFromZero) * TimeSpan.TicksPerMillisecond));
         }
 

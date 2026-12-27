@@ -429,8 +429,8 @@ namespace MediaTools.Modules.Sorter
             options.SortByOrientation, options.OrientationMode, options.GroupMode, Math.Clamp(options.Workers, 1, 32),
             options.OnnxModelPath ?? string.Empty, options.FfmpegPath ?? string.Empty, options.FfprobePath ?? string.Empty,
             options.EnableDirectMl,
-            SortBatchNaming.NormalizeFolderName(options.HorizontalFolderName, SortBatchNaming.DefaultHorizontalFolderName),
-            SortBatchNaming.NormalizeFolderName(options.VerticalFolderName, SortBatchNaming.DefaultVerticalFolderName));
+            SortBatchNaming.NormalizeOrientationFolderNames(options.HorizontalFolderName, options.VerticalFolderName).Horizontal,
+            SortBatchNaming.NormalizeOrientationFolderNames(options.HorizontalFolderName, options.VerticalFolderName).Vertical);
 
         private static string[] NormalizeSelection(IEnumerable<string> selectedFiles)
         {

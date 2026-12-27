@@ -91,10 +91,10 @@ namespace MediaTools.Modules.Sorter
             FfprobePath = string.IsNullOrWhiteSpace(tools?.FfprobePath) ? "ffprobe" : tools.FfprobePath,
             FfmpegPath = !string.IsNullOrWhiteSpace(settings.FfmpegPath) ? settings.FfmpegPath
                 : string.IsNullOrWhiteSpace(tools?.FfmpegPath) ? "ffmpeg" : tools.FfmpegPath,
-            HorizontalFolderName = SortBatchNaming.NormalizeFolderName(settings.HorizontalFolderName,
-                SortBatchNaming.DefaultHorizontalFolderName),
-            VerticalFolderName = SortBatchNaming.NormalizeFolderName(settings.VerticalFolderName,
-                SortBatchNaming.DefaultVerticalFolderName)
+            HorizontalFolderName = SortBatchNaming.NormalizeOrientationFolderNames(
+                settings.HorizontalFolderName, settings.VerticalFolderName).Horizontal,
+            VerticalFolderName = SortBatchNaming.NormalizeOrientationFolderNames(
+                settings.HorizontalFolderName, settings.VerticalFolderName).Vertical
         };
     }
 

@@ -579,7 +579,11 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 CloseForExit();
             }
         }
-        catch (Exception) { }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("WinUI",
+                error.GetType().Name + " 壳层隔离截图失败，页面=" + capturePage + "。", error);
+        }
     }
 
     private async void OnRenderWarmupTick(object? sender, object args)

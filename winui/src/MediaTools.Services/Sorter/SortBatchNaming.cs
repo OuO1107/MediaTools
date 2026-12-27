@@ -98,6 +98,27 @@ namespace MediaTools.Modules.Sorter
         public static string NormalizeFolderName(string? value, string fallback)
             => TryNormalizeFolderName(value, out string normalized, out _) ? normalized : fallback;
 
+        /// <summary>横竖版目标夹名一次规范化，供扫描签名与整理执行共用。</summary>
+        public static (string Horizontal, string Vertical) NormalizeOrientationFolderNames(
+            string? horizontalFolderName, string? verticalFolderName)
+            => (NormalizeFolderName(horizontalFolderName, DefaultHorizontalFolderName),
+                NormalizeFolderName(verticalFolderName, DefaultVerticalFolderName));
+
+        /// <summary>
+        /// 设置文件加载口径：非法名回落默认值。不含 Windows 保留名检查，与历史加载规则一致；
+        /// 保存与整理执行仍走 <see cref="TryNormalizeFolderName"/>。
+        /// </summary>
+        public static string CoerceFolderName(string? value, string fallback)
+        {
+            string name = (value ?? string.Empty).Trim();
+            if (name.Length == 0 || name.Length > 255 || name is "." or ".."
+                || name.EndsWith(" ", StringComparison.Ordinal) || name.EndsWith(".", StringComparison.Ordinal))
+                return fallback;
+            foreach (char character in name)
+                if (char.IsControl(character) || "<>:\"/\\|?*".Contains(character)) return fallback;
+            return name;
+        }
+
         public static bool TryNormalizeFolderName(string? value, out string normalized, out string error)
         {
             normalized = (value ?? string.Empty).Trim();

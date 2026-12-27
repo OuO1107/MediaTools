@@ -95,10 +95,19 @@ public sealed partial class MainWindow
             args.Handled = true;
             return;
         }
-        if (KeyDown(VirtualKey.Menu) && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Shift)
-            && args.Key >= VirtualKey.Number1 && args.Key <= VirtualKey.Number8)
+        if (KeyDown(VirtualKey.Menu) && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Shift))
         {
-            NavigateTo(StudioPages.Order[(int)args.Key - (int)VirtualKey.Number1]); args.Handled = true;
+            int pageIndex = -1;
+            if (args.Key >= VirtualKey.Number1 && args.Key <= VirtualKey.Number9)
+                pageIndex = (int)args.Key - (int)VirtualKey.Number1;
+            else if (args.Key == VirtualKey.Number0)
+                pageIndex = 9;
+            else if (args.Key == (VirtualKey)189)
+                pageIndex = 10;
+            if (pageIndex >= 0 && pageIndex < StudioPages.Order.Length)
+            {
+                NavigateTo(StudioPages.Order[pageIndex]); args.Handled = true;
+            }
         }
     }
 

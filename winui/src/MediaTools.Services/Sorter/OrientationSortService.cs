@@ -164,10 +164,8 @@ namespace MediaTools.Modules.Sorter
         private static string Validate(string root, OrientationSortOptions options, bool execute, bool identify)
         {
             ArgumentNullException.ThrowIfNull(options);
-            options.HorizontalFolderName = SortBatchNaming.NormalizeFolderName(options.HorizontalFolderName,
-                SortBatchNaming.DefaultHorizontalFolderName);
-            options.VerticalFolderName = SortBatchNaming.NormalizeFolderName(options.VerticalFolderName,
-                SortBatchNaming.DefaultVerticalFolderName);
+            (options.HorizontalFolderName, options.VerticalFolderName) =
+                SortBatchNaming.NormalizeOrientationFolderNames(options.HorizontalFolderName, options.VerticalFolderName);
             SorterService.RequireIsolatedInputRoot(root);
             if (AppPaths.IsTestIsolationEnabled && options.ReportDirectory != "_orientation_sort_reports")
                 throw new IOException("隔离模式禁止自定义方向报告目录。");

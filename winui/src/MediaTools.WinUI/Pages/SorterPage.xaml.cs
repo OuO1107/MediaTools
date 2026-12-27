@@ -55,6 +55,7 @@ namespace MediaTools.WinUI.Pages
         private string _currentReportRoot = string.Empty;
         private bool _openingReport;
         private string _root;
+        private string _migratedRoot = string.Empty;
         private IReadOnlyCollection<string>? _selectedFiles;
         private string _manifestPath;
         private bool _manifestUndone;
@@ -108,6 +109,7 @@ namespace MediaTools.WinUI.Pages
             _progressTimer.Tick += OnProgressTick;
             _tasks.Changed += OnSharedTaskChanged;
             SyncSharedManifest();
+            TryMigrateSorterRoot(_root);
             ShowPaths();
             RefreshOptions();
             StatusText.Text = "就绪";
@@ -192,6 +194,7 @@ namespace MediaTools.WinUI.Pages
             if (IsBusy && _hasProgress) _progressTimer.Start();
             // 整理中仍展示本次启动快照；其他页修改的设置只供下一次任务使用。
             if (!IsBusy) RefreshOptions();
+            TryMigrateSorterRoot(_root);
             if (AppPaths.IsTestIsolationEnabled)
             {
                 string? capture = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE");
@@ -953,6 +956,24 @@ namespace MediaTools.WinUI.Pages
             StudioMotion.DoubleTo(EmptyDropHighlight, "Opacity", active ? 1 : 0, 180);
         }
 
+        private void TryMigrateSorterRoot(string root)
+        {
+            if (string.IsNullOrWhiteSpace(root)) return;
+            if (string.Equals(_migratedRoot, root, StringComparison.OrdinalIgnoreCase)) return;
+            _migratedRoot = root;
+            try
+            {
+                string note = SorterStateMigration.TryMigrate(root);
+                if (!string.IsNullOrWhiteSpace(note))
+                    MediaTools.Core.Logging.AppLog.Info("素材整理", note);
+            }
+            catch (Exception error)
+            {
+                MediaTools.Core.Logging.AppLog.Warn("素材整理",
+                    error.GetType().Name + " 旧整理目录迁移未完成，主流程继续。", error);
+            }
+        }
+
         private bool SelectRoot(string path)
         {
             if (AppPaths.IsTestIsolationEnabled && !SorterService.IsIsolatedInputRoot(path))
@@ -968,6 +989,7 @@ namespace MediaTools.WinUI.Pages
             if (!string.Equals(_root, path, StringComparison.OrdinalIgnoreCase))
                 InvalidateScan("目标目录已改变，需重新扫描；也可直接开始整理。");
             _root = path;
+            TryMigrateSorterRoot(_root);
             _selectedFiles = null;
             _scanPreview = Array.Empty<MediaFile>();
             ShowState(SorterViewState.Waiting);
@@ -1010,6 +1032,7 @@ namespace MediaTools.WinUI.Pages
                 return;
             }
             if (IsLocked || !_settings.CanSave || string.IsNullOrWhiteSpace(_root)) return;
+            TryMigrateSorterRoot(_root);
             string root = _root;
             string[]? selectedFiles = _selectedFiles?.ToArray();
             SorterOptions options = _settings.CreateSorterOptions();

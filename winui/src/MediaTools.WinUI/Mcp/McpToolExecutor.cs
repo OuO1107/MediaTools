@@ -791,8 +791,9 @@ internal sealed class McpToolExecutor
             ParserLocalData data = store.LoadAsync().GetAwaiter().GetResult();
             return ParserSource.Normalize(data.Options.ParseSource);
         }
-        catch
+        catch (Exception error)
         {
+            AppLog.Warn("MCP", error.GetType().Name + " 读取解析源失败，回落默认解析源。", error);
             return ParserSource.Default;
         }
     }

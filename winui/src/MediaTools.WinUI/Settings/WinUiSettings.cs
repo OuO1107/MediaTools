@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediaTools.Core.Settings;
+using MediaTools.Modules.Sorter;
 using MediaTools.Services.Watermark;
 
 namespace MediaTools.WinUI.Settings
@@ -131,8 +132,8 @@ namespace MediaTools.WinUI.Settings
             Sorter.Workers = Math.Clamp(Sorter.Workers, 1, 32);
             Sorter.AccurateSamples = Sorter.AccurateSamples is 3 or 5 or 8 or 10
                 ? Sorter.AccurateSamples : 5;
-            Sorter.HorizontalFolderName = NormalizeFolderName(Sorter.HorizontalFolderName, "横版素材");
-            Sorter.VerticalFolderName = NormalizeFolderName(Sorter.VerticalFolderName, "竖版素材");
+            Sorter.HorizontalFolderName = SortBatchNaming.CoerceFolderName(Sorter.HorizontalFolderName, "横版素材");
+            Sorter.VerticalFolderName = SortBatchNaming.CoerceFolderName(Sorter.VerticalFolderName, "竖版素材");
             Sorter.LastRoot ??= string.Empty;
             Sorter.LastManifestPath ??= string.Empty;
             Shell ??= new StudioShellOptions();
@@ -267,16 +268,6 @@ namespace MediaTools.WinUI.Settings
             };
         }
 
-        private static string NormalizeFolderName(string? value, string fallback)
-        {
-            string name = (value ?? string.Empty).Trim();
-            if (name.Length == 0 || name.Length > 255 || name is "." or ".."
-                || name.EndsWith(" ", StringComparison.Ordinal) || name.EndsWith(".", StringComparison.Ordinal))
-                return fallback;
-            foreach (char character in name)
-                if (char.IsControl(character) || "<>:\"/\\|?*".Contains(character)) return fallback;
-            return name;
-        }
     }
 
     public sealed class StudioShellOptions

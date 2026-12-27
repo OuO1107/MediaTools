@@ -14,15 +14,16 @@
 
 默认导出到原图旁的 `水印` 文件夹，扫描时跳过 `水印` 与旧版 `已加水印` 文件夹。导出同名文件自动追加序号，页面显示实际成片路径。
 
-侧栏 `NavWatermark`、顶栏 `TopNavWatermark` 在分离 LUT 后，批量水印和老板键均不带编号。`Ctrl+K` 可搜“批量水印”或 `watermark`。`Alt+1` 从概览起算，`Alt+6` 打开批量水印，`Alt+7` 打开老板键，`Alt+8` 打开设置。
+侧栏 `NavWatermark`、顶栏 `TopNavWatermark` 在分离 LUT 后，批量水印和老板键均不带编号。`Ctrl+K` 可搜“批量水印”或 `watermark`。键盘直达按 `StudioPages.Order`：`Alt+1` 概览、`Alt+2` 收卡台、`Alt+3` 素材整理、`Alt+4` 时间线转换、`Alt+5` 分离 LUT、`Alt+6` 批量水印、`Alt+7` 老板键、`Alt+8` 设置、`Alt+9` 媒体解析、`Alt+0` 照片拼版、`Alt+-` 格式转换。
 
 概览流程按钮 `HomeFlowWatermark` 和卡片 `HomeWatermarkTile` 均打开批量水印。卡片展示当前预设 `HomeWatermarkName` 和横竖水印状态 `HomeWatermarkStatus`，拖入图片或文件夹后把路径数组传给水印页。概览空白区域拖入单个目录仍打开素材整理。入口由 `StudioShellSelfTest` 校验静态接线，原有页面的复核日期和口径见下文。
 
 ## 复核记录
 
-- 复核时间：2026-12-13 10:27（中国标准时间 UTC+08）。
-- 范围：当前工作树七页 XAML 及其页面代码中与动态自动化 ID、事件接线和运行时对话框创建有关的部分；未检查主窗口导航壳。
-- 七个 XAML 文件均以 XML 解析通过。此处只记录静态声明和代码接线；没有启动 UI、构建、运行 Runner、截图或执行交互。Runner 状态不影响本次静态复核。
+- 复核时间：2026-12-27（中国标准时间 UTC+08）。
+- 范围：当前工作树十一页 XAML 及其页面代码中与动态自动化 ID、事件接线和运行时对话框创建有关的部分；主导航页序为概览、收卡台、素材整理、时间线转换、分离 LUT、批量水印、老板键、设置、媒体解析、照片拼版、格式转换。
+- 十一页快捷键：`Alt+1`～`Alt+8` 保持原绑定，`Alt+9` 媒体解析，`Alt+0` 照片拼版，`Alt+-` 格式转换。帮助浮层文案为 `Alt + 1 ~ 9 / 0 / -`。
+- 此处只记录静态声明和代码接线；没有启动 UI、构建、运行 Runner、截图或执行交互。Runner 状态不影响本次静态复核。
 - 每页状态：**未实测**。所有 UIA Pattern、运行时 AutomationId/Name 树、控件可见/可用状态、定位唯一性和操作结果均未测；本文不表示任何验收通过。
 
 ## 计数口径
@@ -38,8 +39,12 @@
 | 素材整理 | 24 | 静态复核；未实测 |
 | 时间线转换 | 20 | 静态复核；未实测 |
 | 分离 LUT | 35 | 静态复核；未实测 |
+| 批量水印 | 37 | 静态复核；未实测 |
 | 老板键 | 29 | 静态复核；未实测 |
 | 设置 | 45 | 静态复核；未实测 |
+| 媒体解析 | 31 | 静态复核；未实测 |
+| 照片拼版 | 40 | 静态复核；未实测 |
+| 格式转换 | 23 | 静态复核；未实测 |
 
 ## 逐页静态端点
 
@@ -189,7 +194,51 @@
 
 静态非交互 AutomationId：Page `LutPage`；视频显示 `LutVideoPlayer`；LUT 路径文字 `LutPathText`；进度 `LutOperationProgress`。处理日志 Flyout 的静态内容是可选文本 `DetailsText`；未发现静态 Flyout 子按钮。
 
-### 6. 老板键（29）
+### 6. 批量水印（37）
+
+源码：`winui/src/MediaTools.WinUI/Pages/WatermarkPage.xaml`
+
+1. Page 拖放区；AutomationId `WatermarkPage`；`DragOver=OnDragOver`、`Drop=OnDrop`。
+2. `Button`“清空队列”；AutomationId `WatermarkClear`；`Click=OnClear`。
+3. `Button`“打开输出目录”；AutomationId `WatermarkOpen`；`Click=OnOpen`。
+4. `ScrollViewer` 预览；AutomationId `WatermarkPreview`。
+5. 水印拖动表面；AutomationId `WatermarkDrag`；指针与双击复位。
+6. `Button`“选择图片”；AutomationId `WatermarkPickImages`；`Click=OnPickPhotos`。
+7. `Button`“选择文件夹”；AutomationId `WatermarkPickFolder`；`Click=OnPickFolder`。
+8. `Button` 缩放复位；AutomationId `WatermarkZoom`；`Click=OnResetZoom`。
+9. `ToggleButton`“原图”；AutomationId `WatermarkOriginal`；`Click=OnOriginal`。
+10. `ListView` 队列；AutomationId `WatermarkQueue`；`SelectionChanged=OnSelected`。
+11. `ComboBox` 预设；AutomationId `WatermarkPreset`；`SelectionChanged=OnSwitchPreset`。
+12. `Button`“保存预设”；AutomationId `WatermarkSavePreset`。
+13. `Button` 重命名；AutomationId `WatermarkRenamePreset`。
+14. `Button` 删除预设；AutomationId `WatermarkDeletePreset`。
+15. 横版水印槽；AutomationId `WatermarkLandscape`。
+16. 竖版水印槽；AutomationId `WatermarkPortrait`。
+17. 清除横版；AutomationId `WatermarkClearLandscape`。
+18. 清除竖版；AutomationId `WatermarkClearPortrait`。
+19. `ComboBox` 叠放模式；AutomationId `WatermarkMode`。
+20. `ComboBox` 适配方式；AutomationId `WatermarkFit`。
+21. `ComboBox` 调节方向；AutomationId `WatermarkDirection`。
+22. `Slider` 不透明度；AutomationId `WatermarkOpacity`。
+23. 锚点容器；AutomationId `WatermarkAnchor`（子锚点运行时生成，见动态模板口径）。
+24. `Slider` 相对图宽；AutomationId `WatermarkScale`。
+25. `Slider` 边距；AutomationId `WatermarkMargin`。
+26. `NumberBox` 水平偏移；AutomationId `WatermarkOffsetX`。
+27. `NumberBox` 垂直偏移；AutomationId `WatermarkOffsetY`。
+28. `Button`“重置”；AutomationId `WatermarkReset`。
+29. `Expander`“输出设置”；AutomationId `WatermarkOutputSettings`。
+30. `ComboBox` 输出位置；AutomationId `WatermarkDestination`。
+31. `Button` 自定义文件夹；AutomationId `WatermarkOutputFolder`。
+32. `ComboBox` 输出格式；AutomationId `WatermarkFormat`。
+33. `Slider` JPG 画质；AutomationId `WatermarkQuality`。
+34. `CheckBox` 保留元数据；AutomationId `WatermarkKeepMetadata`。
+35. `CheckBox` 完成后打开；AutomationId `WatermarkAutoOpen`。
+36. `Button`“开始加水印”；AutomationId `WatermarkStart`。
+37. `Button`“取消”；AutomationId `WatermarkCancel`。
+
+静态非交互 AutomationId：`WatermarkStats`、`WatermarkSourcePath`、`WatermarkExportPath`、`WatermarkFeedback`、`WatermarkProgress`。队列行内方向与移除按钮为动态模板。
+
+### 7. 老板键（29）
 
 源码：`[LOCAL_PATH]
 
@@ -225,7 +274,7 @@
 
 静态非交互/容器 AutomationId：对话框容器 `BossKeyWindowPickerDialog`；列表容器 `BossKeyBoundWindowsList`（其逐行“移除窗口”模板按钮另列为动态模板，不将容器本身计作交互端点）。动态 `DataTemplate` 的场景按钮、已绑定窗口行及其移除按钮、键帽按钮、录制取消按钮、窗口候选行均不计入固定数，详见“动态模板”。页面对话框虽然在 XAML 静态声明，但何时打开、运行时是否启用尚未测；代码路径可能创建的重新绑定对话框另列。
 
-### 7. 设置（45）
+### 8. 设置（45）
 
 源码：`[LOCAL_PATH]
 
@@ -277,6 +326,119 @@
 
 静态非交互 AutomationId：Page `SettingsPage`；更新进度 `SettingsUpdateProgress`。Token Flyout 内状态文本 `TokenStatus` 只读。页面运行时可能禁用或折叠某些静态控件；本次只按源码声明计数，未观察运行状态。
 
+### 9. 媒体解析（31）
+
+源码：`winui/src/MediaTools.WinUI/Pages/AssetParserPage.xaml`
+
+1. `Button`“账号管理”；AutomationId `AssetParserOpenSettings`；`Click=OnManageParserAccount`。
+2. `TextBox` 链接输入；AutomationId `AssetParserLinksInput`。
+3. `Button`“粘贴”；AutomationId `AssetParserPaste`；`Click=OnPasteClick`。
+4. `Button`“解析链接”；AutomationId `AssetParserParse`；`Click=OnParseClick`。
+5. `Button`“停止”；AutomationId `AssetParserStopParse`；`Click=OnStopParse`。
+6. `Button`“清空”；AutomationId `AssetParserClear`；`Click=OnClearInput`。
+7. 解析源 `parse-video`；AutomationId `ParserSourceParseVideo`。
+8. 解析源 `flyparse`；AutomationId `ParserSourceFlyparse`。
+9. 下载模式手动；AutomationId `ParserModeManual`。
+10. 下载模式自动；AutomationId `ParserModeAuto`。
+11. 自动下载音频；AutomationId `ParserAutoAudio`。
+12. 自动下载视频；AutomationId `ParserAutoVideo`。
+13. 自动下载图片；AutomationId `ParserAutoImage`。
+14. 自动下载文案；AutomationId `ParserAutoText`。
+15. `Button`“更改”下载目录；AutomationId `AssetParserChooseDirectory`。
+16. `CheckBox`“下载完成后打开”；`Click=OnOpenFolderSettingChanged`。
+17. 错误 `InfoBar`；AutomationId `AssetParserErrorBar`。
+18. 账号 `InfoBar`；AutomationId `AssetParserAccountBar`。
+19. `Button`“新解析”；AutomationId `AssetParserNewParse`。
+20. `Button`“下载已选”；AutomationId `AssetParserDownloadSelected`。
+21. 筛选“全部”；AutomationId `ParserFilterAll`。
+22. 筛选“图片”；AutomationId `ParserFilterImages`。
+23. 筛选“视频”；AutomationId `ParserFilterVideos`。
+24. 筛选“音频”；AutomationId `ParserFilterAudio`。
+25. `Button`“全选”；AutomationId `ParserSelectAll`。
+26. `Button`“清空选择”；AutomationId `ParserClearSelection`。
+27. `Button`“只选视频”；AutomationId `ParserSelectVideos`。
+28. `Button`“只选图片”；AutomationId `ParserSelectImages`。
+29. `Button`“复制文案”；`Click=OnCopyText`。
+30. `Button`“保存文案”；`Click=OnSaveText`。
+31. `Button`“刷新历史”；AutomationId `AssetParserInlineRefreshHistory`。
+
+静态非交互：Page `AssetParserPage`；只读下载目录 `AssetParserDownloadDirectory`；平台提示 `ParserSupportedPlatforms`。结果卡与历史卡内按钮为动态模板。
+
+### 10. 照片拼版（40）
+
+源码：`winui/src/MediaTools.WinUI/Pages/PhotoLayoutPage.xaml`
+
+1. `RadioButton` 横向拼接；AutomationId `PhotoLayoutHorizontal`。
+2. `RadioButton` 纵向拼接；AutomationId `PhotoLayoutVertical`。
+3. `RadioButton` 网格；AutomationId `PhotoLayoutGrid`。
+4. `RadioButton` 等高行；AutomationId `PhotoLayoutJustified`。
+5. `Button`“导入照片”；AutomationId `PhotoLayoutPickPhotos`。
+6. `Button`“导入文件夹”；AutomationId `PhotoLayoutPickFolder`。
+7. `Button`“适应窗口”；AutomationId `PhotoLayoutFit`。
+8. `Button`“撤销”；AutomationId `PhotoLayoutUndo`。
+9. `Button`“重做”；AutomationId `PhotoLayoutRedo`。
+10. `Button`“清空画布”；AutomationId `PhotoLayoutClear`。
+11. 画布指针表面；AutomationId `PhotoLayoutCanvas`。
+12. `Button` 缩小；AutomationId `PhotoLayoutZoomOut`。
+13. `Button` 放大；AutomationId `PhotoLayoutZoomIn`。
+14. 横图组；AutomationId `PhotoLayoutLandscape`。
+15. 竖图组；AutomationId `PhotoLayoutPortrait`。
+16. 复制导入路径；AutomationId `PhotoLayoutCopyImportPath`。
+17. 复制导出路径；AutomationId `PhotoLayoutCopyOutputPath`。
+18. 更改输出目录；AutomationId `PhotoLayoutOutputFolder`。
+19. `CheckBox` 完成后打开；AutomationId `PhotoLayoutOpenFolder`。
+20. `NumberBox` 行；AutomationId `PhotoLayoutRows`。
+21. `NumberBox` 列；AutomationId `PhotoLayoutColumns`。
+22. `Button`“自动”；AutomationId `PhotoLayoutAutoGrid`。
+23. `NumberBox` 间距；AutomationId `PhotoLayoutGap`。
+24. `NumberBox` 宽度；AutomationId `PhotoLayoutWidth`。
+25. `Button` 背景颜色；AutomationId `PhotoLayoutBackgroundColor`。
+26. `ComboBox` 格式；AutomationId `PhotoLayoutFormat`。
+27. `NumberBox` 单张上限；AutomationId `PhotoLayoutMaxMegabytes`。
+28. `NumberBox` PPI；AutomationId `PhotoLayoutPpi`。
+29. `CheckBox` 透明背景；AutomationId `PhotoLayoutTransparentBackground`。
+30. 水印预设；AutomationId `PhotoLayoutWatermarkSource`。
+31. 导入水印；AutomationId `PhotoLayoutImportWatermark`。
+32. 水印预览拖动分割线。
+33. 顶部水印；AutomationId `PhotoLayoutWatermarkTop`。
+34. 底部水印；AutomationId `PhotoLayoutWatermarkBottom`。
+35. 水印大小；AutomationId `PhotoLayoutWatermarkWidth`。
+36. 顶部水平位置滑条。
+37. 顶部垂直位置滑条。
+38. 底部水平位置滑条。
+39. 底部垂直位置滑条。
+40. `Button` 导出；AutomationId `PhotoLayoutExport`。
+
+### 11. 格式转换（23）
+
+源码：`winui/src/MediaTools.WinUI/Pages/FormatConvertPage.xaml`
+
+1. Page 拖放区；AutomationId `FormatConvertPage`；`Drop=OnPageDrop`。
+2. 拖放卡片；AutomationId `FormatConvertDropZone`；`Tapped=OnDropZoneTapped`。
+3. ffmpeg 缺失提示按钮；AutomationId `FormatConvertFfmpegMissing`。
+4. `Button` 选择文件；AutomationId `FormatConvertPickFiles`。
+5. `Button` 选择文件夹；AutomationId `FormatConvertPickFolder`。
+6. 筛选全部；AutomationId `FormatFilterAll`。
+7. 筛选音频；AutomationId `FormatFilterAudio`。
+8. 筛选视频；AutomationId `FormatFilterVideo`。
+9. 筛选图片；AutomationId `FormatFilterImage`。
+10. 筛选加密音乐；AutomationId `FormatFilterEncrypted`。
+11. 预设全部无损；AutomationId `FormatPresetAllLossless`。
+12. 预设提取 MP3；AutomationId `FormatPresetExtractMp3`。
+13. 预设提取 FLAC；AutomationId `FormatPresetExtractFlac`。
+14. 预设视频 MP4；AutomationId `FormatPresetVideoMp4`。
+15. 预设图片 PNG；AutomationId `FormatPresetImagePng`。
+16. 选择输出目录；AutomationId `FormatConvertChooseOutputDir`。
+17. 恢复默认输出目录；AutomationId `FormatConvertResetOutputDir`。
+18. 打开输出目录；AutomationId `FormatConvertOpenOutputDir`。
+19. `CheckBox` 完成后打开；AutomationId `FormatConvertOpenAfter`。
+20. 清空队列；AutomationId `FormatConvertClearQueue`。
+21. 全部取消；AutomationId `FormatConvertCancelAll`。
+22. 开始转换；AutomationId `FormatConvertStart`。
+23. 清空历史；AutomationId `FormatConvertClearHistory`。
+
+队列行与历史行内按钮为动态模板，不计固定数。
+
 ## 动态模板与运行时生成项（不计入固定页数）
 
 - 收卡台：`DriveSelector` 的存储卡行由代码加载；`IngestDrive_…` 由 `StudioAutomationIds.Hook` 按行数据生成。结果目录 ComboBoxItem 由 `ForPath` 生成 `IngestResultDirectory_…`。失败项 DataTemplate 中的“重拷”按钮使用数据绑定 ID（`IngestRetry_…`），动作连接 `OnRetry`；每行实例数量取决于数据。
@@ -302,11 +464,11 @@
 - 老板键：旧版窗口重新绑定路径创建标题“选择要重新绑定的窗口”的 `ContentDialog`，含动态候选 `ListView` 与“绑定/取消”按钮。静态入口为 `BossKeyRebindLegacyButton`；运行时对话框未测。
 - 设置：`OnConfigureTools` 创建“一键配置”对话框，含说明、视频工具与方向模型 CheckBox，以及“选择本地目录”“下载缺失项”“取消”动作；选择本地目录后另开系统 FolderPicker。对话框子项运行时创建，不计固定数；未打开、未下载、未选择目录。
 - 设置：开机自启迁移待处理时可能创建“接管旧版开机启动？”确认对话框，按钮为“接管/取消”。条件、显示和操作均未测。
-- 收卡、整理根目录、草稿根/输出目录、LUT/参考素材、模型/ffmpeg/ffprobe 等系统 FolderPicker/FilePicker/FileSavePicker 不是七页静态 XAML 的子树；本文不统计 Picker 内部控件，也没有打开或选择路径。
+- 收卡、整理根目录、草稿根/输出目录、LUT/参考素材、模型/ffmpeg/ffprobe 等系统 FolderPicker/FilePicker/FileSavePicker 不是十一页静态 XAML 的子树；本文不统计 Picker 内部控件，也没有打开或选择路径。
 
 ## 结果状态与限制
 
-- 静态 XAML/XML 解析：七页均通过解析；这是文本结构检查，不是构建或 UI 验收。
+- 静态 XAML/XML 解析：十一页均通过解析；这是文本结构检查，不是构建或 UI 验收。
 - AutomationId：只抄录 XAML 字面常量或标明动态绑定/生成方式；未验证运行时树、重复 ID、Name、唯一定位或 Pattern。
 - 事件：只记录 XAML 事件属性及静态页面代码中可确认的订阅；不把事件接线当成点击/输入已成功。
 - 实机启动、页面可见性、控件启用状态、Flyout/Dialog 显示、Picker 行为、UIA Pattern、键盘/鼠标操作、布局截图、构建和 Runner 均**未测**。

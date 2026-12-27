@@ -97,8 +97,16 @@ public sealed partial class SettingsPage
         try
         {
             using var client = new MediaParserApiClient(_parserAuthStore);
-            bool saved = await ParserAccountDialog.ShowAsync(XamlRoot, ActualTheme, _parserAuthStore, client);
-            if (saved)
+            ParserAccountManageSupport.Outcome outcome = await ParserAccountManageSupport.ShowAsync(
+                XamlRoot, ActualTheme, _parserAuthStore, client);
+            if (outcome.Error is Exception error)
+            {
+                ParserCredentialsStatus.Text = error is IOException && error.InnerException is AggregateException
+                    ? error.Message
+                    : global::MediaTools.Core.AppPaths.FormatStorageError("管理账号", _parserAuthStore.ActivePath, error);
+                return;
+            }
+            if (outcome.Saved)
             {
                 ParserCredentialsStatus.Text = _parserAuthStore.FallbackNotice is not null
                     ? $"账号已加密保存至备用目录（{_parserAuthStore.ActivePath}），将在解析时自动登录。"

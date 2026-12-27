@@ -896,8 +896,20 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     {
         try
         {
-            bool saved = await ParserAccountDialog.ShowAsync(XamlRoot, ActualTheme, _authStore, _apiClient);
-            if (saved)
+            ParserAccountManageSupport.Outcome outcome = await ParserAccountManageSupport.ShowAsync(
+                XamlRoot, ActualTheme, _authStore, _apiClient);
+            if (outcome.Error is Exception error)
+            {
+                global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"账号管理失败，路径：{_authStore.ActivePath}，HRESULT=0x{error.HResult:X8}。", error);
+                string detail = error is IOException or UnauthorizedAccessException
+                    ? (error is IOException && error.InnerException is AggregateException
+                        ? error.Message
+                        : global::MediaTools.Core.AppPaths.FormatStorageError("保存账号", _authStore.ActivePath, error))
+                    : "账号管理失败，请检查填写内容后重试。";
+                ShowAccountFeedback(detail, InfoBarSeverity.Error);
+                return;
+            }
+            if (outcome.Saved)
             {
                 global::MediaTools.Core.Logging.AppLog.Info("AssetParser", "账号凭据已通过本机保护存储保存，路径：" + _authStore.ActivePath);
                 string message = _authStore.FallbackNotice is not null

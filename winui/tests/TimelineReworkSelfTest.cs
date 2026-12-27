@@ -54,6 +54,12 @@ internal static class TimelineReworkSelfTest
         Directory.CreateDirectory(evidence);
         Console.WriteLine("证据目录：" + evidence);
 
+        Check(TimelinePageSupport.RulerTime(4_004_000, 6, 6) == TimeSpan.FromMilliseconds(4004),
+            "预览末刻度 4.004 秒不截成 4.003");
+        TimeSpan exactLast = TimelinePageSupport.RulerTime(4_003_499, 6, 6);
+        Check(exactLast == TimeSpan.FromTicks(4_003_499 * (TimeSpan.TicksPerMillisecond / 1000))
+            && exactLast >= TimeSpan.FromTicks(4_003_499 * 10),
+            "短片末刻度等于精确时长且不短于真实时长");
         ConversionFeedbackChecks();
         GpuProbeDoesNotLoadRuntimeCheck();
         ResolutionChecks(evidence);
