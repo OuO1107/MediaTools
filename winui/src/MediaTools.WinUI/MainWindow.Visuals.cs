@@ -356,6 +356,8 @@ public sealed partial class MainWindow
         for (int i = 0; i < buttons.Length; i++)
         {
             ToggleButton button = buttons[i];
+            // 顶栏按钮布局都在 Canvas.Left=0，真实位置靠 Translation。指针命中只走坞坐标，避免点解析先落到重叠的其它项。
+            button.IsHitTestVisible = false;
             bool isBoss = ReferenceEquals(button, TopBossKeyNav);
             double collapsedWidth = isBoss ? 50d : 40d;
 
@@ -493,10 +495,10 @@ public sealed partial class MainWindow
                 _topNavSlots[pressed].PointerPressed = false;
                 _topNavSlots[pressed].ApplyPressVisual(true);
             }
-            // 快速划过并中途点击时，若 ToggleButton 自身命中盒尚未完成迁移导致 Click 未触发，兜底直达目标页绝不丢点击。
+            // 顶栏指针只按坞坐标一次直达目标页，选择指示滑移不得带动真实页面逐项切换。
             if (_topNavDock is null || _topNavLastState is null) return;
             int hit = _topNavDock.HitTestCanvasX(_topNavPose ?? _topNavLastState, point.Position.X);
-            if (hit >= 0 && pressed == hit && !string.Equals(_currentPage, _topNavSlots[hit].PageTag, StringComparison.Ordinal))
+            if (hit >= 0 && pressed == hit)
                 NavigateTo(_topNavSlots[hit].PageTag);
         }), true);
         TopNavGrid.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) =>
@@ -524,11 +526,13 @@ public sealed partial class MainWindow
                     slot.ApplyPressVisual(false);
                 }
             };
-            button.KeyUp += (_, _) =>
+            button.KeyUp += (_, args) =>
             {
                 if (!slot.KeyboardPressed) return;
                 slot.KeyboardPressed = false;
                 slot.ApplyPressVisual(true);
+                if (args.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter)
+                    NavigateTo(slot.PageTag);
             };
             button.Checked += (_, _) => slot.Paint(_topNavHoveredIndex == capturedIndex);
             button.Unchecked += (_, _) => slot.Paint(_topNavHoveredIndex == capturedIndex);
@@ -1743,7 +1747,7 @@ internal static class StudioMotion
         && !button.Name.EndsWith("Tile", StringComparison.Ordinal)
         && !button.Name.StartsWith("Flow", StringComparison.Ordinal)
         && !button.Name.EndsWith("Nav", StringComparison.Ordinal)
-        && button.Name is not ("MinimizeButton" or "MaximizeButton" or "CloseButton")
+        && button.Name is not ("MinimizeButton" or "MaximizeButton" or "CloseButton" or "UpdateBanner")
         && !AutomationProperties.GetName(button).StartsWith("录制热键", StringComparison.Ordinal);
 
     private static void OnDynamicElementLoaded(object sender, RoutedEventArgs args)
@@ -1797,6 +1801,8 @@ internal static class StudioMotion
         {
             visual.CenterPoint = new((float)button.ActualWidth / 2, (float)button.ActualHeight / 2, 0);
             visual.StopAnimation("Scale");
+            // Translation 只有在 SetIsTranslationEnabled 之后才是可动画属性；按下路径必须先打开再 Stop。
+            ElementCompositionPreview.SetIsTranslationEnabled(button, true);
             visual.StopAnimation("Translation");
             var animation = visual.Compositor.CreateVector3KeyFrameAnimation();
             animation.InsertKeyFrame(0, visual.Scale);

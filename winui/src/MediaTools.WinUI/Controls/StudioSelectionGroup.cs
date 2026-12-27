@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using global::Windows.Foundation;
+using global::Windows.UI;
 
 namespace MediaTools.WinUI.Controls;
 
@@ -200,10 +201,18 @@ public sealed class StudioSelectionGroup : UserControl
             result.StartPoint = new((float)gradient.StartPoint.X, (float)gradient.StartPoint.Y);
             result.EndPoint = new((float)gradient.EndPoint.X, (float)gradient.EndPoint.Y);
             foreach (var stop in gradient.GradientStops)
-                result.ColorStops.Add(compositor.CreateColorGradientStop((float)stop.Offset, stop.Color));
+                result.ColorStops.Add(compositor.CreateColorGradientStop((float)stop.Offset, PremultiplyOpacity(stop.Color, gradient.Opacity)));
             return result;
         }
-        return compositor.CreateColorBrush(brush is SolidColorBrush solid ? solid.Color : Microsoft.UI.Colors.Transparent);
+        return compositor.CreateColorBrush(brush is SolidColorBrush solid
+            ? PremultiplyOpacity(solid.Color, solid.Opacity)
+            : Microsoft.UI.Colors.Transparent);
+    }
+
+    private static Color PremultiplyOpacity(Color color, double opacity)
+    {
+        byte alpha = (byte)Math.Clamp(Math.Round(color.A * opacity), 0, 255);
+        return Color.FromArgb(alpha, color.R, color.G, color.B);
     }
 
     private void ApplyForeground(ToggleButton item, bool animate)

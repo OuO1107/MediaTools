@@ -85,7 +85,7 @@
       <ColumnDefinition Width="*" />
     </Grid.ColumnDefinitions>
     <Border x:Name="SettingsNavRail" Width="172" Padding="14,72,10,20" BorderThickness="0,0,1,0" BorderBrush="{ThemeResource StudioBorderSubtleBrush}" VerticalAlignment="Stretch" AutomationProperties.AutomationId="SettingsQuickJumpNav">
-      <controls:StudioSelectionGroup FillResource="StudioAccentSubtleBrush" StrokeResource="StudioAccentBorderBrush" SelectedForegroundResource="StudioAccentBrush" PillHeight="34"><StackPanel Spacing="3">
+      <controls:StudioSelectionGroup FillResource="StudioAccentSubtleBrush" StrokeResource="StudioAccentBorderBrush" SelectedForegroundResource="StudioTextPrimaryBrush" PillHeight="34"><StackPanel Spacing="3">
         <TextBlock Text="快捷跳转" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextTertiaryBrush}" Margin="12,0,0,8" />
         <ToggleButton x:Name="SettingsJumpUpdate" Content="应用更新" Tag="update" Click="OnSectionJumpClick" Style="{StaticResource SettingsJumpNavButtonStyle}" AutomationProperties.AutomationId="SettingsJumpUpdate" />
         <ToggleButton x:Name="SettingsJumpAppearance" Content="外观与通用" Tag="appearance" Click="OnSectionJumpClick" Style="{StaticResource SettingsJumpNavButtonStyle}" AutomationProperties.AutomationId="SettingsJumpAppearance" />

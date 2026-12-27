@@ -50,6 +50,47 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="VerticalAlignment" Value="Bottom" />
     </Style>
+    <Style x:Key="HomeUpdateBannerButtonStyle" TargetType="Button">
+      <Setter Property="UseSystemFocusVisuals" Value="False" />
+      <Setter Property="Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
+      <Setter Property="BorderBrush" Value="{ThemeResource StudioAccentBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="RootBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+              <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="CommonStates">
+                  <VisualState x:Name="Normal" />
+                  <VisualState x:Name="PointerOver">
+                    <VisualState.Setters>
+                      <Setter Target="RootBorder.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
+                      <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioAccentBrush}" />
+                    </VisualState.Setters>
+                  </VisualState>
+                  <VisualState x:Name="Pressed">
+                    <VisualState.Setters>
+                      <Setter Target="RootBorder.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
+                      <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioAccentBrush}" />
+                    </VisualState.Setters>
+                  </VisualState>
+                  <VisualState x:Name="Disabled">
+                    <VisualState.Setters>
+                      <Setter Target="RootBorder.Opacity" Value="0.45" />
+                    </VisualState.Setters>
+                  </VisualState>
+                </VisualStateGroup>
+              </VisualStateManager.VisualStateGroups>
+              <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="HomeTile" TargetType="Button">
       <Setter Property="UseSystemFocusVisuals" Value="False" />
       <Setter Property="Background" Value="{ThemeResource StudioSurfaceCardBrush}" />
@@ -136,7 +177,7 @@
         <Button x:Name="FlowWatermark" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeFlowWatermark" Content="批量水印" Tag="watermark" Click="OnNavigate" Style="{StaticResource StudioCompactButtonStyle}" />
       </local:StudioWrapPanel>
 
-      <Button x:Name="UpdateBanner" Grid.Row="2" Visibility="Collapsed" Margin="0,0,0,8" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="{ThemeResource StudioAccentSubtleBrush}" BorderBrush="{ThemeResource StudioAccentBorderBrush}" BorderThickness="1" CornerRadius="8" Click="OnUpdateBannerClick" UseSystemFocusVisuals="False" AutomationProperties.AutomationId="HomeUpdateBanner" AutomationProperties.Name="查看可用应用更新">
+      <Button x:Name="UpdateBanner" Grid.Row="2" Visibility="Collapsed" Margin="0,0,0,8" Style="{StaticResource HomeUpdateBannerButtonStyle}" Click="OnUpdateBannerClick" AutomationProperties.AutomationId="HomeUpdateBanner" AutomationProperties.Name="查看可用应用更新">
         <Grid ColumnSpacing="8">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
           <Ellipse Width="8" Height="8" Fill="{ThemeResource StudioAccentBrush}" VerticalAlignment="Center" />

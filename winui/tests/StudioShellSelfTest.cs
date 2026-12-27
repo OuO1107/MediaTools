@@ -297,7 +297,9 @@ internal static class StudioShellSelfTest
             && visuals.Contains("StudioInteractionMotion.DockDuration", StringComparison.Ordinal)
             && visuals.Contains("StudioInteractionMotion.LabelRevealStart", StringComparison.Ordinal)
             && visuals.Contains("StudioInteractionMotion.LabelRevealEnd", StringComparison.Ordinal)
-            && visuals.Contains("CompositionTarget.Rendering -= OnTopNavMotionFrame", StringComparison.Ordinal),
+            && visuals.Contains("CompositionTarget.Rendering -= OnTopNavMotionFrame", StringComparison.Ordinal)
+            && visuals.Contains("button.IsHitTestVisible = false;", StringComparison.Ordinal)
+            && visuals.Contains("ElementCompositionPreview.SetIsTranslationEnabled(button, true);", StringComparison.Ordinal),
             "顶部坞保留无裁切交互层，按当前姿态命中，并使用距离时序与延后显字");
         Check(commands.Contains("args.Key <= VirtualKey.Number9", StringComparison.Ordinal)
             && commands.Contains("VirtualKey.Number0", StringComparison.Ordinal)
