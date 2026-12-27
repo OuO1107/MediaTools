@@ -235,10 +235,11 @@ public static class ParseLayoutSelfTest
     {
         string xaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/AssetParserPage.xaml"));
         string cs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/AssetParserPage.xaml.cs"));
+        string mainWindow = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/MainWindow.xaml.cs"));
         string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.128</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.128");
+        Check(props.Contains("<VersionPrefix>1.0.129</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.129");
         Check(!xaml.Contains("Height=\"116\"", StringComparison.Ordinal), "已移除写死横版封面高度 116");
         Check(!xaml.Contains("UniformToFill", StringComparison.Ordinal), "已移除裁切封面的 UniformToFill");
         Check(xaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal), "封面图片使用 Stretch=Uniform 完整显示不裁切");
@@ -306,6 +307,15 @@ public static class ParseLayoutSelfTest
             && cs.Contains("Launcher.LaunchFileAsync(file)", StringComparison.Ordinal)
             && cs.Contains("OpenContainingFolder(path)", StringComparison.Ordinal),
             "保存文案成功后打开该文件，失败时回落到资源管理器定位");
+        Check(cs.Contains("空结果时中间区域显示空态提示", StringComparison.Ordinal)
+            && cs.Contains("空结果时结果列表不占位", StringComparison.Ordinal)
+            && cs.Contains("结果只在中间区域，历史在右侧", StringComparison.Ordinal)
+            && !cs.Contains("Check(_hasVisibleResults && ResultsScrollViewer.Visibility == Visibility.Visible, \"结果区处于可见态\")", StringComparison.Ordinal),
+            "解析布局专项同时覆盖空结果与有结果，不再把 results=0 当成定位失败");
+        Check(mainWindow.Contains("FindWindowW(\"Shell_TrayWnd\", null)", StringComparison.Ordinal)
+            && mainWindow.Contains("BLOCKED_ENVIRONMENT:", StringComparison.Ordinal)
+            && mainWindow.Contains("真机复核点：在带 Explorer 的交互桌面启动同一构建", StringComparison.Ordinal),
+            "隔离桌面无 Shell_TrayWnd 时托盘 TryCreate 失败归类为环境不适用并写明真机复核点");
     }
 
     private static string FindRepoRoot()
