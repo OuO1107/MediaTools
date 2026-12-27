@@ -672,9 +672,14 @@ namespace MediaTools.WinUI.Pages
                     return true;
                 }, _cancellation!.Token, "收卡拷贝与整理");
             }
-            catch (OperationCanceledException) { StatusText.Text = "已取消收卡。"; }
+            catch (OperationCanceledException error)
+            {
+                StatusText.Text = "已取消收卡。";
+                MediaTools.Core.Logging.AppLog.Warn("收卡", "收卡台：调用者主动取消收卡", error);
+            }
             catch (Exception error)
             {
+                MediaTools.Core.Logging.AppLog.Error("收卡", "收卡台：收卡调用失败 类型=" + error.GetType().FullName, error);
                 ShowError("收卡调用失败", error.Message + " 请保留源卡，核对目的地和收卡清单。");
             }
             finally { EndOperation(); }
@@ -711,7 +716,16 @@ namespace MediaTools.WinUI.Pages
                     return true;
                 }, _cancellation!.Token, "收卡补拷与整理");
             }
-            catch (Exception error) { ShowError("重拷失败", error.Message); }
+            catch (OperationCanceledException error)
+            {
+                StatusText.Text = "已取消补拷。";
+                MediaTools.Core.Logging.AppLog.Warn("收卡", "收卡台：调用者主动取消补拷", error);
+            }
+            catch (Exception error)
+            {
+                MediaTools.Core.Logging.AppLog.Error("收卡", "收卡台：重拷失败 类型=" + error.GetType().FullName, error);
+                ShowError("重拷失败", error.Message);
+            }
             finally { EndOperation(); }
         }
 
@@ -758,8 +772,16 @@ namespace MediaTools.WinUI.Pages
                 if (underLease) await processor.CompleteUnderLeaseAsync(_session, options, ReportShellProgress, _cancellation!.Token, _settings);
                 else await processor.CompleteAsync(_session, options, ReportShellProgress, _cancellation!.Token, _settings);
             }
-            catch (OperationCanceledException) { _session.Cancelled = true; }
-            catch (Exception error) { ShowError("整理未完成", error.Message); }
+            catch (OperationCanceledException error)
+            {
+                _session.Cancelled = true;
+                MediaTools.Core.Logging.AppLog.Warn("收卡", "收卡台：调用者主动取消整理", error);
+            }
+            catch (Exception error)
+            {
+                MediaTools.Core.Logging.AppLog.Error("收卡", "收卡台：整理未完成 类型=" + error.GetType().FullName, error);
+                ShowError("整理未完成", error.Message);
+            }
         }
 
         private async Task AutoOpenCopiedDirectoriesAsync(bool openAfter)
@@ -797,7 +819,17 @@ namespace MediaTools.WinUI.Pages
                 else await _service.PersistAsync(_session);
                 ShowResult();
             }
-            catch (Exception error) { ShowError("整理未完成", error.Message); }
+            catch (OperationCanceledException error)
+            {
+                if (_session is not null) _session.Cancelled = true;
+                StatusText.Text = "已取消整理。";
+                MediaTools.Core.Logging.AppLog.Warn("收卡", "收卡台：调用者主动取消继续整理", error);
+            }
+            catch (Exception error)
+            {
+                MediaTools.Core.Logging.AppLog.Error("收卡", "收卡台：继续整理未完成 类型=" + error.GetType().FullName, error);
+                ShowError("整理未完成", error.Message);
+            }
             finally { EndOperation(); }
         }
 
@@ -812,8 +844,16 @@ namespace MediaTools.WinUI.Pages
                 var token = _cancellation!.Token;
                 await Task.Run(() => _tasks.VerifyAsync(_service, session, ReportShellProgress, token));
             }
-            catch (OperationCanceledException) { StatusText.Text = "校验已中断，下次会重新校验全批文件。"; }
-            catch (Exception error) { ShowError("校验未完成", error.Message); }
+            catch (OperationCanceledException error)
+            {
+                StatusText.Text = "校验已中断，下次会重新校验全批文件。";
+                MediaTools.Core.Logging.AppLog.Warn("收卡", "收卡台：调用者主动取消校验", error);
+            }
+            catch (Exception error)
+            {
+                MediaTools.Core.Logging.AppLog.Error("收卡", "收卡台：校验未完成 类型=" + error.GetType().FullName, error);
+                ShowError("校验未完成", error.Message);
+            }
             finally { _verifying = false; EndOperation(); }
         }
 

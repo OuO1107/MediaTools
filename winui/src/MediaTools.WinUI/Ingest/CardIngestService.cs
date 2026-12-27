@@ -541,13 +541,14 @@ namespace MediaTools.WinUI.Ingest
                 foreach (var entry in sequential)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    await CopyOneAsync(session, entry.File, entry.Slot, safeProgress, cancellation, batch: batch).ConfigureAwait(false);
+                    await CopyOneAsync(session, entry.File, entry.Slot, safeProgress, cancellation, batch: batch,
+                        userCancellation: cancellation).ConfigureAwait(false);
                 }
                 cancellation.ThrowIfCancellationRequested();
                 session.CopyFinished = true;
                 batch.MarkCopyFinished();
             }
-            catch (OperationCanceledException error)
+            catch (OperationCanceledException error) when (cancellation.IsCancellationRequested)
             {
                 session.Cancelled = true;
                 session.CopyFinished = session.EnumerationComplete && session.Error.Length == 0
@@ -557,7 +558,8 @@ namespace MediaTools.WinUI.Ingest
             }
             catch (Exception error)
             {
-                session.Error = error.Message;
+                session.Cancelled = false;
+                session.Error = DescribeError(error);
                 if (error is SourceCardChangedException)
                     MediaTools.Core.Logging.AppLog.Warn("收卡", "批次因源卡变化中止（非调用者取消） 源=" + session.SourceRoot + " 类型=" + error.GetType().FullName, error);
                 else
@@ -612,6 +614,28 @@ namespace MediaTools.WinUI.Ingest
         private static string OneLine(string text)
             => text.Replace('\r', ' ').Replace('\n', ' ').Trim();
 
+        private static string DescribeError(Exception error)
+        {
+            string text = error.Message;
+            if (error.InnerException is Exception inner && inner.Message.Length > 0
+                && text.IndexOf(inner.Message, StringComparison.Ordinal) < 0)
+                text += " ← " + inner.GetType().Name + ": " + inner.Message;
+            return text;
+        }
+
+        private static bool IsUserCancellation(CancellationToken cancellation, CancellationToken userCancellation)
+            => userCancellation.CanBeCanceled
+                ? userCancellation.IsCancellationRequested
+                : cancellation.IsCancellationRequested;
+
+        private static string UnfinishedFaultReason(IngestSession session)
+        {
+            if (session.Error.Length > 0) return session.Error;
+            if (session.ManifestError.Trim().Length > 0) return session.ManifestError.Trim();
+            if (session.SourceChanged) return "源卡不在或源卡身份已经变化，未拷入。";
+            return "本次未拷入：批次因内部故障未完成。";
+        }
+
         private async Task CopyEntriesAsync(IngestSession session, IReadOnlyList<(IngestFile File, int Slot)> entries,
             int concurrency, Action<IngestProgress> safeProgress, CancellationToken cancellation, CopyBatchContext batch)
         {
@@ -621,7 +645,8 @@ namespace MediaTools.WinUI.Ingest
                 foreach (var entry in entries)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    await CopyOneAsync(session, entry.File, entry.Slot, safeProgress, cancellation, batch: batch).ConfigureAwait(false);
+                    await CopyOneAsync(session, entry.File, entry.Slot, safeProgress, cancellation, batch: batch,
+                        userCancellation: cancellation).ConfigureAwait(false);
                 }
                 return;
             }
@@ -639,7 +664,8 @@ namespace MediaTools.WinUI.Ingest
                 {
                     try
                     {
-                        await CopyOneAsync(session, entry.File, entry.Slot, safeProgress, ct, batch: batch).ConfigureAwait(false);
+                        await CopyOneAsync(session, entry.File, entry.Slot, safeProgress, ct, batch: batch,
+                            userCancellation: cancellation).ConfigureAwait(false);
                     }
                     catch (SourceCardChangedException error)
                     {
@@ -696,18 +722,20 @@ namespace MediaTools.WinUI.Ingest
                             || !session.Directories.Any(directory => IngestFinalLocations.Within(directory, file.Destination)))
                             throw new IOException("此最终位置不是本批创建的副本，拒绝重拷覆盖。");
                     }
-                    await CopyOneAsync(session, file, session.Files.IndexOf(file) + 1, progress, cancellation).ConfigureAwait(false);
+                    await CopyOneAsync(session, file, session.Files.IndexOf(file) + 1, progress, cancellation,
+                        userCancellation: cancellation).ConfigureAwait(false);
                     session.CopyFinished = session.EnumerationComplete && !session.Files.Any(item => item.State is IngestState.Pending or IngestState.Cancelled);
                 }
-                catch (OperationCanceledException error)
+                catch (OperationCanceledException error) when (cancellation.IsCancellationRequested)
                 {
                     session.Cancelled = true;
                     MediaTools.Core.Logging.AppLog.Warn("收卡", "补拷被调用者主动取消 文件=" + file.RelativePath, error);
                 }
                 catch (Exception error)
                 {
+                    session.Cancelled = false;
                     if (file.State != IngestState.Corrupt) file.State = IngestState.Failed;
-                    file.Error = error.Message;
+                    file.Error = DescribeError(error);
                     MediaTools.Core.Logging.AppLog.Error("收卡", "补拷内部故障 文件=" + file.RelativePath + " 类型=" + error.GetType().FullName, error);
                 }
                 finally
@@ -720,7 +748,7 @@ namespace MediaTools.WinUI.Ingest
         });
 
         public async Task VerifyAsync(IngestSession session, Action<IngestProgress> progress,
-            CancellationToken cancellation)
+            CancellationToken cancellation, CancellationToken userCancellation = default)
         {
             // 排队时取消也要等前一写者归还账本，避免并发写回错乱的快照。
             await session.OperationGate.WaitAsync().ConfigureAwait(false);
@@ -807,13 +835,16 @@ namespace MediaTools.WinUI.Ingest
                             failedPath = path;
                             nextState = IngestState.Missing;
                             file.Error = "找不到已发布的副本：" + path;
+                            MediaTools.Core.Logging.AppLog.Error("收卡", "校验发现副本缺失 文件=" + file.RelativePath + " 路径=" + path, error);
                         }
                         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                         {
                             failedPath = path;
                             incomplete = true;
                             nextState = IngestState.Copied;
-                            if (file.State != IngestState.Corrupt) file.Error = "校验未完成：" + error.Message;
+                            if (file.State != IngestState.Corrupt) file.Error = "校验未完成：" + DescribeError(error);
+                            MediaTools.Core.Logging.AppLog.Error("收卡", "校验未完成 文件=" + file.RelativePath + " 路径=" + path
+                                + " 类型=" + error.GetType().FullName, error);
                         }
                         break;
                     }
@@ -870,8 +901,16 @@ namespace MediaTools.WinUI.Ingest
             catch (OperationCanceledException error)
             {
                 session.VerificationState = IngestVerificationState.Incomplete;
-                session.VerificationError = "校验中断，下次会重新校验全批文件。";
-                MediaTools.Core.Logging.AppLog.Warn("收卡", "校验被调用者主动取消", error);
+                if (IsUserCancellation(cancellation, userCancellation))
+                {
+                    session.VerificationError = "校验中断，下次会重新校验全批文件。";
+                    MediaTools.Core.Logging.AppLog.Warn("收卡", "校验被调用者主动取消", error);
+                }
+                else
+                {
+                    session.VerificationError = "校验被其他收卡写任务打断，下次会重新校验全批文件。";
+                    MediaTools.Core.Logging.AppLog.Warn("收卡", "校验被内部中断（非调用者取消）", error);
+                }
             }
             catch (Exception error)
             {
@@ -1021,17 +1060,21 @@ namespace MediaTools.WinUI.Ingest
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                     {
                         complete = false;
+                        MediaTools.Core.Logging.AppLog.Error("收卡", "枚举文件失败 路径=" + path
+                            + " 类型=" + error.GetType().FullName, error);
                         session.Files.Add(new IngestFile { Source = path, RelativePath = relative,
-                            State = IngestState.Failed, Error = "无法读取文件属性：" + error.Message });
+                            State = IngestState.Failed, Error = "无法读取文件属性：" + DescribeError(error) });
                     }
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 complete = false;
+                MediaTools.Core.Logging.AppLog.Error("收卡", "目录枚举不完整 路径=" + directory
+                    + " 类型=" + error.GetType().FullName, error);
                 session.Files.Add(new IngestFile { Source = directory,
                     RelativePath = Path.GetRelativePath(session.SourceRoot, directory), IsDirectory = true,
-                    State = IngestState.Failed, Error = "目录枚举不完整：" + error.Message });
+                    State = IngestState.Failed, Error = "目录枚举不完整：" + DescribeError(error) });
             }
             return complete;
         }
@@ -1047,7 +1090,7 @@ namespace MediaTools.WinUI.Ingest
 
         private async Task CopyOneAsync(IngestSession session, IngestFile file, int index,
             Action<IngestProgress> progress, CancellationToken cancellation, long? previousBytes = null, long? totalBytes = null,
-            CopyBatchContext? batch = null)
+            CopyBatchContext? batch = null, CancellationToken userCancellation = default)
         {
             long timingStart = Stopwatch.GetTimestamp();
             long timingOpen = 0, timingFirstRead = 0, timingWrite = 0, timingPublish = 0;
@@ -1213,17 +1256,31 @@ namespace MediaTools.WinUI.Ingest
                     file.SourceSize, file.SourceSize, doneBatchCopied, batchTotal,
                     FileCompleted: true, FileState: "已拷入"));
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException error)
             {
-                file.State = IngestState.Cancelled;
-                file.Error = "用户取消，未发布正式文件。";
-                MediaTools.Core.Logging.AppLog.Info("收卡", "逐文件取消 文件=" + file.RelativePath + " 序号=" + index);
+                // 并行路径会把 linked token 传给 cancellation；用户是否取消只看调用者令牌。
+                // CancellationToken.None 不能取消，不得回退到 linked token，否则换卡中止会被洗成「用户取消」。
+                if (userCancellation.IsCancellationRequested)
+                {
+                    file.State = IngestState.Cancelled;
+                    file.Error = "用户取消，未发布正式文件。";
+                    MediaTools.Core.Logging.AppLog.Warn("收卡", "逐文件取消 文件=" + file.RelativePath + " 序号=" + index, error);
+                }
+                else
+                {
+                    file.State = IngestState.Failed;
+                    file.Error = session.SourceChanged && session.Error.Length > 0
+                        ? session.Error
+                        : "拷贝被内部中止（非用户取消）：" + DescribeError(error);
+                    MediaTools.Core.Logging.AppLog.Error("收卡", "逐文件内部中止（非用户取消） 文件=" + file.RelativePath
+                        + " 序号=" + index + " 类型=" + error.GetType().FullName, error);
+                }
                 throw;
             }
             catch (SourceCardChangedException error)
             {
                 file.State = IngestState.Failed;
-                file.Error = error.Message;
+                file.Error = DescribeError(error);
                 throw;
             }
             catch (Exception error)
@@ -1234,10 +1291,14 @@ namespace MediaTools.WinUI.Ingest
                     // 暂存写失败时原坏件本就在目标位置。只有证实换件，才改为禁止覆盖的冲突状态。
                     try { differentTarget = IngestFileIdentity.Read(file.Destination) != file.PublishedIdentity; }
                     catch (Exception probe) when (probe is IOException or UnauthorizedAccessException)
-                    { file.Error = "暂时无法复核目标身份，重试前将重新检查。"; }
+                    {
+                        file.Error = "暂时无法复核目标身份，重试前将重新检查。";
+                        MediaTools.Core.Logging.AppLog.Error("收卡", "复核目标身份失败 文件=" + file.RelativePath
+                            + " 目标=" + file.Destination, probe);
+                    }
                 }
                 file.State = exists && (!replacing || differentTarget) ? IngestState.Conflict : IngestState.Failed;
-                file.Error = error.Message + file.Error;
+                file.Error = DescribeError(error) + file.Error;
                 MediaTools.Core.Logging.AppLog.Error("收卡", $"逐文件内部故障 文件={file.RelativePath} 序号={index} 状态={file.State} 目标={file.Destination} 类型={error.GetType().FullName}", error);
             }
             finally
@@ -1292,8 +1353,16 @@ namespace MediaTools.WinUI.Ingest
                 if (file.CopyDestination.Length == 0) file.CopyDestination = file.Destination;
                 if (file.State is IngestState.Pending or IngestState.Copying)
                 {
-                    file.State = IngestState.Cancelled;
-                    file.Error = "本次未拷入；可逐项重拷，或重新开始完整枚举。";
+                    if (session.Cancelled)
+                    {
+                        file.State = IngestState.Cancelled;
+                        file.Error = "本次未拷入；可逐项重拷，或重新开始完整枚举。";
+                    }
+                    else
+                    {
+                        file.State = IngestState.Failed;
+                        file.Error = UnfinishedFaultReason(session);
+                    }
                 }
             }
         }

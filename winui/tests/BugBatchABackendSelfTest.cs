@@ -57,6 +57,17 @@ internal static partial class BugBatchABackendSelfTest
         }
         if (args.Length > 0 && args[0] == "ingest-failure-selftest")
             return IngestFailureSelfTestAsync().GetAwaiter().GetResult();
+        if (args.Length > 0 && args[0] == "ingest-report-selftest")
+        {
+            string parent = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT") ?? string.Empty;
+            if (parent.Length == 0)
+            {
+                parent = Path.Combine(Path.GetTempPath(), "mediatools-cardreport");
+                Directory.CreateDirectory(parent);
+                Environment.SetEnvironmentVariable("MEDIATOOLS_TEST_ROOT", parent);
+            }
+            return IngestReportSelfTestAsync().GetAwaiter().GetResult();
+        }
         if (args.Length > 0 && args[0] == "task-crash-selftest")
         {
             MediaTools.Core.Logging.AppLog.InstallUnhandledHooks();
