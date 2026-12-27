@@ -301,6 +301,18 @@ internal static class StudioShellSelfTest
             && visuals.Contains("button.IsHitTestVisible = false;", StringComparison.Ordinal)
             && visuals.Contains("ElementCompositionPreview.SetIsTranslationEnabled(button, true);", StringComparison.Ordinal),
             "顶部坞保留无裁切交互层，按当前姿态命中，并使用距离时序与延后显字");
+        string interaction = Source(root, @"winui\src\MediaTools.WinUI\StudioInteractionMotion.cs");
+        Check(interaction.Contains("SpringProfile Selection = new(.80f, TimeSpan.FromMilliseconds(68))", StringComparison.Ordinal)
+            && interaction.Contains("SpringProfile ButtonRelease = new(.72f, TimeSpan.FromMilliseconds(58))", StringComparison.Ordinal)
+            && interaction.Contains("ButtonPress = TimeSpan.FromMilliseconds(26)", StringComparison.Ordinal)
+            && interaction.Contains("FromMilliseconds(63 + 10.5 * distance)", StringComparison.Ordinal)
+            && interaction.Contains("PageSlide = TimeSpan.FromMilliseconds(92)", StringComparison.Ordinal)
+            && !visuals.Contains("PressPeriodMs = 24f", StringComparison.Ordinal)
+            && visuals.Contains("PressPeriodMs => (float)StudioInteractionMotion.ButtonPress.TotalMilliseconds", StringComparison.Ordinal)
+            && visuals.Contains("ClearButtonShadow(button);", StringComparison.Ordinal)
+            && visuals.Contains("shadowVisual.Opacity = 0;", StringComparison.Ordinal)
+            && !visuals.Contains("shadow.Opacity = pressed ? .12f : .28f;", StringComparison.Ordinal),
+            "127 动效基准减半、壳层按压跟共享层同一套参数，按压阴影抬手即清");
         Check(commands.Contains("args.Key <= VirtualKey.Number9", StringComparison.Ordinal)
             && commands.Contains("VirtualKey.Number0", StringComparison.Ordinal)
             && commands.Contains("(VirtualKey)189", StringComparison.Ordinal)

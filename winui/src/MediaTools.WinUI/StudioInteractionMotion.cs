@@ -14,19 +14,22 @@ namespace MediaTools.WinUI;
 internal static class StudioInteractionMotion
 {
     private static readonly ConditionalWeakTable<DependencyObject, Storyboard> ForegroundAnimations = new();
-    internal static readonly SpringProfile Selection = new(.40f, TimeSpan.FromMilliseconds(136));
-    internal static readonly SpringProfile ButtonRelease = new(.45f, TimeSpan.FromMilliseconds(117));
-    internal static readonly TimeSpan ButtonPress = TimeSpan.FromMilliseconds(52);
+    internal static readonly SpringProfile Selection = new(.80f, TimeSpan.FromMilliseconds(68));
+    internal static readonly SpringProfile ButtonRelease = new(.72f, TimeSpan.FromMilliseconds(58));
+    internal static readonly TimeSpan ButtonPress = TimeSpan.FromMilliseconds(26);
+    internal const float PressDamping = .86f;
     internal const float PrimaryScale = .96f;
     internal const float ButtonScale = .98f;
     internal const float LabelRevealStart = .765f;
     internal const float LabelRevealEnd = .979f;
-    internal const int ReselectMilliseconds = 59;
-    internal const float PulseSigmaMilliseconds = 54f;
+    internal const int ReselectMilliseconds = 30;
+    internal const float PulseSigmaMilliseconds = 27f;
     internal const float DockBreathRatio = 37f / 351f;
     internal const float DockLandingRatio = 27f / 351f;
+    internal static readonly TimeSpan PageSlide = TimeSpan.FromMilliseconds(92);
+    internal static readonly TimeSpan PageFade = TimeSpan.FromMilliseconds(78);
 
-    internal static TimeSpan DockDuration(double distance) => TimeSpan.FromMilliseconds(126 + 21 * distance);
+    internal static TimeSpan DockDuration(double distance) => TimeSpan.FromMilliseconds(63 + 10.5 * distance);
 
     internal static CubicBezierEasingFunction SmoothStep(Compositor compositor)
         => compositor.CreateCubicBezierEasingFunction(new(1f / 3f, 0), new(2f / 3f, 1));
