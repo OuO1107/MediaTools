@@ -41,10 +41,7 @@
                 <VisualStateGroup x:Name="CheckStates">
                   <VisualState x:Name="Unchecked" />
                   <VisualState x:Name="Checked">
-                    <VisualState.Setters>
-                      <Setter Target="CheckedBg.Opacity" Value="1" />
-                      <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
-                    </VisualState.Setters>
+
                   </VisualState>
                 </VisualStateGroup>
               </VisualStateManager.VisualStateGroups>

@@ -890,27 +890,9 @@
                     <Setter Target="SegBg.Background" Value="{ThemeResource StudioPressedBrush}" />
                   </VisualState.Setters>
                 </VisualState>
-                <VisualState x:Name="Checked">
-                  <VisualState.Setters>
-                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioSegmentActiveSurfaceBrush}" />
-                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioSegmentActiveBorderBrush}" />
-                    <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
-                  </VisualState.Setters>
-                </VisualState>
-                <VisualState x:Name="CheckedPointerOver">
-                  <VisualState.Setters>
-                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioButtonHoverSurfaceBrush}" />
-                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioButtonHoverBevelBorderBrush}" />
-                    <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
-                  </VisualState.Setters>
-                </VisualState>
-                <VisualState x:Name="CheckedPressed">
-                  <VisualState.Setters>
-                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioSegmentActiveSurfaceBrush}" />
-                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioSegmentActiveBorderBrush}" />
-                    <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
-                  </VisualState.Setters>
-                </VisualState>
+                <VisualState x:Name="Checked" />
+                <VisualState x:Name="CheckedPointerOver" />
+                <VisualState x:Name="CheckedPressed" />
                 <VisualState x:Name="Disabled">
                   <VisualState.Setters><Setter Target="SegBg.Opacity" Value="0.38" /></VisualState.Setters>
                 </VisualState>
@@ -958,13 +940,7 @@
               </VisualStateGroup>
               <VisualStateGroup x:Name="CheckStates">
                 <VisualState x:Name="Unchecked" />
-                <VisualState x:Name="Checked">
-                  <VisualState.Setters>
-                    <Setter Target="SegBg.Background" Value="{ThemeResource StudioSegmentActiveSurfaceBrush}" />
-                    <Setter Target="SegBg.BorderBrush" Value="{ThemeResource StudioSegmentActiveBorderBrush}" />
-                    <Setter Target="SegContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
-                  </VisualState.Setters>
-                </VisualState>
+                <VisualState x:Name="Checked" />
               </VisualStateGroup>
             </VisualStateManager.VisualStateGroups>
             <ContentPresenter x:Name="SegContent" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />

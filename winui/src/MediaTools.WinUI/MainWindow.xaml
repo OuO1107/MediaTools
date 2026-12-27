@@ -282,28 +282,12 @@
                     <VisualState x:Name="Disabled">
                       <VisualState.Setters><Setter Target="Surface.Opacity" Value="0.4" /></VisualState.Setters>
                     </VisualState>
-                    <VisualState x:Name="Checked">
-                      <VisualState.Setters>
-                        <Setter Target="Selection.Visibility" Value="Visible" />
-                        <Setter Target="Presenter.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
-                      </VisualState.Setters>
-                    </VisualState>
-                    <VisualState x:Name="CheckedPointerOver">
-                      <VisualState.Setters>
-                        <Setter Target="Selection.Visibility" Value="Visible" />
-                        <Setter Target="Presenter.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
-                      </VisualState.Setters>
-                    </VisualState>
-                    <VisualState x:Name="CheckedPressed">
-                      <VisualState.Setters>
-                        <Setter Target="Selection.Visibility" Value="Visible" />
-                        <Setter Target="Presenter.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
-                      </VisualState.Setters>
-                    </VisualState>
+                    <VisualState x:Name="Checked" />
+                    <VisualState x:Name="CheckedPointerOver" />
+                    <VisualState x:Name="CheckedPressed" />
                   </VisualStateGroup>
                 </VisualStateManager.VisualStateGroups>
                 <Border x:Name="Surface" CornerRadius="8" Background="Transparent" />
-                <Border x:Name="Selection" CornerRadius="8" Background="{ThemeResource StudioButtonSurfaceBrush}" BorderBrush="{ThemeResource StudioButtonBevelBorderBrush}" BorderThickness="1" Visibility="Collapsed" />
                 <ContentPresenter x:Name="Presenter" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" Padding="{TemplateBinding Padding}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
               </Grid>
             </ControlTemplate>
@@ -320,6 +304,7 @@
         <Border x:Name="NavPaneSurface" Background="{ThemeResource StudioWindowBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="0,0,1,0">
           <Grid x:Name="NavRailGrid" Width="212" Padding="12,64,12,14">
             <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Border x:Name="NavActiveSurface" Grid.RowSpan="2" Height="36" VerticalAlignment="Top" CornerRadius="8" Background="{ThemeResource StudioButtonSurfaceBrush}" BorderBrush="{ThemeResource StudioButtonBevelBorderBrush}" BorderThickness="1" IsHitTestVisible="False" Opacity="0" />
             <StackPanel Spacing="2">
               <TextBlock Text="工作台" Style="{StaticResource StudioSidebarSectionLabel}" Margin="10,4,10,4" />
               <ToggleButton x:Name="HomeNav" Tag="home" Click="OnRailClick" Style="{StaticResource StudioSidebarItemStyle}" AutomationProperties.Name="概览" AutomationProperties.AutomationId="NavHome">

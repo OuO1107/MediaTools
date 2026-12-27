@@ -292,14 +292,13 @@ internal static class StudioShellSelfTest
             && visuals.Contains("TopNavDockLayout", StringComparison.Ordinal)
             && visuals.Contains("capsuleVisual.Clip = null;", StringComparison.Ordinal)
             && !visuals.Contains("CreateGeometricClip", StringComparison.Ordinal)
-            && visuals.Contains("AnimateVisualScale(", StringComparison.Ordinal)
-            && visuals.Contains("HitTestCanvasX(", StringComparison.Ordinal)
-            && visuals.Contains("TimeSpan.FromMilliseconds(20)", StringComparison.Ordinal)
-            && visuals.Contains("CreateSpringVector3Animation", StringComparison.Ordinal)
-            && visuals.Contains("SpringScale(pressHost, 0.93f", StringComparison.Ordinal)
-            && visuals.Contains("SyncTopNavActivePill", StringComparison.Ordinal)
-            && !visuals.Contains("CompositionTarget.Rendering", StringComparison.Ordinal),
-            "顶部图标坞分离无裁剪交互层与毛玻璃背景、改用高响应静止坐标跟踪与纯 GPU 动画，零父级裁切且紧跟鼠标");
+            && visuals.Contains("HitTestCanvasX(_topNavPose ?? _topNavLastState", StringComparison.Ordinal)
+            && visuals.Contains("TopNavDockTargetState.Interpolate(from, to, weight)", StringComparison.Ordinal)
+            && visuals.Contains("StudioInteractionMotion.DockDuration", StringComparison.Ordinal)
+            && visuals.Contains("StudioInteractionMotion.LabelRevealStart", StringComparison.Ordinal)
+            && visuals.Contains("StudioInteractionMotion.LabelRevealEnd", StringComparison.Ordinal)
+            && visuals.Contains("CompositionTarget.Rendering -= OnTopNavMotionFrame", StringComparison.Ordinal),
+            "顶部坞保留无裁切交互层，按当前姿态命中，并使用距离时序与延后显字");
         Check(commands.Contains("args.Key <= VirtualKey.Number9", StringComparison.Ordinal)
             && commands.Contains("VirtualKey.Number0", StringComparison.Ordinal)
             && commands.Contains("(VirtualKey)189", StringComparison.Ordinal)
@@ -477,6 +476,15 @@ internal static class StudioShellSelfTest
             && Math.Abs(hoverTimeline.HoverPillX - hoverTimeline.ItemOffsets[3]) < 0.01
             && Math.Abs(hoverTimeline.HoverPillWidth - hoverTimeline.ItemWidths[3]) < 0.01,
             "悬停其他图标时预览展开该项并显示 HoverPill，原选中页仍保留 ActivePill 指示");
+
+        TopNavDockTargetState midway = TopNavDockTargetState.Interpolate(activeHome, hoverTimeline, .5d);
+        Check(midway.LabelOpacities[0] == .5d && midway.LabelOpacities[3] == .5d
+            && Math.Abs(midway.ItemWidths[3] - (activeHome.ItemWidths[3] + hoverTimeline.ItemWidths[3]) / 2d) < .01d
+            && dock.HitTestCanvasX(midway, midway.ItemOffsets[3] + midway.ItemWidths[3] / 2d) == 3,
+            "坞切换中保持实际宽度、展开权重与命中位置同步");
+        var continued = TopNavDockTargetState.Interpolate(midway, activeHome, 0d);
+        Check(continued.ItemOffsets.SequenceEqual(midway.ItemOffsets) && continued.ItemWidths.SequenceEqual(midway.ItemWidths)
+            && continued.LabelOpacities.SequenceEqual(midway.LabelOpacities), "连续切换沿用当前姿态");
 
         // 3) 鼠标移开恢复选中态
         TopNavDockTargetState restored = dock.ComputeTarget(activeIndex: 0, hoveredIndex: -1);

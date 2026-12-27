@@ -33,14 +33,10 @@
                     </VisualState>
                     <VisualState x:Name="Checked">
                       <VisualState.Setters>
-                        <Setter Target="PillBg.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
-                        <Setter Target="PillBg.BorderBrush" Value="{ThemeResource StudioAccentBorderBrush}" />
                       </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="CheckedPointerOver">
                       <VisualState.Setters>
-                        <Setter Target="PillBg.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
-                        <Setter Target="PillBg.BorderBrush" Value="{ThemeResource StudioAccentBrush}" />
                       </VisualState.Setters>
                     </VisualState>
                   </VisualStateGroup>
@@ -140,7 +136,7 @@
               <Grid ColumnSpacing="10" RowSpacing="6" Margin="14,10" SizeChanged="OnFilterHeaderSizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <ScrollViewer x:Name="FilterButtons" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" Padding="0,0,0,6">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
+                  <controls:StudioSelectionGroup FillResource="StudioAccentSubtleBrush" StrokeResource="StudioAccentBorderBrush"><StackPanel Orientation="Horizontal" Spacing="6">
                     <ToggleButton x:Name="FilterHorizontalButton" Tag="0" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击筛选此分类，再次点击显示全部" AutomationProperties.Name="筛选横版素材与视频" AutomationProperties.AutomationId="SorterFilterHorizontal">
                       <StackPanel><TextBlock x:Name="VideoLabel" Text="视频" Style="{StaticResource StudioSectionLabelStyle}"/><TextBlock x:Name="HorizontalLegend" Text="000" Style="{StaticResource StudioMetricCounterStyle}"/></StackPanel>
                     </ToggleButton>
@@ -156,7 +152,7 @@
                     <ToggleButton x:Name="FilterReviewButton" Tag="4" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击仅查看需人工确认项" AutomationProperties.Name="筛选需处理" AutomationProperties.AutomationId="SorterFilterReview">
                       <StackPanel><TextBlock Text="需处理" Style="{StaticResource StudioSectionLabelStyle}"/><TextBlock x:Name="ReviewLegend" Text="000" Style="{StaticResource StudioMetricCounterStyle}"/></StackPanel>
                     </ToggleButton>
-                  </StackPanel>
+                  </StackPanel></controls:StudioSelectionGroup>
                 </ScrollViewer>
                 <StackPanel x:Name="FilterActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
                   <ComboBox x:Name="GroupSortBox" SelectedIndex="0" Width="114" Height="30" MinHeight="30" FontSize="12" Padding="8,2,6,2" SelectionChanged="OnGroupSortChanged" AutomationProperties.Name="分组排序方式" AutomationProperties.AutomationId="SorterGroupSortBox">

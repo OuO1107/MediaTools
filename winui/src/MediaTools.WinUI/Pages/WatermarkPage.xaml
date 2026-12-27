@@ -61,7 +61,7 @@
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
             <Button x:Name="Zoom" Content="100%" Click="OnResetZoom" ToolTipService.ToolTip="滚轮缩放，拖动照片平移，点击恢复适应窗口" Style="{StaticResource StudioCompactButtonStyle}" AutomationProperties.AutomationId="WatermarkZoom" />
-            <ToggleButton x:Name="Original" Content="原图" Click="OnOriginal" Style="{StaticResource StudioSegmentToggleStyle}" AutomationProperties.AutomationId="WatermarkOriginal" />
+            <controls:StudioSelectionGroup><ToggleButton x:Name="Original" Content="原图" Click="OnOriginal" Style="{StaticResource StudioSegmentToggleStyle}" AutomationProperties.AutomationId="WatermarkOriginal" /></controls:StudioSelectionGroup>
           </StackPanel>
         </Grid>
         <ScrollViewer Grid.Row="2" x:Name="Paths" MaxHeight="112" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
@@ -149,7 +149,7 @@
               </Grid>
               <StackPanel x:Name="LocalPanel" Spacing="6">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                  <Grid x:Name="Anchors" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto" RowSpacing="3" ColumnSpacing="3" VerticalAlignment="Center" AutomationProperties.AutomationId="WatermarkAnchor" />
+                  <controls:StudioSelectionGroup><Grid x:Name="Anchors" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto" RowSpacing="3" ColumnSpacing="3" VerticalAlignment="Center" AutomationProperties.AutomationId="WatermarkAnchor" /></controls:StudioSelectionGroup>
                   <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock x:Name="ScaleLabel" Style="{StaticResource StudioCaptionTextStyle}" />
                     <Slider x:Name="LogoScale" Minimum="1" Maximum="100" ValueChanged="OnSlider" AutomationProperties.Name="相对图宽" AutomationProperties.AutomationId="WatermarkScale" />
