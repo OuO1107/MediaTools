@@ -95,10 +95,19 @@ public sealed partial class MainWindow
             args.Handled = true;
             return;
         }
-        if (KeyDown(VirtualKey.Menu) && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Shift)
-            && args.Key >= VirtualKey.Number1 && args.Key <= VirtualKey.Number8)
+        if (KeyDown(VirtualKey.Menu) && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Shift))
         {
-            NavigateTo(StudioPages.Order[(int)args.Key - (int)VirtualKey.Number1]); args.Handled = true;
+            int pageIndex = -1;
+            if (args.Key >= VirtualKey.Number1 && args.Key <= VirtualKey.Number9)
+                pageIndex = (int)args.Key - (int)VirtualKey.Number1;
+            else if (args.Key == VirtualKey.Number0)
+                pageIndex = 9;
+            else if (args.Key == (VirtualKey)189)
+                pageIndex = 10;
+            if (pageIndex >= 0 && pageIndex < StudioPages.Order.Length)
+            {
+                NavigateTo(StudioPages.Order[pageIndex]); args.Handled = true;
+            }
         }
     }
 
@@ -234,6 +243,7 @@ public sealed partial class MainWindow
             AddFolderCmd("打开剪映草稿目录", snap.Workspace.DraftRoot, "draft jianying timeline 草稿", "dir:draft");
             AddFolderCmd("打开 LUT 文件夹库", snap.Workspace.LutFolder, "lut cube 调色 目录", "dir:lut");
             AddFolderCmd("打开收卡目的地根目录", snap.Workspace.IngestDestinationRoot, "ingest card 收卡 目录", "dir:ingest");
+            AddFolderCmd("打开格式转换输出目录", snap.FormatConvert.OutputDirectory, "convert format 格式 转换 输出 目录", "dir:convert");
         }
         commands.AddRange(_commandProviders.Values.SelectMany(value => value));
         string query = CommandQuery.Text.Trim();

@@ -86,7 +86,11 @@ namespace MediaTools.WinUI.Ingest
                         {
                             // 即使位置记录发布失败，也必须保存实际移动后的路径，禁止拿平铺旧路径重拷。
                             try { CardIngestService.BindMove(session, file, result.LocationRecordFailed ? string.Empty : result.LocationRecordPath, outcome.Target); }
-                            catch (IOException error) { session.LocationError = file.SortError = error.Message; }
+                            catch (IOException error)
+                            {
+                                session.LocationError = file.SortError = error.Message;
+                                MediaTools.Core.Logging.AppLog.Error("收卡", "整理回执位置关联失败 文件=" + file.RelativePath, error);
+                            }
                         }
                     }
                     _tasks.Remember(directory, string.Empty);
@@ -103,21 +107,27 @@ namespace MediaTools.WinUI.Ingest
                         snapshot.Sorter.LastRoot = directory;
                         snapshot.Sorter.LastManifestPath = string.Empty;
                         try { settings.SaveDeferred(snapshot); }
-                        catch (Exception error) { session.SortStatus += "，设置未保存：" + error.Message; }
+                        catch (Exception error)
+                        {
+                            session.SortStatus += "，设置未保存：" + error.Message;
+                            MediaTools.Core.Logging.AppLog.Warn("收卡", "整理设置未保存", error);
+                        }
                     }
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException error)
             {
                 session.Cancelled = true;
                 session.SortStatus = "整理已停止，已拷入文件保留，可继续整理。";
                 foreach (var file in session.Files.Where(file => file.IsCopied && !file.SortHandled)) file.SortError = "整理已取消";
+                MediaTools.Core.Logging.AppLog.Warn("收卡", "整理被调用者主动取消", error);
                 throw;
             }
             catch (Exception error)
             {
                 session.SortStatus = "整理未完成：" + error.Message;
                 foreach (var file in session.Files.Where(file => file.IsCopied && !file.SortHandled && file.SortError.Length == 0)) file.SortError = error.Message;
+                MediaTools.Core.Logging.AppLog.Error("收卡", "整理内部故障 类型=" + error.GetType().FullName, error);
                 throw;
             }
             finally

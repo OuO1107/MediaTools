@@ -198,12 +198,17 @@ public sealed partial class SettingsPage
     }
     private void ApplyPageLayout()
     {
-        bool narrow = ActualWidth < 760, wide = ActualWidth >= 1080;
-        PageContent.Padding = narrow ? new(14,14,14,24) : wide ? new(28,16,28,32) : new(20,16,20,28);
-        HeaderTimeText.Visibility = ActualWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSettingsNavRailLayout();
+        double railWidth = SettingsNavRail is not null && SettingsNavRail.Visibility == Visibility.Visible
+            ? SettingsNavRail.Width
+            : 0;
+        double contentAreaWidth = Math.Max(0, ActualWidth - railWidth);
+        bool narrow = contentAreaWidth < 760, wide = contentAreaWidth >= 1040;
+        PageContent.Padding = narrow ? new(14, 68, 14, 24) : wide ? new(28, 70, 28, 32) : new(20, 70, 20, 28);
+        HeaderTimeText.Visibility = contentAreaWidth < 640 ? Visibility.Collapsed : Visibility.Visible;
         double maxWidth = 800 + PageContent.Padding.Left + PageContent.Padding.Right;
         PageContent.MaxWidth = maxWidth;
-        PageContent.Width = Math.Min(maxWidth, Math.Max(0, ActualWidth - 16));
+        PageContent.Width = Math.Min(maxWidth, Math.Max(0, contentAreaWidth - 16));
     }
     private static void ShowStatusTag(TextBlock status, bool ready)
     {
@@ -221,12 +226,35 @@ public sealed partial class SettingsPage
             AutoUpdateToggle.IsOn = false;
             return;
         }
-        SaveSettings(c => c.Updates.AutoCheckUpdates = AutoUpdateToggle.IsOn);
+        if (SaveSettings(c => c.Updates.AutoCheckUpdates = AutoUpdateToggle.IsOn))
+            Shell?.Updates.NotifySettingsChanged(triggerCheck: AutoUpdateToggle.IsOn);
+    }
+    private void OnAutoInstallToggled(object sender, RoutedEventArgs args)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+        {
+            AutoInstallToggle.IsOn = false;
+            return;
+        }
+        if (SaveSettings(c => c.Updates.AutoInstallUpdates = AutoInstallToggle.IsOn))
+            Shell?.Updates.ApplyAutomaticUpdateForCurrentSnapshot();
+    }
+    private void OnUpdateIntervalChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_updatingUpdateInterval || _updating || global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            || !_settings.CanSave || double.IsNaN(args.NewValue)) return;
+        int hours = UpdateSchedulePolicy.NormalizeIntervalHours((int)Math.Round(args.NewValue));
+        if (!SaveSettings(c => c.Updates.CheckIntervalHours = hours)) return;
+        _updatingUpdateInterval = true;
+        try { UpdateIntervalBox.Value = hours; }
+        finally { _updatingUpdateInterval = false; }
+        Shell?.Updates.NotifySettingsChanged(triggerCheck: false);
     }
     private void OnUpdateChannelClick(object sender, RoutedEventArgs args)
     {
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) { ShowSavedSettings(); return; }
-        if (sender is ToggleButton { Tag: string channel }) SaveSettings(c => c.Updates.Channel = channel);
+        if (sender is ToggleButton { Tag: string channel } && SaveSettings(c => c.Updates.Channel = channel))
+            Shell?.Updates.NotifySettingsChanged(triggerCheck: true);
     }
     private async void OnCheckUpdate(object sender, RoutedEventArgs args)
     {

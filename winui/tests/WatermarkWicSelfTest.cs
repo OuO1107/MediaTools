@@ -44,8 +44,13 @@ internal static class WatermarkWicSelfTest
         Console.WriteLine("通过 " + label);
     }
 
-    private static async Task Main()
+    private static async Task Main(string[] args)
     {
+        if (args.Length >= 2 && args[0] == "stress")
+        {
+            Environment.ExitCode = await StressAsync(args).ConfigureAwait(false);
+            return;
+        }
         string folder = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "fixtures", Guid.NewGuid().ToString("N"))).FullName;
         string InFolder(string name) => Path.Combine(folder, name);
         string source = InFolder("底图.png"), png = InFolder("水印.png"), empty = InFolder("空白.png"), photo = InFolder("横拍.jpg");
@@ -139,5 +144,63 @@ internal static class WatermarkWicSelfTest
         catch (OperationCanceledException) { }
         Check(!File.Exists(canceled), "取消不出图");
         Console.WriteLine(folder);
+    }
+
+    // 命令行可验的水印批量导入路径：目录展开 + 逐张探测 + WIC 缩略图（并发上限 2，与页面一致）。
+    private static async Task<int> StressAsync(string[] args)
+    {
+        string directory = Path.GetFullPath(args[1]);
+        int rounds = args.Length >= 3 ? int.Parse(args[2]) : 20;
+        string[] files = Directory.GetFiles(directory, "*", SearchOption.TopDirectoryOnly)
+            .Where(path => MediaTools.Services.Watermark.WatermarkOutputPlanner.Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            .OrderBy(path => path, StringComparer.Ordinal).ToArray();
+        if (files.Length < 15)
+        {
+            Console.Error.WriteLine($"需要至少 15 张自备测试图片，实际 {files.Length} 张：{directory}");
+            return 2;
+        }
+        long totalBytes = files.Sum(path => new FileInfo(path).Length);
+        int failures = 0;
+        for (int round = 1; round <= rounds; round++)
+        {
+            using var cts = new CancellationTokenSource();
+            try
+            {
+                string[] expanded = MediaTools.Services.Watermark.WatermarkOutputPlanner.Expand(new[] { directory }, cts.Token)
+                    .Select(item => item.Path).ToArray();
+                int probed = 0;
+                foreach (string path in files)
+                {
+                    var size = await WicImageProbe.ReadAsync(path, cts.Token).ConfigureAwait(false);
+                    if (size.Width <= 0 || size.Height <= 0) throw new InvalidDataException("探测尺寸无效：" + path);
+                    probed++;
+                }
+                using var gate = new SemaphoreSlim(2);
+                Task<(int Width, int Height)>[] thumbnails = files.Select(async path =>
+                {
+                    await gate.WaitAsync(cts.Token).ConfigureAwait(false);
+                    try
+                    {
+                        using var bitmap = await WicImageProbe.ReadThumbnailAsync(path, 72, cts.Token).ConfigureAwait(false);
+                        int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
+                        if (width is <= 0 or > 72 || height is <= 0 or > 72)
+                            throw new InvalidDataException($"缩略图尺寸越界：{width}x{height} {path}");
+                        return (width, height);
+                    }
+                    finally { gate.Release(); }
+                }).ToArray();
+                await Task.WhenAll(thumbnails).ConfigureAwait(false);
+                bool ok = expanded.Length == files.Length && probed == files.Length && thumbnails.Length == files.Length;
+                Console.WriteLine($"ROUND {round} planner={expanded.Length} probe={probed} thumbs={thumbnails.Length} maxEdge={thumbnails.Max(item => Math.Max(item.Result.Width, item.Result.Height))} pass={ok}");
+                if (!ok) failures++;
+            }
+            catch (Exception error)
+            {
+                failures++;
+                Console.WriteLine($"ROUND {round} FAIL {error.GetType().Name}: {error.Message}");
+            }
+        }
+        Console.WriteLine($"WATERMARK_IMPORT_STRESS rounds={rounds} images={files.Length} bytes={totalBytes} failures={failures}");
+        return failures == 0 ? 0 : 1;
     }
 }

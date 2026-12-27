@@ -432,7 +432,7 @@ public sealed partial class LutSplitPage
         double width = args.NewSize.Width; bool stacked = width<=1080;
         bool narrow = width<=760;
         double sidePad = narrow ? 14 : stacked ? 20 : 28;
-        double topPad = narrow ? 12 : 14;
+        double topPad = 56 + (narrow ? 10 : 12);
         double bottomPad = narrow ? 20 : stacked ? 24 : 20;
         HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 12);
         WorkspaceGrid.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);

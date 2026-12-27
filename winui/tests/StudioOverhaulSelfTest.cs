@@ -283,12 +283,28 @@ internal static class StudioOverhaulSelfTest
         var restarted = new SettingsService(new JsonSettingsStore(settingsDirectory)).Snapshot;
         Check(restarted.Workspace.LastSelectedDraft == candidate.Workspace.LastSelectedDraft && restarted.Workspace.LutPath == candidate.Workspace.LutPath && restarted.Workspace.ReferencePath == candidate.Workspace.ReferencePath, "新设置服务实例恢复草稿和LUT路径");
         Check(!restarted.Sorter.SortByOrientation, "旧配置和新用户默认按后缀");
+        Check(!restarted.Updates.AutoInstallUpdates && restarted.Updates.CheckIntervalHours == 6
+            && restarted.Workspace.IngestPathTemplate == WorkspaceOptions.DefaultIngestPathTemplate
+            && restarted.Sorter.HorizontalFolderName == "横版素材"
+            && restarted.Sorter.VerticalFolderName == "竖版素材",
+            "收卡模板、横竖分类夹名与自动更新新字段具备兼容默认值");
         candidate.Sorter.SortByOrientation = true;
         candidate.Sorter.OrientationMode = 1;
         candidate.Sorter.DeleteOriginalsAfterVerify = true;
+        candidate.Sorter.HorizontalFolderName = "横屏成片";
+        candidate.Sorter.VerticalFolderName = "竖屏成片";
+        candidate.Workspace.IngestPathTemplate = @"素材\{年份}\{月份}\{日期}_{项目}";
+        candidate.Updates.AutoInstallUpdates = true;
+        candidate.Updates.CheckIntervalHours = 12;
         settings.Save(candidate);
         var retained = new SettingsService(new JsonSettingsStore(settingsDirectory)).CreateSorterOptions();
-        Check(retained.SortByOrientation && retained.OrientationMode == 1 && retained.DeleteOriginalsAfterVerify, "方向模式和核验后删原开关均可记忆");
+        Check(retained.SortByOrientation && retained.OrientationMode == 1 && retained.DeleteOriginalsAfterVerify
+            && retained.HorizontalFolderName == "横屏成片" && retained.VerticalFolderName == "竖屏成片",
+            "方向模式、核验后删原开关与横竖分类夹名均可记忆");
+        var retainedSettings = new SettingsService(new JsonSettingsStore(settingsDirectory)).Snapshot;
+        Check(retainedSettings.Workspace.IngestPathTemplate == @"素材\{年份}\{月份}\{日期}_{项目}"
+            && retainedSettings.Updates.AutoInstallUpdates && retainedSettings.Updates.CheckIntervalHours == 12,
+            "收卡路径模板、自动安装和检查间隔均可记忆");
         await CheckTaskCoordination();
         CheckDirection(fixture);
         CheckExports(fixture);
@@ -705,9 +721,10 @@ internal static class StudioOverhaulSelfTest
                 && visualsSrc.Contains("WireToggleSwitch", StringComparison.Ordinal),
                 "主页卡片、按钮、滑块、开关统一动效手感已接线");
             string homeSrc = File.ReadAllText(Path.Combine(winui, "Pages", "HomePage.xaml.cs"));
-            Check(homeSrc.Contains("WatermarkTile, ParserTile, BossTile", StringComparison.Ordinal)
+            Check(homeSrc.Contains("WatermarkTile, ConvertTile, ParserTile, BossTile", StringComparison.Ordinal)
+                && homeSrc.Contains("AttachHomeTileMotion(ConvertTile", StringComparison.Ordinal)
                 && homeSrc.Contains("AttachHomeTileMotion(ParserTile", StringComparison.Ordinal),
-                "主页 Reveal 与 8 卡悬浮/按压动效全覆盖");
+                "主页 Reveal 与 9 卡悬浮/按压动效全覆盖");
             string parserDialogSrc = File.ReadAllText(Path.Combine(winui, "Pages", "ParserAccountDialog.cs"));
             Check(parserDialogSrc.Contains("打开网站主页", StringComparison.Ordinal)
                 && parserDialogSrc.Contains("ParserAccountOpenHomePageButton", StringComparison.Ordinal)
@@ -780,6 +797,42 @@ internal static class StudioOverhaulSelfTest
                 && parserCode.Contains("_coordinator.CancelPending();", StringComparison.Ordinal)
                 && parserCode.Contains("_parseGeneration++", StringComparison.Ordinal),
                 "解析页带停止按钮，取消当前请求并清空待解析队列后可立即换链接");
+
+            // v1.0.114 真机四修回归断言 + v1.0.115 全应用折叠入口统一 Expander
+            string settingsCode = File.ReadAllText(Path.Combine(winui, "Pages", "SettingsPage.xaml.cs"));
+            string ingestXamlSrc = File.ReadAllText(Path.Combine(winui, "Pages", "IngestPage.xaml"));
+            Check(!settingsCode.Contains("MoveUpdateSectionToTop", StringComparison.Ordinal)
+                && settingsXamlSrc.IndexOf("x:Name=\"UpdateSection\"", StringComparison.Ordinal) > 0
+                && settingsXamlSrc.IndexOf("x:Name=\"UpdateSection\"", StringComparison.Ordinal)
+                   < settingsXamlSrc.IndexOf("x:Name=\"AppearanceHeader\"", StringComparison.Ordinal),
+                "设置页应用更新分区 XAML 静态置顶，构造期无元素搬移");
+            Check(mainWindowSrc.Contains("ClearBackStackSafely", StringComparison.Ordinal)
+                && mainWindowSrc.Contains("ScheduleRecoverNavigation", StringComparison.Ordinal),
+                "MainWindow 导航恢复与清栈已避开导航中修改 BackStack");
+            Check(visualsSrc.Contains("HomeTileWired", StringComparison.Ordinal)
+                && visualsSrc.Contains("IsHomeTileMotionAttached", StringComparison.Ordinal)
+                && homeSrc.Contains("InstallCardMotion();", StringComparison.Ordinal),
+                "首页九卡悬浮动效独立挂载表与构造即挂载防被 Wire 拦截");
+            string timelineXamlSrc = File.ReadAllText(Path.Combine(winui, "Pages", "TimelinePage.xaml"));
+            Check(tokensXaml.Contains("x:Key=\"StudioExpanderStyle\"", StringComparison.Ordinal)
+                && !tokensXaml.Contains("DefaultExpanderStyle", StringComparison.Ordinal)
+                && !tokensXaml.Contains("<StaticResource x:Key=\"ExpanderHeaderBackground\"", StringComparison.Ordinal)
+                && sorterXaml.Contains("<Expander x:Name=\"AdvancedExpander\" Grid.Row=\"4\" Header=\"高级设置\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"SorterAdvancedExpander\">", StringComparison.Ordinal)
+                && sorterXaml.Contains("x:Name=\"DetailsExpander\" Header=\"服务日志与最近清单\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"SorterDetailsExpander\"", StringComparison.Ordinal)
+                && watermarkXaml.Contains("<Expander x:Name=\"Advanced\" Header=\"输出设置\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"WatermarkOutputSettings\">", StringComparison.Ordinal)
+                && ingestXamlSrc.Contains("<Expander x:Name=\"MoreOptions\" Header=\"更多收卡选项\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"IngestMoreOptions\">", StringComparison.Ordinal)
+                && ingestXamlSrc.Contains("<Expander x:Name=\"CompletionDetailsExpander\" Header=\"收卡详情\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"IngestDetailsToggleButton\">", StringComparison.Ordinal)
+                && ingestXamlSrc.Contains("x:Name=\"CompletionDetailsPanel\"", StringComparison.Ordinal)
+                && timelineXamlSrc.Contains("<Expander x:Name=\"TimelineDetailSection\"", StringComparison.Ordinal)
+                && timelineXamlSrc.Contains("<Expander x:Name=\"AdvancedExpander\" Header=\"输出目录与日志设置\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"TimelineAdvancedToggle\">", StringComparison.Ordinal)
+                && timelineXamlSrc.Contains("<Expander x:Name=\"DetailsExpander\" Header=\"查看诊断日志\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"TimelineDetailsToggle\">", StringComparison.Ordinal)
+                && !ingestXamlSrc.Contains("x:Name=\"DetailsToggleButton\"", StringComparison.Ordinal)
+                && !sorterCodeSrc.Contains("OnAdvancedToggle", StringComparison.Ordinal)
+                && !ingestXamlSrc.Contains("OnMoreOptionsChanged", StringComparison.Ordinal)
+                && !timelineXamlSrc.Contains("OnToggleAdvanced", StringComparison.Ordinal)
+                && !timelineXamlSrc.Contains("OnToggleDetails", StringComparison.Ordinal)
+                && !timelineXamlSrc.Contains("OnToggleDetailPanel", StringComparison.Ordinal),
+                "全应用可折叠区块统一标准 Expander 与 StudioExpanderStyle，旧手写折叠事件已清理");
         }
     }
 }

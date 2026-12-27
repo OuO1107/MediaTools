@@ -18,6 +18,8 @@ public static class ParseLayoutSelfTest
             TestDefaultAndExtremeAspectRatios();
             TestWrapLayout();
             TestResultGroupDimensionsState();
+            TestAutoDownloadMultiSelectFiltering();
+            TestUniformHistoryGridLayout();
             TestXamlAndCodeBehindInvariants(repoRoot);
             Console.WriteLine($"PASS ParseLayoutSelfTest: {_checks} assertions; {DateTimeOffset.Now:o}");
             return 0;
@@ -148,42 +150,95 @@ public static class ParseLayoutSelfTest
         var changedProps = new List<string>();
         group.PropertyChanged += (_, args) => { if (args.PropertyName is not null) changedProps.Add(args.PropertyName); };
 
-        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 210d && group.CoverHeight == 192d, "初始未测量时使用 1:1 默认尺寸");
+        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 186d && group.CoverHeight == 168d, "初始未测量时使用 1:1 默认尺寸");
 
         group.UpdateThumbnailDimensions(v1080.ThumbnailUrl, 1080, 1920);
-        Check(group.HasMeasuredCoverAspect && group.CardWidth == 200d && group.CoverHeight == 324d, "测量 9:16 封面后切换为竖卡尺寸");
+        Check(group.HasMeasuredCoverAspect && group.CardWidth == 180d && group.CoverHeight == 176d, "测量 9:16 封面后切换为竖卡尺寸");
         Check(changedProps.Contains(nameof(ParserResultGroup.CardWidth)) && changedProps.Contains(nameof(ParserResultGroup.CoverHeight)),
             "测量后触发 CardWidth/CoverHeight 属性变更通知");
 
         // 同 URL 重入不丢失已测量比例
         group.ResetThumbnailDimensionsIfUrlChanged(v1080.ThumbnailUrl);
-        Check(group.HasMeasuredCoverAspect && group.CoverHeight == 324d, "同封面 URL 不重置比例");
+        Check(group.HasMeasuredCoverAspect && group.CoverHeight == 176d, "同封面 URL 不重置比例");
 
         // 切换清晰度时组级 ThumbnailUrl 仍解析为首个有效封面，因此保留已测量比例不跳动
         changedProps.Clear();
         group.SelectedVariant = v720;
-        Check(group.ThumbnailUrl == v1080.ThumbnailUrl && group.HasMeasuredCoverAspect && group.CoverHeight == 324d,
+        Check(group.ThumbnailUrl == v1080.ThumbnailUrl && group.HasMeasuredCoverAspect && group.CoverHeight == 176d,
             "切换清晰度但组级封面 URL 未变时保留已测量比例");
 
         // 解析后的封面 URL 发生变化时自动重置为默认
         group.ResetThumbnailDimensionsIfUrlChanged("https://media.example.invalid/cover-b.jpg");
-        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 210d && group.CoverHeight == 192d,
+        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 186d && group.CoverHeight == 168d,
             "封面 URL 变化后重置比例为 1:1 默认");
 
         // 失败/空尺寸清理回退默认
         group.UpdateThumbnailDimensions(v720.ThumbnailUrl, 1920, 1080);
-        Check(group.HasMeasuredCoverAspect && group.CardWidth == 274d && group.CoverHeight == 144d, "测量 16:9 封面后切换为横卡尺寸");
+        Check(group.HasMeasuredCoverAspect && group.CardWidth == 242d && group.CoverHeight == 126d, "测量 16:9 封面后切换为横卡尺寸");
         group.ClearThumbnailDimensions();
-        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 210d && group.CoverHeight == 192d, "ClearThumbnailDimensions 回退 1:1 默认");
+        Check(!group.HasMeasuredCoverAspect && group.CardWidth == 186d && group.CoverHeight == 168d, "ClearThumbnailDimensions 回退 1:1 默认");
+    }
+
+    private static void TestAutoDownloadMultiSelectFiltering()
+    {
+        var entry = new ParserHistoryEntry
+        {
+            Id = "auto-multi-1",
+            Title = "全类型素材",
+            Text = "这是一段示例文案",
+            MediaItems = new List<ParserMediaItem>
+            {
+                new() { GroupKey = "videos:0", Type = "视频", Quality = "1080p", Url = "https://media.example.invalid/v1080.mp4" },
+                new() { GroupKey = "videos:0", Type = "视频", Quality = "720p", Url = "https://media.example.invalid/v720.mp4" },
+                new() { GroupKey = "images:0", Type = "图片", Quality = "原图", Url = "https://media.example.invalid/p1.jpg" },
+                new() { GroupKey = "audios:0", Type = "音频", Quality = "320k", Url = "https://media.example.invalid/a1.mp3" }
+            }
+        };
+        List<ParserResultGroup> groups = AssetParserQueueCoordinator.BuildResultGroups(entry);
+
+        var onlyAudioAndText = new ParserAppOptions { AutoDownloadAudio = true, AutoDownloadVideo = false, AutoDownloadImage = false, AutoDownloadText = true };
+        ParserMediaItem[] selected1 = AssetParserQueueCoordinator.SelectAutoDownloadItems(groups, onlyAudioAndText);
+        Check(selected1.Length == 1 && selected1[0].Type == "音频" && AssetParserQueueCoordinator.ShouldAutoSaveText(entry, onlyAudioAndText),
+            "仅勾选音频+文案时只自动下载音频并保存文案");
+
+        var onlyVideoAndImage = new ParserAppOptions { AutoDownloadAudio = false, AutoDownloadVideo = true, AutoDownloadImage = true, AutoDownloadText = false };
+        ParserMediaItem[] selected2 = AssetParserQueueCoordinator.SelectAutoDownloadItems(groups, onlyVideoAndImage);
+        Check(selected2.Length == 2 && selected2[0].Quality == "1080p" && selected2[1].Type == "图片" && !AssetParserQueueCoordinator.ShouldAutoSaveText(entry, onlyVideoAndImage),
+            "勾选视频+图片时自动下最高画质视频与图片、不保存文案");
+
+        var noneChecked = new ParserAppOptions { AutoDownloadAudio = false, AutoDownloadVideo = false, AutoDownloadImage = false, AutoDownloadText = false };
+        ParserMediaItem[] selected3 = AssetParserQueueCoordinator.SelectAutoDownloadItems(groups, noneChecked);
+        Check(selected3.Length == 0 && !AssetParserQueueCoordinator.ShouldAutoSaveText(entry, noneChecked),
+            "四项全不勾时不触发任何自动下载");
+    }
+
+    private static void TestUniformHistoryGridLayout()
+    {
+        var wide = UniformHistoryGridLayout.Compute(5, 1140d);
+        Check(wide.Columns == 3 && wide.CardHeight == 118d
+            && Math.Abs(wide.SlotWidth - Math.Floor((1140d - 20d) / 3d)) < 0.01
+            && Math.Abs(wide.TotalHeight - (118d * 2 + 10d)) < 0.01,
+            "宽屏历史网格等宽 3 列、统一 118px 卡高");
+
+        var medium = UniformHistoryGridLayout.Compute(3, 720d);
+        Check(medium.Columns == 2 && Math.Abs(medium.SlotWidth - 355d) < 0.01
+            && Math.Abs(medium.TotalHeight - (118d * 2 + 10d)) < 0.01,
+            "中屏历史网格等宽 2 列、统一 118px 卡高");
+
+        var narrow = UniformHistoryGridLayout.Compute(2, 460d);
+        Check(narrow.Columns == 1 && Math.Abs(narrow.SlotWidth - 460d) < 0.01
+            && Math.Abs(narrow.TotalHeight - (118d * 2 + 10d)) < 0.01,
+            "窄屏历史网格单列等宽铺满、统一 118px 卡高");
     }
 
     private static void TestXamlAndCodeBehindInvariants(string repoRoot)
     {
         string xaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/AssetParserPage.xaml"));
         string cs = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/AssetParserPage.xaml.cs"));
+        string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.106</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.106");
+        Check(props.Contains("<VersionPrefix>1.0.124</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.124");
         Check(!xaml.Contains("Height=\"116\"", StringComparison.Ordinal), "已移除写死横版封面高度 116");
         Check(!xaml.Contains("UniformToFill", StringComparison.Ordinal), "已移除裁切封面的 UniformToFill");
         Check(xaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal), "封面图片使用 Stretch=Uniform 完整显示不裁切");
@@ -200,6 +255,53 @@ public static class ParseLayoutSelfTest
             && xaml.Contains("AutomationId=\"ParserMediaCopyLink\"", StringComparison.Ordinal)
             && xaml.Contains("AutomationId=\"ParserMediaDownload\"", StringComparison.Ordinal),
             "选择框、清晰度下拉、复制链接、下载此项按钮完整保留");
+        Check(xaml.Contains("AutomationId=\"ParserSourceParseVideo\"", StringComparison.Ordinal)
+            && xaml.Contains("AutomationId=\"ParserSourceFlyparse\"", StringComparison.Ordinal)
+            && cs.Contains("ParseVideoCliClient", StringComparison.Ordinal),
+            "解析页保留 parse-video / flyparse 显式解析源选择与本地引擎调用");
+        Check(xaml.Contains("AutomationId=\"ParserAutoAudio\"", StringComparison.Ordinal)
+            && xaml.Contains("AutomationId=\"ParserAutoVideo\"", StringComparison.Ordinal)
+            && xaml.Contains("AutomationId=\"ParserAutoImage\"", StringComparison.Ordinal)
+            && xaml.Contains("AutomationId=\"ParserAutoText\"", StringComparison.Ordinal),
+            "自动模式包含音频/视频/图片/文案四项多选");
+        Check(!xaml.Contains("HistoryDrawer", StringComparison.Ordinal)
+            && !xaml.Contains("HistoryToggleButton", StringComparison.Ordinal)
+            && !xaml.Contains("ParserHistoryItemTemplate", StringComparison.Ordinal)
+            && !cs.Contains("HistoryDrawer", StringComparison.Ordinal),
+            "已彻底移除重复的右上角历史记录抽屉与按钮，仅保留底部解析历史");
+        int inlineHistoryAt = xaml.IndexOf("x:Name=\"InlineHistoryScroll\"", StringComparison.Ordinal);
+        string inlineHistorySection = inlineHistoryAt > 0 ? xaml[inlineHistoryAt..] : string.Empty;
+        Check(xaml.Contains("x:Name=\"InlineHistoryCard\"", StringComparison.Ordinal)
+            && inlineHistoryAt > 0
+            && inlineHistorySection.Contains("VerticalContentAlignment=\"Top\"", StringComparison.Ordinal)
+            && inlineHistorySection.Contains("x:Name=\"InlineHistoryList\"", StringComparison.Ordinal)
+            && inlineHistorySection.Contains("VerticalAlignment=\"Top\"", StringComparison.Ordinal)
+            && xaml.Contains("ParserInlineHistoryItemTemplate", StringComparison.Ordinal)
+            && xaml.Contains("UniformHistoryGridPanel", StringComparison.Ordinal)
+            && xaml.Contains("Height=\"118\"", StringComparison.Ordinal),
+            "解析页底部空区嵌入顶对齐等宽等高内滚动解析历史控件并带统一卡片模板（标题下无宽空带）");
+        int resultTemplateAt = xaml.IndexOf("ParserResultCardTemplate", StringComparison.Ordinal);
+        string historyTemplates = resultTemplateAt > 0 ? xaml[..resultTemplateAt] : xaml;
+        Check(!historyTemplates.Contains("StudioGhostButtonStyle", StringComparison.Ordinal)
+            && historyTemplates.Contains("StudioCompactButtonStyle", StringComparison.Ordinal)
+            && historyTemplates.Contains("StudioCompactDangerButtonStyle", StringComparison.Ordinal)
+            && historyTemplates.Contains("MaxLines=\"2\"", StringComparison.Ordinal)
+            && historyTemplates.Contains("VerticalAlignment=\"Bottom\"", StringComparison.Ordinal),
+            "历史条目采用统一标准按钮、两行标题截断与按钮底对齐");
+        Check(!cs.Contains("InputConfigCard.Visibility = Visibility.Collapsed", StringComparison.Ordinal)
+            && cs.Contains("InputConfigCard.Visibility = Visibility.Visible", StringComparison.Ordinal),
+            "解析输入区常驻：出结果后不收起 InputConfigCard，可在顶部继续粘贴解析下一条");
+        string historyTemplateSection = historyTemplates;
+        Check(historyTemplateSection.Contains("<ColumnDefinition Width=\"84\" />", StringComparison.Ordinal)
+            && historyTemplateSection.Contains("Width=\"84\"", StringComparison.Ordinal)
+            && historyTemplateSection.Contains("Height=\"96\"", StringComparison.Ordinal)
+            && !historyTemplateSection.Contains("{Binding InlineThumbWidth}", StringComparison.Ordinal)
+            && !historyTemplateSection.Contains("{Binding InlineThumbHeight}", StringComparison.Ordinal)
+            && historyTemplateSection.Contains("HorizontalAlignment=\"Center\"", StringComparison.Ordinal),
+            "解析历史卡封面列固定 84px、封面居中且 Uniform 不裁切，各卡文字与按钮左边缘对齐");
+        Check(settingsXaml.Contains("SettingsParserThumbCacheStatus", StringComparison.Ordinal)
+            && settingsXaml.Contains("SettingsClearParserThumbCache", StringComparison.Ordinal),
+            "设置页提供解析历史缩略图缓存大小查看与一键清理按钮");
     }
 
     private static string FindRepoRoot()

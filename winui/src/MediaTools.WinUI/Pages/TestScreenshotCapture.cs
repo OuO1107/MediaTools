@@ -48,6 +48,10 @@ internal static class TestScreenshotCapture
                 StudioShell.Current?.CloseForExit();
             }
         }
-        catch (Exception) { }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("截图验收",
+                error.GetType().Name + " 写入页面截图失败，页面=" + pageName + "。", error);
+        }
     }
 }

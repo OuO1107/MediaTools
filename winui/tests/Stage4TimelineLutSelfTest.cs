@@ -85,8 +85,19 @@ internal static class Stage4TimelineLutSelfTest
             string text=File.ReadAllText(Path.Combine(pages,name)); XDocument.Parse(text);
             Check(Regex.Matches(text,@"\{(?:ThemeResource|StaticResource)\s+(Studio\w+)").All(match=>tokens.Contains(match.Groups[1].Value)),name+"无悬空Token");
             Check(!Regex.IsMatch(text,@"(?i)(?:Accent[^=]*|Fill|Background)\s*=\s*\""#(?:0078D4|D96B27|FF8C00)"),name+"无固定强调色");
-            Check(!text.Contains("<Expander"),name+"无笨重Expander");
+            if(name=="LutSplitPage.xaml")
+                Check(!text.Contains("<Expander") && text.Contains("LutSwitcherFlyout"),"LUT 目录快切保持 Flyout 浮层语义，不套 Expander");
         }
+        string timelineXaml=File.ReadAllText(Path.Combine(pages,"TimelinePage.xaml"));
+        Check(timelineXaml.Contains("<Expander x:Name=\"TimelineDetailSection\"")
+            && timelineXaml.Contains("<Expander x:Name=\"AdvancedExpander\" Header=\"输出目录与日志设置\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"TimelineAdvancedToggle\">")
+            && timelineXaml.Contains("<Expander x:Name=\"DetailsExpander\" Header=\"查看诊断日志\" Style=\"{StaticResource StudioExpanderStyle}\" AutomationProperties.AutomationId=\"TimelineDetailsToggle\">")
+            && timelineXaml.Contains("AutomationProperties.AutomationId=\"TimelineDetailToggleButton\"")
+            && timelineXaml.Contains("AutomationProperties.AutomationId=\"TimelineDetailsToggle\"")
+            && !timelineXaml.Contains("OnToggleAdvanced")
+            && !timelineXaml.Contains("OnToggleDetails")
+            && !timelineXaml.Contains("OnToggleDetailPanel"),
+            "TimelinePage 折叠区块统一标准 Expander 并保留原 AutomationId");
         Check(!new LutSplitRequest("export","input.cube","output.cube").Overwrite,"服务参数不启用覆盖");
     }
     private static void ExportChecks(string evidence)

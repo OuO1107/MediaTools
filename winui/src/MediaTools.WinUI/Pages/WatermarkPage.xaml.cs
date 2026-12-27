@@ -60,11 +60,18 @@ public sealed partial class WatermarkPage : Page, IStudioShellAware
             Anchors.Children.Add(button);
         }
         LoadOptions();
+        Loaded += (_, _) =>
+        {
+            if (_thumbnailLifetime.IsCancellationRequested) _thumbnailLifetime = new CancellationTokenSource();
+        };
+        Unloaded += (_, _) => _thumbnailLifetime.Cancel();
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs args)
     {
         base.OnNavigatedTo(args);
+        try
+        {
         if (_busy)
         {
             if (args.Parameter is string[]) Warn("正在处理图片，请稍后重新拖入。");
@@ -92,12 +99,18 @@ public sealed partial class WatermarkPage : Page, IStudioShellAware
             }
         }
         else if (Selected != null && Photo.Source == null) await PreviewAsync();
+        }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("水印", "页面进入/加载队列失败 参数=" + args.Parameter, error);
+            Warn(error.Message);
+        }
     }
 
     private void OnPageSize(object sender, SizeChangedEventArgs args)
     {
         bool narrow = args.NewSize.Width < 800;
-        Workspace.Height = narrow ? 1100 : Math.Max(420, args.NewSize.Height - 28);
+        Workspace.Height = narrow ? 1100 : Math.Max(420, args.NewSize.Height - 84);
         Workspace.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(324);
         Grid.SetRow(Inspector, narrow ? 2 : 1);
         Grid.SetColumn(Inspector, narrow ? 0 : 1);
@@ -148,7 +161,11 @@ public sealed partial class WatermarkPage : Page, IStudioShellAware
         if (!saveOptions) return;
         UpdatePaths();
         try { Save(); }
-        catch (Exception error) { Warn(error.Message); }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("水印", "保存水印设置失败", error);
+            Warn(error.Message);
+        }
     }
 
     private void UpdatePresetSelection()

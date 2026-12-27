@@ -15,6 +15,8 @@ using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Windows.Storage.Pickers;
 using MediaTools.Core.Platform;
 using MediaTools.Core.Settings;
+using MediaTools.Modules.Sorter;
+using MediaTools.WinUI.Ingest;
 using MediaTools.WinUI.Settings;
 using global::Windows.System;
 
@@ -32,6 +34,8 @@ namespace MediaTools.WinUI.Pages
         private bool _updatingAccentControls;
         private bool _hasAccentPreview;
         private bool _updatingFontControls;
+        private bool _updatingIngestTemplate;
+        private bool _updatingUpdateInterval;
         private bool _fontDialogOpen;
         private bool _fontsLoaded;
         private IReadOnlyList<UiFontOption> _uiFonts = Array.Empty<UiFontOption>();
@@ -44,6 +48,7 @@ namespace MediaTools.WinUI.Pages
             _settings = _app.Settings;
             InitializeComponent();
             InitializeParserAccountSettings();
+            InitializeAiAccessAndNav();
             NavigationCacheMode = NavigationCacheMode.Required;
             UiErrorBlackBox.Attach(this, "设置");
             foreach (Button button in new[] { AccentBlueButton, AccentTealButton, AccentOrangeButton, AccentVioletButton, AccentRoseButton, AccentYellowButton })
@@ -80,15 +85,25 @@ namespace MediaTools.WinUI.Pages
         {
             base.OnNavigatedTo(args);
             ShowSavedSettings();
+            RefreshParserThumbCacheStatus();
+            StartAiAccessPolling();
             _settings.DeferredSaveFailed += OnDeferredSaveFailed;
-            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
-            _bringToolsIntoView = args.Parameter is string section && section == "tools";
-            if (_bringToolsIntoView && IsLoaded)
+            if (args.Parameter is string targetSection && !string.IsNullOrWhiteSpace(targetSection))
             {
+                _pendingJumpSection = targetSection;
+                _bringToolsIntoView = targetSection == "tools";
+            }
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+            if (_pendingJumpSection is not null && IsLoaded)
+            {
+                string target = _pendingJumpSection;
+                _pendingJumpSection = null;
                 _bringToolsIntoView = false;
                 DispatcherQueue.TryEnqueue(() =>
                 {
-                    if (IsLoaded) ToolsHeader.StartBringIntoView();
+                    if (!IsLoaded) return;
+                    if (target == "tools") ToolsHeader.StartBringIntoView();
+                    else JumpToSection(target, disableAnimation: false);
                 });
             }
             if (Shell is { } shell)
@@ -110,6 +125,7 @@ namespace MediaTools.WinUI.Pages
 
         protected override void OnNavigatedFrom(NavigationEventArgs args)
         {
+            StopAiAccessPolling();
             _settings.DeferredSaveFailed -= OnDeferredSaveFailed;
             if (Shell is { } shell)
             {
@@ -168,17 +184,32 @@ namespace MediaTools.WinUI.Pages
                     }
                 }
                 if (!IsLoaded) return;
-                bool captureTools = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                    && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE"), "settings-tools", StringComparison.Ordinal);
-                if (_bringToolsIntoView || captureTools)
+                string? capturePage = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                    ? Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE")
+                    : null;
+                bool captureTools = string.Equals(capturePage, "settings-tools", StringComparison.Ordinal);
+                bool captureAi = string.Equals(capturePage, "settings-ai", StringComparison.Ordinal);
+                bool captureAbout = string.Equals(capturePage, "settings-about", StringComparison.Ordinal);
+                bool jumped = false;
+                if (_bringToolsIntoView || captureTools || captureAi || captureAbout || _pendingJumpSection is not null)
                 {
-                    await Task.Delay(100);
+                    await Task.Delay(120);
                     if (!IsLoaded) return;
+                    string? target = _pendingJumpSection;
+                    _pendingJumpSection = null;
                     _bringToolsIntoView = false;
-                    if (captureTools) ToolCardsHost.StartBringIntoView();
-                    else ToolsHeader.StartBringIntoView();
+                    jumped = true;
+                    if (captureTools) { ToolCardsHost.StartBringIntoView(); SetActiveJumpButton(SettingsSectionNavSupport.KeyTools); }
+                    else if (captureAi) { JumpToSection(SettingsSectionNavSupport.KeyAiAccess, disableAnimation: true); }
+                    else if (captureAbout) { JumpToSection(SettingsSectionNavSupport.KeyAbout, disableAnimation: true); }
+                    else if (target == "tools") { ToolsHeader.StartBringIntoView(); SetActiveJumpButton(SettingsSectionNavSupport.KeyTools); }
+                    else if (!string.IsNullOrWhiteSpace(target)) { JumpToSection(target, disableAnimation: false); }
+                    if (captureAi || captureTools || captureAbout) await Task.Delay(120);
                 }
+                if (!jumped) UpdateActiveSectionHighlight();
                 await TestScreenshotCapture.CaptureAsync("settings-tools");
+                await TestScreenshotCapture.CaptureAsync("settings-ai");
+                await TestScreenshotCapture.CaptureAsync("settings-about");
                 global::MediaTools.Core.Logging.AppLog.Info("Settings", "设置页 Loaded 完成。");
             }
             catch (Exception error)
@@ -208,7 +239,7 @@ namespace MediaTools.WinUI.Pages
                     saved.FollowAccentColor = false;
                     saved.Startup = new StartupOptions { StartWithWindows = false, StartMinimized = false, MinimizeToTrayOnClose = false };
                     saved.Tools = new ToolOptions { FfmpegPath = string.Empty, FfprobePath = string.Empty };
-                    saved.Updates = new UpdateOptions { AutoCheckUpdates = false, Channel = "Stable", SkippedVersion = string.Empty };
+                    saved.Updates = new UpdateOptions { AutoCheckUpdates = false, AutoInstallUpdates = false, CheckIntervalHours = 6, Channel = "Stable", SkippedVersion = string.Empty };
                     saved.OnnxModelPath = string.Empty;
                     saved.Workspace = new WorkspaceOptions
                     {
@@ -234,6 +265,12 @@ namespace MediaTools.WinUI.Pages
                 StartMinimizedToggle.IsEnabled = CloseToTrayToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
                 AutoUpdateToggle.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.Updates.AutoCheckUpdates;
                 AutoUpdateToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+                AutoInstallToggle.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.Updates.AutoInstallUpdates;
+                AutoInstallToggle.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
+                _updatingUpdateInterval = true;
+                try { UpdateIntervalBox.Value = saved.Updates.CheckIntervalHours; }
+                finally { _updatingUpdateInterval = false; }
+                UpdateIntervalBox.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && _settings.CanSave;
                 StableChannel.IsChecked = saved.Updates.Channel != "Prerelease";
                 PrereleaseChannel.IsChecked = !StableChannel.IsChecked;
                 StableChannel.IsEnabled = PrereleaseChannel.IsEnabled = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
@@ -246,6 +283,7 @@ namespace MediaTools.WinUI.Pages
                 SyncUiFontSelection(saved.UiFontFamily);
                 ShowWorkspaceOverview(saved);
                 RefreshBackupSection();
+                RefreshAiAccessSection();
             }
             finally { _updating = false; }
         }
@@ -274,6 +312,7 @@ namespace MediaTools.WinUI.Pages
                 saved.Workspace.LutFolder, "尚未导入 LUT 文件夹库");
             BindRow(WorkspaceSorterPathText, ReselectWorkspaceSorterButton, OpenWorkspaceSorterButton, ClearWorkspaceSorterButton,
                 saved.Sorter.LastRoot, "尚未记忆素材整理目录");
+            ShowIngestPathSettings(saved);
         }
 
         private async void OnReselectWorkspacePath(object sender, RoutedEventArgs args)
@@ -293,7 +332,7 @@ namespace MediaTools.WinUI.Pages
                         case "lut": candidate.Workspace.LutFolder = folder.Path; break;
                         case "sorter": candidate.Sorter.LastRoot = folder.Path; break;
                     }
-                });
+                }, immediate: true);
                 if (ok)
                 {
                     RefreshBackupSection();
@@ -335,11 +374,25 @@ namespace MediaTools.WinUI.Pages
                     case "lut": candidate.Workspace.LutFolder = string.Empty; break;
                     case "sorter": candidate.Sorter.LastRoot = string.Empty; break;
                 }
-            });
+            }, immediate: true);
             if (ok) Shell?.ShowToast("已清除该工作区路径记忆");
         }
 
         private void OnOpenShortcutsFromSettings(object sender, RoutedEventArgs args) => Shell?.OpenShortcuts();
+
+        private async void OnOpenCreditLink(object sender, RoutedEventArgs args)
+        {
+            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+            if (sender is not Button { Tag: string rawUrl } || !Uri.TryCreate(rawUrl, UriKind.Absolute, out Uri? uri)) return;
+            try
+            {
+                await Launcher.LaunchUriAsync(uri);
+            }
+            catch (Exception error)
+            {
+                ShowLaunchError(error);
+            }
+        }
 
         private async Task InitializeUiFontPickerAsync()
         {

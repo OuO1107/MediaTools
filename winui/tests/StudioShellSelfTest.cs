@@ -100,6 +100,7 @@ internal static class StudioShellSelfTest
         Check(!Directory.EnumerateFiles(args[0], ".settings-*").Any(), "失败临时文件清理");
 
         ShellContracts(args.Length > 1 ? args[1] : null);
+        TopNavDockMotionChecks();
         UiFontAndInstallerChecks(args[0], args.Length > 1 ? args[1] : null);
         await DeferredSettingsChecks(args[0]);
         SorterPageSupportSelfTest.Run();
@@ -257,22 +258,54 @@ internal static class StudioShellSelfTest
             "#4/#11 壳层当前仅为概览页接管目录投放");
         Check(shell.Contains("NavigateTo(\"sorter\", folder.Path)", StringComparison.Ordinal),
             "#4 概览页拖入文件夹仍正常载入素材整理");
-        Check(StudioPages.Order.SequenceEqual(new[] { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings", "assetparser", "photolayout" })
+        Check(StudioPages.Order.SequenceEqual(new[] { "home", "ingest", "sorter", "timeline", "lut", "watermark", "bosskey", "settings", "assetparser", "photolayout", "convert" })
             && StudioPages.Order[7] == "settings"
-            && StudioPages.IsKnown("photolayout") && StudioPages.IsKnown("assetparser")
+            && StudioPages.IsKnown("photolayout") && StudioPages.IsKnown("assetparser") && StudioPages.IsKnown("convert")
             && StudioPages.Title("watermark") == "批量水印" && StudioPages.Title("bosskey") == "老板键"
-            && StudioPages.Title("photolayout") == "照片拼版",
-            "命令面板保留 Alt+8 设置，覆盖全部 10 页（含媒体解析与照片拼版）");
+            && StudioPages.Title("photolayout") == "照片拼版" && StudioPages.Title("convert") == "格式转换",
+            "命令面板保留 Alt+8 设置，覆盖全部 11 页（含格式转换、媒体解析与照片拼版）");
         var navButtons = XDocument.Parse(xaml).Descendants().Where(node => node.Name.LocalName == "ToggleButton");
         string[] NavTags(string click) => navButtons.Where(node => (string?)node.Attribute("Click") == click)
             .Select(node => (string?)node.Attribute("Tag") ?? "").ToArray();
-        string[] expectedRail = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "assetparser", "bosskey", "settings" };
-        string[] expectedTop = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "assetparser", "bosskey" };
+        string[] expectedRail = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "convert", "assetparser", "bosskey", "settings" };
+        string[] expectedTop = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "convert", "assetparser", "bosskey" };
         Check(NavTags("OnRailClick").SequenceEqual(expectedRail)
-            && NavTags("OnTopNavClick").SequenceEqual(expectedTop), "侧栏和顶栏各自保留既有入口并加入媒体解析");
-        Check(commands.Contains("args.Key <= VirtualKey.Number8", StringComparison.Ordinal)
+            && NavTags("OnTopNavClick").SequenceEqual(expectedTop), "侧栏和顶栏各自保留既有入口并加入格式转换与媒体解析");
+        Check(!xaml.Contains("BreadcrumbGroup", StringComparison.Ordinal)
+            && !xaml.Contains("BreadcrumbText", StringComparison.Ordinal)
+            && !shell.Contains("BreadcrumbText", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"BrandCapsule\"", StringComparison.Ordinal),
+            "顶栏已去掉页名药丸，全页面统一仅保留 MediaTools 品牌药丸");
+        int topNavCanvasStart = xaml.IndexOf("x:Name=\"TopNavCanvas\"", StringComparison.Ordinal);
+        int topNavCanvasEnd = topNavCanvasStart > 0 ? xaml.IndexOf("</Canvas>", topNavCanvasStart, StringComparison.Ordinal) : -1;
+        string topNavCanvasBlock = topNavCanvasStart > 0 && topNavCanvasEnd > topNavCanvasStart
+            ? xaml[topNavCanvasStart..topNavCanvasEnd]
+            : string.Empty;
+        Check(xaml.Contains("x:Name=\"TopNavActivePill\"", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"TopNavCanvas\"", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"TopNavCapsuleOutline\"", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"CenterNavCapsule\"", StringComparison.Ordinal)
+            && xaml.Contains("IsHitTestVisible=\"False\" />", StringComparison.Ordinal)
+            && xaml.Contains("x:Name=\"TopNavGrid\" Grid.Column=\"1\" Canvas.ZIndex=\"21\"", StringComparison.Ordinal)
+            && !string.IsNullOrEmpty(topNavCanvasBlock)
+            && !topNavCanvasBlock.Contains("TextLineBounds=\"Tight\"", StringComparison.Ordinal)
+            && visuals.Contains("TopNavDockLayout", StringComparison.Ordinal)
+            && visuals.Contains("capsuleVisual.Clip = null;", StringComparison.Ordinal)
+            && !visuals.Contains("CreateGeometricClip", StringComparison.Ordinal)
+            && visuals.Contains("AnimateVisualScale(", StringComparison.Ordinal)
+            && visuals.Contains("HitTestCanvasX(", StringComparison.Ordinal)
+            && visuals.Contains("TimeSpan.FromMilliseconds(20)", StringComparison.Ordinal)
+            && visuals.Contains("CreateSpringVector3Animation", StringComparison.Ordinal)
+            && visuals.Contains("SpringScale(pressHost, 0.93f", StringComparison.Ordinal)
+            && visuals.Contains("SyncTopNavActivePill", StringComparison.Ordinal)
+            && !visuals.Contains("CompositionTarget.Rendering", StringComparison.Ordinal),
+            "顶部图标坞分离无裁剪交互层与毛玻璃背景、改用高响应静止坐标跟踪与纯 GPU 动画，零父级裁切且紧跟鼠标");
+        Check(commands.Contains("args.Key <= VirtualKey.Number9", StringComparison.Ordinal)
+            && commands.Contains("VirtualKey.Number0", StringComparison.Ordinal)
+            && commands.Contains("(VirtualKey)189", StringComparison.Ordinal)
+            && xaml.Contains("Alt + 1 ~ 9 / 0 / -", StringComparison.Ordinal)
             && shell.Contains("ContentFrame.Content is Pages.HomePage;", StringComparison.Ordinal),
-            "Alt+8 保留设置快捷入口，壳层拖放范围对准当前首页判定");
+            "Alt+1~9/0/- 覆盖十一页直达，壳层拖放范围对准当前首页判定");
         var home = XDocument.Load(Path.Combine(root, @"winui\src\MediaTools.WinUI\Pages\HomePage.xaml"));
         var entries = home.Descendants().Where(node => (string?)node.Attribute("Tag") == "watermark").ToList();
         Check(entries.Count == 2 && entries.All(node => (string?)node.Attribute("Click") == "OnNavigate")
@@ -397,6 +430,99 @@ internal static class StudioShellSelfTest
             && bossKeyUiCheck.Contains("RenamePresetButton", StringComparison.Ordinal)
             && bossKeyUiCheck.Contains("DeletePresetButton", StringComparison.Ordinal),
             "老板键接线检查覆盖场景管理控件");
+    }
+
+    private static void TopNavDockMotionChecks()
+    {
+        var specs = new[]
+        {
+            new TopNavDockItemSpec(40, 26),
+            new TopNavDockItemSpec(40, 39),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(40, 65),
+            new TopNavDockItemSpec(50, 39, LabelGap: 6, ExpandedExtraPadding: 4)
+        };
+        var dock = new TopNavDockLayout(specs, spacing: 2);
+        Check(Math.Abs(dock.CollapsedTotalWidth - (40 * 4 + 50 + 2 * 4)) < 0.01, "顶部图标坞常态总宽准确");
+        Check(Math.Abs(dock.MaxInnerWidth - Math.Ceiling(dock.CollapsedTotalWidth + specs[3].ExpandedDelta)) < 0.01,
+            "顶部图标坞容器按最大展开项预留固定宽度");
+        Check(Math.Abs(dock.MaxCapsuleWidth - Math.Ceiling(dock.MaxInnerWidth + TopNavDockLayout.CapsuleHorizontalPadding)) < 0.01,
+            "毛玻璃外框总宽包含左右对称留白，绝不裁切两侧");
+
+        // 1) 选中第 0 项且无悬停：选中页常驻展开，其余收起，ActivePill 覆盖第 0 项
+        TopNavDockTargetState activeHome = dock.ComputeTarget(activeIndex: 0, hoveredIndex: -1);
+        Check(activeHome.ExpandedIndex == 0
+            && Math.Abs(activeHome.ItemWidths[0] - specs[0].ExpandedWidth) < 0.01
+            && activeHome.LabelOpacities[0] == 1d
+            && activeHome.LabelClipRightInsets[0] == 0d
+            && activeHome.ItemWidths[3] == 40d
+            && activeHome.LabelOpacities[3] == 0d
+            && activeHome.ActivePillOpacity == 1d
+            && Math.Abs(activeHome.ActivePillX - activeHome.ItemOffsets[0]) < 0.01
+            && Math.Abs(activeHome.ActivePillWidth - activeHome.ItemWidths[0]) < 0.01
+            && activeHome.HoverPillOpacity == 0d,
+            "选中页常驻展开图标+名称，其余图标收起，ActivePill 精确贴合选中项");
+
+        // 2) 选中第 0 项同时悬停第 3 项：第 3 项展开预览 + HoverPill 显形，第 0 项收起但仍保留 ActivePill 高亮
+        TopNavDockTargetState hoverTimeline = dock.ComputeTarget(activeIndex: 0, hoveredIndex: 3);
+        Check(hoverTimeline.ExpandedIndex == 3
+            && Math.Abs(hoverTimeline.ItemWidths[3] - specs[3].ExpandedWidth) < 0.01
+            && hoverTimeline.LabelOpacities[3] == 1d
+            && hoverTimeline.ItemWidths[0] == 40d
+            && hoverTimeline.LabelOpacities[0] == 0d
+            && hoverTimeline.ActivePillOpacity == 1d
+            && Math.Abs(hoverTimeline.ActivePillX - hoverTimeline.ItemOffsets[0]) < 0.01
+            && Math.Abs(hoverTimeline.ActivePillWidth - 40d) < 0.01
+            && hoverTimeline.HoverPillOpacity == 1d
+            && Math.Abs(hoverTimeline.HoverPillX - hoverTimeline.ItemOffsets[3]) < 0.01
+            && Math.Abs(hoverTimeline.HoverPillWidth - hoverTimeline.ItemWidths[3]) < 0.01,
+            "悬停其他图标时预览展开该项并显示 HoverPill，原选中页仍保留 ActivePill 指示");
+
+        // 3) 鼠标移开恢复选中态
+        TopNavDockTargetState restored = dock.ComputeTarget(activeIndex: 0, hoveredIndex: -1);
+        Check(restored.ExpandedIndex == 0 && Math.Abs(restored.ItemWidths[0] - specs[0].ExpandedWidth) < 0.01
+            && restored.HoverPillOpacity == 0d, "鼠标移开后准确恢复当前选中页常驻展开态");
+
+        // 4) 设置页等非坞页无悬停时全收起，无 ActivePill
+        TopNavDockTargetState settingsIdle = dock.ComputeTarget(activeIndex: -1, hoveredIndex: -1);
+        Check(settingsIdle.ExpandedIndex == -1
+            && settingsIdle.ActivePillOpacity == 0d
+            && settingsIdle.HoverPillOpacity == 0d
+            && settingsIdle.LabelOpacities.All(o => o == 0d),
+            "非图标坞页面无悬停时全部图标收起且胶囊平滑居中收缩");
+
+        // 5) 穷举所有 (active, hovered) 组合：验证零重叠、严格等距、左右绝不越界被裁切，且静止坐标命中稳定
+        Check(Math.Abs(dock.HostWidth - (dock.MaxCapsuleWidth + TopNavDockLayout.HostSafetyMargin * 2d)) < 0.01,
+            "前景宿主层包含两侧 8px 安全边距，描边与圆角永不削边");
+        for (int a = -1; a < specs.Length; a++)
+        {
+            for (int h = -1; h < specs.Length; h++)
+            {
+                TopNavDockTargetState st = dock.ComputeTarget(a, h);
+                Check(st.ItemOffsets[0] >= -0.001
+                    && st.ItemOffsets[^1] + st.ItemWidths[^1] <= st.MaxInnerWidth + 0.001
+                    && st.CapsuleLeft >= -0.001
+                    && st.CapsuleLeft + st.CapsuleWidth <= st.MaxCapsuleWidth + 0.001
+                    && st.CapsuleScaleX > 0.2 && st.CapsuleScaleX <= 1.001,
+                    $"状态({a},{h})左右边界与背景缩放均在容器内零裁切");
+                for (int i = 0; i < specs.Length; i++)
+                {
+                    double centerX = st.ItemOffsets[i] + st.ItemWidths[i] * 0.5d;
+                    Check(dock.HitTestCanvasX(st, centerX) == i, $"状态({a},{h})中心点精确命中第 {i} 项");
+                }
+                for (int i = 0; i < specs.Length - 1; i++)
+                {
+                    double gap = st.ItemOffsets[i + 1] - (st.ItemOffsets[i] + st.ItemWidths[i]);
+                    Check(Math.Abs(gap - 2d) < 0.001, $"状态({a},{h})第 {i} 与 {i + 1} 项间距精确 2px");
+                    double midGap = st.ItemOffsets[i] + st.ItemWidths[i] + 1d;
+                    int gapHit = dock.HitTestCanvasX(st, midGap);
+                    Check(gapHit == i || gapHit == i + 1, $"状态({a},{h})2px 缝隙无死区抖动（命中 {gapHit}）");
+                }
+                Check(dock.HitTestCanvasX(st, st.ItemOffsets[0] - 10d) == -1
+                    && dock.HitTestCanvasX(st, st.ItemOffsets[^1] + st.ItemWidths[^1] + 10d) == -1,
+                    $"状态({a},{h})越出胶囊两侧返回 -1");
+            }
+        }
     }
 
     private static void UiFontAndInstallerChecks(string directory, string? rootHint)

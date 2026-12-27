@@ -509,10 +509,10 @@ namespace MediaTools.WinUI.Pages
             KeyColumn.Visibility = ControlColumn.Visibility = Visibility.Visible;
             Margin = new Thickness(0);
             double sidePad = width < 760 ? 14 : width < 1080 ? 20 : 28;
-            double topPad = width < 760 ? 14 : 16;
+            double topPad = 56 + (width < 760 ? 12 : 14);
             double bottomPad = width < 760 ? 24 : width < 1080 ? 28 : 32;
-            PageHeader.Margin = new Thickness(sidePad, topPad, sidePad, 16);
-            BossWorkspaceContent.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
+            PageHeader.Margin = new Thickness(0, 0, 0, 4);
+            BossWorkspaceContent.Padding = new Thickness(sidePad, topPad, sidePad, bottomPad);
             BossLayout.RowDefinitions.Clear();
             if (stacked) BossLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             if (stacked) BossLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

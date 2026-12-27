@@ -71,9 +71,10 @@ tools/samples/samples/
 # 本地辅助规则不是源码或验证门禁。
 .deja/
 
-# 官方方向模型仅保存在本地，按 SHA256SUMS.txt 校验。
+# 官方方向模型与内置可执行工具仅保存在本地，按各自 SHA256SUMS.txt 校验。
 winui/src/MediaTools.WinUI/Assets/Models/*.onnx
 winui/src/MediaTools.WinUI/Assets/ffmpeg-shared/*.dll
+winui/src/MediaTools.WinUI/Assets/Tools/*.exe
 __pycache__/
 *.pyc
 

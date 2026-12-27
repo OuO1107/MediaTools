@@ -261,6 +261,7 @@ public sealed class ConfigBackupService
         CheckDir("素材整理上次目录", "sorter", settings.Sorter.LastRoot);
         CheckDir("达芬奇输出目录", "resolve-out", settings.Resolve.OutputDirectory);
         CheckDir("水印自定义输出目录", "watermark-out", settings.Watermark.CustomOutputDirectory);
+        CheckDir("格式转换输出目录", "format-convert-out", settings.FormatConvert.OutputDirectory);
         if (parserOptions is not null)
             CheckDir("素材解析下载目录", "parser-download", parserOptions.DownloadDirectory);
 
@@ -635,7 +636,12 @@ public sealed class ConfigBackupService
         {
             DownloadDirectory = importedOptions.DownloadDirectory?.Trim() ?? string.Empty,
             DownloadMode = string.IsNullOrWhiteSpace(importedOptions.DownloadMode) ? "manual" : importedOptions.DownloadMode.Trim(),
-            OpenFolderAfterDownload = importedOptions.OpenFolderAfterDownload
+            ParseSource = ParserSource.Normalize(importedOptions.ParseSource),
+            OpenFolderAfterDownload = importedOptions.OpenFolderAfterDownload,
+            AutoDownloadAudio = importedOptions.AutoDownloadAudio,
+            AutoDownloadVideo = importedOptions.AutoDownloadVideo,
+            AutoDownloadImage = importedOptions.AutoDownloadImage,
+            AutoDownloadText = importedOptions.AutoDownloadText
         };
         data.History ??= new List<ParserHistoryEntry>();
         WriteJsonAtomic(path, data);

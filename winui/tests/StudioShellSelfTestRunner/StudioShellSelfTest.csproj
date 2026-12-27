@@ -21,6 +21,7 @@
     <Compile Include="..\..\src\MediaTools.WinUI\Settings\UiFontCatalog.cs" Link="Settings/UiFontCatalog.cs" />
     <Compile Include="..\..\src\MediaTools.WinUI\Settings\ToolPathSettings.cs" Link="Settings/ToolPathSettings.cs" />
     <Compile Include="..\..\src\MediaTools.WinUI\TrayRegistrationId.cs" Link="TrayRegistrationId.cs" />
+    <Compile Include="..\..\src\MediaTools.WinUI\TopNavDockMotion.cs" Link="TopNavDockMotion.cs" />
     <Compile Include="..\..\src\MediaTools.WinUI\Pages\SorterPageSupport.cs" Link="SorterPageSupport.cs" />
     <Compile Include="..\..\src\MediaTools.WinUI\Win2D\CategoryBlockProjection.cs" Link="Win2D/CategoryBlockProjection.cs" />
     <Compile Include="..\..\src\MediaTools.WinUI\Win2D\SorterFlightEngine.cs" Link="Win2D/SorterFlightEngine.cs" />

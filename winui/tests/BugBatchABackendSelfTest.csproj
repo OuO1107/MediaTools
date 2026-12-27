@@ -15,6 +15,7 @@
     <Compile Include="../src/MediaTools.WinUI/Ingest/CardIngestService.cs" Link="Ingest/CardIngestService.cs" />
     <Compile Include="../src/MediaTools.WinUI/Ingest/CardIngestService.Batch.cs" Link="Ingest/CardIngestService.Batch.cs" />
     <Compile Include="../src/MediaTools.WinUI/Ingest/IngestFinalLocations.cs" Link="Ingest/IngestFinalLocations.cs" />
+    <Compile Include="../src/MediaTools.WinUI/Ingest/IngestPathTemplate.cs" Link="Ingest/IngestPathTemplate.cs" />
     <Compile Include="../src/MediaTools.WinUI/Ingest/ProjectSuffixPath.cs" Link="Ingest/ProjectSuffixPath.cs" />
   </ItemGroup>
 </Project>

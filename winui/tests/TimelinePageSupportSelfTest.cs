@@ -58,6 +58,10 @@ internal static class TimelinePageSupportSelfTest
         Check(TimelinePageSupport.NormalizeOutputForService(@"C:\中文 path\") == @"C:\中文 path\.", "中文空格尾分隔符安全适配");
         Check(TimelinePageSupport.NormalizeOutputForService(@"C:\输出") == @"C:\输出", "无尾反斜杠不改路径");
         Check(TimelinePageSupport.RulerTime(4_004_000, 6, 6) == TimeSpan.FromMilliseconds(4004), "预览末刻度 4.004 秒不截成 4.003");
+        TimeSpan exactLast = TimelinePageSupport.RulerTime(4_003_499, 6, 6);
+        Check(exactLast == TimeSpan.FromTicks(4_003_499 * (TimeSpan.TicksPerMillisecond / 1000))
+            && exactLast >= TimeSpan.FromTicks(4_003_499 * 10),
+            "短片末刻度等于精确时长且不短于真实时长");
         Check(TimelinePageSupport.RulerTime(3_000, 1, 2).TotalMilliseconds == 2, "中间刻度按毫秒四舍五入");
         var clips = Enumerable.Range(1, 10).Select(index => new Stage4Clip("V" + index, 0, 1, "片段", [])).ToArray();
         var preview = TimelinePageSupport.PreviewLanes(clips);

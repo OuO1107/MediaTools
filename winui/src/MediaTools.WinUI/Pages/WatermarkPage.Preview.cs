@@ -24,9 +24,17 @@ public sealed partial class WatermarkPage
     private async void OnSelected(object sender, SelectionChangedEventArgs args)
     {
         if (_syncing) return;
-        UpdatePaths();
-        if (Selected is { } item) LoadPlacement(item.Portrait);
-        await PreviewAsync();
+        try
+        {
+            UpdatePaths();
+            if (Selected is { } item) LoadPlacement(item.Portrait);
+            await PreviewAsync();
+        }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Error("水印", "切换选中图片失败 选中=" + (Selected?.SourcePath ?? "(无)"), error);
+            Warn(error.Message);
+        }
     }
 
     private async Task PreviewAsync()
@@ -51,8 +59,18 @@ public sealed partial class WatermarkPage
             Photo.Source = source;
             LayoutPreview();
         }
-        catch (OperationCanceledException) { }
-        catch (Exception error) { if (!current.IsCancellationRequested) Warn(error.Message); }
+        catch (OperationCanceledException error)
+        {
+            MediaTools.Core.Logging.AppLog.Info("水印", "预览已取消（非故障） 文件=" + item.SourcePath + " " + error.Message);
+        }
+        catch (Exception error)
+        {
+            if (!current.IsCancellationRequested)
+            {
+                MediaTools.Core.Logging.AppLog.Error("水印", "预览生成失败 文件=" + item.SourcePath, error);
+                Warn(error.Message);
+            }
+        }
         finally
         {
             if (_preview == current) { _preview = null; PreviewBusy.IsActive = false; }

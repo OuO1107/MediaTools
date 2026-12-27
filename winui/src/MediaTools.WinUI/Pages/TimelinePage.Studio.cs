@@ -37,7 +37,6 @@ public sealed partial class TimelinePage
     private int _hiddenLaneCount;
     private List<Stage4DetailItem> _detailItems = new();
     private string _detailFilterMode = "all";
-    private bool _detailExpanded = true;
     private Stage4Timeline _timeline = new();
     private long _timelineVersion;
     private string[] _previewRows = [];
@@ -87,12 +86,6 @@ public sealed partial class TimelinePage
         byte Channel(byte value) => (byte)Math.Clamp(Math.Round((gray + (value - gray) * saturation) * brightness), 0, 255);
         return Color.FromArgb((byte)(105 + (color.A - 105) * progress), Channel(color.R), Channel(color.G), Channel(color.B));
     }
-    private void OnToggleAdvanced(object sender, RoutedEventArgs args)
-    {
-        AdvancedPanel.Visibility = AdvancedPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        StudioMotion.Rotate(AdvancedArrow, AdvancedPanel.Visibility == Visibility.Visible);
-    }
-    private void OnToggleDetails(object sender, RoutedEventArgs args) => DetailsPanel.Visibility = DetailsPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
     private void OnDraftSearch(object sender, TextChangedEventArgs args)
     {
         if (DraftList is null || IsLocked) return;
@@ -250,13 +243,6 @@ public sealed partial class TimelinePage
         }
     }
 
-    private void OnToggleDetailPanel(object sender, RoutedEventArgs args)
-    {
-        _detailExpanded = !_detailExpanded;
-        if (DetailBodyPanel is not null) DetailBodyPanel.Visibility = _detailExpanded ? Visibility.Visible : Visibility.Collapsed;
-        if (DetailToggleButton is not null) DetailToggleButton.Content = _detailExpanded ? "收起明细" : "展开明细";
-    }
-
     private void OnDetailFilterClick(object sender, RoutedEventArgs args)
     {
         if (sender is not Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Tag: string mode }) return;
@@ -282,8 +268,6 @@ public sealed partial class TimelinePage
         DetailFilterTransitionButton.Content = $"转场 {_timeline.Transitions.Count}";
         DetailFilterEffectButton.Content = $"特效 {_timeline.Effects.Count}";
         DetailFilterKeyframeButton.Content = $"关键帧 {_timeline.Keyframes.Count}";
-        DetailBodyPanel.Visibility = _detailExpanded ? Visibility.Visible : Visibility.Collapsed;
-        DetailToggleButton.Content = _detailExpanded ? "收起明细" : "展开明细";
         ApplyDetailFilter();
     }
 
@@ -477,7 +461,7 @@ public sealed partial class TimelinePage
         double width = args.NewSize.Width;
         bool narrow = width <= 760;
         double sidePad = narrow ? 14 : width <= 1080 ? 20 : 28;
-        double topPad = narrow ? 14 : 16;
+        double topPad = 56 + (narrow ? 12 : 14);
         double bottomPad = narrow ? 28 : width <= 1080 ? 28 : 32;
         HeaderGrid.Margin = new Thickness(sidePad, topPad, sidePad, 16);
         WorkspaceGrid.Padding = new Thickness(sidePad, 0, sidePad, bottomPad);
@@ -486,7 +470,7 @@ public sealed partial class TimelinePage
         WorkspaceScroll.VerticalContentAlignment = narrow ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         WorkspacePrimaryRow.Height = narrow ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         Grid.SetRow(SettingsCard, narrow ? 1 : 0); Grid.SetColumn(SettingsCard, narrow ? 0 : 1);
-        DraftList.MaxHeight = narrow ? 200 : Math.Max(300, args.NewSize.Height - 265);
+        DraftList.MaxHeight = narrow ? 200 : Math.Max(300, args.NewSize.Height - 321);
         HeaderGrid.WrapActions = narrow;
         Grid.SetColumn(FooterActions, narrow ? 0 : 1); Grid.SetRow(FooterActions, narrow ? 1 : 0);
     }

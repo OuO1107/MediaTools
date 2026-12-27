@@ -24,6 +24,15 @@ public static class IngestFileIdentity
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, byte[] data, uint length);
 
+    private static string NativePath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        if (full.StartsWith(@"\\?\", StringComparison.Ordinal)) return full;
+        if (full.StartsWith(@"\\", StringComparison.Ordinal))
+            return @"\\?\UNC\" + full.Substring(2);
+        return @"\\?\" + full;
+    }
+
     public static string Read(SafeFileHandle file)
     {
         if (!GetFileInformationByHandle(file, out var info)) throw Failure("读取文件身份失败");
@@ -47,7 +56,7 @@ public static class IngestFileIdentity
     public static FileStream LockForMove(string path, string expected)
     {
         const uint readAndDelete = 0x80010000, shareRead = 1, openExisting = 3, openReparsePoint = 0x00200000;
-        var handle = Open(path, readAndDelete, shareRead, IntPtr.Zero, openExisting, openReparsePoint, IntPtr.Zero);
+        var handle = Open(NativePath(path), readAndDelete, shareRead, IntPtr.Zero, openExisting, openReparsePoint, IntPtr.Zero);
         try
         {
             if (handle.IsInvalid) throw Failure("无法锁定要移动的文件：" + path);
@@ -67,7 +76,7 @@ public static class IngestFileIdentity
     public static void Move(FileStream locked, string destination, bool replaceLedger = false)
     {
         // FILE_RENAME_INFO。只有更新自有账本时才允许替换，素材发布一律拒绝覆盖。
-        byte[] name = System.Text.Encoding.Unicode.GetBytes(Path.GetFullPath(destination));
+        byte[] name = System.Text.Encoding.Unicode.GetBytes(NativePath(destination));
         int lengthOffset = 2 * IntPtr.Size;
         byte[] data = new byte[lengthOffset + sizeof(uint) + name.Length + 2];
         if (replaceLedger) data[0] = 1;

@@ -172,7 +172,7 @@ public sealed class ParserDownloadManager : IDisposable
         {
             finalStatus = ParserDownloadStatus.Failed;
             global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"下载失败，资源ID={job.Request.ItemId}，目标={SafeHost(job.Request.Url)}，异常={ex.GetType().Name}，HRESULT=0x{ex.HResult:X8}。", ex);
-            errorMessage = FormatDownloadError(ex, job.Request.DownloadDirectory);
+            errorMessage = FormatDownloadError(ex, job.Request.DownloadDirectory, job.Request.AllowFlyparseProxy);
         }
         finally
         {
@@ -191,7 +191,7 @@ public sealed class ParserDownloadManager : IDisposable
         for (int retry = 0; retry <= MaxRetries; retry++)
         {
             job.Cancellation.Token.ThrowIfCancellationRequested();
-            bool useProxy = retry >= 2;
+            bool useProxy = job.Request.AllowFlyparseProxy && retry >= 2;
             try
             {
                 return await DownloadTransferAsync(job.Request, useProxy, job.Cancellation.Token, reportProgress).ConfigureAwait(false);
@@ -203,8 +203,8 @@ public sealed class ParserDownloadManager : IDisposable
                 global::MediaTools.Core.Logging.AppLog.Warn("AssetParser",
                     $"下载尝试 {retry + 1}/{MaxRetries + 1} 失败（{(useProxy ? "代理" : "直连")}，{SafeHost(job.Request.Url)}）：{error.GetType().Name} {error.Message}");
                 if (retry == MaxRetries) break;
-                // 若直连明确返回 401/403/404/410 防盗链错误，下一轮直接切代理重试，不空耗直连次数。
-                if (!useProxy && error is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.Gone })
+                // 若直连明确返回 401/403/410 防盗链错误且允许 flyparse 代理，下一轮直接切代理重试，不空耗直连次数。
+                if (job.Request.AllowFlyparseProxy && !useProxy && error is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.Gone })
                     retry = 1;
                 await Task.Delay(TimeSpan.FromMilliseconds(350 * (retry + 1)), job.Cancellation.Token).ConfigureAwait(false);
             }
@@ -420,6 +420,8 @@ public sealed class ParserDownloadManager : IDisposable
             return "https://www.bilibili.com/";
         if (host.Contains("douyin", StringComparison.Ordinal))
             return "https://www.douyin.com/";
+        if (host.Contains("kuaishou", StringComparison.Ordinal) || host.Contains("yximgs", StringComparison.Ordinal))
+            return "https://www.kuaishou.com/";
         if (host.Contains("xhscdn", StringComparison.Ordinal) || host.Contains("xiaohongshu", StringComparison.Ordinal))
             return "https://www.xiaohongshu.com/";
         if (!string.IsNullOrWhiteSpace(originalLink) && Uri.TryCreate(originalLink, UriKind.Absolute, out Uri? orig)
@@ -452,7 +454,7 @@ public sealed class ParserDownloadManager : IDisposable
     private static string SafeHost(string? url)
         => Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ? uri.Host : "无效地址";
 
-    private static string FormatDownloadError(Exception ex, string directory)
+    private static string FormatDownloadError(Exception ex, string directory, bool allowFlyparseProxy)
     {
         Exception leaf = ex is IOException && ex.InnerException is not null ? ex.InnerException : ex;
         if (leaf is UnauthorizedAccessException || leaf.HResult == unchecked((int)0x80070005))
@@ -460,13 +462,21 @@ public sealed class ParserDownloadManager : IDisposable
         if (leaf is HttpRequestException http && http.StatusCode is HttpStatusCode status)
             return status switch
             {
-                HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => $"服务器拒绝访问（HTTP {(int)status}），已尝试代理仍失败。",
+                HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => allowFlyparseProxy
+                    ? $"服务器拒绝访问（HTTP {(int)status}），已尝试代理仍失败。"
+                    : $"服务器拒绝访问（HTTP {(int)status}），可重新解析或切换解析源后重试。",
                 HttpStatusCode.NotFound or HttpStatusCode.Gone => $"链接已失效（HTTP {(int)status}），请重新解析。",
-                _ => $"下载失败（HTTP {(int)status}），已重试与切换代理。"
+                _ => allowFlyparseProxy
+                    ? $"下载失败（HTTP {(int)status}），已重试与切换代理。"
+                    : $"下载失败（HTTP {(int)status}），已自动重试。"
             };
         if (leaf is TimeoutException or TaskCanceledException)
-            return "下载超时，已自动重试与切换代理，请稍后重试。";
-        return "下载失败，已自动重试并尝试代理。任务已保留，可稍后重新下载。";
+            return allowFlyparseProxy
+                ? "下载超时，已自动重试与切换代理，请稍后重试。"
+                : "下载超时，已自动重试，请稍后重试。";
+        return allowFlyparseProxy
+            ? "下载失败，已自动重试并尝试代理。任务已保留，可稍后重新下载。"
+            : "下载失败，已自动重试。任务已保留，可稍后重新下载。";
     }
 
     private static void EnsureSuccess(HttpResponseMessage response)

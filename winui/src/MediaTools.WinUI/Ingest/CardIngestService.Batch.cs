@@ -41,7 +41,7 @@ namespace MediaTools.WinUI.Ingest
             string[] parts = Parts(relative);
             bool Is(int index, string value) => parts.Length > index
                 && parts[index].Equals(value, StringComparison.OrdinalIgnoreCase);
-            return Is(0, "AVF_INFO") || Is(0, "System Volume Information")
+            return Is(0, ".nomedia") || Is(0, "AVF_INFO") || Is(0, "System Volume Information")
                 || (Is(0, "PRIVATE") && Is(1, "DATABASE"))
                 || (parts.Length == 3 && Is(0, "PRIVATE") && Is(1, "SONY") && Is(2, "SONYCARD.IND"));
         }

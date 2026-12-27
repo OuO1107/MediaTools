@@ -23,12 +23,12 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private const string ShellTitle = "MediaTools";
     private bool _isClosed, _exitRequested, _loaded, _narrow, _layoutReady, _saveFailed, _commandsClosing, _sidebarOpen;
     private bool _draining, _readyToClose;
-    private bool _recoveringNavigation;
+    private bool _navigating, _recoveringNavigation, _recoveryQueued, _backStackClearQueued;
     private int _navigationAttempt, _handledNavigationFailure;
     private int _navigationDirection;
     private bool _bossHandshakeLogged, _bossRegisteredLogged;
     private static readonly string[] VisualNavOrder =
-        { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "assetparser", "bosskey", "settings" };
+        { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "convert", "assetparser", "bosskey", "settings" };
     private string _currentPage = "home";
     internal string CurrentPageForDiagnostics => _currentPage;
     internal string FocusedControlForDiagnostics => GetFocusedControlName();
@@ -46,8 +46,8 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private long _navigationStarted;
     private long _lastTrayTrimTick;
     private bool _wasMinimized;
-    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, AssetParserNav, BossKeyNav, SettingsNav };
-    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopAssetParserNav, TopBossKeyNav };
+    private ToggleButton[] RailButtons => new[] { HomeNav, IngestNav, SorterNav, TimelineNav, LutNav, WatermarkNav, PhotoLayoutNav, ConvertNav, AssetParserNav, BossKeyNav, SettingsNav };
+    private ToggleButton[] TopNavButtons => new[] { TopHomeNav, TopIngestNav, TopSorterNav, TopTimelineNav, TopLutNav, TopWatermarkNav, TopPhotoLayoutNav, TopConvertNav, TopAssetParserNav, TopBossKeyNav };
     private event Action<string>? _themeModeChanged;
     internal MediaTools.Windows.BossKey.BossKeyController BossKey { get; private set; } = null!;
     internal StudioTaskHub Tasks { get; } = new();
@@ -119,16 +119,27 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             ? capturePage switch
             {
                 "home" or "home-top" or "home-sidebar" => "home",
+                "ingest" => "ingest",
+                "timeline" => "timeline",
+                "bosskey" => "bosskey",
+                "settings" or "settings-scroll" or "settings-tools" or "settings-ai" or "settings-about" => "settings",
                 "assetparser" or "assetparser-history" or "parser-account" => "assetparser",
-                "settings-tools" => "settings",
                 "photolayout" => "photolayout",
+                "convert" => "convert",
                 "lut" or "lut-empty" => "lut",
                 "sorter" or "sorter-scan" or "sorter-flight" => "sorter",
                 "watermark" => "watermark",
                 _ => saved.LastPage
             }
             : saved.LastPage;
-        NavigateTo(startupPage, capturePage == "settings-tools" ? "tools" : null);
+        string? navParam = capturePage switch
+        {
+            "settings-tools" => "tools",
+            "settings-ai" => "ai-access",
+            "settings-about" => "about",
+            _ => null
+        };
+        NavigateTo(startupPage, navParam);
     }
 
     private void ConfigureBackdrop()
@@ -170,16 +181,18 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private void OnShellLoaded(object sender, RoutedEventArgs args)
     {
         _loaded = true;
+        // 先应用自定义界面字体再量测顶部图标坞文字宽度，确保首帧即按真实字体宽度预留展开空间不裁字。
+        if (Settings.UiFontRuntime.HasCustomFont) Settings.UiFontRuntime.ApplyWeightsToTree(ShellRoot);
         InstallShellVisuals();
         // 首次真正可见后立刻把外壳底色/标题栏打到当前主题，避免解析期定值残留。
         ApplyShellSurfaces();
         UpdateLayout();
         UpdateTitleBarColors();
+        QueueTitleBarRegionsRefresh(force: true);
         _shellTimer.Start();
         // 高对比度与动画开关改为 UI 线程 2s 轮询（Win32 SPI），不再订阅 WinRT 事件。
         _appearanceTimer.Start();
         Host.OnShellReady(this);
-        if (Settings.UiFontRuntime.HasCustomFont) Settings.UiFontRuntime.ApplyWeightsToTree(ShellRoot);
         _ = Updates.StartAutomaticCheckAsync();
         if (Host.Settings.LoadError is string error) ShowToast(error, ToastSeverity.Error);
         if (!global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && MediaTools.Windows.BossKey.BossKeyNative.IsElevated())
@@ -192,12 +205,360 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         _renderWarmupTimer.Start();
         _renderDiagnostics ??= RenderPipelineDiagnostics.TryStart(this, ShellRoot, ContentFrame);
         if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+            && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_SWEEP_ALL_PAGES"), "1", StringComparison.Ordinal))
+        {
+            _ = RunIsolatedAllPagesSweepAsync();
+        }
+        else if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
             && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PATH")))
         {
             string? capture = Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_PAGE");
-            if (capture is "lut" or "lut-empty" or "sorter" or "sorter-scan" or "sorter-flight" or "watermark" or "photolayout")
+            if (capture is "ingest" or "timeline" or "bosskey" or "settings" or "settings-scroll" or "lut" or "lut-empty" or "sorter" or "sorter-scan" or "sorter-flight" or "watermark" or "photolayout" or "convert")
                 _ = CaptureIsolatedShellPageAsync(capture);
         }
+    }
+
+    private async System.Threading.Tasks.Task RunIsolatedAllPagesSweepAsync()
+    {
+        var report = new System.Text.StringBuilder();
+        var failures = new List<string>();
+        void Log(string line) => report.AppendLine(line);
+        void Require(bool ok, string desc)
+        {
+            Log((ok ? "PASS: " : "FAIL: ") + desc);
+            if (!ok) failures.Add(desc);
+        }
+
+        try
+        {
+            await System.Threading.Tasks.Task.Delay(350);
+            Require(TitleBarSurface.Background is SolidColorBrush tb && tb.Color.A == 0,
+                "顶栏外框 TitleBarSurface.Background 为透明");
+            Require(BrandCapsule.Background is AcrylicBrush
+                && CenterNavCapsule.Background is AcrylicBrush
+                && WindowCaptionCapsule.Background is AcrylicBrush,
+                "顶栏左中右三段胶囊均为半透明毛玻璃 AcrylicBrush");
+            Require(TitleLeftGroup.Children.Count == 1 && ReferenceEquals(TitleLeftGroup.Children[0], BrandCapsule),
+                "顶栏左侧仅保留 MediaTools 品牌药丸，无页名药丸");
+            var (dockActiveOk, dockHoverOk, dockRestoredOk, dockNoClipOk, dockActiveW, dockHoveredW) = VerifyTopNavDockForTest();
+            Require(dockActiveOk && dockHoverOk && dockRestoredOk && dockNoClipOk,
+                $"顶部图标坞常驻选中展开与悬停预览无裁切验收：选中宽={dockActiveW:0.#}px 悬停宽={dockHoveredW:0.#}px 复原={dockRestoredOk} 无裁切={dockNoClipOk}");
+            var (centerOk, centerMaxDev, centerDetail) = VerifyTopNavContentCenteringForTest();
+            Require(centerOk, "顶部图标坞逐项内容组居中药丸量测 " + centerDetail);
+            Log("TOPDOCK_CENTER_JSON: " + centerDetail);
+
+            int totalExpanders = 0;
+            foreach (string pageKey in StudioPages.Order)
+            {
+                int prevHandled = _handledNavigationFailure;
+                bool ok = NavigateTo(pageKey);
+                await System.Threading.Tasks.Task.Delay(220);
+                UpdateLayout();
+                Type? expected = PageType(pageKey);
+                bool loaded = ok && ContentFrame.Content?.GetType() == expected && _handledNavigationFailure == prevHandled;
+                Require(loaded, $"打开页面 {pageKey} ({expected?.Name}) 无导航异常");
+
+                if (ContentFrame.Content is FrameworkElement root)
+                {
+                    var expanders = new List<Expander>();
+                    CollectExpanders(root, expanders);
+                    foreach (Expander exp in expanders)
+                    {
+                        totalExpanders++;
+                        bool orig = exp.IsExpanded;
+                        exp.IsExpanded = !orig;
+                        UpdateLayout();
+                        exp.IsExpanded = orig;
+                        UpdateLayout();
+                    }
+                    if (expanders.Count > 0)
+                        Log($"INFO: 页面 {pageKey} 实测 Expander x{expanders.Count} 展开/收起正常");
+
+                    if (root is Pages.HomePage home)
+                    {
+                        var (attached, started, stopped) = home.VerifyAllCardLoopsForTest();
+                        bool motionEnabled = StudioMotion.Enabled;
+                        Require(attached == 9 && stopped == 9 && (!motionEnabled || started == 9),
+                            $"首页九卡动效挂载={attached}/9 循环启动={started}/9(motion={motionEnabled}) 停止归位={stopped}/9");
+                        string bannerCheck = home.VerifyUpdateBannerCoalescingForTest();
+                        Require(bannerCheck.StartsWith("PASS: ", StringComparison.Ordinal), "首页更新横幅重复快照去重与状态序列 " + bannerCheck);
+                        Log("UPDATE_BANNER_JSON: " + bannerCheck);
+                    }
+                }
+            }
+
+            Require(totalExpanders >= 8, $"全应用共实测 {totalExpanders} 处标准 Expander（应 >= 8）");
+
+            // 深浅色切换实测 + 深色下重验含 Expander 页面与毛玻璃顶栏 + 关键视觉截图留证（全程最小化无打扰）
+            string shotsDir = System.IO.Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "shots");
+            System.IO.Directory.CreateDirectory(shotsDir);
+
+            async System.Threading.Tasks.Task SaveShotAsync(string fileName)
+            {
+                await System.Threading.Tasks.Task.Delay(420);
+                UpdateLayout();
+                var bmp = new RenderTargetBitmap();
+                await bmp.RenderAsync(ShellRoot);
+                if (bmp.PixelWidth == 0 || bmp.PixelHeight == 0) return;
+                global::Windows.Storage.Streams.IBuffer pixels = await bmp.GetPixelsAsync();
+                byte[] bytes = new byte[(int)pixels.Length];
+                using (var reader = global::Windows.Storage.Streams.DataReader.FromBuffer(pixels)) reader.ReadBytes(bytes);
+                var folder = await global::Windows.Storage.StorageFolder.GetFolderFromPathAsync(shotsDir);
+                var file = await folder.CreateFileAsync(fileName, global::Windows.Storage.CreationCollisionOption.ReplaceExisting);
+                using var stream = await file.OpenAsync(global::Windows.Storage.FileAccessMode.ReadWrite);
+                var encoder = await global::Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(global::Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, stream);
+                encoder.SetPixelData(global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, global::Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied, (uint)bmp.PixelWidth, (uint)bmp.PixelHeight, 96, 96, bytes);
+                await encoder.FlushAsync();
+                Log($"SHOT: {fileName} ({bmp.PixelWidth}x{bmp.PixelHeight})");
+            }
+
+            // 1) 浅色：首页（含左端选中展开、最宽项悬停、最右端老板键悬停、1024px 较窄桌面宽度悬停留证）+ 媒体解析 + 格式转换 + 设置页
+            NavigateTo("home");
+            await SaveShotAsync("01-home-light.png");
+            SetTopNavHoveredForTest(3);
+            await SaveShotAsync("01b-topnav-hover-light.png");
+            SetTopNavHoveredForTest(9);
+            await SaveShotAsync("01c-topnav-hover-right-light.png");
+            SizeInt32 savedWindowSize = AppWindow.Size;
+            double dpiScale = ShellRoot.XamlRoot?.RasterizationScale ?? 1.0;
+            AppWindow.Resize(new SizeInt32((int)Math.Round(1024 * dpiScale), (int)Math.Round(760 * dpiScale)));
+            await System.Threading.Tasks.Task.Delay(220);
+            UpdateLayout();
+            SetTopNavHoveredForTest(3);
+            await SaveShotAsync("01d-topnav-1024-hover-light.png");
+            Require(TopNavGrid.Visibility == Visibility.Visible && TopNavGrid.ActualWidth >= GetTopNavMaxCapsuleWidth() - 1d,
+                $"1024px 宽度下顶部图标坞保持完整显示不裁切（TopNavGrid.ActualWidth={TopNavGrid.ActualWidth:0.#}px / Host={GetTopNavMaxCapsuleWidth():0.#}px）");
+            ResetTopNavHoverState();
+            AppWindow.Resize(savedWindowSize);
+            await System.Threading.Tasks.Task.Delay(180);
+            UpdateLayout();
+
+            NavigateTo("assetparser");
+            await System.Threading.Tasks.Task.Delay(260);
+            if (ContentFrame.Content is Pages.AssetParserPage apPage)
+            {
+                Require(apPage.FindName("HistoryDrawer") is null
+                    && apPage.FindName("HistoryToggleButton") is null,
+                    "媒体解析页已彻底移除重复的右上角历史记录抽屉与按钮");
+                Require(apPage.FindName("InlineHistoryCard") is Border { Visibility: Visibility.Visible }
+                    && apPage.FindName("InlineHistoryScroll") is ScrollViewer,
+                    "媒体解析页底部存在可见的内滚动历史区 InlineHistoryCard");
+                if (apPage.FindName("ModeAutoButton") is ToggleButton autoBtn && autoBtn.IsChecked != true)
+                {
+                    var peer = new ToggleButtonAutomationPeer(autoBtn);
+                    peer.Toggle();
+                    await System.Threading.Tasks.Task.Delay(120);
+                }
+                Require(apPage.FindName("AutoDownloadAudioCheck") is CheckBox
+                    && apPage.FindName("AutoDownloadVideoCheck") is CheckBox
+                    && apPage.FindName("AutoDownloadImageCheck") is CheckBox
+                    && apPage.FindName("AutoDownloadTextCheck") is CheckBox,
+                    "媒体解析页包含音频/视频/图片/文案四项自动下载勾选框");
+                await apPage.SeedUniformHistoryDemoForTestAsync();
+                await System.Threading.Tasks.Task.Delay(160);
+                UpdateLayout();
+                string parserCheck = apPage.VerifyParserPersistentInputAndAlignmentForTest();
+                Require(parserCheck.StartsWith("PASS: ", StringComparison.Ordinal), "媒体解析输入区常驻与历史卡对齐专项 " + parserCheck);
+                Log("PARSER_LAYOUT_JSON: " + parserCheck);
+                if (apPage.FindName("InlineHistoryScroll") is ScrollViewer historyScroll
+                    && apPage.FindName("InlineHistoryList") is FrameworkElement historyList)
+                {
+                    double topGap = historyList.TransformToVisual(historyScroll).TransformPoint(new global::Windows.Foundation.Point(0, 0)).Y;
+                    Require(topGap >= -1d && topGap <= 4d,
+                        $"媒体解析历史标题下卡片网格紧贴顶对齐（无宽空带，实测顶部偏移={topGap:0.#}px）");
+                }
+                if (apPage.FindName("ResultsScrollViewer") is ScrollViewer resultScroll
+                    && resultScroll.Visibility == Visibility.Visible
+                    && apPage.FindName("ResultsList") is FrameworkElement resultList)
+                {
+                    Require(resultList.ActualHeight <= resultScroll.ActualHeight + 1.5d,
+                        $"媒体解析结果区一屏完整呈现首排卡片不被裁切（卡片高 {resultList.ActualHeight:0.#}px / 可视高 {resultScroll.ActualHeight:0.#}px）");
+                    double available = ShellRoot.ActualHeight;
+                    if (apPage.FindName("InlineHistoryCard") is FrameworkElement historyCard)
+                    {
+                        global::Windows.Foundation.Point origin = historyCard.TransformToVisual(ShellRoot).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+                        double bottom = origin.Y + historyCard.ActualHeight;
+                        Require(bottom <= available + 0.5d,
+                            $"媒体解析历史区完整落在页面可视范围内，标题与卡片不被窗口裁切（底边 {bottom:0.#}px / 可视 {available:0.#}px）");
+                    }
+                }
+            }
+            await SaveShotAsync("02a-assetparser-light.png");
+
+            NavigateTo("convert");
+            await System.Threading.Tasks.Task.Delay(260);
+            if (ContentFrame.Content is Pages.FormatConvertPage fcPage)
+            {
+                Require(fcPage.FindName("ConvertHistoryCard") is Border { Visibility: Visibility.Visible }
+                    && fcPage.FindName("ConvertHistoryScroll") is ScrollViewer,
+                    "格式转换页底部存在可见的内滚动转换历史区 ConvertHistoryCard");
+                fcPage.SeedConvertHistoryDemoForTest();
+                await System.Threading.Tasks.Task.Delay(160);
+                UpdateLayout();
+                if (fcPage.FindName("ConvertHistoryScroll") is ScrollViewer convertScroll
+                    && fcPage.FindName("ConvertHistoryList") is FrameworkElement convertList)
+                {
+                    double topGap = convertList.TransformToVisual(convertScroll).TransformPoint(new global::Windows.Foundation.Point(0, 0)).Y;
+                    Require(topGap >= -1d && topGap <= 4d,
+                        $"格式转换历史标题下卡片网格紧贴顶对齐（无宽空带，实测顶部偏移={topGap:0.#}px）");
+                }
+            }
+            await SaveShotAsync("02b-convert-light.png");
+
+            NavigateTo("ingest");
+            await System.Threading.Tasks.Task.Delay(180);
+            if (ContentFrame.Content is FrameworkElement ingestRoot && ingestRoot.FindName("MoreOptions") is Expander moreExp)
+                moreExp.IsExpanded = true;
+            await SaveShotAsync("02-ingest-expander-light.png");
+
+            NavigateTo("sorter");
+            await System.Threading.Tasks.Task.Delay(260);
+            await SaveShotAsync("02c-sorter-light.png");
+
+            NavigateTo("timeline");
+            await System.Threading.Tasks.Task.Delay(260);
+            await SaveShotAsync("02d-timeline-light.png");
+
+            NavigateTo("lut");
+            await System.Threading.Tasks.Task.Delay(650);
+            await SaveShotAsync("02e-lut-light.png");
+
+            NavigateTo("watermark");
+            await System.Threading.Tasks.Task.Delay(320);
+            await SaveShotAsync("02f-watermark-light.png");
+
+            NavigateTo("photolayout");
+            await System.Threading.Tasks.Task.Delay(320);
+            await SaveShotAsync("02g-photolayout-light.png");
+
+            NavigateTo("bosskey");
+            await System.Threading.Tasks.Task.Delay(320);
+            await SaveShotAsync("02h-bosskey-light.png");
+
+            NavigateTo("settings");
+            await System.Threading.Tasks.Task.Delay(260);
+            await SaveShotAsync("03a-settings-top-light.png");
+            if (ContentFrame.Content is FrameworkElement setRoot && setRoot.FindName("SettingsScroll") is ScrollViewer setScroll)
+                setScroll.ChangeView(null, 240, null, true);
+            await SaveShotAsync("03-settings-scroll-light.png");
+
+            // 2) 深浅色切换实测 + 深色：首页 + 时间线（展开 Expander）+ 设置页滚动透顶栏
+            foreach (string mode in new[] { "Dark", "Light" })
+            {
+                var snap = Host.Settings.Snapshot;
+                snap.ThemeMode = mode;
+                Host.Settings.Save(snap);
+                Host.ApplyTheme();
+                await System.Threading.Tasks.Task.Delay(220);
+                UpdateLayout();
+                Require(TitleBarSurface.Background is SolidColorBrush tbMode && tbMode.Color.A == 0,
+                    $"切换 {mode} 主题后顶栏外框保持透明");
+                Require(BrandCapsule.Background is AcrylicBrush && CenterNavCapsule.Background is AcrylicBrush && WindowCaptionCapsule.Background is AcrylicBrush,
+                    $"切换 {mode} 主题后三段胶囊保持 AcrylicBrush");
+                int prevFail = _handledNavigationFailure;
+                bool navIngest = NavigateTo("ingest");
+                await System.Threading.Tasks.Task.Delay(180);
+                bool navTimeline = NavigateTo("timeline");
+                await System.Threading.Tasks.Task.Delay(180);
+                Require(navIngest && navTimeline && _handledNavigationFailure == prevFail,
+                    $"{mode} 主题下收卡台与时间线转换均正常打开");
+                if (mode == "Dark")
+                {
+                    if (ContentFrame.Content is FrameworkElement tlRoot && tlRoot.FindName("AdvancedExpander") is Expander tlExp)
+                        tlExp.IsExpanded = true;
+                    await SaveShotAsync("04-timeline-expander-dark.png");
+
+                    NavigateTo("home");
+                    await SaveShotAsync("05-home-dark.png");
+
+                    NavigateTo("assetparser");
+                    await System.Threading.Tasks.Task.Delay(220);
+                    await SaveShotAsync("05b-assetparser-dark.png");
+
+                    NavigateTo("convert");
+                    await System.Threading.Tasks.Task.Delay(220);
+                    await SaveShotAsync("05c-convert-dark.png");
+
+                    NavigateTo("settings");
+                    await System.Threading.Tasks.Task.Delay(220);
+                    if (ContentFrame.Content is FrameworkElement setRootDark && setRootDark.FindName("SettingsScroll") is ScrollViewer setScrollDark)
+                        setScrollDark.ChangeView(null, 240, null, true);
+                    await SaveShotAsync("06-settings-scroll-dark.png");
+                }
+            }
+
+            // 3) 窄窗不遮挡验证（640x760 浅色首页顶沿 + 滚动后透顶栏 + 窄窗收起中导航防重叠）
+            ShellRoot.HorizontalAlignment = HorizontalAlignment.Left;
+            ShellRoot.VerticalAlignment = VerticalAlignment.Top;
+            ShellRoot.Width = 640;
+            ShellRoot.Height = 760;
+            NavigateTo("home");
+            await System.Threading.Tasks.Task.Delay(320);
+            UpdateLayout();
+            Require(CenterNavCapsule.Visibility == Visibility.Collapsed,
+                "窄窗 640px 自动收起中间导航胶囊，避免与左右胶囊重叠");
+            if (ContentFrame.Content is FrameworkElement narrowHome && narrowHome.FindName("HomeScroll") is ScrollViewer narrowScroll)
+            {
+                narrowScroll.ChangeView(null, 0, null, true);
+                await SaveShotAsync("07-home-narrow-top-light.png");
+                narrowScroll.ChangeView(null, 240, null, true);
+                await SaveShotAsync("08-home-narrow-scrolled-light.png");
+            }
+            ShellRoot.Width = double.NaN;
+            ShellRoot.Height = double.NaN;
+            ShellRoot.HorizontalAlignment = HorizontalAlignment.Stretch;
+            ShellRoot.VerticalAlignment = VerticalAlignment.Stretch;
+
+            // 3) Toast 规范实测：无前置图标；错误红描边；正常纯文字默认边框
+            ShowToast("示例错误提示", ToastSeverity.Error);
+            await System.Threading.Tasks.Task.Delay(220);
+            bool toastNoIcon = FindFirstVisualChild<FontIcon>(ToastHost) is null;
+            bool errorBorder = ToastHost.BorderBrush is SolidColorBrush errBrush && StudioMotion.Brush(ShellRoot, "StudioErrorBrush") is SolidColorBrush expectedErr && errBrush.Color == expectedErr.Color;
+            bool errorCapsule = ToastHost.ActualHeight > 0 && ToastHost.CornerRadius.TopLeft >= ToastHost.ActualHeight / 2d - 0.6d && ToastHost.CornerRadius.BottomRight >= ToastHost.ActualHeight / 2d - 0.6d;
+            bool errorCentered = ToastText.TextAlignment == TextAlignment.Center && ToastText.HorizontalAlignment == HorizontalAlignment.Center;
+            Require(ToastHost.Visibility == Visibility.Visible && ToastText.Text == "示例错误提示" && toastNoIcon && errorBorder && errorCapsule && errorCentered,
+                $"Toast 错误态纯文字无图标、胶囊全圆角、文字水平居中且红色描边（visible={ToastHost.Visibility} noIcon={toastNoIcon} redBorder={errorBorder} capsule={errorCapsule} centered={errorCentered} h={ToastHost.ActualHeight:0.#} r={ToastHost.CornerRadius.TopLeft:0.#}）");
+            await System.Threading.Tasks.Task.Delay(3100);
+            ShowToast("示例正常提示", ToastSeverity.Info);
+            await System.Threading.Tasks.Task.Delay(220);
+            bool normalNoIcon = FindFirstVisualChild<FontIcon>(ToastHost) is null;
+            bool normalBorder = ToastHost.BorderBrush is SolidColorBrush infoBrush && StudioMotion.Brush(ShellRoot, "StudioToastBorderBrush") is SolidColorBrush expectedInfo && infoBrush.Color == expectedInfo.Color;
+            bool normalCapsule = ToastHost.ActualHeight > 0 && ToastHost.CornerRadius.TopLeft >= ToastHost.ActualHeight / 2d - 0.6d && ToastHost.CornerRadius.BottomRight >= ToastHost.ActualHeight / 2d - 0.6d;
+            bool normalCentered = ToastText.TextAlignment == TextAlignment.Center && ToastText.HorizontalAlignment == HorizontalAlignment.Center;
+            Require(ToastHost.Visibility == Visibility.Visible && ToastText.Text == "示例正常提示" && normalNoIcon && normalBorder && normalCapsule && normalCentered,
+                $"Toast 正常提示纯文字无图标、胶囊全圆角、文字水平居中且默认边框（visible={ToastHost.Visibility} noIcon={normalNoIcon} defaultBorder={normalBorder} capsule={normalCapsule} centered={normalCentered} h={ToastHost.ActualHeight:0.#} r={ToastHost.CornerRadius.TopLeft:0.#}）");
+            await System.Threading.Tasks.Task.Delay(3100);
+
+            Require(string.IsNullOrEmpty(Host.RuntimeWarning),
+                "全程零 RuntimeWarning" + (string.IsNullOrEmpty(Host.RuntimeWarning) ? string.Empty : "：" + Host.RuntimeWarning));
+            Log(failures.Count == 0 ? "PASS_ALL_11_PAGES" : $"FAIL_ALL_11_PAGES count={failures.Count}");
+            Environment.ExitCode = failures.Count == 0 ? 0 : 1;
+        }
+        catch (Exception error)
+        {
+            Log("EXCEPTION: " + error);
+            Environment.ExitCode = 1;
+        }
+        finally
+        {
+            try
+            {
+                string logPath = System.IO.Path.Combine(global::MediaTools.Core.AppPaths.TestRoot, "all-pages-verify.log");
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(logPath)!);
+                System.IO.File.WriteAllText(logPath, report.ToString(), System.Text.Encoding.UTF8);
+            }
+            catch (Exception) { }
+            MediaTools.Core.Logging.AppLog.Flush();
+            CloseForExit();
+        }
+    }
+
+    private static void CollectExpanders(DependencyObject root, List<Expander> target)
+    {
+        if (root is Expander expander) target.Add(expander);
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+            CollectExpanders(VisualTreeHelper.GetChild(root, i), target);
     }
 
     private async System.Threading.Tasks.Task CaptureIsolatedShellPageAsync(string capturePage)
@@ -205,6 +566,12 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         try
         {
             await System.Threading.Tasks.Task.Delay(capturePage == "lut" ? 1600 : 850);
+            if (capturePage == "settings-scroll" && ContentFrame.Content is Pages.SettingsPage settingsPage
+                && settingsPage.FindName("SettingsScroll") is ScrollViewer settingsScroll)
+            {
+                settingsScroll.ChangeView(null, 220, null, true);
+                await System.Threading.Tasks.Task.Delay(350);
+            }
             await Pages.TestScreenshotCapture.CaptureAsync(capturePage);
             if (string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_CAPTURE_EXIT"), "1", StringComparison.Ordinal))
             {
@@ -212,7 +579,11 @@ public sealed partial class MainWindow : Window, IStudioShellHost
                 CloseForExit();
             }
         }
-        catch (Exception) { }
+        catch (Exception error)
+        {
+            MediaTools.Core.Logging.AppLog.Warn("WinUI",
+                error.GetType().Name + " 壳层隔离截图失败，页面=" + capturePage + "。", error);
+        }
     }
 
     private async void OnRenderWarmupTick(object? sender, object args)
@@ -258,6 +629,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             // 统一关闭 Frame 旧式垂直跳变，改由 MainWindow.Visuals 单源 Composition 方向过渡承载。
             NavigationTransitionInfo transition = new SuppressNavigationTransitionInfo();
             int attempt = ++_navigationAttempt;
+            _navigating = true;
             try
             {
                 if (!ContentFrame.Navigate(type, parameter, transition)) return false;
@@ -266,6 +638,10 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             {
                 ReportNavigationFailure(page, attempt, error);
                 return false;
+            }
+            finally
+            {
+                _navigating = false;
             }
         }
         else SyncNavigation(page);
@@ -282,6 +658,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         "lut" => typeof(LutSplitPage),
         "watermark" => typeof(WatermarkPage),
         "photolayout" => typeof(PhotoLayoutPage),
+        "convert" => typeof(FormatConvertPage),
         "assetparser" => typeof(AssetParserPage),
         "bosskey" => typeof(BossKeyPage),
         "settings" => typeof(SettingsPage),
@@ -302,16 +679,43 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         if (DispatcherQueue.HasThreadAccess) Apply(); else DispatcherQueue.TryEnqueue(Apply);
     }
 
-    private void SyncNavigation(string page)
+    private void SyncNavigation(string page, bool clearBackStack = true)
     {
         _currentPage = page;
-        BreadcrumbText.Text = StudioPages.Title(page);
         foreach (var button in RailButtons) button.IsChecked = (string)button.Tag == page;
         foreach (var button in TopNavButtons) button.IsChecked = (string)button.Tag == page;
+        SyncTopNavActivePill(page, animate: _loaded);
         MoveNavIndicator(page, animate: _loaded);
         UpdateSettingsButtonVisual();
-        ContentFrame.BackStack.Clear();
+        ClearBackStackSafely(defer: !clearBackStack || _navigating || _recoveringNavigation);
         RequestSave();
+    }
+
+    private void ClearBackStackSafely(bool defer)
+    {
+        if (_isClosed) return;
+        if (defer || _navigating || _recoveringNavigation)
+        {
+            if (_backStackClearQueued) return;
+            _backStackClearQueued = true;
+            if (!DispatcherQueue.TryEnqueue(() =>
+            {
+                _backStackClearQueued = false;
+                ClearBackStackSafely(defer: false);
+            }))
+                _backStackClearQueued = false;
+            return;
+        }
+        try
+        {
+            if (ContentFrame.BackStack.Count > 0)
+                ContentFrame.BackStack.Clear();
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            // WinUI Frame 在异常导航尚未完全退栈前修改 BackStack 会抛 COMException；降级延后清理，绝不打崩整应用。
+            StartupTrace.Failure("Frame.BackStackClear.deferred", error);
+        }
     }
 
     private void OnRailClick(object sender, RoutedEventArgs args)
@@ -345,6 +749,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         }
         double milliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(_navigationStarted).TotalMilliseconds;
         StartupTrace.Mark("duration=" + milliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "ms Studio.Navigated " + page);
+        QueueTitleBarRegionsRefresh(force: true);
     }
 
     private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args)
@@ -365,14 +770,30 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         ShowToast($"无法打开 {pageTitle}", ToastSeverity.Warning, error.Message);
         StartupTrace.Failure("Frame.NavigationFailed " + pageKey, error);
         Host.ReportRuntimeFailure("页面打开失败：" + pageTitle, error);
-        RecoverNavigation();
+        ScheduleRecoverNavigation();
+    }
+
+    private void ScheduleRecoverNavigation()
+    {
+        if (_isClosed || _recoveryQueued) return;
+        _recoveryQueued = true;
+        // 绝不在 Frame.Navigate 尚未退栈的同步回调/异常现场直接改 BackStack 或二次导航。
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            _recoveryQueued = false;
+            if (!_isClosed) RecoverNavigation();
+        }))
+        {
+            _recoveryQueued = false;
+            if (!_navigating) RecoverNavigation();
+        }
     }
 
     private void RecoverNavigation()
     {
-        if (_recoveringNavigation)
+        if (_recoveringNavigation || _isClosed)
         {
-            SyncNavigation(StudioPages.IsKnown(_currentPage) ? _currentPage : "home");
+            SyncNavigation(StudioPages.IsKnown(_currentPage) ? _currentPage : "home", clearBackStack: false);
             return;
         }
 
@@ -383,14 +804,14 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             Type? fallbackType = PageType(fallback);
             if (ContentFrame.Content is not null && ContentFrame.CurrentSourcePageType == fallbackType)
             {
-                SyncNavigation(fallback);
+                SyncNavigation(fallback, clearBackStack: false);
                 return;
             }
 
             fallback = "home";
             if (ContentFrame.Content is not null && ContentFrame.CurrentSourcePageType == typeof(HomePage))
             {
-                SyncNavigation(fallback);
+                SyncNavigation(fallback, clearBackStack: false);
                 return;
             }
 
@@ -398,6 +819,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             _navigationDirection = 0;
             NavigationTransitionInfo transition = new SuppressNavigationTransitionInfo();
             bool navigated = false;
+            _navigating = true;
             try
             {
                 navigated = ContentFrame.Navigate(typeof(HomePage), null, transition);
@@ -406,14 +828,18 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             {
                 MediaTools.Core.Logging.AppLog.Warn("页面故障隔离", "无法恢复概览页。", error);
                 StartupTrace.Failure("Frame.NavigationFailed.home-unavailable", error);
-                SyncNavigation(fallback);
+                SyncNavigation(fallback, clearBackStack: false);
                 return;
+            }
+            finally
+            {
+                _navigating = false;
             }
             if (!navigated)
             {
                 StartupTrace.Failure("Frame.NavigationFailed.home-unavailable",
                     new InvalidOperationException("无法恢复概览页。"));
-                SyncNavigation(fallback);
+                SyncNavigation(fallback, clearBackStack: false);
             }
         }
         finally
@@ -454,9 +880,6 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     {
         Navigation.DisplayMode = _narrow ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
         Navigation.IsPaneOpen = _sidebarOpen;
-        bool showTopNav = !_sidebarOpen && ShellRoot.ActualWidth >= (BackgroundTaskButton.Visibility == Visibility.Visible ? 960 : 780);
-        CenterNavCapsule.Visibility = showTopNav ? Visibility.Visible : Visibility.Collapsed;
-        BreadcrumbGroup.Visibility = _sidebarOpen && ShellRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
         UpdateTitleBarCentering();
         MoveNavIndicator(_currentPage, animate: false);
         UpdateTitleBarRegions();
@@ -466,16 +889,51 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     {
         if (CenterNavCapsule is null || AppTitleBar is null || TitleLeftGroup is null || TitleActions is null) return;
         double barWidth = AppTitleBar.ActualWidth > 0 ? AppTitleBar.ActualWidth : Math.Max(0, ShellRoot.ActualWidth - 32);
-        double navWidth = CenterNavCapsule.ActualWidth > 0 ? CenterNavCapsule.ActualWidth : 394;
-        double leftWidth = TitleLeftGroup.ActualWidth > 0 ? TitleLeftGroup.ActualWidth : 140;
-        double rightWidth = TitleActions.ActualWidth > 0 ? TitleActions.ActualWidth : 260;
-        double centeredLeft = (barWidth - navWidth) / 2.0;
-        double centeredRight = (barWidth + navWidth) / 2.0;
-        bool canCenterFull = barWidth > 0 && centeredLeft >= leftWidth + 12 && centeredRight <= barWidth - rightWidth - 12;
-        int targetCol = canCenterFull ? 0 : 1;
-        int targetSpan = canCenterFull ? 3 : 1;
-        if (Grid.GetColumn(CenterNavCapsule) != targetCol) Grid.SetColumn(CenterNavCapsule, targetCol);
-        if (Grid.GetColumnSpan(CenterNavCapsule) != targetSpan) Grid.SetColumnSpan(CenterNavCapsule, targetSpan);
+        // 始终按最大展开宽度参与顶栏布局，确保任何项展开时父列不裁剪左右两侧。
+        double maxNavWidth = GetTopNavMaxCapsuleWidth();
+        double leftWidth = TitleLeftGroup.ActualWidth > 0 ? TitleLeftGroup.ActualWidth : TitleBarLayoutCalculator.DefaultLeftGroupWidth;
+        double rightWidth = TitleActions.ActualWidth > 0
+            ? TitleActions.ActualWidth
+            : (BackgroundTaskButton.Visibility == Visibility.Visible ? 380 : TitleBarLayoutCalculator.DefaultRightActionsWidth);
+
+        TitleBarCenterNavLayout layout = TitleBarLayoutCalculator.ComputeCenterNavLayout(
+            barWidth, leftWidth, maxNavWidth, rightWidth, _sidebarOpen);
+
+        Visibility targetVisibility = layout.ShowTopNav ? Visibility.Visible : Visibility.Collapsed;
+        bool layoutChanged = false;
+        if (CenterNavCapsule.Visibility != targetVisibility)
+        {
+            CenterNavCapsule.Visibility = targetVisibility;
+            if (targetVisibility == Visibility.Collapsed) ResetTopNavHoverState();
+            layoutChanged = true;
+        }
+        if (TopNavGrid is not null && TopNavGrid.Visibility != targetVisibility)
+        {
+            TopNavGrid.Visibility = targetVisibility;
+            layoutChanged = true;
+        }
+        if (Grid.GetColumn(CenterNavCapsule) != layout.TargetColumn)
+        {
+            Grid.SetColumn(CenterNavCapsule, layout.TargetColumn);
+            layoutChanged = true;
+        }
+        if (TopNavGrid is not null && Grid.GetColumn(TopNavGrid) != layout.TargetColumn)
+        {
+            Grid.SetColumn(TopNavGrid, layout.TargetColumn);
+            layoutChanged = true;
+        }
+        if (Grid.GetColumnSpan(CenterNavCapsule) != layout.TargetColumnSpan)
+        {
+            Grid.SetColumnSpan(CenterNavCapsule, layout.TargetColumnSpan);
+            layoutChanged = true;
+        }
+        if (TopNavGrid is not null && Grid.GetColumnSpan(TopNavGrid) != layout.TargetColumnSpan)
+        {
+            Grid.SetColumnSpan(TopNavGrid, layout.TargetColumnSpan);
+            layoutChanged = true;
+        }
+        if (layoutChanged)
+            QueueTitleBarRegionsRefresh(force: true);
     }
 
     private void UpdateLayout()
@@ -490,10 +948,11 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         _narrow = narrow;
         AppNameText.Visibility = Visibility.Visible;
         UpdateNavigationMode();
+        UpdateContentViewportClip();
         CommandPanel.MaxHeight = Math.Max(180, ShellRoot.ActualHeight - 104);
         CommandResults.MaxHeight = Math.Max(100, Math.Min(440, ShellRoot.ActualHeight - 190));
         ToastText.MaxWidth = Math.Max(160, Math.Min(460, ShellRoot.ActualWidth - 140));
-        UpdateTitleBarRegions();
+        QueueTitleBarRegionsRefresh(force: true);
     }
 
     private void RequestSave() { if (_loaded && !_isClosed && !_draining) { _saveTimer.Stop(); _saveTimer.Start(); } }
@@ -638,14 +1097,19 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         ToastText.Text = toast.Message;
         ToastSubText.Text = toast.Subtitle;
         ToastSubText.Visibility = toast.Subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ToastBadge.Background = StudioMotion.Brush(ShellRoot, toast.BrushKey);
-        ToastIcon.Glyph = toast.Glyph;
-        ToastIcon.Foreground = StudioMotion.Brush(ShellRoot, toast.Severity is ToastSeverity.Error or ToastSeverity.Warning ? "StudioWindowBrush" : "StudioTextOnAccentBrush");
+        // Toast 规范：全应用纯文字无前置图标；仅错误提示用红色描边，其余恢复默认细边框。
+        ToastHost.BorderBrush = StudioMotion.Brush(ShellRoot, toast.Severity == ToastSeverity.Error ? "StudioErrorBrush" : "StudioToastBorderBrush");
         AutomationProperties.SetName(ToastHost, ToastText.Text);
         ToastHost.Visibility = Visibility.Visible;
         AnimateToast(true);
         FrameworkElementAutomationPeer.FromElement(ToastHost)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         _toastTimer.Start();
+    }
+
+    private void OnToastHostSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        // Toast 统一胶囊形：圆角始终等于实际高度的一半，两端全圆；多行/副标题变高时同步跟随。
+        if (args.NewSize.Height > 0) ToastHost.CornerRadius = new CornerRadius(args.NewSize.Height / 2d);
     }
 
     private void OnPreferenceSaveFailed(Exception error) => DispatcherQueue.TryEnqueue(() =>
@@ -812,6 +1276,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _isClosed = true;
+        DisposeTopNavDockVisuals();
         Host.Settings.DeferredSaveFailed -= OnPreferenceSaveFailed;
         AccentResources.ResourcesChanged -= OnShellAccentResourcesChanged;
         _shellTimer.Stop(); _appearanceTimer.Stop(); _saveTimer.Stop(); _toastTimer.Stop(); _renderWarmupTimer.Stop(); _toasts.Clear();

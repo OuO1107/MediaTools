@@ -52,8 +52,13 @@ public sealed partial class SettingsPage
                 string bundledModel = Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "orientation.onnx");
                 if (File.Exists(bundledModel)) path = bundledModel;
             }
+            if (string.IsNullOrWhiteSpace(path) && tool.Id == "parse-video")
+            {
+                string bundledParser = Path.Combine(AppContext.BaseDirectory, "tools", "parse-video.exe");
+                if (File.Exists(bundledParser)) path = bundledParser;
+            }
             if ((string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-                && (tool.Id == "onnx-runtime" || tool.Id == "orientation-model"))
+                && (tool.Id == "onnx-runtime" || tool.Id == "orientation-model" || tool.Id == "parse-video"))
             {
                 global::MediaTools.Core.Logging.AppLog.Info("Settings", $"开始自动探测外部工具：{tool.Id}");
                 try { path = await Task.Run(() => MediaDependencies.FindTool(tool.Id, path)); }
@@ -190,8 +195,12 @@ public sealed partial class SettingsPage
                 ? "版本：未验证 · 清单 " + card.Tool.Version
                 : "版本：" + installation.Version;
             ToolTipService.SetToolTip(card.Path, card.Path.Text);
+            bool hasCatalogUpdate = ready && installation is not null
+                && !string.IsNullOrWhiteSpace(installation.Version)
+                && IsNewer(NormalizeVersion(card.Tool.Version), NormalizeVersion(installation.Version));
+            card.Download.Content = hasCatalogUpdate ? "更新" : "下载";
             card.Download.IsEnabled = _settings.CanSave && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
-                && !ready && !_busyTools.Contains(card.Tool.Id);
+                && (!ready || hasCatalogUpdate) && !_busyTools.Contains(card.Tool.Id);
             card.Scan.IsEnabled = _settings.CanSave && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
                 && !_busyTools.Contains(card.Tool.Id);
             card.Choose.IsEnabled = _settings.CanSave && !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
@@ -216,13 +225,17 @@ public sealed partial class SettingsPage
         {
             // 下载前先扫旧落点与清单路径（例如 Dependencies\orientation-v2.onnx），命中直接复用，不重下 80 MB、不建受限子目录。
             string? configured = ReadConfiguredPath(_settings.Snapshot, id);
-            string? existing = await Task.Run(() => MediaDependencies.FindTool(id, configured));
-            if (existing is not null)
+            bool forceCatalogUpdate = string.Equals(card.Download.Content as string, "更新", StringComparison.Ordinal);
+            if (!forceCatalogUpdate)
             {
-                string existingVersion = await Task.Run(() => MediaDependencies.ValidateTool(id, existing));
-                SaveInstallation(card.Tool, existing, existingVersion, card);
-                card.Feedback.Text = $"已检测到本地已有文件，已直接复用：{existing}";
-                return true;
+                string? existing = await Task.Run(() => MediaDependencies.FindTool(id, configured));
+                if (existing is not null)
+                {
+                    string existingVersion = await Task.Run(() => MediaDependencies.ValidateTool(id, existing));
+                    SaveInstallation(card.Tool, existing, existingVersion, card);
+                    card.Feedback.Text = $"已检测到本地已有文件，已直接复用：{existing}";
+                    return true;
+                }
             }
             string cache = global::MediaTools.Core.AppPaths.ResolveWritableDependenciesDirectory(out string? fallbackNotice);
             if (!string.IsNullOrWhiteSpace(fallbackNotice)) progress?.Report(fallbackNotice);
@@ -367,6 +380,7 @@ public sealed partial class SettingsPage
             case "ffprobe": settings.Tools.FfprobePath = path; break;
             case "orientation-model": settings.OnnxModelPath = path; break;
             case "onnx-runtime": settings.OnnxRuntimePath = path; break;
+            case "parse-video": settings.Tools.ParseVideoPath = path; break;
         }
     }
 
@@ -382,6 +396,7 @@ public sealed partial class SettingsPage
             "ffprobe" => settings.Tools.FfprobePath,
             "orientation-model" => settings.OnnxModelPath,
             "onnx-runtime" => settings.OnnxRuntimePath,
+            "parse-video" => settings.Tools.ParseVideoPath,
             _ => null
         };
     }

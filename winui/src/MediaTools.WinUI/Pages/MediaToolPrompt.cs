@@ -86,6 +86,7 @@ internal static class MediaToolPrompt
             "ffprobe" => settings.Tools.FfprobePath,
             "orientation-model" => settings.OnnxModelPath,
             "onnx-runtime" => settings.OnnxRuntimePath,
+            "parse-video" => settings.Tools.ParseVideoPath,
             _ => null
         };
     }
@@ -111,6 +112,7 @@ internal static class MediaToolPrompt
             case "ffprobe": settings.Tools.FfprobePath = path; break;
             case "orientation-model": settings.OnnxModelPath = path; break;
             case "onnx-runtime": settings.OnnxRuntimePath = path; break;
+            case "parse-video": settings.Tools.ParseVideoPath = path; break;
         }
         service.Save(settings);
         if (tool.Id == "onnx-runtime")

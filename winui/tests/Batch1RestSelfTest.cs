@@ -75,7 +75,7 @@ internal static class Batch1RestSelfTest
             Check(!text.Contains("[LOCAL_PATH]", StringComparison.Ordinal), $"无旧占位符路径：{rel}");
         }
         string props = File.ReadAllText(Path.Combine(repoRoot, @"winui\Directory.Build.props"));
-        Check(props.Contains("<VersionPrefix>1.0.106</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.106");
+        Check(props.Contains("<VersionPrefix>1.0.124</VersionPrefix>", StringComparison.Ordinal), "版本号为 1.0.124");
     }
 
     private static void TestMissingToolsLogic(string repoRoot, string tempRoot)
@@ -83,13 +83,14 @@ internal static class Batch1RestSelfTest
         var emptySettings = new WinUiSettings();
         emptySettings.Normalize();
         IReadOnlyList<MissingToolInfo> allMissing = MediaToolStatus.GetMissingTools(emptySettings, allowHostProbe: false);
-        Check(allMissing.Count == 5, "禁用宿主探测时 5 个外部工具全部识别为缺失");
+        Check(allMissing.Count == 6, "禁用宿主探测时 6 个外部工具全部识别为缺失");
         string summary = MediaToolStatus.FormatHomeSummary(allMissing);
         Check(summary.Contains("ffmpeg", StringComparison.Ordinal)
             && summary.Contains("ffprobe", StringComparison.Ordinal)
             && summary.Contains("方向识别模型", StringComparison.Ordinal)
             && summary.Contains("MPV", StringComparison.Ordinal)
-            && summary.Contains("ONNX 推理库", StringComparison.Ordinal),
+            && summary.Contains("ONNX 推理库", StringComparison.Ordinal)
+            && summary.Contains("parse-video", StringComparison.Ordinal),
             "首页红字摘要列出所有缺失工具名");
         Check(allMissing.All(t => !string.IsNullOrWhiteSpace(t.Impact)), "每个缺失工具均包含功能影响说明");
 
@@ -105,7 +106,7 @@ internal static class Batch1RestSelfTest
         File.WriteAllText(existingFfmpeg, "stub");
         emptySettings.Tools.FfmpegPath = existingFfmpeg;
         IReadOnlyList<MissingToolInfo> partial = MediaToolStatus.GetMissingTools(emptySettings, allowHostProbe: false);
-        Check(partial.Count == 4 && partial.All(t => t.Id != "ffmpeg"), "本地已存在工具不报缺失");
+        Check(partial.Count == 5 && partial.All(t => t.Id != "ffmpeg"), "本地已存在工具不报缺失");
 
         // 源码静态核对：首页红字弹窗 + 跳转设置页；MediaToolPrompt 无自动/直连下载
         string homeXaml = File.ReadAllText(Path.Combine(repoRoot, @"winui\src\MediaTools.WinUI\Pages\HomePage.xaml"));
@@ -196,10 +197,22 @@ internal static class Batch1RestSelfTest
             ThemeMode = "Dark",
             CustomAccentColor = "#123456",
             OnnxModelPath = Path.Combine(tempRoot, "missing-model.onnx"),
-            Sorter = { LastRoot = Path.Combine(tempRoot, "missing-sorter"), LastManifestPath = Path.Combine(tempRoot, "batch.json") },
+            Sorter = { LastRoot = Path.Combine(tempRoot, "missing-sorter"), LastManifestPath = Path.Combine(tempRoot, "batch.json"),
+                HorizontalFolderName = "横屏成片", VerticalFolderName = "竖屏成片" },
+            AiAccess = { Enabled = true },
+            Updates = { AutoInstallUpdates = true, CheckIntervalHours = 12 },
+            FormatConvert =
+            {
+                OutputDirectory = Path.Combine(tempRoot, "missing-format-convert-out"),
+                OpenOutputFolderAfterConvert = false,
+                PreferredAudioTarget = "wav",
+                PreferredVideoTarget = "extract:mp3"
+            },
             Workspace =
             {
                 DraftRoot = validDir,
+                IngestDestinationRoot = validDir,
+                IngestPathTemplate = @"素材\{年份}\{月份}\{日期}_{项目}",
                 FavoriteLuts = new List<string> { validLut, "builtin:sony-slog3-rec709" },
                 RecentLuts = Enumerable.Range(1, 15).Select(i => Path.Combine(tempRoot, $"recent-{i}.cube")).ToList()
             }
@@ -217,7 +230,16 @@ internal static class Batch1RestSelfTest
         File.WriteAllText(Path.Combine(sourceDir, "asset-parser", "history.json"),
             JsonSerializer.Serialize(new ParserLocalData
             {
-                Options = new ParserAppOptions { DownloadDirectory = validDir, DownloadMode = "auto", OpenFolderAfterDownload = true },
+                Options = new ParserAppOptions
+                {
+                    DownloadDirectory = validDir,
+                    DownloadMode = "auto",
+                    OpenFolderAfterDownload = true,
+                    AutoDownloadAudio = false,
+                    AutoDownloadVideo = true,
+                    AutoDownloadImage = false,
+                    AutoDownloadText = true
+                },
                 History = new List<ParserHistoryEntry> { new() { Title = "should-not-export" } }
             }));
         var srcAuth = new DpapiParserAuthStore(Path.Combine(sourceDir, "asset-parser"));
@@ -253,18 +275,34 @@ internal static class Batch1RestSelfTest
         ConfigImportResult imported = importer.ImportFromFile(backupFile);
         Check(imported.RestoredBossKey && imported.RestoredPhotoLayout && imported.RestoredParserOptions && imported.RestoredLoginState, "导入还原了所有配置段");
         Check(Directory.Exists(imported.BackupDirectory) && importer.CanRollback(), "导入前自动创建了可回滚备份");
-        Check(imported.InvalidPaths.Any(p => p.Key == "sorter") && imported.InvalidPaths.Any(p => p.Key == "tool-orientation-model"),
-            "导入后准确检出失效目录和工具路径");
+        Check(imported.InvalidPaths.Any(p => p.Key == "sorter")
+            && imported.InvalidPaths.Any(p => p.Key == "tool-orientation-model")
+            && imported.InvalidPaths.Any(p => p.Key == "format-convert-out"),
+            "导入后准确检出失效目录（含格式转换输出目录）和工具路径");
         Check(imported.InvalidPaths.All(p => !p.Path.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase)),
             "builtin LUT 不误判为失效路径");
 
         var loadedAfterImport = new JsonSettingsStore(destDir).Load();
         Check(loadedAfterImport.ThemeMode == "Dark" && loadedAfterImport.Workspace.RecentLuts.Count == 10, "设置与最近 LUT 正确恢复");
+        Check(loadedAfterImport.AiAccess.Enabled, "AI 访问开关完整随单 JSON 导出导入往返");
+        Check(!loadedAfterImport.FormatConvert.OpenOutputFolderAfterConvert
+            && loadedAfterImport.FormatConvert.PreferredAudioTarget == "wav"
+            && loadedAfterImport.FormatConvert.PreferredVideoTarget == "extract:mp3",
+            "格式转换配置（含导出完成后打开文件夹开关与偏好）完整随单 JSON 导出导入往返");
         Check(loadedAfterImport.Sorter.LastManifestPath == string.Empty, "整理批次指针保持清空");
+        Check(loadedAfterImport.Updates.AutoInstallUpdates && loadedAfterImport.Updates.CheckIntervalHours == 12,
+            "自动更新开关与检查间隔随单 JSON 导出导入往返");
+        Check(loadedAfterImport.Workspace.IngestPathTemplate == @"素材\{年份}\{月份}\{日期}_{项目}"
+            && loadedAfterImport.Sorter.HorizontalFolderName == "横屏成片"
+            && loadedAfterImport.Sorter.VerticalFolderName == "竖屏成片",
+            "收卡路径模板与横竖子文件夹名随单 JSON 导出导入往返");
         Check(dstAuth.Load().Email == "user@example.com" && dstAuth.Load().SessionId == "sess-123", "登录态按 DPAPI 重新加密恢复");
         string mergedHistory = File.ReadAllText(Path.Combine(destDir, "asset-parser", "history.json"));
-        Check(mergedHistory.Contains("keep-existing-history", StringComparison.Ordinal) && mergedHistory.Contains("auto", StringComparison.Ordinal),
-            "导入解析选项同时保留原有解析历史");
+        Check(mergedHistory.Contains("keep-existing-history", StringComparison.Ordinal)
+            && mergedHistory.Contains("auto", StringComparison.Ordinal)
+            && mergedHistory.Contains("\"AutoDownloadText\": true", StringComparison.Ordinal)
+            && mergedHistory.Contains("\"AutoDownloadAudio\": false", StringComparison.Ordinal),
+            "导入解析选项同时保留原有解析历史并完整往返自动模式四项勾选");
 
         // 回滚验证：原先存在的设置还原，原先不存在的 bosskey.json 和 auth.dpapi 被移除
         ConfigRollbackResult rolled = importer.RollbackLastImport();
@@ -315,6 +353,16 @@ internal static class Batch1RestSelfTest
         Check(winUiImported.SourceFormat.Contains("WinUI", StringComparison.Ordinal)
             && new JsonSettingsStore(configDir).Load().ThemeMode == "Dark", "兼容直接导入旧版 WinUI settings.json");
 
+        string missingFieldsFile = Path.Combine(tempRoot, "old-missing-fields.json");
+        File.WriteAllText(missingFieldsFile, "{\"Version\":1,\"Updates\":{\"AutoCheckUpdates\":true},\"Workspace\":{},\"Sorter\":{}}");
+        _ = service.ImportFromFile(missingFieldsFile);
+        var migratedMissing = new JsonSettingsStore(configDir).Load();
+        Check(!migratedMissing.Updates.AutoInstallUpdates && migratedMissing.Updates.CheckIntervalHours == 6
+            && migratedMissing.Workspace.IngestPathTemplate == WorkspaceOptions.DefaultIngestPathTemplate
+            && migratedMissing.Sorter.HorizontalFolderName == "横版素材"
+            && migratedMissing.Sorter.VerticalFolderName == "竖版素材",
+            "旧配置缺少新字段时回默认：自动安装关、间隔 6 小时、现有路径与分类夹名不变");
+
         // 直接导入旧版 WPF settings.json
         string wpfFile = Path.Combine(tempRoot, "old-wpf.json");
         File.WriteAllText(wpfFile, "{\"SettingsVersion\":1,\"Appearance\":{\"ThemeMode\":\"Light\",\"FollowAccentColor\":false,\"CustomAccentColor\":\"#FF8800\"}}");
@@ -331,9 +379,54 @@ internal static class Batch1RestSelfTest
         store.Save(new WinUiSettings { ThemeMode = "Light" });
         var svc = new SettingsService(store);
         Check(svc.Snapshot.ThemeMode == "Light", "初始内存快照为 Light");
-        store.Save(new WinUiSettings { ThemeMode = "Dark" });
+        var saved = new WinUiSettings
+        {
+            ThemeMode = "Dark",
+            Updates = { AutoInstallUpdates = true, CheckIntervalHours = 12 },
+            Workspace =
+            {
+                IngestDestinationRoot = @"F:\MediaBench\VideoRoot",
+                IngestPathTemplate = @"素材\{年份}\{项目}"
+            },
+            Sorter = { HorizontalFolderName = "横屏成片", VerticalFolderName = "竖屏成片" }
+        };
+        store.Save(saved);
         svc.ReloadFromStore();
-        Check(svc.Snapshot.ThemeMode == "Dark", "ReloadFromStore 后内存快照立即同步为 Dark");
+        Check(svc.Snapshot.ThemeMode == "Dark"
+            && svc.Snapshot.Updates.AutoInstallUpdates && svc.Snapshot.Updates.CheckIntervalHours == 12
+            && svc.Snapshot.Workspace.IngestDestinationRoot == @"F:\MediaBench\VideoRoot"
+            && svc.Snapshot.Workspace.IngestPathTemplate == @"素材\{年份}\{项目}"
+            && svc.Snapshot.Sorter.HorizontalFolderName == "横屏成片"
+            && svc.Snapshot.Sorter.VerticalFolderName == "竖屏成片",
+            "ReloadFromStore 后自动更新与收卡目的地/路径模板设置完整保持");
+
+        // 模拟重启与更新后的新进程读取：通过 SettingsService.Save 写入目的地根目录与模板，再开新 Store/Service 读回绝不回默认
+        string restartDir = Path.Combine(tempRoot, "restart-ingest-persist");
+        Directory.CreateDirectory(restartDir);
+        File.WriteAllText(Path.Combine(restartDir, "settings.json"), "{\"Version\":1,\"Workspace\":{}}");
+        var firstRun = new SettingsService(new JsonSettingsStore(restartDir));
+        Check(firstRun.Snapshot.Workspace.IngestDestinationRoot == string.Empty
+            && firstRun.Snapshot.Workspace.IngestPathTemplate == WorkspaceOptions.DefaultIngestPathTemplate,
+            "旧配置缺字段时回默认且不破坏读取");
+        var updated = firstRun.Snapshot;
+        updated.Workspace.IngestDestinationRoot = @"F:\ShootRoot\Videos";
+        updated.Workspace.IngestPathTemplate = @"{年份}{月份}\{年份}{月份}{日期}_{项目}";
+        firstRun.Save(updated);
+
+        var secondRun = new SettingsService(new JsonSettingsStore(restartDir));
+        Check(secondRun.Snapshot.Workspace.IngestDestinationRoot == @"F:\ShootRoot\Videos"
+            && secondRun.Snapshot.Workspace.IngestPathTemplate == @"{年份}{月份}\{年份}{月份}{日期}_{项目}",
+            "收卡目的地根目录与路径模板重启往返保持，不再回退 C 盘默认");
+
+        // 再次写其他字段（如主题）不得冲掉已保存的收卡目的地与模板
+        var themeChange = secondRun.Snapshot;
+        themeChange.ThemeMode = "Dark";
+        secondRun.Save(themeChange);
+        var thirdRun = new SettingsService(new JsonSettingsStore(restartDir));
+        Check(thirdRun.Snapshot.ThemeMode == "Dark"
+            && thirdRun.Snapshot.Workspace.IngestDestinationRoot == @"F:\ShootRoot\Videos"
+            && thirdRun.Snapshot.Workspace.IngestPathTemplate == @"{年份}{月份}\{年份}{月份}{日期}_{项目}",
+            "修改其他设置后收卡目的地与路径模板不丢失");
     }
 
     private static string FindRepoRoot()

@@ -47,6 +47,7 @@
     <InternalsVisibleTo Include="LutSplitReworkSelfTest" />
     <InternalsVisibleTo Include="TimelineReworkSelfTest" />
     <InternalsVisibleTo Include="StudioOverhaulSelfTest" />
+    <InternalsVisibleTo Include="FormatConvertSelfTest" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Lut\D3D11LutRenderer.cs" />
@@ -57,6 +58,7 @@
     <Compile Include="Updates\UpdateModels.cs" />
     <Compile Include="Updates\GitHubReleaseSource.cs" />
     <Compile Include="Updates\UpdateService.cs" />
+    <Compile Include="Updates\UpdateSchedulePolicy.cs" />
     <Compile Include="Updates\UpdateInstaller.cs" />
     <Content Include="Updates\Install-Update.ps1" Link="updates\Install-Update.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
@@ -119,11 +121,29 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AssetParser\ParserModels.cs" />
+    <Compile Include="AssetParser\ParserSource.cs" />
     <Compile Include="AssetParser\ParserAuthStore.cs" />
     <Compile Include="AssetParser\MediaParserApiClient.cs" />
+    <Compile Include="AssetParser\ParseVideoJsonAdapter.cs" />
+    <Compile Include="AssetParser\ParseVideoCliClient.cs" />
     <Compile Include="AssetParser\ParserResponseAdapter.cs" />
     <Compile Include="AssetParser\ParserLocalStore.cs" />
+    <Compile Include="AssetParser\ParserThumbnailCache.cs" />
     <Compile Include="AssetParser\ParserDownloadManager.cs" />
     <Compile Include="AssetParser\ParserLinkExtractor.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="FormatConvert\FormatConvertModels.cs" />
+    <Compile Include="FormatConvert\FormatConvertHistoryStore.cs" />
+    <Compile Include="FormatConvert\FormatConvertCatalog.cs" />
+    <Compile Include="FormatConvert\FormatOutputPathResolver.cs" />
+    <Compile Include="FormatConvert\FormatConversionService.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\AudioFormatSniffer.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\NcmDecryptor.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\KwmDecryptor.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\QmcDecryptor.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\KugouDbReader.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\KgmDecryptor.cs" />
+    <Compile Include="FormatConvert\EncryptedMusic\EncryptedMusicDecryptor.cs" />
   </ItemGroup>
 </Project>

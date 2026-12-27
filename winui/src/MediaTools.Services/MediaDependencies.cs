@@ -49,6 +49,7 @@ public sealed class MediaToolDefinition
     public int CompressionMethod { get; set; }
     public string OfficialUrl { get; set; } = string.Empty;
     public string LatestVersionUrl { get; set; } = string.Empty;
+    public string VersionArguments { get; set; } = string.Empty;
     public string VersionPrefix { get; set; } = string.Empty;
     public List<MediaToolFileDefinition> CompanionFiles { get; set; } = new();
 }
@@ -243,18 +244,25 @@ public static class MediaDependencies
         string stagedPackage = Path.Combine(cacheRoot, $"{Guid.NewGuid():N}.part");
         try
         {
-            await DownloadVerifiedAsync(client, tool.DownloadUrl, tool.PackageSha256, tool.DisplayName,
+            string expectedPackageSha = string.IsNullOrWhiteSpace(tool.PackageSha256) ? tool.FileSha256 : tool.PackageSha256;
+            await DownloadVerifiedAsync(client, tool.DownloadUrl, expectedPackageSha, tool.DisplayName,
                 stagedPackage, progress, cancellationToken).ConfigureAwait(false);
+            bool directExecutable = tool.Kind.Equals("executable", StringComparison.OrdinalIgnoreCase)
+                && string.IsNullOrWhiteSpace(tool.EntryPath);
             if (tool.Kind.Equals("file", StringComparison.OrdinalIgnoreCase)
-                || tool.Kind.Equals("model", StringComparison.OrdinalIgnoreCase))
+                || tool.Kind.Equals("model", StringComparison.OrdinalIgnoreCase)
+                || directExecutable)
             {
                 await VerifyFileAsync(stagedPackage, tool.FileSha256, tool.DisplayName, cancellationToken).ConfigureAwait(false);
                 File.Move(stagedPackage, target, true);
                 return target;
             }
 
+            bool archivedExecutable = tool.Kind.Equals("executable", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(tool.EntryPath);
             if (!tool.Kind.Equals("archive-files", StringComparison.OrdinalIgnoreCase)
-                && !tool.Kind.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase))
+                && !tool.Kind.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase)
+                && !archivedExecutable)
                 throw new InvalidDataException($"工具清单中的下载类型无效：{tool.Kind}");
             var files = new List<(string FileName, string EntryPath, string Sha256)>
             {
@@ -498,7 +506,8 @@ public static class MediaDependencies
 
     private static string ReadExecutableVersion(MediaToolDefinition tool, string path)
     {
-        var start = new ProcessStartInfo(path, "-version")
+        string versionArgs = string.IsNullOrWhiteSpace(tool.VersionArguments) ? "-version" : tool.VersionArguments;
+        var start = new ProcessStartInfo(path, versionArgs)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
