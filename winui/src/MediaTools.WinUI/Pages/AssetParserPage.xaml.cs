@@ -942,7 +942,30 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private async void OnSaveText(object sender, RoutedEventArgs args)
     {
         if (_currentEntry is null || string.IsNullOrWhiteSpace(_currentEntry.Text)) return;
-        await TrySaveEntryTextAsync(_currentEntry, showToast: true);
+        string? path = await TrySaveEntryTextAsync(_currentEntry, showToast: true);
+        if (!string.IsNullOrWhiteSpace(path))
+            await OpenSavedTextFileAsync(path);
+    }
+
+    private async Task OpenSavedTextFileAsync(string path)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+        try
+        {
+            if (!File.Exists(path))
+            {
+                ShowFeedback("文案已保存，但文件已不存在，无法打开。", InfoBarSeverity.Warning);
+                return;
+            }
+            var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+            if (!await Launcher.LaunchFileAsync(file))
+                OpenContainingFolder(path);
+        }
+        catch (Exception error)
+        {
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "保存文案后打开文件失败：" + path, error);
+            OpenContainingFolder(path);
+        }
     }
 
     private async Task<string?> TrySaveEntryTextAsync(ParserHistoryEntry entry, bool showToast)

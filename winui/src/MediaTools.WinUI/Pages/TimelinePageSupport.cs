@@ -134,6 +134,13 @@ namespace MediaTools.WinUI.Pages
             return TimeSpan.FromTicks(checked((long)Math.Round(position / 1000, MidpointRounding.AwayFromZero) * TimeSpan.TicksPerMillisecond));
         }
 
+        /// <summary>预览标尺刻度一律带毫秒：短片、长片和超过一小时的片子都不再截成整秒。</summary>
+        public static string FormatRulerTime(TimeSpan elapsed, double durationSeconds)
+        {
+            string format = durationSeconds >= 3600 ? @"hh\:mm\:ss\.fff" : @"mm\:ss\.fff";
+            return elapsed.ToString(format, CultureInfo.InvariantCulture);
+        }
+
         public static (string[] Rows, int Hidden) PreviewLanes(IEnumerable<Stage4Clip> clips)
         {
             var lanes = clips.Select(clip => clip.Lane).Distinct().ToArray();

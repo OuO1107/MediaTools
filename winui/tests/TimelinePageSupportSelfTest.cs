@@ -63,6 +63,10 @@ internal static class TimelinePageSupportSelfTest
             && exactLast >= TimeSpan.FromTicks(4_003_499 * 10),
             "短片末刻度等于精确时长且不短于真实时长");
         Check(TimelinePageSupport.RulerTime(3_000, 1, 2).TotalMilliseconds == 2, "中间刻度按毫秒四舍五入");
+        Check(TimelinePageSupport.FormatRulerTime(TimeSpan.FromMilliseconds(75432), 75.432) == "01:15.432",
+            "长片标尺标签保留毫秒");
+        Check(TimelinePageSupport.FormatRulerTime(TimeSpan.FromMilliseconds(3661004), 3661.004) == "01:01:01.004",
+            "超一小时标尺标签保留毫秒");
         var clips = Enumerable.Range(1, 10).Select(index => new Stage4Clip("V" + index, 0, 1, "片段", [])).ToArray();
         var preview = TimelinePageSupport.PreviewLanes(clips);
         Check(preview.Rows.Distinct().Count() == 8 && preview.Hidden == 2, "超出画布的两条轨道明确计数");

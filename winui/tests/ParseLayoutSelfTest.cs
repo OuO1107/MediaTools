@@ -238,7 +238,7 @@ public static class ParseLayoutSelfTest
         string settingsXaml = File.ReadAllText(Path.Combine(repoRoot, "winui/src/MediaTools.WinUI/Pages/SettingsPage.xaml"));
         string props = File.ReadAllText(Path.Combine(repoRoot, "winui/Directory.Build.props"));
 
-        Check(props.Contains("<VersionPrefix>1.0.127</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.127");
+        Check(props.Contains("<VersionPrefix>1.0.128</VersionPrefix>", StringComparison.Ordinal), "版本号已递增至 1.0.128");
         Check(!xaml.Contains("Height=\"116\"", StringComparison.Ordinal), "已移除写死横版封面高度 116");
         Check(!xaml.Contains("UniformToFill", StringComparison.Ordinal), "已移除裁切封面的 UniformToFill");
         Check(xaml.Contains("Stretch=\"Uniform\"", StringComparison.Ordinal), "封面图片使用 Stretch=Uniform 完整显示不裁切");
@@ -302,6 +302,10 @@ public static class ParseLayoutSelfTest
         Check(settingsXaml.Contains("SettingsParserThumbCacheStatus", StringComparison.Ordinal)
             && settingsXaml.Contains("SettingsClearParserThumbCache", StringComparison.Ordinal),
             "设置页提供解析历史缩略图缓存大小查看与一键清理按钮");
+        Check(cs.Contains("await OpenSavedTextFileAsync(path)", StringComparison.Ordinal)
+            && cs.Contains("Launcher.LaunchFileAsync(file)", StringComparison.Ordinal)
+            && cs.Contains("OpenContainingFolder(path)", StringComparison.Ordinal),
+            "保存文案成功后打开该文件，失败时回落到资源管理器定位");
     }
 
     private static string FindRepoRoot()

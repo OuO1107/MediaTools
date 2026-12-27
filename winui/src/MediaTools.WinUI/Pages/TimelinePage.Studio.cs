@@ -543,16 +543,15 @@ public sealed partial class TimelinePage
         Color lightInk = IsLightColor(primaryInk) ? primaryInk : inverseInk;
         Color success = ReadColor("StudioSuccessBrush");
 
-        // 刻度按轨道分段映射。短片显示毫秒，保证相邻刻度不会被截成同一秒。
+        // 刻度按轨道分段映射。长短片都显示毫秒，避免长片标签被截成同一秒。
         double duration = _timeline.Duration;
         int intervals = Math.Clamp((int)(laneWidth / 80), 1, 6);
-        string format = duration < 10 ? @"mm\:ss\.fff" : duration >= 3600 ? @"hh\:mm\:ss" : @"mm\:ss";
         for (int tick = 0; tick <= intervals; tick++)
         {
             double fraction = (double)tick / intervals;
             float x = leftMargin + laneWidth * (float)fraction;
             var elapsed = TimelinePageSupport.RulerTime(_timeline.DurationMicroseconds, tick, intervals);
-            string time = elapsed.ToString(format, CultureInfo.InvariantCulture);
+            string time = TimelinePageSupport.FormatRulerTime(elapsed, duration);
             float labelWidth = time.Length * 6.4f + 6;
             float labelX = Math.Max(leftMargin + 2, Math.Min(x - labelWidth / 2, rightEdge - labelWidth));
             session.DrawText(time, new Rect(labelX, 5, labelWidth, 16), tertiary, labelFormat);
@@ -705,7 +704,7 @@ public sealed partial class TimelinePage
         {
             long posUs = (long)Math.Round(_timeline.DurationMicroseconds * Math.Clamp(_scrubPercent / 100.0, 0, 1));
             var posSpan = TimeSpan.FromMilliseconds(Math.Round(posUs / 1000.0));
-            string tc = posSpan.ToString(format, CultureInfo.InvariantCulture);
+            string tc = TimelinePageSupport.FormatRulerTime(posSpan, duration);
             float bubbleW = tc.Length * 6.4f + 12f;
             float bubbleX = Math.Clamp(playhead - bubbleW / 2f, leftMargin, Math.Max(leftMargin, rightEdge - bubbleW));
             Color bubbleInk = IsLightColor(accent) ? darkInk : lightInk;

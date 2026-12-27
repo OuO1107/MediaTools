@@ -959,11 +959,15 @@ namespace MediaTools.WinUI.Pages
         private void TryMigrateSorterRoot(string root)
         {
             if (string.IsNullOrWhiteSpace(root)) return;
+            // 后台整理或收卡改写目录时不迁，也不提前打标，任务结束后再试。
+            if (IsBusy || _tasks.IsMutating) return;
             if (string.Equals(_migratedRoot, root, StringComparison.OrdinalIgnoreCase)) return;
-            _migratedRoot = root;
+            // 根目录暂不可用时不打标，同一路径稍后仍可重试。
+            if (!Directory.Exists(root)) return;
             try
             {
                 string note = SorterStateMigration.TryMigrate(root);
+                _migratedRoot = root;
                 if (!string.IsNullOrWhiteSpace(note))
                     MediaTools.Core.Logging.AppLog.Info("素材整理", note);
             }
@@ -1429,6 +1433,7 @@ namespace MediaTools.WinUI.Pages
             OperationProgress.Visibility = _viewState is SorterViewState.Completed or SorterViewState.Failed or SorterViewState.Stopped
                 ? Visibility.Visible : Visibility.Collapsed;
             RefreshOptions();
+            TryMigrateSorterRoot(_root);
         }
 
         private void FlushFeedbackFlights(SorterFeedback feedback, bool emitFlights)

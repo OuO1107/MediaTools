@@ -60,6 +60,12 @@ internal static class TimelineReworkSelfTest
         Check(exactLast == TimeSpan.FromTicks(4_003_499 * (TimeSpan.TicksPerMillisecond / 1000))
             && exactLast >= TimeSpan.FromTicks(4_003_499 * 10),
             "短片末刻度等于精确时长且不短于真实时长");
+        Check(TimelinePageSupport.FormatRulerTime(TimeSpan.FromMilliseconds(4004), 4.004) == "00:04.004",
+            "短片标尺标签保留毫秒");
+        Check(TimelinePageSupport.FormatRulerTime(TimeSpan.FromMilliseconds(75432), 75.432) == "01:15.432",
+            "长片标尺标签保留毫秒");
+        Check(TimelinePageSupport.FormatRulerTime(TimeSpan.FromMilliseconds(3661004), 3661.004) == "01:01:01.004",
+            "超一小时标尺标签保留毫秒");
         ConversionFeedbackChecks();
         GpuProbeDoesNotLoadRuntimeCheck();
         ResolutionChecks(evidence);

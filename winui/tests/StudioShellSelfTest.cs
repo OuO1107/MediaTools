@@ -437,6 +437,27 @@ internal static class StudioShellSelfTest
         string sorterSupport = Source(root, @"winui\src\MediaTools.WinUI\Pages\SorterPageSupport.cs");
         Check(!sorterSupport.Contains("options.AccurateSamples", StringComparison.Ordinal),
             "扫描签名不依赖未接入的抽帧设置");
+        int migrateStart = sorterCode.IndexOf("private void TryMigrateSorterRoot", StringComparison.Ordinal);
+        int migrateEnd = migrateStart < 0 ? -1 : sorterCode.IndexOf("private bool SelectRoot", migrateStart, StringComparison.Ordinal);
+        string migrateBody = migrateEnd > migrateStart ? sorterCode[migrateStart..migrateEnd] : string.Empty;
+        int busySkipAt = migrateBody.IndexOf("if (IsBusy || _tasks.IsMutating) return;", StringComparison.Ordinal);
+        int missingRootAt = migrateBody.IndexOf("if (!Directory.Exists(root)) return;", StringComparison.Ordinal);
+        int migrateCallAt = migrateBody.IndexOf("SorterStateMigration.TryMigrate(root)", StringComparison.Ordinal);
+        int markAt = migrateBody.IndexOf("_migratedRoot = root;", StringComparison.Ordinal);
+        Check(busySkipAt >= 0 && missingRootAt > busySkipAt && migrateCallAt > missingRootAt && markAt > migrateCallAt,
+            "D1 迁移在忙碌或根目录不可用时不打标，成功调用后才记录已尝试");
+        Check(sorterCode.Contains("RefreshOptions();\n            TryMigrateSorterRoot(_root);", StringComparison.Ordinal)
+            || sorterCode.Contains("RefreshOptions();\r\n            TryMigrateSorterRoot(_root);", StringComparison.Ordinal),
+            "D1 整理任务结束后补一次迁移");
+        string parserCode = Source(root, @"winui\src\MediaTools.WinUI\Pages\AssetParserPage.xaml.cs");
+        Check(parserCode.Contains("await OpenSavedTextFileAsync(path)", StringComparison.Ordinal)
+            && parserCode.Contains("Launcher.LaunchFileAsync(file)", StringComparison.Ordinal),
+            "保存文案成功后打开该文件");
+        string timelineStudio = Source(root, @"winui\src\MediaTools.WinUI\Pages\TimelinePage.Studio.cs");
+        Check(timelineStudio.Contains("TimelinePageSupport.FormatRulerTime(elapsed, duration)", StringComparison.Ordinal)
+            && timelineStudio.Contains("TimelinePageSupport.FormatRulerTime(posSpan, duration)", StringComparison.Ordinal)
+            && !timelineStudio.Contains("duration < 10 ? @\"mm\\:ss\\.fff\"", StringComparison.Ordinal),
+            "B2 预览标尺长短片都走带毫秒的时间格式");
         string bossKeyUiCheck = Source(root, @"winui\tools\verify_bosskey_ui_v2.py");
         Check(bossKeyUiCheck.Contains("PresetManagementBorder", StringComparison.Ordinal)
             && bossKeyUiCheck.Contains("SavePresetButton", StringComparison.Ordinal)
