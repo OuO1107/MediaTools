@@ -309,8 +309,9 @@ internal sealed class SorterFlightEngine
     }
 
     /// <summary>同步总计数下限（避免某些阶段直接给绝对计数而未走增量时落差）。</summary>
-    public void SyncFloorCounts(ReadOnlySpan<int> absoluteCounts, double nowMs)
+    public bool SyncFloorCounts(ReadOnlySpan<int> absoluteCounts, double nowMs)
     {
+        bool changed = false;
         int len = Math.Min(absoluteCounts.Length, SlotCount);
         for (int i = 0; i < len; i++)
         {
@@ -320,8 +321,10 @@ internal sealed class SorterFlightEngine
             {
                 _settled[i] += target - accounted;
                 _lastLandingMs[i] = nowMs;
+                changed = true;
             }
         }
+        return changed;
     }
 
     /// <summary>立即让所有在途块落位（用于用户切视图、筛选或强制收尾）。</summary>

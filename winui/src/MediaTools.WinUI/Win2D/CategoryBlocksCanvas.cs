@@ -91,6 +91,8 @@ public sealed class CategoryBlocksCanvas : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_scroll, "CategoryResultsScroll");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_scroll, "素材分组结果");
         Content = _scroll;
+        UseLayoutRounding = true;
+        _canvas.UseLayoutRounding = true;
         SizeChanged += (_, _) => UpdateContentHeight();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -143,24 +145,40 @@ public sealed class CategoryBlocksCanvas : UserControl
     public void PushLiveBatch(ReadOnlySpan<int> deltas, int[]? absoluteCounts, int totalPlanned, int percent, string? stageText, bool emitFlights)
     {
         double now = _clock.Elapsed.TotalMilliseconds;
-        if (totalPlanned > 0) _liveTotalPlanned = totalPlanned;
-        if (percent > 0) _livePercent = Math.Clamp(percent, 0, 100);
-        if (!string.IsNullOrWhiteSpace(stageText)) _liveStageText = stageText;
+        bool changed = false;
+        if (totalPlanned > 0 && _liveTotalPlanned != totalPlanned) { _liveTotalPlanned = totalPlanned; changed = true; }
+        if (percent > 0)
+        {
+            int nextPercent = Math.Clamp(percent, 0, 100);
+            if (_livePercent != nextPercent) { _livePercent = nextPercent; changed = true; }
+        }
+        if (!string.IsNullOrWhiteSpace(stageText) && !string.Equals(_liveStageText, stageText, StringComparison.Ordinal))
+        {
+            _liveStageText = stageText;
+            changed = true;
+        }
 
         if (emitFlights)
         {
             _flightEngine.EnqueueDeltas(deltas, now, StudioMotion.Enabled, ComputeFlightPath);
+            changed = true;
         }
         else if (absoluteCounts is { Length: >= 5 })
         {
-            _flightEngine.SyncFloorCounts(absoluteCounts, now);
+            if (_flightEngine.SyncFloorCounts(absoluteCounts, now)) changed = true;
         }
         else if (deltas.Length >= 5)
         {
-            _flightEngine.EnqueueDeltas(deltas, now, animationsEnabled: false, ComputeFlightPath);
+            bool anyDelta = false;
+            for (int i = 0; i < 5; i++) if (deltas[i] > 0) { anyDelta = true; break; }
+            if (anyDelta)
+            {
+                _flightEngine.EnqueueDeltas(deltas, now, animationsEnabled: false, ComputeFlightPath);
+                changed = true;
+            }
         }
 
-        _canvas.Invalidate();
+        if (changed) _canvas.Invalidate();
     }
 
     /// <summary>整理收尾：若仍有块在空中，等待其自然落地（<=420ms）再切换到结果交互视图，避免急促闪切。</summary>
@@ -364,9 +382,11 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (_activity is SorterVisualActivity.Scanning or SorterVisualActivity.Sorting or SorterVisualActivity.Undoing || _finishingFlights)
         {
             double liveMin = _directionMode && canvasWidth < 520 ? 536 : 310;
-            _canvas.Width = canvasWidth;
-            _canvas.Height = Math.Max(viewportHeight, liveMin);
-            _canvas.Invalidate();
+            double liveHeight = Math.Max(viewportHeight, liveMin);
+            bool sizeChanged = false;
+            if (_canvas.Width != canvasWidth) { _canvas.Width = canvasWidth; sizeChanged = true; }
+            if (_canvas.Height != liveHeight) { _canvas.Height = liveHeight; sizeChanged = true; }
+            if (sizeChanged) _canvas.Invalidate();
             return;
         }
         double width = Math.Max(80, canvasWidth - 68);
@@ -388,8 +408,9 @@ public sealed class CategoryBlocksCanvas : UserControl
             : _grouped
                 ? 24 + _groups.Sum(group => Rows(group.Items) + 84)
                 : 48 + Rows(_items);
-        _canvas.Width = canvasWidth;
-        _canvas.Height = Math.Max(viewportHeight, required);
+        double nextHeight = Math.Max(viewportHeight, required);
+        if (_canvas.Width != canvasWidth) _canvas.Width = canvasWidth;
+        if (_canvas.Height != nextHeight) _canvas.Height = nextHeight;
         _canvas.Invalidate();
     }
 
@@ -467,6 +488,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (IsLiveVisualActive && _items.Count == 0)
         {
             bool hasFlights = _flightEngine.Advance(now);
+            UiPerfCounters.Count("scanBannerDraw");
             DrawLiveStage(session, sender, width, height, now, primary, secondary, tertiary, border, accent);
             if (_finishingFlights && !hasFlights)
             {
@@ -615,11 +637,18 @@ public sealed class CategoryBlocksCanvas : UserControl
         return (strip, zones);
     }
 
-    private static Rect SnapRect(Rect rect)
+    private float SnapDip(double value)
     {
-        double x = Math.Round(rect.X);
-        double y = Math.Round(rect.Y);
-        return new Rect(x, y, Math.Max(1, Math.Round(rect.Right) - x), Math.Max(1, Math.Round(rect.Bottom) - y));
+        float scale = _canvas.DpiScale;
+        if (scale <= 0) scale = 1f;
+        return MathF.Round((float)value * scale) / scale;
+    }
+
+    private Rect SnapRect(Rect rect)
+    {
+        double x = SnapDip(rect.X);
+        double y = SnapDip(rect.Y);
+        return new Rect(x, y, Math.Max(1, SnapDip(rect.Right) - x), Math.Max(1, SnapDip(rect.Bottom) - y));
     }
 
     private (Vector2 Start, Vector2 Control, Vector2 Target) ComputeFlightPath(CategoryBlockKind kind, int cursor, int batchSize)
@@ -782,11 +811,14 @@ public sealed class CategoryBlocksCanvas : UserControl
             }
         }
 
-        float titleW = Math.Min(126f, Math.Max(60f, rightLimit - leftX));
-        session.DrawText(headline, new Rect(leftX, strip.Y + 3, titleW, strip.Height - 4), primary, headFmt);
-        float subLeft = leftX + titleW + 8f;
+        float titleW = SnapDip(Math.Min(126f, Math.Max(60f, rightLimit - leftX)));
+        float textY = SnapDip(strip.Y + 3);
+        float textH = SnapDip(strip.Height - 4);
+        float titleX = SnapDip(leftX);
+        session.DrawText(headline, new Rect(titleX, textY, titleW, textH), primary, headFmt);
+        float subLeft = titleX + titleW + SnapDip(8f);
         if (rightLimit - subLeft > 48f)
-            session.DrawText(subText, new Rect(subLeft, strip.Y + 3, rightLimit - subLeft, strip.Height - 4), secondary, subFmt);
+            session.DrawText(subText, new Rect(SnapDip(subLeft), textY, SnapDip(rightLimit - subLeft), textH), secondary, subFmt);
 
         // 2. 分类目标区卡片与已着陆几何块
         if (_activity == SorterVisualActivity.Undoing)
@@ -823,18 +855,18 @@ public sealed class CategoryBlocksCanvas : UserControl
             session.DrawRoundedRectangle(zone.CardRect, 10, 10, zoneBorder, 1f);
 
             // 分区头部：对应形状微型图例 + 分区名 + 等宽实时计数
-            float headerY = (float)zone.CardRect.Y + 10f;
-            float iconX = (float)zone.CardRect.X + 12f;
-            DrawMiniShapeGlyph(session, kind, iconX, headerY + 3f, kindColor, cardBg);
+            float headerY = SnapDip(zone.CardRect.Y + 10f);
+            float iconX = SnapDip(zone.CardRect.X + 12f);
+            DrawMiniShapeGlyph(session, kind, iconX, SnapDip(headerY + 3f), kindColor, cardBg);
             session.DrawText(zone.Title,
-                new Rect(iconX + 22f, headerY, Math.Max(40, zone.CardRect.Width - 96), 20),
+                new Rect(SnapDip(iconX + 22f), headerY, Math.Max(40, zone.CardRect.Width - 96), 20),
                 primary, headFmt);
             session.DrawText(settled.ToString("N0"),
-                new Rect(zone.CardRect.X + zone.CardRect.Width - 76, headerY, 64, 20),
+                new Rect(SnapDip(zone.CardRect.X + zone.CardRect.Width - 76), headerY, 64, 20),
                 settled > 0 ? primary : tertiary, monoFmt);
 
-            float dividerY = (float)zone.CardRect.Y + 34f;
-            session.DrawLine((float)zone.CardRect.X + 12f, dividerY, (float)(zone.CardRect.X + zone.CardRect.Width - 12f), dividerY, subtleBorder, 1f);
+            float dividerY = SnapDip(zone.CardRect.Y + 34f);
+            session.DrawLine(SnapDip(zone.CardRect.X + 12f), dividerY, SnapDip(zone.CardRect.X + zone.CardRect.Width - 12f), dividerY, subtleBorder, 1f);
 
             // 分区体：扫描态静谧骨架槽 / 已着陆对应形状小块
             if (settled == 0)

@@ -41,8 +41,8 @@ namespace MediaTools.WinUI.Pages
 
         private void ReportShellProgress(SorterFeedback feedback, SortProgress progress)
         {
-            SorterProgressView view = feedback.ReportProgress(progress);
-            _shellTask?.Report(view.IsIndeterminate ? null : view.Percent, view.Message);
+            // 后台只投递进度快照；顶栏胶囊与页内文字同一 250ms 节拍刷新，避免逐文件改写。
+            feedback.ReportProgress(progress);
         }
         private SorterService? _scanService;
         private string _scanSignature = string.Empty;
@@ -112,7 +112,7 @@ namespace MediaTools.WinUI.Pages
             TryMigrateSorterRoot(_root);
             ShowPaths();
             RefreshOptions();
-            StatusText.Text = "就绪";
+            SetText(StatusText, "就绪");
         }
 
         private void OnFilterHeaderSizeChanged(object sender, SizeChangedEventArgs args)
@@ -137,16 +137,17 @@ namespace MediaTools.WinUI.Pages
             if (RootPathText is null) return;
             string full = path ?? string.Empty;
             RootPathText.Tag = full;
-            ToolTipService.SetToolTip(RootPathText, full.Length == 0 ? null : full);
+            object? pathTip = full.Length == 0 ? null : full;
+            if (!Equals(ToolTipService.GetToolTip(RootPathText), pathTip)) ToolTipService.SetToolTip(RootPathText, pathTip);
             if (full.Length <= 48)
             {
-                RootPathText.Text = full;
+                SetText(RootPathText, full);
                 return;
             }
             string tail = Path.GetFileName(Path.TrimEndingDirectorySeparator(full));
             if (string.IsNullOrWhiteSpace(tail)) tail = full.Substring(Math.Max(0, full.Length - 16));
             int headLength = Math.Clamp(48 - tail.Length - 3, 12, 30);
-            RootPathText.Text = full.Substring(0, Math.Min(headLength, full.Length)) + "..." + tail;
+            SetText(RootPathText, full.Substring(0, Math.Min(headLength, full.Length)) + "..." + tail);
         }
 
         private void OnWorkspaceSizeChanged(object sender, SizeChangedEventArgs args)
@@ -248,7 +249,7 @@ namespace MediaTools.WinUI.Pages
             _root = _tasks.RecentRoot;
             _manifestPath = _tasks.RecentManifest;
             _manifestUndone = _tasks.RecentUndone;
-            ManifestLabel.Text = _manifestUndone ? "此清单已撤销" : "最近一批整理清单";
+            SetText(ManifestLabel, _manifestUndone ? "此清单已撤销" : "最近一批整理清单");
             ShowPaths();
         }
 
@@ -258,11 +259,12 @@ namespace MediaTools.WinUI.Pages
             try
             {
                 var saved = _settings.Snapshot;
-                WorkersInput.Value = saved.Sorter.Workers;
-                ModeSelector.SelectedIndex = saved.Sorter.SortByOrientation ? saved.Sorter.OrientationMode + 1 : 0;
-                GroupSelector.SelectedIndex = saved.Sorter.GroupMode;
-                DeleteOriginalsCheck.IsOn = !AppPaths.IsTestIsolationEnabled && saved.Sorter.DeleteOriginalsAfterVerify;
-                OpenOutputCheck.IsOn = !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.SorterOpenOutputFolder;
+                if (WorkersInput.Value != saved.Sorter.Workers) WorkersInput.Value = saved.Sorter.Workers;
+                int modeIndex = saved.Sorter.SortByOrientation ? saved.Sorter.OrientationMode + 1 : 0;
+                if (ModeSelector.SelectedIndex != modeIndex) ModeSelector.SelectedIndex = modeIndex;
+                if (GroupSelector.SelectedIndex != saved.Sorter.GroupMode) GroupSelector.SelectedIndex = saved.Sorter.GroupMode;
+                SetOn(DeleteOriginalsCheck, !AppPaths.IsTestIsolationEnabled && saved.Sorter.DeleteOriginalsAfterVerify);
+                SetOn(OpenOutputCheck, !global::MediaTools.Core.AppPaths.IsTestIsolationEnabled && saved.SorterOpenOutputFolder);
             }
             finally { _updatingSettings = false; }
             ValidateScan();
@@ -388,7 +390,7 @@ namespace MediaTools.WinUI.Pages
             for (int i = 0; i < buttons.Length; i++)
                 if (buttons[i] is not null) buttons[i].IsChecked = _activeCategoryFilter == i;
             if (ClearCategoryFilterButton is not null)
-                ClearCategoryFilterButton.Visibility = _activeCategoryFilter.HasValue ? Visibility.Visible : Visibility.Collapsed;
+                SetVisible(ClearCategoryFilterButton, _activeCategoryFilter.HasValue ? Visibility.Visible : Visibility.Collapsed);
         }
 
         private void OnGroupSortChanged(object sender, SelectionChangedEventArgs args)
@@ -402,7 +404,7 @@ namespace MediaTools.WinUI.Pages
         {
             if (_lastResultFiles.Count == 0)
             {
-                if (HoverInspectorBar is not null) HoverInspectorBar.Visibility = Visibility.Collapsed;
+                if (HoverInspectorBar is not null) SetVisible(HoverInspectorBar, Visibility.Collapsed);
                 return;
             }
             IEnumerable<MediaFile> subset = _activeCategoryFilter is int slot
@@ -434,7 +436,7 @@ namespace MediaTools.WinUI.Pages
             }
             if (HoverInspectorBar is not null)
             {
-                HoverInspectorBar.Visibility = Visibility.Visible;
+                SetVisible(HoverInspectorBar, Visibility.Visible);
                 UpdateIdleInspectorCaption(filtered.Length);
             }
         }
@@ -452,9 +454,9 @@ namespace MediaTools.WinUI.Pages
         {
             if (HoverInspectorText is null) return;
             HoverInspectorDot.Fill = StudioMotion.Brush(HoverInspectorDot, _activeCategoryFilter.HasValue ? "StudioAccentBrush" : "StudioTextTertiaryBrush");
-            HoverInspectorText.Text = _activeCategoryFilter is int slot
+            SetText(HoverInspectorText, _activeCategoryFilter is int slot
                 ? $"已筛选「{CategorySlotLabel(slot)}」· 显示 {visibleCount:N0} / {_lastResultFiles.Count:N0} 项 · 悬停色块查看详情"
-                : $"共 {_lastResultFiles.Count:N0} 项 · 悬停色块查看详情";
+                : $"共 {_lastResultFiles.Count:N0} 项 · 悬停色块查看详情");
         }
 
         private void OnHoveredFileChanged(MediaFile? file)
@@ -486,7 +488,7 @@ namespace MediaTools.WinUI.Pages
             if (dims.Length > 0) parts.Add(dims);
             if (size.Length > 0) parts.Add(size);
             parts.Add(cat);
-            HoverInspectorText.Text = string.Join(" · ", parts) + reason;
+            SetText(HoverInspectorText, string.Join(" · ", parts) + reason);
             HoverInspectorDot.Fill = StudioMotion.Brush(HoverInspectorDot,
                 file.CategorySlot == 4 ? "StudioWarningBrush"
                 : file.CategorySlot == 1 ? "StudioAccentBrush"
@@ -502,13 +504,13 @@ namespace MediaTools.WinUI.Pages
                 && !AppPaths.IsTestIsolationEnabled
                 && !string.IsNullOrWhiteSpace(_root)
                 && Directory.Exists(_root);
-            SmartEmptyActionPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            SetVisible(SmartEmptyActionPanel, show ? Visibility.Visible : Visibility.Collapsed);
             if (show)
             {
                 string folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(_root));
                 if (string.IsNullOrEmpty(folderName)) folderName = _root;
-                SmartEmptyFolderTitle.Text = "当前目录：" + folderName;
-                SmartEmptyFolderPath.Text = _root;
+                SetText(SmartEmptyFolderTitle, "当前目录：" + folderName);
+                SetText(SmartEmptyFolderPath, _root);
                 VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty, " ");
             }
         }
@@ -519,9 +521,9 @@ namespace MediaTools.WinUI.Pages
             if (ViewModeSelector.SelectedIndex < 0) return;
             _viewMode = ViewModeSelector.SelectedIndex;
             if (_viewMode == 0 && GroupSortBox.SelectedIndex == 1) GroupSortBox.SelectedIndex = 0;
-            FileCountSortOption.IsEnabled = _viewMode == 1;
-            FileCountSortOption.Visibility = _viewMode == 1 ? Visibility.Visible : Visibility.Collapsed;
-            VisualizationHostText.Text = _viewMode == 1 ? "按目标文件夹分组" : "按素材类别排列";
+            if (FileCountSortOption.IsEnabled != (_viewMode == 1)) FileCountSortOption.IsEnabled = _viewMode == 1;
+            SetVisible(FileCountSortOption, _viewMode == 1 ? Visibility.Visible : Visibility.Collapsed);
+            SetText(VisualizationHostText, _viewMode == 1 ? "按目标文件夹分组" : "按素材类别排列");
             RenderVisualizationFiles();
         }
 
@@ -547,9 +549,9 @@ namespace MediaTools.WinUI.Pages
             if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled)
             {
                 _root = Path.Combine(AppPaths.TestRoot, "SorterInput");
-                RootInfoText.Text = "隔离样本 · SorterInput";
-                RootInfoText.Visibility = Visibility.Visible;
-                ToolTipService.SetToolTip(RootInfoText, _root);
+                SetText(RootInfoText, "隔离样本 · SorterInput");
+                SetVisible(RootInfoText, Visibility.Visible);
+                if (!Equals(ToolTipService.GetToolTip(RootInfoText), _root)) ToolTipService.SetToolTip(RootInfoText, _root);
                 // 隔离区只接收本会话在固定样本目录生成的批次，服务另核清单索引和逐项路径。
                 if (_manifestPath.Length > 0 && (!AppPaths.IsPathWithinTestRoot(_manifestPath)
                     || !SorterService.IsIsolatedInputRoot(_tasks.RecentRoot) || _tasks.RecentManifest != _manifestPath))
@@ -557,13 +559,17 @@ namespace MediaTools.WinUI.Pages
             }
             bool hasRoot = !string.IsNullOrWhiteSpace(_root);
             SetRootPathDisplay(hasRoot ? _root : "尚未选择目录");
-            ToolTipService.SetToolTip(RootPathText, hasRoot ? _root : null);
-            if (!AppPaths.IsTestIsolationEnabled) RootInfoText.Visibility = Visibility.Collapsed;
-            ManifestPathText.Text = string.IsNullOrWhiteSpace(_manifestPath) ? "暂无清单" : _manifestPath;
-            _canUndo = false;
-            _undoReason = string.IsNullOrWhiteSpace(_manifestPath) ? string.Empty : "正在核对可撤销状态…";
-            int check = ++_manifestCheck;
-            if (scheduleCheck && !_manifestUndone && !string.IsNullOrWhiteSpace(_manifestPath)) _ = CheckUndoAsync(_manifestPath, check);
+            object? rootTip = hasRoot ? _root : null;
+            if (!Equals(ToolTipService.GetToolTip(RootPathText), rootTip)) ToolTipService.SetToolTip(RootPathText, rootTip);
+            if (!AppPaths.IsTestIsolationEnabled) SetVisible(RootInfoText, Visibility.Collapsed);
+            SetText(ManifestPathText, string.IsNullOrWhiteSpace(_manifestPath) ? "暂无清单" : _manifestPath);
+            if (scheduleCheck)
+            {
+                _canUndo = false;
+                _undoReason = string.IsNullOrWhiteSpace(_manifestPath) ? string.Empty : "正在核对可撤销状态…";
+                int check = ++_manifestCheck;
+                if (!_manifestUndone && !string.IsNullOrWhiteSpace(_manifestPath)) _ = CheckUndoAsync(_manifestPath, check);
+            }
             UpdateControls();
         }
 
@@ -574,7 +580,7 @@ namespace MediaTools.WinUI.Pages
             if (check != _manifestCheck || path != _manifestPath || _manifestUndone) return;
             _canUndo = available;
             _undoReason = reason;
-            ManifestLabel.Text = available ? "最近一批整理清单（可撤销）" : reason;
+            SetText(ManifestLabel, available ? "最近一批整理清单（可撤销）" : reason);
             UpdateControls();
         }
 
@@ -604,29 +610,44 @@ namespace MediaTools.WinUI.Pages
             if (!string.Equals(target.Text, value, StringComparison.Ordinal)) target.Text = value;
         }
 
+        private static void SetVisible(UIElement target, Visibility value)
+        {
+            if (target.Visibility != value) target.Visibility = value;
+        }
+
+        private static void SetEnabled(Control target, bool value)
+        {
+            if (target.IsEnabled != value) target.IsEnabled = value;
+        }
+
+        private static void SetOn(ToggleSwitch target, bool value)
+        {
+            if (target.IsOn != value) target.IsOn = value;
+        }
+
         private void ResetCounters()
         {
             RenderCounts(new int[5], 0, false);
-            CategoriesText.Text = string.Empty;
+            SetText(CategoriesText, string.Empty);
             CategoryShareBar.SetCounts(null);
         }
 
         private void ShowState(SorterViewState state, bool keepPreview = false)
         {
             _viewState = state;
-            RunningStateText.Text = state switch
+            SetText(RunningStateText, state switch
             {
                 SorterViewState.Failed => "整理失败，请核对日志",
                 SorterViewState.Stopped => "任务已停止",
                 SorterViewState.Undone => "撤销完成",
                 _ => string.Empty
-            };
+            });
             if (state == SorterViewState.Waiting)
             {
                 if (!keepPreview) _scanPreview = Array.Empty<MediaFile>();
                 _activeCategoryFilter = null;
                 SyncCategoryFilterButtons();
-                if (HoverInspectorBar is not null) HoverInspectorBar.Visibility = Visibility.Collapsed;
+                if (HoverInspectorBar is not null) SetVisible(HoverInspectorBar, Visibility.Collapsed);
                 VisualizationHost.SetItems(Array.Empty<MediaOrientation>());
                 VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty);
                 // 换目录必须把五项计数、占比条、报告面板一起复位，否则会残留上一批数字。
@@ -659,13 +680,13 @@ namespace MediaTools.WinUI.Pages
                 if (!VisualizationHost.IsEmpty) VisualizationHost.SetPlaceholder(CategoryPlaceholder.Results);
             }
             // 顶栏已有完成状态，统计行直接给出本批结果。
-            RunningStateText.Visibility = state is SorterViewState.Completed or SorterViewState.Waiting
-                ? Visibility.Collapsed : Visibility.Visible;
+            SetVisible(RunningStateText, state is SorterViewState.Completed or SorterViewState.Waiting
+                ? Visibility.Collapsed : Visibility.Visible);
             // 历史报告与日志单独保留，不参与当前统计。
-            ResultSummary.Visibility = state == SorterViewState.Completed ? Visibility.Visible : Visibility.Collapsed;
-            ResultText.Visibility = state is SorterViewState.Failed or SorterViewState.Stopped or SorterViewState.Undone ? Visibility.Visible : Visibility.Collapsed;
-            EmptyStatePanel.Visibility = state == SorterViewState.Waiting ? Visibility.Visible : Visibility.Collapsed;
-            RunningStatePanel.Visibility = state is SorterViewState.Running or SorterViewState.Scanning or SorterViewState.Undoing ? Visibility.Visible : Visibility.Collapsed;
+            SetVisible(ResultSummary, state == SorterViewState.Completed ? Visibility.Visible : Visibility.Collapsed);
+            SetVisible(ResultText, state is SorterViewState.Failed or SorterViewState.Stopped or SorterViewState.Undone ? Visibility.Visible : Visibility.Collapsed);
+            SetVisible(EmptyStatePanel, state == SorterViewState.Waiting ? Visibility.Visible : Visibility.Collapsed);
+            SetVisible(RunningStatePanel, state is SorterViewState.Running or SorterViewState.Scanning or SorterViewState.Undoing ? Visibility.Visible : Visibility.Collapsed);
             if (state is SorterViewState.Running or SorterViewState.Undoing or SorterViewState.Waiting)
             {
                 SkippedNotice.IsOpen = ReviewNotice.IsOpen = FileProblemsNotice.IsOpen = false;
@@ -674,22 +695,22 @@ namespace MediaTools.WinUI.Pages
             if (state == SorterViewState.Waiting)
             {
                 _lastResultFiles = Array.Empty<MediaFile>();
-                ResultText.Text = "尚未开始整理。";
-                OperationProgress.Visibility = Visibility.Collapsed;
+                SetText(ResultText, "尚未开始整理。");
+                SetVisible(OperationProgress, Visibility.Collapsed);
             }
             else if (state == SorterViewState.Running)
             {
-                ResultText.Text = "正在处理本批素材，完成后显示结果。";
-                RunningStateText.Text = "正在处理本批素材，五项计数实时刷新。";
-                ManifestLabel.Text = "本批清单";
-                ManifestPathText.Text = "服务正在创建与写入本批记录。";
+                SetText(ResultText, "正在处理本批素材，完成后显示结果。");
+                SetText(RunningStateText, "正在处理本批素材，五项计数实时刷新。");
+                SetText(ManifestLabel, "本批清单");
+                SetText(ManifestPathText, "服务正在创建与写入本批记录。");
             }
             else if (state == SorterViewState.Scanning)
-                RunningStateText.Text = "正在扫描目录，只统计不写入文件。";
+                SetText(RunningStateText, "正在扫描目录，只统计不写入文件。");
             else if (state == SorterViewState.Undoing)
             {
-                ResultText.Text = "正在核验并撤销，完成后显示结果。";
-                RunningStateText.Text = "正在核验清单并安全撤销。";
+                SetText(ResultText, "正在核验并撤销，完成后显示结果。");
+                SetText(RunningStateText, "正在核验清单并安全撤销。");
             }
             else if (state == SorterViewState.Completed)
             {
@@ -712,7 +733,7 @@ namespace MediaTools.WinUI.Pages
                     VisualizationHost.SetPlaceholder(CategoryPlaceholder.Results, result.Success
                         ? "请检查所选目录和分类方式。" : "请查看上方提示和本批日志。");
                     VisualizationHost.SetItems(Array.Empty<MediaOrientation>());
-                    if (HoverInspectorBar is not null) HoverInspectorBar.Visibility = Visibility.Collapsed;
+                    if (HoverInspectorBar is not null) SetVisible(HoverInspectorBar, Visibility.Collapsed);
                 }
                 else
                 {
@@ -737,72 +758,84 @@ namespace MediaTools.WinUI.Pages
             FileProblemsNotice.IsOpen = problems || reportMissing || (_feedback?.FirstProblem.Length ?? 0) > 0;
             // 关键：即使 result.Success == false（部分失败/模型缺失），也照常渲染真实五项计数与画布。
             RenderCounts(SorterPageSupport.GetCategoryCounts(result.Files), result.Copied, false);
-            ReportsPanel.Visibility = Visibility.Visible;
+            SetVisible(ReportsPanel, Visibility.Visible);
         }
 
         private void UpdateControls()
         {
             bool testIsolation = global::MediaTools.Core.AppPaths.IsTestIsolationEnabled;
             if (testIsolation) _root = Path.Combine(AppPaths.TestRoot, "SorterInput");
-            PickFolderButton.IsEnabled = !testIsolation && !IsLocked;
-            ScanButton.IsEnabled = StartButton.IsEnabled = !IsLocked && _settings.CanSave && !string.IsNullOrWhiteSpace(_root)
+            SetEnabled(PickFolderButton, !testIsolation && !IsLocked);
+            bool canScanOrStart = !IsLocked && _settings.CanSave && !string.IsNullOrWhiteSpace(_root)
                 && (!testIsolation || SorterService.IsIsolatedInputRoot(_root));
-            if (testIsolation) AutomationProperties.SetName(StartButton, "整理测试目录样本");
-            UndoButton.IsEnabled = !IsLocked && !_manifestUndone && _canUndo
-                && (!testIsolation || SorterService.IsIsolatedInputRoot(_root) && _tasks.RecentManifest == _manifestPath);
+            SetEnabled(ScanButton, canScanOrStart);
+            SetEnabled(StartButton, canScanOrStart);
+            if (testIsolation && !string.Equals(AutomationProperties.GetName(StartButton), "整理测试目录样本", StringComparison.Ordinal))
+                AutomationProperties.SetName(StartButton, "整理测试目录样本");
+            SetEnabled(UndoButton, !IsLocked && !_manifestUndone && _canUndo
+                && (!testIsolation || SorterService.IsIsolatedInputRoot(_root) && _tasks.RecentManifest == _manifestPath));
             bool canCancel = IsBusy && _viewState is SorterViewState.Scanning or SorterViewState.Running or SorterViewState.Undoing;
-            CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
-            CancelButton.IsEnabled = canCancel && !_cancellation!.IsCancellationRequested;
-            if (ModeSelector is not null) ModeSelector.IsEnabled = !IsLocked && _settings.CanSave;
+            SetVisible(CancelButton, canCancel ? Visibility.Visible : Visibility.Collapsed);
+            SetEnabled(CancelButton, canCancel && !_cancellation!.IsCancellationRequested);
+            if (ModeSelector is not null) SetEnabled(ModeSelector, !IsLocked && _settings.CanSave);
             bool direction = (ModeSelector?.SelectedIndex ?? 0) > 0;
             VisualizationHost.SetDirectionMode(direction);
-            DeleteOriginalsCheck.IsEnabled = direction && !testIsolation && !IsLocked && _settings.CanSave;
-            if (testIsolation) DeleteOriginalsCheck.IsOn = false;
-            VideoLabel.Text = direction ? "横版素材" : "视频";
-            VerticalGroup.Visibility = SquareGroup.Visibility = direction ? Visibility.Visible : Visibility.Collapsed;
-            ModeHint.Text = ModeSelector?.SelectedIndex switch
+            SetEnabled(DeleteOriginalsCheck, direction && !testIsolation && !IsLocked && _settings.CanSave);
+            if (testIsolation) SetOn(DeleteOriginalsCheck, false);
+            SetText(VideoLabel, direction ? "横版素材" : "视频");
+            Visibility groupVisibility = direction ? Visibility.Visible : Visibility.Collapsed;
+            SetVisible(VerticalGroup, groupVisibility);
+            SetVisible(SquareGroup, groupVisibility);
+            SetText(ModeHint, ModeSelector?.SelectedIndex switch
             {
                 1 => "同卷直接移动，拿不准的留在原地。撤销只恢复位置，不校验文件内容。",
                 2 => "视频分横、竖、方版，图片按后缀。核验后归档原件，拿不准的留在原地。",
                 _ => "图片、RAW 和视频按文件后缀归类"
-            };
-            MoveHint.Visibility = direction ? Visibility.Collapsed : Visibility.Visible;
-            ViewModeSelector.IsEnabled = !IsLocked && _settings.CanSave;
-            if (GroupSortBox is not null) GroupSortBox.IsEnabled = !IsLocked && _settings.CanSave;
+            });
+            SetVisible(MoveHint, direction ? Visibility.Collapsed : Visibility.Visible);
+            SetEnabled(ViewModeSelector, !IsLocked && _settings.CanSave);
+            if (GroupSortBox is not null) SetEnabled(GroupSortBox, !IsLocked && _settings.CanSave);
             if (FilterHorizontalButton is not null)
-                FilterHorizontalButton.IsEnabled = VerticalGroup.IsEnabled = SquareGroup.IsEnabled = FilterImageButton.IsEnabled = FilterReviewButton.IsEnabled = !IsLocked;
+            {
+                bool filtersEnabled = !IsLocked;
+                SetEnabled(FilterHorizontalButton, filtersEnabled);
+                SetEnabled(VerticalGroup, filtersEnabled);
+                SetEnabled(SquareGroup, filtersEnabled);
+                SetEnabled(FilterImageButton, filtersEnabled);
+                SetEnabled(FilterReviewButton, filtersEnabled);
+            }
             UpdateSmartEmptyOverlay();
-            GroupSelector.IsEnabled = !IsLocked && _settings.CanSave;
-            AdvancedExpander.IsEnabled = !IsLocked && _settings.CanSave;
-            OpenOutputCheck.IsEnabled = !testIsolation && !IsLocked && _settings.CanSave;
+            SetEnabled(GroupSelector, !IsLocked && _settings.CanSave);
+            SetEnabled(AdvancedExpander, !IsLocked && _settings.CanSave);
+            SetEnabled(OpenOutputCheck, !testIsolation && !IsLocked && _settings.CanSave);
             bool currentReport = !string.IsNullOrWhiteSpace(_markdownReportPath)
                 && string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_currentReportRoot), StringComparison.OrdinalIgnoreCase);
             bool previousReport = !string.IsNullOrWhiteSpace(_previousMarkdownReportPath)
                 && string.Equals(Path.GetFullPath(_root), Path.GetFullPath(_previousReportRoot), StringComparison.OrdinalIgnoreCase);
-            OpenMarkdownReportButton.IsEnabled = !testIsolation && !IsLocked && (currentReport || previousReport);
-            OpenJsonReportButton.IsEnabled = !testIsolation && !IsLocked
+            SetEnabled(OpenMarkdownReportButton, !testIsolation && !IsLocked && (currentReport || previousReport));
+            SetEnabled(OpenJsonReportButton, !testIsolation && !IsLocked
                 && (currentReport && !string.IsNullOrWhiteSpace(_jsonReportPath)
-                    || previousReport && !string.IsNullOrWhiteSpace(_previousJsonReportPath));
-            CopyReportsButton.IsEnabled = !testIsolation && !IsLocked
+                    || previousReport && !string.IsNullOrWhiteSpace(_previousJsonReportPath)));
+            SetEnabled(CopyReportsButton, !testIsolation && !IsLocked
                 && (currentReport || previousReport)
                 && (currentReport && !string.IsNullOrWhiteSpace(_jsonReportPath)
-                    || previousReport && !string.IsNullOrWhiteSpace(_previousJsonReportPath));
+                    || previousReport && !string.IsNullOrWhiteSpace(_previousJsonReportPath)));
             if (_tasks.IsMutating && !IsBusy)
             {
-                StatusText.Text = _tasks.ActiveTaskName switch
+                SetText(StatusText, _tasks.ActiveTaskName switch
                 {
                     "收卡拷贝" => "收卡正在拷贝，本次整理已锁定；完成后可继续。",
                     "收卡补拷" => "收卡补拷进行中，本次整理已锁定；完成后可继续。",
                     "收卡后台整理" => "收卡后台整理进行中，本次整理已锁定；完成后可继续。",
                     "素材整理撤销" => "素材整理撤销进行中，请等待完成。",
                     _ => "后台任务进行中，本次整理已锁定；完成后可继续。"
-                };
-                if (_viewState == SorterViewState.Waiting) StatusText.Text = _tasks.ActiveTaskName == "收卡后台整理"
+                });
+                if (_viewState == SorterViewState.Waiting) SetText(StatusText, _tasks.ActiveTaskName == "收卡后台整理"
                     ? "收卡后台素材整理进行中，本次整理已锁定；完成后可继续。"
-                    : StatusText.Text;
+                    : StatusText.Text);
             }
-            if (testIsolation) OpenOutputCheck.IsOn = false;
-            UndoButton.Visibility = Visibility.Visible;
+            if (testIsolation) SetOn(OpenOutputCheck, false);
+            if (UndoButton.Visibility != Visibility.Visible) UndoButton.Visibility = Visibility.Visible;
             if (UndoHintText is not null)
             {
                 bool busySorting = IsBusy && _viewState is SorterViewState.Running or SorterViewState.Scanning;
@@ -815,8 +848,8 @@ namespace MediaTools.WinUI.Pages
                             ? "本批没有可撤销的整理记录。" : "整理完成后可在这里一键撤销本批移动。")
                     : _canUndo ? "可撤销最近一批整理：把本批移动的文件移回原位，冲突项跳过并报告，不覆盖、不删除。"
                     : (_undoReason.Length > 0 ? _undoReason : "当前没有可撤销的整理批次。");
-                UndoHintText.Text = hint;
-                ToolTipService.SetToolTip(UndoButton, hint);
+                SetText(UndoHintText, hint);
+                if (!Equals(ToolTipService.GetToolTip(UndoButton), hint)) ToolTipService.SetToolTip(UndoButton, hint);
             }
         }
 
@@ -921,8 +954,8 @@ namespace MediaTools.WinUI.Pages
                     if (!SelectRoot(parent)) return;
                     _selectedFiles = supported;
                     SetRootPathDisplay(parent);
-                    RootInfoText.Text = $"仅拖入的 {supported.Length} 个文件";
-                    RootInfoText.Visibility = Visibility.Visible;
+                    SetText(RootInfoText, $"仅拖入的 {supported.Length} 个文件");
+                    SetVisible(RootInfoText, Visibility.Visible);
                     MediaTools.Core.Logging.AppLog.Info("素材整理", $"已选择文件：白名单={supported.Length}，等待手动扫描或整理");
                     filesSelected = true;
                 }
@@ -945,7 +978,7 @@ namespace MediaTools.WinUI.Pages
             }
             if (filesSelected || folderSelected)
             {
-                StatusText.Text = "正在自动扫描拖入素材…";
+                SetText(StatusText, "正在自动扫描拖入素材…");
                 if (_isActive && !IsLocked && _settings.CanSave)
                     await ScanAsync();
             }
@@ -1013,7 +1046,7 @@ namespace MediaTools.WinUI.Pages
             PageFeedback.IsOpen = false;
             PersistRecentPaths(rememberRoot: true);
             RefreshOptions();
-            StatusText.Text = "目录已就绪。";
+            SetText(StatusText, "目录已就绪。");
             string folderLabel = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
             if (string.IsNullOrEmpty(folderLabel)) folderLabel = path;
             VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty, $"当前目录：{folderLabel} · 拖入新目录可替换，或点「事前扫描」预览分布");
@@ -1035,7 +1068,7 @@ namespace MediaTools.WinUI.Pages
             _scanService = null;
             _scanSignature = string.Empty;
             ScanGroups.ItemsSource = null;
-            if (hadScan) ScanStateText.Text = message;
+            if (hadScan) SetText(ScanStateText, message);
         }
 
         private async void OnScan(object sender, RoutedEventArgs args) => await ScanAsync();
@@ -1064,8 +1097,8 @@ namespace MediaTools.WinUI.Pages
             {
                 string signature = CurrentScanSignature();
                 var cancellation = BeginOperation(feedback, "正在扫描，不整理文件…", hasProgress: true, isScan: true);
-                ScanResultsPanel.Visibility = Visibility.Visible;
-                ScanStateText.Text = "正在扫描…";
+                SetVisible(ScanResultsPanel, Visibility.Visible);
+                SetText(ScanStateText, "正在扫描…");
                 var scan = await Task.Run(() =>
                 {
                     ScanSummary summary = sorter.Scan(root, options, feedback.Log,
@@ -1081,32 +1114,31 @@ namespace MediaTools.WinUI.Pages
                 ScanGroups.ItemsSource = scan.Groups;
                 StudioAutomationIds.Hook(ScanGroups, "SorterGroup", item => (item as SorterScanGroup)?.Name,
                     item => (item as SorterScanGroup)?.Name);
-                ScanStateText.Text = $"扫描完成 · {summary.TotalFiles:N0} 个文件 · {summary.Groups.Count:N0} 个分组 · 需确认 {summary.ReviewCount:N0}";
-                StatusText.Text = "扫描完成，未整理文件。";
+                SetText(ScanStateText, $"扫描完成 · {summary.TotalFiles:N0} 个文件 · {summary.Groups.Count:N0} 个分组 · 需确认 {summary.ReviewCount:N0}");
+                SetText(StatusText, "扫描完成，未整理文件。");
             }
             catch (OperationCanceledException)
             {
                 _scanPreview = Array.Empty<MediaFile>();
-                ScanStateText.Text = "扫描已取消，结果不可复用；可重新扫描或直接整理。";
-                StatusText.Text = "扫描已取消，未整理文件。";
+                SetText(ScanStateText, "扫描已取消，结果不可复用；可重新扫描或直接整理。");
+                SetText(StatusText, "扫描已取消，未整理文件。");
             }
             catch (Exception error)
             {
                 _scanPreview = Array.Empty<MediaFile>();
-                ScanStateText.Text = "扫描失败，结果不可复用。";
-                StatusText.Text = "扫描未完成，未整理文件。";
+                SetText(ScanStateText, "扫描失败，结果不可复用。");
+                SetText(StatusText, "扫描未完成，未整理文件。");
                 ShowPageError("扫描失败", error.Message);
             }
             finally
             {
-                ApplyProgressCounts(_heldProgress);
-                _heldProgress = null;
+                FlushHeldProgress();
                 ShowState(SorterViewState.Waiting, keepPreview: true);
                 if (_scanPreview.Count > 0)
                 {
                     ShowScanPreview(_scanPreview);
                     if (VisualizationHost.HiddenGroupCount > 0)
-                        ScanStateText.Text += " · 画布仅预览前 96 组，完整分组见下方清单";
+                        SetText(ScanStateText, ScanStateText.Text + " · 画布仅预览前 96 组，完整分组见下方清单");
                 }
                 else VisualizationHost.SetPlaceholder(CategoryPlaceholder.Empty, ScanStateText.Text);
                 EndOperation();
@@ -1114,7 +1146,7 @@ namespace MediaTools.WinUI.Pages
                 SyncSharedManifest();
                 // EndOperation 已按旧清单刷新过；同步后再按当前清单更新撤销入口。
                 UpdateControls();
-                OperationProgress.Value = 0;
+                if (OperationProgress.Value != 0) OperationProgress.Value = 0;
             }
         }
 
@@ -1129,7 +1161,7 @@ namespace MediaTools.WinUI.Pages
             UpdateSmartEmptyOverlay();
             int[] counts = SorterPageSupport.GetCategoryCounts(files);
             RenderCounts(counts, 0, false);
-            CategoriesText.Text = "待处理分布：" + SorterPageSupport.DescribeLiveCounts(counts, 0, false);
+            SetText(CategoriesText, "待处理分布：" + SorterPageSupport.DescribeLiveCounts(counts, 0, false));
         }
 
         private async void OnStart(object sender, RoutedEventArgs args)
@@ -1153,13 +1185,13 @@ namespace MediaTools.WinUI.Pages
             _scanService = null;
             _scanSignature = string.Empty;
             ScanGroups.ItemsSource = null;
-            ScanStateText.Text = reusedScan ? "执行前重新核对本批素材。" : "本次直接整理。";
+            SetText(ScanStateText, reusedScan ? "执行前重新核对本批素材。" : "本次直接整理。");
             int revision = _tasks.Revision;
             var feedback = new SorterFeedback();
             void Log(string line) => feedback.Log(line);
             _markdownReportPath = _jsonReportPath = string.Empty;
-            MarkdownReportNameText.Text = "本次整理报告正在生成…";
-            JsonReportNameText.Text = "本次 JSON 报告正在生成…";
+            SetText(MarkdownReportNameText, "本次整理报告正在生成…");
+            SetText(JsonReportNameText, "本次 JSON 报告正在生成…");
             ExtensionSortResult? extensionResult = null;
             string outcome = "整理未返回完整结果。";
             string reportPath = string.Empty;
@@ -1177,7 +1209,7 @@ namespace MediaTools.WinUI.Pages
                 _previousJsonReportPath = result.ReportPath;
                 _previousReportRoot = root;
                 _currentReportRoot = root;
-                OpenMarkdownReportButton.IsEnabled = !string.IsNullOrWhiteSpace(_previousMarkdownReportPath);
+                SetEnabled(OpenMarkdownReportButton, !string.IsNullOrWhiteSpace(_previousMarkdownReportPath));
                 extensionResult = result as ExtensionSortResult;
                 outcome = result.Message;
                 markdownReportPath = result.MarkdownReportPath;
@@ -1196,16 +1228,16 @@ namespace MediaTools.WinUI.Pages
                 ShowResult(result);
                 if (terminal == SorterViewState.Completed)
                 {
-                    StatusText.Text = cancelled ? "整理已完成；收到停止请求，本次不自动打开目录。" : "整理完成。";
+                    SetText(StatusText, cancelled ? "整理已完成；收到停止请求，本次不自动打开目录。" : "整理完成。");
                     if (openOutput && !cancelled) await OpenDirectoryAsync(root);
                 }
                 else
                 {
-                    ResultText.Text = SorterPageSupport.DescribeResult(result);
+                    SetText(ResultText, SorterPageSupport.DescribeResult(result));
                     // 准确模式缺模型/缺运行库这类原因直接顶到首屏，不再只让人“核对日志”。
                     string reason = SorterPageSupport.DescribeFailureReason(result, _feedback?.FirstProblem ?? string.Empty);
                     ShowPageError(cancelled ? "整理已停止" : "整理未完成", reason);
-                    StatusText.Text = cancelled ? "整理已停止，已执行项请核对清单。" : "整理未完成，原因见上方。";
+                    SetText(StatusText, cancelled ? "整理已停止，已执行项请核对清单。" : "整理未完成，原因见上方。");
                     showDetails = true;
                 }
             }
@@ -1214,10 +1246,10 @@ namespace MediaTools.WinUI.Pages
                 outcome = "整理已停止：" + error.Message;
                 FlushHeldProgress();
                 ShowState(SorterViewState.Stopped);
-                ResultText.Text = "整理已停止：" + error.Message + "\n目录：" + root
-                    + "\n服务未返回完整计数；已完成的文件操作不会自动撤销，请保留清单。";
+                SetText(ResultText, "整理已停止：" + error.Message + "\n目录：" + root
+                    + "\n服务未返回完整计数；已完成的文件操作不会自动撤销，请保留清单。");
                 ShowPageError("整理已停止", error.Message);
-                StatusText.Text = "整理已停止。";
+                SetText(StatusText, "整理已停止。");
                 showDetails = true;
             }
             catch (Exception error)
@@ -1225,10 +1257,10 @@ namespace MediaTools.WinUI.Pages
                 outcome = "整理失败：" + error.Message;
                 FlushHeldProgress();
                 ShowState(SorterViewState.Failed);
-                ResultText.Text = "整理失败：" + error.Message + "\n目录：" + root
-                    + "\n服务未返回完整计数；请保留清单和原件，核对后再操作。";
+                SetText(ResultText, "整理失败：" + error.Message + "\n目录：" + root
+                    + "\n服务未返回完整计数；请保留清单和原件，核对后再操作。");
                 ShowPageError("整理失败", error.Message);
-                StatusText.Text = "整理失败，原因见上方。";
+                SetText(StatusText, "整理失败，原因见上方。");
                 showDetails = true;
             }
             finally
@@ -1246,8 +1278,8 @@ namespace MediaTools.WinUI.Pages
                     });
                     _markdownReportPath = markdownReportPath;
                     _jsonReportPath = reportPath;
-                    MarkdownReportNameText.Text = _markdownReportPath.Length > 0 ? Path.GetFileName(_markdownReportPath) : "本次未生成 Markdown 整理报告";
-                    JsonReportNameText.Text = _jsonReportPath.Length > 0 ? Path.GetFileName(_jsonReportPath) : "本次未生成 JSON 整理报告";
+                    SetText(MarkdownReportNameText, _markdownReportPath.Length > 0 ? Path.GetFileName(_markdownReportPath) : "本次未生成 Markdown 整理报告");
+                    SetText(JsonReportNameText, _jsonReportPath.Length > 0 ? Path.GetFileName(_jsonReportPath) : "本次未生成 JSON 整理报告");
                     OpenMarkdownReportButton.Content = _markdownReportPath.Length > 0 ? "MD 报告" : "MD 报告未生成";
                     OpenJsonReportButton.Content = _jsonReportPath.Length > 0 ? "JSON 报告" : "JSON 报告未生成";
                 }
@@ -1263,9 +1295,9 @@ namespace MediaTools.WinUI.Pages
                     {
                         // 清单只在此处回收一次，异常也保留索引；不回退到更老批次。
                         if (_tasks.Revision != revision) SyncSharedManifest();
-                        else ManifestLabel.Text = _manifestUndone
+                        else SetText(ManifestLabel, _manifestUndone
                             ? "本次未创建清单；下方旧清单已撤销"
-                            : "本次未创建清单；下方若有路径，是上次清单";
+                            : "本次未创建清单；下方若有路径，是上次清单");
                         ShowPaths(scheduleCheck: false);
                         if (!_manifestUndone && !string.IsNullOrWhiteSpace(_manifestPath))
                             await CheckUndoAsync(_manifestPath, _manifestCheck);
@@ -1357,32 +1389,32 @@ namespace MediaTools.WinUI.Pages
                 }, cancellation.Token, "素材整理撤销");
                 SyncSharedManifest();
                 ShowState(result.Success ? SorterViewState.Undone : SorterViewState.Failed);
-                ResultText.Text = SorterPageSupport.DescribeUndo(result.Success, result.RestoredCount, result.Message, result.SkippedCount);
+                SetText(ResultText, SorterPageSupport.DescribeUndo(result.Success, result.RestoredCount, result.Message, result.SkippedCount));
                 if (result.Success && result.SkippedCount == 0)
                 {
                     _manifestUndone = true;
-                    ManifestLabel.Text = "此清单已撤销（保留路径供核对，不再作为可撤销索引）";
-                    StatusText.Text = "撤销完成。";
+                    SetText(ManifestLabel, "此清单已撤销（保留路径供核对，不再作为可撤销索引）");
+                    SetText(StatusText, "撤销完成。");
                 }
                 else if (result.Success)
                 {
                     _manifestUndone = false;
-                    ManifestLabel.Text = "本批有 " + result.SkippedCount + " 项已跳过，处理后仍可再次撤销";
-                    StatusText.Text = "撤销完成，已跳过冲突项；详见下方。";
+                    SetText(ManifestLabel, "本批有 " + result.SkippedCount + " 项已跳过，处理后仍可再次撤销");
+                    SetText(StatusText, "撤销完成，已跳过冲突项；详见下方。");
                 }
                 else
                 {
                     _manifestUndone = false;
-                    StatusText.Text = "撤销失败或已停止，原因见下方。";
+                    SetText(StatusText, "撤销失败或已停止，原因见下方。");
                 }
                 ShowDetails(feedback, string.Empty, !result.Success || result.SkippedCount > 0);
             }
             catch (Exception error)
             {
                 ShowState(SorterViewState.Failed);
-                ResultText.Text = "撤销调用失败：" + error.Message
-                    + "\n恢复原件数未知；失败/停止批次 1，逐文件失败数未提供。请保留清单人工核对。";
-                StatusText.Text = "撤销失败，原因见下方。";
+                SetText(ResultText, "撤销调用失败：" + error.Message
+                    + "\n恢复原件数未知；失败/停止批次 1，逐文件失败数未提供。请保留清单人工核对。");
+                SetText(StatusText, "撤销失败，原因见下方。");
                 ShowDetails(feedback, string.Empty, true);
             }
             finally
@@ -1407,8 +1439,11 @@ namespace MediaTools.WinUI.Pages
             _hasProgress = hasProgress;
             _heldProgress = null;
             _lastProgressTextTick = 0;
-            StatusText.MinHeight = 0;
-            PageFeedback.IsOpen = false;
+            // 预留两行状态与统计行高度，避免扫描文案长短交替时带动中部横幅上下跳。
+            if (StatusText.MinHeight < 36) StatusText.MinHeight = 36;
+            if (CategoriesText.MinHeight < 40) CategoriesText.MinHeight = 40;
+            if (OperationStatusRow.MinHeight < 52) OperationStatusRow.MinHeight = 52;
+            if (PageFeedback.IsOpen) PageFeedback.IsOpen = false;
             if (!isScan)
             {
                 // 新一轮整理必须从 000 起算，绝不把上一批数字当成这一批的进度。
@@ -1423,13 +1458,13 @@ namespace MediaTools.WinUI.Pages
             ShowState(isScan ? SorterViewState.Scanning : hasProgress ? SorterViewState.Running : SorterViewState.Undoing);
             if (!isScan)
             {
-                DetailsText.Text = string.Empty;
+                SetText(DetailsText, string.Empty);
                 DetailsExpander.IsExpanded = false;
             }
-            StatusText.Text = message;
-            OperationProgress.Value = 0;
-            OperationProgress.IsIndeterminate = true;
-            OperationProgress.Visibility = Visibility.Visible;
+            SetText(StatusText, message);
+            if (OperationProgress.Value != 0) OperationProgress.Value = 0;
+            if (!OperationProgress.IsIndeterminate) OperationProgress.IsIndeterminate = true;
+            SetVisible(OperationProgress, Visibility.Visible);
             if (_isActive && hasProgress) _progressTimer.Start();
             UpdateControls();
             return _cancellation;
@@ -1447,13 +1482,15 @@ namespace MediaTools.WinUI.Pages
                 _feedback = null;
                 _heldProgress = null;
                 StatusText.MinHeight = 0;
+                CategoriesText.MinHeight = 0;
+                OperationStatusRow.MinHeight = 0;
                 _hasProgress = false;
                 _cancellation?.Dispose();
                 _cancellation = null;
             }
-            OperationProgress.IsIndeterminate = false;
-            OperationProgress.Visibility = _viewState is SorterViewState.Completed or SorterViewState.Failed or SorterViewState.Stopped
-                ? Visibility.Visible : Visibility.Collapsed;
+            if (OperationProgress.IsIndeterminate) OperationProgress.IsIndeterminate = false;
+            SetVisible(OperationProgress, _viewState is SorterViewState.Completed or SorterViewState.Failed or SorterViewState.Stopped
+                ? Visibility.Visible : Visibility.Collapsed);
             RefreshOptions();
             TryMigrateSorterRoot(_root);
         }
@@ -1512,11 +1549,12 @@ namespace MediaTools.WinUI.Pages
             if (OperationProgress.Value != progress.Percent) OperationProgress.Value = progress.Percent;
             string status = _tasks.IsMutating && _tasks.ActiveTaskName.StartsWith("收卡", StringComparison.Ordinal)
                 ? _tasks.ActiveTaskName + "进行中，本次整理已锁定；完成后可继续。" : progress.Message;
+            _shellTask?.Report(progress.IsIndeterminate ? null : progress.Percent, progress.Message);
             if (!string.Equals(StatusText.Text, status, StringComparison.Ordinal))
             {
                 // 同一轮内保留已出现过的最大行高，避免长短文件名交替时整页上下跳动。
                 if (StatusText.ActualHeight > StatusText.MinHeight) StatusText.MinHeight = StatusText.ActualHeight;
-                StatusText.Text = status;
+                SetText(StatusText, status);
             }
         }
 
@@ -1541,8 +1579,8 @@ namespace MediaTools.WinUI.Pages
         {
             if (_viewState is not (SorterViewState.Scanning or SorterViewState.Running or SorterViewState.Undoing)) return;
             _cancellation?.Cancel();
-            StatusText.Text = _viewState == SorterViewState.Scanning ? "正在取消扫描，未整理文件。"
-                : "正在请求安全停止，请等待当前文件处理结束；已完成项保留在清单中。";
+            SetText(StatusText, _viewState == SorterViewState.Scanning ? "正在取消扫描，未整理文件。"
+                : "正在请求安全停止，请等待当前文件处理结束；已完成项保留在清单中。");
             UpdateControls();
         }
 
@@ -1574,8 +1612,8 @@ namespace MediaTools.WinUI.Pages
         private void ShowDetails(SorterFeedback feedback, string reportPath, bool expand, string resultDetails = "")
         {
             string log = feedback.DescribeLog();
-            DetailsText.Text = (string.IsNullOrWhiteSpace(reportPath) ? string.Empty : "服务报告：" + reportPath + "\n\n")
-                + resultDetails + "\n" + log;
+            SetText(DetailsText, (string.IsNullOrWhiteSpace(reportPath) ? string.Empty : "服务报告：" + reportPath + "\n\n")
+                + resultDetails + "\n" + log);
             DetailsExpander.IsExpanded = expand;
         }
 
@@ -1625,7 +1663,7 @@ namespace MediaTools.WinUI.Pages
                 + File.ReadAllText(markdownPath) + Environment.NewLine + Environment.NewLine
                 + "JSON 整理报告" + Environment.NewLine + File.ReadAllText(jsonPath));
             Clipboard.SetContent(package);
-            StatusText.Text = "已复制 Markdown 与 JSON 报告内容。";
+            SetText(StatusText, "已复制 Markdown 与 JSON 报告内容。");
         }
 
         private async Task OpenReportAsync(string path, string format)
