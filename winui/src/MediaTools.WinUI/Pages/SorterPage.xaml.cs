@@ -587,15 +587,21 @@ namespace MediaTools.WinUI.Pages
         {
             _liveCounts = counts is int[] array ? array : counts.ToArray();
             CategoryShareBar.SetCounts(_liveCounts);
-            var labels = new[] { HorizontalLegend, VerticalLegend, SquareLegend, ImageLegend };
-            for (int index = 0; index < labels.Length; index++)
-                labels[index].Text = _liveCounts[index].ToString("D3");
-            ReviewLegend.Text = _liveCounts[4].ToString("D3");
-            CategoriesText.Text = _liveCounts.Sum() == 0
+            SetText(HorizontalLegend, _liveCounts[0].ToString("D3"));
+            SetText(VerticalLegend, _liveCounts[1].ToString("D3"));
+            SetText(SquareLegend, _liveCounts[2].ToString("D3"));
+            SetText(ImageLegend, _liveCounts[3].ToString("D3"));
+            SetText(ReviewLegend, _liveCounts[4].ToString("D3"));
+            SetText(CategoriesText, _liveCounts.Sum() == 0
                 ? string.Empty
-                : SorterPageSupport.DescribeLiveCounts(_liveCounts, copied, running);
+                : SorterPageSupport.DescribeLiveCounts(_liveCounts, copied, running));
             // 结果到达后必须复位拖放高亮，否则橙色描边会一直挂在画布上。
             SetEmptyDropHighlight(false);
+        }
+
+        private static void SetText(TextBlock target, string value)
+        {
+            if (!string.Equals(target.Text, value, StringComparison.Ordinal)) target.Text = value;
         }
 
         private void ResetCounters()
@@ -947,10 +953,16 @@ namespace MediaTools.WinUI.Pages
 
         private void OnPageDragLeave(object sender, DragEventArgs args) => SetEmptyDropHighlight(false);
 
+        private bool? _dropHighlightActive;
+        private global::Windows.UI.Color _dropHighlightColor;
+
         private void SetEmptyDropHighlight(bool active)
         {
             // 仅在真实拖放经过时显示投放高亮（有内容时也支持拖入新目录替换）。
             var accent = (Microsoft.UI.Xaml.Media.SolidColorBrush)StudioMotion.Brush(EmptyDropHighlight, "StudioAccentBrush");
+            if (_dropHighlightActive == active && _dropHighlightColor == accent.Color) return;
+            _dropHighlightActive = active;
+            _dropHighlightColor = accent.Color;
             EmptyDropHighlight.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(accent.Color) { Opacity = .08 };
             EmptyDropHighlight.BorderBrush = StudioMotion.Brush(EmptyDropHighlight, "StudioAccentBrush");
             StudioMotion.DoubleTo(EmptyDropHighlight, "Opacity", active ? 1 : 0, 180);
@@ -1087,6 +1099,8 @@ namespace MediaTools.WinUI.Pages
             }
             finally
             {
+                ApplyProgressCounts(_heldProgress);
+                _heldProgress = null;
                 ShowState(SorterViewState.Waiting, keepPreview: true);
                 if (_scanPreview.Count > 0)
                 {
@@ -1168,6 +1182,7 @@ namespace MediaTools.WinUI.Pages
                 outcome = result.Message;
                 markdownReportPath = result.MarkdownReportPath;
                 _progressTimer.Stop();
+                FlushHeldProgress();
                 // 收尾前最后排空一次剩余增量，确保尾批完成的素材也能完整飞入分类区。
                 FlushFeedbackFlights(feedback, emitFlights: true);
                 string fileProblems = SorterPageSupport.DescribeFileProblems(result.Files);
@@ -1197,6 +1212,7 @@ namespace MediaTools.WinUI.Pages
             catch (OperationCanceledException error)
             {
                 outcome = "整理已停止：" + error.Message;
+                FlushHeldProgress();
                 ShowState(SorterViewState.Stopped);
                 ResultText.Text = "整理已停止：" + error.Message + "\n目录：" + root
                     + "\n服务未返回完整计数；已完成的文件操作不会自动撤销，请保留清单。";
@@ -1207,6 +1223,7 @@ namespace MediaTools.WinUI.Pages
             catch (Exception error)
             {
                 outcome = "整理失败：" + error.Message;
+                FlushHeldProgress();
                 ShowState(SorterViewState.Failed);
                 ResultText.Text = "整理失败：" + error.Message + "\n目录：" + root
                     + "\n服务未返回完整计数；请保留清单和原件，核对后再操作。";
@@ -1388,6 +1405,9 @@ namespace MediaTools.WinUI.Pages
             _cancellation = CancellationTokenSource.CreateLinkedTokenSource(_shellTask?.Shutdown ?? CancellationToken.None);
             _feedback = feedback;
             _hasProgress = hasProgress;
+            _heldProgress = null;
+            _lastProgressTextTick = 0;
+            StatusText.MinHeight = 0;
             PageFeedback.IsOpen = false;
             if (!isScan)
             {
@@ -1425,6 +1445,8 @@ namespace MediaTools.WinUI.Pages
             finally
             {
                 _feedback = null;
+                _heldProgress = null;
+                StatusText.MinHeight = 0;
                 _hasProgress = false;
                 _cancellation?.Dispose();
                 _cancellation = null;
@@ -1454,23 +1476,65 @@ namespace MediaTools.WinUI.Pages
 
         private void OnProgressTick(object? sender, object args)
         {
+            long started = UiPerfCounters.Start();
+            OnProgressTickCore();
+            UiPerfCounters.Stop("progressTick", started);
+        }
+
+        // 文字与计数按固定节奏合并刷新；飞入动画仍按原 45ms 节拍投递。
+        private const long ProgressTextIntervalMs = 250;
+        private SorterProgressView? _heldProgress;
+        private long _lastProgressTextTick;
+
+        private void OnProgressTickCore()
+        {
             if (!IsBusy || _cancellation!.IsCancellationRequested || _feedback is null
                 || _viewState is not (SorterViewState.Running or SorterViewState.Scanning)) return;
-            SorterProgressView? progress = _feedback.TakeProgress();
-            if (progress is not null)
+            if (_feedback.TakeProgress() is { } latest) _heldProgress = latest;
+            long now = Environment.TickCount64;
+            SorterProgressView? progress = null;
+            if (_heldProgress is not null && (_lastProgressTextTick == 0 || now - _lastProgressTextTick >= ProgressTextIntervalMs))
             {
-                OperationProgress.IsIndeterminate = progress.IsIndeterminate;
-                OperationProgress.Value = progress.Percent;
-                StatusText.Text = _tasks.IsMutating && _tasks.ActiveTaskName.StartsWith("收卡", StringComparison.Ordinal)
-                    ? _tasks.ActiveTaskName + "进行中，本次整理已锁定；完成后可继续。" : progress.Message;
+                progress = _heldProgress;
+                _heldProgress = null;
+                _lastProgressTextTick = now;
+                ApplyProgress(progress);
             }
             // 扫描态采用静谧扫描与实时分区计数；整理态按素材完成类型实时飞入对应分类区（大批量自动降级聚合）。
             bool isSorting = _viewState == SorterViewState.Running;
             FlushFeedbackFlights(_feedback, emitFlights: isSorting);
+            ApplyProgressCounts(progress);
+        }
+
+        private void ApplyProgress(SorterProgressView progress)
+        {
+            if (OperationProgress.IsIndeterminate != progress.IsIndeterminate) OperationProgress.IsIndeterminate = progress.IsIndeterminate;
+            if (OperationProgress.Value != progress.Percent) OperationProgress.Value = progress.Percent;
+            string status = _tasks.IsMutating && _tasks.ActiveTaskName.StartsWith("收卡", StringComparison.Ordinal)
+                ? _tasks.ActiveTaskName + "进行中，本次整理已锁定；完成后可继续。" : progress.Message;
+            if (!string.Equals(StatusText.Text, status, StringComparison.Ordinal))
+            {
+                // 同一轮内保留已出现过的最大行高，避免长短文件名交替时整页上下跳动。
+                if (StatusText.ActualHeight > StatusText.MinHeight) StatusText.MinHeight = StatusText.ActualHeight;
+                StatusText.Text = status;
+            }
+        }
+
+        private void ApplyProgressCounts(SorterProgressView? progress)
+        {
             if (progress?.Counts is { } counts && counts.Sum() > 0)
             {
                 RenderCounts(counts, progress.Copied, true);
             }
+        }
+
+        private void FlushHeldProgress()
+        {
+            SorterProgressView? progress = _heldProgress;
+            _heldProgress = null;
+            if (progress is null) return;
+            ApplyProgress(progress);
+            ApplyProgressCounts(progress);
         }
 
         private void OnCancel(object sender, RoutedEventArgs args)

@@ -94,7 +94,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         SizeChanged += (_, _) => UpdateContentHeight();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
-        ActualThemeChanged += (_, _) => _canvas.Invalidate();
+        ActualThemeChanged += (_, _) => { ResetBrushCache(); _canvas.Invalidate(); };
         MinHeight = 154;
     }
 
@@ -358,6 +358,7 @@ public sealed class CategoryBlocksCanvas : UserControl
 
     private void UpdateContentHeight()
     {
+        UiPerfCounters.Count("canvasHeight");
         double canvasWidth = Math.Max(80, ActualWidth);
         double viewportHeight = ActualHeight > 0 ? ActualHeight : 320;
         if (_activity is SorterVisualActivity.Scanning or SorterVisualActivity.Sorting or SorterVisualActivity.Undoing || _finishingFlights)
@@ -404,6 +405,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (_subscribed) return;
         AccentResources.ResourcesChanged += OnResourcesChanged;
         _subscribed = true;
+        ResetBrushCache();
         _canvas.Invalidate();
     }
 
@@ -412,11 +414,15 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (!_subscribed) return;
         AccentResources.ResourcesChanged -= OnResourcesChanged;
         _subscribed = false;
+        ResetBrushCache();
+        _liveFormats?.Dispose();
+        _liveFormats = null;
     }
 
     private void OnResourcesChanged(object? sender, EventArgs args)
     {
         _canvas.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
+        ResetBrushCache();
         _canvas.Invalidate();
     }
 
@@ -424,6 +430,13 @@ public sealed class CategoryBlocksCanvas : UserControl
         _finishingFlights || _activity is SorterVisualActivity.Scanning or SorterVisualActivity.Sorting or SorterVisualActivity.Undoing;
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        long started = UiPerfCounters.Start();
+        OnDrawCore(sender, args);
+        UiPerfCounters.Stop("canvasDraw", started);
+    }
+
+    private void OnDrawCore(CanvasControl sender, CanvasDrawEventArgs args)
     {
         float width = (float)sender.ActualWidth;
         float height = (float)sender.ActualHeight;
@@ -437,6 +450,8 @@ public sealed class CategoryBlocksCanvas : UserControl
         }
         var session = args.DrawingSession;
         _animating = false;
+        string brushTheme = CurrentBrushTheme();
+        if (brushTheme != _brushTheme) { _brushes.Clear(); _brushTheme = brushTheme; }
 
         Color surface = ReadColor("StudioSurfaceInsetBrush", Color.FromArgb(255, 22, 22, 26));
         Color border = ReadColor("StudioBorderBrush", Color.FromArgb(72, 160, 160, 175));
@@ -511,7 +526,20 @@ public sealed class CategoryBlocksCanvas : UserControl
 
     private sealed record ZoneLayout(int Slot, string Title, Rect CardRect, Rect BodyRect);
 
+    private (float Width, float Height, bool Direction, bool Review) _layoutKey;
+    private (Rect SourceStrip, List<ZoneLayout> Zones)? _layout;
+
     private (Rect SourceStrip, List<ZoneLayout> Zones) ComputeLiveLayout(float width, float height)
+    {
+        var key = (width, height, _directionMode, _flightEngine.TotalCount(4) > 0);
+        if (_layout is { } cached && _layoutKey == key) return cached;
+        _layoutKey = key;
+        var layout = BuildLiveLayout(width, height);
+        _layout = layout;
+        return layout;
+    }
+
+    private (Rect SourceStrip, List<ZoneLayout> Zones) BuildLiveLayout(float width, float height)
     {
         const float pad = 14f;
         const float stripH = 44f;
@@ -712,41 +740,8 @@ public sealed class CategoryBlocksCanvas : UserControl
                     ? $"已归位 {settledTotal:N0} / {_liveTotalPlanned:N0}" + (_directionMode && _workerCount > 1 ? $" · {_workerCount} 路并发" : string.Empty)
                     : (settledTotal > 0 ? $"已归位 {settledTotal:N0} 项" : (_liveStageText.Length > 0 ? _liveStageText : "等待素材完成归类…"));
 
-        using var headFmt = new CanvasTextFormat
-        {
-            FontFamily = Settings.UiFontRuntime.CanvasFontFamily,
-            FontWeight = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.SemiBold),
-            FontSize = 12.5f,
-            VerticalAlignment = CanvasVerticalAlignment.Center,
-            WordWrapping = CanvasWordWrapping.NoWrap
-        };
-        using var subFmt = new CanvasTextFormat
-        {
-            FontFamily = Settings.UiFontRuntime.CanvasFontFamily,
-            FontWeight = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.Normal),
-            FontSize = 11.5f,
-            VerticalAlignment = CanvasVerticalAlignment.Center,
-            WordWrapping = CanvasWordWrapping.NoWrap,
-            TrimmingGranularity = CanvasTextTrimmingGranularity.Character
-        };
-        using var monoFmt = new CanvasTextFormat
-        {
-            FontFamily = "Cascadia Mono",
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            FontSize = 12.5f,
-            HorizontalAlignment = CanvasHorizontalAlignment.Right,
-            VerticalAlignment = CanvasVerticalAlignment.Center,
-            WordWrapping = CanvasWordWrapping.NoWrap
-        };
-        using var smallMonoFmt = new CanvasTextFormat
-        {
-            FontFamily = "Cascadia Mono",
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            FontSize = 10.5f,
-            HorizontalAlignment = CanvasHorizontalAlignment.Center,
-            VerticalAlignment = CanvasVerticalAlignment.Center,
-            WordWrapping = CanvasWordWrapping.NoWrap
-        };
+        LiveFormats formats = EnsureLiveFormats();
+        CanvasTextFormat headFmt = formats.Head, subFmt = formats.Sub, monoFmt = formats.Mono, smallMonoFmt = formats.SmallMono;
 
         float rightLimit = (float)(strip.X + strip.Width - 14);
 
@@ -907,6 +902,77 @@ public sealed class CategoryBlocksCanvas : UserControl
         }
     }
 
+    private sealed class LiveFormats : IDisposable
+    {
+        internal LiveFormats(string family, global::Windows.UI.Text.FontWeight semiBold, global::Windows.UI.Text.FontWeight normal)
+        {
+            Family = family; SemiBold = semiBold.Weight; Normal = normal.Weight;
+            Head = new CanvasTextFormat
+            {
+                FontFamily = family,
+                FontWeight = semiBold,
+                FontSize = 12.5f,
+                VerticalAlignment = CanvasVerticalAlignment.Center,
+                WordWrapping = CanvasWordWrapping.NoWrap
+            };
+            Sub = new CanvasTextFormat
+            {
+                FontFamily = family,
+                FontWeight = normal,
+                FontSize = 11.5f,
+                VerticalAlignment = CanvasVerticalAlignment.Center,
+                WordWrapping = CanvasWordWrapping.NoWrap,
+                TrimmingGranularity = CanvasTextTrimmingGranularity.Character
+            };
+            Mono = new CanvasTextFormat
+            {
+                FontFamily = "Cascadia Mono",
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                FontSize = 12.5f,
+                HorizontalAlignment = CanvasHorizontalAlignment.Right,
+                VerticalAlignment = CanvasVerticalAlignment.Center,
+                WordWrapping = CanvasWordWrapping.NoWrap
+            };
+            SmallMono = new CanvasTextFormat
+            {
+                FontFamily = "Cascadia Mono",
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                FontSize = 10.5f,
+                HorizontalAlignment = CanvasHorizontalAlignment.Center,
+                VerticalAlignment = CanvasVerticalAlignment.Center,
+                WordWrapping = CanvasWordWrapping.NoWrap
+            };
+        }
+
+        internal string Family { get; }
+        internal ushort SemiBold { get; }
+        internal ushort Normal { get; }
+        internal CanvasTextFormat Head { get; }
+        internal CanvasTextFormat Sub { get; }
+        internal CanvasTextFormat Mono { get; }
+        internal CanvasTextFormat SmallMono { get; }
+
+        public void Dispose()
+        {
+            Head.Dispose(); Sub.Dispose(); Mono.Dispose(); SmallMono.Dispose();
+        }
+    }
+
+    private LiveFormats? _liveFormats;
+
+    private LiveFormats EnsureLiveFormats()
+    {
+        string family = Settings.UiFontRuntime.CanvasFontFamily;
+        var semiBold = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.SemiBold);
+        var normal = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.Normal);
+        if (_liveFormats is { } cached && cached.Family == family && cached.SemiBold == semiBold.Weight && cached.Normal == normal.Weight)
+            return cached;
+        _liveFormats?.Dispose();
+        return _liveFormats = new LiveFormats(family, semiBold, normal);
+    }
+
+    private static readonly CanvasStrokeStyle DashStroke = new() { DashStyle = CanvasDashStyle.Dash };
+
     private static void DrawTopScanFilament(
         CanvasDrawingSession session,
         CanvasControl sender,
@@ -1037,8 +1103,7 @@ public sealed class CategoryBlocksCanvas : UserControl
                 session.FillCircle(x + 5f, y + 5f, 1.4f, WithAlpha(cardBg, 190));
                 break;
             default:
-                using (var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash })
-                    session.DrawRoundedRectangle(new Rect(x + 1f, y + 1.5f, 14f, 11f), 2f, 2f, color, 1.3f, dash);
+                session.DrawRoundedRectangle(new Rect(x + 1f, y + 1.5f, 14f, 11f), 2f, 2f, color, 1.3f, DashStroke);
                 break;
         }
     }
@@ -1059,8 +1124,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (kind == CategoryBlockKind.Review)
         {
             session.FillRoundedRectangle(rect, rx, rx, WithAlpha(color, (byte)(color.A * 0.14f)));
-            using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
-            session.DrawRoundedRectangle(rect, rx, rx, color, 1.25f, dash);
+            session.DrawRoundedRectangle(rect, rx, rx, color, 1.25f, DashStroke);
             return;
         }
 
@@ -1229,18 +1293,36 @@ public sealed class CategoryBlocksCanvas : UserControl
             (byte)Math.Clamp(from.B + (to.B - from.B) * t, 0, 255));
     }
 
+    // 缓存查到的画刷实例，颜色仍逐帧读取；主题或资源变化时清空。
+    private readonly Dictionary<string, SolidColorBrush?> _brushes = new(StringComparer.Ordinal);
+    private string? _brushTheme;
+
+    private void ResetBrushCache()
+    {
+        _brushes.Clear();
+        _brushTheme = null;
+    }
+
     private Color ReadColor(string key, Color fallback)
     {
+        if (_brushTheme is not null && _brushes.TryGetValue(key, out SolidColorBrush? cached)) return cached?.Color ?? fallback;
         if (Application.Current?.Resources is not ResourceDictionary resources) return fallback;
-        string theme = StudioAccessibility.HighContrast ? "HighContrast" : ActualTheme == ElementTheme.Light ? "Light" : "Default";
-        foreach (ResourceDictionary dictionary in resources.MergedDictionaries.Reverse())
+        string theme = _brushTheme ?? CurrentBrushTheme();
+        SolidColorBrush? found = null;
+        IList<ResourceDictionary> merged = resources.MergedDictionaries;
+        for (int index = merged.Count - 1; index >= 0; index--)
         {
+            ResourceDictionary dictionary = merged[index];
             if (dictionary.ThemeDictionaries.TryGetValue(theme, out object? themed)
                 && themed is ResourceDictionary themeDictionary
                 && themeDictionary.TryGetValue(key, out object? value)
-                && value is SolidColorBrush brush) return brush.Color;
-            if (dictionary.TryGetValue(key, out object? direct) && direct is SolidColorBrush directBrush) return directBrush.Color;
+                && value is SolidColorBrush brush) { found = brush; break; }
+            if (dictionary.TryGetValue(key, out object? direct) && direct is SolidColorBrush directBrush) { found = directBrush; break; }
         }
-        return fallback;
+        if (_brushTheme is not null) _brushes[key] = found;
+        return found?.Color ?? fallback;
     }
+
+    private string CurrentBrushTheme() =>
+        StudioAccessibility.HighContrast ? "HighContrast" : ActualTheme == ElementTheme.Light ? "Light" : "Default";
 }

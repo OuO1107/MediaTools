@@ -19,7 +19,8 @@ namespace MediaTools.WinUI.Settings
         internal static UiFontOption? ActiveFontOption { get; private set; }
         internal static string? ActiveFallbackNotice { get; private set; }
         internal static bool HasCustomFont => ActiveFontFamily.Length > 0;
-        internal static string CanvasFontFamily => UiFontCatalog.BuildFontFamilyFallback(ActiveFontFamily, "canvas");
+        private static string? _canvasFontFamily;
+        internal static string CanvasFontFamily => _canvasFontFamily ??= UiFontCatalog.BuildFontFamilyFallback(ActiveFontFamily, "canvas");
         internal static string DisplayFontFamily => UiFontCatalog.BuildFontFamilyFallback(ActiveFontFamily, "display");
         internal static string TextFontFamily => UiFontCatalog.BuildFontFamilyFallback(ActiveFontFamily, "text");
 
@@ -29,6 +30,8 @@ namespace MediaTools.WinUI.Settings
 
         internal static void ApplyStartupFont(ResourceDictionary appResources, string? savedFontFamily)
         {
+            _activeContentSource = _activeTextSource = _canvasFontFamily = null;
+            ResolvedWeights.Clear();
             string requested = UiFontCatalog.NormalizeFontFamily(savedFontFamily);
             ActiveFallbackNotice = null;
             if (requested.Length == 0)
@@ -89,25 +92,53 @@ namespace MediaTools.WinUI.Settings
             ApplyNode(root);
         }
 
+        private static string? _activeContentSource;
+        private static string? _activeTextSource;
+        private static readonly Dictionary<ushort, ushort> ResolvedWeights = new();
+
+        private static ushort CachedWeight(ushort original)
+        {
+            if (ResolvedWeights.TryGetValue(original, out ushort resolved)) return resolved;
+            resolved = ResolveWeight(new FontWeight { Weight = original }).Weight;
+            ResolvedWeights[original] = resolved;
+            return resolved;
+        }
+
         private static void ApplyNode(DependencyObject node)
         {
-            if (node is TextBlock textBlock && !IsProtectedFont(textBlock.FontFamily))
+            if (node is TextBlock textBlock)
             {
-                if (_activeTextFont is not null && !string.Equals(textBlock.FontFamily?.Source, _activeTextFont.Source, StringComparison.Ordinal))
-                    textBlock.FontFamily = _activeTextFont;
-                ushort original = GetOriginalWeight(textBlock, textBlock.FontWeight.Weight);
-                ushort resolved = ResolveWeight(new FontWeight { Weight = original }).Weight;
-                if (textBlock.FontWeight.Weight != resolved)
-                    textBlock.FontWeight = new FontWeight { Weight = resolved };
+                FontFamily? family = textBlock.FontFamily;
+                bool matched = family is not null && ReferenceEquals(family, _activeTextFont)
+                    && !IsProtectedFont(_activeTextSource ??= _activeTextFont!.Source);
+                string? source = matched ? null : family?.Source;
+                if (matched || !IsProtectedFont(source))
+                {
+                    if (!matched && _activeTextFont is not null
+                        && !string.Equals(source, _activeTextSource ??= _activeTextFont.Source, StringComparison.Ordinal))
+                        textBlock.FontFamily = _activeTextFont;
+                    ushort current = textBlock.FontWeight.Weight;
+                    ushort resolved = CachedWeight(GetOriginalWeight(textBlock, current));
+                    if (current != resolved)
+                        textBlock.FontWeight = new FontWeight { Weight = resolved };
+                }
             }
-            else if (node is Control control && node is not FontIcon && !IsProtectedFont(control.FontFamily))
+            else if (node is Control control && node is not FontIcon)
             {
-                if (_activeContentFont is not null && !string.Equals(control.FontFamily?.Source, _activeContentFont.Source, StringComparison.Ordinal))
-                    control.FontFamily = _activeContentFont;
-                ushort original = GetOriginalWeight(control, control.FontWeight.Weight);
-                ushort resolved = ResolveWeight(new FontWeight { Weight = original }).Weight;
-                if (control.FontWeight.Weight != resolved)
-                    control.FontWeight = new FontWeight { Weight = resolved };
+                FontFamily? family = control.FontFamily;
+                bool matched = family is not null && ReferenceEquals(family, _activeContentFont)
+                    && !IsProtectedFont(_activeContentSource ??= _activeContentFont!.Source);
+                string? source = matched ? null : family?.Source;
+                if (matched || !IsProtectedFont(source))
+                {
+                    if (!matched && _activeContentFont is not null
+                        && !string.Equals(source, _activeContentSource ??= _activeContentFont.Source, StringComparison.Ordinal))
+                        control.FontFamily = _activeContentFont;
+                    ushort current = control.FontWeight.Weight;
+                    ushort resolved = CachedWeight(GetOriginalWeight(control, current));
+                    if (current != resolved)
+                        control.FontWeight = new FontWeight { Weight = resolved };
+                }
             }
 
             int count = VisualTreeHelper.GetChildrenCount(node);
@@ -122,9 +153,8 @@ namespace MediaTools.WinUI.Settings
             return current;
         }
 
-        private static bool IsProtectedFont(FontFamily? family)
+        private static bool IsProtectedFont(string? source)
         {
-            string? source = family?.Source;
             if (string.IsNullOrEmpty(source)) return false;
             return source.Contains("Fluent", StringComparison.OrdinalIgnoreCase)
                 || source.Contains("MDL2", StringComparison.OrdinalIgnoreCase)

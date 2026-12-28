@@ -204,7 +204,11 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         StartupTrace.Mark("Studio.ShellLoaded page=" + _currentPage);
         _renderWarmupTimer.Start();
         _renderDiagnostics ??= RenderPipelineDiagnostics.TryStart(this, ShellRoot, ContentFrame);
-        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+        if (UiPerfCounters.Enabled)
+        {
+            _ = RunIsolatedUiPerfProbeAsync();
+        }
+        else if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
             && string.Equals(Environment.GetEnvironmentVariable("MEDIATOOLS_UI_SWEEP_ALL_PAGES"), "1", StringComparison.Ordinal))
         {
             _ = RunIsolatedAllPagesSweepAsync();
@@ -750,7 +754,9 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     private void OnContentNavigated(object sender, NavigationEventArgs args)
     {
         string? page = PageKey(args.SourcePageType);
+        long syncStarted = UiPerfCounters.Start();
         if (page is not null) SyncNavigation(page);
+        UiPerfCounters.Stop("syncNav", syncStarted);
         if (ContentFrame.Content is IStudioShellAware aware) aware.SetShellHost(this);
         if (ContentFrame.Content is Page current)
         {
@@ -766,7 +772,7 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         }
         double milliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(_navigationStarted).TotalMilliseconds;
         StartupTrace.Mark("duration=" + milliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "ms Studio.Navigated " + page);
-        QueueTitleBarRegionsRefresh(force: true);
+        QueueTitleBarRegionsAfterTransition();
     }
 
     private void OnContentNavigationFailed(object sender, NavigationFailedEventArgs args)
@@ -1032,6 +1038,13 @@ public sealed partial class MainWindow : Window, IStudioShellHost
 
     private void OnShellTick(object? sender, object args)
     {
+        long started = UiPerfCounters.Start();
+        OnShellTickCore();
+        UiPerfCounters.Stop("shellTick", started);
+    }
+
+    private void OnShellTickCore()
+    {
         var tasks = Tasks.Snapshot.Where(t => t.ShowInTitleBar).ToArray();
         var task = tasks.FirstOrDefault(t => t.Page != _currentPage) ?? tasks.FirstOrDefault();
         var visibility = task is null ? Visibility.Collapsed : Visibility.Visible;
@@ -1041,9 +1054,13 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         if (task is not null)
         {
             string progress = task.Percent is double percent ? $" {percent:0}%" : "…";
-            BackgroundTaskText.Text = task.Title + progress + (tasks.Length > 1 ? $" +{tasks.Length - 1}" : "");
-            ToolTipService.SetToolTip(BackgroundTaskButton, string.Join("\n", tasks.Select(t => t.Title + " · " + t.Detail)));
-            AutomationProperties.SetName(BackgroundTaskButton, BackgroundTaskText.Text);
+            string taskText = task.Title + progress + (tasks.Length > 1 ? $" +{tasks.Length - 1}" : "");
+            if (!string.Equals(BackgroundTaskText.Text, taskText, StringComparison.Ordinal)) BackgroundTaskText.Text = taskText;
+            string taskTip = string.Join("\n", tasks.Select(t => t.Title + " · " + t.Detail));
+            if (ToolTipService.GetToolTip(BackgroundTaskButton) is not string shownTip || !string.Equals(shownTip, taskTip, StringComparison.Ordinal))
+                ToolTipService.SetToolTip(BackgroundTaskButton, taskTip);
+            if (!string.Equals(AutomationProperties.GetName(BackgroundTaskButton), taskText, StringComparison.Ordinal))
+                AutomationProperties.SetName(BackgroundTaskButton, taskText);
         }
         var boss = BossKey.Snapshot;
         if (boss.Connected && !_bossHandshakeLogged)
@@ -1064,8 +1081,12 @@ public sealed partial class MainWindow : Window, IStudioShellHost
             StudioMotion.ColorTo(statusBrush, statusColor, 250);
             StudioMotion.Glow(BossKeyStatusDot, statusColor, 8, boss.Connected);
         }
-        if (TopBossKeyStatusDot is not null) TopBossKeyStatusDot.Fill = BossKeyStatusDot.Fill;
-        if (ToolTipService.GetToolTip(TopBossKeyNav) is ToolTip topTip) topTip.Content = "老板键 · " + boss.Lifecycle;
+        if (TopBossKeyStatusDot is not null && !ReferenceEquals(TopBossKeyStatusDot.Fill, BossKeyStatusDot.Fill)) TopBossKeyStatusDot.Fill = BossKeyStatusDot.Fill;
+        if (ToolTipService.GetToolTip(TopBossKeyNav) is ToolTip topTip)
+        {
+            string bossTip = "老板键 · " + boss.Lifecycle;
+            if (topTip.Content is not string shown || !string.Equals(shown, bossTip, StringComparison.Ordinal)) topTip.Content = bossTip;
+        }
         if (changed) { if (task is not null) AnimateTaskPill(); else Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(TaskActivityDot).StopAnimation("Opacity"); UpdateLayout(); }
     }
     private void OnBackgroundTaskClick(object sender, RoutedEventArgs args) { if (_taskPage is not null) NavigateTo(_taskPage); }
@@ -1183,7 +1204,9 @@ public sealed partial class MainWindow : Window, IStudioShellHost
         if (sender is Page page)
         {
             page.Loaded -= OnPageFontWeightsLoaded;
+            long started = UiPerfCounters.Start();
             Settings.UiFontRuntime.ApplyWeightsToTree(page);
+            UiPerfCounters.Stop("fontWeights", started);
         }
     }
 

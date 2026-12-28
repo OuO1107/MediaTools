@@ -96,8 +96,11 @@ namespace MediaTools.Modules.Sorter
                 result.ManifestPath = manifest.ManifestPath;
                 manifest.EnsureWritable();
                 manifestCreated?.Invoke(result.ManifestPath);
+                long identifyStart = SorterPerfTrace.Start();
                 IReadOnlyList<OrientationSortPlan> plans = BuildPlans(root, options, sources, identified, reporter, isCancelled, true, trustedIdentified);
+                SorterPerfTrace.Stop("wall_identify", identifyStart);
                 result.Plans = plans;
+                long copyPhaseStart = SorterPerfTrace.Start();
                 if (options.OrientationMode == OrientationDetectionMode.Fast && !options.DeleteOriginalsAfterVerify)
                 {
                     int moveWorkers = Math.Min(Math.Clamp(options.Workers, 1, 32), 2);
@@ -111,16 +114,20 @@ namespace MediaTools.Modules.Sorter
                 }
                 else
                 {
-                    int copyWorkers = Math.Min(Math.Clamp(options.Workers, 1, 32), 4);
-                    Parallel(plans, copyWorkers, isCancelled, plan =>
+                    using var pools = new SorterCopyPools(root, options.Workers);
+                    options.Log?.Invoke($"复制分池：verify={pools.Verify.Capacity}; write={pools.Write.Capacity}; rotational={pools.Rotational}");
+                    Parallel(plans, pools.Workers, isCancelled, plan =>
                     {
                         int previous = Slot(plan);
-                        CopyPlan(plan, options, manifest, isCancelled);
+                        CopyPlan(plan, options, manifest, isCancelled, pools);
                         reporter.Advance("copy", (plan.Status == "moved" ? "移动分类：" : "处理分类：") + Path.GetFileName(plan.Source),
                             0, plans.Count, Slot(plan), previous, plan.WasCopied);
                     });
                 }
+                SorterPerfTrace.Stop("wall_copy", copyPhaseStart);
+                long verifyStart = SorterPerfTrace.Start();
                 (result.Verified, result.MissingOrBad) = Verify(plans, reporter, isCancelled);
+                SorterPerfTrace.Stop("wall_verify", verifyStart);
                 bool hasUnclassifiedVideo = plans.Any(plan =>
                     Videos.Contains(Path.GetExtension(plan.Source)) && IsReview(plan));
                 if (options.DeleteOriginalsAfterVerify && result.MissingOrBad == 0 && !hasUnclassifiedVideo)
@@ -234,12 +241,15 @@ namespace MediaTools.Modules.Sorter
             using var analyzer = new OrientationContentAnalyzer(options);
             try
             {
-                Parallel(Enumerable.Range(0, selected.Length), options.Workers, isCancelled, index =>
+                Action<int> identify = index =>
                 {
                     string source = selected[index];
                     plans[index] = MakePlan(root, source, options, pattern, inherited.GetValueOrDefault(source), analyzer, cache, isCancelled);
                     reporter.Advance("identify", "识别方向：" + Path.GetFileName(source), 0, selected.Length, Slot(plans[index]));
-                });
+                };
+                if (options.OrientationMode == OrientationDetectionMode.Accurate && identified == null)
+                    ParallelBlocking(selected.Length, options.Workers, isCancelled, identify);
+                else Parallel(Enumerable.Range(0, selected.Length), options.Workers, isCancelled, identify);
             }
             finally
             {
@@ -368,7 +378,9 @@ namespace MediaTools.Modules.Sorter
                 }
                 if (!cacheHit)
                 {
+                    long probeStart = SorterPerfTrace.Start();
                     OrientationMetadata metadata = OrientationMetadataProbe.Probe(source, options.FfprobePath, isCancelled);
+                    SorterPerfTrace.Stop("probe", probeStart);
                     plan.FfprobeProcesses = metadata.InProcess ? 0 : 1; plan.Width = metadata.Width; plan.Height = metadata.Height;
                     plan.Rotation = metadata.Rotation; plan.Error = metadata.Error;
                     plan.DisplayWidth = metadata.DisplayWidth; plan.DisplayHeight = metadata.DisplayHeight;
@@ -490,7 +502,8 @@ namespace MediaTools.Modules.Sorter
             plan.Error = error ?? "source changed before or during write; manual review required";
         }
 
-        private static void CopyPlan(OrientationSortPlan plan, OrientationSortOptions options, SortManifestSession manifest, Func<bool>? isCancelled)
+        private static void CopyPlan(OrientationSortPlan plan, OrientationSortOptions options, SortManifestSession manifest, Func<bool>? isCancelled,
+            SorterCopyPools? pools = null)
         {
             CheckCancelled(isCancelled);
             manifest.EnsureWritable();
@@ -539,38 +552,65 @@ namespace MediaTools.Modules.Sorter
                 ApplyPlannedRotation(plan, manifest, isCancelled);
                 if (IsReview(plan)) return;
             }
-            SortFileIdentity expected = SortManifestStore.ReadIdentity(plan.Source);
-            if (!Matches(plan)) { KeepForReview(plan); return; }
-            Directory.CreateDirectory(Path.GetDirectoryName(plan.Destination)!);
-            int entry = manifest.Begin("Copy", plan.Source, plan.Destination, expected.Sha256, expected.Length);
-            manifest.EnsureWritable();
-            manifest.CheckPaths(plan.Source, plan.Destination);
-            FileStream target;
-            try { target = new FileStream(plan.Destination, FileMode.CreateNew, FileAccess.Write, FileShare.Read); }
-            catch (IOException error) when (IsAlreadyExists(error))
+            OrientationFileSafety.SourcePin? pin;
+            SortFileIdentity expected;
+            using (pools?.Verify.Enter(null) ?? default)
             {
-                manifest.Mark(entry, "NotApplied");
-                ExistingCopy(plan, options, manifest, isCancelled);
-                return;
+                pin = options.DeleteOriginalsAfterVerify ? null : OrientationFileSafety.SourcePin.TryOpen(plan.Source);
+                expected = pin?.Identity ?? SortManifestStore.ReadIdentity(plan.Source);
             }
-            using (target)
+            using (pin)
             {
-                using var source = new FileStream(plan.Source, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024);
-                source.CopyTo(target, 1024 * 1024);
-                target.Flush(true);
+                if (!Matches(plan)) { KeepForReview(plan); return; }
+                Directory.CreateDirectory(Path.GetDirectoryName(plan.Destination)!);
+                int entry = manifest.Begin("Copy", plan.Source, plan.Destination, expected.Sha256, expected.Length);
+                manifest.EnsureWritable();
+                manifest.CheckPaths(plan.Source, plan.Destination);
+                SorterPool.Lease writing = pools?.Write.Enter(null) ?? default;
+                try
+                {
+                    FileStream target;
+                    try { target = new FileStream(plan.Destination, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1, FileOptions.SequentialScan); }
+                    catch (IOException error) when (IsAlreadyExists(error))
+                    {
+                        writing.Dispose();
+                        writing = default;
+                        pin?.Dispose();
+                        manifest.Mark(entry, "NotApplied");
+                        ExistingCopy(plan, options, manifest, isCancelled);
+                        return;
+                    }
+                    using (target)
+                    {
+                        long copyStart = SorterPerfTrace.Start();
+                        if (expected.Length > 0) target.SetLength(expected.Length);
+                        if (pin != null) pin.CopyTo(target);
+                        else
+                        {
+                            using var source = new FileStream(plan.Source, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
+                            source.CopyTo(target, 1024 * 1024);
+                        }
+                        if (target.Length != target.Position) target.SetLength(target.Position);
+                        target.Flush(true);
+                        SorterPerfTrace.Stop("copy_write", copyStart);
+                    }
+                }
+                finally { writing.Dispose(); }
+                File.SetLastWriteTimeUtc(plan.Destination, File.GetLastWriteTimeUtc(plan.Source));
+                File.SetLastAccessTimeUtc(plan.Destination, File.GetLastAccessTimeUtc(plan.Source));
+                File.SetAttributes(plan.Destination, File.GetAttributes(plan.Source));
+                SortFileIdentity copied;
+                using (pools?.Verify.Enter(null) ?? default) copied = SortManifestStore.ReadIdentity(plan.Destination);
+                if (copied != expected)
+                {
+                    plan.Status = "copy_verification_failed"; plan.Error = "分类副本 SHA256 核验失败，保留 Pending，原件不动";
+                    throw new IOException(plan.Error);
+                }
+                manifest.Mark(entry, "Applied");
+                plan.Status = "copied"; plan.WasCopied = true;
+                if (!Matches(plan)) { KeepForReview(plan); return; }
+                if (!options.DeleteOriginalsAfterVerify) Archive(plan, manifest, isCancelled, expected, pin, pools);
             }
-            File.SetLastWriteTimeUtc(plan.Destination, File.GetLastWriteTimeUtc(plan.Source));
-            File.SetLastAccessTimeUtc(plan.Destination, File.GetLastAccessTimeUtc(plan.Source));
-            File.SetAttributes(plan.Destination, File.GetAttributes(plan.Source));
-            if (SortManifestStore.ReadIdentity(plan.Destination) != expected)
-            {
-                plan.Status = "copy_verification_failed"; plan.Error = "分类副本 SHA256 核验失败，保留 Pending，原件不动";
-                throw new IOException(plan.Error);
-            }
-            manifest.Mark(entry, "Applied");
-            plan.Status = "copied"; plan.WasCopied = true;
-            if (!Matches(plan)) { KeepForReview(plan); return; }
-            if (!options.DeleteOriginalsAfterVerify) Archive(plan, manifest, isCancelled, expected);
         }
 
         private static void ApplyPlannedRotation(OrientationSortPlan plan, SortManifestSession manifest, Func<bool>? isCancelled)
@@ -650,7 +690,7 @@ namespace MediaTools.Modules.Sorter
         }
 
         private static bool Archive(OrientationSortPlan plan, SortManifestSession manifest, Func<bool>? isCancelled,
-            SortFileIdentity? verifiedExpected = null)
+            SortFileIdentity? verifiedExpected = null, OrientationFileSafety.SourcePin? pin = null, SorterCopyPools? pools = null)
         {
             if (IsReview(plan) || plan.ArchiveDestination == null) return false;
             CheckCancelled(isCancelled);
@@ -684,7 +724,10 @@ namespace MediaTools.Modules.Sorter
             {
                 if (!Matches(plan)) throw new IOException("归置前原件状态改变");
                 manifest.EnsureWritable(); manifest.CheckPaths(plan.Source, plan.Destination);
-                manifest.CommitRemoval(entry, () => OrientationFileSafety.VerifiedRemove(manifest.Root, plan.Source, plan.ArchiveDestination, expected, true));
+                OrientationFileSafety.PreparedRemoval removal;
+                using (pools?.Verify.Enter(null) ?? default)
+                    removal = OrientationFileSafety.PrepareRemoval(manifest.Root, plan.Source, plan.ArchiveDestination, expected, true, pin: pin);
+                using (removal) manifest.CommitRemoval(entry, removal.Commit);
             }
             catch (Exception error)
             {
@@ -911,6 +954,40 @@ namespace MediaTools.Modules.Sorter
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
                 throw;
             }
+        }
+
+        // 准确模式的识别线程大多在等待外部解码进程，用独立线程立即铺开，避免线程池逐步扩容拖慢合批。
+        private static void ParallelBlocking(int count, int workers, Func<bool>? isCancelled, Action<int> action)
+        {
+            int threads = Math.Min(count, Math.Clamp(workers, 1, 32));
+            if (threads <= 1) { Parallel(Enumerable.Range(0, count), 1, isCancelled, action); return; }
+            int next = -1;
+            int stopped = 0;
+            var failures = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+            var tasks = new Task[threads];
+            for (int worker = 0; worker < threads; worker++)
+            {
+                tasks[worker] = Task.Factory.StartNew(() =>
+                {
+                    while (System.Threading.Volatile.Read(ref stopped) == 0)
+                    {
+                        int index = System.Threading.Interlocked.Increment(ref next);
+                        if (index >= count) return;
+                        try { CheckCancelled(isCancelled); action(index); }
+                        catch (Exception error)
+                        {
+                            System.Threading.Interlocked.Exchange(ref stopped, 1);
+                            failures.Enqueue(error);
+                            return;
+                        }
+                    }
+                }, System.Threading.CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            }
+            Task.WaitAll(tasks);
+            if (failures.IsEmpty) return;
+            Exception[] errors = failures.ToArray();
+            Exception failure = errors.FirstOrDefault(item => item is not OperationCanceledException) ?? errors[0];
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         }
 
         private sealed class Reporter

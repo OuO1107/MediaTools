@@ -46,6 +46,7 @@ internal static class StudioInteractionMotion
             ? Microsoft.UI.Xaml.Controls.TextBlock.ForegroundProperty
             : Microsoft.UI.Xaml.Controls.ContentPresenter.ForegroundProperty;
         var previous = element.GetValue(property) as SolidColorBrush;
+        if (previous is not null && ReferenceEquals(previous, target) && !ForegroundAnimations.TryGetValue(element, out _)) return;
         var currentColor = previous?.Color;
         if (ForegroundAnimations.TryGetValue(element, out var running))
         {
@@ -92,6 +93,7 @@ internal static class StudioInteractionMotion
     {
         internal void Move(CompositionObject target, string property, Vector3 value)
         {
+            UiPerfCounters.Count("spring");
             var spring = target.Compositor.CreateSpringVector3Animation();
             spring.DampingRatio = DampingRatio;
             spring.Period = Period;
@@ -101,6 +103,7 @@ internal static class StudioInteractionMotion
 
         internal void Move(CompositionObject target, string property, Vector2 value)
         {
+            UiPerfCounters.Count("spring");
             var spring = target.Compositor.CreateSpringVector2Animation();
             spring.DampingRatio = DampingRatio;
             spring.Period = Period;
@@ -110,6 +113,7 @@ internal static class StudioInteractionMotion
 
         internal void Move(CompositionObject target, string property, float value)
         {
+            UiPerfCounters.Count("spring");
             var spring = target.Compositor.CreateSpringScalarAnimation();
             spring.DampingRatio = DampingRatio;
             spring.Period = Period;

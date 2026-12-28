@@ -62,6 +62,7 @@ public sealed partial class MainWindow
         public required Action<bool> Paint { get; init; }
         public required Action<bool> ApplyPressVisual { get; init; }
         public Border? HitArea { get; set; }
+        public double HitAreaWidth { get; set; }
         public bool PointerPressed { get; set; }
         public bool KeyboardPressed { get; set; }
     }
@@ -127,7 +128,9 @@ public sealed partial class MainWindow
         page.Loaded -= OnPageVisualsLoaded;
         if (_loaded) AnimatePageTransition(page, _navigationDirection);
         if (!_revealedPages.Add(page.GetType())) return;
+        long wireStarted = UiPerfCounters.Start();
         StudioMotion.Wire(page);
+        UiPerfCounters.Stop("wire", wireStarted);
         if (page is IStudioRevealable revealable) revealable.Reveal();
         else
         {
@@ -394,9 +397,12 @@ public sealed partial class MainWindow
                 // 顶栏项不接收指针命中，模板 Pressed 态不会触发，按压底色在这里与侧栏一样显式给出。
                 EnsureTopNavHitArea(createdSlot);
                 if (createdSlot.HitArea is Border surface)
+                {
+                    if (pressed) SyncTopNavHitArea(createdSlot);
                     surface.Background = pressed
                         ? StudioMotion.Brush(button, "StudioTopBarCapsulePressedOverlayBrush")
                         : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                }
                 StudioMotion.AnimatePressMotion(pressHost, StudioInteractionMotion.ButtonScale, pressed,
                     snap: !pressed && !releasing);
             }
@@ -659,6 +665,14 @@ public sealed partial class MainWindow
         slot.HitArea = FindVisualChildByName<Border>(slot.Button, "HitArea");
     }
 
+    // 按压底色只在按下时可见，宽度推迟到按下时再同步，悬停与切页不再触发布局。
+    private static void SyncTopNavHitArea(TopNavSlotVisual slot)
+    {
+        if (slot.HitArea is null || slot.HitAreaWidth <= 0 || !(Math.Abs(slot.HitArea.Width - slot.HitAreaWidth) > .25)) return;
+        UiPerfCounters.Count("hitAreaWidth");
+        slot.HitArea.Width = slot.HitAreaWidth;
+    }
+
     internal void SetTopNavHoveredForTest(int index)
     {
         if (_topNavDock is null) return;
@@ -821,11 +835,13 @@ public sealed partial class MainWindow
     private void ApplyTopNavDockTarget(bool animate)
     {
         if (_topNavDock is null || _topNavCompositor is null) return;
+        long started = UiPerfCounters.Start();
         var target = _topNavDock.ComputeTarget(_topNavActiveIndex, _topNavHoveredIndex);
         _topNavLastState = target;
         TopNavDockTargetState? from = _topNavPose;
         bool move = animate && StudioMotion.Enabled && from is not null;
         PaintTopNavDock(target, move ? from : null);
+        UiPerfCounters.Stop("dockPaint", started);
     }
 
     /// <summary>
@@ -839,10 +855,10 @@ public sealed partial class MainWindow
         float hostPad = (float)TopNavDockLayout.HostSafetyMargin;
         float pillOriginX = hostPad + (float)(TopNavDockLayout.CapsuleHorizontalPadding / 2);
 
-        void Translate(Microsoft.UI.Composition.Visual visual, float x)
+        void Translate(Microsoft.UI.Composition.Visual visual, float x, float previous)
         {
             var value = new Vector3(x, 0, 0);
-            if (from is not null) spring.Move(visual, "Translation", value);
+            if (from is not null) { if (x != previous) spring.Move(visual, "Translation", value); }
             else
             {
                 visual.StopAnimation("Translation");
@@ -850,12 +866,13 @@ public sealed partial class MainWindow
             }
         }
 
-        void Place(Microsoft.UI.Composition.CompositionRoundedRectangleGeometry geometry, Vector2 offset, Vector2 size, bool animate)
+        void Place(Microsoft.UI.Composition.CompositionRoundedRectangleGeometry geometry, Vector2 offset, Vector2 size, bool animate,
+            Vector2 previousOffset, Vector2 previousSize)
         {
             if (animate)
             {
-                spring.Move(geometry, "Offset", offset);
-                spring.Move(geometry, "Size", size);
+                if (offset != previousOffset) spring.Move(geometry, "Offset", offset);
+                if (size != previousSize) spring.Move(geometry, "Size", size);
                 return;
             }
             geometry.StopAnimation("Offset");
@@ -867,38 +884,44 @@ public sealed partial class MainWindow
         if (_capsuleBgVisual is { } background)
         {
             var scale = new Vector3((float)state.CapsuleScaleX, 1, 1);
-            if (from is not null) spring.Move(background, "Scale", scale);
+            if (from is not null) { if ((float)from.CapsuleScaleX != scale.X) spring.Move(background, "Scale", scale); }
             else { background.StopAnimation("Scale"); background.Scale = scale; }
         }
         if (_capsuleOutlineGeometry is { } outline)
+        {
+            TopNavDockTargetState prior = from ?? state;
             Place(outline, new(hostPad + (float)state.CapsuleLeft + .5f, .5f),
-                new(MathF.Max(1, (float)state.CapsuleWidth - 1), 39), from is not null);
+                new(MathF.Max(1, (float)state.CapsuleWidth - 1), 39), from is not null,
+                new(hostPad + (float)prior.CapsuleLeft + .5f, .5f), new(MathF.Max(1, (float)prior.CapsuleWidth - 1), 39));
+        }
 
         void PaintPill(Microsoft.UI.Composition.ShapeVisual? visual,
             Microsoft.UI.Composition.CompositionRoundedRectangleGeometry? geometry,
-            double x, double width, double opacity, double previousOpacity, float inset, float height)
+            double x, double width, double opacity, double previousOpacity, float inset, float height,
+            double previousX, double previousWidth)
         {
             if (visual is null || geometry is null) return;
-            if (from is not null) spring.Move(visual, "Opacity", (float)opacity);
+            if (from is not null) { if ((float)opacity != (float)previousOpacity) spring.Move(visual, "Opacity", (float)opacity); }
             else { visual.StopAnimation("Opacity"); visual.Opacity = (float)opacity; }
             if (opacity <= 0) return;
             Place(geometry, new(pillOriginX + (float)x + inset, 2 + inset),
-                new(MathF.Max(1, (float)width - 2 * inset), height), from is not null && previousOpacity > 0);
+                new(MathF.Max(1, (float)width - 2 * inset), height), from is not null && previousOpacity > 0,
+                new(pillOriginX + (float)previousX + inset, 2 + inset), new(MathF.Max(1, (float)previousWidth - 2 * inset), height));
         }
 
         PaintPill(_activePillVisual, _activePillGeometry, state.ActivePillX, state.ActivePillWidth,
-            state.ActivePillOpacity, from?.ActivePillOpacity ?? 0, .5f, 31);
+            state.ActivePillOpacity, from?.ActivePillOpacity ?? 0, .5f, 31, from?.ActivePillX ?? 0, from?.ActivePillWidth ?? 0);
         PaintPill(_hoverPillVisual, _hoverPillGeometry, state.HoverPillX, state.HoverPillWidth,
-            state.HoverPillOpacity, from?.HoverPillOpacity ?? 0, 0, 32);
+            state.HoverPillOpacity, from?.HoverPillOpacity ?? 0, 0, 32, from?.HoverPillX ?? 0, from?.HoverPillWidth ?? 0);
 
         for (int i = 0; i < _topNavSlots.Length; i++)
         {
             TopNavSlotVisual slot = _topNavSlots[i];
             EnsureTopNavHitArea(slot);
-            if (slot.HitArea is not null && Math.Abs(slot.HitArea.Width - state.ItemWidths[i]) > .25)
-                slot.HitArea.Width = state.ItemWidths[i];
-            Translate(slot.ButtonVisual, (float)state.ItemOffsets[i]);
-            Translate(slot.LabelTextVisual, (float)state.LabelTranslateXs[i]);
+            slot.HitAreaWidth = state.ItemWidths[i];
+            if (slot.PointerPressed || slot.KeyboardPressed) SyncTopNavHitArea(slot);
+            Translate(slot.ButtonVisual, (float)state.ItemOffsets[i], (float)(from?.ItemOffsets[i] ?? 0));
+            Translate(slot.LabelTextVisual, (float)state.LabelTranslateXs[i], (float)(from?.LabelTranslateXs[i] ?? 0));
 
             float inset = (float)state.LabelClipRightInsets[i];
             float opacity = (float)state.LabelOpacities[i];
@@ -910,7 +933,7 @@ public sealed partial class MainWindow
                 slot.LabelTextVisual.Opacity = opacity;
                 continue;
             }
-            spring.Move(slot.LabelClip, "RightInset", inset);
+            if (inset != (float)from.LabelClipRightInsets[i]) spring.Move(slot.LabelClip, "RightInset", inset);
             if (from.LabelOpacities[i] == state.LabelOpacities[i]) continue;
             // 显字沿用 LabelRevealStart/End 的延后比例，收字立即淡出，避免文字越过尚未展开的胶囊。
             var compositor = slot.LabelTextVisual.Compositor;
@@ -1026,7 +1049,11 @@ public sealed partial class MainWindow
         double w = element.ActualWidth;
         double h = element.ActualHeight;
         if (w > 0 && h > 0)
-            element.Clip = new RectangleGeometry { Rect = new Rect(0, 0, w, h) };
+        {
+            var rect = new Rect(0, 0, w, h);
+            if (element.Clip is not RectangleGeometry existing || existing.Rect != rect || existing.Transform is not null)
+                element.Clip = new RectangleGeometry { Rect = rect };
+        }
         var visual = ElementCompositionPreview.GetElementVisual(element);
         visual.Clip ??= visual.Compositor.CreateInsetClip(0f, 0f, 0f, 0f);
     }
@@ -1186,15 +1213,29 @@ internal static class StudioMotion
     {
         string name = StudioAccessibility.HighContrast ? "HighContrast" : theme == ElementTheme.Light ? "Light" : "Default";
         var merged = Application.Current.Resources.MergedDictionaries;
+        int mergedCount = merged.Count;
+        if (_brushCacheMerged != mergedCount)
+        {
+            if (_brushCacheMerged < 0) AccentResources.ResourcesChanged += (_, _) => BrushCache.Clear();
+            BrushCache.Clear();
+            _brushCacheMerged = mergedCount;
+        }
+        if (BrushCache.TryGetValue((name, key), out Brush? cached)) return cached;
         // XAML MergedDictionaries 采用“后合并优先覆盖先合并”，必须倒序查找以免命中 XamlControlsResources 默认旧值。
-        for (int i = merged.Count - 1; i >= 0; i--)
+        for (int i = mergedCount - 1; i >= 0; i--)
         {
             var dictionary = merged[i];
             if (dictionary.ThemeDictionaries.TryGetValue(name, out var value) && value is ResourceDictionary themed && themed.TryGetValue(key, out var item) && item is Brush brush)
+            {
+                if (name != "HighContrast") BrushCache[(name, key)] = brush;
                 return brush;
+            }
         }
         return (Brush)Application.Current.Resources[key];
     }
+
+    private static readonly Dictionary<(string Theme, string Key), Brush> BrushCache = new();
+    private static int _brushCacheMerged = -1;
 
     internal static void SpringTranslate(FrameworkElement element, Vector3 target, bool animate = true, float dampingRatio = 0.72f, float periodMs = 42f)
     {
@@ -1530,18 +1571,45 @@ internal static class StudioMotion
         animation.Duration = TimeSpan.FromMilliseconds(duration); visual.StartAnimation("Translation", animation);
     }
 
+    private sealed class TintTarget { public global::Windows.UI.Color Color; }
+    private static readonly ConditionalWeakTable<SolidColorBrush, TintTarget> TintedBrushes = new();
+
     internal static void TintShapes(DependencyObject? root, Brush target, int duration)
     {
-        if (root is null) return;
-        if (root is Shape shape && !shape.Name.EndsWith("StatusDot", StringComparison.Ordinal) && target is SolidColorBrush color)
+        if (root is null || target is not SolidColorBrush color) return;
+        SolidColorBrush? shared = null;
+        global::Windows.UI.Color sharedStart = default;
+        TintShapes(root, color, duration, ref shared, ref sharedStart);
+    }
+
+    // 同一图标内起点颜色相同的线条共用一支画刷和一段过渡，视觉结果与逐条过渡一致。
+    private static void TintShapes(DependencyObject root, SolidColorBrush color, int duration,
+        ref SolidColorBrush? shared, ref global::Windows.UI.Color sharedStart)
+    {
+        if (root is Shape shape)
         {
+            if (shape.Name.EndsWith("StatusDot", StringComparison.Ordinal)) return;
             var current = shape.Stroke as SolidColorBrush;
-            var brush = new SolidColorBrush(current?.Color ?? color.Color) { Opacity = color.Opacity };
-            shape.Stroke = brush;
-            if (Enabled) ColorTo(brush, color.Color, duration);
-            else brush.Color = color.Color;
+            if (current is not null && current.Opacity == color.Opacity
+                && TintedBrushes.TryGetValue(current, out TintTarget? tinted) && tinted.Color == color.Color
+                && (duration > 0 || current.Color == color.Color))
+                return;
+            global::Windows.UI.Color start = current?.Color ?? color.Color;
+            if (shared is null || sharedStart != start)
+            {
+                shared = new SolidColorBrush(start) { Opacity = color.Opacity };
+                sharedStart = start;
+                TintedBrushes.Add(shared, new TintTarget { Color = color.Color });
+                UiPerfCounters.Count("tintShape");
+                if (duration <= 0 || !Enabled || start == color.Color) shared.Color = color.Color;
+                else ColorTo(shared, color.Color, duration);
+            }
+            shape.Stroke = shared;
+            return;
         }
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) TintShapes(VisualTreeHelper.GetChild(root, i), target, duration);
+        if (root is TextBlock) return;
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++) TintShapes(VisualTreeHelper.GetChild(root, i), color, duration, ref shared, ref sharedStart);
     }
 
     internal static void Wire(DependencyObject root)

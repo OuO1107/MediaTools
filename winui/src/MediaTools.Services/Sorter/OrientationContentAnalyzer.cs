@@ -20,7 +20,7 @@ namespace MediaTools.Modules.Sorter
     internal sealed record OrientationContentResult(bool? Sideways, int Rotation, double Score, string Error,
         int FramesUsed = 0, bool ThreeFramesAgree = false);
 
-    internal sealed class OrientationContentAnalyzer : IDisposable
+    internal sealed partial class OrientationContentAnalyzer : IDisposable
     {
         private const int FrameBytes = 3 * 384 * 384;
         private const int MaxInferenceBatch = 8;
@@ -61,6 +61,8 @@ namespace MediaTools.Modules.Sorter
         private readonly OrientationSortOptions _options;
         private int _inferenceBatchSize;
         private readonly SemaphoreSlim _extractThrottle;
+        private readonly int _decodeWorkers;
+        private readonly SorterPool _inferencePool = new(1);
         private readonly object _gate = new();
         private readonly object _pendingGate = new();
         private readonly Queue<PendingInference> _pending = new();
@@ -83,6 +85,7 @@ namespace MediaTools.Modules.Sorter
             int workers = Math.Clamp(options.Workers, 1, 32);
             // 实测 16 路内并发抽帧甜点在 4..16，避免用户配 32 时在机械盘上寻道踩踏与线程争抢。
             int decodeWorkers = Math.Min(workers, Math.Clamp(Environment.ProcessorCount, 4, 16));
+            _decodeWorkers = decodeWorkers;
             _extractThrottle = new SemaphoreSlim(decodeWorkers, decodeWorkers);
             _inferenceBatchSize = Math.Clamp(workers, 1, MaxInferenceBatch);
         }
@@ -103,6 +106,9 @@ namespace MediaTools.Modules.Sorter
             try
             {
                 if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+                byte[]? prefetched = null;
+                if (!_preflightReady && double.IsFinite(durationSeconds) && durationSeconds > 0)
+                    prefetched = PrefetchDuringPreflight(path, durationSeconds, SelectDecoderThreads(widthHint, heightHint), isCancelled);
                 EnsurePreflight();
                 if (_preflightError.Length > 0)
                 {
@@ -115,7 +121,7 @@ namespace MediaTools.Modules.Sorter
                 if (!double.IsFinite(durationSeconds) || durationSeconds <= 0)
                     return Unavailable("视频时长不可用，无法定位抽帧；请检查媒资容器和解码工具配置。");
                 int decoderThreads = SelectDecoderThreads(widthHint, heightHint);
-                OrientationPrediction first = PredictFrame(path, durationSeconds, 0.5, decoderThreads, isCancelled, ref framesUsed);
+                OrientationPrediction first = PredictFrame(path, durationSeconds, 0.5, decoderThreads, isCancelled, ref framesUsed, prefetched);
                 bool firstSideways = first.Decision == OrientationDecision.Vertical;
                 bool conflictsMetadata = expectedRawSideways.HasValue
                     && first.Decision is OrientationDecision.Horizontal or OrientationDecision.Vertical
@@ -166,13 +172,17 @@ namespace MediaTools.Modules.Sorter
                 try
                 {
                     string modelPath = ModelPath();
+                    long sessionStart = SorterPerfTrace.Start();
                     var (classifier, sharedLease, reused) = AcquireClassifier(modelPath, _options.EnableDirectMl, _options.Log, out bool owns);
+                    SorterPerfTrace.Stop("onnx_session", sessionStart);
                     _classifier = classifier;
                     _sharedLease = sharedLease;
                     _ownsClassifier = owns;
                     // 实测 DirectML 动态批处理（EnableMemoryPattern=false）batch=2..8 反而比 batch=1 慢 1.6x–4.4x，
                     // 因此 DirectML 下固定单帧 batch=1（12.75ms/帧）；仅 CPU 回退启用小批合并。
                     _inferenceBatchSize = _classifier.UsedDirectMl ? 1 : Math.Clamp(workers, 1, MaxInferenceBatch);
+                    ConfigureHardwareDecode();
+                    _options.Log?.Invoke($"识别分池：decode={_decodeWorkers}; hw_decode={_hardwarePool?.Capacity ?? 0}; hw_batch={(_hardwarePool is null ? 0 : HardwareBatchSize)}; infer={_inferencePool.Capacity}");
 #if MEDIATOOLS_BUNDLED_MEDIA
                     int decoderThreads = Math.Clamp(Environment.ProcessorCount / workers, 1, 4);
                     if (FastKeyframeExtractor.LocateRuntime() is not null && InProcessMediaProbe.IsAvailable)
@@ -198,6 +208,7 @@ namespace MediaTools.Modules.Sorter
                 {
                     _preflightError = MediaTools.Core.AppPaths.IsTestIsolationEnabled ? error.GetBaseException().Message : error.Message;
                 }
+                _preflightReady = true;
             }
         }
 
@@ -269,10 +280,31 @@ namespace MediaTools.Modules.Sorter
             return Math.Clamp(isLarge ? 4 : 2, 1, Environment.ProcessorCount);
         }
 
-        private OrientationPrediction PredictFrame(string path, double duration, double fraction, int decoderThreads,
-            Func<bool>? isCancelled, ref int framesUsed)
+        private volatile bool _preflightReady;
+        private Task? _preflightTask;
+
+        // 首批抽帧与 ONNX 会话创建并行；会话创建未成功时丢弃预取帧，结果仍按原有顺序判定。
+        private byte[]? PrefetchDuringPreflight(string path, double duration, int decoderThreads, Func<bool>? isCancelled)
         {
-            byte[] rgb = ExtractFrame(path, duration, fraction, decoderThreads, isCancelled);
+#if MEDIATOOLS_BUNDLED_MEDIA
+            return null;
+#else
+            Task preflight;
+            lock (_preflightStartGate) preflight = _preflightTask ??= Task.Factory.StartNew(EnsurePreflight,
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            if (preflight.IsCompleted) return null;
+            try { return ReadFrame(path, duration * 0.5, decoderThreads, isCancelled); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { return null; }
+#endif
+        }
+
+        private readonly object _preflightStartGate = new();
+
+        private OrientationPrediction PredictFrame(string path, double duration, double fraction, int decoderThreads,
+            Func<bool>? isCancelled, ref int framesUsed, byte[]? prefetched = null)
+        {
+            byte[] rgb = prefetched ?? ExtractFrame(path, duration, fraction, decoderThreads, isCancelled);
             framesUsed++; // 只统计实际取到的完整帧；后续投票失败也保留已完成的抽帧数。
             float[] normalized = NormalizeRgb(rgb);
             if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
@@ -289,7 +321,8 @@ namespace MediaTools.Modules.Sorter
                     PredictFrame(path, duration, 0.8, decoderThreads, isCancelled, ref framesUsed));
             }
 #endif
-            if (TryReadTwoFrames(path, duration * 0.2, duration * 0.8, decoderThreads, isCancelled, out byte[] pairRgb))
+            if ((UseHardware(path) && TryReadHardwarePair(path, duration * 0.2, duration * 0.8, isCancelled, out byte[] pairRgb))
+                || TryReadTwoFrames(path, duration * 0.2, duration * 0.8, decoderThreads, isCancelled, out pairRgb))
             {
                 framesUsed += 2;
                 float[] normA = NormalizeRgb(pairRgb.AsSpan(0, FrameBytes));
@@ -304,14 +337,38 @@ namespace MediaTools.Modules.Sorter
                 PredictFrame(path, duration, 0.8, decoderThreads, isCancelled, ref framesUsed));
         }
 
-        private static float[] NormalizeRgb(ReadOnlySpan<byte> rgb)
+        private static readonly float[] NormalizeTable = BuildNormalizeTable();
+
+        private static float[] BuildNormalizeTable()
         {
-            var normalized = new float[rgb.Length];
             float[] means = { 0.485f, 0.456f, 0.406f };
             float[] deviations = { 0.229f, 0.224f, 0.225f };
-            for (int pixel = 0; pixel < 384 * 384; pixel++)
-                for (int channel = 0; channel < 3; channel++)
-                    normalized[channel * 384 * 384 + pixel] = (rgb[pixel * 3 + channel] / 255f - means[channel]) / deviations[channel];
+            var table = new float[3 * 256];
+            for (int channel = 0; channel < 3; channel++)
+                for (int value = 0; value < 256; value++)
+                    table[channel * 256 + value] = ((byte)value / 255f - means[channel]) / deviations[channel];
+            return table;
+        }
+
+        private static float[] NormalizeRgb(ReadOnlySpan<byte> rgb)
+        {
+            long normalizeStart = SorterPerfTrace.Start();
+            const int plane = 384 * 384;
+            var normalized = new float[rgb.Length];
+            ReadOnlySpan<float> red = NormalizeTable.AsSpan(0, 256);
+            ReadOnlySpan<float> green = NormalizeTable.AsSpan(256, 256);
+            ReadOnlySpan<float> blue = NormalizeTable.AsSpan(512, 256);
+            Span<float> r = normalized.AsSpan(0, plane);
+            Span<float> g = normalized.AsSpan(plane, plane);
+            Span<float> b = normalized.AsSpan(2 * plane, plane);
+            rgb = rgb.Slice(0, plane * 3);
+            for (int pixel = 0, offset = 0; pixel < plane; pixel++, offset += 3)
+            {
+                r[pixel] = red[rgb[offset]];
+                g[pixel] = green[rgb[offset + 1]];
+                b[pixel] = blue[rgb[offset + 2]];
+            }
+            SorterPerfTrace.Stop("normalize", normalizeStart);
             return normalized;
         }
 
@@ -321,7 +378,15 @@ namespace MediaTools.Modules.Sorter
             lock (_gate) classifier = _classifier;
             if (classifier is null)
                 throw new InvalidOperationException(_preflightError.Length > 0 ? _preflightError : "方向识别会话尚未就绪。");
-            if (_inferenceBatchSize <= 1) return classifier.Predict(normalized);
+            if (_inferenceBatchSize <= 1)
+            {
+                long waitStart = SorterPerfTrace.Start();
+                using (_inferencePool.Enter(isCancelled))
+                {
+                    SorterPerfTrace.Stop("infer_wait", waitStart);
+                    return classifier.Predict(normalized);
+                }
+            }
             var pending = new PendingInference(normalized);
             lock (_pendingGate)
             {
@@ -564,13 +629,19 @@ namespace MediaTools.Modules.Sorter
         private byte[] ReadFrame(string path, double seconds, int decoderThreads, Func<bool>? isCancelled)
         {
             if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+            // 支持的 4:2:0 编码优先合批走 D3D11 硬解；不支持的编码、关闭 GPU 加速或硬解未出帧时走下方软件解码。
+            if (UseHardware(path) && TryReadHardwareFrame(path, seconds, isCancelled, out byte[] hardware)) return hardware;
+            Interlocked.Increment(ref _softwareFrames);
+            long waitStart = SorterPerfTrace.Start();
             while (!_extractThrottle.Wait(50))
                 if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+            SorterPerfTrace.Stop("decode_wait", waitStart);
+            long decodeStart = SorterPerfTrace.Start();
             try
             {
                 // 快路：-noaccurate_seek + -thread_type slice + 输入端 -threads + -fps_mode passthrough，
                 // 避免默认 CFR dup 触发多解下一关键帧及帧级线程排队。12.32GB 10bit 4:2:2 真片实测 4K 1025->346ms、1080p 241->122ms。
-                // 不启用 -discard nokey（实测反慢 +56..+339ms），也不盲开硬解（RTX 3060 无 10bit 4:2:2 硬解，d3d11va 静默回退反慢 3–4x）。
+                // 不启用 -discard nokey（实测反慢 +56..+339ms）。
                 if (TryReadFrameCore(path, seconds, fastFlags: true, decoderThreads, isCancelled, out byte[] rgb, out _))
                     return rgb;
                 // 若极端编码/旧版 FFmpeg（<5.1 无 -fps_mode）未取到帧，自动回退原有安全参数，不降低兼容性。
@@ -580,6 +651,7 @@ namespace MediaTools.Modules.Sorter
             }
             finally
             {
+                SorterPerfTrace.Stop("decode", decodeStart);
                 _extractThrottle.Release();
             }
         }
@@ -589,8 +661,11 @@ namespace MediaTools.Modules.Sorter
         {
             pairRgb = new byte[FrameBytes * 2];
             if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+            long waitStart = SorterPerfTrace.Start();
             while (!_extractThrottle.Wait(50))
                 if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
+            SorterPerfTrace.Stop("decode_wait", waitStart);
+            long decodeStart = SorterPerfTrace.Start();
             try
             {
                 var start = new ProcessStartInfo(_options.FfmpegPath)
@@ -643,7 +718,7 @@ namespace MediaTools.Modules.Sorter
                     ObserveQuietly(output);
                     return false;
                 }
-                try { output.GetAwaiter().GetResult(); return true; }
+                try { output.GetAwaiter().GetResult(); Interlocked.Add(ref _softwareFrames, 2); return true; }
                 catch (EndOfStreamException) { return false; }
             }
             catch (OperationCanceledException) { throw; }
@@ -653,6 +728,7 @@ namespace MediaTools.Modules.Sorter
             }
             finally
             {
+                SorterPerfTrace.Stop("decode_pair", decodeStart);
                 _extractThrottle.Release();
             }
         }
@@ -734,6 +810,9 @@ namespace MediaTools.Modules.Sorter
 
         public void Dispose()
         {
+            Task? preflight;
+            lock (_preflightStartGate) preflight = _preflightTask;
+            preflight?.Wait();
             Thread? inferenceThread;
             lock (_pendingGate)
             {
@@ -750,6 +829,8 @@ namespace MediaTools.Modules.Sorter
             lock (_gate)
             {
                 _options.Log?.Invoke($"方向识别会话统计：mode={(_inferenceBatchSize == 1 ? "single-session-b1" : "single-session-batch")}; batches={_batchesRun}; max_batch={_maxBatchSeen}");
+                if (_hardwareFrames + _softwareFrames > 0)
+                    _options.Log?.Invoke($"抽帧解码统计：d3d11va={_hardwareFrames}; software={_softwareFrames}");
                 classifier = _classifier;
                 sharedLease = _sharedLease;
                 ownsClassifier = _ownsClassifier;
@@ -760,6 +841,8 @@ namespace MediaTools.Modules.Sorter
             if (ownsClassifier) classifier?.Dispose();
             else ReleaseSharedLease(sharedLease);
             _extractThrottle.Dispose();
+            _hardwarePool?.Dispose();
+            _inferencePool.Dispose();
         }
     }
 }

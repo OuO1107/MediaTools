@@ -42,7 +42,13 @@ public sealed class StudioSelectionGroup : UserControl
             _observed.Clear();
             _selected = null;
         };
-        LayoutUpdated += (_, _) => { if (IsLoaded) Update(); };
+        LayoutUpdated += (_, _) =>
+        {
+            if (!IsLoaded) return;
+            long started = UiPerfCounters.Start();
+            Update();
+            UiPerfCounters.Stop("selectionGroup", started);
+        };
         ActualThemeChanged += (_, _) =>
         {
             ApplyBrushes();
@@ -65,6 +71,25 @@ public sealed class StudioSelectionGroup : UserControl
     public string SelectedForegroundResource { get; set; } = "StudioTextPrimaryBrush";
     public bool OutlineOnly { get; set; }
     public double PillHeight { get; set; } = double.NaN;
+
+    // 直接由选项组成的容器在子项未变时复用上次结果；嵌套结构仍逐次遍历。
+    private bool SameChoices(UIElement choices)
+    {
+        if (choices is RadioButtons group)
+        {
+            var items = group.Items;
+            if (items.Count != _choices.Count) return false;
+            for (int i = 0; i < _choices.Count; i++)
+                if (!ReferenceEquals(items[i], _choices[i])) return false;
+            return true;
+        }
+        if (choices is not Panel panel) return false;
+        var children = panel.Children;
+        if (children.Count != _choices.Count) return false;
+        for (int i = 0; i < _choices.Count; i++)
+            if (!ReferenceEquals(children[i], _choices[i])) return false;
+        return true;
+    }
 
     private void Collect(DependencyObject root)
     {
@@ -108,15 +133,18 @@ public sealed class StudioSelectionGroup : UserControl
 
     private void Update()
     {
-        if (!IsLoaded || Choices is null) return;
-        _choices.Clear();
-        Collect(Choices);
-        _observed.RemoveWhere(item =>
+        if (!IsLoaded || Choices is not { } choices) return;
+        if (_observed.Count == 0 || !SameChoices(choices))
         {
-            if (_choices.Contains(item)) return false;
-            Observe(item, false);
-            return true;
-        });
+            _choices.Clear();
+            Collect(choices);
+            _observed.RemoveWhere(item =>
+            {
+                if (_choices.Contains(item)) return false;
+                Observe(item, false);
+                return true;
+            });
+        }
         ToggleButton? selected = null;
         foreach (var item in _choices)
         {

@@ -66,7 +66,7 @@
     <Grid x:Name="OperationStatusRow" Grid.Row="2" ColumnSpacing="12" Margin="28,0,28,12">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
       <StackPanel Spacing="6" VerticalAlignment="Center">
-        <TextBlock x:Name="StatusText" Text="就绪" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="SorterStatus" />
+        <TextBlock x:Name="StatusText" Text="就绪" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="SorterStatus" />
         <ProgressBar x:Name="OperationProgress" Height="4" MinHeight="4" Visibility="Collapsed" IsIndeterminate="True" Minimum="0" Maximum="100" AutomationProperties.AutomationId="SorterOperationProgress" />
       </StackPanel>
       <Button x:Name="CancelButton" Grid.Column="1" Content="停止" MinWidth="0" Style="{StaticResource StudioSecondaryButtonStyle}" Visibility="Collapsed" Click="OnCancel" AutomationProperties.AutomationId="SorterCancelButton" />
@@ -197,7 +197,7 @@
               <StackPanel Grid.Row="3" Padding="16,8,16,0">
                 <TextBlock x:Name="RunningStateText" Visibility="Collapsed" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
                 <TextBlock x:Name="ResultText" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                <TextBlock x:Name="CategoriesText" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
+                <TextBlock x:Name="CategoriesText" FontSize="12.5" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
                 <Border x:Name="UndoBar" Margin="0,10,0,0" Padding="10,7" CornerRadius="8" Background="{ThemeResource StudioSurfaceRecessedBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" AutomationProperties.AutomationId="SorterUndoBar">
                   <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
