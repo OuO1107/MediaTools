@@ -293,7 +293,7 @@ public sealed partial class TimelinePage
         _scrubPercent = Math.Clamp(item.JumpSeconds / _timeline.Duration * 100.0, 0, 100);
         ShowSelectedDraft();
         OutputPreviewText.Text = $"已定位 {item.TimeText} · {item.Title} · " + OutputPreviewText.Text;
-        DrawTimeline();
+        DrawPlayhead();
     }
 
     private void OnToggleExpandTracks(object sender, RoutedEventArgs args)
@@ -323,7 +323,9 @@ public sealed partial class TimelinePage
         bool hasMarkerBand = _timeline.Flags.Count > 0;
         bool hasVaGap = HasAudioDivider(_previewRows);
         double boardHeight = 26 + (hasMarkerBand ? 24 : 0) + _previewRows.Length * 32 + (hasVaGap ? 14 : 0) + 8;
-        TimelineBoard.Height = Math.Max(198, boardHeight);
+        double height = Math.Max(198, boardHeight);
+        if (Math.Abs(TimelineBoard.Height - height) > 0.01) TimelineBoard.Height = height;
+        if (TimelinePlayhead is not null && Math.Abs(TimelinePlayhead.Height - height) > 0.01) TimelinePlayhead.Height = height;
     }
 
     private static bool HasAudioDivider(string[] lanes)
@@ -474,8 +476,37 @@ public sealed partial class TimelinePage
         HeaderGrid.WrapActions = narrow;
         Grid.SetColumn(FooterActions, narrow ? 0 : 1); Grid.SetRow(FooterActions, narrow ? 1 : 0);
     }
-    private void OnBoardSizeChanged(object sender, SizeChangedEventArgs args) => TimelineBoard.Invalidate();
-    private void DrawTimeline() => TimelineBoard?.Invalidate();
+    private void OnBoardSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (!SizeMovedByPixel(TimelineBoard, args)) return;
+        TimelineBoard.Invalidate();
+        TimelinePlayhead?.Invalidate();
+    }
+    private void OnPlayheadSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (TimelinePlayhead is null || !SizeMovedByPixel(TimelinePlayhead, args)) return;
+        TimelinePlayhead.Invalidate();
+    }
+    private static bool SizeMovedByPixel(FrameworkElement element, SizeChangedEventArgs args)
+    {
+        double scale = element.XamlRoot?.RasterizationScale ?? 1d;
+        if (scale <= 0) scale = 1;
+        return Math.Abs(args.NewSize.Width - args.PreviousSize.Width) * scale >= 0.5
+            || Math.Abs(args.NewSize.Height - args.PreviousSize.Height) * scale >= 0.5;
+    }
+    private void DrawTimeline()
+    {
+        TimelineBoard?.Invalidate();
+        TimelinePlayhead?.Invalidate();
+    }
+    private void DrawPlayhead() => TimelinePlayhead?.Invalidate();
+    private static float SnapDip(CanvasControl sender, float value)
+    {
+        float scale = (float)(sender.XamlRoot?.RasterizationScale ?? 1d);
+        if (scale <= 0) scale = 1;
+        return MathF.Round(value * scale) / scale;
+    }
+    private static float QuantizedSize(CanvasControl sender, double value) => SnapDip(sender, (float)value);
     private Brush ResourceBrush(string key) => StudioMotion.Brush(this, key);
 
     private const float TimelinePadLeft = 16f;
@@ -490,9 +521,15 @@ public sealed partial class TimelinePage
 
     private void OnTimelineDraw(CanvasControl sender, CanvasDrawEventArgs args)
     {
-        float width = (float)sender.ActualWidth;
-        float height = (float)sender.ActualHeight;
-        if (width <= TimelineTrackLeft + TimelinePadRight + 12 || height <= 0) return;
+        long drawStarted = UiPerfCounters.Start();
+        UiPerfCounters.Count("timelineBoardDraw");
+        float width = QuantizedSize(sender, sender.ActualWidth);
+        float height = QuantizedSize(sender, sender.ActualHeight);
+        if (width <= TimelineTrackLeft + TimelinePadRight + 12 || height <= 0)
+        {
+            UiPerfCounters.Stop("timelineBoardDraw", drawStarted);
+            return;
+        }
 
         var session = args.DrawingSession;
         Color primary = ReadColor("StudioTextPrimaryBrush");
@@ -522,7 +559,8 @@ public sealed partial class TimelinePage
         if (_timeline.Duration <= 0)
         {
             using var emptyFormat = new CanvasTextFormat { FontFamily = Settings.UiFontRuntime.CanvasFontFamily, FontWeight = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.Normal), FontSize = 12 };
-            session.DrawText("选择草稿后显示真实时间线", new Rect(TimelinePadLeft, 78, Math.Max(0, width - TimelinePadLeft - TimelinePadRight), 24), secondary, emptyFormat);
+            session.DrawText("选择草稿后显示真实时间线", new Rect(SnapDip(sender, TimelinePadLeft), SnapDip(sender, 78), Math.Max(0, width - TimelinePadLeft - TimelinePadRight), 24), secondary, emptyFormat);
+            UiPerfCounters.Stop("timelineBoardDraw", drawStarted);
             return;
         }
 
@@ -549,12 +587,13 @@ public sealed partial class TimelinePage
         for (int tick = 0; tick <= intervals; tick++)
         {
             double fraction = (double)tick / intervals;
-            float x = leftMargin + laneWidth * (float)fraction;
+            float x = SnapDip(sender, leftMargin + laneWidth * (float)fraction);
             var elapsed = TimelinePageSupport.RulerTime(_timeline.DurationMicroseconds, tick, intervals);
             string time = TimelinePageSupport.FormatRulerTime(elapsed, duration);
             float labelWidth = time.Length * 6.4f + 6;
-            float labelX = Math.Max(leftMargin + 2, Math.Min(x - labelWidth / 2, rightEdge - labelWidth));
-            session.DrawText(time, new Rect(labelX, 5, labelWidth, 16), tertiary, labelFormat);
+            float labelX = SnapDip(sender, Math.Max(leftMargin + 2, Math.Min(x - labelWidth / 2, rightEdge - labelWidth)));
+            session.DrawText(time, new Rect(labelX, SnapDip(sender, 5), labelWidth, 16), tertiary, labelFormat);
+            UiPerfCounters.Count("timelineRulerText");
             session.DrawLine(x, rulerHeight - 2, x, height - 4, WithAlpha(border, 150), .7f);
         }
         session.DrawLine(TimelinePadLeft, rulerHeight, rightEdge, rulerHeight, border, .85f);
@@ -698,24 +737,60 @@ public sealed partial class TimelinePage
             }
         }
 
-        float playhead = leftMargin + laneWidth * (float)(_scrubPercent / 100);
+        UiPerfCounters.Stop("timelineBoardDraw", drawStarted);
+    }
+
+    private void OnPlayheadDraw(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        long drawStarted = UiPerfCounters.Start();
+        UiPerfCounters.Count("timelinePlayheadDraw");
+        float width = QuantizedSize(sender, sender.ActualWidth);
+        float height = QuantizedSize(sender, sender.ActualHeight);
+        var session = args.DrawingSession;
+        session.Clear(Color.FromArgb(0, 0, 0, 0));
+        if (_timeline.Duration <= 0 || width <= TimelineTrackLeft + TimelinePadRight + 12 || height <= 0)
+        {
+            UiPerfCounters.Stop("timelinePlayheadDraw", drawStarted);
+            return;
+        }
+
+        const float leftMargin = TimelineTrackLeft;
+        float rightEdge = width - TimelinePadRight;
+        float laneWidth = rightEdge - leftMargin;
+        Color primaryInk = ReadColor("StudioTextPrimaryBrush");
+        Color inverseInk = ReadColor("StudioPrimaryActionForegroundBrush");
+        Color darkInk = IsLightColor(primaryInk) ? inverseInk : primaryInk;
+        Color lightInk = IsLightColor(primaryInk) ? primaryInk : inverseInk;
+        Color accent = ReadColor("StudioAccentBrush");
+        using var labelFormat = new CanvasTextFormat
+        {
+            FontFamily = "Cascadia Mono",
+            FontSize = 10f,
+            WordWrapping = CanvasWordWrapping.NoWrap,
+            TrimmingGranularity = CanvasTextTrimmingGranularity.Character
+        };
+
+        float playhead = SnapDip(sender, leftMargin + laneWidth * (float)(_scrubPercent / 100));
         session.DrawLine(playhead, 0, playhead, height - 4, accent, 1.5f);
         if (_scrubbing || _converting || _scrubPercent > 0.01)
         {
             long posUs = (long)Math.Round(_timeline.DurationMicroseconds * Math.Clamp(_scrubPercent / 100.0, 0, 1));
             var posSpan = TimeSpan.FromMilliseconds(Math.Round(posUs / 1000.0));
+            double duration = _timeline.Duration;
             string tc = TimelinePageSupport.FormatRulerTime(posSpan, duration);
             float bubbleW = tc.Length * 6.4f + 12f;
-            float bubbleX = Math.Clamp(playhead - bubbleW / 2f, leftMargin, Math.Max(leftMargin, rightEdge - bubbleW));
+            float bubbleX = SnapDip(sender, Math.Clamp(playhead - bubbleW / 2f, leftMargin, Math.Max(leftMargin, rightEdge - bubbleW)));
             Color bubbleInk = IsLightColor(accent) ? darkInk : lightInk;
-            session.FillRoundedRectangle(new Rect(bubbleX, 2, bubbleW, 18), 4, 4, accent);
-            session.DrawText(tc, new Rect(bubbleX + 6, 4, bubbleW - 10, 15), bubbleInk, labelFormat);
+            session.FillRoundedRectangle(new Rect(bubbleX, SnapDip(sender, 2), bubbleW, 18), 4, 4, accent);
+            session.DrawText(tc, new Rect(SnapDip(sender, bubbleX + 6), SnapDip(sender, 4), bubbleW - 10, 15), bubbleInk, labelFormat);
+            UiPerfCounters.Count("timelinePlayheadText");
         }
         else
         {
-            float handleX = Math.Clamp(playhead - 5, leftMargin - 5, rightEdge - 5);
+            float handleX = SnapDip(sender, Math.Clamp(playhead - 5, leftMargin - 5, rightEdge - 5));
             session.FillRoundedRectangle(new Rect(handleX, 0, 10, 7), 2, 2, accent);
         }
+        UiPerfCounters.Stop("timelinePlayheadDraw", drawStarted);
     }
 
     private Color LaneColor(string lane, Color accent, Color warning) => lane switch
@@ -744,11 +819,124 @@ public sealed partial class TimelinePage
     private void OnTimelinePressed(object sender, PointerRoutedEventArgs args)
     { if (_converting) return; _scrubbing=true; TimelineBoard.CapturePointer(args.Pointer); ScrubTimeline(args); }
     private void OnTimelineMoved(object sender, PointerRoutedEventArgs args) { if (_scrubbing) ScrubTimeline(args); }
-    private void OnTimelineReleased(object sender, PointerRoutedEventArgs args) { _scrubbing = false; TimelineBoard.ReleasePointerCaptures(); DrawTimeline(); }
+    private void OnTimelineReleased(object sender, PointerRoutedEventArgs args) { _scrubbing = false; TimelineBoard.ReleasePointerCaptures(); DrawPlayhead(); }
     private void ScrubTimeline(PointerRoutedEventArgs args)
     {
         _scrubPercent=Stage4Interaction.Percent(args.GetCurrentPoint(TimelineBoard).Position.X, TimelineBoard.ActualWidth - TimelinePadRight, TimelineTrackLeft);
-        ShowSelectedDraft(); OutputPreviewText.Text=$"预览位置 · {_scrubPercent:0.0}% · " + OutputPreviewText.Text; DrawTimeline(); args.Handled=true;
+        RefreshScrubPreviewText();
+        DrawPlayhead();
+        args.Handled=true;
+    }
+
+    private void RefreshScrubPreviewText()
+    {
+        if (DraftList.SelectedItem is not DraftEntry draft) return;
+        string baseText = _resultOutput.Length > 0 ? "本次输出目录：" + _resultOutput
+            : "将在此目录新建版本：" + TimelinePageSupport.OutputFor(draft, OutputPathBox.Text);
+        string next = $"预览位置 · {_scrubPercent:0.0}% · " + baseText;
+        if (!string.Equals(OutputPreviewText.Text, next, StringComparison.Ordinal))
+            OutputPreviewText.Text = next;
+    }
+
+    internal void ScrubForTest(double percent)
+    {
+        _scrubbing = true;
+        _scrubPercent = Math.Clamp(percent, 0, 100);
+        RefreshScrubPreviewText();
+        DrawPlayhead();
+    }
+
+    internal async Task<string> RunPerfProbeAsync(FrameworkElement root)
+    {
+        for (int attempt = 0; attempt < 50; attempt++)
+        {
+            if (TimelineBoard.ActualWidth > 80 && (_timeline.Duration > 0 || DraftList.SelectedItem is not null))
+                break;
+            await Task.Delay(100);
+        }
+        if (_timeline.Duration <= 0)
+        {
+            _timeline = Stage4Timeline.FromSummary(new TimelineDraftCacheEntry(
+                "probe", "probe.json", string.Empty, string.Empty, string.Empty, string.Empty, false,
+                DateTime.UtcNow, 0, 0, false, string.Empty, false, string.Empty, string.Empty,
+                8_000_000, 30, "1920x1080", 1, 0, 0, 0, 0, 0, true, null));
+            _previewRows = ["V1"];
+            ApplyTimelineRows();
+        }
+        if (_timeline.Duration <= 0 || TimelineBoard.ActualWidth <= 80)
+            return "TIMELINE missing-draft duration=0";
+
+        var boardMoves = 0;
+        var previewMoves = 0;
+        double boardMax = 0, previewMax = 0;
+        Rect? board0 = null, preview0 = null;
+        void Sample(object? sender, object args)
+        {
+            Point bp = TimelineBoard.TransformToVisual(root).TransformPoint(new Point());
+            var board = new Rect(bp.X, bp.Y, TimelineBoard.ActualWidth, TimelineBoard.ActualHeight);
+            Point pp = OutputPreviewText.TransformToVisual(root).TransformPoint(new Point());
+            var preview = new Rect(pp.X, pp.Y, OutputPreviewText.ActualWidth, OutputPreviewText.ActualHeight);
+            if (board0 is Rect oldBoard && oldBoard != board)
+            {
+                boardMoves++;
+                boardMax = Math.Max(boardMax, Math.Max(Math.Abs(board.Y - oldBoard.Y), Math.Abs(board.X - oldBoard.X)));
+            }
+            if (preview0 is Rect oldPreview && oldPreview != preview)
+            {
+                previewMoves++;
+                previewMax = Math.Max(previewMax, Math.Max(Math.Abs(preview.Y - oldPreview.Y), Math.Abs(preview.X - oldPreview.X)));
+            }
+            board0 = board;
+            preview0 = preview;
+        }
+
+        DrawTimeline();
+        await Task.Delay(250);
+        const int steps = 80;
+
+        async Task<(double Ms, int Frames, double P95, string Counters)> DragLoop(bool redrawBoard)
+        {
+            var frames = new List<double>();
+            long last = 0;
+            void OnFrame(object? sender, object args)
+            {
+                long now = Stopwatch.GetTimestamp();
+                if (last != 0) frames.Add((now - last) * 1000.0 / Stopwatch.Frequency);
+                last = now;
+            }
+            UiPerfCounters.Drain();
+            CompositionTarget.Rendering += OnFrame;
+            var clock = Stopwatch.StartNew();
+            for (int i = 0; i < steps; i++)
+            {
+                _scrubbing = true;
+                _scrubPercent = i * 100.0 / (steps - 1);
+                RefreshScrubPreviewText();
+                if (redrawBoard) DrawTimeline();
+                else DrawPlayhead();
+                await Task.Delay(8);
+            }
+            await Task.Delay(220);
+            CompositionTarget.Rendering -= OnFrame;
+            double[] sorted = frames.OrderBy(v => v).ToArray();
+            double p95 = sorted.Length == 0 ? 0 : sorted[Math.Min(sorted.Length - 1, (int)(sorted.Length * 0.95))];
+            return (clock.Elapsed.TotalMilliseconds, sorted.Length, p95, UiPerfCounters.Drain());
+        }
+
+        var legacy = await DragLoop(redrawBoard: true);
+        boardMoves = 0;
+        previewMoves = 0;
+        boardMax = 0;
+        previewMax = 0;
+        board0 = null;
+        preview0 = null;
+        CompositionTarget.Rendering += Sample;
+        var fixedDrag = await DragLoop(redrawBoard: false);
+        CompositionTarget.Rendering -= Sample;
+        _scrubbing = false;
+        DrawTimeline();
+        return FormattableString.Invariant(
+            $"TIMELINE steps={steps} duration={_timeline.Duration:F3} legacyMs={legacy.Ms:F0} legacyFrames={legacy.Frames} legacyP95={legacy.P95:F2} legacyCounters={legacy.Counters} fixedMs={fixedDrag.Ms:F0} fixedFrames={fixedDrag.Frames} fixedP95={fixedDrag.P95:F2} boardMoves={boardMoves} boardMax={boardMax:F2} previewMoves={previewMoves} previewMax={previewMax:F2} fixedCounters={fixedDrag.Counters}");
     }
     private void ShowDoneCard(string output)
     {

@@ -281,7 +281,9 @@ namespace MediaTools.Modules.Sorter
         }
 
         private volatile bool _preflightReady;
+#if !MEDIATOOLS_BUNDLED_MEDIA
         private Task? _preflightTask;
+#endif
 
         // 首批抽帧与 ONNX 会话创建并行；会话创建未成功时丢弃预取帧，结果仍按原有顺序判定。
         private byte[]? PrefetchDuringPreflight(string path, double duration, int decoderThreads, Func<bool>? isCancelled)
@@ -810,9 +812,11 @@ namespace MediaTools.Modules.Sorter
 
         public void Dispose()
         {
+#if !MEDIATOOLS_BUNDLED_MEDIA
             Task? preflight;
             lock (_preflightStartGate) preflight = _preflightTask;
             preflight?.Wait();
+#endif
             Thread? inferenceThread;
             lock (_pendingGate)
             {

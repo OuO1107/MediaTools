@@ -153,7 +153,8 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         catch (Exception) { _clock.Stop(); return; }
         var now = DateTime.Now;
         UpdateGreetingText(now);
-        ClockText.Text = now.ToString("HH:mm:ss:") + (now.Millisecond / 40).ToString("00");
+        string clock = now.ToString("HH:mm:ss:") + (now.Millisecond / 40).ToString("00");
+        if (!string.Equals(ClockText.Text, clock, StringComparison.Ordinal)) ClockText.Text = clock;
         if (!_clock.IsEnabled) _clock.Start();
     }
 

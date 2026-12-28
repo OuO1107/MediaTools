@@ -980,14 +980,14 @@ namespace MediaTools.WinUI.Pages
             {
                 if (_verifying && _liveCompletedCount == 0 && _liveFeed.Count > 0) _liveFeed.Clear();
                 _liveCompletedCount = done.Index;
-                if (_verifying) VerifiedCountText.Text = done.VerifiedCount.ToString("D3");
+                if (_verifying) SetText(VerifiedCountText, done.VerifiedCount.ToString("D3"));
                 _liveFeed.Insert(0, new LiveRowItem(
                     _liveCompletedCount.ToString("D3"),
                     done.RelativePath,
                     FormatBytes(done.FileSize ?? done.TotalBytes),
                     string.IsNullOrEmpty(done.FileState) ? "已拷入" : done.FileState));
                 while (_liveFeed.Count > 120) _liveFeed.RemoveAt(_liveFeed.Count - 1);
-                LiveFeedCountText.Text = $"{(_verifying ? "已处理" : "已落盘")} {_liveCompletedCount:N0} / {done.Total:N0}";
+                SetText(LiveFeedCountText, $"{(_verifying ? "已处理" : "已落盘")} {_liveCompletedCount:N0} / {done.Total:N0}");
             }
             IngestProgress? progress = _progress.Take();
             if (progress is null || _cancellation!.IsCancellationRequested) return;
@@ -996,70 +996,78 @@ namespace MediaTools.WinUI.Pages
                 // 首个文件可能很大，完成前也显示当前项。首个结果到达时由真实终态替换。
                 if (_liveFeed.Count == 0)
                     _liveFeed.Add(new LiveRowItem(progress.Index.ToString("D3"), progress.RelativePath, FormatBytes(size), "校验中"));
-                LiveFeedCountText.Text = $"已处理 0 / {progress.Total:N0}";
+                SetText(LiveFeedCountText, $"已处理 0 / {progress.Total:N0}");
             }
             UpdateTransferRate(progress);
             bool sorting = _backgroundSorting && _session?.Options.CopyAndSort == true;
             var bar = _backgroundSorting ? VerificationProgress : OperationProgress;
             bar.IsIndeterminate = progress.Total == 0;
             if (progress.Total > 0) bar.Value = TransferPercent(progress);
-            StageStateText.Text = HeaderStateText.Text = sorting ? "整理中" : _backgroundSorting ? "正在完成" : progress.Total == 0 ? "枚举中" : "拷贝中";
-            FooterMessageText.Text = sorting ? "正在按后缀整理本批文件" : _backgroundSorting ? "正在保存拷贝结果" : "正在高速拷贝，源卡保持连接";
+            string stage = sorting ? "整理中" : _backgroundSorting ? "正在完成" : progress.Total == 0 ? "枚举中" : "拷贝中";
+            SetText(StageStateText, stage);
+            SetText(HeaderStateText, stage);
+            SetText(FooterMessageText, sorting ? "正在按后缀整理本批文件" : _backgroundSorting ? "正在保存拷贝结果" : "正在高速拷贝，源卡保持连接");
             string message = progress.Total == 0 ? progress.Phase : sorting
                 ? $"{Math.Clamp(progress.Index - 1, 0, 100)}% · {progress.Phase}\n{progress.RelativePath}"
                 : $"第 {progress.Index}／共 {progress.Total} 个 · {progress.Phase}\n{progress.RelativePath}";
 
-            ActivePhasePill.Text = _verifying ? "校验中" : sorting ? "整理中" : progress.Total == 0 ? "枚举中" : progress.Phase;
+            SetText(ActivePhasePill, _verifying ? "校验中" : sorting ? "整理中" : progress.Total == 0 ? "枚举中" : progress.Phase);
             if (sorting)
             {
-                ActiveFileNameText.Text = progress.Phase;
-                ActiveFilePathText.Text = string.IsNullOrEmpty(progress.RelativePath) ? progress.Directory : progress.RelativePath;
+                SetText(ActiveFileNameText, progress.Phase);
+                SetText(ActiveFilePathText, string.IsNullOrEmpty(progress.RelativePath) ? progress.Directory : progress.RelativePath);
             }
             else
             {
                 string fileName = string.IsNullOrEmpty(progress.RelativePath) ? progress.Phase : Path.GetFileName(progress.RelativePath);
                 string relDir = string.IsNullOrEmpty(progress.RelativePath) ? progress.Directory : (Path.GetDirectoryName(progress.RelativePath) ?? string.Empty);
-                ActiveFileNameText.Text = fileName;
-                ActiveFilePathText.Text = string.IsNullOrEmpty(relDir) ? progress.Directory : relDir;
+                SetText(ActiveFileNameText, fileName);
+                SetText(ActiveFilePathText, string.IsNullOrEmpty(relDir) ? progress.Directory : relDir);
             }
             if (progress.TotalBytes > 0)
             {
                 CurrentFileProgress.IsIndeterminate = false;
                 CurrentFileProgress.Value = Math.Clamp(100.0 * progress.BytesCopied / progress.TotalBytes, 0, 100);
-                ActiveFileBytesText.Text = $"{FormatBytes(progress.BytesCopied)} / {FormatBytes(progress.TotalBytes)}";
+                SetText(ActiveFileBytesText, $"{FormatBytes(progress.BytesCopied)} / {FormatBytes(progress.TotalBytes)}");
             }
             else
             {
                 CurrentFileProgress.IsIndeterminate = progress.Total == 0;
                 CurrentFileProgress.Value = 0;
-                ActiveFileBytesText.Text = string.Empty;
+                SetText(ActiveFileBytesText, string.Empty);
             }
 
             if (_verifying)
             {
-                StageStateText.Text = HeaderStateText.Text = "校验中";
-                FooterMessageText.Text = "读取原卡与副本，比较 SHA-256";
-                StatusText.Text = message;
-                CopyCounterLabel.Text = "已处理";
-                CopiedCountText.Text = progress.Total > 0 ? $"{_liveCompletedCount:D3} / {progress.Total}" : "000";
+                SetText(StageStateText, "校验中");
+                SetText(HeaderStateText, "校验中");
+                SetText(FooterMessageText, "读取原卡与副本，比较 SHA-256");
+                SetText(StatusText, message);
+                SetText(CopyCounterLabel, "已处理");
+                SetText(CopiedCountText, progress.Total > 0 ? $"{_liveCompletedCount:D3} / {progress.Total}" : "000");
             }
             else if (_backgroundSorting)
             {
-                StageStateText.Text = "整理中";
-                VerificationStatusText.Text = message;
+                SetText(StageStateText, "整理中");
+                SetText(VerificationStatusText, message);
                 if (_session is not null)
                 {
-                    SortSummaryText.Text = _session.SortStatus;
-                    VerificationSummaryText.Text = "仅按后缀分类，不读取媒体方向。";
+                    SetText(SortSummaryText, _session.SortStatus);
+                    SetText(VerificationSummaryText, "仅按后缀分类，不读取媒体方向。");
                 }
             }
             else
             {
-                StatusText.Text = message;
-                CopiedCountText.Text = progress.Total > 0 ? $"{Math.Max(0, progress.Index):D3} / {progress.Total}" : Math.Max(0, progress.Index).ToString("D3");
+                SetText(StatusText, message);
+                SetText(CopiedCountText, progress.Total > 0 ? $"{Math.Max(0, progress.Index):D3} / {progress.Total}" : Math.Max(0, progress.Index).ToString("D3"));
                 if (progress.Total > 0 && DriveSelector.SelectedItem is RemovableCard card)
-                    DrivesText.Text = card.SpaceText + $"\n本批文件数：{progress.Total:N0} 个（不含已跳过项）";
+                    SetText(DrivesText, card.SpaceText + $"\n本批文件数：{progress.Total:N0} 个（不含已跳过项）");
             }
+        }
+
+        private static void SetText(TextBlock target, string value)
+        {
+            if (!string.Equals(target.Text, value, StringComparison.Ordinal)) target.Text = value;
         }
         private void UpdateTransferRate(IngestProgress progress)
         {
@@ -1083,24 +1091,24 @@ namespace MediaTools.WinUI.Pages
                 _speedSamples.Add(mbps);
                 if (_speedSamples.Count > 60) _speedSamples.RemoveAt(0);
                 double avgMbps = _copyClock.Elapsed.TotalSeconds > 0.25 ? (bytes / 1048576.0) / _copyClock.Elapsed.TotalSeconds : mbps;
-                SpeedPeakText.Text = $"峰值 {_peakSpeedMbps:0.0} MB/s · 平均 {avgMbps:0.0} MB/s";
+                SetText(SpeedPeakText, $"峰值 {_peakSpeedMbps:0.0} MB/s · 平均 {avgMbps:0.0} MB/s");
                 RenderSpeedChart();
             }
             double percent = TransferPercent(progress);
-            FooterPercentText.Text = $"{percent:0}%";
-            SpeedText.Text = $"{_copySpeedBytesPerSecond / 1048576.0:0.0} MB/s";
+            SetText(FooterPercentText, $"{percent:0}%");
+            SetText(SpeedText, $"{_copySpeedBytesPerSecond / 1048576.0:0.0} MB/s");
             if (progress.BatchTotalBytes > 0)
             {
                 BytesMetricGroup.Visibility = Visibility.Visible;
                 EtaMetricGroup.Visibility = Visibility.Visible;
-                BytesProgressText.Text = $"{FormatGigabytes(progress.BatchCopiedBytes)} / {FormatGigabytes(progress.BatchTotalBytes)}";
+                SetText(BytesProgressText, $"{FormatGigabytes(progress.BatchCopiedBytes)} / {FormatGigabytes(progress.BatchTotalBytes)}");
                 long remaining = Math.Max(0, progress.BatchTotalBytes - progress.BatchCopiedBytes);
                 if (_copySpeedBytesPerSecond > 1024 * 64 && remaining > 0)
                 {
                     var eta = TimeSpan.FromSeconds(Math.Min(35999, remaining / _copySpeedBytesPerSecond));
-                    EtaText.Text = eta.TotalHours >= 1 ? eta.ToString(@"h\:mm\:ss") : eta.ToString(@"mm\:ss");
+                    SetText(EtaText, eta.TotalHours >= 1 ? eta.ToString(@"h\:mm\:ss") : eta.ToString(@"mm\:ss"));
                 }
-                else EtaText.Text = remaining == 0 ? "00:00" : "--:--";
+                else SetText(EtaText, remaining == 0 ? "00:00" : "--:--");
             }
         }
 

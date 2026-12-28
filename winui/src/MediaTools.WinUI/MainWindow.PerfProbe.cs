@@ -144,6 +144,24 @@ public sealed partial class MainWindow
                 report.AppendLine(detail);
             }
             else report.AppendLine("SORTER missing");
+
+            string[] idlePages = { "home", "ingest", "sorter", "timeline", "lut", "watermark", "photolayout", "convert", "assetparser", "bosskey", "settings" };
+            foreach (string page in idlePages)
+            {
+                NavigateTo(page);
+                await Task.Delay(500);
+                await Measure("idle-" + page, () => Task.Delay(800));
+            }
+
+            NavigateTo("timeline");
+            await Task.Delay(900);
+            if (ContentFrame.Content is Pages.TimelinePage timeline)
+            {
+                string detail = string.Empty;
+                await Measure("timelineDrag", async () => detail = await timeline.RunPerfProbeAsync(ShellRoot));
+                report.AppendLine(detail);
+            }
+            else report.AppendLine("TIMELINE missing");
         }
         catch (Exception error)
         {

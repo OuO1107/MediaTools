@@ -64,35 +64,42 @@ public sealed partial class SettingsPage
     {
         if (AiAccessStatusText is null || AiAccessStatusBadge is null) return;
         bool enabled = _settings.Snapshot.AiAccess.Enabled;
+        string next;
+        string foregroundKey;
+        string backgroundKey;
+        string borderKey;
         if (!enabled)
         {
-            AiAccessStatusText.Text = "已关闭";
-            AiAccessStatusText.Foreground = StudioMotion.Brush(AiAccessStatusText, "StudioTextSecondaryBrush");
-            AiAccessStatusBadge.Background = StudioMotion.Brush(AiAccessStatusBadge, "StudioSurfaceInsetBrush");
-            AiAccessStatusBadge.BorderBrush = StudioMotion.Brush(AiAccessStatusBadge, "StudioBorderBrush");
-            return;
-        }
-
-        McpConnectionState state = AppPaths.IsTestIsolationEnabled
-            ? new McpConnectionState(false, null, string.Empty, null)
-            : McpPresenceTracker.ReadState(ResolveSettingsConfigDirectory());
-
-        if (state.IsConnected)
-        {
-            AiAccessStatusText.Text = string.IsNullOrWhiteSpace(state.ClientName)
-                ? "已连接"
-                : $"已连接 · {state.ClientName}";
-            AiAccessStatusText.Foreground = StudioMotion.Brush(AiAccessStatusText, "StudioSuccessBrush");
-            AiAccessStatusBadge.Background = StudioMotion.Brush(AiAccessStatusBadge, "StudioSuccessSubtleBrush");
-            AiAccessStatusBadge.BorderBrush = StudioMotion.Brush(AiAccessStatusBadge, "StudioSuccessBorderBrush");
+            next = "已关闭";
+            foregroundKey = "StudioTextSecondaryBrush";
+            backgroundKey = "StudioSurfaceInsetBrush";
+            borderKey = "StudioBorderBrush";
         }
         else
         {
-            AiAccessStatusText.Text = "已开启 · 等待连接";
-            AiAccessStatusText.Foreground = StudioMotion.Brush(AiAccessStatusText, "StudioAccentBrush");
-            AiAccessStatusBadge.Background = StudioMotion.Brush(AiAccessStatusBadge, "StudioAccentSubtleBrush");
-            AiAccessStatusBadge.BorderBrush = StudioMotion.Brush(AiAccessStatusBadge, "StudioAccentBorderBrush");
+            McpConnectionState state = AppPaths.IsTestIsolationEnabled
+                ? new McpConnectionState(false, null, string.Empty, null)
+                : McpPresenceTracker.ReadState(ResolveSettingsConfigDirectory());
+            if (state.IsConnected)
+            {
+                next = string.IsNullOrWhiteSpace(state.ClientName) ? "已连接" : $"已连接 · {state.ClientName}";
+                foregroundKey = "StudioSuccessBrush";
+                backgroundKey = "StudioSuccessSubtleBrush";
+                borderKey = "StudioSuccessBorderBrush";
+            }
+            else
+            {
+                next = "已开启 · 等待连接";
+                foregroundKey = "StudioAccentBrush";
+                backgroundKey = "StudioAccentSubtleBrush";
+                borderKey = "StudioAccentBorderBrush";
+            }
         }
+        if (string.Equals(AiAccessStatusText.Text, next, StringComparison.Ordinal)) return;
+        AiAccessStatusText.Text = next;
+        AiAccessStatusText.Foreground = StudioMotion.Brush(AiAccessStatusText, foregroundKey);
+        AiAccessStatusBadge.Background = StudioMotion.Brush(AiAccessStatusBadge, backgroundKey);
+        AiAccessStatusBadge.BorderBrush = StudioMotion.Brush(AiAccessStatusBadge, borderKey);
     }
 
     private void OnAiAccessToggled(object sender, RoutedEventArgs args)

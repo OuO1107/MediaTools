@@ -71,6 +71,7 @@ namespace MediaTools.WinUI.Pages
             TimecodeBox.SelectionChanged += OnTimecodeChanged;
             OpenAfterBox.Toggled += OnOpenAfterToggled;
             TimelineBoard.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
+            TimelinePlayhead.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
             NavigationCacheMode = NavigationCacheMode.Required;
             DraftList.ItemsSource = _visibleDrafts;
             _progressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
@@ -137,7 +138,9 @@ namespace MediaTools.WinUI.Pages
         private void OnCanvasResourcesChanged(object? sender, EventArgs args)
         {
             TimelineBoard.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
+            TimelinePlayhead.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
             TimelineBoard.Invalidate();
+            TimelinePlayhead.Invalidate();
         }
 
         private void UpdateControls()
@@ -854,7 +857,8 @@ namespace MediaTools.WinUI.Pages
             OperationProgress.Value = Math.Clamp(progress.Percent, 0, 100);
             _scrubPercent = OperationProgress.Value;
             DrawTimeline();
-            StatusText.Text = "当前阶段：" + progress.Message;
+            string status = "当前阶段：" + progress.Message;
+            if (!string.Equals(StatusText.Text, status, StringComparison.Ordinal)) StatusText.Text = status;
         }
 
         private void OnCancel(object sender, RoutedEventArgs args)

@@ -508,12 +508,11 @@ public sealed partial class LutSplitPage
         {
             double stageW = SingleImageStage.ActualWidth > 0 ? SingleImageStage.ActualWidth : zoomFrame.Width;
             double stageH = SingleImageStage.ActualHeight > 0 ? SingleImageStage.ActualHeight : zoomFrame.Height;
-            MediaFrameHost.Width = zoomFrame.Width;
-            MediaFrameHost.Height = zoomFrame.Height;
+            SetHostSize(MediaFrameHost, zoomFrame.Width, zoomFrame.Height);
             MediaFrameHost.CornerRadius = new CornerRadius(0);
             MediaFrameRim.Visibility = Visibility.Collapsed;
             double zoomSplit = Math.Round(zoomFrame.Width * _compare.Split / 100.0);
-            ResultClipLayer.Clip = wipe ? new RectangleGeometry { Rect = new Rect(zoomSplit, 0, Math.Max(0, zoomFrame.Width - zoomSplit), zoomFrame.Height) } : null;
+            SetWipeClip(wipe ? new Rect(zoomSplit, 0, Math.Max(0, zoomFrame.Width - zoomSplit), zoomFrame.Height) : null);
             splitX = Math.Round(stageW * _compare.Split / 100.0);
         }
         else if (hasFrameBitmap && img.Width > 1 && img.Height > 1)
@@ -523,22 +522,20 @@ public sealed partial class LutSplitPage
             double frameX = Math.Round((vw - frameW) / 2.0);
             double frameY = Math.Round((vh - frameH) / 2.0);
             img = new Rect(frameX, frameY, frameW, frameH);
-            MediaFrameHost.Width = frameW;
-            MediaFrameHost.Height = frameH;
+            SetHostSize(MediaFrameHost, frameW, frameH);
             MediaFrameHost.CornerRadius = new CornerRadius(10);
             MediaFrameRim.CornerRadius = new CornerRadius(10);
             MediaFrameRim.Visibility = Visibility.Visible;
             double localSplit = Math.Round(frameW * _compare.Split / 100.0);
-            ResultClipLayer.Clip = wipe ? new RectangleGeometry { Rect = new Rect(localSplit, 0, Math.Max(0, frameW - localSplit), frameH) } : null;
+            SetWipeClip(wipe ? new Rect(localSplit, 0, Math.Max(0, frameW - localSplit), frameH) : null);
             splitX = frameX + localSplit;
         }
         else
         {
-            MediaFrameHost.Width = double.NaN;
-            MediaFrameHost.Height = double.NaN;
+            SetHostSize(MediaFrameHost, double.NaN, double.NaN);
             MediaFrameRim.Visibility = Visibility.Collapsed;
             double alignedSplitX = Math.Round(img.X + img.Width * _compare.Split / 100.0);
-            ResultClipLayer.Clip = wipe ? new RectangleGeometry { Rect = new Rect(alignedSplitX, 0, Math.Max(0, vw - alignedSplitX), vh) } : null;
+            SetWipeClip(wipe ? new Rect(alignedSplitX, 0, Math.Max(0, vw - alignedSplitX), vh) : null);
             splitX = alignedSplitX;
         }
 
@@ -550,33 +547,64 @@ public sealed partial class LutSplitPage
             double s = Math.Min(halfW / sideFrame.Width, halfH / sideFrame.Height);
             double sw = Math.Max(1, Math.Round(sideFrame.Width * s));
             double sh = Math.Max(1, Math.Round(sideFrame.Height * s));
-            OriginalSideFrame.Width = ResultSideFrame.Width = sw;
-            OriginalSideFrame.Height = ResultSideFrame.Height = sh;
+            SetHostSize(OriginalSideFrame, sw, sh);
+            SetHostSize(ResultSideFrame, sw, sh);
         }
         else
         {
-            OriginalSideFrame.Width = ResultSideFrame.Width = double.NaN;
-            OriginalSideFrame.Height = ResultSideFrame.Height = double.NaN;
+            SetHostSize(OriginalSideFrame, double.NaN, double.NaN);
+            SetHostSize(ResultSideFrame, double.NaN, double.NaN);
         }
 
         WipeOverlay.Visibility = wipe && HasReference && hasFrameBitmap && !_zoomOneToOne ? Visibility.Visible : Visibility.Collapsed;
-        WipeLineShadow.Height = WipeLine.Height = Math.Max(0, img.Height);
-        Canvas.SetLeft(WipeLineShadow, splitX - WipeLineShadow.Width / 2.0);
-        Canvas.SetTop(WipeLineShadow, img.Y);
-        Canvas.SetLeft(WipeLine, splitX - WipeLine.Width / 2.0);
-        Canvas.SetTop(WipeLine, img.Y);
-        Canvas.SetLeft(WipeKnob, splitX - 14);
-        Canvas.SetTop(WipeKnob, img.Y + img.Height / 2.0 - 14);
+        double wipeHeight = Math.Max(0, img.Height);
+        if (!Equals(WipeLineShadow.Height, wipeHeight)) WipeLineShadow.Height = wipeHeight;
+        if (!Equals(WipeLine.Height, wipeHeight)) WipeLine.Height = wipeHeight;
+        SetCanvasPoint(WipeLineShadow, splitX - WipeLineShadow.Width / 2.0, img.Y);
+        SetCanvasPoint(WipeLine, splitX - WipeLine.Width / 2.0, img.Y);
+        SetCanvasPoint(WipeKnob, splitX - 14, img.Y + img.Height / 2.0 - 14);
 
         // 原图/成片角标贴齐实际画幅边缘，避免在竖屏视频两侧留白区孤悬。
         double leftInset = Math.Clamp(img.X + 10, 10, Math.Max(10, vw - 90));
         double rightInset = Math.Clamp(vw - (img.X + img.Width) + 10, 10, Math.Max(10, vw - 160));
         double topInset = Math.Clamp(img.Y + 10, 10, Math.Max(10, vh - 40));
-        OriginalPill.Margin = new Thickness(leftInset, topInset, 10, 10);
-        EffectPill.Margin = new Thickness(10, topInset, rightInset, 10);
+        SetPillMargin(OriginalPill, new Thickness(leftInset, topInset, 10, 10));
+        SetPillMargin(EffectPill, new Thickness(10, topInset, rightInset, 10));
 
         OriginalPill.Visibility = HasReference && hasFrameBitmap && !side && visible != "result" ? Visibility.Visible : Visibility.Collapsed;
         EffectPill.Visibility = HasReference && hasFrameBitmap && !side && visible != "original" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static void SetHostSize(FrameworkElement host, double width, double height)
+    {
+        if (!Equals(host.Width, width)) host.Width = width;
+        if (!Equals(host.Height, height)) host.Height = height;
+    }
+
+    private static void SetPillMargin(FrameworkElement pill, Thickness margin)
+    {
+        if (pill.Margin != margin) pill.Margin = margin;
+    }
+
+    private static void SetCanvasPoint(FrameworkElement element, double left, double top)
+    {
+        if (!Equals(Canvas.GetLeft(element), left)) Canvas.SetLeft(element, left);
+        if (!Equals(Canvas.GetTop(element), top)) Canvas.SetTop(element, top);
+    }
+
+    private void SetWipeClip(Rect? rect)
+    {
+        if (rect is not Rect clip)
+        {
+            if (ResultClipLayer.Clip is not null) ResultClipLayer.Clip = null;
+            return;
+        }
+        if (ResultClipLayer.Clip is RectangleGeometry geo)
+        {
+            if (geo.Rect != clip) geo.Rect = clip;
+            return;
+        }
+        ResultClipLayer.Clip = new RectangleGeometry { Rect = clip };
     }
 
     private void OnWipePressed(object sender, PointerRoutedEventArgs args)

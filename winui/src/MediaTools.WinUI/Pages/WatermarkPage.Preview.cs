@@ -114,6 +114,22 @@ public sealed partial class WatermarkPage
         Outline.Visibility = Show(MarkFrame.IsHitTestVisible);
     }
 
+    private void LayoutDraggedMark()
+    {
+        if (Selected is not { } item || Photo.Source == null || Viewport.ActualWidth <= 0 || Viewport.ActualHeight <= 0)
+        {
+            LayoutPreview();
+            return;
+        }
+        double factor = _zoom * Math.Min(Viewport.ActualWidth / item.DisplayWidth, Viewport.ActualHeight / item.DisplayHeight);
+        var rect = WatermarkLayoutCalculator.Calculate(item, Preset);
+        double left = rect.X * factor, top = rect.Y * factor, width = rect.Width * factor, height = rect.Height * factor;
+        if (!Equals(Canvas.GetLeft(MarkFrame), left)) Canvas.SetLeft(MarkFrame, left);
+        if (!Equals(Canvas.GetTop(MarkFrame), top)) Canvas.SetTop(MarkFrame, top);
+        if (!Equals(MarkFrame.Width, width)) MarkFrame.Width = width;
+        if (!Equals(MarkFrame.Height, height)) MarkFrame.Height = height;
+    }
+
     private void OnViewportSize(object sender, SizeChangedEventArgs args) => LayoutPreview();
     private void OnOriginal(object sender, RoutedEventArgs args) => LayoutPreview();
     private void OnResetZoom(object sender, RoutedEventArgs args)
@@ -193,7 +209,7 @@ public sealed partial class WatermarkPage
         double vertical = Math.Clamp(next.Y - last.Y, -top, Math.Max(0, CanvasView.Height - MarkFrame.Height - top));
         WatermarkLayoutCalculator.ApplyDragDelta(Placement, horizontal, vertical, CanvasView.Width, CanvasView.Height);
         _drag = next;
-        LayoutPreview();
+        LayoutDraggedMark();
         args.Handled = true;
     }
 

@@ -63,7 +63,10 @@
             <Button x:Name="ExpandTracksButton" Grid.Column="1" Content="展开全部轨道" Visibility="Collapsed" Style="{StaticResource StudioCompactButtonStyle}" Height="24" MinHeight="24" Padding="9,0" FontSize="11.5" Click="OnToggleExpandTracks" AutomationProperties.AutomationId="TimelineExpandTracksButton" />
           </Grid>
           <ScrollViewer x:Name="TimelineBoardScroll" MaxHeight="380" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <canvas:CanvasControl x:Name="TimelineBoard" Height="210" ClearColor="Transparent" Draw="OnTimelineDraw" SizeChanged="OnBoardSizeChanged" PointerPressed="OnTimelinePressed" PointerMoved="OnTimelineMoved" PointerReleased="OnTimelineReleased" PointerCanceled="OnTimelineReleased" PointerCaptureLost="OnTimelineReleased" AutomationProperties.Name="Win2D 时间线轨道，拖动预览位置" AutomationProperties.AutomationId="TimelineBoard"/>
+            <Grid x:Name="TimelineBoardHost" UseLayoutRounding="True">
+              <canvas:CanvasControl x:Name="TimelineBoard" Height="210" ClearColor="Transparent" Draw="OnTimelineDraw" SizeChanged="OnBoardSizeChanged" PointerPressed="OnTimelinePressed" PointerMoved="OnTimelineMoved" PointerReleased="OnTimelineReleased" PointerCanceled="OnTimelineReleased" PointerCaptureLost="OnTimelineReleased" AutomationProperties.Name="Win2D 时间线轨道，拖动预览位置" AutomationProperties.AutomationId="TimelineBoard"/>
+              <canvas:CanvasControl x:Name="TimelinePlayhead" Height="210" ClearColor="Transparent" IsHitTestVisible="False" Draw="OnPlayheadDraw" SizeChanged="OnPlayheadSizeChanged"/>
+            </Grid>
           </ScrollViewer>
           <TextBlock x:Name="TimelineNotice" Margin="16,6,16,8" Style="{StaticResource StudioCaptionTextStyle}" TextWrapping="Wrap"/>
           <Expander x:Name="TimelineDetailSection" Visibility="Collapsed" Margin="16,0,16,10" IsExpanded="True" Style="{StaticResource StudioExpanderStyle}" AutomationProperties.AutomationId="TimelineDetailToggleButton">

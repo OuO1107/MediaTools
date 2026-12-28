@@ -545,7 +545,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         const float stripH = 44f;
         const float gap = 10f;
         float contentW = Math.Max(140f, width - pad * 2f);
-        var strip = new Rect(pad, pad, contentW, stripH);
+        var strip = SnapRect(new Rect(pad, pad, contentW, stripH));
 
         float gridTop = pad + stripH + gap;
         bool showReview = _flightEngine.TotalCount(4) > 0;
@@ -571,15 +571,15 @@ public sealed class CategoryBlocksCanvas : UserControl
             {
                 int col = i % cols;
                 int row = i / cols;
-                var card = new Rect(pad + col * (cellW + gap), gridTop + row * (cellH + gap), cellW, cellH);
-                var body = new Rect(card.X + 12, card.Y + 42, Math.Max(24, card.Width - 24), Math.Max(22, card.Height - 52));
+                var card = SnapRect(new Rect(pad + col * (cellW + gap), gridTop + row * (cellH + gap), cellW, cellH));
+                var body = SnapRect(new Rect(card.X + 12, card.Y + 42, Math.Max(24, card.Width - 24), Math.Max(22, card.Height - 52)));
                 zones.Add(new ZoneLayout(primarySlots[i].Slot, primarySlots[i].Title, card, body));
             }
             if (showReview)
             {
                 float reviewTop = gridTop + rows * cellH + (rows - 1) * gap + gap;
-                var reviewCard = new Rect(pad, reviewTop, contentW, reviewH);
-                var reviewBody = new Rect(reviewCard.X + 12, reviewCard.Y + 38, Math.Max(24, reviewCard.Width - 24), Math.Max(20, reviewCard.Height - 44));
+                var reviewCard = SnapRect(new Rect(pad, reviewTop, contentW, reviewH));
+                var reviewBody = SnapRect(new Rect(reviewCard.X + 12, reviewCard.Y + 38, Math.Max(24, reviewCard.Width - 24), Math.Max(20, reviewCard.Height - 44)));
                 zones.Add(new ZoneLayout(4, "需处理", reviewCard, reviewBody));
             }
         }
@@ -599,20 +599,27 @@ public sealed class CategoryBlocksCanvas : UserControl
             {
                 int col = i % cols;
                 int row = i / cols;
-                var card = new Rect(pad + col * (cellW + gap), gridTop + row * (cellH + gap), cellW, cellH);
-                var body = new Rect(card.X + 12, card.Y + 42, Math.Max(24, card.Width - 24), Math.Max(22, card.Height - 52));
+                var card = SnapRect(new Rect(pad + col * (cellW + gap), gridTop + row * (cellH + gap), cellW, cellH));
+                var body = SnapRect(new Rect(card.X + 12, card.Y + 42, Math.Max(24, card.Width - 24), Math.Max(22, card.Height - 52)));
                 zones.Add(new ZoneLayout(extSlots[i].Slot, extSlots[i].Title, card, body));
             }
             if (showReview)
             {
                 float reviewTop = gridTop + rows * cellH + (rows - 1) * gap + gap;
-                var reviewCard = new Rect(pad, reviewTop, contentW, reviewH);
-                var reviewBody = new Rect(reviewCard.X + 12, reviewCard.Y + 38, Math.Max(24, reviewCard.Width - 24), Math.Max(20, reviewCard.Height - 44));
+                var reviewCard = SnapRect(new Rect(pad, reviewTop, contentW, reviewH));
+                var reviewBody = SnapRect(new Rect(reviewCard.X + 12, reviewCard.Y + 38, Math.Max(24, reviewCard.Width - 24), Math.Max(20, reviewCard.Height - 44)));
                 zones.Add(new ZoneLayout(4, "需处理", reviewCard, reviewBody));
             }
         }
 
         return (strip, zones);
+    }
+
+    private static Rect SnapRect(Rect rect)
+    {
+        double x = Math.Round(rect.X);
+        double y = Math.Round(rect.Y);
+        return new Rect(x, y, Math.Max(1, Math.Round(rect.Right) - x), Math.Max(1, Math.Round(rect.Bottom) - y));
     }
 
     private (Vector2 Start, Vector2 Control, Vector2 Target) ComputeFlightPath(CategoryBlockKind kind, int cursor, int batchSize)
