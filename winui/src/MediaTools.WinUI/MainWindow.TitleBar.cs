@@ -154,8 +154,8 @@ public sealed partial class MainWindow
 
     private void OnCloseWindowClick(object sender, RoutedEventArgs args)
     {
-        // 严格走 Close()，保留 OnAppWindowClosing 中的“退到托盘”与后台任务排空安全退出逻辑。
-        Close();
+        // Window.Close() 不会触发 AppWindow.Closing，必须直接复用关窗策略，才能退到托盘或排空后台任务。
+        HandleCloseRequest();
     }
 
     private void SyncWindowCaptionState()

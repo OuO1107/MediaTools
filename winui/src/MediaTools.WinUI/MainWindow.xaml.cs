@@ -1140,7 +1140,12 @@ public sealed partial class MainWindow : Window, IStudioShellHost
     {
         if (_readyToClose) return;
         args.Cancel = true;
-        if (_draining) return;
+        HandleCloseRequest();
+    }
+
+    private void HandleCloseRequest()
+    {
+        if (_readyToClose || _draining || _isClosed) return;
         if (Settings.ShellBehavior.CloseToTray(Host.Settings.Snapshot.Startup, Host.TrayAvailable, _exitRequested))
         {
             SaveShellPreferences();

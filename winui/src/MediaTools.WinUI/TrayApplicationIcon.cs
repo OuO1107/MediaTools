@@ -36,6 +36,8 @@ namespace MediaTools.WinUI
                 Icon = _image,
                 ContextMenuMode = ContextMenuMode.PopupMenu,
                 ContextFlyout = menu,
+                LeftClickCommand = showCommand,
+                NoLeftClickDelay = true,
                 DoubleClickCommand = showCommand
             };
             try

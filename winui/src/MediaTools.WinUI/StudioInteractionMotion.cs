@@ -108,6 +108,15 @@ internal static class StudioInteractionMotion
             target.StartAnimation(property, spring);
         }
 
+        internal void Move(CompositionObject target, string property, float value)
+        {
+            var spring = target.Compositor.CreateSpringScalarAnimation();
+            spring.DampingRatio = DampingRatio;
+            spring.Period = Period;
+            spring.FinalValue = value;
+            target.StartAnimation(property, spring);
+        }
+
         internal double Ring(double seconds)
         {
             double frequency = Math.Tau / Period.TotalSeconds;

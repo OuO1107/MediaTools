@@ -293,14 +293,22 @@ internal static class StudioShellSelfTest
             && visuals.Contains("capsuleVisual.Clip = null;", StringComparison.Ordinal)
             && !visuals.Contains("CreateGeometricClip", StringComparison.Ordinal)
             && visuals.Contains("HitTestCanvasX(_topNavPose ?? _topNavLastState", StringComparison.Ordinal)
-            && visuals.Contains("TopNavDockTargetState.Interpolate(from, to, weight)", StringComparison.Ordinal)
-            && visuals.Contains("StudioInteractionMotion.DockDuration", StringComparison.Ordinal)
+            && visuals.Contains("var spring = StudioInteractionMotion.Selection;", StringComparison.Ordinal)
+            && visuals.Contains("spring.Move(geometry, \"Offset\", offset);", StringComparison.Ordinal)
             && visuals.Contains("StudioInteractionMotion.LabelRevealStart", StringComparison.Ordinal)
             && visuals.Contains("StudioInteractionMotion.LabelRevealEnd", StringComparison.Ordinal)
-            && visuals.Contains("CompositionTarget.Rendering -= OnTopNavMotionFrame", StringComparison.Ordinal)
+            && !visuals.Contains("OnTopNavMotionFrame", StringComparison.Ordinal)
             && visuals.Contains("button.IsHitTestVisible = false;", StringComparison.Ordinal)
             && visuals.Contains("ElementCompositionPreview.SetIsTranslationEnabled(button, true);", StringComparison.Ordinal),
-            "顶部坞保留无裁切交互层，按当前姿态命中，并使用距离时序与延后显字");
+            "顶部坞保留无裁切交互层，按当前姿态命中，切换与侧栏共用合成器弹簧并延后显字");
+        Check(visuals.Contains("StudioMotion.AnimatePressMotion(pressHost, StudioInteractionMotion.ButtonScale, pressed,", StringComparison.Ordinal)
+            && visuals.Contains("StudioMotion.Brush(button, \"StudioTopBarCapsulePressedOverlayBrush\")", StringComparison.Ordinal)
+            && visuals.Contains("StudioInteractionMotion.FadeForeground(labelText,", StringComparison.Ordinal),
+            "顶栏点击反馈与侧栏一致：按压底色、共享按压回弹与文字渐变");
+        Check(visuals.Contains("CornerRadius radius = ButtonCornerRadius(button);", StringComparison.Ordinal)
+            && visuals.Contains("clip.TopLeftRadius = Corner(radius.TopLeft);", StringComparison.Ordinal)
+            && visuals.Contains("shadowVisual.Clip = clip;", StringComparison.Ordinal),
+            "按压底块按按钮 CornerRadius 同形裁切");
         string interaction = Source(root, @"winui\src\MediaTools.WinUI\StudioInteractionMotion.cs");
         Check(interaction.Contains("SpringProfile Selection = new(.80f, TimeSpan.FromMilliseconds(68))", StringComparison.Ordinal)
             && interaction.Contains("SpringProfile ButtonRelease = new(.72f, TimeSpan.FromMilliseconds(58))", StringComparison.Ordinal)
@@ -362,6 +370,24 @@ internal static class StudioShellSelfTest
             && app.Contains("window.ShowFromTray();", StringComparison.Ordinal)
             && shell.Contains("SetForegroundWindow(handle);", StringComparison.Ordinal),
             "再次启动经单实例转发复用托盘恢复并置前主窗口");
+        Check(titleBar.Contains("HandleCloseRequest();", StringComparison.Ordinal)
+            && !titleBar.Contains("Close();", StringComparison.Ordinal)
+            && shell.ReplaceLineEndings("\n").Contains("args.Cancel = true;\n        HandleCloseRequest();", StringComparison.Ordinal)
+            && tray.Contains("LeftClickCommand = showCommand,", StringComparison.Ordinal),
+            "自定义关闭钮复用关窗进托盘策略，单击托盘图标恢复窗口");
+        foreach (bool start in new[] { false, true })
+        foreach (bool available in new[] { false, true })
+        {
+            var startup = new MediaTools.Core.Settings.StartupOptions { StartMinimized = start };
+            Check(MediaTools.WinUI.Settings.ShellBehavior.StartHidden(startup, available, new[] { "MediaTools.WinUI.exe", "--startup" }) == (start && available),
+                "开机自启按设置最小化到托盘");
+            Check(!MediaTools.WinUI.Settings.ShellBehavior.StartHidden(startup, available, new[] { "MediaTools.WinUI.exe" })
+                && !MediaTools.WinUI.Settings.ShellBehavior.StartHidden(startup, available, new[] { "MediaTools.WinUI.exe", "--minimized" }),
+                "手动启动一律显示主界面");
+        }
+        Check(Source(root, @"winui\src\MediaTools.WinUI\Settings\StartupRegistration.cs").Contains("ShellBehavior.AutoStartArgument", StringComparison.Ordinal)
+            && Source(root, @"winui\src\MediaTools.WinUI\Pages\SettingsPage.xaml").Contains("Text=\"开机自启后最小化到托盘\"", StringComparison.Ordinal),
+            "自启计划任务写入自启参数，设置项标明仅开机自启生效");
         Check(tray.Contains("ExtractAssociatedIcon", StringComparison.Ordinal)
             && tray.Contains("if (!File.Exists(path)) continue;", StringComparison.Ordinal),
             "日志 托盘图标多重兜底，不再依赖固定 .ico");
