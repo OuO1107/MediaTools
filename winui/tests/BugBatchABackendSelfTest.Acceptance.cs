@@ -260,6 +260,7 @@ internal static partial class BugBatchABackendSelfTest
             await TestReportsAsync(testRoot, ffmpeg).ConfigureAwait(false);
             await TestDeleteOriginalsSwitchAsync(testRoot, ffmpeg).ConfigureAwait(false);
             await TestAccurateReuseAsync(testRoot, ffmpeg, modelPath).ConfigureAwait(false);
+            await TestSorterNativePipelineAsync(testRoot, ffmpeg, modelPath).ConfigureAwait(false);
             TestProductionReportPath();
             Console.WriteLine("PASS_SELFTEST checks=" + _acceptanceChecks);
             return 0;
@@ -876,6 +877,321 @@ internal static partial class BugBatchABackendSelfTest
         Check(runLogs.Any(line => line.Contains("batches=0", StringComparison.Ordinal))
             && !runLogs.Any(line => line.Contains("方向识别并发：", StringComparison.Ordinal)),
             "准确模式复用计划时未重新初始化或运行 ONNX 推理");
+    }
+
+    private static HashSet<int> LiveToolProcessIds(string testRoot, params string[] names)
+    {
+        var ids = new HashSet<int>();
+        string root = Path.GetFullPath(testRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        foreach (string name in names)
+        {
+            foreach (Process process in Process.GetProcessesByName(name))
+            {
+                using (process)
+                {
+                    try
+                    {
+                        // 只统计本自测隔离根内的工具进程，避免把并行其它工作树的 ffmpeg 误判成孤儿。
+                        string? image = process.MainModule?.FileName;
+                        if (image is not null && Path.GetFullPath(image).StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                            ids.Add(process.Id);
+                    }
+                    catch (Exception) { }
+                }
+            }
+        }
+        return ids;
+    }
+
+    private static void CheckNoNewLiveToolProcesses(string testRoot, HashSet<int> before, string context)
+    {
+        var deadline = Stopwatch.StartNew();
+        HashSet<int> after = new HashSet<int>();
+        while (deadline.ElapsedMilliseconds < 2000)
+        {
+            after = LiveToolProcessIds(testRoot, "ffmpeg", "ffprobe");
+            after.ExceptWith(before);
+            if (after.Count == 0) return;
+            Thread.Sleep(50);
+        }
+        Check(after.Count == 0, context + "：无残留 ffmpeg/ffprobe 进程 " + string.Join(",", after));
+    }
+
+    private static string[] StageDirectories(string testRoot)
+    {
+        var entries = new List<string>();
+        foreach (string parent in new[]
+        {
+            Path.Combine(testRoot, "Temp", "sorter-stage"),
+            Path.Combine(Path.GetTempPath(), "MediaTools", "sorter-stage")
+        })
+        {
+            if (!Directory.Exists(parent)) continue;
+            foreach (string directory in Directory.GetDirectories(parent))
+                entries.Add(parent + "|" + Path.GetFileName(directory));
+        }
+        entries.Sort(StringComparer.OrdinalIgnoreCase);
+        return entries.ToArray();
+    }
+
+    private static async Task TestSorterNativePipelineAsync(string testRoot, string ffmpeg, string? modelPath)
+    {
+        if (modelPath is null)
+        {
+            Console.WriteLine("SKIP sorter 原生输入编排子项：缺少 ONNX 模型");
+            return;
+        }
+        string ffprobe = FindOnPath("ffprobe.exe");
+        string tools = Path.Combine(testRoot, "Tools");
+        Directory.CreateDirectory(tools);
+        string isolatedFfmpeg = Path.Combine(tools, "ffmpeg.exe");
+        string isolatedFfprobe = Path.Combine(tools, "ffprobe.exe");
+        File.Copy(ffmpeg, isolatedFfmpeg, true);
+        File.Copy(ffprobe, isolatedFfprobe, true);
+        var options = new SorterOptions
+        {
+            SortByOrientation = true,
+            OrientationMode = 1,
+            GroupMode = 1,
+            Workers = 4,
+            EnableDirectMl = true,
+            OnnxModelPath = modelPath,
+            FfprobePath = isolatedFfprobe,
+            FfmpegPath = isolatedFfmpeg
+        };
+        string root = Path.Combine(testRoot, "SorterInput");
+        var service = new SorterService();
+        string[] stagesBefore = StageDirectories(testRoot);
+        HashSet<int> toolsBefore = LiveToolProcessIds(testRoot, "ffmpeg", "ffprobe");
+
+        ResetDirectory(root);
+        var emptyLogs = new List<string>();
+        ScanSummary empty = service.Scan(root, options, emptyLogs.Add);
+        Check(empty.TotalFiles == 0 && empty.Files.Count == 0 && empty.Message.Length == 0,
+            "原生枚举空目录返回 0 素材且不报错");
+
+        string generated = Path.Combine(testRoot, "generated-videos");
+        string horizontalSource = await CreateTinyVideoAsync(ffmpeg, generated, "pipe-horizontal.mp4", 320, 180).ConfigureAwait(false);
+        string verticalSource = await CreateTinyVideoAsync(ffmpeg, generated, "pipe-vertical.mp4", 180, 320).ConfigureAwait(false);
+        ResetDirectory(root);
+        File.Copy(horizontalSource, Path.Combine(root, "h.mp4"));
+        File.Copy(verticalSource, Path.Combine(root, "v.mp4"));
+        File.WriteAllBytes(Path.Combine(root, "bad.mp4"), Enumerable.Range(0, 2048).Select(index => (byte)(index * 37)).ToArray());
+        string audioOnly = Path.Combine(root, "no-video.mp4");
+        var audioResult = await RunProcessAsync(ffmpeg, new[]
+        {
+            "-y", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=1000:duration=1",
+            "-c:a", "aac", "-shortest", audioOnly
+        }, 30000).ConfigureAwait(false);
+        Check(audioResult.ExitCode == 0 && File.Exists(audioOnly), "生成无视频轨音频夹具");
+        var logs = new List<string>();
+        ScanSummary scanned = service.Scan(root, options, logs.Add);
+        Check(scanned.TotalFiles == 4 && scanned.Message.Length == 0, "原生批量探测/抽帧覆盖 2 正常 + 坏视频 + 无视频轨");
+        MediaFile bad = scanned.Files.Single(file => Path.GetFileName(file.Path).Equals("bad.mp4", StringComparison.OrdinalIgnoreCase));
+        MediaFile noVideo = scanned.Files.Single(file => Path.GetFileName(file.Path).Equals("no-video.mp4", StringComparison.OrdinalIgnoreCase));
+        Check(bad.Review && bad.Category == MediaOrientation.Review && bad.Error.Length > 0 && bad.FramesUsed == 0,
+            "坏视频不崩溃、标记人工确认且未消耗帧");
+        Check(noVideo.Review && noVideo.Category == MediaOrientation.Review && noVideo.Error.Length > 0 && noVideo.FramesUsed == 0,
+            "无视频轨视频不崩溃、标记人工确认且未消耗帧");
+        MediaFile validH = scanned.Files.Single(file => Path.GetFileName(file.Path).Equals("h.mp4", StringComparison.OrdinalIgnoreCase));
+        MediaFile validV = scanned.Files.Single(file => Path.GetFileName(file.Path).Equals("v.mp4", StringComparison.OrdinalIgnoreCase));
+        Check(validH.Width == 320 && validH.Height == 180 && validV.Width == 180 && validV.Height == 320
+            && validH.FfprobeProcesses == 0 && validV.FfprobeProcesses == 0,
+            "MP4 容器头探测进进程内，无逐文件 ffprobe 子进程");
+        Check(validH.FramesUsed is 1 or 3 && validV.FramesUsed is 1 or 3
+            && validH.AiConfidence > 0 && validV.AiConfidence > 0,
+            "无缓存视频真实过 ONNX 并记录置信度与帧数（1 或冲突/低置信三帧）");
+        Check(logs.Any(line => line.Contains("方向识别并发", StringComparison.Ordinal))
+            && !validH.Error.StartsWith("准确模式内容核查不可用", StringComparison.Ordinal)
+            && !validV.Error.StartsWith("准确模式内容核查不可用", StringComparison.Ordinal),
+            "有效视频真实完成 ONNX 推理，未走准确模式不可用回退");
+        CheckNoNewLiveToolProcesses(testRoot, toolsBefore, "正常/坏视频/无视频轨扫描");
+        Check(StageDirectories(testRoot).SequenceEqual(stagesBefore), "扫描结束清理全部暂存帧目录");
+
+        // CPU 回退路径：关闭 DirectML 时抽帧走软件单帧/成对快路，ONNX 走小批合并。
+        var cpuLogs = new List<string>();
+        var cpuOptions = new SorterOptions
+        {
+            SortByOrientation = true, OrientationMode = 1, GroupMode = 1, Workers = 2, EnableDirectMl = false,
+            OnnxModelPath = modelPath, FfprobePath = isolatedFfprobe, FfmpegPath = isolatedFfmpeg
+        };
+        ScanSummary cpuScan = service.Scan(root, cpuOptions, cpuLogs.Add);
+        MediaFile cpuH = cpuScan.Files.Single(file => Path.GetFileName(file.Path).Equals("h.mp4", StringComparison.OrdinalIgnoreCase));
+        MediaFile cpuV = cpuScan.Files.Single(file => Path.GetFileName(file.Path).Equals("v.mp4", StringComparison.OrdinalIgnoreCase));
+        MediaFile cpuBad = cpuScan.Files.Single(file => Path.GetFileName(file.Path).Equals("bad.mp4", StringComparison.OrdinalIgnoreCase));
+        MediaFile cpuNoVideo = cpuScan.Files.Single(file => Path.GetFileName(file.Path).Equals("no-video.mp4", StringComparison.OrdinalIgnoreCase));
+        Check(cpuScan.TotalFiles == 4 && cpuH.FramesUsed == validH.FramesUsed && cpuV.FramesUsed == validV.FramesUsed
+            && cpuH.Category == validH.Category && cpuV.Category == validV.Category
+            && cpuBad.Review && cpuNoVideo.Review,
+            "关闭 DirectML 的软件抽帧 + CPU 推理结果与 GPU 路径一致");
+        Check(cpuLogs.Any(line => line.Contains("mode=single-session-batch", StringComparison.Ordinal))
+            && cpuLogs.Any(line => line.Contains("batch_size=2", StringComparison.Ordinal)),
+            "CPU 回退启用单会话小批合并");
+        Check(StageDirectories(testRoot).SequenceEqual(stagesBefore), "CPU 回退扫描结束清理全部暂存帧目录");
+        CheckNoNewLiveToolProcesses(testRoot, toolsBefore, "CPU 回退扫描");
+
+        // 中途取消：真实 ffmpeg 子进程运行中触发取消，须回收进程并清理暂存。
+        ResetDirectory(root);
+        string bigSource = Path.Combine(generated, "pipe-cancel-1080p.mp4");
+        var bigCreate = await RunProcessAsync(ffmpeg, new[]
+        {
+            "-y", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30",
+            "-t", "3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-threads", "1", bigSource
+        }, 60000).ConfigureAwait(false);
+        Check(bigCreate.ExitCode == 0 && File.Exists(bigSource), "生成中途取消用 1080p 视频");
+        for (int index = 0; index < 6; index++)
+            File.Copy(bigSource, Path.Combine(root, $"cancel-{index}.mp4"));
+        string[] rootFilesBefore = Directory.GetFiles(root).Select(path => Path.GetFileName(path) ?? string.Empty).OrderBy(name => name).ToArray();
+        long[] rootSizesBefore = Directory.GetFiles(root).Select(file => new FileInfo(file).Length).ToArray();
+        int cancelFlag = 0;
+        int sawToolProcess = 0;
+        bool armed = false;
+        var watcherStop = new ManualResetEventSlim(false);
+        var watcher = new Thread(() =>
+        {
+            while (!watcherStop.IsSet)
+            {
+                foreach (Process process in Process.GetProcessesByName("ffmpeg"))
+                {
+                    using (process)
+                    {
+                        try
+                        {
+                            string? image = process.MainModule?.FileName;
+                            if (image is not null
+                                && Path.GetFullPath(image).Equals(Path.GetFullPath(isolatedFfmpeg), StringComparison.OrdinalIgnoreCase))
+                            {
+                                sawToolProcess = 1;
+                                Thread.Sleep(20);
+                                Interlocked.Exchange(ref cancelFlag, 1);
+                                return;
+                            }
+                        }
+                        catch (Exception) { }
+                    }
+                }
+                Thread.Sleep(1);
+            }
+        }) { IsBackground = true };
+        bool cancelled = false;
+        try
+        {
+            var cancelOptions = new SorterOptions
+            {
+                SortByOrientation = true, OrientationMode = 1, GroupMode = 1, Workers = 4, EnableDirectMl = false,
+                OnnxModelPath = modelPath, FfprobePath = isolatedFfprobe, FfmpegPath = isolatedFfmpeg
+            };
+            watcher.Start();
+            try
+            {
+                service.Scan(root, cancelOptions, logs.Add, progress =>
+                {
+                    if (!armed && progress.Message.Contains("扫描完成", StringComparison.Ordinal))
+                    {
+                        armed = true;
+                    }
+                }, () => Volatile.Read(ref cancelFlag) != 0);
+            }
+            catch (OperationCanceledException) { cancelled = true; }
+            watcherStop.Set();
+            watcher.Join(5000);
+            if (Volatile.Read(ref sawToolProcess) == 0)
+            {
+                // 机器很快时首轮轮询可能错过进程；允许在取消回调里已命中，但需仍为取消结束。
+                Console.WriteLine("NOTE 取消测试轮询未捕捉到 ffmpeg 进程窗口");
+            }
+            Check(cancelled, "扫描中途取消抛出 OperationCanceledException 且不吞成成功");
+        }
+        finally
+        {
+            watcherStop.Set();
+            if (watcher.IsAlive) watcher.Join(2000);
+        }
+        CheckNoNewLiveToolProcesses(testRoot, toolsBefore, "中途取消");
+        Check(StageDirectories(testRoot).SequenceEqual(stagesBefore), "中途取消清理暂存帧与暂存目录");
+        Check(Directory.GetFiles(root).Select(path => Path.GetFileName(path) ?? string.Empty).OrderBy(name => name).SequenceEqual(rootFilesBefore)
+            && Directory.GetFiles(root).Select(file => new FileInfo(file).Length).SequenceEqual(rootSizesBefore),
+            "中途取消不改动源素材");
+
+        // 预探测/推理前状态与使用结果时不一致：旧帧结果不得参与归类或写入新版本缓存。
+        ResetDirectory(root);
+        string mutateFile = Path.Combine(root, "mutate.mp4");
+        File.Copy(bigSource, mutateFile);
+        string[] mutateStagesBefore = StageDirectories(testRoot);
+        bool mutateWatcherDone = false;
+        Exception? mutateWatcherError = null;
+        var mutateWatcher = new Thread(() =>
+        {
+            try
+            {
+                string? fresh = WaitForNewStageDirectory(testRoot, mutateStagesBefore, 8000);
+                if (fresh is not null) File.SetLastWriteTimeUtc(mutateFile, File.GetLastWriteTimeUtc(mutateFile).AddMinutes(5));
+                mutateWatcherDone = fresh is not null;
+            }
+            catch (Exception error) { mutateWatcherError = error; }
+        }) { IsBackground = true };
+        mutateWatcher.Start();
+        var mutateOptions = new SorterOptions
+        {
+            SortByOrientation = true, OrientationMode = 1, GroupMode = 1, Workers = 4, EnableDirectMl = false,
+            OnnxModelPath = modelPath, FfprobePath = isolatedFfprobe, FfmpegPath = isolatedFfmpeg
+        };
+        ScanSummary mutated = service.Scan(root, mutateOptions, logs.Add);
+        mutateWatcher.Join(10000);
+        Check(mutateWatcherError is null && mutateWatcherDone, "状态变化测试捕获到识别暂存窗口");
+        MediaFile changed = mutated.Files.Single();
+        Check(changed.Review && changed.Category == MediaOrientation.Review
+            && changed.Error.Contains("source changed during identify", StringComparison.Ordinal),
+            "识别期间源状态变化禁止用旧帧结果归类或缓存：" + changed.Error);
+        Check(StageDirectories(testRoot).SequenceEqual(mutateStagesBefore), "源状态变化后清理暂存目录");
+        CheckNoNewLiveToolProcesses(testRoot, toolsBefore, "识别期间源状态变化");
+
+        // 取消回调抛错必须作为内部错误向上保留，不得被吞成普通解码失败/人工确认。
+        ResetDirectory(root);
+        string callbackFile = Path.Combine(root, "callback.mp4");
+        File.Copy(bigSource, callbackFile);
+        string[] callbackStagesBefore = StageDirectories(testRoot);
+        int throwFlag = 0;
+        var throwWatcher = new Thread(() =>
+        {
+            if (WaitForNewStageDirectory(testRoot, callbackStagesBefore, 8000) is not null)
+                Interlocked.Exchange(ref throwFlag, 1);
+        }) { IsBackground = true };
+        throwWatcher.Start();
+        bool callbackThrew = false;
+        try
+        {
+            service.Scan(root, mutateOptions, logs.Add, null,
+                () => Volatile.Read(ref throwFlag) != 0
+                    ? throw new InvalidOperationException("回调故意抛错")
+                    : false);
+        }
+        catch (Exception error)
+        {
+            callbackThrew = error.GetBaseException().Message.Contains("回调故意抛错", StringComparison.Ordinal);
+        }
+        throwWatcher.Join(10000);
+        Check(callbackThrew, "取消回调异常向上保留为内部错误而不被吞掉");
+        Check(StageDirectories(testRoot).SequenceEqual(callbackStagesBefore), "回调异常后清理暂存目录");
+        CheckNoNewLiveToolProcesses(testRoot, toolsBefore, "取消回调异常");
+        Console.WriteLine("PASS 原生 sorter 输入编排子项：" + _acceptanceChecks);
+    }
+
+    private static string? WaitForNewStageDirectory(string testRoot, string[] before, int timeoutMilliseconds)
+    {
+        string parent = Path.Combine(testRoot, "Temp", "sorter-stage");
+        var known = new HashSet<string>(before, StringComparer.OrdinalIgnoreCase);
+        var timer = Stopwatch.StartNew();
+        while (timer.ElapsedMilliseconds < timeoutMilliseconds)
+        {
+            if (Directory.Exists(parent))
+            {
+                foreach (string existing in StageDirectories(testRoot))
+                    if (!known.Contains(existing)) return existing;
+            }
+            Thread.Sleep(1);
+        }
+        return null;
     }
 
     private static void TestProductionReportPath()

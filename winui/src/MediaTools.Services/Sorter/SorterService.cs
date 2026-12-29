@@ -46,7 +46,7 @@ namespace MediaTools.Modules.Sorter
             ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif",
             ".dng", ".arw", ".cr2", ".cr3", ".nef", ".orf", ".rw2", ".raf", ".srw", ".pef"
         }, StringComparer.OrdinalIgnoreCase);
-        private static readonly string[] SkipFolderNames =
+        internal static readonly string[] SkipFolderNames =
             { "横版素材", "竖版素材", "方版素材", "无法识别", "需人工确认", "原素材", "其他" };
 
         public static bool SupportsExtension(string path)
