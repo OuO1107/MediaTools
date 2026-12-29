@@ -107,6 +107,56 @@ internal static class WatermarkLogicSelfTest
         catch (OperationCanceledException) { Check(Directory.GetFiles(Path.GetDirectoryName(destination)!).Length == 1, "处理一张后取消无成片无临时文件"); }
         var outputs = await Export([photo, portrait with { OverrideMode = OrientationChoice.Skip }]);
         Check(outputs.Count == 1 && Path.GetFileName(outputs[photo.SourcePath]) == "A_1.JPG" && File.ReadAllText(destination) == "已有" && File.ReadAllText(photo.SourcePath) == "原片", "跳过、保留原片和历史输出、序号自增");
+        string batchPhotoPath = Path.Combine(source, "C.JPG");
+        string batchSecondPath = Path.Combine(source, "D.JPG");
+        File.WriteAllText(batchPhotoPath, "原片C");
+        File.WriteAllText(batchSecondPath, "原片D");
+        var batchQueue = new[]
+        {
+            photo with { SourcePath = batchPhotoPath },
+            photo with { SourcePath = batchSecondPath }
+        };
+        string? seenStagingDirectory = null;
+        int batchRenderCalls = 0;
+        var batchResult = await WatermarkOutputPlanner.ExportBatchAsync(batchQueue, options,
+            async (request, token) =>
+            {
+                batchRenderCalls++;
+                foreach (WatermarkRenderItem renderItem in request)
+                {
+                    seenStagingDirectory ??= Path.GetDirectoryName(renderItem.OutputPath);
+                    await File.WriteAllTextAsync(renderItem.OutputPath, "批量成片", token);
+                }
+                return request.Select(renderItem => new WatermarkRenderOutcome(renderItem.Index, true, false, false, null,
+                    new WatermarkRenderData(renderItem.Index, 100, 50, 4), false)).ToArray();
+            },
+            (count, name) => { }, () => Task.CompletedTask, default);
+        Check(batchRenderCalls == 1 && batchResult.Outputs.Count == 2 && batchResult.Failures.Count == 0
+            && Path.GetFileName(batchResult.Outputs[batchPhotoPath]) == "C.JPG"
+            && Path.GetFileName(batchResult.Outputs[batchSecondPath]) == "D.JPG"
+            && seenStagingDirectory is not null && seenStagingDirectory != Path.GetDirectoryName(destination)
+            && seenStagingDirectory.StartsWith(Path.GetDirectoryName(destination)!, StringComparison.OrdinalIgnoreCase)
+            && !Directory.EnumerateDirectories(Path.GetDirectoryName(destination)!, ".mts-watermark-*").Any(),
+            "批量导出一次请求、同卷私有暂存并清理");
+        string failurePath = Path.Combine(source, "E.JPG");
+        var partialBatch = await WatermarkOutputPlanner.ExportBatchAsync([photo with { SourcePath = failurePath }, photo with { SourcePath = batchSecondPath }], options,
+            async (request, token) =>
+            {
+                foreach (WatermarkRenderItem renderItem in request)
+                {
+                    if (renderItem.SourcePath == failurePath) continue;
+                    await File.WriteAllTextAsync(renderItem.OutputPath, "第二张", token);
+                }
+                return request.Select(renderItem => renderItem.SourcePath == failurePath
+                    ? new WatermarkRenderOutcome(renderItem.Index, false, false, false, "坏图片", null, false)
+                    : new WatermarkRenderOutcome(renderItem.Index, true, false, false, null,
+                        new WatermarkRenderData(renderItem.Index, 100, 50, 4), false)).ToArray();
+            },
+            (count, name) => { }, () => Task.CompletedTask, default);
+        Check(partialBatch.Outputs.Count == 1 && partialBatch.Failures.Count == 1 && partialBatch.Failures.ContainsKey(failurePath)
+            && Path.GetFileName(partialBatch.Outputs[batchSecondPath]) == "D_1.JPG"
+            && !Directory.EnumerateDirectories(Path.GetDirectoryName(destination)!, ".mts-watermark-*").Any(),
+            "批量导出单项失败不拖累其它项且不留暂存目录");
         WatermarkPresetStore.RemoveCache(preset);
         Check(!Directory.Exists(Path.GetDirectoryName(cached)), "预设删除清理缓存");
         Check(SettingsPersistenceSelfTest.Main(["selftest", Path.Combine(root, "persistence")]) == 0, "既有设置持久化回归");

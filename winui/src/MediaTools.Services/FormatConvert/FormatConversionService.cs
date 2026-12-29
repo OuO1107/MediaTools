@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaTools.Services.FormatConvert.EncryptedMusic;
+using MediaTools.Services.Native;
 
 namespace MediaTools.Services.FormatConvert;
 
@@ -199,7 +200,7 @@ public sealed class FormatConversionService
             FormatMediaCategory.Audio => await ConvertAudioAsync(request, target, streamInfo, pathResolver, progress, cancellationToken).ConfigureAwait(false),
             FormatMediaCategory.Video when target.IsAudioExtraction => await ExtractVideoAudioAsync(request, target, streamInfo, pathResolver, progress, cancellationToken).ConfigureAwait(false),
             FormatMediaCategory.Video => await ConvertVideoContainerAsync(request, target, streamInfo, pathResolver, progress, cancellationToken).ConfigureAwait(false),
-            FormatMediaCategory.Image => await ConvertImageAsync(request, target, pathResolver, progress, cancellationToken).ConfigureAwait(false),
+            FormatMediaCategory.Image => await ConvertImageAsync(request, pathResolver, progress, cancellationToken).ConfigureAwait(false),
             _ => FormatConvertResult.Fail("暂不支持的媒体分类。")
         };
     }
@@ -486,50 +487,370 @@ public sealed class FormatConversionService
         }
     }
 
+    /// <summary>
+    /// Converts image-only requests in one native batch (one Rust request for
+    /// the whole batch). Each item keeps its own cancellation token, output
+    /// reservation, private staging file and independent commit/failure result.
+    /// </summary>
+    public Task<IReadOnlyList<FormatConvertResult>> ConvertImagesBatchAsync(
+        IReadOnlyList<FormatConvertRequest> requests,
+        FormatOutputPathResolver pathResolver,
+        Action<int, FormatConvertProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        var items = new FormatConvertBatchItem[requests.Count];
+        for (int index = 0; index < requests.Count; index++)
+            items[index] = new FormatConvertBatchItem(requests[index]);
+        return ConvertImagesBatchAsync(items, pathResolver, progress, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<FormatConvertResult>> ConvertImagesBatchAsync(
+        IReadOnlyList<FormatConvertBatchItem> items,
+        FormatOutputPathResolver pathResolver,
+        Action<int, FormatConvertProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(pathResolver);
+        var results = new FormatConvertResult?[items.Count];
+        var prepared = new List<PreparedImageBatchItem>(items.Count);
+        var stagingDirectories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var stagingCreated = new List<string>();
+
+        try
+        {
+            for (int index = 0; index < items.Count; index++)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    results[index] = FormatConvertResult.Canceled();
+                    continue;
+                }
+                FormatConvertBatchItem? batchItem = items[index];
+                if (batchItem?.Request is null)
+                {
+                    results[index] = FormatConvertResult.Fail("批量转换任务无效。");
+                    continue;
+                }
+                FormatConvertRequest request = batchItem.Request;
+                if (request.Category != FormatMediaCategory.Image)
+                {
+                    results[index] = FormatConvertResult.Fail("暂不支持的媒体分类。");
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(request.SourcePath) || !File.Exists(request.SourcePath))
+                {
+                    results[index] = FormatConvertResult.Fail("源文件不存在或已被移动。");
+                    continue;
+                }
+                FormatTargetOption? target = FormatConvertCatalog.FindTarget(request.Category, request.TargetId);
+                if (target is null)
+                {
+                    results[index] = FormatConvertResult.Fail($"不支持的目标格式：{request.TargetId}");
+                    continue;
+                }
+                string outputDir;
+                try
+                {
+                    outputDir = pathResolver.ResolveOutputDirectory(request.SourcePath, request.OutputDirectory);
+                    Directory.CreateDirectory(outputDir);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    results[index] = FormatConvertResult.Fail("无法创建输出目录：" + ex.Message);
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(request.FfmpegPath) || !File.Exists(request.FfmpegPath))
+                {
+                    results[index] = FormatConvertResult.Fail("未找到 FFmpeg，请在“设置 → 外部工具”中下载或指定路径。");
+                    continue;
+                }
+                if (batchItem.CancellationToken.IsCancellationRequested)
+                {
+                    results[index] = FormatConvertResult.Canceled();
+                    continue;
+                }
+
+                string finalPath;
+                try
+                {
+                    finalPath = pathResolver.ReserveUniquePath(request.SourcePath, request.OutputDirectory, target.Extension);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    results[index] = FormatConvertResult.Fail("图片转换失败：" + ex.Message);
+                    continue;
+                }
+                if (!stagingDirectories.TryGetValue(outputDir, out string? stagingDirectory))
+                {
+                    stagingDirectory = Path.Combine(outputDir, $".mtconv-stage-{Guid.NewGuid():N}");
+                    try
+                    {
+                        Directory.CreateDirectory(stagingDirectory);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                    {
+                        pathResolver.Release(finalPath);
+                        results[index] = FormatConvertResult.Fail("图片转换失败：" + ex.Message);
+                        continue;
+                    }
+                    stagingDirectories[outputDir] = stagingDirectory;
+                    stagingCreated.Add(stagingDirectory);
+                }
+                string extension = target.Extension.StartsWith('.') ? target.Extension.ToLowerInvariant() : "." + target.Extension.ToLowerInvariant();
+                string tempPath = Path.Combine(stagingDirectory, $"{prepared.Count:D5}-{Guid.NewGuid():N}{extension}");
+                var entry = new PreparedImageBatchItem(index, request, target, finalPath, tempPath, batchItem.CancellationToken);
+                prepared.Add(entry);
+                progress?.Invoke(index, new FormatConvertProgress(15, $"正在转为 {target.ShortName}", false));
+            }
+
+            var pending = new List<PreparedImageBatchItem>(prepared);
+            int maximumPasses = prepared.Count + 1;
+            for (int pass = 0; pending.Count > 0 && pass < maximumPasses; pass++)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    foreach (PreparedImageBatchItem entry in pending)
+                        results[entry.Index] = FormatConvertResult.Canceled();
+                    pending.Clear();
+                    break;
+                }
+                var active = new List<PreparedImageBatchItem>(pending.Count);
+                foreach (PreparedImageBatchItem entry in pending)
+                {
+                    if (entry.Token.IsCancellationRequested)
+                    {
+                        results[entry.Index] = FormatConvertResult.Canceled();
+                        TryDeleteQuietly(entry.TempPath);
+                    }
+                    else
+                    {
+                        active.Add(entry);
+                    }
+                }
+                pending = active;
+                if (pending.Count == 0) break;
+
+                var backendItems = new ImageConvertBackendItem[pending.Count];
+                var activeTokens = new CancellationToken[pending.Count];
+                for (int index = 0; index < pending.Count; index++)
+                {
+                    PreparedImageBatchItem entry = pending[index];
+                    // Backend rejects an existing output path; remove any partial
+                    // file left by a cancelled worker before a retry pass.
+                    TryDeleteQuietly(entry.TempPath);
+                    backendItems[index] = new ImageConvertBackendItem(index, entry.Request.SourcePath,
+                        entry.Target.Id, entry.TempPath, entry.Request.FfmpegPath);
+                    activeTokens[index] = entry.Token;
+                }
+                NativeResponse<NativeBatch<ImageConvertBackendData>> response;
+                try
+                {
+                    response = await Task.Run(() => NativeBackendHost.Execute<ImageConvertBackendRequest, NativeBatch<ImageConvertBackendData>>(
+                        "image.convert.batch", new ImageConvertBackendRequest(backendItems), null,
+                        () =>
+                        {
+                            if (cancellationToken.IsCancellationRequested) return 1;
+                            for (int index = 0; index < activeTokens.Length; index++)
+                            {
+                                if (activeTokens[index].IsCancellationRequested) return 1;
+                            }
+                            return 0;
+                        })).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    bool cancelled = cancellationToken.IsCancellationRequested;
+                    foreach (PreparedImageBatchItem entry in pending)
+                    {
+                        results[entry.Index] = cancelled
+                            ? FormatConvertResult.Canceled()
+                            : FormatConvertResult.Fail("图片转换失败：" + ex.Message);
+                    }
+                    pending.Clear();
+                    break;
+                }
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    foreach (PreparedImageBatchItem entry in pending)
+                        results[entry.Index] = FormatConvertResult.Canceled();
+                    pending.Clear();
+                    break;
+                }
+                if (response.Payload is null)
+                {
+                    if (response.Cancelled)
+                    {
+                        // The ABI can stop before the handler runs when one item's
+                        // token is already cancelled. Only that item is cancelled;
+                        // every other active item is retried, while global
+                        // cancellation still stops the whole batch (checked above).
+                        var retryAfterCancel = new List<PreparedImageBatchItem>();
+                        foreach (PreparedImageBatchItem entry in pending)
+                        {
+                            if (entry.Token.IsCancellationRequested)
+                            {
+                                results[entry.Index] = FormatConvertResult.Canceled();
+                                TryDeleteQuietly(entry.TempPath);
+                            }
+                            else
+                            {
+                                TryDeleteQuietly(entry.TempPath);
+                                retryAfterCancel.Add(entry);
+                            }
+                        }
+                        pending = retryAfterCancel;
+                        continue;
+                    }
+                    foreach (PreparedImageBatchItem entry in pending)
+                    {
+                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：" + (response.TimedOut
+                            ? "图片转换超时。"
+                            : response.Error ?? "图片转换后端没有返回结果。"));
+                    }
+                    pending.Clear();
+                    break;
+                }
+
+                NativeBatch<ImageConvertBackendData> batch = response.Payload;
+                if (batch.Items is null || batch.Items.Length != pending.Count)
+                {
+                    foreach (PreparedImageBatchItem entry in pending)
+                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端返回的结果数量无效。");
+                    pending.Clear();
+                    break;
+                }
+                var byIndex = new NativeItem<ImageConvertBackendData>?[pending.Count];
+                bool invalid = false;
+                foreach (NativeItem<ImageConvertBackendData> item in batch.Items)
+                {
+                    if (item is null || item.Index < 0 || item.Index >= pending.Count || byIndex[item.Index] is not null)
+                    {
+                        invalid = true;
+                        break;
+                    }
+                    byIndex[item.Index] = item;
+                }
+                if (invalid)
+                {
+                    foreach (PreparedImageBatchItem entry in pending)
+                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端返回的结果无效。");
+                    pending.Clear();
+                    break;
+                }
+
+                var retry = new List<PreparedImageBatchItem>();
+                for (int index = 0; index < pending.Count; index++)
+                {
+                    PreparedImageBatchItem entry = pending[index];
+                    if (cancellationToken.IsCancellationRequested || entry.Token.IsCancellationRequested)
+                    {
+                        results[entry.Index] = FormatConvertResult.Canceled();
+                        TryDeleteQuietly(entry.TempPath);
+                        continue;
+                    }
+                    NativeItem<ImageConvertBackendData> native = byIndex[index]!;
+                    if (native.Cancelled)
+                    {
+                        // Cancelling one item also stops the native workers that
+                        // have not finished yet. Those collateral cancellations are
+                        // retried in a new pass while the cancelled item stays cancelled.
+                        TryDeleteQuietly(entry.TempPath);
+                        retry.Add(entry);
+                        continue;
+                    }
+                    if (native.TimedOut)
+                    {
+                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：图片转换超时。");
+                        TryDeleteQuietly(entry.TempPath);
+                        continue;
+                    }
+                    if (!native.Ok || native.Data is null)
+                    {
+                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：" + (native.Error ?? response.Error ?? "图片转换失败。"));
+                        TryDeleteQuietly(entry.TempPath);
+                        continue;
+                    }
+                    if (!File.Exists(entry.TempPath))
+                    {
+                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端未生成临时文件。");
+                        continue;
+                    }
+                    try
+                    {
+                        File.Move(entry.TempPath, entry.FinalPath, overwrite: false);
+                        entry.Published = true;
+                        results[entry.Index] = FormatConvertResult.Ok(entry.FinalPath, entry.Target.Extension, false,
+                            entry.Target.IsLossless ? $"无损 · {entry.Target.ShortName}" : $"已完成 · {entry.Target.ShortName}");
+                        progress?.Invoke(entry.Index, new FormatConvertProgress(100, "已完成", false));
+                    }
+                    catch (Exception ex)
+                    {
+                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：" + ex.Message);
+                        TryDeleteQuietly(entry.TempPath);
+                    }
+                }
+                pending = retry;
+            }
+            if (pending.Count > 0)
+            {
+                foreach (PreparedImageBatchItem entry in pending)
+                {
+                    if (results[entry.Index] is null)
+                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端返回的结果无效。");
+                }
+            }
+        }
+        finally
+        {
+            foreach (PreparedImageBatchItem entry in prepared)
+            {
+                if (!entry.Published)
+                {
+                    TryDeleteQuietly(entry.TempPath);
+                    pathResolver.Release(entry.FinalPath);
+                }
+            }
+            foreach (string directory in stagingCreated)
+                TryDeleteDirectoryQuietly(directory);
+        }
+
+        for (int index = 0; index < results.Length; index++)
+        {
+            if (results[index] is null)
+                results[index] = FormatConvertResult.Fail("图片转换失败：未返回结果。");
+        }
+        return Array.ConvertAll(results, result => result!);
+    }
+
     private async Task<FormatConvertResult> ConvertImageAsync(
         FormatConvertRequest request,
-        FormatTargetOption target,
         FormatOutputPathResolver pathResolver,
         IProgress<FormatConvertProgress>? progress,
         CancellationToken cancellationToken)
     {
-        string finalPath = pathResolver.ReserveUniquePath(request.SourcePath, request.OutputDirectory, target.Extension);
-        string tempPath = FormatOutputPathResolver.CreateSiblingTempPath(finalPath, target.Extension);
-        try
-        {
-            progress?.Report(new FormatConvertProgress(15, $"正在转为 {target.ShortName}", false));
-            List<string> args = BuildImageFfmpegArgs(request.SourcePath, tempPath, target.Id);
-            var run = await RunFfmpegAsync(request.FfmpegPath!, args, 0, null, cancellationToken).ConfigureAwait(false);
-            if (run.Cancelled)
-            {
-                pathResolver.Release(finalPath);
-                return FormatConvertResult.Canceled();
-            }
-            if (!run.Success)
-            {
-                pathResolver.Release(finalPath);
-                return FormatConvertResult.Fail(run.ErrorMessage);
-            }
+        IReadOnlyList<FormatConvertResult> results = await ConvertImagesBatchAsync(
+            [new FormatConvertBatchItem(request, cancellationToken)], pathResolver,
+            (_, itemProgress) => progress?.Report(itemProgress), CancellationToken.None).ConfigureAwait(false);
+        return results[0];
+    }
 
-            File.Move(tempPath, finalPath, overwrite: false);
-            progress?.Report(new FormatConvertProgress(100, "已完成", false));
-            return FormatConvertResult.Ok(finalPath, target.Extension, false,
-                target.IsLossless ? $"无损 · {target.ShortName}" : $"已完成 · {target.ShortName}");
-        }
-        catch (OperationCanceledException)
-        {
-            pathResolver.Release(finalPath);
-            return FormatConvertResult.Canceled();
-        }
-        catch (Exception ex)
-        {
-            pathResolver.Release(finalPath);
-            return FormatConvertResult.Fail("图片转换失败：" + ex.Message);
-        }
-        finally
-        {
-            TryDeleteQuietly(tempPath);
-        }
+    private sealed class PreparedImageBatchItem(
+        int index,
+        FormatConvertRequest request,
+        FormatTargetOption target,
+        string finalPath,
+        string tempPath,
+        CancellationToken token)
+    {
+        public int Index { get; } = index;
+        public FormatConvertRequest Request { get; } = request;
+        public FormatTargetOption Target { get; } = target;
+        public string FinalPath { get; } = finalPath;
+        public string TempPath { get; } = tempPath;
+        public CancellationToken Token { get; } = token;
+        public bool Published { get; set; }
     }
 
     internal static List<string> BuildAudioFfmpegArgs(
@@ -648,40 +969,6 @@ public sealed class FormatConversionService
                 else
                     args.AddRange(new[] { "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p" });
                 args.AddRange(new[] { "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart" });
-                break;
-        }
-
-        args.Add(outputPath);
-        return args;
-    }
-
-    internal static List<string> BuildImageFfmpegArgs(string inputPath, string outputPath, string imageTargetId)
-    {
-        var args = new List<string>
-        {
-            "-hide_banner", "-nostdin", "-y",
-            "-loglevel", "error",
-            "-i", inputPath,
-            "-frames:v", "1",
-            "-update", "1"
-        };
-
-        switch (imageTargetId.ToLowerInvariant())
-        {
-            case "png":
-                args.AddRange(new[] { "-c:v", "png", "-compression_level", "6" });
-                break;
-            case "webp-lossless":
-                args.AddRange(new[] { "-c:v", "libwebp", "-lossless", "1", "-compression_level", "4" });
-                break;
-            case "webp":
-                args.AddRange(new[] { "-c:v", "libwebp", "-quality", "90" });
-                break;
-            case "jpg":
-                args.AddRange(new[] { "-q:v", "2" });
-                break;
-            default:
-                args.AddRange(new[] { "-c:v", "png" });
                 break;
         }
 
@@ -836,6 +1123,12 @@ public sealed class FormatConversionService
     private static void TryDeleteQuietly(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); }
+        catch { }
+    }
+
+    private static void TryDeleteDirectoryQuietly(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
         catch { }
     }
 }

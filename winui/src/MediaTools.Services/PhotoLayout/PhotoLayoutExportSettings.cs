@@ -63,3 +63,48 @@ public sealed class PhotoLayoutExportSettings
         return true;
     }
 }
+
+public sealed record PhotoLayoutBackendBounds(double Left, double Top, double Width, double Height);
+
+public sealed record PhotoLayoutBackendPhoto(
+    string SourcePath,
+    double X,
+    double Y,
+    double Width,
+    double Height,
+    double ImageScale,
+    double ImageOffsetX,
+    double ImageOffsetY,
+    double RotationDegrees);
+
+public sealed record PhotoLayoutBackendWatermark(
+    string SourcePath,
+    double SplitRatio,
+    bool TopEnabled,
+    bool BottomEnabled,
+    double WidthPercent,
+    double TopXPercent,
+    double TopYPercent,
+    double BottomXPercent,
+    double BottomYPercent,
+    double Opacity);
+
+public sealed record PhotoLayoutBackendItem(
+    int Index,
+    string OutputPath,
+    string Format,
+    long MaximumFileBytes,
+    int Ppi,
+    int OutputWidth,
+    byte BackgroundB,
+    byte BackgroundG,
+    byte BackgroundR,
+    bool TransparentBackground,
+    PhotoLayoutBackendBounds Bounds,
+    double PixelsPerUnit,
+    PhotoLayoutBackendPhoto[] Photos,
+    PhotoLayoutBackendWatermark? Watermark);
+
+public sealed record PhotoLayoutBackendRequest(PhotoLayoutBackendItem[] Items);
+
+public sealed record PhotoLayoutBackendData(int Index, int Width, int Height, long Bytes, int Quality);

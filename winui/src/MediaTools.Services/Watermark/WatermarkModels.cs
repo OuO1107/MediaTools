@@ -128,3 +128,34 @@ public sealed record WatermarkQueueItem(string SourcePath, string? SourceRoot, i
     public bool Skipped => OverrideMode == OrientationChoice.Skip;
     public string Status { get; set; } = "待处理";
 }
+
+public sealed record WatermarkRenderItem(
+    int Index,
+    string SourcePath,
+    string WatermarkPath,
+    string OutputPath,
+    string Extension,
+    int Quality,
+    bool KeepMetadata,
+    double Opacity,
+    long X,
+    long Y,
+    long Width,
+    long Height);
+
+public sealed record WatermarkRenderBatchRequest(WatermarkRenderItem[] Items);
+
+public sealed record WatermarkRenderData(int Index, int Width, int Height, long Bytes);
+
+public sealed record WatermarkRenderOutcome(
+    int Index,
+    bool Ok,
+    bool Cancelled,
+    bool TimedOut,
+    string? Error,
+    WatermarkRenderData? Data,
+    bool ValidationError = false);
+
+public sealed record WatermarkBatchExportResult(
+    IReadOnlyDictionary<string, string> Outputs,
+    IReadOnlyDictionary<string, string> Failures);
