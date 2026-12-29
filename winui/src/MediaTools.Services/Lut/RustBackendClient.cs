@@ -17,6 +17,8 @@ internal sealed record LutPreviewBackendItem(
 internal sealed record LutPreviewBackendResult(
     int Index,
     bool Ok,
+    bool Cancelled,
+    bool TimedOut,
     string? Error,
     int Width,
     int Height,
@@ -80,6 +82,8 @@ internal static class RustBackendClient
             results[index] = new LutPreviewBackendResult(
                 item.Index,
                 item.Ok,
+                item.Cancelled,
+                item.TimedOut,
                 item.Error,
                 data?.Width ?? 0,
                 data?.Height ?? 0,

@@ -263,7 +263,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.e
     $problems.Add('出包缺少 MediaTools.WinUI.exe')
 }
 if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'rust_lut_backend.dll'))) {
-    $problems.Add('出包缺少 rust_lut_backend.dll（LUT 图像处理后端缺失）')
+    $problems.Add('出包缺少 rust_lut_backend.dll（原生后端缺失）')
 }
 if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.pri'))) {
     $problems.Add('出包缺少 MediaTools.WinUI.pri（WinUI 资源索引，缺了程序启动即崩）')

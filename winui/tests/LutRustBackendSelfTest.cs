@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Numerics;
+using MediaTools.Services.Native;
 using System.Text;
 using System.Text.Json;
 using MediaTools.Modules.Lut;
@@ -25,13 +25,18 @@ internal static class LutRustBackendSelfTest
 
     public static int Main(string[] args)
     {
-        if (args.Length > 0 && args[0] == "bench") return RunBenchmark(args);
+        if (args.Length > 0 && args[0] is "bench" or "bench-single") return RunBenchmark(args);
         if (args.Length != 2) throw new ArgumentException("参数：仓库根、证据目录；或 bench <TestRoot> <LUT> <图片清单> <输出目录> <次数> <JSON>");
 
         string root = Path.GetFullPath(args[0]);
         string evidence = Path.GetFullPath(args[1]);
-        if (Directory.Exists(evidence)) Directory.Delete(evidence, recursive: true);
+        // 短名 TEMP 指向受保护的 AppData，隔离根改用仓库自测目录。
+        string temporary = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+        if (evidence.StartsWith(temporary + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            evidence = Path.Combine(root, "evidence", "st-lrb-" + Guid.NewGuid().ToString("N"));
+        if (Directory.Exists(evidence)) evidence = Path.Combine(evidence, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(evidence);
+        Console.WriteLine("LUT TestRoot=" + evidence);
         Console.WriteLine($"LutRustBackendSelfTest 开始 {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");
 
         string previousTestRoot = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT") ?? string.Empty;
@@ -83,6 +88,7 @@ internal static class LutRustBackendSelfTest
             Check(serviceResult.Success && serviceResult.Width == 4 && serviceResult.Height == 4, "现有 C# LUT 服务入口已接入 Rust 后端");
             Check(File.Exists(Path.Combine(serviceOutput, "original.png")) && File.Exists(Path.Combine(serviceOutput, "preview.png")),
                 "C# 服务仍发布原图与预览两份 PNG");
+            CheckBatchBoundaries(evidence, cubePath, images);
         }
         finally
         {
@@ -104,112 +110,159 @@ internal static class LutRustBackendSelfTest
         return 0;
     }
 
+    private static void CheckBatchBoundaries(string root, string cube, string[] images)
+    {
+        var service = new LutSplitService();
+        LutPreviewBatchInput Input(string path, string target) => new(path, Path.Combine(root, target));
+        var boundary = new[]
+        {
+            Input(WriteFixture(root, "16-bit.png", "rgb48be"), "rgb16"),
+            Input(WriteFixture(root, "灰度.png", "gray"), "gray"),
+            Input(WriteFixture(root, "半透明.png", "rgba"), "rgba"),
+            Input(WriteFixture(root, "方向6.jpg", "yuvj444p"), "exif")
+        };
+        LutPreviewBatchResult good = service.RunPreviewBatch(cube, boundary);
+        Check(good.Success && good.Items.Count == 4, "生产批量接口一次处理四种图片。" + good.Message);
+        foreach (LutPreviewBatchItemResult item in good.Items)
+        {
+            var input = boundary[item.Index];
+            Check(item.Ok && item.Published && item.Width == 120 && item.Height == 80
+                && File.Exists(Path.Combine(input.OutputDirectory, "original.png"))
+                && File.Exists(Path.Combine(input.OutputDirectory, "preview.png")),
+                Path.GetFileName(input.ImagePath) + " 按旧版原始像素方向发布 120×80 两张 PNG");
+        }
+
+        string bad = Path.Combine(root, "截断.jpg");
+        File.WriteAllBytes(bad, File.ReadAllBytes(boundary[3].ImagePath)[..80]);
+        string empty = Path.Combine(root, "空.jpg");
+        File.WriteAllBytes(empty, []);
+        foreach (string path in new[] { bad, empty })
+        {
+            string output = Path.Combine(root, "broken");
+            LutSplitResult failed = service.Run(new LutSplitRequest("preview", cube, output, ImagePath: path));
+            Check(!failed.Success && !failed.Cancelled && failed.Message.Contains(Path.GetFileName(path))
+                && !Directory.EnumerateFileSystemEntries(output).Any(), Path.GetFileName(path) + " 如实报错并清理暂存");
+        }
+        var mixed = new[] { Input(images[0], "test0"), Input(images[1], "test1"), Input(bad, "test2"), Input(images[2], "test3") };
+        var rejected = service.RunPreviewBatch(cube, mixed);
+        Check(!rejected.Success && !rejected.Cancelled && !rejected.TimedOut
+            && rejected.Items.Select(x => x.Ok).SequenceEqual([true, true, false, true])
+            && rejected.Items[2].Error?.Contains("截断.jpg") == true && rejected.Items.All(x => !x.Published),
+            "第 3 项损坏，完整回报 4 项计算状态，整批未发布");
+        Check(mixed.All(x => !Directory.EnumerateFileSystemEntries(x.OutputDirectory).Any()), "混批失败无残留 PNG 或暂存目录");
+        mixed[2] = Input(images[2], "test2");
+        string previous = Path.Combine(mixed[0].OutputDirectory, "original.png");
+        File.WriteAllText(previous, "旧件");
+        bool moved = false;
+        var stopped = service.RunPreviewBatch(cube, mixed, overwrite: true, isCancelled: () =>
+        {
+            if (File.Exists(Path.Combine(mixed[0].OutputDirectory, "preview.png"))) moved = true;
+            return moved;
+        });
+        Check(moved && stopped.Cancelled && !stopped.TimedOut && stopped.Items.All(x => x.Ok && !x.Published)
+            && File.ReadAllText(previous) == "旧件" && mixed.Sum(x => Directory.EnumerateFileSystemEntries(x.OutputDirectory).Count()) == 1,
+            "发布中途取消，撤回已发布文件并还原旧件");
+        var conflict = service.RunPreviewBatch(cube, [mixed[0], mixed[0]], overwrite: true);
+        Check(!conflict.Success && conflict.Items.Count == 2 && File.ReadAllText(previous) == "旧件", "拒绝重复目标");
+        var again = service.RunPreviewBatch(cube, mixed, overwrite: true);
+        Check(again.Success && again.Items.All(x => x.Published), "回滚后可向同一目标重试");
+        Check(!Directory.EnumerateDirectories(root, ".lut-split-*", SearchOption.AllDirectories).Any(), "批处理后暂存全部清理");
+
+        var unknown = NativeBackendHost.Execute<object, object>("unknown.operation", new { });
+        Check(!unknown.Success && !unknown.Cancelled && !unknown.TimedOut && unknown.Error?.Contains("unknown.operation") == true,
+            "无二进制数据的未知操作明确失败");
+        var timedOut = NativeBackendHost.Execute<object, object>("unknown.operation", new { }, null, () => 2);
+        Check(!timedOut.Success && !timedOut.Cancelled && timedOut.TimedOut, "超时与取消区分");
+        var fault = new IOException("注入回调故障");
+        bool faultObserved = false;
+        try { NativeBackendHost.Execute<object, object>("unknown.operation", new { }, null, () => throw fault); }
+        catch (InvalidOperationException error) { faultObserved = error.InnerException == fault && error.Message.Contains(fault.Message); }
+        Check(faultObserved, "取消回调异常保留原始原因");
+    }
+
+    private static string WriteFixture(string root, string name, string format)
+    {
+        string path = Path.Combine(root, name);
+        var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_FFMPEG") ?? "ffmpeg.exe")
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            ArgumentList = { "-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=red@0.5:size=120x80,format=rgba",
+                "-frames:v", "1", "-threads", "1", "-pix_fmt", format, path }
+        };
+        using var process = Process.Start(info) ?? throw new IOException("无法启动夹具生成程序。");
+        if (!process.WaitForExit(15000))
+        {
+            process.Kill(true);
+            throw new TimeoutException("生成图片夹具超时。");
+        }
+        if (process.ExitCode != 0) throw new IOException("生成夹具失败：" + name);
+        byte[] data = File.ReadAllBytes(path);
+        if (format == "yuvj444p")
+        {
+            // JPEG APP1，单个小端 TIFF Orientation=6 标签。
+            byte[] exif = Convert.FromHexString("FFE1002245786966000049492A0008000000010012010300010000000600000000000000");
+            File.WriteAllBytes(path, [.. data.AsSpan(0, 2), .. exif, .. data.AsSpan(2)]);
+        }
+        else
+        {
+            (int depth, int type) = format switch { "gray" => (8, 0), "rgba" => (8, 6), _ => (16, 2) };
+            Check(data[24] == depth && data[25] == type, "核实 PNG 位深和色彩类型 " + format);
+        }
+        return path;
+    }
+
     private static int RunBenchmark(string[] args)
     {
-        if (args.Length != 7) throw new ArgumentException("bench 参数：TestRoot、LUT、图片清单、输出目录、次数、JSON");
+        if (args.Length != 7) throw new ArgumentException("bench/bench-single 参数：TestRoot、LUT、图片清单、输出目录、次数、JSON");
+        bool single = args[0] == "bench-single";
         string testRoot = Path.GetFullPath(args[1]);
         string lutPath = Path.GetFullPath(args[2]);
-        string imageListPath = Path.GetFullPath(args[3]);
         string outputRoot = Path.GetFullPath(args[4]);
         int runs = int.Parse(args[5], System.Globalization.CultureInfo.InvariantCulture);
         string reportPath = Path.GetFullPath(args[6]);
-        if (runs < 1) throw new ArgumentOutOfRangeException(nameof(args), "次数至少为 1。");
-        string[] images = File.ReadAllLines(imageListPath)
-            .Where(line => !string.IsNullOrWhiteSpace(line))
-            .Select(line => Path.GetFullPath(line.Trim()))
-            .ToArray();
-        if (images.Length == 0) throw new InvalidDataException("图片清单为空。");
+        string[] images = File.ReadAllLines(args[3]).Where(line => !string.IsNullOrWhiteSpace(line))
+            .Select(line => Path.GetFullPath(line.Trim())).ToArray();
+        if (runs < 1 || images.Length == 0) throw new ArgumentException("次数和图片数量都必须大于零。");
         Environment.SetEnvironmentVariable("MEDIATOOLS_TEST_ROOT", testRoot);
-        Directory.CreateDirectory(outputRoot);
-
-        string warmupDirectory = Path.Combine(outputRoot, "_warmup");
-        Directory.CreateDirectory(warmupDirectory);
-        RunRustBatch(
-            lutPath,
-            new[]
-            {
-                new LutPreviewBackendItem(
-                    0, images[0], Path.Combine(warmupDirectory, "original.png"), Path.Combine(warmupDirectory, "preview.png"))
-            });
-
+        var service = new LutSplitService();
+        var warm = service.Run(new LutSplitRequest("preview", lutPath, Path.Combine(outputRoot, "_warmup"), ImagePath: images[0], Overwrite: true));
+        if (!warm.Success) throw new IOException(warm.Details);
         var runReports = new List<object>();
         for (int run = 1; run <= runs; run++)
         {
-            var items = new LutPreviewBackendItem[images.Length];
-            for (int index = 0; index < images.Length; index++)
-            {
-                string imageDirectory = Path.Combine(outputRoot, $"run{run}", $"img{index:D2}");
-                Directory.CreateDirectory(imageDirectory);
-                items[index] = new LutPreviewBackendItem(
-                    index, images[index], Path.Combine(imageDirectory, "original.png"), Path.Combine(imageDirectory, "preview.png"));
-            }
-
             var timer = Stopwatch.StartNew();
-            LutPreviewBackendBatchResult batch = RunRustBatch(lutPath, items);
-            IReadOnlyList<LutPreviewBackendResult> results = batch.Items;
-            timer.Stop();
-            long totalOriginal = results.Sum(result => result.OriginalBytes);
-            long totalPreview = results.Sum(result => result.PreviewBytes);
-            var runReport = new
+            var inputs = images.Select((path, index) => new LutPreviewBatchInput(path,
+                Path.Combine(outputRoot, $"run{run}", $"img{index:D2}"))).ToArray();
+            LutPreviewBatchResult? batch = single ? null : service.RunPreviewBatch(lutPath, inputs, overwrite: true);
+            if (batch is { Success: false }) throw new IOException(batch.Details);
+            var perImage = new List<object>();
+            long totalOriginal = 0, totalPreview = 0;
+            for (int i = 0; i < inputs.Length; i++)
             {
-                run,
-                images = results.Count,
-                allOk = true,
-                totalMs = Math.Round(timer.Elapsed.TotalMilliseconds, 2),
-                perImageMeanMs = Math.Round(timer.Elapsed.TotalMilliseconds / results.Count, 2),
-                perImageMedianMs = Math.Round(results.Select(result => result.ElapsedMs).OrderBy(value => value).ElementAt(results.Count / 2), 2),
-                phaseTotalsMs = new
-                {
-                    decodeResize = Math.Round(results.Sum(result => result.DecodeResizeMs), 2),
-                    originalPngEncode = Math.Round(results.Sum(result => result.OriginalEncodeMs), 2),
-                    lutApply = Math.Round(results.Sum(result => result.LutApplyMs), 2),
-                    previewPngEncode = Math.Round(results.Sum(result => result.PreviewEncodeMs), 2)
-                },
-                totalOriginalPngBytes = totalOriginal,
-                totalPreviewPngBytes = totalPreview,
-                workerThreads = batch.WorkerThreads,
-                perImage = results.Select(result => new
-                {
-                    index = result.Index,
-                    image = items[result.Index].InputPath,
-                    ms = Math.Round(result.ElapsedMs, 2),
-                    ok = true,
-                    width = result.Width,
-                    height = result.Height,
-                    originalPngBytes = result.OriginalBytes,
-                    previewPngBytes = result.PreviewBytes,
-                    decodeResizeMs = Math.Round(result.DecodeResizeMs, 2),
-                    originalPngEncodeMs = Math.Round(result.OriginalEncodeMs, 2),
-                    lutApplyMs = Math.Round(result.LutApplyMs, 2),
-                    previewPngEncodeMs = Math.Round(result.PreviewEncodeMs, 2)
-                }).ToArray()
-            };
-            runReports.Add(runReport);
-            Console.WriteLine($"run={run} images={results.Count} allOk=true total={timer.Elapsed.TotalMilliseconds:F1}ms mean={timer.Elapsed.TotalMilliseconds / results.Count:F1}ms");
+                string dir = inputs[i].OutputDirectory;
+                var itemTimer = Stopwatch.StartNew();
+                LutSplitResult? item = single ? service.Run(new LutSplitRequest("preview", lutPath, dir, ImagePath: images[i], Overwrite: true)) : null;
+                itemTimer.Stop();
+                bool ok = item?.Success ?? (batch!.Items[i].Ok && batch.Items[i].Published);
+                if (!ok) throw new IOException(item?.Details ?? batch!.Items[i].Error);
+                long original = new FileInfo(Path.Combine(dir, "original.png")).Length;
+                long preview = new FileInfo(Path.Combine(dir, "preview.png")).Length;
+                totalOriginal += original;
+                totalPreview += preview;
+                perImage.Add(new { index = i, image = images[i], ok, original, preview,
+                    ms = single ? itemTimer.Elapsed.TotalMilliseconds : (double?)null });
+            }
+            timer.Stop();
+            runReports.Add(new { run, images = images.Length, allOk = true, totalMs = timer.Elapsed.TotalMilliseconds,
+                perImageMeanMs = timer.Elapsed.TotalMilliseconds / images.Length,
+                totalOriginalPngBytes = totalOriginal, totalPreviewPngBytes = totalPreview, perImage });
+            Console.WriteLine($"run={run} images={images.Length} total={timer.Elapsed.TotalMilliseconds:F2}ms");
         }
-
-        var report = new
-        {
-            capturedAt = DateTimeOffset.Now,
-            testRoot,
-            lutPath,
-            outputRoot,
-            imageCount = images.Length,
-            execution = "single versioned Rust batch request; WIC decode, resize, LUT application, and PNG encode are parallelized",
-            runs = runReports
-        };
-        string? parent = Path.GetDirectoryName(reportPath);
-        if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+        var report = new { capturedAt = DateTimeOffset.Now, testRoot, lutPath, outputRoot, imageCount = images.Length,
+            execution = single ? "LutSplitService.Run" : "LutSplitService.RunPreviewBatch", runs = runReports };
+        Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
         File.WriteAllText(reportPath, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
-        Console.WriteLine("WROTE " + reportPath);
         return 0;
-    }
-
-    private static LutPreviewBackendBatchResult RunRustBatch(string lutPath, IReadOnlyList<LutPreviewBackendItem> items)
-    {
-        CubeLut cube = CubeLut.Load(lutPath);
-        CubeLut mapped = LutPreviewMapper.Map(cube, new LutPreviewSettings("color", 100, 100, 0, false));
-        return RustBackendClient.ProcessLutPreviewBatch(mapped, items, static () => 0);
     }
 
     private static string WriteIdentityCube(string root)

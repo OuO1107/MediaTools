@@ -30,6 +30,7 @@ namespace MediaTools.Modules.Lut
     {
         public bool Success { get; init; }
         public bool Cancelled { get; init; }
+        public bool TimedOut { get; init; }
         public string Message { get; init; } = string.Empty;
         public string Title { get; init; } = string.Empty;
         public int Size { get; init; }
@@ -51,23 +52,29 @@ namespace MediaTools.Modules.Lut
     public sealed record LutPreviewBatchInput(string ImagePath, string OutputDirectory);
 
     public sealed record LutPreviewBatchItemResult(
-        int Index, bool Ok, bool Published, string? Error, int Width, int Height);
+        int Index, bool Ok, bool Published, string? Error, int Width, int Height,
+        bool Cancelled = false, bool TimedOut = false);
 
     public sealed record LutPreviewBatchResult(
         bool Success, bool Cancelled, bool TimedOut, string Message,
-        IReadOnlyList<LutPreviewBatchItemResult> Items, double ElapsedMs);
+        IReadOnlyList<LutPreviewBatchItemResult> Items, double ElapsedMs, string Details = "");
 
-    /// <summary>原生 C# LUT 解析、分离、导出和静态预览。</summary>
+    /// <summary>LUT 解析、分离、导出和静态预览。</summary>
     public sealed class LutSplitService
     {
         private static readonly string[] Modes = { "color", "light", "original", "rebuild" };
 
         public LutSplitResult Run(LutSplitRequest request,
-            Action<LutProgress>? progress = null, Func<bool>? isCancelled = null)
+            Action<LutProgress>? progress = null, Func<bool>? isCancelled = null) =>
+            RunCore(request, progress, isCancelled, null, null);
+
+        private static LutSplitResult RunCore(LutSplitRequest request,
+            Action<LutProgress>? progress, Func<bool>? isCancelled,
+            IReadOnlyList<LutPreviewBatchInput>? batch, LutPreviewBatchItemResult[]? itemResults)
         {
             var lines = new Queue<string>();
             var timer = Stopwatch.StartNew();
-            string? stagingDirectory = null;
+            var stagingDirectories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var staged = new List<string>();
             var owned = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             void Log(string line)
@@ -100,10 +107,6 @@ namespace MediaTools.Modules.Lut
                 {
                     if (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(request.InputPath))
                         throw new IOException("隔离模式的 LUT 输入必须位于 TestRoot。");
-                    if (request.Action == "preview"
-                        && (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(request.ImagePath)
-                            || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(request.OutputPath)))
-                        throw new IOException("隔离模式的预览素材及临时输出必须位于 TestRoot。");
                     if (request.Action == "export"
                         && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(request.OutputPath))
                         throw new IOException("隔离模式的 LUT 导出必须位于 TestRoot。");
@@ -124,9 +127,22 @@ namespace MediaTools.Modules.Lut
                     string output = ExpandPath(request.OutputPath);
                     if (request.Action == "preview")
                     {
-                        sources.Add(InputFile(request.ImagePath));
-                        outputs.Add(Path.Combine(output, "original.png"));
-                        outputs.Add(Path.Combine(output, "preview.png"));
+                        batch ??= [new LutPreviewBatchInput(request.ImagePath, output)];
+                        foreach (var item in batch)
+                        {
+                            Check();
+                            ArgumentNullException.ThrowIfNull(item);
+                            ArgumentException.ThrowIfNullOrWhiteSpace(item.ImagePath);
+                            ArgumentException.ThrowIfNullOrWhiteSpace(item.OutputDirectory);
+                            string directory = ExpandPath(item.OutputDirectory);
+                            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                                && (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(item.ImagePath)
+                                    || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(directory)))
+                                throw new IOException("隔离模式的预览素材及临时输出必须位于 TestRoot。");
+                            sources.Add(InputFile(item.ImagePath));
+                            outputs.Add(Path.Combine(directory, "original.png"));
+                            outputs.Add(Path.Combine(directory, "preview.png"));
+                        }
                     }
                     else if (request.Mode == "all")
                     {
@@ -156,18 +172,20 @@ namespace MediaTools.Modules.Lut
                         mappedPreview = MapCube(loaded.ToCubeLut(), request, Check);
                     }
                     Check();
-                    string parent = Path.GetDirectoryName(outputs[0])!;
-                    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"))
-                        && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(parent))
-                        throw new IOException("隔离模式的 LUT 产物目录越出 TestRoot。");
-                    Directory.CreateDirectory(parent);
-                    stagingDirectory = Path.Combine(parent, ".lut-split-" + Guid.NewGuid().ToString("N"));
-                    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"))
-                        && !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(stagingDirectory))
-                        throw new IOException("隔离模式的 LUT 暂存目录越出 TestRoot。");
-                    Directory.CreateDirectory(stagingDirectory);
                     for (int index = 0; index < outputs.Count; index++)
                     {
+                        string parent = Path.GetDirectoryName(outputs[index])!;
+                        if (!stagingDirectories.TryGetValue(parent, out string? stagingDirectory))
+                        {
+                            Check();
+                            stagingDirectory = Path.Combine(parent, ".lut-split-" + Guid.NewGuid().ToString("N"));
+                            if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled
+                                && (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(parent)
+                                    || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(stagingDirectory)))
+                                throw new IOException("隔离模式的 LUT 暂存目录越出 TestRoot。");
+                            Directory.CreateDirectory(stagingDirectory);
+                            stagingDirectories.Add(parent, stagingDirectory);
+                        }
                         string path = Path.Combine(stagingDirectory, index.ToString(CultureInfo.InvariantCulture) + Path.GetExtension(outputs[index]));
                         using var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
                         owned.Add(path, IngestFileIdentity.Read(file.SafeFileHandle));
@@ -175,17 +193,21 @@ namespace MediaTools.Modules.Lut
                     }
                     if (mappedPreview is not null)
                     {
-                        LutPreviewBackendBatchResult rendered = RustBackendClient.ProcessLutPreviewBatch(
-                            mappedPreview,
-                            new[] { new LutPreviewBackendItem(0, sources[1], staged[0], staged[1]) },
-                            GetCancellationStatus);
-                        if (rendered.Cancelled) throw new OperationCanceledException(rendered.Error ?? "已取消 LUT 处理。");
-                        if (rendered.TimedOut) throw new TimeoutException(rendered.Error ?? "LUT 处理超时。");
-                        if (!rendered.Success) throw new InvalidOperationException(rendered.Error ?? "Rust 后端处理失败。");
-                        if (rendered.Items.Count != 1 || !rendered.Items[0].Ok)
-                            throw new InvalidOperationException(rendered.Items.Count == 0
-                                ? "Rust 后端没有完成预览。"
-                                : rendered.Items[0].Error ?? "Rust 后端没有完成预览。");
+                        var jobs = new LutPreviewBackendItem[sources.Count - 1];
+                        for (int i = 0; i < jobs.Length; i++)
+                            jobs[i] = new LutPreviewBackendItem(i, sources[i + 1], staged[2 * i], staged[2 * i + 1]);
+                        var rendered = RustBackendClient.ProcessLutPreviewBatch(mappedPreview, jobs, GetCancellationStatus);
+                        foreach (var item in rendered.Items)
+                        {
+                            if (itemResults is not null)
+                                itemResults[item.Index] = new LutPreviewBatchItemResult(item.Index, item.Ok, false,
+                                    item.Error, item.Width, item.Height, item.Cancelled, item.TimedOut);
+                            if (rendered.Success && (!item.Ok || item.OriginalBytes <= 0 || item.PreviewBytes <= 0))
+                                throw new InvalidDataException(item.Error ?? "原生后端未生成完整预览。");
+                        }
+                        if (rendered.Cancelled) throw new OperationCanceledException(rendered.Error);
+                        if (rendered.TimedOut) throw new TimeoutException(rendered.Error);
+                        if (!rendered.Success) throw new InvalidOperationException(rendered.Error ?? "批量预览失败。");
                         width = rendered.Items[0].Width;
                         height = rendered.Items[0].Height;
                         Report(85, "静态预览已生成");
@@ -224,6 +246,11 @@ namespace MediaTools.Modules.Lut
                 Log(error.Message);
                 result = Failure("已取消 LUT 处理。", cancelled: true);
             }
+            catch (TimeoutException error)
+            {
+                Log(error.Message);
+                result = new LutSplitResult { TimedOut = true, Message = "LUT 处理失败：" + error.Message };
+            }
             catch (Exception error)
             {
                 Log(error.GetType().Name + "：" + error.Message);
@@ -237,7 +264,7 @@ namespace MediaTools.Modules.Lut
                     catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
                     { Log("暂存文件未清理：" + path + "；" + error.Message); }
                 }
-                if (stagingDirectory is not null)
+                foreach (string stagingDirectory in stagingDirectories.Values)
                 {
                     try { Directory.Delete(stagingDirectory); }
                     catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
@@ -246,7 +273,7 @@ namespace MediaTools.Modules.Lut
             }
             return new LutSplitResult
             {
-                Success = result!.Success, Cancelled = result.Cancelled, Message = result.Message,
+                Success = result!.Success, Cancelled = result.Cancelled, TimedOut = result.TimedOut, Message = result.Message,
                 Title = result.Title, Size = result.Size, SourceSize = result.SourceSize, Outputs = result.Outputs,
                 Verifications = result.Verifications, Width = result.Width, Height = result.Height,
                 Details = string.Join(Environment.NewLine, lines)
@@ -269,138 +296,19 @@ namespace MediaTools.Modules.Lut
             if (items.Count == 0)
                 return new LutPreviewBatchResult(true, false, false, "批量为空。", Array.Empty<LutPreviewBatchItemResult>(), 0);
 
+            ArgumentNullException.ThrowIfNull(items[0]);
+            var request = new LutSplitRequest("preview", cubePath, items[0].OutputDirectory, mode,
+                colorStrength, lightStrength, protect, slogConservative, items[0].ImagePath, overwrite);
             var results = new LutPreviewBatchItemResult[items.Count];
-            var staged = new List<string>(items.Count * 2);
-            var owned = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var outputPaths = new List<string>(items.Count * 2);
-            var sourcePaths = new List<string>(items.Count + 1);
-            var stagingDirectories = new List<string>(items.Count);
-            void Check()
-            {
-                if (isCancelled?.Invoke() == true) throw new OperationCanceledException("已取消 LUT 处理。");
-                if (timer.Elapsed > TimeSpan.FromMinutes(5)) throw new TimeoutException("LUT 处理超过 5 分钟，已停止处理。");
-            }
-
-            try
-            {
-                if (mode is not ("color" or "light" or "original" or "rebuild"))
-                    throw new ArgumentException("未知 LUT 模式。", nameof(mode));
-                if (colorStrength is < 0 or > 200 || lightStrength is < 0 or > 200 || protect is < 0 or > 100)
-                    throw new ArgumentException("LUT 参数超出范围。");
-                string sourceCube = InputFile(cubePath);
-                sourcePaths.Add(sourceCube);
-                bool isolated = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_ROOT"));
-                var outputDirectories = new string[items.Count];
-                for (int index = 0; index < items.Count; index++)
-                {
-                    ArgumentNullException.ThrowIfNull(items[index]);
-                    string imagePath = InputFile(items[index].ImagePath);
-                    sourcePaths.Add(imagePath);
-                    string outputDirectory = ExpandPath(items[index].OutputDirectory);
-                    if (isolated && (!global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(items[index].ImagePath)
-                        || !global::MediaTools.Core.AppPaths.IsPathWithinTestRoot(outputDirectory)))
-                        throw new IOException("隔离模式的 LUT 批量输入和输出必须位于 TestRoot。");
-                    outputDirectories[index] = outputDirectory;
-                    outputPaths.Add(Path.Combine(outputDirectory, "original.png"));
-                    outputPaths.Add(Path.Combine(outputDirectory, "preview.png"));
-                }
-                PreflightOutputs(outputPaths, sourcePaths, overwrite);
-                Check();
-
-                ReportBatchProgress(isCancelled, timer);
-                HighPrecisionCubeLut loaded = CubeLut.LoadHighPrecisionChecked(sourceCube, Check);
-                CubeLut mappedPreview = MapCube(loaded.ToCubeLut(), new LutSplitRequest(
-                    "preview", sourceCube, Mode: mode, ColorStrength: colorStrength,
-                    LightStrength: lightStrength, Protect: protect, SlogConservative: slogConservative), Check);
-
-                var backendItems = new LutPreviewBackendItem[items.Count];
-                for (int index = 0; index < items.Count; index++)
-                {
-                    Check();
-                    string stageDirectory = Path.Combine(
-                        outputDirectories[index], ".lut-split-batch-" + Guid.NewGuid().ToString("N"));
-                    Directory.CreateDirectory(stageDirectory);
-                    stagingDirectories.Add(stageDirectory);
-                    string original = Path.Combine(stageDirectory, "original.png");
-                    string preview = Path.Combine(stageDirectory, "preview.png");
-                    foreach (string path in new[] { original, preview })
-                    {
-                        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-                        owned.Add(path, IngestFileIdentity.Read(file.SafeFileHandle));
-                        staged.Add(path);
-                    }
-                    backendItems[index] = new LutPreviewBackendItem(index, sourcePaths[index + 1], original, preview);
-                }
-
-                LutPreviewBackendBatchResult rendered = RustBackendClient.ProcessLutPreviewBatch(
-                    mappedPreview, backendItems, () =>
-                    {
-                        if (isCancelled?.Invoke() == true) return 1;
-                        return timer.Elapsed > TimeSpan.FromMinutes(5) ? 2 : 0;
-                    });
-                for (int index = 0; index < rendered.Items.Count; index++)
-                {
-                    LutPreviewBackendResult item = rendered.Items[index];
-                    results[index] = new LutPreviewBatchItemResult(
-                        item.Index, item.Ok, false, item.Error, item.Width, item.Height);
-                }
-                if (rendered.Cancelled) throw new OperationCanceledException(rendered.Error ?? "已取消 LUT 处理。");
-                if (rendered.TimedOut) throw new TimeoutException(rendered.Error ?? "LUT 处理超时。");
-                bool hasFailedItem = false;
-                for (int index = 0; index < results.Length; index++)
-                    hasFailedItem |= !results[index].Ok;
-                if (!rendered.Success || hasFailedItem)
-                    return new LutPreviewBatchResult(false, false, false,
-                        rendered.Error ?? "批量预览有失败项，整批未发布。", results, timer.Elapsed.TotalMilliseconds);
-
-                Check();
-                PublishOutputs(staged, owned, outputPaths, sourcePaths, overwrite, Check, static _ => { });
-                for (int index = 0; index < results.Length; index++)
-                    results[index] = results[index] with { Published = true };
-                return new LutPreviewBatchResult(true, false, false, "批量预览完成。", results, timer.Elapsed.TotalMilliseconds);
-            }
-            catch (OperationCanceledException error)
-            {
-                FillUnfinishedBatchItems(results, error.Message);
-                return new LutPreviewBatchResult(false, true, false, error.Message, results, timer.Elapsed.TotalMilliseconds);
-            }
-            catch (TimeoutException error)
-            {
-                FillUnfinishedBatchItems(results, error.Message);
-                return new LutPreviewBatchResult(false, false, true, error.Message, results, timer.Elapsed.TotalMilliseconds);
-            }
-            catch (Exception error)
-            {
-                FillUnfinishedBatchItems(results, error.Message);
-                return new LutPreviewBatchResult(false, false, false, error.Message, results, timer.Elapsed.TotalMilliseconds);
-            }
-            finally
-            {
-                foreach (string path in staged)
-                {
-                    try { if (File.Exists(path)) IngestFileIdentity.DeleteTemporary(path, owned[path]); }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                    { System.Diagnostics.Debug.WriteLine("LUT batch temporary file was retained: " + path + "; " + error.Message); }
-                }
-                foreach (string directory in stagingDirectories)
-                {
-                    try { if (Directory.Exists(directory)) Directory.Delete(directory); }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                    { System.Diagnostics.Debug.WriteLine("LUT batch staging directory was retained: " + directory + "; " + error.Message); }
-                }
-            }
-        }
-
-        private static void FillUnfinishedBatchItems(LutPreviewBatchItemResult[] results, string error)
-        {
+            LutSplitResult result = RunCore(request, null, isCancelled, items, results);
             for (int index = 0; index < results.Length; index++)
-                results[index] ??= new LutPreviewBatchItemResult(index, false, false, error, 0, 0);
-        }
-
-        private static void ReportBatchProgress(Func<bool>? isCancelled, Stopwatch timer)
-        {
-            if (isCancelled?.Invoke() == true) throw new OperationCanceledException("已取消 LUT 处理。");
-            if (timer.Elapsed > TimeSpan.FromMinutes(5)) throw new TimeoutException("LUT 处理超过 5 分钟，已停止处理。");
+            {
+                results[index] ??= new LutPreviewBatchItemResult(index, false, false, result.Message,
+                    0, 0, result.Cancelled, result.TimedOut);
+                if (result.Success) results[index] = results[index] with { Published = true };
+            }
+            return new LutPreviewBatchResult(result.Success, result.Cancelled, result.TimedOut,
+                result.Message, results, timer.Elapsed.TotalMilliseconds, result.Details);
         }
 
         private static void ValidateRequest(LutSplitRequest request)
@@ -496,13 +404,25 @@ namespace MediaTools.Modules.Lut
 
         private static void PreflightOutputs(IReadOnlyList<string> outputs, IReadOnlyList<string> sources, bool overwrite)
         {
-            for (int index = 0; index < outputs.Count; index++)
+            // 每条路径只解析一次，避免大批量预览反复打开同一输入做两两比较。
+            var sourceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var sourceIds = new HashSet<(uint, uint, uint)>();
+            var outputNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var outputIds = new HashSet<(uint, uint, uint)>();
+            foreach (string source in sources)
             {
-                string path = outputs[index];
-                foreach (string source in sources)
-                    if (SameFile(path, source)) throw new ArgumentException("输出不能覆盖输入文件（含符号链接、硬链接）：" + path);
-                for (int previous = 0; previous < index; previous++)
-                    if (SameFile(path, outputs[previous])) throw new ArgumentException("多个输出指向同一文件：" + path);
+                sourceNames.Add(CanonicalPath(source));
+                sourceIds.Add(FileKey(source));
+            }
+            foreach (string path in outputs)
+            {
+                string canonical = CanonicalPath(path);
+                bool exists = File.Exists(path);
+                var key = exists ? FileKey(path) : default;
+                if (sourceNames.Contains(canonical) || (exists && sourceIds.Contains(key)))
+                    throw new ArgumentException("输出不能覆盖输入文件（含符号链接、硬链接）：" + path);
+                if (!outputNames.Add(canonical) || (exists && !outputIds.Add(key)))
+                    throw new ArgumentException("多个输出指向同一文件：" + path);
                 FileAttributes? attributes = ReadAttributes(path);
                 if (attributes is not null && !overwrite) throw new IOException("输出已存在；需显式允许覆盖：" + path);
                 if (attributes is not null && (attributes.Value & FileAttributes.ReparsePoint) != 0)
@@ -525,14 +445,10 @@ namespace MediaTools.Modules.Lut
             catch (DirectoryNotFoundException) { return null; }
         }
 
-        private static bool SameFile(string first, string second)
+        private static (uint Volume, uint High, uint Low) FileKey(string path)
         {
-            if (string.Equals(CanonicalPath(first), CanonicalPath(second), StringComparison.OrdinalIgnoreCase)) return true;
-            if (!File.Exists(first) || !File.Exists(second)) return false;
-            FileIdentity firstInfo = ReadIdentity(first);
-            FileIdentity secondInfo = ReadIdentity(second);
-            return firstInfo.VolumeSerialNumber == secondInfo.VolumeSerialNumber
-                && firstInfo.FileIndexHigh == secondInfo.FileIndexHigh && firstInfo.FileIndexLow == secondInfo.FileIndexLow;
+            FileIdentity info = ReadIdentity(path);
+            return (info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow);
         }
 
         private static string CanonicalPath(string path)

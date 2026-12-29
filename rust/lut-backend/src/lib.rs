@@ -263,3 +263,69 @@ pub(crate) fn batch_response(
     // 最终停止状态在信封层检查，保留已完成的逐项结果。
     Ok(serde_json::json!({"workerThreads": rayon::current_num_threads(), "items": items}))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn registered_operations_have_unique_names() {
+        let mut seen = HashSet::new();
+        for &(name, _) in MODULES.iter().flat_map(|module| module.iter()) {
+            assert!(seen.insert(name), "重复注册 {name}");
+            assert!(name.split('.').all(|part| !part.is_empty()
+                && part.is_ascii()
+                && part == part.to_ascii_lowercase()));
+        }
+    }
+
+    #[test]
+    fn batch_keeps_success_failure_and_stop_reasons_in_input_order() {
+        let cancel = Cancellation {
+            callback: None,
+            context: 0,
+        };
+        let payload = batch_response(
+            vec![
+                Ok(serde_json::json!({"size": 7})),
+                Err(ProcessingError::Failure("坏数据".into())),
+                Err(ProcessingError::Cancelled),
+                Err(ProcessingError::TimedOut),
+            ],
+            &cancel,
+        )
+        .unwrap();
+        let items = payload["items"].as_array().unwrap();
+        assert_eq!(items.len(), 4);
+        assert_eq!(items[0]["data"]["size"], 7);
+        assert_eq!(items[1]["error"], "坏数据");
+        assert_eq!(items[2]["cancelled"], true);
+        assert_eq!(items[3]["timedOut"], true);
+        for (i, item) in items.iter().enumerate() {
+            assert_eq!(item["index"], i);
+            assert_eq!(item["ok"], i == 0);
+        }
+    }
+
+    #[test]
+    fn invalid_binary_pointer_clears_response_slots() {
+        let mut response = ptr::dangling_mut();
+        let mut length = usize::MAX;
+        let status = unsafe {
+            mt_backend_execute_json(
+                ptr::null(),
+                0,
+                ptr::null(),
+                4,
+                None,
+                ptr::null_mut(),
+                &mut response,
+                &mut length,
+            )
+        };
+        assert_eq!(status, -3);
+        assert!(response.is_null());
+        assert_eq!(length, 0);
+    }
+}

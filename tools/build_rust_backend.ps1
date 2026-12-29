@@ -1,7 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
-    [string]$ManifestPath,
+    [string]$ManifestPath = (Join-Path $PSScriptRoot '../rust/lut-backend/Cargo.toml'),
     [switch]$Test
 )
 
