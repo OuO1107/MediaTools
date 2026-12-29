@@ -2,8 +2,12 @@
 using System;
 using System.IO;
 using FFmpeg.AutoGen;
+using System.Threading;
+using MediaTools.Core;
 using MediaTools.Core.Logging;
 using MediaTools.Modules.Sorter.Probing;
+using MediaTools.Services.AssetParser;
+using MediaTools.Services.Native;
 
 namespace MediaTools.Services.Orientation;
 
@@ -61,6 +65,20 @@ public static unsafe class InProcessMediaProbe
         }
     }
 
+    private static int _loggedRoute;
+
+    private static void LogRouteOnce(string route)
+    {
+        if (Interlocked.Exchange(ref _loggedRoute, 1) == 0)
+            AppLog.Info("Sorter", "本地媒体探测通道：" + route);
+    }
+
+    private static bool IsHeaderProbeExtension(string path)
+    {
+        string extension = Path.GetExtension(path).ToLowerInvariant();
+        return extension is ".mp4" or ".mov" or ".m4v" or ".3gp" or ".mkv" or ".webm" or ".avi";
+    }
+
     /// <summary>
     /// 读首条视频轨的宽高与旋转。返回 false 表示“本机无法在进程内判定”，
     /// 调用方应把文件留在原地待确认（绝不用扩展名猜方向）。
@@ -69,6 +87,69 @@ public static unsafe class InProcessMediaProbe
     {
         result = new MediaProbeResult();
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
+        bool isolated = AppPaths.IsTestIsolationEnabled;
+        string? ffprobe = isolated
+            ? LocalThumbnailBackend.ResolveIsolatedTool("ffprobe.exe")
+            : LocalThumbnailBackend.ResolveFfprobePath();
+        bool isolatedTools = isolated && (LocalThumbnailBackend.ResolveIsolatedTool("ffprobe.exe") is not null
+            || LocalThumbnailBackend.ResolveIsolatedTool("ffmpeg.exe") is not null);
+        bool runtimeAvailable = IsAvailable;
+        // 显式选路：隔离根配置了可用 Tools 或非隔离有工具时走 Rust；仅随包库无 exe 或 Rust 无工具无法解析该容器时走 AutoGen 离线通道。
+        bool useOffline = runtimeAvailable && !isolatedTools
+            && (isolated || (ffprobe is null && !IsHeaderProbeExtension(path)));
+        if (useOffline)
+        {
+            LogRouteOnce("AutoGen 随包库离线通道（" + (FastKeyframeExtractor.LocateRuntime() ?? string.Empty) + "）");
+            return TryProbeOfflineAutoGen(path, out result);
+        }
+        LogRouteOnce("Rust media.probe.batch" + (ffprobe is null ? "（进程内容器头）" : "（容器头 + ffprobe）"));
+        return TryProbeRust(path, ffprobe ?? string.Empty, out result);
+    }
+
+    private static bool TryProbeRust(string path, string ffprobePath, out MediaProbeResult result)
+    {
+        result = new MediaProbeResult();
+        try
+        {
+            NativeBatch<LocalThumbnailBackend.ProbeData> batch = LocalThumbnailBackend.ProbeVideos(
+                ffprobePath, new[] { (path, 0) }, CancellationToken.None);
+            if (batch.Items.Length != 1 || batch.Items[0].Index != 0) return false;
+            NativeItem<LocalThumbnailBackend.ProbeData> item = batch.Items[0];
+            if (item.Cancelled || item.TimedOut || item.Data is null) return false;
+            LocalThumbnailBackend.ProbeData data = item.Data;
+            if (data.Review)
+            {
+                result.Review = true;
+                result.Error = data.Error ?? "显示矩阵不是纯正交旋转，须人工核对";
+                return false;
+            }
+            if (!item.Ok || data.Width is not long widthValue || data.Height is not long heightValue) return false;
+            if (widthValue <= 0 || heightValue <= 0 || widthValue > int.MaxValue || heightValue > int.MaxValue) return false;
+            int width = (int)widthValue, height = (int)heightValue;
+            long displayValue = data.DisplayWidth ?? widthValue;
+            if (displayValue < 1 || displayValue > int.MaxValue) return false;
+            result.Ok = true;
+            result.Width = width;
+            result.Height = height;
+            result.Rotation = (int)data.Rotation;
+            result.DisplayWidth = (int)displayValue;
+            result.DisplayHeight = (int)(data.DisplayHeight ?? heightValue);
+            result.DurationSeconds = data.DurationSeconds;
+            result.Container = "avformat";
+            result.Source = "avformat";
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or BadImageFormatException or DllNotFoundException or EntryPointNotFoundException
+            or InvalidOperationException or NotSupportedException or TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryProbeOfflineAutoGen(string path, out MediaProbeResult result)
+    {
+        result = new MediaProbeResult();
         if (!IsAvailable) return false;
 
         AVFormatContext* format = null;

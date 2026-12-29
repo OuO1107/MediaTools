@@ -4,7 +4,9 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaTools.Services.AssetParser;
 using Windows.Graphics.Imaging;
+using Windows.Security.Cryptography;
 using Windows.Storage.Streams;
 
 namespace MediaTools.Windows.Watermark;
@@ -14,49 +16,29 @@ public static class WicImageProbe
     public static async Task<(int Width, int Height)> ReadAsync(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        using var stream = Open(path);
-        var decoder = await DecodeAsync(stream, Path.GetExtension(path), token);
-        return ((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
+        if (!File.Exists(path)) throw new FileNotFoundException("找不到图片文件。", path);
+        return await Task.Run(() => LocalThumbnailBackend.ProbeImage(path, token), token).ConfigureAwait(false);
     }
 
-    /// <summary>用 WIC 在本进程内生成限定边长的缩略图，不依赖 WinRT StorageFile/系统缩略图服务。</summary>
+    /// <summary>绕 Rust/WIC 原生后端生成限定边长的缩略图，不依赖 WinRT StorageFile/系统缩略图服务。</summary>
     public static async Task<SoftwareBitmap> ReadThumbnailAsync(string path, int maxEdge, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (maxEdge <= 0) throw new ArgumentOutOfRangeException(nameof(maxEdge));
-        using var stream = Open(path);
-        var decoder = await DecodeAsync(stream, Path.GetExtension(path), token);
+        if (!File.Exists(path)) throw new FileNotFoundException("找不到图片文件。", path);
+        LocalThumbnailPixels pixels = await Task.Run(
+            () => LocalThumbnailBackend.ReadThumbnailBgra(path, maxEdge, token), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        double scale = Math.Min(1.0, maxEdge / (double)Math.Max(1, Math.Max(decoder.PixelWidth, decoder.PixelHeight)));
-        var transform = new BitmapTransform
-        {
-            ScaledWidth = (uint)Math.Max(1, Math.Round(decoder.PixelWidth * scale)),
-            ScaledHeight = (uint)Math.Max(1, Math.Round(decoder.PixelHeight * scale)),
-            InterpolationMode = BitmapInterpolationMode.Fant
-        };
-        var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-            transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
-        token.ThrowIfCancellationRequested();
+        var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, pixels.Width, pixels.Height, BitmapAlphaMode.Premultiplied);
+        bitmap.CopyFromBuffer(CryptographicBuffer.CreateFromByteArray(pixels.BgraPremultiplied));
         return bitmap;
     }
 
     public static async Task<(int Width, int Height)> ValidatePngAsync(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        using var stream = Open(path);
-        var decoder = await DecodeAsync(stream, ".png", token);
-        var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight,
-            new BitmapTransform(), ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
-        var pixels = data.DetachPixelData();
-        bool transparent = false, visible = false;
-        for (int alpha = 3; alpha < pixels.Length; alpha += 4)
-        {
-            if ((alpha & 0xFFFFF) == 3) token.ThrowIfCancellationRequested();
-            transparent |= pixels[alpha] < 255;
-            visible |= pixels[alpha] > 0;
-            if (transparent && visible) return ((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
-        }
-        throw new InvalidDataException(visible ? "水印必须是带透明区域的 PNG。" : "水印完全透明，请选择可见的 PNG。");
+        if (!File.Exists(path)) throw new FileNotFoundException("找不到图片文件。", path);
+        return await Task.Run(() => LocalThumbnailBackend.ValidatePng(path, token), token).ConfigureAwait(false);
     }
 
     internal static IRandomAccessStream Open(string path) => File.OpenRead(path).AsRandomAccessStream();
