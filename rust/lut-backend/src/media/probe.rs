@@ -1,7 +1,9 @@
 //! 容器头探测（ISO BMFF / Matroska / AVI）的进程内实现，以及 ffprobe 回落解析。
 //! 判定规则与 C# 版 ContainerHeaderProbe / OrientationMetadataProbe 保持一致。
 
+use crate::{Cancellation, ProcessingError};
 use std::fs::File;
+use std::time::Duration;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -933,18 +935,42 @@ pub(crate) fn parse_ffprobe_json(text: &str) -> Metadata {
     })();
     match result {
         Ok(metadata) => metadata,
-        Err(message) => Metadata {
-            width,
-            height,
-            rotation,
-            display_width: None,
-            display_height: None,
-            duration_seconds: 0.0,
-            error: message,
-            in_process: false,
-            container: String::new(),
-        },
+        Err(message) => Metadata::error(message, width, height, rotation),
     }
+}
+
+pub(crate) fn inspect(
+    path: &str,
+    ffprobe: &str,
+    timeout: Duration,
+    cancel: &Cancellation,
+) -> Result<Metadata, ProcessingError> {
+    cancel.check()?;
+    if let Some(header) = try_probe(path) {
+        return Ok(Metadata::from_header(&header));
+    }
+    if ffprobe.is_empty() {
+        return Err(ProcessingError::Failure("无法读取媒体流信息。".into()));
+    }
+    let args: Vec<_> = [
+        "-v", "error", "-select_streams", "v:0", "-show_entries",
+        "stream=width,height,duration,sample_aspect_ratio,display_aspect_ratio:stream_tags=rotate:stream_side_data=rotation,displaymatrix:format=duration",
+        "-of", "json", path,
+    ].into_iter().map(str::to_owned).collect();
+    let output = super::run_tool(ffprobe, &args, timeout, cancel)?;
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        return Err(ProcessingError::Failure(if message.is_empty() {
+            format!("ffprobe 探测失败（{}）", output.status)
+        } else {
+            message
+        }));
+    }
+    let metadata = parse_ffprobe_json(&String::from_utf8_lossy(&output.stdout));
+    if !metadata.error.is_empty() && metadata.width.is_none() {
+        return Err(ProcessingError::Failure(metadata.error));
+    }
+    Ok(metadata)
 }
 
 pub(crate) fn parse_duration_json(text: &str) -> Option<f64> {

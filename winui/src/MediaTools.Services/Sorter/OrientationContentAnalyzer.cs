@@ -360,9 +360,8 @@ namespace MediaTools.Modules.Sorter
                 if (deepIndices.Count > 0)
                 {
                     var deepRequests = new List<(int ItemIndex, string Path, double DurationSeconds, double[] Fractions, string[] OutputPaths, bool UseHardware, int DecoderThreads)>();
-                    for (int index = 0; index < items.Count; index++)
+                    foreach (int index in deepIndices)
                     {
-                        if (!deepIndices.Contains(index)) continue;
                         OrientationAnalyzeItem item = items[index];
                         deepRequests.Add((index, item.Path, durations[index], new[] { 0.2, 0.8 },
                             new[] { Path.Combine(stage, $"i{index}-d0.f32"), Path.Combine(stage, $"i{index}-d1.f32") },

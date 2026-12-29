@@ -3,7 +3,7 @@
 
 mod enumerate;
 mod frames;
-pub(crate) mod probe;
+use crate::media::probe;
 
 use crate::media::run_tool;
 use crate::{batch_response, Cancellation, Handler, ProcessingError};
@@ -88,58 +88,15 @@ fn execute_probe_batch(payload: Value, _binary: &[u8], cancel: &Cancellation) ->
         .items
         .par_iter()
         .map(|item| {
-            cancel.check()?;
-            if let Some(header) = probe::try_probe(&item.path) {
-                return Ok(probe_meta_json(&probe::Metadata::from_header(&header)));
-            }
-            let args: Vec<String> = [
-                "-v", "error", "-select_streams", "v:0", "-show_entries",
-                "stream=width,height,duration,sample_aspect_ratio,display_aspect_ratio:stream_tags=rotate:stream_side_data=rotation,displaymatrix:format=duration",
-                "-of", "json", &item.path,
-            ]
-            .iter()
-            .map(|value| (*value).to_owned())
-            .collect();
-            match run_tool(&request.ffprobe_path, &args, Duration::from_secs(15), cancel) {
-                Ok(output) => {
-                    if output.status.success() {
-                        let text = String::from_utf8_lossy(&output.stdout);
-                        let meta = probe::parse_ffprobe_json(if text.is_empty() { "{}" } else { &text });
-                        Ok(probe_meta_json(&meta))
-                    } else {
-                        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-                        let message = if stderr.is_empty() {
-                            format!("ffprobe exited {}", output.status.code().unwrap_or(-1))
-                        } else {
-                            stderr
-                        };
-                        Ok(probe_meta_json(&probe::Metadata::error(message, None, None, 0)))
-                    }
-                }
-                Err(ProcessingError::TimedOut) => Ok(probe_meta_json(&probe::Metadata::error(
-                    "ffprobe timed out after 15 seconds".to_owned(),
-                    None,
-                    None,
-                    0,
-                ))),
-                Err(ProcessingError::Cancelled) => Err(ProcessingError::Cancelled),
-                Err(ProcessingError::Failure(message)) => Err(ProcessingError::Failure(message)),
-            }
+            let metadata = probe::inspect(&item.path, &request.ffprobe_path, Duration::from_secs(15), cancel)?;
+            Ok(probe_meta_json(&metadata))
         })
         .collect();
     batch_response(results, cancel)
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DurationRequest {
-    #[serde(default)]
-    ffprobe_path: String,
-    items: Vec<ProbeItem>,
-}
-
 fn execute_duration_batch(payload: Value, _binary: &[u8], cancel: &Cancellation) -> Result<Value, ProcessingError> {
-    let request: DurationRequest = parse(payload, "sorter.duration.batch")?;
+    let request: ProbeRequest = parse(payload, "sorter.duration.batch")?;
     validate_probe_items(&request.items)?;
     if request.items.is_empty() {
         return batch_response(Vec::new(), cancel);
@@ -178,9 +135,7 @@ fn execute_duration_batch(payload: Value, _binary: &[u8], cancel: &Cancellation)
                         })),
                     }
                 }
-                Err(ProcessingError::TimedOut) => Err(ProcessingError::Failure(
-                    "ffprobe 查询准确模式抽帧时长超过 15 秒。".to_owned(),
-                )),
+                Err(ProcessingError::TimedOut) => Err(ProcessingError::TimedOut),
                 Err(ProcessingError::Cancelled) => Err(ProcessingError::Cancelled),
                 Err(ProcessingError::Failure(message)) => Err(ProcessingError::Failure(message)),
             }

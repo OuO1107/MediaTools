@@ -72,11 +72,10 @@ namespace MediaTools.Modules.Sorter
                 NativeItem<SorterNativeMetadata> item = batch.Items[position];
                 if (item.Index != position) throw new IOException("sorter.probe.batch 返回顺序不一致。");
                 if (item.Cancelled) throw new OperationCanceledException();
-                if (item.TimedOut) throw new TimeoutException("某个视频探测超时。");
                 if (!item.Ok || item.Data is null)
                 {
                     string message = item.Error ?? "未知探测错误";
-                    if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
+                    if (MediaTools.Core.AppPaths.IsTestIsolationEnabled && message.StartsWith("无法启动 ", StringComparison.Ordinal))
                         throw new IOException("无法启动隔离区内的 ffprobe：" + message);
                     results[position] = new OrientationMetadata(null, null, 0, null, null, message);
                     continue;
@@ -111,7 +110,6 @@ namespace MediaTools.Modules.Sorter
                 NativeItem<SorterNativeDuration> item = batch.Items[position];
                 if (item.Index != position) throw new IOException("sorter.duration.batch 返回顺序不一致。");
                 if (item.Cancelled) throw new OperationCanceledException();
-                if (item.TimedOut) throw new TimeoutException("某个视频时长探测超时。");
                 results[position] = item.Ok && item.Data is not null
                     ? (item.Data.DurationSeconds, string.Empty)
                     : (0, item.Error ?? "未知时长探测错误");
@@ -160,7 +158,7 @@ namespace MediaTools.Modules.Sorter
         private static NativeBatch<T> RequireBatch<T>(NativeResponse<NativeBatch<T>> response, string label) where T : class
         {
             if (response.Cancelled) throw new OperationCanceledException();
-            if (response.TimedOut) throw new TimeoutException(label + "超时。");
+            if (response.TimedOut && response.Payload is null) throw new TimeoutException(label + "超时。");
             if (response.Payload is null)
                 throw new IOException(response.Error ?? (label + "失败。"));
             return response.Payload;

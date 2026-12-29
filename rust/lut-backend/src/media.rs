@@ -1,3 +1,5 @@
+pub(crate) mod probe;
+
 use crate::{Cancellation, ProcessingError};
 use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
