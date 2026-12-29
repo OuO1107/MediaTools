@@ -17,4 +17,10 @@
     <ProjectReference Include="..\MediaTools.Windows\MediaTools.Windows.csproj" />
   </ItemGroup>
   <!-- 独立控制台入口，不依赖 WinUI / Windows App Runtime，也不是主 UI 的启动器。 -->
+  <!-- Windows 项目传递了主程序的媒体后端。守护进程仅使用老板键接口。 -->
+  <Target Name="ExcludeUnusedMediaBackend" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.RelativePath)' == 'rust_lut_backend.dll'" />
+    </ItemGroup>
+  </Target>
 </Project>

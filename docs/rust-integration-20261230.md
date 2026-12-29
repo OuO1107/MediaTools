@@ -4,7 +4,7 @@
 
 ## 整合记录
 
-工作区位于 `%USERPROFILE%/orca/workspaces/MediaTools-debug/`，各目录名对应 `OuO1107/<目录名>-20261230` 分支。`rust-lut` 从 v1.0.135 `7bcbc4205c7ee2dd841ff10590172f428b19b722` 起步，生产代码和自测定在 `f6e75341fd33f7b5716fd76b7c3a66e0362cdbc2`，相对起点 62 文件、+10391/−2614。最终文档提交随 `v1.0.136` 标签定位。主线基点为 v1.0.134 `9a9338d`。
+工作区位于 `%USERPROFILE%/orca/workspaces/MediaTools-debug/`，各目录名对应 `OuO1107/<目录名>-20261230` 分支。`rust-lut` 从 v1.0.135 `7bcbc4205c7ee2dd841ff10590172f428b19b722` 起步，业务代码和自测定在 `f6e75341fd33f7b5716fd76b7c3a66e0362cdbc2`，相对起点 62 文件、+10391/−2614。后续补充本报告和守护进程发布清单，最终提交随 `v1.0.136` 标签定位。主线基点为 v1.0.134 `9a9338d`。
 
 同日 `5da28af` 冻结调用契约，四个工作树由此分出。首轮四路因误选免费供应商遇到用量上限，停止旧会话，保留分支和现场，按派单方指定的 OpenCode Go DeepSeek V4.1 Flash、high 在原工作树续派。三个开发分支先快进至共享实现 `6264469`。接口变更记录为空。[契约原文](native-backend-contract-v2.md)
 
@@ -142,6 +142,8 @@
 拼版字段为 `bounds{left,top,width,height}`、`photos[{sourcePath,x,y,width,height,imageScale,imageOffsetX,imageOffsetY,rotationDegrees}]` 和 `watermark{sourcePath,splitRatio,topEnabled,bottomEnabled,widthPercent,topXPercent,topYPercent,bottomXPercent,bottomYPercent,opacity}`。
 
 ## 构建、自测与出包证据
+
+完整包首轮唯一性检查发现 `bosskey-agent/` 从项目引用继承了另一份同哈希 DLL。守护进程只使用老板键接口，在其发布清单中排除重复后端。三个入口均保留原生库唯一性和匹配本次编译产物的检查。
 
 每次合入后执行 `pwsh -File tools/build_rust_backend.ps1 -ManifestPath rust/lut-backend/Cargo.toml -Test`、`dotnet build winui/MediaTools.WinUI.sln -c Release -p:Platform=x64` 和 `pwsh -File scripts/selftest.ps1 -Tier full`。`E/` 下按表中前缀查 `-rust.log`、`-build.log`、`-full.log`。
 
