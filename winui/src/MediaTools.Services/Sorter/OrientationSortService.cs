@@ -241,15 +241,60 @@ namespace MediaTools.Modules.Sorter
             using var analyzer = new OrientationContentAnalyzer(options);
             try
             {
+                Dictionary<string, OrientationMetadata>? batchProbe = null;
+                Dictionary<string, OrientationContentResult>? batchContent = null;
+                Dictionary<string, (long Length, long MtimeNanoseconds)>? batchStates = null;
+                if (options.OrientationMode == OrientationDetectionMode.Accurate && identified == null)
+                {
+                    var pending = new List<(int Index, string Source)>();
+                    batchStates = new Dictionary<string, (long Length, long MtimeNanoseconds)>(Paths);
+                    for (int index = 0; index < selected.Length; index++)
+                    {
+                        CheckCancelled(isCancelled);
+                        string source = selected[index];
+                        if (inherited.ContainsKey(source) || Images.Contains(Path.GetExtension(source))) continue;
+                        (long length, long mtime) = SourceState(source);
+                        if (cache != null && TryGetCache(source, length, mtime, options, cache, out _)) continue;
+                        batchStates[source] = (length, mtime);
+                        pending.Add((index, source));
+                    }
+                    if (pending.Count > 0)
+                    {
+                        long batchStart = SorterPerfTrace.Start();
+                        batchProbe = new Dictionary<string, OrientationMetadata>(Paths);
+                        OrientationMetadata[] probed = SorterNativeBackend.ProbeBatch(
+                            pending.Select(item => item.Source).ToArray(), options.FfprobePath, isCancelled);
+                        SorterPerfTrace.Stop("native_probe_batch", batchStart);
+                        var analyzeItems = new OrientationAnalyzeItem[pending.Count];
+                        for (int index = 0; index < pending.Count; index++)
+                        {
+                            string source = pending[index].Source;
+                            OrientationMetadata metadata = probed[index];
+                            batchProbe[source] = metadata;
+                            int? displayWidth = metadata.DisplayWidth, displayHeight = metadata.DisplayHeight;
+                            if (metadata.Rotation is 90 or 270) (displayWidth, displayHeight) = (displayHeight, displayWidth);
+                            string category = Classify(displayWidth, displayHeight);
+                            bool? expectedRawSideways = category is "horizontal" or "vertical" && metadata.Rotation is 0 or 90 or 180 or 270
+                                ? metadata.Rotation is 90 or 270 : null;
+                            analyzeItems[index] = new OrientationAnalyzeItem(source, metadata.DurationSeconds,
+                                expectedRawSideways, metadata.Width, metadata.Height);
+                        }
+                        long analyzeStart = SorterPerfTrace.Start();
+                        OrientationContentResult[] analyzed = analyzer.AnalyzeBatch(analyzeItems, isCancelled);
+                        SorterPerfTrace.Stop("native_analyze_batch", analyzeStart);
+                        batchContent = new Dictionary<string, OrientationContentResult>(Paths);
+                        for (int index = 0; index < pending.Count; index++)
+                            batchContent[pending[index].Source] = analyzed[index];
+                    }
+                }
                 Action<int> identify = index =>
                 {
                     string source = selected[index];
-                    plans[index] = MakePlan(root, source, options, pattern, inherited.GetValueOrDefault(source), analyzer, cache, isCancelled);
+                    plans[index] = MakePlan(root, source, options, pattern, inherited.GetValueOrDefault(source), analyzer,
+                        cache, isCancelled, batchProbe, batchContent, batchStates);
                     reporter.Advance("identify", "识别方向：" + Path.GetFileName(source), 0, selected.Length, Slot(plans[index]));
                 };
-                if (options.OrientationMode == OrientationDetectionMode.Accurate && identified == null)
-                    ParallelBlocking(selected.Length, options.Workers, isCancelled, identify);
-                else Parallel(Enumerable.Range(0, selected.Length), options.Workers, isCancelled, identify);
+                Parallel(Enumerable.Range(0, selected.Length), options.Workers, isCancelled, identify);
             }
             finally
             {
@@ -258,35 +303,39 @@ namespace MediaTools.Modules.Sorter
             return plans;
         }
 
+        private static bool TryGetCache(string source, long length, long mtimeNanoseconds, OrientationSortOptions options,
+            CacheContext cache, out OrientationCacheEntry? cached)
+        {
+            cached = null;
+            if (options.OrientationMode != OrientationDetectionMode.Accurate) return false;
+            if (!cache.Store.TryGet(source, length, mtimeNanoseconds,
+                    cache.ModelPath, cache.ModelLength, cache.ModelMtimeTicks, out cached) || cached is null)
+                return false;
+            return cached.Category == "review"
+                || (IsAxis(cached.Category)
+                    && OrientationRecognitionPolicy.Accepts(cached.OrientationSource, options.OrientationMode)
+                    && cached.FramesUsed >= (cached.RequiresRotationFix ? 3 : 1)
+                    && (!string.Equals(cached.OrientationSource, OrientationRecognitionPolicy.OnnxCorrectsMetadata, StringComparison.Ordinal)
+                        || cached.RequiresRotationFix));
+        }
+
         private static IReadOnlyCollection<string> Enumerate(string root, OrientationSortOptions options, Reporter reporter,
             Func<bool>? isCancelled)
         {
-            var result = new List<string>();
-            var directories = new Stack<string>();
-            directories.Push(root);
-            int checkedFiles = 0;
-            while (directories.Count > 0)
+            CheckCancelled(isCancelled);
+            SortManifestStore.CheckPath(root, Path.Combine(root, ".orientation-path-check"));
+            SorterNativeEnumerateResult native = SorterNativeBackend.Enumerate(root,
+                Images.ToArray(), Videos.ToArray(), SorterStatePaths.LegacyFolders, SorterService.SkipFolderNames,
+                options.HorizontalFolderName, options.VerticalFolderName, isCancelled);
+            var result = new List<string>(native.Files.Length);
+            foreach (string file in native.Files)
             {
                 CheckCancelled(isCancelled);
-                string directory = directories.Pop();
-                SortManifestStore.CheckPath(root, Path.Combine(directory, ".orientation-path-check"));
-                foreach (string child in Directory.EnumerateDirectories(directory))
-                {
-                    if (SorterService.IsCategoryFolder(Path.GetFileName(child), Path.GetFileName(directory),
-                        options.HorizontalFolderName, options.VerticalFolderName)) continue;
-                    directories.Push(SortManifestStore.CheckPath(root, child));
-                }
-                foreach (string file in Directory.EnumerateFiles(directory))
-                {
-                    CheckCancelled(isCancelled);
-                    checkedFiles++;
-                    if (checkedFiles % 128 == 0) reporter.Emit("scan", $"枚举素材目录：已检查 {checkedFiles} 个文件", checkedFiles, 0);
-                    string extension = Path.GetExtension(file);
-                    if (Videos.Contains(extension) || Images.Contains(extension)) result.Add(SortManifestStore.CheckPath(root, file));
-                }
+                result.Add(SortManifestStore.CheckPath(root, file));
             }
             result.Sort(Paths);
-            reporter.Emit("scan", $"枚举完成：检查 {checkedFiles} 个文件，找到 {result.Count} 个素材", checkedFiles, checkedFiles);
+            reporter.Emit("scan", $"枚举完成：检查 {native.CheckedFiles} 个文件，找到 {result.Count} 个素材",
+                native.CheckedFiles, native.CheckedFiles);
             return result;
         }
 
@@ -318,15 +367,32 @@ namespace MediaTools.Modules.Sorter
         private sealed record CacheContext(OrientationResultCache Store, string ModelPath, long ModelLength, long ModelMtimeTicks);
 
         private static OrientationSortPlan MakePlan(string root, string source, OrientationSortOptions options, Regex pattern,
-            OrientationSortPlan? inherited, OrientationContentAnalyzer analyzer, CacheContext? cache, Func<bool>? isCancelled)
+            OrientationSortPlan? inherited, OrientationContentAnalyzer analyzer, CacheContext? cache, Func<bool>? isCancelled,
+            IReadOnlyDictionary<string, OrientationMetadata>? batchProbe = null,
+            IReadOnlyDictionary<string, OrientationContentResult>? batchContent = null,
+            IReadOnlyDictionary<string, (long Length, long MtimeNanoseconds)>? batchStates = null)
         {
             CheckCancelled(isCancelled);
             var group = Group(root, source, pattern, options.GroupMode)!.Value;
             var timer = Stopwatch.StartNew();
             var plan = new OrientationSortPlan { Source = source, GroupName = group.Name, GroupFolder = group.Folder, OrientationSource = OrientationRecognitionPolicy.Metadata };
-            (plan.SourceLength, plan.SourceMtimeNanoseconds) = SourceState(source);
+            (long capturedLength, long capturedMtime) = SourceState(source);
+            bool batchSourceChanged = false;
+            if (batchStates != null && batchStates.TryGetValue(source, out var capturedState))
+            {
+                capturedLength = capturedState.Length;
+                capturedMtime = capturedState.MtimeNanoseconds;
+                // 预探测/推理前采集的状态与使用结果时不一致：禁止旧帧结果参与归类或写入缓存。
+                batchSourceChanged = SourceState(source) != (capturedLength, capturedMtime);
+            }
+            (plan.SourceLength, plan.SourceMtimeNanoseconds) = (capturedLength, capturedMtime);
             bool image = Images.Contains(Path.GetExtension(source));
-            if (inherited != null)
+            if (batchSourceChanged)
+            {
+                plan.Category = "review"; plan.OrientationSource = "source_changed_review";
+                plan.Error = "source changed during identify; manual review required";
+            }
+            else if (inherited != null)
             {
                 plan.Width = inherited.Width; plan.Height = inherited.Height; plan.Rotation = inherited.Rotation;
                 plan.DisplayWidth = inherited.DisplayWidth; plan.DisplayHeight = inherited.DisplayHeight;
@@ -352,16 +418,9 @@ namespace MediaTools.Modules.Sorter
             else
             {
                 bool cacheHit = false;
-                if (options.OrientationMode == OrientationDetectionMode.Accurate && cache != null
-                    && cache.Store.TryGet(source, plan.SourceLength, plan.SourceMtimeNanoseconds,
-                        cache.ModelPath, cache.ModelLength, cache.ModelMtimeTicks, out OrientationCacheEntry? cached)
-                    && cached != null
-                    && (cached.Category == "review"
-                        || (IsAxis(cached.Category)
-                            && OrientationRecognitionPolicy.Accepts(cached.OrientationSource, options.OrientationMode)
-                            && cached.FramesUsed >= (cached.RequiresRotationFix ? 3 : 1)
-                            && (!string.Equals(cached.OrientationSource, OrientationRecognitionPolicy.OnnxCorrectsMetadata, StringComparison.Ordinal)
-                                || cached.RequiresRotationFix))))
+                if (cache != null
+                    && TryGetCache(source, plan.SourceLength, plan.SourceMtimeNanoseconds, options, cache, out OrientationCacheEntry? cached)
+                    && cached != null)
                 {
                     plan.Width = cached.Width; plan.Height = cached.Height; plan.Rotation = cached.Rotation;
                     plan.DisplayWidth = cached.DisplayWidth; plan.DisplayHeight = cached.DisplayHeight;
@@ -378,9 +437,17 @@ namespace MediaTools.Modules.Sorter
                 }
                 if (!cacheHit)
                 {
-                    long probeStart = SorterPerfTrace.Start();
-                    OrientationMetadata metadata = OrientationMetadataProbe.Probe(source, options.FfprobePath, isCancelled);
-                    SorterPerfTrace.Stop("probe", probeStart);
+                    OrientationMetadata metadata;
+                    if (batchProbe != null && batchProbe.TryGetValue(source, out OrientationMetadata? preProbed))
+                    {
+                        metadata = preProbed;
+                    }
+                    else
+                    {
+                        long probeStart = SorterPerfTrace.Start();
+                        metadata = OrientationMetadataProbe.Probe(source, options.FfprobePath, isCancelled);
+                        SorterPerfTrace.Stop("probe", probeStart);
+                    }
                     plan.FfprobeProcesses = metadata.InProcess ? 0 : 1; plan.Width = metadata.Width; plan.Height = metadata.Height;
                     plan.Rotation = metadata.Rotation; plan.Error = metadata.Error;
                     plan.DisplayWidth = metadata.DisplayWidth; plan.DisplayHeight = metadata.DisplayHeight;
@@ -393,8 +460,14 @@ namespace MediaTools.Modules.Sorter
                         bool? expectedRawSideways = plan.Category is "horizontal" or "vertical" && plan.Rotation is 0 or 90 or 180 or 270
                             ? plan.Rotation is 90 or 270
                             : null;
-                        OrientationContentResult content = analyzer.Detect(source, metadata.DurationSeconds, isCancelled,
-                            expectedRawSideways, plan.Width, plan.Height);
+                        OrientationContentResult content;
+                        if (batchContent != null && batchContent.TryGetValue(source, out OrientationContentResult? preAnalyzed))
+                            content = preAnalyzed;
+                        else
+                            content = analyzer.AnalyzeBatch(new[]
+                            {
+                                new OrientationAnalyzeItem(source, metadata.DurationSeconds, expectedRawSideways, plan.Width, plan.Height)
+                            }, isCancelled)[0];
                         plan.VisualMilliseconds = visualTimer.Elapsed.TotalMilliseconds;
                         plan.FramesUsed = content.FramesUsed;
                         plan.VisualRotation = content.Rotation; plan.VisualScore = Math.Round(content.Score, 2);
