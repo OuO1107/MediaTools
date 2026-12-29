@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaTools.Services.AssetParser;
 using MediaTools.Services.Watermark;
 using MediaTools.Windows.Watermark;
 using Microsoft.UI.Xaml;
@@ -20,62 +21,61 @@ namespace MediaTools.WinUI.Pages;
 
 public sealed partial class WatermarkPage
 {
-    private readonly SemaphoreSlim _thumbnails = new(2);
+    private readonly Dictionary<Image, (WatermarkRow Row, long Request)> _pendingThumbnails = new();
     private CancellationTokenSource _thumbnailLifetime = new();
     private long _thumbnailSequence;
+    private bool _loadingThumbnails;
 
     private void OnThumbnail(FrameworkElement sender, DataContextChangedEventArgs args)
     {
         if (sender is not Image image) return;
-        try
-        {
-            long request = Interlocked.Increment(ref _thumbnailSequence);
-            image.Tag = request;
-            image.Source = null;
-            if (args.NewValue is not WatermarkRow row || row.Item.Skipped) return;
-            _ = LoadThumbnailAsync(image, row, request);
-        }
-        catch (Exception error)
-        {
-            MediaTools.Core.Logging.AppLog.Error("水印", "缩略图事件处理失败", error);
-        }
+        long request = ++_thumbnailSequence;
+        image.Tag = request;
+        image.Source = null;
+        _pendingThumbnails.Remove(image);
+        if (args.NewValue is not WatermarkRow row || row.Item.Skipped) return;
+        _pendingThumbnails[image] = (row, request);
+        if (!_loadingThumbnails) _ = LoadVisibleThumbnailsAsync();
     }
 
-    private async Task LoadThumbnailAsync(Image image, WatermarkRow row, long request)
+    private async Task LoadVisibleThumbnailsAsync()
     {
-        CancellationToken token = _thumbnailLifetime.Token;
-        bool acquired = false;
+        _loadingThumbnails = true;
         try
         {
-            await _thumbnails.WaitAsync(token).ConfigureAwait(true);
-            acquired = true;
-            if (token.IsCancellationRequested || !IsThumbnailCurrent(image, row, request)) return;
-            using var bitmap = await Task.Run(() => WicImageProbe.ReadThumbnailAsync(row.Item.SourcePath, 72, token), token).ConfigureAwait(true);
-            if (token.IsCancellationRequested || !IsThumbnailCurrent(image, row, request)) return;
-            var source = new SoftwareBitmapSource();
-            await source.SetBitmapAsync(bitmap).AsTask(token).ConfigureAwait(true);
-            if (token.IsCancellationRequested || !IsThumbnailCurrent(image, row, request)) return;
-            image.Source = source;
-        }
-        catch (OperationCanceledException) { /* 页面卸载或行被回收：静默丢弃，不当作故障。 */ }
-        catch (Exception error)
-        {
-            MediaTools.Core.Logging.AppLog.Warn("水印", "缩略图读取失败 文件=" + row.Item.SourcePath, error);
-            try
+            // 把这一轮布局请求的可见行合并；滚动复用后的控件只保留最新请求。
+            await Task.Yield();
+            while (_pendingThumbnails.Count > 0)
             {
-                if (IsThumbnailCurrent(image, row, request)) image.Source = null;
-            }
-            catch (Exception uiError)
-            {
-                MediaTools.Core.Logging.AppLog.Warn("水印", "缩略图占位清理失败 文件=" + row.Item.SourcePath, uiError);
+                var rows = _pendingThumbnails.ToArray();
+                _pendingThumbnails.Clear();
+                var token = _thumbnailLifetime.Token;
+                if (token.IsCancellationRequested) continue;
+                var paths = rows.Select(entry => entry.Value.Row.Item.SourcePath).ToArray();
+                var results = await Task.Run(() => LocalThumbnailBackend.ReadThumbnailBgraBatch(paths, 72, token), token);
+                for (int i = 0; i < rows.Length; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var (image, (row, request)) = rows[i];
+                    if (!IsThumbnailCurrent(image, row, request)) continue;
+                    if (results[i].Pixels is not LocalThumbnailPixels pixels)
+                    {
+                        MediaTools.Core.Logging.AppLog.Warn("水印", $"缩略图读取失败 文件={paths[i]} · {results[i].Error}");
+                        continue;
+                    }
+                    using var bitmap = WicImageProbe.CreateThumbnailBitmap(pixels);
+                    var source = new SoftwareBitmapSource();
+                    await source.SetBitmapAsync(bitmap).AsTask(token);
+                    if (!token.IsCancellationRequested && IsThumbnailCurrent(image, row, request)) image.Source = source;
+                }
             }
         }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { MediaTools.Core.Logging.AppLog.Warn("水印", "缩略图批量加载失败", error); }
         finally
         {
-            if (acquired)
-            {
-                try { _thumbnails.Release(); } catch (SemaphoreFullException) { }
-            }
+            _loadingThumbnails = false;
+            if (_pendingThumbnails.Count > 0) _ = LoadVisibleThumbnailsAsync();
         }
     }
 

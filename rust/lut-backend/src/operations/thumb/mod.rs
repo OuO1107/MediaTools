@@ -8,7 +8,7 @@
 //! - `thumbnail.video.batch`：本地视频缩略图抽帧落盘 PNG。
 
 mod image;
-mod probe;
+use crate::media::probe;
 mod video;
 
 use crate::{Cancellation, Handler, ProcessingError, batch_response};
@@ -111,68 +111,22 @@ fn probe_item(
             item.path
         )));
     }
-    if let Some(header) = probe::try_probe(&item.path) {
+    let timeout_ms = batch.timeout_ms.unwrap_or(15_000).clamp(100, 600_000);
+    let metadata = probe::inspect(&item.path, batch.ffprobe_path.trim(), Duration::from_millis(timeout_ms), cancel)?;
+    if metadata.in_process {
         return Ok(ProbeItemData {
-            width: Some(header.width),
-            height: Some(header.height),
-            rotation: header.rotation,
-            display_width: Some(if header.display_width > 0 {
-                header.display_width
-            } else {
-                header.width
-            }),
-            display_height: Some(if header.display_height > 0 {
-                header.display_height
-            } else {
-                header.height
-            }),
-            duration_seconds: header.duration_seconds,
-            container: header.container,
+            width: metadata.width,
+            height: metadata.height,
+            rotation: metadata.rotation,
+            display_width: metadata.display_width,
+            display_height: metadata.display_height,
+            duration_seconds: metadata.duration_seconds,
+            container: metadata.container,
             source: "in-process".to_owned(),
             review: false,
             error: None,
         });
     }
-    let ffprobe = batch.ffprobe_path.trim();
-    if ffprobe.is_empty() || !Path::new(ffprobe).is_file() {
-        return Err(ProcessingError::Failure("无法读取媒体流信息。".to_owned()));
-    }
-    let timeout_ms = batch.timeout_ms.unwrap_or(15_000).clamp(100, 600_000);
-    let args = vec![
-        "-v".to_owned(),
-        "error".to_owned(),
-        "-select_streams".to_owned(),
-        "v:0".to_owned(),
-        "-show_entries".to_owned(),
-        "stream=width,height,duration,sample_aspect_ratio,display_aspect_ratio:stream_tags=rotate:stream_side_data=rotation,displaymatrix:format=duration".to_owned(),
-        "-of".to_owned(),
-        "json".to_owned(),
-        item.path.clone(),
-    ];
-    let output = match crate::media::run_tool(
-        ffprobe,
-        &args,
-        Duration::from_millis(timeout_ms),
-        cancel,
-    ) {
-        Ok(output) => output,
-        Err(ProcessingError::Cancelled) => return Err(ProcessingError::Cancelled),
-        Err(ProcessingError::TimedOut) => return Err(ProcessingError::TimedOut),
-        Err(ProcessingError::Failure(message)) => {
-            return Err(ProcessingError::Failure(message));
-        }
-    };
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let message = stderr.trim();
-        return Err(ProcessingError::Failure(if message.is_empty() {
-            "无法读取媒体流信息。".to_owned()
-        } else {
-            message.to_owned()
-        }));
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let metadata = probe::parse_ffprobe_json(&text);
     if !metadata.error.is_empty() {
         let review = metadata.error.contains("display matrix")
             || metadata.error.contains("rotation");

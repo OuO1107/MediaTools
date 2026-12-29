@@ -398,101 +398,16 @@ public sealed class ParserThumbnailCache : IDisposable
     {
         if (maxEdge <= 0) throw new ArgumentOutOfRangeException(nameof(maxEdge));
         if (string.IsNullOrWhiteSpace(sourcePath)) return null;
-        string fullPath;
-        FileInfo sourceInfo;
         try
         {
-            fullPath = Path.GetFullPath(sourcePath);
-            sourceInfo = new FileInfo(fullPath);
-            if (!sourceInfo.Exists) return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return null;
-        }
-        string extension = Path.GetExtension(fullPath);
-        bool isVideo = LocalVideoExtensions.Contains(extension);
-        bool isImage = LocalImageExtensions.Contains(extension);
-        if (!isVideo && !isImage) return null;
-
-        string keySource = $"local-thumb|{fullPath.ToLowerInvariant()}|{sourceInfo.Length}|{sourceInfo.LastWriteTimeUtc.Ticks}|{maxEdge}";
-        string keyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(keySource)), 0, 12).ToLowerInvariant();
-        SemaphoreSlim gate = _fileLocks.GetOrAdd(keyHash, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
+            var batch = await EnsureLocalThumbnailsBatchAsync([sourcePath], maxEdge, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            string fileName = keyHash + ".thumb.png";
-            string finalPath = Path.Combine(_cacheDirectory, fileName);
-            if (File.Exists(finalPath))
-            {
-                byte[] cached = await File.ReadAllBytesAsync(finalPath, cancellationToken).ConfigureAwait(false);
-                TryReadImageDimensions(cached, out int cachedWidth, out int cachedHeight, out _);
-                return new ParserCachedThumbnailInfo(fileName, finalPath, cachedWidth, cachedHeight, cached.Length);
-            }
-
-            string stageRoot = Path.Combine(_cacheDirectory, ".stage");
-            string stageDir = Path.Combine(stageRoot, Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(stageDir);
-            try
-            {
-                string stagedPath = Path.Combine(stageDir, "thumb.png");
-                int width, height;
-                if (isVideo)
-                {
-                    string? ffmpeg = LocalThumbnailBackend.ResolveFfmpegPath();
-                    if (ffmpeg is null)
-                    {
-                        global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "本地视频缩略图失败：未找到 ffmpeg.exe。");
-                        return null;
-                    }
-                    string? ffprobe = LocalThumbnailBackend.ResolveFfprobePath();
-                    LocalVideoThumbnailResult result = await Task.Run(
-                        () => LocalThumbnailBackend.WriteVideoThumbnailPng(
-                            fullPath, ffmpeg, ffprobe ?? string.Empty, stagedPath, maxEdge, 0.1, cancellationToken),
-                        cancellationToken).ConfigureAwait(false);
-                    width = result.Width;
-                    height = result.Height;
-                }
-                else
-                {
-                    (width, height) = await Task.Run(
-                        () => LocalThumbnailBackend.WriteImageThumbnailPng(fullPath, stagedPath, maxEdge, cancellationToken),
-                        cancellationToken).ConfigureAwait(false);
-                }
-                cancellationToken.ThrowIfCancellationRequested();
-                Directory.CreateDirectory(_cacheDirectory);
-                try
-                {
-                    File.Move(stagedPath, finalPath, overwrite: false);
-                }
-                catch (IOException) when (File.Exists(finalPath))
-                {
-                    // 另一路已发布同名缓存，保留已存在成品。
-                }
-                byte[] published = await File.ReadAllBytesAsync(finalPath, cancellationToken).ConfigureAwait(false);
-                TryReadImageDimensions(published, out int parsedWidth, out int parsedHeight, out _);
-                return new ParserCachedThumbnailInfo(fileName, finalPath,
-                    parsedWidth > 0 ? parsedWidth : width, parsedHeight > 0 ? parsedHeight : height, published.Length);
-            }
-            finally
-            {
-                try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true); } catch { }
-                try { if (Directory.Exists(stageRoot) && !Directory.EnumerateFileSystemEntries(stageRoot).Any()) Directory.Delete(stageRoot); } catch { }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
+            return batch.Items[0].Thumbnail;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or TimeoutException)
         {
             global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", $"本地缩略图生成失败：{ex.Message}", ex);
             return null;
-        }
-        finally
-        {
-            gate.Release();
         }
     }
 
@@ -549,7 +464,11 @@ public sealed class ParserThumbnailCache : IDisposable
                 if (File.Exists(finalPath))
                 {
                     byte[] cached = await File.ReadAllBytesAsync(finalPath, cancellationToken).ConfigureAwait(false);
-                    TryReadImageDimensions(cached, out int cachedWidth, out int cachedHeight, out _);
+                    if (!IsCompletePng(finalPath) || !TryReadImageDimensions(cached, out int cachedWidth, out int cachedHeight, out _))
+                    {
+                        items[index] = new(index, fullPath, false, false, false, "缩略图缓存损坏，请清理缓存后重试。", null);
+                        continue;
+                    }
                     items[index] = new LocalThumbnailBatchItem(index, fullPath, true, false, false, null,
                         new ParserCachedThumbnailInfo(fileName, finalPath, cachedWidth, cachedHeight, cached.Length));
                     continue;
@@ -644,14 +563,9 @@ public sealed class ParserThumbnailCache : IDisposable
             }
             return new LocalThumbnailBatchResult(workerThreads, items, batchCancelled, batchTimedOut, batchError);
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
         finally
         {
-            try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true); } catch { }
-            try { if (Directory.Exists(stageRoot) && !Directory.EnumerateFileSystemEntries(stageRoot).Any()) Directory.Delete(stageRoot); } catch { }
+            if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true);
         }
     }
 
@@ -659,17 +573,17 @@ public sealed class ParserThumbnailCache : IDisposable
     {
         try
         {
-            var info = new FileInfo(path);
-            if (!info.Exists || info.Length < 128) return false;
             using var stream = File.OpenRead(path);
+            if (stream.Length < 45) return false;
             Span<byte> signature = stackalloc byte[8];
-            return stream.Read(signature) == 8
-                && signature.SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+            stream.ReadExactly(signature);
+            if (!signature.SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) return false;
+            stream.Seek(-12, SeekOrigin.End);
+            Span<byte> end = stackalloc byte[12];
+            stream.ReadExactly(end);
+            return end.SequenceEqual(new byte[] { 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130 });
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private LocalThumbnailBatchItem PublishBatchThumbnail(int index, string fullPath, string fileName, string finalPath,
@@ -688,7 +602,7 @@ public sealed class ParserThumbnailCache : IDisposable
         {
             return new LocalThumbnailBatchItem(index, fullPath, false, false, false, "本地缩略图发布失败：" + ex.Message, null);
         }
-        if (!File.Exists(finalPath))
+        if (!IsCompletePng(finalPath))
             return new LocalThumbnailBatchItem(index, fullPath, false, false, false, "本地缩略图发布失败。", null);
         var publishedInfo = new FileInfo(finalPath);
         return new LocalThumbnailBatchItem(index, fullPath, true, false, false, null,
@@ -801,7 +715,6 @@ public sealed class ParserThumbnailCache : IDisposable
 
 public sealed record LocalThumbnailPixels(int Width, int Height, byte[] BgraPremultiplied);
 
-public sealed record LocalVideoThumbnailResult(int Width, int Height, long Bytes, double SeekSeconds);
 public sealed record LocalThumbnailBatchItem(
     int Index, string SourcePath, bool Ok, bool Cancelled, bool TimedOut, string? Error, ParserCachedThumbnailInfo? Thumbnail);
 
@@ -907,67 +820,56 @@ public static class LocalThumbnailBackend
 
     public static LocalThumbnailPixels ReadThumbnailBgra(string path, int maxEdge, CancellationToken token)
     {
-        if (maxEdge <= 0) throw new ArgumentOutOfRangeException(nameof(maxEdge));
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (!File.Exists(path)) throw new FileNotFoundException("找不到图片文件。", path);
-        string stageRoot = Path.Combine(AppPaths.AppFolder, "native-stage");
-        string stageDir = Path.Combine(stageRoot, Guid.NewGuid().ToString("N"));
+        var item = ReadThumbnailBgraBatch([path], maxEdge, token)[0];
+        return item.Pixels ?? throw new InvalidDataException(item.Error);
+    }
+
+    public sealed record ThumbnailResult(LocalThumbnailPixels? Pixels, string? Error);
+
+    public static ThumbnailResult[] ReadThumbnailBgraBatch(IReadOnlyList<string> paths, int maxEdge, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (maxEdge <= 0) throw new ArgumentOutOfRangeException(nameof(maxEdge));
+        if (paths.Count == 0) return [];
+        string stageDir = Path.Combine(AppPaths.AppFolder, "native-stage", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stageDir);
         try
         {
-            string outputPath = Path.Combine(stageDir, "thumb.bgra");
-            NativeBatch<ImageData> batch = ExecuteBatch<ImageData>("thumbnail.image.batch", new
+            var items = paths.Select((path, index) => new
             {
-                maxEdge,
-                items = new[] { new { index = 0, inputPath = path, mode = "thumbnailBgra", outputPath } }
-            }, token);
-            ImageData data = RequireSingleItem(batch, 0, token);
-            byte[] bytes = File.ReadAllBytes(outputPath);
-            long expected = (long)data.Width * data.Height * 4;
-            if (bytes.Length != expected)
-                throw new InvalidDataException($"本地缩略图像素长度异常：{bytes.Length}，期望 {expected}。");
-            return new LocalThumbnailPixels(data.Width, data.Height, bytes);
+                index, inputPath = Path.GetFullPath(path), mode = "thumbnailBgra",
+                outputPath = Path.Combine(stageDir, $"{index}.bgra")
+            }).ToArray();
+            var batch = ExecuteBatch<ImageData>("thumbnail.image.batch", new { maxEdge, items }, token);
+            if (batch.Items.Length != items.Length) throw new InvalidDataException("缩略图返回数量异常。");
+            var results = new ThumbnailResult[items.Length];
+            for (int i = 0; i < items.Length; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var result = batch.Items[i];
+                if (result.Index != i) throw new InvalidDataException("缩略图返回顺序异常。");
+                if (!result.Ok || result.Data is not ImageData data)
+                {
+                    results[i] = new(null, result.Error ?? "缩略图解码失败。");
+                    continue;
+                }
+                try
+                {
+                    byte[] bytes = File.ReadAllBytes(items[i].outputPath);
+                    if (data.Width <= 0 || data.Height <= 0 || bytes.Length != (long)data.Width * data.Height * 4)
+                        throw new InvalidDataException("本地缩略图像素长度异常。");
+                    results[i] = new(new LocalThumbnailPixels(data.Width, data.Height, bytes), null);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    results[i] = new(null, error.Message);
+                }
+            }
+            return results;
         }
-        finally
-        {
-            try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true); } catch { }
-        }
-    }
-
-    public static (int Width, int Height) WriteImageThumbnailPng(string inputPath, string outputPngPath, int maxEdge, CancellationToken token)
-    {
-        if (maxEdge <= 0) throw new ArgumentOutOfRangeException(nameof(maxEdge));
-        ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(outputPngPath);
-        string? directory = Path.GetDirectoryName(outputPngPath);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        NativeBatch<ImageData> batch = ExecuteBatch<ImageData>("thumbnail.image.batch", new
-        {
-            maxEdge,
-            items = new[] { new { index = 0, inputPath, mode = "thumbnailPng", outputPath = outputPngPath } }
-        }, token);
-        ImageData data = RequireSingleItem(batch, 0, token);
-        return (data.Width, data.Height);
-    }
-
-    public static LocalVideoThumbnailResult WriteVideoThumbnailPng(
-        string inputPath, string ffmpegPath, string ffprobePath, string outputPngPath,
-        int maxEdge, double seekFraction, CancellationToken token)
-    {
-        if (maxEdge <= 0) throw new ArgumentOutOfRangeException(nameof(maxEdge));
-        ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(outputPngPath);
-        string? directory = Path.GetDirectoryName(outputPngPath);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        NativeBatch<VideoThumbnailData> batch = ExecuteBatch<VideoThumbnailData>("thumbnail.video.batch", new
-        {
-            ffmpegPath,
-            ffprobePath = ffprobePath ?? string.Empty,
-            items = new[] { new { index = 0, inputPath, outputPath = outputPngPath, maxEdge, seekFraction } }
-        }, token);
-        VideoThumbnailData data = RequireSingleItem(batch, 0, token);
-        return new LocalVideoThumbnailResult(data.Width, data.Height, data.Bytes, data.SeekSeconds);
+        finally { Directory.Delete(stageDir, recursive: true); }
     }
 
     internal static NativeBatch<ProbeData> ProbeVideos(string ffprobePath, IReadOnlyList<(string Path, int Index)> items, CancellationToken token)

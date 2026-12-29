@@ -29,9 +29,14 @@ public static class WicImageProbe
         LocalThumbnailPixels pixels = await Task.Run(
             () => LocalThumbnailBackend.ReadThumbnailBgra(path, maxEdge, token), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, pixels.Width, pixels.Height, BitmapAlphaMode.Premultiplied);
-        bitmap.CopyFromBuffer(CryptographicBuffer.CreateFromByteArray(pixels.BgraPremultiplied));
-        return bitmap;
+        return CreateThumbnailBitmap(pixels);
+    }
+
+    public static SoftwareBitmap CreateThumbnailBitmap(LocalThumbnailPixels pixels)
+    {
+        var buffer = CryptographicBuffer.CreateFromByteArray(pixels.BgraPremultiplied);
+        return SoftwareBitmap.CreateCopyFromBuffer(buffer, BitmapPixelFormat.Bgra8,
+            pixels.Width, pixels.Height, BitmapAlphaMode.Premultiplied);
     }
 
     public static async Task<(int Width, int Height)> ValidatePngAsync(string path, CancellationToken token)

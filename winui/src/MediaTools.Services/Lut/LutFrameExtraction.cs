@@ -103,8 +103,30 @@ public static class LutFrameExtraction
             error = "参考视频不存在或已被移动：" + videoPath;
             return false;
         }
-        string? directory = Path.GetDirectoryName(outputPath);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        string finalPath = Path.GetFullPath(outputPath);
+        if (string.Equals(finalPath, Path.GetFullPath(videoPath), StringComparison.OrdinalIgnoreCase))
+        {
+            error = "抽帧输出不能覆盖参考视频。";
+            return false;
+        }
+        string stage = Path.Combine(Path.GetDirectoryName(finalPath)!, ".frame-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stage);
+        try
+        {
+            string staged = Path.Combine(stage, "frame.png");
+            if (!TryExtractStaged(ffmpegPath, videoPath, position, duration, staged, maxWidth, out error,
+                log, cancelled, perAttemptTimeout, onAttempt, filter) || cancelled?.Invoke() == true) return false;
+            File.Move(staged, finalPath, overwrite: true);
+            return true;
+        }
+        finally { Directory.Delete(stage, recursive: true); }
+    }
+
+    private static bool TryExtractStaged(string ffmpegPath, string videoPath, long position, long duration,
+        string outputPath, int maxWidth, out string error, Action<string>? log, Func<bool>? cancelled,
+        TimeSpan? perAttemptTimeout, Action<LutFrameAttempt>? onAttempt, string? filter)
+    {
+        error = string.Empty;
         LutFramePlan plan = Plan(position, duration);
         log?.Invoke($"抽帧容错策略：路径={videoPath} 目标={position}ms 安全值={plan.SafeMilliseconds}ms 时长={duration}ms；片尾安全余量={TailMarginMilliseconds}ms，前滚定位，忽略损坏包解码，失败后逐级回退。");
         TimeSpan timeout = perAttemptTimeout ?? TimeSpan.FromSeconds(duration > 0 && duration < 60_000 ? 30 : 45);
