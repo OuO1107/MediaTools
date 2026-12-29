@@ -259,6 +259,12 @@ internal static partial class BugBatchABackendSelfTest
             await TestScanReuseAsync(testRoot, ffmpeg).ConfigureAwait(false);
             await TestReportsAsync(testRoot, ffmpeg).ConfigureAwait(false);
             await TestDeleteOriginalsSwitchAsync(testRoot, ffmpeg).ConfigureAwait(false);
+            // 准确模式的两个用例共用真实工具。前面元数据用例保留空占位以证明没有拉起子进程。
+            if (modelPath is not null)
+            {
+                File.Copy(ffmpeg, Path.Combine(testRoot, "Tools", "ffmpeg.exe"), true);
+                File.Copy(FindOnPath("ffprobe.exe"), Path.Combine(testRoot, "Tools", "ffprobe.exe"), true);
+            }
             await TestAccurateReuseAsync(testRoot, ffmpeg, modelPath).ConfigureAwait(false);
             await TestSorterNativePipelineAsync(testRoot, ffmpeg, modelPath).ConfigureAwait(false);
             TestProductionReportPath();
@@ -844,9 +850,9 @@ internal static partial class BugBatchABackendSelfTest
 
     private static async Task TestAccurateReuseAsync(string testRoot, string ffmpeg, string? modelPath)
     {
-        if (modelPath is null || FastKeyframeExtractor.LocateRuntime() is null)
+        if (modelPath is null)
         {
-            Console.WriteLine("SKIP 准确模式复用子项：缺少模型或 ffmpeg-shared 运行库");
+            Console.WriteLine("SKIP 准确模式复用子项：缺少模型");
             return;
         }
         string root = Path.Combine(testRoot, "SorterInput");
@@ -941,13 +947,9 @@ internal static partial class BugBatchABackendSelfTest
             Console.WriteLine("SKIP sorter 原生输入编排子项：缺少 ONNX 模型");
             return;
         }
-        string ffprobe = FindOnPath("ffprobe.exe");
         string tools = Path.Combine(testRoot, "Tools");
-        Directory.CreateDirectory(tools);
         string isolatedFfmpeg = Path.Combine(tools, "ffmpeg.exe");
         string isolatedFfprobe = Path.Combine(tools, "ffprobe.exe");
-        File.Copy(ffmpeg, isolatedFfmpeg, true);
-        File.Copy(ffprobe, isolatedFfprobe, true);
         var options = new SorterOptions
         {
             SortByOrientation = true,
