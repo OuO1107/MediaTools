@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.ML.OnnxRuntime;
-using Microsoft.ML.OnnxRuntime.Tensors;
 using Vortice.DXGI;
 
 namespace MediaTools.Services.Gpu;
@@ -97,6 +96,8 @@ public sealed class OnnxOrientationClassifier : IDisposable
     private readonly object _gate = new();
     private readonly Action<string>? _log;
     private InferenceSession? _session;
+    private bool _fixedBatch;
+    private RunOptions? _runOptions;
     public bool UsedDirectMl { get; private set; }
     public string ModelPath { get; }
     public int DirectMlDeviceId { get; private set; }
@@ -217,12 +218,17 @@ public sealed class OnnxOrientationClassifier : IDisposable
         {
             try
             {
-                using var options = new SessionOptions { EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL };
                 var (deviceId, adapterName) = SelectBestDirectMlAdapter();
                 DirectMlDeviceId = deviceId;
                 AdapterName = adapterName;
-                options.AppendExecutionProvider_DML(DirectMlDeviceId);
-                _session = new InferenceSession(ModelPath, options);
+                _session = CreateFixedBatchSession(DirectMlDeviceId);
+                if (_session is null)
+                {
+                    using var options = new SessionOptions { EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL };
+                    options.AppendExecutionProvider_DML(DirectMlDeviceId);
+                    _session = new InferenceSession(ModelPath, options);
+                }
+                _fixedBatch = _session.InputMetadata.Values.First().Dimensions is { Length: 4 } dims && dims[0] == 1;
                 UsedDirectMl = true;
                 _log?.Invoke($"DirectML adapter={AdapterName}; device_id={DirectMlDeviceId}");
             }
@@ -234,7 +240,20 @@ public sealed class OnnxOrientationClassifier : IDisposable
             _session = new InferenceSession(ModelPath, options);
         }
         try { _ = Predict(new float[3 * 384 * 384]); }
-        catch { _session?.Dispose(); throw; }
+        catch { _session?.Dispose(); _runOptions?.Dispose(); throw; }
+    }
+
+    // 固定批次维后 DirectML 可预先编译整图；多帧请求在 Run 中逐帧执行。
+    private InferenceSession? CreateFixedBatchSession(int deviceId)
+    {
+        try
+        {
+            using var options = new SessionOptions { EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL };
+            options.AddFreeDimensionOverrideByName("batch_size", 1);
+            options.AppendExecutionProvider_DML(deviceId);
+            return new InferenceSession(ModelPath, options);
+        }
+        catch (OnnxRuntimeException) { return null; }
     }
 
     public OrientationPrediction Predict(float[] normalizedNchwRgb)
@@ -250,21 +269,12 @@ public sealed class OnnxOrientationClassifier : IDisposable
                 throw new ArgumentException("方向模型输入必须是 384×384 RGB NCHW 张量。", nameof(normalizedNchwRgbInputs));
         lock (_gate)
         {
+            long inferStart = MediaTools.Modules.Sorter.SorterPerfTrace.Start();
             InferenceSession session = _session ?? throw new ObjectDisposedException(nameof(OnnxOrientationClassifier));
-            float[] data = normalizedNchwRgbInputs[0];
-            if (count > 1)
-            {
-                data = new float[count * 3 * 384 * 384];
-                for (int index = 0; index < count; index++)
-                    Array.Copy(normalizedNchwRgbInputs[index], 0, data, index * 3 * 384 * 384, 3 * 384 * 384);
-            }
-            var input = new DenseTensor<float>(data, new[] { count, 3, 384, 384 });
-            var named = NamedOnnxValue.CreateFromTensor(session.InputMetadata.Keys.First(), input);
             float[] scores;
             try
             {
-                using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> output = session.Run(new[] { named });
-                scores = output[0].AsTensor<float>().ToArray();
+                scores = Run(session, normalizedNchwRgbInputs);
             }
             catch (OnnxRuntimeException error) when (UsedDirectMl)
             {
@@ -272,10 +282,10 @@ public sealed class OnnxOrientationClassifier : IDisposable
                 _session?.Dispose();
                 using var options = new SessionOptions();
                 _session = new InferenceSession(ModelPath, options);
+                _fixedBatch = false;
                 UsedDirectMl = false;
                 AdapterName = "CPU";
-                using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> output = _session.Run(new[] { named });
-                scores = output[0].AsTensor<float>().ToArray();
+                scores = Run(_session, normalizedNchwRgbInputs);
             }
             if (scores.Length != count * 4) throw new InvalidDataException("方向模型必须输出与输入批次一致的 4 项分类分数。");
             var predictions = new OrientationPrediction[count];
@@ -293,8 +303,41 @@ public sealed class OnnxOrientationClassifier : IDisposable
                 predictions[index] = new OrientationPrediction(decision, (float)horizontal, (float)vertical,
                     probabilities, UsedDirectMl, dominant);
             }
+            MediaTools.Modules.Sorter.SorterPerfTrace.Stop("infer", inferStart);
             return predictions;
         }
+    }
+
+    private float[] Run(InferenceSession session, IReadOnlyList<float[]> inputs)
+    {
+        int count = inputs.Count;
+        if (_fixedBatch && count > 1)
+        {
+            var rows = new float[count * 4];
+            for (int index = 0; index < count; index++)
+            {
+                float[] row = RunTensor(session, inputs[index], 1);
+                if (row.Length != 4) throw new InvalidDataException("方向模型必须输出与输入批次一致的 4 项分类分数。");
+                row.CopyTo(rows, index * 4);
+            }
+            return rows;
+        }
+        float[] data = inputs[0];
+        if (count > 1)
+        {
+            data = new float[count * 3 * 384 * 384];
+            for (int index = 0; index < count; index++)
+                Array.Copy(inputs[index], 0, data, index * 3 * 384 * 384, 3 * 384 * 384);
+        }
+        return RunTensor(session, data, count);
+    }
+
+    private float[] RunTensor(InferenceSession session, float[] data, int batch)
+    {
+        using OrtValue input = OrtValue.CreateTensorValueFromMemory(data, new long[] { batch, 3, 384, 384 });
+        using IDisposableReadOnlyCollection<OrtValue> output = session.Run(_runOptions ??= new RunOptions(),
+            new[] { session.InputNames[0] }, new[] { input }, new[] { session.OutputNames[0] });
+        return output[0].GetTensorDataAsSpan<float>().ToArray();
     }
 
     public static float[] Softmax(float[] logits, float maximum)
@@ -325,6 +368,8 @@ public sealed class OnnxOrientationClassifier : IDisposable
         {
             _session?.Dispose();
             _session = null;
+            _runOptions?.Dispose();
+            _runOptions = null;
         }
     }
 }

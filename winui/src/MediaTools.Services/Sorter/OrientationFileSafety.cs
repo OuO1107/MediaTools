@@ -166,31 +166,161 @@ namespace MediaTools.Modules.Sorter
         internal static void VerifiedRemove(string root, string source, string backup, SortFileIdentity expected,
             bool sameFile = false, SortFileIdentity? sourceId = null, SortFileIdentity? backupId = null)
         {
+            using PreparedRemoval removal = PrepareRemoval(root, source, backup, expected, sameFile, sourceId, backupId);
+            removal.Commit();
+        }
+
+        /// <summary>
+        /// 在清单锁外打开并核验受保护句柄。句柄持续拒绝写入，直到 <see cref="PreparedRemoval.Commit"/> 在锁内完成删除。
+        /// </summary>
+        internal static PreparedRemoval PrepareRemoval(string root, string source, string backup, SortFileIdentity expected,
+            bool sameFile = false, SortFileIdentity? sourceId = null, SortFileIdentity? backupId = null, SourcePin? pin = null)
+        {
             if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("当前平台未实现等价句柄保护，拒绝移除原件。");
             SortManifestStore.CheckPath(root, source);
             SortManifestStore.CheckPath(root, backup);
-            using SafeFileHandle originalHandle = Open(source, true, false);
-            using SafeFileHandle backupHandle = Open(backup, false, sameFile);
-            if (!GetFileInformationByHandle(originalHandle, out FileInformation originalInfo)
-                || !GetFileInformationByHandle(backupHandle, out FileInformation backupInfo))
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "无法确认文件句柄身份。");
-            if ((originalInfo.Attributes & 0x410) != 0 || (backupInfo.Attributes & 0x410) != 0)
-                throw new SortFileVerificationException("拒绝非普通文件或重解析点句柄。");
-            if ((sourceId != null && RenameIdentity(originalHandle, source) != sourceId)
-                || (backupId != null && RenameIdentity(backupHandle, backup) != backupId))
-                throw new SortFileVerificationException("跨卷源或目标已更换，拒绝删源。");
-            if (sameFile && (originalInfo.Volume != backupInfo.Volume || originalInfo.IndexHigh != backupInfo.IndexHigh
-                || originalInfo.IndexLow != backupInfo.IndexLow))
-                throw new SortFileVerificationException("归置备份与原件不是同一硬链接文件。");
-            using var original = new FileStream(originalHandle, FileAccess.Read);
-            using var saved = new FileStream(backupHandle, FileAccess.Read);
-            RequireIdentity(original, expected);
-            RequireIdentity(saved, expected);
-            SortManifestStore.CheckPath(root, source);
-            SortManifestStore.CheckPath(root, backup);
-            byte delete = 1;
-            if (!SetFileInformationByHandle(originalHandle, 4, ref delete, 1))
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "按句柄删除原件失败。");
+            SafeFileHandle originalHandle = Open(source, true, false);
+            SafeFileHandle? backupHandle = null;
+            try
+            {
+                backupHandle = Open(backup, false, sameFile);
+                if (!GetFileInformationByHandle(originalHandle, out FileInformation originalInfo)
+                    || !GetFileInformationByHandle(backupHandle, out FileInformation backupInfo))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "无法确认文件句柄身份。");
+                if ((originalInfo.Attributes & 0x410) != 0 || (backupInfo.Attributes & 0x410) != 0)
+                    throw new SortFileVerificationException("拒绝非普通文件或重解析点句柄。");
+                if ((sourceId != null && RenameIdentity(originalHandle, source) != sourceId)
+                    || (backupId != null && RenameIdentity(backupHandle, backup) != backupId))
+                    throw new SortFileVerificationException("跨卷源或目标已更换，拒绝删源。");
+                if (sameFile && (originalInfo.Volume != backupInfo.Volume || originalInfo.IndexHigh != backupInfo.IndexHigh
+                    || originalInfo.IndexLow != backupInfo.IndexLow))
+                    throw new SortFileVerificationException("归置备份与原件不是同一硬链接文件。");
+                var original = new FileStream(originalHandle, FileAccess.Read, 1);
+                var saved = new FileStream(backupHandle, FileAccess.Read, 1);
+                var removal = new PreparedRemoval(root, source, backup, original, saved, pin);
+                try
+                {
+                    if (pin != null && pin.Proves(originalInfo, expected)) SorterPerfTrace.Count("hash_pinned");
+                    else RequireIdentity(original, expected);
+                    // 同一硬链接文件的两个句柄指向同一份内容，且都不允许写入，只需核验一次。
+                    if (sameFile && HasStableIndex(originalInfo)) SorterPerfTrace.Count("hash_samefile");
+                    else RequireIdentity(saved, expected);
+                    return removal;
+                }
+                catch
+                {
+                    removal.Dispose();
+                    throw;
+                }
+            }
+            catch
+            {
+                originalHandle.Dispose();
+                backupHandle?.Dispose();
+                throw;
+            }
+        }
+
+        private static bool HasStableIndex(FileInformation info) => (info.IndexHigh | info.IndexLow) != 0;
+
+        internal sealed class PreparedRemoval : IDisposable
+        {
+            private readonly string _root, _source, _backup;
+            private readonly FileStream _original, _saved;
+            private readonly SourcePin? _pin;
+
+            internal PreparedRemoval(string root, string source, string backup, FileStream original, FileStream saved, SourcePin? pin)
+            {
+                _root = root; _source = source; _backup = backup;
+                _original = original; _saved = saved; _pin = pin;
+            }
+
+            internal void Commit()
+            {
+                try
+                {
+                    SortManifestStore.CheckPath(_root, _source);
+                    SortManifestStore.CheckPath(_root, _backup);
+                    byte delete = 1;
+                    if (!SetFileInformationByHandle(_original.SafeFileHandle, 4, ref delete, 1))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "按句柄删除原件失败。");
+                }
+                finally
+                {
+                    // 释放全部句柄后删除才生效，清单保存失败时的恢复流程需要原路径已空出。
+                    Dispose();
+                    _pin?.Dispose();
+                }
+            }
+
+            public void Dispose()
+            {
+                _original.Dispose();
+                _saved.Dispose();
+            }
+        }
+
+        /// <summary>从首次计算 SHA-256 起持续持有源文件的只读句柄并拒绝写入，供后续复制与归置复用同一份核验结果。</summary>
+        internal sealed class SourcePin : IDisposable
+        {
+            private readonly FileStream _stream;
+            private readonly FileInformation _info;
+
+            private SourcePin(FileStream stream, FileInformation info, SortFileIdentity identity)
+            {
+                _stream = stream; _info = info; Identity = identity;
+            }
+
+            internal SortFileIdentity Identity { get; }
+
+            internal static SourcePin? TryOpen(string path)
+            {
+                if (!OperatingSystem.IsWindows() || !SorterStorage.IsLocalFixed(path)) return null;
+                SafeFileHandle handle = CreateFileW(ToNativePath(path), 0x80000000u, 1u | 4u, IntPtr.Zero, 3,
+                    0x00200000 | 0x08000000, IntPtr.Zero);
+                if (handle.IsInvalid) { handle.Dispose(); return null; }
+                if (!GetFileInformationByHandle(handle, out FileInformation info) || (info.Attributes & 0x410) != 0
+                    || !HasStableIndex(info) || info.Links != 1)
+                {
+                    handle.Dispose();
+                    return null;
+                }
+                var stream = new FileStream(handle, FileAccess.Read, 1);
+                try
+                {
+                    long hashStart = SorterPerfTrace.Start();
+                    long length = stream.Length;
+                    string digest = SorterHash.Sha256(handle, out long read);
+                    SorterPerfTrace.Stop("hash_path", hashStart);
+                    if (read != length) { stream.Dispose(); return null; }
+                    return new SourcePin(stream, info, new SortFileIdentity(length, digest));
+                }
+                catch
+                {
+                    stream.Dispose();
+                    throw;
+                }
+            }
+
+            private bool _disposed;
+
+            internal bool Proves(FileInformation other, SortFileIdentity expected) =>
+                !_disposed && Identity == expected
+                && other.Volume == _info.Volume && other.IndexHigh == _info.IndexHigh && other.IndexLow == _info.IndexLow
+                && other.SizeHigh == _info.SizeHigh && other.SizeLow == _info.SizeLow
+                && other.Write.dwHighDateTime == _info.Write.dwHighDateTime && other.Write.dwLowDateTime == _info.Write.dwLowDateTime;
+
+            internal void CopyTo(Stream target)
+            {
+                _stream.Position = 0;
+                _stream.CopyTo(target, 1024 * 1024);
+            }
+
+            public void Dispose()
+            {
+                _disposed = true;
+                _stream.Dispose();
+            }
         }
 
         internal static void RestoreOriginal(string root, string source, string backup, SortFileIdentity expected)
@@ -228,15 +358,17 @@ namespace MediaTools.Modules.Sorter
 
         private static void RequireIdentity(FileStream stream, SortFileIdentity expected)
         {
+            long hashStart = SorterPerfTrace.Start();
             stream.Position = 0;
             long length = stream.Length;
-            string digest = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-            if (length != expected.Length || stream.Position != length || digest != expected.Sha256)
+            string digest = SorterHash.Sha256(stream.SafeFileHandle, out long read);
+            SorterPerfTrace.Stop("hash_handle", hashStart);
+            if (length != expected.Length || read != length || digest != expected.Sha256)
                 throw new SortFileVerificationException("句柄内容核验失败，未移除原件。");
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct FileInformation
+        internal struct FileInformation
         {
             internal uint Attributes;
             internal System.Runtime.InteropServices.ComTypes.FILETIME Creation;

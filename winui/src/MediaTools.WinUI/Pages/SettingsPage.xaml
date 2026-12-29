@@ -40,25 +40,25 @@
                   </VisualState>
                   <VisualState x:Name="Checked">
                     <VisualState.Setters>
-                      <Setter Target="Root.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
-                      <Setter Target="ActiveBar.Opacity" Value="1" />
-                      <Setter Target="LabelPresenter.Foreground" Value="{ThemeResource StudioAccentBrush}" />
+                      <Setter Target="Root.Background" Value="Transparent" />
+                      <Setter Target="ActiveBar.Opacity" Value="0" />
+                      <Setter Target="LabelPresenter.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                       <Setter Target="LabelPresenter.FontWeight" Value="SemiBold" />
                     </VisualState.Setters>
                   </VisualState>
                   <VisualState x:Name="CheckedPointerOver">
                     <VisualState.Setters>
-                      <Setter Target="Root.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
-                      <Setter Target="ActiveBar.Opacity" Value="1" />
-                      <Setter Target="LabelPresenter.Foreground" Value="{ThemeResource StudioAccentBrush}" />
+                      <Setter Target="Root.Background" Value="Transparent" />
+                      <Setter Target="ActiveBar.Opacity" Value="0" />
+                      <Setter Target="LabelPresenter.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                       <Setter Target="LabelPresenter.FontWeight" Value="SemiBold" />
                     </VisualState.Setters>
                   </VisualState>
                   <VisualState x:Name="CheckedPressed">
                     <VisualState.Setters>
-                      <Setter Target="Root.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
-                      <Setter Target="ActiveBar.Opacity" Value="1" />
-                      <Setter Target="LabelPresenter.Foreground" Value="{ThemeResource StudioAccentBrush}" />
+                      <Setter Target="Root.Background" Value="Transparent" />
+                      <Setter Target="ActiveBar.Opacity" Value="0" />
+                      <Setter Target="LabelPresenter.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                       <Setter Target="LabelPresenter.FontWeight" Value="SemiBold" />
                     </VisualState.Setters>
                   </VisualState>
@@ -76,7 +76,7 @@
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="ThemePreview" TargetType="RadioButton"><Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Grid Width="84" Margin="2,0"><VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates"><VisualState x:Name="Normal" /><VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Card.BorderBrush" Value="{ThemeResource StudioTextSecondaryBrush}" /></VisualState.Setters></VisualState><VisualState x:Name="Pressed" /><VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="Card.Opacity" Value="0.4" /></VisualState.Setters></VisualState></VisualStateGroup><VisualStateGroup x:Name="CheckStates"><VisualState x:Name="Unchecked" /><VisualState x:Name="Checked"><VisualState.Setters><Setter Target="Card.BorderBrush" Value="{ThemeResource StudioAccentBrush}" /><Setter Target="Card.BorderThickness" Value="2" /></VisualState.Setters></VisualState></VisualStateGroup></VisualStateManager.VisualStateGroups><ContentPresenter Content="{TemplateBinding Content}" /><Border x:Name="Card" Height="50" VerticalAlignment="Top" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderStrongBrush}" CornerRadius="8" IsHitTestVisible="False" /></Grid></ControlTemplate></Setter.Value></Setter></Style>
+    <Style x:Key="ThemePreview" TargetType="RadioButton"><Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Grid Width="84" Margin="2,0"><VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates"><VisualState x:Name="Normal" /><VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Card.BorderBrush" Value="{ThemeResource StudioTextSecondaryBrush}" /></VisualState.Setters></VisualState><VisualState x:Name="Pressed" /><VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="Card.Opacity" Value="0.4" /></VisualState.Setters></VisualState></VisualStateGroup><VisualStateGroup x:Name="CheckStates"><VisualState x:Name="Unchecked" /><VisualState x:Name="Checked" /></VisualStateGroup></VisualStateManager.VisualStateGroups><ContentPresenter Content="{TemplateBinding Content}" /><Border x:Name="Card" Height="50" VerticalAlignment="Top" BorderThickness="1" BorderBrush="{ThemeResource StudioBorderStrongBrush}" CornerRadius="8" IsHitTestVisible="False" /></Grid></ControlTemplate></Setter.Value></Setter></Style>
     <Style x:Key="StudioSwatchButtonStyle" TargetType="Button"><Setter Property="Width" Value="28" /><Setter Property="Height" Value="28" /><Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="14" /><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Grid Width="28" Height="28" Background="Transparent"><VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates"><VisualState x:Name="Normal" /><VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="HoverCircle.Opacity" Value="1" /></VisualState.Setters></VisualState><VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="HoverCircle.Opacity" Value="1" /></VisualState.Setters></VisualState><VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="SwatchContent.Opacity" Value="0.4" /></VisualState.Setters></VisualState></VisualStateGroup></VisualStateManager.VisualStateGroups><Ellipse x:Name="HoverCircle" Width="28" Height="28" Fill="{ThemeResource StudioHoverBrush}" Opacity="0" IsHitTestVisible="False" /><ContentPresenter x:Name="SwatchContent" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Grid></ControlTemplate></Setter.Value></Setter></Style>
   </Page.Resources>
   <Grid x:Name="SettingsRootGrid">
@@ -85,7 +85,7 @@
       <ColumnDefinition Width="*" />
     </Grid.ColumnDefinitions>
     <Border x:Name="SettingsNavRail" Width="172" Padding="14,72,10,20" BorderThickness="0,0,1,0" BorderBrush="{ThemeResource StudioBorderSubtleBrush}" VerticalAlignment="Stretch" AutomationProperties.AutomationId="SettingsQuickJumpNav">
-      <StackPanel Spacing="3">
+      <controls:StudioSelectionGroup FillResource="StudioAccentSubtleBrush" StrokeResource="StudioAccentBorderBrush" SelectedForegroundResource="StudioTextPrimaryBrush" PillHeight="34"><StackPanel Spacing="3">
         <TextBlock Text="快捷跳转" FontSize="11.5" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextTertiaryBrush}" Margin="12,0,0,8" />
         <ToggleButton x:Name="SettingsJumpUpdate" Content="应用更新" Tag="update" Click="OnSectionJumpClick" Style="{StaticResource SettingsJumpNavButtonStyle}" AutomationProperties.AutomationId="SettingsJumpUpdate" />
         <ToggleButton x:Name="SettingsJumpAppearance" Content="外观与通用" Tag="appearance" Click="OnSectionJumpClick" Style="{StaticResource SettingsJumpNavButtonStyle}" AutomationProperties.AutomationId="SettingsJumpAppearance" />
@@ -94,7 +94,7 @@
         <ToggleButton x:Name="SettingsJumpBackup" Content="配置备份" Tag="backup" Click="OnSectionJumpClick" Style="{StaticResource SettingsJumpNavButtonStyle}" AutomationProperties.AutomationId="SettingsJumpBackup" />
         <ToggleButton x:Name="SettingsJumpAiAccess" Content="AI 访问" Tag="ai-access" Click="OnSectionJumpClick" Style="{StaticResource SettingsJumpNavButtonStyle}" AutomationProperties.AutomationId="SettingsJumpAiAccess" />
         <ToggleButton x:Name="SettingsJumpAbout" Content="关于" Tag="about" Click="OnSectionJumpClick" Style="{StaticResource SettingsJumpNavButtonStyle}" AutomationProperties.AutomationId="SettingsJumpAbout" />
-      </StackPanel>
+      </StackPanel></controls:StudioSelectionGroup>
     </Border>
     <ScrollViewer x:Name="SettingsScroll" Grid.Column="1" ViewChanged="OnSettingsScrollViewChanged" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="PageContent" Padding="24,68,24,24" MaxWidth="900" HorizontalAlignment="Center" Spacing="4">
@@ -154,7 +154,8 @@
             <TextBlock x:Name="AppearanceHeader" Text="外观" Style="{StaticResource StudioSectionLabelStyle}" Margin="0,18,0,6" AutomationProperties.HeadingLevel="Level2" />
             <Border Style="{StaticResource StudioCardBorderStyle}" Padding="16,4"><StackPanel><Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged" BorderThickness="0"><Grid ColumnSpacing="24"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <TextBlock Text="主题" Style="{StaticResource SettingsRowTitleStyle}" VerticalAlignment="Center" />
-              <RadioButtons x:Name="ThemeSelector" Grid.Column="1" MaxColumns="3" SelectionChanged="OnThemeChanged" AutomationProperties.Name="主题" AutomationProperties.AutomationId="SettingsThemeSelector">
+              <controls:StudioSelectionGroup Grid.Column="1" HorizontalAlignment="Left" OutlineOnly="True" FillResource="StudioAccentSubtleBrush" StrokeResource="StudioAccentBrush" PillHeight="50">
+              <RadioButtons x:Name="ThemeSelector" MaxColumns="3" SelectionChanged="OnThemeChanged" AutomationProperties.Name="主题" AutomationProperties.AutomationId="SettingsThemeSelector">
                 <RadioButton x:Name="ThemeSystem" Style="{StaticResource ThemePreview}" AutomationProperties.Name="系统" AutomationProperties.AutomationId="SettingsThemeSystem">
                   <StackPanel Spacing="6"><Border Width="84" Height="50" CornerRadius="8" BorderThickness="0"><Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions><Border RequestedTheme="Light" CornerRadius="8,0,0,8" Background="{ThemeResource StudioWindowBrush}" /><Border Grid.Column="1" RequestedTheme="Dark" CornerRadius="0,8,8,0" Background="{ThemeResource StudioWindowBrush}" /></Grid></Border><TextBlock Text="系统" FontSize="12" TextLineBounds="Tight" HorizontalAlignment="Center" /></StackPanel>
                 </RadioButton>
@@ -164,7 +165,7 @@
                 <RadioButton x:Name="ThemeDark" Style="{StaticResource ThemePreview}" AutomationProperties.Name="深色" AutomationProperties.AutomationId="SettingsThemeDark">
                   <StackPanel Spacing="6"><Border Width="84" Height="50" CornerRadius="8" RequestedTheme="Dark" Background="{ThemeResource StudioWindowBrush}" BorderThickness="0" Padding="6"><Grid ColumnSpacing="4"><Grid.ColumnDefinitions><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions><Border Background="{ThemeResource StudioSurfaceControlBrush}" CornerRadius="3" /><Border Grid.Column="1" Background="{ThemeResource StudioSurfaceCardBrush}" CornerRadius="3" /></Grid></Border><TextBlock Text="深色" FontSize="12" TextLineBounds="Tight" HorizontalAlignment="Center" /></StackPanel>
                 </RadioButton>
-              </RadioButtons>
+              </RadioButtons></controls:StudioSelectionGroup>
             </Grid></Border>
             <Border x:Name="AccentFollowCard" Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged"><Grid ColumnSpacing="24"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="跟随 Windows 系统强调色" Style="{StaticResource SettingsRowTitleStyle}" TextWrapping="Wrap" /><TextBlock x:Name="AccentFollowNote" Text="" Style="{StaticResource StudioCaptionTextStyle}" Visibility="Collapsed" /></StackPanel>
@@ -206,7 +207,7 @@
             </Grid></Border>
             </StackPanel></Border><TextBlock Text="通用与托盘" Style="{StaticResource StudioSectionLabelStyle}" Margin="0,18,0,6" AutomationProperties.HeadingLevel="Level2" />
             <Border Style="{StaticResource StudioCardBorderStyle}" Padding="16,4"><StackPanel><Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged" BorderThickness="0"><Grid ColumnSpacing="24"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Spacing="3"><TextBlock Text="开机自启" Style="{StaticResource SettingsRowTitleStyle}" /><TextBlock Text="普通权限计划任务，不弹 UAC" Style="{StaticResource StudioCaptionTextStyle}" /></StackPanel><ToggleSwitch x:Name="StartWithWindowsToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" Style="{StaticResource StudioToggleSwitch}" VerticalAlignment="Center" Toggled="OnStartWithWindowsToggled" AutomationProperties.Name="开机自启" AutomationProperties.AutomationId="SettingsStartWithWindowsToggle" /></Grid></Border>
-            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged"><Grid ColumnSpacing="24"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="启动后最小化到托盘" Style="{StaticResource SettingsRowTitleStyle}" TextWrapping="Wrap" VerticalAlignment="Center" /><ToggleSwitch x:Name="StartMinimizedToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" Style="{StaticResource StudioToggleSwitch}" VerticalAlignment="Center" Toggled="OnStartMinimizedToggled" AutomationProperties.Name="启动后最小化到托盘" AutomationProperties.AutomationId="SettingsStartMinimizedToggle" /></Grid></Border>
+            <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged"><Grid ColumnSpacing="24"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Spacing="3"><TextBlock Text="开机自启后最小化到托盘" Style="{StaticResource SettingsRowTitleStyle}" TextWrapping="Wrap" /><TextBlock Text="手动打开时始终显示主界面" Style="{StaticResource StudioCaptionTextStyle}" /></StackPanel><ToggleSwitch x:Name="StartMinimizedToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" Style="{StaticResource StudioToggleSwitch}" VerticalAlignment="Center" Toggled="OnStartMinimizedToggled" AutomationProperties.Name="开机自启后最小化到托盘" AutomationProperties.AutomationId="SettingsStartMinimizedToggle" /></Grid></Border>
             <Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged"><Grid ColumnSpacing="24"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Spacing="3"><TextBlock Text="关闭窗口时退到托盘" Style="{StaticResource SettingsRowTitleStyle}" TextWrapping="Wrap" /><TextBlock Text="老板键需后台运行" Style="{StaticResource StudioCaptionTextStyle}" /></StackPanel><ToggleSwitch x:Name="CloseToTrayToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" Style="{StaticResource StudioToggleSwitch}" VerticalAlignment="Center" Toggled="OnCloseToTrayToggled" AutomationProperties.Name="关闭窗口时退到托盘" AutomationProperties.AutomationId="SettingsCloseToTrayToggle" /></Grid></Border>
             </StackPanel></Border><TextBlock Text="性能与硬件加速" Style="{StaticResource StudioSectionLabelStyle}" Margin="0,18,0,6" AutomationProperties.HeadingLevel="Level2" />
             <Border Style="{StaticResource StudioCardBorderStyle}" Padding="16,4"><StackPanel><Border Style="{StaticResource SettingsCardStyle}" SizeChanged="OnSettingsCardSizeChanged" BorderThickness="0"><Grid ColumnSpacing="24"><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>

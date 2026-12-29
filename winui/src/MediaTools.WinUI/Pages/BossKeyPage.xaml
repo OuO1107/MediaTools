@@ -103,7 +103,7 @@
                     <TextBlock Text="场景预设与管理" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
                     <TextBlock x:Name="PresetCountHint" Grid.Column="1" Text="0 个场景" FontSize="11.5" FontFamily="{StaticResource StudioMonoFontFamily}" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
                   </Grid>
-                  <ItemsControl x:Name="PresetList" HorizontalAlignment="Stretch"><ItemsControl.ItemsPanel><ItemsPanelTemplate><local:StudioWrapPanel Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl>
+                  <controls:StudioSelectionGroup><ItemsControl x:Name="PresetList" HorizontalAlignment="Stretch"><ItemsControl.ItemsPanel><ItemsPanelTemplate><local:StudioWrapPanel Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></controls:StudioSelectionGroup>
                   <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <TextBox x:Name="PresetNameBox" PlaceholderText="输入新场景名，一键保存当前窗口组合" Height="32" MinHeight="32" FontSize="12.5" VerticalContentAlignment="Center" AutomationProperties.Name="场景名称" AutomationProperties.AutomationId="BossKeyPresetNameBox" />
                     <Button x:Name="SavePresetButton" Grid.Column="1" Content="保存为新场景" Height="32" MinHeight="32" Click="OnSavePreset" Style="{StaticResource StudioSecondaryButtonStyle}" AutomationProperties.AutomationId="BossKeySavePresetButton" />

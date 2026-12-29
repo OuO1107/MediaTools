@@ -128,10 +128,10 @@ internal static class SettingsRestoreSelfTest
         foreach (bool exit in new[] { false, true })
         {
             var options = new StartupOptions { StartMinimized = start, MinimizeToTrayOnClose = close };
-            Check(ShellBehavior.StartHidden(options, tray, Array.Empty<string>()) == (start && tray), "启动最小化策略");
+            Check(!ShellBehavior.StartHidden(options, tray, Array.Empty<string>()), "手动启动一律显示主界面");
             Check(ShellBehavior.CloseToTray(options, tray, exit) == (close && tray && !exit), "关窗/托盘退出策略");
             Check(ShellBehavior.StartHidden(options, tray, new[] { "--startup" }) == (start && tray), "自启与最小化开关联动守卫");
-            Check(ShellBehavior.StartHidden(options, tray, new[] { "--minimized" }) == tray, "显式最小化参数策略");
+            Check(!ShellBehavior.StartHidden(options, tray, new[] { "--minimized" }), "非自启参数不隐藏主界面");
         }
         string executable = Path.Combine(root, "有空格 & 特殊字符", "MediaTools.exe");
         const string userId = @"OFFICE\alice";

@@ -37,7 +37,12 @@ public sealed partial class MainWindow
         try { _nonClient = InputNonClientPointerSource.GetForWindowId(AppWindow.Id); }
         catch (Exception error) { Host.ReportRuntimeFailure("标题栏透传接口不可用，使用排除交互区的原生拖拽矩形。", error); }
         AppTitleBar.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
-        AppTitleBar.LayoutUpdated += (_, _) => UpdateTitleBarRegions();
+        AppTitleBar.LayoutUpdated += (_, _) =>
+        {
+            long started = UiPerfCounters.Start();
+            UpdateTitleBarRegions();
+            UiPerfCounters.Stop("titleRegions", started);
+        };
         CenterNavCapsule.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
         TitleLeftGroup.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
         TitleActions.SizeChanged += (_, _) => { UpdateNavigationMode(); QueueTitleBarRegionsRefresh(force: true); };
@@ -49,24 +54,45 @@ public sealed partial class MainWindow
     private bool _titleBarRegionsFailed;
     private bool _regionRefreshQueued;
 
+    private bool _regionRefreshForced;
+    private FrameworkElement[]? _regionElements;
+    private readonly List<TitleBarHorizontalSpan> _regionSpans = new(8);
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _regionSettleTimer;
+
     private void QueueTitleBarRegionsRefresh(bool force = false)
     {
         if (_isClosed || _titleBarRegionsFailed) return;
-        if (force) _regionSignature = string.Empty;
+        if (force) { _regionSignature = string.Empty; _regionRefreshForced = true; }
         if (_regionRefreshQueued) return;
         _regionRefreshQueued = true;
         DispatcherQueue.TryEnqueue(() =>
         {
             _regionRefreshQueued = false;
-            UpdateTitleBarRegions(force: force);
+            bool forced = _regionRefreshForced;
+            _regionRefreshForced = false;
+            UpdateTitleBarRegions(force: forced);
         });
+    }
+
+    // 切页后的区域复核推迟到过渡动画结束，且仅在几何变化时重写原生区域。
+    private void QueueTitleBarRegionsAfterTransition()
+    {
+        if (_isClosed || _titleBarRegionsFailed) return;
+        if (_regionSettleTimer is null)
+        {
+            _regionSettleTimer = DispatcherQueue.CreateTimer();
+            _regionSettleTimer.IsRepeating = false;
+            _regionSettleTimer.Interval = TimeSpan.FromMilliseconds(240);
+            _regionSettleTimer.Tick += (_, _) => QueueTitleBarRegionsRefresh();
+        }
+        _regionSettleTimer.Stop();
+        _regionSettleTimer.Start();
     }
 
     private void UpdateTitleBarRegions(bool force = false)
     {
         if (_isClosed || _titleBarRegionsFailed || !ExtendsContentIntoTitleBar || ShellRoot.XamlRoot is null) return;
         double scale = ShellRoot.XamlRoot.RasterizationScale;
-        var bar = AppWindow.TitleBar;
         double titleHeight = CustomTitleBarHeight;
         if (AppTitleBar.Height != titleHeight) AppTitleBar.Height = titleHeight;
         var expectedRowHeight = new GridLength(titleHeight);
@@ -78,8 +104,9 @@ public sealed partial class MainWindow
 
         int right = Math.Max(0, (int)Math.Floor(ShellRoot.ActualWidth * scale));
         int height = (int)Math.Round(titleHeight * scale);
-        var spans = new List<TitleBarHorizontalSpan>();
-        foreach (FrameworkElement element in new FrameworkElement[]
+        var spans = _regionSpans;
+        spans.Clear();
+        foreach (FrameworkElement element in _regionElements ??= new FrameworkElement[]
         {
             BrandCapsule, TopNavGrid, BackgroundTaskButton,
             SearchTrigger, ThemeButton, SettingsButton, WindowCaptionCapsule
@@ -96,10 +123,18 @@ public sealed partial class MainWindow
         }
 
         bool modalOpen = CommandOverlay.Visibility == Visibility.Visible || ShortcutOverlay.Visibility == Visibility.Visible;
+        if (!force && _regionSignature.Length > 0 && _regionRight == right && _regionHeight == height && _regionModal == modalOpen
+            && SameRegionSpans(spans)) return;
         TitleBarRegionPlan plan = TitleBarLayoutCalculator.ComputeRegions(right, spans, modalOpen);
         string signature = $"{right},{height},{modalOpen}:" + string.Join(";", System.Linq.Enumerable.Select(plan.PassthroughSpans, r => $"{r.X},{r.Width}"));
+        _regionRight = right; _regionHeight = height; _regionModal = modalOpen;
+        _appliedRegionSpans.Clear();
+        _appliedRegionSpans.AddRange(spans);
         if (!force && _regionSignature == signature) return;
+        UiPerfCounters.Count("titleRegionsApply");
         _regionSignature = signature;
+        _regionRefreshForced = false;
+        var bar = AppWindow.TitleBar;
 
         var drag = new RectInt32[plan.DragSpans.Count];
         for (int i = 0; i < plan.DragSpans.Count; i++)
@@ -119,6 +154,18 @@ public sealed partial class MainWindow
             _titleBarRegionsFailed = true;
             StartupTrace.Failure("Studio.TitleBarRegions", error);
         }
+    }
+
+    private readonly List<TitleBarHorizontalSpan> _appliedRegionSpans = new(8);
+    private int _regionRight, _regionHeight;
+    private bool _regionModal;
+
+    private bool SameRegionSpans(List<TitleBarHorizontalSpan> spans)
+    {
+        if (spans.Count != _appliedRegionSpans.Count) return false;
+        for (int i = 0; i < spans.Count; i++)
+            if (spans[i].X != _appliedRegionSpans[i].X || spans[i].Width != _appliedRegionSpans[i].Width) return false;
+        return true;
     }
 
     private void OnTitleBarDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
@@ -154,8 +201,8 @@ public sealed partial class MainWindow
 
     private void OnCloseWindowClick(object sender, RoutedEventArgs args)
     {
-        // 严格走 Close()，保留 OnAppWindowClosing 中的“退到托盘”与后台任务排空安全退出逻辑。
-        Close();
+        // Window.Close() 不会触发 AppWindow.Closing，必须直接复用关窗策略，才能退到托盘或排空后台任务。
+        HandleCloseRequest();
     }
 
     private void SyncWindowCaptionState()

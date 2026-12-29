@@ -66,7 +66,7 @@ namespace MediaTools.WinUI.Settings
                     new XElement(TaskNs + "Enabled", true)),
                 new XElement(TaskNs + "Actions", new XAttribute("Context", "Author"), new XElement(TaskNs + "Exec",
                     new XElement(TaskNs + "Command", executable),
-                    new XElement(TaskNs + "Arguments", "--startup"),
+                    new XElement(TaskNs + "Arguments", ShellBehavior.AutoStartArgument),
                     new XElement(TaskNs + "WorkingDirectory", Path.GetDirectoryName(executable))))));
             return xml.ToString(SaveOptions.DisableFormatting);
         }

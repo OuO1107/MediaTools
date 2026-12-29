@@ -120,6 +120,7 @@ MediaTools 的实现离不开以下优秀的开源项目与工具，在此向所
 | [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) | Amer Koleci | MIT | Direct3D 11 实时 3D LUT GPU 渲染绑定（`Vortice.Direct3D11` / `Vortice.D3DCompiler`） |
 | [SharpCompress](https://github.com/adamhathcock/sharpcompress) | Adam Hathcock | MIT | 外部工具 `.7z` 等归档解压与校验 |
 | [H.NotifyIcon](https://github.com/HavenDV/H.NotifyIcon) | HavenDV | MIT | WinUI 3 系统托盘图标与菜单支持 |
+| xiaxia-motion-library | 夏夏的AI灵感 | [MIT](THIRD_PARTY_LICENSES/xiaxia-motion-library-LICENSE.txt) | 伸缩标签式导航与重力回弹按压动效设计参考 |
 | [.NET Runtime & Libraries](https://github.com/dotnet/runtime) | Microsoft / .NET Foundation | MIT | 运行时与 `ProtectedData` / `System.Management` 等基础库 |
 | [Model Context Protocol](https://modelcontextprotocol.io/) | Anthropic / MCP Community | MIT | 本地 AI 客户端 stdio 工具接入协议规范 |
 | [flyparse](https://parse.flyinglife.cn/) | FlyingLife | 第三方服务 | 媒体解析页可选云端解析通道（由用户自备账号使用） |

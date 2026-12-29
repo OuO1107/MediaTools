@@ -27,6 +27,7 @@
     <Compile Include="Watermark\WatermarkOutputPlanner.cs" />
     <Compile Include="Gpu\GpuAccelerationService.cs" />
     <Compile Include="Gpu\OnnxOrientationClassifier.cs" />
+    <Compile Include="Gpu\HardwareDecodeSupport.cs" />
     <Compile Include="Lut\GpuLutPreviewEngine.cs" />
     <Compile Include="Lut\CubeLut.cs" />
     <Compile Include="Lut\LutResampler.cs" />
@@ -74,11 +75,14 @@
     <Compile Include="Sorter\SorterStateMigration.cs" />
     <Compile Include="Sorter\SortManifestProtocol.cs" />
     <Compile Include="Sorter\OrientationContentAnalyzer.cs" />
+    <Compile Include="Sorter\OrientationContentAnalyzer.Hardware.cs" />
     <Compile Include="Sorter\OrientationResultCache.cs" />
     <Compile Include="Sorter\OrientationFileSafety.cs" />
     <Compile Include="Sorter\OrientationMetadataProbe.cs" />
     <Compile Include="Sorter\OrientationSortModels.cs" />
     <Compile Include="Sorter\OrientationSortService.cs" />
+    <Compile Include="Sorter\SorterPerfTrace.cs" />
+    <Compile Include="Sorter\SorterPipelinePools.cs" />
     <Compile Include="Sorter\IsoBmffRotationWriter.cs" />
     <Compile Include="Sorter\Probing\ContainerHeaderProbe.cs" />
     <Compile Include="Sorter\Probing\MediaProbeResult.cs" />

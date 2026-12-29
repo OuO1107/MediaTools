@@ -157,7 +157,7 @@ namespace MediaTools.WinUI.Ingest
                     await service.PersistAsync(session);
                     return;
                 }
-                await service.VerifyAsync(session, progress, linked.Token);
+                await service.VerifyAsync(session, progress, linked.Token, cancellation);
             }
             finally
             {

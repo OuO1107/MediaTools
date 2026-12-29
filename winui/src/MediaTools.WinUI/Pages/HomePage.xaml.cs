@@ -153,7 +153,8 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
         catch (Exception) { _clock.Stop(); return; }
         var now = DateTime.Now;
         UpdateGreetingText(now);
-        ClockText.Text = now.ToString("HH:mm:ss:") + (now.Millisecond / 40).ToString("00");
+        string clock = now.ToString("HH:mm:ss:") + (now.Millisecond / 40).ToString("00");
+        if (!string.Equals(ClockText.Text, clock, StringComparison.Ordinal)) ClockText.Text = clock;
         if (!_clock.IsEnabled) _clock.Start();
     }
 
@@ -392,17 +393,25 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
     {
         if (UpdateBanner is null || UpdateBannerText is null) return;
         _bannerReceiveCount++;
-        bool show = UpdateSchedulePolicy.ShouldShowHomeHint(snapshot.State) && snapshot.Release is not null;
+        bool checking = snapshot.State == UpdateState.Checking;
+        bool show = checking
+            ? _appliedBannerVisible == true
+            : UpdateSchedulePolicy.ShouldShowHomeHint(snapshot.State) && snapshot.Release is not null;
         string targetText = string.Empty;
         if (show)
         {
-            string version = "v" + snapshot.Release!.Version;
-            targetText = snapshot.State switch
+            if (checking)
+                targetText = _appliedBannerText;
+            else
             {
-                UpdateState.Downloading => "正在下载新版本 " + version,
-                UpdateState.ReadyToInstall => "新版本 " + version + " 已就绪",
-                _ => "发现新版本 " + version
-            };
+                string version = "v" + snapshot.Release!.Version;
+                targetText = snapshot.State switch
+                {
+                    UpdateState.Downloading => "正在下载新版本 " + version,
+                    UpdateState.ReadyToInstall => "新版本 " + version + " 已就绪",
+                    _ => "发现新版本 " + version
+                };
+            }
         }
         Visibility targetVisibility = show ? Visibility.Visible : Visibility.Collapsed;
         bool visibilityChanged = UpdateBanner.Visibility != targetVisibility;
@@ -452,6 +461,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
                 "Available", "Downloading", "Downloading", "Downloading", "Downloading", "ReadyToInstall", "UpToDate"
             };
             ApplyUpdateBanner(new UpdateSnapshot(UpdateState.Available, release, "发现新版本"));
+            ApplyUpdateBanner(new UpdateSnapshot(UpdateState.Checking, release, "正在查询 GitHub 发布页…"));
             ApplyUpdateBanner(new UpdateSnapshot(UpdateState.Downloading, release, "正在下载", Bytes: 100, Total: 1000, BytesPerSecond: 10));
             ApplyUpdateBanner(new UpdateSnapshot(UpdateState.Downloading, release, "正在下载", Bytes: 250, Total: 1000, BytesPerSecond: 20));
             ApplyUpdateBanner(new UpdateSnapshot(UpdateState.Downloading, release, "正在下载", Bytes: 600, Total: 1000, BytesPerSecond: 30));
@@ -459,7 +469,7 @@ public sealed partial class HomePage : Page, IStudioRevealable, IStudioShellAwar
             ApplyUpdateBanner(new UpdateSnapshot(UpdateState.ReadyToInstall, release, "已就绪"));
             ApplyUpdateBanner(new UpdateSnapshot(UpdateState.UpToDate, null, "已是最新"));
             string detail = $"banner received={_bannerReceiveCount} visibilityWrites={_bannerVisibilityWriteCount} layoutCalls={_bannerLayoutCount} skipped={_bannerSkippedCount} lastVisibility={UpdateBanner.Visibility}";
-            bool ok = _bannerReceiveCount == 7 && _bannerVisibilityWriteCount == 2 && _bannerLayoutCount == 2 && _bannerSkippedCount == 3
+            bool ok = _bannerReceiveCount == 8 && _bannerVisibilityWriteCount == 2 && _bannerLayoutCount == 2 && _bannerSkippedCount == 4
                 && UpdateBanner.Visibility == Visibility.Collapsed && UpdateBannerText.Text.Length == 0;
             return (ok ? "PASS: " : "FAIL: ") + detail;
         }

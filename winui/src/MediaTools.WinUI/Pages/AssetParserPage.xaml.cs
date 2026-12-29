@@ -942,7 +942,30 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
     private async void OnSaveText(object sender, RoutedEventArgs args)
     {
         if (_currentEntry is null || string.IsNullOrWhiteSpace(_currentEntry.Text)) return;
-        await TrySaveEntryTextAsync(_currentEntry, showToast: true);
+        string? path = await TrySaveEntryTextAsync(_currentEntry, showToast: true);
+        if (!string.IsNullOrWhiteSpace(path))
+            await OpenSavedTextFileAsync(path);
+    }
+
+    private async Task OpenSavedTextFileAsync(string path)
+    {
+        if (global::MediaTools.Core.AppPaths.IsTestIsolationEnabled) return;
+        try
+        {
+            if (!File.Exists(path))
+            {
+                ShowFeedback("文案已保存，但文件已不存在，无法打开。", InfoBarSeverity.Warning);
+                return;
+            }
+            var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+            if (!await Launcher.LaunchFileAsync(file))
+                OpenContainingFolder(path);
+        }
+        catch (Exception error)
+        {
+            global::MediaTools.Core.Logging.AppLog.Warn("AssetParser", "保存文案后打开文件失败：" + path, error);
+            OpenContainingFolder(path);
+        }
     }
 
     private async Task<string?> TrySaveEntryTextAsync(ParserHistoryEntry entry, bool showToast)
@@ -1786,41 +1809,68 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
         void Check(bool ok, string label) { if (!ok) errors.Add(label); }
 
         bool inputVisible = InputConfigCard.Visibility == Visibility.Visible && InputConfigCard.ActualHeight > 40d;
-        Check(inputVisible, "InputConfigCard 出结果后仍 Visible 且有高度");
-        Check(_hasVisibleResults && ResultsScrollViewer.Visibility == Visibility.Visible, "结果区处于可见态");
+        Check(inputVisible, "InputConfigCard 常驻 Visible 且有高度");
         Check(LinksBox.IsEnabled && LinksBox.Visibility == Visibility.Visible, "LinksBox 可交互");
         bool focusOk = LinksBox.Focus(FocusState.Programmatic);
-        Check(focusOk && LinksBox.FocusState != FocusState.Unfocused, "LinksBox 出结果后可聚焦");
+        Check(focusOk && LinksBox.FocusState != FocusState.Unfocused, "LinksBox 可聚焦");
         global::Windows.Foundation.Point inputOrigin = InputConfigCard.TransformToVisual(this).TransformPoint(new global::Windows.Foundation.Point(0, 0));
         global::Windows.Foundation.Point resultOrigin = CurrentResultPanel.TransformToVisual(this).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+        global::Windows.Foundation.Rect resultBounds = CurrentResultPanel.TransformToVisual(this).TransformBounds(new global::Windows.Foundation.Rect(0, 0, CurrentResultPanel.ActualWidth, CurrentResultPanel.ActualHeight));
         Check(inputOrigin.Y + InputConfigCard.ActualHeight <= resultOrigin.Y + 1d, "输入区仍在结果区上方未被位移/覆盖");
+        Check(CurrentResultPanel.Visibility == Visibility.Visible && CurrentResultPanel.ActualWidth > 40d, "中间结果区可见");
+        if (InlineHistoryCard is FrameworkElement historyBesideResults)
+        {
+            global::Windows.Foundation.Point historyOrigin = historyBesideResults.TransformToVisual(this).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+            Check(resultOrigin.X + CurrentResultPanel.ActualWidth <= historyOrigin.X + 1.5d, "结果只在中间区域，历史在右侧");
+        }
 
         string resultDetail = "results=0";
-        if (ResultsList is ItemsControl resultItems && ResultsScrollViewer.Visibility == Visibility.Visible)
+        if (_hasVisibleResults)
         {
-            var rows = new List<(double Top, double Bottom)>();
-            if (resultItems.ItemsPanelRoot is Panel resultPanel)
+            Check(ResultsScrollViewer.Visibility == Visibility.Visible, "有结果时结果滚动区可见");
+            Check(EmptyResultsPanel.Visibility == Visibility.Collapsed, "有结果时空态提示折叠");
+            Check(ResultsScrollViewer.ActualHeight > 20d && ResultsScrollViewer.ActualHeight < ActualHeight, "解析结果区高度有界并内部滚动");
+            if (ResultsList is ItemsControl resultItems && ResultsScrollViewer.Visibility == Visibility.Visible)
             {
-                for (int i = 0; i < resultPanel.Children.Count; i++)
+                var rows = new List<(double Top, double Bottom)>();
+                if (resultItems.ItemsPanelRoot is Panel resultPanel)
                 {
-                    if (resultPanel.Children[i] is not FrameworkElement child || child.ActualHeight <= 0) continue;
-                    var b = child.TransformToVisual(ResultsScrollViewer).TransformBounds(new global::Windows.Foundation.Rect(0, 0, child.ActualWidth, child.ActualHeight));
-                    rows.Add((b.Top, b.Bottom));
+                    for (int i = 0; i < resultPanel.Children.Count; i++)
+                    {
+                        if (resultPanel.Children[i] is not FrameworkElement child || child.ActualHeight <= 0) continue;
+                        var b = child.TransformToVisual(ResultsScrollViewer).TransformBounds(new global::Windows.Foundation.Rect(0, 0, child.ActualWidth, child.ActualHeight));
+                        rows.Add((b.Top, b.Bottom));
+                    }
+                }
+                if (rows.Count == 0) Check(false, "结果区存在可量测卡片");
+                else
+                {
+                    double firstTop = rows.Min(r => r.Top);
+                    var firstRow = rows.Where(r => r.Top <= firstTop + 2d).ToList();
+                    double viewport = ResultsScrollViewer.ActualHeight;
+                    double maxBottom = firstRow.Max(r => r.Bottom);
+                    double minTop = firstRow.Min(r => r.Top);
+                    Check(minTop >= -1d && maxBottom <= viewport + 1.5d, "结果首排卡完整落在 ResultsScrollViewer 可视区内不被裁切");
+                    resultDetail = $"results total={rows.Count} firstRow={firstRow.Count} top={minTop:0.#} bottom={maxBottom:0.#} viewport={viewport:0.#}";
                 }
             }
-            if (rows.Count == 0) Check(false, "结果区存在可量测卡片");
-            else
-            {
-                double firstTop = rows.Min(r => r.Top);
-                var firstRow = rows.Where(r => r.Top <= firstTop + 2d).ToList();
-                double viewport = ResultsScrollViewer.ActualHeight;
-                double maxBottom = firstRow.Max(r => r.Bottom);
-                double minTop = firstRow.Min(r => r.Top);
-                Check(minTop >= -1d && maxBottom <= viewport + 1.5d, "结果首排卡完整落在 ResultsScrollViewer 可视区内不被裁切");
-                resultDetail = $"results total={rows.Count} firstRow={firstRow.Count} top={minTop:0.#} bottom={maxBottom:0.#} viewport={viewport:0.#}";
-            }
+            else Check(false, "结果列表/滚动区不可见");
         }
-        else Check(false, "结果列表/滚动区不可见");
+        else
+        {
+            // 空结果是定版空态：输入行常驻，中间只出空态提示，结果列表不占位；不得把 results=0 当成定位失败。
+            Check(!_hasVisibleResults && EmptyResultsPanel.Visibility == Visibility.Visible
+                && EmptyResults.Visibility == Visibility.Visible && EmptyResults.ActualHeight > 8d,
+                "空结果时中间区域显示空态提示");
+            Check(ResultsScrollViewer.Visibility == Visibility.Collapsed && ResultsList.Visibility == Visibility.Collapsed,
+                "空结果时结果列表不占位");
+            var emptyBounds = EmptyResultsPanel.TransformToVisual(this).TransformBounds(
+                new global::Windows.Foundation.Rect(0, 0, EmptyResultsPanel.ActualWidth, EmptyResultsPanel.ActualHeight));
+            Check(emptyBounds.Top >= resultBounds.Top - 1d && emptyBounds.Bottom <= resultBounds.Bottom + 1.5d
+                && emptyBounds.Left >= resultBounds.Left - 1d && emptyBounds.Right <= resultBounds.Right + 1.5d,
+                "空态提示落在中间结果区内");
+            resultDetail = $"results=0 empty=visible emptyH={EmptyResultsPanel.ActualHeight:0.#}";
+        }
 
         string historyDetail = "history=0";
         double titleXSpread = 0d, buttonXSpread = 0d;
@@ -1877,8 +1927,7 @@ public sealed partial class AssetParserPage : Page, IStudioShellAware
             }
             else Check(false, "InlineHistoryScroll 可见");
         }
-        var resB = CurrentResultPanel.TransformToVisual(this).TransformBounds(new global::Windows.Foundation.Rect(0, 0, CurrentResultPanel.ActualWidth, CurrentResultPanel.ActualHeight));
-        string detail = $"inputVisible={inputVisible} inputTop={inputOrigin.Y:0.#} inputH={InputConfigCard.ActualHeight:0.#} resultTop={resultOrigin.Y:0.#} resultH={CurrentResultPanel.ActualHeight:0.#} resultBottom={resB.Bottom:0.#} linksFocused={focusOk} | {resultDetail} | {historyDetail}";
+        string detail = $"inputVisible={inputVisible} inputTop={inputOrigin.Y:0.#} inputH={InputConfigCard.ActualHeight:0.#} resultTop={resultOrigin.Y:0.#} resultH={CurrentResultPanel.ActualHeight:0.#} resultBottom={resultBounds.Bottom:0.#} linksFocused={focusOk} | {resultDetail} | {historyDetail}";
         return (errors.Count == 0 ? "PASS: " : "FAIL: ") + detail + (errors.Count > 0 ? " | errors=" + string.Join("; ", errors) : "");
     }
 

@@ -64,6 +64,14 @@ public sealed class CategoryShareBar : UserControl
     /// <summary>用五项分类计数更新占比条，调用方不需要预先计算百分比。</summary>
     public void SetCounts(IReadOnlyList<int>? counts)
     {
+        IReadOnlyList<double> current = Values;
+        int length = counts is null ? 0 : Math.Min(5, counts.Count);
+        if (current.Count == length)
+        {
+            bool same = true;
+            for (int index = 0; index < length && same; index++) same = current[index] == Math.Max(0, counts![index]);
+            if (same) return;
+        }
         Values = counts is null
             ? Array.Empty<double>()
             : counts.Take(5).Select(static value => (double)Math.Max(0, value)).ToArray();

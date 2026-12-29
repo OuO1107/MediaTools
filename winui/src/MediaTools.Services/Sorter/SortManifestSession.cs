@@ -506,8 +506,14 @@ namespace MediaTools.Modules.Sorter
             FileAttributes? attributes = Attributes(path);
             if (attributes == null || (attributes.Value & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
                 throw new IOException("文件缺失或不是普通文件：" + path);
-            using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-                return new SortFileIdentity(file.Length, Convert.ToHexString(SHA256.HashData(file)).ToLowerInvariant());
+            long hashStart = SorterPerfTrace.Start();
+            using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan))
+            {
+                long length = file.Length;
+                var identity = new SortFileIdentity(length, SorterHash.Sha256(file.SafeFileHandle, out _));
+                SorterPerfTrace.Stop("hash_path", hashStart);
+                return identity;
+            }
         }
 
         internal static SortFileIdentity? ReadIdentityOrAbsent(string path)

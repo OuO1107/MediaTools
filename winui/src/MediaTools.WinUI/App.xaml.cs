@@ -291,6 +291,7 @@ namespace MediaTools.WinUI
 
         private void ActivatePrimaryWindow()
         {
+            _startHiddenPending = false;
             if (_window is not MainWindow window)
             {
                 Interlocked.Exchange(ref _activationPending, 1);
@@ -362,12 +363,10 @@ namespace MediaTools.WinUI
                     MediaTools.Core.Logging.AppLog.Info("WinUI", "托盘：已禁用（安全模式）");
                 }
                 else StartupTrace.Run("App.TrayApplicationIcon", () => CreateTray());
-                bool noStartHidden = Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--no-start-hidden", StringComparison.OrdinalIgnoreCase));
-                if (!noStartHidden && ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs()))
-                {
-                    StartupTrace.Run("App.StartHidden", () => _window.AppWindow.Hide());
-                    _window.ScheduleTrayMemoryTrim("start-hidden");
-                }
+                string[] launchArguments = Environment.GetCommandLineArgs();
+                bool noStartHidden = launchArguments.Any(a => string.Equals(a, "--no-start-hidden", StringComparison.OrdinalIgnoreCase));
+                _startHiddenPending = !noStartHidden && ShellBehavior.StartHidden(Settings.Snapshot.Startup, true, launchArguments);
+                ApplyStartHidden();
                 if (Interlocked.Exchange(ref _activationPending, 0) != 0) ActivatePrimaryWindow();
                 LogStartup();
                 StartupTrace.Mark("App.OnLaunched.end");
@@ -422,6 +421,17 @@ namespace MediaTools.WinUI
         // 通知区宿主可能在首帧还没就绪（Explorer 刚重启/多壳会话）：给足多次机会再判定失败。
         private static readonly TimeSpan[] TrayRetryDelays = { TimeSpan.FromMilliseconds(600), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5) };
         private int _trayAttempt;
+        // 开机登录时通知区可能尚未就绪；自启隐藏意图保留到托盘重试成功，期间有手动唤起则作废。
+        private volatile bool _startHiddenPending;
+
+        private void ApplyStartHidden()
+        {
+            if (!_startHiddenPending || _window is null) return;
+            if (!ShellBehavior.StartHidden(Settings.Snapshot.Startup, TrayAvailable, Environment.GetCommandLineArgs())) return;
+            _startHiddenPending = false;
+            StartupTrace.Run("App.StartHidden", () => _window.AppWindow.Hide());
+            _window.ScheduleTrayMemoryTrim("start-hidden");
+        }
 
         private void CreateTray()
         {
@@ -432,6 +442,7 @@ namespace MediaTools.WinUI
                     () => _window?.ShowFromTray(), () => _window?.CloseForExit());
                 StartupTrace.Mark("App.TrayAvailable=" + TrayAvailable);
                 LogStartup();
+                ApplyStartHidden();
             }
             catch (Exception error)
             {

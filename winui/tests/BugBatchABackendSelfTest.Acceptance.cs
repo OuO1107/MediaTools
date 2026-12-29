@@ -252,6 +252,7 @@ internal static partial class BugBatchABackendSelfTest
             Console.WriteLine("SELFTEST_MODEL " + (modelPath ?? "(未提供，准确模式子项跳过)"));
             await TestIngestParallelAsync(testRoot).ConfigureAwait(false);
             await TestIngestDiagnosticsAsync(testRoot).ConfigureAwait(false);
+            await TestIngestFailureReportingAsync(testRoot).ConfigureAwait(false);
             TestIngestPathTemplate(testRoot);
             TestDateFolder(testRoot);
             await TestDateFolderServiceAsync(testRoot).ConfigureAwait(false);

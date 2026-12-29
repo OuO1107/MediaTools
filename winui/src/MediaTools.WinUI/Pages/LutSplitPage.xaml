@@ -37,7 +37,6 @@
                     <VisualState.Setters>
                       <Setter Target="ModeBg.Background" Value="{ThemeResource StudioButtonHoverSurfaceBrush}" />
                       <Setter Target="ModeBg.BorderBrush" Value="{ThemeResource StudioButtonHoverBevelBorderBrush}" />
-                      <Setter Target="ModeContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                     </VisualState.Setters>
                   </VisualState>
                   <VisualState x:Name="Pressed">
@@ -49,22 +48,14 @@
                   </VisualState>
                   <VisualState x:Name="Checked">
                     <VisualState.Setters>
-                      <Setter Target="ModeBg.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
-                      <Setter Target="ModeBg.BorderBrush" Value="{ThemeResource StudioAccentBorderBrush}" />
-                      <Setter Target="ModeContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                     </VisualState.Setters>
                   </VisualState>
                   <VisualState x:Name="CheckedPointerOver">
                     <VisualState.Setters>
-                      <Setter Target="ModeBg.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
-                      <Setter Target="ModeBg.BorderBrush" Value="{ThemeResource StudioAccentBrush}" />
-                      <Setter Target="ModeContent.Foreground" Value="{ThemeResource StudioTextPrimaryBrush}" />
                     </VisualState.Setters>
                   </VisualState>
                   <VisualState x:Name="CheckedPressed">
                     <VisualState.Setters>
-                      <Setter Target="ModeBg.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
-                      <Setter Target="ModeBg.BorderBrush" Value="{ThemeResource StudioAccentBrush}" />
                       <Setter Target="ModeShift.Y" Value="1" />
                     </VisualState.Setters>
                   </VisualState>
@@ -290,13 +281,13 @@
               <StackPanel x:Name="ReferenceGroup" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <TextBlock x:Name="ReferenceNameText" Text="参考素材" MaxWidth="190" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 <Button x:Name="PickImageButton" Content="换素材" Style="{StaticResource StudioCompactButtonStyle}" Click="OnPickImage" AutomationProperties.Name="选择参考图片或视频" AutomationProperties.AutomationId="LutPickImageButton" />
-                <ToggleButton x:Name="ZoomToggleButton" Content="适应" Style="{StaticResource StudioSegmentToggleStyle}" Height="28" MinHeight="28" Padding="9,0" Background="{ThemeResource StudioButtonSurfaceBrush}" BorderBrush="{ThemeResource StudioButtonBevelBorderBrush}" Click="OnZoomToggle" ToolTipService.ToolTip="切换适应画幅 / 1:1 原始像素细节检视" AutomationProperties.Name="切换 1:1 像素缩放" AutomationProperties.AutomationId="LutZoomToggleButton" />
-                <ToggleButton x:Name="Slog3BaseToggle" Style="{StaticResource StudioSegmentToggleStyle}" Height="28" MinHeight="28" Padding="9,0" Background="{ThemeResource StudioButtonSurfaceBrush}" BorderBrush="{ThemeResource StudioButtonBevelBorderBrush}" Click="OnSlog3BaseToggle" ToolTipService.ToolTip="内置 Sony S-Log3/S-Gamut3.Cine → Rec.709 官方前置还原：查看灰片时开启，先还原 Rec.709 再叠加当前分离 LUT（不改写导出文件）" AutomationProperties.Name="开启 S-Log3 官方还原预览" AutomationProperties.AutomationId="LutSlog3BaseToggle">
+                <controls:StudioSelectionGroup><ToggleButton x:Name="ZoomToggleButton" Content="适应" Style="{StaticResource StudioSegmentToggleStyle}" Height="28" MinHeight="28" Padding="9,0" Background="{ThemeResource StudioButtonSurfaceBrush}" BorderBrush="{ThemeResource StudioButtonBevelBorderBrush}" Click="OnZoomToggle" ToolTipService.ToolTip="切换适应画幅 / 1:1 原始像素细节检视" AutomationProperties.Name="切换 1:1 像素缩放" AutomationProperties.AutomationId="LutZoomToggleButton" /></controls:StudioSelectionGroup>
+                <controls:StudioSelectionGroup><ToggleButton x:Name="Slog3BaseToggle" Style="{StaticResource StudioSegmentToggleStyle}" Height="28" MinHeight="28" Padding="9,0" Background="{ThemeResource StudioButtonSurfaceBrush}" BorderBrush="{ThemeResource StudioButtonBevelBorderBrush}" Click="OnSlog3BaseToggle" ToolTipService.ToolTip="内置 Sony S-Log3/S-Gamut3.Cine → Rec.709 官方前置还原：查看灰片时开启，先还原 Rec.709 再叠加当前分离 LUT（不改写导出文件）" AutomationProperties.Name="开启 S-Log3 官方还原预览" AutomationProperties.AutomationId="LutSlog3BaseToggle">
                   <StackPanel Orientation="Horizontal" Spacing="5">
                     <Ellipse x:Name="Slog3BaseDot" Width="6" Height="6" Fill="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
                     <TextBlock x:Name="Slog3BaseLabel" Text="S-Log3 还原" FontSize="12" VerticalAlignment="Center" />
                   </StackPanel>
-                </ToggleButton>
+                </ToggleButton></controls:StudioSelectionGroup>
               </StackPanel>
 
               <controls:StudioSegmentBar x:Name="ComparisonPanel" Grid.Column="1">
@@ -481,7 +472,8 @@
                     <TextBlock Text="输出意图" Style="{StaticResource StudioSectionLabelStyle}" VerticalAlignment="Center" />
                     <TextBlock x:Name="ModeHintText" Grid.Column="1" Text="保持原片明暗" FontSize="11.5" Foreground="{ThemeResource StudioTextTertiaryBrush}" VerticalAlignment="Center" />
                   </Grid>
-                  <Grid x:Name="ModePanel" RowSpacing="7" ColumnSpacing="7" AutomationProperties.Name="LUT 模式，四选一">
+                  <controls:StudioSelectionGroup x:Name="ModePanel" AutomationProperties.Name="LUT 模式，四选一" OutlineOnly="True" FillResource="StudioAccentSubtleBrush">
+                    <Grid x:Name="ModeChoices" RowSpacing="7" ColumnSpacing="7">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
 
@@ -509,7 +501,8 @@
                         <TextBlock Text="直接套用原 LUT" FontSize="11" Foreground="{ThemeResource StudioTextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
                     </ToggleButton>
-                  </Grid>
+                    </Grid>
+                  </controls:StudioSelectionGroup>
                 </StackPanel>
 
                 <!-- 2. 模式联动通道混合滑杆（带 100% 中点刻痕、±3% 磁吸与单项复位） -->

@@ -1163,14 +1163,13 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
             return;
         }
 
-        CanvasWatermarks.Width = _paper.Width;
-        CanvasWatermarks.Height = _paper.Height;
-        Canvas.SetLeft(CanvasWatermarks, Canvas.GetLeft(_paper));
-        Canvas.SetTop(CanvasWatermarks, Canvas.GetTop(_paper));
-        CanvasWatermarkTopImage.Source = _watermarkBitmap;
-        CanvasWatermarkBottomImage.Source = _watermarkBitmap;
-        CanvasWatermarkTopImage.Opacity = watermark.Opacity;
-        CanvasWatermarkBottomImage.Opacity = watermark.Opacity;
+        if (!Equals(CanvasWatermarks.Width, _paper.Width)) CanvasWatermarks.Width = _paper.Width;
+        if (!Equals(CanvasWatermarks.Height, _paper.Height)) CanvasWatermarks.Height = _paper.Height;
+        SetCanvasPoint(CanvasWatermarks, Canvas.GetLeft(_paper), Canvas.GetTop(_paper));
+        if (!ReferenceEquals(CanvasWatermarkTopImage.Source, _watermarkBitmap)) CanvasWatermarkTopImage.Source = _watermarkBitmap;
+        if (!ReferenceEquals(CanvasWatermarkBottomImage.Source, _watermarkBitmap)) CanvasWatermarkBottomImage.Source = _watermarkBitmap;
+        if (!Equals(CanvasWatermarkTopImage.Opacity, watermark.Opacity)) CanvasWatermarkTopImage.Opacity = watermark.Opacity;
+        if (!Equals(CanvasWatermarkBottomImage.Opacity, watermark.Opacity)) CanvasWatermarkBottomImage.Opacity = watermark.Opacity;
 
         double scale = Math.Max(0.0001, _paper.Width * (watermark.WidthPercent / 100) / _watermarkPixelWidth);
         double totalHeight = _watermarkPixelHeight * scale;
@@ -1191,15 +1190,27 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     {
         host.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         if (!enabled) return;
-        host.Width = markWidth;
-        host.Height = markHeight;
-        host.Clip = new RectangleGeometry { Rect = new Rect(0, 0, markWidth, markHeight) };
-        image.Width = markWidth;
-        image.Height = totalHeight;
-        Canvas.SetLeft(image, 0);
-        Canvas.SetTop(image, -sourceY * (markWidth / Math.Max(1, _watermarkPixelWidth)));
-        Canvas.SetLeft(host, (CanvasWatermarks.Width - markWidth) * Math.Clamp(x, 0, 1));
-        Canvas.SetTop(host, (CanvasWatermarks.Height - markHeight) * Math.Clamp(y, 0, 1));
+        if (!Equals(host.Width, markWidth)) host.Width = markWidth;
+        if (!Equals(host.Height, markHeight)) host.Height = markHeight;
+        var clip = new Rect(0, 0, markWidth, markHeight);
+        if (host.Clip is RectangleGeometry geometry)
+        {
+            if (geometry.Rect != clip) geometry.Rect = clip;
+        }
+        else host.Clip = new RectangleGeometry { Rect = clip };
+        if (!Equals(image.Width, markWidth)) image.Width = markWidth;
+        if (!Equals(image.Height, totalHeight)) image.Height = totalHeight;
+        double imageTop = -sourceY * (markWidth / Math.Max(1, _watermarkPixelWidth));
+        SetCanvasPoint(image, 0, imageTop);
+        SetCanvasPoint(host,
+            (CanvasWatermarks.Width - markWidth) * Math.Clamp(x, 0, 1),
+            (CanvasWatermarks.Height - markHeight) * Math.Clamp(y, 0, 1));
+    }
+
+    private static void SetCanvasPoint(FrameworkElement element, double left, double top)
+    {
+        if (!Equals(Canvas.GetLeft(element), left)) Canvas.SetLeft(element, left);
+        if (!Equals(Canvas.GetTop(element), top)) Canvas.SetTop(element, top);
     }
 
     private void OnWatermarkPreviewPressed(object sender, PointerRoutedEventArgs args)
@@ -1240,7 +1251,8 @@ public sealed partial class PhotoLayoutPage : Page, IStudioShellAware
     {
         double splitRatio = Math.Clamp(y / Math.Max(1, WatermarkPreview.ActualHeight), 0.05, 0.95);
         _workspace.EditWatermark(watermark => watermark.SplitRatio = splitRatio);
-        Canvas.SetTop(WatermarkSplitLine, WatermarkPreview.ActualHeight * splitRatio - WatermarkSplitLine.Height / 2);
+        double splitTop = WatermarkPreview.ActualHeight * splitRatio - WatermarkSplitLine.Height / 2;
+        if (!Equals(Canvas.GetTop(WatermarkSplitLine), splitTop)) Canvas.SetTop(WatermarkSplitLine, splitTop);
         UpdateCanvasWatermarkPreview();
     }
 

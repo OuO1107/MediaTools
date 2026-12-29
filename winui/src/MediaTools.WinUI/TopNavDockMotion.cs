@@ -40,6 +40,38 @@ internal sealed class TopNavDockTargetState
     public double HoverPillX { get; init; }
     public double HoverPillWidth { get; init; }
     public double HoverPillOpacity { get; init; }
+
+    internal static TopNavDockTargetState Interpolate(TopNavDockTargetState from, TopNavDockTargetState to, double weight)
+    {
+        double Blend(double a, double b) => a + (b - a) * weight;
+        double[] BlendItems(double[] a, double[] b)
+        {
+            var values = new double[a.Length];
+            for (int i = 0; i < values.Length; i++) values[i] = Blend(a[i], b[i]);
+            return values;
+        }
+        return new TopNavDockTargetState
+        {
+            ActiveIndex = to.ActiveIndex,
+            HoveredIndex = to.HoveredIndex,
+            ExpandedIndex = to.ExpandedIndex,
+            CapsuleLeft = Blend(from.CapsuleLeft, to.CapsuleLeft),
+            CapsuleWidth = Blend(from.CapsuleWidth, to.CapsuleWidth),
+            CapsuleScaleX = Blend(from.CapsuleScaleX, to.CapsuleScaleX),
+            ItemOffsets = BlendItems(from.ItemOffsets, to.ItemOffsets),
+            ItemWidths = BlendItems(from.ItemWidths, to.ItemWidths),
+            LabelOpacities = BlendItems(from.LabelOpacities, to.LabelOpacities),
+            LabelTranslateXs = BlendItems(from.LabelTranslateXs, to.LabelTranslateXs),
+            LabelClipRightInsets = BlendItems(from.LabelClipRightInsets, to.LabelClipRightInsets),
+            ActivePillX = from.ActivePillOpacity <= 0 ? to.ActivePillX : to.ActivePillOpacity <= 0 ? from.ActivePillX : Blend(from.ActivePillX, to.ActivePillX),
+            ActivePillWidth = from.ActivePillOpacity <= 0 ? to.ActivePillWidth : to.ActivePillOpacity <= 0 ? from.ActivePillWidth : Blend(from.ActivePillWidth, to.ActivePillWidth),
+            ActivePillOpacity = Blend(from.ActivePillOpacity, to.ActivePillOpacity),
+            HoverPillX = from.HoverPillOpacity <= 0 ? to.HoverPillX : to.HoverPillOpacity <= 0 ? from.HoverPillX : Blend(from.HoverPillX, to.HoverPillX),
+            HoverPillWidth = from.HoverPillOpacity <= 0 ? to.HoverPillWidth : to.HoverPillOpacity <= 0 ? from.HoverPillWidth : Blend(from.HoverPillWidth, to.HoverPillWidth),
+            HoverPillOpacity = Blend(from.HoverPillOpacity, to.HoverPillOpacity),
+        };
+    }
+
 }
 
 /// <summary>
@@ -158,6 +190,22 @@ internal sealed class TopNavDockLayout
             HoverPillWidth = hoverPillW,
             HoverPillOpacity = hoverPillOpacity
         };
+    }
+
+    /// <summary>
+    /// 合成器弹簧把姿态立刻写成终点布局，画面上的图标还停在上一帧。
+    /// 弹簧未结束时命中同时承认切换前布局：指针仍在当前悬停项的旧范围内时保持该项，
+    /// 避免刚移上去就被终点坐标判到右侧邻居，造成阴影错位或被清掉。
+    /// </summary>
+    public int HitTestStable(TopNavDockTargetState? from, TopNavDockTargetState dest, int hoveredIndex, double canvasX)
+    {
+        int destHit = HitTestCanvasX(dest, canvasX);
+        if ((uint)hoveredIndex < (uint)dest.ItemOffsets.Length)
+        {
+            if (destHit == hoveredIndex) return hoveredIndex;
+            if (from is not null && HitTestCanvasX(from, canvasX) == hoveredIndex) return hoveredIndex;
+        }
+        return destHit;
     }
 
     /// <summary>

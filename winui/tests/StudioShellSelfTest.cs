@@ -292,14 +292,37 @@ internal static class StudioShellSelfTest
             && visuals.Contains("TopNavDockLayout", StringComparison.Ordinal)
             && visuals.Contains("capsuleVisual.Clip = null;", StringComparison.Ordinal)
             && !visuals.Contains("CreateGeometricClip", StringComparison.Ordinal)
-            && visuals.Contains("AnimateVisualScale(", StringComparison.Ordinal)
-            && visuals.Contains("HitTestCanvasX(", StringComparison.Ordinal)
-            && visuals.Contains("TimeSpan.FromMilliseconds(20)", StringComparison.Ordinal)
-            && visuals.Contains("CreateSpringVector3Animation", StringComparison.Ordinal)
-            && visuals.Contains("SpringScale(pressHost, 0.93f", StringComparison.Ordinal)
-            && visuals.Contains("SyncTopNavActivePill", StringComparison.Ordinal)
-            && !visuals.Contains("CompositionTarget.Rendering", StringComparison.Ordinal),
-            "顶部图标坞分离无裁剪交互层与毛玻璃背景、改用高响应静止坐标跟踪与纯 GPU 动画，零父级裁切且紧跟鼠标");
+            && visuals.Contains("HitTestStable(hitFrom, dest, _topNavHoveredIndex, canvasX)", StringComparison.Ordinal)
+            && visuals.Contains("_topNavHitFrom = move ? from : null;", StringComparison.Ordinal)
+            && visuals.Contains("if (from is not null && previousOpacity <= 0)", StringComparison.Ordinal)
+            && visuals.Contains("var spring = StudioInteractionMotion.Selection;", StringComparison.Ordinal)
+            && visuals.Contains("spring.Move(geometry, \"Offset\", offset);", StringComparison.Ordinal)
+            && visuals.Contains("StudioInteractionMotion.LabelRevealStart", StringComparison.Ordinal)
+            && visuals.Contains("StudioInteractionMotion.LabelRevealEnd", StringComparison.Ordinal)
+            && !visuals.Contains("OnTopNavMotionFrame", StringComparison.Ordinal)
+            && visuals.Contains("button.IsHitTestVisible = false;", StringComparison.Ordinal)
+            && visuals.Contains("ElementCompositionPreview.SetIsTranslationEnabled(button, true);", StringComparison.Ordinal),
+            "顶部坞保留无裁切交互层，按切换前布局稳住当前悬停项，切换与侧栏共用合成器弹簧并延后显字");
+        Check(visuals.Contains("StudioMotion.AnimatePressMotion(pressHost, StudioInteractionMotion.ButtonScale, pressed,", StringComparison.Ordinal)
+            && visuals.Contains("StudioMotion.Brush(button, \"StudioTopBarCapsulePressedOverlayBrush\")", StringComparison.Ordinal)
+            && visuals.Contains("StudioInteractionMotion.FadeForeground(labelText,", StringComparison.Ordinal),
+            "顶栏点击反馈与侧栏一致：按压底色、共享按压回弹与文字渐变");
+        Check(visuals.Contains("CornerRadius radius = ButtonCornerRadius(button);", StringComparison.Ordinal)
+            && visuals.Contains("clip.TopLeftRadius = Corner(radius.TopLeft);", StringComparison.Ordinal)
+            && visuals.Contains("shadowVisual.Clip = clip;", StringComparison.Ordinal),
+            "按压底块按按钮 CornerRadius 同形裁切");
+        string interaction = Source(root, @"winui\src\MediaTools.WinUI\StudioInteractionMotion.cs");
+        Check(interaction.Contains("SpringProfile Selection = new(.80f, TimeSpan.FromMilliseconds(68))", StringComparison.Ordinal)
+            && interaction.Contains("SpringProfile ButtonRelease = new(.72f, TimeSpan.FromMilliseconds(58))", StringComparison.Ordinal)
+            && interaction.Contains("ButtonPress = TimeSpan.FromMilliseconds(26)", StringComparison.Ordinal)
+            && interaction.Contains("FromMilliseconds(63 + 10.5 * distance)", StringComparison.Ordinal)
+            && interaction.Contains("PageSlide = TimeSpan.FromMilliseconds(92)", StringComparison.Ordinal)
+            && !visuals.Contains("PressPeriodMs = 24f", StringComparison.Ordinal)
+            && visuals.Contains("PressPeriodMs => (float)StudioInteractionMotion.ButtonPress.TotalMilliseconds", StringComparison.Ordinal)
+            && visuals.Contains("ClearButtonShadow(button);", StringComparison.Ordinal)
+            && visuals.Contains("shadowVisual.Opacity = 0;", StringComparison.Ordinal)
+            && !visuals.Contains("shadow.Opacity = pressed ? .12f : .28f;", StringComparison.Ordinal),
+            "127 动效基准减半、壳层按压跟共享层同一套参数，按压阴影抬手即清");
         Check(commands.Contains("args.Key <= VirtualKey.Number9", StringComparison.Ordinal)
             && commands.Contains("VirtualKey.Number0", StringComparison.Ordinal)
             && commands.Contains("(VirtualKey)189", StringComparison.Ordinal)
@@ -349,6 +372,24 @@ internal static class StudioShellSelfTest
             && app.Contains("window.ShowFromTray();", StringComparison.Ordinal)
             && shell.Contains("SetForegroundWindow(handle);", StringComparison.Ordinal),
             "再次启动经单实例转发复用托盘恢复并置前主窗口");
+        Check(titleBar.Contains("HandleCloseRequest();", StringComparison.Ordinal)
+            && !titleBar.Contains("Close();", StringComparison.Ordinal)
+            && shell.ReplaceLineEndings("\n").Contains("args.Cancel = true;\n        HandleCloseRequest();", StringComparison.Ordinal)
+            && tray.Contains("LeftClickCommand = showCommand,", StringComparison.Ordinal),
+            "自定义关闭钮复用关窗进托盘策略，单击托盘图标恢复窗口");
+        foreach (bool start in new[] { false, true })
+        foreach (bool available in new[] { false, true })
+        {
+            var startup = new MediaTools.Core.Settings.StartupOptions { StartMinimized = start };
+            Check(MediaTools.WinUI.Settings.ShellBehavior.StartHidden(startup, available, new[] { "MediaTools.WinUI.exe", "--startup" }) == (start && available),
+                "开机自启按设置最小化到托盘");
+            Check(!MediaTools.WinUI.Settings.ShellBehavior.StartHidden(startup, available, new[] { "MediaTools.WinUI.exe" })
+                && !MediaTools.WinUI.Settings.ShellBehavior.StartHidden(startup, available, new[] { "MediaTools.WinUI.exe", "--minimized" }),
+                "手动启动一律显示主界面");
+        }
+        Check(Source(root, @"winui\src\MediaTools.WinUI\Settings\StartupRegistration.cs").Contains("ShellBehavior.AutoStartArgument", StringComparison.Ordinal)
+            && Source(root, @"winui\src\MediaTools.WinUI\Pages\SettingsPage.xaml").Contains("Text=\"开机自启后最小化到托盘\"", StringComparison.Ordinal),
+            "自启计划任务写入自启参数，设置项标明仅开机自启生效");
         Check(tray.Contains("ExtractAssociatedIcon", StringComparison.Ordinal)
             && tray.Contains("if (!File.Exists(path)) continue;", StringComparison.Ordinal),
             "日志 托盘图标多重兜底，不再依赖固定 .ico");
@@ -424,6 +465,27 @@ internal static class StudioShellSelfTest
         string sorterSupport = Source(root, @"winui\src\MediaTools.WinUI\Pages\SorterPageSupport.cs");
         Check(!sorterSupport.Contains("options.AccurateSamples", StringComparison.Ordinal),
             "扫描签名不依赖未接入的抽帧设置");
+        int migrateStart = sorterCode.IndexOf("private void TryMigrateSorterRoot", StringComparison.Ordinal);
+        int migrateEnd = migrateStart < 0 ? -1 : sorterCode.IndexOf("private bool SelectRoot", migrateStart, StringComparison.Ordinal);
+        string migrateBody = migrateEnd > migrateStart ? sorterCode[migrateStart..migrateEnd] : string.Empty;
+        int busySkipAt = migrateBody.IndexOf("if (IsBusy || _tasks.IsMutating) return;", StringComparison.Ordinal);
+        int missingRootAt = migrateBody.IndexOf("if (!Directory.Exists(root)) return;", StringComparison.Ordinal);
+        int migrateCallAt = migrateBody.IndexOf("SorterStateMigration.TryMigrate(root)", StringComparison.Ordinal);
+        int markAt = migrateBody.IndexOf("_migratedRoot = root;", StringComparison.Ordinal);
+        Check(busySkipAt >= 0 && missingRootAt > busySkipAt && migrateCallAt > missingRootAt && markAt > migrateCallAt,
+            "D1 迁移在忙碌或根目录不可用时不打标，成功调用后才记录已尝试");
+        Check(sorterCode.Contains("RefreshOptions();\n            TryMigrateSorterRoot(_root);", StringComparison.Ordinal)
+            || sorterCode.Contains("RefreshOptions();\r\n            TryMigrateSorterRoot(_root);", StringComparison.Ordinal),
+            "D1 整理任务结束后补一次迁移");
+        string parserCode = Source(root, @"winui\src\MediaTools.WinUI\Pages\AssetParserPage.xaml.cs");
+        Check(parserCode.Contains("await OpenSavedTextFileAsync(path)", StringComparison.Ordinal)
+            && parserCode.Contains("Launcher.LaunchFileAsync(file)", StringComparison.Ordinal),
+            "保存文案成功后打开该文件");
+        string timelineStudio = Source(root, @"winui\src\MediaTools.WinUI\Pages\TimelinePage.Studio.cs");
+        Check(timelineStudio.Contains("TimelinePageSupport.FormatRulerTime(elapsed, duration)", StringComparison.Ordinal)
+            && timelineStudio.Contains("TimelinePageSupport.FormatRulerTime(posSpan, duration)", StringComparison.Ordinal)
+            && !timelineStudio.Contains("duration < 10 ? @\"mm\\:ss\\.fff\"", StringComparison.Ordinal),
+            "B2 预览标尺长短片都走带毫秒的时间格式");
         string bossKeyUiCheck = Source(root, @"winui\tools\verify_bosskey_ui_v2.py");
         Check(bossKeyUiCheck.Contains("PresetManagementBorder", StringComparison.Ordinal)
             && bossKeyUiCheck.Contains("SavePresetButton", StringComparison.Ordinal)
@@ -477,6 +539,42 @@ internal static class StudioShellSelfTest
             && Math.Abs(hoverTimeline.HoverPillX - hoverTimeline.ItemOffsets[3]) < 0.01
             && Math.Abs(hoverTimeline.HoverPillWidth - hoverTimeline.ItemWidths[3]) < 0.01,
             "悬停其他图标时预览展开该项并显示 HoverPill，原选中页仍保留 ActivePill 指示");
+
+        TopNavDockTargetState midway = TopNavDockTargetState.Interpolate(activeHome, hoverTimeline, .5d);
+        Check(midway.LabelOpacities[0] == .5d && midway.LabelOpacities[3] == .5d
+            && Math.Abs(midway.ItemWidths[3] - (activeHome.ItemWidths[3] + hoverTimeline.ItemWidths[3]) / 2d) < .01d
+            && dock.HitTestCanvasX(midway, midway.ItemOffsets[3] + midway.ItemWidths[3] / 2d) == 3,
+            "坞切换中保持实际宽度、展开权重与命中位置同步");
+        var continued = TopNavDockTargetState.Interpolate(midway, activeHome, 0d);
+        Check(continued.ItemOffsets.SequenceEqual(midway.ItemOffsets) && continued.ItemWidths.SequenceEqual(midway.ItemWidths)
+            && continued.LabelOpacities.SequenceEqual(midway.LabelOpacities), "连续切换沿用当前姿态");
+
+        // 时间线为当前页时，指针落在「分离 LUT」旧右缘：终点布局会误判到「批量水印」，稳定命中必须仍留在 LUT。
+        var tenSpecs = new[]
+        {
+            new TopNavDockItemSpec(40, 28),
+            new TopNavDockItemSpec(40, 39),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(40, 65),
+            new TopNavDockItemSpec(40, 56),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(50, 39)
+        };
+        var tenDock = new TopNavDockLayout(tenSpecs, spacing: 2);
+        TopNavDockTargetState timelineIdle = tenDock.ComputeTarget(activeIndex: 3, hoveredIndex: -1);
+        TopNavDockTargetState lutHover = tenDock.ComputeTarget(activeIndex: 3, hoveredIndex: 4);
+        double lutIdleRight = timelineIdle.ItemOffsets[4] + timelineIdle.ItemWidths[4] - 0.5d;
+        Check(tenDock.HitTestCanvasX(timelineIdle, lutIdleRight) == 4
+            && tenDock.HitTestCanvasX(lutHover, lutIdleRight) == 5
+            && tenDock.HitTestStable(timelineIdle, lutHover, hoveredIndex: 4, lutIdleRight) == 4,
+            "分离 LUT 旧右缘在终点布局会落到下一项，稳定命中保持当前悬停项，避免阴影右移或被清掉");
+        Check(tenDock.HitTestStable(timelineIdle, lutHover, hoveredIndex: 4, lutHover.ItemOffsets[5] + lutHover.ItemWidths[5] * 0.5d) == 5,
+            "指针真正移入下一项终点范围后，稳定命中才切换到下一项");
+        Check(tenDock.HitTestStable(null, lutHover, hoveredIndex: 4, lutIdleRight) == 5,
+            "弹簧结束后改回终点布局命中，避免悬停粘在旧项上");
 
         // 3) 鼠标移开恢复选中态
         TopNavDockTargetState restored = dock.ComputeTarget(activeIndex: 0, hoveredIndex: -1);

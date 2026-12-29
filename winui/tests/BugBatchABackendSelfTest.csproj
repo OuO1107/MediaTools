@@ -12,6 +12,7 @@
     <PackageReference Include="FFmpeg.AutoGen" Version="[8.0.0]" />
     <Compile Include="BugBatchABackendSelfTest.cs" />
     <Compile Include="BugBatchABackendSelfTest.Acceptance.cs" />
+    <Compile Include="BugBatchABackendSelfTest.Report.cs" />
     <Compile Include="../src/MediaTools.WinUI/Ingest/CardIngestService.cs" Link="Ingest/CardIngestService.cs" />
     <Compile Include="../src/MediaTools.WinUI/Ingest/CardIngestService.Batch.cs" Link="Ingest/CardIngestService.Batch.cs" />
     <Compile Include="../src/MediaTools.WinUI/Ingest/IngestFinalLocations.cs" Link="Ingest/IngestFinalLocations.cs" />

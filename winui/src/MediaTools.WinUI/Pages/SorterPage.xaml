@@ -33,14 +33,10 @@
                     </VisualState>
                     <VisualState x:Name="Checked">
                       <VisualState.Setters>
-                        <Setter Target="PillBg.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
-                        <Setter Target="PillBg.BorderBrush" Value="{ThemeResource StudioAccentBorderBrush}" />
                       </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="CheckedPointerOver">
                       <VisualState.Setters>
-                        <Setter Target="PillBg.Background" Value="{ThemeResource StudioAccentSubtleBrush}" />
-                        <Setter Target="PillBg.BorderBrush" Value="{ThemeResource StudioAccentBrush}" />
                       </VisualState.Setters>
                     </VisualState>
                   </VisualStateGroup>
@@ -67,10 +63,10 @@
     <ScrollViewer x:Name="FeedbackScroll" Grid.Row="1" Margin="28,0,28,0" MaxHeight="132" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <InfoBar x:Name="PageFeedback" IsOpen="False" IsClosable="True" Severity="Error" />
     </ScrollViewer>
-    <Grid x:Name="OperationStatusRow" Grid.Row="2" ColumnSpacing="12" Margin="28,0,28,12">
+    <Grid x:Name="OperationStatusRow" Grid.Row="2" ColumnSpacing="12" Margin="28,0,28,12" UseLayoutRounding="True">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
       <StackPanel Spacing="6" VerticalAlignment="Center">
-        <TextBlock x:Name="StatusText" Text="就绪" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="SorterStatus" />
+        <TextBlock x:Name="StatusText" Text="就绪" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" UseLayoutRounding="True" AutomationProperties.AutomationId="SorterStatus" />
         <ProgressBar x:Name="OperationProgress" Height="4" MinHeight="4" Visibility="Collapsed" IsIndeterminate="True" Minimum="0" Maximum="100" AutomationProperties.AutomationId="SorterOperationProgress" />
       </StackPanel>
       <Button x:Name="CancelButton" Grid.Column="1" Content="停止" MinWidth="0" Style="{StaticResource StudioSecondaryButtonStyle}" Visibility="Collapsed" Click="OnCancel" AutomationProperties.AutomationId="SorterCancelButton" />
@@ -140,7 +136,7 @@
               <Grid ColumnSpacing="10" RowSpacing="6" Margin="14,10" SizeChanged="OnFilterHeaderSizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <ScrollViewer x:Name="FilterButtons" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" Padding="0,0,0,6">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
+                  <controls:StudioSelectionGroup FillResource="StudioAccentSubtleBrush" StrokeResource="StudioAccentBorderBrush"><StackPanel Orientation="Horizontal" Spacing="6">
                     <ToggleButton x:Name="FilterHorizontalButton" Tag="0" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击筛选此分类，再次点击显示全部" AutomationProperties.Name="筛选横版素材与视频" AutomationProperties.AutomationId="SorterFilterHorizontal">
                       <StackPanel><TextBlock x:Name="VideoLabel" Text="视频" Style="{StaticResource StudioSectionLabelStyle}"/><TextBlock x:Name="HorizontalLegend" Text="000" Style="{StaticResource StudioMetricCounterStyle}"/></StackPanel>
                     </ToggleButton>
@@ -156,7 +152,7 @@
                     <ToggleButton x:Name="FilterReviewButton" Tag="4" Click="OnCategoryFilterClick" Style="{StaticResource SorterCounterFilterStyle}" ToolTipService.ToolTip="点击仅查看需人工确认项" AutomationProperties.Name="筛选需处理" AutomationProperties.AutomationId="SorterFilterReview">
                       <StackPanel><TextBlock Text="需处理" Style="{StaticResource StudioSectionLabelStyle}"/><TextBlock x:Name="ReviewLegend" Text="000" Style="{StaticResource StudioMetricCounterStyle}"/></StackPanel>
                     </ToggleButton>
-                  </StackPanel>
+                  </StackPanel></controls:StudioSelectionGroup>
                 </ScrollViewer>
                 <StackPanel x:Name="FilterActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
                   <ComboBox x:Name="GroupSortBox" SelectedIndex="0" Width="114" Height="30" MinHeight="30" FontSize="12" Padding="8,2,6,2" SelectionChanged="OnGroupSortChanged" AutomationProperties.Name="分组排序方式" AutomationProperties.AutomationId="SorterGroupSortBox">
@@ -170,7 +166,7 @@
               </Grid>
               <Border Grid.Row="1" Background="{ThemeResource StudioBorderBrush}" /><win2d:CategoryShareBar x:Name="CategoryShareBar" Grid.Row="2" Height="4" BarHeight="4" Margin="16,8,16,0" />
               <Grid Grid.Row="4" MinHeight="310" Margin="16,10,16,12">
-                <Border CornerRadius="10" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" Background="{ThemeResource StudioSurfaceInsetBrush}"><win2d:CategoryBlocksCanvas x:Name="VisualizationHost" Tapped="OnVisualizationTapped" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" /></Border>
+                <Border CornerRadius="10" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" Background="{ThemeResource StudioSurfaceInsetBrush}" UseLayoutRounding="True"><win2d:CategoryBlocksCanvas x:Name="VisualizationHost" Tapped="OnVisualizationTapped" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" UseLayoutRounding="True" /></Border>
                 <Border x:Name="SmartEmptyActionPanel" Visibility="Collapsed" VerticalAlignment="Center" MaxWidth="390" Margin="12" Padding="14,18" CornerRadius="12" Background="{ThemeResource StudioSurfaceCardBrush}" BorderBrush="{ThemeResource StudioCardBevelBorderBrush}" BorderThickness="1">
                   <StackPanel Spacing="12">
                     <StackPanel Spacing="4">
@@ -199,9 +195,9 @@
                 </Grid>
               </Border>
               <StackPanel Grid.Row="3" Padding="16,8,16,0">
-                <TextBlock x:Name="RunningStateText" Visibility="Collapsed" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
+                <TextBlock x:Name="RunningStateText" Visibility="Collapsed" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" UseLayoutRounding="True" />
                 <TextBlock x:Name="ResultText" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                <TextBlock x:Name="CategoriesText" FontSize="12.5" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" />
+                <TextBlock x:Name="CategoriesText" FontSize="12.5" Typography.NumeralAlignment="Tabular" Foreground="{ThemeResource StudioTextSecondaryBrush}" TextWrapping="Wrap" UseLayoutRounding="True" />
                 <Border x:Name="UndoBar" Margin="0,10,0,0" Padding="10,7" CornerRadius="8" Background="{ThemeResource StudioSurfaceRecessedBrush}" BorderBrush="{ThemeResource StudioBorderBrush}" BorderThickness="1" AutomationProperties.AutomationId="SorterUndoBar">
                   <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>

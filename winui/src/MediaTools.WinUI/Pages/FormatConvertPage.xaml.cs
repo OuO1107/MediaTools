@@ -1232,35 +1232,28 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         BatchSpinner.IsActive = _isRunning;
         BatchSpinner.Visibility = _isRunning ? Visibility.Visible : Visibility.Collapsed;
 
-        if (_isRunning)
-        {
-            HeaderStatusBadge.Text = $"转换中 {done}/{total}";
-        }
-        else if (total == 0)
-        {
-            HeaderStatusBadge.Text = "无损优先";
-        }
-        else if (done == total)
-        {
-            HeaderStatusBadge.Text = $"全部完成 {done}/{total}";
-        }
-        else
-        {
-            HeaderStatusBadge.Text = $"队列 {total} 项";
-        }
+        string badge = _isRunning ? $"转换中 {done}/{total}"
+            : total == 0 ? "无损优先"
+            : done == total ? $"全部完成 {done}/{total}"
+            : $"队列 {total} 项";
+        if (!string.Equals(HeaderStatusBadge.Text, badge, StringComparison.Ordinal))
+            HeaderStatusBadge.Text = badge;
 
-        HeaderSubtitle.Text = total == 0
+        string subtitle = total == 0
             ? "音视频 · 图片 · 加密音乐 · 原文件不动，同名自动加后缀"
             : $"共 {total} 项 · 已完成 {done} · 进行中 {running}" + (failed > 0 ? $" · 失败 {failed}" : "");
+        if (!string.Equals(HeaderSubtitle.Text, subtitle, StringComparison.Ordinal))
+            HeaderSubtitle.Text = subtitle;
 
         CancelAllButton.Visibility = _isRunning ? Visibility.Visible : Visibility.Collapsed;
         ClearQueueButton.IsEnabled = !_isRunning && total > 0;
         ChooseOutputDirButton.IsEnabled = !_isRunning;
         ResetOutputDirButton.IsEnabled = !_isRunning;
         StartConvertButton.IsEnabled = !_isRunning && pending > 0;
-        StartConvertButton.Content = _isRunning
+        string startLabel = _isRunning
             ? "转换中…"
             : (failed > 0 && pending == failed ? "重试失败项" : "开始转换");
+        if (!Equals(StartConvertButton.Content, startLabel)) StartConvertButton.Content = startLabel;
     }
 
     private void RefreshItemThemeBrushes()

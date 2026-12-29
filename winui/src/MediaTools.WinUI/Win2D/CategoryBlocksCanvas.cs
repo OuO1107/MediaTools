@@ -91,10 +91,12 @@ public sealed class CategoryBlocksCanvas : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_scroll, "CategoryResultsScroll");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_scroll, "素材分组结果");
         Content = _scroll;
+        UseLayoutRounding = true;
+        _canvas.UseLayoutRounding = true;
         SizeChanged += (_, _) => UpdateContentHeight();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
-        ActualThemeChanged += (_, _) => _canvas.Invalidate();
+        ActualThemeChanged += (_, _) => { ResetBrushCache(); _canvas.Invalidate(); };
         MinHeight = 154;
     }
 
@@ -143,24 +145,40 @@ public sealed class CategoryBlocksCanvas : UserControl
     public void PushLiveBatch(ReadOnlySpan<int> deltas, int[]? absoluteCounts, int totalPlanned, int percent, string? stageText, bool emitFlights)
     {
         double now = _clock.Elapsed.TotalMilliseconds;
-        if (totalPlanned > 0) _liveTotalPlanned = totalPlanned;
-        if (percent > 0) _livePercent = Math.Clamp(percent, 0, 100);
-        if (!string.IsNullOrWhiteSpace(stageText)) _liveStageText = stageText;
+        bool changed = false;
+        if (totalPlanned > 0 && _liveTotalPlanned != totalPlanned) { _liveTotalPlanned = totalPlanned; changed = true; }
+        if (percent > 0)
+        {
+            int nextPercent = Math.Clamp(percent, 0, 100);
+            if (_livePercent != nextPercent) { _livePercent = nextPercent; changed = true; }
+        }
+        if (!string.IsNullOrWhiteSpace(stageText) && !string.Equals(_liveStageText, stageText, StringComparison.Ordinal))
+        {
+            _liveStageText = stageText;
+            changed = true;
+        }
 
         if (emitFlights)
         {
             _flightEngine.EnqueueDeltas(deltas, now, StudioMotion.Enabled, ComputeFlightPath);
+            changed = true;
         }
         else if (absoluteCounts is { Length: >= 5 })
         {
-            _flightEngine.SyncFloorCounts(absoluteCounts, now);
+            if (_flightEngine.SyncFloorCounts(absoluteCounts, now)) changed = true;
         }
         else if (deltas.Length >= 5)
         {
-            _flightEngine.EnqueueDeltas(deltas, now, animationsEnabled: false, ComputeFlightPath);
+            bool anyDelta = false;
+            for (int i = 0; i < 5; i++) if (deltas[i] > 0) { anyDelta = true; break; }
+            if (anyDelta)
+            {
+                _flightEngine.EnqueueDeltas(deltas, now, animationsEnabled: false, ComputeFlightPath);
+                changed = true;
+            }
         }
 
-        _canvas.Invalidate();
+        if (changed) _canvas.Invalidate();
     }
 
     /// <summary>整理收尾：若仍有块在空中，等待其自然落地（<=420ms）再切换到结果交互视图，避免急促闪切。</summary>
@@ -358,14 +376,17 @@ public sealed class CategoryBlocksCanvas : UserControl
 
     private void UpdateContentHeight()
     {
+        UiPerfCounters.Count("canvasHeight");
         double canvasWidth = Math.Max(80, ActualWidth);
         double viewportHeight = ActualHeight > 0 ? ActualHeight : 320;
         if (_activity is SorterVisualActivity.Scanning or SorterVisualActivity.Sorting or SorterVisualActivity.Undoing || _finishingFlights)
         {
             double liveMin = _directionMode && canvasWidth < 520 ? 536 : 310;
-            _canvas.Width = canvasWidth;
-            _canvas.Height = Math.Max(viewportHeight, liveMin);
-            _canvas.Invalidate();
+            double liveHeight = Math.Max(viewportHeight, liveMin);
+            bool sizeChanged = false;
+            if (_canvas.Width != canvasWidth) { _canvas.Width = canvasWidth; sizeChanged = true; }
+            if (_canvas.Height != liveHeight) { _canvas.Height = liveHeight; sizeChanged = true; }
+            if (sizeChanged) _canvas.Invalidate();
             return;
         }
         double width = Math.Max(80, canvasWidth - 68);
@@ -387,8 +408,9 @@ public sealed class CategoryBlocksCanvas : UserControl
             : _grouped
                 ? 24 + _groups.Sum(group => Rows(group.Items) + 84)
                 : 48 + Rows(_items);
-        _canvas.Width = canvasWidth;
-        _canvas.Height = Math.Max(viewportHeight, required);
+        double nextHeight = Math.Max(viewportHeight, required);
+        if (_canvas.Width != canvasWidth) _canvas.Width = canvasWidth;
+        if (_canvas.Height != nextHeight) _canvas.Height = nextHeight;
         _canvas.Invalidate();
     }
 
@@ -404,6 +426,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (_subscribed) return;
         AccentResources.ResourcesChanged += OnResourcesChanged;
         _subscribed = true;
+        ResetBrushCache();
         _canvas.Invalidate();
     }
 
@@ -412,11 +435,15 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (!_subscribed) return;
         AccentResources.ResourcesChanged -= OnResourcesChanged;
         _subscribed = false;
+        ResetBrushCache();
+        _liveFormats?.Dispose();
+        _liveFormats = null;
     }
 
     private void OnResourcesChanged(object? sender, EventArgs args)
     {
         _canvas.ForceSoftwareRenderer = CanvasAcceleration.ForceSoftwareRenderer;
+        ResetBrushCache();
         _canvas.Invalidate();
     }
 
@@ -424,6 +451,13 @@ public sealed class CategoryBlocksCanvas : UserControl
         _finishingFlights || _activity is SorterVisualActivity.Scanning or SorterVisualActivity.Sorting or SorterVisualActivity.Undoing;
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        long started = UiPerfCounters.Start();
+        OnDrawCore(sender, args);
+        UiPerfCounters.Stop("canvasDraw", started);
+    }
+
+    private void OnDrawCore(CanvasControl sender, CanvasDrawEventArgs args)
     {
         float width = (float)sender.ActualWidth;
         float height = (float)sender.ActualHeight;
@@ -437,6 +471,8 @@ public sealed class CategoryBlocksCanvas : UserControl
         }
         var session = args.DrawingSession;
         _animating = false;
+        string brushTheme = CurrentBrushTheme();
+        if (brushTheme != _brushTheme) { _brushes.Clear(); _brushTheme = brushTheme; }
 
         Color surface = ReadColor("StudioSurfaceInsetBrush", Color.FromArgb(255, 22, 22, 26));
         Color border = ReadColor("StudioBorderBrush", Color.FromArgb(72, 160, 160, 175));
@@ -452,6 +488,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (IsLiveVisualActive && _items.Count == 0)
         {
             bool hasFlights = _flightEngine.Advance(now);
+            UiPerfCounters.Count("scanBannerDraw");
             DrawLiveStage(session, sender, width, height, now, primary, secondary, tertiary, border, accent);
             if (_finishingFlights && !hasFlights)
             {
@@ -511,13 +548,26 @@ public sealed class CategoryBlocksCanvas : UserControl
 
     private sealed record ZoneLayout(int Slot, string Title, Rect CardRect, Rect BodyRect);
 
+    private (float Width, float Height, bool Direction, bool Review) _layoutKey;
+    private (Rect SourceStrip, List<ZoneLayout> Zones)? _layout;
+
     private (Rect SourceStrip, List<ZoneLayout> Zones) ComputeLiveLayout(float width, float height)
+    {
+        var key = (width, height, _directionMode, _flightEngine.TotalCount(4) > 0);
+        if (_layout is { } cached && _layoutKey == key) return cached;
+        _layoutKey = key;
+        var layout = BuildLiveLayout(width, height);
+        _layout = layout;
+        return layout;
+    }
+
+    private (Rect SourceStrip, List<ZoneLayout> Zones) BuildLiveLayout(float width, float height)
     {
         const float pad = 14f;
         const float stripH = 44f;
         const float gap = 10f;
         float contentW = Math.Max(140f, width - pad * 2f);
-        var strip = new Rect(pad, pad, contentW, stripH);
+        var strip = SnapRect(new Rect(pad, pad, contentW, stripH));
 
         float gridTop = pad + stripH + gap;
         bool showReview = _flightEngine.TotalCount(4) > 0;
@@ -543,15 +593,15 @@ public sealed class CategoryBlocksCanvas : UserControl
             {
                 int col = i % cols;
                 int row = i / cols;
-                var card = new Rect(pad + col * (cellW + gap), gridTop + row * (cellH + gap), cellW, cellH);
-                var body = new Rect(card.X + 12, card.Y + 42, Math.Max(24, card.Width - 24), Math.Max(22, card.Height - 52));
+                var card = SnapRect(new Rect(pad + col * (cellW + gap), gridTop + row * (cellH + gap), cellW, cellH));
+                var body = SnapRect(new Rect(card.X + 12, card.Y + 42, Math.Max(24, card.Width - 24), Math.Max(22, card.Height - 52)));
                 zones.Add(new ZoneLayout(primarySlots[i].Slot, primarySlots[i].Title, card, body));
             }
             if (showReview)
             {
                 float reviewTop = gridTop + rows * cellH + (rows - 1) * gap + gap;
-                var reviewCard = new Rect(pad, reviewTop, contentW, reviewH);
-                var reviewBody = new Rect(reviewCard.X + 12, reviewCard.Y + 38, Math.Max(24, reviewCard.Width - 24), Math.Max(20, reviewCard.Height - 44));
+                var reviewCard = SnapRect(new Rect(pad, reviewTop, contentW, reviewH));
+                var reviewBody = SnapRect(new Rect(reviewCard.X + 12, reviewCard.Y + 38, Math.Max(24, reviewCard.Width - 24), Math.Max(20, reviewCard.Height - 44)));
                 zones.Add(new ZoneLayout(4, "需处理", reviewCard, reviewBody));
             }
         }
@@ -571,20 +621,34 @@ public sealed class CategoryBlocksCanvas : UserControl
             {
                 int col = i % cols;
                 int row = i / cols;
-                var card = new Rect(pad + col * (cellW + gap), gridTop + row * (cellH + gap), cellW, cellH);
-                var body = new Rect(card.X + 12, card.Y + 42, Math.Max(24, card.Width - 24), Math.Max(22, card.Height - 52));
+                var card = SnapRect(new Rect(pad + col * (cellW + gap), gridTop + row * (cellH + gap), cellW, cellH));
+                var body = SnapRect(new Rect(card.X + 12, card.Y + 42, Math.Max(24, card.Width - 24), Math.Max(22, card.Height - 52)));
                 zones.Add(new ZoneLayout(extSlots[i].Slot, extSlots[i].Title, card, body));
             }
             if (showReview)
             {
                 float reviewTop = gridTop + rows * cellH + (rows - 1) * gap + gap;
-                var reviewCard = new Rect(pad, reviewTop, contentW, reviewH);
-                var reviewBody = new Rect(reviewCard.X + 12, reviewCard.Y + 38, Math.Max(24, reviewCard.Width - 24), Math.Max(20, reviewCard.Height - 44));
+                var reviewCard = SnapRect(new Rect(pad, reviewTop, contentW, reviewH));
+                var reviewBody = SnapRect(new Rect(reviewCard.X + 12, reviewCard.Y + 38, Math.Max(24, reviewCard.Width - 24), Math.Max(20, reviewCard.Height - 44)));
                 zones.Add(new ZoneLayout(4, "需处理", reviewCard, reviewBody));
             }
         }
 
         return (strip, zones);
+    }
+
+    private float SnapDip(double value)
+    {
+        float scale = _canvas.DpiScale;
+        if (scale <= 0) scale = 1f;
+        return MathF.Round((float)value * scale) / scale;
+    }
+
+    private Rect SnapRect(Rect rect)
+    {
+        double x = SnapDip(rect.X);
+        double y = SnapDip(rect.Y);
+        return new Rect(x, y, Math.Max(1, SnapDip(rect.Right) - x), Math.Max(1, SnapDip(rect.Bottom) - y));
     }
 
     private (Vector2 Start, Vector2 Control, Vector2 Target) ComputeFlightPath(CategoryBlockKind kind, int cursor, int batchSize)
@@ -712,41 +776,8 @@ public sealed class CategoryBlocksCanvas : UserControl
                     ? $"已归位 {settledTotal:N0} / {_liveTotalPlanned:N0}" + (_directionMode && _workerCount > 1 ? $" · {_workerCount} 路并发" : string.Empty)
                     : (settledTotal > 0 ? $"已归位 {settledTotal:N0} 项" : (_liveStageText.Length > 0 ? _liveStageText : "等待素材完成归类…"));
 
-        using var headFmt = new CanvasTextFormat
-        {
-            FontFamily = Settings.UiFontRuntime.CanvasFontFamily,
-            FontWeight = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.SemiBold),
-            FontSize = 12.5f,
-            VerticalAlignment = CanvasVerticalAlignment.Center,
-            WordWrapping = CanvasWordWrapping.NoWrap
-        };
-        using var subFmt = new CanvasTextFormat
-        {
-            FontFamily = Settings.UiFontRuntime.CanvasFontFamily,
-            FontWeight = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.Normal),
-            FontSize = 11.5f,
-            VerticalAlignment = CanvasVerticalAlignment.Center,
-            WordWrapping = CanvasWordWrapping.NoWrap,
-            TrimmingGranularity = CanvasTextTrimmingGranularity.Character
-        };
-        using var monoFmt = new CanvasTextFormat
-        {
-            FontFamily = "Cascadia Mono",
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            FontSize = 12.5f,
-            HorizontalAlignment = CanvasHorizontalAlignment.Right,
-            VerticalAlignment = CanvasVerticalAlignment.Center,
-            WordWrapping = CanvasWordWrapping.NoWrap
-        };
-        using var smallMonoFmt = new CanvasTextFormat
-        {
-            FontFamily = "Cascadia Mono",
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            FontSize = 10.5f,
-            HorizontalAlignment = CanvasHorizontalAlignment.Center,
-            VerticalAlignment = CanvasVerticalAlignment.Center,
-            WordWrapping = CanvasWordWrapping.NoWrap
-        };
+        LiveFormats formats = EnsureLiveFormats();
+        CanvasTextFormat headFmt = formats.Head, subFmt = formats.Sub, monoFmt = formats.Mono, smallMonoFmt = formats.SmallMono;
 
         float rightLimit = (float)(strip.X + strip.Width - 14);
 
@@ -780,11 +811,14 @@ public sealed class CategoryBlocksCanvas : UserControl
             }
         }
 
-        float titleW = Math.Min(126f, Math.Max(60f, rightLimit - leftX));
-        session.DrawText(headline, new Rect(leftX, strip.Y + 3, titleW, strip.Height - 4), primary, headFmt);
-        float subLeft = leftX + titleW + 8f;
+        float titleW = SnapDip(Math.Min(126f, Math.Max(60f, rightLimit - leftX)));
+        float textY = SnapDip(strip.Y + 3);
+        float textH = SnapDip(strip.Height - 4);
+        float titleX = SnapDip(leftX);
+        session.DrawText(headline, new Rect(titleX, textY, titleW, textH), primary, headFmt);
+        float subLeft = titleX + titleW + SnapDip(8f);
         if (rightLimit - subLeft > 48f)
-            session.DrawText(subText, new Rect(subLeft, strip.Y + 3, rightLimit - subLeft, strip.Height - 4), secondary, subFmt);
+            session.DrawText(subText, new Rect(SnapDip(subLeft), textY, SnapDip(rightLimit - subLeft), textH), secondary, subFmt);
 
         // 2. 分类目标区卡片与已着陆几何块
         if (_activity == SorterVisualActivity.Undoing)
@@ -821,18 +855,18 @@ public sealed class CategoryBlocksCanvas : UserControl
             session.DrawRoundedRectangle(zone.CardRect, 10, 10, zoneBorder, 1f);
 
             // 分区头部：对应形状微型图例 + 分区名 + 等宽实时计数
-            float headerY = (float)zone.CardRect.Y + 10f;
-            float iconX = (float)zone.CardRect.X + 12f;
-            DrawMiniShapeGlyph(session, kind, iconX, headerY + 3f, kindColor, cardBg);
+            float headerY = SnapDip(zone.CardRect.Y + 10f);
+            float iconX = SnapDip(zone.CardRect.X + 12f);
+            DrawMiniShapeGlyph(session, kind, iconX, SnapDip(headerY + 3f), kindColor, cardBg);
             session.DrawText(zone.Title,
-                new Rect(iconX + 22f, headerY, Math.Max(40, zone.CardRect.Width - 96), 20),
+                new Rect(SnapDip(iconX + 22f), headerY, Math.Max(40, zone.CardRect.Width - 96), 20),
                 primary, headFmt);
             session.DrawText(settled.ToString("N0"),
-                new Rect(zone.CardRect.X + zone.CardRect.Width - 76, headerY, 64, 20),
+                new Rect(SnapDip(zone.CardRect.X + zone.CardRect.Width - 76), headerY, 64, 20),
                 settled > 0 ? primary : tertiary, monoFmt);
 
-            float dividerY = (float)zone.CardRect.Y + 34f;
-            session.DrawLine((float)zone.CardRect.X + 12f, dividerY, (float)(zone.CardRect.X + zone.CardRect.Width - 12f), dividerY, subtleBorder, 1f);
+            float dividerY = SnapDip(zone.CardRect.Y + 34f);
+            session.DrawLine(SnapDip(zone.CardRect.X + 12f), dividerY, SnapDip(zone.CardRect.X + zone.CardRect.Width - 12f), dividerY, subtleBorder, 1f);
 
             // 分区体：扫描态静谧骨架槽 / 已着陆对应形状小块
             if (settled == 0)
@@ -906,6 +940,77 @@ public sealed class CategoryBlocksCanvas : UserControl
             session.Transform = prevTransform;
         }
     }
+
+    private sealed class LiveFormats : IDisposable
+    {
+        internal LiveFormats(string family, global::Windows.UI.Text.FontWeight semiBold, global::Windows.UI.Text.FontWeight normal)
+        {
+            Family = family; SemiBold = semiBold.Weight; Normal = normal.Weight;
+            Head = new CanvasTextFormat
+            {
+                FontFamily = family,
+                FontWeight = semiBold,
+                FontSize = 12.5f,
+                VerticalAlignment = CanvasVerticalAlignment.Center,
+                WordWrapping = CanvasWordWrapping.NoWrap
+            };
+            Sub = new CanvasTextFormat
+            {
+                FontFamily = family,
+                FontWeight = normal,
+                FontSize = 11.5f,
+                VerticalAlignment = CanvasVerticalAlignment.Center,
+                WordWrapping = CanvasWordWrapping.NoWrap,
+                TrimmingGranularity = CanvasTextTrimmingGranularity.Character
+            };
+            Mono = new CanvasTextFormat
+            {
+                FontFamily = "Cascadia Mono",
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                FontSize = 12.5f,
+                HorizontalAlignment = CanvasHorizontalAlignment.Right,
+                VerticalAlignment = CanvasVerticalAlignment.Center,
+                WordWrapping = CanvasWordWrapping.NoWrap
+            };
+            SmallMono = new CanvasTextFormat
+            {
+                FontFamily = "Cascadia Mono",
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                FontSize = 10.5f,
+                HorizontalAlignment = CanvasHorizontalAlignment.Center,
+                VerticalAlignment = CanvasVerticalAlignment.Center,
+                WordWrapping = CanvasWordWrapping.NoWrap
+            };
+        }
+
+        internal string Family { get; }
+        internal ushort SemiBold { get; }
+        internal ushort Normal { get; }
+        internal CanvasTextFormat Head { get; }
+        internal CanvasTextFormat Sub { get; }
+        internal CanvasTextFormat Mono { get; }
+        internal CanvasTextFormat SmallMono { get; }
+
+        public void Dispose()
+        {
+            Head.Dispose(); Sub.Dispose(); Mono.Dispose(); SmallMono.Dispose();
+        }
+    }
+
+    private LiveFormats? _liveFormats;
+
+    private LiveFormats EnsureLiveFormats()
+    {
+        string family = Settings.UiFontRuntime.CanvasFontFamily;
+        var semiBold = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.SemiBold);
+        var normal = Settings.UiFontRuntime.ResolveWeight(Microsoft.UI.Text.FontWeights.Normal);
+        if (_liveFormats is { } cached && cached.Family == family && cached.SemiBold == semiBold.Weight && cached.Normal == normal.Weight)
+            return cached;
+        _liveFormats?.Dispose();
+        return _liveFormats = new LiveFormats(family, semiBold, normal);
+    }
+
+    private static readonly CanvasStrokeStyle DashStroke = new() { DashStyle = CanvasDashStyle.Dash };
 
     private static void DrawTopScanFilament(
         CanvasDrawingSession session,
@@ -1037,8 +1142,7 @@ public sealed class CategoryBlocksCanvas : UserControl
                 session.FillCircle(x + 5f, y + 5f, 1.4f, WithAlpha(cardBg, 190));
                 break;
             default:
-                using (var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash })
-                    session.DrawRoundedRectangle(new Rect(x + 1f, y + 1.5f, 14f, 11f), 2f, 2f, color, 1.3f, dash);
+                session.DrawRoundedRectangle(new Rect(x + 1f, y + 1.5f, 14f, 11f), 2f, 2f, color, 1.3f, DashStroke);
                 break;
         }
     }
@@ -1059,8 +1163,7 @@ public sealed class CategoryBlocksCanvas : UserControl
         if (kind == CategoryBlockKind.Review)
         {
             session.FillRoundedRectangle(rect, rx, rx, WithAlpha(color, (byte)(color.A * 0.14f)));
-            using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
-            session.DrawRoundedRectangle(rect, rx, rx, color, 1.25f, dash);
+            session.DrawRoundedRectangle(rect, rx, rx, color, 1.25f, DashStroke);
             return;
         }
 
@@ -1229,18 +1332,36 @@ public sealed class CategoryBlocksCanvas : UserControl
             (byte)Math.Clamp(from.B + (to.B - from.B) * t, 0, 255));
     }
 
+    // 缓存查到的画刷实例，颜色仍逐帧读取；主题或资源变化时清空。
+    private readonly Dictionary<string, SolidColorBrush?> _brushes = new(StringComparer.Ordinal);
+    private string? _brushTheme;
+
+    private void ResetBrushCache()
+    {
+        _brushes.Clear();
+        _brushTheme = null;
+    }
+
     private Color ReadColor(string key, Color fallback)
     {
+        if (_brushTheme is not null && _brushes.TryGetValue(key, out SolidColorBrush? cached)) return cached?.Color ?? fallback;
         if (Application.Current?.Resources is not ResourceDictionary resources) return fallback;
-        string theme = StudioAccessibility.HighContrast ? "HighContrast" : ActualTheme == ElementTheme.Light ? "Light" : "Default";
-        foreach (ResourceDictionary dictionary in resources.MergedDictionaries.Reverse())
+        string theme = _brushTheme ?? CurrentBrushTheme();
+        SolidColorBrush? found = null;
+        IList<ResourceDictionary> merged = resources.MergedDictionaries;
+        for (int index = merged.Count - 1; index >= 0; index--)
         {
+            ResourceDictionary dictionary = merged[index];
             if (dictionary.ThemeDictionaries.TryGetValue(theme, out object? themed)
                 && themed is ResourceDictionary themeDictionary
                 && themeDictionary.TryGetValue(key, out object? value)
-                && value is SolidColorBrush brush) return brush.Color;
-            if (dictionary.TryGetValue(key, out object? direct) && direct is SolidColorBrush directBrush) return directBrush.Color;
+                && value is SolidColorBrush brush) { found = brush; break; }
+            if (dictionary.TryGetValue(key, out object? direct) && direct is SolidColorBrush directBrush) { found = directBrush; break; }
         }
-        return fallback;
+        if (_brushTheme is not null) _brushes[key] = found;
+        return found?.Color ?? fallback;
     }
+
+    private string CurrentBrushTheme() =>
+        StudioAccessibility.HighContrast ? "HighContrast" : ActualTheme == ElementTheme.Light ? "Light" : "Default";
 }
