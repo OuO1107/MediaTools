@@ -89,6 +89,7 @@ Copy-Item -LiteralPath (Join-Path $repoRoot 'winui/src/MediaTools.Services/Updat
 foreach ($name in 'MediaTools.WinUI.exe','MediaTools.WinUI.pri','MediaTools.WinUI.dll','MediaTools.BossKeyAgent.exe','MediaTools.BossKeyAgent.dll','MediaTools.BossKeyAgent.deps.json','MediaTools.BossKeyAgent.runtimeconfig.json','MediaTools.DecryptWorker.exe','MediaTools.DecryptWorker.dll','MediaTools.DecryptWorker.deps.json','MediaTools.DecryptWorker.runtimeconfig.json','Microsoft.WindowsAppRuntime.Bootstrap.dll','rust_lut_backend.dll','Assets/MediaTools.ico','Pages/SettingsPage.xbf','Pages/LutSplitPage.xbf','素材工作台.exe','updates/Install-Update.ps1') {
     if (-not (Test-Path -LiteralPath (Join-Path $stageDir $name) -PathType Leaf)) { throw "Lite 载荷缺少 $name" }
 }
+Assert-StudioNativeBackend -Path $stageDir
 Assert-StudioPublishIntegrity -Path $stageDir
 $stageFiles = @(Get-ChildItem -LiteralPath $stageDir -Recurse -File)
 $bad = $stageFiles | Where-Object {

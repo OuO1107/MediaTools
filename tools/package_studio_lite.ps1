@@ -42,6 +42,7 @@ Copy-Item -LiteralPath $updateSource -Destination $updateDestination
 foreach ($name in 'MediaTools.WinUI.exe','MediaTools.WinUI.pri','MediaTools.WinUI.dll','MediaTools.BossKeyAgent.exe','MediaTools.BossKeyAgent.dll','MediaTools.BossKeyAgent.deps.json','MediaTools.BossKeyAgent.runtimeconfig.json','Microsoft.WindowsAppRuntime.Bootstrap.dll','rust_lut_backend.dll','Assets/MediaTools.ico','Pages/SettingsPage.xbf') {
     if (!(Test-Path -LiteralPath (Join-Path $destination $name) -PathType Leaf)) { throw "轻量包缺少 $name" }
 }
+Assert-StudioNativeBackend -Path $destination
 Assert-StudioPublishIntegrity -Path $destination
 $files = @(Get-ChildItem -LiteralPath $destination -Recurse -File)
 $unexpected = $files | Where-Object {

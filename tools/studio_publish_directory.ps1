@@ -72,6 +72,19 @@ function New-StudioPublishDirectory([string]$Path) {
     }
 }
 
+function Assert-StudioNativeBackend([string]$Path) {
+    # ABI v2 沿用旧文件名，单凭文件存在无法区分错版或旧版。
+    $built = Join-Path $PSScriptRoot '../rust/lut-backend/target/x86_64-pc-windows-msvc/release/rust_lut_backend.dll'
+    $published = Join-Path $Path 'rust_lut_backend.dll'
+    $copies = @(Get-ChildItem -LiteralPath $Path -Recurse -File -Filter 'rust_lut_backend.dll')
+    if ($copies.Count -ne 1 -or !(Test-Path -LiteralPath $published -PathType Leaf)) {
+        throw '载荷根目录应包含唯一一份 rust_lut_backend.dll。'
+    }
+    if ((Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $published -Algorithm SHA256).Hash) {
+        throw '载荷中的原生后端与本次 Release x64 编译产物不一致。'
+    }
+}
+
 function Assert-StudioPublishIntegrity([string]$Path) {
     foreach ($file in Get-ChildItem -LiteralPath $Path -Recurse -File -Filter '*.exe') {
         if ([StudioPublishDirectory]::IsLow($file.FullName)) {

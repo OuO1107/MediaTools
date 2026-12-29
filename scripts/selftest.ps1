@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Path $runRoot | Out-Null
 $tests = [ordered]@{
   lut = @("LutResamplerSelfTest", "LutSplitReworkSelfTest", "LutRustBackendSelfTest")
   layout = @("PhotoLayoutEngineSelfTest", "PhotoLayoutExportSelfTest", "PhotoLayoutModuleSelfTest")
-  misc = @("AssetParserSelfTest", "CoverPersistenceSelfTest", "FormatConvertSelfTest", "McpSelfTest", "TimelineReworkSelfTest", "UpdateServiceSelfTest", "WatermarkLogicSelfTest", "WatermarkWicSelfTest", "BugBatchABackendSelfTest")
+  misc = @("AssetParserSelfTest", "ParseLayoutSelfTest", "CoverPersistenceSelfTest", "FormatConvertSelfTest", "McpSelfTest", "TimelineReworkSelfTest", "UpdateServiceSelfTest", "WatermarkLogicSelfTest", "WatermarkWicSelfTest", "BugBatchABackendSelfTest")
   shell = @("StudioOverhaulSelfTest", "Stage5BossKeySelfTestRunner/Logic", "Stage5BossKeySelfTestRunner/Controller", "StudioShellSelfTestRunner/StudioShellSelfTest")
 }
 
@@ -69,6 +69,7 @@ try {
       "PhotoLayoutExportSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "le")) }
       "PhotoLayoutModuleSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "lm")) }
       "AssetParserSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "ap")) }
+      "ParseLayoutSelfTest" { Invoke-Dotnet $test $test @($root) }
       "FormatConvertSelfTest" {
         $ffmpeg = Get-FfmpegPath
         $ffprobe = (Get-Command ffprobe.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue)

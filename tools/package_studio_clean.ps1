@@ -290,7 +290,8 @@ if ($problems.Count -gt 0) {
     foreach ($problem in $problems) { Write-Host "     - $problem" -ForegroundColor Red }
     throw "出包中止：成品复核不通过（$($problems.Count) 项）。"
 }
-Write-Ok '成品复核通过：Rust LUT 后端 / 5 个 FFmpeg DLL / 模型 / 老板键 / 图标 / 主程序 齐备'
+Assert-StudioNativeBackend -Path $OutputDirectory
+Write-Ok '成品复核通过：Rust 原生后端 / 5 个 FFmpeg DLL / 模型 / 老板键 / 图标 / 主程序 齐备'
 
 # ---------------------------------------------------------------- 5. 清单与报告
 Write-Step '5/5 生成 SHA256SUMS.txt 与 build-report.txt'

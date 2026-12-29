@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../src/MediaTools.Services/MediaTools.Services.csproj" />
+    <Content Include="../src/MediaTools.WinUI/Assets/ffmpeg-shared/*.dll" Link="ffmpeg-shared/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="'$(MediaToolsLite)' != 'true'" />
     <PackageReference Include="FFmpeg.AutoGen" Version="[8.0.0]" />
     <Compile Include="BugBatchABackendSelfTest.cs" />
     <Compile Include="BugBatchABackendSelfTest.Acceptance.cs" />
