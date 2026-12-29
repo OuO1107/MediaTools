@@ -60,7 +60,6 @@ public sealed partial class WatermarkPage
         if (ready.Length == 0) { Warn("请先导入对应方向的透明 PNG 水印。"); return; }
         if (_options.UseCustomOutputDirectory && !Path.IsPathFullyQualified(_options.CustomOutputDirectory))
         { Warn("请先选择输出文件夹。"); Advanced.IsExpanded = true; return; }
-        string? failing = null;
         try
         {
             SetBusy(true);
@@ -83,22 +82,8 @@ public sealed partial class WatermarkPage
             options.ActivePresetId = preset.Id;
             var processor = new WicWatermarkProcessor();
             var items = ready.Select(row => row.Item).ToArray();
-            var outputs = await Task.Run(() => WatermarkOutputPlanner.ExportAsync(items, options,
-                async (item, temp, extension, token) =>
-                {
-                    string png = WatermarkPresetStore.FilePath(preset, item.Portrait);
-                    try
-                    {
-                        await processor.RenderAsync(item.SourcePath, png, temp, extension, options.JpegQuality, options.KeepMetadata,
-                            preset.Opacity, WatermarkLayoutCalculator.Calculate(item, preset), token);
-                    }
-                    catch (Exception error) when (error is not OperationCanceledException)
-                    {
-                        MediaTools.Core.Logging.AppLog.Error("水印", "导出单张失败 文件=" + item.SourcePath, error);
-                        Interlocked.CompareExchange(ref failing, item.SourcePath, null);
-                        throw;
-                    }
-                },
+            var result = await Task.Run(() => WatermarkOutputPlanner.ExportBatchAsync(items, options,
+                processor.RenderBatchAsync,
                 (count, path) =>
                 {
                     string message = $"正在处理 {count} / {items.Length}";
@@ -106,12 +91,23 @@ public sealed partial class WatermarkPage
                     task?.Report(percent, Path.GetFileName(path));
                     DispatcherQueue.TryEnqueue(() => { Progress.Value = percent; Feedback.Text = message; });
                 },
-                () => OnUiAsync(() => { Cancel.IsEnabled = false; Feedback.Text = "正在保存…"; failing = null; }),
-                work.Token, maxDegreeOfParallelism: 2));
-            foreach (var row in ready) row.SetStatus(this, "已完成", outputs[row.Item.SourcePath]);
-            _output = options.UseCustomOutputDirectory ? options.CustomOutputDirectory : Path.GetDirectoryName(outputs.Values.First());
-            Feedback.Text = $"已导出 {outputs.Count} 张，跳过 {_rows.Count - outputs.Count} 张";
-            Shell?.ShowToast(Feedback.Text, ToastSeverity.Success);
+                () => OnUiAsync(() => { Cancel.IsEnabled = false; Feedback.Text = "正在保存…"; }), work.Token));
+            foreach (var row in ready)
+            {
+                if (result.Outputs.TryGetValue(row.Item.SourcePath, out string? path))
+                {
+                    row.SetStatus(this, "已完成", path);
+                    continue;
+                }
+                string error = result.Failures[row.Item.SourcePath];
+                row.SetStatus(this, "失败", error, true);
+                MediaTools.Core.Logging.AppLog.Warn("水印", $"导出失败 文件={row.Item.SourcePath} · {error}");
+            }
+            Feedback.Text = $"已导出 {result.Outputs.Count} 张，跳过 {_rows.Count - ready.Length} 张";
+            if (result.Failures.Count > 0) Feedback.Text += $"，失败 {result.Failures.Count} 张";
+            Shell?.ShowToast(Feedback.Text, result.Failures.Count > 0 ? ToastSeverity.Warning : ToastSeverity.Success);
+            if (result.Outputs.Count == 0) return;
+            _output = options.UseCustomOutputDirectory ? options.CustomOutputDirectory : Path.GetDirectoryName(result.Outputs.Values.First());
             if (options.OpenOutputAfterExport) await OpenOutputAsync();
         }
         catch (OperationCanceledException error)
@@ -121,9 +117,8 @@ public sealed partial class WatermarkPage
         }
         catch (Exception error)
         {
-            MediaTools.Core.Logging.AppLog.Error("水印", "批量导出内部故障 失败文件=" + (failing ?? "(未知)"), error);
-            ready.FirstOrDefault(row => row.Item.SourcePath == failing)?.SetStatus(this, "失败", error.Message, true);
-            Feedback.Text = "导出失败 · " + (failing == null ? error.Message : Path.GetFileName(failing));
+            MediaTools.Core.Logging.AppLog.Error("水印", "批量导出内部故障", error);
+            Feedback.Text = "导出失败 · " + error.Message;
             Warn(error.Message);
         }
         finally { _work = null; SetBusy(false); }

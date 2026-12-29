@@ -937,77 +937,106 @@ public sealed partial class FormatConvertPage : Page, IStudioShellAware
         MediaTools.Core.Logging.AppLog.Info("格式转换",
             $"开始批量转换：共 {total} 项，输出目录={(string.IsNullOrWhiteSpace(_outputDirectory) ? "与原文件同目录" : _outputDirectory)}，导出后打开={_openOutputFolderAfterConvert}");
 
+        FormatConvertRequest RequestFor(FormatQueueItem item) => new(
+            item.SourcePath, item.Category, item.SelectedTarget.Id,
+            string.IsNullOrWhiteSpace(_outputDirectory) ? null : _outputDirectory,
+            _resolvedFfmpegPath, _resolvedFfprobePath, item.StreamInfo);
+
+        void Complete(FormatQueueItem item, FormatConvertResult result)
+        {
+            if (result.Cancelled)
+            {
+                item.MarkCancelled();
+                cancelled++;
+                MediaTools.Core.Logging.AppLog.Info("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
+                    "已取消", item.SourcePath, null, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: "用户取消"));
+            }
+            else if (result.Success)
+            {
+                item.MarkCompleted(result.OutputPath, result.SummaryText, result.UsedTranscode);
+                if (!string.IsNullOrWhiteSpace(result.OutputPath))
+                    batchOutputPaths.Add(result.OutputPath);
+                succeeded++;
+                RecordHistoryEntry(item, succeeded: true, result.OutputPath, result.UsedTranscode, result.SummaryText);
+                MediaTools.Core.Logging.AppLog.Info("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
+                    "转换完成", item.SourcePath, result.OutputPath, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: result.SummaryText));
+            }
+            else
+            {
+                item.MarkFailed(result.ErrorMessage);
+                failed++;
+                RecordHistoryEntry(item, succeeded: false, outputPath: string.Empty, result.UsedTranscode, result.ErrorMessage);
+                MediaTools.Core.Logging.AppLog.Warn("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
+                    "转换失败", item.SourcePath, null, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: result.ErrorMessage));
+            }
+        }
+
+        async Task ConvertImagesAsync()
+        {
+            var images = runnable.Where(item => item.Category == FormatMediaCategory.Image).ToArray();
+            var jobs = new List<FormatConvertBatchItem>(images.Length);
+            var tokens = new List<CancellationTokenSource>(images.Length);
+            try
+            {
+                foreach (var image in images)
+                {
+                    var source = CancellationTokenSource.CreateLinkedTokenSource(_batchCts.Token);
+                    tokens.Add(source);
+                    if (image.IsCancelRequested) source.Cancel();
+                    if (!source.IsCancellationRequested) image.BeginRunning();
+                    image.AttachActiveCancellation(source);
+                    jobs.Add(new FormatConvertBatchItem(RequestFor(image), source.Token));
+                }
+                RefreshSummaryAndControls();
+                shellTask?.Report((succeeded + failed + cancelled) * 100d / total, $"正在转换 {images.Length} 张图片");
+                var results = await _conversionService.ConvertImagesBatchAsync(jobs, pathResolver,
+                    (i, progress) => DispatcherQueue.TryEnqueue(() => images[i].UpdateProgress(
+                        progress.Percent, progress.StageText, progress.UsedTranscode)), _batchCts.Token);
+                for (int i = 0; i < images.Length; i++) Complete(images[i], results[i]);
+            }
+            finally
+            {
+                foreach (var image in images) image.DetachActiveCancellation();
+                foreach (var source in tokens) source.Dispose();
+                RefreshSummaryAndControls();
+            }
+        }
+
         try
         {
-            for (int index = 0; index < runnable.Count; index++)
+            bool imagesProcessed = false;
+            foreach (FormatQueueItem item in runnable)
             {
-                FormatQueueItem item = runnable[index];
+                if (item.Category == FormatMediaCategory.Image)
+                {
+                    if (!imagesProcessed) await ConvertImagesAsync();
+                    imagesProcessed = true;
+                    continue;
+                }
                 if (_batchCts.IsCancellationRequested || item.IsCancelRequested)
                 {
-                    item.MarkCancelled();
-                    cancelled++;
-                    MediaTools.Core.Logging.AppLog.Info("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
-                        "已取消", item.SourcePath, null, item.Category, item.SelectedTarget.Id, usedTranscode: false, detail: "批次开始前已取消"));
+                    Complete(item, FormatConvertResult.Canceled());
                     continue;
                 }
 
+                int index = succeeded + failed + cancelled;
                 item.BeginRunning();
                 RefreshSummaryAndControls();
                 shellTask?.Report((double)index / total * 100.0, $"{index + 1}/{total} · {item.FileName}");
-
-                using CancellationTokenSource itemCts = CancellationTokenSource.CreateLinkedTokenSource(_batchCts.Token);
+                using var itemCts = CancellationTokenSource.CreateLinkedTokenSource(_batchCts.Token);
                 item.AttachActiveCancellation(itemCts);
-
-                var request = new FormatConvertRequest(
-                    SourcePath: item.SourcePath,
-                    Category: item.Category,
-                    TargetId: item.SelectedTarget.Id,
-                    OutputDirectory: string.IsNullOrWhiteSpace(_outputDirectory) ? null : _outputDirectory,
-                    FfmpegPath: _resolvedFfmpegPath,
-                    FfprobePath: _resolvedFfprobePath,
-                    StreamInfo: item.StreamInfo);
-
-                var progress = new Progress<FormatConvertProgress>(p =>
+                try
                 {
-                    DispatcherQueue.TryEnqueue(() =>
+                    var progress = new Progress<FormatConvertProgress>(p =>
                     {
+                        if (item.Status != FormatJobStatus.Running) return;
                         item.UpdateProgress(p.Percent, p.StageText, p.UsedTranscode);
                         double overall = ((index + p.Percent / 100.0) / total) * 100.0;
                         shellTask?.Report(overall, $"{index + 1}/{total} · {item.FileName}");
                     });
-                });
-
-                FormatConvertResult result = await _conversionService
-                    .ConvertAsync(request, pathResolver, progress, itemCts.Token)
-                    .ConfigureAwait(true);
-
-                item.DetachActiveCancellation();
-
-                if (result.Cancelled)
-                {
-                    item.MarkCancelled();
-                    cancelled++;
-                    MediaTools.Core.Logging.AppLog.Info("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
-                        "已取消", item.SourcePath, null, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: "用户取消"));
+                    Complete(item, await _conversionService.ConvertAsync(RequestFor(item), pathResolver, progress, itemCts.Token));
                 }
-                else if (result.Success)
-                {
-                    item.MarkCompleted(result.OutputPath, result.SummaryText, result.UsedTranscode);
-                    if (!string.IsNullOrWhiteSpace(result.OutputPath))
-                        batchOutputPaths.Add(result.OutputPath);
-                    succeeded++;
-                    RecordHistoryEntry(item, succeeded: true, result.OutputPath, result.UsedTranscode, result.SummaryText);
-                    MediaTools.Core.Logging.AppLog.Info("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
-                        "转换完成", item.SourcePath, result.OutputPath, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: result.SummaryText));
-                }
-                else
-                {
-                    item.MarkFailed(result.ErrorMessage);
-                    failed++;
-                    RecordHistoryEntry(item, succeeded: false, outputPath: string.Empty, result.UsedTranscode, result.ErrorMessage);
-                    MediaTools.Core.Logging.AppLog.Warn("格式转换", FormatConvertPageSupport.FormatConversionLogEntry(
-                        "转换失败", item.SourcePath, null, item.Category, item.SelectedTarget.Id, result.UsedTranscode, detail: result.ErrorMessage));
-                }
+                finally { item.DetachActiveCancellation(); }
                 RefreshSummaryAndControls();
             }
         }

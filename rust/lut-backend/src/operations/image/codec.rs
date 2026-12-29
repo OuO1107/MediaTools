@@ -138,6 +138,31 @@ fn open_decoder(
     Ok((decoder, frame))
 }
 
+pub fn encoded_dimensions(path: &str) -> Result<(u32, u32), ProcessingError> {
+    // WebP 的 WIC 扩展在精简系统上可选，直接读 FFmpeg 写出的首块尺寸。
+    if path.to_ascii_lowercase().ends_with(".webp") {
+        use std::io::Read;
+        let mut header = [0u8; 30];
+        std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut header))
+            .map_err(|e| e.to_string())?;
+        let word = |offset: usize| u32::from_le_bytes(header[offset..offset + 4].try_into().unwrap());
+        match &header[12..16] {
+            b"VP8L" if header[20] == 0x2f => {
+                let size = word(21);
+                return Ok(((size & 0x3fff) + 1, ((size >> 14) & 0x3fff) + 1));
+            }
+            b"VP8X" => return Ok(((word(24) & 0xffffff) + 1, (word(26) >> 8) + 1)),
+            b"VP8 " => return Ok((word(26) & 0x3fff, (word(26) >> 16) & 0x3fff)),
+            _ => return Err(ProcessingError::Failure("WebP 输出头无效。".into())),
+        }
+    }
+    let _apartment = ComApartment::enter()?;
+    let (_decoder, frame) = open_decoder(&factory()?, path)?;
+    let (mut width, mut height) = (0, 0);
+    unsafe { frame.GetSize(&mut width, &mut height) }.map_err(|e| e.to_string())?;
+    Ok((width, height))
+}
+
 fn convert_frame(
     factory: &IWICImagingFactory,
     frame: &IWICBitmapFrameDecode,

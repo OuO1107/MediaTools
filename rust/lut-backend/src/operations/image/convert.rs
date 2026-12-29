@@ -1,21 +1,16 @@
-//! `image.convert.batch`: still-image format conversion with shared WIC decode
-//! and encoding. WebP targets use the configured FFmpeg binary through a raw
-//! BGRA pipe so alpha, dimensions and pixel order stay native-endian and lossless.
+//! 图片转换。常规 8 位 PNG 共享 WIC 像素处理，其他源保留原 FFmpeg 解码与位深。
 
 use super::codec::{self, EncodeOptions, Image, OutputFormat};
+use crate::media::run_tool_with_input;
 use crate::{Cancellation, ProcessingError, batch_response};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::io::Write;
-use std::os::windows::process::CommandExt;
+use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::{Condvar, Mutex, OnceLock};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 // Keep at most two FFmpeg children alive at once. Large lossless WebP encodes
 // can use several GB each; bounding them keeps a full batch well below the
@@ -127,7 +122,7 @@ fn process_item(item: &Item, cancel: &Cancellation) -> Result<ItemResult, Proces
         other => {
             return Err(ProcessingError::Failure(format!(
                 "不支持的图片目标格式：{other}"
-            )))
+            )));
         }
     };
     if Path::new(&item.output_path).exists() {
@@ -136,11 +131,28 @@ fn process_item(item: &Item, cancel: &Cancellation) -> Result<ItemResult, Proces
             item.output_path
         )));
     }
-    let image = codec::decode(&item.source_path, false, 128_000_000, cancel)?;
-    let outcome = match target.as_str() {
-        "png" => codec::encode(
+    // JPEG 色度上采样在 WIC 与 FFmpeg 间有差异。按输入格式选路，避免把高位深 PNG 压为 8 位。
+    let mut header = [0u8; 29];
+    let mut file = std::fs::File::open(&item.source_path).map_err(|e| e.to_string())?;
+    let plain_png = file.read_exact(&mut header).is_ok()
+        && header.starts_with(b"\x89PNG\r\n\x1a\n")
+        && header[24] == 8
+        && matches!(header[25], 2 | 6);
+    drop(file);
+    let image = if plain_png {
+        Some(codec::decode(
+            &item.source_path,
+            false,
+            128_000_000,
+            cancel,
+        )?)
+    } else {
+        None
+    };
+    let outcome = match (target.as_str(), image.as_ref()) {
+        ("png", Some(image)) => codec::encode(
             &item.output_path,
-            &image,
+            image,
             &EncodeOptions {
                 format: OutputFormat::Png,
                 quality: None,
@@ -150,15 +162,7 @@ fn process_item(item: &Item, cancel: &Cancellation) -> Result<ItemResult, Proces
             },
             cancel,
         ),
-        "jpg" | "webp-lossless" | "webp" => {
-            let ffmpeg = item
-                .ffmpeg_path
-                .as_deref()
-                .filter(|path| !path.trim().is_empty())
-                .unwrap_or("ffmpeg");
-            convert_with_ffmpeg(ffmpeg, &item.output_path, &image, target.as_str(), cancel)
-        }
-        _ => unreachable!(),
+        (_, pixels) => convert_with_ffmpeg(item, pixels, &target, cancel),
     };
     if let Err(error) = outcome {
         codec::cleanup(&item.output_path);
@@ -169,137 +173,90 @@ fn process_item(item: &Item, cancel: &Cancellation) -> Result<ItemResult, Proces
         codec::cleanup(&item.output_path);
         return Err(ProcessingError::Failure("图片转换输出为空。".to_owned()));
     }
+    let (width, height) = match image {
+        Some(image) => (image.width, image.height),
+        None => codec::encoded_dimensions(&item.output_path)?,
+    };
     Ok(ItemResult {
         index: item.index,
-        width: image.width,
-        height: image.height,
+        width,
+        height,
         bytes,
         target_extension: extension.to_owned(),
     })
 }
 
 fn convert_with_ffmpeg(
-    ffmpeg: &str,
-    output_path: &str,
-    image: &Image,
+    item: &Item,
+    image: Option<&Image>,
     target: &str,
     cancel: &Cancellation,
 ) -> Result<(), ProcessingError> {
     cancel.check()?;
-    // WIC hands us straight BGRA pixels. Rawvideo consumes them without an
-    // intermediate PNG/JPEG, keeping alpha and libwebp/mjpeg quality aligned
-    // with the previous FFmpeg pipeline.
-    let pixel_format = if image.premultiplied {
-        return Err(ProcessingError::Failure(
-            "图片编码需要直通 Alpha 像素。".to_owned(),
-        ));
-    } else {
-        "bgra"
-    };
+    let ffmpeg = item
+        .ffmpeg_path
+        .as_deref()
+        .filter(|p| !p.trim().is_empty())
+        .ok_or_else(|| ProcessingError::Failure("未配置 FFmpeg。".into()))?;
     let _slot = acquire_ffmpeg_slot(cancel)?;
-    let mut args: Vec<String> = vec![
-        "-hide_banner".into(),
-        "-nostdin".into(),
-        "-y".into(),
-        "-loglevel".into(),
-        "error".into(),
-        "-f".into(),
-        "rawvideo".into(),
-        "-pixel_format".into(),
-        pixel_format.into(),
-        "-video_size".into(),
-        format!("{}x{}", image.width, image.height),
-        "-i".into(),
-        "pipe:0".into(),
-        "-frames:v".into(),
-        "1".into(),
-        "-update".into(),
-        "1".into(),
-    ];
-    if target == "jpg" {
+    let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-n", "-loglevel", "error"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    if let Some(image) = image {
+        args.extend([
+            "-f".into(),
+            "rawvideo".into(),
+            "-pixel_format".into(),
+            "bgra".into(),
+            "-video_size".into(),
+            format!("{}x{}", image.width, image.height),
+            "-i".into(),
+            "pipe:0".into(),
+        ]);
+    } else {
+        args.extend(["-i".into(), item.source_path.clone()]);
+    }
+    args.extend(["-frames:v".into(), "1".into(), "-update".into(), "1".into()]);
+    if target == "png" {
+        args.extend([
+            "-c:v".into(),
+            "png".into(),
+            "-compression_level".into(),
+            "6".into(),
+        ]);
+    } else if target == "jpg" {
         args.extend(["-q:v".into(), "2".into()]);
     } else {
         args.extend(["-c:v".into(), "libwebp".into()]);
         if target == "webp-lossless" {
-            args.extend(["-lossless".into(), "1".into(), "-compression_level".into(), "4".into()]);
+            args.extend([
+                "-lossless".into(),
+                "1".into(),
+                "-compression_level".into(),
+                "4".into(),
+            ]);
         } else {
             args.extend(["-quality".into(), "90".into()]);
         }
     }
-    args.push(output_path.to_owned());
-
-    let mut command = Command::new(ffmpeg);
-    command
-        .args(&args)
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    if let Some(root) = std::env::var_os("MEDIATOOLS_TEST_ROOT").filter(|s| !s.is_empty()) {
-        command
-            .env_remove("FFREPORT")
-            .env("TEMP", &root)
-            .env("TMP", root);
-    }
-    let mut child = command
-        .spawn()
-        .map_err(|error| ProcessingError::Failure(format!("无法启动 {ffmpeg}：{error}")))?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| ProcessingError::Failure("无法打开 FFmpeg 输入管道。".to_owned()))?;
-    let mut stderr_pipe = child
-        .stderr
-        .take()
-        .ok_or_else(|| ProcessingError::Failure("无法打开 FFmpeg 错误管道。".to_owned()))?;
-    let pixels = image.pixels.clone();
-    let writer = thread::spawn(move || -> Result<(), std::io::Error> {
-        let result = stdin.write_all(&pixels);
-        drop(stdin);
-        result
-    });
-    let reader = thread::spawn(move || {
-        let mut text = Vec::new();
-        use std::io::Read;
-        let _ = stderr_pipe.read_to_end(&mut text);
-        text
-    });
-    let start = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Ok(None) => {}
-            Err(error) => break Err(ProcessingError::Failure(error.to_string())),
-        }
-        if let Err(error) = cancel.check() {
-            break Err(error);
-        }
-        if start.elapsed() >= TOOL_TIMEOUT {
-            break Err(ProcessingError::TimedOut);
-        }
-        thread::sleep(Duration::from_millis(5));
-    };
-    if status.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = writer.join();
-        let _ = reader.join();
-        return Err(status.unwrap_err());
-    }
-    let status = status.unwrap();
-    let _ = writer.join();
-    let stderr = reader.join().unwrap_or_default();
-    if !status.success() {
-        let message = String::from_utf8_lossy(&stderr);
+    args.push(item.output_path.clone());
+    let output = run_tool_with_input(
+        ffmpeg,
+        &args,
+        image.map(|value| value.pixels.as_slice()),
+        TOOL_TIMEOUT,
+        cancel,
+    )?;
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr);
         let concise = message
             .lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
             .last()
             .unwrap_or("图片转换失败。");
-        return Err(ProcessingError::Failure(format!(
-            "图片转换失败：{concise}"
-        )));
+        return Err(ProcessingError::Failure(format!("图片转换失败：{concise}")));
     }
     cancel.check()?;
     Ok(())

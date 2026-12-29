@@ -280,6 +280,11 @@ internal sealed class McpToolExecutor
         var outputDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int succeeded = 0, failed = 0;
 
+        var imageRequests = plan.Where(entry => entry.Category == FormatMediaCategory.Image && entry.Target is not null)
+            .Select(entry => new FormatConvertRequest(entry.Path, entry.Category, entry.Target!.Id,
+                effectiveOutputDir, ffmpegPath, ffprobePath)).ToArray();
+        IReadOnlyList<FormatConvertResult>? imageResults = null;
+        int imageIndex = 0;
         foreach (var entry in plan)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -297,19 +302,20 @@ internal sealed class McpToolExecutor
                 continue;
             }
 
-            var req = new FormatConvertRequest(
-                SourcePath: entry.Path,
-                Category: entry.Category,
-                TargetId: entry.Target.Id,
-                OutputDirectory: effectiveOutputDir,
-                FfmpegPath: ffmpegPath,
-                FfprobePath: ffprobePath);
-
-            FormatConvertResult res = await converter.ConvertAsync(
-                req,
-                pathResolver,
-                progress: null,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            FormatConvertResult res;
+            if (entry.Category == FormatMediaCategory.Image)
+            {
+                imageResults ??= await converter.ConvertImagesBatchAsync(imageRequests, pathResolver,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                res = imageResults[imageIndex++];
+            }
+            else
+            {
+                var req = new FormatConvertRequest(entry.Path, entry.Category, entry.Target.Id,
+                    effectiveOutputDir, ffmpegPath, ffprobePath);
+                res = await converter.ConvertAsync(req, pathResolver, progress: null,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
 
             if (res.Success)
             {
@@ -922,60 +928,19 @@ internal sealed class McpToolExecutor
             return new McpToolCallResult(false, blocked);
         }
 
-        var exportedPaths = new string?[readyQueue.Count];
-        var exportErrors = new string?[readyQueue.Count];
-        using var gate = new SemaphoreSlim(2, 2);
-        async Task ExportOneAsync(int index)
-        {
-            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                WatermarkQueueItem item = readyQueue[index];
-                var processor = new WicWatermarkProcessor();
-                Dictionary<string, string> outputs = await WatermarkOutputPlanner.ExportAsync(
-                    new[] { item },
-                    wmOptions,
-                    (queued, temp, ext, ct) =>
-                    {
-                        string png = WatermarkPresetStore.FilePath(preset, queued.Portrait);
-                        var rect = WatermarkLayoutCalculator.Calculate(queued, preset);
-                        return processor.RenderAsync(queued.SourcePath, png, temp, ext, wmOptions.JpegQuality,
-                            wmOptions.KeepMetadata, preset.Opacity, rect, ct);
-                    },
-                    (_, _) => { },
-                    () => Task.CompletedTask,
-                    cancellationToken,
-                    maxDegreeOfParallelism: 1).ConfigureAwait(false);
-                exportedPaths[index] = outputs.TryGetValue(item.SourcePath, out string? path)
-                    ? path
-                    : outputs.Values.FirstOrDefault();
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception error)
-            {
-                exportErrors[index] = DescribeException(error);
-            }
-            finally
-            {
-                gate.Release();
-            }
-        }
-
-        await Task.WhenAll(Enumerable.Range(0, readyQueue.Count).Select(ExportOneAsync)).ConfigureAwait(false);
+        var processor = new WicWatermarkProcessor();
+        WatermarkBatchExportResult exported = await WatermarkOutputPlanner.ExportBatchAsync(
+            readyQueue, wmOptions, processor.RenderBatchAsync, (_, _) => { },
+            () => Task.CompletedTask, cancellationToken).ConfigureAwait(false);
 
         var outArray = new JsonArray();
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int succeeded = 0;
-        for (int index = 0; index < readyQueue.Count; index++)
+        foreach (WatermarkQueueItem item in readyQueue)
         {
-            WatermarkQueueItem item = readyQueue[index];
-            string? outputPath = exportedPaths[index];
-            if (string.IsNullOrWhiteSpace(outputPath))
+            if (!exported.Outputs.TryGetValue(item.SourcePath, out string? outputPath))
             {
-                failed.Add((item.SourcePath, exportErrors[index] ?? "未生成输出文件。"));
+                failed.Add((item.SourcePath, exported.Failures[item.SourcePath]));
                 continue;
             }
             succeeded++;
