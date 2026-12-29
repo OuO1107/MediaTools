@@ -18,7 +18,7 @@ namespace MediaTools.Modules.Sorter
     internal sealed record OrientationAnalyzeItem(string Path, double DurationSeconds, bool? ExpectedRawSideways,
         int? WidthHint, int? HeightHint);
 
-    internal sealed partial class OrientationContentAnalyzer : IDisposable
+    internal sealed class OrientationContentAnalyzer : IDisposable
     {
         private const int FrameBytes = 3 * 384 * 384;
         private const int MaxInferenceBatch = 8;

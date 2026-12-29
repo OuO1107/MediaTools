@@ -76,7 +76,6 @@
     <Compile Include="Sorter\SorterStateMigration.cs" />
     <Compile Include="Sorter\SortManifestProtocol.cs" />
     <Compile Include="Sorter\OrientationContentAnalyzer.cs" />
-    <Compile Include="Sorter\OrientationContentAnalyzer.Hardware.cs" />
     <Compile Include="Sorter\OrientationResultCache.cs" />
     <Compile Include="Sorter\OrientationFileSafety.cs" />
     <Compile Include="Sorter\OrientationMetadataProbe.cs" />

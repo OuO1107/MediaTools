@@ -436,7 +436,7 @@ public sealed class ParserThumbnailCache : IDisposable
         {
             var imageJobs = new List<LocalThumbnailBackend.LocalImageBatchJob>();
             var videoJobs = new List<LocalThumbnailBackend.LocalVideoBatchJob>();
-            var targets = new Dictionary<int, (string FileName, string FinalPath, string StagedPath, bool IsVideo)>();
+            var targets = new Dictionary<int, (string FileName, string FinalPath, string StagedPath)>();
             for (int index = 0; index < sourcePaths.Count; index++)
             {
                 string? source = sourcePaths[index];
@@ -474,7 +474,7 @@ public sealed class ParserThumbnailCache : IDisposable
                     continue;
                 }
                 string staged = Path.Combine(stageDir, (isImage ? "image-" : "video-") + index + ".png");
-                targets[index] = (fileName, finalPath, staged, isVideo);
+                targets[index] = (fileName, finalPath, staged);
                 if (isImage)
                     imageJobs.Add(new LocalThumbnailBackend.LocalImageBatchJob(fullPath, staged, index));
                 else
@@ -942,9 +942,11 @@ public static class LocalThumbnailBackend
         int workerThreads = response.Payload?.WorkerThreads ?? 0;
         if (response.Payload?.Items is not null)
         {
+            if (response.Payload.Items.Length != jobs.Count) throw new InvalidDataException("图片缩略图批次数量错误。");
             foreach (NativeItem<ImageData> item in response.Payload.Items)
             {
-                int originalIndex = item.Index >= 0 && item.Index < jobs.Count ? jobs[item.Index].Index : item.Index;
+                if (item.Index != outcomeItems.Count) throw new InvalidDataException("图片缩略图批次顺序错误。");
+                int originalIndex = jobs[item.Index].Index;
                 bool ok = item.Ok && item.Data is not null;
                 outcomeItems.Add(new LocalImageBatchOutcomeItem(
                     originalIndex, ok, item.Cancelled, item.TimedOut,
@@ -977,9 +979,11 @@ public static class LocalThumbnailBackend
         var outcomeItems = new List<LocalVideoBatchOutcomeItem>();
         if (response.Payload?.Items is not null)
         {
+            if (response.Payload.Items.Length != jobs.Count) throw new InvalidDataException("视频缩略图批次数量错误。");
             foreach (NativeItem<VideoThumbnailData> item in response.Payload.Items)
             {
-                int originalIndex = item.Index >= 0 && item.Index < jobs.Count ? jobs[item.Index].Index : item.Index;
+                if (item.Index != outcomeItems.Count) throw new InvalidDataException("视频缩略图批次顺序错误。");
+                int originalIndex = jobs[item.Index].Index;
                 bool ok = item.Ok && item.Data is not null;
                 outcomeItems.Add(new LocalVideoBatchOutcomeItem(
                     originalIndex, ok, item.Cancelled, item.TimedOut,
