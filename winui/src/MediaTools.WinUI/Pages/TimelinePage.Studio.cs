@@ -838,13 +838,6 @@ public sealed partial class TimelinePage
             OutputPreviewText.Text = next;
     }
 
-    internal void ScrubForTest(double percent)
-    {
-        _scrubbing = true;
-        _scrubPercent = Math.Clamp(percent, 0, 100);
-        RefreshScrubPreviewText();
-        DrawPlayhead();
-    }
 
     internal async Task<string> RunPerfProbeAsync(FrameworkElement root)
     {

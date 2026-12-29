@@ -41,7 +41,6 @@ public static class LutDropClassifier
         return LutDropKind.Unsupported;
     }
 
-    public static bool IsMedia(string? path) => Classify(path) is LutDropKind.Image or LutDropKind.Video;
     public static bool IsVideo(string? path) => Classify(path) == LutDropKind.Video;
 
     /// <summary>一次拖入多个文件时的分派：取第一个 .cube + 第一个视频/图片，其余计数不报错。</summary>

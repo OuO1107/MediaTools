@@ -96,11 +96,6 @@ namespace MediaTools.WinUI.Pages
             return counts;
         }
 
-        public static MediaOrientation VisualCategory(MediaFile file) => file.CategorySlot switch
-        {
-            0 => MediaOrientation.Horizontal, 1 => MediaOrientation.Vertical, 2 => MediaOrientation.Square,
-            3 => MediaOrientation.Image, _ => MediaOrientation.Review
-        };
 
         public static string DescribeResult(SortResult result)
         {

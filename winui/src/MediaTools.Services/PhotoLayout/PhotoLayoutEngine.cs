@@ -114,29 +114,6 @@ public static class PhotoLayoutEngine
         return best.HasValue;
     }
 
-    public static bool TryFindGroupSnap(IReadOnlyCollection<PhotoLayoutPhoto> movingGroup,
-        IEnumerable<PhotoLayoutPhoto> source, double threshold, out (double DeltaX, double DeltaY) delta)
-    {
-        HashSet<Guid> movingIds = movingGroup.Select(photo => photo.Id).ToHashSet();
-        PhotoLayoutSnap? best = null;
-        PhotoLayoutPhoto? bestPhoto = null;
-        foreach (PhotoLayoutPhoto member in movingGroup)
-        {
-            if (!TryFindSnap(member, source.Where(photo => !movingIds.Contains(photo.Id)), threshold, out PhotoLayoutSnap candidate)) continue;
-            if (best is null || candidate.Distance < best.Value.Distance)
-            {
-                best = candidate;
-                bestPhoto = member;
-            }
-        }
-        if (best is null || bestPhoto is null)
-        {
-            delta = default;
-            return false;
-        }
-        delta = (best.Value.X - bestPhoto.X, best.Value.Y - bestPhoto.Y);
-        return true;
-    }
 
     public static bool TryFindInsertion(IEnumerable<PhotoLayoutPhoto> source, double dropX, double dropY,
         double threshold, double targetWidth, double targetHeight, out PhotoLayoutInsertion insertion)

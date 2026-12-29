@@ -33,8 +33,6 @@
 
   <ItemGroup>
     <!-- 引用真实业务程序集：要测的是 SorterService / ToolLocator / AppLog 的真实开销 -->
-    <ProjectReference Include="..\..\src\MediaTools.Core\MediaTools.Core.csproj" />
-    <ProjectReference Include="..\..\src\MediaTools.Modules\MediaTools.Modules.csproj" />
   </ItemGroup>
 
 </Project>

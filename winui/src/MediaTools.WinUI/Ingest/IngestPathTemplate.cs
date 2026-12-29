@@ -18,8 +18,6 @@ namespace MediaTools.WinUI.Ingest
         internal static string NormalizeTemplate(string? template)
             => string.IsNullOrWhiteSpace(template) ? DefaultTemplate : template!.Trim();
 
-        internal static bool ContainsProjectVariable(string? template)
-            => NormalizeTemplate(template).Contains("{项目}", StringComparison.Ordinal);
 
         internal static string Resolve(string root, string? template, DateTimeOffset now, string? project = null)
         {

@@ -43,8 +43,6 @@
   <ItemGroup>
     <!-- Core：Fluent 适配层（LookupStyle / Button / SegmentedListBox / Toast / Icon）。
          App：ThemeLoader.Attach（主题字典挂载）+ Themes/*.xaml 的 BAML 资源。 -->
-    <ProjectReference Include="..\..\src\MediaTools.Core\MediaTools.Core.csproj" />
-    <ProjectReference Include="..\..\src\MediaTools.App\MediaTools.App.csproj" />
   </ItemGroup>
 
 </Project>

@@ -9,6 +9,5 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\MediaTools.Modules\MediaTools.Modules.csproj" />
   </ItemGroup>
 </Project>

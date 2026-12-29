@@ -118,11 +118,6 @@ namespace MediaTools.Core.Logging
             Write("ERROR", module, message + Environment.NewLine + FormatException(ex));
         }
 
-        public static void Fatal(string module, string message, Exception ex = null)
-        {
-            string payload = ex == null ? message : message + Environment.NewLine + FormatException(ex);
-            Write("FATAL", module, payload, flushImmediately: true, flushToDisk: true);
-        }
 
         public static void Flush()
         {

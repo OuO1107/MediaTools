@@ -448,13 +448,3 @@ namespace UiSmokeTest
     }
 }
 
-/// <summary>string.Repeat 的小工具（net10 有 string.Create，但这里保持直白）。</summary>
-internal static class StringRepeatExt
-{
-    public static string Repeat(this string value, int count)
-    {
-        string result = string.Empty;
-        for (int i = 0; i < count; i++) result += value;
-        return result;
-    }
-}

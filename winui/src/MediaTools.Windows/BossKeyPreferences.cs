@@ -201,7 +201,6 @@ namespace MediaTools.Windows.BossKey
         }
 
         public void Save(BossKeyChord chord) => Save(chord, _bindings, Options, _presets, SelectedPresetId);
-        public void SaveConfiguration(BossKeyBinding[] bindings, BossKeyOptions options) => Save(Saved, bindings, options, _presets, SelectedPresetId);
         public void SaveSceneConfiguration(BossKeyBinding[] bindings, BossKeyOptions options, BossKeyPreset[] presets, string selectedPresetId) =>
             Save(Saved, bindings, options, presets, selectedPresetId);
 

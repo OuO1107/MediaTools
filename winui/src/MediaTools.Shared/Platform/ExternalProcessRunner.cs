@@ -153,50 +153,6 @@ namespace MediaTools.Core.Platform
             return result;
         }
 
-        /// <summary>流式运行：每收到一行就回调，用于进度条与日志。</summary>
-        public static RunningProcess RunStreaming(
-            string fileName,
-            string arguments,
-            string workingDirectory,
-            Action<string> onStdout,
-            Action<string> onStderr,
-            string standardInput = null)
-        {
-            ProcessStartInfo psi = CreateStartInfo(fileName, arguments, workingDirectory);
-            if (standardInput != null)
-            {
-                psi.RedirectStandardInput = true;
-                psi.StandardInputEncoding = new UTF8Encoding(false);
-            }
-            Process process = Process.Start(psi);
-            RunningProcess wrapper = new RunningProcess(process);
-
-            process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
-            {
-                if (e.Data != null && onStdout != null) onStdout(e.Data);
-            };
-            process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
-            {
-                if (e.Data != null && onStderr != null) onStderr(e.Data);
-            };
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            if (standardInput != null)
-            {
-                try
-                {
-                    process.StandardInput.Write(standardInput);
-                    process.StandardInput.Close();
-                }
-                catch
-                {
-                    KillTree(process);
-                    process.WaitForExit();
-                    throw;
-                }
-            }
-            return wrapper;
-        }
 
         private static ProcessStartInfo CreateStartInfo(string fileName, string arguments, string workingDirectory)
         {

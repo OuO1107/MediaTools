@@ -103,16 +103,6 @@ public sealed class OnnxOrientationClassifier : IDisposable
     public int DirectMlDeviceId { get; private set; }
     public string AdapterName { get; private set; } = "CPU";
 
-    public static bool TryEnsureFrameworkRuntime(out string? path)
-    {
-        path = null;
-#if !MEDIATOOLS_BUNDLED_MEDIA
-        try { path = EnsureFrameworkRuntime(); return true; }
-        catch { return false; }
-#else
-        return true;
-#endif
-    }
 
     /// <summary>只查运行库文件位置，不 NativeLibrary.Load；供设置页 GPU 探测避免常驻推理内存。</summary>
     public static bool TryFindFrameworkRuntimeFile(out string? path)

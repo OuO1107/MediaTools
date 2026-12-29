@@ -172,59 +172,6 @@ namespace MediaTools.Modules.Sorter
         public void CopyFile(string source, string target) { Apply("Copy", source, target); }
         public void MoveOriginal(string source, string target) { Apply("Archive", source, target); }
 
-        public void CopyTransformedFile(string source, string target, Action<string, string> transform)
-        {
-            RequireWriter();
-            if (_faulted || _manifest.State != "Running")
-                throw new SortManifestException("本批次已停止，不能继续文件动作。", ManifestPath);
-            string stagedSource = Path.Combine(Path.GetDirectoryName(ManifestPath)!, "source-" + Guid.NewGuid().ToString("N") + ".mp4");
-            string stagedTarget = Path.Combine(Path.GetDirectoryName(ManifestPath)!, "fixed-" + Guid.NewGuid().ToString("N") + ".mp4");
-            try
-            {
-                source = SortManifestStore.CheckPath(_manifest.Root, source);
-                target = SortManifestStore.CheckPath(_manifest.Root, target);
-                SortManifestStore.RequireAbsent(target);
-                using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
-                var original = new SortFileIdentity(input.Length, Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant());
-                input.Position = 0;
-                using (var staging = new FileStream(stagedSource, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    input.CopyTo(staging);
-                transform(stagedSource, stagedTarget);
-                SortFileIdentity corrected = SortManifestStore.ReadIdentity(stagedTarget);
-                _manifest.SchemaVersion = SortManifestStore.CurrentSchemaVersion;
-                var entry = new SortManifestEntry
-                {
-                    Id = _manifest.Entries.Count + 1, Kind = "Copy", Source = source, Target = target,
-                    Sha256 = corrected.Sha256, Length = corrected.Length,
-                    SourceSha256 = original.Sha256, SourceLength = original.Length, State = "Pending", UndoState = "None"
-                };
-                CheckTopology(entry.Source, entry.Target);
-                _manifest.Entries.Add(entry);
-                Record(entry, "Begin");
-                SortManifestStore.RequireSourceIdentity(source, entry);
-                SortManifestStore.RequireAbsent(target);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                // 建父目录之后再校验一次：防止建目录过程中出现重解析点。
-                SortManifestStore.CheckPath(_manifest.Root, target);
-                // 暂存区在应用数据目录、目标在素材盘时是跨卷；File.Move 会直接失败，
-                // 因此统一用“不覆盖复制 + finally 删暂存”，语义与 Move 相同且跨卷可用。
-                File.Copy(stagedTarget, target, false);
-                SortManifestStore.RequireIdentity(target, entry);
-                SortManifestStore.RequireSourceIdentity(source, entry);
-                entry.State = "Applied";
-                Record(entry, "Applied");
-            }
-            catch (Exception error)
-            {
-                _faulted = true;
-                throw new SortManifestException("修正副本或记录写入失败，已中断：" + error.Message, ManifestPath, error);
-            }
-            finally
-            {
-                if (File.Exists(stagedSource)) File.Delete(stagedSource);
-                if (File.Exists(stagedTarget)) File.Delete(stagedTarget);
-            }
-        }
 
         private void Apply(string kind, string source, string target)
         {

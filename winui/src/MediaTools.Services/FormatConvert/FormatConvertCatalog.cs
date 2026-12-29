@@ -261,14 +261,6 @@ public static class FormatConvertCatalog
         };
     }
 
-    public static string CategoryDisplayName(FormatMediaCategory category) => category switch
-    {
-        FormatMediaCategory.Audio => "音频",
-        FormatMediaCategory.Video => "视频",
-        FormatMediaCategory.Image => "图片",
-        FormatMediaCategory.EncryptedMusic => "加密音乐",
-        _ => "其他"
-    };
 
     /// <summary>收集拖入的文件与文件夹中的所有受支持文件（递归扫描目录，自动去重）。</summary>
     public static List<string> ExpandSupportedPaths(IEnumerable<string> inputPaths)

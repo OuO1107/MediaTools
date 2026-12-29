@@ -679,14 +679,6 @@ namespace MediaTools.Installer
             }
         }
 
-        private static string Sha256Hex(byte[] bytes)
-        {
-            using (SHA256 sha = SHA256.Create())
-            {
-                byte[] hash = sha.ComputeHash(bytes);
-                return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
-            }
-        }
 
         private static string HashFileRead(string path)
         {
@@ -1864,18 +1856,6 @@ namespace MediaTools.Installer
             }
         }
 
-        private static void RecordRelativeDirs(string installDir, string directory, HashSet<string> relativeDirs)
-        {
-            string root = Path.GetFullPath(installDir).TrimEnd(Path.DirectorySeparatorChar);
-            string cursor = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar);
-            while (cursor.Length > root.Length && cursor.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            {
-                relativeDirs.Add(cursor.Substring(root.Length + 1));
-                cursor = Path.GetDirectoryName(cursor);
-                if (cursor == null) break;
-                cursor = cursor.TrimEnd(Path.DirectorySeparatorChar);
-            }
-        }
 
         private static string ReadEmbeddedText(string resourceName)
         {

@@ -79,14 +79,6 @@ namespace MediaTools.Modules.Sorter.Probing
             }
         }
 
-        /// <summary>该扩展名是否能被本类解析（供上层决定是否值得先试进程内探测）。</summary>
-        public static bool CanProbe(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return false;
-            string ext = Path.GetExtension(path).ToLowerInvariant();
-            return ext == ".mp4" || ext == ".mov" || ext == ".m4v" || ext == ".3gp"
-                || ext == ".mkv" || ext == ".webm" || ext == ".avi";
-        }
 
         // ============================================================ ISO BMFF
 
