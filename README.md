@@ -78,7 +78,7 @@
 
 ## 从源码构建
 
-需要 Windows x64、.NET 10 SDK 与 Windows App SDK 构建工具：
+需要 Windows x64、.NET 10 SDK、PowerShell 7、Windows App SDK 构建工具、Rust stable `x86_64-pc-windows-msvc` 工具链、Visual Studio Build Tools 2022 x64 C++ 链接器与 Windows SDK：
 
 ```powershell
 # 构建解决方案
@@ -106,6 +106,10 @@ MediaTools 的实现离不开以下优秀的开源项目与工具，在此向所
 
 | 项目 | 作者 / 组织 | 协议 | 用途说明 |
 | --- | --- | --- | --- |
+| [Rust](https://www.rust-lang.org/) | Rust Project | MIT / Apache-2.0 | LUT 图像后端引擎的稳定版 MSVC x64 工具链 |
+| [Rayon](https://github.com/rayon-rs/rayon) | rayon-rs | MIT / Apache-2.0 | LUT 图像解码、像素处理与 PNG 编码的多核并行 |
+| [serde / serde_json](https://github.com/serde-rs/serde) | serde-rs | MIT / Apache-2.0 | C# 与 Rust 统一后端接口的版本化 JSON 调度 |
+| [windows-rs](https://github.com/microsoft/windows-rs) | Microsoft | MIT / Apache-2.0 | Rust 后端调用 Windows Imaging Component 编解码接口 |
 | [parse-video](https://github.com/wujunwei928/parse-video) | wujunwei928 | MIT | 内置本地多平台媒体解析引擎（媒体解析页 `parse-video` 源） |
 | [mpv](https://github.com/mpv-player/mpv) & [mpv-winbuild](https://github.com/zhongfly/mpv-winbuild) | mpv-player / zhongfly | LGPL-2.1+ / MIT | 分离 LUT 实时视频预览使用的 libmpv（zhongfly LGPL 构建包） |
 | [FFmpeg](https://ffmpeg.org/) & [codexffmpeg](https://github.com/GyanD/codexffmpeg) | FFmpeg / GyanD | GPL / LGPL | 音视频格式转换、抽帧与元数据/时间码探测（FFmpeg / ffprobe） |

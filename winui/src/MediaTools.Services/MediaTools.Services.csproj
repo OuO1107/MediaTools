@@ -46,6 +46,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LutSplitReworkSelfTest" />
+    <InternalsVisibleTo Include="LutRustBackendSelfTest" />
     <InternalsVisibleTo Include="TimelineReworkSelfTest" />
     <InternalsVisibleTo Include="StudioOverhaulSelfTest" />
     <InternalsVisibleTo Include="FormatConvertSelfTest" />
@@ -109,7 +110,13 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Lut\LutSplitService.cs" />
+    <Compile Include="Lut\RustBackendClient.cs" />
+    <Content Include="..\..\..\rust\lut-backend\target\x86_64-pc-windows-msvc\release\rust_lut_backend.dll" Link="rust_lut_backend.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="BuildRustLutBackend" BeforeTargets="GetCopyToOutputDirectoryItems;PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Message Importance="High" Text="Building Rust LUT backend for x86_64-pc-windows-msvc..." />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)..\..\.." Command="pwsh -NoProfile -NonInteractive -File &quot;$(MSBuildThisFileDirectory)..\..\..\tools\build_rust_backend.ps1&quot; -ManifestPath &quot;$(MSBuildThisFileDirectory)..\..\..\rust\lut-backend\Cargo.toml&quot;" />
+  </Target>
   <ItemGroup>
     <Compile Include="PhotoLayout\PhotoLayoutStateStore.cs" />
     <Compile Include="PhotoLayout\PhotoLayoutWorkspace.cs" />

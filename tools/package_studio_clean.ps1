@@ -262,6 +262,9 @@ foreach ($runtime in @('coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'Microsof
 if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.exe'))) {
     $problems.Add('出包缺少 MediaTools.WinUI.exe')
 }
+if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'rust_lut_backend.dll'))) {
+    $problems.Add('出包缺少 rust_lut_backend.dll（LUT 图像处理后端缺失）')
+}
 if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory 'MediaTools.WinUI.pri'))) {
     $problems.Add('出包缺少 MediaTools.WinUI.pri（WinUI 资源索引，缺了程序启动即崩）')
 }
@@ -287,7 +290,7 @@ if ($problems.Count -gt 0) {
     foreach ($problem in $problems) { Write-Host "     - $problem" -ForegroundColor Red }
     throw "出包中止：成品复核不通过（$($problems.Count) 项）。"
 }
-Write-Ok '成品复核通过：5 个 FFmpeg DLL / 模型 / 老板键 / 图标 / 主程序 齐备'
+Write-Ok '成品复核通过：Rust LUT 后端 / 5 个 FFmpeg DLL / 模型 / 老板键 / 图标 / 主程序 齐备'
 
 # ---------------------------------------------------------------- 5. 清单与报告
 Write-Step '5/5 生成 SHA256SUMS.txt 与 build-report.txt'
@@ -314,7 +317,7 @@ $report += ("ffmpeg-shared：{0} 个 DLL，{1:N0} B（{2:N1} MiB）" -f $shipped
 $report += '最小必需运行库：' + ($ffmpegDlls -join '、')
 $report += '已剔除：avfilter-11.dll（94,231,040 B）、avdevice-62.dll（6,109,184 B），净省 100,340,224 B（95.7 MiB）'
 $report += '主程序自带 .NET、Windows App SDK。方向整理可使用随包库。视频 LUT 抽帧需要 FFmpeg，相机时间码读取需要 ffprobe，加密草稿需要兼容的剪映组件。'
-$report += '自包含核对：主程序 coreclr/hostfxr/hostpolicy/Microsoft.UI.Xaml/Microsoft.WindowsAppRuntime 与 bosskey-agent\coreclr 均在包内。'
+$report += '自包含核对：主程序 coreclr/hostfxr/hostpolicy/Microsoft.UI.Xaml/Microsoft.WindowsAppRuntime、rust_lut_backend.dll 与 bosskey-agent\coreclr 均在包内。'
 $report += '整理记录位置：%LOCALAPPDATA%\MediaTools\sorter-state\<rootKey>\{batches,reports,locations}'
 $report += '素材盘内部夹：0 个（不再生成 _orientation_sort_batches / _orientation_sort_reports / _extension_sort_results）'
 $report += ''

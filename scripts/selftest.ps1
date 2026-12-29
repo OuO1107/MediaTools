@@ -7,7 +7,7 @@ $runRoot = Join-Path $root ("evidence/st-" + (Get-Date -Format "MMddHHmmss") + "
 New-Item -ItemType Directory -Path $runRoot | Out-Null
 
 $tests = [ordered]@{
-  lut = @("LutResamplerSelfTest", "LutSplitReworkSelfTest")
+  lut = @("LutResamplerSelfTest", "LutSplitReworkSelfTest", "LutRustBackendSelfTest")
   layout = @("PhotoLayoutEngineSelfTest", "PhotoLayoutExportSelfTest", "PhotoLayoutModuleSelfTest")
   misc = @("AssetParserSelfTest", "CoverPersistenceSelfTest", "FormatConvertSelfTest", "McpSelfTest", "TimelineReworkSelfTest", "UpdateServiceSelfTest", "WatermarkLogicSelfTest", "WatermarkWicSelfTest", "BugBatchABackendSelfTest")
   shell = @("StudioOverhaulSelfTest", "Stage5BossKeySelfTestRunner/Logic", "Stage5BossKeySelfTestRunner/Controller", "StudioShellSelfTestRunner/StudioShellSelfTest")
@@ -64,6 +64,7 @@ try {
         if (!$ffmpeg) { throw "LutSplitReworkSelfTest 需要 FFmpeg；请设置 MEDIATOOLS_TEST_FFMPEG 或把 ffmpeg.exe 放入 PATH。" }
         Invoke-Dotnet $test $test @($root, (New-CasePath "ls"), $ffmpeg)
       }
+      "LutRustBackendSelfTest" { Invoke-Dotnet $test $test @($root, (New-CasePath "lrb")) }
       "PhotoLayoutEngineSelfTest" { Invoke-Dotnet $test $test @() }
       "PhotoLayoutExportSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "le")) }
       "PhotoLayoutModuleSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "lm")) }

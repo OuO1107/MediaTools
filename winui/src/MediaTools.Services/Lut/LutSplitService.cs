@@ -5,9 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using MediaTools.Services.Lut;
 using MediaTools.Services.Ingest;
@@ -74,6 +72,11 @@ namespace MediaTools.Modules.Lut
                 if (isCancelled?.Invoke() == true) throw new OperationCanceledException("已取消 LUT 处理。");
                 if (timer.Elapsed > TimeSpan.FromMinutes(5)) throw new TimeoutException("LUT 处理超过 5 分钟，已停止处理。");
             }
+            int GetCancellationStatus()
+            {
+                if (isCancelled?.Invoke() == true) return 1;
+                return timer.Elapsed > TimeSpan.FromMinutes(5) ? 2 : 0;
+            }
             void Report(int percent, string message)
             {
                 Log(message);
@@ -135,17 +138,13 @@ namespace MediaTools.Modules.Lut
                 int exportSize = request.Action == "export" ? (effectiveOptions.TargetSize ?? loaded.Size) : loaded.Size;
                 int width = 0;
                 int height = 0;
+                CubeLut? mappedPreview = null;
                 if (request.Action != "inspect")
                 {
-                    RgbImage? image = null;
-                    RgbImage? preview = null;
                     if (request.Action == "preview")
                     {
                         Report(20, "读取静态参考图片…");
-                        image = LoadPreviewImage(sources[1], Check);
-                        preview = ApplyLut(image, loaded.ToCubeLut(), request, Check);
-                        width = image.Width;
-                        height = image.Height;
+                        mappedPreview = MapCube(loaded.ToCubeLut(), request, Check);
                     }
                     Check();
                     string parent = Path.GetDirectoryName(outputs[0])!;
@@ -165,10 +164,14 @@ namespace MediaTools.Modules.Lut
                         owned.Add(path, IngestFileIdentity.Read(file.SafeFileHandle));
                         staged.Add(path);
                     }
-                    if (image is not null && preview is not null)
+                    if (mappedPreview is not null)
                     {
-                        SavePng(staged[0], image, Check);
-                        SavePng(staged[1], preview, Check);
+                        LutPreviewBackendBatchResult rendered = RustBackendClient.ProcessLutPreviewBatch(
+                            mappedPreview,
+                            new[] { new LutPreviewBackendItem(0, sources[1], staged[0], staged[1]) },
+                            GetCancellationStatus);
+                        width = rendered.Items[0].Width;
+                        height = rendered.Items[0].Height;
                         Report(85, "静态预览已生成");
                     }
                     else
@@ -307,401 +310,6 @@ namespace MediaTools.Modules.Lut
             if (!verification.Passed)
                 throw new InvalidDataException("导出 LUT 校验未通过：" + verification.FormatSummary());
             return verification;
-        }
-
-        private sealed record RgbImage(int Width, int Height, byte[] Pixels);
-        private sealed record FilterWeights(int Start, int[] Coefficients);
-
-        private static RgbImage ApplyLut(RgbImage image, CubeLut cube, LutSplitRequest request, Action checkCancelled)
-        {
-            var mapped = MapCube(cube, request, checkCancelled);
-            var output = new byte[image.Pixels.Length];
-            for (int row = 0; row < image.Height; row++)
-            {
-                checkCancelled();
-                for (int column = 0; column < image.Width; column++)
-                {
-                    int offset = (row * image.Width + column) * 3;
-                    var input = new Vector3(image.Pixels[offset], image.Pixels[offset + 1], image.Pixels[offset + 2]) / 255f;
-                    Vector3 transformed = GpuLutPreviewEngine.Sample(mapped, input) * 255f;
-                    output[offset] = (byte)MathF.Round(transformed.X);
-                    output[offset + 1] = (byte)MathF.Round(transformed.Y);
-                    output[offset + 2] = (byte)MathF.Round(transformed.Z);
-                }
-            }
-            return new RgbImage(image.Width, image.Height, output);
-        }
-
-        private static RgbImage LoadPreviewImage(string path, Action checkCancelled)
-        {
-            RgbImage image = WicImages.Decode(path, checkCancelled);
-            const int maximum = 900;
-            if (image.Width <= maximum && image.Height <= maximum) return image;
-            double aspect = image.Width / (double)image.Height;
-            int width = maximum;
-            int height = maximum;
-            if (aspect <= 1)
-            {
-                double target = maximum * aspect;
-                int floor = (int)Math.Floor(target);
-                int ceiling = (int)Math.Ceiling(target);
-                width = Math.Max(1, Math.Abs(aspect - floor / (double)maximum) <= Math.Abs(aspect - ceiling / (double)maximum) ? floor : ceiling);
-            }
-            else
-            {
-                double target = maximum / aspect;
-                int floor = (int)Math.Floor(target);
-                int ceiling = (int)Math.Ceiling(target);
-                double floorError = floor == 0 ? 0 : Math.Abs(aspect - maximum / (double)floor);
-                double ceilingError = Math.Abs(aspect - maximum / (double)ceiling);
-                height = Math.Max(1, floorError <= ceilingError ? floor : ceiling);
-            }
-            int horizontalFactor = Math.Max(1, (int)(image.Width / (double)width / 2));
-            int verticalFactor = Math.Max(1, (int)(image.Height / (double)height / 2));
-            double sourceWidth = image.Width;
-            double sourceHeight = image.Height;
-            if (horizontalFactor > 1 || verticalFactor > 1)
-            {
-                image = Reduce(image, horizontalFactor, verticalFactor, checkCancelled);
-                sourceWidth /= horizontalFactor;
-                sourceHeight /= verticalFactor;
-            }
-            return ResizeLanczos(image, width, height, sourceWidth, sourceHeight, checkCancelled);
-        }
-
-        private static RgbImage Reduce(RgbImage image, int horizontalFactor, int verticalFactor, Action checkCancelled)
-        {
-            int width = (image.Width + horizontalFactor - 1) / horizontalFactor;
-            int height = (image.Height + verticalFactor - 1) / verticalFactor;
-            var output = new byte[checked(width * height * 3)];
-            for (int row = 0; row < height; row++)
-            {
-                checkCancelled();
-                int sourceTop = row * verticalFactor;
-                int rows = Math.Min(verticalFactor, image.Height - sourceTop);
-                for (int column = 0; column < width; column++)
-                {
-                    int sourceLeft = column * horizontalFactor;
-                    int columns = Math.Min(horizontalFactor, image.Width - sourceLeft);
-                    int area = checked(rows * columns);
-                    bool complete = rows == verticalFactor && columns == horizontalFactor;
-                    bool shift = complete && ((horizontalFactor == 1 && verticalFactor == 2)
-                        || (horizontalFactor == 2 && verticalFactor == 1)
-                        || (horizontalFactor == verticalFactor && (horizontalFactor == 2 || horizontalFactor == 4)));
-                    uint multiplier = (uint)(4294967296f / (area * 256f));
-                    for (int channel = 0; channel < 3; channel++)
-                    {
-                        uint sum = (uint)(area / 2);
-                        for (int sourceRow = sourceTop; sourceRow < sourceTop + rows; sourceRow++)
-                        {
-                            if ((sourceRow & 63) == 0) checkCancelled();
-                            int offset = (sourceRow * image.Width + sourceLeft) * 3 + channel;
-                            for (int sourceColumn = 0; sourceColumn < columns; sourceColumn++) sum += image.Pixels[offset + sourceColumn * 3];
-                        }
-                        output[(row * width + column) * 3 + channel] = (byte)(shift ? sum / (uint)area : unchecked(sum * multiplier) >> 24);
-                    }
-                }
-            }
-            return new RgbImage(width, height, output);
-        }
-
-        private static RgbImage ResizeLanczos(RgbImage image, int width, int height, double sourceWidth, double sourceHeight, Action checkCancelled)
-        {
-            if (image.Width != width || sourceWidth != width)
-            {
-                FilterWeights[] filters = BuildFilters(image.Width, sourceWidth, width);
-                var horizontal = new byte[checked(width * image.Height * 3)];
-                for (int row = 0; row < image.Height; row++)
-                {
-                    checkCancelled();
-                    for (int column = 0; column < width; column++)
-                    {
-                        FilterWeights filter = filters[column];
-                        for (int channel = 0; channel < 3; channel++)
-                        {
-                            int sum = 1 << 21;
-                            int offset = (row * image.Width + filter.Start) * 3 + channel;
-                            for (int index = 0; index < filter.Coefficients.Length; index++)
-                                sum += image.Pixels[offset + index * 3] * filter.Coefficients[index];
-                            horizontal[(row * width + column) * 3 + channel] = (byte)Math.Clamp(sum >> 22, 0, 255);
-                        }
-                    }
-                }
-                image = new RgbImage(width, image.Height, horizontal);
-            }
-            if (image.Height == height && sourceHeight == height) return image;
-            FilterWeights[] verticalFilters = BuildFilters(image.Height, sourceHeight, height);
-            var output = new byte[checked(width * height * 3)];
-            for (int row = 0; row < height; row++)
-            {
-                checkCancelled();
-                FilterWeights filter = verticalFilters[row];
-                for (int column = 0; column < width; column++)
-                {
-                    for (int channel = 0; channel < 3; channel++)
-                    {
-                        int sum = 1 << 21;
-                        for (int index = 0; index < filter.Coefficients.Length; index++)
-                            sum += image.Pixels[((filter.Start + index) * width + column) * 3 + channel] * filter.Coefficients[index];
-                        output[(row * width + column) * 3 + channel] = (byte)Math.Clamp(sum >> 22, 0, 255);
-                    }
-                }
-            }
-            return new RgbImage(width, height, output);
-        }
-
-        private static FilterWeights[] BuildFilters(int inputSize, double extent, int outputSize)
-        {
-            var filters = new FilterWeights[outputSize];
-            double scale = (float)extent / (double)outputSize;
-            double filterScale = Math.Max(1, scale);
-            double support = 3 * filterScale;
-            for (int index = 0; index < outputSize; index++)
-            {
-                double center = (index + 0.5) * scale;
-                int start = Math.Max(0, (int)(center - support + 0.5));
-                int end = Math.Min(inputSize, (int)(center + support + 0.5));
-                var weights = new double[end - start];
-                double total = 0;
-                for (int position = 0; position < weights.Length; position++)
-                {
-                    double coordinate = (position + start - center + 0.5) / filterScale;
-                    double weight = coordinate >= -3 && coordinate < 3 ? Sinc(coordinate) * Sinc(coordinate / 3) : 0;
-                    weights[position] = weight;
-                    total += weight;
-                }
-                var coefficients = new int[weights.Length];
-                for (int position = 0; position < weights.Length; position++)
-                {
-                    double weight = total == 0 ? weights[position] : weights[position] / total;
-                    coefficients[position] = (int)(weight * (1 << 22) + (weight < 0 ? -0.5 : 0.5));
-                }
-                filters[index] = new FilterWeights(start, coefficients);
-            }
-            return filters;
-        }
-
-        private static double Sinc(double value) => value == 0 ? 1 : Math.Sin(value * Math.PI) / (value * Math.PI);
-
-        private static void SavePng(string path, RgbImage image, Action checkCancelled) => WicImages.EncodePng(path, image, checkCancelled);
-
-        private static class WicImages
-        {
-            private static readonly Guid FactoryClass = new Guid("cacaf262-9370-4615-a13b-9f5539da4c0a");
-            private static readonly Guid PngFormat = new Guid("1b7cfaf4-713f-473c-bbcd-6137425faeaf");
-            private static readonly Guid RgbFormat = new Guid("6fddc324-4e03-4bfe-b185-3d77768dc90d");
-            private static readonly Guid BgrFormat = new Guid("6fddc324-4e03-4bfe-b185-3d77768dc90c");
-
-            public static RgbImage Decode(string path, Action checkCancelled)
-            {
-                using var apartment = new ComApartment();
-                IWicFactory? factory = null;
-                IWicDecoder? decoder = null;
-                IWicSource? frame = null;
-                IWicSource? converted = null;
-                try
-                {
-                    checkCancelled();
-                    factory = CreateFactory();
-                    factory.CreateDecoderFromFilename(path, IntPtr.Zero, 0x80000000, 0, out decoder);
-                    decoder.GetFrame(0, out frame);
-                    Guid pixelFormat = RgbFormat;
-                    Marshal.ThrowExceptionForHR(WICConvertBitmapSource(ref pixelFormat, frame, out converted));
-                    converted.GetSize(out uint nativeWidth, out uint nativeHeight);
-                    int width = checked((int)nativeWidth);
-                    int height = checked((int)nativeHeight);
-                    if (width == 0 || height == 0) throw new InvalidDataException("参考图片尺寸无效。");
-                    int stride = checked(width * 3);
-                    var pixels = new byte[checked(stride * height)];
-                    int rowsPerBlock = Math.Min(height, Math.Max(1, 1048576 / stride));
-                    var block = new byte[checked(stride * rowsPerBlock)];
-                    for (int row = 0; row < height; row += rowsPerBlock)
-                    {
-                        checkCancelled();
-                        int rows = Math.Min(rowsPerBlock, height - row);
-                        var rectangle = new WicRect { Width = width, Height = rows, Top = row };
-                        converted.CopyPixels(ref rectangle, (uint)stride, (uint)(stride * rows), block);
-                        Buffer.BlockCopy(block, 0, pixels, row * stride, stride * rows);
-                    }
-                    return new RgbImage(width, height, pixels);
-                }
-                catch (COMException error)
-                {
-                    throw new IOException("Windows 图片解码失败，请检查图片或系统格式支持（错误 0x"
-                        + error.HResult.ToString("X8", CultureInfo.InvariantCulture) + "）：" + error.Message, error);
-                }
-                finally
-                {
-                    if (converted is not null && !ReferenceEquals(converted, frame)) Release(converted);
-                    Release(frame); Release(decoder); Release(factory);
-                }
-            }
-
-            public static void EncodePng(string path, RgbImage image, Action checkCancelled)
-            {
-                using var apartment = new ComApartment();
-                IWicFactory? factory = null;
-                IStream? stream = null;
-                IWicEncoder? encoder = null;
-                IWicFrameEncoder? frame = null;
-                IWicPropertyBag2? options = null;
-                try
-                {
-                    checkCancelled();
-                    factory = CreateFactory();
-                    Marshal.ThrowExceptionForHR(SHCreateStreamOnFileEx(path, 0x1011, 0x80, true, IntPtr.Zero, out stream));
-                    Guid format = PngFormat;
-                    factory.CreateEncoder(ref format, IntPtr.Zero, out encoder);
-                    encoder.Initialize(stream, 2);
-                    encoder.CreateNewFrame(out frame, ref options);
-                    frame.Initialize(options);
-                    frame.SetSize((uint)image.Width, (uint)image.Height);
-                    Guid pixelFormat = RgbFormat;
-                    frame.SetPixelFormat(ref pixelFormat);
-                    if (pixelFormat != RgbFormat && pixelFormat != BgrFormat)
-                        throw new InvalidOperationException("Windows PNG 编码器未接受 RGB/BGR 8 位像素格式，实际格式：" + pixelFormat.ToString("D") + "。");
-                    int stride = checked(image.Width * 3);
-                    byte[] pixels = image.Pixels;
-                    if (pixelFormat == BgrFormat)
-                    {
-                        pixels = new byte[image.Pixels.Length];
-                        for (int row = 0; row < image.Height; row++)
-                        {
-                            checkCancelled();
-                            int rowEnd = (row + 1) * stride;
-                            for (int offset = row * stride; offset < rowEnd; offset += 3)
-                            {
-                                pixels[offset] = image.Pixels[offset + 2];
-                                pixels[offset + 1] = image.Pixels[offset + 1];
-                                pixels[offset + 2] = image.Pixels[offset];
-                            }
-                        }
-                    }
-                    checkCancelled();
-                    frame.WritePixels((uint)image.Height, (uint)stride, (uint)pixels.Length, pixels);
-                    frame.Commit();
-                    encoder.Commit();
-                    stream.Commit(0);
-                    checkCancelled();
-                }
-                finally
-                {
-                    Release(options); Release(frame); Release(encoder); Release(stream); Release(factory);
-                }
-            }
-
-            private static IWicFactory CreateFactory()
-            {
-                if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("LUT 图片预览需要 Windows 图片编解码平台。");
-                return (IWicFactory)Activator.CreateInstance(Type.GetTypeFromCLSID(FactoryClass, true)!)!;
-            }
-            private static void Release(object? instance)
-            {
-                if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("LUT 图片预览需要 Windows 图片编解码平台。");
-                if (instance is not null && Marshal.IsComObject(instance)) Marshal.FinalReleaseComObject(instance);
-            }
-
-            private sealed class ComApartment : IDisposable
-            {
-                private readonly bool _initialized;
-                public ComApartment()
-                {
-                    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("LUT 图片预览需要 Windows 图片编解码平台。");
-                    int status = CoInitializeEx(IntPtr.Zero, 0);
-                    if (status < 0 && status != unchecked((int)0x80010106)) Marshal.ThrowExceptionForHR(status);
-                    _initialized = status >= 0;
-                }
-                public void Dispose() { if (_initialized) CoUninitialize(); }
-            }
-
-            [StructLayout(LayoutKind.Sequential)]
-            private struct WicRect { public int Left; public int Top; public int Width; public int Height; }
-
-            [ComImport, Guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-            private interface IWicFactory
-            {
-                void CreateDecoderFromFilename([MarshalAs(UnmanagedType.LPWStr)] string filename, IntPtr vendor, uint access, uint metadata, out IWicDecoder decoder);
-                void CreateDecoderFromStream(IStream stream, IntPtr vendor, uint metadata, out IWicDecoder decoder);
-                void CreateDecoderFromFileHandle(UIntPtr file, IntPtr vendor, uint metadata, out IWicDecoder decoder);
-                void CreateComponentInfo(ref Guid component, out IntPtr information);
-                void CreateDecoder(ref Guid format, IntPtr vendor, out IWicDecoder decoder);
-                void CreateEncoder(ref Guid format, IntPtr vendor, out IWicEncoder encoder);
-            }
-
-            [ComImport, Guid("9edde9e7-8dee-47ea-99df-e6faf2ed44bf"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-            private interface IWicDecoder
-            {
-                void QueryCapability(IStream stream, out uint capability);
-                void Initialize(IStream stream, uint metadata);
-                void GetContainerFormat(out Guid format);
-                void GetDecoderInfo(out IntPtr information);
-                void CopyPalette(IntPtr palette);
-                void GetMetadataQueryReader(out IntPtr reader);
-                void GetPreview(out IWicSource preview);
-                void GetColorContexts(uint count, IntPtr contexts, out uint actual);
-                void GetThumbnail(out IWicSource thumbnail);
-                void GetFrameCount(out uint count);
-                void GetFrame(uint index, out IWicSource frame);
-            }
-
-            [ComImport, Guid("00000120-a8f2-4877-ba0a-fd2b6645fb94"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-            private interface IWicSource
-            {
-                void GetSize(out uint width, out uint height);
-                void GetPixelFormat(out Guid format);
-                void GetResolution(out double horizontal, out double vertical);
-                void CopyPalette(IntPtr palette);
-                void CopyPixels(ref WicRect rectangle, uint stride, uint size, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] pixels);
-            }
-
-            [ComImport, Guid("00000103-a8f2-4877-ba0a-fd2b6645fb94"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-            private interface IWicEncoder
-            {
-                void Initialize(IStream stream, uint cacheOption);
-                void GetContainerFormat(out Guid format);
-                void GetEncoderInfo(out IntPtr information);
-                void SetColorContexts(uint count, IntPtr contexts);
-                void SetPalette(IntPtr palette);
-                void SetThumbnail(IWicSource thumbnail);
-                void SetPreview(IWicSource preview);
-                void CreateNewFrame(out IWicFrameEncoder frame, [In, Out, MarshalAs(UnmanagedType.Interface)] ref IWicPropertyBag2? options);
-                void Commit();
-            }
-
-            [ComImport, Guid("00000105-a8f2-4877-ba0a-fd2b6645fb94"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-            private interface IWicFrameEncoder
-            {
-                void Initialize([MarshalAs(UnmanagedType.Interface)] IWicPropertyBag2? options);
-                void SetSize(uint width, uint height);
-                void SetResolution(double horizontal, double vertical);
-                void SetPixelFormat(ref Guid format);
-                void SetColorContexts(uint count, IntPtr contexts);
-                void SetPalette(IntPtr palette);
-                void SetThumbnail(IWicSource thumbnail);
-                void WritePixels(uint count, uint stride, uint size, [In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] pixels);
-                void WriteSource(IWicSource source, IntPtr rectangle);
-                void Commit();
-            }
-
-            [ComImport, Guid("22f55882-280b-11d0-a8a9-00a0c90c2004"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-            private interface IWicPropertyBag2
-            {
-                void Read(uint count, IntPtr properties, IntPtr errorLog, IntPtr values, IntPtr errors);
-                void Write(uint count, IntPtr properties, IntPtr values);
-                void CountProperties(out uint count);
-                void GetPropertyInfo(uint start, uint count, IntPtr properties, out uint actual);
-                void LoadObject([MarshalAs(UnmanagedType.LPWStr)] string name, uint hint, IntPtr instance, IntPtr errorLog);
-            }
-
-            [DllImport("ole32.dll")]
-            private static extern int CoInitializeEx(IntPtr reserved, uint initialization);
-            [DllImport("ole32.dll")]
-            private static extern void CoUninitialize();
-            [DllImport("windowscodecs.dll", ExactSpelling = true)]
-            private static extern int WICConvertBitmapSource(ref Guid format, IWicSource source, out IWicSource converted);
-            [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-            private static extern int SHCreateStreamOnFileEx(string path, uint mode, uint attributes,
-                [MarshalAs(UnmanagedType.Bool)] bool create, IntPtr template, out IStream stream);
         }
 
         private static string ExpandPath(string value)
