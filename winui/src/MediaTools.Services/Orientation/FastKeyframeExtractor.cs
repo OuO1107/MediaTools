@@ -4,6 +4,9 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using FFmpeg.AutoGen;
+using MediaTools.Core;
+using MediaTools.Core.Logging;
+using MediaTools.Services.AssetParser;
 
 namespace MediaTools.Services.Orientation;
 
@@ -37,11 +40,74 @@ public sealed unsafe class FastKeyframeExtractor
         return Libraries.All(name => File.Exists(Path.Combine(directory, name))) ? directory : null;
     }
 
+    private static int _loggedRoute;
+
+    private static void LogRouteOnce(string route)
+    {
+        if (Interlocked.Exchange(ref _loggedRoute, 1) == 0)
+            AppLog.Info("Sorter", "关键帧抽取通道：" + route);
+    }
+
     public KeyframeResult Extract(string videoPath, double fraction, Func<bool>? cancelled = null)
     {
         if (cancelled?.Invoke() == true) throw new OperationCanceledException();
         if (fraction is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(fraction));
-        if (!IsAvailable) throw new DllNotFoundException("缺少完整的 FFmpeg shared 运行库，无法在进程内抽帧。");
+        bool isolated = AppPaths.IsTestIsolationEnabled;
+        string? ffmpeg = isolated
+            ? LocalThumbnailBackend.ResolveIsolatedTool("ffmpeg.exe")
+            : LocalThumbnailBackend.ResolveFfmpegPath();
+        // 显式选路：仅随包库离线场景走 AutoGen 进程内解码；有可用 ffmpeg 工具（含隔离根 Tools）时走 Rust。
+        if (_runtimeDirectory is not null && ffmpeg is null)
+        {
+            LogRouteOnce("AutoGen 随包库离线通道（" + _runtimeDirectory + "）");
+            if (!IsAvailable) throw new DllNotFoundException("缺少完整的 FFmpeg shared 运行库，无法在进程内抽帧。");
+            return ExtractOfflineAutoGen(videoPath, fraction, cancelled);
+        }
+        if (ffmpeg is null)
+            throw new DllNotFoundException("缺少完整的 FFmpeg shared 运行库，无法在进程内抽帧。");
+        LogRouteOnce("Rust media.keyframe.batch（" + ffmpeg + "）");
+        return ExtractRust(ffmpeg, videoPath, fraction, cancelled);
+    }
+
+    private KeyframeResult ExtractRust(string ffmpegPath, string videoPath, double fraction, Func<bool>? cancelled)
+    {
+        string stageRoot = Path.Combine(AppPaths.AppFolder, "native-stage");
+        string stageDir = Path.Combine(stageRoot, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stageDir);
+        try
+        {
+            string rgbPath = Path.Combine(stageDir, "keyframe.rgb");
+            string? ffprobe = LocalThumbnailBackend.ResolveFfprobePath();
+            try
+            {
+                var batch = LocalThumbnailBackend.ExtractKeyframes(
+                    ffmpegPath, ffprobe ?? string.Empty,
+                    new[] { (videoPath, fraction, rgbPath, 0) }, _decoderThreads, cancelled);
+                LocalThumbnailBackend.KeyframeData data = LocalThumbnailBackend.RequireSingle(batch, CancellationToken.None);
+                byte[] rgb = File.ReadAllBytes(rgbPath);
+                const int size = 384;
+                if (rgb.Length != size * size * 3)
+                    throw new IOException($"目标位置未解出视频帧。（像素长度 {rgb.Length}）");
+                string runtimeDirectory = Path.GetDirectoryName(ffmpegPath) ?? string.Empty;
+                return new KeyframeResult(size, size, rgb, data.TimestampSeconds, data.Decoder, runtimeDirectory);
+            }
+            catch (InvalidDataException error)
+            {
+                throw new IOException(error.Message, error);
+            }
+            catch (TimeoutException error)
+            {
+                throw new IOException("视频抽帧超时。", error);
+            }
+        }
+        finally
+        {
+            try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true); } catch { }
+        }
+    }
+
+    private KeyframeResult ExtractOfflineAutoGen(string videoPath, double fraction, Func<bool>? cancelled)
+    {
         AVFormatContext* format = null;
         AVCodecContext* codec = null;
         AVPacket* packet = null;

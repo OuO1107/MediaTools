@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaTools.Services.AssetParser;
 
 namespace MediaTools.Services.Lut;
 
@@ -117,8 +118,8 @@ public static class LutFrameExtraction
             log?.Invoke($"抽帧尝试 {attemptIndex}/{plan.Attempts.Count}：{attempt.Description}");
             onAttempt?.Invoke(attempt);
             DeleteQuietly(outputPath);
-            string arguments = BuildArguments(attempt, videoPath, outputPath, maxWidth, filter);
-            if (Run(ffmpegPath, arguments, timeout, cancelled, out tail, log) && IsValidPng(outputPath))
+            if (RunViaRust(ffmpegPath, videoPath, outputPath, attempt, maxWidth, filter, timeout, cancelled, out tail, log)
+                && IsValidPng(outputPath))
             {
                 log?.Invoke($"抽帧成功：{attempt.Description}（目标 {position}ms，安全值 {plan.SafeMilliseconds}ms）");
                 if (attemptIndex > 1) log?.Invoke($"抽帧回退成功：第{attemptIndex}级，{attempt.Description}");
@@ -151,49 +152,42 @@ public static class LutFrameExtraction
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    private static bool Run(string ffmpegPath, string arguments, TimeSpan timeout, Func<bool>? cancelled,
-        out string tail, Action<string>? log)
+    private static bool RunViaRust(string ffmpegPath, string videoPath, string outputPath, LutFrameAttempt attempt,
+        int maxWidth, string? filter, TimeSpan timeout, Func<bool>? cancelled, out string tail, Action<string>? log)
     {
         tail = string.Empty;
-        var start = new ProcessStartInfo(ffmpegPath, arguments)
+        string resolvedFilter = filter ?? LutPreviewSizing.BuildContainFilter(maxWidth, maxWidth);
+        int timeoutMilliseconds = (int)Math.Clamp(timeout.TotalMilliseconds, 100, int.MaxValue);
+        try
         {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true
-        };
-        using Process? process = Process.Start(start);
-        if (process is null) { tail = "无法启动 ffmpeg 进程。"; return false; }
-        Task<string> error = process.StandardError.ReadToEndAsync();
-        Task<string> output = process.StandardOutput.ReadToEndAsync();
-        var clock = Stopwatch.StartNew();
-        bool killed = false;
-        while (!process.HasExited)
-        {
-            if (cancelled?.Invoke() == true || clock.Elapsed > timeout)
-            {
-                try { process.Kill(true); } catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-                killed = true;
-                break;
-            }
-            Thread.Sleep(20);
+            var batch = LocalThumbnailBackend.ExecuteFrameAttempt(
+                ffmpegPath, videoPath, outputPath, attempt.Mode, attempt.SeekMilliseconds,
+                resolvedFilter, timeoutMilliseconds, cancelled);
+            LocalThumbnailBackend.FrameAttemptData data = LocalThumbnailBackend.RequireSingle(batch, CancellationToken.None);
+            tail = data.Tail ?? string.Empty;
+            log?.Invoke("ffmpeg: " + tail.Replace('\r', ' ').Replace('\n', ' '));
+            return true;
         }
-        if (!process.WaitForExit(5000)) { tail = "ffmpeg 未在 5 秒内退出。"; return false; }
-        string lines = Tail(error.GetAwaiter().GetResult() + output.GetAwaiter().GetResult(), 6);
-        if (killed)
+        catch (OperationCanceledException)
         {
-            tail = cancelled?.Invoke() == true ? "已取消。" : $"超过 {timeout.TotalSeconds:0} 秒未完成，已终止。";
+            tail = "已取消。";
             return false;
         }
-        tail = lines;
-        if (process.ExitCode != 0) return false;
-        log?.Invoke("ffmpeg: " + lines.Replace('\r', ' ').Replace('\n', ' '));
-        return true;
-    }
-
-    private static string Tail(string text, int count)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
-        string[] lines = text.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        return string.Join(Environment.NewLine, lines.TakeLast(count).Select(line => line.Trim())).Trim();
+        catch (TimeoutException)
+        {
+            tail = $"超过 {timeout.TotalSeconds:0} 秒未完成，已终止。";
+            return false;
+        }
+        catch (InvalidDataException error)
+        {
+            tail = error.Message == "无有效输出" ? string.Empty : error.Message;
+            return false;
+        }
+        catch (InvalidOperationException error)
+        {
+            tail = error.Message;
+            return false;
+        }
     }
 
     private static void DeleteQuietly(string path)
