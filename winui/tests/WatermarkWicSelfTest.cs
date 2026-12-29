@@ -1,9 +1,11 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaTools.Services.Watermark;
 using MediaTools.Windows.Watermark;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
@@ -139,6 +141,27 @@ internal static class WatermarkWicSelfTest
                 Read(DateTaken) as string == "2026:12:15 12:34:56" : Read(Make) is null && Read(Latitude) is null && Read(DateTaken) is null,
                 (keep ? "保留 EXIF 与 GPS " : "清除 EXIF 与 GPS ") + extension);
         }
+        string batchA = InFolder("批量A.png"), batchB = InFolder("批量B.png"), batchInvalid = InFolder("批量坏.png");
+        IReadOnlyList<WatermarkRenderOutcome> batchOutcomes = await engine.RenderBatchAsync(
+        [
+            new WatermarkRenderItem(0, source, png, batchA, ".png", 95, false, 1, 0, 0, 40, 20),
+            new WatermarkRenderItem(1, source, png, batchB, ".png", 95, false, 0.5, 0, 0, 40, 20),
+            new WatermarkRenderItem(2, source, photo, batchInvalid, ".png", 95, false, 1, 0, 0, 40, 20)
+        ], default);
+        Check(batchOutcomes.Count == 3 && batchOutcomes[0].Ok && batchOutcomes[1].Ok
+            && batchOutcomes[2] is { Ok: false, ValidationError: true }
+            && File.Exists(batchA) && File.Exists(batchB) && !File.Exists(batchInvalid),
+            "批量渲染复用同一 PNG 标章并逐项隔离校验失败");
+        string batchCanceled = InFolder("批量取消.png");
+        try
+        {
+            _ = await engine.RenderBatchAsync(
+                [new WatermarkRenderItem(0, source, png, batchCanceled, ".png", 95, false, 1, 0, 0, 40, 20)],
+                new CancellationToken(true));
+            throw new InvalidOperationException("批量取消未生效");
+        }
+        catch (OperationCanceledException) { }
+        Check(!File.Exists(batchCanceled), "批量渲染取消不出图");
         string canceled = InFolder("取消.part");
         try { await engine.RenderAsync(source, png, canceled, ".png", 95, false, 1, (0, 0, 40, 20), new CancellationToken(true)); }
         catch (OperationCanceledException) { }

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Threading;
 
 namespace MediaTools.Services.FormatConvert;
 
@@ -94,3 +95,22 @@ public sealed record FormatConvertResult(
     public static FormatConvertResult Canceled()
         => new(false, true, string.Empty, string.Empty, false, "已取消", string.Empty);
 }
+
+public sealed record ImageConvertBackendItem(
+    int Index,
+    string SourcePath,
+    string TargetId,
+    string OutputPath,
+    string? FfmpegPath);
+
+public sealed record ImageConvertBackendRequest(ImageConvertBackendItem[] Items);
+
+public sealed record ImageConvertBackendData(int Index, int Width, int Height, long Bytes, string TargetExtension);
+
+/// <summary>
+/// One image conversion batch entry. Each item carries its own cancellation
+/// token; the batch also observes a shared cancellation token.
+/// </summary>
+public sealed record FormatConvertBatchItem(
+    FormatConvertRequest Request,
+    CancellationToken CancellationToken = default);

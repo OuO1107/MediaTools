@@ -9,11 +9,32 @@ using MediaTools.Core.Logging;
 
 namespace MediaTools.Services.PhotoLayout;
 
+public sealed record PhotoLayoutRasterJob(PhotoLayoutGroup Group, string TemporaryPath,
+    PhotoLayoutExportSettings Settings, PhotoLayoutWatermark? Watermark);
+
 public interface IPhotoLayoutRasterExporter
 {
     Task<PhotoLayoutExportResult> ExportAsync(PhotoLayoutGroup group, string destination,
         PhotoLayoutExportSettings settings, PhotoLayoutWatermark? watermark = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Native-capable exporters override this to send the whole batch in one
+    /// request. Test doubles without a batch implementation fall back to the
+    /// single-item contract while sharing the same staging/publish workflow.
+    /// </summary>
+    async Task<IReadOnlyList<PhotoLayoutExportResult>> ExportBatchAsync(
+        IReadOnlyList<PhotoLayoutRasterJob> jobs, CancellationToken cancellationToken = default)
+    {
+        var results = new List<PhotoLayoutExportResult>(jobs.Count);
+        foreach (PhotoLayoutRasterJob job in jobs)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            results.Add(await ExportAsync(job.Group, job.TemporaryPath, job.Settings,
+                job.Watermark, cancellationToken).ConfigureAwait(false));
+        }
+        return results;
+    }
 }
 
 public readonly record struct PhotoLayoutExportResult(int Width, int Height, long Bytes, int Quality);
@@ -45,10 +66,15 @@ internal sealed class PhotoLayoutExportWorkflow(IPhotoLayoutRasterExporter rende
         var generated = new List<string>();
         IReadOnlyList<string> committed = [];
         string feedback = string.Empty;
+        string? stagingDirectory = null;
 
         try
         {
             Directory.CreateDirectory(outputDirectory);
+            // All staged files live in one unique private directory on the same
+            // volume as the final outputs, so publishing is an atomic rename.
+            stagingDirectory = Path.Combine(outputDirectory, $".photolayout-stage-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(stagingDirectory);
             while (true)
             {
                 staged.Clear();
@@ -57,12 +83,22 @@ internal sealed class PhotoLayoutExportWorkflow(IPhotoLayoutRasterExporter rende
                 string[] destinations = PlanOutputPaths(outputDirectory, jobs.Count, extension);
                 try
                 {
+                    var batchJobs = new PhotoLayoutRasterJob[jobs.Count];
                     for (int index = 0; index < jobs.Count; index++)
                     {
-                        string temporary = Path.Combine(outputDirectory, $".photolayout-{Guid.NewGuid():N}.stage");
+                        string temporary = Path.Combine(stagingDirectory, $"{index:D5}-{Guid.NewGuid():N}.stage");
                         staged.Add((temporary, destinations[index]));
-                        ShowFeedback($"正在导出 {index + 1}/{jobs.Count}…");
-                        var result = await renderer.ExportAsync(jobs[index], temporary, settings, watermark, shutdown);
+                        batchJobs[index] = new PhotoLayoutRasterJob(jobs[index], temporary, settings, watermark);
+                    }
+                    if (jobs.Count > 0)
+                        ShowFeedback($"正在导出 0/{jobs.Count}…");
+                    IReadOnlyList<PhotoLayoutExportResult> results = jobs.Count == 0
+                        ? [] : await renderer.ExportBatchAsync(batchJobs, shutdown);
+                    if (results.Count != jobs.Count)
+                        throw new InvalidOperationException("拼版导出结果数量无效。");
+                    for (int index = 0; index < results.Count; index++)
+                    {
+                        PhotoLayoutExportResult result = results[index];
                         callbacks.Progress(100 * (index + 1) / jobs.Count,
                             $"{Path.GetFileName(destinations[index])} · {result.Width}×{result.Height}px");
                     }
@@ -105,6 +141,21 @@ internal sealed class PhotoLayoutExportWorkflow(IPhotoLayoutRasterExporter rende
             if (committed.Count == 0)
                 foreach (string path in generated) TryDeleteOutput(path);
             foreach ((string temporary, _) in staged) TryDeleteOutput(temporary);
+            if (stagingDirectory is not null)
+            {
+                try
+                {
+                    if (Directory.Exists(stagingDirectory)) Directory.Delete(stagingDirectory, recursive: false);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    string suffix = " 未能清理 " + Path.GetFileName(stagingDirectory);
+                    feedback += suffix;
+                    if (callbacks.AppendFeedback is { } append) append(suffix);
+                    else callbacks.Feedback(feedback);
+                    AppLog.Warn("照片拼版", "清理失败：" + stagingDirectory, error);
+                }
+            }
         }
 
         return committed;

@@ -157,4 +157,158 @@ public static class WatermarkOutputPlanner
             if (failures is not null) throw new AggregateException("部分临时文件清理失败。", failures);
         }
     }
+
+    /// <summary>
+    /// Production batch entry: all pending watermark items are staged in their
+    /// destination folders and sent to the native backend in one batch request.
+    /// Successful items publish atomically with same-name suffix preservation;
+    /// failed or cancelled items leave no temporary files behind.
+    /// </summary>
+    public static async Task<WatermarkBatchExportResult> ExportBatchAsync(IReadOnlyList<WatermarkQueueItem> items,
+        WatermarkOptions options,
+        Func<IReadOnlyList<WatermarkRenderItem>, CancellationToken, Task<IReadOnlyList<WatermarkRenderOutcome>>> renderBatch,
+        Action<int, string> progress, Func<Task> beginPublish, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(renderBatch);
+        ArgumentNullException.ThrowIfNull(progress);
+        ArgumentNullException.ThrowIfNull(beginPublish);
+        var pending = new List<(WatermarkQueueItem Item, string Temp, string Target)>(items.Count);
+        var stagingDirectories = new List<string>();
+        var stagingByFolder = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var failures = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var preset = options.ActivePreset ?? throw new InvalidOperationException("请先导入水印。");
+        if (preset.Opacity <= 0) throw new InvalidOperationException("请提高水印不透明度。");
+        bool landscape = false, portrait = false;
+        foreach (var item in items)
+        {
+            token.ThrowIfCancellationRequested();
+            if (item.Skipped) continue;
+            if (item.Portrait) portrait = true;
+            else landscape = true;
+        }
+        if (landscape && !WatermarkPresetStore.IsReady(preset, false) || portrait && !WatermarkPresetStore.IsReady(preset, true))
+            throw new InvalidOperationException("缺少对应方向的水印，请先补齐或跳过。");
+        try
+        {
+            foreach (var item in items)
+            {
+                token.ThrowIfCancellationRequested();
+                if (item.Skipped) continue;
+                string target = Destination(item, options);
+                string folder = Path.GetDirectoryName(target)!;
+                if (!stagingByFolder.TryGetValue(folder, out string? stageDirectory))
+                {
+                    Directory.CreateDirectory(folder);
+                    stageDirectory = Path.Combine(folder, $".mts-watermark-{Guid.NewGuid():N}");
+                    Directory.CreateDirectory(stageDirectory);
+                    stagingByFolder[folder] = stageDirectory;
+                    stagingDirectories.Add(stageDirectory);
+                }
+                string extension = Path.GetExtension(target).ToLowerInvariant();
+                string temp = Path.Combine(stageDirectory, $"{pending.Count:D5}-{Guid.NewGuid():N}{extension}");
+                pending.Add((item, temp, target));
+            }
+            if (pending.Count > 0)
+            {
+                var request = new WatermarkRenderItem[pending.Count];
+                for (int index = 0; index < pending.Count; index++)
+                {
+                    var (item, temp, target) = pending[index];
+                    var rect = WatermarkLayoutCalculator.Calculate(item, preset);
+                    request[index] = new WatermarkRenderItem(index, item.SourcePath,
+                        WatermarkPresetStore.FilePath(preset, item.Portrait), temp,
+                        Path.GetExtension(target).ToLowerInvariant(), options.JpegQuality,
+                        options.KeepMetadata, preset.Opacity, rect.X, rect.Y, rect.Width, rect.Height);
+                }
+                IReadOnlyList<WatermarkRenderOutcome> outcomes = await renderBatch(request, token).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("水印后端没有返回结果。");
+                token.ThrowIfCancellationRequested();
+                var byIndex = new Dictionary<int, WatermarkRenderOutcome>();
+                foreach (var outcome in outcomes)
+                {
+                    if (outcome is null || outcome.Index < 0 || outcome.Index >= pending.Count || byIndex.ContainsKey(outcome.Index))
+                        throw new InvalidOperationException("水印后端返回的结果无效。");
+                    byIndex[outcome.Index] = outcome;
+                }
+                if (byIndex.Count != pending.Count)
+                    throw new InvalidOperationException("水印后端返回的结果不完整。");
+                if (byIndex.Values.Any(outcome => outcome.Cancelled))
+                    throw new OperationCanceledException(token);
+                int completed = 0;
+                var successful = new List<int>(pending.Count);
+                for (int index = 0; index < pending.Count; index++)
+                {
+                    var (item, temp, _) = pending[index];
+                    var outcome = byIndex[index];
+                    if (!outcome.Ok || outcome.Data is null)
+                    {
+                        failures[item.SourcePath] = outcome.Error ?? "水印处理失败。";
+                        TryDelete(temp);
+                        continue;
+                    }
+                    successful.Add(index);
+                    progress(++completed, item.SourcePath);
+                }
+                token.ThrowIfCancellationRequested();
+                await beginPublish().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                foreach (int index in successful)
+                {
+                    var (item, temp, target) = pending[index];
+                    try
+                    {
+                        outputs[item.SourcePath] = Publish(temp, target);
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        failures[item.SourcePath] = error.Message;
+                        TryDelete(temp);
+                    }
+                }
+            }
+            else
+            {
+                token.ThrowIfCancellationRequested();
+                await beginPublish().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+            }
+            return new WatermarkBatchExportResult(outputs, failures);
+        }
+        finally
+        {
+            List<Exception>? cleanupFailures = null;
+            foreach (var entry in pending)
+            {
+                try
+                {
+                    if (File.Exists(entry.Temp)) File.Delete(entry.Temp);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    (cleanupFailures ??= []).Add(error);
+                }
+            }
+            foreach (string stageDirectory in stagingDirectories)
+            {
+                try
+                {
+                    if (Directory.Exists(stageDirectory)) Directory.Delete(stageDirectory, recursive: false);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    (cleanupFailures ??= []).Add(error);
+                }
+            }
+            if (cleanupFailures is not null) throw new AggregateException("部分临时文件清理失败。", cleanupFailures);
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
 }

@@ -685,6 +685,54 @@ internal static class FormatConvertSelfTest
         byte[] jpgBytes = File.ReadAllBytes(toJpg.OutputPath);
         Check(toJpg.Success && jpgBytes.Length > 4 && jpgBytes[0] == 0xFF && jpgBytes[1] == 0xD8,
             "真实图片 PNG → JPG 转换成功");
+
+        // Batch entry: one native request covers the whole batch, suffixing stays
+        // safe, per-item cancellation/failures stay isolated and staging dirs vanish.
+        string batchDir = Directory.CreateDirectory(Path.Combine(imgDir, "batch")).FullName;
+        var batchResolver = new FormatOutputPathResolver();
+        var cancelledItemCts = new CancellationTokenSource();
+        cancelledItemCts.Cancel();
+        var batchProgress = new List<(int Index, Double Percent)>();
+        var batchItems = new[]
+        {
+            new FormatConvertBatchItem(new FormatConvertRequest(srcJpg, FormatMediaCategory.Image, "png", batchDir, ffmpeg, null)),
+            new FormatConvertBatchItem(new FormatConvertRequest(srcJpg, FormatMediaCategory.Image, "png", batchDir, ffmpeg, null)),
+            new FormatConvertBatchItem(new FormatConvertRequest(Path.Combine(imgDir, "missing.jpg"), FormatMediaCategory.Image, "png", batchDir, ffmpeg, null)),
+            new FormatConvertBatchItem(new FormatConvertRequest(srcJpg, FormatMediaCategory.Image, "not-a-target", batchDir, ffmpeg, null)),
+            new FormatConvertBatchItem(new FormatConvertRequest(srcJpg, FormatMediaCategory.Image, "jpg", batchDir, ffmpeg, null), cancelledItemCts.Token),
+            new FormatConvertBatchItem(new FormatConvertRequest(srcJpg, FormatMediaCategory.Image, "jpg", batchDir, ffmpeg, null))
+        };
+        IReadOnlyList<FormatConvertResult> batchResults = await service.ConvertImagesBatchAsync(
+            batchItems, batchResolver, (index, progress) => batchProgress.Add((index, progress.Percent)));
+        Check(batchResults.Count == batchItems.Length && batchResults[0].Success && batchResults[1].Success
+            && Path.GetFileName(batchResults[0].OutputPath) == "photo.png"
+            && Path.GetFileName(batchResults[1].OutputPath) == "photo_1.png"
+            && File.Exists(batchResults[0].OutputPath) && File.Exists(batchResults[1].OutputPath),
+            "图片批量入口一次处理整批且同名输出自动顺延 _1");
+        Check(!batchResults[2].Success && batchResults[2].ErrorMessage.Contains("源文件", StringComparison.Ordinal)
+            && !batchResults[3].Success && batchResults[3].ErrorMessage.Contains("不支持的目标格式", StringComparison.Ordinal),
+            "图片批量入口逐项返回校验失败");
+        Check(batchResults[4].Cancelled && !batchResults[4].Success
+            && batchResults[5].Success && Path.GetFileName(batchResults[5].OutputPath) == "photo.jpg"
+            && File.Exists(batchResults[5].OutputPath),
+            "图片批量入口单项取消不影响其余项并保留后缀顺延");
+        Check(!Directory.EnumerateDirectories(batchDir, ".mtconv-stage-*").Any()
+            && !Directory.EnumerateFiles(batchDir, ".mtconv_*").Any(),
+            "图片批量入口清理同卷私有暂存目录");
+        Check(batchProgress.Any(entry => entry.Index == 0 && entry.Percent == 15)
+            && batchProgress.Any(entry => entry.Index == 1 && entry.Percent == 100),
+            "图片批量入口逐项报告开始与完成进度");
+
+        string[] beforeGlobalCancel = Directory.GetFiles(batchDir).OrderBy(path => path).ToArray();
+        using var globalCancel = new CancellationTokenSource();
+        globalCancel.Cancel();
+        IReadOnlyList<FormatConvertResult> cancelledBatch = await service.ConvertImagesBatchAsync(
+            [new FormatConvertRequest(srcJpg, FormatMediaCategory.Image, "png", batchDir, ffmpeg, null)],
+            batchResolver, null, globalCancel.Token);
+        Check(cancelledBatch.Count == 1 && cancelledBatch[0].Cancelled
+            && Directory.GetFiles(batchDir).OrderBy(path => path).SequenceEqual(beforeGlobalCancel)
+            && !Directory.EnumerateDirectories(batchDir, ".mtconv-stage-*").Any(),
+            "图片批量入口全局取消整批停止且不留产物或暂存目录");
     }
 
     private static async Task TestEncryptedMusicChainsAsync(
