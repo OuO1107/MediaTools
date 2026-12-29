@@ -193,6 +193,22 @@ internal sealed class TopNavDockLayout
     }
 
     /// <summary>
+    /// 合成器弹簧把姿态立刻写成终点布局，画面上的图标还停在上一帧。
+    /// 弹簧未结束时命中同时承认切换前布局：指针仍在当前悬停项的旧范围内时保持该项，
+    /// 避免刚移上去就被终点坐标判到右侧邻居，造成阴影错位或被清掉。
+    /// </summary>
+    public int HitTestStable(TopNavDockTargetState? from, TopNavDockTargetState dest, int hoveredIndex, double canvasX)
+    {
+        int destHit = HitTestCanvasX(dest, canvasX);
+        if ((uint)hoveredIndex < (uint)dest.ItemOffsets.Length)
+        {
+            if (destHit == hoveredIndex) return hoveredIndex;
+            if (from is not null && HitTestCanvasX(from, canvasX) == hoveredIndex) return hoveredIndex;
+        }
+        return destHit;
+    }
+
+    /// <summary>
     /// 基于静止宿主坐标系将指针 X 直接映射为当前目标导航项下标：
     /// - 不依赖 XAML 延迟更新的按钮命中盒，消除鼠标快速划过时的错位与 2px 缝隙抖动；
     /// - 指针位于当前已展开项范围内时保持稳定防乒乓，滑出可见胶囊范围时立即返回 -1。

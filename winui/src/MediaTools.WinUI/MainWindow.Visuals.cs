@@ -31,6 +31,8 @@ public sealed partial class MainWindow
     private int _topNavHoveredIndex = -1;
     private int _topNavPressedIndex = -1;
     private TopNavDockTargetState? _topNavPose;
+    private TopNavDockTargetState? _topNavHitFrom;
+    private long _topNavHitFromUntil;
     private bool _topNavXamlRootHooked;
 
     private Microsoft.UI.Composition.Compositor? _topNavCompositor;
@@ -446,7 +448,7 @@ public sealed partial class MainWindow
         {
             if (_topNavDock is null || _topNavLastState is null) return;
             double x = args.GetCurrentPoint(TopNavCanvas).Position.X;
-            int hit = _topNavDock.HitTestCanvasX(_topNavPose ?? _topNavLastState, x);
+            int hit = HitTestTopNavDock(x);
             SetTopNavHovered(hit);
         }
 
@@ -469,7 +471,7 @@ public sealed partial class MainWindow
             if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
                 && !point.Properties.IsLeftButtonPressed)
                 return;
-            int hit = _topNavDock.HitTestCanvasX(_topNavPose ?? _topNavLastState, point.Position.X);
+            int hit = HitTestTopNavDock(point.Position.X);
             if (hit < 0) return;
             SetTopNavHovered(hit);
             _topNavPressedIndex = hit;
@@ -492,7 +494,7 @@ public sealed partial class MainWindow
             }
             // 顶栏指针只按坞坐标一次直达目标页，选择指示滑移不得带动真实页面逐项切换。
             if (_topNavDock is null || _topNavLastState is null) return;
-            int hit = _topNavDock.HitTestCanvasX(_topNavPose ?? _topNavLastState, point.Position.X);
+            int hit = HitTestTopNavDock(point.Position.X);
             if (hit >= 0 && pressed == hit)
                 NavigateTo(_topNavSlots[hit].PageTag);
         }), true);
@@ -820,6 +822,17 @@ public sealed partial class MainWindow
         visual.StartAnimation("Scale", pulse);
     }
 
+    private int HitTestTopNavDock(double canvasX)
+    {
+        if (_topNavDock is null) return -1;
+        TopNavDockTargetState? dest = _topNavPose ?? _topNavLastState;
+        if (dest is null) return -1;
+        TopNavDockTargetState? hitFrom = _topNavHitFrom;
+        if (hitFrom is not null && Environment.TickCount64 >= _topNavHitFromUntil)
+            hitFrom = null;
+        return _topNavDock.HitTestStable(hitFrom, dest, _topNavHoveredIndex, canvasX);
+    }
+
     private void SetTopNavHovered(int index)
     {
         if (_topNavDock is null || _isClosed) return;
@@ -840,6 +853,11 @@ public sealed partial class MainWindow
         _topNavLastState = target;
         TopNavDockTargetState? from = _topNavPose;
         bool move = animate && StudioMotion.Enabled && from is not null;
+        // 弹簧期间画面仍接近切换前布局；过了这段必须改回终点命中，否则悬停会粘在旧项上。
+        _topNavHitFrom = move ? from : null;
+        _topNavHitFromUntil = move
+            ? Environment.TickCount64 + (long)(StudioInteractionMotion.Selection.Period.TotalMilliseconds * 3d)
+            : 0;
         PaintTopNavDock(target, move ? from : null);
         UiPerfCounters.Stop("dockPaint", started);
     }
@@ -903,16 +921,47 @@ public sealed partial class MainWindow
             if (visual is null || geometry is null) return;
             if (from is not null) { if ((float)opacity != (float)previousOpacity) spring.Move(visual, "Opacity", (float)opacity); }
             else { visual.StopAnimation("Opacity"); visual.Opacity = (float)opacity; }
-            if (opacity <= 0) return;
-            Place(geometry, new(pillOriginX + (float)x + inset, 2 + inset),
-                new(MathF.Max(1, (float)width - 2 * inset), height), from is not null && previousOpacity > 0,
-                new(pillOriginX + (float)previousX + inset, 2 + inset), new(MathF.Max(1, (float)previousWidth - 2 * inset), height));
+            Vector2 destOffset = new(pillOriginX + (float)x + inset, 2 + inset);
+            Vector2 destSize = new(MathF.Max(1, (float)width - 2 * inset), height);
+            Vector2 fromOffset = new(pillOriginX + (float)previousX + inset, 2 + inset);
+            Vector2 fromSize = new(MathF.Max(1, (float)previousWidth - 2 * inset), height);
+            if (opacity <= 0)
+            {
+                Place(geometry, destOffset, destSize, false, destOffset, destSize);
+                return;
+            }
+            // 首次显形时上一帧透明度为 0，几何还停在旧坐标；先落到切换前该项，再跟图标一起弹簧到终点。
+            if (from is not null && previousOpacity <= 0)
+            {
+                geometry.StopAnimation("Offset");
+                geometry.StopAnimation("Size");
+                geometry.Offset = fromOffset;
+                geometry.Size = fromSize;
+            }
+            Place(geometry, destOffset, destSize, from is not null, fromOffset, fromSize);
+        }
+
+        double PillFromX(double pillX, double pillOpacity, int itemIndex)
+        {
+            if (from is null) return 0d;
+            if (pillOpacity > 0d) return pillX;
+            return (uint)itemIndex < (uint)from.ItemOffsets.Length ? from.ItemOffsets[itemIndex] : 0d;
+        }
+        double PillFromW(double pillW, double pillOpacity, int itemIndex)
+        {
+            if (from is null) return 0d;
+            if (pillOpacity > 0d) return pillW;
+            return (uint)itemIndex < (uint)from.ItemWidths.Length ? from.ItemWidths[itemIndex] : 0d;
         }
 
         PaintPill(_activePillVisual, _activePillGeometry, state.ActivePillX, state.ActivePillWidth,
-            state.ActivePillOpacity, from?.ActivePillOpacity ?? 0, .5f, 31, from?.ActivePillX ?? 0, from?.ActivePillWidth ?? 0);
+            state.ActivePillOpacity, from?.ActivePillOpacity ?? 0, .5f, 31,
+            PillFromX(from?.ActivePillX ?? 0, from?.ActivePillOpacity ?? 0, state.ActiveIndex),
+            PillFromW(from?.ActivePillWidth ?? 0, from?.ActivePillOpacity ?? 0, state.ActiveIndex));
         PaintPill(_hoverPillVisual, _hoverPillGeometry, state.HoverPillX, state.HoverPillWidth,
-            state.HoverPillOpacity, from?.HoverPillOpacity ?? 0, 0, 32, from?.HoverPillX ?? 0, from?.HoverPillWidth ?? 0);
+            state.HoverPillOpacity, from?.HoverPillOpacity ?? 0, 0, 32,
+            PillFromX(from?.HoverPillX ?? 0, from?.HoverPillOpacity ?? 0, state.HoveredIndex),
+            PillFromW(from?.HoverPillWidth ?? 0, from?.HoverPillOpacity ?? 0, state.HoveredIndex));
 
         for (int i = 0; i < _topNavSlots.Length; i++)
         {

@@ -292,7 +292,9 @@ internal static class StudioShellSelfTest
             && visuals.Contains("TopNavDockLayout", StringComparison.Ordinal)
             && visuals.Contains("capsuleVisual.Clip = null;", StringComparison.Ordinal)
             && !visuals.Contains("CreateGeometricClip", StringComparison.Ordinal)
-            && visuals.Contains("HitTestCanvasX(_topNavPose ?? _topNavLastState", StringComparison.Ordinal)
+            && visuals.Contains("HitTestStable(hitFrom, dest, _topNavHoveredIndex, canvasX)", StringComparison.Ordinal)
+            && visuals.Contains("_topNavHitFrom = move ? from : null;", StringComparison.Ordinal)
+            && visuals.Contains("if (from is not null && previousOpacity <= 0)", StringComparison.Ordinal)
             && visuals.Contains("var spring = StudioInteractionMotion.Selection;", StringComparison.Ordinal)
             && visuals.Contains("spring.Move(geometry, \"Offset\", offset);", StringComparison.Ordinal)
             && visuals.Contains("StudioInteractionMotion.LabelRevealStart", StringComparison.Ordinal)
@@ -300,7 +302,7 @@ internal static class StudioShellSelfTest
             && !visuals.Contains("OnTopNavMotionFrame", StringComparison.Ordinal)
             && visuals.Contains("button.IsHitTestVisible = false;", StringComparison.Ordinal)
             && visuals.Contains("ElementCompositionPreview.SetIsTranslationEnabled(button, true);", StringComparison.Ordinal),
-            "顶部坞保留无裁切交互层，按当前姿态命中，切换与侧栏共用合成器弹簧并延后显字");
+            "顶部坞保留无裁切交互层，按切换前布局稳住当前悬停项，切换与侧栏共用合成器弹簧并延后显字");
         Check(visuals.Contains("StudioMotion.AnimatePressMotion(pressHost, StudioInteractionMotion.ButtonScale, pressed,", StringComparison.Ordinal)
             && visuals.Contains("StudioMotion.Brush(button, \"StudioTopBarCapsulePressedOverlayBrush\")", StringComparison.Ordinal)
             && visuals.Contains("StudioInteractionMotion.FadeForeground(labelText,", StringComparison.Ordinal),
@@ -546,6 +548,33 @@ internal static class StudioShellSelfTest
         var continued = TopNavDockTargetState.Interpolate(midway, activeHome, 0d);
         Check(continued.ItemOffsets.SequenceEqual(midway.ItemOffsets) && continued.ItemWidths.SequenceEqual(midway.ItemWidths)
             && continued.LabelOpacities.SequenceEqual(midway.LabelOpacities), "连续切换沿用当前姿态");
+
+        // 时间线为当前页时，指针落在「分离 LUT」旧右缘：终点布局会误判到「批量水印」，稳定命中必须仍留在 LUT。
+        var tenSpecs = new[]
+        {
+            new TopNavDockItemSpec(40, 28),
+            new TopNavDockItemSpec(40, 39),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(40, 65),
+            new TopNavDockItemSpec(40, 56),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(40, 52),
+            new TopNavDockItemSpec(50, 39)
+        };
+        var tenDock = new TopNavDockLayout(tenSpecs, spacing: 2);
+        TopNavDockTargetState timelineIdle = tenDock.ComputeTarget(activeIndex: 3, hoveredIndex: -1);
+        TopNavDockTargetState lutHover = tenDock.ComputeTarget(activeIndex: 3, hoveredIndex: 4);
+        double lutIdleRight = timelineIdle.ItemOffsets[4] + timelineIdle.ItemWidths[4] - 0.5d;
+        Check(tenDock.HitTestCanvasX(timelineIdle, lutIdleRight) == 4
+            && tenDock.HitTestCanvasX(lutHover, lutIdleRight) == 5
+            && tenDock.HitTestStable(timelineIdle, lutHover, hoveredIndex: 4, lutIdleRight) == 4,
+            "分离 LUT 旧右缘在终点布局会落到下一项，稳定命中保持当前悬停项，避免阴影右移或被清掉");
+        Check(tenDock.HitTestStable(timelineIdle, lutHover, hoveredIndex: 4, lutHover.ItemOffsets[5] + lutHover.ItemWidths[5] * 0.5d) == 5,
+            "指针真正移入下一项终点范围后，稳定命中才切换到下一项");
+        Check(tenDock.HitTestStable(null, lutHover, hoveredIndex: 4, lutIdleRight) == 5,
+            "弹簧结束后改回终点布局命中，避免悬停粘在旧项上");
 
         // 3) 鼠标移开恢复选中态
         TopNavDockTargetState restored = dock.ComputeTarget(activeIndex: 0, hoveredIndex: -1);
