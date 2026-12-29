@@ -94,8 +94,10 @@ internal static class LutRustBackendSelfTest
         string serviceSource = File.ReadAllText(serviceFile);
         string bridgeSource = File.ReadAllText(bridgeFile);
         Check(serviceSource.Contains("RustBackendClient.ProcessLutPreviewBatch", StringComparison.Ordinal), "C# LUT 服务只经统一 Rust 后端派发预览像素任务");
-        Check(bridgeSource.Contains("mt_backend_execute_json", StringComparison.Ordinal)
-            && bridgeSource.Contains("apiVersion = ExpectedApiVersion", StringComparison.Ordinal),
+        string host = File.ReadAllText(Path.Combine(root, "winui/src/MediaTools.Services/Native/NativeBackendHost.cs"));
+        Check(bridgeSource.Contains("NativeBackendHost.Execute<", StringComparison.Ordinal)
+            && host.Contains("mt_backend_execute_json", StringComparison.Ordinal)
+            && host.Contains("apiVersion = ApiVersion", StringComparison.Ordinal),
             "C# 与 Rust 共用带版本号的通用 JSON/C ABI 对接面");
 
         Console.WriteLine($"LutRustBackendSelfTest：{_checks} checks PASS at {DateTimeOffset.Now:yyyy-MM-ddTHH:mm:sszzz}");

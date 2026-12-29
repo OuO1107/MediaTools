@@ -111,6 +111,7 @@
   <ItemGroup>
     <Compile Include="Lut\LutSplitService.cs" />
     <Compile Include="Lut\RustBackendClient.cs" />
+    <Compile Include="Native\NativeBackendHost.cs" />
     <Content Include="..\..\..\rust\lut-backend\target\x86_64-pc-windows-msvc\release\rust_lut_backend.dll" Link="rust_lut_backend.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="BuildRustLutBackend" BeforeTargets="GetCopyToOutputDirectoryItems;PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">

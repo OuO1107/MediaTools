@@ -1,0 +1,78 @@
+use crate::{Cancellation, ProcessingError};
+use std::io::Read;
+use std::os::windows::process::CommandExt;
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+fn read_pipe(mut pipe: impl Read) -> Result<Vec<u8>, ProcessingError> {
+    let mut bytes = Vec::new();
+    pipe.read_to_end(&mut bytes)
+        .map_err(|e| format!("读取媒体工具输出失败：{e}"))?;
+    Ok(bytes)
+}
+
+// 独立构建不含媒体操作的模块时也允许加载这个宿主。
+#[allow(dead_code)]
+pub(crate) fn run_tool(
+    program: &str,
+    args: &[String],
+    timeout: Duration,
+    cancel: &Cancellation,
+) -> Result<Output, ProcessingError> {
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    cancel.check()?;
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(root) = std::env::var_os("MEDIATOOLS_TEST_ROOT").filter(|s| !s.is_empty()) {
+        command
+            .env_remove("FFREPORT")
+            .env("TEMP", &root)
+            .env("TMP", root);
+        if let Some(dir) = std::path::Path::new(program).parent() {
+            command.current_dir(dir);
+        }
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("无法启动 {program}：{e}"))?;
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let start = Instant::now();
+    thread::scope(|scope| {
+        let out = scope.spawn(move || read_pipe(stdout));
+        let err = scope.spawn(move || read_pipe(stderr));
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) => (),
+                Err(error) => break Err(ProcessingError::Failure(error.to_string())),
+            }
+            if let Err(error) = cancel.check() {
+                break Err(error);
+            }
+            if start.elapsed() >= timeout {
+                break Err(ProcessingError::TimedOut);
+            }
+            thread::sleep(Duration::from_millis(5));
+        };
+        if status.is_err() {
+            let _ = child.kill();
+            child.wait().map_err(|e| format!("回收媒体工具失败：{e}"))?;
+        }
+        Ok(Output {
+            status: status?,
+            stdout: out
+                .join()
+                .map_err(|_| "媒体输出读取线程异常".to_owned())??,
+            stderr: err
+                .join()
+                .map_err(|_| "媒体错误读取线程异常".to_owned())??,
+        })
+    })
+}
