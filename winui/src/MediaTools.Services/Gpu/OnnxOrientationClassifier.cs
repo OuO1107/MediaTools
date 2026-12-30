@@ -1,10 +1,11 @@
 #nullable enable
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using Microsoft.ML.OnnxRuntime;
+using MediaTools.Services.Native;
 using Vortice.DXGI;
 
 namespace MediaTools.Services.Gpu;
@@ -13,40 +14,37 @@ public enum OrientationDecision { Horizontal, Vertical, Square, Review }
 public sealed record OrientationPrediction(OrientationDecision Decision, float HorizontalScore,
     float VerticalScore, float[] Probabilities, bool UsedDirectMl, double Confidence);
 
-/// <summary>服务实例持有单一预热会话；RGB 输入使用 ImageNet 均值和方差标准化。</summary>
+/// <summary>方向模型生产推理经 NativeBackendHost 调用 Rust sorter.onnx.batch；C# 不持有 InferenceSession。</summary>
 public sealed class OnnxOrientationClassifier : IDisposable
 {
+    private const int InputElements = 3 * 384 * 384;
+    private const int InputBytesPerFrame = InputElements * sizeof(float);
+
 #if !MEDIATOOLS_BUNDLED_MEDIA
     private static readonly object RuntimePathSync = new();
     private static string? _configuredRuntimePath;
     private static bool _runtimePathResolved;
 
     // 轻量版复用当前 WinUI 已激活的应用框架，避免命中旧版 Windows 的同名占位库。
-    // 不再用 Lazy<T> 缓存异常：初始化偶发失败后允许下次重试，且避免重复注册 DllImportResolver 抛 InvalidOperationException。
     private static string? _frameworkRuntimePath;
-    private static bool _resolverRegistered;
 
     private static string EnsureFrameworkRuntime()
     {
         lock (RuntimePathSync)
         {
             if (!string.IsNullOrEmpty(_frameworkRuntimePath)) return _frameworkRuntimePath;
-            string path = LoadFrameworkRuntime();
+            string path = ResolveFrameworkRuntime();
             _frameworkRuntimePath = path;
             return path;
         }
     }
 
-    private static string LoadFrameworkRuntime()
+    private static string ResolveFrameworkRuntime()
     {
-        string? configured;
-        lock (RuntimePathSync)
-        {
-            _runtimePathResolved = true;
-            configured = _configuredRuntimePath;
-        }
+        _runtimePathResolved = true;
         string path;
-        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) path = Path.GetFullPath(configured);
+        if (!string.IsNullOrWhiteSpace(_configuredRuntimePath) && File.Exists(_configuredRuntimePath))
+            path = Path.GetFullPath(_configuredRuntimePath);
         else
         {
             using var process = System.Diagnostics.Process.GetCurrentProcess();
@@ -62,42 +60,36 @@ public sealed class OnnxOrientationClassifier : IDisposable
             }
         }
         if (!File.Exists(path)) throw new FileNotFoundException("应用框架缺少方向识别组件，请修复 Windows App Runtime 2.7。", path);
-        var assembly = typeof(OrtEnv).Assembly;
-        var library = NativeLibrary.Load(path, assembly,
-            DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32);
-        if (!NativeLibrary.TryGetExport(library, "OrtGetApiBase", out _))
-        {
-            NativeLibrary.Free(library);
-            throw new InvalidOperationException("应用框架中的方向识别组件版本不兼容。");
-        }
-        // 模型检查、扫描和整理共用同一托管程序集，原生句柄随进程存活。
-        // Microsoft.ML.OnnxRuntime 的静态构造或其它组件可能已经注册了 DllImportResolver：
-        // 若已注册则复用现有解析器（onnxruntime.dll 已加载进当前进程），不再抛 "A resolver is already set for the assembly."。
-        if (!_resolverRegistered)
-        {
-            try
-            {
-                OrtEnv.DisableDllImportResolver = true;
-            }
-            catch (Exception) { }
-            try
-            {
-                NativeLibrary.SetDllImportResolver(assembly, (name, _, _) => name == "onnxruntime" ? library : IntPtr.Zero);
-            }
-            catch (InvalidOperationException)
-            {
-                // 已有解析器，直接使用已加载进进程的 onnxruntime.dll；保留 library 句柄避免被卸载。
-            }
-            _resolverRegistered = true;
-        }
         return path;
     }
 #endif
+
+    private sealed record OnnxBatchRequest(
+        string ModelPath,
+        string RuntimePath,
+        bool EnableDirectMl,
+        int DirectMlDeviceId,
+        OnnxBatchFrame[] Items);
+
+    private sealed record OnnxBatchFrame(int Index, long OffsetBytes, long LengthBytes);
+
+    private sealed record OnnxBatchResult(
+        float[]? Logits,
+        float[]? Probabilities,
+        float HorizontalScore,
+        float VerticalScore,
+        string? Decision,
+        double Confidence,
+        bool UsedDirectMl,
+        string? Adapter,
+        int DeviceId,
+        string? ExecutionProvider);
+
     private readonly object _gate = new();
     private readonly Action<string>? _log;
-    private InferenceSession? _session;
-    private bool _fixedBatch;
-    private RunOptions? _runOptions;
+    private readonly string _runtimePath;
+    private readonly bool _enableDirectMl;
+    private bool _disposed;
     public bool UsedDirectMl { get; private set; }
     public string ModelPath { get; }
     public int DirectMlDeviceId { get; private set; }
@@ -208,52 +200,37 @@ public sealed class OnnxOrientationClassifier : IDisposable
     public OnnxOrientationClassifier(string modelPath, bool enableDirectMl = true, Action<string>? log = null)
     {
         ModelPath = Path.GetFullPath(modelPath);
+        _enableDirectMl = enableDirectMl;
         _log = log;
         if (!File.Exists(ModelPath)) throw new FileNotFoundException("方向识别 ONNX 模型不存在。", ModelPath);
 #if !MEDIATOOLS_BUNDLED_MEDIA
         string runtime = EnsureFrameworkRuntime();
+        _runtimePath = runtime;
         _log?.Invoke("方向识别运行库：" + runtime);
+#else
+        if (!TryFindFrameworkRuntimeFile(out string? runtimeFile) || string.IsNullOrWhiteSpace(runtimeFile))
+            throw new FileNotFoundException("方向识别运行库 onnxruntime.dll 不存在。",
+                Path.Combine(AppContext.BaseDirectory, "onnxruntime.dll"));
+        _runtimePath = runtimeFile;
 #endif
-        if (enableDirectMl)
+        if (_enableDirectMl)
         {
-            try
-            {
-                var (deviceId, adapterName) = SelectBestDirectMlAdapter();
-                DirectMlDeviceId = deviceId;
-                AdapterName = adapterName;
-                _session = CreateFixedBatchSession(DirectMlDeviceId);
-                if (_session is null)
-                {
-                    using var options = new SessionOptions { EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL };
-                    options.AppendExecutionProvider_DML(DirectMlDeviceId);
-                    _session = new InferenceSession(ModelPath, options);
-                }
-                _fixedBatch = _session.InputMetadata.Values.First().Dimensions is { Length: 4 } dims && dims[0] == 1;
-                UsedDirectMl = true;
-                _log?.Invoke($"DirectML adapter={AdapterName}; device_id={DirectMlDeviceId}");
-            }
-            catch (Exception error) { AdapterName = "CPU"; _log?.Invoke("DirectML 会话创建失败，回退 CPU：" + error.Message); }
+            var (deviceId, adapterName) = SelectBestDirectMlAdapter();
+            if (string.IsNullOrWhiteSpace(adapterName) || string.Equals(adapterName, "CPU", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("启用 DirectML 时未检测到可用的硬件适配器，拒绝回退 CPU。");
+            DirectMlDeviceId = deviceId;
+            AdapterName = adapterName;
+            _log?.Invoke($"DirectML adapter={AdapterName}; device_id={DirectMlDeviceId}");
         }
-        if (_session is null)
+        else
         {
-            using var options = new SessionOptions();
-            _session = new InferenceSession(ModelPath, options);
+            UsedDirectMl = false;
+            AdapterName = "CPU";
+            DirectMlDeviceId = 0;
+            _log?.Invoke("方向识别使用显式 CPU 兼容模式（非 DirectML）。");
         }
-        try { _ = Predict(new float[3 * 384 * 384]); }
-        catch { _session?.Dispose(); _runOptions?.Dispose(); throw; }
-    }
-
-    // 固定批次维后 DirectML 可预先编译整图；多帧请求在 Run 中逐帧执行。
-    private InferenceSession? CreateFixedBatchSession(int deviceId)
-    {
-        try
-        {
-            using var options = new SessionOptions { EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL };
-            options.AddFreeDimensionOverrideByName("batch_size", 1);
-            options.AppendExecutionProvider_DML(deviceId);
-            return new InferenceSession(ModelPath, options);
-        }
-        catch (OnnxRuntimeException) { return null; }
+        try { _ = Predict(new float[InputElements]); }
+        catch { Dispose(); throw; }
     }
 
     public OrientationPrediction Predict(float[] normalizedNchwRgb)
@@ -265,79 +242,128 @@ public sealed class OnnxOrientationClassifier : IDisposable
         int count = normalizedNchwRgbInputs.Count;
         if (count == 0) return Array.Empty<OrientationPrediction>();
         for (int index = 0; index < count; index++)
-            if (normalizedNchwRgbInputs[index] is null || normalizedNchwRgbInputs[index].Length != 3 * 384 * 384)
+            if (normalizedNchwRgbInputs[index] is null || normalizedNchwRgbInputs[index].Length != InputElements)
                 throw new ArgumentException("方向模型输入必须是 384×384 RGB NCHW 张量。", nameof(normalizedNchwRgbInputs));
         lock (_gate)
         {
+            if (_disposed) throw new ObjectDisposedException(nameof(OnnxOrientationClassifier));
             long inferStart = MediaTools.Modules.Sorter.SorterPerfTrace.Start();
-            InferenceSession session = _session ?? throw new ObjectDisposedException(nameof(OnnxOrientationClassifier));
-            float[] scores;
-            try
-            {
-                scores = Run(session, normalizedNchwRgbInputs);
-            }
-            catch (OnnxRuntimeException error) when (UsedDirectMl)
-            {
-                _log?.Invoke("DirectML 推理失败，回退 CPU：" + error.Message);
-                _session?.Dispose();
-                using var options = new SessionOptions();
-                _session = new InferenceSession(ModelPath, options);
-                _fixedBatch = false;
-                UsedDirectMl = false;
-                AdapterName = "CPU";
-                scores = Run(_session, normalizedNchwRgbInputs);
-            }
-            if (scores.Length != count * 4) throw new InvalidDataException("方向模型必须输出与输入批次一致的 4 项分类分数。");
+            long totalBytesLong = (long)count * InputBytesPerFrame;
+            if (totalBytesLong > int.MaxValue)
+                throw new ArgumentException("方向模型输入批次过大。", nameof(normalizedNchwRgbInputs));
+            byte[] binaryData = EncodeBatch(normalizedNchwRgbInputs, (int)totalBytesLong);
+            var frames = new OnnxBatchFrame[count];
+            for (int index = 0; index < count; index++)
+                frames[index] = new OnnxBatchFrame(index, (long)index * InputBytesPerFrame, InputBytesPerFrame);
+            var request = new OnnxBatchRequest(ModelPath, _runtimePath, _enableDirectMl, DirectMlDeviceId, frames);
+            NativeResponse<NativeBatch<OnnxBatchResult>> response =
+                NativeBackendHost.Execute<OnnxBatchRequest, NativeBatch<OnnxBatchResult>>(
+                    "sorter.onnx.batch", request, binaryData);
+            if (response.Cancelled) throw new OperationCanceledException(response.Error ?? "方向识别已取消。");
+            if (response.TimedOut) throw new TimeoutException(response.Error ?? "方向识别超时。");
+            if (response.Payload is null)
+                throw new InvalidOperationException(response.Error ?? "方向识别推理失败。");
+            NativeBatch<OnnxBatchResult> batch = response.Payload;
+            if (batch.Items is null || batch.Items.Length != count)
+                throw new InvalidDataException("方向模型必须输出与输入批次一致的 4 项分类分数。");
             var predictions = new OrientationPrediction[count];
             for (int index = 0; index < count; index++)
             {
-                float[] row = new float[4];
-                Array.Copy(scores, index * 4, row, 0, 4);
-                float max = row.Max();
-                float[] probabilities = Softmax(row, max);
+                NativeItem<OnnxBatchResult> item = batch.Items[index];
+                if (item is null || item.Index != index)
+                    throw new InvalidDataException("方向模型批量结果与输入顺序不一致。");
+                if (item.Cancelled) throw new OperationCanceledException(item.Error ?? "方向识别已取消。");
+                if (item.TimedOut) throw new TimeoutException(item.Error ?? "方向识别超时。");
+                if (!item.Ok || item.Data is null)
+                    throw new InvalidOperationException(item.Error ?? response.Error ?? "方向识别推理失败。");
+                OnnxBatchResult data = item.Data;
+                float[]? logits = data.Logits;
+                if (logits is null || logits.Length != 4)
+                    throw new InvalidDataException("方向模型必须输出与输入批次一致的 4 项分类分数。");
+                if (logits.Any(value => !float.IsFinite(value)))
+                    throw new InvalidDataException("方向模型输出包含非有限分类分数。");
+                bool usedDirectMl = ResolveExecutionProvider(data);
+                float max = logits.Max();
+                float[] probabilities = Softmax(logits, max);
                 double horizontal = probabilities[0] + probabilities[2];
                 double vertical = probabilities[1] + probabilities[3];
                 double dominant = Math.Max(horizontal, vertical);
                 OrientationDecision decision = dominant < 0.70 ? OrientationDecision.Review
                     : horizontal > vertical ? OrientationDecision.Horizontal : OrientationDecision.Vertical;
                 predictions[index] = new OrientationPrediction(decision, (float)horizontal, (float)vertical,
-                    probabilities, UsedDirectMl, dominant);
+                    probabilities, usedDirectMl, dominant);
             }
+            if (!response.Success)
+                throw new InvalidOperationException(response.Error ?? "方向识别推理失败。");
             MediaTools.Modules.Sorter.SorterPerfTrace.Stop("infer", inferStart);
             return predictions;
         }
     }
 
-    private float[] Run(InferenceSession session, IReadOnlyList<float[]> inputs)
+    private bool ResolveExecutionProvider(OnnxBatchResult data)
     {
-        int count = inputs.Count;
-        if (_fixedBatch && count > 1)
+        if (_enableDirectMl)
         {
-            var rows = new float[count * 4];
-            for (int index = 0; index < count; index++)
+            bool cpuProvider = !string.IsNullOrWhiteSpace(data.ExecutionProvider)
+                && data.ExecutionProvider.Contains("CPU", StringComparison.OrdinalIgnoreCase);
+            if (!data.UsedDirectMl || cpuProvider)
             {
-                float[] row = RunTensor(session, inputs[index], 1);
-                if (row.Length != 4) throw new InvalidDataException("方向模型必须输出与输入批次一致的 4 项分类分数。");
-                row.CopyTo(rows, index * 4);
+                UsedDirectMl = false;
+                AdapterName = string.IsNullOrWhiteSpace(data.Adapter) ? "CPU" : data.Adapter;
+                DirectMlDeviceId = data.DeviceId;
+                _log?.Invoke($"DirectML 推理失败，拒绝 CPU 回退：used_directml={data.UsedDirectMl}; execution_provider={data.ExecutionProvider ?? "unknown"}");
+                throw new InvalidOperationException("启用 DirectML 时后端不能回退 CPU。");
             }
-            return rows;
+            if (string.IsNullOrWhiteSpace(data.Adapter)
+                || string.Equals(data.Adapter, "CPU", StringComparison.OrdinalIgnoreCase))
+            {
+                UsedDirectMl = false;
+                AdapterName = "CPU";
+                DirectMlDeviceId = data.DeviceId;
+                throw new InvalidOperationException("DirectML 后端未返回有效的硬件适配器信息。");
+            }
+            UsedDirectMl = true;
+            AdapterName = data.Adapter;
+            DirectMlDeviceId = data.DeviceId;
+            return true;
         }
-        float[] data = inputs[0];
-        if (count > 1)
+        if (data.UsedDirectMl)
         {
-            data = new float[count * 3 * 384 * 384];
-            for (int index = 0; index < count; index++)
-                Array.Copy(inputs[index], 0, data, index * 3 * 384 * 384, 3 * 384 * 384);
+            UsedDirectMl = false;
+            AdapterName = "CPU";
+            DirectMlDeviceId = 0;
+            throw new InvalidDataException("CPU 兼容模式返回了 DirectML 推理结果。");
         }
-        return RunTensor(session, data, count);
+        UsedDirectMl = false;
+        AdapterName = "CPU";
+        DirectMlDeviceId = 0;
+        return false;
     }
 
-    private float[] RunTensor(InferenceSession session, float[] data, int batch)
+    private static byte[] EncodeBatch(IReadOnlyList<float[]> inputs, int totalBytes)
     {
-        using OrtValue input = OrtValue.CreateTensorValueFromMemory(data, new long[] { batch, 3, 384, 384 });
-        using IDisposableReadOnlyCollection<OrtValue> output = session.Run(_runOptions ??= new RunOptions(),
-            new[] { session.InputNames[0] }, new[] { input }, new[] { session.OutputNames[0] });
-        return output[0].GetTensorDataAsSpan<float>().ToArray();
+        byte[] binary = new byte[totalBytes];
+        if (BitConverter.IsLittleEndian)
+        {
+            for (int index = 0; index < inputs.Count; index++)
+            {
+                float[] input = inputs[index];
+                MemoryMarshal.AsBytes(input.AsSpan()).CopyTo(
+                    binary.AsSpan(index * InputBytesPerFrame, InputBytesPerFrame));
+            }
+            return binary;
+        }
+        for (int index = 0; index < inputs.Count; index++)
+        {
+            float[] input = inputs[index];
+            int offset = index * InputBytesPerFrame;
+            for (int element = 0; element < InputElements; element++)
+            {
+                BinaryPrimitives.WriteSingleLittleEndian(
+                    binary.AsSpan(offset + element * sizeof(float), sizeof(float)), input[element]);
+            }
+        }
+        return binary;
     }
 
     public static float[] Softmax(float[] logits, float maximum)
@@ -366,10 +392,7 @@ public sealed class OnnxOrientationClassifier : IDisposable
     {
         lock (_gate)
         {
-            _session?.Dispose();
-            _session = null;
-            _runOptions?.Dispose();
-            _runOptions = null;
+            _disposed = true;
         }
     }
 }
