@@ -533,22 +533,13 @@ fn read_frame_into<R: Read>(
         .checked_mul(height)
         .and_then(|value| value.checked_mul(4))
         .ok_or_else(|| "FFmpeg 返回的视频帧格式无效。".to_owned())?;
-    rgba.clear();
-    if rgba.capacity() < byte_length {
-        rgba.reserve_exact(byte_length - rgba.capacity());
-    }
-    // SAFETY: every byte is overwritten by read_exact before the Vec is read.
-    unsafe {
-        rgba.set_len(byte_length);
-    }
+    // 分辨率可在流内变化。同尺寸直接复用，只初始化增长部分。
+    rgba.resize(byte_length, 0);
     const CHUNK_BYTES: usize = 1024 * 1024;
-    let mut offset = 0usize;
-    while offset < byte_length {
-        let end = (offset + CHUNK_BYTES).min(byte_length);
+    for chunk in rgba.chunks_mut(CHUNK_BYTES) {
         reader
-            .read_exact(&mut rgba[offset..end])
+            .read_exact(chunk)
             .map_err(|error| format!("读取视频帧失败：{error}"))?;
-        offset = end;
     }
     Ok(Some((width, height)))
 }
@@ -1148,6 +1139,23 @@ ENDHDR
         assert_eq!((second.1, second.2), (2, 2));
         assert!(second.0.iter().all(|value| *value == 9));
         assert!(read_frame(&mut reader, 1024, 1024).unwrap().is_none());
+    }
+
+    #[test]
+    fn recycled_frame_handles_size_changes_and_short_reads() {
+        let mut stream = pam_frame(3, 2, 1);
+        stream.extend(pam_frame(4, 2, 2));
+        stream.extend(pam_frame(2, 1, 3));
+        stream.extend(pam_frame(4, 2, 4));
+        stream.pop();
+        let mut reader = BufReader::new(Cursor::new(stream));
+        let mut rgba = Vec::new();
+        for (width, height, value) in [(3, 2, 1), (4, 2, 2), (2, 1, 3)] {
+            let size = read_frame_into(&mut reader, 4, 2, &mut rgba).unwrap();
+            assert_eq!(size, Some((width, height)));
+            assert_eq!(rgba, vec![value; width * height * 4]);
+        }
+        assert!(read_frame_into(&mut reader, 4, 2, &mut rgba).is_err());
     }
 
     #[test]
