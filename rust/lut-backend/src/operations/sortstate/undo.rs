@@ -231,7 +231,6 @@ struct UndoSession {
     path: String,
     manifest: Manifest,
     journal: Option<Journal>,
-    started: bool,
     retry_candidate: i64,
     confirmed: i32,
     restored: i32,
@@ -511,7 +510,6 @@ pub(crate) fn begin(ctx: &Context, manifest_path: Option<&str>, cancel: &Cancell
         return J::obj(vec![("owner", J::Str("extension".to_owned()))]);
     }
     let original_path = manifest_path.unwrap_or("").to_owned();
-    let mut result_path = original_path.clone();
     let fail_early = |message: String, path: &str| -> J {
         let result = done_result(false, message, path.to_owned(), 0, 0);
         let message_json = result.message.clone();
@@ -522,7 +520,6 @@ pub(crate) fn begin(ctx: &Context, manifest_path: Option<&str>, cancel: &Cancell
         Ok(p) => p,
         Err(err) => return fail_early(format!("撤销已停止：{}；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。", err.message()), &original_path),
     };
-    result_path = absolute.clone();
     let start_result = (|| -> R<Option<J>> {
         let batch_lock = match manifest::acquire_lock(ctx, &absolute, ".lock") {
             Ok(lock) => lock,
@@ -555,7 +552,7 @@ pub(crate) fn begin(ctx: &Context, manifest_path: Option<&str>, cancel: &Cancell
         };
         let id = NEXT_UNDO.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let session = UndoSession {
-            ctx: ctx.clone(), path: absolute.clone(), manifest, journal: Some(journal), started: true,
+            ctx: ctx.clone(), path: absolute.clone(), manifest, journal: Some(journal),
             retry_candidate: 0, confirmed: 0, restored: 0, rotation_restored: 0,
             index: 0, waiting: None, logs: Vec::new(), done: false, final_result: None,
             _batch_lock: Some(batch_lock), _writer_lock: Some(writer_lock),
@@ -567,8 +564,8 @@ pub(crate) fn begin(ctx: &Context, manifest_path: Option<&str>, cancel: &Cancell
     })();
     match start_result {
         Ok(Some(j)) => j,
-        Ok(None) => fail_early("撤销已停止：未知错误；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。".to_owned(), &result_path),
-        Err(err) => fail_early(format!("撤销已停止：{}；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。", err.message()), &result_path),
+        Ok(None) => fail_early("撤销已停止：未知错误；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。".to_owned(), &absolute),
+        Err(err) => fail_early(format!("撤销已停止：{}；本次已恢复 0 个原件，已确认 0 项。未确认动作不会自动重试。", err.message()), &absolute),
     }
 }
 

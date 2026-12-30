@@ -15,7 +15,6 @@ impl J {
     pub(crate) fn obj(items: Vec<(&str, J)>) -> J {
         J::Obj(items.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
     }
-    pub(crate) fn str<S: Into<String>>(s: S) -> J { J::Str(s.into()) }
     pub(crate) fn num_i(v: i64) -> J { J::Num(v.to_string()) }
     pub(crate) fn num_u(v: u64) -> J { J::Num(v.to_string()) }
     pub(crate) fn as_obj(&self) -> Option<&Vec<(String, J)>> { if let J::Obj(v) = self { Some(v) } else { None } }
@@ -23,7 +22,9 @@ impl J {
     pub(crate) fn as_arr(&self) -> Option<&Vec<J>> { if let J::Arr(v) = self { Some(v) } else { None } }
     pub(crate) fn as_arr_mut(&mut self) -> Option<&mut Vec<J>> { if let J::Arr(v) = self { Some(v) } else { None } }
     pub(crate) fn as_str(&self) -> Option<&str> { if let J::Str(v) = self { Some(v) } else { None } }
+    #[cfg(test)]
     pub(crate) fn as_i64(&self) -> Option<i64> { if let J::Num(v) = self { v.parse().ok() } else { None } }
+    #[cfg(test)]
     pub(crate) fn as_bool(&self) -> Option<bool> { if let J::Bool(v) = self { Some(*v) } else { None } }
     pub(crate) fn get(&self, key: &str) -> Option<&J> {
         self.as_obj()?.iter().find(|(k, _)| k == key).map(|(_, v)| v)

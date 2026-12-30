@@ -1,6 +1,5 @@
 use super::error::{self, Err, R};
 use super::json::{parse_json, to_json, J};
-use super::manifest;
 use super::paths::{self, Context, LEGACY_LOCATIONS};
 use super::undo::{check_cancelled, UndoResultData};
 use super::win::{self, Handle, CREATE_NEW, GENERIC_READ, GENERIC_WRITE, OPEN_ALWAYS, OPEN_EXISTING, SHARE_READ};
@@ -399,7 +398,7 @@ pub(crate) fn undo(ctx: &Context, record_path: Option<&str>, cancel: &Cancellati
             let skip_reason = match skip_reason {
                 Ok(reason) => reason,
                 Err(err) => {
-                    if matches!(err, Err::Io(_) | Err::Unauthorized(_) | Err::Win32(_, _) | Err::Arg(_, _) | Err::NotSupported(_)) {
+                    if matches!(err, Err::Io(_) | Err::Unauthorized(_) | Err::Win32(_, _) | Err::Arg(_, _)) {
                         Some(format!("未能移回原位：{source}：{}", err.message()))
                     } else { return Err(err); }
                 }

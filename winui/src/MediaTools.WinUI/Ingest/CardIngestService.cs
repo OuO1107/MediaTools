@@ -1578,37 +1578,25 @@ namespace MediaTools.WinUI.Ingest
         });
 
         // 只在原落点消失后查找同卷移动记录。路径相同不足以证明归属，必须是发布时的文件。
+        private sealed record RecoveredMove(int Index, string Record, string Target, string Message);
+        private sealed record RecoveredMoves(RecoveredMove[] Moves);
+
         private static void RememberExtensionSortResults(IngestSession session)
         {
-            foreach (var directory in session.Directories)
+            var missing = session.Files.Where(file => file.IsCopied && !file.SortHandled
+                && file.PublishedIdentity.Length > 0 && !File.Exists(file.PublishedPath)).ToArray();
+            if (missing.Length == 0) return;
+
+            var recovered = IngestNativeBridge.Execute<object, RecoveredMoves>("ingest.locations.recover", new
             {
-                var missing = session.Files.Where(file => file.IsCopied && !file.SortHandled
-                    && file.PublishedIdentity.Length > 0 && IngestFinalLocations.Within(directory, file.PublishedPath)
-                    && !File.Exists(file.PublishedPath)).ToArray();
-                if (missing.Length == 0) continue;
-                foreach (string results in SortRecordReader.Directories(directory))
-                {
-                    RequireIsolatedPath(results);
-                    if (!Directory.Exists(results)) continue;
-                    EnsureNoLinks(results);
-                    foreach (string path in SortRecordReader.Files(results))
-                    {
-                        EnsureNoLinks(path);
-                        SortRecord record = SortRecordReader.Read(path);
-                        if (!SortRecordReader.BelongsTo(record, directory)) throw new IOException("后缀整理结果不属于当前目录：" + path);
-                        foreach (var outcome in record.Files.Where(item => item.Copied))
-                        {
-                            if (!IngestFinalLocations.Within(directory, outcome.Target)) continue;
-                            foreach (var file in missing.Where(item => !item.SortHandled && IngestFinalLocations.Comparer.Equals(item.PublishedPath, outcome.Source)))
-                            {
-                                EnsureNoLinks(outcome.Target);
-                                if (!File.Exists(outcome.Target) || IngestFileIdentity.Read(outcome.Target) != file.PublishedIdentity) continue;
-                                BindMove(session, file, path, outcome.Target);
-                                session.SortStatus = record.Message;
-                            }
-                        }
-                    }
-                }
+                session.Directories,
+                SorterStateRoot = SorterStatePaths.StateRoot,
+                Files = missing.Select((file, index) => new { index, file.PublishedPath, file.PublishedIdentity })
+            });
+            foreach (var move in recovered.Moves)
+            {
+                BindMove(session, missing[move.Index], move.Record, move.Target);
+                session.SortStatus = move.Message;
             }
         }
 

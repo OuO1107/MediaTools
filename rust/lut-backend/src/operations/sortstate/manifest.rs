@@ -1,12 +1,11 @@
 use super::error::{self, Err, R};
 use super::json::{parse_json, to_json, J};
-use super::paths::{self, Context, BATCH_FOLDER, CURRENT_SCHEMA_VERSION};
+use super::paths::{self, Context, CURRENT_SCHEMA_VERSION};
 use super::win::{self, Handle, CREATE_NEW, GENERIC_READ, GENERIC_WRITE, OPEN_ALWAYS, OPEN_EXISTING, SHARE_READ};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::windows::fs::OpenOptionsExt;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -80,12 +79,6 @@ pub(crate) fn manifest_to_json(manifest: &Manifest) -> J {
     J::Obj(items)
 }
 
-fn get_str(obj: &J, name: &str) -> Result<String, Err> {
-    match obj.get(name) {
-        Some(J::Str(v)) => Ok(v.clone()),
-        _ => Err(error::json(format!("JSON 字段 {name} 必须是字符串。"))),
-    }
-}
 fn opt_str(obj: &J, name: &str) -> Result<Option<String>, Err> {
     match obj.get(name) {
         None | Some(J::Null) => Ok(None),
@@ -235,10 +228,6 @@ impl Journal {
         let mut journal = Journal { path: path.to_owned(), file: None, sequence: 0 };
         journal.checkpoint(ctx, manifest)?;
         Ok(journal)
-    }
-
-    pub(crate) fn log_path(ctx: &Context, path: &str, id: &str) -> R<String> {
-        journal_log_path(ctx, path, id)
     }
 
     pub(crate) fn checkpoint(&mut self, ctx: &Context, manifest: &mut Manifest) -> R<()> {
@@ -566,7 +555,7 @@ pub(crate) fn load_manifest(ctx: &Context, path: &str) -> R<Manifest> {
 }
 
 pub(crate) fn save_manifest(ctx: &Context, path: &str, manifest: &Manifest) -> R<()> {
-    let mut inner = || -> R<()> {
+    let inner = || -> R<()> {
         let location = paths::resolve_location(ctx, Some(path))?;
         if manifest.schema_version >= CURRENT_SCHEMA_VERSION {
             let expected_key = paths::root_key(&manifest.root)?;
@@ -931,13 +920,12 @@ pub(crate) fn apply_op(id: u64, kind: &str, source: &str, target: &str) -> R<()>
 
 pub(crate) fn transformed_prepare(id: u64, source: &str, target: &str) -> R<(String, String, i64, String)> {
     with_session(id, |s| {
-        let ctx = s.ctx.clone();
         if s.faulted || s.manifest.state != "Running" {
             return Err(error::manifest("本批次已停止，不能继续文件动作。", s.path.clone()));
         }
         let path = s.path.clone();
         let root = s.manifest.root.clone();
-        let mut inner = || -> R<(String, String, i64, String)> {
+        let inner = || -> R<(String, String, i64, String)> {
             let source_abs = paths::check_path(&root, source, false)?;
             let target_abs = paths::check_path(&root, target, false)?;
             paths::require_absent(&target_abs)?;

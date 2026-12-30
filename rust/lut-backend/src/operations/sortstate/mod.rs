@@ -1,4 +1,3 @@
-#![allow(dead_code, unused_imports, unused_variables, unused_assignments, unused_mut)]
 mod error;
 mod extension;
 mod json;
@@ -12,11 +11,10 @@ mod win;
 mod tests;
 
 use crate::{Cancellation, ProcessingError};
-use error::{Err, R};
+use error::R;
 use json::J;
 use serde::Deserialize;
 use serde_json::Value;
-use std::sync::Arc;
 
 pub(crate) const OPERATIONS: &[(&str, crate::Handler)] = &[
     ("sortstate.naming.base_name", op_naming_base_name),

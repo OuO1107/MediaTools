@@ -3,7 +3,7 @@ use std::ffi::{c_void, OsStr};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, RawHandle};
+use std::os::windows::io::{FromRawHandle, RawHandle};
 use std::ptr;
 
 pub(crate) const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
@@ -82,16 +82,11 @@ unsafe extern "system" {
     fn FileTimeToLocalFileTime(ft: *const FileTime, local: *mut FileTime) -> i32;
     fn FileTimeToSystemTime(ft: *const FileTime, st: *mut SystemTime) -> i32;
     fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
-    fn CopyFileW(existing: *const u16, new_name: *const u16, fail_if_exists: i32) -> i32;
     fn DeleteFileW(name: *const u16) -> i32;
     fn SetFileAttributesW(name: *const u16, attrs: u32) -> i32;
-    fn RemoveDirectoryW(name: *const u16) -> i32;
-    fn CreateDirectoryW(name: *const u16, security: *mut c_void) -> i32;
-    fn SetFileTime(handle: *mut c_void, creation: *const FileTime, access: *const FileTime, write: *const FileTime) -> i32;
     fn FormatMessageW(flags: u32, source: *const c_void, message_id: u32, language_id: u32,
         buffer: *mut *mut u16, size: u32, args: *const *const c_void) -> u32;
     fn LocalFree(ptr: *mut c_void) -> *mut c_void;
-    fn CoTaskMemFree(ptr: *mut c_void);
 }
 
 #[link(name = "ole32")]
@@ -185,9 +180,6 @@ impl LocalNow {
     }
     pub(crate) fn stamp_underscore(&self) -> String {
         format!("{:04}{:02}{:02}_{:02}{:02}{:02}", self.year, self.month, self.day, self.hour, self.minute, self.second)
-    }
-    pub(crate) fn date_compact(&self) -> String {
-        format!("{:04}{:02}{:02}", self.year, self.month, self.day)
     }
     pub(crate) fn iso_offset(&self) -> String {
         let sign = if self.offset_minutes < 0 { '-' } else { '+' };
@@ -292,20 +284,6 @@ pub(crate) fn attrs_raw(path: &str) -> Option<u32> {
     if value == INVALID_FILE_ATTRIBUTES { None } else { Some(value) }
 }
 
-pub(crate) fn attrs(path: &str) -> Result<Option<u32>, String> {
-    let w = native_wide(path);
-    let value = unsafe { GetFileAttributesW(w.as_ptr()) };
-    if value != INVALID_FILE_ATTRIBUTES { return Ok(Some(value)); }
-    let code = last_error();
-    if code == 2 || code == 3 { Ok(None) } else { Err(format_win32_error(code)) }
-}
-
-pub(crate) fn exists(path: &str) -> bool { attrs_raw(path).is_some() }
-
-pub(crate) fn create_dir_all(path: &str) -> Result<(), String> {
-    std::fs::create_dir_all(path).map_err(|e| e.to_string())
-}
-
 pub(crate) struct Handle(*mut c_void);
 impl Handle {
     pub(crate) fn open(path: &str, access: u32, share: u32, creation: u32, flags: u32) -> Result<Handle, u32> {
@@ -324,25 +302,12 @@ impl Handle {
         let ok = unsafe { GetFileInformationByHandle(self.0, &mut info) };
         if ok == 0 { Err(format_win32_error(last_error())) } else { Ok(info) }
     }
-    pub(crate) fn delete_on_close(&self) -> Result<(), String> {
-        let mut value: u8 = 1;
-        let ok = unsafe { SetFileInformationByHandle(self.0, 4, &value as *const u8 as *const c_void, 1) };
-        if ok == 0 { Err(format_win32_error(last_error())) } else { Ok(()) }
-    }
-    pub(crate) fn set_write_time(&self, write: FileTime) -> Result<(), String> {
-        let ok = unsafe { SetFileTime(self.0, ptr::null(), ptr::null(), &write) };
-        if ok == 0 { Err(format_win32_error(last_error())) } else { Ok(()) }
-    }
 }
 
 pub(crate) fn set_delete_disposition_raw(handle: *mut c_void) -> Result<(), String> {
-    let mut value: u8 = 1;
+    let value: u8 = 1;
     let ok = unsafe { SetFileInformationByHandle(handle, 4, &value as *const u8 as *const c_void, 1) };
     if ok == 0 { Err(format_win32_error(last_error())) } else { Ok(()) }
-}
-
-pub(crate) fn hash_raw_handle(file: &mut File) -> Result<(i64, String), String> {
-    hash_file_handle(file)
 }
 
 impl Drop for Handle {
@@ -415,13 +380,6 @@ pub(crate) fn move_file_replace(source: &str, target: &str) -> Result<(), u32> {
     if ok != 0 { Ok(()) } else { Err(last_error()) }
 }
 
-pub(crate) fn copy_file_no_replace(source: &str, target: &str) -> Result<(), String> {
-    let s = native_wide(source);
-    let t = native_wide(target);
-    let ok = unsafe { CopyFileW(s.as_ptr(), t.as_ptr(), 1) };
-    if ok != 0 { Ok(()) } else { Err(format_win32_error(last_error())) }
-}
-
 pub(crate) fn copy_file_stream(source: &str, target: &str) -> Result<(), String> {
     use std::io::Write;
     use std::os::windows::fs::OpenOptionsExt;
@@ -431,32 +389,9 @@ pub(crate) fn copy_file_stream(source: &str, target: &str) -> Result<(), String>
     output.flush().map_err(|e| e.to_string())
 }
 
-pub(crate) fn delete_file_if_exists(path: &str) -> Result<(), std::io::Error> {
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-    }
-}
-
 pub(crate) fn delete_file_win(path: &str) -> Result<(), u32> {
     let w = native_wide(path);
     if unsafe { DeleteFileW(w.as_ptr()) } != 0 { Ok(()) } else { Err(last_error()) }
-}
-
-pub(crate) fn remove_dir(path: &str) -> Result<(), u32> {
-    let w = native_wide(path);
-    if unsafe { RemoveDirectoryW(w.as_ptr()) } != 0 { Ok(()) } else { Err(last_error()) }
-}
-
-pub(crate) fn create_dir(path: &str) -> Result<(), u32> {
-    let w = native_wide(path);
-    unsafe {
-        if CreateDirectoryW(w.as_ptr(), ptr::null_mut()) != 0 { return Ok(()); }
-        let code = last_error();
-        if code == 183 { return Ok(()); }
-        Err(code)
-    }
 }
 
 pub(crate) fn clear_readonly(path: &str) -> Result<(), String> {
@@ -466,8 +401,3 @@ pub(crate) fn clear_readonly(path: &str) -> Result<(), String> {
         Err(format_win32_error(last_error()))
     } else { Ok(()) }
 }
-
-pub(crate) fn now_local() -> LocalNow { local_now() }
-
-#[allow(dead_code)]
-pub(crate) fn file_raw(file: &File) -> RawHandle { file.as_raw_handle() }

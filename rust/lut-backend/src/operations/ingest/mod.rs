@@ -27,6 +27,7 @@ pub(crate) const OPERATIONS: &[(&str, Handler)] = &[
     ("ingest.manifest.load", manifest_load),
     ("ingest.session.mark_unfinished", mark_unfinished),
     ("ingest.locations.bind", locations_bind),
+    ("ingest.locations.recover", locations_recover),
     ("ingest.coordinator.affected", coordinator_affected),
     ("ingest.batch.prepare", batch_prepare),
     ("ingest.batch.apply", batch_apply),
@@ -386,37 +387,52 @@ struct SortOutcome {
 
 fn sort_read(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Result<Value, ProcessingError> {
     let request: SortReadRequest = serde_json::from_value(payload).map_err(|error| failure(error.to_string()))?;
-    let bytes = std::fs::read(&request.path).map_err(|error| failure(error.to_string()))?;
-    let record: Value = serde_json::from_slice(&bytes).map_err(|error| failure(error.to_string()))?;
-    let object = record.as_object().ok_or_else(|| failure("整理结果记录根节点无效。"))?;
+    value(read_sort_record(&request.path, false)?)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SortRecord {
+    file_path: String,
+    record_type: String,
+    undo_supported: bool,
+    root: String,
+    message: String,
+    files: Vec<SortOutcome>,
+}
+
+fn read_sort_record(path: &str, loading_manifest: bool) -> Result<SortRecord, String> {
+    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    let record: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    let object = record.as_object().ok_or_else(|| "整理结果记录根节点无效。".to_owned())?;
     let record_type = object.get("RecordType").and_then(Value::as_str).unwrap_or("").to_owned();
-    let undo_supported = object.get("UndoSupported").and_then(Value::as_bool).ok_or_else(|| failure("整理结果缺少 UndoSupported。"))?;
+    let undo_supported = match object.get("UndoSupported").and_then(Value::as_bool) {
+        Some(value) => value,
+        None if loading_manifest => false,
+        None => return Err("整理结果缺少 UndoSupported。".into()),
+    };
     let root = object.get("Root").and_then(Value::as_str).unwrap_or("").to_owned();
     let message = match object.get("Message").and_then(Value::as_str) {
         Some(text) if !text.trim().is_empty() => text.to_owned(),
         _ => "按后缀整理已结束".to_owned(),
     };
-    let files = object.get("Files").and_then(Value::as_array).ok_or_else(|| failure("整理结果缺少 Files。"))?;
+    let files = object.get("Files").and_then(Value::as_array).ok_or_else(|| "整理结果缺少 Files。".to_owned())?;
     let mut outcomes = Vec::with_capacity(files.len());
     for outcome in files {
-        let item = outcome.as_object().ok_or_else(|| failure("整理结果条目无效。"))?;
+        let item = outcome.as_object().ok_or_else(|| "整理结果条目无效。".to_owned())?;
         outcomes.push(SortOutcome {
             source: item.get("Source").and_then(Value::as_str).unwrap_or("").to_owned(),
-            copied: item.get("Copied").and_then(Value::as_bool).ok_or_else(|| failure("整理结果缺少 Copied。"))?,
+            copied: match item.get("Copied").and_then(Value::as_bool) {
+                Some(value) => value,
+                None if loading_manifest => false,
+                None => return Err("整理结果缺少 Copied。".into()),
+            },
             error: item.get("Error").and_then(Value::as_str).unwrap_or("").to_owned(),
             target: item.get("Target").and_then(Value::as_str).unwrap_or("").to_owned(),
         });
     }
-    value(serde_json::json!({
-        "filePath": request.path,
-        "recordType": record_type,
-        "undoSupported": undo_supported,
-        "root": root,
-        "message": message,
-        "files": outcomes,
-    }))
+    Ok(SortRecord { file_path: path.to_owned(), record_type, undo_supported, root, message, files: outcomes })
 }
-
 
 // ---------- isolated-card enumeration ----------
 
@@ -690,7 +706,8 @@ fn ensure_no_links(path: &str) -> Result<(), String> {
 
 fn require_isolated(path: &str) -> Result<(), String> {
     if let Ok(root) = std::env::var("MEDIATOOLS_TEST_ROOT") {
-        if !root.trim().is_empty() && !within_path(&root, path) && !eq_path(trim_end_path(&root).as_str(), &trim_end_path(path).as_str()) {
+        let path = full_lexical(path);
+        if !root.trim().is_empty() && !within_path(&root, &path) && !eq_path(&trim_end_path(&root), &trim_end_path(&path)) {
             return Err("收卡路径超出隔离目录。".to_owned());
         }
     }
@@ -1756,74 +1773,126 @@ fn load_error(message: impl Into<String>) -> ProcessingError {
     failure(message.into())
 }
 
-fn locations_state_key(root: &str) -> String {
-    let normalized = trim_end_path(&full_lexical(root)).to_lowercase();
-    let digest = Sha256::digest(normalized.as_bytes());
-    digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MissingCopy {
+    index: usize,
+    published_path: String,
+    published_identity: String,
 }
 
-fn read_sort_results_and_bind(request: &ManifestLoadRequest, directories: &[String], files: &mut [ManifestFile], sort_manifest_paths: &mut Vec<String>, sort_status: &mut String) -> Result<(), String> {
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecoverRequest {
+    directories: Vec<String>,
+    sorter_state_root: String,
+    files: Vec<MissingCopy>,
+}
+
+#[derive(Serialize)]
+struct RecoveredMove {
+    index: usize,
+    record: String,
+    target: String,
+    message: String,
+}
+
+// 保存与重载共用同一轮结果匹配。按旧目录、应用状态目录及记录名的顺序，
+// 只采纳源路径与目标文件身份均匹配的第一条记录。
+fn recover_moves(
+    state_root: &str,
+    directories: &[String],
+    files: &[MissingCopy],
+    loading_manifest: bool,
+) -> Result<Vec<RecoveredMove>, String> {
+    let mut moves = Vec::new();
+    let mut matched = std::collections::HashSet::new();
     for directory in directories {
-        let missing: Vec<usize> = files.iter().enumerate().filter(|(_, file)| {
-            state_is_copied(&file.state) && !file.sort_handled && !file.published_identity.is_empty()
-                && within_path(directory, &file.published_path) && !Path::new(&file.published_path).exists()
-        }).map(|(index, _)| index).collect();
-        if missing.is_empty() { continue; }
-        let results_dirs = vec![
-            join_path(directory, "_extension_sort_results"),
-            PathBuf::from(&request.sorter_state_root).join(locations_state_key(directory)).join("locations").to_string_lossy().into_owned(),
+        let pending: Vec<_> = files.iter().filter(|file| {
+            !matched.contains(&file.index) && within_path(directory, &file.published_path)
+        }).collect();
+        if pending.is_empty() { continue; }
+        if state_root.trim().is_empty() {
+            return Err("隔离模式需要 TestRoot 内有效的 sorter-state 目录，不回退到正式状态目录。".into());
+        }
+        let folders = [
+            Path::new(directory).join("_extension_sort_results"),
+            Path::new(state_root).join(root_key(directory)).join("locations"),
         ];
-        for results in results_dirs {
+        for folder in folders {
+            let results = path_text(&folder);
             require_isolated(&results)?;
-            if !Path::new(&results).is_dir() { continue; }
             ensure_no_links(&results)?;
-            let mut paths: Vec<String> = std::fs::read_dir(&results).map_err(|error| error.to_string())?
-                .filter_map(|entry| entry.ok().map(|value| path_text(&value.path())))
-                .filter(|path| file_name_text(path).starts_with("results-") && file_name_text(path).ends_with(".json"))
-                .collect();
-            paths.sort();
+            if !folder.is_dir() { continue; }
+            let mut paths = Vec::new();
+            for entry in std::fs::read_dir(&folder).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if name.starts_with("results-") && name.ends_with(".json")
+                    && !entry.file_type().map_err(|e| e.to_string())?.is_dir()
+                {
+                    paths.push(path_text(&entry.path()));
+                }
+            }
+            paths.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
             for path in paths {
                 ensure_no_links(&path)?;
-                let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
-                let value: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-                let object = value.as_object().ok_or_else(|| "整理结果记录根节点无效。".to_owned())?;
-                let record_type = text_value(object, "RecordType");
-                let record_root = text_value(object, "Root");
-                if record_type != "ExtensionSortResult" || !eq_path(&record_root, directory) {
+                let record = read_sort_record(&path, loading_manifest)?;
+                if record.record_type != "ExtensionSortResult" || !eq_path(&record.root, directory) {
                     return Err(format!("后缀整理结果不属于当前目录：{path}"));
                 }
-                let message = object.get("Message").and_then(Value::as_str).filter(|text| !text.trim().is_empty())
-                    .unwrap_or("按后缀整理已结束").to_owned();
-                let outcomes = object.get("Files").and_then(Value::as_array).ok_or_else(|| "整理结果缺少 Files。".to_owned())?;
-                for outcome in outcomes {
-                    let item = outcome.as_object().ok_or_else(|| "整理结果条目无效。".to_owned())?;
-                    if item.get("Copied").and_then(Value::as_bool) != Some(true) { continue; }
-                    let source = text_value(item, "Source");
-                    let target = text_value(item, "Target");
+                for item in record.files.iter().filter(|item| item.copied) {
+                    let target = full_lexical(&item.target);
                     if !within_path(directory, &target) { continue; }
-                    for &index in &missing {
-                        let file = &mut files[index];
-                        if file.sort_handled || !eq_path(&file.published_path, &source) { continue; }
+                    for file in &pending {
+                        if matched.contains(&file.index) || !eq_path(&file.published_path, &item.source) { continue; }
+                        require_isolated(&target)?;
                         ensure_no_links(&target)?;
-                        if !Path::new(&target).exists() { continue; }
-                        let identity = read_identity_path(&target)?;
-                        if identity != file.published_identity { continue; }
-                        if !sort_manifest_paths.iter().any(|known| eq_path(known, &path)) {
-                            sort_manifest_paths.push(path.clone());
-                        }
-                        if !file.bound_manifests.iter().any(|known| eq_path(known, &path)) {
-                            file.bound_manifests.push(path.clone());
-                        }
-                        file.sort_handled = true;
-                        file.sort_error.clear();
-                        file.published_path = target.clone();
-                        file.destination = target.clone();
-                        file.final_paths = vec![target.clone()];
-                        *sort_status = message.clone();
+                        if !Path::new(&target).exists() || read_identity_path(&target)? != file.published_identity { continue; }
+                        matched.insert(file.index);
+                        moves.push(RecoveredMove {
+                            index: file.index,
+                            record: path.clone(),
+                            target: target.clone(),
+                            message: record.message.clone(),
+                        });
                     }
                 }
             }
         }
+    }
+    Ok(moves)
+}
+
+fn locations_recover(payload: Value, _: &[u8], _: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: RecoverRequest = serde_json::from_value(payload).map_err(|e| failure(e.to_string()))?;
+    let moves = recover_moves(&request.sorter_state_root, &request.directories, &request.files, false)?;
+    value(serde_json::json!({"moves": moves}))
+}
+
+fn read_sort_results_and_bind(request: &ManifestLoadRequest, directories: &[String], files: &mut [ManifestFile], sort_manifest_paths: &mut Vec<String>, sort_status: &mut String) -> Result<(), String> {
+    let missing: Vec<_> = files.iter().enumerate()
+        .filter(|(_, file)| !file.is_directory && state_is_copied(&file.state) && !file.sort_handled
+            && !file.published_identity.is_empty() && !Path::new(&file.published_path).exists())
+        .map(|(index, file)| MissingCopy {
+            index,
+            published_path: file.published_path.clone(),
+            published_identity: file.published_identity.clone(),
+        }).collect();
+    for recovered in recover_moves(&request.sorter_state_root, directories, &missing, true)? {
+        let file = &mut files[recovered.index];
+        if !sort_manifest_paths.iter().any(|known| eq_path(known, &recovered.record)) {
+            sort_manifest_paths.push(recovered.record.clone());
+        }
+        if !file.bound_manifests.iter().any(|known| eq_path(known, &recovered.record)) {
+            file.bound_manifests.push(recovered.record);
+        }
+        file.sort_handled = true;
+        file.sort_error.clear();
+        file.published_path = recovered.target.clone();
+        file.destination = recovered.target.clone();
+        file.final_paths = vec![recovered.target];
+        *sort_status = recovered.message;
     }
     Ok(())
 }
@@ -2504,6 +2573,35 @@ mod tests {
         drop(owned);
         cleanup_owned_temp(&text, &identity);
         assert!(!path.exists(), "matching owned temp must be removed");
+    }
+
+    #[test]
+    fn recover_move_matches_identity_and_respects_record_order() {
+        let root = std::env::temp_dir().join(format!("ingest-recover-{}", std::process::id()));
+        let folder = root.join("_extension_sort_results");
+        std::fs::create_dir_all(&folder).unwrap();
+        let source = root.join("missing.jpg");
+        let target = root.join("moved.jpg");
+        std::fs::write(&target, b"photo").unwrap();
+        let identity = read_identity_path(&path_text(&target)).unwrap();
+        for name in ["results-2.json", "results-1.json"] {
+            let record = serde_json::json!({
+                "Root": root, "RecordType": "ExtensionSortResult", "UndoSupported": true,
+                "Message": name, "Files": [{"Source": source, "Target": target, "Copied": true}]
+            });
+            std::fs::write(folder.join(name), record.to_string()).unwrap();
+        }
+        let result = call(handler("ingest.locations.recover"), serde_json::json!({
+            "directories": [root], "sorterStateRoot": root.join("sorter-state"),
+            "files": [
+                {"index": 0, "publishedPath": source, "publishedIdentity": "another-file"},
+                {"index": 1, "publishedPath": source, "publishedIdentity": identity}
+            ]
+        })).unwrap();
+        assert_eq!(result["moves"].as_array().unwrap().len(), 1);
+        assert_eq!(result["moves"][0]["index"], 1);
+        assert_eq!(result["moves"][0]["message"], "results-1.json");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use super::error::{self, Err, R};
+use super::error::{self, R};
 use super::win;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -389,12 +389,3 @@ pub(crate) fn require_isolated_input_root(ctx: &Context, root: &str) -> R<()> {
     }
     Ok(())
 }
-
-pub(crate) fn report_matches_expected(ctx: &Context, path: &str) -> bool {
-    let _ = ctx;
-    let _ = path;
-    false
-}
-
-#[allow(dead_code)]
-pub(crate) fn _unused() -> Err { error::io("") }

@@ -10,7 +10,6 @@ pub(crate) enum Err {
     Unauthorized(String),
     Win32(u32, String),
     Json(String),
-    NotSupported(String),
 }
 
 fn b64(input: &[u8]) -> String {
@@ -35,23 +34,20 @@ impl Err {
     pub(crate) fn message(&self) -> &str {
         match self {
             Err::Io(m) | Err::Manifest(m, _) | Err::Arg(m, _) | Err::Invalid(m) | Err::Cancel(m)
-            | Err::Unauthorized(m) | Err::Win32(_, m) | Err::Json(m) | Err::NotSupported(m) => m,
+            | Err::Unauthorized(m) | Err::Win32(_, m) | Err::Json(m) => m,
         }
     }
     pub(crate) fn encode(&self) -> String {
         let (tag, arg, path) = match self {
-            Err::Io(m) => ("io", String::new(), String::new()),
-            Err::Manifest(m, p) => ("manifest", String::new(), p.clone()),
-            Err::Arg(m, a) => ("arg", a.clone(), String::new()),
-            Err::Invalid(m) => ("invalid", String::new(), String::new()),
-            Err::Cancel(m) => ("cancel", String::new(), String::new()),
-            Err::Unauthorized(m) => ("unauthorized", String::new(), String::new()),
+            Err::Io(_) => ("io", String::new(), String::new()),
+            Err::Manifest(_, p) => ("manifest", String::new(), p.clone()),
+            Err::Arg(_, a) => ("arg", a.clone(), String::new()),
+            Err::Invalid(_) => ("invalid", String::new(), String::new()),
+            Err::Cancel(_) => ("cancel", String::new(), String::new()),
+            Err::Unauthorized(_) => ("unauthorized", String::new(), String::new()),
             Err::Win32(c, _) => ("win32", c.to_string(), String::new()),
-            Err::Json(m) => ("json", String::new(), String::new()),
-            Err::NotSupported(m) => ("notsupported", String::new(), String::new()),
+            Err::Json(_) => ("json", String::new(), String::new()),
         };
-        let _ = match self { Err::Io(m) | Err::Manifest(m, _) | Err::Arg(m, _) | Err::Invalid(m) | Err::Cancel(m)
-            | Err::Unauthorized(m) | Err::Win32(_, m) | Err::Json(m) | Err::NotSupported(m) => m };
         format!("SS|{}|{}|{}|{}", tag, arg, b64(self.message().as_bytes()), b64(path.as_bytes()))
     }
 }
@@ -63,4 +59,3 @@ pub(crate) fn invalid<S: Into<String>>(msg: S) -> Err { Err::Invalid(msg.into())
 pub(crate) fn unauthorized<S: Into<String>>(msg: S) -> Err { Err::Unauthorized(msg.into()) }
 pub(crate) fn win32<S: Into<String>>(code: u32, msg: S) -> Err { Err::Win32(code, msg.into()) }
 pub(crate) fn json<S: Into<String>>(msg: S) -> Err { Err::Json(msg.into()) }
-pub(crate) fn not_supported<S: Into<String>>(msg: S) -> Err { Err::NotSupported(msg.into()) }
