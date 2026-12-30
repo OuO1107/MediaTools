@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using MediaTools.Core;
 using MediaTools.Core.Settings;
 using MediaTools.Modules.Sorter;
+using MediaTools.Services.Native;
 using MediaTools.Services.Orientation;
 using MediaTools.WinUI.Ingest;
 
@@ -259,6 +260,7 @@ internal static partial class BugBatchABackendSelfTest
             await TestScanReuseAsync(testRoot, ffmpeg).ConfigureAwait(false);
             await TestReportsAsync(testRoot, ffmpeg).ConfigureAwait(false);
             await TestDeleteOriginalsSwitchAsync(testRoot, ffmpeg).ConfigureAwait(false);
+            await TestRustFrameOperationSeamAsync(testRoot, ffmpeg).ConfigureAwait(false);
             // 准确模式的两个用例共用真实工具。前面元数据用例保留空占位以证明没有拉起子进程。
             if (modelPath is not null)
             {
@@ -938,6 +940,129 @@ internal static partial class BugBatchABackendSelfTest
         }
         entries.Sort(StringComparer.OrdinalIgnoreCase);
         return entries.ToArray();
+    }
+
+    private sealed record SeamFramesData(int FramesRequested, bool[] FramesOk, string[]? OutputPaths);
+
+    private static NativeResponse<NativeBatch<SeamFramesData>> ExecuteFrameSeam(
+        string ffmpeg, object[] items, Func<int>? cancellationStatus = null)
+        => NativeBackendHost.Execute<object, NativeBatch<SeamFramesData>>(
+            "sorter.frames.batch",
+            new { ffmpegPath = ffmpeg, hardwareDevice = -1, decodeWorkers = 2, items },
+            null,
+            cancellationStatus);
+
+    private static async Task TestRustFrameOperationSeamAsync(string testRoot, string ffmpeg)
+    {
+        const int frameValues = 3 * 384 * 384;
+        const int frameBytes = frameValues * sizeof(float);
+        string seamRoot = Path.Combine(testRoot, "frame-seam");
+        ResetDirectory(seamRoot);
+        string outputRoot = Path.Combine(seamRoot, "out");
+        Directory.CreateDirectory(outputRoot);
+
+        string red = Path.Combine(seamRoot, "red.mp4");
+        var redGeneration = await RunProcessAsync(ffmpeg, new[]
+        {
+            "-y", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=red:size=320x180:rate=5",
+            "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-threads", "1", red
+        }, 30000).ConfigureAwait(false);
+        Check(redGeneration.ExitCode == 0 && File.Exists(red), "sorter.frames.batch 接缝夹具：生成纯红 320x180 视频");
+        // 0.2/0.8 双帧夹具显式全关键帧（-g 1）：Rust 软件快路带 -skip_frame nokey，长 GOP 时两个时间点可能落到同一关键帧。
+        string motion = Path.Combine(seamRoot, "motion.mp4");
+        var motionGeneration = await RunProcessAsync(ffmpeg, new[]
+        {
+            "-y", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=5",
+            "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-g", "1", "-keyint_min", "1", "-sc_threshold", "0",
+            "-pix_fmt", "yuv420p", "-threads", "1", motion
+        }, 30000).ConfigureAwait(false);
+        Check(motionGeneration.ExitCode == 0 && File.Exists(motion), "sorter.frames.batch 接缝夹具：生成全关键帧运动视频");
+
+        // 1) 单帧 0.5 请求 + 坏项混批：Rust 必须保留逐项顺序/错误，以及 384x384 RGB CHW 的 ImageNet 归一化输出。
+        string redOut = Path.Combine(outputRoot, "red-050.f32");
+        string missingOut = Path.Combine(outputRoot, "missing-050.f32");
+        string missingVideo = Path.Combine(seamRoot, "missing.mp4");
+        NativeResponse<NativeBatch<SeamFramesData>> mixed = ExecuteFrameSeam(ffmpeg, new[]
+        {
+            new { index = 0, path = red, durationSeconds = 1.0, fractions = new[] { 0.5 }, outputPaths = new[] { redOut }, useHardware = false, decoderThreads = 2 },
+            new { index = 1, path = missingVideo, durationSeconds = 1.0, fractions = new[] { 0.5 }, outputPaths = new[] { missingOut }, useHardware = false, decoderThreads = 2 }
+        });
+        Check(mixed.ApiVersion == 2 && !mixed.Cancelled && !mixed.TimedOut && mixed.Payload is not null,
+            "sorter.frames.batch 返回 API v2 信封并保留坏项混批的 payload");
+        Check(!mixed.Success && !string.IsNullOrEmpty(mixed.Error), "sorter.frames.batch 坏项混批在信封层报告失败而不丢失逐项结果");
+        Check(mixed.Payload!.Items.Length == 2 && mixed.Payload.Items[0].Index == 0 && mixed.Payload.Items[1].Index == 1,
+            "sorter.frames.batch 逐项 index 与请求顺序一致");
+        NativeItem<SeamFramesData> goodItem = mixed.Payload.Items[0];
+        NativeItem<SeamFramesData> badItem = mixed.Payload.Items[1];
+        Check(goodItem.Ok && !goodItem.Cancelled && !goodItem.TimedOut && goodItem.Data is not null
+            && goodItem.Data.FramesRequested == 1 && goodItem.Data.FramesOk.SequenceEqual(new[] { true })
+            && goodItem.Data.OutputPaths is not null && goodItem.Data.OutputPaths.SequenceEqual(new[] { redOut }),
+            "sorter.frames.batch 单帧项返回 framesRequested=1、framesOk=[true] 与请求输出路径");
+        Check(!badItem.Ok && !badItem.Cancelled && !badItem.TimedOut && badItem.Data is null && !string.IsNullOrEmpty(badItem.Error),
+            "sorter.frames.batch 缺失视频仅使该项失败并带非空错误，不拖垮同批好项");
+        Check(File.Exists(redOut) && !File.Exists(missingOut), "sorter.frames.batch 好项落盘成功、坏项不留下暂存输出");
+        byte[] redBytes = File.Exists(redOut) ? File.ReadAllBytes(redOut) : Array.Empty<byte>();
+        Check(redBytes.Length == frameBytes, $"sorter.frames.batch 输出 384x384 RGB f32 = {frameBytes} 字节");
+        if (redBytes.Length == frameBytes)
+        {
+            var values = new float[frameValues];
+            Buffer.BlockCopy(redBytes, 0, values, 0, redBytes.Length);
+            Check(values.All(float.IsFinite), "sorter.frames.batch 归一化输出全部为有限 float");
+            double Mean(int plane)
+            {
+                double sum = 0;
+                int start = plane * 384 * 384;
+                for (int index = 0; index < 384 * 384; index++) sum += values[start + index];
+                return sum / (384 * 384);
+            }
+            double r = Mean(0), g = Mean(1), b = Mean(2);
+            // 纯红 RGB≈(254,0,0)：R≈(0.996-0.485)/0.229≈2.232，G≈-0.456/0.224≈-2.036，B≈-0.406/0.225≈-1.804。
+            Check(r > 2.05 && r < 2.40 && g < -1.85 && g > -2.20 && b < -1.60 && b > -2.00,
+                $"sorter.frames.batch 输出为 RGB 平面 CHW + ImageNet 归一化（R={r:F3}, G={g:F3}, B={b:F3}）");
+        }
+
+        // 2) 三帧路径的 0.2/0.8 双帧请求：输出顺序与请求一致，且两个时间点确实不同。
+        string deep0 = Path.Combine(outputRoot, "motion-d0.f32");
+        string deep1 = Path.Combine(outputRoot, "motion-d1.f32");
+        NativeResponse<NativeBatch<SeamFramesData>> deep = ExecuteFrameSeam(ffmpeg, new[]
+        {
+            new { index = 0, path = motion, durationSeconds = 1.0, fractions = new[] { 0.2, 0.8 }, outputPaths = new[] { deep0, deep1 }, useHardware = false, decoderThreads = 2 }
+        });
+        Check(deep.Success && deep.Payload is not null && deep.Payload.Items.Length == 1, "sorter.frames.batch 0.2/0.8 双帧请求成功");
+        NativeItem<SeamFramesData> deepItem = deep.Payload!.Items[0];
+        Check(deepItem.Ok && deepItem.Data is not null && deepItem.Data.FramesRequested == 2
+            && deepItem.Data.FramesOk.SequenceEqual(new[] { true, true })
+            && deepItem.Data.OutputPaths is not null && deepItem.Data.OutputPaths.SequenceEqual(new[] { deep0, deep1 }),
+            "sorter.frames.batch 双帧项按 fractions 顺序返回两帧与对应输出路径");
+        byte[] deepBytes0 = File.Exists(deep0) ? File.ReadAllBytes(deep0) : Array.Empty<byte>();
+        byte[] deepBytes1 = File.Exists(deep1) ? File.ReadAllBytes(deep1) : Array.Empty<byte>();
+        Check(deepBytes0.Length == frameBytes && deepBytes1.Length == frameBytes && !deepBytes0.SequenceEqual(deepBytes1),
+            "sorter.frames.batch 在 0.2 与 0.8 位置写出两份不同的 384x384 f32 帧");
+
+        // 3) 取消/超时/回调异常沿 Rust operation -> 宿主 API -> 分析器可识别状态透传。
+        string cancelOut = Path.Combine(outputRoot, "cancel.f32");
+        object[] cancelItems =
+        {
+            new { index = 0, path = motion, durationSeconds = 1.0, fractions = new[] { 0.5 }, outputPaths = new[] { cancelOut }, useHardware = false, decoderThreads = 2 }
+        };
+        NativeResponse<NativeBatch<SeamFramesData>> cancelled = ExecuteFrameSeam(ffmpeg, cancelItems, () => 1);
+        Check(!cancelled.Success && cancelled.Cancelled && !cancelled.TimedOut && cancelled.Payload is null && !File.Exists(cancelOut),
+            "sorter.frames.batch 回调状态 1 映射为 cancelled 信封且不留下帧文件");
+        NativeResponse<NativeBatch<SeamFramesData>> timedOut = ExecuteFrameSeam(ffmpeg, cancelItems, () => 2);
+        Check(!timedOut.Success && timedOut.TimedOut && !timedOut.Cancelled && timedOut.Payload is null && !File.Exists(cancelOut),
+            "sorter.frames.batch 回调状态 2 映射为 timedOut 信封且不留下帧文件");
+        bool callbackErrorPropagated = false;
+        try
+        {
+            ExecuteFrameSeam(ffmpeg, cancelItems, () => throw new InvalidOperationException("seam-callback-marker"));
+        }
+        catch (InvalidOperationException error)
+        {
+            callbackErrorPropagated = error.GetBaseException().Message.Contains("seam-callback-marker", StringComparison.Ordinal);
+        }
+        Check(callbackErrorPropagated && !File.Exists(cancelOut),
+            "sorter.frames.batch 取消回调异常由宿主原样抛出，不被吞成普通项失败");
+        Console.WriteLine("PASS Rust sorter.frames.batch operation 接缝子项");
     }
 
     private static async Task TestSorterNativePipelineAsync(string testRoot, string ffmpeg, string? modelPath)
