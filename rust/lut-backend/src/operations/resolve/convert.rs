@@ -1512,7 +1512,8 @@ fn is_plain_json(path: &str) -> bool {
 }
 
 fn stats_for_summary(stats: Option<&Value>) -> Value {
-    let Some(stats) = stats else { return json!({}) };
+    // 未勾选的输出在内存中为 null，旧版摘要文件用空对象表示。
+    let Some(Value::Object(stats)) = stats else { return json!({}) };
     json!({
         "expanded": stats.get("expanded").and_then(|v| v.as_i64()).unwrap_or(0),
         "timecodes": stats.get("timecodes").and_then(|v| v.as_i64()).unwrap_or(0),
@@ -1523,6 +1524,15 @@ fn stats_for_summary(stats: Option<&Value>) -> Value {
         "missing": stats.get("missing").and_then(|v| v.as_i64()).unwrap_or(0),
         "missing_sample": stats.get("missingSample").cloned().unwrap_or_else(|| json!([]))
     })
+}
+
+#[test]
+fn summary_distinguishes_unselected_output_from_zero_clips() {
+    assert_eq!(stats_for_summary(None), json!({}));
+    assert_eq!(stats_for_summary(Some(&Value::Null)), json!({}));
+    let selected = stats_for_summary(Some(&json!({"clips": 0, "missingSample": ["片段.mp4"]})));
+    assert_eq!(selected["clips"], 0);
+    assert_eq!(selected["missing_sample"], json!(["片段.mp4"]));
 }
 
 fn pretty_json(value: &Value) -> String {

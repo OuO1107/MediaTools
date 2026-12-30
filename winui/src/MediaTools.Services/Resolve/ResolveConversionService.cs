@@ -173,6 +173,6 @@ namespace MediaTools.Modules.Resolve
         [JsonPropertyName("audio")] public int Audio { get; set; }
         [JsonPropertyName("paths")] public int Paths { get; set; }
         [JsonPropertyName("missing")] public int Missing { get; set; }
-        [JsonPropertyName("missing_sample")] public List<string>? MissingSample { get; set; }
+        [JsonPropertyName("missingSample")] public List<string>? MissingSample { get; set; }
     }
 }

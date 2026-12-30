@@ -81,7 +81,7 @@ impl Elem {
 }
 
 
-pub(crate) fn parse_xml(text: &str) -> Result<Elem, String> {
+fn parse_xml(text: &str, preserve_whitespace: bool) -> Result<Elem, String> {
     let mut reader = quick_xml::Reader::from_str(text);
     reader.config_mut().trim_text(false);
     let mut stack: Vec<Elem> = Vec::new();
@@ -115,7 +115,11 @@ pub(crate) fn parse_xml(text: &str) -> Result<Elem, String> {
                 }
             }
             Ok(Event::End(_)) => {
-                if let Some(elem) = stack.pop() {
+                if let Some(mut elem) = stack.pop() {
+                    // 实体引用会把相邻文本拆开，等读完整个元素再区分缩进与正文空白。
+                    if !preserve_whitespace && elem.children.iter().any(|n| matches!(n, Node::Elem(_))) {
+                        elem.children.retain(|n| !matches!(n, Node::Text(s) if s.trim().is_empty()));
+                    }
                     if let Some(parent) = stack.last_mut() {
                         parent.children.push(Node::Elem(elem));
                     } else {
@@ -129,9 +133,19 @@ pub(crate) fn parse_xml(text: &str) -> Result<Elem, String> {
                     .map_err(|err| format!("XML 文本解析失败：{err}"))?
                     .into_owned();
                 if let Some(parent) = stack.last_mut() {
-                    if !unescaped.trim().is_empty() {
-                        parent.children.push(Node::Text(unescaped));
-                    }
+                    parent.children.push(Node::Text(unescaped));
+                }
+            }
+            Ok(Event::GeneralRef(reference)) => {
+                let name = reference.decode().map_err(|err| format!("XML 引用解析失败：{err}"))?;
+                let value = match reference.resolve_char_ref().map_err(|err| err.to_string())? {
+                    Some(ch) => ch.to_string(),
+                    None => quick_xml::escape::resolve_xml_entity(&name)
+                        .ok_or_else(|| format!("XML 中存在未知引用 &{name};"))?
+                        .to_owned(),
+                };
+                if let Some(parent) = stack.last_mut() {
+                    parent.children.push(Node::Text(value));
                 }
             }
             Ok(Event::CData(e)) => {
@@ -155,6 +169,7 @@ fn escape_text(s: &str) -> String {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
+            '\r' => out.push_str("&#xD;"),
             _ => out.push(c),
         }
     }
@@ -169,6 +184,9 @@ fn escape_attr(s: &str) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
+            '\r' => out.push_str("&#xD;"),
+            '\n' => out.push_str("&#xA;"),
+            '\t' => out.push_str("&#x9;"),
             _ => out.push(c),
         }
     }
@@ -176,8 +194,6 @@ fn escape_attr(s: &str) -> String {
 }
 
 fn write_elem(elem: &Elem, depth: usize, out: &mut String) {
-    let indent = "  ".repeat(depth);
-    out.push_str(&indent);
     out.push('<');
     out.push_str(&elem.name);
     for (k, v) in &elem.attrs {
@@ -191,35 +207,42 @@ fn write_elem(elem: &Elem, depth: usize, out: &mut String) {
         out.push_str(" />");
         return;
     }
-    let only_text = elem.children.iter().all(|n| matches!(n, Node::Text(_)));
-    if only_text {
-        out.push('>');
-        for n in &elem.children {
-            if let Node::Text(t) = n {
-                out.push_str(&escape_text(t));
-            }
-        }
-        out.push_str("</");
-        out.push_str(&elem.name);
-        out.push('>');
-        return;
-    }
-    out.push_str(">\n");
-    for (i, n) in elem.children.iter().enumerate() {
-        if let Node::Elem(child) = n {
-            write_elem(child, depth + 1, out);
-            if i + 1 < elem.children.len() || depth > 0 {
-                out.push('\n');
+    // 已有文本节点（含 XmlReader 留下的缩进）按原顺序写回，只为纯元素树补缩进。
+    let indent = elem.children.iter().all(|node| matches!(node, Node::Elem(_)));
+    out.push('>');
+    for node in &elem.children {
+        match node {
+            Node::Text(text) => out.push_str(&escape_text(text)),
+            Node::Elem(child) => {
+                if indent {
+                    out.push('\n');
+                    out.push_str(&"  ".repeat(depth + 1));
+                }
+                write_elem(child, depth + 1, out);
             }
         }
     }
-    out.push_str(&indent);
+    if indent {
+        out.push('\n');
+        out.push_str(&"  ".repeat(depth));
+    }
     out.push_str("</");
     out.push_str(&elem.name);
     out.push('>');
-    if depth == 0 {
-        out.push('\n');
-    }
+}
+
+#[test]
+fn xml_roundtrip_keeps_references_and_existing_indentation() {
+    let input = "<xmeml>\n  <name>片段 &amp; A&lt;B &#xD;</name>\n  \n</xmeml>";
+    let doc = parse_xml(input, true).unwrap();
+    assert_eq!(doc.child_elem("name").unwrap().text_value(), "片段 & A<B \r");
+    let mut output = String::new();
+    write_elem(&doc, 0, &mut output);
+    assert_eq!(output, input);
+    let plain = parse_xml("<xmeml><name>A&amp; &amp;B</name></xmeml>", false).unwrap();
+    output.clear();
+    write_elem(&plain, 0, &mut output);
+    assert_eq!(output, "<xmeml>\n  <name>A&amp; &amp;B</name>\n</xmeml>");
 }
 
 pub(crate) fn save_xml(document: &Elem, output: &str) -> Result<(), String> {
@@ -267,7 +290,7 @@ pub(crate) fn fmt_timecode(rate: (i32, bool), frame: i64, drop_frame: bool) -> S
 pub(crate) fn decode_url(url: &str) -> String {
     let mut u = url.to_string();
     for prefix in ["file://localhost/", "file:///", "file://"] {
-        if u.len() >= prefix.len() && u[..prefix.len()].eq_ignore_ascii_case(prefix) {
+        if u.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix)) {
             u = u[prefix.len()..].to_string();
             break;
         }
@@ -315,16 +338,8 @@ fn collect_paths<'a>(elem: &'a Elem, target: &str, path: &mut Vec<usize>, out: &
 fn get_mut_by_path<'a>(root: &'a mut Elem, path: &[usize]) -> Option<&'a mut Elem> {
     let mut cur = root;
     for &idx in path {
-        let mut found = None;
-        for (i, n) in cur.children.iter_mut().enumerate() {
-            if i == idx {
-                if let Node::Elem(e) = n {
-                    found = Some(e);
-                }
-                break;
-            }
-        }
-        cur = found?;
+        let Node::Elem(child) = cur.children.get_mut(idx)? else { return None };
+        cur = child;
     }
     Some(cur)
 }
@@ -340,7 +355,7 @@ pub(crate) fn patch(
     check_output(output_xml, Some(".xml")).map_err(ProcessingError::Failure)?;
     let isolated = isolated_root().is_some();
     let text = fs::read_to_string(input_xml).map_err(|e| ProcessingError::Failure(format!("IO|{e}")))?;
-    let mut doc = parse_xml(&text).map_err(ProcessingError::Failure)?;
+    let mut doc = parse_xml(&text, isolated).map_err(ProcessingError::Failure)?;
 
     // pathurl rewrite
     {
