@@ -169,6 +169,15 @@ impl VideoCore {
     fn lock(&self) -> std::sync::MutexGuard<'_, VideoState> {
         self.state.lock().unwrap_or_else(|error| error.into_inner())
     }
+
+    fn wait_until_taken(&self) {
+        let _state = self
+            .cv
+            .wait_while(self.lock(), |state| {
+                state.pending.is_some() && !self.closed.load(Ordering::SeqCst)
+            })
+            .unwrap_or_else(|error| error.into_inner());
+    }
 }
 
 #[derive(Serialize)]
@@ -204,7 +213,11 @@ impl VideoSession {
     }
 
     pub fn shutdown(&mut self) {
-        self.core.closed.store(true, Ordering::SeqCst);
+        {
+            // 与起播等待共用状态锁，避免取消发生在检查条件与进入等待之间。
+            let _state = self.core.lock();
+            self.core.closed.store(true, Ordering::SeqCst);
+        }
         self.core.cv.notify_all();
         self.watch_stop.store(true, Ordering::SeqCst);
         if let Ok(mut slot) = self.child.lock() {
@@ -768,17 +781,12 @@ fn decode_main(
                     state.last_height = height;
                     state.frame_bytes = data.len();
                 }
-                if clock.is_none() {
-                    clock = Some(Instant::now());
-                }
+                let epoch = *clock.get_or_insert_with(Instant::now);
                 let audio_position = core.lock().audio_clock;
                 let wait_ms = if let Some(audio) = audio_position {
                     (target_position - audio) as f64
                 } else {
-                    offset as f64
-                        - clock
-                            .map(|value| value.elapsed().as_secs_f64() * 1000.0)
-                            .unwrap_or(0.0)
+                    offset as f64 - epoch.elapsed().as_secs_f64() * 1000.0
                 };
                 if wait_ms >= 0.5 && !pacer.wait(wait_ms.min(250.0), &core) {
                     {
@@ -799,6 +807,21 @@ fn decode_main(
                 }
                 let recycled_old = {
                     let mut state = core.lock();
+                    // 短调度抖动时先持有已解码帧，最多等到下一帧的绝对截止点。
+                    // 持续过载仍丢旧帧，音频追赶不增加等待，也不改变稳态时钟。
+                    if state.pending.is_some() && state.audio_clock.is_none() {
+                        let next_due =
+                            Duration::from_secs_f64((index + 1) as f64 / request.preview_fps);
+                        let budget = next_due.saturating_sub(epoch.elapsed());
+                        (state, _) = core
+                            .cv
+                            .wait_timeout_while(state, budget, |s| {
+                                s.pending.is_some()
+                                    && s.audio_clock.is_none()
+                                    && !core.closed.load(Ordering::SeqCst)
+                            })
+                            .unwrap_or_else(|error| error.into_inner());
+                    }
                     if core.closed.load(Ordering::SeqCst) {
                         state.counters.returned_decode_abort += 1;
                         drop(state);
@@ -820,6 +843,12 @@ fn decode_main(
                     recycle_frame(&core, old);
                 }
                 core.cv.notify_all();
+                // 首帧被取走后可预解下一帧，但首次渲染未结束时不能覆盖它。
+                // 第二次取帧才确定连续播放的墙钟原点；外部音频时钟仍优先。
+                if index <= 1 && audio_position.is_none() {
+                    core.wait_until_taken();
+                    clock = Some(Instant::now() - Duration::from_millis(offset as u64));
+                }
                 index += 1;
             }
             Ok(None) => {
@@ -1008,6 +1037,7 @@ pub(crate) fn next(
             let old = state.current.replace(frame);
             let response = snapshot_response("frame", None, width, height, position_ms, &state);
             drop(state);
+            core.cv.notify_all();
             if let Some(old) = old {
                 recycle_frame(&core, old);
             }
@@ -1061,6 +1091,9 @@ pub(crate) fn audio_clock(
             .lock()
             .map_err(|_| ProcessingError::Failure("视频会话状态损坏。".into()))?;
         let mut state = guard.core.lock();
+        if state.audio_clock.is_none() && request.position_ms.is_some() {
+            guard.core.cv.notify_all();
+        }
         state.audio_clock = request.position_ms;
         Ok(Value::Null)
     })

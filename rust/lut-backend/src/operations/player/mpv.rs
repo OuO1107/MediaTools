@@ -183,9 +183,27 @@ pub(crate) struct MpvSession {
     _format: CString,
     params: Box<[RenderParam; 5]>,
     has_delivered_frame: bool,
+    start_after_first_frame: bool,
 }
 
 impl MpvSession {
+    fn set_paused(&mut self, paused: bool) -> Result<(), ProcessingError> {
+        let api = self.api.as_ref()
+            .ok_or_else(|| ProcessingError::Failure("MPV 会话已关闭。".into()))?;
+        let value = if paused { c"yes" } else { c"no" };
+        let status = unsafe {
+            (api.set_property)(self.handle as *mut c_void, c"pause".as_ptr(), value.as_ptr())
+        };
+        if status < 0 {
+            return Err(ProcessingError::Failure(format!("MPV 设置暂停状态失败：{status}")));
+        }
+        self.start_after_first_frame = false;
+        if !paused {
+            self.signal();
+        }
+        Ok(())
+    }
+
     pub fn signal(&self) {
         if self.event != 0 {
             unsafe {
@@ -361,6 +379,8 @@ pub(crate) fn open(
         set_option(&api, handle_addr, "hwdec", "auto-copy", true)?;
         set_option(&api, handle_addr, "hwdec-codecs", "all", true)?;
         set_option(&api, handle_addr, "keep-open", "yes", true)?;
+        // 暂停加载仍能渲染首帧，音频和视频共用的时钟等宿主再次取帧才启动。
+        set_option(&api, handle_addr, "pause", "yes", true)?;
         set_option(&api, handle_addr, "config", "no", false)?;
         set_option(&api, handle_addr, "load-scripts", "no", false)?;
         set_option(&api, handle_addr, "osc", "no", false)?;
@@ -478,6 +498,7 @@ pub(crate) fn open(
         _format: format,
         params,
         has_delivered_frame: false,
+        start_after_first_frame: true,
     };
     let session_id = super::register(SessionKind::Mpv(std::sync::Mutex::new(session)))
         .map_err(|_| ProcessingError::Failure("注册 MPV 会话失败。".into()))?;
@@ -506,6 +527,9 @@ pub(crate) fn render(
         let mut guard = lock
             .lock()
             .map_err(|_| ProcessingError::Failure("MPV 会话状态损坏。".into()))?;
+        if guard.start_after_first_frame && guard.has_delivered_frame {
+            guard.set_paused(false)?;
+        }
         let api = guard
             .api
             .as_ref()
@@ -576,23 +600,11 @@ pub(crate) fn pause(
         let SessionKind::Mpv(lock) = &session.kind else {
             return Err(ProcessingError::Failure("播放会话类型不匹配。".into()));
         };
-        let guard = lock
+        let mut guard = lock
             .lock()
             .map_err(|_| ProcessingError::Failure("MPV 会话状态损坏。".into()))?;
-        if let Some(api) = guard.api.as_ref() {
-            let c_name = CString::new("pause").unwrap();
-            let c_value = CString::new(if request.paused { "yes" } else { "no" }).unwrap();
-            unsafe {
-                (api.set_property)(
-                    guard.handle as *mut c_void,
-                    c_name.as_ptr(),
-                    c_value.as_ptr(),
-                );
-            }
-            if !request.paused {
-                guard.signal();
-            }
-        }
+        // 用户显式暂停或恢复的优先级高于一次性起播。
+        guard.set_paused(request.paused)?;
         Ok(Value::Null)
     })
 }

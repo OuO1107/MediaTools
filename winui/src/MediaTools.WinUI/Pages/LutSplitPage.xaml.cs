@@ -1194,6 +1194,9 @@ namespace MediaTools.WinUI.Pages
                     {
                         // 暂停或播完保留热实例并静音冻结，再次播放时毫秒级续播且不闪黑。
                         player.Pause(true);
+                        var dropped = player.GetDropCounts();
+                        MediaTools.Core.Logging.AppLog.Info("LUT.MPV",
+                            $"mpv 累计掉帧：输出={dropped.VideoOutput?.ToString() ?? "未知"}，解码={dropped.Decoder?.ToString() ?? "未知"}");
                     }
                 }
                 yield break;
@@ -1260,7 +1263,7 @@ namespace MediaTools.WinUI.Pages
                     audioClock: () => audio?.TryGetPositionMs()))
                 {
                     // 所有权转移点 1：PlayAsync yield 后 pooled frame 归本循环。立即建立 LutFrameDelivery（初始引用 1）。
-                    // 在调用 PresentFrameAsync 之前若取消/抛异常/音频启动失败/取消检查抛出，finally 中 delivery.Complete()
+                    // 在调用 PresentFrameAsync 之前若取消/抛异常，finally 中 delivery.Complete()
                     // 释放初始引用恰好一次。调用 PresentFrameAsync 后 delivery 所有权整体移交，其内部 finally 恰好 Complete；
                     // 本循环不再触碰该 delivery/帧，因此不会出现 UI 缓存已接管又被调用方提前 Return 的竞态。
                     var frameLease = new LutFrameLease(frame, pool);
@@ -1271,7 +1274,11 @@ namespace MediaTools.WinUI.Pages
                         playback.Token.ThrowIfCancellationRequested();
                         bool first = OriginalImage.Source is null || (_lutReady && ResultImage.Source is null);
                         long framePositionMs = frame.PositionMs;
-                        // 首帧到达后立刻以该帧时间戳同步拉起音频预览，保证音画零抢跑。
+                        // 转移点 2：交给 PresentFrameAsync 独占；此后只用提前保存的时间戳。
+                        handedOff = true;
+                        await PresentFrameAsync(delivery, _playbackSettings, playback.Token);
+                        playback.Token.ThrowIfCancellationRequested();
+                        // 首帧交付后才启动音频，避免设备初始化期间声音先行导致视频追赶。
                         if (audio is null && _playing && playback == _playbackOperation && _previewBackend != "mpv")
                         {
                             if (_videoHasAudio)
@@ -1286,11 +1293,6 @@ namespace MediaTools.WinUI.Pages
                                 MediaTools.Core.Logging.AppLog.Info("LUT.Audio", $"无音轨，已降级为静音视频时钟：{Path.GetFileName(_videoPath)}");
                             }
                         }
-                        // 转移点 2：交给 PresentFrameAsync 独占；由它决定缓存或释放，并在所有路径 finally Complete。
-                        // 此后循环只用提前保存的不可变时间戳，不再读取 frame 像素或触碰 lease。
-                        handedOff = true;
-                        await PresentFrameAsync(delivery, _playbackSettings, playback.Token);
-                        playback.Token.ThrowIfCancellationRequested();
                         _positionMilliseconds = framePositionMs;
                         SyncPosition();
                         if (first) UpdatePreviewVisibility();

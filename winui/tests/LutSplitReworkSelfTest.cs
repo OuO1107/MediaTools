@@ -866,16 +866,20 @@ internal static class LutSplitReworkSelfTest
         var disposeStats = new LutPreviewPipelineStats();
         LutFrameLease? held1 = null, held2 = null;
         var disposeEnum = LutVideoPreview.PlayAsync(ffmpeg, videoPath, 0, default,
-            bufferPool: disposePool, stats: disposeStats).GetAsyncEnumerator();
+            bufferPool: disposePool, stats: disposeStats, previewFps: 30).GetAsyncEnumerator();
         try
         {
             if (disposeEnum.MoveNextAsync().AsTask().GetAwaiter().GetResult())
                 held1 = new LutFrameLease(disposeEnum.Current, disposePool);
+            // 模拟首帧冷启动；同一测试上文另行核验持续慢消费时仍能丢旧帧。
+            System.Threading.Thread.Sleep(350);
             if (disposeEnum.MoveNextAsync().AsTask().GetAwaiter().GetResult())
                 held2 = new LutFrameLease(disposeEnum.Current, disposePool);
         }
         finally { disposeEnum.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         Check(disposePool.OutstandingCount == 2, "枚举器 Dispose：消费者持有的 2 帧仍由 lease 持有，未提前归还");
+        Check(held1?.Frame.PositionMs == 0 && held2?.Frame.PositionMs == 33 && disposeStats.DroppedTotal == 0,
+            "首帧阻塞 350ms 后仍从第 0、1 帧连续交付");
         held1?.Release();
         held2?.Release();
         Note("dispose-drain stats", $"produced={disposeStats.Produced} yielded={disposeStats.Yielded} droppedChannel={disposeStats.DroppedByChannel} decodeAbort={disposeStats.ReturnedOnDecodeAbort} drain={disposeStats.ReturnedOnDrain} accounted={disposeStats.Accounted} rent={disposePool.RentCount} return={disposePool.ReturnCount} duplicate={disposePool.DuplicateReturnCount}");

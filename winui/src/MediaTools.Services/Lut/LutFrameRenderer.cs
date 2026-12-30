@@ -175,19 +175,6 @@ public sealed class LutFrameRenderer : IAsyncDisposable
                     original = graded = null;
                     return result;
                 }
-                if (_mapped is null || !ReferenceEquals(source, _source) || _settings != settings)
-                {
-                    _mapped = LutPreviewMapper.Map(source, settings, token);
-                    _source = source;
-                    _settings = settings;
-                }
-                token.ThrowIfCancellationRequested();
-                graded = poolOutput ? _pool.Rent(byteCount) : GC.AllocateUninitializedArray<byte>(byteCount);
-                _engine.RenderCore(restored, frame.Width, frame.Height, _mapped, 1f, graded, bgraPremultiplied: true, token);
-                ToBgra(restored, original, token);
-                var baseResult = new LutRenderedFrame(original, graded, frame.Width, frame.Height, _engine.ShortDisplayBackend);
-                original = graded = null;
-                return baseResult;
             }
             if (_mapped is null || !ReferenceEquals(source, _source) || _settings != settings)
             {
@@ -198,8 +185,17 @@ public sealed class LutFrameRenderer : IAsyncDisposable
             token.ThrowIfCancellationRequested();
             // 模式和滑杆已应用到色表。这里直接由 GPU 输出预乘 BGRA，省去 CPU 逐像素重排。
             graded = poolOutput ? _pool.Rent(byteCount) : GC.AllocateUninitializedArray<byte>(byteCount);
-            _engine.RenderCore(frame.Rgba, frame.Width, frame.Height, _mapped, 1f, graded, bgraPremultiplied: true, token);
-            ToBgra(frame.Rgba, original, token);
+            byte[] input = restored ?? frame.Rgba;
+            bool originalReady = false;
+            void ConvertOriginal()
+            {
+                ToBgra(input, original, token);
+                originalReady = true;
+            }
+            _engine.RenderCore(input, frame.Width, frame.Height, _mapped, 1f, graded,
+                bgraPremultiplied: true, token, beforeMap: ConvertOriginal);
+            // CPU 路径及 GPU 提交前失败时仍须生成原图。
+            if (!originalReady) ConvertOriginal();
             var rendered = new LutRenderedFrame(original, graded, frame.Width, frame.Height, _engine.ShortDisplayBackend);
             original = graded = null;
             return rendered;

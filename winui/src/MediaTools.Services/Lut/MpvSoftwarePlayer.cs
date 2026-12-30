@@ -169,6 +169,18 @@ public sealed class MpvSoftwarePlayer : IAsyncDisposable
     public bool VoConfigured { get { lock (_gate) return !_disposed && string.Equals(ReadProperty("vo-configured"), "yes", StringComparison.OrdinalIgnoreCase); } }
     public bool EofReached { get { lock (_gate) return !_disposed && string.Equals(ReadProperty("eof-reached"), "yes", StringComparison.OrdinalIgnoreCase); } }
 
+    // 直接读取当前文件的两项累计值。缺失属性保留为 null，避免误报零掉帧。
+    public (long? VideoOutput, long? Decoder) GetDropCounts()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return (null, null);
+            return (ReadCount("frame-drop-count"), ReadCount("decoder-frame-drop-count"));
+        }
+
+        long? ReadCount(string name) => long.TryParse(ReadProperty(name), out long count) && count >= 0 ? count : null;
+    }
+
     public long PositionMs
     {
         get

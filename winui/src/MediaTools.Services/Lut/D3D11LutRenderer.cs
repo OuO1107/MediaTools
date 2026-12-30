@@ -187,7 +187,7 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
         Render(rgba, width, height, lut, strength, destination: null, bgraPremultiplied: false);
 
     public byte[] Render(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut, float strength,
-        byte[]? destination, bool bgraPremultiplied)
+        byte[]? destination, bool bgraPremultiplied, Action? beforeMap = null)
     {
         ObjectDisposedException.ThrowIf(_disposed || _device == 0 || _context == 0, this);
         if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(width), "渲染尺寸必须为正。");
@@ -227,6 +227,8 @@ internal sealed unsafe class D3D11LutRenderer : IDisposable
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, uint*, void>)Method(_context, 68))(_context, 0, 1, &none, null);
             ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)Method(_context, 47))(_context, _staging, _output);
             ((delegate* unmanaged[Stdcall]<nint, void>)Method(_context, 111))(_context); // Flush
+            // GPU 执行着色和暂存拷贝时，当前线程可同步处理只读原图。
+            beforeMap?.Invoke();
             MappedSubresource mapped;
             Check(((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, MappedSubresource*, int>)Method(_context, 14))(
                 _context, _staging, 0, 1, 0, &mapped), "Map(暂存纹理)");

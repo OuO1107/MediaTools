@@ -47,7 +47,8 @@ public sealed class GpuLutPreviewEngine : IDisposable
         RenderCore(rgba, width, height, lut, strength, destination: null, bgraPremultiplied: false, cancellationToken), cancellationToken);
 
     internal byte[] RenderCore(ReadOnlyMemory<byte> rgba, int width, int height, CubeLut lut,
-        float strength, byte[]? destination, bool bgraPremultiplied, CancellationToken cancellationToken)
+        float strength, byte[]? destination, bool bgraPremultiplied, CancellationToken cancellationToken,
+        Action? beforeMap = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (width <= 0 || height <= 0 || rgba.Length != checked(width * height * 4))
@@ -72,7 +73,7 @@ public sealed class GpuLutPreviewEngine : IDisposable
             {
                 try
                 {
-                    byte[] gpu = _gpu.Render(rgba, width, height, lut, strength, destination, bgraPremultiplied);
+                    byte[] gpu = _gpu.Render(rgba, width, height, lut, strength, destination, bgraPremultiplied, beforeMap);
                     cancellationToken.ThrowIfCancellationRequested();
                     string? invalid = Validate(gpu, rgba, width, height, lut, strength, bgraPremultiplied, cancellationToken);
                     if (invalid is null) { GpuFrameCount++; return gpu; }
