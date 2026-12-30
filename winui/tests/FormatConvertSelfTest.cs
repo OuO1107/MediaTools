@@ -54,7 +54,10 @@ internal static class FormatConvertSelfTest
         var (realFlacPath, realMp3Path, realWavPath) = await TestRealAudioConversionsAsync(service, workRoot, ffmpeg, ffprobe);
         await TestRealVideoConversionsAsync(service, workRoot, ffmpeg, ffprobe);
         await TestRealImageConversionsAsync(service, workRoot, ffmpeg);
-        await TestEncryptedMusicChainsAsync(service, workRoot, ffmpeg, ffprobe, realFlacPath, realMp3Path);
+        if (Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_PLAINTEXT_ONLY") == "1")
+            Console.WriteLine("SKIP TestEncryptedMusicChainsAsync (MEDIATOOLS_TEST_PLAINTEXT_ONLY=1)");
+        else
+            await TestEncryptedMusicChainsAsync(service, workRoot, ffmpeg, ffprobe, realFlacPath, realMp3Path);
         await TestCancellationCleanupAsync(service, workRoot, ffmpeg, ffprobe, realWavPath);
 
         Console.WriteLine($"FORMAT_CONVERT_SELFTEST_OK ({_checks} assertions passed)");

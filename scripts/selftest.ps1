@@ -87,7 +87,14 @@ try {
         Invoke-Dotnet $test $test $mcpArgs
       }
       "CoverPersistenceSelfTest" { Invoke-CoverPersistence }
-      "TimelineReworkSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "tr")) }
+      "TimelineReworkSelfTest" {
+        $previous = $env:MEDIATOOLS_TEST_ROOT
+        try {
+          if ($env:MEDIATOOLS_TEST_PLAINTEXT_ONLY -eq '1') { $env:MEDIATOOLS_TEST_ROOT = $runRoot }
+          Invoke-Dotnet $test $test @((New-CasePath "tr"))
+        }
+        finally { $env:MEDIATOOLS_TEST_ROOT = $previous }
+      }
       "UpdateServiceSelfTest" { Invoke-Dotnet $test $test @((New-CasePath "us")) }
       "WatermarkLogicSelfTest" { Invoke-Dotnet $test $test @() }
       "WatermarkWicSelfTest" { Invoke-Dotnet $test $test @() }

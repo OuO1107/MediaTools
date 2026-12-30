@@ -69,8 +69,14 @@ internal static class TimelineReworkSelfTest
         ConversionFeedbackChecks();
         GpuProbeDoesNotLoadRuntimeCheck();
         ResolutionChecks(evidence);
-        EncryptedDraftChecks(evidence);
-        DecryptWorkerTimeoutCheck(evidence);
+        bool plaintextOnly = Environment.GetEnvironmentVariable("MEDIATOOLS_TEST_PLAINTEXT_ONLY") == "1";
+        if (plaintextOnly)
+            Console.WriteLine("SKIP EncryptedDraftChecks, DecryptWorkerTimeoutCheck, encrypted draft fixtures and live samples (MEDIATOOLS_TEST_PLAINTEXT_ONLY=1)");
+        else
+        {
+            EncryptedDraftChecks(evidence);
+            DecryptWorkerTimeoutCheck(evidence);
+        }
         DiscoveryChecks(evidence);
         DraftInfoAndDetailParsingChecks(evidence);
         TimelineLocalCacheChecks(evidence);
@@ -93,9 +99,9 @@ internal static class TimelineReworkSelfTest
         if (MediaTools.Core.AppPaths.IsTestIsolationEnabled)
         {
             Console.WriteLine("SKIP 隔离运行不发现本机组件、不访问真实草稿。改验明文限制与隔离转换边界。");
-            IsolatedDraftChecks(evidence);
+            IsolatedDraftChecks(evidence, plaintextOnly);
         }
-        else
+        else if (!plaintextOnly)
         {
             RealDraftChecks(evidence);
             LegacyGateChecks(evidence);
@@ -153,19 +159,22 @@ internal static class TimelineReworkSelfTest
         }
     }
 
-    private static void IsolatedDraftChecks(string evidence)
+    private static void IsolatedDraftChecks(string evidence, bool plaintextOnly)
     {
         string dir = Path.Combine(evidence, "隔离读写");
         Directory.CreateDirectory(dir);
         string path = Path.Combine(dir, "draft_content.json");
         string output = Path.Combine(MediaTools.Core.AppPaths.TestRoot, "TimelineOutput", Guid.NewGuid().ToString("N"));
-        File.WriteAllText(path, "encrypted-fixture");
         var service = new ResolveConversionService();
         var request = new ResolveConversionRequest { InputPath = path, OutputDirectory = output };
-        var log = new List<string>();
-        var rejected = service.Convert(request, log: log.Add);
-        Check(!rejected.Success && log.Any(line => line.Contains("不加载剪映组件")), "隔离转换不加载本机组件");
-        Check(!Directory.Exists(output) && File.ReadAllText(path) == "encrypted-fixture", "隔离拒绝后没有发布且原件不变");
+        if (!plaintextOnly)
+        {
+            File.WriteAllText(path, "encrypted-fixture");
+            var log = new List<string>();
+            var rejected = service.Convert(request, log: log.Add);
+            Check(!rejected.Success && log.Any(line => line.Contains("不加载剪映组件")), "隔离转换不加载本机组件");
+            Check(!Directory.Exists(output) && File.ReadAllText(path) == "encrypted-fixture", "隔离拒绝后没有发布且原件不变");
+        }
         File.WriteAllText(path, """{"fps":25,"tracks":[null]}""");
         var stamp = File.GetLastWriteTimeUtc(path);
         var discovery = new DraftDiscoveryService();
