@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using MediaTools.Core.Logging;
 using MediaTools.Services.Native;
 using Vortice.DXGI;
 
@@ -310,15 +311,40 @@ public sealed class OnnxOrientationClassifier : IDisposable
             probabilities, first.UsedDirectMl && second.UsedDirectMl && third.UsedDirectMl, confidence);
     }
 
+    ~OnnxOrientationClassifier()
+    {
+        try { Dispose(false); }
+        catch (Exception) { /* 进程关闭时日志组件也可能已不可用，异常不能逃出终结器。 */ }
+    }
+
     public void Dispose()
     {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    private void Dispose(bool disposing)
+    {
+        // 构造函数可能在取得原生句柄之前就失败。
+        if (_session is null) return;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
-            var result = NativeBackendHost.Execute<SessionHandle, CloseResult>("sorter.onnx.close", _session);
-            if (!result.Success || result.Payload is not { Released: true })
-                System.Diagnostics.Debug.WriteLine("释放 ONNX 会话失败：" + result.Error);
         }
+
+        string reason;
+        try
+        {
+            var result = NativeBackendHost.Execute<SessionHandle, CloseResult>("sorter.onnx.close", _session);
+            if (result.Success && result.Payload is { Released: true }) return;
+            reason = result.Error ?? "后端未确认释放";
+        }
+        catch (Exception error)
+        {
+            reason = error.Message;
+        }
+        string source = disposing ? "Dispose" : "终结器";
+        AppLog.Warn("Sorter", $"释放 ONNX 会话失败（{source}，sessionId={_session.SessionId}）：{reason}");
     }
 }

@@ -58,6 +58,7 @@ struct ActiveSession {
     session: Session,
     info: SessionInfo,
     profiling: bool,
+    closed: bool,
 }
 
 #[derive(Default)]
@@ -94,13 +95,12 @@ impl Engine {
             let builder = ort::init_from(runtime).map_err(|error| {
                 format!("加载 ONNX Runtime 失败（{}）：{error}", runtime.display())
             })?;
+            let environment = builder
+                .with_name("MediaTools Rust Backend ONNX Runtime")
+                .build()
+                .map_err(|error| format!("初始化 ONNX Runtime 环境失败：{error}"))?;
+            self.environment = Some(environment);
             self.runtime = Some(canonical);
-            self.environment = Some(
-                builder
-                    .with_name("MediaTools Rust Backend ONNX Runtime")
-                    .build()
-                    .map_err(|error| format!("初始化 ONNX Runtime 环境失败：{error}"))?,
-            );
         }
         Ok(self.environment.as_ref().expect("ONNX Runtime 已初始化"))
     }
@@ -216,6 +216,7 @@ fn create_session(
         session,
         info,
         profiling: profile.is_some(),
+        closed: false,
     })
 }
 
@@ -271,6 +272,8 @@ pub(crate) fn close(payload: Value, _: &[u8], _: &Cancellation) -> Result<Value,
     let removed = engine()?.sessions.remove(&request.session_id);
     if let Some(active) = removed {
         let mut active = active.lock().unwrap_or_else(|err| err.into_inner());
+        // 已取得 Arc 的批次仍可能在帧间等待，先阻止新推理，再结束采样。
+        active.closed = true;
         if active.profiling {
             active
                 .session
@@ -410,11 +413,15 @@ pub(crate) fn run(
         .items
         .iter()
         .map(|item| {
+            // 宿主回调允许重入 close，调用时不持有会话锁。
             cancel.check()?;
-            let values = frame(item, binary)?;
             let mut active = shared
                 .lock()
                 .map_err(|_| "ONNX 会话状态异常。".to_owned())?;
+            if active.closed {
+                return Err(ProcessingError::Failure("ONNX 会话已释放。".into()));
+            }
+            let values = frame(item, binary)?;
             let scores = predict(&mut active.session, values)?;
             Ok(prediction_value(scores, &active.info))
         })

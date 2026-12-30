@@ -870,18 +870,33 @@ internal static partial class BugBatchABackendSelfTest
             new { index = 1, offsetBytes = lengthBytes, lengthBytes } };
         byte[] bytes = new byte[2 * lengthBytes];
         BitConverter.TryWriteBytes(bytes.AsSpan(lengthBytes), float.NaN);
-        NativeResponse<NativeBatch<FrameProvider>> Run() =>
-            NativeBackendHost.Execute<object, NativeBatch<FrameProvider>>("sorter.onnx.batch", new { sessionId, items }, bytes);
+        NativeResponse<NativeBatch<FrameProvider>> Run(Func<int>? callback = null) =>
+            NativeBackendHost.Execute<object, NativeBatch<FrameProvider>>("sorter.onnx.batch", new { sessionId, items }, bytes, callback);
+        NativeResponse<SessionReleaseResult> Close() =>
+            NativeBackendHost.Execute<object, SessionReleaseResult>("sorter.onnx.close", new { sessionId });
+        NativeResponse<SessionReleaseResult>? closed = null;
         try
         {
             var mixed = Run();
             Check(!mixed.Success && mixed.Payload?.Items is [
                 { Ok: true, Data: { UsedDirectMl: false, ExecutionProvider: "CPUExecutionProvider" } },
                 { Ok: false, Error.Length: > 0 }], "原生推理逐项隔离非有限输入，保留好帧结果");
+
+            // 信封、批入口、第一帧各检查一次取消。第二帧前重入 close，稳定复现帧间关闭。
+            Array.Clear(bytes);
+            int polls = 0;
+            var interrupted = Run(() =>
+            {
+                if (++polls == 4) closed = Close();
+                return 0;
+            });
+            Check(!interrupted.Success && interrupted.Payload?.Items is [
+                { Ok: true }, { Ok: false, Error: string reason }] && reason.Contains("已释放"),
+                "批内关闭 ONNX 会话保留首帧，后续帧拒绝推理");
         }
         finally
         {
-            var closed = NativeBackendHost.Execute<object, SessionReleaseResult>("sorter.onnx.close", new { sessionId });
+            closed ??= Close();
             Check(closed.Success && closed.Payload is { Released: true }, "原生 ONNX 会话实际释放");
         }
         var stale = Run();
