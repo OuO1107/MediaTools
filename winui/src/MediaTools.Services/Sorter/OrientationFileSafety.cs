@@ -19,14 +19,29 @@ namespace MediaTools.Modules.Sorter
 
     internal static class OrientationFileSafety
     {
+        private sealed record HandleInfoPayload(string Path, uint Attributes, uint Links, uint Volume,
+            uint SizeHigh, uint SizeLow, uint IndexHigh, uint IndexLow,
+            uint CreationHigh, uint CreationLow, uint WriteHigh, uint WriteLow);
+        private sealed record RenameIdentityResult(bool Ok, long Length, string Key, string? Error);
+        private sealed record SafetyRuleResult(string? Error);
+        private sealed record PrepareDecisionResult(bool Ok, string? ErrorKind, string? Error, bool HashSamefile);
+        private sealed record IsolatedResourceResult(string Path, string? Error);
+
+        private static HandleInfoPayload InfoPayload(FileInformation info, string path) => new(
+            path, info.Attributes, info.Links, info.Volume, info.SizeHigh, info.SizeLow,
+            info.IndexHigh, info.IndexLow, unchecked((uint)info.Creation.dwHighDateTime),
+            unchecked((uint)info.Creation.dwLowDateTime), unchecked((uint)info.Write.dwHighDateTime),
+            unchecked((uint)info.Write.dwLowDateTime));
+
         // 只核对隔离区内预先放入的文件，归档时由服务自己创建的临时硬链接仍走原核验流程。
         internal static void RequireIndependentFile(string path)
         {
             using SafeFileHandle handle = Open(path, false, false);
             if (!GetFileInformationByHandle(handle, out FileInformation info))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "无法核对隔离文件身份：" + path);
-            if ((info.Attributes & (uint)(FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 || info.Links != 1)
-                throw new IOException("隔离模式只接受独立文件副本，拒绝链接：" + path);
+            SafetyRuleResult rule = OrientNative.Call<SafetyRuleResult>("orient.safety.validate_independent",
+                new { path, attributes = info.Attributes, links = info.Links });
+            if (!string.IsNullOrEmpty(rule.Error)) throw new IOException(rule.Error);
         }
 
         // 同卷重命名不扫描视频正文。只在移动原件时用文件标识、创建及写入时间，副本和删除仍逐字节校验。
@@ -39,11 +54,10 @@ namespace MediaTools.Modules.Sorter
         private static SortFileIdentity RenameIdentity(SafeFileHandle handle, string path)
         {
             if (!GetFileInformationByHandle(handle, out FileInformation info)) throw new Win32Exception(Marshal.GetLastWin32Error());
-            if ((info.Attributes & 0x410) != 0 || info.Links != 1 || (info.IndexHigh | info.IndexLow) == 0)
-                throw new IOException("无法确认独立文件标识，原件保留：" + path);
-            long length = ((long)info.SizeHigh << 32) | info.SizeLow;
-            string key = $"{info.Volume:x8}{info.IndexHigh:x8}{info.IndexLow:x8}{info.Creation.dwHighDateTime:x8}{info.Creation.dwLowDateTime:x8}{info.Write.dwHighDateTime:x8}{info.Write.dwLowDateTime:x8}";
-            return new SortFileIdentity(length, key);
+            RenameIdentityResult result = OrientNative.Call<RenameIdentityResult>("orient.safety.rename_identity",
+                InfoPayload(info, path));
+            if (!result.Ok) throw new IOException(result.Error ?? ("无法确认独立文件标识，原件保留：" + path));
+            return new SortFileIdentity(result.Length, result.Key);
         }
 
         internal static void RestoreArchive(string root, SortManifestEntry entry)
@@ -68,12 +82,11 @@ namespace MediaTools.Modules.Sorter
 
         internal static string IsolatedResource(string configured, string name)
         {
-            string expected = Path.Combine(AppPaths.TestRoot, "Tools", name);
+            IsolatedResourceResult policy = OrientNative.Call<IsolatedResourceResult>("orient.safety.isolated_resource",
+                new { configured = configured ?? string.Empty, name, testRoot = AppPaths.TestRoot });
             // 选项未配置时，原服务会填入不带路径的 ffprobe 或 ffmpeg，绝不能交给系统搜索。
-            if (!string.IsNullOrWhiteSpace(configured) && configured != Path.GetFileNameWithoutExtension(name)
-                && (!Path.IsPathFullyQualified(configured) || !SortManifestStore.SamePath(configured, expected)))
-                throw new IOException("隔离方向识别仅允许使用 TestRoot/Tools 下的 " + name + "。");
-            string path = SortManifestStore.CheckPath(AppPaths.TestRoot, expected);
+            if (!string.IsNullOrEmpty(policy.Error)) throw new IOException(policy.Error);
+            string path = SortManifestStore.CheckPath(AppPaths.TestRoot, policy.Path);
             if (!File.Exists(path)) throw new FileNotFoundException("隔离方向识别缺少 TestRoot/Tools/" + name + "。", path);
             RequireIndependentFile(path);
             return path;
@@ -104,8 +117,9 @@ namespace MediaTools.Modules.Sorter
         {
             using SafeFileHandle handle = Open(path, true, false);
             if (!GetFileInformationByHandle(handle, out FileInformation info)) throw new Win32Exception(Marshal.GetLastWin32Error());
-            if ((info.Attributes & 0x410) != 0 || (deleting && (info.Attributes & (uint)FileAttributes.ReadOnly) != 0))
-                throw new IOException("文件不可移动或删除：" + path);
+            SafetyRuleResult rule = OrientNative.Call<SafetyRuleResult>("orient.safety.validate_removal",
+                new { path, attributes = info.Attributes, deleting });
+            if (!string.IsNullOrEmpty(rule.Error)) throw new IOException(rule.Error);
         }
 
         internal static FileStream CreateTemporary(string path)
@@ -187,14 +201,20 @@ namespace MediaTools.Modules.Sorter
                 if (!GetFileInformationByHandle(originalHandle, out FileInformation originalInfo)
                     || !GetFileInformationByHandle(backupHandle, out FileInformation backupInfo))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "无法确认文件句柄身份。");
-                if ((originalInfo.Attributes & 0x410) != 0 || (backupInfo.Attributes & 0x410) != 0)
-                    throw new SortFileVerificationException("拒绝非普通文件或重解析点句柄。");
-                if ((sourceId != null && RenameIdentity(originalHandle, source) != sourceId)
-                    || (backupId != null && RenameIdentity(backupHandle, backup) != backupId))
-                    throw new SortFileVerificationException("跨卷源或目标已更换，拒绝删源。");
-                if (sameFile && (originalInfo.Volume != backupInfo.Volume || originalInfo.IndexHigh != backupInfo.IndexHigh
-                    || originalInfo.IndexLow != backupInfo.IndexLow))
-                    throw new SortFileVerificationException("归置备份与原件不是同一硬链接文件。");
+                PrepareDecisionResult decision = OrientNative.Call<PrepareDecisionResult>("orient.safety.prepare_decision", new
+                {
+                    source = InfoPayload(originalInfo, source),
+                    backup = InfoPayload(backupInfo, backup),
+                    sourceId = sourceId?.Sha256,
+                    backupId = backupId?.Sha256,
+                    sameFile
+                });
+                if (!decision.Ok)
+                {
+                    if (decision.ErrorKind == "verification")
+                        throw new SortFileVerificationException(decision.Error ?? "文件句柄核验失败。");
+                    throw new IOException(decision.Error ?? "无法确认文件句柄身份。");
+                }
                 var original = new FileStream(originalHandle, FileAccess.Read, 1);
                 var saved = new FileStream(backupHandle, FileAccess.Read, 1);
                 var removal = new PreparedRemoval(root, source, backup, original, saved, pin);
@@ -203,7 +223,7 @@ namespace MediaTools.Modules.Sorter
                     if (pin != null && pin.Proves(originalInfo, expected)) SorterPerfTrace.Count("hash_pinned");
                     else RequireIdentity(original, expected);
                     // 同一硬链接文件的两个句柄指向同一份内容，且都不允许写入，只需核验一次。
-                    if (sameFile && HasStableIndex(originalInfo)) SorterPerfTrace.Count("hash_samefile");
+                    if (decision.HashSamefile) SorterPerfTrace.Count("hash_samefile");
                     else RequireIdentity(saved, expected);
                     return removal;
                 }

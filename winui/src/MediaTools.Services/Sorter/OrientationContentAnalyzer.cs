@@ -168,12 +168,41 @@ namespace MediaTools.Modules.Sorter
             return SorterNativeBackend.ExtractFrames(_options.FfmpegPath, hardwareDevice, _decodeWorkers, native, isCancelled);
         }
 
-        private static OrientationContentResult ResultFromPrediction(OrientationPrediction prediction, int framesUsed, bool threeFramesAgree)
+        private sealed record NativeFirstDecision(bool Deep, bool Conflict, OrientationContentResult? Result);
+        private sealed record NativeVoteDecision(OrientationContentResult Result, bool ThreeFramesAgree);
+        private sealed record NativeUnavailableResult(OrientationContentResult Result);
+        private sealed record NativeDecoderThreads(int Threads);
+
+        private static object PredictionPayload(OrientationPrediction prediction) => new
         {
-            int rotation = Array.IndexOf(prediction.Probabilities, prediction.Probabilities.Max()) * 90;
-            bool? sideways = prediction.Decision == OrientationDecision.Review ? null : prediction.Decision == OrientationDecision.Vertical;
-            return new OrientationContentResult(sideways, rotation, prediction.Confidence,
-                sideways.HasValue ? string.Empty : "ONNX 方向识别置信度不足，需人工确认。", framesUsed, threeFramesAgree);
+            decision = prediction.Decision.ToString(),
+            horizontalScore = prediction.HorizontalScore,
+            verticalScore = prediction.VerticalScore,
+            probabilities = prediction.Probabilities,
+            usedDirectMl = prediction.UsedDirectMl,
+            confidence = prediction.Confidence
+        };
+
+        private static NativeFirstDecision DecideFirst(OrientationPrediction first, bool? expectedRawSideways, int framesUsed)
+            => OrientNative.Call<NativeFirstDecision>("orient.decide.first", new
+            {
+                prediction = PredictionPayload(first),
+                expectedRawSideways,
+                framesUsed
+            });
+
+        private static OrientationContentResult DecideVote(OrientationPrediction first, OrientationPrediction second,
+            OrientationPrediction third, bool forceVote, int framesUsed)
+        {
+            NativeVoteDecision decision = OrientNative.Call<NativeVoteDecision>("orient.decide.vote", new
+            {
+                first = PredictionPayload(first),
+                second = PredictionPayload(second),
+                third = PredictionPayload(third),
+                forceVote,
+                framesUsed
+            });
+            return decision.Result;
         }
 
         internal OrientationContentResult[] AnalyzeBatch(IReadOnlyList<OrientationAnalyzeItem> items, Func<bool>? isCancelled)
@@ -342,18 +371,15 @@ namespace MediaTools.Modules.Sorter
                         continue;
                     }
                     OrientationPrediction first = firstPredictions[index] ?? throw new IOException("方向预测结果缺失。");
-                    bool firstSideways = first.Decision == OrientationDecision.Vertical;
-                    bool conflictsMetadata = items[index].ExpectedRawSideways.HasValue
-                        && first.Decision is OrientationDecision.Horizontal or OrientationDecision.Vertical
-                        && firstSideways != items[index].ExpectedRawSideways!.Value;
-                    hasConflict[index] = conflictsMetadata;
-                    if (first.Confidence < 0.92 || conflictsMetadata)
+                    NativeFirstDecision decision = DecideFirst(first, items[index].ExpectedRawSideways, 1);
+                    hasConflict[index] = decision.Conflict;
+                    if (decision.Deep)
                     {
                         deepIndices.Add(index);
                     }
                     else
                     {
-                        results[index] = ResultFromPrediction(first, 1, false);
+                        results[index] = decision.Result ?? throw new IOException("方向判定结果缺失。");
                     }
                 }
 
@@ -409,13 +435,7 @@ namespace MediaTools.Modules.Sorter
                         }
                         var (second, third) = deepPredictions[index] ?? throw new IOException("三帧投票预测结果缺失。");
                         OrientationPrediction first = firstPredictions[index]!;
-                        OrientationPrediction prediction = OnnxOrientationClassifier.Vote(first, second, third, forceVote: hasConflict[index]);
-                        bool threeFramesAgree = prediction.Decision is OrientationDecision.Horizontal or OrientationDecision.Vertical
-                            && first.Decision == prediction.Decision
-                            && second.Decision == prediction.Decision
-                            && third.Decision == prediction.Decision
-                            && framesCounts[index] >= 3;
-                        results[index] = ResultFromPrediction(prediction, framesCounts[index], threeFramesAgree);
+                        results[index] = DecideVote(first, second, third, hasConflict[index], framesCounts[index]);
                     }
                 }
                 return results;
@@ -472,10 +492,12 @@ namespace MediaTools.Modules.Sorter
         }
 
         internal static int SelectDecoderThreads(int? widthHint, int? heightHint)
-        {
-            bool isLarge = (widthHint ?? 0) >= 2560 || (heightHint ?? 0) >= 2560;
-            return Math.Clamp(isLarge ? 4 : 2, 1, Environment.ProcessorCount);
-        }
+            => OrientNative.Call<NativeDecoderThreads>("orient.policy.decoder_threads", new
+            {
+                widthHint,
+                heightHint,
+                processorCount = Environment.ProcessorCount
+            }).Threads;
 
         private OrientationPrediction PredictNormalized(float[] normalized, Func<bool>? isCancelled)
         {
@@ -704,7 +726,7 @@ namespace MediaTools.Modules.Sorter
         }
 
         private static OrientationContentResult Unavailable(string message, int framesUsed = 0)
-            => new(null, 0, 0, "accurate mode unavailable: " + message, framesUsed);
+            => OrientNative.Call<NativeUnavailableResult>("orient.result.unavailable", new { message, framesUsed }).Result;
 
         public void Dispose()
         {

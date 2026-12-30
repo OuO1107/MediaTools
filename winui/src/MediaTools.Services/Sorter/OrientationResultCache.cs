@@ -1,7 +1,8 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Linq;
+using System.Threading;
 using MediaTools.Modules.Sorter;
 using MediaTools.Shared.Cache;
 
@@ -36,9 +37,9 @@ public sealed record OrientationCacheEntry(
 public sealed record OrientationCacheData(List<OrientationCacheEntry> Entries);
 
 /// <summary>
-/// 方向识别结果本地持久化缓存（复用 <see cref="LocalJsonCache{T}"/>）。
-/// 放在配置家 <c>%APPDATA%\MediaTools\cache\orientation-results-cache.json</c>，不进配置导出包。
-/// 失效条件：视频大小 + 修改时间 + 模型路径/大小/修改时间 + 策略版本任一变化即重算。
+/// 方向识别结果本地持久化缓存的宿主接缝：路径归一化、命中失效判定、瞬态失败过滤、
+/// 容量淘汰与脏状态由 Rust <c>orient.cache.*</c> 维护；磁盘 JSON 信封仍复用
+/// <see cref="LocalJsonCache{T}"/>，保持既有 schema 与旧缓存兼容。
 /// </summary>
 public sealed class OrientationResultCache
 {
@@ -47,16 +48,40 @@ public sealed class OrientationResultCache
     public const string PolicyVersion = "accurate_v4";
     private const int MaxEntries = 20000;
 
+    private sealed record OpenResponse(ulong Id);
+    private sealed record LoadResponse(bool Ok);
+    private sealed record HitResponse(bool Hit, OrientationCacheEntry? Entry);
+    private sealed record PutResponse(bool Changed);
+    private sealed record SnapshotResponse(bool Dirty, OrientationCacheEntry[]? Entries);
+    private sealed record StampResponse(bool Ok, string FullPath, long Length, long MtimeTicks);
+    private sealed record SimpleResponse(bool Ok);
+
     private readonly object _gate = new();
     private readonly LocalJsonCache<OrientationCacheData> _store;
-    private Dictionary<string, OrientationCacheEntry>? _map;
-    private bool _dirty;
+    private readonly ulong _handle;
+    private bool _loaded;
+    private bool _disposed;
 
     public string CachePath => _store.CachePath;
 
     public OrientationResultCache(string? explicitPath = null)
     {
         _store = new LocalJsonCache<OrientationCacheData>(FileName, CurrentSchemaVersion, explicitPath);
+        _handle = OrientNative.Call<OpenResponse>("orient.cache.open", new { }).Id;
+    }
+
+    ~OrientationResultCache()
+    {
+        try
+        {
+            if (_disposed) return;
+            _disposed = true;
+            OrientNative.Call<SimpleResponse>("orient.cache.destroy", new { id = _handle });
+        }
+        catch (Exception)
+        {
+            // 进程关闭时原生边界可能已卸载；内存索引随进程回收。
+        }
     }
 
     public static bool TryGetModelStamp(string modelPath, out string fullPath, out long length, out long mtimeTicks)
@@ -64,43 +89,29 @@ public sealed class OrientationResultCache
         fullPath = string.Empty;
         length = -1;
         mtimeTicks = 0;
-        if (string.IsNullOrWhiteSpace(modelPath)) return false;
         try
         {
-            fullPath = Path.GetFullPath(modelPath);
-            var info = new FileInfo(fullPath);
-            if (!info.Exists) return false;
-            length = info.Length;
-            mtimeTicks = info.LastWriteTimeUtc.Ticks;
-            return true;
+            StampResponse stamp = OrientNative.Call<StampResponse>("orient.cache.model_stamp",
+                new { modelPath = modelPath ?? string.Empty });
+            fullPath = stamp.FullPath ?? string.Empty;
+            length = stamp.Length;
+            mtimeTicks = stamp.MtimeTicks;
+            return stamp.Ok;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception)
         {
             return false;
         }
     }
 
-    private static string NormalizePath(string path)
+    private void EnsureLoadedLocked()
     {
-        if (string.IsNullOrWhiteSpace(path)) return string.Empty;
-        try { return Path.GetFullPath(path.Trim()); }
-        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
-        { return path.Trim(); }
-    }
-
-    private Dictionary<string, OrientationCacheEntry> EnsureLoaded()
-    {
-        if (_map is not null) return _map;
-        var map = new Dictionary<string, OrientationCacheEntry>(StringComparer.OrdinalIgnoreCase);
+        if (_loaded) return;
         LocalCacheEnvelope<OrientationCacheData>? envelope = _store.Load();
-        if (envelope?.Payload?.Entries is { Count: > 0 } entries)
-        {
-            foreach (OrientationCacheEntry entry in entries)
-                if (!string.IsNullOrWhiteSpace(entry.SourcePath))
-                    map[NormalizePath(entry.SourcePath)] = entry;
-        }
-        _map = map;
-        return map;
+        OrientationCacheEntry[] entries = envelope?.Payload?.Entries is { Count: > 0 } loaded
+            ? loaded.ToArray() : Array.Empty<OrientationCacheEntry>();
+        OrientNative.Call<LoadResponse>("orient.cache.load", new { id = _handle, entries });
+        _loaded = true;
     }
 
     public bool TryGet(
@@ -113,22 +124,22 @@ public sealed class OrientationResultCache
         out OrientationCacheEntry? entry)
     {
         entry = null;
-        if (sourceLength < 0 || modelLength < 0) return false;
-        string normalizedSource = NormalizePath(sourcePath);
-        string normalizedModel = NormalizePath(modelPath);
-        if (normalizedSource.Length == 0 || normalizedModel.Length == 0) return false;
         lock (_gate)
         {
-            var map = EnsureLoaded();
-            if (!map.TryGetValue(normalizedSource, out var candidate)) return false;
-            if (candidate.SourceLength != sourceLength
-                || candidate.SourceMtimeNanoseconds != sourceMtimeNs
-                || !string.Equals(NormalizePath(candidate.ModelPath), normalizedModel, StringComparison.OrdinalIgnoreCase)
-                || candidate.ModelLength != modelLength
-                || candidate.ModelMtimeTicks != modelMtimeTicks
-                || !string.Equals(candidate.PolicyVersion, PolicyVersion, StringComparison.Ordinal))
-                return false;
-            entry = candidate;
+            EnsureLoadedLocked();
+            HitResponse response = OrientNative.Call<HitResponse>("orient.cache.try_get", new
+            {
+                id = _handle,
+                sourcePath = sourcePath ?? string.Empty,
+                sourceLength,
+                sourceMtimeNs,
+                modelPath = modelPath ?? string.Empty,
+                modelLength,
+                modelMtimeTicks,
+                policyVersion = PolicyVersion
+            });
+            if (!response.Hit || response.Entry is null) return false;
+            entry = response.Entry;
             return true;
         }
     }
@@ -136,34 +147,30 @@ public sealed class OrientationResultCache
     public void Put(OrientationCacheEntry entry)
     {
         if (entry is null || string.IsNullOrWhiteSpace(entry.SourcePath)) return;
-        // 不缓存“不可用”瞬态失败，确保模型或运行库补齐后立即可重算。
-        if (string.Equals(entry.OrientationSource, "accurate_unavailable_review", StringComparison.Ordinal)) return;
-        string normalizedSource = NormalizePath(entry.SourcePath);
-        string normalizedModel = NormalizePath(entry.ModelPath);
-        OrientationCacheEntry stored = entry with { SourcePath = normalizedSource, ModelPath = normalizedModel };
         lock (_gate)
         {
-            var map = EnsureLoaded();
-            if (map.Count >= MaxEntries && !map.ContainsKey(normalizedSource))
-                map.Clear();
-            map[normalizedSource] = stored;
-            _dirty = true;
+            EnsureLoadedLocked();
+            OrientNative.Call<PutResponse>("orient.cache.put", new { id = _handle, entry, maxEntries = MaxEntries });
         }
     }
 
     public bool Flush()
     {
-        List<OrientationCacheEntry> snapshot;
+        OrientationCacheEntry[] snapshot;
         lock (_gate)
         {
-            if (!_dirty || _map is null) return false;
-            snapshot = new List<OrientationCacheEntry>(_map.Values);
-            _dirty = false;
+            if (!_loaded) return false;
+            SnapshotResponse response = OrientNative.Call<SnapshotResponse>("orient.cache.snapshot", new { id = _handle });
+            if (!response.Dirty || response.Entries is null) return false;
+            snapshot = response.Entries;
         }
-        bool saved = _store.Save(new OrientationCacheData(snapshot));
+        bool saved = _store.Save(new OrientationCacheData(snapshot.ToList()));
         if (!saved)
         {
-            lock (_gate) _dirty = true;
+            lock (_gate)
+            {
+                if (!_disposed) OrientNative.Call<SimpleResponse>("orient.cache.mark_dirty", new { id = _handle });
+            }
         }
         return saved;
     }
@@ -172,8 +179,8 @@ public sealed class OrientationResultCache
     {
         lock (_gate)
         {
-            _map = new Dictionary<string, OrientationCacheEntry>(StringComparer.OrdinalIgnoreCase);
-            _dirty = false;
+            OrientNative.Call<SimpleResponse>("orient.cache.clear", new { id = _handle });
+            _loaded = true;
             _store.Clear();
         }
     }

@@ -6,6 +6,20 @@ using MediaTools.Services.Native;
 
 namespace MediaTools.Modules.Sorter
 {
+    /// <summary>方向服务原生调用边界：取消/超时映射为异常，业务失败映射为 IOException。</summary>
+    internal static class OrientNative
+    {
+        internal static T Call<T>(string operation, object payload) where T : class
+        {
+            NativeResponse<T> response = NativeBackendHost.Execute<object, T>(operation, payload);
+            if (response.Cancelled) throw new OperationCanceledException();
+            if (response.TimedOut) throw new TimeoutException(operation + " 超时。");
+            if (!response.Success || response.Payload is null)
+                throw new IOException(response.Error ?? (operation + " 失败。"));
+            return response.Payload;
+        }
+    }
+
     internal sealed record OrientationMetadata(int? Width, int? Height, int Rotation, int? DisplayWidth, int? DisplayHeight, string Error)
     {
         internal double DurationSeconds { get; init; }
