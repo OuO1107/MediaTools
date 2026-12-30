@@ -3,6 +3,7 @@
 
 mod enumerate;
 mod frames;
+mod onnx;
 use crate::media::probe;
 
 use crate::media::run_tool;
@@ -17,6 +18,7 @@ pub(crate) const OPERATIONS: &[(&str, Handler)] = &[
     ("sorter.probe.batch", execute_probe_batch),
     ("sorter.duration.batch", execute_duration_batch),
     ("sorter.frames.batch", execute_frames_batch),
+    ("sorter.onnx.batch", execute_onnx_batch),
 ];
 
 fn parse<T: for<'de> Deserialize<'de>>(payload: Value, label: &str) -> Result<T, ProcessingError> {
@@ -150,5 +152,11 @@ fn execute_frames_batch(payload: Value, _binary: &[u8], cancel: &Cancellation) -
         return batch_response(Vec::new(), cancel);
     }
     let results = frames::run(request, cancel)?;
+    batch_response(results, cancel)
+}
+
+fn execute_onnx_batch(payload: Value, binary: &[u8], cancel: &Cancellation) -> Result<Value, ProcessingError> {
+    let request: onnx::OnnxBatchRequest = parse(payload, "sorter.onnx.batch")?;
+    let results = onnx::run(request, binary, cancel)?;
     batch_response(results, cancel)
 }
