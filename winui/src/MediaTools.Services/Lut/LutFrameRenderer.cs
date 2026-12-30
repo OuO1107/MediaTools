@@ -150,35 +150,32 @@ public sealed class LutFrameRenderer : IAsyncDisposable
                 throw new ArgumentException("参考帧尺寸与像素数据不符。", nameof(frame));
             int byteCount = frame.Rgba.Length;
             original = poolOutput ? _pool.Rent(byteCount) : GC.AllocateUninitializedArray<byte>(byteCount);
-            if (source is null && baseLut is null)
+            GpuLutPreviewEngine GetEngine()
             {
-                ToBgra(frame.Rgba, original, token);
-                var result = new LutRenderedFrame(original, null, frame.Width, frame.Height, "原图");
-                original = null;
-                return result;
-            }
-            if (_engine is null)
-            {
-                _engine = new GpuLutPreviewEngine(log: _log, enableGpu: enableGpu);
                 _enabled = enableGpu;
+                return _engine ??= new GpuLutPreviewEngine(log: _log, enableGpu: enableGpu);
             }
             if (baseLut is not null)
             {
                 restored = _pool.Rent(byteCount);
-                _engine.RenderCore(frame.Rgba, frame.Width, frame.Height, baseLut, 1f, restored, bgraPremultiplied: false, token);
-                if (source is null)
+                GetEngine().RenderCore(frame.Rgba, frame.Width, frame.Height, baseLut, 1f, restored, bgraPremultiplied: false, token);
+            }
+            if (source is null)
+            {
+                ToBgra(frame.Rgba, original, token);
+                if (restored is not null)
                 {
-                    ToBgra(frame.Rgba, original, token);
                     graded = poolOutput ? _pool.Rent(byteCount) : GC.AllocateUninitializedArray<byte>(byteCount);
                     ToBgra(restored, graded, token);
-                    var result = new LutRenderedFrame(original, graded, frame.Width, frame.Height, _engine.ShortDisplayBackend);
-                    original = graded = null;
-                    return result;
                 }
+                var result = new LutRenderedFrame(original, graded, frame.Width, frame.Height,
+                    restored is null ? "原图" : GetEngine().ShortDisplayBackend);
+                original = graded = null;
+                return result;
             }
             if (_mapped is null || !ReferenceEquals(source, _source) || _settings != settings)
             {
-                _mapped = LutPreviewMapper.Map(source!, settings, token);
+                _mapped = LutPreviewMapper.Map(source, settings, token);
                 _source = source;
                 _settings = settings;
             }
@@ -192,11 +189,12 @@ public sealed class LutFrameRenderer : IAsyncDisposable
                 ToBgra(input, original, token);
                 originalReady = true;
             }
-            _engine.RenderCore(input, frame.Width, frame.Height, _mapped, 1f, graded,
+            var engine = GetEngine();
+            engine.RenderCore(input, frame.Width, frame.Height, _mapped, 1f, graded,
                 bgraPremultiplied: true, token, beforeMap: ConvertOriginal);
             // CPU 路径及 GPU 提交前失败时仍须生成原图。
             if (!originalReady) ConvertOriginal();
-            var rendered = new LutRenderedFrame(original, graded, frame.Width, frame.Height, _engine.ShortDisplayBackend);
+            var rendered = new LutRenderedFrame(original, graded, frame.Width, frame.Height, engine.ShortDisplayBackend);
             original = graded = null;
             return rendered;
         }
