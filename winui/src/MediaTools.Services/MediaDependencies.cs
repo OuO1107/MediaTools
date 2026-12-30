@@ -8,15 +8,15 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 using SharpCompress.Archives;
 using SharpCompress.Common;
-using MediaTools.Core.Settings;
+using MediaTools.Services.Native;
 
 namespace MediaTools.Services;
 
@@ -64,7 +64,6 @@ public sealed class MediaToolFileDefinition
 public static class MediaDependencies
 {
     private const long MaximumDownloadBytes = 256L * 1024 * 1024;
-    private const long MaximumArchiveDictionaryBytes = 128L * 1024 * 1024;
     private static readonly Lazy<IReadOnlyList<MediaToolDefinition>> CatalogValue = new(LoadCatalog);
     private static readonly HttpClient Client = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All })
     {
@@ -79,131 +78,133 @@ public static class MediaDependencies
     public static IReadOnlyList<MediaToolDefinition> Catalog => CatalogValue.Value;
 
     public static MediaToolDefinition GetTool(string id)
-        => Catalog.FirstOrDefault(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
-            ?? throw new KeyNotFoundException($"工具清单中没有 {id}。");
+    {
+        CatalogGetResponse response = Invoke<CatalogGetResponse>("tools.catalog.get", new { tools = Catalog, id }, CancellationToken.None);
+        ThrowOutcome(response);
+        return response.Tool ?? throw new InvalidOperationException("原生工具服务未返回工具定义。");
+    }
 
     public static MediaPaths FindLocal(string folder)
     {
-        string root = Path.GetFullPath(folder);
-        if (!Directory.Exists(root)) throw new DirectoryNotFoundException("所选工具目录不存在。");
-        return new MediaPaths(
-            FindInDirectory(GetTool("ffmpeg"), root, 2),
-            FindInDirectory(GetTool("ffprobe"), root, 2),
-            FindInDirectory(GetTool("orientation-model"), root, 2));
+        ArgumentNullException.ThrowIfNull(folder);
+        LocalResponse response = Invoke<LocalResponse>("tools.locate.local", new { folder, tools = Catalog }, CancellationToken.None);
+        ThrowOutcome(response);
+        return response.Paths ?? new MediaPaths();
     }
 
     public static string? FindToolInFolder(string id, string folder, int maxDepth = 2)
     {
-        if (maxDepth is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(maxDepth), "手动扫描最多向下两层。");
-        string root = Path.GetFullPath(folder);
-        if (!Directory.Exists(root)) throw new DirectoryNotFoundException("所选工具目录不存在。");
-        return FindInDirectory(GetTool(id), root, maxDepth);
+        PathResponse response = Invoke<PathResponse>("tools.locate.folder", new { id, folder, maxDepth, tools = Catalog }, CancellationToken.None);
+        ThrowOutcome(response);
+        return response.Path;
     }
 
     public static string? FindTool(string id, string? configuredPath = null)
     {
         MediaToolDefinition tool = GetTool(id);
-        string? configured = FindConfigured(tool, configuredPath);
-        if (configured is not null) return configured;
-
-        foreach (string directory in FixedDirectories())
+        (string? loadedRuntime, string? xamlModule) = tool.Id.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase)
+            ? QueryLoadedRuntimeModules()
+            : (null, null);
+        PathResponse response = Invoke<PathResponse>("tools.locate.find", new
         {
-            string? found = FindInDirectory(tool, directory, 2);
-            if (found is not null) return found;
-        }
-
-        if (tool.Id.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase))
-        {
-            string? loadedRuntime = FindLoadedRuntime();
-            if (loadedRuntime is not null) return loadedRuntime;
-        }
-
-        if (tool.Id.Equals("mpv", StringComparison.OrdinalIgnoreCase))
-        {
-            // MPV is deliberately never resolved from PATH: only the verified dependency cache (searched above) is trusted.
-            return null;
-        }
-
-        string? path = Environment.GetEnvironmentVariable("PATH");
-        if (!string.IsNullOrWhiteSpace(path))
-        {
-            foreach (string directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            tool,
+            configuredPath,
+            baseDirectory = AppContext.BaseDirectory,
+            dependencyCacheCandidates = global::MediaTools.Core.AppPaths.GetDependenciesCacheCandidates(),
+            systemFolders = new
             {
-                string? found = FindInDirectory(tool, directory.Trim('"'), 0);
-                if (found is not null) return found;
-            }
-        }
-
-        foreach (string directory in CommonDirectories(tool.Id))
-        {
-            string? found = FindInDirectory(tool, directory, 2);
-            if (found is not null) return found;
-        }
-        return null;
+                programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                commonApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                applicationData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
+            },
+            pathEnv = Environment.GetEnvironmentVariable("PATH"),
+            loadedRuntimeModule = loadedRuntime,
+            xamlModulePath = xamlModule
+        }, CancellationToken.None);
+        ThrowOutcome(response);
+        return response.Path;
     }
 
     public static string ValidateTool(string id, string path)
     {
         MediaToolDefinition tool = GetTool(id);
         string fullPath = Path.GetFullPath(path);
-        if (!File.Exists(fullPath)) throw new FileNotFoundException($"未找到 {tool.DisplayName} 文件，路径：{fullPath}", fullPath);
+        ValidateResponse plan = Invoke<ValidateResponse>("tools.validate.start", new { tool, path = fullPath }, CancellationToken.None);
+        if (plan.Status == "error" && plan.Code == "fileNotFound")
+            throw new FileNotFoundException(plan.Message, plan.Path ?? fullPath);
         try
         {
-            if (tool.Kind.Equals("executable", StringComparison.OrdinalIgnoreCase)
-                || tool.Kind.Equals("range-entry", StringComparison.OrdinalIgnoreCase)) return ReadExecutableVersion(tool, fullPath);
-            if (tool.Id.Equals("mpv", StringComparison.OrdinalIgnoreCase))
+            ValidateResponse outcome = plan;
+            if (plan.Status == "ok" && plan.ProbeKind is not null)
             {
-                if (!MediaTools.Services.Lut.MpvRuntimeProbe.TryLoad(fullPath, out string reason))
-                    throw new InvalidDataException(reason);
-                return tool.Version;
-            }
-            if (tool.Kind.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase))
-            {
-                IntPtr library = NativeLibrary.Load(fullPath);
-                try
+                string probePath = plan.Path ?? fullPath;
+                if (plan.ProbeKind == "mpv")
                 {
-                    if (!NativeLibrary.TryGetExport(library, "OrtGetApiBase", out _))
-                        throw new InvalidDataException($"推理库缺少 OrtGetApiBase 接口，路径：{fullPath}");
+                    bool ok = MediaTools.Services.Lut.MpvRuntimeProbe.TryLoad(probePath, out string reason);
+                    outcome = Invoke<ValidateResponse>("tools.validate.finish", new
+                    {
+                        tool,
+                        probeKind = "mpv",
+                        path = probePath,
+                        ok,
+                        error = reason,
+                        productVersion = (string?)null
+                    }, CancellationToken.None);
                 }
-                finally { NativeLibrary.Free(library); }
-                string version = FileVersionInfo.GetVersionInfo(fullPath).ProductVersion ?? string.Empty;
-                return string.IsNullOrWhiteSpace(version) ? tool.Version : version;
+                else if (plan.ProbeKind == "onnxRuntime")
+                {
+                    bool exported;
+                    IntPtr library = NativeLibrary.Load(probePath);
+                    try
+                    {
+                        exported = NativeLibrary.TryGetExport(library, "OrtGetApiBase", out _);
+                    }
+                    finally { NativeLibrary.Free(library); }
+                    string productVersion = exported
+                        ? FileVersionInfo.GetVersionInfo(probePath).ProductVersion ?? string.Empty
+                        : string.Empty;
+                    outcome = Invoke<ValidateResponse>("tools.validate.finish", new
+                    {
+                        tool,
+                        probeKind = "onnxRuntime",
+                        path = probePath,
+                        ok = exported,
+                        error = (string?)null,
+                        productVersion
+                    }, CancellationToken.None);
+                }
+                else if (plan.ProbeKind == "model")
+                {
+                    using (var classifier = new Gpu.OnnxOrientationClassifier(probePath, false)) { }
+                    outcome = Invoke<ValidateResponse>("tools.validate.finish", new
+                    {
+                        tool,
+                        probeKind = "model",
+                        path = probePath,
+                        ok = true,
+                        error = (string?)null,
+                        productVersion = (string?)null
+                    }, CancellationToken.None);
+                }
             }
-            if (tool.Kind.Equals("model", StringComparison.OrdinalIgnoreCase))
-            {
-                using var classifier = new Gpu.OnnxOrientationClassifier(fullPath, false);
-                return string.Equals(HashFile(fullPath), tool.FileSha256, StringComparison.OrdinalIgnoreCase)
-                    ? tool.Version : "自选模型";
-            }
+            ThrowOutcome(outcome);
+            return outcome.Version ?? throw new InvalidOperationException("原生工具服务未返回校验结果。");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new IOException(global::MediaTools.Core.AppPaths.FormatStorageError($"校验 {tool.DisplayName}", fullPath, ex), ex);
         }
-        throw new InvalidDataException($"工具清单中的类型无效：{tool.Kind}");
     }
 
     /// <summary>在缓存目录内同时查找旧落点（cache\文件名）与清单路径（cache\id\version\文件名）。</summary>
     public static string? FindExistingInCache(MediaToolDefinition tool, string cacheDirectory)
     {
-        if (string.IsNullOrWhiteSpace(cacheDirectory)) return null;
-        string root = Path.GetFullPath(cacheDirectory);
-        string[] names = new[] { tool.FileName }.Concat(tool.AlternateFileNames).Where(n => !string.IsNullOrWhiteSpace(n)).ToArray();
-        // 先认旧落点（如 Dependencies\orientation-v2.onnx），再认清单路径（如 Dependencies\orientation-model\v2\orientation-v2.onnx）。
-        foreach (string folder in new[] { root, Path.Combine(root, tool.Id, tool.Version) })
-        {
-            foreach (string name in names)
-            {
-                string candidate = Path.Combine(folder, name);
-                try
-                {
-                    if (File.Exists(candidate)) return candidate;
-                }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
-        }
-        return null;
+        PathResponse response = Invoke<PathResponse>("tools.cache.find", new { tool, cacheDirectory }, CancellationToken.None);
+        ThrowOutcome(response);
+        return response.Path;
     }
 
     public static async Task<string> DownloadToolAsync(string id, string cacheDirectory,
@@ -216,102 +217,88 @@ public static class MediaDependencies
         ArgumentNullException.ThrowIfNull(tool);
         HttpClient client = httpClient ?? Client;
         string cacheRoot = Path.GetFullPath(cacheDirectory);
-
-        // 先认旧落点与清单路径：命中且哈希通过时直接复用，不建 orientation-model\v2 目录、不重复下载。
-        string? existing = FindExistingInCache(tool, cacheRoot);
-        if (existing is not null && await MatchesAsync(existing, tool.FileSha256, cancellationToken).ConfigureAwait(false))
-            return existing;
-
-        string targetDirectory = Path.Combine(cacheRoot, tool.Id, tool.Version);
-        try
+        BeginResponse begin = await InvokeAsync<BeginResponse>("tools.install.begin", new { tool, cacheDirectory = cacheRoot }, cancellationToken).ConfigureAwait(false);
+        if (begin.Status != "ok")
         {
-            Directory.CreateDirectory(targetDirectory);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new IOException(global::MediaTools.Core.AppPaths.FormatStorageError($"准备 {tool.DisplayName} 目录", targetDirectory, ex), ex);
-        }
-        string target = Path.Combine(targetDirectory, tool.FileName);
-        if (File.Exists(target) && await MatchesAsync(target, tool.FileSha256, cancellationToken).ConfigureAwait(false))
-            return target;
-
-        if (tool.Kind.Equals("range-entry", StringComparison.OrdinalIgnoreCase))
-        {
-            await DownloadRangedEntryAsync(tool, target, client, progress, cancellationToken).ConfigureAwait(false);
-            return target;
-        }
-
-        string stagedPackage = Path.Combine(cacheRoot, $"{Guid.NewGuid():N}.part");
-        try
-        {
-            string expectedPackageSha = string.IsNullOrWhiteSpace(tool.PackageSha256) ? tool.FileSha256 : tool.PackageSha256;
-            await DownloadVerifiedAsync(client, tool.DownloadUrl, expectedPackageSha, tool.DisplayName,
-                stagedPackage, progress, cancellationToken).ConfigureAwait(false);
-            bool directExecutable = tool.Kind.Equals("executable", StringComparison.OrdinalIgnoreCase)
-                && string.IsNullOrWhiteSpace(tool.EntryPath);
-            if (tool.Kind.Equals("file", StringComparison.OrdinalIgnoreCase)
-                || tool.Kind.Equals("model", StringComparison.OrdinalIgnoreCase)
-                || directExecutable)
+            if (begin.Code == "prepareDirectory")
             {
-                await VerifyFileAsync(stagedPackage, tool.FileSha256, tool.DisplayName, cancellationToken).ConfigureAwait(false);
-                File.Move(stagedPackage, target, true);
-                return target;
+                string directory = begin.Path ?? string.Empty;
+                var inner = new IOException(begin.Detail ?? begin.Message ?? string.Empty);
+                throw new IOException(global::MediaTools.Core.AppPaths.FormatStorageError($"准备 {tool.DisplayName} 目录", directory, inner), inner);
             }
+            ThrowOutcome(begin);
+        }
+        if (begin.Action == "reuse") return begin.Path ?? throw new InvalidOperationException("原生工具服务未返回缓存路径。");
 
-            bool archivedExecutable = tool.Kind.Equals("executable", StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(tool.EntryPath);
-            if (!tool.Kind.Equals("archive-files", StringComparison.OrdinalIgnoreCase)
-                && !tool.Kind.Equals("onnx-runtime", StringComparison.OrdinalIgnoreCase)
-                && !archivedExecutable)
-                throw new InvalidDataException($"工具清单中的下载类型无效：{tool.Kind}");
-            var files = new List<(string FileName, string EntryPath, string Sha256)>
+        if (begin.Action == "downloadRange")
+        {
+            string target = begin.Target ?? throw new InvalidOperationException("原生工具服务未返回范围下载目标路径。");
+            string temporary = begin.Temporary ?? throw new InvalidOperationException("原生工具服务未返回范围下载临时路径。");
+            try
             {
-                (tool.FileName, tool.EntryPath, tool.FileSha256)
-            };
-            files.AddRange(tool.CompanionFiles.Select(item => (item.FileName, item.EntryPath, item.FileSha256)));
-            if (Path.GetExtension(stagedPackage).Equals(".7z", StringComparison.OrdinalIgnoreCase)
-                || tool.DownloadUrl.EndsWith(".7z", StringComparison.OrdinalIgnoreCase))
-            {
-                DictionarySizeLimits.Lzma = Math.Max(DictionarySizeLimits.Lzma, MaximumArchiveDictionaryBytes);
-                DictionarySizeLimits.Lzma2 = Math.Max(DictionarySizeLimits.Lzma2, MaximumArchiveDictionaryBytes);
-                using var archive7 = ArchiveFactory.OpenArchive(stagedPackage);
-                foreach ((string fileName, string entryPath, string sha256) in files)
+                await DownloadRangedEntryAsync(tool, begin, target, temporary, client, progress, cancellationToken).ConfigureAwait(false);
+                SimpleResponse commit = await InvokeAsync<SimpleResponse>("tools.install.commit", new
                 {
-                    var entry = archive7.Entries.FirstOrDefault(item => !item.IsDirectory
-                        && item.Key is string key
-                        && key.Replace('\\', '/').Equals(entryPath, StringComparison.OrdinalIgnoreCase));
-                    if (entry is null) throw new InvalidDataException($"{tool.DisplayName} 包内缺少 {entryPath}。");
-                    string destination = Path.Combine(targetDirectory, fileName);
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                    string temp = destination + ".part";
-                    await using (Stream input = entry.OpenEntryStream())
-                    await using (FileStream output = new(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-                        await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
-                    await VerifyFileAsync(temp, sha256, tool.DisplayName, cancellationToken).ConfigureAwait(false);
-                    File.Move(temp, destination, true);
-                }
+                    entries = new[]
+                    {
+                        new { temporary, destination = target, sha256 = tool.FileSha256, hashMessageName = tool.DisplayName }
+                    }
+                }, cancellationToken).ConfigureAwait(false);
+                if (commit.Status != "ok") ThrowOutcome(commit);
                 return target;
             }
-            using var archiveZip = ZipFile.OpenRead(stagedPackage);
-            foreach ((string fileName, string entryPath, string sha256) in files)
+            finally { CleanupQuiet(new[] { temporary }); }
+        }
+
+        if (begin.Action != "downloadPackage")
+            throw new InvalidOperationException("原生工具服务返回了未知的安装动作。");
+        string staged = begin.StagedPackage ?? throw new InvalidOperationException("原生工具服务未返回下载暂存路径。");
+        string packageTarget = begin.Target ?? throw new InvalidOperationException("原生工具服务未返回安装目标路径。");
+        string targetDirectory = begin.TargetDirectory ?? throw new InvalidOperationException("原生工具服务未返回安装目录。");
+        long maximumBytes = begin.MaximumBytes ?? MaximumDownloadBytes;
+        var cleanup = new List<string?> { staged };
+        try
+        {
+            await DownloadVerifiedBytesAsync(client, tool.DownloadUrl, tool.DisplayName, staged, progress, maximumBytes, cancellationToken).ConfigureAwait(false);
+            PackageResponse package = await InvokeAsync<PackageResponse>("tools.install.package", new
             {
-                ZipArchiveEntry entry = archiveZip.GetEntry(entryPath)
-                    ?? throw new InvalidDataException($"{tool.DisplayName} 包内缺少 {entryPath}。");
-                string destination = Path.Combine(targetDirectory, fileName);
-                await ExtractVerifiedAsync(entry, destination, sha256, cancellationToken).ConfigureAwait(false);
-            }
-            return target;
+                tool,
+                stagedPackage = staged,
+                targetDirectory,
+                target = packageTarget
+            }, cancellationToken).ConfigureAwait(false);
+            if (package.Status != "ok") ThrowOutcome(package);
+            if (package.Action == "complete")
+                return package.Path ?? packageTarget;
+            if (package.Action != "extract")
+                throw new InvalidOperationException("原生工具服务返回了未知的打包安装动作。");
+            List<PackageEntryResponse> entries = package.Entries
+                ?? throw new InvalidOperationException("原生工具服务未返回解包文件清单。");
+            cleanup.AddRange(entries.Select(entry => (string?)entry.Temporary));
+            if (package.ArchiveFormat == "sevenZip")
+                await ExtractSevenZipAsync(package, staged, entries, cancellationToken).ConfigureAwait(false);
+            else if (package.ArchiveFormat == "zip")
+                await ExtractZipAsync(package, staged, entries, cancellationToken).ConfigureAwait(false);
+            else
+                throw new InvalidOperationException("原生工具服务返回了未知的压缩包格式。");
+            SimpleResponse commit = await InvokeAsync<SimpleResponse>("tools.install.commit", new
+            {
+                entries = entries.Select(entry => new
+                {
+                    temporary = entry.Temporary,
+                    destination = entry.Destination,
+                    sha256 = entry.Sha256,
+                    hashMessageName = entry.HashMessageName
+                }).ToArray()
+            }, cancellationToken).ConfigureAwait(false);
+            if (commit.Status != "ok") ThrowOutcome(commit);
+            return package.Path ?? packageTarget;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && ex is not InvalidDataException)
         {
-            throw new IOException(global::MediaTools.Core.AppPaths.FormatStorageError($"保存 {tool.DisplayName}", target, ex), ex);
+            throw new IOException(global::MediaTools.Core.AppPaths.FormatStorageError($"保存 {tool.DisplayName}", packageTarget, ex), ex);
         }
-        finally
-        {
-            try { if (File.Exists(stagedPackage)) File.Delete(stagedPackage); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
+        finally { CleanupQuiet(cleanup); }
     }
 
     public static async Task<string> GetLatestVersionAsync(string id, CancellationToken cancellationToken = default)
@@ -319,30 +306,10 @@ public static class MediaDependencies
         MediaToolDefinition tool = GetTool(id);
         using HttpResponseMessage response = await Client.GetAsync(tool.LatestVersionUrl, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        if (tool.LatestVersionUrl.EndsWith(".atom", StringComparison.OrdinalIgnoreCase))
-        {
-            string xmlText = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var feed = System.Xml.Linq.XDocument.Parse(xmlText);
-            System.Xml.Linq.XNamespace atom = "http://www.w3.org/2005/Atom";
-            string? title = feed.Root?.Element(atom + "entry")?.Element(atom + "title")?.Value?.Trim();
-            if (!string.IsNullOrWhiteSpace(title)) return title;
-            throw new InvalidDataException("Atom 订阅未返回可读的最新版本条目。");
-        }
-        using JsonDocument document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false), cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (tool.LatestVersionUrl.Contains("api.nuget.org", StringComparison.OrdinalIgnoreCase))
-        {
-            JsonElement versions = document.RootElement.GetProperty("versions");
-            for (int index = versions.GetArrayLength() - 1; index >= 0; index--)
-            {
-                string version = versions[index].GetString() ?? string.Empty;
-                if (Version.TryParse(version, out _)) return version;
-            }
-            throw new InvalidDataException("NuGet 没有返回可读的稳定版本号。");
-        }
-        string tag = document.RootElement.GetProperty("tag_name").GetString() ?? string.Empty;
-        if (tag.StartsWith("v", StringComparison.OrdinalIgnoreCase)) tag = tag[1..];
-        if (!Version.TryParse(tag, out _)) throw new InvalidDataException("发布页没有返回可读的稳定版本号。");
-        return tag;
+        string text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        LatestResponse parsed = await InvokeAsync<LatestResponse>("tools.version.latest", new { tool, text }, cancellationToken).ConfigureAwait(false);
+        ThrowOutcome(parsed);
+        return parsed.Version ?? throw new InvalidOperationException("原生工具服务未返回最新版本号。");
     }
 
     public static async Task<MediaPaths> DownloadAsync(MissingMedia missing, string cache,
@@ -362,236 +329,105 @@ public static class MediaDependencies
     {
         using Stream stream = typeof(MediaDependencies).Assembly.GetManifestResourceStream("MediaTools.Services.ExternalTools.json")
             ?? throw new InvalidDataException("缺少外部工具清单 ExternalTools.json。");
-        MediaToolCatalog catalog = JsonSerializer.Deserialize<MediaToolCatalog>(stream,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-            ?? throw new InvalidDataException("外部工具清单为空。");
-        if (catalog.Tools.Count == 0 || catalog.Tools.Any(tool => string.IsNullOrWhiteSpace(tool.Id)
-            || string.IsNullOrWhiteSpace(tool.DisplayName) || string.IsNullOrWhiteSpace(tool.Version)
-            || string.IsNullOrWhiteSpace(tool.FileName) || string.IsNullOrWhiteSpace(tool.DownloadUrl)
-            || string.IsNullOrWhiteSpace(tool.FileSha256) || string.IsNullOrWhiteSpace(tool.OfficialUrl)
-            || string.IsNullOrWhiteSpace(tool.LatestVersionUrl)))
-            throw new InvalidDataException("外部工具清单有字段缺失。");
-        if (catalog.Tools.Select(tool => tool.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != catalog.Tools.Count)
-            throw new InvalidDataException("外部工具清单含重复 ID。");
-        return catalog.Tools.AsReadOnly();
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        string text = reader.ReadToEnd();
+        CatalogLoadResponse response = Invoke<CatalogLoadResponse>("tools.catalog.load", new { text }, CancellationToken.None);
+        ThrowOutcome(response);
+        if (response.Catalog is null) throw new InvalidDataException("外部工具清单为空。");
+        return response.Catalog.Tools.AsReadOnly();
     }
 
-    private static string? FindConfigured(MediaToolDefinition tool, string? configuredPath)
-    {
-        if (string.IsNullOrWhiteSpace(configuredPath)) return null;
-        try
-        {
-            if (File.Exists(configuredPath))
-                return IsToolFile(tool, configuredPath) ? Path.GetFullPath(configuredPath) : null;
-        }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
-        return FindInDirectory(tool, configuredPath, 2);
-    }
-
-    private static string? FindInDirectory(MediaToolDefinition tool, string directory, int maxDepth)
-    {
-        if (string.IsNullOrWhiteSpace(directory)) return null;
-        string root;
-        try { root = Path.GetFullPath(directory); }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
-
-        // 先直检旧落点与清单子路径（即便目录枚举被拒，直路径 File.Exists 仍可命中）。
-        string? direct = FindExistingInCache(tool, root);
-        if (direct is not null) return direct;
-
-        bool exists;
-        try { exists = Directory.Exists(root); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-        if (!exists) return null;
-
-        var pending = new Queue<(string Path, int Depth)>();
-        pending.Enqueue((root, 0));
-        while (pending.Count > 0)
-        {
-            (string current, int depth) = pending.Dequeue();
-            foreach (string name in new[] { tool.FileName }.Concat(tool.AlternateFileNames))
-            {
-                string candidate = Path.Combine(current, name);
-                try { if (File.Exists(candidate)) return candidate; }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
-            if (depth >= maxDepth) continue;
-            try
-            {
-                foreach (string child in Directory.EnumerateDirectories(current))
-                {
-                    try
-                    {
-                        if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0) continue;
-                        pending.Enqueue((child, depth + 1));
-                    }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
-                }
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-        return null;
-    }
-
-    private static bool IsToolFile(MediaToolDefinition tool, string path)
-        => string.Equals(Path.GetFileName(path), tool.FileName, StringComparison.OrdinalIgnoreCase)
-            || tool.AlternateFileNames.Any(name => string.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase));
-
-    private static IEnumerable<string> FixedDirectories()
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var candidates = new List<string>
-        {
-            AppContext.BaseDirectory,
-            Path.Combine(AppContext.BaseDirectory, "tools"),
-            Path.Combine(AppContext.BaseDirectory, "Dependencies")
-        };
-        candidates.AddRange(global::MediaTools.Core.AppPaths.GetDependenciesCacheCandidates());
-        candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MediaTools", "Tools"));
-        foreach (string item in candidates)
-        {
-            if (string.IsNullOrWhiteSpace(item)) continue;
-            string full;
-            try { full = Path.GetFullPath(item); }
-            catch { continue; }
-            if (seen.Add(full)) yield return full;
-        }
-    }
-
-    private static IEnumerable<string> CommonDirectories(string toolId)
-    {
-        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (toolId is "ffmpeg" or "ffprobe")
-        {
-            yield return Path.Combine(programFiles, "FFmpeg", "bin");
-            yield return Path.Combine(programFiles, "Gyan", "ffmpeg", "bin");
-            yield return Path.Combine(programFilesX86, "FFmpeg", "bin");
-            yield return Path.Combine(local, "Programs", "ffmpeg", "bin");
-            yield return Path.Combine(profile, "scoop", "apps", "ffmpeg", "current", "bin");
-            yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "chocolatey", "bin");
-        }
-        else if (toolId.Equals("orientation-model", StringComparison.OrdinalIgnoreCase))
-        {
-            yield return Path.Combine(programFiles, "MediaTools", "Assets", "Models");
-        }
-    }
-
-    private static string? FindLoadedRuntime()
+    private static (string? LoadedRuntime, string? XamlModule) QueryLoadedRuntimeModules()
     {
         try
         {
             using Process process = Process.GetCurrentProcess();
-            ProcessModule[] modules = process.Modules.Cast<ProcessModule>().ToArray();
-            string? loaded = modules.FirstOrDefault(module =>
-                module.ModuleName.Equals("onnxruntime.dll", StringComparison.OrdinalIgnoreCase))?.FileName;
-            if (loaded is not null) return loaded;
-            ProcessModule? xaml = modules.FirstOrDefault(module =>
-                module.ModuleName.Equals("Microsoft.UI.Xaml.dll", StringComparison.OrdinalIgnoreCase));
-            if (xaml is null) return null;
-            string frameworkRuntime = Path.Combine(Path.GetDirectoryName(xaml.FileName)!, "onnxruntime.dll");
-            return File.Exists(frameworkRuntime) ? frameworkRuntime : null;
+            string? loaded = null;
+            string? xaml = null;
+            foreach (ProcessModule module in process.Modules)
+            {
+                if (loaded is null && module.ModuleName.Equals("onnxruntime.dll", StringComparison.OrdinalIgnoreCase))
+                    loaded = module.FileName;
+                if (xaml is null && module.ModuleName.Equals("Microsoft.UI.Xaml.dll", StringComparison.OrdinalIgnoreCase))
+                    xaml = module.FileName;
+                if (loaded is not null && xaml is not null) break;
+            }
+            return (loaded, xaml);
         }
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
         {
-            return null;
+            return (null, null);
         }
     }
 
-    private static string ReadExecutableVersion(MediaToolDefinition tool, string path)
+    private static async Task DownloadRangedEntryAsync(MediaToolDefinition tool, BeginResponse begin, string target,
+        string temporary, HttpClient client, IProgress<string>? progress, CancellationToken cancellationToken)
     {
-        string versionArgs = string.IsNullOrWhiteSpace(tool.VersionArguments) ? "-version" : tool.VersionArguments;
-        var start = new ProcessStartInfo(path, versionArgs)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        using Process process = Process.Start(start) ?? throw new InvalidOperationException($"无法启动 {tool.DisplayName}。");
-        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
-        Task<string> stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(5000))
-        {
-            process.Kill(true);
-            throw new TimeoutException($"{tool.DisplayName} 版本检查超时。");
-        }
-        Task.WaitAll(stdout, stderr);
-        string line = (stdout.Result + "\n" + stderr.Result).Split('\n')
-            .Select(value => value.Trim())
-            .FirstOrDefault(value => value.StartsWith(tool.VersionPrefix, StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
-        if (process.ExitCode != 0 || line.Length == 0)
-            throw new InvalidDataException($"所选 {tool.DisplayName} 未通过版本校验。");
-        return line.Length > 120 ? line[..120] : line;
-    }
-
-    private static async Task DownloadRangedEntryAsync(MediaToolDefinition tool, string target, HttpClient client,
-        IProgress<string>? progress, CancellationToken cancellationToken)
-    {
-        if (tool.ByteRangeOffset < 0 || tool.ByteRangeLength <= 0 || tool.ByteRangeLength > MaximumDownloadBytes
-            || tool.CompressionMethod is not (0 or 8))
-            throw new InvalidDataException($"{tool.DisplayName} 单文件下载范围无效。");
+        long offset = begin.Offset ?? 0;
+        long length = begin.Length ?? 0;
+        long maximumBytes = begin.MaximumBytes ?? MaximumDownloadBytes;
+        int compressionMethod = begin.CompressionMethod ?? 0;
         progress?.Report($"正在连接 · {tool.DisplayName} {tool.Version}");
         using var head = new HttpRequestMessage(HttpMethod.Head, tool.DownloadUrl);
         using HttpResponseMessage headResponse = await client.SendAsync(head, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         headResponse.EnsureSuccessStatusCode();
         Uri rangedUri = headResponse.RequestMessage?.RequestUri ?? new Uri(tool.DownloadUrl);
-        if (!string.Equals(rangedUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-            || headResponse.Content.Headers.ContentLength is not long total
-            || tool.ByteRangeOffset + tool.ByteRangeLength > total)
-            throw new InvalidDataException($"{tool.DisplayName} 官方下载源不支持此版本的单文件范围。");
-
-        long end = tool.ByteRangeOffset + tool.ByteRangeLength - 1;
-        using var request = new HttpRequestMessage(HttpMethod.Get, rangedUri);
-        request.Headers.Range = new RangeHeaderValue(tool.ByteRangeOffset, end);
-        using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        if (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != tool.ByteRangeOffset
-            || response.Content.Headers.ContentRange?.To != end || response.Content.Headers.ContentRange?.Length != total)
-            throw new InvalidDataException($"{tool.DisplayName} 下载源没有返回清单中的单文件范围。");
-        await using Stream source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        string temporary = target + $".{Guid.NewGuid():N}.part";
-        try
+        SimpleResponse headCheck = await InvokeAsync<SimpleResponse>("tools.install.range-head", new
         {
-            using var compressed = new MemoryStream(checked((int)tool.ByteRangeLength));
-            await source.CopyToAsync(compressed, 131072, cancellationToken).ConfigureAwait(false);
-            if (compressed.Length != tool.ByteRangeLength) throw new EndOfStreamException($"{tool.DisplayName} 单文件下载长度不完整。");
-            compressed.Position = 0;
-            using Stream input = tool.CompressionMethod == 0 ? compressed : new DeflateStream(compressed, CompressionMode.Decompress, true);
-            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
+            tool,
+            effectiveUrl = rangedUri.AbsoluteUri,
+            contentLength = headResponse.Content.Headers.ContentLength
+        }, cancellationToken).ConfigureAwait(false);
+        if (headCheck.Status != "ok") ThrowOutcome(headCheck);
+        long total = headResponse.Content.Headers.ContentLength ?? 0;
+
+        long end = offset + length - 1;
+        using var request = new HttpRequestMessage(HttpMethod.Get, rangedUri);
+        request.Headers.Range = new RangeHeaderValue(offset, end);
+        using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        SimpleResponse rangeCheck = await InvokeAsync<SimpleResponse>("tools.install.range-accept", new
+        {
+            tool,
+            offset,
+            length,
+            total,
+            statusCode = (int)response.StatusCode,
+            contentRangeFrom = response.Content.Headers.ContentRange?.From,
+            contentRangeTo = response.Content.Headers.ContentRange?.To,
+            contentRangeLength = response.Content.Headers.ContentRange?.Length
+        }, cancellationToken).ConfigureAwait(false);
+        if (rangeCheck.Status != "ok") ThrowOutcome(rangeCheck);
+        await using Stream source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var compressed = new MemoryStream(checked((int)length));
+        await source.CopyToAsync(compressed, 131072, cancellationToken).ConfigureAwait(false);
+        if (compressed.Length != length) throw new EndOfStreamException($"{tool.DisplayName} 单文件下载长度不完整。");
+        compressed.Position = 0;
+        using Stream input = compressionMethod == 0 ? compressed : new DeflateStream(compressed, CompressionMode.Decompress, true);
+        await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
+        {
+            var buffer = new byte[131072];
+            long written = 0;
+            int count;
+            while ((count = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
             {
-                var buffer = new byte[131072];
-                long written = 0;
-                int count;
-                while ((count = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-                {
-                    written += count;
-                    if (written > MaximumDownloadBytes) throw new InvalidDataException($"{tool.DisplayName} 文件大小异常。");
-                    await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
-                    progress?.Report($"正在下载 {tool.DisplayName} · {written / 1048576.0:0.0} MiB");
-                }
-                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-                output.Flush(true);
+                written += count;
+                if (written > maximumBytes) throw new InvalidDataException($"{tool.DisplayName} 文件大小异常。");
+                await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+                progress?.Report($"正在下载 {tool.DisplayName} · {written / 1048576.0:0.0} MiB");
             }
-            await VerifyFileAsync(temporary, tool.FileSha256, tool.DisplayName, cancellationToken).ConfigureAwait(false);
-            File.Move(temporary, target, true);
+            await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+            output.Flush(true);
         }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    private static async Task DownloadVerifiedAsync(HttpClient client, string url, string hash, string name,
-        string file, IProgress<string>? progress, CancellationToken cancellationToken)
+    private static async Task DownloadVerifiedBytesAsync(HttpClient client, string url, string name,
+        string file, IProgress<string>? progress, long maximumBytes, CancellationToken cancellationToken)
     {
         progress?.Report($"正在下载 {name}");
         using HttpResponseMessage response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         long? total = response.Content.Headers.ContentLength;
-        if (total > MaximumDownloadBytes) throw new InvalidDataException($"{name} 下载大小异常。");
+        if (total > maximumBytes) throw new InvalidDataException($"{name} 下载大小异常。");
         await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
         {
@@ -601,59 +437,180 @@ public static class MediaDependencies
             while ((count = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
             {
                 received += count;
-                if (received > MaximumDownloadBytes) throw new InvalidDataException($"{name} 下载大小异常。");
+                if (received > maximumBytes) throw new InvalidDataException($"{name} 下载大小异常。");
                 await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
                 progress?.Report(total is > 0 ? $"正在下载 {name} · {received * 100 / total.Value}%" : $"正在下载 {name} · {received / 1048576.0:0.0} MiB");
             }
             await output.FlushAsync(cancellationToken).ConfigureAwait(false);
             output.Flush(true);
         }
-        await VerifyFileAsync(file, hash, name, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task ExtractVerifiedAsync(ZipArchiveEntry entry, string destination, string sha256,
-        CancellationToken cancellationToken)
+    private static async Task ExtractSevenZipAsync(PackageResponse package, string stagedPackage,
+        List<PackageEntryResponse> entries, CancellationToken cancellationToken)
     {
-        if (entry.Length is <= 0 or > MaximumDownloadBytes) throw new InvalidDataException("推理库文件大小异常。");
-        string temporary = destination + $".{Guid.NewGuid():N}.part";
-        try
+        long dictionaryBytes = package.MaximumArchiveDictionaryBytes ?? 128L * 1024 * 1024;
+        DictionarySizeLimits.Lzma = Math.Max(DictionarySizeLimits.Lzma, dictionaryBytes);
+        DictionarySizeLimits.Lzma2 = Math.Max(DictionarySizeLimits.Lzma2, dictionaryBytes);
+        using var archive = ArchiveFactory.OpenArchive(stagedPackage);
+        foreach (PackageEntryResponse planned in entries)
         {
+            var entry = archive.Entries.FirstOrDefault(item => !item.IsDirectory
+                && item.Key is string key
+                && key.Replace('\\', '/').Equals(planned.EntryPath, StringComparison.OrdinalIgnoreCase));
+            if (entry is null) throw new InvalidDataException(planned.MissingMessage);
+            Directory.CreateDirectory(Path.GetDirectoryName(planned.Destination)!);
+            await using Stream input = entry.OpenEntryStream();
+            await using FileStream output = new(planned.Temporary, FileMode.Create, FileAccess.Write, FileShare.None);
+            await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task ExtractZipAsync(PackageResponse package, string stagedPackage,
+        List<PackageEntryResponse> entries, CancellationToken cancellationToken)
+    {
+        long maximumBytes = package.MaximumBytes ?? MaximumDownloadBytes;
+        string sizeError = package.EntrySizeError ?? "推理库文件大小异常。";
+        using var archive = ZipFile.OpenRead(stagedPackage);
+        foreach (PackageEntryResponse planned in entries)
+        {
+            ZipArchiveEntry entry = archive.GetEntry(planned.EntryPath)
+                ?? throw new InvalidDataException(planned.MissingMessage);
+            if (entry.Length <= 0 || entry.Length > maximumBytes)
+                throw new InvalidDataException(sizeError);
+            Directory.CreateDirectory(Path.GetDirectoryName(planned.Destination)!);
             await using (Stream input = entry.Open())
-            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
+            await using (var output = new FileStream(planned.Temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
             {
                 await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
                 output.Flush(true);
             }
-            await VerifyFileAsync(temporary, sha256, Path.GetFileName(destination), cancellationToken).ConfigureAwait(false);
-            File.Move(temporary, destination, true);
         }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    private static async Task VerifyFileAsync(string file, string expected, string name, CancellationToken cancellationToken)
+    private static void CleanupQuiet(IEnumerable<string?> files)
     {
-        await using var stream = File.OpenRead(file);
-        string actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
-        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"{name} SHA-256 校验失败，未登记该文件。");
-    }
-
-    private static string HashFile(string file)
-    {
-        using FileStream stream = File.OpenRead(file);
-        return Convert.ToHexString(SHA256.HashData(stream));
-    }
-
-    private static async Task<bool> MatchesAsync(string file, string hash, CancellationToken cancellationToken)
-    {
+        string[] paths = files.Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (paths.Length == 0) return;
         try
         {
-            await using var stream = File.OpenRead(file);
-            string actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
-            return actual.Equals(hash, StringComparison.OrdinalIgnoreCase);
+            Invoke<SimpleResponse>("tools.install.cleanup", new { files = paths }, CancellationToken.None);
         }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
+        catch { }
+    }
+
+    private static void ThrowOutcome(BackendOutcome outcome)
+    {
+        if (outcome.Status == "ok") return;
+        string message = outcome.Message ?? string.Empty;
+        switch (outcome.Code)
+        {
+            case "json": throw new JsonException(message);
+            case "xml": throw new XmlException(message);
+            case "invalidData": throw new InvalidDataException(message);
+            case "keyNotFound": throw new KeyNotFoundException(message);
+            case "directoryNotFound": throw new DirectoryNotFoundException(message);
+            case "argumentOutOfRange": throw new ArgumentOutOfRangeException(outcome.Path ?? "maxDepth", message);
+            case "fileNotFound": throw new FileNotFoundException(message, outcome.Path);
+            case "launchFailed": throw new InvalidOperationException(message);
+            case "timeout": throw new TimeoutException(message);
+            case "invalidOperation": throw new InvalidOperationException(message);
+            case "path": throw new ArgumentException(message, outcome.Path);
+            case "saveIo": throw new IOException(outcome.Detail ?? message);
+            default: throw new InvalidOperationException(message);
+        }
+    }
+
+    private static T Invoke<T>(string operation, object payload, CancellationToken cancellationToken) where T : class
+    {
+        Func<int>? getCancellationStatus = cancellationToken.CanBeCanceled
+            ? () => cancellationToken.IsCancellationRequested ? 1 : 0
+            : null;
+        NativeResponse<T> response = NativeBackendHost.Execute<object, T>(operation, payload, null, getCancellationStatus);
+        if (response.Cancelled || response.TimedOut) throw new OperationCanceledException(cancellationToken);
+        if (!response.Success || response.Payload is null)
+            throw new InvalidOperationException(response.Error ?? $"原生工具服务未返回结果：{operation}");
+        return response.Payload;
+    }
+
+    private static Task<T> InvokeAsync<T>(string operation, object payload, CancellationToken cancellationToken) where T : class
+        => Task.Run(() => Invoke<T>(operation, payload, cancellationToken), CancellationToken.None);
+
+    private class BackendOutcome
+    {
+        public string Status { get; set; } = string.Empty;
+        public string? Code { get; set; }
+        public string? Message { get; set; }
+        public string? Path { get; set; }
+        public string? Detail { get; set; }
+    }
+
+    private sealed class CatalogLoadResponse : BackendOutcome
+    {
+        public MediaToolCatalog? Catalog { get; set; }
+    }
+
+    private sealed class CatalogGetResponse : BackendOutcome
+    {
+        public MediaToolDefinition? Tool { get; set; }
+    }
+
+    private sealed class LocalResponse : BackendOutcome
+    {
+        public MediaPaths? Paths { get; set; }
+    }
+
+    private sealed class PathResponse : BackendOutcome { }
+
+    private sealed class ValidateResponse : BackendOutcome
+    {
+        public string? ProbeKind { get; set; }
+        public string? Version { get; set; }
+    }
+
+    private sealed class BeginResponse : BackendOutcome
+    {
+        public string? Action { get; set; }
+        public string? Target { get; set; }
+        public string? TargetDirectory { get; set; }
+        public string? Temporary { get; set; }
+        public string? StagedPackage { get; set; }
+        public long? Offset { get; set; }
+        public long? Length { get; set; }
+        public int? CompressionMethod { get; set; }
+        public string? ExpectedSha256 { get; set; }
+        public string? ExpectedPackageSha256 { get; set; }
+        public long? MaximumBytes { get; set; }
+    }
+
+    private sealed class PackageEntryResponse
+    {
+        public string FileName { get; set; } = string.Empty;
+        public string EntryPath { get; set; } = string.Empty;
+        public string Sha256 { get; set; } = string.Empty;
+        public string Temporary { get; set; } = string.Empty;
+        public string Destination { get; set; } = string.Empty;
+        public string HashMessageName { get; set; } = string.Empty;
+        public string MissingMessage { get; set; } = string.Empty;
+    }
+
+    private sealed class PackageResponse : BackendOutcome
+    {
+        public string? Action { get; set; }
+        public string? ArchiveFormat { get; set; }
+        public string? Target { get; set; }
+        public string? TargetDirectory { get; set; }
+        public long? MaximumBytes { get; set; }
+        public long? MaximumArchiveDictionaryBytes { get; set; }
+        public string? EntrySizeError { get; set; }
+        public List<PackageEntryResponse>? Entries { get; set; }
+    }
+
+    private sealed class SimpleResponse : BackendOutcome { }
+
+    private sealed class LatestResponse : BackendOutcome
+    {
+        public string? Version { get; set; }
     }
 }
