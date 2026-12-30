@@ -184,44 +184,18 @@ public sealed class FormatConvertHistoryStore
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            foreach (string candidate in _candidatePaths)
-            {
-                bool exists;
-                try { exists = File.Exists(candidate); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
-                if (!exists) continue;
-
-                try
-                {
-                    var info = new FileInfo(candidate);
-                    if (info.Length == 0) { _path = candidate; return new List<FormatConvertHistoryEntry>(); }
-                    await using var stream = new FileStream(candidate, FileMode.Open, FileAccess.Read, FileShare.Read, 32768, true);
-                    FormatConvertHistoryData? data = await JsonSerializer.DeserializeAsync<FormatConvertHistoryData>(
-                        stream, JsonOptions, cancellationToken).ConfigureAwait(false);
-                    _path = candidate;
-                    if (data?.Entries is null) return new List<FormatConvertHistoryEntry>();
-                    var cleaned = new List<FormatConvertHistoryEntry>(Math.Min(MaxEntries, data.Entries.Count));
-                    foreach (FormatConvertHistoryEntry entry in data.Entries
-                        .Where(e => e is not null)
-                        .OrderByDescending(e => e.CreatedAt)
-                        .Take(MaxEntries))
-                    {
-                        if (string.IsNullOrWhiteSpace(entry.Id))
-                            entry.Id = Guid.NewGuid().ToString("N");
-                        cleaned.Add(entry);
-                    }
-                    return cleaned;
-                }
-                catch (JsonException)
-                {
-                    return new List<FormatConvertHistoryEntry>();
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-            }
-            return new List<FormatConvertHistoryEntry>();
+            (string? foundPath, System.Text.Json.JsonElement entries) = await Task.Run(
+                () => FormatNative.HistoryLoad(_candidatePaths,
+                    () => cancellationToken.IsCancellationRequested ? 1 : 0),
+                cancellationToken).ConfigureAwait(false);
+            if (foundPath is not null) _path = foundPath;
+            if (entries.ValueKind != System.Text.Json.JsonValueKind.Array) return new List<FormatConvertHistoryEntry>();
+            return JsonSerializer.Deserialize<List<FormatConvertHistoryEntry>>(entries.GetRawText(), JsonOptions)
+                ?? new List<FormatConvertHistoryEntry>();
+        }
+        catch (OperationCanceledException)
+        {
+            throw new OperationCanceledException(cancellationToken);
         }
         finally
         {
@@ -232,15 +206,7 @@ public sealed class FormatConvertHistoryStore
     public async Task SaveAsync(IEnumerable<FormatConvertHistoryEntry> entries, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        var payload = new FormatConvertHistoryData
-        {
-            Version = 1,
-            Entries = entries
-                .Where(e => e is not null)
-                .OrderByDescending(e => e.CreatedAt)
-                .Take(MaxEntries)
-                .ToList()
-        };
+        string entriesJson = JsonSerializer.Serialize(entries, JsonOptions);
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -250,61 +216,28 @@ public sealed class FormatConvertHistoryStore
                 if (!ordered.Any(p => string.Equals(p, candidate, StringComparison.OrdinalIgnoreCase)))
                     ordered.Add(candidate);
 
-            var failures = new List<(string Path, Exception Error)>();
-            foreach (string target in ordered)
+            HistorySaveResponse response = await Task.Run(
+                () => FormatNative.HistorySave(ordered, entriesJson,
+                    () => cancellationToken.IsCancellationRequested ? 1 : 0),
+                cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(response.SucceededPath))
             {
-                try
-                {
-                    await WriteAtomicAsync(target, payload, cancellationToken).ConfigureAwait(false);
-                    _path = target;
-                    return;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    failures.Add((target, ex));
-                }
+                _path = response.SucceededPath;
+                return;
+            }
+            var failures = new List<(string Path, Exception Error)>();
+            foreach (HistoryFailureDto failure in response.Failures)
+            {
+                Exception error = failure.Kind == "unauthorized"
+                    ? new UnauthorizedAccessException(failure.Message)
+                    : new IOException(failure.Message);
+                failures.Add((failure.Path, error));
             }
             throw AppPaths.BuildAllPathsFailedException("写入格式转换历史", failures);
         }
         finally
         {
             _gate.Release();
-        }
-    }
-
-    private static async Task WriteAtomicAsync(string path, FormatConvertHistoryData data, CancellationToken cancellationToken)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0)
-            File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
-
-        string tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            await using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 32768, true))
-            {
-                await JsonSerializer.SerializeAsync(stream, data, JsonOptions, cancellationToken).ConfigureAwait(false);
-                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-                stream.Flush(true);
-            }
-            for (int attempt = 0; ; attempt++)
-            {
-                try
-                {
-                    File.Move(tempPath, path, overwrite: true);
-                    break;
-                }
-                catch (IOException) when (attempt < 3)
-                {
-                    await Task.Delay(TimeSpan.FromMilliseconds(60 * (attempt + 1)), cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
-        finally
-        {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
         }
     }
 }

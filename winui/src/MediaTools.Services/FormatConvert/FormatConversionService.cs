@@ -32,48 +32,10 @@ public sealed class FormatConversionService
         if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath)
             || string.IsNullOrWhiteSpace(ffprobePath) || !File.Exists(ffprobePath))
             return MediaStreamInfo.Empty;
-
         try
         {
-            var start = new ProcessStartInfo(ffprobePath)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            start.ArgumentList.Add("-v");
-            start.ArgumentList.Add("error");
-            start.ArgumentList.Add("-print_format");
-            start.ArgumentList.Add("json");
-            start.ArgumentList.Add("-show_format");
-            start.ArgumentList.Add("-show_streams");
-            start.ArgumentList.Add(sourcePath);
-
-            using var process = Process.Start(start);
-            if (process is null) return MediaStreamInfo.Empty;
-
-            Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            Task<string> stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
-            try
-            {
-                await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                TryKillProcessTree(process);
-                return MediaStreamInfo.Empty;
-            }
-
-            string json = await stdoutTask.ConfigureAwait(false);
-            _ = await stderrTask.ConfigureAwait(false);
-            if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(json))
-                return MediaStreamInfo.Empty;
-
-            return ParseFfprobeJson(json);
+            return await Task.Run(() => FormatNative.Probe(sourcePath, ffprobePath, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
         }
         catch
         {
@@ -85,71 +47,7 @@ public sealed class FormatConversionService
     {
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(json);
-            double duration = 0;
-            if (doc.RootElement.TryGetProperty("format", out JsonElement formatEl)
-                && formatEl.TryGetProperty("duration", out JsonElement durEl)
-                && double.TryParse(durEl.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
-                && double.IsFinite(d) && d > 0)
-            {
-                duration = d;
-            }
-
-            string videoCodec = string.Empty;
-            string audioCodec = string.Empty;
-            bool hasVideo = false;
-            bool hasAudio = false;
-            int audioBits = 0;
-            int width = 0;
-            int height = 0;
-
-            if (doc.RootElement.TryGetProperty("streams", out JsonElement streamsEl)
-                && streamsEl.ValueKind == JsonValueKind.Array)
-            {
-                foreach (JsonElement stream in streamsEl.EnumerateArray())
-                {
-                    string codecType = stream.TryGetProperty("codec_type", out JsonElement ct) ? (ct.GetString() ?? string.Empty) : string.Empty;
-                    string codecName = stream.TryGetProperty("codec_name", out JsonElement cn) ? (cn.GetString() ?? string.Empty) : string.Empty;
-                    if (codecType == "video" && !hasVideo)
-                    {
-                        // 忽略 MP3 附带封面图（attached_pic=1）
-                        bool attachedPic = stream.TryGetProperty("disposition", out JsonElement disp)
-                            && disp.TryGetProperty("attached_pic", out JsonElement ap)
-                            && ap.ValueKind == JsonValueKind.Number && ap.GetInt32() == 1;
-                        if (attachedPic) continue;
-
-                        hasVideo = true;
-                        videoCodec = codecName;
-                        if (stream.TryGetProperty("width", out JsonElement w) && w.ValueKind == JsonValueKind.Number) width = w.GetInt32();
-                        if (stream.TryGetProperty("height", out JsonElement h) && h.ValueKind == JsonValueKind.Number) height = h.GetInt32();
-                    }
-                    else if (codecType == "audio" && !hasAudio)
-                    {
-                        hasAudio = true;
-                        audioCodec = codecName;
-                        if (stream.TryGetProperty("bits_per_raw_sample", out JsonElement bprs)
-                            && int.TryParse(bprs.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int bits) && bits > 0)
-                        {
-                            audioBits = bits;
-                        }
-                        else if (stream.TryGetProperty("sample_fmt", out JsonElement sf))
-                        {
-                            string sampleFmt = sf.GetString() ?? string.Empty;
-                            if (sampleFmt.Contains("32", StringComparison.Ordinal) || sampleFmt.Contains("24", StringComparison.Ordinal))
-                                audioBits = 24;
-                        }
-                    }
-
-                    if (duration <= 0 && stream.TryGetProperty("duration", out JsonElement sd)
-                        && double.TryParse(sd.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double sDur)
-                        && double.IsFinite(sDur) && sDur > 0)
-                    {
-                        duration = sDur;
-                    }
-                }
-            }
-
-            return new MediaStreamInfo(true, duration, videoCodec, audioCodec, hasVideo, hasAudio, audioBits, width, height);
+            return FormatNative.ParseFfprobeJson(json);
         }
         catch
         {
@@ -197,12 +95,87 @@ public sealed class FormatConversionService
 
         return request.Category switch
         {
-            FormatMediaCategory.Audio => await ConvertAudioAsync(request, target, streamInfo, pathResolver, progress, cancellationToken).ConfigureAwait(false),
-            FormatMediaCategory.Video when target.IsAudioExtraction => await ExtractVideoAudioAsync(request, target, streamInfo, pathResolver, progress, cancellationToken).ConfigureAwait(false),
-            FormatMediaCategory.Video => await ConvertVideoContainerAsync(request, target, streamInfo, pathResolver, progress, cancellationToken).ConfigureAwait(false),
+            FormatMediaCategory.Audio or FormatMediaCategory.Video =>
+                await ConvertOrdinaryAsync(request, target, streamInfo, pathResolver, progress, cancellationToken).ConfigureAwait(false),
             FormatMediaCategory.Image => await ConvertImageAsync(request, pathResolver, progress, cancellationToken).ConfigureAwait(false),
             _ => FormatConvertResult.Fail("暂不支持的媒体分类。")
         };
+    }
+
+    private async Task<FormatConvertResult> ConvertOrdinaryAsync(
+        FormatConvertRequest request,
+        FormatTargetOption target,
+        MediaStreamInfo streamInfo,
+        FormatOutputPathResolver pathResolver,
+        IProgress<FormatConvertProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        string finalPath = pathResolver.ReserveUniquePath(request.SourcePath, request.OutputDirectory, target.Extension);
+        bool published = false;
+        try
+        {
+            var payload = new ConvertPayload
+            {
+                SourcePath = request.SourcePath,
+                Category = FormatNative.CategoryKey(request.Category),
+                Target = new ConvertTargetPayload
+                {
+                    Id = target.Id,
+                    Extension = target.Extension,
+                    ShortName = target.ShortName,
+                    IsLossless = target.IsLossless,
+                    IsAudioExtraction = target.IsAudioExtraction
+                },
+                FinalPath = finalPath,
+                FfmpegPath = request.FfmpegPath!,
+                StreamInfo = new MediaStreamInfoDto
+                {
+                    Probed = streamInfo.Probed,
+                    DurationSeconds = streamInfo.DurationSeconds,
+                    VideoCodec = streamInfo.VideoCodec,
+                    AudioCodec = streamInfo.AudioCodec,
+                    HasVideo = streamInfo.HasVideo,
+                    HasAudio = streamInfo.HasAudio,
+                    AudioBitsPerSample = streamInfo.AudioBitsPerSample,
+                    Width = streamInfo.Width,
+                    Height = streamInfo.Height
+                }
+            };
+            NativeResponse<ConvertResponsePayload> response = await Task.Run(() =>
+                FormatNative.Convert(payload, item =>
+                {
+                    progress?.Report(new FormatConvertProgress(item.Percent, item.StageText, item.UsedTranscode));
+                }, () => cancellationToken.IsCancellationRequested ? 1 : 0), cancellationToken).ConfigureAwait(false);
+            ConvertResultDto? result = response.Payload?.Result;
+            if (result is not null)
+            {
+                published = result.Published;
+                if (result.Success && result.Published)
+                {
+                    published = true;
+                    return FormatConvertResult.Ok(result.OutputPath, result.OutputExtension,
+                        result.UsedTranscode, result.SummaryText);
+                }
+                if (result.Cancelled) return FormatConvertResult.Canceled();
+                return FormatConvertResult.Fail(result.ErrorMessage);
+            }
+            if (response.Cancelled) return FormatConvertResult.Canceled();
+            if (response.TimedOut) return FormatConvertResult.Fail("操作超时。");
+            return FormatConvertResult.Fail(response.Error ?? "格式转换失败。");
+        }
+        catch (OperationCanceledException)
+        {
+            return FormatConvertResult.Canceled();
+        }
+        catch (Exception ex)
+        {
+            if (cancellationToken.IsCancellationRequested) return FormatConvertResult.Canceled();
+            return FormatConvertResult.Fail("转换失败：" + ex.Message);
+        }
+        finally
+        {
+            if (!published) pathResolver.Release(finalPath);
+        }
     }
 
     private async Task<FormatConvertResult> ConvertEncryptedMusicAsync(
@@ -299,194 +272,6 @@ public sealed class FormatConversionService
         }
     }
 
-    private async Task<FormatConvertResult> ConvertAudioAsync(
-        FormatConvertRequest request,
-        FormatTargetOption target,
-        MediaStreamInfo streamInfo,
-        FormatOutputPathResolver pathResolver,
-        IProgress<FormatConvertProgress>? progress,
-        CancellationToken cancellationToken)
-    {
-        string finalPath = pathResolver.ReserveUniquePath(request.SourcePath, request.OutputDirectory, target.Extension);
-        string tempPath = FormatOutputPathResolver.CreateSiblingTempPath(finalPath, target.Extension);
-        try
-        {
-            progress?.Report(new FormatConvertProgress(0, $"正在转为 {target.ShortName}", false));
-            List<string> args = BuildAudioFfmpegArgs(request.SourcePath, tempPath, target.Id, streamInfo);
-            var innerProgress = new Progress<double>(pct =>
-                progress?.Report(new FormatConvertProgress(pct, $"正在转为 {target.ShortName}", false)));
-
-            var run = await RunFfmpegAsync(request.FfmpegPath!, args, streamInfo.DurationSeconds, innerProgress, cancellationToken).ConfigureAwait(false);
-            if (run.Cancelled)
-            {
-                pathResolver.Release(finalPath);
-                return FormatConvertResult.Canceled();
-            }
-            if (!run.Success)
-            {
-                pathResolver.Release(finalPath);
-                return FormatConvertResult.Fail(run.ErrorMessage);
-            }
-
-            File.Move(tempPath, finalPath, overwrite: false);
-            progress?.Report(new FormatConvertProgress(100, "已完成", false));
-            return FormatConvertResult.Ok(finalPath, target.Extension, false,
-                target.IsLossless ? $"无损 · {target.ShortName}" : $"已完成 · {target.ShortName}");
-        }
-        catch (OperationCanceledException)
-        {
-            pathResolver.Release(finalPath);
-            return FormatConvertResult.Canceled();
-        }
-        catch (Exception ex)
-        {
-            pathResolver.Release(finalPath);
-            return FormatConvertResult.Fail("音频转换失败：" + ex.Message);
-        }
-        finally
-        {
-            TryDeleteQuietly(tempPath);
-        }
-    }
-
-    private async Task<FormatConvertResult> ExtractVideoAudioAsync(
-        FormatConvertRequest request,
-        FormatTargetOption target,
-        MediaStreamInfo streamInfo,
-        FormatOutputPathResolver pathResolver,
-        IProgress<FormatConvertProgress>? progress,
-        CancellationToken cancellationToken)
-    {
-        if (streamInfo.Probed && !streamInfo.HasAudio)
-            return FormatConvertResult.Fail("该视频不包含音轨，无法提取音频。");
-
-        string audioTargetId = target.Id.StartsWith("extract:", StringComparison.OrdinalIgnoreCase)
-            ? target.Id["extract:".Length..]
-            : target.Id;
-
-        string finalPath = pathResolver.ReserveUniquePath(request.SourcePath, request.OutputDirectory, target.Extension);
-        string tempPath = FormatOutputPathResolver.CreateSiblingTempPath(finalPath, target.Extension);
-        try
-        {
-            progress?.Report(new FormatConvertProgress(0, $"正在提取 {target.ShortName}", false));
-            List<string> args = BuildAudioFfmpegArgs(request.SourcePath, tempPath, audioTargetId, streamInfo, explicitAudioMap: true);
-            var innerProgress = new Progress<double>(pct =>
-                progress?.Report(new FormatConvertProgress(pct, $"正在提取 {target.ShortName}", false)));
-
-            var run = await RunFfmpegAsync(request.FfmpegPath!, args, streamInfo.DurationSeconds, innerProgress, cancellationToken).ConfigureAwait(false);
-            if (run.Cancelled)
-            {
-                pathResolver.Release(finalPath);
-                return FormatConvertResult.Canceled();
-            }
-            if (!run.Success)
-            {
-                pathResolver.Release(finalPath);
-                if (run.RawStderr.Contains("matches no streams", StringComparison.OrdinalIgnoreCase)
-                    || run.RawStderr.Contains("does not contain any stream", StringComparison.OrdinalIgnoreCase))
-                    return FormatConvertResult.Fail("该视频不包含音轨，无法提取音频。");
-                return FormatConvertResult.Fail(run.ErrorMessage);
-            }
-
-            File.Move(tempPath, finalPath, overwrite: false);
-            progress?.Report(new FormatConvertProgress(100, "已完成", false));
-            return FormatConvertResult.Ok(finalPath, target.Extension, false,
-                target.IsLossless ? $"已提取无损 · {target.ShortName}" : $"已提取 · {target.ShortName}");
-        }
-        catch (OperationCanceledException)
-        {
-            pathResolver.Release(finalPath);
-            return FormatConvertResult.Canceled();
-        }
-        catch (Exception ex)
-        {
-            pathResolver.Release(finalPath);
-            return FormatConvertResult.Fail("音频提取失败：" + ex.Message);
-        }
-        finally
-        {
-            TryDeleteQuietly(tempPath);
-        }
-    }
-
-    private async Task<FormatConvertResult> ConvertVideoContainerAsync(
-        FormatConvertRequest request,
-        FormatTargetOption target,
-        MediaStreamInfo streamInfo,
-        FormatOutputPathResolver pathResolver,
-        IProgress<FormatConvertProgress>? progress,
-        CancellationToken cancellationToken)
-    {
-        string container = target.Id.ToLowerInvariant();
-        string finalPath = pathResolver.ReserveUniquePath(request.SourcePath, request.OutputDirectory, target.Extension);
-        string tempPath = FormatOutputPathResolver.CreateSiblingTempPath(finalPath, target.Extension);
-
-        try
-        {
-            bool tryStreamCopyFirst = !streamInfo.Probed
-                ? container != "webm" || Path.GetExtension(request.SourcePath).Equals(".webm", StringComparison.OrdinalIgnoreCase)
-                : FormatConvertCatalog.CanRemuxStreams(streamInfo.VideoCodec, streamInfo.AudioCodec, streamInfo.HasVideo, streamInfo.HasAudio, container);
-
-            if (tryStreamCopyFirst)
-            {
-                progress?.Report(new FormatConvertProgress(0, $"正在无损换封装 ({target.ShortName})", false));
-                List<string> remuxArgs = BuildVideoRemuxArgs(request.SourcePath, tempPath, container);
-                var remuxProgress = new Progress<double>(pct =>
-                    progress?.Report(new FormatConvertProgress(pct, $"正在无损换封装 ({target.ShortName})", false)));
-
-                var remuxRun = await RunFfmpegAsync(request.FfmpegPath!, remuxArgs, streamInfo.DurationSeconds, remuxProgress, cancellationToken).ConfigureAwait(false);
-                if (remuxRun.Cancelled)
-                {
-                    pathResolver.Release(finalPath);
-                    return FormatConvertResult.Canceled();
-                }
-                if (remuxRun.Success && File.Exists(tempPath) && new FileInfo(tempPath).Length > 0)
-                {
-                    File.Move(tempPath, finalPath, overwrite: false);
-                    progress?.Report(new FormatConvertProgress(100, "已完成", false));
-                    return FormatConvertResult.Ok(finalPath, target.Extension, usedTranscode: false, $"无损换封装 · {target.ShortName}");
-                }
-                TryDeleteQuietly(tempPath);
-            }
-
-            // 必须重编码时如实标记 UsedTranscode = true
-            progress?.Report(new FormatConvertProgress(0, $"正在转码 ({target.ShortName})", true));
-            List<string> transcodeArgs = BuildVideoTranscodeArgs(request.SourcePath, tempPath, container, streamInfo);
-            var transcodeProgress = new Progress<double>(pct =>
-                progress?.Report(new FormatConvertProgress(pct, $"正在转码 ({target.ShortName})", true)));
-
-            var run = await RunFfmpegAsync(request.FfmpegPath!, transcodeArgs, streamInfo.DurationSeconds, transcodeProgress, cancellationToken).ConfigureAwait(false);
-            if (run.Cancelled)
-            {
-                pathResolver.Release(finalPath);
-                return FormatConvertResult.Canceled();
-            }
-            if (!run.Success)
-            {
-                pathResolver.Release(finalPath);
-                return FormatConvertResult.Fail(run.ErrorMessage);
-            }
-
-            File.Move(tempPath, finalPath, overwrite: false);
-            progress?.Report(new FormatConvertProgress(100, "已完成", true));
-            return FormatConvertResult.Ok(finalPath, target.Extension, usedTranscode: true, $"转码完成 · {target.ShortName}");
-        }
-        catch (OperationCanceledException)
-        {
-            pathResolver.Release(finalPath);
-            return FormatConvertResult.Canceled();
-        }
-        catch (Exception ex)
-        {
-            pathResolver.Release(finalPath);
-            return FormatConvertResult.Fail("视频转换失败：" + ex.Message);
-        }
-        finally
-        {
-            TryDeleteQuietly(tempPath);
-        }
-    }
-
     /// <summary>
     /// Converts image-only requests in one native batch (one Rust request for
     /// the whole batch). Each item keeps its own cancellation token, output
@@ -514,10 +299,10 @@ public sealed class FormatConversionService
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(pathResolver);
         var results = new FormatConvertResult?[items.Count];
-        var prepared = new List<PreparedImageBatchItem>(items.Count);
-        var stagingDirectories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var stagingCreated = new List<string>();
-
+        var reserved = new List<(int Index, string FinalPath)>();
+        var published = new HashSet<int>();
+        var rustItems = new List<ImageBatchRustItem>();
+        var activeTokens = new Dictionary<int, CancellationToken>();
         try
         {
             for (int index = 0; index < items.Count; index++)
@@ -582,238 +367,153 @@ public sealed class FormatConversionService
                     results[index] = FormatConvertResult.Fail("图片转换失败：" + ex.Message);
                     continue;
                 }
-                if (!stagingDirectories.TryGetValue(outputDir, out string? stagingDirectory))
+                reserved.Add((index, finalPath));
+                activeTokens[index] = batchItem.CancellationToken;
+                rustItems.Add(new ImageBatchRustItem
                 {
-                    stagingDirectory = Path.Combine(outputDir, $".mtconv-stage-{Guid.NewGuid():N}");
-                    try
-                    {
-                        Directory.CreateDirectory(stagingDirectory);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                    {
-                        pathResolver.Release(finalPath);
-                        results[index] = FormatConvertResult.Fail("图片转换失败：" + ex.Message);
-                        continue;
-                    }
-                    stagingDirectories[outputDir] = stagingDirectory;
-                    stagingCreated.Add(stagingDirectory);
-                }
-                string extension = target.Extension.StartsWith('.') ? target.Extension.ToLowerInvariant() : "." + target.Extension.ToLowerInvariant();
-                string tempPath = Path.Combine(stagingDirectory, $"{prepared.Count:D5}-{Guid.NewGuid():N}{extension}");
-                var entry = new PreparedImageBatchItem(index, request, target, finalPath, tempPath, batchItem.CancellationToken);
-                prepared.Add(entry);
-                progress?.Invoke(index, new FormatConvertProgress(15, $"正在转为 {target.ShortName}", false));
+                    Index = index,
+                    SourcePath = request.SourcePath,
+                    TargetId = target.Id,
+                    TargetExtension = target.Extension,
+                    ShortName = target.ShortName,
+                    IsLossless = target.IsLossless,
+                    FinalPath = finalPath,
+                    FfmpegPath = request.FfmpegPath!
+                });
             }
 
-            var pending = new List<PreparedImageBatchItem>(prepared);
-            int maximumPasses = prepared.Count + 1;
+            var pending = new List<ImageBatchRustItem>(rustItems);
+            int maximumPasses = rustItems.Count + 1;
             for (int pass = 0; pending.Count > 0 && pass < maximumPasses; pass++)
             {
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    foreach (PreparedImageBatchItem entry in pending)
-                        results[entry.Index] = FormatConvertResult.Canceled();
-                    pending.Clear();
-                    break;
-                }
-                var active = new List<PreparedImageBatchItem>(pending.Count);
-                foreach (PreparedImageBatchItem entry in pending)
-                {
-                    if (entry.Token.IsCancellationRequested)
-                    {
-                        results[entry.Index] = FormatConvertResult.Canceled();
-                        TryDeleteQuietly(entry.TempPath);
-                    }
-                    else
-                    {
-                        active.Add(entry);
-                    }
-                }
-                pending = active;
-                if (pending.Count == 0) break;
-
-                var backendItems = new ImageConvertBackendItem[pending.Count];
-                var activeTokens = new CancellationToken[pending.Count];
-                for (int index = 0; index < pending.Count; index++)
-                {
-                    PreparedImageBatchItem entry = pending[index];
-                    // Backend rejects an existing output path; remove any partial
-                    // file left by a cancelled worker before a retry pass.
-                    TryDeleteQuietly(entry.TempPath);
-                    backendItems[index] = new ImageConvertBackendItem(index, entry.Request.SourcePath,
-                        entry.Target.Id, entry.TempPath, entry.Request.FfmpegPath);
-                    activeTokens[index] = entry.Token;
-                }
-                NativeResponse<NativeBatch<ImageConvertBackendData>> response;
+                var passItems = new List<ImageBatchRustItem>(pending);
+                bool hasResponse = false;
+                NativeResponse<ImageBatchResponsePayload> response = null!;
                 try
                 {
-                    response = await Task.Run(() => NativeBackendHost.Execute<ImageConvertBackendRequest, NativeBatch<ImageConvertBackendData>>(
-                        "image.convert.batch", new ImageConvertBackendRequest(backendItems), null,
+                    response = await Task.Run(() => FormatNative.ConvertImages(
+                        new ImageBatchPayload { Items = passItems },
+                        item => progress?.Invoke(item.Index, new FormatConvertProgress(item.Percent, item.StageText, item.UsedTranscode)),
                         () =>
                         {
                             if (cancellationToken.IsCancellationRequested) return 1;
-                            for (int index = 0; index < activeTokens.Length; index++)
+                            foreach (ImageBatchRustItem item in passItems)
                             {
-                                if (activeTokens[index].IsCancellationRequested) return 1;
+                                if (activeTokens[item.Index].IsCancellationRequested) return 1;
                             }
                             return 0;
                         })).ConfigureAwait(false);
+                    hasResponse = true;
                 }
                 catch (Exception ex)
                 {
                     bool cancelled = cancellationToken.IsCancellationRequested;
-                    foreach (PreparedImageBatchItem entry in pending)
+                    foreach (ImageBatchRustItem item in passItems)
                     {
-                        results[entry.Index] = cancelled
+                        results[item.Index] = cancelled
                             ? FormatConvertResult.Canceled()
                             : FormatConvertResult.Fail("图片转换失败：" + ex.Message);
                     }
                     pending.Clear();
                     break;
                 }
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    foreach (PreparedImageBatchItem entry in pending)
-                        results[entry.Index] = FormatConvertResult.Canceled();
-                    pending.Clear();
-                    break;
-                }
-                if (response.Payload is null)
-                {
-                    if (response.Cancelled)
-                    {
-                        // The ABI can stop before the handler runs when one item's
-                        // token is already cancelled. Only that item is cancelled;
-                        // every other active item is retried, while global
-                        // cancellation still stops the whole batch (checked above).
-                        var retryAfterCancel = new List<PreparedImageBatchItem>();
-                        foreach (PreparedImageBatchItem entry in pending)
-                        {
-                            if (entry.Token.IsCancellationRequested)
-                            {
-                                results[entry.Index] = FormatConvertResult.Canceled();
-                                TryDeleteQuietly(entry.TempPath);
-                            }
-                            else
-                            {
-                                TryDeleteQuietly(entry.TempPath);
-                                retryAfterCancel.Add(entry);
-                            }
-                        }
-                        pending = retryAfterCancel;
-                        continue;
-                    }
-                    foreach (PreparedImageBatchItem entry in pending)
-                    {
-                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：" + (response.TimedOut
-                            ? "图片转换超时。"
-                            : response.Error ?? "图片转换后端没有返回结果。"));
-                    }
-                    pending.Clear();
-                    break;
-                }
+                if (!hasResponse) continue;
 
-                NativeBatch<ImageConvertBackendData> batch = response.Payload;
-                if (batch.Items is null || batch.Items.Length != pending.Count)
+                List<ImageBatchResultDto>? outcomes = response.Payload?.Results;
+                if (outcomes is not null)
                 {
-                    foreach (PreparedImageBatchItem entry in pending)
-                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端返回的结果数量无效。");
-                    pending.Clear();
-                    break;
-                }
-                var byIndex = new NativeItem<ImageConvertBackendData>?[pending.Count];
-                bool invalid = false;
-                foreach (NativeItem<ImageConvertBackendData> item in batch.Items)
-                {
-                    if (item is null || item.Index < 0 || item.Index >= pending.Count || byIndex[item.Index] is not null)
+                    var byIndex = new Dictionary<int, ImageBatchResultDto>();
+                    bool invalid = false;
+                    foreach (ImageBatchResultDto outcome in outcomes)
                     {
-                        invalid = true;
+                        if (outcome is null || !byIndex.TryAdd(outcome.Index, outcome))
+                        {
+                            invalid = true;
+                            break;
+                        }
+                    }
+                    if (invalid)
+                    {
+                        foreach (ImageBatchRustItem item in passItems)
+                            results[item.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端返回的结果无效。");
+                        pending.Clear();
                         break;
                     }
-                    byIndex[item.Index] = item;
+                    var retry = new List<ImageBatchRustItem>();
+                    foreach (ImageBatchRustItem item in passItems)
+                    {
+                        if (!byIndex.TryGetValue(item.Index, out ImageBatchResultDto? outcome))
+                        {
+                            results[item.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端返回的结果无效。");
+                            continue;
+                        }
+                        if (outcome.Cancelled)
+                        {
+                            if (cancellationToken.IsCancellationRequested || activeTokens[item.Index].IsCancellationRequested)
+                                results[item.Index] = FormatConvertResult.Canceled();
+                            else
+                                retry.Add(item);
+                            continue;
+                        }
+                        if (outcome.Success)
+                        {
+                            published.Add(item.Index);
+                            results[item.Index] = FormatConvertResult.Ok(outcome.OutputPath, outcome.OutputExtension,
+                                outcome.UsedTranscode, outcome.SummaryText);
+                        }
+                        else
+                        {
+                            results[item.Index] = FormatConvertResult.Fail(outcome.ErrorMessage);
+                        }
+                    }
+                    pending = retry;
                 }
-                if (invalid)
+                else if (response.Cancelled)
                 {
-                    foreach (PreparedImageBatchItem entry in pending)
-                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端返回的结果无效。");
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        foreach (ImageBatchRustItem item in passItems)
+                            results[item.Index] = FormatConvertResult.Canceled();
+                        pending.Clear();
+                        break;
+                    }
+                    var retry = new List<ImageBatchRustItem>();
+                    foreach (ImageBatchRustItem item in passItems)
+                    {
+                        if (activeTokens[item.Index].IsCancellationRequested)
+                            results[item.Index] = FormatConvertResult.Canceled();
+                        else
+                            retry.Add(item);
+                    }
+                    pending = retry;
+                }
+                else
+                {
+                    string message = "图片转换失败：" + (response.TimedOut
+                        ? "图片转换超时。"
+                        : response.Error ?? "图片转换后端没有返回结果。");
+                    foreach (ImageBatchRustItem item in passItems)
+                        results[item.Index] = FormatConvertResult.Fail(message);
                     pending.Clear();
                     break;
                 }
-
-                var retry = new List<PreparedImageBatchItem>();
-                for (int index = 0; index < pending.Count; index++)
-                {
-                    PreparedImageBatchItem entry = pending[index];
-                    if (cancellationToken.IsCancellationRequested || entry.Token.IsCancellationRequested)
-                    {
-                        results[entry.Index] = FormatConvertResult.Canceled();
-                        TryDeleteQuietly(entry.TempPath);
-                        continue;
-                    }
-                    NativeItem<ImageConvertBackendData> native = byIndex[index]!;
-                    if (native.Cancelled)
-                    {
-                        // Cancelling one item also stops the native workers that
-                        // have not finished yet. Those collateral cancellations are
-                        // retried in a new pass while the cancelled item stays cancelled.
-                        TryDeleteQuietly(entry.TempPath);
-                        retry.Add(entry);
-                        continue;
-                    }
-                    if (native.TimedOut)
-                    {
-                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：图片转换超时。");
-                        TryDeleteQuietly(entry.TempPath);
-                        continue;
-                    }
-                    if (!native.Ok || native.Data is null)
-                    {
-                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：" + (native.Error ?? response.Error ?? "图片转换失败。"));
-                        TryDeleteQuietly(entry.TempPath);
-                        continue;
-                    }
-                    if (!File.Exists(entry.TempPath))
-                    {
-                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端未生成临时文件。");
-                        continue;
-                    }
-                    try
-                    {
-                        File.Move(entry.TempPath, entry.FinalPath, overwrite: false);
-                        entry.Published = true;
-                        results[entry.Index] = FormatConvertResult.Ok(entry.FinalPath, entry.Target.Extension, false,
-                            entry.Target.IsLossless ? $"无损 · {entry.Target.ShortName}" : $"已完成 · {entry.Target.ShortName}");
-                        progress?.Invoke(entry.Index, new FormatConvertProgress(100, "已完成", false));
-                    }
-                    catch (Exception ex)
-                    {
-                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：" + ex.Message);
-                        TryDeleteQuietly(entry.TempPath);
-                    }
-                }
-                pending = retry;
             }
             if (pending.Count > 0)
             {
-                foreach (PreparedImageBatchItem entry in pending)
+                foreach (ImageBatchRustItem item in pending)
                 {
-                    if (results[entry.Index] is null)
-                        results[entry.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端返回的结果无效。");
+                    if (results[item.Index] is null)
+                        results[item.Index] = FormatConvertResult.Fail("图片转换失败：图片转换后端返回的结果无效。");
                 }
             }
         }
         finally
         {
-            foreach (PreparedImageBatchItem entry in prepared)
+            foreach ((int index, string finalPath) in reserved)
             {
-                if (!entry.Published)
-                {
-                    TryDeleteQuietly(entry.TempPath);
-                    pathResolver.Release(entry.FinalPath);
-                }
+                if (!published.Contains(index))
+                    pathResolver.Release(finalPath);
             }
-            foreach (string directory in stagingCreated)
-                TryDeleteDirectoryQuietly(directory);
         }
 
         for (int index = 0; index < results.Length; index++)
@@ -834,23 +534,6 @@ public sealed class FormatConversionService
             [new FormatConvertBatchItem(request, cancellationToken)], pathResolver,
             (_, itemProgress) => progress?.Report(itemProgress), CancellationToken.None).ConfigureAwait(false);
         return results[0];
-    }
-
-    private sealed class PreparedImageBatchItem(
-        int index,
-        FormatConvertRequest request,
-        FormatTargetOption target,
-        string finalPath,
-        string tempPath,
-        CancellationToken token)
-    {
-        public int Index { get; } = index;
-        public FormatConvertRequest Request { get; } = request;
-        public FormatTargetOption Target { get; } = target;
-        public string FinalPath { get; } = finalPath;
-        public string TempPath { get; } = tempPath;
-        public CancellationToken Token { get; } = token;
-        public bool Published { get; set; }
     }
 
     internal static List<string> BuildAudioFfmpegArgs(
@@ -895,80 +578,6 @@ public sealed class FormatConversionService
                 break;
             default:
                 args.AddRange(new[] { "-c:a", "flac" });
-                break;
-        }
-
-        args.Add(outputPath);
-        return args;
-    }
-
-    internal static List<string> BuildVideoRemuxArgs(string inputPath, string outputPath, string container)
-    {
-        var args = new List<string>
-        {
-            "-hide_banner", "-nostdin", "-y",
-            "-loglevel", "info",
-            "-progress", "pipe:1", "-nostats",
-            "-i", inputPath,
-            "-map", "0:v:0?",
-            "-map", "0:a?",
-            "-map_metadata", "0",
-            "-c", "copy"
-        };
-        if (container is "mp4" or "mov")
-        {
-            args.Add("-movflags");
-            args.Add("+faststart");
-        }
-        args.Add(outputPath);
-        return args;
-    }
-
-    internal static List<string> BuildVideoTranscodeArgs(
-        string inputPath,
-        string outputPath,
-        string container,
-        MediaStreamInfo streamInfo)
-    {
-        var args = new List<string>
-        {
-            "-hide_banner", "-nostdin", "-y",
-            "-loglevel", "info",
-            "-progress", "pipe:1", "-nostats",
-            "-i", inputPath,
-            "-map", "0:v:0?",
-            "-map", "0:a?",
-            "-map_metadata", "0"
-        };
-
-        bool canCopyVideo = streamInfo.Probed && streamInfo.HasVideo
-            && !string.IsNullOrEmpty(streamInfo.VideoCodec)
-            && FormatConvertCatalog.IsVideoCodecCompatible(streamInfo.VideoCodec, container);
-
-        switch (container)
-        {
-            case "webm":
-                if (canCopyVideo)
-                    args.AddRange(new[] { "-c:v", "copy" });
-                else
-                    args.AddRange(new[] { "-c:v", "libvpx-vp9", "-crf", "28", "-b:v", "0", "-deadline", "good", "-cpu-used", "2", "-row-mt", "1" });
-                args.AddRange(new[] { "-c:a", "libopus", "-b:a", "192k" });
-                break;
-
-            case "mkv":
-                if (canCopyVideo)
-                    args.AddRange(new[] { "-c:v", "copy" });
-                else
-                    args.AddRange(new[] { "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p" });
-                args.AddRange(new[] { "-c:a", "flac" });
-                break;
-
-            default: // mp4 / mov
-                if (canCopyVideo)
-                    args.AddRange(new[] { "-c:v", "copy" });
-                else
-                    args.AddRange(new[] { "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p" });
-                args.AddRange(new[] { "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart" });
                 break;
         }
 

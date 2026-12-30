@@ -1,15 +1,14 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Linq;
 using MediaTools.Services.FormatConvert.EncryptedMusic;
 
 namespace MediaTools.Services.FormatConvert;
 
 /// <summary>
-/// 安全的非覆盖输出路径规划器：
-/// - 原文件绝不改动、绝不覆盖；
-/// - 目标路径若与原文件同路径、磁盘已存在或与本批次其他待出文件冲突，自动追加 _1、_2... 后缀。
+/// 安全的非覆盖输出路径规划器：路径归一化、冲突顺延与临时路径由 Rust 计算，
+/// 本类仅保留批次内已预留路径的线程安全集合（加密文件名清洗保留原接缝）。
 /// </summary>
 public sealed class FormatOutputPathResolver
 {
@@ -17,72 +16,31 @@ public sealed class FormatOutputPathResolver
     private readonly HashSet<string> _reserved = new(StringComparer.OrdinalIgnoreCase);
 
     public string ResolveOutputDirectory(string sourcePath, string? configuredOutputDirectory)
-    {
-        if (!string.IsNullOrWhiteSpace(configuredOutputDirectory))
-            return Path.GetFullPath(configuredOutputDirectory.Trim());
-        string? parent = Path.GetDirectoryName(Path.GetFullPath(sourcePath));
-        return string.IsNullOrWhiteSpace(parent) ? Environment.CurrentDirectory : parent;
-    }
+        => FormatNative.OutputDirectory(sourcePath, configuredOutputDirectory);
 
     public string ReserveUniquePath(string sourcePath, string? configuredOutputDirectory, string targetExtension)
     {
-        string normalizedSource = Path.GetFullPath(sourcePath);
-        string outputDir = ResolveOutputDirectory(normalizedSource, configuredOutputDirectory);
-        string stem = EncryptedMusicDecryptor.IsEncryptedMusicPath(normalizedSource)
+        string normalizedSource = FormatNative.NormalizePath(sourcePath);
+        string stemOverride = EncryptedMusicDecryptor.IsEncryptedMusicPath(normalizedSource)
             ? EncryptedMusicDecryptor.GetCleanFileStem(normalizedSource)
-            : Path.GetFileNameWithoutExtension(normalizedSource);
-        if (string.IsNullOrWhiteSpace(stem)) stem = "converted";
-
-        string ext = string.IsNullOrWhiteSpace(targetExtension)
-            ? string.Empty
-            : (targetExtension.StartsWith('.') ? targetExtension.ToLowerInvariant() : "." + targetExtension.ToLowerInvariant());
-
+            : string.Empty;
         lock (_gate)
         {
-            string candidate = Path.Combine(outputDir, stem + ext);
-            if (!IsConflict(candidate, normalizedSource))
-            {
-                _reserved.Add(candidate);
-                return candidate;
-            }
-
-            for (int index = 1; index < 100_000; index++)
-            {
-                candidate = Path.Combine(outputDir, $"{stem}_{index}{ext}");
-                if (!IsConflict(candidate, normalizedSource))
-                {
-                    _reserved.Add(candidate);
-                    return candidate;
-                }
-            }
-
-            string fallback = Path.Combine(outputDir, $"{stem}_{Guid.NewGuid():N}{ext}");
-            _reserved.Add(fallback);
-            return fallback;
+            string candidate = FormatNative.ResolveUniquePath(
+                normalizedSource, configuredOutputDirectory, targetExtension,
+                _reserved.ToArray(), stemOverride);
+            _reserved.Add(candidate);
+            return candidate;
         }
     }
 
     public void Release(string reservedPath)
     {
         if (string.IsNullOrWhiteSpace(reservedPath)) return;
-        lock (_gate) _reserved.Remove(Path.GetFullPath(reservedPath));
-    }
-
-    private bool IsConflict(string candidatePath, string normalizedSource)
-    {
-        if (string.Equals(candidatePath, normalizedSource, StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (_reserved.Contains(candidatePath))
-            return true;
-        return File.Exists(candidatePath);
+        string normalized = FormatNative.NormalizePath(reservedPath);
+        lock (_gate) _reserved.Remove(normalized);
     }
 
     public static string CreateSiblingTempPath(string finalOutputPath, string extensionForMuxer)
-    {
-        string dir = Path.GetDirectoryName(finalOutputPath) ?? Environment.CurrentDirectory;
-        string ext = string.IsNullOrWhiteSpace(extensionForMuxer)
-            ? ".tmp"
-            : (extensionForMuxer.StartsWith('.') ? extensionForMuxer.ToLowerInvariant() : "." + extensionForMuxer.ToLowerInvariant());
-        return Path.Combine(dir, $".mtconv_{Guid.NewGuid():N}{ext}");
-    }
+        => FormatNative.SiblingTempPath(finalOutputPath, extensionForMuxer);
 }
