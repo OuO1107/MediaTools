@@ -17,8 +17,8 @@ exe = args.bench or root / 'artifacts/bin/Bench/release/Bench.exe'
 results = root / args.label
 results.mkdir(exist_ok=True)
 scenarios = ['transcode', 'remux', 'boss-ipc', 'worker-ipc', 'ingest', 'settings', 'updates']
-if args.only and 'pipe' in args.only:
-    scenarios.extend(['pipe 0', 'pipe 1048576', 'pipe 65536'])
+if args.only and 'common' in args.only:
+    scenarios.append('common')
 for fps, width in [(60, 1920), (30, 3840)]:
     for backend in ['mpv', 'ffmpeg']:
         for mode in ['raw', 'lut']:

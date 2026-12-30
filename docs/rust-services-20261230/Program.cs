@@ -1,10 +1,15 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json;
+using MediaTools.Core.Platform;
+using MediaTools.Core.Settings;
 using MediaTools.Services.FormatConvert;
 using MediaTools.Services.Ingest;
+using MediaTools.Services.Resolve;
 using MediaTools.Services.Updates;
+using MediaTools.Shared.Cache;
 using MediaTools.Windows.BossKey;
+using MediaTools.WinUI.Pages;
 using MediaTools.WinUI.Settings;
 
 // 仅在指定合成库下运行，平台替身从不操作真实热键或窗口。
@@ -144,9 +149,31 @@ switch (scenario)
     case "ffmpeg":
         Report(await Playback.Measure(input, tools, ffmpeg, args, token));
         break;
-    case "pipe":
-        Report(Playback.ReadPipe(input, ffmpeg, int.Parse(args[2]), args.Length > 3 && args[3] == "verify"));
+    case "common":
+    {
+        var audio = Path.Combine(input, "wave-test.wav");
+        var clip = new Stage4Clip("A1", 0, 1.75, "test", [], audio, 0.125);
+        var peaks = await Stage4Waveform.ReadAsync(ffmpeg, clip, token);
+        var cancelled = await Stage4Waveform.ReadAsync(ffmpeg, clip, new CancellationToken(true));
+        if (peaks.Count != 256 || peaks.Max() == 0 || cancelled.Count != 0) throw new InvalidDataException();
+        var cache = new LocalJsonCache<string[]>("fixture.json", 4, Path.Combine(output, "cache.json"));
+        string[] fixture = ["路径", "value", "1.25"];
+        if (cache.Load() != null || !cache.Save(fixture) || !cache.Load()!.Payload.SequenceEqual(fixture))
+            throw new InvalidDataException();
+        File.WriteAllText(cache.CachePath, "{bad json");
+        if (cache.Load() != null || !cache.Save(fixture)) throw new InvalidDataException();
+        var wrong = new LocalJsonCache<string[]>("fixture.json", 5, cache.CachePath);
+        if (wrong.Load() != null) throw new InvalidDataException();
+        cache.Clear();
+        if (File.Exists(cache.CachePath)) throw new InvalidDataException();
+        var options = new ToolOptions { FfmpegPath = ffmpeg, FfprobePath = ffprobe };
+        var probe = ToolLocator.LocateFfprobe(options);
+        var decoder = ToolLocator.LocateFfmpeg(options);
+        if (decoder.Path != ffmpeg || probe.Path != ffprobe || probe.Version.Length == 0)
+            throw new InvalidDataException($"ffmpeg={decoder.Path}, ffprobe={probe.Path}, version={probe.Version}");
+        Report(new { peaks, cancelled = cancelled.Count, probe.Version, cacheRoundtrip = true });
         break;
+    }
     default: throw new ArgumentException(scenario);
 }
 

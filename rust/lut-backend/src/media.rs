@@ -3,7 +3,7 @@ pub(crate) mod probe;
 use crate::{Cancellation, ProcessingError};
 use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -44,6 +44,24 @@ pub(crate) fn run_tool_with_input(
     timeout: Duration,
     cancel: &Cancellation,
 ) -> Result<Output, ProcessingError> {
+    let (status, stdout, stderr) =
+        run_tool_streaming(program, args, input, timeout, cancel, read_pipe)?;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+// 允许长音轨边读边计算峰值，子进程和管道仍由统一的超时、取消逻辑回收。
+pub(crate) fn run_tool_streaming<T: Send>(
+    program: &str,
+    args: &[String],
+    input: Option<Vec<u8>>,
+    timeout: Duration,
+    cancel: &Cancellation,
+    read_stdout: impl FnOnce(ChildStdout) -> Result<T, ProcessingError> + Send,
+) -> Result<(ExitStatus, T, Vec<u8>), ProcessingError> {
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     cancel.check()?;
     let mut command = Command::new(program);
@@ -75,7 +93,7 @@ pub(crate) fn run_tool_with_input(
         let start = Instant::now();
         let stdout = child.0.stdout.take().unwrap();
         let stderr = child.0.stderr.take().unwrap();
-        let out = scope.spawn(move || read_pipe(stdout));
+        let out = scope.spawn(move || read_stdout(stdout));
         let err = scope.spawn(move || read_pipe(stderr));
         let writer = input.map(|bytes| {
             let mut stdin = child.0.stdin.take().unwrap();
@@ -104,14 +122,12 @@ pub(crate) fn run_tool_with_input(
                 result.map_err(|e| format!("写入媒体工具失败：{e}"))?;
             }
         }
-        Ok(Output {
-            status,
-            stdout: out
-                .join()
-                .map_err(|_| "媒体输出读取线程异常".to_owned())??,
-            stderr: err
-                .join()
-                .map_err(|_| "媒体错误读取线程异常".to_owned())??,
-        })
+        let stdout = out
+            .join()
+            .map_err(|_| "媒体输出读取线程异常".to_owned())??;
+        let stderr = err
+            .join()
+            .map_err(|_| "媒体错误读取线程异常".to_owned())??;
+        Ok((status, stdout, stderr))
     })
 }

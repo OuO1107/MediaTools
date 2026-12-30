@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using MediaTools.Core;
+using MediaTools.Services.Native;
 
 namespace MediaTools.Shared.Cache;
 
@@ -24,6 +25,8 @@ public sealed class LocalJsonCache<T> where T : class
         PropertyNameCaseInsensitive = true
     };
 
+    private sealed record CacheRead(string? Text);
+    private sealed record CacheWrite(bool Saved);
     private readonly object _gate = new();
 
     public string CachePath { get; }
@@ -49,12 +52,9 @@ public sealed class LocalJsonCache<T> where T : class
         {
             try
             {
-                if (!File.Exists(CachePath)) return null;
-                var info = new FileInfo(CachePath);
-                // 防止意外超大损坏文件拖慢启动。
-                if (info.Length <= 0 || info.Length > 64L * 1024 * 1024) return null;
-                using var stream = new FileStream(CachePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                var envelope = JsonSerializer.Deserialize<LocalCacheEnvelope<T>>(stream, DefaultJsonOptions);
+                var response = NativeBackendHost.Execute<object, CacheRead>("common.cache.read", new { path = CachePath });
+                if (!response.Success || response.Payload?.Text is not string text) return null;
+                var envelope = JsonSerializer.Deserialize<LocalCacheEnvelope<T>>(text, DefaultJsonOptions);
                 if (envelope is null || envelope.SchemaVersion != SchemaVersion || envelope.Payload is null)
                     return null;
                 return envelope;
@@ -71,24 +71,15 @@ public sealed class LocalJsonCache<T> where T : class
         if (payload is null) return false;
         lock (_gate)
         {
-            string? directory = Path.GetDirectoryName(CachePath);
-            if (string.IsNullOrWhiteSpace(directory)) return false;
-            string temp = CachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                Directory.CreateDirectory(directory);
                 var envelope = new LocalCacheEnvelope<T>(SchemaVersion, DateTimeOffset.Now, payload);
-                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    JsonSerializer.Serialize(stream, envelope, DefaultJsonOptions);
-                    stream.Flush(true);
-                }
-                File.Move(temp, CachePath, overwrite: true);
-                return true;
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, DefaultJsonOptions);
+                var response = NativeBackendHost.Execute<object, CacheWrite>("common.cache.write", new { path = CachePath }, bytes);
+                return response.Success && response.Payload?.Saved == true;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException)
             {
-                TryDelete(temp);
                 return false;
             }
         }
@@ -98,14 +89,7 @@ public sealed class LocalJsonCache<T> where T : class
     {
         lock (_gate)
         {
-            TryDelete(CachePath);
+            NativeBackendHost.Execute<object, object>("common.cache.clear", new { path = CachePath });
         }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
     }
 }

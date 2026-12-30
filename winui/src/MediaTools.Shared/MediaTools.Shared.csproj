@@ -5,6 +5,9 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <!-- 仅编译一次。共享缓存和平台工具与 Services 共用同一个原生入口。 -->
+    <Compile Include="../MediaTools.Services/Native/NativeBackendHost.cs" Link="Native/NativeBackendHost.cs" />
+    <InternalsVisibleTo Include="MediaTools.Services" />
     <Compile Include="Settings\AppSettings.cs" />
     <Compile Include="Cache\LocalJsonCache.cs" />
     <Compile Include="AppPaths.cs" />

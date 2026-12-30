@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="$(AppBin)/MediaTools.Services.dll;$(AppBin)/MediaTools.Shared.dll;$(AppBin)/MediaTools.Windows.dll" />
+    <Compile Include="../../winui/src/MediaTools.WinUI/Pages/Stage4Waveform.cs" Link="Pages/Stage4Waveform.cs" />
     <Compile Include="../../winui/src/MediaTools.WinUI/Settings/WinUiSettings.cs;../../winui/src/MediaTools.WinUI/Settings/AccentColorSettings.cs;../../winui/src/MediaTools.WinUI/Settings/SettingsService.cs;../../winui/src/MediaTools.WinUI/Settings/JsonSettingsStore.cs;../../winui/src/MediaTools.WinUI/Settings/UiFontCatalog.cs;../../winui/src/MediaTools.WinUI/Settings/ToolPathSettings.cs" Link="Settings/%(Filename)%(Extension)" />
     <Reference Include="$(AppBin)/Vortice*.dll;$(AppBin)/SharpGen*.dll" />
     <None Include="$(AppBin)/rust_lut_backend.dll" Link="rust_lut_backend.dll" CopyToOutputDirectory="PreserveNewest" />
