@@ -10,10 +10,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::ffi::{OsStr, c_void};
+use std::ffi::c_void;
 use std::fs;
 use std::io::{BufRead, BufReader};
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -24,31 +23,8 @@ use std::time::Duration;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
-}
-
-fn wide_null(text: &str) -> Vec<u16> {
-    OsStr::new(text).encode_wide().chain(std::iter::once(0)).collect()
-}
-
-fn move_non_overwrite(from: &str, to: &str) -> Result<(), std::io::Error> {
-    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
-    let from_w = wide_null(from);
-    let to_w = wide_null(to);
-    let ok = unsafe {
-        MoveFileExW(
-            from_w.as_ptr(),
-            to_w.as_ptr(),
-            MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if ok == 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+fn move_non_overwrite(from: &str, to: &str) -> std::io::Result<()> {
+    crate::file_move::move_file(from, to, false, true)
 }
 
 #[derive(Serialize)]

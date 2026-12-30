@@ -8,10 +8,8 @@ use crate::{Cancellation, Handler, ProcessingError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -768,32 +766,8 @@ fn op_history_load(payload: Value, _binary: &[u8], _cancel: &Cancellation) -> Re
     Ok(json!({ "path": Value::Null, "entries": [] }))
 }
 
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
-}
-
-fn wide_null(text: &str) -> Vec<u16> {
-    OsStr::new(text).encode_wide().chain(std::iter::once(0)).collect()
-}
-
 fn move_replace(from: &str, to: &str) -> std::io::Result<()> {
-    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
-    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
-    let from_w = wide_null(from);
-    let to_w = wide_null(to);
-    let ok = unsafe {
-        MoveFileExW(
-            from_w.as_ptr(),
-            to_w.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if ok == 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    crate::file_move::move_file(from, to, true, true)
 }
 
 struct HistoryWriteError {

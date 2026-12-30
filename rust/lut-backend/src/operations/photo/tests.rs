@@ -527,6 +527,25 @@ fn watermark_export_plan_batch_and_outcomes() {
 }
 
 #[test]
+fn layout_publish_long_path_preserves_existing_destination() {
+    let root = temp_root("long-path");
+    let folder = Path::new(&root).join("深目录".repeat(50)).join("输出".repeat(60));
+    fs::create_dir_all(&folder).unwrap();
+    let stage = folder.join("临时.stage");
+    let destination = folder.join("拼版01.jpg");
+    fs::write(&stage, "new").unwrap();
+    fs::write(&destination, "existing").unwrap();
+    let request = json!({"staged": [{"temporary": stage, "destination": destination}]});
+    assert!(call(workflow::layout_publish, request.clone()).is_err());
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "existing");
+    fs::remove_file(&destination).unwrap();
+    call(workflow::layout_publish, request).unwrap();
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "new");
+    assert!(!stage.exists());
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn layout_workflow_plan_paths_publish_and_cleanup() {
     let root = temp_root("workflow");
     let begin = call(workflow::layout_begin, json!({"outputDirectory":root})).unwrap();

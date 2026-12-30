@@ -4,29 +4,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
-use windows::core::PCWSTR;
-use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS, MOVEFILE_REPLACE_EXISTING};
-
-pub(crate) fn wide(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain(std::iter::once(0)).collect()
-}
+use windows::core::HRESULT;
 
 pub(crate) fn move_file(source: &str, destination: &str, replace: bool) -> Result<(), String> {
-    let source_wide = wide(source);
-    let destination_wide = wide(destination);
-    let flags = if replace {
-        MOVEFILE_REPLACE_EXISTING
-    } else {
-        MOVE_FILE_FLAGS(0)
-    };
-    unsafe {
-        MoveFileExW(
-            PCWSTR(source_wide.as_ptr()),
-            PCWSTR(destination_wide.as_ptr()),
-            flags,
-        )
-    }
-    .map_err(|error| error.message().to_string())
+    crate::file_move::move_file(source, destination, replace, false).map_err(|error| {
+        match error.raw_os_error() {
+            Some(code) => HRESULT::from_win32(code as u32).message(),
+            None => error.to_string(),
+        }
+    })
 }
 
 #[derive(Deserialize)]

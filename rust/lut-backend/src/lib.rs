@@ -8,6 +8,7 @@ use std::ptr;
 use std::slice;
 
 mod media;
+mod file_move;
 include!(concat!(env!("OUT_DIR"), "/operations.rs"));
 
 const API_VERSION: u32 = 2;
