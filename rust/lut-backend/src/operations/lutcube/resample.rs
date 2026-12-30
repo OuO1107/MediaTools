@@ -1,4 +1,5 @@
 use super::*;
+use std::borrow::Cow;
 use serde_json::{Value, json};
 
 const MIN_GRID: i64 = 2;
@@ -38,9 +39,9 @@ impl Interp {
     }
 }
 
-pub(crate) struct HpLut {
+struct HpLut<'a> {
     pub size: usize,
-    pub values: Vec<f64>,
+    pub values: Cow<'a, [f64]>,
     pub min: [f64; 3],
     pub max: [f64; 3],
 }
@@ -80,7 +81,7 @@ fn sample_normalized(
     method_i64: i64,
 ) -> Result<[f64; 3], ProcessingError> {
     let n = lut.size;
-    if n < 2 || lut.values.len() != n * n * n * 3 {
+    if !(2..=MAX_GRID as usize).contains(&n) || lut.values.len() != n * n * n * 3 {
         return Err(failure_arg("lut", "LUT 网格点数不匹配。"));
     }
     let last = (n - 1) as i64;
@@ -216,11 +217,21 @@ fn validate_lut(
     Ok(size as usize)
 }
 
-fn json_lut(payload: &Map<String, Value>, binary: &[u8]) -> Result<HpLut, ProcessingError> {
+// 固定的托管数组可在同步调用内直接借用。对未对齐的 v2 输入仍按字节解码。
+fn channel_values(binary: &[u8]) -> Result<Cow<'_, [f64]>, ProcessingError> {
+    // SAFETY: f64 的所有位模式均有效，借用范围及生命周期均由 binary 限制。
+    let (prefix, values, suffix) = unsafe { binary.align_to::<f64>() };
+    if cfg!(target_endian = "little") && prefix.is_empty() && suffix.is_empty() {
+        return Ok(Cow::Borrowed(values));
+    }
+    Ok(Cow::Owned(bytes_to_f64(binary).map_err(perr)?))
+}
+
+fn json_lut<'a>(payload: &Map<String, Value>, binary: &'a [u8]) -> Result<HpLut<'a>, ProcessingError> {
     let size = req_i64(payload, "size").map_err(perr)? as usize;
     let min = req_f64_array::<3>(payload, "domainMin").map_err(perr)?;
     let max = req_f64_array::<3>(payload, "domainMax").map_err(perr)?;
-    let values = bytes_to_f64(binary).map_err(perr)?;
+    let values = channel_values(binary)?;
     Ok(HpLut { size, values, min, max })
 }
 
@@ -395,7 +406,7 @@ pub(crate) fn op_validate_lut(payload: Value, binary: &[u8], cancel: &Cancellati
     let size = req_i64(p, "size").map_err(perr)?;
     let min = req_f64_array::<3>(p, "domainMin").map_err(perr)?;
     let max = req_f64_array::<3>(p, "domainMax").map_err(perr)?;
-    let values = bytes_to_f64(binary).map_err(perr)?;
+    let values = channel_values(binary)?;
     validate_lut(size, &values, min, max, cancel)?;
     Ok(json!({}))
 }
@@ -502,20 +513,16 @@ pub(crate) fn op_verify(payload: Value, binary: &[u8], cancel: &Cancellation) ->
     let probe_grid = req_i64(p, "probeGridSize").map_err(perr)? as usize;
     let ref_count = p.get("refValueCount").and_then(Value::as_u64).map(|v| v as usize);
     let cand_count = p.get("candidateValueCount").and_then(Value::as_u64).map(|v| v as usize);
-    let all_vals = bytes_to_f64(binary).map_err(perr)?;
-    let (ref_vals, cand_vals): (Vec<f64>, Vec<f64>) = if let (Some(rc), Some(cc)) = (ref_count, cand_count) {
-        let r_all = rc * 3;
-        let c_all = cc * 3;
-        if all_vals.len() == r_all + c_all {
-            (all_vals[..r_all].to_vec(), all_vals[r_all..].to_vec())
-        } else {
-            return Err(failure_arg("candidate", "LUT 采样数据长度无效。"));
-        }
-    } else {
+    let all_vals = channel_values(binary)?;
+    let (Some(rc), Some(cc)) = (ref_count, cand_count) else {
         return Err(failure_arg("candidate", "缺少采样点数。"));
     };
-    let reference = HpLut { size: ref_size, values: ref_vals, min: ref_min, max: ref_max };
-    let candidate = HpLut { size: cand_size, values: cand_vals, min: cand_min, max: cand_max };
+    if rc.checked_add(cc).and_then(|n| n.checked_mul(3)) != Some(all_vals.len()) {
+        return Err(failure_arg("candidate", "LUT 采样数据长度无效。"));
+    }
+    let (ref_vals, cand_vals) = all_vals.split_at(rc * 3);
+    let reference = HpLut { size: ref_size, values: ref_vals.into(), min: ref_min, max: ref_max };
+    let candidate = HpLut { size: cand_size, values: cand_vals.into(), min: cand_min, max: cand_max };
 
     let expected_count = expected_size.wrapping_mul(expected_size).wrapping_mul(expected_size);
     let actual_count = candidate.values.len() as i64 / 3;
@@ -641,10 +648,10 @@ mod tests {
     use super::*;
     use crate::Cancellation;
 
-    fn identity2() -> HpLut {
+    fn identity2() -> HpLut<'static> {
         HpLut {
             size: 2,
-            values: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+            values: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0].into(),
             min: [0.0, 0.0, 0.0],
             max: [1.0, 1.0, 1.0],
         }

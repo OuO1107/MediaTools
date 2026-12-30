@@ -93,21 +93,7 @@ public sealed record CubeLut(int Size, Vector3[] Values, string Title, Vector3 D
     /// <summary>
     /// 相对「恒等 LUT」的最大偏离（0~1）。依赖 GPU 预览引擎的采样语义，保留为 D3D 预览接口。
     /// </summary>
-    public float MaxDeviationFromIdentity()
-    {
-        float worst = 0;
-        foreach (float channel in new[] { 0f, .5f, 1f })
-            foreach (float green in new[] { 0f, .5f, 1f })
-                foreach (float red in new[] { 0f, 1f })
-                {
-                    var point = new Vector3(red, green, channel);
-                    Vector3 mapped = GpuLutPreviewEngine.Sample(this, point);
-                    worst = Math.Max(worst, Math.Abs(mapped.X - point.X));
-                    worst = Math.Max(worst, Math.Abs(mapped.Y - point.Y));
-                    worst = Math.Max(worst, Math.Abs(mapped.Z - point.Z));
-                }
-        return worst;
-    }
+    public float MaxDeviationFromIdentity() => GpuLutPreviewEngine.MaxDeviation(this);
 }
 
 internal static class LutCubeNative
@@ -203,6 +189,13 @@ internal static class LutCubeNative
             };
         }
         return Execute(operation, payload, binary, status, acceptPayloadOnFailure, () => callbackError);
+    }
+
+    internal static JsonObject Sample(string operation, JsonObject payload, RgbDouble[] values)
+    {
+        var response = NativeBackendHost.ExecutePinned<JsonObject, JsonObject, RgbDouble>(operation, payload, values);
+        if (response.Success && response.Payload is not null) return response.Payload;
+        throw Map(response.Error ?? "LUT 采样失败。");
     }
 
     internal static JsonObject CallStatus(string operation, JsonObject payload, Func<int>? status,

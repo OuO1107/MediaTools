@@ -21,7 +21,12 @@ use windows::core::{IUnknown, PCWSTR};
 const RPC_E_CHANGED_MODE: i32 = 0x8001_0106_u32 as i32;
 const MAX_PREVIEW_EDGE: u32 = 900;
 
-pub(crate) const OPERATIONS: &[(&str, Handler)] = &[("lut.preview.batch", execute)];
+mod realtime;
+
+pub(crate) const OPERATIONS: &[(&str, Handler)] = &[
+    ("lut.preview.batch", execute),
+    ("lut.preview.sample", realtime::sample),
+];
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -449,6 +454,17 @@ fn sample_lut(
     domain_max: [f32; 3],
     values: &[f32],
     input: [f32; 3],
+) -> [f32; 3] {
+    interpolate(size, domain_min, domain_max, values, input, lerp)
+}
+
+fn interpolate(
+    size: usize,
+    domain_min: [f32; 3],
+    domain_max: [f32; 3],
+    values: &[f32],
+    input: [f32; 3],
+    lerp: impl Fn([f32; 3], [f32; 3], f32) -> [f32; 3],
 ) -> [f32; 3] {
     let mut normalized = [0.0_f32; 3];
     for channel in 0..3 {

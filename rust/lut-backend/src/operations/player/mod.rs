@@ -109,9 +109,17 @@ fn poisoned<T>(_: T) -> ProcessingError {
     ProcessingError::Failure("播放会话状态损坏。".into())
 }
 
-struct ActiveGuard<'a>(&'a Session);
+struct ActiveGuard(Arc<Session>);
 
-impl Drop for ActiveGuard<'_> {
+impl std::ops::Deref for ActiveGuard {
+    type Target = Session;
+
+    fn deref(&self) -> &Session {
+        &self.0
+    }
+}
+
+impl Drop for ActiveGuard {
     fn drop(&mut self) {
         if let Ok(mut active) = self.0.active.lock() {
             *active = active.saturating_sub(1);
@@ -122,7 +130,7 @@ impl Drop for ActiveGuard<'_> {
     }
 }
 
-fn acquire(id: u64) -> Result<(Arc<Session>, ActiveGuard<'static>), ProcessingError> {
+fn acquire(id: u64) -> Result<ActiveGuard, ProcessingError> {
     let map = registry().lock().map_err(poisoned)?;
     let Some(session) = map.get(&id).cloned() else {
         return Err(ProcessingError::Failure(format!("播放会话不存在或已关闭：{id}")));
@@ -136,19 +144,14 @@ fn acquire(id: u64) -> Result<(Arc<Session>, ActiveGuard<'static>), ProcessingEr
     *active += 1;
     drop(active);
     drop(map);
-    // SAFETY: the Arc is kept alive by returning it alongside the guard; the
-    // guard's borrow is detached so both travel together in callers.
-    let session_static: Arc<Session> = session;
-    let ptr: *const Session = Arc::as_ptr(&session_static);
-    let guard = ActiveGuard(unsafe { &*ptr });
-    Ok((session_static, guard))
+    Ok(ActiveGuard(session))
 }
 
 pub(crate) fn with_session<T>(
     id: u64,
     f: impl FnOnce(&Session) -> Result<T, ProcessingError>,
 ) -> Result<T, ProcessingError> {
-    let (session, _guard) = acquire(id)?;
+    let session = acquire(id)?;
     f(&session)
 }
 
@@ -217,7 +220,7 @@ pub unsafe extern "C" fn mt_backend_copy_frame(
         return -1;
     }
     let outcome = catch_unwind(AssertUnwindSafe(|| {
-        let (session, _guard) = match acquire(session_id) {
+        let session = match acquire(session_id) {
             Ok(value) => value,
             Err(_) => return -2,
         };
@@ -245,6 +248,26 @@ pub unsafe extern "C" fn mt_backend_copy_frame(
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicU64;
+
+    #[test]
+    fn close_wakes_a_pending_video_read_before_joining() {
+        use std::time::{Duration, Instant};
+
+        let session = video::test_session(vec![0; 16], 2, 2);
+        let id = register(SessionKind::Video(Mutex::new(session))).unwrap();
+        let read = std::thread::spawn(move || {
+            video::next(serde_json::json!({"sessionId": id}), &[], &Cancellation::default())
+        });
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while *registry().lock().unwrap()[&id].active.lock().unwrap() == 0 {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sender.send(close_session(id)).unwrap());
+        assert!(receiver.recv_timeout(Duration::from_secs(3)).unwrap().is_ok());
+        assert!(matches!(read.join().unwrap(), Err(ProcessingError::Failure(_))));
+    }
 
     #[test]
     fn copy_frame_rejects_bad_arguments() {

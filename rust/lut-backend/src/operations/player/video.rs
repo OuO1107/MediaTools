@@ -190,6 +190,14 @@ pub(crate) struct VideoSession {
     watch_stop: Arc<AtomicBool>,
 }
 
+impl Drop for VideoSession {
+    fn drop(&mut self) {
+        if self.decoder.is_some() || self.watchdog.is_some() {
+            self.shutdown();
+        }
+    }
+}
+
 impl VideoSession {
     pub fn notify(&self) {
         self.core.cv.notify_all();
@@ -363,6 +371,14 @@ pub(crate) fn open(
     let deadline_cv_for_watchdog = Arc::clone(&deadline_cv);
     let timed_out_for_watchdog = Arc::clone(&timed_out);
     let stop_for_watchdog = Arc::clone(&watch_stop);
+    // 创建看门狗或注册失败时由会话回收已启动的解码线程和外部进程。
+    let mut session = VideoSession {
+        core,
+        child,
+        decoder: Some(decoder),
+        watchdog: None,
+        watch_stop,
+    };
     let watchdog = thread::Builder::new()
         .name("player-video-timeout".into())
         .spawn(move || {
@@ -390,13 +406,7 @@ pub(crate) fn open(
         })
         .map_err(|error| ProcessingError::Failure(format!("启动视频超时监视线程失败：{error}")))?;
 
-    let session = VideoSession {
-        core,
-        child,
-        decoder: Some(decoder),
-        watchdog: Some(watchdog),
-        watch_stop,
-    };
+    session.watchdog = Some(watchdog);
     let session_id = super::register(SessionKind::Video(Mutex::new(session)))?;
     Ok(serde_json::to_value(OpenResponse { session_id })
         .map_err(|error| ProcessingError::Failure(error.to_string()))?)
@@ -988,7 +998,7 @@ pub(crate) fn next(
     cancel.check()?;
     let request: SessionRequest = parse_request(payload)?;
     let session_id = request.session_id;
-    let (session, _active_guard) = super::acquire(session_id)?;
+    let session = super::acquire(session_id)?;
     let core = {
         let SessionKind::Video(lock) = &session.kind else {
             return Err(ProcessingError::Failure("播放会话类型不匹配。".into()));
@@ -1025,7 +1035,7 @@ pub(crate) fn next(
             return serde_json::to_value(response)
                 .map_err(|error| ProcessingError::Failure(error.to_string()));
         }
-        if core.closed.load(Ordering::SeqCst) {
+        if session.is_closed() || core.closed.load(Ordering::SeqCst) {
             return Err(ProcessingError::Failure("播放会话已关闭。".into()));
         }
         cancel.check()?;

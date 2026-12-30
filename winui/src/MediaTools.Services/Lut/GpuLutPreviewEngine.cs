@@ -1,6 +1,8 @@
 #nullable enable
 using System;
 using System.Numerics;
+using System.Runtime.Intrinsics.X86;
+using MediaTools.Services.Native;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -155,33 +157,12 @@ public sealed class GpuLutPreviewEngine : IDisposable
         float strength, byte[]? destination, bool bgraPremultiplied, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        byte[] result = destination ?? rgba.ToArray();
-        ReadOnlyMemory<byte> srcMem = rgba;
-        Parallel.For(0, width * height, new ParallelOptions { CancellationToken = cancellationToken }, index =>
-        {
-            ReadOnlySpan<byte> input = srcMem.Span;
-            int offset = index * 4;
-            int sr = input[offset], sg = input[offset + 1], sb = input[offset + 2], sa = input[offset + 3];
-            Vector3 source = new(sr / 255f, sg / 255f, sb / 255f);
-            Vector3 mapped = Sample(lut, source);
-            byte r = Mix(source.X, mapped.X, strength);
-            byte g = Mix(source.Y, mapped.Y, strength);
-            byte b = Mix(source.Z, mapped.Z, strength);
-            if (bgraPremultiplied)
-            {
-                result[offset] = (byte)(b * sa / 255);
-                result[offset + 1] = (byte)(g * sa / 255);
-                result[offset + 2] = (byte)(r * sa / 255);
-                result[offset + 3] = (byte)sa;
-            }
-            else
-            {
-                result[offset] = r;
-                result[offset + 1] = g;
-                result[offset + 2] = b;
-                result[offset + 3] = (byte)sa;
-            }
-        });
+        byte[] result = destination ?? GC.AllocateUninitializedArray<byte>(rgba.Length);
+        rgba.Span.CopyTo(result);
+        uint flags = (bgraPremultiplied ? 1u : 0u) | (Fma.IsSupported ? 2u : 0u);
+        NativeBackendHost.RenderLut(result, lut.Values, lut.Size,
+            [lut.DomainMin.X, lut.DomainMin.Y, lut.DomainMin.Z, lut.DomainMax.X, lut.DomainMax.Y, lut.DomainMax.Z],
+            strength, flags, cancellationToken);
         return result;
     }
 
@@ -219,22 +200,26 @@ public sealed class GpuLutPreviewEngine : IDisposable
         }
     }
 
-    private static byte Mix(float source, float mapped, float strength) =>
-        (byte)Math.Clamp(MathF.Round((source + (mapped - source) * strength) * 255), 0, 255);
+    private sealed record SampleResult(float[]? Rgb, float Deviation);
 
-    /// <summary>三线性采样；GPU 着色器逐项对齐此实现（差值必须 ≤ 1 字节）。</summary>
-    public static Vector3 Sample(CubeLut lut, Vector3 input)
+    private static SampleResult Evaluate(CubeLut lut, float[]? input)
     {
-        Vector3 normalized = Vector3.Clamp((input - lut.DomainMin) / (lut.DomainMax - lut.DomainMin), Vector3.Zero, Vector3.One)
-            * (lut.Size - 1);
-        int x = (int)normalized.X, y = (int)normalized.Y, z = (int)normalized.Z;
-        int x1 = Math.Min(x + 1, lut.Size - 1), y1 = Math.Min(y + 1, lut.Size - 1), z1 = Math.Min(z + 1, lut.Size - 1);
-        Vector3 f = new(normalized.X - x, normalized.Y - y, normalized.Z - z);
-        Vector3 a = Vector3.Lerp(Read(x, y, z), Read(x1, y, z), f.X);
-        Vector3 b = Vector3.Lerp(Read(x, y1, z), Read(x1, y1, z), f.X);
-        Vector3 c = Vector3.Lerp(Read(x, y, z1), Read(x1, y, z1), f.X);
-        Vector3 d = Vector3.Lerp(Read(x, y1, z1), Read(x1, y1, z1), f.X);
-        return Vector3.Clamp(Vector3.Lerp(Vector3.Lerp(a, b, f.Y), Vector3.Lerp(c, d, f.Y), f.Z), Vector3.Zero, Vector3.One);
-        Vector3 Read(int r, int g, int bIndex) => lut.Values[(bIndex * lut.Size + g) * lut.Size + r];
+        var response = NativeBackendHost.ExecutePinned<object, SampleResult, Vector3>("lut.preview.sample", new
+        {
+            lut.Size,
+            domainMin = new[] { lut.DomainMin.X, lut.DomainMin.Y, lut.DomainMin.Z },
+            domainMax = new[] { lut.DomainMax.X, lut.DomainMax.Y, lut.DomainMax.Z },
+            fused = Fma.IsSupported,
+            input
+        }, lut.Values);
+        if (!response.Success || response.Payload is null)
+            throw new ArgumentException(response.Error ?? "LUT 采样失败。", nameof(lut));
+        return response.Payload;
     }
+
+    internal static float MaxDeviation(CubeLut lut) => Evaluate(lut, null).Deviation;
+
+    /// <summary>三线性采样，沿用实时预览的向量插值和舍入顺序。</summary>
+    public static Vector3 Sample(CubeLut lut, Vector3 input) =>
+        new(Evaluate(lut, [input.X, input.Y, input.Z]).Rgb!);
 }

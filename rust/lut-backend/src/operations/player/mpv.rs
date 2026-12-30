@@ -656,7 +656,7 @@ pub(crate) fn wait(
     let timeout_ms = request.timeout_ms.max(1) as u64;
     // Extract the signal handle under the registry, then wait without holding
     // any session lock so the update callback and close can signal freely.
-    let (session, _active_guard) = super::acquire(session_id)?;
+    let session = super::acquire(session_id)?;
     let event = {
         let SessionKind::Mpv(lock) = &session.kind else {
             return Err(ProcessingError::Failure("播放会话类型不匹配。".into()));

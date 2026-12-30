@@ -1,8 +1,11 @@
 #nullable enable
 
 using System;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Threading;
 
 namespace MediaTools.Services.Native;
 
@@ -69,6 +72,24 @@ public static class NativeBackendHost
     [DllImport(LibraryName, EntryPoint = "mt_backend_copy_frame", CallingConvention = CallingConvention.Cdecl)]
     private static extern int CopyFrame(ulong sessionId, [Out] byte[] destination, nuint byteLength);
 
+    [DllImport(LibraryName, EntryPoint = "mt_backend_render_lut_rgba", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int RenderLutRgba([In, Out] byte[] pixels, nuint byteLength,
+        [In] ref float values, nuint valuesByteLength, uint size, [In] float[] domain,
+        float strength, uint flags, CancellationStatusCallback? callback, IntPtr context);
+
+    internal static void RenderLut(byte[] pixels, Vector3[] values, int size, float[] domain,
+        float strength, uint flags, CancellationToken token)
+    {
+        if (GetApiVersion() != ApiVersion) throw new InvalidOperationException("原生后端版本不匹配。");
+        if (domain.Length != 6 || values.Length == 0) throw new ArgumentException("LUT 网格或定义域无效。");
+        var channels = MemoryMarshal.Cast<Vector3, float>(values.AsSpan());
+        CancellationStatusCallback? cancel = token.CanBeCanceled ? _ => token.IsCancellationRequested ? 1 : 0 : null;
+        int status = RenderLutRgba(pixels, (nuint)pixels.Length, ref channels[0],
+            (nuint)channels.Length * sizeof(float), (uint)size, domain, strength, flags, cancel, IntPtr.Zero);
+        if (status == 1) throw new OperationCanceledException(token);
+        if (status != 0) throw new InvalidOperationException($"CPU LUT 渲染失败，状态码 {status}。");
+    }
+
     // 热路径复用播放池提供的精确尺寸数组。原生侧在返回前结束对该缓冲区的访问。
     internal static void CopyPlaybackFrame(ulong sessionId, byte[] destination)
     {
@@ -101,9 +122,14 @@ public static class NativeBackendHost
     // 同步调用期间固定原数组，避免逐帧分配并复制大块张量。
     internal static NativeResponse<TResponse> ExecuteFloat32<TRequest, TResponse>(
         string operation, TRequest payload, float[] values) where TResponse : class
+        => ExecutePinned<TRequest, TResponse, float>(operation, payload, values);
+
+    internal static NativeResponse<TResponse> ExecutePinned<TRequest, TResponse, TElement>(
+        string operation, TRequest payload, TElement[] values) where TResponse : class where TElement : unmanaged
     {
         if (!BitConverter.IsLittleEndian) throw new PlatformNotSupportedException("原生浮点输入需要小端平台。");
-        return ExecuteCore<TRequest, TResponse>(operation, payload, values, (nuint)values.Length * sizeof(float), null);
+        nuint bytes = checked((nuint)values.Length * (nuint)Unsafe.SizeOf<TElement>());
+        return ExecuteCore<TRequest, TResponse>(operation, payload, values, bytes, null);
     }
 
     private static NativeResponse<TResponse> ExecuteCore<TRequest, TResponse>(

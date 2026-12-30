@@ -175,7 +175,7 @@ public static class LutResampler
         var payload = LutCubeNative.LutPayload(lut);
         payload["input"] = LutCubeNative.DoubleArray(input.R, input.G, input.B);
         payload["method"] = JsonValue.Create((int)method);
-        JsonObject response = LutCubeNative.Call("lutcube.resampler.sample", payload, LutCubeNative.EncodeNullable(lut.Values));
+        JsonObject response = LutCubeNative.Sample("lutcube.resampler.sample", payload, lut.Values);
         return new RgbDouble(response["r"]!.GetValue<double>(), response["g"]!.GetValue<double>(), response["b"]!.GetValue<double>());
     }
 
@@ -194,7 +194,7 @@ public static class LutResampler
         payload["ug"] = JsonValue.Create(ug);
         payload["ub"] = JsonValue.Create(ub);
         payload["method"] = JsonValue.Create((int)method);
-        JsonObject response = LutCubeNative.Call("lutcube.resampler.samplenormalized", payload, LutCubeNative.EncodeNullable(lut.Values));
+        JsonObject response = LutCubeNative.Sample("lutcube.resampler.samplenormalized", payload, lut.Values);
         return new RgbDouble(response["r"]!.GetValue<double>(), response["g"]!.GetValue<double>(), response["b"]!.GetValue<double>());
     }
 

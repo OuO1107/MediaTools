@@ -162,6 +162,7 @@ public static class LutVideoPreview
         int height = Math.Max(2, previewHeight);
         double fps = LutPreviewSizing.NormalizeFps(previewFps);
         token.ThrowIfCancellationRequested();
+        int lastBytes = checked(width * height * 4);
         long? initialAudioClock = audioClockMs?.Invoke();
         var opened = await Task.Run(() => NativeBackendHost.Execute<OpenRequest, OpenResponse>(
             "player.video.open",
@@ -190,7 +191,6 @@ public static class LutVideoPreview
         long accountedWriteFailure = 0;
         long accountedDecodeAbort = 0;
         long accountedDrain = 0;
-        int lastBytes = checked(width * height * 4);
         var held = new List<byte[]>();
 
         void DisposeUnits(long target, ref long accounted, int bytes, Action record)

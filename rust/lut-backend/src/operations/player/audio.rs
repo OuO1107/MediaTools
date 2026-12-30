@@ -173,6 +173,14 @@ pub(crate) struct AudioSession {
     start_ms: i64,
 }
 
+impl Drop for AudioSession {
+    fn drop(&mut self) {
+        if self.done_event != 0 {
+            self.shutdown();
+        }
+    }
+}
+
 impl AudioSession {
     pub fn wake(&self) {
         self.shared.cancelled.store(true, Ordering::SeqCst);
@@ -325,6 +333,13 @@ pub(crate) fn start(
     let shared_for_pump = Arc::clone(&shared);
     let child_for_pump = Arc::clone(&child);
     let event_addr = done_event as usize;
+    let mut session = AudioSession {
+        shared,
+        child,
+        pump: None,
+        done_event: event_addr,
+        start_ms,
+    };
     let pump = thread::Builder::new()
         .name("player-audio-pump".into())
         .spawn(move || {
@@ -339,13 +354,7 @@ pub(crate) fn start(
             );
         })
         .map_err(|error| ProcessingError::Failure(format!("启动音频线程失败：{error}")))?;
-    let session = AudioSession {
-        shared,
-        child,
-        pump: Some(pump),
-        done_event: done_event as usize,
-        start_ms,
-    };
+    session.pump = Some(pump);
     let session_id = super::register(SessionKind::Audio(Mutex::new(session)))?;
     Ok(serde_json::to_value(StartResponse { session_id })
         .map_err(|error| ProcessingError::Failure(error.to_string()))?)

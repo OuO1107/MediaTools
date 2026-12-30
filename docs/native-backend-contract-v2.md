@@ -37,6 +37,17 @@ C# 使用 NativeBackendHost.ExecuteWithProgress<TRequest,TResponse,TProgress>(op
 
 execute 返回 0 表示有响应。-1 输出槽无效，-2 请求指针或长度无效，-3 二进制指针或长度无效，-4 响应序列化失败。处理失败、未知操作、版本错误和捕获的 panic 走 JSON 失败信封。异常不得跨 ABI。
 
+### 实时 LUT 的 CPU 路径
+
+2026-12-30 21:06 UTC+8。服务子单已全部交卷。单点采样与批量重采样沿用 v2 同步只读二进制，宿主固定连续三通道数组直到原生调用返回。lutcube.resampler.sample 与 samplenormalized 用小端 f64，lut.preview.sample 用小端 f32，红色索引最快。后者接收 size、domainMin、domainMax、fused，可传 input 返回 RGB，省略 input 时返回相对恒等表的最大偏离。fused 取运行设备上 .NET Vector3.Lerp 的融合乘加支持状态。原有静图算子插值规则独立。
+
+    int32_t mt_backend_render_lut_rgba(uint8_t *pixels, size_t byte_length,
+        const float *values, size_t values_byte_length, uint32_t size,
+        const float *domain, float strength, uint32_t flags,
+        int32_t (*cancel)(void *context), void *context);
+
+CPU 视频预览专用同步 Cdecl 导出。pixels 是调用方独占的 RGBA 工作副本，长度为非零的 4 的倍数。values 为 size³ 个 RGB 三元组，domain 为最小值和最大值共六个 f32。两个只读输入均与输出分离。strength 取 0 到 1，flags 的位 0 选预乘 BGRA 输出、位 1 选融合乘加。0 成功，1 取消，-1 参数错误，-4 内部错误。失败时宿主丢弃工作副本。所有指针及回调只在同步调用内有效。
+
 ## 信封和批次
 
 字段区分大小写，camelCase。请求根为对象，apiVersion 是 u32 常数 2，operation 为小写 ASCII 点分名，payload 为业务对象。批次名采用 领域.动作.batch，单项走只有一个元素的同一批次。
@@ -81,7 +92,7 @@ Rust 在 rust/lut-backend/src/operations/<模块>/mod.rs 注册。父级模块�
 batch_response 生成标准批次 payload，宿主汇总状态。全局未受理才直接返回 Err。ProcessingError 变体为 Cancelled、TimedOut、Failure(String)，支持 String 转入。cancel.check() 返回 Result<(), ProcessingError>。本地视频两路复用 crate::media::run_tool(program: &str, args: &[String], timeout: std::time::Duration, cancel: &Cancellation) -> Result<std::process::Output, ProcessingError>，由总控实现隐藏窗口、并发排空两管、超时取消并回收进程，调用方校验工具和输入来源、构造参数并检查退出码与帧完整性。
 
 - lut 注册 lut.preview.batch。cubeSize 为 2..256，domainMin/Max 为三个 f32，maxLongEdge 为 1..900。二进制为 cubeSize³ 个 RGB 三元组，红色索引最快。data 含 width、height、originalBytes、previewBytes 和 decodeResizeMs、originalEncodeMs、lutApplyMs、previewEncodeMs、elapsedMs。
-- sorter 负责 sorter.* 和扫描探测、ONNX 输入帧及编排。thumb 负责 media.* 和 thumbnail.*，包括通用本地视频探测/抽帧与缩略图。两路共用既有 InProcessMediaProbe、FastKeyframeExtractor 的公开契约及上述 Rust 工具入口，前两文件由 thumb 独占，判定规则和 ORT 会话由 sorter 使用。image 负责 watermark.*、layout.*、image.*。Resolve 仅测量。
+- sorter 负责 sorter.* 和扫描探测、ONNX 输入帧及编排。thumb 负责 media.* 和 thumbnail.*，包括通用本地视频探测/抽帧与缩略图。两路共用既有 InProcessMediaProbe、FastKeyframeExtractor 的公开契约及上述 Rust 工具入口。image 负责 watermark.*、layout.*、image.*。resolve 负责明文草稿发现、缓存、时间线转换和 XML 输出。
 
 ## 发布和回滚
 
